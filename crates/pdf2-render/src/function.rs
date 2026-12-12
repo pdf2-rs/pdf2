@@ -311,16 +311,23 @@ impl Function {
                 decode,
                 samples,
             } => {
-                // The number of outputs comes from `/Decode` when it is stated and
-                // from `/Range` otherwise — inferring it from `/Decode` alone gave
-                // zero components for the corpus functions that omit it, which
-                // painted a black page.
-                let outputs = if decode.len() >= 2 {
-                    decode.len() / 2
+                // `/Range` and `/Decode` each carry one pair per output
+                // component, and `/Decode` defaults to `/Range` (7.10.2).
+                let outputs = if self.range.is_empty() {
+                    (decode.len() / 2).max(1)
                 } else {
-                    (self.range.len() / 2).max(1)
+                    self.range.len()
                 };
-                sample(sizes, *bits, encode, decode, samples, &values, outputs)
+                sample(
+                    sizes,
+                    *bits,
+                    encode,
+                    decode,
+                    &self.range,
+                    samples,
+                    &values,
+                    outputs,
+                )
             }
         };
         if self.range.is_empty() {
@@ -345,11 +352,13 @@ impl Function {
 /// exactly what `axial_shading_many_inputs.pdf` found the first time this was
 /// written. Beyond eight interpolated axes the nearest sample is used, because a
 /// page is painted per pixel and `2^9` corners is already too many.
+#[allow(clippy::too_many_arguments)]
 fn sample(
     sizes: &[usize],
     bits: u8,
     encode: &[f64],
     decode: &[f64],
+    range: &[(f64, f64)],
     samples: &[u32],
     values: &[f64],
     outputs: usize,
@@ -374,11 +383,15 @@ fn sample(
             let mut stride = 1usize;
             let mut position_into = 0usize;
             for (axis, size) in sizes.iter().enumerate() {
+                // `/Encode` defaults to [0 (Size0-1) 0 (Size1-1) …] (7.10.2):
+                // the domain maps onto the whole sample table, not onto 0..1.
+                #[allow(clippy::cast_precision_loss)]
+                let default_high = ((*size).max(1) - 1) as f64;
                 let (low, high) = encode
                     .get(axis * 2)
                     .copied()
                     .zip(encode.get(axis * 2 + 1).copied())
-                    .unwrap_or((0.0, 1.0));
+                    .unwrap_or((0.0, default_high));
                 let value = values.get(axis).copied().unwrap_or(0.0);
                 let position = (low + value * (high - low)).clamp(0.0, (*size as f64).max(1.0));
                 let low_index = (position.floor() as usize).min(size.saturating_sub(1));
@@ -418,6 +431,7 @@ fn sample(
                 .get(output * 2)
                 .copied()
                 .zip(decode.get(output * 2 + 1).copied())
+                .or_else(|| range.get(output).copied())
                 .unwrap_or((0.0, 1.0));
             accumulator += weight * (from + normalised * (to - from));
         }
@@ -839,14 +853,17 @@ fn abs(value: f64) -> f64 {
 fn sqrt(value: f64) -> f64 {
     value.sqrt()
 }
-fn sin(value: f64) -> f64 {
-    value.sin()
+fn sin(degrees: f64) -> f64 {
+    // PostScript (and a PDF type-4 function, which inherits its operators)
+    // measures angles in degrees, while Rust's f64 methods use radians.
+    degrees.to_radians().sin()
 }
-fn cos(value: f64) -> f64 {
-    value.cos()
+fn cos(degrees: f64) -> f64 {
+    degrees.to_radians().cos()
 }
 fn atan2(y: f64, x: f64) -> f64 {
-    y.atan2(x)
+    // `atan` returns an angle; PDF's operator yields degrees.
+    y.atan2(x).to_degrees()
 }
 fn ln(value: f64) -> f64 {
     value.ln()
