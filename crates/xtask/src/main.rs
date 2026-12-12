@@ -2040,12 +2040,17 @@ fn fixtures() -> Result<(), String> {
 /// Rebuild the generated CMap data the library ships.
 ///
 /// The inputs are Adobe's CMap resources (BSD-3-Clause, notice in
-/// `vendor/adobe-cmaps/LICENSE.md`). Two files are enough for the one predefined
-/// CMap the corpus needs: `90ms-RKSJ-H` maps Shift-JIS bytes to Adobe-Japan1
-/// CIDs, and `UniJIS-UCS2-H` maps UTF-16BE code units to those same CIDs, so
-/// composing it backwards gives each code the text a reader would extract.
+/// `vendor/adobe-cmaps/LICENSE.md`). Each pair of files composes a code → text
+/// table: an encoding CMap maps bytes to CIDs, a Unicode CMap maps code units to
+/// the same CIDs, and composing the second backwards gives each code its text.
+///
+/// Shipped pairs:
+/// - `90ms-RKSJ-H` + `UniJIS-UCS2-H` → Adobe-Japan1 (Shift-JIS)
+/// - `GBK-EUC-H` + `UniGB-UCS2-H` → Adobe-GB1 (GBK/Chinese)
 fn cmaps() -> Result<(), String> {
     let directory = std::path::Path::new("vendor/adobe-cmaps");
+
+    // --- Adobe-Japan1: 90ms-RKSJ-H + UniJIS-UCS2-H ---
     let encoding = std::fs::read(directory.join("90ms-RKSJ-H"))
         .map_err(|error| format!("{}: {error}", directory.display()))?;
     let unicode = std::fs::read(directory.join("UniJIS-UCS2-H"))
@@ -2056,12 +2061,62 @@ fn cmaps() -> Result<(), String> {
     if codes.is_empty() || back.is_empty() {
         return Err("a CMap parsed to no ranges".to_owned());
     }
-    // Unicode (UTF-16BE code unit) for a CID. Several code units share a CID —
-    // `UniJIS-UCS2-H` maps both U+65E5 (日) and U+2F47 (the Kangxi radical that
-    // looks the same) to it — so a compatibility or radical code is ranked below
-    // the ordinary one, and the smallest code breaks a remaining tie. Taking the
-    // first match in file order picks the radical, which is how this table first
-    // read 日 as ⽇.
+
+    let cid_to_unicode = build_cid_to_unicode(&back);
+    let pairs = compose_pairs(&codes, &cid_to_unicode, 0x20, 0x7D);
+
+    let out = build_p2cv_table(&pairs, &[1, 2])?;
+    let path = std::path::Path::new("src/data/japan1_90ms_rksj.bin");
+    std::fs::create_dir_all("src/data").map_err(|error| error.to_string())?;
+    std::fs::write(path, &out).map_err(|error| format!("{}: {error}", path.display()))?;
+    println!(
+        "{}: {} mappings, {} bytes",
+        path.display(),
+        pairs.len(),
+        out.len()
+    );
+
+    // UniJIS-UCS2-H coverage table (P2VR: code == text for covered codes)
+    let ids = build_p2vr_table(&back, &[2])?;
+    let ids_path = std::path::Path::new("src/data/japan1_unijis_ucs2.bin");
+    std::fs::write(ids_path, &ids).map_err(|error| error.to_string())?;
+    println!("{}: {} bytes", ids_path.display(), ids.len());
+
+    // --- Adobe-GB1: GBK-EUC-H + UniGB-UCS2-H ---
+    let gbk_encoding = std::fs::read(directory.join("GBK-EUC-H"))
+        .map_err(|error| format!("{}: {error}", directory.display()))?;
+    let gbk_unicode = std::fs::read(directory.join("UniGB-UCS2-H"))
+        .map_err(|error| format!("{}: {error}", directory.display()))?;
+
+    let gbk_codes = parse_cid_cmap(&gbk_encoding);
+    let gbk_back = parse_cid_cmap(&gbk_unicode);
+    if gbk_codes.is_empty() || gbk_back.is_empty() {
+        return Err("GBK CMap parsed to no ranges".to_owned());
+    }
+
+    let gbk_cid_to_unicode = build_cid_to_unicode(&gbk_back);
+    // GBK-EUC-H has 1-byte codes (0x00-0x80) and 2-byte codes (0x8140-0xFEFE).
+    // The ASCII half (0x20-0x7E) maps to proportional Latin CIDs that
+    // UniGB-UCS2-H does not cover, same as the Japan1 case.
+    let gbk_pairs = compose_pairs(&gbk_codes, &gbk_cid_to_unicode, 0x20, 0x7E);
+
+    let gbk_out = build_p2cv_table(&gbk_pairs, &[1, 2])?;
+    let gbk_path = std::path::Path::new("src/data/gb1_gbk_euc_h.bin");
+    std::fs::write(gbk_path, &gbk_out)
+        .map_err(|error| format!("{}: {error}", gbk_path.display()))?;
+    println!(
+        "{}: {} mappings, {} bytes",
+        gbk_path.display(),
+        gbk_pairs.len(),
+        gbk_out.len()
+    );
+
+    Ok(())
+}
+
+/// Build a CID → Unicode map from a Unicode CMap, ranking compatibility/radical
+/// codes below ordinary ones so 日 wins over ⽇.
+fn build_cid_to_unicode(back: &[(u32, u32)]) -> std::collections::BTreeMap<u32, u32> {
     fn rank(code: u32) -> u8 {
         match code {
             0x2E80..=0x2FDF | 0xF900..=0xFAFF | 0xFE30..=0xFE4F => 1,
@@ -2070,7 +2125,7 @@ fn cmaps() -> Result<(), String> {
     }
     let mut cid_to_unicode: std::collections::BTreeMap<u32, u32> =
         std::collections::BTreeMap::new();
-    for (code, cid) in &back {
+    for (code, cid) in back {
         match cid_to_unicode.get(cid) {
             Some(existing) if rank(*existing) < rank(*code) => {}
             Some(existing) if rank(*existing) == rank(*code) && *existing <= *code => {}
@@ -2079,8 +2134,20 @@ fn cmaps() -> Result<(), String> {
             }
         }
     }
+    cid_to_unicode
+}
+
+/// Compose code → CID with CID → Unicode into code → Unicode pairs.
+/// `ascii_low..=ascii_high` are filled in as identity when the Unicode CMap
+/// does not cover them (the proportional Latin set).
+fn compose_pairs(
+    codes: &[(u32, u32)],
+    cid_to_unicode: &std::collections::BTreeMap<u32, u32>,
+    ascii_low: u16,
+    ascii_high: u16,
+) -> Vec<(u16, u16)> {
     let mut pairs: Vec<(u16, u16)> = Vec::new();
-    for (code, cid) in &codes {
+    for (code, cid) in codes {
         if *code > u32::from(u16::MAX) {
             continue;
         }
@@ -2090,43 +2157,36 @@ fn cmaps() -> Result<(), String> {
         let Ok(unicode) = u16::try_from(*unicode) else {
             continue;
         };
-        pairs.push((
-            u16::try_from(*code).map_err(|error| error.to_string())?,
-            unicode,
-        ));
+        pairs.push((u16::try_from(*code).unwrap_or(u16::MAX), unicode));
     }
-    // `90ms-RKSJ-H` maps 0x20–0x7D to Adobe-Japan1 CIDs 231–324, the
-    // proportional Latin set, which runs in ASCII order; `UniJIS-UCS2-H` never
-    // maps Unicode to those CIDs (it targets the Japanese ones), so the ASCII
-    // half composes to nothing. The encoding's own layout says what they are.
     let mapped: std::collections::BTreeSet<u16> = pairs.iter().map(|pair| pair.0).collect();
-    for code in 0x20_u16..=0x7D {
+    for code in ascii_low..=ascii_high {
         if !mapped.contains(&code) {
             pairs.push((code, code));
         }
     }
     pairs.sort_unstable();
     pairs.dedup_by_key(|pair| pair.0);
+    pairs
+}
 
-    // Varint deltas rather than fixed pairs: the codes ascend in steps of one or
-    // two and the text ascends with them, so deltas are small and the table both
-    // shrinks and compresses. Pairs cost 31 KB and barely gzip; deltas cost about
-    // a third of that, which is what keeps the wasm budget.
+/// Build a P2CV (code → text varint) table.
+fn build_p2cv_table(pairs: &[(u16, u16)], widths: &[u8]) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(8 + pairs.len() * 2);
     out.extend_from_slice(b"P2CV");
-    out.push(1); // one-byte codes
-    out.push(2); // two-byte codes
+    for width in widths {
+        out.push(*width);
+    }
     out.extend_from_slice(
         &u16::try_from(pairs.len())
             .map_err(|error| error.to_string())?
             .to_be_bytes(),
     );
     let (mut previous_code, mut previous_unicode) = (0_u32, 0_u32);
-    for (code, unicode) in &pairs {
+    for (code, unicode) in pairs {
         let code = u32::from(*code);
         let unicode = u32::from(*unicode);
         push_varint(&mut out, code - previous_code);
-        // Zig-zag: the text can step backwards by one or two.
         let delta = i64::from(unicode) - i64::from(previous_unicode);
         let zigzag = ((delta << 1) ^ (delta >> 63)) as u64;
         push_varint(
@@ -2136,16 +2196,14 @@ fn cmaps() -> Result<(), String> {
         previous_code = code;
         previous_unicode = unicode;
     }
-    // `UniJIS-UCS2-H` is a *Unicode* CMap: a two-byte code stands for the
-    // character with that value, so the text table is its coverage. That is what a
-    // font declaring `/Encoding /UniJIS-UCS2-H` needs to extract, and it costs one
-    // table of codes rather than a second mapping.
+    Ok(out)
+}
+
+/// Build a P2VR (code ranges, text == code) table from a Unicode CMap's coverage.
+fn build_p2vr_table(back: &[(u32, u32)], widths: &[u8]) -> Result<Vec<u8>, String> {
     let mut covered: Vec<u32> = back.iter().map(|(code, _)| *code).collect();
     covered.sort_unstable();
     covered.dedup();
-    // Ranges, not codes: the coverage is contiguous (a few dozen runs cover every
-    // code), and 9 772 identity entries would cost ~20 KB of wasm to say "text ==
-    // code". `P2VR`: widths, count, then (start delta, run length) per run.
     let mut runs: Vec<(u32, u32)> = Vec::new();
     for code in &covered {
         match runs.last_mut() {
@@ -2155,7 +2213,9 @@ fn cmaps() -> Result<(), String> {
     }
     let mut ids = Vec::with_capacity(8 + runs.len() * 4);
     ids.extend_from_slice(b"P2VR");
-    ids.push(2); // two-byte codes only: UCS-2 is what the CMap's name says
+    for width in widths {
+        ids.push(*width);
+    }
     ids.extend_from_slice(
         &u16::try_from(runs.len())
             .map_err(|error| error.to_string())?
@@ -2167,27 +2227,7 @@ fn cmaps() -> Result<(), String> {
         push_varint(&mut ids, *length);
         previous = *start;
     }
-    let ids_path = std::path::Path::new("src/data/japan1_unijis_ucs2.bin");
-    std::fs::create_dir_all("src/data").map_err(|error| error.to_string())?;
-    std::fs::write(ids_path, &ids).map_err(|error| error.to_string())?;
-    println!(
-        "{}: {} codes in {} ranges, {} bytes",
-        ids_path.display(),
-        covered.len(),
-        runs.len(),
-        ids.len()
-    );
-
-    let path = std::path::Path::new("src/data/japan1_90ms_rksj.bin");
-    std::fs::create_dir_all("src/data").map_err(|error| error.to_string())?;
-    std::fs::write(path, &out).map_err(|error| format!("{}: {error}", path.display()))?;
-    println!(
-        "{}: {} mappings, {} bytes",
-        path.display(),
-        pairs.len(),
-        out.len()
-    );
-    Ok(())
+    Ok(ids)
 }
 
 /// A little-endian base-128 varint.

@@ -8,7 +8,7 @@ that produced them so a later round can diff them instead of re-reading the whol
 Regenerate and verify the sources with:
 
 ```sh
-cargo run -q -p xtask -- ledger      # 114 rows, 21 roadmap items, 28 citations, every count
+cargo run -q -p xtask -- ledger      # 115 rows, 21 roadmap items, 28 citations, every count
 cargo run -q -p xtask -- objective   # the counts block below, recomputed
 grep -c '^|' docs/FEATURES.md        # 161 table lines (117 status rows once headers and separators are out)
 ls docs/plans/*.md                   # 11 files: 10 plans + README
@@ -33,8 +33,8 @@ disagree — `cargo run -q -p xtask -- objective` prints exactly this:
 ```text
 status rows: 117
   shipped              52
-  shipped (partial)    14
-  partial              2
+  shipped (partial)    15
+  partial              1
   not applicable       5
   deferred             1
   refused              8
@@ -46,7 +46,7 @@ deferred open: 3, refusals: 5
 plans: 10
 ```
 
-Read it as: **117 status rows** in `docs/FEATURES.md` (52 `shipped`, 14 `shipped (partial)`, 2 bare
+Read it as: **117 status rows** in `docs/FEATURES.md` (52 `shipped`, 15 `shipped (partial)`, 1 bare
 `partial`, 5 `not applicable`, 1 `deferred`, 8 `refused`, 11 `scheduled`, 24 `unplanned`), of which the
 **35 open** ones are listed below; **21 roadmap ranks, 7 open** (`5, 9, 10, 10b, 10c, 12, 13`); **3 deferred
 rows still open** in `docs/DEFERRED.md` (ICC, forms filling, validation — mesh shadings is a paragraph there,
@@ -55,7 +55,7 @@ not a row) beside **5 refusals** with an ADR line; and **10 plans** in `docs/pla
 `cargo run -q -p xtask -- ledger` adds its own line:
 
 ```text
-ledger: 114 rows, 21 roadmap items, 28 citations, every item owned, every shipped row evidenced, every citation resolvable and every count matching
+ledger: 115 rows, 21 roadmap items, 28 citations, every item owned, every shipped row evidenced, every citation resolvable and every count matching
 ```
 
 The three rows that used to read as deferred although the code shipped them (tiling patterns, colour-key

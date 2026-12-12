@@ -5,14 +5,18 @@ with it.
 
 ## Adobe CMap resources
 
-`vendor/adobe-cmaps/` holds two of Adobe's CMap resources, and
-`src/data/japan1_90ms_rksj.bin` is generated from them by `cargo xtask cmaps`:
+`vendor/adobe-cmaps/` holds four of Adobe's CMap resources, and
+`src/data/japan1_90ms_rksj.bin` and `src/data/gb1_gbk_euc_h.bin` are generated
+from them by `cargo xtask cmaps`:
 
 - `90ms-RKSJ-H` — Shift-JIS byte codes to Adobe-Japan1 CIDs.
 - `UniJIS-UCS2-H` — UTF-16BE code units to the same CIDs, read backwards so a
   code finds its text.
+- `GBK-EUC-H` — GBK byte codes to Adobe-GB1 CIDs (one- and two-byte code space).
+- `UniGB-UCS2-H` — UTF-16BE code units to the same GB1 CIDs, read backwards so a
+  code finds its text.
 
-Both are used under Adobe's BSD-3-Clause licence, reproduced in full in
+All four are used under Adobe's BSD-3-Clause licence, reproduced in full in
 `vendor/adobe-cmaps/LICENSE.md` and summarised here:
 
 ```text

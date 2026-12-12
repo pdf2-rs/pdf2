@@ -16,6 +16,11 @@ categories = ["command-line-utilities"]
 name = "pdf2"
 path = "src/main.rs"
 
+[features]
+default = []
+# The Adobe-GB1 `GBK-EUC-H` predefined CMap, passed through to `pdf2`.
+gbk = ["pdf2/gbk"]
+
 [dependencies]
 pdf2 = { path = "../..", version = "1.9.0" }
 
