@@ -157,6 +157,12 @@
       "sha256": "8a37dd638b73c2124c2f8b92b77d8cdb95c6f1a9e509d374ff2925fa70a70eee",
       "bytes": 1059,
       "source_url": "https://raw.githubusercontent.com/mozilla/pdf.js/d60bc7426aa0968d5b95ff8ca3a76dbc6ce23a3a/test/pdfs/issue18768_type3_wide_glyph.pdf"
+    },
+    {
+      "name": "issue2128r.pdf",
+      "sha256": "4820d9475f71cdc7ee60f4f8a5c7ec7268bab9f249305a70b3cc65e5bb1b3a64",
+      "bytes": 1525,
+      "source_url": "https://raw.githubusercontent.com/mozilla/pdf.js/d60bc7426aa0968d5b95ff8ca3a76dbc6ce23a3a/test/pdfs/issue2128r.pdf"
     }
   ]
 }

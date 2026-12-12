@@ -32,6 +32,10 @@ default = ["std"]
 std = []
 # The `no_std` build: core + alloc, no file system, no standard library.
 alloc = []
+# The Adobe-GB1 `GBK-EUC-H` predefined CMap (Chinese text extraction).
+# Off by default: the table costs ~19 KiB gzip on the wasm bundle, and most
+# PDFs are Latin or Adobe-Japan1. Enable when the corpus needs Chinese text.
+gbk = []
 
 [lints]
 workspace = true

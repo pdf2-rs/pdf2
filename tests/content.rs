@@ -700,6 +700,24 @@ fn a_predefined_cmap_font_extracts_cjk() {
     );
 }
 
+#[cfg(feature = "gbk")]
+#[test]
+fn a_gbk_euc_h_font_extracts_chinese() {
+    // issue2128r.pdf sets `/Encoding /GBK-EUC-H` over an Adobe-GB1 CID font
+    // with no `/ToUnicode`: the text comes from the predefined CMap the crate
+    // ships (`cargo xtask cmaps` generates it from GBK-EUC-H + UniGB-UCS2-H).
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/corpus/tier-a/issue2128r.pdf");
+    let bytes = std::fs::read(path).expect("read the corpus file");
+    let document = open(&bytes);
+    let page = document.page(0).expect("page");
+    let text = document.extract_text(&page).expect("text");
+    // The file contains "浅谈校长的魅力" (roughly "On the charm of a principal")
+    assert!(text.contains('\u{6D45}'), "expected 浅 in: {text}");
+    assert!(text.contains('\u{8C08}'), "expected 谈 in: {text}");
+    assert!(text.contains('\u{6821}'), "expected 校 in: {text}");
+    assert!(text.contains('\u{957F}'), "expected 长 in: {text}");
+}
+
 #[test]
 fn search_finds_a_phrase_inside_a_line_and_ignores_case() {
     let bytes = std::fs::read(concat!(

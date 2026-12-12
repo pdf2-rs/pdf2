@@ -108,8 +108,9 @@ Every file was chosen to exercise a construct this repository cannot generate:
 | `Embedded_font.pdf` | 3 323 | embedded font program |
 | `TrueType_without_cmap.pdf` | 3 989 | font without a cmap |
 | `encrypted-attachment.pdf` | 2 719 | encryption with an attachment |
+| `issue2128r.pdf` | 1 525 | Chinese text, `/Encoding /GBK-EUC-H` (extracts with the `gbk` feature) |
 
-Total 830 053 bytes; the manifest records each SHA-256 and the pdf.js commit
+Total 831 578 bytes; the manifest records each SHA-256 and the pdf.js commit
 (`d60bc7426aa0968d5b95ff8ca3a76dbc6ce23a3a`).
 
 ## What the measurement changed
