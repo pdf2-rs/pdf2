@@ -65,7 +65,10 @@ fn fixture_files() -> Result<Vec<Vec<u8>>, String> {
 /// Stress files generated with this crate's own writer.
 fn generated_files() -> Result<Vec<(String, Vec<u8>)>, String> {
     let mut files = Vec::new();
-    for pages in [1_u32, 100, 1000] {
+    // 200 is the page count objective 2 and rank 10c name explicitly: a document
+    // long enough that per-page render timing is the interesting number, short
+    // enough that the oracle-style budget stays meaningful. 1 and 1000 bracket it.
+    for pages in [1_u32, 100, 200, 1000] {
         files.push((format!("pages-{pages}"), document_with_pages(pages, 1)?));
     }
     files.push(("stream-1mb".to_owned(), document_with_stream(1024 * 1024)?));

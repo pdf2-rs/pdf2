@@ -32,8 +32,8 @@ disagree — `cargo run -q -p xtask -- objective` prints exactly this:
 
 ```text
 status rows: 117
-  shipped              52
-  shipped (partial)    15
+  shipped              53
+  shipped (partial)    14
   partial              1
   not applicable       5
   deferred             1
@@ -41,14 +41,14 @@ status rows: 117
   scheduled            11
   unplanned            24
 open rows: 35 (11 scheduled, 24 unplanned)
-roadmap ranks: 21, open: 7
+roadmap ranks: 21, open: 6
 deferred open: 3, refusals: 5
 plans: 10
 ```
 
-Read it as: **117 status rows** in `docs/FEATURES.md` (52 `shipped`, 15 `shipped (partial)`, 1 bare
+Read it as: **117 status rows** in `docs/FEATURES.md` (53 `shipped`, 14 `shipped (partial)`, 1 bare
 `partial`, 5 `not applicable`, 1 `deferred`, 8 `refused`, 11 `scheduled`, 24 `unplanned`), of which the
-**35 open** ones are listed below; **21 roadmap ranks, 7 open** (`5, 9, 10, 10b, 10c, 12, 13`); **3 deferred
+**35 open** ones are listed below; **21 roadmap ranks, 6 open** (`5, 9, 10, 10b, 12, 13`); **3 deferred
 rows still open** in `docs/DEFERRED.md` (ICC, forms filling, validation — mesh shadings is a paragraph there,
 not a row) beside **5 refusals** with an ADR line; and **10 plans** in `docs/plans/`.
 
@@ -102,7 +102,7 @@ already was. The ten contradictions this inventory started with were corrected i
 | 254 | CLI render subcommand | unplanned | — |
 | 262 | Validation (PDF/A, PDF 2.0 conformance) | scheduled 13 | 13 |
 
-## Open ranks in `docs/ROADMAP-NEXT.md` (7)
+## Open ranks in `docs/ROADMAP-NEXT.md` (6)
 
 The roadmap's own columns are kept, so an objective's effort and its proof strategy can be read without
 opening the file. Ranks marked **✓** there are shipped and are not repeated here. **No line numbers**: the
@@ -115,7 +115,6 @@ rank is the key, because the six line numbers this table used to carry were alre
 | 9 | Image decoders behind features — DCT (RGB and CMYK) and CCITT 1-D/2-D shipped; JPEG 2000 and JBIG2 unblocked 2026-11-17 by the 1.100 floor and now a s | 3 | Those four pages have ink and pass the oracle check, with the budget decision recorded — raise the npm budget to ~499 KiB, or ship behind a non-defaul | 1 (to verify) |
 | 10 | Painting completeness — shadings, functions, /Separation, /DeviceN, /PatternType 2, cs/scn, Type 3 and CFF fonts shipped 2026-11-16; tiling patterns a | 7 | Oracle diff on those corpus pages; docs/RENDERING.md's "still unproven" list shrinks to /UserUnit and >8-bit images | 1 |
 | 10b | Colour management (ICC) — deferred: a fidelity decision, and since 2026-11-17 no longer a dependency one — moxcms 0.9.2 (MSRV 1.89, BSD-3-Clause OR Ap | 4 | Our distance to the median oracle on the colour page drops toward the inter-oracle spread, with the before/after measured | 1, 10 |
-| 10c | Renderer performance budget — a per-page time budget gates the oracle job and a glyph cache exists; no 200-page document is timed yet | 2 | The oracle job records render time per page and fails above a committed budget; a 200-page document stays within it | 1 |
 | 12 | Annotations and forms — reading and rendering appearance streams shipped (12b); filling and authoring scheduled 2026-11-17 ([plan](plans/forms.md)) (r | 5 | An annotated corpus page renders its appearance streams; a form field can be set and re-read | 11 for filling |
 | 13 | Conformance validation — scheduled 2026-11-17, PDF/A included: check --strict for the structural facts, then the profile clauses per part, with veraPD | 4 | A damaged fixture per structural check, and a veraPDF corpus subset where both validators agree case by case | 11 (the writer edits what it validates) |
 
@@ -292,7 +291,7 @@ next objective.**
 | # | objective (one sentence) | demand, measured here | exit criterion | effort | depends on | plan |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | **Extraction quality: ligatures, `TJ` kerning and `/Artifact`** — make `text()` return what a reader would copy, including the parts a writer marked as decoration | the Tier B histogram's largest class: **6 of 16** failures in 200 pdf.js files are composite fonts without `/ToUnicode`; `/Artifact` is still extracted as text (`docs/FEATURES.md#Marked content`) | `cargo test -p pdf2 --test content` | 2 | — | none yet |
-| 2 | **Render speed at page count** — a 200-page document timed page by page, with the budget tightened to what the measurement allows | **4.3 ms** per page on `book.pdf` against a **900 ms** budget (`corpus/render-budget.tsv`); nothing times a document by page count | `cargo run -q -p xtask -- bench` | 1 | — | none yet |
+| 2 | **Render speed at page count** — a 200-page document timed page by page, with the budget tightened to what the measurement allows | met 2026-12-12: `pdf2-bench` renders a generated `pages-200` document page by page (`pages-200.render_pages_s` ≈ 2 400 pages/s, gated in `docs/performance-baseline.json`); **4.3 ms** per page on `book.pdf` against a **900 ms** budget (`corpus/render-budget.tsv`) | `cargo run -q -p xtask -- bench` | 1 | — | none yet |
 | 3 | **Chinese and Korean CMaps** — Generalise `cmaps()` past the Japan1 pair and ship `UniGB-UCS2-H`, `UniCNS-UCS2-H`, `UniKS-UCS2-H` under the existing BSD-3-Clause notice | one CMap family ships today; the two Chinese sources are **274 383 B** and **326 349 B** (5.5 % of a coverage table survives packing — 168 597 → 9 294 B) | `cargo run -q -p xtask -- corpus` | 2 | — | none yet |
 | 4 | **The reader's document model: outlines, destinations, link actions, embedded files** — a page list is not a document | `/Outlines` **2**, `/URI` **2**, `/EmbeddedFiles` **1** of the 64 scanned files; nothing is modelled (`docs/FEATURES.md#Embedded files and file specifications`,
 -      `docs/FEATURES.md#Document-level navigation`, `docs/FEATURES.md#Actions — `) | `cargo test -p pdf2 --test document` | 2 | — | none yet |
@@ -363,15 +362,17 @@ class ("composite (Type0) fonts without a `/ToUnicode` map") is the last one sta
 
 ## Figures this document does not have yet
 
-Two numbers the ranking wants cannot be taken from here without work this objective does not own:
+One number the ranking wants cannot be taken from here without work this objective does not own (the
+page-count render time landed 2026-12-12, see below):
 
 - **the packaged cost of the Chinese CMaps** — the two source files are 274 383 B (`UniGB-UCS2-H`) and
   326 349 B (`UniCNS-UCS2-H`), and the two `.bin`s already in `src/data/` were 19 967 B and 9 294 B from
   6 070 B and 168 597 B of CMap text; the packaged figure needs `cargo run -q -p xtask -- cmaps`
   generalised past its hardcoded Japan1 pair (`crates/xtask/src/main.rs#fn cmaps`), which is the CMap
   objective's first task;
-- **a page-count render time** — `book.pdf` page 1 renders in 4.3 ms against a 900 ms
-  `corpus/render-budget.tsv` entry, and nothing times a document by page count; writing that harness is the
-  scale objective's first round.
+- **a page-count render time** — landed 2026-12-12: `pdf2-bench` renders a generated `pages-200`
+  document page by page and gates `pages-200.render_pages_s` (≈ 2 400 pages/s) in
+  `docs/performance-baseline.json`; `book.pdf` page 1 still renders in 4.3 ms against a 900 ms
+  `corpus/render-budget.tsv` entry.
 
-Until then the two objectives are ranked on the absence, which is itself measured.
+Until then the CMap objective is ranked on the absence, which is itself measured.
