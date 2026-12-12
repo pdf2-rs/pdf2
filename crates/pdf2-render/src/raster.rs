@@ -5,11 +5,15 @@ use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
 use crate::geom::Point;
 
 /// One polygon edge, with the winding direction it contributes.
+///
+/// `dx_dy` is the horizontal step per device row, so a scanline advances an
+/// active edge's x by one multiplication instead of recomputing the line
+/// equation (and its division) for every sub-row of every glyph.
 struct Edge {
     x0: f64,
     y0: f64,
-    x1: f64,
     y1: f64,
+    dx_dy: f64,
     winding: i32,
 }
 
@@ -26,8 +30,8 @@ fn edges_of(polygons: &[Vec<Point>]) -> Vec<Edge> {
             edges.push(Edge {
                 x0: start.x,
                 y0: start.y,
-                x1: end.x,
                 y1: end.y,
+                dx_dy: (end.x - start.x) / (end.y - start.y),
                 winding,
             });
         }
@@ -41,25 +45,39 @@ fn edges_of(polygons: &[Vec<Point>]) -> Vec<Edge> {
 /// the exact crossing positions rather than rounding them; [`pixel_range`] does
 /// the rounding for the clip mask, which is a boolean by nature.
 fn spans_of(edges: &[Edge], row: f64, even_odd: bool) -> Vec<(f64, f64)> {
-    let mut crossings: Vec<(f64, i32)> = Vec::new();
+    let mut crossings = Vec::new();
+    let mut spans = Vec::new();
+    spans_into(edges, row, even_odd, &mut crossings, &mut spans);
+    spans
+}
+
+/// [`spans_of`] with the caller's scratch buffers, so a page of glyphs does not
+/// allocate two vectors per sub-scanline.
+fn spans_into(
+    edges: &[Edge],
+    row: f64,
+    even_odd: bool,
+    crossings: &mut Vec<(f64, i32)>,
+    result: &mut Vec<(f64, f64)>,
+) {
+    crossings.clear();
+    result.clear();
     for edge in edges {
         let low = edge.y0.min(edge.y1);
         let high = edge.y0.max(edge.y1);
         if row < low || row >= high {
             continue;
         }
-        let t = (row - edge.y0) / (edge.y1 - edge.y0);
-        crossings.push((edge.x0 + t * (edge.x1 - edge.x0), edge.winding));
+        crossings.push((edge.x0 + (row - edge.y0) * edge.dx_dy, edge.winding));
     }
     if crossings.is_empty() {
-        return Vec::new();
+        return;
     }
     crossings.sort_by(|left, right| left.0.total_cmp(&right.0));
 
-    let mut result = Vec::new();
     let mut winding = 0;
     let mut start_x: Option<f64> = None;
-    for (x, direction) in crossings {
+    for &(x, direction) in crossings.iter() {
         let was_inside = if even_odd {
             winding & 1 != 0
         } else {
@@ -90,7 +108,6 @@ fn spans_of(edges: &[Edge], row: f64, even_odd: bool) -> Vec<(f64, f64)> {
     if let Some(start) = start_x {
         result.push((start, start));
     }
-    result
 }
 
 /// Device x range a fractional span touches, as `[first, past)`.
@@ -151,18 +168,26 @@ pub fn fill_polygons(
     let first_row = ((low - 0.5).ceil().max(0.0) as u32).min(canvas.height());
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let past_last = ((high - 0.5).ceil().max(0.0) as u32).min(canvas.height());
+    let mut crossings: Vec<(f64, i32)> = Vec::new();
+    let mut sub_spans: [Vec<(f64, f64)>; AA_SUBROWS] = Default::default();
+    let mut coverage: Vec<f64> = Vec::new();
     for y in first_row..past_last {
         // Four sub-scanlines per device row, each contributing an exact
         // horizontal fraction, summed and blended **once** per pixel: blending
         // four times at a quarter alpha is not the same thing — it lands on
         // `1-(1-a/4)^4`, about 68 % instead of 100 %.
-        let mut sub_spans: [Vec<(f64, f64)>; AA_SUBROWS] = Default::default();
         let mut low_x = i64::MAX;
         let mut high_x = i64::MIN;
         for (sub, spans) in sub_spans.iter_mut().enumerate() {
             #[allow(clippy::cast_precision_loss)]
             let offset = (sub as f64 + 0.5) / AA_SUBROWS as f64;
-            *spans = spans_of(&edges, f64::from(y) + offset, even_odd);
+            spans_into(
+                &edges,
+                f64::from(y) + offset,
+                even_odd,
+                &mut crossings,
+                spans,
+            );
             for (start, end) in spans.iter() {
                 let (first, past) = span_pixels(*start, *end);
                 low_x = low_x.min(first);
@@ -172,7 +197,9 @@ pub fn fill_polygons(
         if low_x >= high_x {
             continue;
         }
-        let mut coverage = vec![0.0_f64; usize::try_from(high_x - low_x).unwrap_or(0)];
+        let width = usize::try_from(high_x - low_x).unwrap_or(0);
+        coverage.clear();
+        coverage.resize(width, 0.0);
         for spans in &sub_spans {
             for (start, end) in spans {
                 let (first, past) = span_pixels(*start, *end);

@@ -45,15 +45,16 @@ pub(crate) enum Space {
 
 #[derive(Debug, Clone)]
 enum Kind {
-    /// Type 1: `f(x, y)` over `/Domain`, clipped to `/BBox`.
+    /// Type 1: `f(x, y)` over `/Domain`, which `/Matrix` maps into the page.
     Function {
         domain: [f64; 4],
-        bbox: [f64; 4],
         function: Function,
     },
     /// Type 2: `f(t)` along a line, `t` the projection of the point onto it.
     Axial {
         coords: [f64; 4],
+        /// `[t0 t1]`: the axis runs from `t0` to `t1`, not necessarily 0 to 1.
+        domain: [f64; 2],
         function: Function,
         extend: [bool; 2],
     },
@@ -107,12 +108,12 @@ impl Shading {
         let kind = match dict.get(b"ShadingType").and_then(Object::as_integer) {
             Some(1) => Kind::Function {
                 domain: numbers(dict, b"Domain", 4).unwrap_or([0.0, 1.0, 0.0, 1.0]),
-                bbox: numbers(dict, b"BBox", 4).unwrap_or([0.0, 0.0, 1.0, 1.0]),
                 function,
             },
             Some(2) => Kind::Axial {
                 coords: numbers(dict, b"Coords", 4)
                     .ok_or(Error::malformed("an axial shading without /Coords"))?,
+                domain: numbers(dict, b"Domain", 2).unwrap_or([0.0, 1.0]),
                 function,
                 extend: flags(dict, b"Extend"),
             },
@@ -140,38 +141,38 @@ impl Shading {
     /// point is inside its region.
     pub(crate) fn colour_at(&self, x: f64, y: f64) -> Option<Color> {
         let t = match &self.kind {
-            Kind::Function {
-                domain,
-                bbox,
-                function,
-            } => {
-                let sx = if bbox[2] > bbox[0] {
-                    (x - bbox[0]) / (bbox[2] - bbox[0])
-                } else {
-                    0.0
-                };
-                let sy = if bbox[3] > bbox[1] {
-                    (y - bbox[1]) / (bbox[3] - bbox[1])
-                } else {
-                    0.0
-                };
-                let px = domain[0] + sx * (domain[1] - domain[0]);
-                let py = domain[2] + sy * (domain[3] - domain[2]);
-                let values = function.eval(&[px, py]);
+            Kind::Function { domain, function } => {
+                // `/Matrix` maps the domain rectangle into the target space, so
+                // the inverse has already put this point *in domain space*
+                // (8.7.4.5.2). Nothing is renormalised through /BBox: that box
+                // is a clip, not part of the coordinate map.
+                if x < domain[0] || x > domain[1] || y < domain[2] || y > domain[3] {
+                    return None;
+                }
+                let values = function.eval(&[x, y]);
                 return Some(self.color(&values));
             }
-            Kind::Axial { coords, extend, .. } => {
+            Kind::Axial {
+                coords,
+                domain,
+                extend,
+                ..
+            } => {
                 let (x0, y0, x1, y1) = (coords[0], coords[1], coords[2], coords[3]);
                 let (dx, dy) = (x1 - x0, y1 - y0);
                 let length = dx * dx + dy * dy;
                 if length <= 0.0 {
                     return None;
                 }
-                let t = ((x - x0) * dx + (y - y0) * dy) / length;
-                if (t < 0.0 && !extend[0]) || (t > 1.0 && !extend[1]) {
+                // The axis position is x' in 0..=1; the function's argument is
+                // that mapped into the shading's /Domain (8.7.4.5.3), which
+                // defaults to [0 1]. Extending clamps to the domain endpoints.
+                let position = ((x - x0) * dx + (y - y0) * dy) / length;
+                if (position < 0.0 && !extend[0]) || (position > 1.0 && !extend[1]) {
                     return None;
                 }
-                t.clamp(0.0, 1.0)
+                let position = position.clamp(0.0, 1.0);
+                domain[0] + position * (domain[1] - domain[0])
             }
             Kind::Radial { coords, extend, .. } => {
                 // The parameter is the `t` where the point lies on the circle
@@ -237,6 +238,9 @@ pub(crate) fn paint(
 ) {
     // Every device pixel is a candidate: a shading may extend past any box the
     // operator names, and the clip decides where it lands.
+    let Some(inverse) = shading.matrix().invert() else {
+        return;
+    };
     for y in 0..canvas.height() {
         for x in 0..canvas.width() {
             let coverage = mask.alpha(x, y);
@@ -246,9 +250,6 @@ pub(crate) fn paint(
             #[allow(clippy::cast_precision_loss)]
             let point = (f64::from(x) + 0.5, f64::from(y) + 0.5);
             // Device space back into shading space for the sample.
-            let Some(inverse) = shading.matrix().invert() else {
-                continue;
-            };
             let local = inverse.apply(crate::geom::Point::new(point.0, point.1));
             let Some(colour) = shading.colour_at(local.x, local.y) else {
                 continue;
