@@ -8,6 +8,7 @@ use std::time::Instant;
 use std::process::Command;
 
 use pdf2::Document;
+use pdf2_render::{RenderOptions, render_page};
 
 /// The committed encryption fixtures are opened, not skipped: two of them are
 /// encrypted with this password (`tests/fixtures/encrypted-r4-*.pdf`), and the
@@ -38,6 +39,7 @@ pub fn collect(groups: &[Group], runs: usize) -> Result<Metrics, String> {
             ("read_mb_s", measured.read_mb_s),
             ("pages_s", measured.pages_s),
             ("text_pages_s", measured.text_pages_s),
+            ("render_pages_s", measured.render_pages_s),
             ("allocations", measured.allocations as f64),
             ("alloc_bytes", measured.alloc_bytes as f64),
         ] {
@@ -64,9 +66,17 @@ struct GroupMeasurement {
     read_mb_s: f64,
     pages_s: f64,
     text_pages_s: f64,
+    /// Pages rasterised per second at [`RENDER_SCALE`], the render-side
+    /// companion of `pages_s`: the same walk, but through the painter.
+    render_pages_s: f64,
     allocations: u64,
     alloc_bytes: u64,
 }
+
+/// The scale every render pass uses: 1.0, one device pixel per PDF point.
+/// Fixed so the metric measures the painter, not a resolution choice, and so
+/// the number is comparable across runs and machines.
+const RENDER_SCALE: f64 = 1.0;
 
 /// The note about unsupported pages is printed once per run, not once per group.
 static NOTE_PRINTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -149,12 +159,28 @@ fn measure_group(group: &Group, runs: usize) -> Result<GroupMeasurement, String>
         }
         Ok(())
     })?;
+    let render = median_timing(runs, || {
+        for file in &group.files {
+            let document = Document::open_with_password(file.clone(), FIXTURE_PASSWORD)
+                .map_err(|error| error.to_string())?;
+            let pages = document.pages().map_err(|error| error.to_string())?;
+            for page in &pages {
+                let options = RenderOptions {
+                    scale: RENDER_SCALE,
+                    ..Default::default()
+                };
+                render_page(&document, page, &options).map_err(|error| error.to_string())?;
+            }
+        }
+        Ok(())
+    })?;
     let pages = pages.max(1) as f64;
     let megabytes = bytes as f64 / 1_000_000.0;
     Ok(GroupMeasurement {
         read_mb_s: rate(megabytes, read),
         pages_s: rate(pages, walk),
         text_pages_s: rate(pages, extraction),
+        render_pages_s: rate(pages, render),
         allocations,
         alloc_bytes,
     })
