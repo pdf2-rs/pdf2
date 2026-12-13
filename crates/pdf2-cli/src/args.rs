@@ -61,6 +61,9 @@ pub struct Run {
     /// `check` only: run the structural checks of `docs/plans/validation.md`
     /// beside the functional one. Opt-in, so `check` without it is unchanged.
     pub strict: bool,
+    /// `check` only: the conformance profile to validate against, when named
+    /// (`pdfa-2b`). Opt-in, so `check` without it is unchanged.
+    pub profile: Option<String>,
 }
 
 /// Which pages `text` should print.
@@ -167,6 +170,10 @@ fn options(
                 run.strict = true;
                 index += 1;
             }
+            "--profile" if allow_strict => {
+                run.profile = Some(value(args, index)?.to_ascii_lowercase());
+                index += 2;
+            }
             "--page" | "-n" if allow_selection => {
                 let text = value(args, index)?;
                 let number: usize = text.parse().map_err(|_| {
@@ -227,6 +234,7 @@ mod tests {
             password: Vec::new(),
             json: false,
             strict: false,
+            profile: None,
         }
     }
 
@@ -251,6 +259,7 @@ mod tests {
                 password: b"pw".to_vec(),
                 json: true,
                 strict: false,
+                profile: None,
             };
             let actual = match command {
                 Command::Info(run) | Command::Pages(run) => run,

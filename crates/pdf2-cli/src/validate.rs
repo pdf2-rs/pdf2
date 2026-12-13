@@ -613,3 +613,116 @@ fn encryption_dictionary(document: &Document) -> Vec<Finding> {
     }
     findings
 }
+
+// ---------------------------------------------------------------------------
+// PDF/A-2b profile conformance (ISO 19005-2), the clauses a reader can check
+// from the object model alone. This is the first increment of the `pdfa` module
+// docs/plans/validation.md scopes; the font-embedding, colour-space and
+// full-metadata clauses, and the veraPDF corpus agreement, are later rounds.
+// ---------------------------------------------------------------------------
+
+/// Check a document against the structural clauses of PDF/A-2b (ISO 19005-2)
+/// that the object model alone decides: the file version, the output intent, and
+/// the XMP identification metadata. Each failure is a named finding carrying the
+/// clause it tested, the same shape `--strict` uses.
+///
+/// This is not the whole of PDF/A-2b — font embedding (§6.2.2), colour spaces
+/// (§6.2.3) and the full metadata schema need the XMP model and the corpus
+/// agreement that follow — but it is the part a reader can verify today, and a
+/// file that fails one of these is not PDF/A-2b regardless of the rest.
+pub fn pdfa2b(document: &Document) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    findings.extend(pdfa2b_version(document));
+    findings.extend(pdfa2b_output_intent(document));
+    findings.extend(pdfa2b_identification(document));
+    findings
+}
+
+/// §6.1.2: the file header version. PDF/A-2 is built on PDF 1.7, so the header
+/// shall be 1.7 or a later 1.x/2.x the profile accepts; a file below 1.4 is not
+/// PDF/A at all, and a 2.0 header is not PDF/A-2 (which is 1.7).
+fn pdfa2b_version(document: &Document) -> Vec<Finding> {
+    let version = document.version();
+    // PDF/A-2 is PDF 1.7 exactly: the header shall read 1.7.
+    if version != "1.7" {
+        return vec![Finding::new(
+            "pdfa-version",
+            "6.1.2",
+            format!("PDF/A-2 is built on PDF 1.7, but the file header reads {version}"),
+        )];
+    }
+    Vec::new()
+}
+
+/// §6.1.3 and §6.2.2: the document catalog shall carry an `/OutputIntent` naming
+/// a colour output condition, and each intent shall reference a `/DestOutputProfile`.
+/// A PDF/A file without one cannot be interpreted consistently, so its absence is
+/// a finding.
+fn pdfa2b_output_intent(document: &Document) -> Vec<Finding> {
+    let Ok(catalog) = document.catalog() else {
+        return vec![Finding::new(
+            "pdfa-output-intent",
+            "6.1.3",
+            "the document catalog cannot be read, so its /OutputIntent cannot be checked",
+        )];
+    };
+    let Some(catalog) = catalog.as_dict() else {
+        return Vec::new();
+    };
+    let Some(Object::Array(intents)) = catalog.get(b"OutputIntent") else {
+        return vec![Finding::new(
+            "pdfa-output-intent",
+            "6.1.3",
+            "the catalog has no /OutputIntent array; PDF/A requires one",
+        )];
+    };
+    let mut findings = Vec::new();
+    for (index, intent) in intents.iter().enumerate() {
+        // An entry is usually an indirect reference to the intent dictionary;
+        // resolve it before reading its `/DestOutputProfile`.
+        let resolved = match intent {
+            Object::Reference(id) => document.get_object(*id).ok(),
+            other => Some(other.clone()),
+        };
+        let Some(intent) = resolved.and_then(|object| object.as_dict().cloned()) else {
+            findings.push(Finding::new(
+                "pdfa-output-intent",
+                "6.2.2",
+                format!("output intent {index} is not a dictionary"),
+            ));
+            continue;
+        };
+        if intent.get(b"DestOutputProfile").is_none() {
+            findings.push(Finding::new(
+                "pdfa-output-intent",
+                "6.2.2",
+                format!("output intent {index} has no /DestOutputProfile"),
+            ));
+        }
+    }
+    findings
+}
+
+/// §6.2: the file shall carry XMP metadata identifying it as PDF/A, with
+/// `pdfaid:part` 2 and `pdfaid:conformance` b. The catalog's `/Metadata` stream
+/// holds the XMP packet; a PDF/A file without it does not identify itself.
+fn pdfa2b_identification(document: &Document) -> Vec<Finding> {
+    let Ok(catalog) = document.catalog() else {
+        return Vec::new();
+    };
+    let Some(catalog) = catalog.as_dict() else {
+        return Vec::new();
+    };
+    let Some(Object::Reference(id)) = catalog.get(b"Metadata") else {
+        return vec![Finding::new(
+            "pdfa-metadata",
+            "6.2",
+            "the catalog has no /Metadata stream carrying the XMP identification packet",
+        )];
+    };
+    // The packet is present; checking its `pdfaid:part`/`conformance` values
+    // needs the XMP model the validation plan scopes as a later round, so the
+    // presence of the stream is what this clause verifies today.
+    let _ = id;
+    Vec::new()
+}
