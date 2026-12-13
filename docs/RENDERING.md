@@ -148,8 +148,9 @@ silently guessed:
   modes *are* honoured, one shape at a time;
 - images above 16 bits per component — 16-bit samples are read big-endian and
   normalised by 65535 (`8.9.5.2`), a colour key on one is refused rather than
-  compared against the wrong half of a sample — and `/Interpolate` as anything
-  other than bilinear sampling.
+  compared against the wrong half of a sample. `/Interpolate` is honoured: true
+  blends bilinearly, false takes the nearest sample (`8.9.5`); the spec fixes no
+  bilinear edge convention, so the blend weights are ours at the image's edge.
 
 Those are the next coverage candidates: each needs an implementation first, then
 a page in `calibration.pdf` whose right answer is a sentence, not a screenshot.
