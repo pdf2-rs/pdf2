@@ -91,7 +91,7 @@ real bugs:
 | A real book page | `book.pdf` — six paragraphs of public-domain prose set in an embedded Crimson Text subset, typeset by the fixture generator from the font's own advances, with `text()` extraction asserted on the result |
 | `/Type0` + `/Identity-H` + `CIDFontType2` with `/FontFile2` | two-byte codes, `/CIDToGIDMap` (identity or stream) to glyph ids, `/W`/`/DW` advances — proven by pages 10 and 11, where the same codes draw different glyphs once the map is swapped |
 | `/ExtGState` (`8.4.5`): `/ca`, `/CA`, `/BM` (all sixteen), `/LW`, `/LC`, `/LJ`, `/ML`, `/D`, `/SMask` `/Luminosity` | **honoured**, and carried by `q`/`Q`. A luminosity soft mask is rendered from its `/G` onto black and multiplied into the coverage mask; `/SMask /None` is not a mask; an `/S /Alpha` mask is reported as `gs`. The sixteen blend modes follow the CSS formulae the standard refers to, `(1-a)·Cb + a·B(Cb, Cs)` over an opaque backdrop |
-| `sh`: shadings types 1 (function), 2 (axial) and 3 (radial) | **drawn** per pixel inside the current clip, with the fill alpha and blend mode; colour spaces `DeviceGray`, `DeviceRGB`, `DeviceCMYK`. Mesh shadings (types 4–7) are reported by name — no corpus page uses one |
+| `sh`: shadings types 1–7 | **drawn**. Types 1 (function), 2 (axial) and 3 (radial) sample per pixel inside the current clip with the fill alpha and blend mode; colour spaces `DeviceGray`, `DeviceRGB`, `DeviceCMYK`. Mesh shadings (types 4–7: triangle mesh, lattice, Coons and tensor patches) are decoded by `crates/pdf2-render/src/mesh.rs` and painted by triangles, Gouraud-blended and bounded by `MAX_TRIANGLES`; a malformed mesh keeps the `sh` report (`tests/mesh_shading.rs`) |
 | `cs`/`CS`, `sc`/`SC`, `scn`/`SCN` (`8.6.8`) | **honoured** for tint spaces (`/Separation`, `/DeviceN`), for a `/Pattern` space whose `scn` names a **`/PatternType 2`** shading pattern, and for one naming a **`/PatternType 1`** cell, which tiles the path |
 | `/PatternType 1` tiling patterns (`8.7.3`, Table 73) | **drawn**: the cell's `/BBox` clips each copy, `/XStep`/`/YStep` are the lattice (a zero step is reported, not divided), `/PaintType 1` paints the cell's own content and `/PaintType 2` is a stencil poured with the colour `scn` gave (`[/Pattern /DeviceRGB]` names the space), and `MAX_TILE_CELLS` bounds a lattice the clause leaves unbounded. The cell runs with the **parent stream's initial state** and its own `/Resources` |
 | `/Separation` and `/DeviceN` colour spaces (`8.6.6.4`, `8.6.6.5`) | **read** wherever a shading or an image names one: the tint runs through the space's own `/Function` into the alternate space. `/Pattern` colour spaces are still reported |
@@ -133,7 +133,6 @@ honest fix, and is what the fallback exists to avoid for simple documents.
 These are the gaps that remain, and content using them is reported rather than
 silently guessed:
 
-- **mesh shadings** (`8.7.4.5.5`–`.8`) — a `/ShadingType` 4–7 is reported as `sh`;
 - **transparency groups** as a model: isolated and knockout groups, `/I` and `/K`,
   and a group's own `/CS` are not built — the `gs` dictionary's soft masks, alpha
   constants, line parameters and sixteen blend modes *are* honoured, one shape at a
