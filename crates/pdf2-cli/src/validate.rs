@@ -988,9 +988,19 @@ fn pdfa2b_identification(document: &Document) -> Vec<Finding> {
     findings
 }
 
-/// Whether the XMP packet carries `<name>value</name>` (the value compared
-/// case-insensitively, so a conformance letter may be `b` or `B`).
+/// Whether the XMP packet declares `name` to be `value`, in either of the two
+/// forms XMP allows: an element `<name>value</name>`, or an attribute
+/// `name="value"` (or `name='value'`) on some element. Both carry the same
+/// identification; the veraPDF corpus and most writers use the attribute form
+/// (`pdfaid:part="2"`), so matching only the element form missed every real
+/// file. The value is compared case-insensitively, so a conformance letter may
+/// be `b` or `B`.
 fn xmp_marker(packet: &[u8], name: &[u8], value: &[u8]) -> bool {
+    xmp_element(packet, name, value) || xmp_attribute(packet, name, value)
+}
+
+/// The element form: `<name>value</name>`, the body compared case-insensitively.
+fn xmp_element(packet: &[u8], name: &[u8], value: &[u8]) -> bool {
     // The open tag is `<name>`; the body runs to the matching `</name>`.
     let mut open: Vec<u8> = Vec::with_capacity(name.len() + 2);
     open.push(b'<');
@@ -1005,6 +1015,59 @@ fn xmp_marker(packet: &[u8], name: &[u8], value: &[u8]) -> bool {
         return false;
     };
     body[..end].eq_ignore_ascii_case(value)
+}
+
+/// The attribute form: `name="value"` or `name='value'`, the value compared
+/// case-insensitively. The name must be a whole attribute, not a suffix of a
+/// longer one, so `pdfaid:part` does not match `xmpaid:part`.
+fn xmp_attribute(packet: &[u8], name: &[u8], value: &[u8]) -> bool {
+    let mut cursor = 0;
+    while let Some(found) = find_subsequence(&packet[cursor..], name) {
+        let start = cursor + found;
+        cursor = start + name.len();
+        // The name must begin at a token boundary: the byte before it is not
+        // part of an identifier (`:`, `-`, `.`, or an alphanumeric).
+        let preceded_by_boundary = match start.checked_sub(1) {
+            Some(previous) => {
+                let byte = packet[previous];
+                !byte.is_ascii_alphanumeric() && byte != b':' && byte != b'-' && byte != b'.'
+            }
+            None => true,
+        };
+        if !preceded_by_boundary {
+            continue;
+        }
+        // After the name comes optional whitespace, then `=`, then optional
+        // whitespace, then a quoted value.
+        let mut index = cursor;
+        while index < packet.len() && packet[index] == b' ' {
+            index += 1;
+        }
+        if index >= packet.len() || packet[index] != b'=' {
+            continue;
+        }
+        index += 1;
+        while index < packet.len() && packet[index] == b' ' {
+            index += 1;
+        }
+        if index >= packet.len() || (packet[index] != b'"' && packet[index] != b'\'') {
+            continue;
+        }
+        let quote = packet[index];
+        index += 1;
+        let value_start = index;
+        while index < packet.len() && packet[index] != quote {
+            index += 1;
+        }
+        if index >= packet.len() {
+            continue;
+        }
+        if packet[value_start..index].eq_ignore_ascii_case(value) {
+            return true;
+        }
+        cursor = index + 1;
+    }
+    false
 }
 
 /// The first occurrence of `needle` in `haystack`, as a byte offset.
