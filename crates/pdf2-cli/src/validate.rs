@@ -772,26 +772,27 @@ fn pdfa2b_version(document: &Document) -> Vec<Finding> {
     Vec::new()
 }
 
-/// §6.1.3 and §6.2.2: the document catalog shall carry an `/OutputIntent` naming
-/// a colour output condition, and each intent shall reference a `/DestOutputProfile`.
-/// A PDF/A file without one cannot be interpreted consistently, so its absence is
-/// a finding.
+/// §6.1.3 and §6.2.2: the document catalog shall carry an `/OutputIntents` array
+/// naming a colour output condition, and each intent shall reference a
+/// `/DestOutputProfile`. A PDF/A file without one cannot be interpreted
+/// consistently, so its absence is a finding. The catalog key is the plural
+/// `/OutputIntents` (ISO 19005-2 Table 3), not the singular.
 fn pdfa2b_output_intent(document: &Document) -> Vec<Finding> {
     let Ok(catalog) = document.catalog() else {
         return vec![Finding::new(
             "pdfa-output-intent",
             "6.1.3",
-            "the document catalog cannot be read, so its /OutputIntent cannot be checked",
+            "the document catalog cannot be read, so its /OutputIntents cannot be checked",
         )];
     };
     let Some(catalog) = catalog.as_dict() else {
         return Vec::new();
     };
-    let Some(Object::Array(intents)) = catalog.get(b"OutputIntent") else {
+    let Some(Object::Array(intents)) = catalog.get(b"OutputIntents") else {
         return vec![Finding::new(
             "pdfa-output-intent",
             "6.1.3",
-            "the catalog has no /OutputIntent array; PDF/A requires one",
+            "the catalog has no /OutputIntents array; PDF/A requires one",
         )];
     };
     let mut findings = Vec::new();

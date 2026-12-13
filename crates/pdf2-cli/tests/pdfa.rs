@@ -63,7 +63,7 @@ fn case(path: &Path) -> String {
     path.to_str().expect("utf-8 path").to_owned()
 }
 
-/// A one-page PDF/A-2b document: header 1.7, a catalog with an `/OutputIntent`
+/// A one-page PDF/A-2b document: header 1.7, a catalog with an `/OutputIntents`
 /// (referencing a `/DestOutputProfile`) and a `/Metadata` stream, then the page
 /// tree. `header` lets a case degrade the version; the rest is conforming.
 fn pdfa2b(header: &[u8], output_intent: bool, metadata: bool) -> Vec<u8> {
@@ -85,7 +85,7 @@ fn pdfa2b(header: &[u8], output_intent: bool, metadata: bool) -> Vec<u8> {
     // 7 metadata stream.
     let mut catalog = b"<< /Type /Catalog /Pages 2 0 R".to_vec();
     if output_intent {
-        catalog.extend_from_slice(b" /OutputIntent [5 0 R]");
+        catalog.extend_from_slice(b" /OutputIntents [5 0 R]");
     }
     if metadata {
         catalog.extend_from_slice(b" /Metadata 7 0 R");
@@ -186,7 +186,7 @@ fn a_missing_output_intent_trips_its_clause() {
     let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
     assert!(
         stdout(&output).contains("pdfa-output-intent") && stdout(&output).contains("6.1.3"),
-        "a missing /OutputIntent trips its clause: {}",
+        "a missing /OutputIntents trips its clause: {}",
         stdout(&output)
     );
 }
@@ -252,7 +252,7 @@ fn font_pdf(embedded: bool) -> Vec<u8> {
         &mut out,
         &mut offsets,
         1,
-        b"<< /Type /Catalog /Pages 2 0 R /OutputIntent [7 0 R] /Metadata 9 0 R >>",
+        b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [7 0 R] /Metadata 9 0 R >>",
     );
     object(
         &mut out,
@@ -394,7 +394,7 @@ fn ps_xobject_pdf(subtype: &[u8]) -> Vec<u8> {
         &mut out,
         &mut offsets,
         1,
-        b"<< /Type /Catalog /Pages 2 0 R /OutputIntent [5 0 R] /Metadata 7 0 R >>",
+        b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [5 0 R] /Metadata 7 0 R >>",
     );
     object(
         &mut out,
