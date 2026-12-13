@@ -25,6 +25,7 @@ pub mod navigate;
 pub mod object;
 pub mod page;
 pub mod parser;
+pub mod structure;
 pub mod writer;
 
 pub use content::{PageHits, PageMatches, SearchHit, SearchMatch, TextSpan};
@@ -40,4 +41,5 @@ pub use navigate::{Destination, DestinationKind, EmbeddedFile, Link, LinkAction,
 pub use object::{Dictionary, Object, ObjectId, PdfString, Stream, StringFormat};
 pub use page::{Page, Rect};
 pub use parser::{IndirectObject, Parser, parse_indirect_object, parse_object};
+pub use structure::{StructChild, StructNode};
 pub use writer::DocumentBuilder;

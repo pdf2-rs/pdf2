@@ -50,9 +50,14 @@ const FILES = {
 // the browser module measured 201 690 gzip locally and the runner 202 747. Both
 // budgets step again with headroom for the runner's larger measurements; the
 // cause is in docs/PERFORMANCE.md.
+// Raised on 2026-12-13 for objective 9 (tagged PDF): `src/structure.rs` walks
+// the /StructTreeRoot into the default build, so the browser module measured
+// 201 696 gzip locally and the runner 202 757. Both budgets step again with
+// headroom for the runner's larger measurements; the cause is in
+// docs/PERFORMANCE.md.
 const BUDGET_GZIP = {
-  browser: 198 * 1024,
-  wasi: 221 * 1024,
+  browser: 199 * 1024,
+  wasi: 222 * 1024,
 };
 
 const here = dirname(fileURLToPath(import.meta.url));

@@ -9,6 +9,7 @@ use pdf2::{Document, Error, Object, ObjectId, Rect};
 const PAGE_TREE: &[u8] = include_bytes!("fixtures/page-tree.pdf");
 const TWIN: &[u8] = include_bytes!("fixtures/classic-twin.pdf");
 const XREF_STREAM: &[u8] = include_bytes!("fixtures/xref-stream.pdf");
+const TAGGED: &[u8] = include_bytes!("fixtures/tagged.pdf");
 
 /// Assemble a classic-xref PDF around `(object number, body)` pairs.
 fn pdf(objects: &[(u32, &str)]) -> Vec<u8> {
@@ -304,6 +305,49 @@ fn a_catalog_without_pages_is_an_error() {
     let document = open(&[(1, "<< /Type /Catalog >>")]);
     assert!(document.pages().is_err());
     assert!(!document.has_metadata().expect("no metadata"));
+}
+
+#[test]
+fn a_tagged_document_reports_its_structure_tree() {
+    // `tagged.pdf` carries `/StructTreeRoot` and `/MarkInfo /Marked true`. The
+    // tree root's `/K` is a single `/Document` element; that element owns an
+    // `H1` and a `P`, and the `P` carries `/Alt` and `/Lang` and owns a `/Span`
+    // whose `/ActualText` replaces the painted glyphs.
+    let document = pdf2::Document::open(TAGGED).expect("tagged.pdf opens");
+    assert!(document.is_tagged().expect("is tagged"));
+    let root = document
+        .structure_tree()
+        .expect("tree")
+        .expect("a tagged document has a root");
+    let document_element = root
+        .children
+        .first()
+        .and_then(pdf2::StructChild::as_element)
+        .expect("the root's /K is one /Document element");
+    assert_eq!(document_element.kind.as_deref(), Some("Document"));
+
+    let (h1, p) = (&document_element.children[0], &document_element.children[1]);
+    assert_eq!(h1.as_element().expect("H1").kind.as_deref(), Some("H1"));
+    let p = p.as_element().expect("P");
+    assert_eq!(p.kind.as_deref(), Some("P"));
+    assert_eq!(p.alt_text.as_deref(), Some("A paragraph of text"));
+    assert_eq!(p.language.as_deref(), Some("en-GB"));
+
+    let span = p
+        .children
+        .first()
+        .and_then(pdf2::StructChild::as_element)
+        .expect("Span");
+    assert_eq!(span.kind.as_deref(), Some("Span"));
+    assert_eq!(span.actual_text.as_deref(), Some("replaced text"));
+}
+
+#[test]
+fn an_untagged_document_has_no_structure_tree() {
+    // The page-tree fixture is not tagged: no `/StructTreeRoot`, no `/MarkInfo`.
+    let document = page_tree();
+    assert!(!document.is_tagged().expect("not tagged"));
+    assert!(document.structure_tree().expect("tree").is_none());
 }
 
 #[test]
