@@ -138,7 +138,6 @@ silently guessed:
   constants, line parameters and sixteen blend modes *are* honoured, one shape at a
   time;
 - vertical writing mode;
-- `TJ` kerning beyond each element's own adjustment;
 - images above 8 bits per component, and `/Interpolate` as anything other than
   bilinear sampling.
 

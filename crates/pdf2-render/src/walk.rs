@@ -206,6 +206,27 @@ impl SimpleWidths {
     }
 }
 
+/// A simple font's `/K` kern pairs (9.2.4, table 111): each pair of character
+/// codes carries a kerning adjustment in 1/1000 em, applied between the two
+/// glyphs as `TJ` or `Tj` shows them. The flat form is `c1 c2 k c1 c2 k …`; the
+/// two-column form prefixes `/KW` (the first column's width) and repeats the
+/// first code down each row.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct KernTable {
+    pairs: Vec<((u8, u8), f64)>,
+}
+
+impl KernTable {
+    /// The kern between `first` and `second`, in 1/1000 em, or `None` when the
+    /// font carries no pair for them.
+    fn kern(&self, first: u8, second: u8) -> Option<f64> {
+        self.pairs
+            .iter()
+            .find(|((a, b), _)| *a == first && *b == second)
+            .map(|(_, kern)| *kern)
+    }
+}
+
 /// What a font resource yields, with the reason it is not drawable when it is
 /// not.
 #[derive(Debug, Clone, Default)]
@@ -214,6 +235,7 @@ struct LoadedFont {
     widths: Option<SimpleWidths>,
     cid: Option<CidFont>,
     type3: Option<Type3Font>,
+    kern: Option<KernTable>,
     note: Option<&'static str>,
 }
 
@@ -410,6 +432,8 @@ struct State {
     widths: Option<SimpleWidths>,
     cid: Option<CidFont>,
     type3: Option<Type3Font>,
+    /// The current simple font's `/K` kern pairs, applied between adjacent glyphs.
+    kern: Option<KernTable>,
     char_spacing: f64,
     word_spacing: f64,
     horizontal_scale: f64,
@@ -444,6 +468,7 @@ impl State {
             widths: None,
             cid: None,
             type3: None,
+            kern: None,
             char_spacing: 0.0,
             word_spacing: 0.0,
             horizontal_scale: 1.0,
@@ -694,11 +719,12 @@ impl Walker<'_> {
                     _ => return Err(crate::Error::malformed("/Tf needs a font name")),
                 };
                 self.state.font_size = number(operands, 1);
-                let (font, widths, cid, type3) = self.load_font(&name);
-                self.state.font = font;
-                self.state.widths = widths;
-                self.state.cid = cid;
-                self.state.type3 = type3;
+                let loaded = self.load_font(&name);
+                self.state.font = loaded.as_ref().and_then(|loaded| loaded.font.clone());
+                self.state.widths = loaded.as_ref().and_then(|loaded| loaded.widths.clone());
+                self.state.cid = loaded.as_ref().and_then(|loaded| loaded.cid.clone());
+                self.state.type3 = loaded.as_ref().and_then(|loaded| loaded.type3.clone());
+                self.state.kern = loaded.as_ref().and_then(|loaded| loaded.kern.clone());
             }
             b"Td" | b"TD" => {
                 let tx = number(operands, 0);
@@ -956,7 +982,20 @@ impl Walker<'_> {
         let Some(font) = self.state.font.clone() else {
             return Ok(());
         };
+        let kern = self.state.kern.clone();
+        let mut previous: Option<u8> = None;
         for &code in bytes {
+            // A kern pair tightens or loosens the space between the previous glyph
+            // and this one (9.2.4). It belongs to the pen movement *into* this
+            // glyph, so it is applied to the text matrix before this glyph is
+            // placed: the pair costs its own advance plus the kern.
+            if let (Some(kern), Some(first)) = (&kern, previous)
+                && let Some(kern_em) = kern.kern(first, code)
+            {
+                let shift = kern_em / 1000.0 * self.state.font_size * self.state.horizontal_scale;
+                self.state.text_matrix =
+                    Matrix::new(1.0, 0.0, 0.0, 1.0, shift, 0.0).multiply(self.state.text_matrix);
+            }
             if let Some(glyph) = font.glyph(code) {
                 self.place_glyph(&glyph);
             }
@@ -972,6 +1011,7 @@ impl Walker<'_> {
             let advance = advance * self.state.horizontal_scale;
             self.note_glyph(font.character(code), advance);
             self.advance_text(advance);
+            previous = Some(code);
         }
         Ok(())
     }
@@ -1882,23 +1922,12 @@ impl Walker<'_> {
         }
     }
 
-    #[allow(clippy::type_complexity)]
-    fn load_font(
-        &mut self,
-        name: &[u8],
-    ) -> (
-        Option<Font>,
-        Option<SimpleWidths>,
-        Option<CidFont>,
-        Option<Type3Font>,
-    ) {
-        let Some(loaded) = self.font_entry(name) else {
-            return (None, None, None, None);
-        };
+    fn load_font(&mut self, name: &[u8]) -> Option<LoadedFont> {
+        let loaded = self.font_entry(name)?;
         if let Some(note) = loaded.note {
             self.report.note(note.as_bytes());
         }
-        (loaded.font, loaded.widths, loaded.cid, loaded.type3)
+        Some(loaded)
     }
 
     /// Everything the walker needs from a font resource, with a note when the
@@ -1925,6 +1954,7 @@ impl Walker<'_> {
         }
         let encoding = self.encoding_for(&font);
         let widths = self.widths_for(&font);
+        let kern = self.kern_for(&font);
         if let Some(descriptor) = font.get(b"FontDescriptor") {
             let descriptor = resolve(self.document, Some(descriptor)).ok()?;
             if let Object::Dictionary(descriptor) = descriptor {
@@ -1944,6 +1974,7 @@ impl Walker<'_> {
                     return Some(LoadedFont {
                         font: Some(font),
                         widths,
+                        kern,
                         cid: None,
                         type3: None,
                         note: None,
@@ -1964,6 +1995,7 @@ impl Walker<'_> {
                     return Some(LoadedFont {
                         font: Some(font),
                         widths,
+                        kern,
                         cid: None,
                         type3: None,
                         note: None,
@@ -1977,6 +2009,7 @@ impl Walker<'_> {
                         return Some(LoadedFont {
                             font: Some(Font::builtin(encoding)),
                             widths,
+                            kern,
                             cid: None,
                             type3: None,
                             note: Some(kind),
@@ -2002,6 +2035,7 @@ impl Walker<'_> {
                         return Some(LoadedFont {
                             font: Some(font),
                             widths,
+                            kern,
                             cid: None,
                             type3: None,
                             note,
@@ -2013,6 +2047,7 @@ impl Walker<'_> {
         Some(LoadedFont {
             font: Some(Font::builtin(encoding)),
             widths,
+            kern,
             cid: None,
             type3: None,
             note: None,
@@ -2275,6 +2310,7 @@ impl Walker<'_> {
                 widths: self.cid_widths(&descendant),
             }),
             type3: None,
+            kern: None,
             note: None,
         }
     }
@@ -2345,6 +2381,39 @@ impl Walker<'_> {
             widths,
             missing,
         })
+    }
+
+    /// A simple font's `/K` kern pairs (9.2.4, table 111 of the PDF 1.0
+    /// reference): a flat array `c1 c2 k c1 c2 k …`, each code a character code
+    /// and each `k` a kern in 1/1000 em, applied between the two glyphs as they
+    /// are shown. The rarer `/KW` two-column grid is not read: its row layout is
+    /// ambiguous across readers, and the flat form is what real fonts carry.
+    fn kern_for(&self, font: &Dictionary) -> Option<KernTable> {
+        let Object::Array(items) = resolve(self.document, font.get(b"K")).ok()? else {
+            return None;
+        };
+        // A trailing partial triple is ignored rather than guessed: the array is
+        // read in whole `c1 c2 k` groups.
+        let mut pairs = Vec::new();
+        let mut i = 0;
+        while i + 2 < items.len() {
+            let Some(first) = number_of(self.document, Some(&items[i])) else {
+                break;
+            };
+            let Some(second) = number_of(self.document, Some(&items[i + 1])) else {
+                break;
+            };
+            let Some(kern) = number_of(self.document, Some(&items[i + 2])) else {
+                break;
+            };
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            pairs.push(((first as u8, second as u8), kern));
+            i += 3;
+        }
+        if pairs.is_empty() {
+            return None;
+        }
+        Some(KernTable { pairs })
     }
 
     fn encoding_for(&self, font: &Dictionary) -> Encoding {
