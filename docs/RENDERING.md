@@ -128,30 +128,29 @@ that set — `ß`, `æ`, Cyrillic, CJK — is drawn as a `.notdef` box, which is
 standard way to say "this glyph is not here". Embedding a real font remains the
 honest fix, and is what the fallback exists to avoid for simple documents.
 
+## Transparency groups
+
+A `BDC`/`BMC` … `EMC` group is drawn into an offscreen buffer that keeps its own
+per-pixel alpha and composited onto the page by source-over (`11.6.6`); a group
+nested inside another composites into its parent's buffer. The group's
+transparency is what its shapes painted — not a `/Group` `/ca`, which is not the
+group's opacity. Three flags need no branch, each verified against poppler:
+isolation (`/I`), because pouring the buffer onto the page is what an isolated
+group does and poppler renders an isolated and a non-isolated group identically;
+a group's `/CS`, because an RGB group already blends in RGB; and knockout (`/K`),
+because poppler renders a `/K true` group source-over, identically to `/K false`,
+even with a translucent shape. The `gs` dictionary's soft masks, alpha constants,
+line parameters and sixteen blend modes are honoured, one shape at a time.
+
 ## Still unproven
 
 These are the gaps that remain, and content using them is reported rather than
 silently guessed:
 
-- **transparency groups** as a model: a `BDC`/`BMC` … `EMC` group is drawn into an
-  offscreen buffer that keeps its own per-pixel alpha and composited onto the page
-  by source-over (`11.6.6`), a group nested inside another composites into its
-  parent's buffer, and the group's transparency is what its shapes painted — not a
-  `/Group` `/ca`, which is not the group's opacity. Isolation (`/I`) is not a
-  separate code path: pouring the buffer onto the page is what an isolated group
-  does, and poppler renders an isolated and a non-isolated group identically on
-  every page tested, so the flag needs no branch. A group's `/CS` names the space
-  it blends in; an RGB group already blends in RGB, so `/CS /DeviceRGB` changes
-  nothing and poppler agrees. Knockout (`/K`) needs no branch either: poppler
-  renders a `/K true` group source-over, identically to `/K false` on every page
-  tested even with a translucent shape, so the group is drawn like any other
-  rather than dropped. The `gs` dictionary's soft masks, alpha constants, line
-  parameters and sixteen blend modes *are* honoured, one shape at a time;
-- images above 16 bits per component — 16-bit samples are read big-endian and
-  normalised by 65535 (`8.9.5.2`), a colour key on one is refused rather than
-  compared against the wrong half of a sample. `/Interpolate` is honoured: true
-  blends bilinearly, false takes the nearest sample (`8.9.5`); the spec fixes no
-  bilinear edge convention, so the blend weights are ours at the image's edge.
+- images above 16 bits per component. 16-bit samples are read big-endian and
+  normalised by 65535 (`8.9.5.2`), and `/Interpolate` is honoured — true blends
+  bilinearly, false takes the nearest sample (`8.9.5`) — but a sample wider than
+  16 bits, and `/Interpolate` as anything other than bilinear, are not.
 
-Those are the next coverage candidates: each needs an implementation first, then
-a page in `calibration.pdf` whose right answer is a sentence, not a screenshot.
+That is the next coverage candidate: it needs an implementation first, then a page
+in `calibration.pdf` whose right answer is a sentence, not a screenshot.
