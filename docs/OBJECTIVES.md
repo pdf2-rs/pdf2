@@ -32,23 +32,23 @@ disagree — `cargo run -q -p xtask -- objective` prints exactly this:
 
 ```text
 status rows: 117
-  shipped              63
+  shipped              64
   shipped (partial)    18
   partial              1
   not applicable       5
   deferred             1
   refused              8
   scheduled            1
-  unplanned            20
-open rows: 21 (1 scheduled, 20 unplanned)
+  unplanned            19
+open rows: 20 (1 scheduled, 19 unplanned)
 roadmap ranks: 21, open: 3
 deferred open: 2, refusals: 5
 plans: 10
 ```
 
-Read it as: **117 status rows** in `docs/FEATURES.md` (59 `shipped`, 17 `shipped (partial)`, 1 bare
-`partial`, 5 `not applicable`, 1 `deferred`, 8 `refused`, 1 `scheduled`, 20 `unplanned`), of which the
-**21 open** ones are listed below; **21 roadmap ranks, 3 open** (`5, 10b, 13` — image decoders (9),
+Read it as: **117 status rows** in `docs/FEATURES.md` (64 `shipped`, 18 `shipped (partial)`, 1 bare
+`partial`, 5 `not applicable`, 1 `deferred`, 8 `refused`, 1 `scheduled`, 19 `unplanned`), of which the
+**20 open** ones are listed below; **21 roadmap ranks, 3 open** (`5, 10b, 13` — image decoders (9),
 painting (10) and annotations/forms (12) shipped); **2 deferred rows still open** in
 `docs/DEFERRED.md` (ICC colour management, conformance validation) beside **5 refusals** with an ADR
 line; and **10 plans** in `docs/plans/`.
@@ -63,11 +63,10 @@ The three rows that used to read as deferred although the code shipped them (til
 `/Mask`, the `Tr` 4-7 clipping half) are struck through with their tests named, as the JPX and JBIG2 row
 already was. The ten contradictions this inventory started with were corrected in PR #160 (`bc9b72e`).
 
-## Open rows in `docs/FEATURES.md` (25)
+## Open rows in `docs/FEATURES.md` (24)
 
 | line | item | status | owner |
 | --- | --- | --- | --- |
-| 72 | Damaged files: repair/rebuild policy beyond error reporting | unplanned | — |
 | 74 | Linearisation (write) | unplanned | — |
 | 80 | 7.12 Extensions dictionary | unplanned | — |
 | 100 | /Interpolate beyond bilinear | unplanned | — |

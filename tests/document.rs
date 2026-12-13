@@ -173,22 +173,25 @@ fn unsupported_features_are_reported_not_misread() {
     let encrypted = pdf_with_trailer(&["<< /Type /Catalog >>"], "/Root 1 0 R /Encrypt 1 0 R");
     assert_matches!(Document::open(encrypted), Err(Error::Malformed { .. }));
 
-    // A startxref that points at an indirect object is read as a
-    // cross-reference stream; one that is not a stream is an error, not a guess.
+    // A startxref that points at an object that is not a cross-reference stream
+    // is recovered by scanning, not misread: the file opens and reports that
+    // repair ran, rather than guessing a table that is not there.
     let mut xref_stream = b"%PDF-2.0\n1 0 obj\n<< /Type /Catalog >>\nendobj\n".to_vec();
     let offset = xref_stream.len();
     xref_stream.extend_from_slice(b"9 0 obj\n<< /Type /XRef /Size 10 /Root 1 0 R >>\nendobj\n");
     xref_stream.extend_from_slice(format!("startxref\n{offset}\n%%EOF\n").as_bytes());
-    let error = Document::open(xref_stream).expect_err("not a stream");
+    let document = Document::open(xref_stream).expect("recovered by scanning");
     assert!(
-        error.to_string().contains("cross-reference stream"),
-        "{error}"
+        document.repaired(),
+        "a startxref that misses the stream is recovered, not misread"
     );
 }
 
 #[test]
-fn a_missing_prev_chain_style_error_is_reported() {
-    // Repoint /Prev at an offset that is not an xref table.
+fn a_damaged_prev_chain_is_recovered() {
+    // Repoint /Prev at an offset that is not an xref table. The normal chain
+    // read fails, but the objects are intact, so a scan rebuilds the file and
+    // reports that repair ran rather than refusing it.
     let mut broken = FIXTURE.to_vec();
     let needle = b"/Prev 186";
     let at = broken
@@ -196,24 +199,30 @@ fn a_missing_prev_chain_style_error_is_reported() {
         .position(|window| window == needle)
         .expect("/Prev in the fixture");
     broken[at..at + needle.len()].copy_from_slice(b"/Prev 187");
-    assert!(Document::open(broken).is_err());
+    let document = Document::open(broken).expect("recovered by scanning");
+    assert!(
+        document.repaired(),
+        "a damaged /Prev is recovered, not refused"
+    );
 }
 
 #[test]
-fn structurally_broken_files_are_errors() {
+fn structurally_broken_files_are_recovered_or_refused() {
+    // No header: there is nothing to rebuild from, so it is still an error.
     let mut no_header = FIXTURE.to_vec();
     no_header[..5].copy_from_slice(b"%PDX-");
     assert!(Document::open(no_header).is_err());
 
-    // A file whose only `startxref` is damaged: the fixture has two (one per
-    // section), so use a single-section document for this case.
+    // A file whose only `startxref` is damaged: the objects are intact, so a
+    // scan rebuilds the cross-reference and the file opens, reported as repaired.
     let mut no_startxref = pdf_with_trailer(&["<< /Type /Catalog >>"], "/Root 1 0 R");
     let at = no_startxref
         .windows(9)
         .rposition(|window| window == b"startxref")
         .expect("startxref");
     no_startxref[at..at + 9].copy_from_slice(b"startxrxf");
-    assert!(Document::open(no_startxref).is_err());
+    let document = Document::open(no_startxref).expect("recovered by scanning");
+    assert!(document.repaired(), "a damaged startxref is recovered");
 
     // PDF 1.x is the format of almost every real file: it must open.
     let mut one_x = FIXTURE.to_vec();

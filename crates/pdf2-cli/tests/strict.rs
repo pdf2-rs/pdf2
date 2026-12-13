@@ -252,20 +252,20 @@ fn looping_prev() -> Vec<u8> {
 
 #[test]
 fn a_self_referencing_prev_trips_prev() {
-    // A `/Prev` chain that loops is caught by the library when it reads the
-    // chain (`read_xref_chain` keeps a `visited` set and refuses a revisit),
-    // so the file does not open — exit code 2, the contract for a file that
-    // does not open. The structural `prev` check walks the chain the library
-    // already accepted, so it cannot name a loop the library refused; this
-    // case is the library's, asserted here so the contract is explicit.
+    // A `/Prev` chain that loops is no longer fatal: the library recovers by
+    // scanning the objects (docs/OBJECTIVES.md rank 5), so the file opens and
+    // the structural `prev` check walks the rebuilt cross-reference and still
+    // names the loop — exit code 1, the contract for a file that opens but has
+    // a structural finding. The recovery is what changed; the finding is the
+    // same fact the check has always reported.
     let damaged = looping_prev();
     let (path, _guard) = temp_file("prev-loop.pdf", &damaged);
     let output = strict(&case(&path));
-    assert_exit(&output, 2);
+    assert_exit(&output, 1);
     assert!(
-        stderr(&output).starts_with("error: "),
-        "{}",
-        stderr(&output)
+        stdout(&output).contains("prev (7.5.5)"),
+        "the /Prev loop is still named: {}",
+        stdout(&output)
     );
 }
 

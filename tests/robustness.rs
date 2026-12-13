@@ -240,3 +240,127 @@ fn an_error_always_has_a_message() {
         }
     }
 }
+
+/// A small, hand-built document with one page and a classic cross-reference
+/// table, used to damage the cross-reference in controlled ways.
+fn simple_pdf() -> Vec<u8> {
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for body in [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+    ] {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", offsets.len()).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n0 4\n0000000000 65535 f \n");
+    for offset in &offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(b"trailer\n<< /Size 4 /Root 1 0 R >>\n");
+    out.extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
+    out
+}
+
+/// Objective 5: a damaged `startxref` is recovered by scanning, not refused.
+///
+/// The objects are intact, so the cross-reference is rebuilt from the bytes and
+/// the document opens, reported through [`Document::repaired`].
+#[test]
+fn a_damaged_startxref_is_recovered_by_scanning() {
+    let mut damaged = simple_pdf();
+    let at = damaged
+        .windows(9)
+        .rposition(|window| window == b"startxref")
+        .expect("startxref");
+    damaged[at..at + 9].copy_from_slice(b"startxrxf");
+    let document = Document::open(damaged).expect("recovered by scanning");
+    assert!(document.repaired(), "a damaged startxref is recovered");
+    assert_eq!(document.pages().expect("pages").len(), 1);
+}
+
+/// A missing `startxref` entirely is recovered the same way.
+#[test]
+fn a_missing_startxref_is_recovered_by_scanning() {
+    let mut damaged = simple_pdf();
+    let at = damaged
+        .windows(9)
+        .rposition(|window| window == b"startxref")
+        .expect("startxref");
+    damaged.drain(at..);
+    let document = Document::open(damaged).expect("recovered by scanning");
+    assert!(document.repaired(), "a missing startxref is recovered");
+    assert_eq!(document.pages().expect("pages").len(), 1);
+}
+
+/// A missing `%%EOF` is not fatal: the `startxref` that is present still names
+/// a readable section, so the file opens through the normal path.
+#[test]
+fn a_missing_eof_is_tolerated() {
+    let mut damaged = simple_pdf();
+    let at = damaged
+        .windows(5)
+        .rposition(|window| window == b"%%EOF")
+        .expect("%%EOF");
+    damaged.drain(at..);
+    let document = Document::open(damaged).expect("opened without %%EOF");
+    assert_eq!(document.pages().expect("pages").len(), 1);
+}
+
+/// A page-tree cycle is skipped rather than refused: the pages reachable
+/// through the rest of the tree are still readable.
+#[test]
+fn a_page_tree_cycle_is_skipped_not_refused() {
+    // root -> [4, 3]; 4 -> [2] (back to root). Object 3 is a real page,
+    // reachable as a sibling of the cyclic node 4.
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for body in [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [4 0 R 3 0 R] /Count 2 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+        "<< /Type /Pages /Kids [2 0 R] /Count 1 >>",
+    ] {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", offsets.len()).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n0 5\n0000000000 65535 f \n");
+    for offset in &offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(b"trailer\n<< /Size 5 /Root 1 0 R >>\n");
+    out.extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
+    let document = Document::open(out).expect("cycle is skipped, not refused");
+    assert_eq!(
+        document.pages().expect("pages").len(),
+        1,
+        "the reachable sibling page survives the cycle"
+    );
+}
+
+/// A file with no cross-reference at all is recovered from its plain objects.
+#[test]
+fn a_file_without_a_cross_reference_is_rebuilt() {
+    // Only the objects and a trailer, no xref table and no startxref.
+    let mut out = b"%PDF-1.4\n".to_vec();
+    for (index, body) in [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+    ]
+    .iter()
+    .enumerate()
+    {
+        out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
+    }
+    out.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n");
+    let document = Document::open(out).expect("rebuilt from plain objects");
+    assert!(
+        document.repaired(),
+        "a file without a cross-reference is rebuilt"
+    );
+    assert_eq!(document.pages().expect("pages").len(), 1);
+}
