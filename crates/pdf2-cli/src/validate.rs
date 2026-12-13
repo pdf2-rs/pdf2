@@ -1016,3 +1016,285 @@ fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         .windows(needle.len())
         .position(|window| window == needle)
 }
+
+// ---------------------------------------------------------------------------
+// PDF/A-4 profile conformance (ISO 19005-4), the clauses a reader can check
+// from the object model alone. PDF/A-4 is the first part built on PDF 2.0
+// (ISO 32000-2), so its file-structure clauses are renumbered against Part 2:
+// the header is `%PDF-2.n`, the trailer rules sit under 6.1.3, and the catalog
+// carries a `/Version` key. The font-embedding, colour-space and full-metadata
+// clauses, and the veraPDF corpus agreement, are later rounds (docs/plans/
+// validation.md).
+// ---------------------------------------------------------------------------
+
+/// Check a document against the structural clauses of PDF/A-4 (ISO 19005-4)
+/// that the object model alone decides: the file version, the trailer's `/ID`
+/// and `/Info` rules, the catalog `/Version` key, and the XMP identification
+/// metadata. Each failure is a named finding carrying the clause it tested, the
+/// same shape `--strict` uses.
+///
+/// This is not the whole of PDF/A-4 — the content-stream, colour-space and
+/// font-embedding clauses and the full metadata schema need work the corpus
+/// agreement follows — but it is the part a reader can verify today, and a file
+/// that fails one of these is not PDF/A-4 regardless of the rest.
+pub fn pdfa4(document: &Document) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    findings.extend(pdfa4_version(document));
+    findings.extend(pdfa4_encryption(document));
+    findings.extend(pdfa4_trailer_id(document));
+    findings.extend(pdfa4_no_data_after_eof(document));
+    findings.extend(pdfa4_info_dictionary(document));
+    findings.extend(pdfa4_catalog_version(document));
+    findings.extend(pdfa4_identification(document));
+    findings
+}
+
+/// §6.1.2-1 (ISO 19005-4): the file header shall begin at byte zero and consist
+/// of `%PDF-2.n` followed by a single EOL marker, where `n` is a single digit
+/// 0–9. A `%PDF-1.n` header is not PDF/A-4 (which is PDF 2.0), and a header
+/// buried in leading bytes is not at byte zero. §6.1.2-2 adds the binary
+/// comment: the EOL marker is followed by a `%` and four bytes above 127.
+fn pdfa4_version(document: &Document) -> Vec<Finding> {
+    let version = document.version();
+    // Rule 6.1.2-1: `%PDF-2.n` with n a single digit 0..=9.
+    let minor = version.split_once('.').map(|(_, minor)| minor);
+    let valid = matches!(minor, Some(m) if m.len() == 1 && m.bytes().next().is_some_and(|b| b.is_ascii_digit()))
+        && version.starts_with("2.");
+    if !valid {
+        return vec![Finding::new(
+            "pdfa4-version",
+            "6.1.2",
+            format!(
+                "PDF/A-4 requires a %PDF-2.n header (n from 0 to 9), but the file header reads {version}"
+            ),
+        )];
+    }
+    // Rule 6.1.2-1: the header shall begin at byte zero.
+    if !document.base_bytes().starts_with(b"%PDF-") {
+        return vec![Finding::new(
+            "pdfa4-version",
+            "6.1.2",
+            "the %PDF- header does not begin at byte zero; PDF/A requires it at offset 0",
+        )];
+    }
+    // Rule 6.1.2-1: the header line shall be `%PDF-2.n` followed by a single
+    // EOL marker — no trailing whitespace between the version and the EOL.
+    if !pdfa4_header_line_is_clean(document.base_bytes()) {
+        return vec![Finding::new(
+            "pdfa4-version",
+            "6.1.2",
+            "the %PDF-2.n header line carries trailing whitespace before its EOL marker; PDF/A allows none",
+        )];
+    }
+    // Rule 6.1.2-2: the binary comment — a % followed by four bytes above 127.
+    if !has_binary_comment(document.base_bytes()) {
+        return vec![Finding::new(
+            "pdfa4-version",
+            "6.1.2",
+            "the header lacks the binary comment (a % followed by four bytes above 127) PDF/A requires",
+        )];
+    }
+    Vec::new()
+}
+
+/// Whether the `%PDF-2.n` header line ends with its version immediately
+/// followed by an EOL marker, with no trailing whitespace between them
+/// (rule 6.1.2-1).
+fn pdfa4_header_line_is_clean(data: &[u8]) -> bool {
+    // After `%PDF-`, the version is `2.n` (three bytes: digit, dot, digit).
+    let after = &data[b"%PDF-".len()..];
+    let eol = after
+        .iter()
+        .position(|b| *b == b'\r' || *b == b'\n')
+        .unwrap_or(after.len());
+    // `%PDF-2.n` is 8 bytes total; the version part after `%PDF-` is 3 bytes.
+    eol == 3
+        && after.first() == Some(&b'2')
+        && after.get(1) == Some(&b'.')
+        && after.get(2).is_some_and(|b| b.is_ascii_digit())
+}
+
+/// §6.1.3-2 (ISO 19005-4): the `/Encrypt` key shall not be present in the
+/// trailer dictionary, which implicitly disallows encryption and
+/// password-protected access.
+fn pdfa4_encryption(document: &Document) -> Vec<Finding> {
+    if document.is_encrypted() {
+        return vec![Finding::new(
+            "pdfa4-encrypted",
+            "6.1.3",
+            "the document is encrypted; PDF/A-4 forbids encryption",
+        )];
+    }
+    Vec::new()
+}
+
+/// §6.1.3-1 (ISO 19005-4): file identifiers shall be defined by the `/ID` entry
+/// in the trailer dictionary — a non-empty array. A missing `/ID`, an empty
+/// array, or an array whose entries are empty strings is a finding.
+fn pdfa4_trailer_id(document: &Document) -> Vec<Finding> {
+    let trailer = document.trailer();
+    let has_nonempty_id = match trailer.get(b"ID") {
+        Some(Object::Array(ids)) => ids.iter().any(|id| match id {
+            Object::String(text) => !text.as_bytes().is_empty(),
+            _ => false,
+        }),
+        _ => false,
+    };
+    if has_nonempty_id {
+        return Vec::new();
+    }
+    vec![Finding::new(
+        "pdfa4-trailer-id",
+        "6.1.3",
+        "the trailer has no non-empty /ID file identifier array; PDF/A-4 requires one",
+    )]
+}
+
+/// §6.1.3-3 (ISO 19005-4): no data shall follow the last end-of-file marker
+/// (`%%EOF`). Data after it introduces the risk that the document is not
+/// processed correctly, so any non-white-space byte after the last `%%EOF` is a
+/// finding.
+fn pdfa4_no_data_after_eof(document: &Document) -> Vec<Finding> {
+    let data = document.base_bytes();
+    let Some(eof) = find_last_eof(data) else {
+        // No `%%EOF` at all is a structural failure the parser already reports;
+        // the profile clause is about data *after* the marker, so a missing one
+        // is not double-reported here.
+        return Vec::new();
+    };
+    // The marker itself runs from `eof` to `eof + 5`; only what follows it counts.
+    let trailing = &data[eof + b"%%EOF".len()..];
+    let has_data = trailing
+        .iter()
+        .any(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n' | b'\x0c'));
+    if has_data {
+        return vec![Finding::new(
+            "pdfa4-after-eof",
+            "6.1.3",
+            "data follows the last %%EOF marker; PDF/A-4 forbids it",
+        )];
+    }
+    Vec::new()
+}
+
+/// The byte offset of the last `%%EOF` in `data`, or `None` when absent.
+fn find_last_eof(data: &[u8]) -> Option<usize> {
+    data.windows(b"%%EOF".len())
+        .rposition(|window| window == b"%%EOF")
+}
+
+/// §6.1.3-4 and §6.1.3-5 (ISO 19005-4): the `/Info` key shall not be present in
+/// the trailer unless the catalog carries a `/PieceInfo` entry; and if a
+/// document information dictionary is present, it shall only contain a
+/// `/ModDate` entry. A trailer `/Info` without a catalog `/PieceInfo`, or an
+/// `/Info` dictionary carrying any key besides `/ModDate`, is a finding.
+fn pdfa4_info_dictionary(document: &Document) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    let trailer = document.trailer();
+    let Some(info) = trailer.get(b"Info") else {
+        // No /Info in the trailer: §6.1.3-4 is satisfied (the key is absent).
+        return Vec::new();
+    };
+    // §6.1.3-4: /Info is allowed only when the catalog has /PieceInfo.
+    let catalog_has_piece_info = match document.catalog() {
+        Ok(catalog) => catalog
+            .as_dict()
+            .and_then(|dict| dict.get(b"PieceInfo"))
+            .is_some(),
+        Err(_) => false,
+    };
+    if !catalog_has_piece_info {
+        findings.push(Finding::new(
+            "pdfa4-info",
+            "6.1.3",
+            "the trailer carries /Info but the catalog has no /PieceInfo; PDF/A-4 forbids this",
+        ));
+    }
+    // §6.1.3-5: if present, the information dictionary shall only contain /ModDate.
+    let resolved = match info {
+        Object::Reference(id) => document.get_object(*id).ok(),
+        other => Some(other.clone()),
+    };
+    if let Some(Object::Dictionary(info)) = resolved {
+        for (key, _) in info.iter() {
+            if key != b"ModDate" {
+                let name = String::from_utf8_lossy(key);
+                findings.push(Finding::new(
+                    "pdfa4-info",
+                    "6.1.3",
+                    format!(
+                        "the document information dictionary carries `/{name}` besides /ModDate; PDF/A-4 allows only /ModDate"
+                    ),
+                ));
+            }
+        }
+    }
+    findings
+}
+
+/// §6.1.12-1 (ISO 19005-4): if the catalog carries a `/Version` key, its value
+/// shall match `2.n` where `n` is a single digit 0–9 — exactly three characters.
+fn pdfa4_catalog_version(document: &Document) -> Vec<Finding> {
+    let Ok(catalog) = document.catalog() else {
+        return Vec::new();
+    };
+    let Some(catalog) = catalog.as_dict() else {
+        return Vec::new();
+    };
+    let Some(Object::String(value)) = catalog.get(b"Version") else {
+        // The key is optional; when absent the rule is satisfied.
+        return Vec::new();
+    };
+    let text = value.as_bytes();
+    // Exactly three characters: `2`, `.`, and one digit 0–9.
+    let valid = text.len() == 3 && text[0] == b'2' && text[1] == b'.' && text[2].is_ascii_digit();
+    if !valid {
+        return vec![Finding::new(
+            "pdfa4-catalog-version",
+            "6.1.12",
+            format!(
+                "the catalog's /Version reads `{}`, but PDF/A-4 requires it to match 2.n (n a single digit 0–9)",
+                String::from_utf8_lossy(text)
+            ),
+        )];
+    }
+    Vec::new()
+}
+
+/// §6.2 (ISO 19005-4): the file shall carry XMP metadata identifying it as
+/// PDF/A-4, with `pdfaid:part` 4. The catalog's `/Metadata` stream holds the
+/// XMP packet; a PDF/A-4 file without one does not identify itself, and one
+/// whose packet does not declare part 4 does not identify itself as PDF/A-4.
+fn pdfa4_identification(document: &Document) -> Vec<Finding> {
+    let Ok(catalog) = document.catalog() else {
+        return Vec::new();
+    };
+    let Some(catalog) = catalog.as_dict() else {
+        return Vec::new();
+    };
+    let Some(Object::Reference(id)) = catalog.get(b"Metadata") else {
+        return vec![Finding::new(
+            "pdfa4-metadata",
+            "6.2",
+            "the catalog has no /Metadata stream carrying the XMP identification packet",
+        )];
+    };
+    let packet = match document.stream_bytes(*id) {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            return vec![Finding::new(
+                "pdfa4-metadata",
+                "6.2",
+                "the catalog's /Metadata stream cannot be read",
+            )];
+        }
+    };
+    if xmp_marker(&packet, b"pdfaid:part", b"4") {
+        return Vec::new();
+    }
+    vec![Finding::new(
+        "pdfa4-metadata",
+        "6.2",
+        "the XMP packet does not declare `pdfaid:part` 4",
+    )]
+}

@@ -779,3 +779,325 @@ fn an_unknown_profile_is_a_usage_error() {
         stderr(&output)
     );
 }
+
+// ---------------------------------------------------------------------------
+// PDF/A-4 (ISO 19005-4): the clauses behind `check --profile pdfa-4`. PDF/A-4 is
+// the first part built on PDF 2.0, so the header is `%PDF-2.n`, the trailer
+// rules sit under §6.1.3, and the catalog may carry a `/Version` key. Each case
+// is a file built in the test and never committed, with a control that does not
+// trip the clause it targets.
+// ---------------------------------------------------------------------------
+
+/// A one-page PDF/A-4 document: header 2.0, a catalog with `/Metadata`, then the
+/// page tree. `header` lets a case degrade the version; `info` adds a trailer
+/// `/Info` dictionary; `catalog_version` adds a catalog `/Version` key;
+/// `after_eof` appends bytes past the last `%%EOF`. The rest is conforming.
+fn pdfa4(
+    header: &[u8],
+    info: Option<&[u8]>,
+    catalog_version: Option<&[u8]>,
+    after_eof: bool,
+) -> Vec<u8> {
+    pdfa4_with(header, info, catalog_version, after_eof, true)
+}
+
+/// The same as [`pdfa4`], but `binary_comment` controls whether the §6.1.2-2
+/// binary comment is written, so a case can omit it while the xref offsets stay
+/// correct (they are measured from the start of the whole file).
+fn pdfa4_with(
+    header: &[u8],
+    info: Option<&[u8]>,
+    catalog_version: Option<&[u8]>,
+    after_eof: bool,
+    binary_comment: bool,
+) -> Vec<u8> {
+    use std::collections::BTreeMap;
+    let mut out = Vec::new();
+    out.extend_from_slice(header);
+    out.extend_from_slice(b"\n");
+    // §6.1.2-2: the binary comment — a % followed by four bytes above 127.
+    if binary_comment {
+        out.extend_from_slice(b"%\xe2\xe3\xcf\xd3\n");
+    }
+    let mut offsets: BTreeMap<u32, usize> = BTreeMap::new();
+    let object =
+        |out: &mut Vec<u8>, offsets: &mut BTreeMap<u32, usize>, number: u32, body: &[u8]| {
+            offsets.insert(number, out.len());
+            out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+            out.extend_from_slice(body);
+            out.extend_from_slice(b"\nendobj\n");
+        };
+    // 1 catalog, 2 pages, 3 page, 4 content, 5 metadata stream, and optionally
+    // 6 the /Info dictionary.
+    let mut catalog = b"<< /Type /Catalog /Pages 2 0 R /Metadata 5 0 R".to_vec();
+    if let Some(version) = catalog_version {
+        catalog.extend_from_slice(b" /Version ");
+        catalog.extend_from_slice(version);
+    }
+    catalog.extend_from_slice(b" >>");
+    object(&mut out, &mut offsets, 1, &catalog);
+    object(
+        &mut out,
+        &mut offsets,
+        2,
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    );
+    object(
+        &mut out,
+        &mut offsets,
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R >>",
+    );
+    offsets.insert(4, out.len());
+    out.extend_from_slice(b"4 0 obj\n<< /Length 8 >>\nstream\n1 0 0 rg\nendstream\nendobj\n");
+    // The XMP packet declares `pdfaid:part` 4, so a conforming file identifies
+    // itself as PDF/A-4.
+    let xmp = b"<?xmp? <x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'><pdfaid:part>4</pdfaid:part></rdf:Description></rdf:RDF></x:xmpmeta>";
+    offsets.insert(5, out.len());
+    out.extend_from_slice(b"5 0 obj\n");
+    out.extend_from_slice(
+        format!(
+            "<< /Type /Metadata /Subtype /XML /Length {} >>\nstream\n",
+            xmp.len()
+        )
+        .as_bytes(),
+    );
+    out.extend_from_slice(xmp);
+    out.extend_from_slice(b"\nendstream\nendobj\n");
+    // The optional /Info dictionary, object 6, named from the trailer.
+    let mut trailer =
+        "<< /Size 7 /Root 1 0 R /ID [<00112233445566778899AABBCCDDEEFF><00112233445566778899AABBCCDDEEFF>]".to_string();
+    if let Some(info) = info {
+        object(&mut out, &mut offsets, 6, info);
+        trailer.push_str(" /Info 6 0 R");
+    }
+    trailer.push_str(" >>");
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n0 7\n");
+    out.extend_from_slice(b"0000000000 65535 f \n");
+    for number in 1..7 {
+        match offsets.get(&number) {
+            Some(offset) => out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes()),
+            None => out.extend_from_slice(b"0000000000 00000 f \n"),
+        }
+    }
+    out.extend_from_slice(format!("trailer\n{trailer}\n").as_bytes());
+    out.extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
+    if after_eof {
+        out.extend_from_slice(b"trailing data\n");
+    }
+    out
+}
+
+#[test]
+fn a_conforming_pdfa4_file_has_no_profile_findings() {
+    // The control: a 2.0 header, a non-empty /ID, and an XMP packet declaring
+    // `pdfaid:part` 4 trip no PDF/A-4 clause.
+    let pdf = pdfa4(b"%PDF-2.0", None, None, false);
+    let (path, _guard) = temp_file("pdfa4-conforming.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-4"]);
+    assert_exit(&output, 0);
+    assert!(
+        stdout(&output).contains("no structural findings"),
+        "a conforming PDF/A-4 file trips no clause: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn a_pdf1_header_trips_the_version_clause() {
+    // §6.1.2-1: PDF/A-4 requires `%PDF-2.n`; a 1.7 header is not PDF/A-4.
+    let pdf = pdfa4(b"%PDF-1.7", None, None, false);
+    let (path, _guard) = temp_file("pdfa4-v1.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-4"]);
+    assert!(
+        stdout(&output).contains("pdfa4-version") && stdout(&output).contains("6.1.2"),
+        "a 1.7 header trips §6.1.2: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn a_pdfa4_missing_binary_comment_trips_the_version_clause() {
+    // §6.1.2-2: the header EOL shall be followed by a % and four bytes above
+    // 127. A file without the binary comment is not PDF/A-4.
+    let pdf = pdfa4_with(b"%PDF-2.0", None, None, false, false);
+    let (path, _guard) = temp_file("pdfa4-no-binary.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-4"]);
+    assert!(
+        stdout(&output).contains("pdfa4-version") && stdout(&output).contains("6.1.2"),
+        "a missing binary comment trips §6.1.2: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn data_after_eof_trips_its_clause() {
+    // §6.1.3-3: no data shall follow the last %%EOF marker.
+    let pdf = pdfa4(b"%PDF-2.0", None, None, true);
+    let (path, _guard) = temp_file("pdfa4-after-eof.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-4"]);
+    assert!(
+        stdout(&output).contains("pdfa4-after-eof") && stdout(&output).contains("6.1.3"),
+        "data after %%EOF trips §6.1.3: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn a_trailer_info_without_piece_info_trips_its_clause() {
+    // §6.1.3-4: the trailer /Info key is allowed only when the catalog carries
+    // /PieceInfo. A trailer /Info without it is a finding.
+    let pdf = pdfa4(
+        b"%PDF-2.0",
+        Some(b"<< /ModDate (D:20200101000000) >>"),
+        None,
+        false,
+    );
+    let (path, _guard) = temp_file("pdfa4-info.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-4"]);
+    assert!(
+        stdout(&output).contains("pdfa4-info") && stdout(&output).contains("6.1.3"),
+        "a trailer /Info without /PieceInfo trips §6.1.3: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn an_info_dictionary_with_more_than_moddate_trips_its_clause() {
+    // §6.1.3-5: an information dictionary shall only contain /ModDate. An /Author
+    // key alongside it is a finding. The catalog carries /PieceInfo so §6.1.3-4
+    // is satisfied and only §6.1.3-5 trips.
+    let pdf = pdfa4_with_piece_info(b"<< /ModDate (D:20200101000000) /Author (someone) >>");
+    let (path, _guard) = temp_file("pdfa4-info-author.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-4"]);
+    let out = stdout(&output);
+    assert!(
+        out.contains("pdfa4-info") && out.contains("/Author"),
+        "an /Info dictionary with /Author trips §6.1.3: {out}"
+    );
+    // §6.1.3-4 is satisfied (the catalog has /PieceInfo), so the missing-piece-
+    // info finding is absent.
+    assert!(
+        !out.contains("no /PieceInfo"),
+        "the piece-info clause is satisfied: {out}"
+    );
+}
+
+/// A conforming PDF/A-4 file whose catalog carries `/PieceInfo` (so a trailer
+/// `/Info` is allowed) and whose `/Info` dictionary is `info`.
+fn pdfa4_with_piece_info(info: &[u8]) -> Vec<u8> {
+    use std::collections::BTreeMap;
+    let mut out = Vec::new();
+    out.extend_from_slice(b"%PDF-2.0\n%\xe2\xe3\xcf\xd3\n");
+    let mut offsets: BTreeMap<u32, usize> = BTreeMap::new();
+    let object =
+        |out: &mut Vec<u8>, offsets: &mut BTreeMap<u32, usize>, number: u32, body: &[u8]| {
+            offsets.insert(number, out.len());
+            out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+            out.extend_from_slice(body);
+            out.extend_from_slice(b"\nendobj\n");
+        };
+    // 1 catalog (with /PieceInfo), 2 pages, 3 page, 4 content, 5 metadata,
+    // 6 piece info, 7 info dictionary.
+    object(
+        &mut out,
+        &mut offsets,
+        1,
+        b"<< /Type /Catalog /Pages 2 0 R /Metadata 5 0 R /PieceInfo 6 0 R >>",
+    );
+    object(
+        &mut out,
+        &mut offsets,
+        2,
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    );
+    object(
+        &mut out,
+        &mut offsets,
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R >>",
+    );
+    offsets.insert(4, out.len());
+    out.extend_from_slice(b"4 0 obj\n<< /Length 8 >>\nstream\n1 0 0 rg\nendstream\nendobj\n");
+    let xmp = b"<?xmp? <x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'><pdfaid:part>4</pdfaid:part></rdf:Description></rdf:RDF></x:xmpmeta>";
+    offsets.insert(5, out.len());
+    out.extend_from_slice(b"5 0 obj\n");
+    out.extend_from_slice(
+        format!(
+            "<< /Type /Metadata /Subtype /XML /Length {} >>\nstream\n",
+            xmp.len()
+        )
+        .as_bytes(),
+    );
+    out.extend_from_slice(xmp);
+    out.extend_from_slice(b"\nendstream\nendobj\n");
+    object(&mut out, &mut offsets, 6, b"<< /Type /PieceInfo >>");
+    object(&mut out, &mut offsets, 7, info);
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n0 8\n");
+    out.extend_from_slice(b"0000000000 65535 f \n");
+    for number in 1..8 {
+        match offsets.get(&number) {
+            Some(offset) => out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes()),
+            None => out.extend_from_slice(b"0000000000 00000 f \n"),
+        }
+    }
+    out.extend_from_slice(b"trailer\n<< /Size 8 /Root 1 0 R /Info 7 0 R /ID [<00112233445566778899AABBCCDDEEFF><00112233445566778899AABBCCDDEEFF>] >>\n");
+    out.extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
+    out
+}
+
+#[test]
+fn a_catalog_version_that_is_not_2_n_trips_its_clause() {
+    // §6.1.12-1: if the catalog carries /Version, it shall match `2.n` with n a
+    // single digit. `/Version (1.7)` is a finding.
+    let pdf = pdfa4(b"%PDF-2.0", None, Some(b"(1.7)"), false);
+    let (path, _guard) = temp_file("pdfa4-catalog-version.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-4"]);
+    assert!(
+        stdout(&output).contains("pdfa4-catalog-version") && stdout(&output).contains("6.1.12"),
+        "a /Version of 1.7 trips §6.1.12: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn a_catalog_version_of_2_n_does_not_trip() {
+    // The control: `/Version (2.0)` matches `2.n`, so §6.1.12 is satisfied.
+    let pdf = pdfa4(b"%PDF-2.0", None, Some(b"(2.0)"), false);
+    let (path, _guard) = temp_file("pdfa4-catalog-version-ok.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-4"]);
+    assert_exit(&output, 0);
+    assert!(
+        stdout(&output).contains("no structural findings"),
+        "a /Version of 2.0 does not trip §6.1.12: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn an_xmp_packet_declaring_part_2_trips_the_identification_clause() {
+    // §6.2: the XMP packet shall declare `pdfaid:part` 4. A packet declaring
+    // part 2 does not identify the file as PDF/A-4.
+    let pdf = pdfa4_part2_xmp();
+    let (path, _guard) = temp_file("pdfa4-part2-xmp.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-4"]);
+    assert!(
+        stdout(&output).contains("pdfa4-metadata") && stdout(&output).contains("6.2"),
+        "a part-2 XMP packet trips §6.2: {}",
+        stdout(&output)
+    );
+}
+
+/// A conforming PDF/A-4 file whose XMP packet declares `pdfaid:part` 2 instead
+/// of 4, so the identification clause trips.
+fn pdfa4_part2_xmp() -> Vec<u8> {
+    let mut pdf = pdfa4(b"%PDF-2.0", None, None, false);
+    pdf = replace_once(
+        &pdf,
+        b"<pdfaid:part>4</pdfaid:part>",
+        b"<pdfaid:part>2</pdfaid:part>",
+    );
+    pdf
+}

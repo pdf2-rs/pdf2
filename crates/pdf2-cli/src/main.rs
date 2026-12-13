@@ -22,7 +22,7 @@ Usage:
   pdf2 info <file> [--password <pw>] [--json]
   pdf2 pages <file> [--password <pw>] [--json]
   pdf2 text <file> [--page <n> | --all] [--password <pw>] [--json]
-  pdf2 check <file> [--strict] [--profile pdfa-2b] [--password <pw>] [--json]
+  pdf2 check <file> [--strict] [--profile pdfa-2b|pdfa-4] [--password <pw>] [--json]
   pdf2 --help
   pdf2 --version
 
@@ -40,7 +40,7 @@ Options:
   --json                     machine-readable output
   --strict                   `check` only: add the structural checks
   --profile <name>           `check` only: validate a conformance profile
-                             (`pdfa-2b`); a wrong name is a usage error
+                             (`pdfa-2b` or `pdfa-4`); a wrong name is a usage error
   --help, -h                 this help
   --version, -V              version
 
