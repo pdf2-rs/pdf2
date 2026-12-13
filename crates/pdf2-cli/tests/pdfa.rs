@@ -308,6 +308,67 @@ fn a_missing_binary_comment_trips_the_version_clause() {
 }
 
 #[test]
+fn a_header_with_trailing_whitespace_trips_the_version_clause() {
+    // §6.1.2 test 1: the header line shall be `%PDF-1.n` followed by a single
+    // EOL marker, with no trailing whitespace. The veraPDF corpus case
+    // 6-1-2-t01-fail-e is `%PDF-1.7   \n`. A minimal document built here carries
+    // that header and a correct xref, so it opens and the clause is what trips.
+    use std::collections::BTreeMap;
+    let mut out = Vec::new();
+    out.extend_from_slice(b"%PDF-1.7   \n%\xe2\xe3\xcf\xd3\n");
+    let mut offsets: BTreeMap<u32, usize> = BTreeMap::new();
+    let object =
+        |out: &mut Vec<u8>, offsets: &mut BTreeMap<u32, usize>, number: u32, body: &[u8]| {
+            offsets.insert(number, out.len());
+            out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+            out.extend_from_slice(body);
+            out.extend_from_slice(b"\nendobj\n");
+        };
+    object(
+        &mut out,
+        &mut offsets,
+        1,
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+    );
+    object(
+        &mut out,
+        &mut offsets,
+        2,
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    );
+    object(
+        &mut out,
+        &mut offsets,
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+    );
+    let count = 4;
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {count}\n").as_bytes());
+    out.extend_from_slice(b"0000000000 65535 f \n");
+    for number in 1..count {
+        match offsets.get(&number) {
+            Some(offset) => out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes()),
+            None => out.extend_from_slice(b"0000000000 00000 f \n"),
+        }
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {count} /Root 1 0 R /ID [<00112233445566778899AABBCCDDEEFF><00112233445566778899AABBCCDDEEFF>] >>\n"
+        )
+        .as_bytes(),
+    );
+    out.extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
+    let (path, _guard) = temp_file("pdfa-trailing-ws.pdf", &out);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    assert!(
+        stdout(&output).contains("pdfa-version") && stdout(&output).contains("6.1.2"),
+        "a header with trailing whitespace trips the version clause: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
 fn a_missing_metadata_trips_its_clause() {
     let pdf = pdfa2b(b"%PDF-1.7", true, false);
     let (path, _guard) = temp_file("pdfa-no-meta.pdf", &pdf);
