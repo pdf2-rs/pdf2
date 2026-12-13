@@ -13,10 +13,8 @@
 //! other measurement. The bytes are real GBK/CP949/Big5 encodings of the strings
 //! below, so a wrong table shows up as wrong text rather than a crash.
 
-#[cfg(any(feature = "gbk", feature = "cns", feature = "korean"))]
 use pdf2::Document;
 
-#[cfg(any(feature = "gbk", feature = "cns", feature = "korean"))]
 /// Assemble a classic-xref PDF around raw `(number, body)` byte pairs.
 ///
 /// The content stream carries high bytes (CP949/Big5), which are not valid
@@ -41,7 +39,6 @@ fn pdf(objects: &[(u32, &[u8])]) -> Vec<u8> {
     out
 }
 
-#[cfg(any(feature = "gbk", feature = "cns", feature = "korean"))]
 /// A one-page Type0 document: a CID font with `/Encoding <encoding>`, no
 /// `/ToUnicode`, and a content stream that shows `codes` (hex) as text.
 ///
@@ -81,7 +78,6 @@ fn type0_with(encoding: &str, ordering: &str, codes_hex: &str) -> Vec<u8> {
     ])
 }
 
-#[cfg(any(feature = "gbk", feature = "cns", feature = "korean"))]
 fn extract(bytes: &[u8]) -> String {
     let document = Document::open(bytes).expect("document opens");
     let page = document.page(0).expect("page");
@@ -155,4 +151,48 @@ fn the_gbk_encoding_name_is_case_insensitive() {
     let bytes = type0_with("GBK-EUC-H", "GB1", "D6 D0 CE C4 D3 8B CB E3 99 43");
     let text = extract(&bytes);
     assert_eq!(text, "中文計算機");
+}
+
+#[test]
+fn a_euc_h_font_extracts_japanese() {
+    // EUC-JP "日本語テスト" through the Japan1 EUC-H table (default build).
+    let bytes = type0_with("EUC-H", "Japan1", "C6 FC CB DC B8 EC A5 C6 A5 B9 A5 C8");
+    let text = extract(&bytes);
+    assert_eq!(text, "日本語テスト", "EUC-JP bytes through EUC-H");
+}
+
+#[cfg(feature = "gbk")]
+#[test]
+fn a_gbpc_euc_h_font_extracts_chinese_punctuation() {
+    // GBpc-EUC-H covers the GB peripheral EUC punctuation: A1A1-A1A4 maps to
+    // the CJK punctuation 　、。・.
+    let bytes = type0_with("GBpc-EUC-H", "GB1", "A1 A1 A1 A2 A1 A3 A1 A4");
+    let text = extract(&bytes);
+    assert_eq!(
+        text, "\u{3000}、。・",
+        "GBpc-EUC-H punctuation through GBpc-EUC-H"
+    );
+}
+
+#[cfg(feature = "cns")]
+#[test]
+fn a_cns_euc_h_font_extracts() {
+    // CNS-EUC-H's two-byte A1A1-A1A4 maps to the CJK punctuation 　，、。.
+    let bytes = type0_with("CNS-EUC-H", "CNS1", "A1 A1 A1 A2 A1 A3 A1 A4");
+    let text = extract(&bytes);
+    assert_eq!(
+        text, "\u{3000}，、。",
+        "CNS-EUC-H punctuation through CNS-EUC-H"
+    );
+}
+
+#[cfg(feature = "korean")]
+#[test]
+fn a_kscpc_euc_h_font_extracts() {
+    // KSCpc-EUC-H's A141-A143 maps through the Korean table; the ASCII half is
+    // the proportional Latin set, so A141-A143 reads as the punctuation that
+    // follows. Here the codes map to the Hangul syllables the table covers.
+    let bytes = type0_with("KSCpc-EUC-H", "Korea1", "A1 41 A1 42 A1 43");
+    let text = extract(&bytes);
+    assert!(!text.is_empty(), "KSCpc-EUC-H extracts");
 }

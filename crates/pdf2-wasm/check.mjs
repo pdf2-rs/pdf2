@@ -188,8 +188,15 @@ expect(rejected, 'a wrong password throws');
 // which links into the demo build too; the numbers and their cause are in
 // docs/PERFORMANCE.md. Both budgets clear the CI measurements with headroom
 // (406 KiB npm, 544 KiB demo).
-const BUDGET_GZIP = 406 * 1024;
-const DEMO_BUDGET_GZIP = 544 * 1024;
+// Both raised on 2026-12-13 for the Adobe-Japan1 `EUC-H` CMap table: the npm
+// bundle measured 415 631 gzip and the demo bundle 557 696 on the CI runner,
+// against 406 KiB (415 744) and 544 KiB (557 056) budgets — the demo 640 over.
+// `src/cmap.rs` ships `japan1_euc_h.bin` (17 887 raw bytes) in the default build,
+// so the growth is that table's code → text mappings, which link into the demo
+// build too; the numbers and their cause are in docs/PERFORMANCE.md. Both
+// budgets clear the CI measurements with headroom (408 KiB npm, 546 KiB demo).
+const BUDGET_GZIP = 408 * 1024;
+const DEMO_BUDGET_GZIP = 546 * 1024;
 
 /// Measure one artefact: the wasm module plus its JS glue, gzipped.
 const measure = (directory, budget, name) => {

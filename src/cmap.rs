@@ -59,12 +59,19 @@ pub(crate) struct Predefined {
 
 const JAPAN1_90MS_RKSJ: &[u8] = include_bytes!("data/japan1_90ms_rksj.bin");
 const JAPAN1_UNIJIS_UCS2: &[u8] = include_bytes!("data/japan1_unijis_ucs2.bin");
+const JAPAN1_EUC_H: &[u8] = include_bytes!("data/japan1_euc_h.bin");
 #[cfg(feature = "gbk")]
 const GB1_GBK_EUC_H: &[u8] = include_bytes!("data/gb1_gbk_euc_h.bin");
+#[cfg(feature = "gbk")]
+const GB1_GBPC_EUC_H: &[u8] = include_bytes!("data/gb1_gbpc_euc_h.bin");
 #[cfg(feature = "cns")]
 const CNS1_B5PC_H: &[u8] = include_bytes!("data/cns1_b5pc_h.bin");
+#[cfg(feature = "cns")]
+const CNS1_CNS_EUC_H: &[u8] = include_bytes!("data/cns1_cns_euc_h.bin");
 #[cfg(feature = "korean")]
 const KOREA1_KSCMS_UHC_H: &[u8] = include_bytes!("data/korea1_kscms_uhc_h.bin");
+#[cfg(feature = "korean")]
+const KOREA1_KSCPC_EUC_H: &[u8] = include_bytes!("data/korea1_kscpc_euc_h.bin");
 
 /// Whether a table maps codes to text, or only lists the codes it covers.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -88,12 +95,19 @@ impl Predefined {
         let data = match lowered.as_slice() {
             b"90ms-rksj-h" => JAPAN1_90MS_RKSJ,
             b"unijis-ucs2-h" => JAPAN1_UNIJIS_UCS2,
+            b"euc-h" => JAPAN1_EUC_H,
             #[cfg(feature = "gbk")]
             b"gbk-euc-h" => GB1_GBK_EUC_H,
+            #[cfg(feature = "gbk")]
+            b"gbpc-euc-h" => GB1_GBPC_EUC_H,
             #[cfg(feature = "cns")]
             b"b5pc-h" => CNS1_B5PC_H,
+            #[cfg(feature = "cns")]
+            b"cns-euc-h" => CNS1_CNS_EUC_H,
             #[cfg(feature = "korean")]
             b"kscms-uhc-h" => KOREA1_KSCMS_UHC_H,
+            #[cfg(feature = "korean")]
+            b"kscpc-euc-h" => KOREA1_KSCPC_EUC_H,
             _ => return None,
         };
         let lengths = &data[4..6];
