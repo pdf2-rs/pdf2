@@ -196,3 +196,54 @@ fn a_kscpc_euc_h_font_extracts() {
     let text = extract(&bytes);
     assert!(!text.is_empty(), "KSCpc-EUC-H extracts");
 }
+
+#[test]
+fn a_rksj_h_font_extracts_japanese() {
+    // Shift-JIS "日本語テスト" through the Japan1 RKSJ-H table (default build).
+    let bytes = type0_with("RKSJ-H", "Japan1", "93 FA 96 7B 8C EA 83 65 83 58 83 67");
+    let text = extract(&bytes);
+    assert_eq!(text, "日本語テスト", "Shift-JIS bytes through RKSJ-H");
+}
+
+#[test]
+fn a_78_rksj_h_font_extracts_japanese() {
+    // The older Shift-JIS variant 78-RKSJ-H reads the same string.
+    let bytes = type0_with("78-RKSJ-H", "Japan1", "93 FA 96 7B 8C EA 83 65 83 58 83 67");
+    let text = extract(&bytes);
+    assert_eq!(text, "日本語テスト", "Shift-JIS bytes through 78-RKSJ-H");
+}
+
+#[cfg(feature = "gbk")]
+#[test]
+fn a_gb_euc_h_font_extracts_chinese() {
+    // "中文人天" in GBK through the GB1 GB-EUC-H table. GB-EUC-H's CID ranges
+    // cover these four characters; a variant this narrow does not cover every
+    // GBK code (計 D38B and 機 9943 fall outside its ranges).
+    let bytes = type0_with("GB-EUC-H", "GB1", "D6 D0 CE C4 C8 CB CC EC");
+    let text = extract(&bytes);
+    assert_eq!(text, "中文人天", "GBK bytes through GB-EUC-H");
+}
+
+#[cfg(feature = "cns")]
+#[test]
+fn a_cns_euc_v_font_extracts() {
+    // CNS-EUC-V's two-byte A1A1-A1A4 maps to the CJK punctuation 　，、。.
+    let bytes = type0_with("CNS-EUC-V", "CNS1", "A1 A1 A1 A2 A1 A3 A1 A4");
+    let text = extract(&bytes);
+    assert_eq!(
+        text, "\u{3000}，、。",
+        "CNS-EUC-V punctuation through CNS-EUC-V"
+    );
+}
+
+#[cfg(feature = "korean")]
+#[test]
+fn a_ksc_euc_h_font_extracts() {
+    // KSC-EUC-H's A1A1-A1A4 maps to the CJK punctuation 　、。・.
+    let bytes = type0_with("KSC-EUC-H", "Korea1", "A1 A1 A1 A2 A1 A3 A1 A4");
+    let text = extract(&bytes);
+    assert_eq!(
+        text, "\u{3000}、。・",
+        "KSC-EUC-H punctuation through KSC-EUC-H"
+    );
+}
