@@ -947,8 +947,19 @@ impl Walker<'_> {
                     // The scan left the parser just past the EMC; borrow the
                     // bytes before rendering so the borrow ends.
                     if visible {
-                        let rendered = self.render_transparency_group(content, attrs.as_ref());
-                        rendered?;
+                        // Only a `/Group` is a transparency group (11.6.6): its
+                        // body is drawn into an offscreen buffer that keeps its
+                        // own alpha and is composited, isolating it from the
+                        // page. Plain marked content — a `/P`, `/Span`, `/H1`
+                        // tag, the common case — carries no `/Group` and is
+                        // drawn in place with the graphics state in effect, so
+                        // a `/ca 0` opened before it hides its shapes too.
+                        // Routing it through the group buffer reset the state
+                        // and painted shapes the page had made transparent.
+                        match attrs.as_ref() {
+                            Some(group) => self.render_transparency_group(content, Some(group))?,
+                            None => self.run(content)?,
+                        }
                     }
                 } else {
                     // No matching EMC: the stream is malformed, but skipping
