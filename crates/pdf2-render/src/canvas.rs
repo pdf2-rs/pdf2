@@ -230,23 +230,32 @@ impl Canvas {
         };
         let backdrop_alpha = f64::from(self.pixels[index + 3]) / 255.0;
         let mut out = [0_u8; 4];
-        for (slot, (backdrop, blended)) in out.iter_mut().zip(backdrop.iter().zip(blended)) {
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let value = ((blended * alpha + backdrop * (1.0 - alpha)).clamp(0.0, 1.0) * 255.0)
-                .round() as u8;
-            *slot = value;
-        }
-        // A page pixel is opaque; a group pixel keeps the coverage the paints have
-        // accumulated, so the group composites onto the backdrop by its alpha.
-        out[3] = if self.group {
+        if self.group {
+            // A group pixel keeps its own coverage and *straight* colour: source
+            // over in premultiplied space, then un-premultiplied by the result's
+            // alpha, so the stored RGB is the colour the group paints rather than
+            // that colour times its coverage. Pouring it onto the backdrop later
+            // must not fade it twice.
+            let out_alpha = alpha + backdrop_alpha * (1.0 - alpha);
+            for (slot, (backdrop, blended)) in out.iter_mut().zip(backdrop.iter().zip(blended)) {
+                let premultiplied = blended * alpha + backdrop * backdrop_alpha * (1.0 - alpha);
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let value = (premultiplied / out_alpha.max(f64::EPSILON) * 255.0).round() as u8;
+                *slot = value;
+            }
             #[allow(clippy::cast_possible_truncation)]
             {
-                let out_alpha = alpha + backdrop_alpha * (1.0 - alpha);
-                (out_alpha * 255.0).round() as u8
+                out[3] = (out_alpha * 255.0).round() as u8;
             }
         } else {
-            255
-        };
+            for (slot, (backdrop, blended)) in out.iter_mut().zip(backdrop.iter().zip(blended)) {
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let value = ((blended * alpha + backdrop * (1.0 - alpha)).clamp(0.0, 1.0) * 255.0)
+                    .round() as u8;
+                *slot = value;
+            }
+            out[3] = 255;
+        }
         self.pixels[index..index + 4].copy_from_slice(&out);
     }
 }
@@ -615,9 +624,13 @@ mod tests {
     }
 
     #[test]
-    fn a_group_ca_fades_the_group_onto_the_backdrop() {
+    fn composite_group_scales_by_the_alpha_it_is_given() {
         use super::BlendMode;
-        // A red group at `/ca 0.5` over white lands halfway: (255, 128, 128).
+        // `composite_group` pours the buffer at the alpha it is passed: a fully
+        // opaque red group poured at 0.5 over white lands halfway, (255, 128,
+        // 128). The walker pours at 1.0 — a group's transparency is what its
+        // shapes painted, already in the buffer's alpha — but the parameter is
+        // what lets a caller fade a whole group when it must.
         let mut group = Canvas::transparent(1, 1);
         group.blend_with(0, 0, Color::rgb(1.0, 0.0, 0.0), 1.0, BlendMode::Normal);
         let mut page = Canvas::new(1, 1, Color::WHITE);

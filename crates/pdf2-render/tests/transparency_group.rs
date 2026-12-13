@@ -31,8 +31,8 @@ fn pdf(ca: Option<&str>, group: bool) -> Vec<u8> {
     let mut content = String::from("1 1 1 rg 0 0 100 100 re f\n");
     if group {
         content.push_str("q\n");
-        // Operands precede the operator: the property list, then BDC.
-        content.push_str("<< /Group << /Type /Transparency");
+        // Operands precede the operator: the tag, then the property list, then BDC.
+        content.push_str("/P << /Group << /Type /Transparency");
         if let Some(ca) = ca {
             content.push_str(" /CA ");
             content.push_str(ca);
@@ -46,6 +46,50 @@ fn pdf(ca: Option<&str>, group: bool) -> Vec<u8> {
     } else {
         content.push_str("1 0 0 rg 20 20 60 60 re f\n");
     }
+    object(
+        4,
+        format!(
+            "<< /Length {} >>\nstream\n{}\nendstream",
+            content.len(),
+            content
+        )
+        .as_bytes(),
+        &mut out,
+    );
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n0 5\n0000000000 65535 f \n");
+    for number in 1..5_usize {
+        match offsets.get(&number) {
+            Some(offset) => out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes()),
+            None => out.extend_from_slice(b"0000000000 00000 f \n"),
+        }
+    }
+    out.extend_from_slice(
+        format!("trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
+    );
+    out
+}
+
+/// A one-page PDF with a group nested inside a group: the outer paints a blue
+/// square, the inner a red square over it.
+fn nested_pdf() -> Vec<u8> {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+    let mut object = |number: usize, body: &[u8], out: &mut Vec<u8>| {
+        offsets.insert(number, out.len());
+        out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    };
+    object(1, b"<< /Type /Catalog /Pages 2 0 R >>", &mut out);
+    object(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", &mut out);
+    object(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R >>",
+        &mut out,
+    );
+    // Operands precede the operator: the tag and property list, then BDC.
+    let content = "1 1 1 rg 0 0 100 100 re f\nq\n/P << /Group << /Type /Transparency >> >> BDC\n0 0 1 rg 10 10 60 60 re f\n/Q << /Group << /Type /Transparency >> >> BDC\n1 0 0 rg 30 30 30 30 re f\nEMC\nEMC\nQ\n";
     object(
         4,
         format!(
@@ -106,18 +150,18 @@ fn a_group_draws_its_body_onto_the_page() {
 }
 
 #[test]
-fn a_group_ca_fades_the_whole_group_onto_the_page() {
-    // A group at `/ca 0.5` composites its red square at half coverage: the centre
-    // is red over white at 50%, i.e. pink (128, 128, 128 is grey; red at 50% over
-    // white is (255, 128, 128)). Drawing the square directly would be pure red.
+fn a_group_dict_ca_is_not_the_group_opacity() {
+    // A `/Group` dictionary's `/ca`/`/CA` is *not* the group's opacity onto the
+    // page: poppler renders a `/ca 0.5` group identically to one with no `/ca`,
+    // both pure red. The group's transparency is what its shapes painted, so a
+    // group whose body is opaque red draws opaque red whatever `/ca` says.
     let rendered = render(pdf(Some("0.5"), true));
-    let centre = pixel(&rendered, 50, 50);
     assert_eq!(
-        centre,
-        [255, 128, 128, 255],
-        "a /ca 0.5 group fades red toward white: {centre:?}"
+        pixel(&rendered, 50, 50),
+        [255, 0, 0, 255],
+        "a /ca 0.5 group still draws its opaque body at full coverage: {:?}",
+        pixel(&rendered, 50, 50)
     );
-    // The corner outside the square is untouched by the group.
     assert_eq!(
         pixel(&rendered, 5, 5),
         [255, 255, 255, 255],
@@ -134,5 +178,106 @@ fn a_group_without_ca_draws_at_full_coverage() {
         pixel(&rendered, 50, 50),
         [255, 0, 0, 255],
         "a group without /ca is fully opaque"
+    );
+}
+
+#[test]
+fn a_groups_transparency_comes_from_its_content_alpha() {
+    // The group's transparency is what its shapes painted, not a `/Group` `/ca`:
+    // a `gs /ca 0.5` inside the group paints the red square at half coverage, so
+    // the centre is red over white at 50% — (255, 127, 127), matching poppler —
+    // and the buffer's alpha carries that through to the page.
+    let rendered = render(content_alpha_pdf());
+    let centre = pixel(&rendered, 50, 50);
+    assert_eq!(
+        centre,
+        [255, 127, 127, 255],
+        "a gs /ca 0.5 body fades red toward white: {centre:?}"
+    );
+    assert_eq!(
+        pixel(&rendered, 5, 5),
+        [255, 255, 255, 255],
+        "outside the square is the white page"
+    );
+}
+
+/// A one-page PDF: a white page, then a transparency group whose body selects a
+/// named `/GS` with `/ca 0.5` and paints a red square, so the group's own
+/// transparency fades it onto the page.
+fn content_alpha_pdf() -> Vec<u8> {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+    let mut object = |number: usize, body: &[u8], out: &mut Vec<u8>| {
+        offsets.insert(number, out.len());
+        out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    };
+    object(1, b"<< /Type /Catalog /Pages 2 0 R >>", &mut out);
+    object(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", &mut out);
+    object(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources << /ExtGState << /G1 5 0 R >> >> >>",
+        &mut out,
+    );
+    // The content: white page, a transparency group whose body selects the named
+    // /G1 (ca 0.5) and paints a red square.
+    let content = "1 1 1 rg 0 0 100 100 re f\nq\n/P << /Group << /Type /Transparency >> >> BDC\n/G1 gs\n1 0 0 rg 20 20 60 60 re f\nEMC\nQ\n";
+    object(
+        4,
+        format!(
+            "<< /Length {} >>\nstream\n{}\nendstream",
+            content.len(),
+            content
+        )
+        .as_bytes(),
+        &mut out,
+    );
+    // The named extended graphics state: /ca 0.5.
+    object(5, b"<< /Type /ExtGState /ca 0.5 >>", &mut out);
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n0 6\n0000000000 65535 f \n");
+    for number in 1..6_usize {
+        match offsets.get(&number) {
+            Some(offset) => out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes()),
+            None => out.extend_from_slice(b"0000000000 00000 f \n"),
+        }
+    }
+    out.extend_from_slice(
+        format!("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn a_nested_group_composites_into_its_parent() {
+    // The outer group paints blue, the group nested inside it paints red over
+    // the blue. The inner group composites into the outer buffer, the outer into
+    // the page: red where they overlap, blue elsewhere in the outer square.
+    let rendered = render(nested_pdf());
+    assert_eq!(
+        rendered.report.to_string(),
+        "all operators supported",
+        "the nested groups draw: {}",
+        rendered.report
+    );
+    // PDF y grows upward, the canvas downward, so a PDF y maps to 100 - y.
+    // Centre of the inner red square, PDF (45, 45) -> canvas (45, 55): red.
+    assert_eq!(
+        pixel(&rendered, 45, 55),
+        [255, 0, 0, 255],
+        "the inner red square is on top"
+    );
+    // In the blue square but not the red: PDF (20, 20) -> canvas (20, 80).
+    assert_eq!(
+        pixel(&rendered, 20, 80),
+        [0, 0, 255, 255],
+        "the outer blue shows where the red is not"
+    );
+    // Outside both squares: the white page.
+    assert_eq!(
+        pixel(&rendered, 5, 5),
+        [255, 255, 255, 255],
+        "outside both is the white page"
     );
 }
