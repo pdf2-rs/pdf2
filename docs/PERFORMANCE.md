@@ -135,10 +135,19 @@ node --no-warnings crates/pdf2-wasm-smoke/smoke.mjs
 
 | Artifact | Raw | Gzip | Gzip budget |
 | --- | --- | --- | --- |
-| browser module (`wasm32-unknown-unknown`, release) | 443 820 B | 169 974 B | 170 KiB |
-| WASI binary (`wasm32-wasip1`, release) | 514 067 B | 192 662 B | 193 KiB |
+| browser module (`wasm32-unknown-unknown`, release) | 443 820 B | 169 974 B | 174 KiB |
+| WASI binary (`wasm32-wasip1`, release) | 514 067 B | 192 662 B | 197 KiB |
 
-Measured 2026-11-15 with `rustc 1.99.1` and the release profile.
+Measured 2026-11-15 with `rustc 1.99.1` and the release profile; the budgets are
+the 2026-12-13 ceilings below.
+
+**The browser and WASI budgets moved on 2026-12-13 for the second CMap batch**:
+`src/cmap.rs` ships `japan1_rksj_h.bin` (17 813 raw) and `japan1_78_rksj_h.bin`
+(16 997 raw) in the default build, so the browser module measured **176 255** gzip
+on the CI runner against the 170 KiB (174 080) budget. The cost is those two
+Shift-JIS code → text tables' mappings, which link into any page that reads a
+Japan1 Shift-JIS font. Both budgets step to 174 KiB and 197 KiB with headroom for
+the runner's larger measurements.
 
 **All four budgets moved on 2026-11-18 for the painted glyph boxes** (`GlyphBox`,
 `render_page_traced`, `PdfDocument.glyphs`): the walker records one entry per glyph it paints and the
@@ -238,6 +247,16 @@ node --no-warnings crates/pdf2-wasm/check.mjs
 | --- | --- | --- |
 | `pdf2_wasm_bg.wasm` | 1 123 252 B | 390 373 B |
 | `pdf2_wasm.js` (glue) | 24 473 B | 5 829 B |
+
+**Both budgets moved on 2026-12-13 for the second CMap batch**: the npm bundle
+measured **415 967** gzip and the demo bundle **556 731** locally, against the
+408 KiB (417 792) and 546 KiB (559 104) budgets. `src/cmap.rs` now also ships
+`japan1_rksj_h.bin` (17 813 raw) and `japan1_78_rksj_h.bin` (16 997 raw) in the
+default build — the base Shift-JIS and older Shift-JIS code → text tables — so
+the growth is those two tables' mappings, which link into any page that reads a
+Japan1 Shift-JIS font, the demo build included. The CI runner measures a few KiB
+larger than local, so both budgets step again to 410 KiB and 548 KiB with
+headroom.
 
 **Both budgets moved on 2026-12-13 for the Adobe-Japan1 `EUC-H` CMap table**: the
 npm bundle measured **415 631** gzip and the demo bundle **557 696** on the CI

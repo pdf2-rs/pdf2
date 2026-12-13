@@ -23,9 +23,14 @@ const FILES = {
 // Raised on 2026-11-18 with the painted glyph boxes (`GlyphBox`): the trace
 // machinery costs +1 015 gzip on the browser module and +1 097 on the WASI
 // binary, and both were within a kilobyte of the budget it replaces.
+// Raised on 2026-12-13 for the second CMap batch: `src/cmap.rs` ships
+// `japan1_rksj_h.bin` and `japan1_78_rksj_h.bin` in the default build, so the
+// browser module measured 176 255 gzip on the CI runner against the 170 KiB
+// (174 080) budget. Both budgets step with headroom for the runner's larger
+// measurements; the cause is recorded in docs/PERFORMANCE.md.
 const BUDGET_GZIP = {
-  browser: 170 * 1024,
-  wasi: 193 * 1024,
+  browser: 174 * 1024,
+  wasi: 197 * 1024,
 };
 
 const here = dirname(fileURLToPath(import.meta.url));

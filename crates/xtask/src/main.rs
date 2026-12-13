@@ -2312,6 +2312,43 @@ fn cmaps() -> Result<(), String> {
         "src/data/korea1_kscpc_euc_h.bin",
     )?;
 
+    // --- Second batch of encoding variants, same pairing rule. ---
+    // Adobe-Japan1 RKSJ-H (base Shift-JIS) + UniJIS-UCS2-H.
+    compose_encoding(
+        directory,
+        "RKSJ-H",
+        "UniJIS-UCS2-H",
+        "src/data/japan1_rksj_h.bin",
+    )?;
+    // Adobe-Japan1 78-RKSJ-H (older Shift-JIS) + UniJIS-UCS2-H.
+    compose_encoding(
+        directory,
+        "78-RKSJ-H",
+        "UniJIS-UCS2-H",
+        "src/data/japan1_78_rksj_h.bin",
+    )?;
+    // Adobe-GB1 GB-EUC-H (GB EUC) + UniGB-UCS2-H.
+    compose_encoding(
+        directory,
+        "GB-EUC-H",
+        "UniGB-UCS2-H",
+        "src/data/gb1_gb_euc_h.bin",
+    )?;
+    // Adobe-CNS1 CNS-EUC-V (CNS EUC vertical) + UniCNS-UCS2-H.
+    compose_encoding(
+        directory,
+        "CNS-EUC-V",
+        "UniCNS-UCS2-H",
+        "src/data/cns1_cns_euc_v.bin",
+    )?;
+    // Adobe-Korea1 KSC-EUC-H (Korean EUC) + UniKS-UCS2-H.
+    compose_encoding(
+        directory,
+        "KSC-EUC-H",
+        "UniKS-UCS2-H",
+        "src/data/korea1_ksc_euc_h.bin",
+    )?;
+
     Ok(())
 }
 
