@@ -765,22 +765,28 @@ fn font_has_program(document: &Document, font: &Dictionary) -> bool {
     })
 }
 
-/// §6.1.2: the file header version and position. PDF/A-2 is built on PDF 1.7,
-/// so the header shall be 1.7 or a later 1.x/2.x the profile accepts; a file
-/// below 1.4 is not PDF/A at all, and a 2.0 header is not PDF/A-2 (which is
-/// 1.7). The header shall also begin at byte zero: a `%PDF-` signature buried
-/// in leading bytes is not a valid PDF/A header (ISO 19005-2 §6.1.2, test 1).
+/// §6.1.2: the file header version and position. Rule 6.1.2-1 (ISO 19005-2,
+/// confirmed by the veraPDF validation profile) requires the header to be
+/// `%PDF-1.n` with a single digit `n` between 0 and 7 — so a 1.4 header is a
+/// valid PDF/A-2 header, not only 1.7 — and to begin at byte zero. A 2.x header
+/// is not PDF/A-2 (which is PDF 1.7), and a header buried in leading bytes is
+/// not at byte zero.
 fn pdfa2b_version(document: &Document) -> Vec<Finding> {
     let version = document.version();
-    // PDF/A-2 is PDF 1.7 exactly: the header shall read 1.7.
-    if version != "1.7" {
+    // Rule 6.1.2-1: `%PDF-1.n` with n a single digit 0..=7.
+    let minor = version.split_once('.').map(|(_, minor)| minor);
+    let valid = matches!(minor, Some(m) if m.len() == 1 && m.bytes().next().is_some_and(|b| b.is_ascii_digit() && b - b'0' <= 7))
+        && version.starts_with("1.");
+    if !valid {
         return vec![Finding::new(
             "pdfa-version",
             "6.1.2",
-            format!("PDF/A-2 is built on PDF 1.7, but the file header reads {version}"),
+            format!(
+                "PDF/A-2 requires a %PDF-1.n header (n from 0 to 7), but the file header reads {version}"
+            ),
         )];
     }
-    // §6.1.2 test 1: the header shall begin at byte zero.
+    // Rule 6.1.2-1: the header shall begin at byte zero.
     if !document.base_bytes().starts_with(b"%PDF-") {
         return vec![Finding::new(
             "pdfa-version",

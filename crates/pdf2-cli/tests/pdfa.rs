@@ -181,13 +181,28 @@ fn a_conforming_pdfa2b_file_has_no_profile_findings() {
 
 #[test]
 fn a_wrong_version_trips_the_version_clause() {
-    // PDF/A-2 is PDF 1.7; a 2.0 header is not.
+    // Rule 6.1.2-1 requires `%PDF-1.n` (n from 0 to 7); a 2.0 header is not.
     let pdf = pdfa2b(b"%PDF-2.0", true, true);
     let (path, _guard) = temp_file("pdfa-version.pdf", &pdf);
     let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
     assert!(
         stdout(&output).contains("pdfa-version") && stdout(&output).contains("6.1.2"),
         "a 2.0 header trips the version clause: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn a_1_4_header_is_a_valid_pdfa2_header() {
+    // Rule 6.1.2-1 accepts any `%PDF-1.n` (n from 0 to 7), so a 1.4 header is a
+    // valid PDF/A-2 header — not only 1.7. The veraPDF corpus case
+    // 6-1-3-t01-pass-a is exactly this, and it is compliant under veraPDF.
+    let pdf = pdfa2b(b"%PDF-1.4", true, true);
+    let (path, _guard) = temp_file("pdfa-14.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    assert!(
+        !stdout(&output).contains("pdfa-version"),
+        "a 1.4 header is a valid PDF/A-2 header: {}",
         stdout(&output)
     );
 }
