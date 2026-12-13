@@ -2234,6 +2234,40 @@ def make_type1_font():
     write("type1.pdf", bytes(writer.out))
 
 
+def make_calrgb_image():
+    """An image whose `/ColorSpace` is a `/CalRGB` array, not a bare name.
+
+    8.6.5.5 lets a `/CalRGB` space arrive as `[ /CalRGB <<white point, gamma,
+    matrix>> ]`. A reader that only matched the bare-name form refused the
+    image and reported `Do`, so a page whose figure used a CalRGB array drew
+    blank — which is what the cuda-programming-guide figures did. The image
+    here is solid red, drawn across the page, so the pixel assertion catches
+    a refused space (blank) from a drawn one (red).
+    """
+    writer = Writer()
+    writer.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
+    writer.obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+    writer.obj(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R"
+        b" /Resources << /XObject << /Im 5 0 R >> >> >>",
+    )
+    writer.stream(4, b"", b"q 200 0 0 200 0 0 cm /Im Do Q")
+    # A 2x2 solid-red image whose colour space is the `/CalRGB` array form. The
+    # second array element carries the white point, gamma and matrix; a reader
+    # that reads the channel count from the family draws it as RGB.
+    image_dict = (
+        b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /BitsPerComponent 8"
+        b" /ColorSpace [ /CalRGB << /WhitePoint [0.9505 1.0 1.089]"
+        b" /Gamma [2.2 2.2 2.2]"
+        b" /Matrix [0.4124 0.2126 0.0193 0.3576 0.7152 0.1192 0.1805 0.0722 0.9505] >> ]"
+    )
+    red = bytes(component for _ in range(2 * 2) for component in (255, 0, 0))
+    writer.stream(5, image_dict, red, compress=True)
+    classic_table(writer.out, writer.offsets, b"/Root 1 0 R", len(writer.out))
+    write("calrgb-image.pdf", bytes(writer.out))
+
+
 def make_calibration():
     """Pages whose correct pixels follow from the specification.
 
@@ -2547,6 +2581,7 @@ if __name__ == "__main__":
     make_classic_xref()
     make_paths()
     make_images()
+    make_calrgb_image()
     make_calibration()
     make_book()
     make_cropbox()
