@@ -81,14 +81,43 @@ fn a_dct_stream_with_a_key_is_refused_by_name() {
 }
 
 #[test]
-fn a_mask_that_is_a_stream_is_refused_by_name() {
-    // `/Mask` as a reference is a stencil image (8.9.6.3), a different mechanism
-    // with its own size and resampling; it is not read as a colour key.
+fn a_mask_stencil_hides_where_its_sample_is_black() {
+    // `/Mask` as a stream is a stencil image (8.9.6.3, 8.9.6.5): a 1-bit image
+    // whose white samples let the colour image through and whose black samples
+    // hide it. The colour image is 2×2 red; the stencil is 2×2 with the top-left
+    // sample black (hide) and the rest white (paint). The page is drawn over
+    // white, so a hidden quadrant shows white and a painted one shows red.
+    let pdf = stencil_pdf();
+    let document = Document::open(pdf).expect("open");
+    let rendered = render_page_number(&document, 0, &RenderOptions::default()).expect("render");
+    // Top-left quadrant (image row 0, col 0) is black in the stencil: hidden.
+    assert_eq!(
+        pixel(&rendered, 5, 5),
+        [255, 255, 255, 255],
+        "the black stencil sample hides its quadrant"
+    );
+    // The other three quadrants are white in the stencil: painted red.
+    assert_eq!(
+        pixel(&rendered, 15, 5),
+        [255, 0, 0, 255],
+        "a white stencil sample paints the colour image"
+    );
+    assert_eq!(
+        pixel(&rendered, 5, 15),
+        [255, 0, 0, 255],
+        "the bottom-left white sample paints"
+    );
+}
+
+#[test]
+fn a_stencil_of_a_different_size_is_refused() {
+    // A `/Mask` stencil whose dimensions differ from the image it masks is not
+    // sampled; the clause requires them to match (8.9.6.5).
     let pdf = pdf_with_image(b"/Mask 9 0 R", &[0_u8; 12]);
     let error = decode(&pdf);
     assert!(
-        matches!(&error, pdf2_render::Error::Unsupported { what } if what.contains("stencil")),
-        "refused by name: {error:?}"
+        matches!(&error, pdf2_render::Error::Malformed { .. }),
+        "a mismatched stencil is refused: {error:?}"
     );
 }
 
@@ -134,6 +163,63 @@ fn pdf_with_image(extra: &[u8], pixels: &[u8]) -> Vec<u8> {
         offsets.insert(9, out.len());
         out.extend_from_slice(b"9 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n");
     }
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n0 10\n0000000000 65535 f \n");
+    for number in 1..10_usize {
+        match offsets.get(&number) {
+            Some(offset) => out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes()),
+            None => out.extend_from_slice(b"0000000000 00000 f \n"),
+        }
+    }
+    out.extend_from_slice(
+        format!("trailer\n<< /Size 10 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
+    );
+    out
+}
+
+/// A one-page PDF: a 2×2 red colour image masked by a 2×2 one-bit stencil whose
+/// top-left sample is black (hide) and the rest white (paint).
+fn stencil_pdf() -> Vec<u8> {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+    let mut object = |number: usize, body: &[u8], out: &mut Vec<u8>| {
+        offsets.insert(number, out.len());
+        out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    };
+    object(1, b"<< /Type /Catalog /Pages 2 0 R >>", &mut out);
+    object(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", &mut out);
+    object(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20 20] /Contents 4 0 R /Resources << /XObject << /Im1 5 0 R >> >> >>",
+        &mut out,
+    );
+    object(
+        4,
+        b"<< /Length 28 >>\nstream\nq 20 0 0 20 0 0 cm /Im1 Do Q\nendstream",
+        &mut out,
+    );
+    // The colour image: 2×2 red, DeviceRGB, 8 bits, masked by the stencil 9 0 R.
+    offsets.insert(5, out.len());
+    out.extend_from_slice(b"5 0 obj\n");
+    out.extend_from_slice(
+        b"<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 12 /Mask 9 0 R >>\nstream\n",
+    );
+    // red, red, red, red (each pixel 255 0 0)
+    out.extend_from_slice(&[255, 0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0]);
+    out.extend_from_slice(b"\nendstream\nendobj\n");
+    // The stencil: 2×2, DeviceGray, 1 bit. Top-left black (0), rest white (1).
+    // Each row is padded to a byte boundary, so a 2-pixel row is one byte with
+    // the two samples in the top two bits: row 0 = 0100 0000 (black, white),
+    // row 1 = 1100 0000 (white, white).
+    offsets.insert(9, out.len());
+    out.extend_from_slice(b"9 0 obj\n");
+    out.extend_from_slice(
+        b"<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 1 /Length 2 >>\nstream\n",
+    );
+    out.extend_from_slice(&[0b0100_0000, 0b1100_0000]);
+    out.extend_from_slice(b"\nendstream\nendobj\n");
     let xref = out.len();
     out.extend_from_slice(b"xref\n0 10\n0000000000 65535 f \n");
     for number in 1..10_usize {

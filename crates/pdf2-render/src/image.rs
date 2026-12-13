@@ -89,23 +89,30 @@ impl Image {
                 limit,
             });
         }
-        // A colour key is tested on the samples *before* `/Decode` (8.9.6.4), so
-        // it is read here, and two forms are refused by name rather than ignored:
-        // the clause forbids `/DCTDecode` with a key, and a `/Mask` that is a
-        // stream is a stencil image (8.9.6.3), a different mechanism.
+        // A colour key is tested on the samples *before* `/Decode` (8.9.6.4); a
+        // `/Mask` that is a stream is a stencil image (8.9.6.3), a different
+        // mechanism decoded below. The clause forbids `/DCTDecode` with a key.
         let key = match dict.get(b"Mask") {
             None => None,
             Some(Object::Array(items)) => Some(ColourKey::parse(items, per_pixel, bits)?),
-            Some(Object::Reference(_)) => {
-                return Err(Error::Unsupported {
-                    what: "a /Mask image stencil",
-                });
-            }
+            Some(Object::Reference(_)) | Some(Object::Stream(_)) => None,
             Some(_) => {
                 return Err(Error::malformed(
                     "a /Mask that is neither an array nor a stream",
                 ));
             }
+        };
+        // A stream `/Mask` is a stencil image (8.9.6.3): a 1-bit image whose
+        // samples decide where the colour image paints. Resolved and decoded
+        // here, before the colour stream, so a stencil and a colour key combine.
+        let stencil = match dict.get(b"Mask") {
+            Some(Object::Reference(id)) => Some(Self::from_stream(
+                document,
+                &document.stream(*id)?,
+                Some(*id),
+            )?),
+            Some(Object::Stream(mask)) => Some(Self::from_stream(document, mask, id)?),
+            _ => None,
         };
         if key.is_some() && is_dct(dict) {
             return Err(Error::Unsupported {
@@ -130,11 +137,31 @@ impl Image {
         // `/Decode` remaps every sample before the colour space sees it; the
         // default is the identity, and `[1 0]` per component is an inversion
         // (8.9.5.2).
-        let masked = key.map(|key| {
+        let mut masked = key.map(|key| {
             data.chunks_exact(per_pixel)
                 .map(|sample| key.masks(sample))
                 .collect::<Vec<bool>>()
         });
+        // A stencil paints where its sample is 1 and hides where it is 0
+        // (8.9.6.3); combined with a colour key, a pixel is hidden if either
+        // hides it. The stencil is sampled at the colour image's resolution.
+        if let Some(stencil) = &stencil {
+            if stencil.width() != width || stencil.height() != height {
+                return Err(Error::malformed(
+                    "a /Mask stencil whose dimensions differ from the image it masks",
+                ));
+            }
+            let stencil_masked: Vec<bool> = stencil.pixels.iter().map(pixel_is_black).collect();
+            masked = Some(match masked {
+                Some(mut key_masked) => {
+                    for (slot, hidden) in key_masked.iter_mut().zip(&stencil_masked) {
+                        *slot |= *hidden;
+                    }
+                    key_masked
+                }
+                None => stencil_masked,
+            });
+        }
         let decode = decode_ranges(dict.get(b"Decode"), per_pixel);
         let mut pixels = Vec::with_capacity((width as usize) * (height as usize));
         for index in (0..count).step_by(per_pixel) {
@@ -640,6 +667,14 @@ fn decode_ranges(decode: Option<&Object>, components: usize) -> Vec<(f64, f64)> 
         ranges[slot] = (from, to);
     }
     ranges
+}
+
+/// Whether a stencil sample hides the pixel it sits over (8.9.6.3): a stencil
+/// paints where its sample is white and hides where it is black, so a pixel is
+/// masked when every channel is zero. A one-bit mask widens to 0 or 255, so the
+/// test is exact rather than a tolerance.
+fn pixel_is_black(pixel: &Color) -> bool {
+    pixel.r == 0.0 && pixel.g == 0.0 && pixel.b == 0.0
 }
 
 /// Turn decoded components (0–1 each) into a colour through `colours`.

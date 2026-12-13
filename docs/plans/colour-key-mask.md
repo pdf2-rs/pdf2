@@ -54,10 +54,11 @@ Where it lands, in the order the rounds build it:
    the mapping cannot silently change the comparison.
 3. **Carry it** (`Image` gains `masked: Option<Vec<bool>>`) and **apply it**: `paint`
    skips a device pixel whose nearest source sample is masked, before the blend.
-4. **Refuse the two cases the clause names**: a `/DCTDecode` stream with `/Mask`
+4. **Refuse the one case the clause names**: a `/DCTDecode` stream with `/Mask`
    (`unsupported: colour-key /Mask on a /DCTDecode image`, quoting the clause's reason),
-   and `/Mask` as a stream reference (`unsupported: a /Mask image stencil`), each with a
-   test.
+   with a test. A `/Mask` that is a stream reference is a stencil image (`8.9.6.3`), drawn
+   by decoding it and hiding every pixel whose stencil sample is black, combined with a
+   colour key when both are present.
 5. **Interaction with `/SMask`**: independent. A `/SMask` is page-level coverage that
    multiplies into the clip; the colour key is per sample. Both apply, and the pixel's
    coverage is the product — which the existing `mask.alpha(x, y)` already computes.
@@ -75,8 +76,11 @@ Four assertions, three of them on one generated fixture
   masks its pure-black sample and nothing else. An exclusive implementation paints it.
 - **1-bit**: a 1-bpc image with `/Mask [0 0]` masks the white bits, proving the test runs
   on the raw sample rather than the widened byte.
-- **Refusals**: a `/DCTDecode` image carrying `/Mask`, and a `/Mask` that is a stream
-  reference, are each reported with their own message and paint nothing.
+- **Refusals**: a `/DCTDecode` image carrying `/Mask` is reported with its own message and
+  paints nothing. A `/Mask` that is a stream reference is a stencil (`8.9.6.3`): a 2×2 red
+  image masked by a 2×2 one-bit stencil whose top-left sample is black shows white in that
+  quadrant and red in the other three, and a stencil whose dimensions differ from the image
+  is refused.
 - **Corpus**: `corpus/tier-a/colorkeymask.pdf` — a 200×267 `/DeviceRGB` image with
   `/Mask [255 255 0 255 0 255]` inside a tiling pattern. It is the joint case with
   `docs/plans/tiling-patterns.md`: this plan alone changes nothing on that page, and the
