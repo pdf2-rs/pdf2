@@ -179,8 +179,8 @@ Checked 2026-11-15 — no shipped row in this table; the absences were re-confir
 | --- | --- | --- |
 | `12.2` Viewer preferences | unplanned | No `ViewerPreferences` in the model; a viewer's concern that a library does not need, and nothing else depends on it |
 | `12.3` Document-level navigation — outlines, destinations, `/OpenAction` | unplanned | No `Outlines`, `Dests` or `OpenAction` handling anywhere; bookmarks are invisible |
-| `12.4` Page-level navigation — link annotations and `/Dest` | scheduled 12 | Rides with `12.5`. Owner: item 12 |
-| `12.5` Annotations — read, render, appearance streams | scheduled 12 | Nothing in the tree today |
+| `12.4` Page-level navigation — link annotations and `/Dest` | unplanned | Not modelled — no `/Dest`, `/GoTo` or `/Link` handling anywhere. Rank 12's exit (appearance streams, form fill) does not need it; it rode with `12.5` but is a separate navigation feature no rank owns yet |
+| `12.5` Annotations — read, render, appearance streams | shipped | `Walker::draw_annotations` draws each annotation's normal appearance after the page content (`/Annots → /AP → /N`, `/AS` selecting a state, invisible/hidden/no-view flags skipped); see the "Annotation appearance streams" row above. `tests/fixtures/annotations.pdf` and `crates/pdf2-render/tests/annotations.rs`; the fixture joins `corpus/oracle-cases.txt`. Owner: item 12b (shipped 2026-11-16) |
 | `12.6` Actions — `/GoTo`, `/URI`, JavaScript | unplanned | Actions are not modelled; JavaScript is refused (ADR non-goal 3) |
 | `12.7` Forms — read, render, **fill** | shipped (partial) | Reading and rendering appearance streams shipped (`12b`); **filling shipped 2026-12-13** ([plan](plans/forms.md)): `src/forms.rs` walks `/AcroForm /Fields` with `FT`/`Ff`/`V`/`DV`/`DA`/`Q` inheritance (`12.7.3`), and `MutableDocument::set_text`/`set_button` write `/V` (and `/AS` for a button state the `/AP` carries) through the overlay model, setting `/AcroForm /NeedAppearances` for a text value. `tests/fixtures/forms-fill.pdf` and `crates/pdf2-render/tests/forms_fill.rs` pin the round trip, the button-renders-checked-without-regeneration assertion and the four refusals. Regenerating a text field's appearance is left to the standard-14 plan (`/NeedAppearances true` is the hand-off). Owner: item 12 (fill, 2026-12-13) |
 | `12.8` Digital signatures | refused | ADR non-goal 3; a signature implementation is a security product with its own review burden |
@@ -214,7 +214,7 @@ Checked 2026-11-15 — no shipped row in this table (metadata is verified in §D
 | `14.10` Web capture | not applicable | Legacy PDF 1.x capture format; no processor keeps it |
 | `14.11` Prepress — output intents, separations | unplanned | No `/OutputIntents`; separations ride with `8.6.6.4`/`10.8`. Note: `docs/SPEC-MAP.md` keys `14.11.2` to clipping paths, which is a map error — recorded here, not repaired (out of scope) |
 | `14.12` Document parts | unplanned | PDF 2.0 document parts are not modelled |
-| `14.13` Associated files | scheduled 12 | Not modelled; item 12's file-attachment annotations need it. Owner: item 12 |
+| `14.13` Associated files | unplanned | Not modelled — no `EmbeddedFile`/`/FileSpec` handling anywhere. Rank 12's exit (appearance streams, form fill) does not need it; file-attachment annotations would, and no rank owns that yet |
 
 ## Normative annexes
 
