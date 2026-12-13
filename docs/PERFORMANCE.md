@@ -239,6 +239,15 @@ node --no-warnings crates/pdf2-wasm/check.mjs
 | `pdf2_wasm_bg.wasm` | 1 123 252 B | 390 373 B |
 | `pdf2_wasm.js` (glue) | 24 473 B | 5 829 B |
 
+**The npm budget moved on 2026-12-13 for `TJ` kerning**: the npm bundle measured
+**412 082** gzip on the CI runner against the 402 KiB (411 648) budget — over by
+434 bytes. The cost is the `/K` kern parser (`kern_for`) and its application in
+`show_text` in `crates/pdf2-render/src/walk.rs`, both in the default build: a
+simple font's kern pairs move the pen between adjacent glyphs, so the code links
+into any page that draws text. The demo build is unchanged (the kerning is small
+and the demo carries the image decoders, which dominate). The step is to 404 KiB,
+which clears the CI measurement with ~1.6 KiB headroom.
+
 **Both budgets moved on 2026-12-13 for mesh shadings and forms filling**: the npm
 bundle measured **407 771** gzip locally and **410 605** on the CI runner (a different
 rustc and linker) against the 392 KiB budget, and the demo bundle **548 760** locally
