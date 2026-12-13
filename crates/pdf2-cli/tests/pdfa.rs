@@ -63,6 +63,18 @@ fn case(path: &Path) -> String {
     path.to_str().expect("utf-8 path").to_owned()
 }
 
+/// Replace the first occurrence of `needle` with `replacement`.
+fn replace_once(bytes: &[u8], needle: &[u8], replacement: &[u8]) -> Vec<u8> {
+    let at = bytes
+        .windows(needle.len())
+        .position(|window| window == needle)
+        .expect("needle present");
+    let mut out = bytes[..at].to_vec();
+    out.extend_from_slice(replacement);
+    out.extend_from_slice(&bytes[at + needle.len()..]);
+    out
+}
+
 /// A one-page PDF/A-2b document: header 1.7, a catalog with an `/OutputIntents`
 /// (referencing a `/DestOutputProfile`) and a `/Metadata` stream, then the page
 /// tree. `header` lets a case degrade the version; the rest is conforming.
@@ -159,14 +171,14 @@ fn pdfa2b_with_prefix(
             None => out.extend_from_slice(b"0000000000 00000 f \n"),
         }
     }
-    out.extend_from_slice(format!("trailer\n<< /Size {count} /Root 1 0 R >>\n").as_bytes());
+    out.extend_from_slice(format!("trailer\n<< /Size {count} /Root 1 0 R /ID [<00112233445566778899AABBCCDDEEFF><00112233445566778899AABBCCDDEEFF>] >>\n").as_bytes());
     out.extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
     out
 }
 
 #[test]
 fn a_conforming_pdfa2b_file_has_no_profile_findings() {
-    // Header 1.7, an output intent, and metadata: none of the three clauses trips.
+    // Header 1.7, an output intent, metadata and a trailer /ID: none trips.
     let pdf = pdfa2b(b"%PDF-1.7", true, true);
     let (path, _guard) = temp_file("pdfa-clean.pdf", &pdf);
     let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
@@ -174,8 +186,28 @@ fn a_conforming_pdfa2b_file_has_no_profile_findings() {
     assert!(
         !text.contains("pdfa-version")
             && !text.contains("pdfa-output-intent")
-            && !text.contains("pdfa-metadata"),
+            && !text.contains("pdfa-metadata")
+            && !text.contains("pdfa-trailer-id"),
         "a conforming PDF/A-2b file has no profile findings: {text}"
+    );
+}
+
+#[test]
+fn a_missing_trailer_id_trips_its_clause() {
+    // §6.1.3 rule 6.1.3-1: the trailer shall carry a non-empty /ID. Strip it
+    // from an otherwise conforming file and the clause trips.
+    let pdf = pdfa2b(b"%PDF-1.7", true, true);
+    let stripped = replace_once(
+        &pdf,
+        b" /ID [<00112233445566778899AABBCCDDEEFF><00112233445566778899AABBCCDDEEFF>]",
+        b"",
+    );
+    let (path, _guard) = temp_file("pdfa-no-id.pdf", &stripped);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    assert!(
+        stdout(&output).contains("pdfa-trailer-id") && stdout(&output).contains("6.1.3"),
+        "a missing trailer /ID trips its clause: {}",
+        stdout(&output)
     );
 }
 
@@ -370,7 +402,7 @@ fn font_pdf_null_file() -> Vec<u8> {
             None => out.extend_from_slice(b"0000000000 00000 f \n"),
         }
     }
-    out.extend_from_slice(format!("trailer\n<< /Size {count} /Root 1 0 R >>\n").as_bytes());
+    out.extend_from_slice(format!("trailer\n<< /Size {count} /Root 1 0 R /ID [<00112233445566778899AABBCCDDEEFF><00112233445566778899AABBCCDDEEFF>] >>\n").as_bytes());
     out.extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
     out
 }
@@ -460,7 +492,7 @@ fn font_pdf(embedded: bool) -> Vec<u8> {
             None => out.extend_from_slice(b"0000000000 00000 f \n"),
         }
     }
-    out.extend_from_slice(format!("trailer\n<< /Size {count} /Root 1 0 R >>\n").as_bytes());
+    out.extend_from_slice(format!("trailer\n<< /Size {count} /Root 1 0 R /ID [<00112233445566778899AABBCCDDEEFF><00112233445566778899AABBCCDDEEFF>] >>\n").as_bytes());
     out.extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
     out
 }
@@ -590,7 +622,7 @@ fn ps_xobject_pdf(subtype: &[u8]) -> Vec<u8> {
             None => out.extend_from_slice(b"0000000000 00000 f \n"),
         }
     }
-    out.extend_from_slice(format!("trailer\n<< /Size {count} /Root 1 0 R >>\n").as_bytes());
+    out.extend_from_slice(format!("trailer\n<< /Size {count} /Root 1 0 R /ID [<00112233445566778899AABBCCDDEEFF><00112233445566778899AABBCCDDEEFF>] >>\n").as_bytes());
     out.extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
     out
 }
