@@ -325,3 +325,25 @@ fn an_invisible_text_mode_paints_nothing() {
     assert!(painted > 20, "the visible line is drawn: {painted}");
     assert_eq!(hidden, 0, "Tr 3 draws no ink at all");
 }
+
+#[test]
+fn a_hidden_optional_content_layer_is_not_drawn() {
+    // `layers.pdf` declares two optional-content groups and marks a red square
+    // with the visible one and a blue square with the one the default
+    // configuration (`/D`) turns off. A reader shows the configuration, so the
+    // red square is drawn and the blue one is not (8.11).
+    let rendered = render("layers.pdf", 0, 1.0);
+    // The red square sits at PDF (20, 100)–(100, 180); with the y axis flipped
+    // for the raster that is device rows 20–100, columns 20–100.
+    assert!(
+        ink(&rendered, 20, 20, 100, 100) > 1000,
+        "the visible layer's red square is drawn"
+    );
+    // The blue square sits at PDF (100, 100)–(180, 180): device columns
+    // 100–180, rows 20–100. Its layer is `/OFF`, so nothing is painted there.
+    assert_eq!(
+        ink(&rendered, 100, 20, 180, 100),
+        0,
+        "the hidden layer's blue square is not drawn"
+    );
+}

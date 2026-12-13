@@ -386,6 +386,8 @@ fn paint_page(
         stream_starts: Vec::new(),
         uncoloured_cell: false,
         glyphs: Vec::new(),
+        oc_visibility: default_oc_visibility(document),
+        oc_stack: Vec::new(),
     };
     walker.run(&content)?;
     // Annotation appearance streams are drawn after the page content (12.5.5),
@@ -504,6 +506,14 @@ struct Walker<'a> {
     uncoloured_cell: bool,
     /// Every glyph painted so far, in device pixels: the text layer's source.
     glyphs: Vec<PlacedGlyph>,
+    /// Which optional-content groups the document's default configuration shows,
+    /// keyed by OCG object number (8.11). An absent map means the document
+    /// declares no optional content, so every group is visible.
+    oc_visibility: Option<std::collections::BTreeSet<u32>>,
+    /// The AND of the optional-content groups each enclosing `BDC`/`BMC` named:
+    /// `true` when the innermost sequence is allowed to paint. A group whose
+    /// `/OC` names a hidden OCG pushes `false` and skips its body.
+    oc_stack: Vec<bool>,
 }
 
 impl Walker<'_> {
@@ -572,6 +582,11 @@ impl Walker<'_> {
             stream_starts: Vec::new(),
             uncoloured_cell: false,
             glyphs: Vec::new(),
+            // A transparency group inherits the page's optional-content
+            // configuration and the enclosing sequences' gating, so a group
+            // drawn inside a hidden `/OC` sequence stays hidden.
+            oc_visibility: self.oc_visibility.clone(),
+            oc_stack: self.oc_stack.clone(),
         };
         walker.run(content)?;
         for (name, count) in &group_report.unsupported {
@@ -915,23 +930,32 @@ impl Walker<'_> {
             // whose body runs to the matching `EMC`. The body is drawn into an
             // offscreen buffer that keeps its own alpha, then composited, so the
             // main stream skips past it rather than drawing it directly.
+            //
+            // A sequence whose `/OC` names an optional-content group the default
+            // configuration hides is skipped: the body is still scanned past its
+            // `EMC` (so the stream stays aligned) but not drawn (8.11). The AND
+            // with the enclosing sequences is the `oc_stack`.
             b"BDC" | b"BMC" => {
                 let start = parser.raw_position();
                 let attrs = self.marked_content_group(operands);
-                match scan_marked_content_body(parser, start) {
-                    Some(body_end) => {
-                        let content = &parser.content()[start..body_end];
-                        // The scan left the parser just past the EMC; borrow the
-                        // bytes before rendering so the borrow ends.
+                let visible = optional_content_visible(&self.oc_visibility, operands)
+                    && self.oc_stack.iter().all(|allowed| *allowed);
+                self.oc_stack.push(visible);
+                let scanned = scan_marked_content_body(parser, start);
+                if let Some(body_end) = scanned {
+                    let content = &parser.content()[start..body_end];
+                    // The scan left the parser just past the EMC; borrow the
+                    // bytes before rendering so the borrow ends.
+                    if visible {
                         let rendered = self.render_transparency_group(content, attrs.as_ref());
                         rendered?;
                     }
-                    None => {
-                        // No matching EMC: the stream is malformed, but skipping
-                        // to the end keeps the page drawable rather than aborting.
-                        self.report.note(operator);
-                    }
+                } else {
+                    // No matching EMC: the stream is malformed, but skipping
+                    // to the end keeps the page drawable rather than aborting.
+                    self.report.note(operator);
                 }
+                self.oc_stack.pop();
             }
             // A lone EMC with no open BDC/BDC is ignored; the group body was
             // consumed by its opener above.
@@ -1721,6 +1745,10 @@ impl Walker<'_> {
             // A pattern cell's glyphs belong to the cell, not the page: the
             // text layer over the page must not see them twice.
             glyphs: Vec::new(),
+            // A mask group inherits the page's optional-content configuration
+            // and the enclosing sequences' gating.
+            oc_visibility: self.oc_visibility.clone(),
+            oc_stack: self.oc_stack.clone(),
         };
         walker.run(&content)?;
         // A `Do` inside the mask group is the page's business too: merging the
@@ -2609,6 +2637,128 @@ fn annotation_is_hidden(dict: &Dictionary) -> bool {
         .and_then(Object::as_integer)
         .unwrap_or_default();
     flags & 0b100011 != 0
+}
+
+/// The set of optional-content groups a reader shows by default (8.11), keyed by
+/// OCG object number.
+///
+/// The configuration a reader sees is the document's `/D` (default) state in the
+/// catalog's `/OCProperties`: a group named in `/OFF` is hidden, one named in
+/// `/ON` is shown, and `/AS` (the initial state) names a configuration to start
+/// from. A group the configuration does not mention is **visible** — that is the
+/// configuration a reader would show, and it is what a file with `/OCGs` but no
+/// `/D` intends. `None` means the document declares no optional content at all,
+/// so the walker skips the check entirely rather than treating every group as
+/// hidden.
+fn default_oc_visibility(document: &Document) -> Option<std::collections::BTreeSet<u32>> {
+    let catalog = document.catalog().ok()?;
+    let properties = resolve_ref(document, catalog.as_dict()?.get(b"OCProperties")?)?;
+    let properties = properties.as_dict()?;
+
+    // Every declared group starts visible; the default configuration then turns
+    // some off. `/OCGs` is the authoritative list of what may be gated.
+    let mut visible: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
+    if let Some(groups) = properties.get(b"OCGs").and_then(Object::as_array) {
+        for group in groups {
+            if let Some(id) = reference_number(group) {
+                visible.insert(id);
+            }
+        }
+    }
+    if visible.is_empty() {
+        // No `/OCGs`: nothing is modelled, so every sequence paints.
+        return None;
+    }
+
+    let default_config = resolve_ref(document, properties.get(b"D")?)?;
+    let default_config = default_config.as_dict().cloned()?;
+
+    // `/AS` names a configuration whose `/States`/`/ON`/`/OFF` the reader starts
+    // from; when absent, `/D` itself is the configuration.
+    let config = match default_config.get(b"AS") {
+        Some(Object::Name(_)) => default_config
+            .get(b"Configs")
+            .and_then(Object::as_array)
+            .and_then(|configs| configs.first())
+            .and_then(|config| resolve_ref(document, config))
+            .and_then(|object| object.as_dict().cloned())
+            .unwrap_or_else(|| default_config.clone()),
+        _ => default_config.clone(),
+    };
+
+    for object in config.get(b"OFF").and_then(Object::as_array).unwrap_or(&[]) {
+        if let Some(id) = reference_number(object) {
+            visible.remove(&id);
+        }
+    }
+    for object in config.get(b"ON").and_then(Object::as_array).unwrap_or(&[]) {
+        if let Some(id) = reference_number(object) {
+            visible.insert(id);
+        }
+    }
+    Some(visible)
+}
+
+/// The object number an `/OC`-style operand names when it is an indirect
+/// reference. Optional content is addressed by the OCG's object number, which is
+/// what `/OCGs` and `/ON`/`/OFF` carry. An inline dictionary has no number to key
+/// on, so it returns `None` and the group is treated as visible (never gated).
+fn reference_number(object: &Object) -> Option<u32> {
+    match object {
+        Object::Reference(id) => Some(id.number),
+        _ => None,
+    }
+}
+
+/// Whether the marked-content sequence `BDC`/`BMC` just opened is allowed to
+/// paint: every OCG its `/OC` property names must be visible in the document's
+/// default configuration, and every enclosing sequence must already be allowed.
+///
+/// Returns `true` when the sequence carries no `/OC` (it is not gated) or every
+/// named group is visible. A sequence inside a hidden sequence is hidden too,
+/// which is the `oc_stack`'s AND.
+fn optional_content_visible(
+    visibility: &Option<std::collections::BTreeSet<u32>>,
+    operands: &[Object],
+) -> bool {
+    // No declared optional content: nothing is ever gated.
+    let Some(visible) = visibility else {
+        return true;
+    };
+    // `BDC tag props` puts the property list last; `BMC tag` has none.
+    let Some(properties) = operands.last().and_then(Object::as_dict) else {
+        return true;
+    };
+    let Some(oc) = properties.get(b"OC") else {
+        return true;
+    };
+    // `/OC` is a reference to the OCG, or an array of them. The group is
+    // identified by the referenced object's number, so the reference is read
+    // before it is resolved to the OCG dictionary it points at.
+    let named: &[Object] = match oc {
+        Object::Array(items) => items,
+        single => core::slice::from_ref(single),
+    };
+    let mut allowed = true;
+    for object in named {
+        if let Some(id) = reference_number(object)
+            && !visible.contains(&id)
+        {
+            allowed = false;
+            break;
+        }
+    }
+    allowed
+}
+
+/// Resolve an optional-content operand to the object it names. The render crate
+/// cannot call the library's `pub(crate)` `resolve`, so a reference is followed
+/// through [`Document::get_object`] and anything else is returned as it stands.
+fn resolve_ref(document: &Document, object: &Object) -> Option<Object> {
+    match object {
+        Object::Reference(id) => document.get_object(*id).ok(),
+        other => Some(other.clone()),
+    }
 }
 
 /// A `/BBox` (or any four-number rectangle) as a [`pdf2::Rect`].

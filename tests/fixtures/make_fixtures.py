@@ -2396,6 +2396,46 @@ def make_calibration():
     writer.out += b"startxref\n%d\n%%%%EOF\n" % xref
     write("calibration.pdf", bytes(writer.out))
 
+
+def make_layers():
+    """Optional content: two layers, one the default configuration hides."""
+    writer = Writer()
+    writer.obj(
+        1,
+        b"<< /Type /Catalog /Pages 2 0 R /OCProperties"
+        b" << /OCGs [5 0 R 6 0 R]"
+        b" /D << /ON [5 0 R] /OFF [6 0 R] /Order [5 0 R 6 0 R] /RBGroups [] >> >> >>",
+    )
+    writer.obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+    writer.obj(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R"
+        b" /Resources << >> >>",
+    )
+    # The red square is tagged with the visible group, the blue with the hidden
+    # one. `/OC` lives in the property list a `BDC` carries: the tag names the
+    # marked-content sequence, the dictionary says which group it belongs to.
+    writer.stream(
+        4,
+        b"",
+        b"/MC0 << /OC 5 0 R >> BDC\n"
+        b"1 0 0 rg q 1 0 0 1 20 100 cm 0 0 80 80 re f Q EMC\n"
+        b"/MC1 << /OC 6 0 R >> BDC\n"
+        b"0 0 1 rg q 1 0 0 1 100 100 cm 0 0 80 80 re f Q EMC\n",
+    )
+    writer.obj(5, b"<< /Type /OCG /Name (Visible) >>")
+    writer.obj(6, b"<< /Type /OCG /Name (Hidden) >>")
+    offsets = writer.offsets
+    xref = len(writer.out)
+    writer.out += b"xref\n0 %d\n" % (max(offsets) + 1)
+    writer.out += b"0000000000 65535 f \n"
+    for number in range(1, max(offsets) + 1):
+        writer.out += b"%010d 00000 n \n" % offsets[number]
+    writer.out += b"trailer\n<< /Size %d /Root 1 0 R >>\n" % (max(offsets) + 1)
+    writer.out += b"startxref\n%d\n%%%%EOF\n" % xref
+    write("layers.pdf", bytes(writer.out))
+
+
 if __name__ == "__main__":
     make_xref_stream_pdf()
     make_classic_twin()
@@ -2434,3 +2474,4 @@ if __name__ == "__main__":
     make_tr_clip_type3()
     make_cmyk_jpeg()
     make_type1_font()
+    make_layers()

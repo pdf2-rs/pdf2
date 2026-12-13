@@ -280,6 +280,15 @@ node --no-warnings crates/pdf2-wasm/check.mjs
 | `pdf2_wasm_bg.wasm` | 1 123 252 B | 390 373 B |
 | `pdf2_wasm.js` (glue) | 24 473 B | 5 829 B |
 
+**Both budgets moved on 2026-12-13 for objective 7 (optional content)**: the
+`/OCProperties` default-configuration read and the `BDC`/`BMC` visibility gate in
+`crates/pdf2-render/src/walk.rs` add to the default build, so the npm bundle
+measured **445 003** gzip locally and **446 845** on the CI runner (a different
+rustc and linker) against the 434 KiB budget, and the demo bundle **585 517**
+locally. Both budgets step to 438 KiB and 578 KiB, clearing the CI runner's
+larger measurement with headroom. The browser (201 690) and WASI (224 159) modules
+were unchanged by the gate, so their budgets did not move.
+
 **Both budgets moved on 2026-12-13 for objective 5 (repair a damaged file)**: the
 scan-based recovery in `src/document.rs` adds the rebuild path to the default
 build, so the npm bundle measured **441 233** gzip locally and **442 737** on the
