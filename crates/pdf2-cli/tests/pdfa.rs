@@ -66,9 +66,22 @@ fn case(path: &Path) -> String {
 /// A one-page PDF/A-2b document: header 1.7, a catalog with an `/OutputIntents`
 /// (referencing a `/DestOutputProfile`) and a `/Metadata` stream, then the page
 /// tree. `header` lets a case degrade the version; the rest is conforming.
+/// `prefix` is written before the header, so a case can bury the `%PDF-`
+/// signature at a non-zero offset (the xref offsets stay correct because they
+/// are measured from the start of the whole file).
 fn pdfa2b(header: &[u8], output_intent: bool, metadata: bool) -> Vec<u8> {
+    pdfa2b_with_prefix(header, output_intent, metadata, b"")
+}
+
+fn pdfa2b_with_prefix(
+    header: &[u8],
+    output_intent: bool,
+    metadata: bool,
+    prefix: &[u8],
+) -> Vec<u8> {
     use std::collections::BTreeMap;
     let mut out = Vec::new();
+    out.extend_from_slice(prefix);
     out.extend_from_slice(header);
     out.extend_from_slice(b"\n");
     // Object number → its byte offset. A case that omits an optional object
@@ -187,6 +200,22 @@ fn a_missing_output_intent_trips_its_clause() {
     assert!(
         stdout(&output).contains("pdfa-output-intent") && stdout(&output).contains("6.1.3"),
         "a missing /OutputIntents trips its clause: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn a_header_not_at_byte_zero_trips_the_version_clause() {
+    // §6.1.2 test 1: the %PDF- header shall begin at byte zero. A signature
+    // buried in leading bytes is not a valid PDF/A header (the veraPDF corpus
+    // case 6-1-2-t01-fail-b is exactly this). The prefix shifts the header off
+    // byte zero while the xref offsets stay correct.
+    let pdf = pdfa2b_with_prefix(b"%PDF-1.7", true, true, b"SomeData\n");
+    let (path, _guard) = temp_file("pdfa-header-offset.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    assert!(
+        stdout(&output).contains("pdfa-version") && stdout(&output).contains("6.1.2"),
+        "a header not at byte zero trips the version clause: {}",
         stdout(&output)
     );
 }
