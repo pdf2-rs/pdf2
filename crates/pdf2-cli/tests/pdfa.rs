@@ -1,0 +1,219 @@
+//! The PDF/A-2b profile clauses behind `check --profile pdfa-2b`
+//! (ISO 19005-2): the file version, the output intent, and the XMP
+//! identification metadata. Each is tripped by a file built in the test and
+//! never committed, and each has a control that does not trip it.
+//!
+//! These are the clauses a reader can check from the object model alone; the
+//! font-embedding, colour-space and full-metadata-schema clauses, and the
+//! veraPDF corpus agreement, are later rounds of `docs/plans/validation.md`.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn binary() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_pdf2"))
+}
+
+fn run(args: &[&str]) -> Output {
+    binary().args(args).output().expect("spawn pdf2")
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+fn assert_exit(output: &Output, code: i32) {
+    assert_eq!(
+        output.status.code(),
+        Some(code),
+        "stdout: {}, stderr: {}",
+        stdout(output),
+        stderr(output)
+    );
+}
+
+fn temp_file(name: &str, bytes: &[u8]) -> (PathBuf, TempFile) {
+    let mut path = std::env::temp_dir();
+    path.push(format!(
+        "pdf2-pdfa-test-{}-{}-{name}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos()
+    ));
+    std::fs::write(&path, bytes).expect("write temp fixture");
+    let guard = TempFile(path.clone());
+    (path, guard)
+}
+
+struct TempFile(PathBuf);
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn case(path: &Path) -> String {
+    path.to_str().expect("utf-8 path").to_owned()
+}
+
+/// A one-page PDF/A-2b document: header 1.7, a catalog with an `/OutputIntent`
+/// (referencing a `/DestOutputProfile`) and a `/Metadata` stream, then the page
+/// tree. `header` lets a case degrade the version; the rest is conforming.
+fn pdfa2b(header: &[u8], output_intent: bool, metadata: bool) -> Vec<u8> {
+    use std::collections::BTreeMap;
+    let mut out = Vec::new();
+    out.extend_from_slice(header);
+    out.extend_from_slice(b"\n");
+    // Object number → its byte offset. A case that omits an optional object
+    // simply does not insert its number, and the xref writes a free entry.
+    let mut offsets: BTreeMap<u32, usize> = BTreeMap::new();
+    let object =
+        |out: &mut Vec<u8>, offsets: &mut BTreeMap<u32, usize>, number: u32, body: &[u8]| {
+            offsets.insert(number, out.len());
+            out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+            out.extend_from_slice(body);
+            out.extend_from_slice(b"\nendobj\n");
+        };
+    // 1 catalog, 2 pages, 3 page, 4 content, 5 output intent, 6 dest profile,
+    // 7 metadata stream.
+    let mut catalog = b"<< /Type /Catalog /Pages 2 0 R".to_vec();
+    if output_intent {
+        catalog.extend_from_slice(b" /OutputIntent [5 0 R]");
+    }
+    if metadata {
+        catalog.extend_from_slice(b" /Metadata 7 0 R");
+    }
+    catalog.extend_from_slice(b" >>");
+    object(&mut out, &mut offsets, 1, &catalog);
+    object(
+        &mut out,
+        &mut offsets,
+        2,
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    );
+    object(
+        &mut out,
+        &mut offsets,
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R >>",
+    );
+    offsets.insert(4, out.len());
+    out.extend_from_slice(b"4 0 obj\n<< /Length 8 >>\nstream\n1 0 0 rg\nendstream\nendobj\n");
+    if output_intent {
+        object(
+            &mut out,
+            &mut offsets,
+            5,
+            b"<< /Type /OutputIntent /S /GTS_PDFX /DestOutputProfile 6 0 R >>",
+        );
+        object(
+            &mut out,
+            &mut offsets,
+            6,
+            b"<< /N 3 /Alternate /DeviceRGB /Length 0 >>\nstream\n\nendstream",
+        );
+    }
+    if metadata {
+        let xmp = b"<?xmp? <x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'><pdfaid:part>2</pdfaid:part><pdfaid:conformance>b</pdfaid:conformance></rdf:Description></rdf:RDF></x:xmpmeta>";
+        offsets.insert(7, out.len());
+        out.extend_from_slice(b"7 0 obj\n");
+        out.extend_from_slice(
+            format!(
+                "<< /Type /Metadata /Subtype /XML /Length {} >>\nstream\n",
+                xmp.len()
+            )
+            .as_bytes(),
+        );
+        out.extend_from_slice(xmp);
+        out.extend_from_slice(b"\nendstream\nendobj\n");
+    }
+    // The xref lists every object number 1..=7; one this case did not build is a
+    // free entry, so the table stays contiguous whatever the optional objects.
+    let count = 8;
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {count}\n").as_bytes());
+    out.extend_from_slice(b"0000000000 65535 f \n");
+    for number in 1..count {
+        match offsets.get(&number) {
+            Some(offset) => out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes()),
+            None => out.extend_from_slice(b"0000000000 00000 f \n"),
+        }
+    }
+    out.extend_from_slice(format!("trailer\n<< /Size {count} /Root 1 0 R >>\n").as_bytes());
+    out.extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
+    out
+}
+
+#[test]
+fn a_conforming_pdfa2b_file_has_no_profile_findings() {
+    // Header 1.7, an output intent, and metadata: none of the three clauses trips.
+    let pdf = pdfa2b(b"%PDF-1.7", true, true);
+    let (path, _guard) = temp_file("pdfa-clean.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    let text = stdout(&output);
+    assert!(
+        !text.contains("pdfa-version")
+            && !text.contains("pdfa-output-intent")
+            && !text.contains("pdfa-metadata"),
+        "a conforming PDF/A-2b file has no profile findings: {text}"
+    );
+}
+
+#[test]
+fn a_wrong_version_trips_the_version_clause() {
+    // PDF/A-2 is PDF 1.7; a 2.0 header is not.
+    let pdf = pdfa2b(b"%PDF-2.0", true, true);
+    let (path, _guard) = temp_file("pdfa-version.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    assert!(
+        stdout(&output).contains("pdfa-version") && stdout(&output).contains("6.1.2"),
+        "a 2.0 header trips the version clause: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn a_missing_output_intent_trips_its_clause() {
+    let pdf = pdfa2b(b"%PDF-1.7", false, true);
+    let (path, _guard) = temp_file("pdfa-no-oi.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    assert!(
+        stdout(&output).contains("pdfa-output-intent") && stdout(&output).contains("6.1.3"),
+        "a missing /OutputIntent trips its clause: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn a_missing_metadata_trips_its_clause() {
+    let pdf = pdfa2b(b"%PDF-1.7", true, false);
+    let (path, _guard) = temp_file("pdfa-no-meta.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    assert!(
+        stdout(&output).contains("pdfa-metadata") && stdout(&output).contains("6.2"),
+        "a missing /Metadata trips its clause: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn an_unknown_profile_is_a_usage_error() {
+    let pdf = pdfa2b(b"%PDF-1.7", true, true);
+    let (path, _guard) = temp_file("pdfa-unknown.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-9z"]);
+    // A wrong command line is exit 1, the same code `check --strict` uses for a
+    // bad argument.
+    assert_exit(&output, 1);
+    assert!(
+        stderr(&output).contains("unknown profile"),
+        "an unknown profile is a usage error: {}",
+        stderr(&output)
+    );
+}

@@ -163,11 +163,23 @@ pub fn check(run: &Run, strict: bool) -> Result<(), Failure> {
             failures.push((number, format!("text: {error}")));
         }
     }
-    let findings = if strict {
+    let mut findings = if strict {
         validate::validate(&document)
     } else {
         Vec::new()
     };
+    // `--profile pdfa-2b` adds the PDF/A-2b clauses beside the structural ones;
+    // an unknown profile name is a usage error rather than a silent no-op.
+    if let Some(profile) = &run.profile {
+        match profile.as_str() {
+            "pdfa-2b" => findings.extend(validate::pdfa2b(&document)),
+            other => {
+                return Err(Failure::usage(format!(
+                    "unknown profile `{other}`; this build knows `pdfa-2b`"
+                )));
+            }
+        }
+    }
     let ok = failures.is_empty() && findings.is_empty();
     if run.json {
         let entries: Vec<String> = failures
@@ -192,7 +204,7 @@ pub fn check(run: &Run, strict: bool) -> Result<(), Failure> {
             entries.join(","),
             findings_json.join(",")
         );
-    } else if !strict {
+    } else if !strict && run.profile.is_none() {
         // The functional mode's output, byte for byte as it was.
         if ok {
             println!("ok: {}: {} page(s) readable", display(run), pages.len());
