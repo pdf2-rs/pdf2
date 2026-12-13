@@ -645,22 +645,26 @@ pub fn pdfa2b(document: &Document) -> Vec<Finding> {
 /// §6.1.3 rule 6.1.3-1: the file trailer dictionary shall contain the `/ID`
 /// keyword whose value is a non-empty array of file identifiers (ISO 32000-1
 /// §14.4). The identifiers let a file be matched to references to it; PDF/A
-/// requires one, so a missing or empty `/ID` is a finding.
+/// requires one, so a missing `/ID`, an empty array, or an array whose entries
+/// are empty strings is a finding (the veraPDF corpus case `6-1-3-t01-fail-b`
+/// is `/ID [<><>]` — two empty identifiers).
 fn pdfa2b_trailer_id(document: &Document) -> Vec<Finding> {
     let trailer = document.trailer();
-    match trailer.get(b"ID") {
-        Some(Object::Array(ids)) if !ids.is_empty() => Vec::new(),
-        Some(Object::Array(_)) => vec![Finding::new(
-            "pdfa-trailer-id",
-            "6.1.3",
-            "the trailer /ID array is empty; PDF/A requires a file identifier",
-        )],
-        _ => vec![Finding::new(
-            "pdfa-trailer-id",
-            "6.1.3",
-            "the trailer has no /ID file identifier; PDF/A requires one",
-        )],
+    let has_nonempty_id = match trailer.get(b"ID") {
+        Some(Object::Array(ids)) => ids.iter().any(|id| match id {
+            Object::String(text) => !text.as_bytes().is_empty(),
+            _ => false,
+        }),
+        _ => false,
+    };
+    if has_nonempty_id {
+        return Vec::new();
     }
+    vec![Finding::new(
+        "pdfa-trailer-id",
+        "6.1.3",
+        "the trailer has no non-empty /ID file identifier; PDF/A requires one",
+    )]
 }
 
 /// §6.1.3: the file shall not contain a PostScript XObject (`/Subtype /PS`).
