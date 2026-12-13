@@ -239,8 +239,15 @@ expect(rejected, 'a wrong password throws');
 // step to 434 KiB npm and 574 KiB demo, clearing the CI runner's larger
 // measurement with headroom. The numbers and their cause are in
 // docs/PERFORMANCE.md.
-const BUDGET_GZIP = 434 * 1024;
-const DEMO_BUDGET_GZIP = 574 * 1024;
+// Both raised again on 2026-12-13 for objective 7 (optional content): the
+// `/OCProperties` default-configuration read and the `BDC`/`BMC` visibility gate
+// in `crates/pdf2-render/src/walk.rs` add to the default build, so the npm
+// bundle measured 445 003 gzip locally and 446 845 on the CI runner against the
+// 434 KiB budget. Both budgets step to 438 KiB npm and 578 KiB demo, clearing
+// the CI runner's larger measurement with headroom. The numbers and their cause
+// are in docs/PERFORMANCE.md.
+const BUDGET_GZIP = 438 * 1024;
+const DEMO_BUDGET_GZIP = 578 * 1024;
 
 /// Measure one artefact: the wasm module plus its JS glue, gzipped.
 const measure = (directory, budget, name) => {
