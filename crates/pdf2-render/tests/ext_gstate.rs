@@ -111,3 +111,84 @@ fn an_alpha_soft_mask_is_reported_rather_than_approximated() {
         rendered.report
     );
 }
+
+/// A one-page PDF: a white page, then `/GS` with `/ca 0`, then a **plain**
+/// `/P` marked-content sequence (no `/Group`) whose body paints a red square.
+/// The square is the CV's colour bricks: a `/P` tag is not a transparency
+/// group, so the body is drawn in place with the `/ca 0` still in effect and
+/// the square is invisible. `marked` selects whether the body is wrapped in the
+/// `/P` sequence or drawn directly; both must honour the alpha.
+fn ca_zero_marked_pdf(marked: bool) -> Vec<u8> {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+    let mut object = |number: usize, body: &[u8], out: &mut Vec<u8>| {
+        offsets.insert(number, out.len());
+        out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    };
+    object(1, b"<< /Type /Catalog /Pages 2 0 R >>", &mut out);
+    object(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", &mut out);
+    object(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /ExtGState << /GS 5 0 R >> >> /Contents 4 0 R >>",
+        &mut out,
+    );
+    let mut content = String::from("1 1 1 rg 0 0 100 100 re f\n");
+    content.push_str("q /GS gs 1 0 0 rg ");
+    if marked {
+        // A plain `/P` sequence: the tag and a property list with no `/Group`.
+        content.push_str("/P << /MCID 1 >> BDC 20 20 60 60 re f EMC ");
+    } else {
+        content.push_str("20 20 60 60 re f ");
+    }
+    content.push_str("Q\n");
+    object(
+        4,
+        format!(
+            "<< /Length {} >>\nstream\n{}\nendstream",
+            content.len(),
+            content
+        )
+        .as_bytes(),
+        &mut out,
+    );
+    object(5, b"<< /Type /ExtGState /ca 0 >>", &mut out);
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n0 6\n0000000000 65535 f \n");
+    for number in 1..6_usize {
+        match offsets.get(&number) {
+            Some(offset) => out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes()),
+            None => out.extend_from_slice(b"0000000000 00000 f \n"),
+        }
+    }
+    out.extend_from_slice(
+        format!("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
+    );
+    out
+}
+
+fn render_bytes(pdf: Vec<u8>) -> RenderedPage {
+    let document = Document::open(pdf).expect("open");
+    render_page_number(&document, 0, &RenderOptions::default()).expect("render")
+}
+
+#[test]
+fn a_ca_zero_fill_is_hidden_inside_plain_marked_content() {
+    // The CV's colour bricks: a `/ca 0` ExtGState, then a `/P` marked-content
+    // sequence painting a square. A `/P` tag is not a transparency group, so
+    // the body is drawn in place and the `/ca 0` hides it — the pixel is the
+    // white page, not the red. Before the fix the body went through the group
+    // buffer, which reset the state and painted the square at full opacity.
+    let rendered = render_bytes(ca_zero_marked_pdf(true));
+    assert_eq!(
+        pixel(&rendered, 50, 50),
+        WHITE,
+        "`/ca 0` hides the square inside a `/P` sequence: {}",
+        rendered.report
+    );
+    // The same square drawn directly (no marked content) is hidden too — the
+    // contrast that proves the marked-content path is what changed.
+    let direct = render_bytes(ca_zero_marked_pdf(false));
+    assert_eq!(pixel(&direct, 50, 50), WHITE, "`/ca 0` hides a direct fill");
+}
