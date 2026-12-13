@@ -15,6 +15,9 @@ pub struct Image {
     interpolate: bool,
     /// Per source pixel: masked by a colour key (`8.9.6.4`), and so not painted.
     masked: Option<Vec<bool>>,
+    /// Per source pixel: the `/SMask` luminosity (8.9.5.3), 0 hiding the sample
+    /// entirely and 1 showing it. `None` when the image carries no soft mask.
+    alpha: Option<Vec<f64>>,
 }
 
 impl Image {
@@ -176,6 +179,19 @@ impl Image {
                 None => stencil_masked,
             });
         }
+        // An `/SMask` on the image itself (8.9.5.3) is a soft mask: a grayscale
+        // luminosity per sample that scales how much of the image paints. It is
+        // either a transparency group (`/G`) or, as here, a plain image whose
+        // luminosity is the mask. The group form needs a canvas to render into,
+        // which this rasteriser does not have for a mask, so only the image form
+        // is honoured; anything else leaves the image unmasked rather than wrong.
+        let alpha = match dict.get(b"SMask") {
+            Some(Object::Reference(id)) => {
+                Self::soft_mask_alpha(document, &document.stream(*id)?, width, height)?
+            }
+            Some(Object::Stream(mask)) => Self::soft_mask_alpha(document, mask, width, height)?,
+            _ => None,
+        };
         let decode = decode_ranges(dict.get(b"Decode"), per_pixel);
         let mut pixels = Vec::with_capacity((width as usize) * (height as usize));
         // A sample is one byte at 8 bits and two bytes, big-endian, at 16 (8.9.5.2,
@@ -204,7 +220,39 @@ impl Image {
             pixels,
             interpolate,
             masked,
+            alpha,
         })
+    }
+
+    /// Decode an `/SMask` image into one luminosity (0–1) per sample of the
+    /// image it masks. The mask is a grayscale image sampled at the colour
+    /// image's resolution; a mask whose dimensions differ is rejected, and a
+    /// transparency group (`/G`) is not honoured by this rasteriser.
+    fn soft_mask_alpha(
+        document: &Document,
+        mask: &Stream,
+        width: u32,
+        height: u32,
+    ) -> Result<Option<Vec<f64>>> {
+        // A transparency group carries its mask under `/G`; the group itself is
+        // content, not a luminosity image, and is not decoded here.
+        if mask.dict().get(b"G").is_some() {
+            return Ok(None);
+        }
+        let mask_image = Self::from_stream(document, mask, None)?;
+        if mask_image.width != width || mask_image.height != height {
+            return Err(Error::malformed(
+                "an /SMask whose dimensions differ from the image it masks",
+            ));
+        }
+        // A grayscale mask stores its luminosity in every component; take the
+        // red channel, which is the gray value for a `/DeviceGray` mask.
+        let alpha = mask_image
+            .pixels
+            .iter()
+            .map(|pixel| pixel.r.clamp(0.0, 1.0))
+            .collect();
+        Ok(Some(alpha))
     }
 
     /// Decode a `/DCTDecode` image through `zune-jpeg`.
@@ -315,6 +363,7 @@ impl Image {
             // A `/DCTDecode` image with a key is refused above, so there is
             // never a mask to carry here.
             masked: None,
+            alpha: None,
         })
     }
 
@@ -417,6 +466,7 @@ impl Image {
             pixels,
             interpolate,
             masked: None,
+            alpha: None,
         })
     }
 
@@ -500,6 +550,7 @@ impl Image {
             pixels,
             interpolate,
             masked: None,
+            alpha: None,
         })
     }
 
@@ -616,6 +667,27 @@ impl Image {
                     // "Samples in the image that fall within this range shall not
                     // be painted, allowing the existing background to show
                     // through" (8.9.6.4): skipped, not blended.
+                    continue;
+                }
+                // An `/SMask` scales how much of the sample paints (8.9.5.3):
+                // its luminosity is the sample's alpha, so a fully transparent
+                // mask sample leaves the backdrop untouched.
+                let mask_alpha = match &self.alpha {
+                    Some(alpha) => {
+                        let u = user.x.clamp(0.0, 1.0);
+                        let vv = v.clamp(0.0, 1.0);
+                        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                        let sx = (u * f64::from(self.width)) as u32;
+                        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                        let sy = (vv * f64::from(self.height)) as u32;
+                        let sx = sx.min(self.width - 1);
+                        let sy = sy.min(self.height - 1);
+                        alpha[(sy * self.width + sx) as usize]
+                    }
+                    None => 1.0,
+                };
+                let coverage = coverage * mask_alpha;
+                if coverage <= 0.0 {
                     continue;
                 }
                 let colour = self.sample(user.x, v);
@@ -1123,6 +1195,7 @@ mod tests {
             pixels,
             interpolate,
             masked: None,
+            alpha: None,
         }
     }
 

@@ -1486,6 +1486,44 @@ def make_soft_mask():
 
 
 
+def make_image_soft_mask():
+    """An image XObject whose own `/SMask` hides its right half.
+
+    The colour image is solid magenta; its `/SMask` is a `/DeviceGray` image
+    that is white over the left four columns and black over the right four, so
+    only the left half of the magenta paints (8.9.5.3). A reader that ignored
+    the image-level mask would paint the whole square, which is what the pixel
+    assertions below catch.
+    """
+    writer = Writer()
+    writer.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
+    writer.obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+    writer.obj(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R"
+        b" /Resources << /XObject << /Im 5 0 R >> >> >>",
+    )
+    # Place the 8x8 image across the whole 200x200 page so each source column
+    # is 25 device pixels wide: columns 0-3 (left) show, 4-7 (right) are masked.
+    writer.stream(4, b"", b"q 200 0 0 200 0 0 cm /Im Do Q")
+    colour = b"/Type /XObject /Subtype /Image /Width 8 /Height 8"
+    colour += b" /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask 6 0 R"
+    magenta = bytes(component for _ in range(8 * 8) for component in (255, 0, 255))
+    writer.stream(5, colour, magenta, compress=True)
+    # The mask: white (255) over the left four columns, black (0) over the rest.
+    mask_rows = []
+    for _ in range(8):
+        for column in range(8):
+            mask_rows.extend((255,) if column < 4 else (0,))
+    mask_dict = (
+        b"/Type /XObject /Subtype /Image /Width 8 /Height 8"
+        b" /ColorSpace /DeviceGray /BitsPerComponent 8"
+    )
+    writer.stream(6, mask_dict, bytes(mask_rows), compress=True)
+    classic_table(writer.out, writer.offsets, b"/Root 1 0 R", len(writer.out))
+    write("image-soft-mask.pdf", bytes(writer.out))
+
+
 def make_blend_modes():
     """Sixteen cells, one per `/BM` mode, over a 50 % grey backdrop.
 
@@ -2527,6 +2565,7 @@ if __name__ == "__main__":
     make_annotations()
     make_alpha()
     make_soft_mask()
+    make_image_soft_mask()
     make_blend_modes()
     make_shading()
     make_mesh_shading()

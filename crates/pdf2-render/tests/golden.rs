@@ -114,6 +114,29 @@ fn the_fixtures_use_only_supported_operators() {
 }
 
 #[test]
+fn an_image_level_soft_mask_hides_its_masked_half() {
+    // `image-soft-mask.pdf` draws a solid magenta image whose own `/SMask` is a
+    // `/DeviceGray` image white over the left four columns and black over the
+    // right four (8.9.5.3). Only the left half paints; a reader that ignored the
+    // image-level mask would paint the whole square magenta.
+    let rendered = render("image-soft-mask.pdf", 0, 1.0);
+    // Left quarter (source columns 0-3, mask white): the magenta shows.
+    assert_eq!(pixel(&rendered, 50, 100), MAGENTA);
+    // Right quarter (source columns 4-7, mask black): hidden, so white shows.
+    assert_eq!(
+        pixel(&rendered, 150, 100),
+        WHITE,
+        "the mask hides this half"
+    );
+    assert_eq!(
+        rendered.report.to_string(),
+        "all operators supported",
+        "an image-level luminosity mask is applied, so nothing is reported: {}",
+        rendered.report
+    );
+}
+
+#[test]
 fn unknown_operators_are_still_counted_not_fatal() {
     let mut builder = pdf2::Document::new();
     builder.add_page(
