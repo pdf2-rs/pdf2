@@ -270,6 +270,9 @@ struct CidFont {
     font: Font,
     to_gid: CidToGid,
     widths: CidWidths,
+    /// `/WMode 1`: the font writes vertically, so the pen advances down the page
+    /// by each glyph's advance rather than across it (9.7.4.2).
+    vertical: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -940,6 +943,9 @@ impl Walker<'_> {
     fn show_text(&mut self, bytes: &[u8]) -> crate::Result<()> {
         if let Some(cid) = self.state.cid.clone() {
             // Identity-H and friends: the string is a run of two-byte codes.
+            // `/WMode 1` writes vertically (9.7.4.2): the pen advances down the
+            // page by each glyph's advance rather than across it, and the glyph
+            // is placed at the current origin before the move.
             for pair in bytes.as_chunks::<2>().0 {
                 let code = u16::from_be_bytes(*pair);
                 if let Some(glyph) = cid.font.glyph_by_id(cid.glyph_id(code)) {
@@ -950,7 +956,11 @@ impl Walker<'_> {
                 // A composite code has no character in the font's encoding: its
                 // text comes from `/ToUnicode`, which is the extractor's job.
                 self.note_glyph(None, advance);
-                self.advance_text(advance);
+                if cid.vertical {
+                    self.advance_text_vertical(advance);
+                } else {
+                    self.advance_text(advance);
+                }
             }
             return Ok(());
         }
@@ -1134,6 +1144,13 @@ impl Walker<'_> {
     fn advance_text(&mut self, advance: f64) {
         self.state.text_matrix =
             Matrix::new(1.0, 0.0, 0.0, 1.0, advance, 0.0).multiply(self.state.text_matrix);
+    }
+
+    /// Move the pen down the page by `advance` for a vertically written font
+    /// (`/WMode 1`, 9.7.4.2): the next glyph sits one advance below this one.
+    fn advance_text_vertical(&mut self, advance: f64) {
+        self.state.text_matrix =
+            Matrix::new(1.0, 0.0, 0.0, 1.0, 0.0, -advance).multiply(self.state.text_matrix);
     }
 
     fn draw_image(&mut self, name: &[u8]) -> crate::Result<()> {
@@ -2308,6 +2325,12 @@ impl Walker<'_> {
                 font: program,
                 to_gid,
                 widths: self.cid_widths(&descendant),
+                // `/WMode 1` is vertical writing (9.7.4.2); absent or 0 is horizontal.
+                vertical: descendant
+                    .get(b"WMode")
+                    .and_then(Object::as_integer)
+                    .unwrap_or(0)
+                    == 1,
             }),
             type3: None,
             kern: None,
