@@ -2550,6 +2550,22 @@ fn cmaps() -> Result<(), String> {
     // Adobe-GB1 GBT-H (GB/T) + UniGB-UCS2-H.
     compose_encoding(directory, "GBT-H", "UniGB-UCS2-H", "src/data/gb1_gbt_h.bin")?;
 
+    // --- Tenth batch of encoding variants, same pairing rule. ---
+    // Adobe-Japan1 Add-H (addition) + UniJIS-UCS2-H.
+    compose_encoding(
+        directory,
+        "Add-H",
+        "UniJIS-UCS2-H",
+        "src/data/japan1_add_h.bin",
+    )?;
+    // Adobe-Japan1 NWP-H (NWP) + UniJIS-UCS2-H.
+    compose_encoding(
+        directory,
+        "NWP-H",
+        "UniJIS-UCS2-H",
+        "src/data/japan1_nwp_h.bin",
+    )?;
+
     Ok(())
 }
 

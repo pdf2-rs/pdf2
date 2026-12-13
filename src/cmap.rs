@@ -71,6 +71,8 @@ const JAPAN1_78MS_RKSJ_H: &[u8] = include_bytes!("data/japan1_78ms_rksj_h.bin");
 const JAPAN1_90MSP_RKSJ_H: &[u8] = include_bytes!("data/japan1_90msp_rksj_h.bin");
 const JAPAN1_ADD_RKSJ_H: &[u8] = include_bytes!("data/japan1_add_rksj_h.bin");
 const JAPAN1_EXT_RKSJ_H: &[u8] = include_bytes!("data/japan1_ext_rksj_h.bin");
+const JAPAN1_ADD_H: &[u8] = include_bytes!("data/japan1_add_h.bin");
+const JAPAN1_NWP_H: &[u8] = include_bytes!("data/japan1_nwp_h.bin");
 #[cfg(feature = "gbk")]
 const GB1_GBK_EUC_H: &[u8] = include_bytes!("data/gb1_gbk_euc_h.bin");
 #[cfg(feature = "gbk")]
@@ -162,6 +164,8 @@ impl Predefined {
             b"90msp-rksj-h" => JAPAN1_90MSP_RKSJ_H,
             b"add-rksj-h" => JAPAN1_ADD_RKSJ_H,
             b"ext-rksj-h" => JAPAN1_EXT_RKSJ_H,
+            b"add-h" => JAPAN1_ADD_H,
+            b"nwp-h" => JAPAN1_NWP_H,
             #[cfg(feature = "gbk")]
             b"gbk-euc-h" => GB1_GBK_EUC_H,
             #[cfg(feature = "gbk")]

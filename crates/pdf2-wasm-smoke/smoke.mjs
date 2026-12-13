@@ -41,9 +41,13 @@ const FILES = {
 // Japan1 Shift-JIS tables in the default build, so the browser module measured
 // 193 289 gzip locally. Both budgets step again with headroom for the runner's
 // larger measurements; the cause is in docs/PERFORMANCE.md.
+// Raised on 2026-12-13 for the tenth CMap batch: `src/cmap.rs` ships two more
+// Japan1 tables (`Add-H`, `NWP-H`) in the default build, so the browser module
+// measured 195 671 gzip locally. Both budgets step again with headroom for the
+// runner's larger measurements; the cause is in docs/PERFORMANCE.md.
 const BUDGET_GZIP = {
-  browser: 192 * 1024,
-  wasi: 215 * 1024,
+  browser: 196 * 1024,
+  wasi: 219 * 1024,
 };
 
 const here = dirname(fileURLToPath(import.meta.url));

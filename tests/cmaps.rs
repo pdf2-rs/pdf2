@@ -498,3 +498,19 @@ fn a_gbt_h_font_extracts() {
     let text = extract(&bytes);
     assert_eq!(text, "\u{3000}、。", "CJK punctuation through GBT-H");
 }
+
+#[test]
+fn a_add_h_font_extracts() {
+    // Add-H maps the CJK punctuation at 2122-2124: 、。，
+    let bytes = type0_with("Add-H", "Japan1", "21 22 21 23 21 24");
+    let text = extract(&bytes);
+    assert_eq!(text, "、。，", "CJK punctuation through Add-H");
+}
+
+#[test]
+fn a_nwp_h_font_extracts() {
+    // NWP-H maps the CJK punctuation at 2122-2124: 、。，
+    let bytes = type0_with("NWP-H", "Japan1", "21 22 21 23 21 24");
+    let text = extract(&bytes);
+    assert_eq!(text, "、。，", "CJK punctuation through NWP-H");
+}
