@@ -348,6 +348,110 @@ fn an_encrypted_file_trips_the_encryption_clause() {
 }
 
 #[test]
+fn a_postscript_xobject_trips_its_clause() {
+    // §6.1.3: a PostScript XObject (/Subtype /PS) runs arbitrary PostScript on
+    // the viewer, which PDF/A forbids.
+    let pdf = ps_xobject_pdf(b"PS");
+    let (path, _guard) = temp_file("pdfa-ps-xobject.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    assert!(
+        stdout(&output).contains("pdfa-postscript-xobject") && stdout(&output).contains("6.1.3"),
+        "a PostScript XObject trips its clause: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn a_form_xobject_does_not_trip_the_clause() {
+    // The control: a /Subtype /Form XObject is the normal, allowed kind.
+    let pdf = ps_xobject_pdf(b"Form");
+    let (path, _guard) = temp_file("pdfa-form-xobject.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    assert!(
+        !stdout(&output).contains("pdfa-postscript-xobject"),
+        "a Form XObject does not trip the clause: {}",
+        stdout(&output)
+    );
+}
+
+/// A one-page PDF/A-2b document whose page `/Resources` `/XObject` carries a
+/// stream named `/PS1`. `subtype` is `/PS` (forbidden) or `/Form` (allowed).
+fn ps_xobject_pdf(subtype: &[u8]) -> Vec<u8> {
+    use std::collections::BTreeMap;
+    let mut out = Vec::new();
+    out.extend_from_slice(b"%PDF-1.7\n");
+    let mut offsets: BTreeMap<u32, usize> = BTreeMap::new();
+    let object =
+        |out: &mut Vec<u8>, offsets: &mut BTreeMap<u32, usize>, number: u32, body: &[u8]| {
+            offsets.insert(number, out.len());
+            out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+            out.extend_from_slice(body);
+            out.extend_from_slice(b"\nendobj\n");
+        };
+    // 1 catalog, 2 pages, 3 page (with /XObject << /PS1 4 0 R >>), 4 xobject
+    // stream, 5 output intent, 6 dest profile, 7 metadata.
+    object(
+        &mut out,
+        &mut offsets,
+        1,
+        b"<< /Type /Catalog /Pages 2 0 R /OutputIntent [5 0 R] /Metadata 7 0 R >>",
+    );
+    object(
+        &mut out,
+        &mut offsets,
+        2,
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    );
+    object(
+        &mut out,
+        &mut offsets,
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /XObject << /PS1 4 0 R >> >> >>",
+    );
+    offsets.insert(4, out.len());
+    out.extend_from_slice(b"4 0 obj\n<< /Subtype /");
+    out.extend_from_slice(subtype);
+    out.extend_from_slice(b" /FormType 1 /Length 0 >>\nstream\n\nendstream\nendobj\n");
+    object(
+        &mut out,
+        &mut offsets,
+        5,
+        b"<< /Type /OutputIntent /S /GTS_PDFX /DestOutputProfile 6 0 R >>",
+    );
+    object(
+        &mut out,
+        &mut offsets,
+        6,
+        b"<< /N 3 /Alternate /DeviceRGB /Length 0 >>\nstream\n\nendstream",
+    );
+    let xmp = b"<?xmp? <x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'><pdfaid:part>2</pdfaid:part><pdfaid:conformance>b</pdfaid:conformance></rdf:Description></rdf:RDF></x:xmpmeta>";
+    offsets.insert(7, out.len());
+    out.extend_from_slice(b"7 0 obj\n");
+    out.extend_from_slice(
+        format!(
+            "<< /Type /Metadata /Subtype /XML /Length {} >>\nstream\n",
+            xmp.len()
+        )
+        .as_bytes(),
+    );
+    out.extend_from_slice(xmp);
+    out.extend_from_slice(b"\nendstream\nendobj\n");
+    let count = 8;
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {count}\n").as_bytes());
+    out.extend_from_slice(b"0000000000 65535 f \n");
+    for number in 1..count {
+        match offsets.get(&number) {
+            Some(offset) => out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes()),
+            None => out.extend_from_slice(b"0000000000 00000 f \n"),
+        }
+    }
+    out.extend_from_slice(format!("trailer\n<< /Size {count} /Root 1 0 R >>\n").as_bytes());
+    out.extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
+    out
+}
+
+#[test]
 fn an_unknown_profile_is_a_usage_error() {
     let pdf = pdfa2b(b"%PDF-1.7", true, true);
     let (path, _guard) = temp_file("pdfa-unknown.pdf", &pdf);
