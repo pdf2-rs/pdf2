@@ -63,6 +63,8 @@ const JAPAN1_EUC_H: &[u8] = include_bytes!("data/japan1_euc_h.bin");
 const JAPAN1_RKSJ_H: &[u8] = include_bytes!("data/japan1_rksj_h.bin");
 const JAPAN1_78_RKSJ_H: &[u8] = include_bytes!("data/japan1_78_rksj_h.bin");
 const JAPAN1_78_EUC_H: &[u8] = include_bytes!("data/japan1_78_euc_h.bin");
+const JAPAN1_83PV_RKSJ_H: &[u8] = include_bytes!("data/japan1_83pv_rksj_h.bin");
+const JAPAN1_90PV_RKSJ_H: &[u8] = include_bytes!("data/japan1_90pv_rksj_h.bin");
 #[cfg(feature = "gbk")]
 const GB1_GBK_EUC_H: &[u8] = include_bytes!("data/gb1_gbk_euc_h.bin");
 #[cfg(feature = "gbk")]
@@ -110,6 +112,8 @@ impl Predefined {
             b"rksj-h" => JAPAN1_RKSJ_H,
             b"78-rksj-h" => JAPAN1_78_RKSJ_H,
             b"78-euc-h" => JAPAN1_78_EUC_H,
+            b"83pv-rksj-h" => JAPAN1_83PV_RKSJ_H,
+            b"90pv-rksj-h" => JAPAN1_90PV_RKSJ_H,
             #[cfg(feature = "gbk")]
             b"gbk-euc-h" => GB1_GBK_EUC_H,
             #[cfg(feature = "gbk")]
@@ -762,7 +766,9 @@ endcmap
         assert_eq!(map.text(0x8365, 2), Some('\u{30C6}'));
         assert_eq!(map.text(0xFFFF, 2), None, "unmapped code");
         assert_eq!(map.text(0x93FA, 1), None, "the width is part of the key");
-        assert!(super::Predefined::by_name(b"90pv-RKSJ-H").is_none());
+        // An `/Encoding` name this build does not ship is unknown, not guessed.
+        // (`90pv-RKSJ-H` was this assertion's subject until batch 4 shipped it.)
+        assert!(super::Predefined::by_name(b"91pv-RKSJ-H").is_none());
 
         // The second family: a Unicode CMap, where a code stands for itself.
         let unicode = super::Predefined::by_name(b"UniJIS-UCS2-H").expect("shipped");
