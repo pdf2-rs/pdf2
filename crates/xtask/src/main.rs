@@ -2451,6 +2451,50 @@ fn cmaps() -> Result<(), String> {
         "src/data/gb1_gbt_euc_h.bin",
     )?;
 
+    // --- Seventh batch of encoding variants, same pairing rule. ---
+    // Adobe-CNS1 HKdla-B5-H (HK default look-alike) + UniCNS-UCS2-H.
+    compose_encoding(
+        directory,
+        "HKdla-B5-H",
+        "UniCNS-UCS2-H",
+        "src/data/cns1_hkdla_b5_h.bin",
+    )?;
+    // Adobe-CNS1 HKdlb-B5-H (HK default look-alike B) + UniCNS-UCS2-H.
+    compose_encoding(
+        directory,
+        "HKdlb-B5-H",
+        "UniCNS-UCS2-H",
+        "src/data/cns1_hkdlb_b5_h.bin",
+    )?;
+    // Adobe-CNS1 HKgccs-B5-H (HK government) + UniCNS-UCS2-H.
+    compose_encoding(
+        directory,
+        "HKgccs-B5-H",
+        "UniCNS-UCS2-H",
+        "src/data/cns1_hkgccs_b5_h.bin",
+    )?;
+    // Adobe-GB1 GBKp-EUC-H (GBK peripheral) + UniGB-UCS2-H.
+    compose_encoding(
+        directory,
+        "GBKp-EUC-H",
+        "UniGB-UCS2-H",
+        "src/data/gb1_gbkp_euc_h.bin",
+    )?;
+    // Adobe-GB1 GBTpc-EUC-H (GB/T peripheral) + UniGB-UCS2-H.
+    compose_encoding(
+        directory,
+        "GBTpc-EUC-H",
+        "UniGB-UCS2-H",
+        "src/data/gb1_gbt_pc_euc_h.bin",
+    )?;
+    // Adobe-Korea1 KSCms-UHC-HW-H (Korean HW) + UniKS-UCS2-H.
+    compose_encoding(
+        directory,
+        "KSCms-UHC-HW-H",
+        "UniKS-UCS2-H",
+        "src/data/korea1_kscms_uhc_hw_h.bin",
+    )?;
+
     Ok(())
 }
 
