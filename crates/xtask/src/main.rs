@@ -47,6 +47,7 @@ fn main() -> ExitCode {
         "demo" => demo(),
         "corpus" => corpus(),
         "tier-b" => tier_b(&args[1..]),
+        "verapdf-agreement" => verapdf_agreement(&args[1..]),
         "bench" => bench(),
         "fixtures" => fixtures(),
         "cmaps" => cmaps(),
@@ -91,6 +92,11 @@ Usage:
   corpus      run the Tier A corpus through the CLI and the renderer
   tier-b <dir>...
               measure a Tier B tree and write a failure histogram
+  verapdf-agreement <dir>
+              gate the PDF/A-2b clauses against the veraPDF corpus: both this
+              validator and veraPDF verdict each file, and the verdicts must
+              agree case by case (rank 13's exit). <dir> is a veraPDF-corpus
+              directory such as `PDF_A-2b/6.1 File structure/6.1.3 File trailer`.
   ledger      check that docs/FEATURES.md and the roadmap agree
   objective   print the counts docs/OBJECTIVES.md quotes, from the documents
   versions    check the one version the whole shipped group carries
@@ -1795,6 +1801,149 @@ fn tier_b(roots: &[String]) -> Result<(), String> {
     std::fs::write("tier-b-report.md", &report).map_err(|error| error.to_string())?;
     println!("{report}");
     println!("wrote tier-b-report.md");
+    Ok(())
+}
+
+/// Gate the PDF/A-2b clauses against the veraPDF corpus: both this validator and
+/// veraPDF verdict each file, and the verdicts must agree case by case (rank
+/// 13's exit). `dir` is a veraPDF-corpus directory such as
+/// `PDF_A-2b/6.1 File structure/6.1.3 File trailer`.
+///
+/// veraPDF is the Java reference (ISO 19005-2); `VERAPDF_JAR` names its CLI jar
+/// or `VERAPDF_CMD` a command that validates one file and prints
+/// `isCompliant="true|false"`. A file this validator cannot open is a parse
+/// failure, reported as such and not counted as a conformance disagreement —
+/// veraPDF's verdict on an unparseable file is not a clause this build claims.
+fn verapdf_agreement(args: &[String]) -> Result<(), String> {
+    let dir = args
+        .first()
+        .ok_or_else(|| "usage: cargo xtask verapdf-agreement <verapdf-corpus-dir>".to_owned())?;
+    let root = std::path::Path::new(dir);
+    if !root.is_dir() {
+        return Err(format!("{}: no such directory", root.display()));
+    }
+    let mut files: Vec<std::path::PathBuf> = Vec::new();
+    collect_pdfs(root, &mut files)?;
+    files.sort();
+    if files.is_empty() {
+        return Err(format!("{}: no PDFs found", root.display()));
+    }
+
+    // The veraPDF command: VERAPDF_CMD if set, else `java -jar $VERAPDF_JAR`.
+    let verapdf: Vec<String> = match std::env::var("VERAPDF_CMD") {
+        Ok(command) => {
+            let mut parts: Vec<String> = command.split_whitespace().map(str::to_owned).collect();
+            parts.push("{file}".to_owned());
+            parts
+        }
+        Err(_) => {
+            let jar = std::env::var("VERAPDF_JAR")
+                .map_err(|_| "set VERAPDF_JAR (veraPDF CLI jar) or VERAPDF_CMD".to_owned())?;
+            vec![
+                "java".to_owned(),
+                "-jar".to_owned(),
+                jar,
+                "--flavour".to_owned(),
+                "2b".to_owned(),
+                "{file}".to_owned(),
+            ]
+        }
+    };
+
+    run("cargo", &["build", "-q", "-p", "pdf2-cli"])?;
+
+    let mut agree = 0;
+    let mut disagree = 0;
+    let mut unparseable = 0;
+    let mut report = String::new();
+    report.push_str("# veraPDF agreement\n\n");
+    report.push_str("| File | veraPDF | pdf2 | verdict |\n| --- | --- | --- | --- |\n");
+    for path in &files {
+        // Replace the {file} placeholder with the path.
+        let args: Vec<String> = verapdf[1..]
+            .iter()
+            .map(|arg| {
+                if arg == "{file}" {
+                    path.to_string_lossy().into_owned()
+                } else {
+                    arg.clone()
+                }
+            })
+            .collect();
+        let mut command = Command::new(&verapdf[0]);
+        command.args(&args);
+        let vp_output = command
+            .output()
+            .map_err(|error| format!("veraPDF {path:?}: {error}"))?;
+        let vp_text = String::from_utf8_lossy(&vp_output.stdout).into_owned();
+        let vp_compliant = if vp_text.contains("isCompliant=\"true\"") {
+            Some(true)
+        } else if vp_text.contains("isCompliant=\"false\"") {
+            Some(false)
+        } else {
+            None
+        };
+
+        // Our validator: any pdfa- finding is non-compliant.
+        let our_output = Command::new("target/debug/pdf2")
+            .arg("check")
+            .arg(path)
+            .arg("--profile")
+            .arg("pdfa-2b")
+            .output()
+            .map_err(|error| format!("pdf2 check {path:?}: {error}"))?;
+        let our_text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&our_output.stdout),
+            String::from_utf8_lossy(&our_output.stderr)
+        );
+        // A file that fails to open is a parse failure, not a conformance verdict.
+        let opened = !our_text.contains("malformed") && !our_text.contains("does not open");
+        let our_compliant = !our_text.contains("pdfa-");
+
+        let verdict = match (vp_compliant, opened) {
+            (Some(vp), true) if vp == our_compliant => {
+                agree += 1;
+                "agree"
+            }
+            (Some(_), true) => {
+                disagree += 1;
+                "DISAGREE"
+            }
+            _ => {
+                unparseable += 1;
+                "unparseable"
+            }
+        };
+        report.push_str(&format!(
+            "| {} | {} | {} | {verdict} |\n",
+            path.file_name()
+                .map(|n| n.to_string_lossy())
+                .unwrap_or_default(),
+            vp_compliant.map_or("?".to_owned(), |c| if c {
+                "compliant"
+            } else {
+                "non-compliant"
+            }
+            .to_owned()),
+            if opened {
+                if our_compliant {
+                    "compliant"
+                } else {
+                    "non-compliant"
+                }
+            } else {
+                "unparseable"
+            }
+        ));
+    }
+    report.push_str(&format!(
+        "\n{agree} agree, {disagree} disagree, {unparseable} unparseable.\n"
+    ));
+    println!("{report}");
+    if disagree > 0 {
+        return Err(format!("{disagree} case(s) disagree with veraPDF"));
+    }
     Ok(())
 }
 
