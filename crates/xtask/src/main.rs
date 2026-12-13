@@ -2111,6 +2111,56 @@ fn cmaps() -> Result<(), String> {
         gbk_out.len()
     );
 
+    // --- Adobe-CNS1: B5pc-H + UniCNS-UCS2-H (Big5, Traditional Chinese) ---
+    compose_encoding(
+        directory,
+        "B5pc-H",
+        "UniCNS-UCS2-H",
+        "src/data/cns1_b5pc_h.bin",
+    )?;
+
+    // --- Adobe-Korea1: KSCms-UHC-H + UniKS-UCS2-H (CP949, Korean) ---
+    compose_encoding(
+        directory,
+        "KSCms-UHC-H",
+        "UniKS-UCS2-H",
+        "src/data/korea1_kscms_uhc_h.bin",
+    )?;
+
+    Ok(())
+}
+
+/// Compose one code → text table from an encoding CMap and its Unicode CMap, the
+/// same pairing the Japan1 and GB1 tables above use: the encoding maps bytes to
+/// CIDs, the Unicode maps code units to the same CIDs, and composing the second
+/// backwards gives each code its text. The ASCII half (0x20-0x7E) maps to
+/// proportional Latin CIDs the Unicode CMap does not cover, as in the Japan1 case.
+fn compose_encoding(
+    directory: &std::path::Path,
+    encoding_name: &str,
+    unicode_name: &str,
+    out_path: &str,
+) -> Result<(), String> {
+    let encoding = std::fs::read(directory.join(encoding_name))
+        .map_err(|error| format!("{}: {error}", directory.display()))?;
+    let unicode = std::fs::read(directory.join(unicode_name))
+        .map_err(|error| format!("{}: {error}", directory.display()))?;
+    let codes = parse_cid_cmap(&encoding);
+    let back = parse_cid_cmap(&unicode);
+    if codes.is_empty() || back.is_empty() {
+        return Err(format!("{encoding_name} CMap parsed to no ranges"));
+    }
+    let cid_to_unicode = build_cid_to_unicode(&back);
+    let pairs = compose_pairs(&codes, &cid_to_unicode, 0x20, 0x7E);
+    let out = build_p2cv_table(&pairs, &[1, 2])?;
+    let path = std::path::Path::new(out_path);
+    std::fs::write(path, &out).map_err(|error| format!("{}: {error}", path.display()))?;
+    println!(
+        "{}: {} mappings, {} bytes",
+        path.display(),
+        pairs.len(),
+        out.len()
+    );
     Ok(())
 }
 
