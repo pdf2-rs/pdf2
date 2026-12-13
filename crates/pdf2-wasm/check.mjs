@@ -174,13 +174,15 @@ expect(rejected, 'a wrong password throws');
 // `forms.rs` are in the default build, so the growth is the two features' code; the
 // numbers and their causes are in docs/PERFORMANCE.md. Both budgets clear the CI
 // runner's larger measurements with headroom (402 KiB npm, 540 KiB demo).
-// npm raised on 2026-12-13 for `TJ` kerning: the npm bundle measured 412 082 gzip
-// on the CI runner against a 402 KiB (411 648) budget, 434 over. `walk.rs` is in
-// the default build, so the growth is the `/K` kern parser and its application in
-// `show_text`; the numbers and their cause are in docs/PERFORMANCE.md. The budget
-// clears the CI measurement with headroom (404 KiB npm); the demo build is unchanged.
+// Both raised on 2026-12-13 for `TJ` kerning: the npm bundle measured 412 082 gzip
+// and the demo bundle 553 677 on the CI runner, against 402 KiB (411 648) and
+// 540 KiB (552 960) budgets — 434 and 717 over. `walk.rs` is in the default build,
+// so the growth is the `/K` kern parser and its application in `show_text`, which
+// links into the demo build too; the numbers and their cause are in
+// docs/PERFORMANCE.md. Both budgets clear the CI measurements with headroom
+// (404 KiB npm, 542 KiB demo).
 const BUDGET_GZIP = 404 * 1024;
-const DEMO_BUDGET_GZIP = 540 * 1024;
+const DEMO_BUDGET_GZIP = 542 * 1024;
 
 /// Measure one artefact: the wasm module plus its JS glue, gzipped.
 const measure = (directory, budget, name) => {
