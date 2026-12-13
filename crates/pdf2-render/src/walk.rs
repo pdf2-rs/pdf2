@@ -1314,7 +1314,11 @@ impl Walker<'_> {
                 return Ok(());
             }
         }
-        match Image::from_stream(self.document, &stream, object_id) {
+        // The device box the image's unit square maps into, which is the
+        // resolution its samples are ever read at: capping the decode to it
+        // avoids inflating a far-larger source only to sample a corner of it.
+        let target = image_device_target(self.state.ctm, self.canvas);
+        match Image::from_stream_with_target(self.document, &stream, object_id, target) {
             Ok(image) => {
                 image.paint(
                     self.canvas,
@@ -2610,6 +2614,46 @@ enum Paint {
 fn determinant_scale(ctm: Matrix) -> f64 {
     let determinant = ctm.a * ctm.d - ctm.b * ctm.c;
     determinant.abs().sqrt()
+}
+
+/// The device-pixel box an image's unit square maps into, as the resolution its
+/// samples are read at.
+///
+/// [`Image::paint`] samples the image once per device pixel it covers, so the
+/// decode only ever needs that many samples per axis however large the source is.
+/// The unit square's four corners map through `ctm`; their device span, clamped
+/// to the canvas, is the target. A target at least as large as the image decodes
+/// in full, so this never shrinks an image drawn at or above its native size.
+fn image_device_target(ctm: Matrix, canvas: &Canvas) -> Option<(u32, u32)> {
+    let corners = [
+        ctm.apply(Point::new(0.0, 0.0)),
+        ctm.apply(Point::new(1.0, 0.0)),
+        ctm.apply(Point::new(0.0, 1.0)),
+        ctm.apply(Point::new(1.0, 1.0)),
+    ];
+    let min_x = corners
+        .iter()
+        .fold(f64::INFINITY, |min, p| min.min(p.x))
+        .floor()
+        .max(0.0);
+    let max_x = corners
+        .iter()
+        .fold(f64::NEG_INFINITY, |max, p| max.max(p.x))
+        .ceil()
+        .min(f64::from(canvas.width()));
+    let min_y = corners
+        .iter()
+        .fold(f64::INFINITY, |min, p| min.min(p.y))
+        .floor()
+        .max(0.0);
+    let max_y = corners
+        .iter()
+        .fold(f64::NEG_INFINITY, |max, p| max.max(p.y))
+        .ceil()
+        .min(f64::from(canvas.height()));
+    let width = ((max_x - min_x).ceil() as u32).max(1);
+    let height = ((max_y - min_y).ceil() as u32).max(1);
+    Some((width, height))
 }
 
 fn number(operands: &[Object], index: usize) -> f64 {
