@@ -288,3 +288,28 @@ fn a_90pv_rksj_h_font_extracts_japanese() {
     let text = extract(&bytes);
     assert_eq!(text, "日本語テスト", "Shift-JIS bytes through 90pv-RKSJ-H");
 }
+
+#[test]
+fn a_78_h_font_extracts_japanese_punctuation() {
+    // 78-H maps the CJK punctuation at 2122-2125: 、。 ， ．
+    let bytes = type0_with("78-H", "Japan1", "21 22 21 23 21 24 21 25");
+    let text = extract(&bytes);
+    assert_eq!(text, "、。，．", "78-H punctuation through 78-H");
+}
+
+#[test]
+fn a_ext_h_font_extracts_japanese_punctuation() {
+    // Ext-H maps the same CJK punctuation range.
+    let bytes = type0_with("Ext-H", "Japan1", "21 22 21 23 21 24 21 25");
+    let text = extract(&bytes);
+    assert_eq!(text, "、。，．", "Ext-H punctuation through Ext-H");
+}
+
+#[cfg(feature = "cns")]
+#[test]
+fn a_cns1_h_font_extracts() {
+    // CNS1-H maps the CJK punctuation at 2121-2124: 　，、。
+    let bytes = type0_with("CNS1-H", "CNS1", "21 21 21 22 21 23 21 24");
+    let text = extract(&bytes);
+    assert_eq!(text, "\u{3000}，、。", "CNS1-H punctuation through CNS1-H");
+}

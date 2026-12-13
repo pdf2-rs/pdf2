@@ -33,9 +33,13 @@ const FILES = {
 // the browser module measured 177 097 gzip locally. Both budgets step again with
 // headroom for the runner's larger measurements; the cause is in
 // docs/PERFORMANCE.md.
+// Raised on 2026-12-13 for the fifth CMap batch: `src/cmap.rs` ships
+// `japan1_78_h.bin` and `japan1_ext_h.bin` in the default build, so the browser
+// module measured 181 585 gzip locally. Both budgets step again with headroom
+// for the runner's larger measurements; the cause is in docs/PERFORMANCE.md.
 const BUDGET_GZIP = {
-  browser: 176 * 1024,
-  wasi: 199 * 1024,
+  browser: 180 * 1024,
+  wasi: 203 * 1024,
 };
 
 const here = dirname(fileURLToPath(import.meta.url));
