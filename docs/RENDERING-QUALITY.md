@@ -252,6 +252,18 @@ The oracle job's `ubuntu-latest` runner measured `book#1` at 437 ms before this;
 the render-time budget in `corpus/render-budget.tsv` (900 ms) still holds with
 room to spare, and the next recording should tighten it.
 
+**An active-edge table took the per-glyph scan from "every edge" to "the edges
+here"** (2026-12-13). `fill_polygons` re-scanned every edge of a glyph on every
+one of its four sub-scanlines per row, so a glyph of *E* edges over *R* rows did
+*4·R·E* edge tests though most edges cross only a row or two. It now buckets each
+edge into the rows its sub-scanlines actually reach — `ceil(y₀ − 7/8)` through
+`ceil(y₁ − 1/8)` — and a row scans only its bucket. `spans_into` still filters
+each sub-scanline exactly, so the pixels are unchanged: `book.pdf` p1 renders
+**byte-identical** before and after, and the page went from 6.2 ms to 4.7 ms at
+1× and 11.3 ms to 7.1 ms at 2× (release, best of five). The oracle gate is
+unchanged (`book#1` still 2.41 mean against the 3.2 ceiling), and
+`a_tall_polygon_paints_every_row_it_spans` pins that no row's bucket is dropped.
+
 ## What "matching" means, in order
 
 Each step is a measurable claim, not a wish:
