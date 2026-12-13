@@ -14,6 +14,10 @@ description = "Compare this renderer with independent engines (poppler, mupdf, G
 # and switch them on for every `cargo test --workspace`, silently dropping the
 # renderer's "the codec is absent" assertions.
 decoders = ["pdf2-render/jpx", "pdf2-render/jbig2"]
+# ICC colour management is likewise a non-default renderer feature (rank 10b):
+# the oracle measures the /ICCBased pages with profiles applied, so its build
+# turns the feature on through its own flag for the same unification reason.
+icc = ["pdf2-render/icc"]
 
 [dependencies]
 pdf2 = { path = "../..", version = "1.9.0" }
