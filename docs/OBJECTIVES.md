@@ -32,26 +32,26 @@ disagree — `cargo run -q -p xtask -- objective` prints exactly this:
 
 ```text
 status rows: 117
-  shipped              56
+  shipped              57
   shipped (partial)    15
   partial              1
   not applicable       5
   deferred             1
   refused              8
-  scheduled            7
-  unplanned            24
-open rows: 31 (7 scheduled, 24 unplanned)
-roadmap ranks: 21, open: 6
-deferred open: 3, refusals: 5
+  scheduled            4
+  unplanned            26
+open rows: 30 (4 scheduled, 26 unplanned)
+roadmap ranks: 21, open: 4
+deferred open: 2, refusals: 5
 plans: 10
 ```
 
-Read it as: **117 status rows** in `docs/FEATURES.md` (56 `shipped`, 15 `shipped (partial)`, 1 bare
-`partial`, 5 `not applicable`, 1 `deferred`, 8 `refused`, 7 `scheduled`, 24 `unplanned`), of which the
-**31 open** ones are listed below; **21 roadmap ranks, 6 open** (`5, 9, 10, 10b, 12, 13`); **3 deferred
-rows still open** in `docs/DEFERRED.md` (mesh shadings, ICC, forms filling, validation — the structural
-half of validation and the fill half of forms shipped 2026-12-13) beside **5 refusals** with an ADR line;
-and **10 plans** in `docs/plans/`.
+Read it as: **117 status rows** in `docs/FEATURES.md` (57 `shipped`, 15 `shipped (partial)`, 1 bare
+`partial`, 5 `not applicable`, 1 `deferred`, 8 `refused`, 4 `scheduled`, 26 `unplanned`), of which the
+**30 open** ones are listed below; **21 roadmap ranks, 4 open** (`5, 10, 10b, 13` — image decoders (9)
+and annotations/forms (12) shipped, the former 2026-11-17 and the latter 2026-12-13); **2 deferred
+rows still open** in `docs/DEFERRED.md` (ICC colour management, conformance validation) beside **5
+refusals** with an ADR line; and **10 plans** in `docs/plans/`.
 
 `cargo run -q -p xtask -- ledger` adds its own line:
 
@@ -103,20 +103,18 @@ already was. The ten contradictions this inventory started with were corrected i
 | 254 | CLI render subcommand | unplanned | — |
 | 262 | Validation (PDF/A, PDF 2.0 conformance) | scheduled 13 | 13 |
 
-## Open ranks in `docs/ROADMAP-NEXT.md` (6)
+## Open ranks in `docs/ROADMAP-NEXT.md` (4)
 
 The roadmap's own columns are kept, so an objective's effort and its proof strategy can be read without
 opening the file. Ranks marked **✓** there are shipped and are not repeated here. **No line numbers**: the
-rank is the key, because the six line numbers this table used to carry were already wrong (a rank that says
+rank is the key, because the line numbers this table used to carry were already wrong (a rank that says
 `5` does not move when the roadmap gains a paragraph above it).
 
 | rank | what remains | effort | proof (done when) | depends on |
 | --- | --- | --- | --- | --- |
 | 5 | Predefined CMaps and CJK text — one CMap (90ms-RKSJ-H) shipped 2026-11-15, the rest data work | 2 | The CJK sample extracts its text; the shipped data is measured against the wasm budget | 2, and the licence first: Adobe's CMaps are BSD-3-Clause and deny.toml allows no BSD licence (docs/FEATURES.md §Outside facts), so the allow-list entry and notice — or a home outside the crate — come before the data |
-| 9 | Image decoders behind features — DCT (RGB and CMYK) and CCITT 1-D/2-D shipped; JPEG 2000 and JBIG2 unblocked 2026-11-17 by the 1.100 floor and now a s | 3 | Those four pages have ink and pass the oracle check, with the budget decision recorded — raise the npm budget to ~499 KiB, or ship behind a non-defaul | 1 (to verify) |
 | 10 | Painting completeness — shadings, functions, /Separation, /DeviceN, /PatternType 2, cs/scn, Type 3 and CFF fonts shipped 2026-11-16; tiling patterns a | 7 | Oracle diff on those corpus pages; docs/RENDERING.md's "still unproven" list shrinks to /UserUnit and >8-bit images | 1 |
 | 10b | Colour management (ICC) — deferred: a fidelity decision, and since 2026-11-17 no longer a dependency one — moxcms 0.9.2 (MSRV 1.89, BSD-3-Clause OR Ap | 4 | Our distance to the median oracle on the colour page drops toward the inter-oracle spread, with the before/after measured | 1, 10 |
-| 12 | Annotations and forms — reading and rendering appearance streams shipped (12b); filling and authoring scheduled 2026-11-17 ([plan](plans/forms.md)) (r | 5 | An annotated corpus page renders its appearance streams; a form field can be set and re-read | 11 for filling |
 | 13 | Conformance validation — scheduled 2026-11-17, PDF/A included: check --strict for the structural facts, then the profile clauses per part, with veraPD | 4 | A damaged fixture per structural check, and a veraPDF corpus subset where both validators agree case by case | 11 (the writer edits what it validates) |
 
 ## `docs/DEFERRED.md`: open items and refusals
