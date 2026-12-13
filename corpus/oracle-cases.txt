@@ -69,3 +69,13 @@ corpus/tier-a/bug_jpx.pdf 1
 # each other pixel for pixel.
 corpus/tier-a/bitmap-composite-and-xnor.pdf 1
 corpus/tier-a/bitmap-p32-eof.pdf 1
+
+# Added with rank 10b's ICC measurement: `pdf2-oracle` built with `--features
+# icc` renders the three /ICCBased pages with profiles applied. The fixture
+# carries a small sRGB profile, a gamma-1.8 grey profile, and a /DeviceRGB
+# control; the assertion is the difference between the managed renders and the
+# control, which no component-count fallback can fake (crates/pdf2-render/tests/
+# icc.rs). All three pages gate within the calibrated inter-oracle spread.
+tests/fixtures/icc.pdf 1
+tests/fixtures/icc.pdf 2
+tests/fixtures/icc.pdf 3
