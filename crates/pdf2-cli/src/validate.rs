@@ -634,11 +634,33 @@ pub fn pdfa2b(document: &Document) -> Vec<Finding> {
     let mut findings = Vec::new();
     findings.extend(pdfa2b_version(document));
     findings.extend(pdfa2b_encryption(document));
+    findings.extend(pdfa2b_trailer_id(document));
     findings.extend(pdfa2b_output_intent(document));
     findings.extend(pdfa2b_identification(document));
     findings.extend(pdfa2b_fonts_embedded(document));
     findings.extend(pdfa2b_no_postscript_xobject(document));
     findings
+}
+
+/// §6.1.3 rule 6.1.3-1: the file trailer dictionary shall contain the `/ID`
+/// keyword whose value is a non-empty array of file identifiers (ISO 32000-1
+/// §14.4). The identifiers let a file be matched to references to it; PDF/A
+/// requires one, so a missing or empty `/ID` is a finding.
+fn pdfa2b_trailer_id(document: &Document) -> Vec<Finding> {
+    let trailer = document.trailer();
+    match trailer.get(b"ID") {
+        Some(Object::Array(ids)) if !ids.is_empty() => Vec::new(),
+        Some(Object::Array(_)) => vec![Finding::new(
+            "pdfa-trailer-id",
+            "6.1.3",
+            "the trailer /ID array is empty; PDF/A requires a file identifier",
+        )],
+        _ => vec![Finding::new(
+            "pdfa-trailer-id",
+            "6.1.3",
+            "the trailer has no /ID file identifier; PDF/A requires one",
+        )],
+    }
 }
 
 /// §6.1.3: the file shall not contain a PostScript XObject (`/Subtype /PS`).
