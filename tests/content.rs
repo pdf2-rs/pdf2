@@ -657,7 +657,7 @@ fn composite_fonts_we_cannot_read_are_refused_by_name() {
             "vertical composite",
         ),
         (
-            "<< /Type /Font /Subtype /Type0 /BaseFont /Mincho /Encoding /90pv-RKSJ-H              /ToUnicode 5 0 R /DescendantFonts [5 0 R] >>",
+            "<< /Type /Font /Subtype /Type0 /BaseFont /Mincho /Encoding /90ms-RKSJ-V              /ToUnicode 5 0 R /DescendantFonts [5 0 R] >>",
             "CMap-encoded composite",
         ),
     ] {

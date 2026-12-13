@@ -28,9 +28,14 @@ const FILES = {
 // browser module measured 176 255 gzip on the CI runner against the 170 KiB
 // (174 080) budget. Both budgets step with headroom for the runner's larger
 // measurements; the cause is recorded in docs/PERFORMANCE.md.
+// Raised on 2026-12-13 for the fourth CMap batch: `src/cmap.rs` ships
+// `japan1_83pv_rksj_h.bin` and `japan1_90pv_rksj_h.bin` in the default build, so
+// the browser module measured 177 097 gzip locally. Both budgets step again with
+// headroom for the runner's larger measurements; the cause is in
+// docs/PERFORMANCE.md.
 const BUDGET_GZIP = {
-  browser: 174 * 1024,
-  wasi: 197 * 1024,
+  browser: 176 * 1024,
+  wasi: 199 * 1024,
 };
 
 const here = dirname(fileURLToPath(import.meta.url));

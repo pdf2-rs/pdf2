@@ -264,3 +264,27 @@ fn a_eten_b5_h_font_extracts_traditional_chinese() {
     let text = extract(&bytes);
     assert_eq!(text, "繁體中文", "Big5 bytes through ETen-B5-H");
 }
+
+#[test]
+fn a_83pv_rksj_h_font_extracts_japanese() {
+    // Shift-JIS "日本語テスト" through the Japan1 83pv-RKSJ-H table (default build).
+    let bytes = type0_with(
+        "83pv-RKSJ-H",
+        "Japan1",
+        "93 FA 96 7B 8C EA 83 65 83 58 83 67",
+    );
+    let text = extract(&bytes);
+    assert_eq!(text, "日本語テスト", "Shift-JIS bytes through 83pv-RKSJ-H");
+}
+
+#[test]
+fn a_90pv_rksj_h_font_extracts_japanese() {
+    // Shift-JIS "日本語テスト" through the Japan1 90pv-RKSJ-H table (default build).
+    let bytes = type0_with(
+        "90pv-RKSJ-H",
+        "Japan1",
+        "93 FA 96 7B 8C EA 83 65 83 58 83 67",
+    );
+    let text = extract(&bytes);
+    assert_eq!(text, "日本語テスト", "Shift-JIS bytes through 90pv-RKSJ-H");
+}

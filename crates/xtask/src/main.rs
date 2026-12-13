@@ -2366,6 +2366,22 @@ fn cmaps() -> Result<(), String> {
         "src/data/cns1_eten_b5_h.bin",
     )?;
 
+    // --- Fourth batch of encoding variants, same pairing rule. ---
+    // Adobe-Japan1 83pv-RKSJ-H (Shift-JIS '83pv' variant) + UniJIS-UCS2-H.
+    compose_encoding(
+        directory,
+        "83pv-RKSJ-H",
+        "UniJIS-UCS2-H",
+        "src/data/japan1_83pv_rksj_h.bin",
+    )?;
+    // Adobe-Japan1 90pv-RKSJ-H (Shift-JIS '90pv' variant) + UniJIS-UCS2-H.
+    compose_encoding(
+        directory,
+        "90pv-RKSJ-H",
+        "UniJIS-UCS2-H",
+        "src/data/japan1_90pv_rksj_h.bin",
+    )?;
+
     Ok(())
 }
 
