@@ -217,8 +217,16 @@ expect(rejected, 'a wrong password throws');
 // budgets step to 416 KiB npm and 554 KiB demo, clearing the CI runner's larger
 // measurement with headroom. The numbers and their cause are in
 // docs/PERFORMANCE.md.
-const BUDGET_GZIP = 416 * 1024;
-const DEMO_BUDGET_GZIP = 554 * 1024;
+// Both raised on 2026-12-13 for the ninth CMap batch: the npm bundle measured
+// 433 280 gzip locally and 435 345 on the CI runner (a different rustc and
+// linker) against the 416 KiB (425 984) budget. `src/cmap.rs` ships four more
+// Japan1 Shift-JIS tables (`78ms`, `90msp`, `Add`, `Ext`, ~75 KB raw) in the
+// default build, so the growth is those tables' code → text mappings; both
+// budgets step to 426 KiB npm and 564 KiB demo, clearing the CI runner's larger
+// measurement with headroom. The numbers and their cause are in
+// docs/PERFORMANCE.md.
+const BUDGET_GZIP = 426 * 1024;
+const DEMO_BUDGET_GZIP = 564 * 1024;
 
 /// Measure one artefact: the wasm module plus its JS glue, gzipped.
 const measure = (directory, budget, name) => {
