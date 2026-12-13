@@ -61,6 +61,10 @@ const JAPAN1_90MS_RKSJ: &[u8] = include_bytes!("data/japan1_90ms_rksj.bin");
 const JAPAN1_UNIJIS_UCS2: &[u8] = include_bytes!("data/japan1_unijis_ucs2.bin");
 #[cfg(feature = "gbk")]
 const GB1_GBK_EUC_H: &[u8] = include_bytes!("data/gb1_gbk_euc_h.bin");
+#[cfg(feature = "cns")]
+const CNS1_B5PC_H: &[u8] = include_bytes!("data/cns1_b5pc_h.bin");
+#[cfg(feature = "korean")]
+const KOREA1_KSCMS_UHC_H: &[u8] = include_bytes!("data/korea1_kscms_uhc_h.bin");
 
 /// Whether a table maps codes to text, or only lists the codes it covers.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -86,6 +90,10 @@ impl Predefined {
             b"unijis-ucs2-h" => JAPAN1_UNIJIS_UCS2,
             #[cfg(feature = "gbk")]
             b"gbk-euc-h" => GB1_GBK_EUC_H,
+            #[cfg(feature = "cns")]
+            b"b5pc-h" => CNS1_B5PC_H,
+            #[cfg(feature = "korean")]
+            b"kscms-uhc-h" => KOREA1_KSCMS_UHC_H,
             _ => return None,
         };
         let lengths = &data[4..6];

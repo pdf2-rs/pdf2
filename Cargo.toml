@@ -36,6 +36,14 @@ alloc = []
 # Off by default: the table costs ~19 KiB gzip on the wasm bundle, and most
 # PDFs are Latin or Adobe-Japan1. Enable when the corpus needs Chinese text.
 gbk = []
+# The Adobe-CNS1 `B5pc-H` predefined CMap (Traditional Chinese / Big5 text
+# extraction). Off by default: the table costs ~18 KiB gzip on the wasm bundle.
+# Enable when the corpus needs Traditional Chinese text.
+cns = []
+# The Adobe-Korea1 `KSCms-UHC-H` predefined CMap (Korean / CP949 text extraction).
+# Off by default: the table costs ~15 KiB gzip on the wasm bundle. Enable when
+# the corpus needs Korean text.
+korean = []
 
 [lints]
 workspace = true
