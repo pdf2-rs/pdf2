@@ -239,6 +239,16 @@ node --no-warnings crates/pdf2-wasm/check.mjs
 | `pdf2_wasm_bg.wasm` | 1 123 252 B | 390 373 B |
 | `pdf2_wasm.js` (glue) | 24 473 B | 5 829 B |
 
+**Both budgets moved on 2026-12-13 for transparency groups**: the npm bundle
+measured **414 570** gzip on the CI runner against the 404 KiB (413 696) budget —
+over by 874 bytes. The cost is the group buffer (`Canvas::transparent`,
+`Canvas::composite_group`, and the `group` flag in `blend_with`) in
+`crates/pdf2-render/src/canvas.rs` and the `BDC`/`EMC` scan in
+`crates/pdf2-render/src/walk.rs`, both in the default build: a transparency group
+composites its body through an offscreen buffer, so the code links into any page
+that draws one, the demo build included. The step is to 406 KiB and 544 KiB, which
+clear the CI measurements with ~1.2 KiB headroom.
+
 **Both budgets moved on 2026-12-13 for `TJ` kerning**: the npm bundle measured
 **412 082** gzip and the demo bundle **553 677** on the CI runner, against the
 402 KiB (411 648) and 540 KiB (552 960) budgets — over by 434 and 717 bytes. The

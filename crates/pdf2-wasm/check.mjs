@@ -181,8 +181,15 @@ expect(rejected, 'a wrong password throws');
 // links into the demo build too; the numbers and their cause are in
 // docs/PERFORMANCE.md. Both budgets clear the CI measurements with headroom
 // (404 KiB npm, 542 KiB demo).
-const BUDGET_GZIP = 404 * 1024;
-const DEMO_BUDGET_GZIP = 542 * 1024;
+// Both raised on 2026-12-13 for transparency groups: the npm bundle measured
+// 414 570 gzip on the CI runner against a 404 KiB (413 696) budget, 874 over.
+// `canvas.rs` and `walk.rs` are in the default build, so the growth is the group
+// buffer (`Canvas::transparent`, `composite_group`) and the `BDC`/`EMC` scan,
+// which links into the demo build too; the numbers and their cause are in
+// docs/PERFORMANCE.md. Both budgets clear the CI measurements with headroom
+// (406 KiB npm, 544 KiB demo).
+const BUDGET_GZIP = 406 * 1024;
+const DEMO_BUDGET_GZIP = 544 * 1024;
 
 /// Measure one artefact: the wasm module plus its JS glue, gzipped.
 const measure = (directory, budget, name) => {
