@@ -10,14 +10,30 @@ Measured 2026-11-15 with `pdf2 1.2.0`, `pdf2-render 1.2.0`.
 ## CMYK images are a colour-management gap, not a decoding one
 
 `cmykjpeg.pdf`'s four-component JPEG now decodes and draws (the Adobe inversion undone,
-a multiplicative CMYK → RGB conversion). Measured against the engines it is **8.455
+a multiplicative CMYK → RGB conversion). Measured against the engines it is **8.458
 mean against their 2.000**, over 6.0 % of 4×4 blocks — because the image states
-`/Intent /RelativeColorimetric` and poppler, mupdf and gs manage colour while this
-renderer converts by ink arithmetic. Against an **independent decoder** (Pillow, the
-same multiplicative rule) the page matches to **8 mean absolute units** on all three
-channels, so the decode is right and the difference is the colour management rank 10b
-defers. That is why the page is proven by a four-quadrant fixture and not by an oracle
-case, and it is the measurement that would justify ICC work if it were scheduled.
+`/Intent /RelativeColorimetric` and poppler, mupdf and gs manage colour with real ICC
+profiles while this renderer converts by ink arithmetic `(1−c)(1−k)`. Against an
+**independent decoder** (Pillow, the same multiplicative rule) the page matches to **8
+mean absolute units** on all three channels, so the decode is right and the difference
+is the colour management rank 10b defers.
+
+**Measured 2026-12-13**: poppler and mupdf agree with each other (inter-oracle spread
+0.0002) because both use real ICC profiles for `/DeviceCMYK`. mupdf ships a 187 KB
+"fex CMYK SWOP" profile (AGPL-3.0); poppler uses lcms2 with a system or built-in CMYK
+profile. Our renderer produces bright CMYK→RGB (cyan→(0,255,255)); the engines produce
+dark/saturated (cyan→(33,0,0)). The gap is the ICC transform, not the decode.
+
+**What closing rank 10b requires**: shipping a default CMYK profile and applying it to
+`/DeviceCMYK` when no `/ICCBased` is present. This is a licence and size decision:
+- mupdf's profile is AGPL-3.0 (not redistributable in permissive terms)
+- Amethyst CMYK profiles are CC0-1.0 but 2.7 MB each and experimental
+- A synthetic profile would need to be generated and validated
+
+The `icc` feature (shipped 2026-12-13) applies profiles to `/ICCBased` spaces but has
+no mechanism to apply a default profile to `/DeviceCMYK`. That is why the page is proven
+by a four-quadrant fixture and not by an oracle case, and it is the measurement that
+would justify ICC work if it were scheduled.
 
 ## Standard-14 text is the fidelity floor
 
