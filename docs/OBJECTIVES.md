@@ -32,16 +32,16 @@ disagree — `cargo run -q -p xtask -- objective` prints exactly this:
 
 ```text
 status rows: 117
-  shipped              57
-  shipped (partial)    15
+  shipped              61
+  shipped (partial)    16
   partial              1
   not applicable       5
   deferred             1
   refused              8
-  scheduled            4
-  unplanned            26
-open rows: 30 (4 scheduled, 26 unplanned)
-roadmap ranks: 21, open: 4
+  scheduled            1
+  unplanned            24
+open rows: 25 (1 scheduled, 24 unplanned)
+roadmap ranks: 21, open: 3
 deferred open: 2, refusals: 5
 plans: 10
 ```
@@ -63,23 +63,17 @@ The three rows that used to read as deferred although the code shipped them (til
 `/Mask`, the `Tr` 4-7 clipping half) are struck through with their tests named, as the JPX and JBIG2 row
 already was. The ten contradictions this inventory started with were corrected in PR #160 (`bc9b72e`).
 
-## Open rows in `docs/FEATURES.md` (35)
+## Open rows in `docs/FEATURES.md` (29)
 
 | line | item | status | owner |
 | --- | --- | --- | --- |
 | 72 | Damaged files: repair/rebuild policy beyond error reporting | unplanned | — |
 | 74 | Linearisation (write) | unplanned | — |
-| 78 | 7.10 Functions used for anything else | scheduled 10 | 10 |
 | 79 | 7.11 Embedded files and file specifications (/EmbeddedFiles, /Filespec) | unplanned | — |
 | 80 | 7.12 Extensions dictionary | unplanned | — |
-| 97 | Images above 8 bits per component | unplanned | — |
 | 100 | /Interpolate beyond bilinear | unplanned | — |
 | 109 | ICC colour management (profiles actually applied) | scheduled 10b | 10b |
 | 125 | Predefined CMaps (other than Japan1 90ms-RKSJ-H) | scheduled 5 | 5 |
-| 129 | Type 3 fonts | scheduled 10 | 10 |
-| 130 | Vertical writing mode | unplanned | — |
-| 148 | Shadings and patterns | scheduled 10 | 10 |
-| 149 | Transparency groups, soft masks, blend modes (11) | scheduled 10 | 10 |
 | 153 | 8.11 Optional content (layers, /OCProperties) | unplanned | — |
 | 180 | 12.2 Viewer preferences | unplanned | — |
 | 181 | 12.3 Document-level navigation — outlines, destinations, /OpenAction | unplanned | — |
