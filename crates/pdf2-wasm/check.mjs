@@ -260,8 +260,14 @@ expect(rejected, 'a wrong password throws');
 // 440 KiB budget. Both budgets step to 442 KiB npm and 582 KiB demo, clearing the
 // CI runner's larger measurement with headroom. The numbers and their cause are
 // in docs/PERFORMANCE.md.
-const BUDGET_GZIP = 442 * 1024;
-const DEMO_BUDGET_GZIP = 582 * 1024;
+// Both raised on 2026-12-13 for the streamed image decode: `Document::decode_stream_rows`
+// and the u8 pixel/alpha storage in `crates/pdf2-render/src/image.rs` add a little
+// to the default build, and the npm bundle measured 454 818 gzip on the CI runner
+// against the 442 KiB (452 608) budget, 2 210 over. Both budgets step to 446 KiB
+// npm and 586 KiB demo, clearing the CI runner's larger measurement with headroom.
+// The numbers and their cause are in docs/PERFORMANCE.md.
+const BUDGET_GZIP = 446 * 1024;
+const DEMO_BUDGET_GZIP = 586 * 1024;
 
 /// Measure one artefact: the wasm module plus its JS glue, gzipped.
 const measure = (directory, budget, name) => {

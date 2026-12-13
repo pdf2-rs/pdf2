@@ -553,6 +553,43 @@ impl Document {
         filter::decode_chain_with_limit(&data, &chain, self.decode_limit.get())
     }
 
+    /// Decode a stream's payload row by row, handing each reconstructed row to
+    /// `visit` without materialising the whole image.
+    ///
+    /// This is [`Document::decode_stream`] for the streaming case: a single
+    /// `/FlateDecode` filter with a predictor is reconstructed one row at a time
+    /// so a caller that only needs a downsampled image never builds the full
+    /// raster. Any other filter chain decodes in full and visits the result as
+    /// one row, so the caller is correct either way. Indirect `/Filter` and
+    /// `/DecodeParms` are resolved, and decryption happens first, exactly as in
+    /// [`Document::decode_stream`].
+    pub fn decode_stream_rows(
+        &self,
+        stream: &Stream,
+        mut visit: impl FnMut(&[u8]) -> Result<()>,
+    ) -> Result<()> {
+        let dict = stream.dict();
+        let mut resolved = Dictionary::new();
+        if let Some(filter) = self.resolve(dict.get(b"Filter"))? {
+            resolved.insert(b"Filter", filter);
+        }
+        if let Some(parms) = self.resolve(dict.get(b"DecodeParms"))? {
+            resolved.insert(b"DecodeParms", parms);
+        }
+        let data = match &self.encryption {
+            Some(encryption) => encryption.decrypt_stream(stream)?,
+            None => stream.data().to_vec(),
+        };
+        if Self::is_fax_stream(&resolved) {
+            // Fax is a bitmap decoder with no row streaming; decode in full.
+            let parms = resolved.get(b"DecodeParms").and_then(Object::as_dict);
+            let decoded = filter::fax_decode(&data, parms, self.decode_limit.get())?;
+            return visit(&decoded);
+        }
+        let chain = FilterSpec::from_dict(&resolved)?;
+        filter::decode_rows_with_limit(&chain, &data, self.decode_limit.get(), &mut visit)
+    }
+
     /// Fetch a stream's payload with decryption applied and its filters left alone.
     ///
     /// A caller that brings its own decoder — the renderer's `/DCTDecode` path —

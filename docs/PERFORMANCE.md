@@ -300,6 +300,15 @@ node --no-warnings crates/pdf2-wasm/check.mjs
 | `pdf2_wasm_bg.wasm` | 1 123 252 B | 390 373 B |
 | `pdf2_wasm.js` (glue) | 24 473 B | 5 829 B |
 
+**Both budgets moved on 2026-12-13 for the streamed image decode**:
+`Document::decode_stream_rows` (`src/filter.rs`, `src/document.rs`) and the u8
+pixel/alpha storage in `crates/pdf2-render/src/image.rs` add a little to the
+default build, and the npm bundle measured **454 818** gzip on the CI runner
+against the 442 KiB (452 608) budget, 2 210 over. Both budgets step to 446 KiB
+and 586 KiB, clearing the CI runner's larger measurement with headroom. The
+change is a memory win, not a size one: it cut a scanned page's transient
+allocation from 1 802 MB to 74 MB per render (see Render time).
+
 **Both budgets moved on 2026-12-13 for the PNG predictor rewrite**: hoisting the
 per-row filter `match` out of the per-byte loop and reusing two row buffers in
 `src/filter.rs` adds a little to the default build — the predictor runs for every

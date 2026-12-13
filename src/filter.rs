@@ -741,11 +741,243 @@ fn tiff_predictor(data: &[u8], predictor: Predictor) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Decode a stream row by row without materialising the whole image.
+///
+/// A scanned page is decoded at its native resolution only to be averaged down
+/// to the size it is drawn at, so the full raster — hundreds of megabytes for a
+/// high-DPI scan — is built and then thrown away. This reconstructs one row at
+/// a time and hands it to `visit`, so the caller accumulates straight into its
+/// target grid and the full-size buffer is never allocated. That matters most
+/// under wasm, where every byte moved is a `memory.copy`/`memory.fill` host
+/// call rather than an inline `memcpy`.
+///
+/// Only a single `/FlateDecode` filter with a predictor is streamed; any other
+/// chain decodes in full and visits the result as one row, which keeps the
+/// caller correct without a second decode path. The byte budget applies to the
+/// reconstructed output exactly as [`decode_filter_with_limit`] does.
+pub fn decode_rows_with_limit(
+    chain: &[FilterSpec],
+    data: &[u8],
+    limit: usize,
+    mut visit: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<()> {
+    // Only the single-Flate case streams. Anything else (LZW, ASCII filters, a
+    // chain, fax) decodes in full and is visited once.
+    let single_flate = matches!(chain, [spec] if spec.filter == Filter::FlateDecode);
+    if !single_flate {
+        let decoded = decode_chain_with_limit(data, chain, limit)?;
+        return visit(&decoded);
+    }
+    let spec = &chain[0];
+    let predictor = Predictor::from_dict(spec.parms.as_ref())?;
+    // Predictor 1 (none) has no row structure to speak of beyond the raw bytes;
+    // stream it as fixed-size rows too so the caller sees a uniform interface.
+    let row_bytes = predictor_row_bytes(&predictor)?;
+    if row_bytes == 0 {
+        let decoded =
+            decode_filter_with_limit(Filter::FlateDecode, data, spec.parms.as_ref(), limit)?;
+        return visit(&decoded);
+    }
+    let mut state = InflateState::new(DataFormat::Zlib);
+    let mut raw = FlateRowBuffer::new();
+    let mut reconstructed = vec![0_u8; row_bytes];
+    let mut previous = vec![0_u8; row_bytes];
+    let mut consumed = 0usize;
+    let mut produced = 0usize;
+    loop {
+        let flush = if consumed >= data.len() {
+            MZFlush::Finish
+        } else {
+            MZFlush::None
+        };
+        let mut chunk = [0u8; 32 * 1024];
+        let result = inflate(&mut state, &data[consumed..], &mut chunk, flush);
+        consumed += result.bytes_consumed;
+        if result.bytes_written > 0 {
+            raw.extend(&chunk[..result.bytes_written], limit, &mut produced)?;
+            // Hand every complete encoded row to the predictor as it arrives.
+            // A PNG row is `[filter byte][row_bytes]`; a TIFF row is just
+            // `[row_bytes]`. The encoded row length is `tag + row_bytes`.
+            let tag = predictor_tag_bytes(&predictor);
+            let encoded_row = tag + row_bytes;
+            while raw.len() >= encoded_row {
+                reconstruct_row(
+                    &raw.as_slice()[..encoded_row],
+                    &predictor,
+                    &previous,
+                    &mut reconstructed,
+                )?;
+                visit(&reconstructed)?;
+                // `previous` now holds this row for the next one's up/paeth, and
+                // `reconstructed` is reused as the next output without a fresh
+                // allocation.
+                core::mem::swap(&mut previous, &mut reconstructed);
+                raw.drain(encoded_row);
+            }
+        }
+        match result.status {
+            Ok(MZStatus::StreamEnd) => break,
+            Ok(MZStatus::Ok) => {
+                if consumed >= data.len() && result.bytes_written == 0 {
+                    return Err(Error::unexpected_eof("FlateDecode payload"));
+                }
+            }
+            _ => return Err(Error::unexpected_eof("FlateDecode payload")),
+        }
+    }
+    Ok(())
+}
+
+/// The bytes one predictor consumes per row beyond the row itself: a PNG row
+/// is prefixed by its filter byte, a TIFF row by nothing.
+fn predictor_tag_bytes(predictor: &Predictor) -> usize {
+    match predictor.predictor {
+        10..=15 => 1,
+        _ => 0,
+    }
+}
+
+/// The reconstructed size of one row, or `0` when the predictor does not
+/// define rows (predictor 1).
+fn predictor_row_bytes(predictor: &Predictor) -> Result<usize> {
+    let colors = usize::from(predictor.colors.max(1));
+    let bits = usize::from(predictor.bits_per_component.max(1));
+    let columns = usize::from(predictor.columns.max(1));
+    match predictor.predictor {
+        1 => Ok(0),
+        2 => {
+            if predictor.bits_per_component != 8 {
+                return Err(Error::Malformed {
+                    what: "TIFF predictor needs 8 bits per component",
+                    offset: None,
+                });
+            }
+            Ok(colors * columns)
+        }
+        10..=15 => Ok((columns * colors * bits).div_ceil(8)),
+        _ => Err(Error::Malformed {
+            what: "unsupported /Predictor",
+            offset: None,
+        }),
+    }
+}
+
+/// Reconstruct one encoded row into `out`, reading `previous` for the up and
+/// paeth predictors. This mirrors [`png_predictor`]/[`tiff_predictor`] per row
+/// so the streaming and whole-image paths agree byte for byte.
+fn reconstruct_row(
+    row: &[u8],
+    predictor: &Predictor,
+    previous: &[u8],
+    out: &mut [u8],
+) -> Result<()> {
+    let row_bytes = out.len();
+    match predictor.predictor {
+        1 => out.copy_from_slice(row),
+        2 => {
+            out.copy_from_slice(row);
+            let colors = usize::from(predictor.colors.max(1));
+            for index in colors..row_bytes {
+                out[index] = out[index].wrapping_add(out[index - colors]);
+            }
+        }
+        10..=15 => {
+            // The filter byte prefixes the encoded row.
+            let filter = row[0];
+            let row = &row[1..];
+            let colors = usize::from(predictor.colors.max(1));
+            let bits = usize::from(predictor.bits_per_component.max(1));
+            let bpp = (colors * bits).div_ceil(8);
+            match filter {
+                0 => out.copy_from_slice(row),
+                1 => {
+                    let head = bpp.min(row_bytes);
+                    out[..head].copy_from_slice(&row[..head]);
+                    for index in head..row_bytes {
+                        out[index] = row[index].wrapping_add(out[index - bpp]);
+                    }
+                }
+                2 => {
+                    for index in 0..row_bytes {
+                        out[index] = row[index].wrapping_add(previous[index]);
+                    }
+                }
+                3 => {
+                    for index in 0..bpp.min(row_bytes) {
+                        out[index] = row[index].wrapping_add(previous[index] / 2);
+                    }
+                    for index in bpp..row_bytes {
+                        let left = out[index - bpp];
+                        let up = previous[index];
+                        out[index] =
+                            row[index].wrapping_add(((u16::from(left) + u16::from(up)) / 2) as u8);
+                    }
+                }
+                4 => {
+                    for index in 0..bpp.min(row_bytes) {
+                        out[index] = row[index].wrapping_add(paeth(0, previous[index], 0));
+                    }
+                    for index in bpp..row_bytes {
+                        let left = out[index - bpp];
+                        let up = previous[index];
+                        let up_left = previous[index - bpp];
+                        out[index] = row[index].wrapping_add(paeth(left, up, up_left));
+                    }
+                }
+                _ => {
+                    return Err(Error::Malformed {
+                        what: "PNG predictor row filter must be 0–4",
+                        offset: None,
+                    });
+                }
+            }
+        }
+        _ => {
+            return Err(Error::Malformed {
+                what: "unsupported /Predictor",
+                offset: None,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// A growable byte buffer for the incremental inflate, capped by the budget.
+struct FlateRowBuffer {
+    bytes: Vec<u8>,
+}
+
+impl FlateRowBuffer {
+    fn new() -> Self {
+        Self { bytes: Vec::new() }
+    }
+    fn len(&self) -> usize {
+        self.bytes.len()
+    }
+    fn as_slice(&self) -> &[u8] {
+        &self.bytes
+    }
+    fn extend(&mut self, chunk: &[u8], limit: usize, produced: &mut usize) -> Result<()> {
+        *produced += chunk.len();
+        if *produced > limit {
+            return Err(Error::Limit {
+                what: "a Flate stream",
+                limit,
+            });
+        }
+        self.bytes.extend_from_slice(chunk);
+        Ok(())
+    }
+    fn drain(&mut self, count: usize) {
+        self.bytes.drain(..count);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         Filter, FilterSpec, Predictor, apply_predictor, ascii_hex_decode, ascii85_decode,
-        decode_chain, lzw_decode, run_length_decode,
+        decode_chain, decode_rows_with_limit, lzw_decode, run_length_decode,
     };
     use crate::error::Error;
     use crate::object::{Dictionary, Object};
@@ -1052,5 +1284,90 @@ mod tests {
             apply_predictor(b"abc", Predictor::default()).expect("none"),
             b"abc"
         );
+    }
+
+    /// The streaming row decode must reconstruct exactly the bytes the whole
+    /// image decode produces, for both predictor families, so a caller that
+    /// streams a downsample sees the same samples as one that decodes in full.
+    #[test]
+    fn streamed_rows_match_the_whole_image_decode() {
+        use miniz_oxide::deflate::compress_to_vec_zlib;
+
+        // A 3-component 8-bit image, three rows, each row a different PNG filter
+        // (None, Sub, Paeth) so the up/paeth `previous` chaining is exercised.
+        let settings = Predictor {
+            predictor: 15,
+            colors: 3,
+            bits_per_component: 8,
+            columns: 2,
+        };
+        let encoded = [
+            0u8, 1, 2, 3, 4, 5, 6, // row 0, None
+            1, 10, 10, 10, 7, 7, 7, // row 1, Sub
+            4, 0, 0, 0, 0, 0, 0, // row 2, Paeth
+        ];
+        let expected = apply_predictor(&encoded, settings).expect("whole");
+        let compressed = compress_to_vec_zlib(&encoded, 6);
+        let chain = [FilterSpec {
+            filter: Filter::FlateDecode,
+            parms: Some(parms(&[
+                ("Predictor", Object::Integer(15)),
+                ("Colors", Object::Integer(3)),
+                ("BitsPerComponent", Object::Integer(8)),
+                ("Columns", Object::Integer(2)),
+            ])),
+        }];
+        let mut streamed = Vec::new();
+        decode_rows_with_limit(&chain, &compressed, 1 << 20, |row| {
+            streamed.extend_from_slice(row);
+            Ok(())
+        })
+        .expect("stream");
+        assert_eq!(streamed, expected);
+
+        // The TIFF predictor (2) has no filter byte; same equivalence check.
+        let tiff = Predictor {
+            predictor: 2,
+            colors: 3,
+            bits_per_component: 8,
+            columns: 2,
+        };
+        let tiff_encoded = [1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+        let tiff_expected = apply_predictor(&tiff_encoded, tiff).expect("tiff whole");
+        let tiff_compressed = compress_to_vec_zlib(&tiff_encoded, 6);
+        let tiff_chain = [FilterSpec {
+            filter: Filter::FlateDecode,
+            parms: Some(parms(&[
+                ("Predictor", Object::Integer(2)),
+                ("Colors", Object::Integer(3)),
+                ("BitsPerComponent", Object::Integer(8)),
+                ("Columns", Object::Integer(2)),
+            ])),
+        }];
+        let mut tiff_streamed = Vec::new();
+        decode_rows_with_limit(&tiff_chain, &tiff_compressed, 1 << 20, |row| {
+            tiff_streamed.extend_from_slice(row);
+            Ok(())
+        })
+        .expect("tiff stream");
+        assert_eq!(tiff_streamed, tiff_expected);
+    }
+
+    /// A chain that is not a single Flate filter is decoded in full and visited
+    /// once, so the streaming entry point is correct for every filter shape.
+    #[test]
+    fn a_non_flate_chain_is_visited_whole() {
+        let data = b"48656c6c6f>"; // ASCIIHex of "Hello"
+        let chain = [FilterSpec {
+            filter: Filter::AsciiHexDecode,
+            parms: None,
+        }];
+        let mut rows = Vec::new();
+        decode_rows_with_limit(&chain, data, 1 << 20, |row| {
+            rows.push(row.to_vec());
+            Ok(())
+        })
+        .expect("hex");
+        assert_eq!(rows, vec![b"Hello".to_vec()]);
     }
 }
