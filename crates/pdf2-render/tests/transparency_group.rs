@@ -281,3 +281,68 @@ fn a_nested_group_composites_into_its_parent() {
         "outside both is the white page"
     );
 }
+
+/// A one-page PDF: a green left half and white right half, then a group whose
+/// body paints a semi-transparent blue square straddling the boundary, with the
+/// group's `/I` set to `isolate`.
+fn isolation_pdf(isolate: bool) -> Vec<u8> {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+    let mut object = |number: usize, body: &[u8], out: &mut Vec<u8>| {
+        offsets.insert(number, out.len());
+        out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    };
+    object(1, b"<< /Type /Catalog /Pages 2 0 R >>", &mut out);
+    object(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", &mut out);
+    object(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources << /ExtGState << /G1 5 0 R >> >> >>",
+        &mut out,
+    );
+    let isolate = if isolate { "true" } else { "false" };
+    let content = format!(
+        "1 1 1 rg 0 0 100 100 re f\n0 1 0 rg 0 0 50 100 re f\nq\n/P << /Group << /Type /Transparency /I {isolate} >> >> BDC\n/G1 gs\n0 0 1 rg 25 25 50 50 re f\nEMC\nQ\n"
+    );
+    object(
+        4,
+        format!(
+            "<< /Length {} >>\nstream\n{}\nendstream",
+            content.len(),
+            content
+        )
+        .as_bytes(),
+        &mut out,
+    );
+    object(5, b"<< /Type /ExtGState /ca 0.5 >>", &mut out);
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n0 6\n0000000000 65535 f \n");
+    for number in 1..6_usize {
+        match offsets.get(&number) {
+            Some(offset) => out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes()),
+            None => out.extend_from_slice(b"0000000000 00000 f \n"),
+        }
+    }
+    out.extend_from_slice(
+        format!("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn isolation_does_not_change_the_result() {
+    // Pouring the group buffer onto the page is what an isolated group does, so
+    // `/I` needs no branch: an isolated and a non-isolated group render
+    // identically. Poppler agrees on every page tested. The square straddles a
+    // green/white boundary at (127, 127, 255) inside it and (0, 255, 0) outside.
+    let isolated = render(isolation_pdf(true));
+    let open = render(isolation_pdf(false));
+    assert_eq!(
+        isolated.canvas.pixels(),
+        open.canvas.pixels(),
+        "an isolated and a non-isolated group render the same"
+    );
+    assert_eq!(pixel(&isolated, 60, 60), [127, 127, 255, 255]);
+    assert_eq!(pixel(&isolated, 10, 50), [0, 255, 0, 255]);
+}

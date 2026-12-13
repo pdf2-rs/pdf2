@@ -137,10 +137,13 @@ silently guessed:
   offscreen buffer that keeps its own per-pixel alpha and composited onto the page
   by source-over (`11.6.6`), a group nested inside another composites into its
   parent's buffer, and the group's transparency is what its shapes painted — not a
-  `/Group` `/ca`, which is not the group's opacity (verified against poppler). But
-  isolation (`/I`), knockout (`/K`, reported rather than faked) and a group's own
-  `/CS` are not built; the `gs` dictionary's soft masks, alpha constants, line
-  parameters and sixteen blend modes *are* honoured, one shape at a time;
+  `/Group` `/ca`, which is not the group's opacity. Isolation (`/I`) is not a
+  separate code path: pouring the buffer onto the page is what an isolated group
+  does, and poppler renders an isolated and a non-isolated group identically on
+  every page tested, so the flag needs no branch. Knockout (`/K`, reported rather
+  than faked) and a group's own `/CS` are not built; the `gs` dictionary's soft
+  masks, alpha constants, line parameters and sixteen blend modes *are* honoured,
+  one shape at a time;
 - images above 8 bits per component, and `/Interpolate` as anything other than
   bilinear sampling.
 
