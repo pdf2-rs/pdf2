@@ -51,10 +51,12 @@ impl Image {
             .and_then(Object::as_integer)
             .unwrap_or(8);
         // One bit per component is how every fax image arrives; the packed rows
-        // are widened to bytes here so the sampler below has one path.
-        if bits != 8 && bits != 1 {
+        // are widened to bytes here so the sampler below has one path. Sixteen
+        // bits per component is a 16-bit sample read as two bytes, big-endian
+        // (8.9.5.2, table 105); the sample loop below normalises it by 65535.
+        if bits != 8 && bits != 1 && bits != 16 {
             return Err(Error::malformed(
-                "only 1 and 8 bits per component images are rendered",
+                "only 1, 8 and 16 bits per component images are rendered",
             ));
         }
         let interpolate = matches!(dict.get(b"Interpolate"), Some(Object::Boolean(true)));
@@ -78,9 +80,13 @@ impl Image {
             });
         }
         let per_pixel = colours.components();
+        // A 16-bit sample is two bytes, so the decoded stream holds twice the
+        // bytes a sample per component would; the limit is on bytes either way.
+        let bytes_per_component = if bits == 16 { 2 } else { 1 };
         let count = (width as usize)
             .checked_mul(height as usize)
             .and_then(|pixels| pixels.checked_mul(per_pixel))
+            .and_then(|samples| samples.checked_mul(bytes_per_component))
             .ok_or_else(|| Error::malformed("image dimensions overflow"))?;
         let limit = document.decoded_limit();
         if count > limit {
@@ -92,8 +98,16 @@ impl Image {
         // A colour key is tested on the samples *before* `/Decode` (8.9.6.4); a
         // `/Mask` that is a stream is a stencil image (8.9.6.3), a different
         // mechanism decoded below. The clause forbids `/DCTDecode` with a key.
+        // A colour key compares whole samples, which the key below holds as one
+        // byte each; a 16-bit image's samples are two bytes, so a key on one is
+        // refused rather than compared against the wrong half of a sample.
         let key = match dict.get(b"Mask") {
             None => None,
+            Some(Object::Array(items)) if bits == 16 => {
+                return Err(Error::malformed(
+                    "a colour /Mask on a 16-bits-per-component image",
+                ));
+            }
             Some(Object::Array(items)) => Some(ColourKey::parse(items, per_pixel, bits)?),
             Some(Object::Reference(_)) | Some(Object::Stream(_)) => None,
             Some(_) => {
@@ -164,12 +178,23 @@ impl Image {
         }
         let decode = decode_ranges(dict.get(b"Decode"), per_pixel);
         let mut pixels = Vec::with_capacity((width as usize) * (height as usize));
-        for index in (0..count).step_by(per_pixel) {
-            let sample = &data[index..index + per_pixel];
+        // A sample is one byte at 8 bits and two bytes, big-endian, at 16 (8.9.5.2,
+        // table 105); the normaliser is 255 or 65535 to match.
+        let normalise = if bits == 16 { 65535.0 } else { 255.0 };
+        let stride = per_pixel * bytes_per_component;
+        for index in (0..count).step_by(stride) {
             let mut components = [0.0_f64; 4];
-            for (slot, byte) in sample.iter().enumerate().take(per_pixel) {
+            for slot in 0..per_pixel {
+                let offset = index + slot * bytes_per_component;
+                let value = if bits == 16 {
+                    let high = f64::from(data[offset]);
+                    let low = f64::from(data[offset + 1]);
+                    high * 256.0 + low
+                } else {
+                    f64::from(data[offset])
+                };
                 let (from, to) = decode[slot];
-                components[slot] = (from + f64::from(*byte) / 255.0 * (to - from)).clamp(0.0, 1.0);
+                components[slot] = (from + value / normalise * (to - from)).clamp(0.0, 1.0);
             }
             pixels.push(colour_at(&colours, &components));
         }

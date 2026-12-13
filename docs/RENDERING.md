@@ -146,8 +146,10 @@ silently guessed:
   inside the group, rare and reported rather than faked) is not built; the `gs`
   dictionary's soft masks, alpha constants, line parameters and sixteen blend
   modes *are* honoured, one shape at a time;
-- images above 8 bits per component, and `/Interpolate` as anything other than
-  bilinear sampling.
+- images above 16 bits per component — 16-bit samples are read big-endian and
+  normalised by 65535 (`8.9.5.2`), a colour key on one is refused rather than
+  compared against the wrong half of a sample — and `/Interpolate` as anything
+  other than bilinear sampling.
 
 Those are the next coverage candidates: each needs an implementation first, then
 a page in `calibration.pdf` whose right answer is a sentence, not a screenshot.
