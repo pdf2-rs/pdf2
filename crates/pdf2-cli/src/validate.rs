@@ -633,10 +633,25 @@ fn encryption_dictionary(document: &Document) -> Vec<Finding> {
 pub fn pdfa2b(document: &Document) -> Vec<Finding> {
     let mut findings = Vec::new();
     findings.extend(pdfa2b_version(document));
+    findings.extend(pdfa2b_encryption(document));
     findings.extend(pdfa2b_output_intent(document));
     findings.extend(pdfa2b_identification(document));
     findings.extend(pdfa2b_fonts_embedded(document));
     findings
+}
+
+/// §6.1.2: the file shall not be encrypted. An encrypted PDF/A document cannot
+/// be validated the same way on every reader and defeats the preservation
+/// guarantee, so PDF/A forbids encryption outright.
+fn pdfa2b_encryption(document: &Document) -> Vec<Finding> {
+    if document.is_encrypted() {
+        return vec![Finding::new(
+            "pdfa-encrypted",
+            "\u{b6} 6.1.2",
+            "the document is encrypted; PDF/A-2b forbids encryption",
+        )];
+    }
+    Vec::new()
 }
 
 /// §6.2.2: every font used shall be embedded — its descriptor carries a
