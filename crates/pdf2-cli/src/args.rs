@@ -13,6 +13,8 @@ pub enum Failure {
     Usage(String),
     /// The file could not be read, decrypted, parsed or interpreted: exit code 2.
     Input(String),
+    /// `check --strict` found structural violations: exit code 1.
+    Findings(String),
 }
 
 impl Failure {
@@ -26,10 +28,15 @@ impl Failure {
         Self::Input(message.into())
     }
 
+    /// Structural findings from `check --strict`.
+    pub fn findings(message: impl Into<String>) -> Self {
+        Self::Findings(message.into())
+    }
+
     /// The process exit code for this failure.
     pub fn exit_code(&self) -> u8 {
         match self {
-            Self::Usage(_) => 1,
+            Self::Usage(_) | Self::Findings(_) => 1,
             Self::Input(_) => 2,
         }
     }
@@ -37,7 +44,7 @@ impl Failure {
     /// The message printed after `error: `.
     pub fn message(&self) -> &str {
         match self {
-            Self::Usage(message) | Self::Input(message) => message,
+            Self::Usage(message) | Self::Input(message) | Self::Findings(message) => message,
         }
     }
 }
@@ -51,6 +58,9 @@ pub struct Run {
     pub password: Vec<u8>,
     /// Machine-readable output.
     pub json: bool,
+    /// `check` only: run the structural checks of `docs/plans/validation.md`
+    /// beside the functional one. Opt-in, so `check` without it is unchanged.
+    pub strict: bool,
 }
 
 /// Which pages `text` should print.
@@ -76,7 +86,7 @@ pub enum Command {
     /// `text`: extracted text.
     Text { run: Run, selection: Selection },
     /// `check`: read every page and report failures.
-    Check(Run),
+    Check { run: Run, strict: bool },
 }
 
 /// Parse the arguments following the program name.
@@ -90,7 +100,13 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "--version" | "-V" => Ok(Command::Version),
         "info" => Ok(Command::Info(run_options(rest, false)?)),
         "pages" => Ok(Command::Pages(run_options(rest, false)?)),
-        "check" => Ok(Command::Check(run_options(rest, false)?)),
+        "check" => {
+            let run = run_options_with_strict(rest)?;
+            Ok(Command::Check {
+                strict: run.strict,
+                run,
+            })
+        }
         "text" => parse_text(rest),
         other => Err(Failure::usage(format!("unknown command `{other}`"))),
     }
@@ -98,7 +114,17 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
 
 /// Options for commands without page selection.
 fn run_options(args: &[String], allow_selection: bool) -> Result<Run, Failure> {
-    let (run, selection) = options(args, allow_selection)?;
+    let (run, selection) = options(args, allow_selection, false)?;
+    if selection.is_some() {
+        // Unreachable: selection options are only accepted when requested.
+        return Err(Failure::usage("page selection is not available here"));
+    }
+    Ok(run)
+}
+
+/// `check` options: the shared loop with `--strict` accepted.
+fn run_options_with_strict(args: &[String]) -> Result<Run, Failure> {
+    let (run, selection) = options(args, false, true)?;
     if selection.is_some() {
         // Unreachable: selection options are only accepted when requested.
         return Err(Failure::usage("page selection is not available here"));
@@ -107,7 +133,7 @@ fn run_options(args: &[String], allow_selection: bool) -> Result<Run, Failure> {
 }
 
 fn parse_text(args: &[String]) -> Result<Command, Failure> {
-    let (run, selection) = options(args, true)?;
+    let (run, selection) = options(args, true, false)?;
     Ok(Command::Text {
         run,
         selection: selection.unwrap_or(Selection::Page(1)),
@@ -115,8 +141,13 @@ fn parse_text(args: &[String]) -> Result<Command, Failure> {
 }
 
 /// Shared option loop. Returns the run options and, when `allow_selection` is
-/// true, the page selection the command line asked for.
-fn options(args: &[String], allow_selection: bool) -> Result<(Run, Option<Selection>), Failure> {
+/// true, the page selection the command line asked for. `allow_strict` admits
+/// `--strict`, which only `check` honours.
+fn options(
+    args: &[String],
+    allow_selection: bool,
+    allow_strict: bool,
+) -> Result<(Run, Option<Selection>), Failure> {
     let mut run = Run::default();
     let mut file: Option<PathBuf> = None;
     let mut page: Option<usize> = None;
@@ -130,6 +161,10 @@ fn options(args: &[String], allow_selection: bool) -> Result<(Run, Option<Select
             }
             "--json" => {
                 run.json = true;
+                index += 1;
+            }
+            "--strict" if allow_strict => {
+                run.strict = true;
                 index += 1;
             }
             "--page" | "-n" if allow_selection => {
@@ -191,6 +226,7 @@ mod tests {
             file: PathBuf::from(file),
             password: Vec::new(),
             json: false,
+            strict: false,
         }
     }
 
@@ -214,12 +250,33 @@ mod tests {
                 file: PathBuf::from("a.pdf"),
                 password: b"pw".to_vec(),
                 json: true,
+                strict: false,
             };
             let actual = match command {
-                Command::Info(run) | Command::Pages(run) | Command::Check(run) => run,
+                Command::Info(run) | Command::Pages(run) => run,
+                Command::Check { run, .. } => run,
                 other => panic!("{name} parsed as {other:?}"),
             };
             assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
+    fn strict_is_only_a_check_option() {
+        let parsed = parse(&args(&["check", "a.pdf", "--strict"])).expect("check --strict");
+        match parsed {
+            Command::Check { run, strict } => {
+                assert!(strict, "--strict was parsed");
+                assert!(run.strict, "the flag is recorded on the run options");
+            }
+            other => panic!("check parsed as {other:?}"),
+        }
+        // Every other command refuses it rather than ignoring it.
+        for name in ["info", "pages", "text"] {
+            match parse(&args(&[name, "a.pdf", "--strict"])) {
+                Err(Failure::Usage(_)) => {}
+                other => panic!("{name} accepted --strict: {other:?}"),
+            }
         }
     }
 

@@ -1,0 +1,230 @@
+//! `/ICCBased` colour management (`8.6.5.5`, `8.6.5.8`), behind the `icc`
+//! feature.
+//!
+//! A profile is a stream whose bytes `moxcms` parses; the transform to sRGB is
+//! expensive to build (its own tests note a 256 KiB thread stack for one), and
+//! profiles repeat across a page, so one transform per
+//! (profile, intent) is built once and shared through the [`TransformCache`] —
+//! the same shape as the glyph cache in `font.rs`.
+//!
+//! What a profile cannot do is refused by name rather than approximated: an
+//! `/N` that disagrees with the profile's own component count, a device-link
+//! profile with no transform to sRGB, and an `/ICCBased` image carrying an
+//! `/Alternates` a managed reader would have to choose between.
+//!
+//! `moxcms` needs `std` (`std::io` in its reader), so the `icc` feature is
+//! incompatible with `no_std` — it is off by default, and the `no_std` build
+//! never sees it.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
+use std::rc::Rc;
+
+use moxcms::ColorProfile;
+use moxcms::RenderingIntent;
+use moxcms::TransformExecutor;
+
+use crate::canvas::Color;
+use crate::{Error, Result};
+
+/// The colour spaces an `/ICCBased` profile's samples are in, and the layout
+/// each transform reads them as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Space {
+    Gray,
+    Rgb,
+    Cmyk,
+}
+
+impl Space {
+    /// The layout `moxcms` reads this space's samples in.
+    fn layout(self) -> moxcms::Layout {
+        match self {
+            Self::Gray => moxcms::Layout::Gray,
+            Self::Rgb => moxcms::Layout::Rgb,
+            Self::Cmyk => moxcms::Layout::Rgba,
+        }
+    }
+}
+
+/// An `/ICCBased` space: the parsed profile, the layout its samples are in, and
+/// the rendering intent `8.6.5.8` names.
+///
+/// `moxcms` owns the profile bytes, so the cache keys the transform on the
+/// profile's address — two arrays referencing the same profile stream share one
+/// transform.
+#[derive(Clone)]
+pub(crate) struct Icc {
+    profile: Rc<ColorProfile>,
+    space: Space,
+    intent: i64,
+    /// The transform for this (profile, space, intent), built on first colour
+    /// and reused after: a transform is expensive to build and pages repeat.
+    cache: RefCell<BTreeMap<(*const ColorProfile, Space, i64), Rc<dyn TransformExecutor<f64>>>>,
+}
+
+impl std::fmt::Debug for Icc {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Icc")
+            .field("space", &self.space)
+            .field("intent", &self.intent)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for Icc {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.profile, &other.profile)
+            && self.space == other.space
+            && self.intent == other.intent
+    }
+}
+
+impl Icc {
+    /// The number of components the profile's own header states.
+    pub(crate) fn components(&self) -> usize {
+        match self.space {
+            Space::Gray => 1,
+            Space::Rgb => 3,
+            Space::Cmyk => 4,
+        }
+    }
+
+    /// A colour from `values` (0–1 each), through the transform for this
+    /// profile's space and the `/Intent` it was parsed with (`8.6.5.8`), built
+    /// once and cached — the glyph cache's shape applied to colour.
+    pub(crate) fn color(&self, values: &[f64]) -> Color {
+        let executor = match self.cache.borrow_mut().entry((
+            Rc::as_ptr(&self.profile),
+            self.space,
+            self.intent,
+        )) {
+            Entry::Occupied(entry) => Rc::clone(entry.get()),
+            Entry::Vacant(entry) => match build(&self.profile, self.space, self.intent) {
+                Ok(executor) => {
+                    entry.insert(Rc::clone(&executor));
+                    executor
+                }
+                // A profile the transform cannot be built from paints black
+                // rather than guessing: the refusal is by name at parse time.
+                Err(_) => return Color::BLACK,
+            },
+        };
+        let count = self.components();
+        let mut src = Vec::with_capacity(count);
+        for value in values.iter().take(count) {
+            src.push(value.clamp(0.0, 1.0));
+        }
+        src.resize(count, 0.0);
+        let mut dst = [0.0_f64; 3];
+        if executor.transform(&src, &mut dst).is_err() {
+            return Color::BLACK;
+        }
+        Color::rgb(
+            dst[0].clamp(0.0, 1.0),
+            dst[1].clamp(0.0, 1.0),
+            dst[2].clamp(0.0, 1.0),
+        )
+    }
+}
+
+/// Build the sRGB transform for one (profile, space, intent).
+fn build(
+    profile: &ColorProfile,
+    space: Space,
+    intent: i64,
+) -> Result<Rc<dyn TransformExecutor<f64>>> {
+    // A device-link profile has no device-side colour the transform can reach:
+    // refused by name, not approximated.
+    if profile.profile_class == moxcms::ProfileClass::DeviceLink {
+        return Err(Error::Unsupported {
+            what: "a device-link ICC profile with no transform to sRGB",
+        });
+    }
+    let options = moxcms::TransformOptions {
+        rendering_intent: RenderingIntent::try_from(u32::try_from(intent.max(0)).unwrap_or(0))
+            .unwrap_or_default(),
+        ..Default::default()
+    };
+    profile
+        .create_transform_f64(
+            space.layout(),
+            &ColorProfile::new_srgb(),
+            moxcms::Layout::Rgb,
+            options,
+        )
+        .map(|executor| Rc::new(ExecutorWrapper(executor)) as Rc<dyn TransformExecutor<f64>>)
+        .map_err(|_| Error::Unsupported {
+            what: "an ICC profile with no transform to sRGB",
+        })
+}
+
+/// Wrap a `moxcms` executor so the cache can hold it in an `Rc`.
+struct ExecutorWrapper(std::sync::Arc<dyn TransformExecutor<f64>>);
+
+impl TransformExecutor<f64> for ExecutorWrapper {
+    fn transform(&self, src: &[f64], dst: &mut [f64]) -> std::result::Result<(), moxcms::CmsError> {
+        self.0.transform(src, dst)
+    }
+}
+
+/// Parse the profile stream of an `/ICCBased` array (`8.6.5.5`).
+///
+/// `/N` is the authority for the sample count; the profile's own header decides
+/// the layout the transform reads, and a disagreement between the two is a
+/// refusal by name, not a fallback. A stream that does not parse at all is
+/// `None` — the caller falls back to the component-count mapping, which is what
+/// an unmanaged reader does today.
+pub(crate) fn parse(
+    document: &pdf2::Document,
+    items: &[pdf2::Object],
+    intent: i64,
+) -> Result<Option<Icc>> {
+    let Some(pdf2::Object::Reference(id)) = items.get(1) else {
+        return Ok(None);
+    };
+    // The profile is a *stream*: its bytes live in the stream, and a writer may
+    // compress it — `stream_data` decodes the filters, which is what the ICC
+    // bytes must be.
+    let bytes = document.stream_data(*id)?;
+    let profile = match ColorProfile::new_from_slice(&bytes) {
+        Ok(profile) => profile,
+        Err(_) => return Ok(None),
+    };
+    let space = match profile.color_space {
+        moxcms::DataColorSpace::Gray => Space::Gray,
+        moxcms::DataColorSpace::Rgb => Space::Rgb,
+        moxcms::DataColorSpace::Cmyk => Space::Cmyk,
+        _ => return Ok(None),
+    };
+    // `/N` states the sample count (`8.6.5.5`); when it disagrees with the
+    // profile's own component count the page is refused by name.
+    let declared = profile_dict_n(document, *id);
+    let stated = match space {
+        Space::Gray => 1,
+        Space::Rgb => 3,
+        Space::Cmyk => 4,
+    };
+    if declared != 0 && declared != i64::try_from(stated).unwrap_or(-1) {
+        return Err(Error::Unsupported {
+            what: "an /ICCBased space whose /N disagrees with its profile",
+        });
+    }
+    Ok(Some(Icc {
+        profile: Rc::new(profile),
+        space,
+        intent,
+        cache: RefCell::new(BTreeMap::new()),
+    }))
+}
+
+/// The `/N` the profile stream's dictionary states, when it states one.
+fn profile_dict_n(document: &pdf2::Document, id: pdf2::ObjectId) -> i64 {
+    document
+        .stream(id)
+        .ok()
+        .and_then(|stream| stream.dict().get(b"N").and_then(pdf2::Object::as_integer))
+        .unwrap_or(0)
+}

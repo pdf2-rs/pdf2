@@ -1,0 +1,440 @@
+//! Interactive forms (12.7): the field tree, read.
+//!
+//! A form is an `/AcroForm` dictionary on the catalog whose `/Fields` array
+//! holds field dictionaries. A field may be a node — carrying `/Kids` and
+//! `/T` but no value of its own — or a leaf with a `/FT` type. The name a
+//! caller fills a field by is the fully-qualified one: every ancestor's `/T`
+//! concatenated with `.`. The attributes `FT`, `Ff`, `V`, `DV`, `DA` and `Q`
+//! are inheritable (12.7.3), so a leaf that says nothing about them takes the
+//! nearest ancestor's value; a plan that reads `/FT` only from the leaf fails
+//! every file that puts it on the parent, which is most of them.
+//!
+//! A widget is a field whose annotation carries `/Subtype /Widget` and a
+//! `/Rect`: the visible part of a field. A field may own several widgets
+//! (its own dictionary when it is one, or ones it points at through
+//! `/Widget`), and filling writes the value on the field and the chosen
+//! appearance state (`/AS`) on each of them.
+//!
+//! The write side lives in [`crate::edit`]: [`crate::MutableDocument::set_text`]
+//! and [`crate::MutableDocument::set_button`] fill a field by name through
+//! the tree read here.
+//!
+//! ```
+//! # fn main() -> pdf2::Result<()> {
+//! let bytes = std::fs::read("tests/fixtures/forms-fill.pdf")?;
+//! let document = pdf2::Document::open(bytes)?;
+//! let fields = pdf2::fields(&document)?;
+//! let names: Vec<&str> = fields
+//!     .iter()
+//!     .map(|field| field.name.as_str())
+//!     .collect();
+//! assert!(names.contains(&"Name.First"), "{names:?}");
+//! assert!(names.contains(&"Agree"), "{names:?}");
+//! # Ok(())
+//! # }
+//! ```
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use crate::document::Document;
+use crate::error::{Error, Result};
+use crate::object::{Dictionary, Object, ObjectId, PdfString};
+use crate::page::Rect;
+
+/// What a field is, from its `/FT` entry (12.7.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldKind {
+    /// `/Tx`: text.
+    Text,
+    /// `/Btn`: a button — a checkbox, a radio group or a push button.
+    Button,
+    /// `/Ch`: a choice — a list box or a combo box.
+    Choice,
+    /// `/Sig`: a signature.
+    Signature,
+}
+
+impl FieldKind {
+    /// The kind a `/FT` name stands for; `None` for an unknown or missing
+    /// type, which is a malformed field rather than a guess.
+    pub fn from_name(name: &[u8]) -> Option<Self> {
+        match name {
+            b"Tx" => Some(Self::Text),
+            b"Btn" => Some(Self::Button),
+            b"Ch" => Some(Self::Choice),
+            b"Sig" => Some(Self::Signature),
+            _ => None,
+        }
+    }
+
+    /// The `/FT` name this kind is written as.
+    pub fn as_name(&self) -> &'static str {
+        match self {
+            Self::Text => "Tx",
+            Self::Button => "Btn",
+            Self::Choice => "Ch",
+            Self::Signature => "Sig",
+        }
+    }
+}
+
+/// A field's value as read: a text value or a state name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FieldValue {
+    /// A string value, decoded through the string rule (7.9.2).
+    Text(String),
+    /// A name value — the state a button or choice field selects.
+    Name(String),
+}
+
+impl FieldValue {
+    /// The value as text, for the kinds that carry text.
+    pub fn as_text(&self) -> &str {
+        match self {
+            Self::Text(text) => text,
+            Self::Name(name) => name,
+        }
+    }
+}
+
+/// A form field with its inherited attributes applied (12.7.3).
+#[derive(Debug, Clone)]
+pub struct Field {
+    /// The fully-qualified name: ancestor `/T`s joined with `.`, then this
+    /// field's own `/T`.
+    pub name: String,
+    /// The field type, inherited when the field itself does not carry `/FT`.
+    pub kind: FieldKind,
+    /// The current value (`/V`), or `None` when the field has none.
+    pub value: Option<FieldValue>,
+    /// The default value (`/DV`), with the same shape as [`Field::value`].
+    pub default: Option<FieldValue>,
+    /// The field's flags (`/Ff`), inherited, defaulting to 0.
+    pub flags: i64,
+    /// The default appearance string (`/DA`), inherited.
+    pub default_appearance: Option<String>,
+    /// The quadding (`/Q`): 0 left, 1 centred, 2 right; inherited, default
+    /// left.
+    pub quadding: i64,
+    /// The object ids of the field's own dictionary and of each ancestor it
+    /// inherited from, nearest first: the id a fill writes `/V` into is the
+    /// first entry.
+    pub ids: Vec<ObjectId>,
+    /// The widget annotations of this field, in document order.
+    pub widgets: Vec<Widget>,
+}
+
+impl Field {
+    /// The object id to write the field's value into: its own dictionary, or
+    /// the nearest ancestor's when the field carries none of its own.
+    pub fn write_id(&self) -> Option<ObjectId> {
+        self.ids.first().copied()
+    }
+
+    /// The field's dictionary as read, for the write side to copy and change.
+    pub fn dict(&self, document: &Document) -> Result<Dictionary> {
+        let id = self
+            .write_id()
+            .ok_or_else(|| Error::malformed("the field has no object to write into"))?;
+        match document.get_object(id)? {
+            Object::Dictionary(dict) => Ok(dict),
+            _ => Err(Error::malformed("the field's object is not a dictionary")),
+        }
+    }
+}
+
+/// One widget annotation of a field: its dictionary and where it lives.
+#[derive(Debug, Clone)]
+pub struct Widget {
+    /// The annotation dictionary, with `/Subtype /Widget` and a `/Rect`.
+    pub dict: Dictionary,
+    /// The annotation's object id, `None` when it sits inline in its parent.
+    pub id: Option<ObjectId>,
+    /// The annotation rectangle in page user space.
+    pub rect: Rect,
+}
+
+/// Every field of the document's `/AcroForm`, in document order, with the
+/// inheritance applied and the fully-qualified names built.
+///
+/// A document without an `/AcroForm` has no form: the answer is empty, not
+/// an error.
+pub fn fields(document: &Document) -> Result<Vec<Field>> {
+    let Some(acro) = acro_form(document)? else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    let inherited = Inherited::default();
+    match acro.get(b"Fields") {
+        Some(Object::Array(items)) => {
+            for field in items {
+                let field_dict = match document.resolve(Some(field))? {
+                    Some(Object::Dictionary(dict)) => dict,
+                    Some(_) => {
+                        return Err(Error::malformed(
+                            "an /AcroForm /Fields entry is not a dictionary",
+                        ));
+                    }
+                    None => return Err(Error::malformed("an /AcroForm /Fields entry is null")),
+                };
+                let mut field_ids = Vec::new();
+                if let Some(id) = field.as_reference() {
+                    field_ids.push(id);
+                }
+                collect_fields(
+                    document,
+                    &field_dict,
+                    String::new(),
+                    &inherited,
+                    &field_ids,
+                    &mut out,
+                )?;
+            }
+        }
+        Some(_) => return Err(Error::malformed("/AcroForm /Fields is not an array")),
+        None => {}
+    }
+    Ok(out)
+}
+
+/// The field with the fully-qualified `name`, or `None` when the document
+/// has no such field.
+pub fn field(document: &Document, name: &str) -> Result<Option<Field>> {
+    Ok(fields(document)?
+        .into_iter()
+        .find(|field| field.name == name))
+}
+
+/// The `/AcroForm` dictionary of the catalog, resolved, or `None`.
+fn acro_form(document: &Document) -> Result<Option<Dictionary>> {
+    let catalog = document.catalog()?;
+    match catalog.as_dict().and_then(|dict| dict.get(b"AcroForm")) {
+        Some(value) => match document.resolve(Some(value))? {
+            Some(Object::Dictionary(dict)) => Ok(Some(dict)),
+            Some(_) => Err(Error::malformed("/AcroForm is not a dictionary")),
+            None => Ok(None),
+        },
+        None => Ok(None),
+    }
+}
+
+/// The attributes a field inherits from its ancestors (12.7.3).
+#[derive(Debug, Clone, Default)]
+struct Inherited {
+    kind: Option<FieldKind>,
+    flags: Option<i64>,
+    value: Option<FieldValue>,
+    default: Option<FieldValue>,
+    default_appearance: Option<String>,
+    quadding: Option<i64>,
+}
+
+/// Walk one level of the field tree: read the node's own dictionary, update
+/// the inherited attributes, and recurse into `/Kids` or record the leaf.
+///
+/// `ids` carries the ancestor object ids, nearest first; the node's own id,
+/// when its dictionary sits in an indirect object, is prepended for the
+/// recursion and for the leaf it records.
+fn collect_fields(
+    document: &Document,
+    dict: &Dictionary,
+    prefix: String,
+    inherited: &Inherited,
+    ids: &[ObjectId],
+    out: &mut Vec<Field>,
+) -> Result<()> {
+    // `/T` is a text string in most files and a name in others (12.7.3.2);
+    // both are the field's partial name.
+    let name_part = match dict.get(b"T") {
+        Some(Object::String(string)) => string.text_value(),
+        Some(Object::Name(name)) => String::from_utf8_lossy(name).into_owned(),
+        _ => String::new(),
+    };
+    let mut name = prefix;
+    if !name.is_empty() && !name_part.is_empty() {
+        name.push('.');
+    }
+    name.push_str(&name_part);
+
+    let mut inherited = inherited.clone();
+    if let Some(kind) = dict
+        .get(b"FT")
+        .and_then(Object::as_name)
+        .and_then(FieldKind::from_name)
+    {
+        inherited.kind = Some(kind);
+    }
+    if let Some(flags) = dict.get(b"Ff").and_then(Object::as_integer) {
+        inherited.flags = Some(flags);
+    }
+    if let Some(value) = dict.get(b"V") {
+        inherited.value = field_value(document, value)?;
+    }
+    if let Some(default) = dict.get(b"DV") {
+        inherited.default = field_value(document, default)?;
+    }
+    if let Some(da) = dict.get(b"DA") {
+        inherited.default_appearance = da.as_string().map(PdfString::text_value);
+    }
+    if let Some(quadding) = dict.get(b"Q").and_then(Object::as_integer) {
+        inherited.quadding = Some(quadding);
+    }
+
+    let kids = dict.get(b"Kids").cloned();
+    if let Some(Object::Array(items)) = &kids
+        && !items.is_empty()
+    {
+        for kid in items {
+            let kid_dict = match document.resolve(Some(kid))? {
+                Some(Object::Dictionary(dict)) => dict,
+                Some(_) => return Err(Error::malformed("a /Kids entry is not a dictionary")),
+                None => return Err(Error::malformed("a /Kids entry is null")),
+            };
+            let mut kid_ids = Vec::with_capacity(ids.len() + 1);
+            if let Some(id) = kid.as_reference() {
+                kid_ids.push(id);
+            }
+            kid_ids.extend_from_slice(ids);
+            collect_fields(document, &kid_dict, name.clone(), &inherited, &kid_ids, out)?;
+        }
+        return Ok(());
+    }
+
+    // A leaf: record it, and take its widgets. A field whose own dictionary
+    // is a widget (the common shape for a single-widget field) is one of
+    // them; otherwise the widgets come from `/Widget`.
+    let mut widgets = Vec::new();
+    if let Some(widget) = widget_of_dict(document, dict, ids.first().copied())? {
+        widgets.push(widget);
+    }
+    if let Some(reference) = dict.get(b"Widget")
+        && let Some(widget) = widget_of(document, reference, None)?
+    {
+        widgets.push(widget);
+    }
+    let kind = inherited.kind.ok_or_else(|| {
+        Error::malformed("a field dictionary carries no /FT and no ancestor has one")
+    })?;
+    out.push(Field {
+        name,
+        kind,
+        value: inherited.value,
+        default: inherited.default,
+        flags: inherited.flags.unwrap_or(0),
+        default_appearance: inherited.default_appearance,
+        quadding: inherited.quadding.unwrap_or(0),
+        ids: ids.to_vec(),
+        widgets,
+    });
+    Ok(())
+}
+
+/// Read a `/V` or `/DV` entry into a [`FieldValue`].
+fn field_value(document: &Document, value: &Object) -> Result<Option<FieldValue>> {
+    match document.resolve(Some(value))? {
+        Some(Object::String(string)) => Ok(Some(FieldValue::Text(string.text_value()))),
+        Some(Object::Name(name)) => Ok(Some(FieldValue::Name(
+            String::from_utf8_lossy(&name).into_owned(),
+        ))),
+        Some(Object::Null) | None => Ok(None),
+        Some(_) => Err(Error::malformed(
+            "a field /V or /DV is neither a string nor a name",
+        )),
+    }
+}
+
+/// Read one annotation as a [`Widget`], when it is one: `/Subtype /Widget`
+/// with a `/Rect`.
+fn widget_of(document: &Document, value: &Object, id: Option<ObjectId>) -> Result<Option<Widget>> {
+    let resolved = document.resolve(Some(value))?;
+    let Some(Object::Dictionary(dict)) = resolved else {
+        return Ok(None);
+    };
+    widget_of_dict(document, &dict, id)
+}
+
+/// Read a dictionary that is already resolved as a [`Widget`].
+fn widget_of_dict(
+    document: &Document,
+    dict: &Dictionary,
+    id: Option<ObjectId>,
+) -> Result<Option<Widget>> {
+    let _ = document;
+    if dict.get(b"Subtype").and_then(Object::as_name) != Some(b"Widget".as_slice()) {
+        return Ok(None);
+    }
+    let rect = match dict.get(b"Rect") {
+        Some(rect) => rect_from_array(rect)?,
+        None => return Ok(None),
+    };
+    Ok(Some(Widget {
+        dict: dict.clone(),
+        id,
+        rect,
+    }))
+}
+
+/// A four-number array as a [`Rect`].
+fn rect_from_array(value: &Object) -> Result<Rect> {
+    let Some(items) = value.as_array() else {
+        return Err(Error::malformed("/Rect is not an array"));
+    };
+    if items.len() != 4 {
+        return Err(Error::malformed("/Rect does not hold four numbers"));
+    }
+    let number = |index: usize| {
+        items
+            .get(index)
+            .and_then(|item| {
+                item.as_real()
+                    .or_else(|| item.as_integer().map(|value| value as f64))
+            })
+            .ok_or_else(|| Error::malformed("/Rect holds a number that is not"))
+    };
+    Ok(Rect::new(number(0)?, number(1)?, number(2)?, number(3)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FieldKind, FieldValue, fields};
+    use crate::Document;
+
+    fn fixture() -> Document {
+        Document::open(std::fs::read("tests/fixtures/forms-fill.pdf").expect("fixture"))
+            .expect("opens")
+    }
+
+    #[test]
+    fn the_field_tree_reads_nested_names_and_inherits_the_type() {
+        let document = fixture();
+        let fields = fields(&document).expect("fields");
+        let names: Vec<&str> = fields.iter().map(|field| field.name.as_str()).collect();
+        assert_eq!(names, ["Name.First", "Agree", "Seal"], "document order");
+
+        let first = fields
+            .iter()
+            .find(|field| field.name == "Name.First")
+            .expect("Name.First");
+        assert_eq!(first.kind, FieldKind::Text, "the /FT is on the parent");
+        assert_eq!(first.value, Some(FieldValue::Text(String::new())));
+
+        let agree = fields
+            .iter()
+            .find(|field| field.name == "Agree")
+            .expect("Agree");
+        assert_eq!(agree.kind, FieldKind::Button);
+        assert_eq!(
+            agree.value,
+            Some(FieldValue::Name("Off".into())),
+            "the initial /V is /Off"
+        );
+    }
+
+    #[test]
+    fn a_document_without_an_acroform_has_no_fields() {
+        let document = Document::open(std::fs::read("tests/fixtures/text.pdf").expect("fixture"))
+            .expect("opens");
+        assert!(fields(&document).expect("fields").is_empty());
+    }
+}

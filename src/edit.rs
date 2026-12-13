@@ -380,6 +380,182 @@ impl MutableDocument {
         trailer
     }
 
+    /// Set a text field's value (`/V`) by fully-qualified name (12.7.4).
+    ///
+    /// The value is written as a PDF string through the encoding rule of
+    /// [`PdfString::set_text_value`]: PDFDocEncoding when every character has
+    /// a byte for it, UTF-16BE behind a `FE FF` BOM otherwise. The field's
+    /// appearance is **not** regenerated — that needs a real Helvetica, which
+    /// is the standard-14 plan's job — so the write also sets
+    /// `/AcroForm /NeedAppearances true`, the standard's own hand-off to a
+    /// reader that constructs appearances (12.7.2), unless
+    /// `need_appearances` says otherwise.
+    ///
+    /// Refusals, each naming the field: an unknown name, a field that is not
+    /// text or choice (`set_text` on a button), and a signature field, which
+    /// cannot be filled.
+    pub fn set_text(
+        &mut self,
+        name: &str,
+        value: &str,
+        need_appearances: Option<bool>,
+    ) -> Result<()> {
+        let fields = crate::forms::fields(&self.base)?;
+        let Some(field) = fields.iter().find(|field| field.name == name) else {
+            return Err(Error::form(format!("no field named `{name}`")));
+        };
+        match field.kind {
+            crate::forms::FieldKind::Text | crate::forms::FieldKind::Choice => {}
+            crate::forms::FieldKind::Button => {
+                return Err(Error::form(format!(
+                    "field `{name}` is a button; use set_button"
+                )));
+            }
+            crate::forms::FieldKind::Signature => {
+                return Err(Error::form(format!(
+                    "field `{name}` is a signature and cannot be filled"
+                )));
+            }
+        }
+        let id = field
+            .write_id()
+            .ok_or_else(|| Error::form(format!("field `{name}` has no object to write")))?;
+        let mut dict =
+            self.get_object(id)?.as_dict().cloned().ok_or_else(|| {
+                Error::form(format!("field `{name}`'s object is not a dictionary"))
+            })?;
+        let mut string = PdfString::literal(Vec::new());
+        string.set_text_value(value);
+        dict.insert("V", Object::String(string));
+        self.set_object(id, Object::Dictionary(dict));
+        let need = need_appearances.unwrap_or(true);
+        if need {
+            self.set_need_appearances(true)?;
+        }
+        Ok(())
+    }
+
+    /// Set a button field's state by fully-qualified name (12.7.4).
+    ///
+    /// Writes `/V` as the state name and `/AS` on each widget whose
+    /// `/AP /N` carries that state, so the widget renders the chosen state
+    /// with no regeneration: the appearances are authored by the document,
+    /// and choosing a state is choosing a name. `/NeedAppearances` is left
+    /// alone — a button fill does not need it, because the appearances are
+    /// already correct.
+    ///
+    /// Refusals, each naming the field: an unknown name, a field that is not
+    /// a button, a state the `/AP` does not carry, and a signature field.
+    pub fn set_button(&mut self, name: &str, state: &str) -> Result<()> {
+        let fields = crate::forms::fields(&self.base)?;
+        let Some(field) = fields.iter().find(|field| field.name == name) else {
+            return Err(Error::form(format!("no field named `{name}`")));
+        };
+        match field.kind {
+            crate::forms::FieldKind::Button => {}
+            crate::forms::FieldKind::Signature => {
+                return Err(Error::form(format!(
+                    "field `{name}` is a signature and cannot be filled"
+                )));
+            }
+            _ => {
+                return Err(Error::form(format!(
+                    "field `{name}` is not a button; use set_text"
+                )));
+            }
+        }
+        let id = field
+            .write_id()
+            .ok_or_else(|| Error::form(format!("field `{name}` has no object to write")))?;
+        let mut dict =
+            self.get_object(id)?.as_dict().cloned().ok_or_else(|| {
+                Error::form(format!("field `{name}`'s object is not a dictionary"))
+            })?;
+        dict.insert("V", Object::name(state));
+        self.set_object(id, Object::Dictionary(dict));
+
+        let mut carried = false;
+        for widget in &field.widgets {
+            let Some(widget_id) = widget.id else {
+                continue;
+            };
+            let Some(states) = self.ap_states(widget_id)? else {
+                continue;
+            };
+            if !states
+                .iter()
+                .any(|(state_name, _)| state_name.as_slice() == state.as_bytes())
+            {
+                continue;
+            }
+            carried = true;
+            let mut widget_dict = self
+                .get_object(widget_id)?
+                .as_dict()
+                .cloned()
+                .ok_or_else(|| Error::form(format!("widget of `{name}` is not a dictionary")))?;
+            widget_dict.insert("AS", Object::name(state));
+            self.set_object(widget_id, Object::Dictionary(widget_dict));
+        }
+        if !carried {
+            return Err(Error::form(format!(
+                "the /AP of field `{name}` does not carry a state named `{state}`"
+            )));
+        }
+        Ok(())
+    }
+
+    /// The state names a widget's `/AP /N` dictionary carries, resolved.
+    #[allow(clippy::type_complexity)]
+    fn ap_states(&self, widget_id: ObjectId) -> Result<Option<Vec<(Vec<u8>, Object)>>> {
+        let dict = match self.get_object(widget_id)?.as_dict().cloned() {
+            Some(dict) => dict,
+            None => return Ok(None),
+        };
+        let Some(ap) = dict.get(b"AP") else {
+            return Ok(None);
+        };
+        let Object::Dictionary(ap) = self
+            .resolve(Some(ap))?
+            .ok_or_else(|| Error::malformed("a widget's /AP is null"))?
+        else {
+            return Ok(None);
+        };
+        let Some(normal) = ap.get(b"N") else {
+            return Ok(None);
+        };
+        match self.resolve(Some(normal))? {
+            Some(Object::Dictionary(states)) => Ok(Some(states.entries().to_vec())),
+            // A single stream has no states; there is nothing to choose.
+            Some(_) => Ok(None),
+            None => Ok(None),
+        }
+    }
+
+    /// Set or clear `/AcroForm /NeedAppearances` (12.7.2).
+    fn set_need_appearances(&mut self, value: bool) -> Result<()> {
+        let acro_id = self.acro_form_id()?;
+        let mut dict = self
+            .get_object(acro_id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("/AcroForm is not a dictionary"))?;
+        dict.insert("NeedAppearances", Object::Boolean(value));
+        self.set_object(acro_id, Object::Dictionary(dict));
+        Ok(())
+    }
+
+    /// The `/AcroForm` dictionary's object id, through the catalog.
+    fn acro_form_id(&self) -> Result<ObjectId> {
+        let catalog = self.get_object(self.root_id()?)?;
+        match catalog.as_dict().and_then(|dict| dict.get(b"AcroForm")) {
+            Some(Object::Reference(id)) => Ok(*id),
+            _ => Err(Error::malformed(
+                "the catalog's /AcroForm must be an indirect reference to fill a form",
+            )),
+        }
+    }
+
     /// The page tree node's id, reached through the catalog.
     fn pages_id(&self) -> Result<ObjectId> {
         let catalog = match self.get_object(self.root_id()?)? {

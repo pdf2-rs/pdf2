@@ -45,14 +45,31 @@ pub const DEFAULT_PAGE_LIMIT: usize = 1 << 17;
 const MAX_RESOLVE_DEPTH: usize = 32;
 
 /// Where one object lives according to the cross-reference data.
+///
+/// Read-only facts for every object number a file holds; the structural
+/// validator (`pdf2-cli check --strict`) and the editing overlay both walk
+/// [`Document::xref`] over these entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum XrefEntry {
+pub enum XrefEntry {
     /// A free entry (`f`, type 0): the object number is unused.
-    Free { generation: u16 },
-    /// An in-use entry (`n`, type 1): the object is at a byte offset.
-    InUse { offset: usize, generation: u16 },
+    Free {
+        /// The generation the free list hands out next (§7.5.4).
+        generation: u16,
+    },
+    /// A in-use entry (`n`, type 1): the object is at a byte offset.
+    InUse {
+        /// The byte offset of the object's `n g obj` header (§7.5.4).
+        offset: usize,
+        /// The generation the entry was written with (§7.5.4).
+        generation: u16,
+    },
     /// A compressed entry (type 2): the object is inside an `/ObjStm` stream.
-    Compressed { stream: u32, index: u32 },
+    Compressed {
+        /// The object stream that holds the object (§7.5.8).
+        stream: u32,
+        /// The object's index within that stream's `/N` header pairs (§7.5.8).
+        index: u32,
+    },
 }
 
 /// A parsed PDF file.
@@ -255,10 +272,10 @@ impl Document {
     /// The bytes this document was opened from, untouched.
     ///
     /// An incremental save appends to exactly these bytes (§7.5.6), which is what
-    /// makes a signature over the original still check out. Crate-internal: the
-    /// editing overlay in [`crate::edit`] is the only caller.
-    #[allow(dead_code)] // The save appends to these bytes; `edit` reads them.
-    pub(crate) fn base_bytes(&self) -> &[u8] {
+    /// makes a signature over the original still check out. The structural
+    /// validator (`pdf2-cli check --strict`) measures stream extents against
+    /// the same bytes.
+    pub fn base_bytes(&self) -> &[u8] {
         &self.data
     }
 
@@ -272,6 +289,19 @@ impl Document {
 
     /// The cross-reference as it was read, for deciding what a save must write.
     pub(crate) fn base_xref(&self) -> &BTreeMap<u32, XrefEntry> {
+        &self.xref
+    }
+
+    /// The cross-reference as it was read: every object number the file holds,
+    /// free entries included.
+    ///
+    /// The entries are read-only facts — the offset each number lives at, its
+    /// generation, and whether it is in use, free or compressed inside an
+    /// object stream. The structural validator walks them to check that each
+    /// in-use entry resolves (§7.5.4) and that `/Size` covers every number
+    /// (§7.5.5); [`edit`](crate::edit) reads the same map to decide what an
+    /// incremental save must write.
+    pub fn xref(&self) -> &BTreeMap<u32, XrefEntry> {
         &self.xref
     }
 
@@ -543,12 +573,20 @@ impl Document {
             offset: Some(offset),
         })?;
         let mut parser = Parser::with_resolver(slice, self);
-        let indirect = parser.parse_indirect_object()?;
+        let mut indirect = parser.parse_indirect_object()?;
         if indirect.id.number != number {
             return Err(Error::Malformed {
                 what: "cross-reference offset points at a different object",
                 offset: Some(offset),
             });
+        }
+        // The parser counts from the start of the slice it was given; a stream
+        // read from the file records where its payload sits in the file, which
+        // is what a structural check measures against.
+        if let Object::Stream(stream) = &mut indirect.object
+            && let Some(payload) = stream.payload_offset()
+        {
+            stream.set_payload_offset(Some(offset + payload));
         }
         Ok(indirect.object)
     }
@@ -637,7 +675,17 @@ impl Document {
                 offset: Some(start),
             })?;
             let mut parser = Parser::new(slice);
-            objects.push((number, parser.parse_object()?));
+            let mut object = parser.parse_object()?;
+            // The parser records where a stream's payload sits in the slice it
+            // was given, but this slice is the *decoded* object stream: its
+            // offsets are relative to decompressed data and have no file
+            // mapping. A compressed stream therefore carries no file-absolute
+            // payload offset, the same as one the structural check cannot
+            // measure against the bytes on disk.
+            if let Object::Stream(stream) = &mut object {
+                stream.set_payload_offset(None);
+            }
+            objects.push((number, object));
             numbers.push(number);
         }
         let mut cache = self.cache.borrow_mut();

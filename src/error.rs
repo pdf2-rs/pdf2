@@ -98,6 +98,17 @@ pub enum Error {
         /// The ceiling it exceeded.
         limit: usize,
     },
+
+    /// An interactive-form operation the document does not allow.
+    ///
+    /// `message` names the field and says why: an unknown name, a type
+    /// mismatch, a state the appearance does not carry, a signature field
+    /// that cannot be filled. Owned because the field name is only known at
+    /// run time. Added last for the same reason [`Error::Limit`] was.
+    Form {
+        /// Why the operation was refused, naming the field.
+        message: String,
+    },
 }
 
 impl Error {
@@ -109,6 +120,13 @@ impl Error {
     /// The input is structurally wrong in a way particular to `what`.
     pub const fn malformed(what: &'static str) -> Self {
         Self::Malformed { what, offset: None }
+    }
+
+    /// An interactive-form operation the document does not allow.
+    pub fn form(message: impl Into<String>) -> Self {
+        Self::Form {
+            message: message.into(),
+        }
     }
 }
 
@@ -137,6 +155,7 @@ impl fmt::Display for Error {
             }
             Self::Unsupported { what } => write!(f, "unsupported: {what}"),
             Self::Io { message } => write!(f, "i/o error: {message}"),
+            Self::Form { message } => write!(f, "{message}"),
         }
     }
 }

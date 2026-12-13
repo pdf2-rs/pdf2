@@ -64,7 +64,19 @@ impl Image {
         // keeps a lying /Width from being paid for. Every component is one byte
         // here (8 bits per component is the only depth drawn), so the decoded
         // size is width × height × components.
-        let colours = ColourSpace::from_object(document, space)?;
+        let colours = ColourSpace::from_object(document, space, intent_of(dict))?;
+        // An `/ICCBased` image whose `/Alternates` would matter — a component
+        // count the profile cannot name — is refused by name rather than
+        // approximated: the writer is saying the profile may not be honoured,
+        // and a managed reader choosing between the two would be guessing.
+        #[cfg(feature = "icc")]
+        if matches!(&colours, ColourSpace::Icc { profile, .. } if profile.components() != 3)
+            && dict.get(b"Alternates").is_some()
+        {
+            return Err(Error::Unsupported {
+                what: "an /ICCBased image with an /Alternates",
+            });
+        }
         let per_pixel = colours.components();
         let count = (width as usize)
             .checked_mul(height as usize)
@@ -638,6 +650,8 @@ fn colour_at(colours: &ColourSpace, components: &[f64; 4]) -> Color {
         ColourSpace::Cmyk => {
             Color::from_cmyk(components[0], components[1], components[2], components[3])
         }
+        #[cfg(feature = "icc")]
+        ColourSpace::Icc { profile, .. } => profile.color(components),
         ColourSpace::Indexed { base, lookup } => {
             // For an indexed image the decoded value is the index, not a colour
             // component, so it is scaled back into the table's range.
@@ -672,6 +686,13 @@ enum ColourSpace {
     Gray,
     Rgb,
     Cmyk,
+    /// `/ICCBased` with a parsed profile (`8.6.5.5`): the samples are managed
+    /// through `moxcms`, and `intent` is the `/Intent` `8.6.5.8` names.
+    #[cfg(feature = "icc")]
+    Icc {
+        profile: crate::icc::Icc,
+        intent: i64,
+    },
     Indexed {
         base: Box<ColourSpace>,
         lookup: Vec<u8>,
@@ -679,7 +700,13 @@ enum ColourSpace {
 }
 
 impl ColourSpace {
-    fn from_object(document: &Document, object: Object) -> Result<Self> {
+    /// `intent` is the `/Intent` an `/ICCBased` space renders through
+    /// (`8.6.5.8`). It is threaded into the recursion so an `/Indexed` base
+    /// that is itself `/ICCBased` keeps the caller's intent, and consumed only
+    /// by the `icc` feature's arm — so with that feature off it is used in the
+    /// recursion alone, which is what this allow names.
+    #[allow(clippy::only_used_in_recursion)]
+    fn from_object(document: &Document, object: Object, intent: i64) -> Result<Self> {
         match object {
             Object::Name(name) => match name.as_slice() {
                 b"DeviceGray" | b"G" | b"CalGray" => Ok(Self::Gray),
@@ -696,7 +723,7 @@ impl ColourSpace {
                     b"Indexed" | b"I" => {
                         let base = match items.get(1) {
                             Some(base) => {
-                                Self::from_object(document, resolve(document, Some(base))?)?
+                                Self::from_object(document, resolve(document, Some(base))?, intent)?
                             }
                             None => return Err(Error::malformed("Indexed image without a base")),
                         };
@@ -718,6 +745,10 @@ impl ColourSpace {
                         // One resolver for paints and images: `/N` decides the
                         // sample count, and `/Alternate` is the writer's fallback
                         // when it is a count this renderer cannot name.
+                        #[cfg(feature = "icc")]
+                        if let Some(profile) = crate::icc::parse(document, &items, intent)? {
+                            return Ok(Self::Icc { profile, intent });
+                        }
                         match crate::shading::icc_components(document, &items)? {
                             crate::shading::Space::Gray => Ok(Self::Gray),
                             crate::shading::Space::Rgb => Ok(Self::Rgb),
@@ -739,9 +770,22 @@ impl ColourSpace {
             Self::Gray => 1,
             Self::Rgb => 3,
             Self::Cmyk => 4,
+            #[cfg(feature = "icc")]
+            Self::Icc { profile, .. } => profile.components(),
             Self::Indexed { .. } => 1,
         }
     }
+}
+
+/// The `/Intent` a dictionary states (`8.6.5.8`): 0 Perceptual, 1 Saturation,
+/// 2 RelativeColorimetric, 3 AbsoluteColorimetric. Absent or invalid defaults
+/// to Perceptual. Only the `icc` feature reads it; without the feature the
+/// value is inert.
+fn intent_of(dict: &Dictionary) -> i64 {
+    dict.get(b"Intent")
+        .and_then(Object::as_integer)
+        .filter(|value| (0..=3).contains(value))
+        .unwrap_or(0)
 }
 
 fn integer(dict: &Dictionary, key: &[u8]) -> Result<u32> {

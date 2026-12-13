@@ -87,6 +87,27 @@ impl PdfString {
     pub fn set_bytes(&mut self, bytes: impl Into<Vec<u8>>) {
         self.bytes = bytes.into();
     }
+
+    /// The text the string carries (7.9.2): PDFDocEncoding unless the bytes
+    /// are UTF-16BE behind a byte order mark.
+    ///
+    /// This is the reading rule the writing side of the string rule in
+    /// [`crate::encoding`] mirrors: `set_text_value` encodes through the
+    /// same table and BOM decision, so a value written here reads back
+    /// unchanged.
+    pub fn text_value(&self) -> alloc::string::String {
+        crate::encoding::pdfdoc_decode(&self.bytes)
+    }
+
+    /// Set the string's bytes so that [`PdfString::text_value`] reads back
+    /// `text` (7.9.2.2).
+    ///
+    /// The bytes are PDFDocEncoding when every character has one, and
+    /// UTF-16BE behind a `FE FF` BOM otherwise; the serialization format
+    /// stays whatever it was, so a hex string stays hex.
+    pub fn set_text_value(&mut self, text: &str) {
+        self.bytes = crate::encoding::pdfdoc_encode(text);
+    }
 }
 
 impl PartialEq for PdfString {
@@ -219,10 +240,25 @@ impl From<Vec<(Vec<u8>, Object)>> for Dictionary {
 /// encrypted if the document is. Decoding is the filter layer's job (Q4);
 /// decryption is Q9's, and both use [`Stream::set_data`] so that `/Length`
 /// never drifts away from the bytes.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct Stream {
     dict: Dictionary,
     data: Vec<u8>,
+    /// Where the payload sits in the file, for a stream read from one.
+    ///
+    /// Crate-internal: the parser sets it from the payload's file offset, and
+    /// [`payload_offset`](Self::payload_offset) is the public read. It is a
+    /// position in the file a stream was read from, not part of the stream's
+    /// identity, so [`PartialEq`] compares the dictionary and the bytes only:
+    /// the same stream read through two cross-reference forms, or from two
+    /// files that lay it out differently, is still the same stream.
+    pub(crate) payload_offset: Option<usize>,
+}
+
+impl PartialEq for Stream {
+    fn eq(&self, other: &Self) -> bool {
+        self.dict == other.dict && self.data == other.data
+    }
 }
 
 impl Stream {
@@ -234,7 +270,27 @@ impl Stream {
         Self {
             dict,
             data: data.into(),
+            payload_offset: None,
         }
+    }
+
+    /// Where this stream's payload sits in the file it was read from, when it
+    /// was read from one.
+    ///
+    /// A stream assembled in memory — by [`Stream::new`], by an edit or a
+    /// save — has no file offset, and this returns `None`. A parser sets it
+    /// from the offset of the `stream` keyword's payload, which is what lets a
+    /// structural check measure the payload against the bytes around it.
+    pub fn payload_offset(&self) -> Option<usize> {
+        self.payload_offset
+    }
+
+    /// Record where the payload sits in the file, for a stream the parser read
+    /// from one, or clear it when the payload has no file-absolute offset (a
+    /// compressed stream's lives in decoded object-stream data). Crate-internal:
+    /// only [`crate::parser`] and [`crate::document`] place a stream's payload.
+    pub(crate) fn set_payload_offset(&mut self, offset: Option<usize>) {
+        self.payload_offset = offset;
     }
 
     /// The stream dictionary.

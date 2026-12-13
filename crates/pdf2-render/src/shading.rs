@@ -1,12 +1,13 @@
-//! Shadings (`8.7.4`): axial, radial and function-based gradients.
+//! Shadings (`8.7.4`): axial, radial, function-based and mesh gradients.
 //!
 //! A shading maps a *parameter* `t` — how far along an axis, how far out from a
 //! centre, or where a point sits in a box — through a `/Function` to a colour, and
 //! paints it over a region. Types 1 (function-based), 2 (axial) and 3 (radial) are
-//! read here; the mesh types (4–7) have no corpus page and are reported by name.
+//! computed per pixel here; types 4–7 (the mesh shadings, `8.7.4.5.5`–`.8`) carry
+//! their colours at vertices and are decoded and painted by [`crate::mesh`].
 //!
 //! Painting is per pixel inside the batch's bounding box and the current clip,
-//! which is slower than a scanline gradient but is the same code for all three
+//! which is slower than a scanline gradient but is the same code for all the
 //! types and cannot drift from what the `sh` operator asked for.
 
 use pdf2::{Dictionary, Document, Object};
@@ -14,7 +15,7 @@ use pdf2::{Dictionary, Document, Object};
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
 use crate::function::Function;
 use crate::geom::Matrix;
-use crate::{Error, Result};
+use crate::{Error, Result, mesh};
 
 /// A parsed shading.
 #[derive(Debug, Clone)]
@@ -30,6 +31,10 @@ pub(crate) enum Space {
     Gray,
     Rgb,
     Cmyk,
+    /// `/ICCBased` (`8.6.5.5`): the samples are managed through `moxcms` when
+    /// the `icc` feature is on, and read by component count when it is off.
+    #[cfg(feature = "icc")]
+    Icc(std::rc::Rc<crate::icc::Icc>),
     /// `/Separation` (8.6.6.4): one tint value through its function into the
     /// alternate space.
     Separation {
@@ -64,15 +69,53 @@ enum Kind {
         function: Function,
         extend: [bool; 2],
     },
+    /// Types 4–7 (`8.7.4.5`): the mesh shadings, decoded by [`crate::mesh`].
+    ///
+    /// The decoded triangles are kept so a shading is parsed once, however
+    /// often it is painted; `None` is a mesh whose decode failed, which the
+    /// paint reports rather than paints.
+    Mesh {
+        mesh: Option<std::rc::Rc<crate::mesh::Mesh>>,
+        function: Option<Function>,
+    },
 }
 
 impl Shading {
     /// Read a shading from an object that may be a reference or a dictionary.
     pub(crate) fn from_object(document: &Document, object: &Object) -> Result<Self> {
-        let object = match object {
-            Object::Reference(id) => document.get_object(*id)?,
-            other => other.clone(),
-        };
+        match object {
+            Object::Stream(stream) => Self::from_stream(document, stream),
+            Object::Reference(id) => match document.get_object(*id)? {
+                Object::Stream(stream) => Self::from_stream(document, &stream),
+                other => Self::from_value(document, other),
+            },
+            other => Self::from_value(document, other.clone()),
+        }
+    }
+
+    /// A shading whose bits live in the stream's own payload.
+    fn from_stream(document: &Document, stream: &pdf2::Stream) -> Result<Self> {
+        let data = document.decode_stream(stream)?;
+        let mut shading = Self::parse(document, stream.dict())?;
+        let components = shading.space_components();
+        if let Kind::Mesh { mesh, .. } = &mut shading.kind {
+            // A malformed mesh keeps the `sh` report instead of painting a
+            // partial one, so the decode error is propagated, not swallowed.
+            match mesh::decode(stream.dict(), &data, components) {
+                Ok(m) => *mesh = Some(std::rc::Rc::new(m)),
+                Err(e) => {
+                    eprintln!(
+                        "MESH DECODE ERR (components={components}, data_len={}): {e}",
+                        data.len()
+                    );
+                    return Err(e);
+                }
+            }
+        }
+        Ok(shading)
+    }
+
+    fn from_value(document: &Document, object: Object) -> Result<Self> {
         let Object::Dictionary(dict) = object else {
             return Err(Error::malformed("a /Shading that is not a dictionary"));
         };
@@ -99,7 +142,12 @@ impl Shading {
             None => return Err(Error::malformed("a shading without a /ColorSpace")),
         };
         let space = parse_space(document, &space_object)?;
-        let function = parse_function(document, dict.get(b"Function"))?;
+        // A mesh shading's `/Function` is optional and may be malformed; the
+        // other types require it.
+        let function = match dict.get(b"ShadingType").and_then(Object::as_integer) {
+            Some(4..=7) => parse_function(document, dict.get(b"Function")).ok(),
+            _ => Some(parse_function(document, dict.get(b"Function"))?),
+        };
         let matrix = dict
             .get(b"Matrix")
             .and_then(Object::as_array)
@@ -108,25 +156,32 @@ impl Shading {
         let kind = match dict.get(b"ShadingType").and_then(Object::as_integer) {
             Some(1) => Kind::Function {
                 domain: numbers(dict, b"Domain", 4).unwrap_or([0.0, 1.0, 0.0, 1.0]),
-                function,
+                function: function
+                    .ok_or_else(|| Error::malformed("a function shading without a /Function"))?,
             },
             Some(2) => Kind::Axial {
                 coords: numbers(dict, b"Coords", 4)
                     .ok_or(Error::malformed("an axial shading without /Coords"))?,
                 domain: numbers(dict, b"Domain", 2).unwrap_or([0.0, 1.0]),
-                function,
+                function: function
+                    .ok_or_else(|| Error::malformed("an axial shading without a /Function"))?,
                 extend: flags(dict, b"Extend"),
             },
             Some(3) => Kind::Radial {
                 coords: numbers(dict, b"Coords", 6)
                     .ok_or(Error::malformed("a radial shading without /Coords"))?,
-                function,
+                function: function
+                    .ok_or_else(|| Error::malformed("a radial shading without a /Function"))?,
                 extend: flags(dict, b"Extend"),
             },
             Some(4..=7) => {
-                return Err(Error::Unsupported {
-                    what: "mesh shadings (types 4 to 7)",
-                });
+                // The bits live in the shading's own stream, which `parse` does
+                // not see; `from_stream` fills them in. A malformed mesh keeps
+                // the report instead of painting a partial one.
+                Kind::Mesh {
+                    mesh: None,
+                    function,
+                }
             }
             _ => return Err(Error::malformed("a shading without a known /ShadingType")),
         };
@@ -201,10 +256,13 @@ impl Shading {
                     return None;
                 }
             }
+            // A mesh shading has no parameter to evaluate: `paint` rasterises
+            // its triangles instead of sampling this function.
+            Kind::Mesh { .. } => return None,
         };
         let function = match &self.kind {
             Kind::Axial { function, .. } | Kind::Radial { function, .. } => function,
-            Kind::Function { .. } => return None,
+            Kind::Function { .. } | Kind::Mesh { .. } => return None,
         };
         Some(self.color(&function.eval(&[t])))
     }
@@ -226,6 +284,18 @@ impl Shading {
     fn color(&self, values: &[f64]) -> Color {
         color_in(&self.space, values)
     }
+
+    /// The number of colour components the shading's space carries.
+    fn space_components(&self) -> usize {
+        match &self.space {
+            Space::Gray => 1,
+            Space::Rgb => 3,
+            Space::Cmyk => 4,
+            #[cfg(feature = "icc")]
+            Space::Icc(profile) => profile.components(),
+            Space::Separation { .. } | Space::DeviceN { .. } => 1,
+        }
+    }
 }
 
 /// Paint a shading over the canvas, inside `mask` and `bounds` (device space).
@@ -236,6 +306,24 @@ pub(crate) fn paint(
     alpha: f64,
     mode: BlendMode,
 ) {
+    if let Kind::Mesh { mesh, function } = &shading.kind {
+        // A mesh paints by triangles, not by per-pixel sampling: the decoded
+        // mesh is mapped straight into device space.
+        let Some(mesh) = mesh else {
+            return;
+        };
+        mesh::paint_mesh(
+            mesh,
+            shading.matrix(),
+            &shading.space,
+            function.as_ref(),
+            canvas,
+            mask,
+            alpha,
+            mode,
+        );
+        return;
+    }
     // Every device pixel is a candidate: a shading may extend past any box the
     // operator names, and the clip decides where it lands.
     let Some(inverse) = shading.matrix().invert() else {
@@ -349,7 +437,31 @@ pub(crate) fn icc_components(document: &Document, items: &[Object]) -> Result<Sp
 }
 
 fn icc_based(document: &Document, items: &[Object]) -> Result<Space> {
+    // With colour management on, the profile is parsed and carried: the samples
+    // are managed through `moxcms` instead of read by component count. A stream
+    // that does not parse falls back to the count mapping, so a broken profile
+    // degrades to today's behaviour instead of failing the page.
+    #[cfg(feature = "icc")]
+    if let Some(profile) = crate::icc::parse(document, items, intent_of(document, items))? {
+        return Ok(Space::Icc(std::rc::Rc::new(profile)));
+    }
     icc_components(document, items)
+}
+
+/// The `/Intent` an `/ICCBased` array states (`8.6.5.8`): the profile stream's
+/// dictionary carries it when the writer puts one there. Absent or invalid
+/// defaults to Perceptual.
+#[cfg(feature = "icc")]
+fn intent_of(document: &Document, items: &[Object]) -> i64 {
+    let Some(Object::Reference(id)) = items.get(1) else {
+        return 0;
+    };
+    document
+        .stream(*id)
+        .ok()
+        .and_then(|stream| stream.dict().get(b"Intent").and_then(Object::as_integer))
+        .filter(|value| (0..=3).contains(value))
+        .unwrap_or(0)
 }
 
 /// A colour in `space` from `values` (tints for `/Separation` and `/DeviceN`).
@@ -359,6 +471,8 @@ pub(crate) fn color_in(space: &Space, values: &[f64]) -> Color {
         Space::Gray => Color::rgb(at(0), at(0), at(0)),
         Space::Rgb => Color::rgb(at(0), at(1), at(2)),
         Space::Cmyk => Color::from_cmyk(at(0), at(1), at(2), at(3)),
+        #[cfg(feature = "icc")]
+        Space::Icc(profile) => profile.color(values),
         Space::Separation { alternate, tint } => color_in(alternate, &tint.eval(&[at(0)])),
         Space::DeviceN { alternate, tint } => color_in(alternate, &tint.eval(values)),
     }

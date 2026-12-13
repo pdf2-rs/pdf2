@@ -32,25 +32,26 @@ disagree — `cargo run -q -p xtask -- objective` prints exactly this:
 
 ```text
 status rows: 117
-  shipped              53
-  shipped (partial)    14
+  shipped              56
+  shipped (partial)    15
   partial              1
   not applicable       5
   deferred             1
   refused              8
-  scheduled            11
+  scheduled            7
   unplanned            24
-open rows: 35 (11 scheduled, 24 unplanned)
+open rows: 31 (7 scheduled, 24 unplanned)
 roadmap ranks: 21, open: 6
 deferred open: 3, refusals: 5
 plans: 10
 ```
 
-Read it as: **117 status rows** in `docs/FEATURES.md` (53 `shipped`, 14 `shipped (partial)`, 1 bare
-`partial`, 5 `not applicable`, 1 `deferred`, 8 `refused`, 11 `scheduled`, 24 `unplanned`), of which the
-**35 open** ones are listed below; **21 roadmap ranks, 6 open** (`5, 9, 10, 10b, 12, 13`); **3 deferred
-rows still open** in `docs/DEFERRED.md` (ICC, forms filling, validation — mesh shadings is a paragraph there,
-not a row) beside **5 refusals** with an ADR line; and **10 plans** in `docs/plans/`.
+Read it as: **117 status rows** in `docs/FEATURES.md` (56 `shipped`, 15 `shipped (partial)`, 1 bare
+`partial`, 5 `not applicable`, 1 `deferred`, 8 `refused`, 7 `scheduled`, 24 `unplanned`), of which the
+**31 open** ones are listed below; **21 roadmap ranks, 6 open** (`5, 9, 10, 10b, 12, 13`); **3 deferred
+rows still open** in `docs/DEFERRED.md` (mesh shadings, ICC, forms filling, validation — the structural
+half of validation and the fill half of forms shipped 2026-12-13) beside **5 refusals** with an ADR line;
+and **10 plans** in `docs/plans/`.
 
 `cargo run -q -p xtask -- ledger` adds its own line:
 
@@ -122,14 +123,14 @@ rank is the key, because the six line numbers this table used to carry were alre
 
 | line | item | state | plan or evidence |
 | --- | --- | --- | --- |
-| 37 | ICC colour management (`10b`) | open | [plan](plans/icc.md) |
+| 37 | ICC colour management (`10b`) | **shipped 2026-12-13** (`/ICCBased` behind the `icc` feature) | [plan](plans/icc.md), `crates/pdf2-render/src/icc.rs`, `crates/pdf2-render/tests/icc.rs`; a default CMYK profile remains a separate decision |
 | 38 | Tiling patterns (`/PatternType 1`) | **shipped 1.4.0**, row struck through in Q2 | `tests/tiling.rs`, `tests/pattern.rs` |
 | 39 | Colour-key `/Mask` | **shipped 1.4.0**, row struck through in Q2 | `tests/colour_key.rs`; a stream `/Mask` stencil is still refused (`crates/pdf2-render/src/image.rs#a /Mask image stencil`) |
 | 40 | The clipping half of `Tr` modes 4-7 | **shipped 1.5.0**, row struck through in Q2 | `tests/tr_clip.rs`, `tests/tr_clip_type3.rs` |
-| (mesh) | Mesh shadings `/ShadingType` 4-7 | open | [plan](plans/mesh-shadings.md), refused by name at `crates/pdf2-render/src/shading.rs#mesh shadings (types 4 to 7)` |
+| (mesh) | Mesh shadings `/ShadingType` 4-7 | **shipped 2026-12-13** | [plan](plans/mesh-shadings.md), decoded by `crates/pdf2-render/src/mesh.rs`, pinned by `crates/pdf2-render/tests/mesh_shading.rs` |
 | 24 | Editing an opened document | **shipped 1.6.0** | `src/edit.rs`, `tests/edit.rs` |
-| 25 | Forms filling and annotation authoring | open | [plan](plans/forms.md) |
-| 26 | Conformance validation, PDF/A included | open | [plan](plans/validation.md), veraPDF as CI oracle |
+| 25 | Forms filling and annotation authoring | **shipped 2026-12-13** (fill) | [plan](plans/forms.md), `src/forms.rs`, `crates/pdf2-render/tests/forms_fill.rs`; appearance regeneration left to the standard-14 plan |
+| 26 | Conformance validation, PDF/A included | **shipped 2026-12-13** (structural half) | [plan](plans/validation.md), `check --strict` in `crates/pdf2-cli/src/validate.rs`; PDF/A profile clauses remain |
 
 | line | refusal | ADR line |
 | --- | --- | --- |

@@ -1729,11 +1729,19 @@ impl Walker<'_> {
             self.report.note(b"sh");
             return Ok(());
         };
-        let Object::Dictionary(dict) = resolve(self.document, Some(&entry))? else {
-            self.report.note(b"sh");
-            return Ok(());
+        // A mesh shading's bits live in the entry's stream, so it is read
+        // through `from_object`, which keeps the stream's payload; the other
+        // types are dictionaries and go through `parse`.
+        let shading = match &entry {
+            Object::Reference(_) | Object::Stream(_) => {
+                crate::shading::Shading::from_object(self.document, &entry)
+            }
+            Object::Dictionary(dict) => crate::shading::Shading::parse(self.document, dict),
+            _ => Err(pdf2::Error::malformed(
+                "a /Shading that is not a dictionary",
+            )),
         };
-        let shading = match crate::shading::Shading::parse(self.document, &dict) {
+        let shading = match shading {
             Ok(shading) => shading,
             Err(_) => {
                 self.report.note(b"sh");

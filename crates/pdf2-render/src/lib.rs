@@ -21,7 +21,10 @@ mod canvas;
 mod font;
 mod function;
 mod geom;
+#[cfg(feature = "icc")]
+mod icc;
 mod image;
+mod mesh;
 mod path;
 mod pattern;
 mod png;

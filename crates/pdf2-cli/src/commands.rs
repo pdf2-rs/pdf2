@@ -7,6 +7,7 @@ use pdf2::{Document, ObjectId, Rect};
 
 use crate::args::{Failure, Run, Selection};
 use crate::json;
+use crate::validate;
 
 /// Open the file named on the command line, with its password.
 pub fn open(run: &Run) -> Result<Document, Failure> {
@@ -142,7 +143,13 @@ pub fn text(run: &Run, selection: Selection) -> Result<(), Failure> {
 }
 
 /// `check`: open, walk, decode and extract every page, and report what fails.
-pub fn check(run: &Run) -> Result<(), Failure> {
+///
+/// With `strict`, the structural checks of `docs/plans/validation.md` run
+/// beside the functional one and every finding is reported with its clause;
+/// findings exit 1, a page failure exits 2 as before. Without `strict` the
+/// output is byte-identical to the functional mode alone, so adopting the mode
+/// is opt-in.
+pub fn check(run: &Run, strict: bool) -> Result<(), Failure> {
     let document = open(run)?;
     let pages = document.pages().map_err(|error| at(run, error))?;
     let mut failures: Vec<(usize, String)> = Vec::new();
@@ -156,40 +163,94 @@ pub fn check(run: &Run) -> Result<(), Failure> {
             failures.push((number, format!("text: {error}")));
         }
     }
-    let ok = failures.is_empty();
+    let findings = if strict {
+        validate::validate(&document)
+    } else {
+        Vec::new()
+    };
+    let ok = failures.is_empty() && findings.is_empty();
     if run.json {
         let entries: Vec<String> = failures
             .iter()
             .map(|(page, error)| format!("{{\"page\":{page},\"error\":{}}}", json::string(error)))
             .collect();
+        let findings_json: Vec<String> = findings
+            .iter()
+            .map(|finding| {
+                format!(
+                    "{{\"check\":{},\"clause\":{},\"detail\":{}}}",
+                    json::string(finding.check),
+                    json::string(finding.clause),
+                    json::string(&finding.detail)
+                )
+            })
+            .collect();
         println!(
-            "{{\"file\":{},\"pages\":{},\"ok\":{ok},\"failures\":[{}]}}",
+            "{{\"file\":{},\"pages\":{},\"ok\":{ok},\"failures\":[{}],\"findings\":[{}]}}",
             json::string(&display(run)),
             pages.len(),
-            entries.join(",")
+            entries.join(","),
+            findings_json.join(",")
         );
-    } else if ok {
-        println!("ok: {}: {} page(s) readable", display(run), pages.len());
-    } else {
-        for (page, error) in &failures {
-            println!("page {page}: {error}");
+    } else if !strict {
+        // The functional mode's output, byte for byte as it was.
+        if ok {
+            println!("ok: {}: {} page(s) readable", display(run), pages.len());
+        } else {
+            for (page, error) in &failures {
+                println!("page {page}: {error}");
+            }
+            println!(
+                "failed: {}: {} of {} page(s) unreadable",
+                display(run),
+                failures.len(),
+                pages.len()
+            );
         }
-        println!(
-            "failed: {}: {} of {} page(s) unreadable",
-            display(run),
-            failures.len(),
-            pages.len()
-        );
+    } else {
+        if ok {
+            println!(
+                "ok: {}: {} page(s) readable, no structural findings",
+                display(run),
+                pages.len()
+            );
+        } else {
+            for (page, error) in &failures {
+                println!("page {page}: {error}");
+            }
+            for finding in &findings {
+                println!("{} ({}): {}", finding.check, finding.clause, finding.detail);
+            }
+            if !failures.is_empty() {
+                println!(
+                    "failed: {}: {} of {} page(s) unreadable",
+                    display(run),
+                    failures.len(),
+                    pages.len()
+                );
+            }
+            println!(
+                "findings: {}: {} structural finding(s)",
+                display(run),
+                findings.len()
+            );
+        }
     }
     if ok {
-        Ok(())
-    } else {
-        Err(Failure::input(format!(
+        return Ok(());
+    }
+    if !failures.is_empty() {
+        return Err(Failure::input(format!(
             "{}: {} page(s) failed",
             display(run),
             failures.len()
-        )))
+        )));
     }
+    Err(Failure::findings(format!(
+        "{}: {} structural finding(s)",
+        display(run),
+        findings.len()
+    )))
 }
 
 fn at(run: &Run, error: impl std::fmt::Display) -> Failure {

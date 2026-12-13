@@ -24,6 +24,11 @@ dct = ["dep:zune-jpeg"]
 jpx = ["dep:hayro-jpeg2000"]
 # `/JBIG2Decode` through `hayro-jbig2`, on the same terms (~62 KiB gzip).
 jbig2 = ["dep:hayro-jbig2"]
+# `/ICCBased` colour management through `moxcms`: MSRV 1.89, `BSD-3-Clause OR
+# Apache-2.0`, already on `deny.toml`'s allow-list. Off by default: it costs
+# ~121 KiB gzip on the wasm bundle (docs/plans/icc.md), and `moxcms` needs
+# `std`, so the feature is incompatible with `no_std`.
+icc = ["dep:moxcms"]
 
 [dependencies]
 hayro-jbig2 = { version = "0.4.0", optional = true, default-features = false, features = [
@@ -33,6 +38,7 @@ hayro-jpeg2000 = { version = "0.5.0", optional = true, default-features = false,
     "std",
 ] }
 miniz_oxide = "0.9"
+moxcms = { version = "0.9.2", optional = true }
 pdf2 = { path = "../..", version = "1.9.0" }
 ttf-parser = "0.25.1"
 zune-jpeg = { version = "0.5.15", optional = true }

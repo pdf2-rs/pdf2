@@ -254,7 +254,9 @@ impl<'a> Parser<'a> {
         };
         let data = input[start..data_end].to_vec();
         self.lexer.seek(after);
-        Ok(Object::Stream(Stream::new(dict, data)))
+        let mut stream = Stream::new(dict, data);
+        stream.set_payload_offset(Some(start));
+        Ok(Object::Stream(stream))
     }
 
     /// Parse one direct object.

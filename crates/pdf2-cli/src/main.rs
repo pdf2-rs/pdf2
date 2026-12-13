@@ -9,6 +9,7 @@
 mod args;
 mod commands;
 mod json;
+mod validate;
 
 use std::process::ExitCode;
 
@@ -21,7 +22,7 @@ Usage:
   pdf2 info <file> [--password <pw>] [--json]
   pdf2 pages <file> [--password <pw>] [--json]
   pdf2 text <file> [--page <n> | --all] [--password <pw>] [--json]
-  pdf2 check <file> [--password <pw>] [--json]
+  pdf2 check <file> [--strict] [--password <pw>] [--json]
   pdf2 --help
   pdf2 --version
 
@@ -30,18 +31,20 @@ Commands:
   pages   every page: object id, media box, crop box, rotation, content ids
   text    extracted text; page 1 unless --page or --all is given
   check   open, decode and extract every page, and report what fails
+          (--strict adds the structural checks of docs/plans/validation.md)
 
 Options:
   --password <pw>, -p <pw>   password for an encrypted document
   --page <n>, -n <n>         page for `text`, counting from 1
   --all, -a                  every page for `text`
   --json                     machine-readable output
+  --strict                   `check` only: add the structural checks
   --help, -h                 this help
   --version, -V              version
 
-Exit codes:
+  Exit codes:
   0  success
-  1  the command line is wrong
+  1  the command line is wrong, or `check --strict` found structural findings
   2  the file could not be read, decrypted, parsed or interpreted
 ";
 
@@ -72,6 +75,6 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Info(run) => commands::info(&run),
         Command::Pages(run) => commands::pages(&run),
         Command::Text { run, selection } => commands::text(&run, selection),
-        Command::Check(run) => commands::check(&run),
+        Command::Check { run, strict } => commands::check(&run, strict),
     }
 }
