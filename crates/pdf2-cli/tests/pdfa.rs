@@ -212,6 +212,26 @@ fn a_missing_trailer_id_trips_its_clause() {
 }
 
 #[test]
+fn an_empty_trailer_id_trips_its_clause() {
+    // §6.1.3 rule 6.1.3-1: the /ID entries shall be non-empty. `/ID [<><>]` —
+    // two empty identifiers — is missing a real identifier (the veraPDF corpus
+    // case 6-1-3-t01-fail-b is exactly this).
+    let pdf = pdfa2b(b"%PDF-1.7", true, true);
+    let emptied = replace_once(
+        &pdf,
+        b" /ID [<00112233445566778899AABBCCDDEEFF><00112233445566778899AABBCCDDEEFF>]",
+        b" /ID [<><>]",
+    );
+    let (path, _guard) = temp_file("pdfa-empty-id.pdf", &emptied);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    assert!(
+        stdout(&output).contains("pdfa-trailer-id") && stdout(&output).contains("6.1.3"),
+        "an empty trailer /ID trips its clause: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
 fn a_wrong_version_trips_the_version_clause() {
     // Rule 6.1.2-1 requires `%PDF-1.n` (n from 0 to 7); a 2.0 header is not.
     let pdf = pdfa2b(b"%PDF-2.0", true, true);
