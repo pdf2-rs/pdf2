@@ -740,7 +740,12 @@ fn pdfa2b_fonts_embedded(document: &Document) -> Vec<Finding> {
     findings
 }
 
-/// Whether a font dictionary's descriptor carries an embedded font program.
+/// Whether a font dictionary's descriptor carries an embedded font program: a
+/// `/FontFile`, `/FontFile2` or `/FontFile3` key that resolves to a real stream.
+/// A key naming a missing or null object is a reference to a program that is not
+/// there, so the font is not embedded (the veraPDF corpus case
+/// `6-2-11-4-1-t01-fail-a` is exactly this: `/FontFile3 19 0 R` where object 19
+/// is `null`).
 fn font_has_program(document: &Document, font: &Dictionary) -> bool {
     let Some(descriptor) = font.get(b"FontDescriptor") else {
         return false;
@@ -753,7 +758,11 @@ fn font_has_program(document: &Document, font: &Dictionary) -> bool {
         return false;
     };
     let keys: [&[u8]; 3] = [b"FontFile", b"FontFile2", b"FontFile3"];
-    keys.iter().any(|key| descriptor.get(key).is_some())
+    keys.iter().any(|key| match descriptor.get(key) {
+        Some(Object::Reference(id)) => matches!(document.get_object(*id), Ok(Object::Stream(_))),
+        Some(Object::Stream(_)) => true,
+        _ => false,
+    })
 }
 
 /// §6.1.2: the file header version and position. PDF/A-2 is built on PDF 1.7,
