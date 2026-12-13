@@ -313,3 +313,66 @@ fn a_cns1_h_font_extracts() {
     let text = extract(&bytes);
     assert_eq!(text, "\u{3000}，、。", "CNS1-H punctuation through CNS1-H");
 }
+
+#[cfg(feature = "korean")]
+#[test]
+fn a_ksc_h_font_extracts() {
+    // KSC-H maps the fullwidth punctuation at 212C-212D: ＼ ～
+    let bytes = type0_with("KSC-H", "Korea1", "21 2C 21 2D");
+    let text = extract(&bytes);
+    assert_eq!(text, "＼～", "fullwidth punctuation through KSC-H");
+}
+
+#[cfg(feature = "korean")]
+#[test]
+fn a_ksc_johab_h_font_extracts() {
+    // KSC-Johab-H maps the Johab consonants at 8442-8444: ㄱ ㄲ ㄳ
+    let bytes = type0_with("KSC-Johab-H", "Korea1", "84 42 84 43 84 44");
+    let text = extract(&bytes);
+    assert_eq!(text, "ㄱㄲㄳ", "Johab consonants through KSC-Johab-H");
+}
+
+#[cfg(feature = "cns")]
+#[test]
+fn a_b5_h_font_extracts() {
+    // B5-H maps the CJK punctuation at A140-A143: 　，、。
+    let bytes = type0_with("B5-H", "CNS1", "A1 40 A1 41 A1 42 A1 43");
+    let text = extract(&bytes);
+    assert_eq!(text, "\u{3000}，、。", "CJK punctuation through B5-H");
+}
+
+#[cfg(feature = "cns")]
+#[test]
+fn a_cns2_h_font_extracts() {
+    // CNS2-H maps the CJK ideographs at 2121-2123: 乂 乜 凵
+    let bytes = type0_with("CNS2-H", "CNS1", "21 21 21 22 21 23");
+    let text = extract(&bytes);
+    assert_eq!(text, "乂乜凵", "CJK ideographs through CNS2-H");
+}
+
+#[cfg(feature = "cns")]
+#[test]
+fn a_ethk_b5_h_font_extracts() {
+    // ETHK-B5-H maps the ETHK punctuation at 8840-8842.
+    let bytes = type0_with("ETHK-B5-H", "CNS1", "88 40 88 41 88 42");
+    let text = extract(&bytes);
+    assert!(!text.is_empty(), "ETHK-B5-H extracts");
+}
+
+#[cfg(feature = "gbk")]
+#[test]
+fn a_gbk2k_h_font_extracts() {
+    // GBK2K-H maps the CJK ideographs at 8140-8142: 丂 丄 丅
+    let bytes = type0_with("GBK2K-H", "GB1", "81 40 81 41 81 42");
+    let text = extract(&bytes);
+    assert_eq!(text, "丂丄丅", "CJK ideographs through GBK2K-H");
+}
+
+#[cfg(feature = "gbk")]
+#[test]
+fn a_gbt_euc_h_font_extracts() {
+    // GBT-EUC-H maps the CJK punctuation at A1A1-A1A3: 　、。
+    let bytes = type0_with("GBT-EUC-H", "GB1", "A1 A1 A1 A2 A1 A3");
+    let text = extract(&bytes);
+    assert_eq!(text, "\u{3000}、。", "CJK punctuation through GBT-EUC-H");
+}

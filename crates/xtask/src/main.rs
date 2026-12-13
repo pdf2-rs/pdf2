@@ -2405,6 +2405,52 @@ fn cmaps() -> Result<(), String> {
         "src/data/cns1_cns1_h.bin",
     )?;
 
+    // --- Sixth batch of encoding variants, same pairing rule. ---
+    // Adobe-Korea1 KSC-H (Korean) + UniKS-UCS2-H.
+    compose_encoding(
+        directory,
+        "KSC-H",
+        "UniKS-UCS2-H",
+        "src/data/korea1_ksc_h.bin",
+    )?;
+    // Adobe-Korea1 KSC-Johab-H (Korean Johab) + UniKS-UCS2-H.
+    compose_encoding(
+        directory,
+        "KSC-Johab-H",
+        "UniKS-UCS2-H",
+        "src/data/korea1_ksc_johab_h.bin",
+    )?;
+    // Adobe-CNS1 B5-H (Big5) + UniCNS-UCS2-H.
+    compose_encoding(directory, "B5-H", "UniCNS-UCS2-H", "src/data/cns1_b5_h.bin")?;
+    // Adobe-CNS1 CNS2-H (CNS 2) + UniCNS-UCS2-H.
+    compose_encoding(
+        directory,
+        "CNS2-H",
+        "UniCNS-UCS2-H",
+        "src/data/cns1_cns2_h.bin",
+    )?;
+    // Adobe-CNS1 ETHK-B5-H (ETHK Big5) + UniCNS-UCS2-H.
+    compose_encoding(
+        directory,
+        "ETHK-B5-H",
+        "UniCNS-UCS2-H",
+        "src/data/cns1_ethk_b5_h.bin",
+    )?;
+    // Adobe-GB1 GBK2K-H (GBK2K) + UniGB-UCS2-H.
+    compose_encoding(
+        directory,
+        "GBK2K-H",
+        "UniGB-UCS2-H",
+        "src/data/gb1_gbk2k_h.bin",
+    )?;
+    // Adobe-GB1 GBT-EUC-H (GB/T EUC) + UniGB-UCS2-H.
+    compose_encoding(
+        directory,
+        "GBT-EUC-H",
+        "UniGB-UCS2-H",
+        "src/data/gb1_gbt_euc_h.bin",
+    )?;
+
     Ok(())
 }
 
