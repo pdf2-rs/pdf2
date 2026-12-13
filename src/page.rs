@@ -292,11 +292,13 @@ fn collect_pages<S: ObjectSource + ?Sized>(
     }
     let (dict, id) = match node {
         Object::Reference(id) => {
+            // A node already on the walk path is a cycle. Recovery skips it
+            // rather than refusing the whole tree: the pages reachable through
+            // the rest of the tree are still readable, which is more than an
+            // error would give. The `visited` set is what bounds the walk, so
+            // skipping here cannot loop.
             if !visited.insert(*id) {
-                return Err(Error::Malformed {
-                    what: "page tree contains a cycle",
-                    offset: None,
-                });
+                return Ok(());
             }
             match source.get_object(*id)? {
                 Object::Dictionary(dict) => (dict, Some(*id)),

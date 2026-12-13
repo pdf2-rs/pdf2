@@ -141,6 +141,12 @@ node --no-warnings crates/pdf2-wasm-smoke/smoke.mjs
 Measured 2026-11-15 with `rustc 1.99.1` and the release profile; the budgets are
 the 2026-12-13 ceilings below.
 
+**The browser and WASI budgets moved on 2026-12-13 for objective 5 (repair a
+damaged file)**: the scan-based recovery in `src/document.rs` adds the rebuild
+path to the default build, so the browser module measured **201 690** gzip
+locally and the runner **202 747**. Both budgets step to 198 KiB and 221 KiB
+with headroom for the runner's larger measurements.
+
 **The browser and WASI budgets moved on 2026-12-13 for the tenth CMap batch**:
 `src/cmap.rs` ships two more Japan1 tables (`Add-H`, `NWP-H`, ~35 KB raw) in the
 default build, so the browser module measured **195 671** gzip locally. The cost
@@ -273,6 +279,13 @@ node --no-warnings crates/pdf2-wasm/check.mjs
 | --- | --- | --- |
 | `pdf2_wasm_bg.wasm` | 1 123 252 B | 390 373 B |
 | `pdf2_wasm.js` (glue) | 24 473 B | 5 829 B |
+
+**Both budgets moved on 2026-12-13 for objective 5 (repair a damaged file)**: the
+scan-based recovery in `src/document.rs` adds the rebuild path to the default
+build, so the npm bundle measured **441 233** gzip locally and **442 737** on the
+CI runner (a different rustc and linker), and the demo bundle **582 067** locally,
+against the 428 KiB budgets. Both budgets step to 434 KiB and 574 KiB, clearing
+the CI runner's larger measurement with headroom.
 
 **Both budgets moved on 2026-12-13 for the tenth CMap batch**: the npm bundle
 measured **435 929** gzip locally and the demo bundle **580 024** on the CI runner

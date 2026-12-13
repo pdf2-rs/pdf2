@@ -167,25 +167,33 @@ fn every_truncation_of_the_xref_stream_fixture_is_handled() {
 }
 
 #[test]
-fn damaged_cross_reference_streams_are_errors() {
-    // Break the /W array: the reader must complain, not guess.
+fn damaged_cross_reference_streams_are_recovered() {
+    // Break the /W array: the cross-reference stream cannot be read, but the
+    // objects are intact, so a scan rebuilds the cross-reference and the file
+    // opens, reported as repaired — recovery reads the objects directly rather
+    // than guessing a table that cannot be parsed.
     let mut broken = XREF_STREAM.to_vec();
     let at = broken
         .windows(5)
         .position(|window| window == b"/W [1")
         .expect("/W in the fixture");
     broken[at..at + 5].copy_from_slice(b"/W [9");
-    assert!(Document::open(broken).is_err());
+    let document = Document::open(broken).expect("recovered by scanning");
+    assert!(document.repaired(), "a broken /W is recovered");
+    assert_eq!(document.pages().expect("pages").len(), 1);
 
     // Break /Index: the default subsection then claims more rows than the
-    // stream holds, which must be an error rather than a panic.
+    // stream holds. The stream cannot be read, but the objects are intact, so
+    // the scan rebuilds the file rather than refusing it.
     let mut broken = XREF_STREAM_PREV.to_vec();
     let at = broken
         .windows(7)
         .position(|window| window == b"/Index ")
         .expect("/Index in the fixture");
     broken[at..at + 7].copy_from_slice(b"/Indey ");
-    assert!(Document::open(&broken[..]).is_err());
+    let document = Document::open(&broken[..]).expect("recovered by scanning");
+    assert!(document.repaired(), "a broken /Index is recovered");
+    assert_eq!(document.pages().expect("pages").len(), 1);
 }
 
 #[test]

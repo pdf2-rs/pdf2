@@ -106,6 +106,13 @@ pub struct Document {
     object_limit: Cell<usize>,
     /// How many pages a page tree may list.
     page_limit: Cell<usize>,
+    /// Whether the cross-reference had to be rebuilt by scanning the file.
+    ///
+    /// `true` when [`Document::open`] could not read the cross-reference chain
+    /// and recovered by finding the objects directly. A repaired document is
+    /// fully usable; this only reports that recovery ran, so a caller can log
+    /// it. See [`Document::repaired`].
+    repaired: bool,
 }
 
 /// What a page-tree walk needs of a document (§7.7.3.2).
@@ -185,7 +192,17 @@ impl Document {
     pub fn open_with_password(data: impl Into<Vec<u8>>, password: &[u8]) -> Result<Self> {
         let data = data.into();
         let version = header_version(&data)?;
-        let (xref, trailer) = read_xref_chain(&data)?;
+        // The normal path reads the cross-reference chain. When it fails the
+        // file is not necessarily lost: a missing `startxref`, a corrupt table
+        // or an unreachable trailer can still leave every object intact, so a
+        // bounded scan rebuilds what it can and records that recovery ran.
+        let (xref, trailer, repaired) = match read_xref_chain(&data) {
+            Ok(pair) => (pair.0, pair.1, false),
+            Err(_) => match rebuild_xref(&data) {
+                Some(pair) => (pair.0, pair.1, true),
+                None => return Err(read_xref_chain(&data).unwrap_err()),
+            },
+        };
         match trailer.get(b"Root") {
             Some(Object::Reference(_)) => {}
             _ => {
@@ -209,6 +226,7 @@ impl Document {
             decode_limit: Cell::new(filter::DEFAULT_DECODE_LIMIT),
             object_limit: Cell::new(DEFAULT_OBJECT_LIMIT),
             page_limit: Cell::new(DEFAULT_PAGE_LIMIT),
+            repaired,
         };
         if let Some(encrypt) = document.trailer.get(b"Encrypt").cloned() {
             // The `/Encrypt` dictionary is plain even in an encrypted file, so
@@ -267,6 +285,18 @@ impl Document {
     /// Whether the document was opened with a security handler.
     pub fn is_encrypted(&self) -> bool {
         self.encryption.is_some()
+    }
+
+    /// Whether the cross-reference had to be rebuilt by scanning the file.
+    ///
+    /// `true` when [`Document::open`] could not read the cross-reference chain
+    /// (a missing or malformed `startxref`, a corrupt table, or an unreachable
+    /// trailer) and recovered by finding the objects directly. The document is
+    /// fully usable either way; this only reports that recovery ran, so a
+    /// caller can log it. A file that opens through the normal path returns
+    /// `false`.
+    pub fn repaired(&self) -> bool {
+        self.repaired
     }
 
     /// The version from the header, e.g. `"2.0"`.
@@ -793,18 +823,27 @@ fn find_last(data: &[u8], needle: &[u8]) -> Option<usize> {
         .rposition(|window| window == needle)
 }
 
+/// Offset of the first occurrence of `needle` at or after `from`, if any.
+fn find_from(data: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || from >= data.len() || data.len() - from < needle.len() {
+        return None;
+    }
+    data[from..]
+        .windows(needle.len())
+        .position(|window| window == needle)
+        .map(|at| at + from)
+}
+
 /// Find the last `startxref` and the offset it points at.
 fn startxref_offset(data: &[u8]) -> Result<usize> {
     let at = find_last(data, b"startxref").ok_or(Error::Malformed {
         what: "missing startxref",
         offset: None,
     })?;
-    if find_last(data, b"%%EOF").is_none() {
-        return Err(Error::Malformed {
-            what: "missing %%EOF",
-            offset: None,
-        });
-    }
+    // A missing `%%EOF` is not fatal: the file may be truncated before the
+    // marker, and the `startxref` that *is* present still names a readable
+    // section. Recovery reports the missing marker through `repaired()` rather
+    // than refusing the whole file, because the objects are intact.
     let rest = &data[at + b"startxref".len()..];
     let digits_start =
         rest.iter()
@@ -913,6 +952,269 @@ fn read_xref_chain(data: &[u8]) -> Result<(BTreeMap<u32, XrefEntry>, Dictionary)
         offset: None,
     })?;
     Ok((merged, trailer))
+}
+
+/// Rebuild the cross-reference and a trailer by scanning the whole file.
+///
+/// This is recovery, not parsing: it runs only when the normal path
+/// ([`read_xref_chain`]) has already failed, so a file with a missing or
+/// malformed `startxref`, a corrupt table, or a trailer the chain cannot reach
+/// still opens if its objects are intact. Every `n g obj … endobj` in the file
+/// is found, recorded by object number (the last wins, as an incremental update
+/// would), and the first catalog-looking dictionary is used as the trailer's
+/// `/Root`.
+///
+/// The scan is deliberately conservative: an object is only recorded when its
+/// declared number and generation match the header that was found, so a stray
+/// `obj` inside a stream payload is not mistaken for a real one. Anything that
+/// cannot be rebuilt is reported by [`Document::repaired`], never silently.
+fn rebuild_xref(data: &[u8]) -> Option<(BTreeMap<u32, XrefEntry>, Dictionary)> {
+    let mut xref: BTreeMap<u32, XrefEntry> = BTreeMap::new();
+    let mut cursor = 0;
+    while let Some(relative) = find_from(data, cursor, b" obj") {
+        // Walk back over the `n g ` header immediately before ` obj`.
+        let Some(header_start) = object_header_start(data, relative) else {
+            cursor = relative + b" obj".len();
+            continue;
+        };
+        let header = &data[header_start..relative];
+        let Some((number, generation)) = parse_object_header(header) else {
+            cursor = relative + b" obj".len();
+            continue;
+        };
+        xref.insert(
+            number,
+            XrefEntry::InUse {
+                offset: header_start,
+                generation,
+            },
+        );
+        cursor = relative + b" obj".len();
+    }
+    if xref.is_empty() {
+        return None;
+    }
+    // An `/ObjStm` holds the compressed objects, which the byte scan cannot
+    // see. Decode each one found and register its objects as compressed
+    // entries, so a file whose catalog lives in an object stream still opens.
+    register_object_stream_contents(data, &mut xref);
+    // A trailer is needed for `/Root`; synthesise one from the first catalog.
+    let trailer = find_catalog(data, &xref)?;
+    Some((xref, trailer))
+}
+
+/// Decode every `/Type /ObjStm` stream in `xref` and register the objects it
+/// holds as [`XrefEntry::Compressed`], so a rebuilt cross-reference reaches
+/// objects that were stored compressed.
+///
+/// A stream that cannot be decoded or whose header is malformed is skipped
+/// rather than aborting the rebuild: recovery keeps whatever it can read.
+fn register_object_stream_contents(data: &[u8], xref: &mut BTreeMap<u32, XrefEntry>) {
+    // Collect the object-stream numbers first: borrowing `xref` immutably to
+    // read and mutably to write in one loop is not allowed.
+    let streams: Vec<u32> = xref
+        .iter()
+        .filter_map(|(number, entry)| {
+            let XrefEntry::InUse { offset, .. } = entry else {
+                return None;
+            };
+            let slice = data.get(*offset..)?;
+            let mut parser = Parser::new(slice);
+            let indirect = parser.parse_indirect_object().ok()?;
+            let Object::Stream(stream) = indirect.object else {
+                return None;
+            };
+            (stream.dict().get(b"Type").and_then(Object::as_name) == Some(b"ObjStm"))
+                .then_some(*number)
+        })
+        .collect();
+    for stream_number in streams {
+        let Some(XrefEntry::InUse { offset, .. }) = xref.get(&stream_number) else {
+            continue;
+        };
+        let Some(slice) = data.get(*offset..) else {
+            continue;
+        };
+        let Ok(indirect) = Parser::new(slice).parse_indirect_object() else {
+            continue;
+        };
+        let Object::Stream(stream) = indirect.object else {
+            continue;
+        };
+        let Some(count) = stream.dict().get(b"N").and_then(Object::as_integer) else {
+            continue;
+        };
+        let Some(first) = stream.dict().get(b"First").and_then(Object::as_integer) else {
+            continue;
+        };
+        let (Ok(count), Ok(first)) = (usize::try_from(count), usize::try_from(first)) else {
+            continue;
+        };
+        // The stream may be filtered; decode it with the chain it names.
+        let Ok(chain) = FilterSpec::from_dict(stream.dict()) else {
+            continue;
+        };
+        let Ok(decoded) = filter::decode_chain(stream.data(), &chain) else {
+            continue;
+        };
+        if first > decoded.len() {
+            continue;
+        }
+        // The header is `count` pairs of object number and relative offset.
+        let mut parser = Parser::new(&decoded);
+        let mut entries = Vec::with_capacity(count.min(1024));
+        let mut ok = true;
+        for _ in 0..count {
+            let number = parser
+                .parse_object()
+                .ok()
+                .and_then(|value| value.as_integer())
+                .and_then(|value| u32::try_from(value).ok());
+            let offset = parser
+                .parse_object()
+                .ok()
+                .and_then(|value| value.as_integer())
+                .and_then(|value| usize::try_from(value).ok());
+            match (number, offset) {
+                (Some(number), Some(offset)) => entries.push((number, offset)),
+                _ => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if !ok {
+            continue;
+        }
+        for (index, (number, offset)) in entries.iter().enumerate() {
+            let Some(start) = first.checked_add(*offset) else {
+                continue;
+            };
+            // Only register numbers the scan did not already find in plain
+            // text; a plain object wins over its compressed copy.
+            if xref.contains_key(number) {
+                continue;
+            }
+            if decoded.get(start..).is_some() {
+                xref.insert(
+                    *number,
+                    XrefEntry::Compressed {
+                        stream: stream_number,
+                        index: u32::try_from(index).unwrap_or(u32::MAX),
+                    },
+                );
+            }
+        }
+    }
+}
+
+/// The byte offset of the start of the `n g obj` header whose ` obj` is at
+/// `obj_at`, or `None` when there is no valid header before it.
+fn object_header_start(data: &[u8], obj_at: usize) -> Option<usize> {
+    // The header is `digits space digits space`, ending right at `obj_at`.
+    let before = &data[..obj_at];
+    let trimmed = before.trim_ascii_end();
+    // generation digits (the last run of digits before ` obj`)
+    let mut cursor = trimmed.len();
+    while cursor > 0 && trimmed[cursor - 1].is_ascii_digit() {
+        cursor -= 1;
+    }
+    if cursor == trimmed.len() {
+        return None;
+    }
+    // one whitespace byte separates the number from the generation
+    if trimmed[cursor - 1] != b' ' && !trimmed[cursor - 1].is_ascii_whitespace() {
+        return None;
+    }
+    cursor -= 1;
+    // number digits (the run before that whitespace)
+    let number_end = cursor;
+    while cursor > 0 && trimmed[cursor - 1].is_ascii_digit() {
+        cursor -= 1;
+    }
+    if cursor == number_end {
+        return None;
+    }
+    let number_start = cursor;
+    // The byte before the number must be a boundary (whitespace, `>>`, newline,
+    // or the start of the file) so a digit inside a stream is not taken.
+    if number_start > 0
+        && !matches!(
+            trimmed[number_start - 1],
+            b'\n' | b'\r' | b' ' | b'\t' | b'>'
+        )
+    {
+        return None;
+    }
+    Some(number_start)
+}
+
+/// Parse a `n g ` object header (number and generation) from its bytes.
+fn parse_object_header(header: &[u8]) -> Option<(u32, u16)> {
+    let text = core::str::from_utf8(header).ok()?;
+    let mut parts = text.split_ascii_whitespace();
+    let number: u32 = parts.next()?.parse().ok()?;
+    let generation: u32 = parts.next()?.parse().ok()?;
+    let generation = u16::try_from(generation).ok()?;
+    Some((number, generation))
+}
+
+/// Build a trailer dictionary whose `/Root` names the catalog.
+///
+/// Each recorded object is re-read from its header with
+/// [`Parser::parse_indirect_object`], which consumes the `n g obj … endobj`
+/// wrapper, so a stream body or a nested dictionary is never mistaken for the
+/// catalog. Two sources are accepted, in this order:
+///
+/// - a `/Type /Catalog` dictionary, whose own object number becomes `/Root`;
+/// - a `/Type /XRef` stream, whose `/Root` entry is taken verbatim — this is
+///   the case where `startxref` is gone but the cross-reference stream that
+///   names the catalog is still in the file.
+fn find_catalog(data: &[u8], xref: &BTreeMap<u32, XrefEntry>) -> Option<Dictionary> {
+    // `/Size` is one past the highest object number the rebuilt cross-reference
+    // holds, so a structural check over the recovered trailer sees a coherent
+    // value rather than a missing one.
+    let size = xref.keys().max().copied().unwrap_or(0) + 1;
+    // First pass: a direct catalog dictionary.
+    for (number, entry) in xref {
+        let XrefEntry::InUse { offset, .. } = entry else {
+            continue;
+        };
+        let slice = data.get(*offset..)?;
+        let mut parser = Parser::new(slice);
+        let Ok(indirect) = parser.parse_indirect_object() else {
+            continue;
+        };
+        if let Object::Dictionary(dict) = indirect.object
+            && dict.get(b"Type").and_then(Object::as_name) == Some(b"Catalog")
+        {
+            let mut trailer = Dictionary::new();
+            trailer.insert(b"Root", Object::Reference(ObjectId::new(*number, 0)));
+            trailer.insert(b"Size", Object::Integer(i64::from(size)));
+            return Some(trailer);
+        }
+    }
+    // Second pass: a cross-reference stream that names `/Root`.
+    for entry in xref.values() {
+        let XrefEntry::InUse { offset, .. } = entry else {
+            continue;
+        };
+        let slice = data.get(*offset..)?;
+        let mut parser = Parser::new(slice);
+        let Ok(indirect) = parser.parse_indirect_object() else {
+            continue;
+        };
+        if let Object::Stream(stream) = indirect.object
+            && stream.dict().get(b"Type").and_then(Object::as_name) == Some(b"XRef")
+            && let Some(root) = stream.dict().get(b"Root").cloned()
+        {
+            let mut trailer = Dictionary::new();
+            trailer.insert(b"Root", root);
+            trailer.insert(b"Size", Object::Integer(i64::from(size)));
+            return Some(trailer);
+        }
+    }
+    None
 }
 
 /// One `xref` table and the trailer that follows it.

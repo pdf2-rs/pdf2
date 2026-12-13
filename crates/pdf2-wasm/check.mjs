@@ -232,8 +232,15 @@ expect(rejected, 'a wrong password throws');
 // growth is those tables' code → text mappings; both budgets step to 428 KiB npm
 // and 568 KiB demo, clearing the CI runner's larger measurement with headroom.
 // The numbers and their cause are in docs/PERFORMANCE.md.
-const BUDGET_GZIP = 428 * 1024;
-const DEMO_BUDGET_GZIP = 568 * 1024;
+// Both raised on 2026-12-13 for objective 5 (repair a damaged file): the
+// scan-based recovery in `src/document.rs` adds the rebuild path to the default
+// build, so the npm bundle measured 441 233 gzip locally and 442 737 on the CI
+// runner, and the demo bundle 582 067 against the 428 KiB budgets. Both budgets
+// step to 434 KiB npm and 574 KiB demo, clearing the CI runner's larger
+// measurement with headroom. The numbers and their cause are in
+// docs/PERFORMANCE.md.
+const BUDGET_GZIP = 434 * 1024;
+const DEMO_BUDGET_GZIP = 574 * 1024;
 
 /// Measure one artefact: the wasm module plus its JS glue, gzipped.
 const measure = (directory, budget, name) => {
