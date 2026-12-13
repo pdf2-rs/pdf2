@@ -418,6 +418,51 @@ fn a_packet_without_conformance_trips_the_clause() {
 }
 
 #[test]
+fn an_attribute_form_identification_is_accepted() {
+    // §6.2: XMP allows the identification as an element (`<pdfaid:part>2</…>`)
+    // or as an attribute on a description (`pdfaid:part="2"`). Most writers —
+    // and the whole veraPDF corpus — use the attribute form, so a reader that
+    // matched only the element form rejected every real PDF/A file. The
+    // attribute form must carry no metadata finding.
+    //
+    // The replacement is padded with an XML comment to the element form's byte
+    // length, so the stream's `/Length` stays correct and the packet still
+    // reads; the comment is ignored by every XMP parser.
+    let pdf = pdfa2b(b"%PDF-1.7", true, true);
+    let attributed = replace_once(
+        &pdf,
+        b"<pdfaid:part>2</pdfaid:part><pdfaid:conformance>b</pdfaid:conformance>",
+        b"pdfaid:part=\"2\" pdfaid:conformance=\"B\"<!----------------------------->",
+    );
+    let (path, _guard) = temp_file("pdfa-attr-id.pdf", &attributed);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    let text = stdout(&output);
+    assert!(
+        !text.contains("pdfa-metadata"),
+        "an attribute-form identification is accepted: {text}"
+    );
+}
+
+#[test]
+fn an_attribute_form_wrong_part_still_trips_the_clause() {
+    // The attribute form is matched, but a wrong value still trips: the fix
+    // accepts the form, not any value.
+    let pdf = pdfa2b(b"%PDF-1.7", true, true);
+    let attributed = replace_once(
+        &pdf,
+        b"<pdfaid:part>2</pdfaid:part><pdfaid:conformance>b</pdfaid:conformance>",
+        b"pdfaid:part=\"1\" pdfaid:conformance=\"B\"<!----------------------------->",
+    );
+    let (path, _guard) = temp_file("pdfa-attr-wrong.pdf", &attributed);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    assert!(
+        stdout(&output).contains("pdfa-metadata") && stdout(&output).contains("6.2"),
+        "a wrong attribute-form part trips the clause: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
 fn an_unembedded_font_trips_the_font_clause() {
     // §6.2.2: a font whose descriptor carries no `/FontFile*` is not embedded, so
     // it is drawn from a substitute and the appearance is not preserved.
