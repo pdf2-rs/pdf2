@@ -135,11 +135,12 @@ silently guessed:
 
 - **transparency groups** as a model: a `BDC`/`BMC` … `EMC` group is drawn into an
   offscreen buffer that keeps its own per-pixel alpha and composited onto the page
-  by source-over, scaled by the group's `/ca` (`11.6.6`) — but isolation (`/I`),
-  knockout (`/K`, reported rather than faked) and a group's own `/CS` are not built,
-  and neither is a group nested inside another's buffer; the `gs` dictionary's soft
-  masks, alpha constants, line parameters and sixteen blend modes *are* honoured,
-  one shape at a time;
+  by source-over (`11.6.6`), a group nested inside another composites into its
+  parent's buffer, and the group's transparency is what its shapes painted — not a
+  `/Group` `/ca`, which is not the group's opacity (verified against poppler). But
+  isolation (`/I`), knockout (`/K`, reported rather than faked) and a group's own
+  `/CS` are not built; the `gs` dictionary's soft masks, alpha constants, line
+  parameters and sixteen blend modes *are* honoured, one shape at a time;
 - images above 8 bits per component, and `/Interpolate` as anything other than
   bilinear sampling.
 

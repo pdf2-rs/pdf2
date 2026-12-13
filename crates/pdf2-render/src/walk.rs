@@ -584,12 +584,13 @@ impl Walker<'_> {
                 self.report.note(name.as_bytes());
             }
         }
-        // The group's `/ca` (11.6.6) scales the whole group onto the backdrop.
-        let group_alpha = attrs
-            .and_then(|attrs| attrs.get(b"ca"))
-            .and_then(|ca| number_of(self.document, Some(ca)))
-            .unwrap_or(1.0);
-        self.canvas.composite_group(&buffer, group_alpha);
+        // The group composites onto the backdrop at its own accumulated alpha:
+        // the content's paint alpha is already in the buffer, so the pour is at
+        // full opacity. A `/Group` dictionary's `/ca`/`/CA` is *not* the group's
+        // opacity onto the page — verified against poppler, which renders a
+        // `/ca 0.5` group identically to one with no `/ca` — so it is not read
+        // here; the group's transparency is what its shapes painted.
+        self.canvas.composite_group(&buffer, 1.0);
         Ok(())
     }
 
