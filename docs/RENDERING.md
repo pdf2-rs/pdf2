@@ -133,10 +133,13 @@ honest fix, and is what the fallback exists to avoid for simple documents.
 These are the gaps that remain, and content using them is reported rather than
 silently guessed:
 
-- **transparency groups** as a model: isolated and knockout groups, `/I` and `/K`,
-  and a group's own `/CS` are not built — the `gs` dictionary's soft masks, alpha
-  constants, line parameters and sixteen blend modes *are* honoured, one shape at a
-  time;
+- **transparency groups** as a model: a `BDC`/`BMC` … `EMC` group is drawn into an
+  offscreen buffer that keeps its own per-pixel alpha and composited onto the page
+  by source-over, scaled by the group's `/ca` (`11.6.6`) — but isolation (`/I`),
+  knockout (`/K`, reported rather than faked) and a group's own `/CS` are not built,
+  and neither is a group nested inside another's buffer; the `gs` dictionary's soft
+  masks, alpha constants, line parameters and sixteen blend modes *are* honoured,
+  one shape at a time;
 - images above 8 bits per component, and `/Interpolate` as anything other than
   bilinear sampling.
 
