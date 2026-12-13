@@ -35,6 +35,22 @@ no mechanism to apply a default profile to `/DeviceCMYK`. That is why the page i
 by a four-quadrant fixture and not by an oracle case, and it is the measurement that
 would justify ICC work if it were scheduled.
 
+**Measured 2026-12-13 (rank 10b resumed): no conversion formula closes the gap.** The
+two candidate naive rules were measured against the oracle on `cmykjpeg.pdf` at 4×4
+blocks: the multiplicative rule already in the tree scores **8.458 mean**, and switching
+`Color::from_cmyk` to the additive rule pdf.js uses (`1 − min(1, c+k)` per channel)
+scores **8.842** — worse, because the engines' dark/saturated output comes from an ICC
+profile's tone reproduction, not from either arithmetic rule. The `icc` feature's CMYK
+path was probed directly: a real CMYK profile (ISOcoated v2, 2.7 MB) transforms cyan
+through `moxcms` to (0, 160, 228) and black to (43, 42, 42) — the engines' dark/saturated
+behaviour — so the machinery is sound and the only missing piece is a default CMYK
+profile to feed it. The only permissively-licensed CMYK profiles found are the Amethyst
+set (CC0-1.0), which are 2.7 MB each, experimental by their own README, and far beyond
+the wasm budget; mupdf's 187 KB profile is AGPL-3.0. Closing the 8.458 therefore still
+requires a licence and size decision of its own, exactly as `docs/plans/icc.md` round 4
+scopes it, and the rank's exit criterion ("distance drops toward the inter-oracle
+spread") is not reachable by a formula change.
+
 ## Standard-14 text is the fidelity floor
 
 A page set in a standard-14 font embeds no program, and this renderer draws the code
