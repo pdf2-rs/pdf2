@@ -72,3 +72,29 @@ fn a_space_that_cannot_be_resolved_is_named() {
         "the unresolvable space is reported by name: {report}"
     );
 }
+
+#[test]
+fn an_image_with_a_calrgb_array_colour_space_draws() {
+    // 8.6.5.5 lets an image's `/ColorSpace` be `[ /CalRGB <<…>> ]`, not only the
+    // bare `/CalRGB`. A reader that matched only the name refused the image and
+    // reported `Do`, so a page whose figure used the array form drew blank — the
+    // cuda-programming-guide figures did exactly this. The fixture is a solid
+    // red image in the array form, drawn across the page.
+    let path: PathBuf =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/calrgb-image.pdf");
+    let bytes = std::fs::read(&path).expect("fixture");
+    let document = Document::open(bytes).expect("open");
+    let rendered = render_page_number(&document, 0, &RenderOptions::default()).expect("render");
+    assert_eq!(
+        rendered.report.to_string(),
+        "all operators supported",
+        "the CalRGB array image draws, so nothing is reported: {}",
+        rendered.report
+    );
+    // The whole page is the red image, so every sampled pixel is red.
+    assert_eq!(
+        rendered.canvas.pixel(100, 100).expect("in bounds"),
+        [255, 0, 0, 255],
+        "the image paints red, not blank"
+    );
+}

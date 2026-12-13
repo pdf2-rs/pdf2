@@ -890,6 +890,18 @@ impl ColourSpace {
                             }),
                         }
                     }
+                    // A `/CalRGB`, `/CalGray`, `/DeviceRGB`, `/DeviceGray` or
+                    // `/DeviceCMYK` space may arrive as an array `[ /CalRGB <<…>> ]`
+                    // whose second element carries the white point, gamma and
+                    // matrix (8.6.5.5). The samples are still one component per
+                    // channel, so the space is the device space of that family;
+                    // the parameters refine the colour, which the faithful
+                    // transform needs the colour-management path, and reading the
+                    // channel count from the family is what keeps the image
+                    // drawable rather than reported.
+                    b"CalRGB" | b"DeviceRGB" | b"RGB" => Ok(Self::Rgb),
+                    b"CalGray" | b"DeviceGray" | b"G" => Ok(Self::Gray),
+                    b"DeviceCMYK" | b"CMYK" => Ok(Self::Cmyk),
                     _ => Err(Error::malformed("unsupported image /ColorSpace array")),
                 }
             }
