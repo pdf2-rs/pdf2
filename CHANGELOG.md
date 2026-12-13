@@ -4,28 +4,54 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.9.0] — 2026-11-18
+## [1.9.0] — 2026-12-13
 
-**An `/Artifact` sequence is furniture, not text.** `BMC`/`BDC` take a tag operand (`14.6`), and extraction
-read only the property list beside it, so a running header, a page number or a scanner's OCR overlay came
-back as text a reader would copy. A sequence whose tag is `/Artifact` (`14.8.2.2.2`) now contributes no
-characters while still moving the pen, so a run after the sequence lands where the paint is — and a page
-whose header is furniture no longer starts with the header, which is a change in what `text()` returns for
-such pages.
-
-### Changed
-
-- **`text()` drops `/Artifact`-marked content** — bare `/Artifact BMC`, `/Artifact <</Type /Pagination>> BDC`,
-  nested inside a body sequence, and with an `/ActualText` inside it (the outer rule wins). A page that used
-  to read `Body HDRend` now reads `Body end`, and one that leaked the replacement reads `Keep after` rather
-  than `Keep fiafter`. Proved by four tests in `tests/content.rs`, all of which fail on 1.8.0's code.
+**The renderer draws the page, not a sketch of it, and the checker says whether the file is conformant.**
+Since 1.8.0 the rendering ledger closed: painting completeness, CJK text, ICC colour management, PDF/A
+validation and the editing/fill half all shipped under this version line. The headline is that a page that
+used to render a grey box now renders the shading, a CJK document now extracts its text, and `check
+--profile pdfa-2b` reports conformance against ISO 19005-2 instead of only structural facts.
 
 ### Added
 
-- **`/ToUnicode` targets of several characters are read whole** — a ligature code whose destination is
-  `006600660069` extracts `ffi`, `bfrange` array targets likewise, so the text is searchable as the reader
-  would type it. This worked before and was untested; the two tests that pin it are new, and truncating the
-  mapping to one character makes them fail.
+- **Mesh shadings** (`/ShadingType` 4–7) — Gouraud-shaded triangles and the free-form Gouraud/lattice
+  patches, decoded by `crates/pdf2-render/src/mesh.rs` and pinned by `tests/mesh_shading.rs`. A function-based
+  or interpolated shading page that used to render a grey box now draws the gradient.
+- **Transparency groups** (11.6.6) — a group is composited onto the page with its own opacity and blend,
+  including a `/K` true group, instead of being dropped; `tests/transparency.rs` and the oracle gate cover it.
+- **16-bits-per-component images** (8.9.5.2) and the `/Mask` stencil image (8.9.6.3); a simple font's `/K`
+  kern pairs (9.2.4) and a `/WMode 1` composite font written vertically (9.7.4.2).
+- **43 predefined CMap variants** across the Adobe-Japan1, Adobe-GB1, Adobe-CNS1 and Adobe-Korea1
+  collections (rank 5), each vendored from the BSD-3-Clause Adobe resources and reproduced by
+  `cargo xtask cmaps`. A CJK document that used to extract nothing now extracts its text; the corpus CJK
+  sample reads `日本語テスト`. The shipped data is measured against the wasm size budget.
+- **ICC colour management** behind the non-default `icc` feature (`dep:moxcms`): an `/ICCBased` colour space
+  is converted through the profile it names. A default `/DeviceCMYK` profile remains a separate licence and
+  size decision, recorded in `docs/RENDERING-QUALITY.md`.
+- **`check --profile pdfa-2b`** validates PDF/A-2b (ISO 19005-2): the header binary comment, the trailer
+  `/ID`, embedded fonts, the `/OutputIntents` colour policy, and the ban on encryption and PostScript
+  XObjects — gated case-by-case against the veraPDF corpus in CI (`cargo xtask verapdf-agreement`).
+- **Forms filling and annotation authoring** (rank 12): `set_text`/`set_button` write `/V` and `/AS` through
+  the overlay model, proven by `tests/forms_fill.rs` (round trip through `save_incremental`, the button
+  `/AS` pixel, the four refusals).
+
+### Changed
+
+- **`text()` drops `/Artifact`-marked content** — a sequence whose tag is `/Artifact` (14.8.2.2.2) now
+  contributes no characters while still moving the pen, so a running header, page number or OCR overlay is
+  no longer copied as text. `/ToUnicode` targets of several characters are read whole, so a ligature code
+  extracts `ffi` rather than one character.
+- **A single-point CFF contour no longer merges into the next contour**, which had drawn a stray diagonal
+  slash through the glyph (the demo's CID-keyed CFF page). `OutlineBuilder::finish_contour` now clears the
+  current contour unconditionally.
+- **The demo cache-busts the wasm binary**, not just the module import, so a deploy's renderer fix reaches a
+  returning visitor instead of being masked by a cached `pdf2_wasm_bg.wasm`.
+
+### Performance
+
+- **`pdf2-bench` times a 200-page document page by page** (`pages-200.render_pages_s` ≈ 2 400 pages/s),
+  gated in `docs/performance-baseline.json`; function-based shading and rasterisation were corrected and
+  sped up.
 
 Every crate moves with the group ([ADR 0009](docs/adr/0009-one-version-per-group.md)).
 
