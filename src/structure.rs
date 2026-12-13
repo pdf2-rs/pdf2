@@ -22,6 +22,12 @@ use crate::document::Document;
 use crate::error::Result;
 use crate::object::{Dictionary, Object, ObjectId};
 
+/// How deep the `/K` descent goes before it is refused. A real structure tree
+/// is shallow (a few dozen levels); this only stops a crafted `/K` cycle from
+/// overflowing the stack, so it is kept low enough that 512 nested frames —
+/// each holding a `StructNode` and a `Vec<StructChild>` — fit a default stack.
+const MAX_STRUCT_DEPTH: usize = 128;
+
 /// One structure element of the document's `/StructTreeRoot` (14.7.3).
 ///
 /// A node is either an *element* — it has an `/S` type and a `/K` of children —
@@ -121,7 +127,7 @@ impl Document {
                 ));
             }
         };
-        Ok(Some(self.read_struct_node(None, &dict)?))
+        Ok(Some(self.read_struct_node(None, &dict, 0)?))
     }
 
     /// Whether `/MarkInfo` declares the document tagged.
@@ -144,7 +150,22 @@ impl Document {
     }
 
     /// Read one structure element from its dictionary.
-    fn read_struct_node(&self, id: Option<ObjectId>, dict: &Dictionary) -> Result<StructNode> {
+    ///
+    /// `depth` bounds the `/K` descent: a crafted tree can point a `/K` entry
+    /// back at one of its own ancestors, and the object cache only stops a
+    /// re-*parse*, not this recursion, so an unbounded `/K` cycle would
+    /// overflow the stack. The real tree is shallow; this is far above it.
+    fn read_struct_node(
+        &self,
+        id: Option<ObjectId>,
+        dict: &Dictionary,
+        depth: usize,
+    ) -> Result<StructNode> {
+        if depth > MAX_STRUCT_DEPTH {
+            return Err(crate::Error::malformed(
+                "structure tree /K nested too deeply",
+            ));
+        }
         let kind = match dict.get(b"S") {
             Some(Object::Name(name)) => Some(String::from_utf8_lossy(name).into_owned()),
             _ => None,
@@ -153,7 +174,7 @@ impl Document {
         let alt_text = string_property(self, dict, b"Alt")?;
         let language = string_property(self, dict, b"Lang")?;
         let children = match dict.get(b"K") {
-            Some(k) => self.read_struct_children(k)?,
+            Some(k) => self.read_struct_children(k, depth + 1)?,
             None => Vec::new(),
         };
         Ok(StructNode {
@@ -171,7 +192,7 @@ impl Document {
     /// `/K` may be a single object or an array; each entry is a structure
     /// element (reference or inline dictionary), a content integer, or an `MCR`
     /// name.
-    fn read_struct_children(&self, k: &Object) -> Result<Vec<StructChild>> {
+    fn read_struct_children(&self, k: &Object, depth: usize) -> Result<Vec<StructChild>> {
         let items = match k {
             Object::Array(items) => items.clone(),
             other => vec![other.clone()],
@@ -189,9 +210,11 @@ impl Document {
                 }
                 Object::Reference(id) => match self.get_object(id)? {
                     Object::Dictionary(dict) => {
-                        children.push(StructChild::Element(
-                            self.read_struct_node(Some(id), &dict)?,
-                        ));
+                        children.push(StructChild::Element(self.read_struct_node(
+                            Some(id),
+                            &dict,
+                            depth,
+                        )?));
                     }
                     _ => {
                         return Err(crate::Error::malformed(
@@ -200,7 +223,9 @@ impl Document {
                     }
                 },
                 Object::Dictionary(dict) => {
-                    children.push(StructChild::Element(self.read_struct_node(None, &dict)?));
+                    children.push(StructChild::Element(
+                        self.read_struct_node(None, &dict, depth)?,
+                    ));
                 }
                 _ => {
                     return Err(crate::Error::malformed(

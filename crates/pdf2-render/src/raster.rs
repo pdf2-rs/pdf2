@@ -227,6 +227,14 @@ pub fn fill_polygons(
                 high_x = high_x.max(past);
             }
         }
+        // A path coordinate can be enormous (`0 0 1e18 10 re f`), and the span
+        // endpoints follow it. Nothing outside the canvas is ever painted, so
+        // clamp to it before sizing `coverage`: an unclamped `high_x - low_x`
+        // would otherwise ask `resize` for exabytes from a few operands. The
+        // clamp is what `clip_mask` already does for clipping.
+        let canvas_width = i64::from(canvas.width());
+        let low_x = low_x.clamp(0, canvas_width);
+        let high_x = high_x.clamp(0, canvas_width);
         if low_x >= high_x {
             continue;
         }
@@ -468,5 +476,35 @@ mod tests {
         }
         assert_eq!(canvas.pixel(0, 2), Some([255, 255, 255, 255]));
         assert_eq!(canvas.pixel(4, 2), Some([255, 255, 255, 255]));
+    }
+
+    /// A path coordinate can be enormous (`0 0 1e18 10 re f`), and the span
+    /// endpoints follow it. `fill_polygons` clamps to the canvas before sizing
+    /// its coverage buffer, so a huge coordinate paints the visible part rather
+    /// than asking `resize` for exabytes (or hanging).
+    #[test]
+    fn a_huge_path_coordinate_is_clamped_not_allocated() {
+        // A rectangle whose right edge is at 1e18: the visible columns (0..10)
+        // still paint, and the buffer is sized to the canvas, not the coordinate.
+        let huge = vec![
+            Point::new(0.0, 2.0),
+            Point::new(1e18, 2.0),
+            Point::new(1e18, 4.0),
+            Point::new(0.0, 4.0),
+        ];
+        let mut canvas = Canvas::new(10, 10, Color::WHITE);
+        fill_polygons(
+            &mut canvas,
+            &ClipMask::all(10, 10),
+            &[huge],
+            Color::BLACK,
+            false,
+            1.0,
+            BlendMode::Normal,
+        );
+        // The visible columns inside the rectangle are painted.
+        for x in 0..10 {
+            assert_eq!(canvas.pixel(x, 3), Some([0, 0, 0, 255]), "pixel {x}");
+        }
     }
 }

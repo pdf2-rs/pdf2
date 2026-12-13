@@ -317,3 +317,26 @@ fn embedded_files_read_the_name_tree() {
     assert_eq!(file.filename.as_deref(), Some("attachment.pdf"));
     assert_eq!(file.id, pdf2::ObjectId::new(9, 0), "the /Filespec object");
 }
+
+/// A structure tree whose `/K` points back at itself recurses through the
+/// object cache forever (the cache stops a re-*parse*, not the descent); the
+/// depth bound refuses it instead of overflowing the stack.
+#[test]
+fn a_cyclic_structure_tree_is_refused_not_overflowed() {
+    // Object 1 is the catalog; object 2 is the `/StructTreeRoot` whose `/K`
+    // names object 2 again. Before the fix `read_struct_node` descended
+    // 2 -> 2 -> 2 … until the stack overflowed.
+    let bytes = pdf_with_trailer(
+        &[
+            "<< /Type /Catalog /Pages 3 0 R /StructTreeRoot 2 0 R >>",
+            "<< /S /Document /K [2 0 R] >>",
+            "<< /Type /Pages /Kids [] /Count 0 >>",
+        ],
+        "/Root 1 0 R",
+    );
+    let document = Document::open(bytes).expect("opens");
+    let error = document
+        .structure_tree()
+        .expect_err("a cyclic tree is refused");
+    assert!(error.to_string().contains("nested too deeply"), "{error}");
+}

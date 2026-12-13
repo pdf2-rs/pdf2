@@ -37,6 +37,25 @@ const MAX_FORM_DEPTH: usize = 8;
 /// [`MAX_FORM_DEPTH`]'s shape: a named constant, a reported operator, a test.
 const MAX_TILE_CELLS: usize = 4096;
 
+/// The largest each canvas dimension may be, in device pixels.
+///
+/// A `/MediaBox` or `/UserUnit` can name a page far larger than any real
+/// document, and `Canvas::new` allocates the whole raster up front. This cap
+/// keeps a crafted page from asking for gigabytes — or, past `u32`, wrapping
+/// the `width * height * 4` product. 16384² is ~1 GiB at 4 bytes a pixel, far
+/// above any real page at any sane zoom.
+const MAX_CANVAS_DIM: u32 = 16384;
+
+/// Clamp a page dimension computed from `/MediaBox` × scale into
+/// `1..=MAX_CANVAS_DIM`, saturating a non-finite or overflowing value rather
+/// than casting it to `u32` (which wraps) or allocating it (which would not).
+fn clamp_canvas_dim(points: f64) -> u32 {
+    if !points.is_finite() || points <= 1.0 {
+        return 1;
+    }
+    (points.round() as u32).clamp(1, MAX_CANVAS_DIM)
+}
+
 /// What a page render should look like.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderOptions {
@@ -356,8 +375,13 @@ fn paint_page(
     } else {
         (media.width(), media.height())
     };
-    let width = ((width_points * scale).round().max(1.0)) as u32;
-    let height = ((height_points * scale).round().max(1.0)) as u32;
+    // A `/MediaBox` or `/UserUnit` can name a page far larger than any real
+    // document, and `Canvas::new` allocates `width * height * 4` bytes up
+    // front. Cap each dimension so a crafted page cannot ask for gigabytes
+    // (or, past `u32`, overflow the product) from a handful of operands. The
+    // cap is far above any real page at any sane zoom.
+    let width = clamp_canvas_dim(width_points * scale);
+    let height = clamp_canvas_dim(height_points * scale);
     let mut canvas = Canvas::new(width, height, options.background);
     let mut report = Report::default();
 
@@ -947,18 +971,34 @@ impl Walker<'_> {
                     // The scan left the parser just past the EMC; borrow the
                     // bytes before rendering so the borrow ends.
                     if visible {
-                        // Only a `/Group` is a transparency group (11.6.6): its
-                        // body is drawn into an offscreen buffer that keeps its
-                        // own alpha and is composited, isolating it from the
-                        // page. Plain marked content — a `/P`, `/Span`, `/H1`
-                        // tag, the common case — carries no `/Group` and is
-                        // drawn in place with the graphics state in effect, so
-                        // a `/ca 0` opened before it hides its shapes too.
-                        // Routing it through the group buffer reset the state
-                        // and painted shapes the page had made transparent.
-                        match attrs.as_ref() {
-                            Some(group) => self.render_transparency_group(content, Some(group))?,
-                            None => self.run(content)?,
+                        // A `/Group` body is drawn into an offscreen buffer and
+                        // composited, and a plain tag runs in place; either way
+                        // a nested `BDC`/`BMC` inside the body re-enters this
+                        // arm. Bound the nesting so a crafted stream of nested
+                        // marked content cannot overflow the stack — the same
+                        // reasoning as `MAX_FORM_DEPTH` for Form XObjects. Past
+                        // the limit the body is still scanned (above), so the
+                        // stream stays aligned; only the draw is skipped.
+                        if self.form_depth < MAX_FORM_DEPTH {
+                            self.form_depth += 1;
+                            // Only a `/Group` is a transparency group (11.6.6):
+                            // its body is drawn into an offscreen buffer that
+                            // keeps its own alpha and is composited, isolating
+                            // it from the page. Plain marked content — a `/P`,
+                            // `/Span`, `/H1` tag, the common case — carries no
+                            // `/Group` and is drawn in place with the graphics
+                            // state in effect, so a `/ca 0` opened before it
+                            // hides its shapes too. Routing it through the group
+                            // buffer reset the state and painted shapes the page
+                            // had made transparent.
+                            let rendered = match attrs.as_ref() {
+                                Some(group) => self.render_transparency_group(content, Some(group)),
+                                None => self.run(content),
+                            };
+                            self.form_depth -= 1;
+                            rendered?;
+                        } else {
+                            self.report.note(operator);
                         }
                     }
                 } else {
@@ -2510,7 +2550,12 @@ impl Walker<'_> {
                         let Some(width) = number(items.get(index + 2)) else {
                             break;
                         };
-                        let count = (last - first).max(0.0) as usize + 1;
+                        // `/W`'s `first`/`last` are attacker floats; a huge
+                        // `last` would make `count` astronomically large and
+                        // `vec![width; count]` ask for exabytes. A CID is a
+                        // `u32`, so a range can never hold more than that, and
+                        // real fonts use far less; clamp to the CID space.
+                        let count = (last - first).max(0.0).min(f64::from(u32::MAX)) as usize + 1;
                         ranges.push((first as u32, vec![width; count]));
                         index += 3;
                     }
@@ -2955,8 +3000,23 @@ fn scan_marked_content_body(parser: &mut Parser<'_>, start: usize) -> Option<usi
 
 #[cfg(test)]
 mod tests {
-    use super::{Report, dash_operand};
+    use super::{MAX_CANVAS_DIM, Report, clamp_canvas_dim, dash_operand};
     use pdf2::Object;
+
+    #[test]
+    fn a_huge_page_dimension_is_clamped_not_allocated() {
+        // A `/MediaBox` or `/UserUnit` can name a page far larger than any real
+        // document; the clamp keeps the canvas allocation bounded instead of
+        // asking for gigabytes (or wrapping past `u32`). A non-finite or
+        // non-positive dimension is malformed and collapses to the minimum,
+        // never to the cap (which would allocate ~1 GiB).
+        assert_eq!(clamp_canvas_dim(1e18), MAX_CANVAS_DIM);
+        assert_eq!(clamp_canvas_dim(f64::INFINITY), 1);
+        assert_eq!(clamp_canvas_dim(f64::NAN), 1);
+        assert_eq!(clamp_canvas_dim(612.0), 612);
+        assert_eq!(clamp_canvas_dim(0.4), 1);
+        assert_eq!(clamp_canvas_dim(-5.0), 1);
+    }
 
     #[test]
     fn reports_collect_operator_counts_in_order() {

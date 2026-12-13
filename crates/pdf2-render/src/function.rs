@@ -160,10 +160,28 @@ impl Op {
 const MAX_STEPS: usize = 4096;
 /// The most values the calculator stack may hold.
 const MAX_STACK: usize = 128;
+/// The most the calculator *parser* may nest `{`. Evaluation is bounded by
+/// [`MAX_STEPS`]/[`MAX_STACK`], but the parser recurses on every brace, so a
+/// stream of nested braces would overflow the stack before evaluation runs.
+const MAX_CALC_DEPTH: usize = 64;
+/// The most a `/FunctionType 3` stitching descent may nest, so a function
+/// naming its own object in `/Functions` cannot recurse forever.
+const MAX_FUNCTION_DEPTH: usize = 32;
 
 impl Function {
     /// Read a `/Function` (a dictionary or a stream) and its `/FunctionType`.
     pub(crate) fn parse(document: &Document, object: &Object) -> Result<Self> {
+        Self::parse_at_depth(document, object, 0)
+    }
+
+    /// `depth` bounds the stitching descent: a `/FunctionType 3` whose
+    /// `/Functions` names its own object recurses through the object cache
+    /// forever, since the cache stops a re-*parse*, not this descent. The real
+    /// language nests stitching only a couple of levels.
+    fn parse_at_depth(document: &Document, object: &Object, depth: usize) -> Result<Self> {
+        if depth > MAX_FUNCTION_DEPTH {
+            return Err(Error::malformed("a stitching function nested too deeply"));
+        }
         let object = match object {
             Object::Reference(id) => document.get_object(*id)?,
             other => other.clone(),
@@ -220,7 +238,7 @@ impl Function {
                 }) {
                     Some(Ok(Object::Array(items))) => items
                         .iter()
-                        .map(|item| Self::parse(document, item))
+                        .map(|item| Self::parse_at_depth(document, item, depth + 1))
                         .collect::<Result<Vec<_>>>()?,
                     _ => return Err(Error::malformed("a stitching function without /Functions")),
                 };
@@ -464,7 +482,7 @@ fn unpack_samples(document: &Document, stream: &Stream, bits: u8) -> Result<Vec<
 /// Parse a calculator program into a flat token list with nested procs.
 fn parse_program(data: &[u8]) -> Result<Vec<Token>> {
     let mut position = 0;
-    let (program, _) = parse_block(data, &mut position, false)?;
+    let (program, _) = parse_block(data, &mut position, false, 0)?;
     // A stream whose whole content is one braced block — `{ pop }` — is that
     // block's body: the braces are the writer's habit, not nesting.
     match program.as_slice() {
@@ -473,7 +491,19 @@ fn parse_program(data: &[u8]) -> Result<Vec<Token>> {
     }
 }
 
-fn parse_block(data: &[u8], position: &mut usize, nested: bool) -> Result<(Vec<Token>, bool)> {
+fn parse_block(
+    data: &[u8],
+    position: &mut usize,
+    nested: bool,
+    depth: usize,
+) -> Result<(Vec<Token>, bool)> {
+    // Evaluation is bounded (`MAX_STEPS`/`MAX_STACK`), but the *parser*
+    // recurses on every `{`, so a stream of nested braces overflows the stack
+    // before any step limit applies. Bound the brace nesting; the real
+    // calculator language nests only a couple of levels.
+    if depth > MAX_CALC_DEPTH {
+        return Err(Error::malformed("calculator program nested too deeply"));
+    }
     let mut tokens = Vec::new();
     loop {
         while data
@@ -497,7 +527,7 @@ fn parse_block(data: &[u8], position: &mut usize, nested: bool) -> Result<(Vec<T
             }
             b'{' => {
                 *position += 1;
-                let (inner, _) = parse_block(data, position, true)?;
+                let (inner, _) = parse_block(data, position, true, depth + 1)?;
                 tokens.push(Token::Proc(inner));
             }
             b'%' => {
@@ -1146,5 +1176,43 @@ mod tests {
         let error = Function::parse(&document, &Object::Reference(pdf2::ObjectId::new(7, 0)))
             .expect_err("type 1");
         assert!(error.to_string().contains("type 1"), "{error}");
+    }
+
+    /// A calculator program of nested `{` overflows the parser's stack before
+    /// any step limit applies; the brace-nesting bound refuses it instead.
+    #[test]
+    fn deeply_nested_braces_are_refused_not_overflowed() {
+        // Far past `MAX_CALC_DEPTH`; a few megabytes of `{`, well under the
+        // decode limit. Before the fix the parser recursed until the stack
+        // overflowed.
+        let depth = 100_000;
+        let mut body = Vec::with_capacity(depth + 1);
+        body.extend(core::iter::repeat_n(b'{', depth));
+        body.push(b'}');
+        let (number, stream) = stream(7, "/FunctionType 4 /Domain [0 1] /Range [0 1]", &body);
+        let document = document(&[(number, stream)]);
+        let error = Function::parse(
+            &document,
+            &Object::Reference(pdf2::ObjectId::new(number, 0)),
+        )
+        .expect_err("too deeply nested");
+        assert!(error.to_string().contains("nested too deeply"), "{error}");
+    }
+
+    /// A `/FunctionType 3` whose `/Functions` names its own object recurses
+    /// through the object cache forever; the stitching-depth bound refuses it.
+    #[test]
+    fn a_self_referencing_stitching_function_is_refused() {
+        // Object 7 is a Type 3 function whose `/Functions` is an array holding
+        // a reference back to itself. The object cache stops a re-*parse*, not
+        // the descent, so without the bound this recurses until the stack
+        // overflowed.
+        let document = document(&[object(
+            7,
+            "<< /FunctionType 3 /Functions [7 0 R 7 0 R] /Bounds [0.5] /Encode [0 1 0 1] >>",
+        )]);
+        let error = Function::parse(&document, &Object::Reference(pdf2::ObjectId::new(7, 0)))
+            .expect_err("self-referencing stitching");
+        assert!(error.to_string().contains("nested too deeply"), "{error}");
     }
 }
