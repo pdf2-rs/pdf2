@@ -247,3 +247,20 @@ fn a_ksc_euc_h_font_extracts() {
         "KSC-EUC-H punctuation through KSC-EUC-H"
     );
 }
+
+#[test]
+fn a_78_euc_h_font_extracts_japanese() {
+    // EUC-JP "日本語テスト" through the Japan1 78-EUC-H table (default build).
+    let bytes = type0_with("78-EUC-H", "Japan1", "C6 FC CB DC B8 EC A5 C6 A5 B9 A5 C8");
+    let text = extract(&bytes);
+    assert_eq!(text, "日本語テスト", "EUC-JP bytes through 78-EUC-H");
+}
+
+#[cfg(feature = "cns")]
+#[test]
+fn a_eten_b5_h_font_extracts_traditional_chinese() {
+    // "繁體中文" in Big5 through the CNS1 ETen-B5-H table.
+    let bytes = type0_with("ETen-B5-H", "CNS1", "C1 63 C5 E9 A4 A4 A4 E5");
+    let text = extract(&bytes);
+    assert_eq!(text, "繁體中文", "Big5 bytes through ETen-B5-H");
+}
