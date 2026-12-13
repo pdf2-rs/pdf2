@@ -1062,8 +1062,16 @@ impl OutlineBuilder {
     }
 
     fn finish_contour(&mut self) {
+        // A contour with fewer than two points encloses no area and draws
+        // nothing, but it must still be dropped: leaving its points in
+        // `current` would splice them onto the front of the next contour, and
+        // the edge from the last orphaned point to the next contour's first
+        // point is a stray diagonal across the glyph. CID-keyed CFF charstrings
+        // emit single-point contours (a degenerate hint stub) between real ones.
         if self.current.len() > 1 {
             self.contours.push(std::mem::take(&mut self.current));
+        } else {
+            self.current.clear();
         }
     }
 }
@@ -1124,8 +1132,34 @@ impl ttf_parser::OutlineBuilder for OutlineBuilder {
 
 #[cfg(test)]
 mod tests {
-    use super::Font;
+    use super::{Font, OutlineBuilder};
     use pdf2::Encoding;
+    use ttf_parser::OutlineBuilder as _;
+
+    /// A CID-keyed CFF charstring can emit a single-point contour (a degenerate
+    /// hint stub) between real ones. `finish_contour` must drop it rather than
+    /// leave its point in `current`, or the next contour's first point is joined
+    /// to it by a stray diagonal across the glyph — the artifact the demo's CFF
+    /// sample showed before this was fixed.
+    #[test]
+    fn a_single_point_contour_does_not_merge_into_the_next() {
+        let mut builder = OutlineBuilder::new(1000.0);
+        // ttf-parser's callback shape for the demo font's `o`: a lone point,
+        // then a real contour that begins with its own move_to.
+        builder.move_to(40.0, 0.0);
+        builder.move_to(485.0, 237.0);
+        builder.line_to(485.0, 162.0);
+        builder.close();
+        assert_eq!(
+            builder.contours.len(),
+            1,
+            "the lone point is dropped, not spliced onto the real contour"
+        );
+        let contour = &builder.contours[0];
+        assert_eq!(contour.len(), 2, "only the real contour's points remain");
+        assert_eq!(contour[0].x, 0.485, "the contour starts at its own point");
+        assert_eq!(contour[0].y, 0.237);
+    }
 
     #[test]
     fn the_builtin_font_draws_letters_as_ink() {
