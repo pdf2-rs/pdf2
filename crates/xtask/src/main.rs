@@ -2349,6 +2349,23 @@ fn cmaps() -> Result<(), String> {
         "src/data/korea1_ksc_euc_h.bin",
     )?;
 
+    // --- Third batch of encoding variants, same pairing rule. ---
+    // Adobe-Japan1 78-EUC-H (older EUC-JP) + UniJIS-UCS2-H.
+    compose_encoding(
+        directory,
+        "78-EUC-H",
+        "UniJIS-UCS2-H",
+        "src/data/japan1_78_euc_h.bin",
+    )?;
+
+    // Adobe-CNS1 ETen-B5-H (ETen Big5) + UniCNS-UCS2-H.
+    compose_encoding(
+        directory,
+        "ETen-B5-H",
+        "UniCNS-UCS2-H",
+        "src/data/cns1_eten_b5_h.bin",
+    )?;
+
     Ok(())
 }
 
