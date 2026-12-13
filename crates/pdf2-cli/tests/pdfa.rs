@@ -322,6 +322,32 @@ fn font_pdf(embedded: bool) -> Vec<u8> {
 }
 
 #[test]
+fn an_encrypted_file_trips_the_encryption_clause() {
+    // §6.1.2: PDF/A forbids an encrypted document. The committed fixture is
+    // encrypted with the user password "user"; the profile still opens it to
+    // read its structure and reports the clause.
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/encrypted-r4-rc4.pdf"
+    ))
+    .expect("read the encrypted fixture");
+    let (path, _guard) = temp_file("pdfa-encrypted.pdf", &bytes);
+    let output = run(&[
+        "check",
+        &case(&path),
+        "--profile",
+        "pdfa-2b",
+        "--password",
+        "user",
+    ]);
+    assert!(
+        stdout(&output).contains("pdfa-encrypted") && stdout(&output).contains("6.1.2"),
+        "an encrypted file trips the encryption clause: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
 fn an_unknown_profile_is_a_usage_error() {
     let pdf = pdfa2b(b"%PDF-1.7", true, true);
     let (path, _guard) = temp_file("pdfa-unknown.pdf", &pdf);
