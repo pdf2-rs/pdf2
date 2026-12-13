@@ -405,3 +405,81 @@ fn isolation_does_not_change_the_result() {
     assert_eq!(pixel(&isolated, 60, 60), [127, 127, 255, 255]);
     assert_eq!(pixel(&isolated, 10, 50), [0, 255, 0, 255]);
 }
+
+/// A one-page PDF: a white page, then a group whose `/Group` carries `/K k`
+/// painting a blue square with a red square overlapping it.
+fn knockout_pdf(k: bool) -> Vec<u8> {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+    let mut object = |number: usize, body: &[u8], out: &mut Vec<u8>| {
+        offsets.insert(number, out.len());
+        out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    };
+    object(1, b"<< /Type /Catalog /Pages 2 0 R >>", &mut out);
+    object(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", &mut out);
+    object(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R >>",
+        &mut out,
+    );
+    let k = if k { "true" } else { "false" };
+    let content = format!(
+        "1 1 1 rg 0 0 100 100 re f\nq\n/P << /Group << /Type /Transparency /K {k} >> >> BDC\n0 0 1 rg 10 10 50 50 re f\n1 0 0 rg 30 30 50 50 re f\nEMC\nQ\n"
+    );
+    object(
+        4,
+        format!(
+            "<< /Length {} >>\nstream\n{}\nendstream",
+            content.len(),
+            content
+        )
+        .as_bytes(),
+        &mut out,
+    );
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n0 5\n0000000000 65535 f \n");
+    for number in 1..5_usize {
+        match offsets.get(&number) {
+            Some(offset) => out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes()),
+            None => out.extend_from_slice(b"0000000000 00000 f \n"),
+        }
+    }
+    out.extend_from_slice(
+        format!("trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn a_knockout_group_is_drawn_not_dropped() {
+    // Poppler renders a `/K true` group source-over, identically to `/K false`:
+    // the shapes paint, the red over the blue where they overlap. A previous
+    // version dropped the whole group, blanking content the oracle paints. The
+    // group must draw and report nothing unsupported.
+    let rendered = render(knockout_pdf(true));
+    assert_eq!(
+        rendered.report.to_string(),
+        "all operators supported",
+        "a knockout group draws, not drops: {}",
+        rendered.report
+    );
+    // PDF y grows upward, the canvas downward. Blue square PDF (10,10)-(60,60)
+    // is canvas (10,40)-(60,90); red PDF (30,30)-(80,80) is canvas (30,20)-(80,70).
+    // Blue only: canvas (15, 80). Red only: canvas (70, 25). Overlap: (45, 50).
+    assert_eq!(pixel(&rendered, 15, 80), [0, 0, 255, 255], "blue shows");
+    assert_eq!(pixel(&rendered, 70, 25), [255, 0, 0, 255], "red shows");
+    assert_eq!(
+        pixel(&rendered, 45, 50),
+        [255, 0, 0, 255],
+        "red is over blue where they overlap"
+    );
+    // And it matches a non-knockout group exactly.
+    let open = render(knockout_pdf(false));
+    assert_eq!(
+        rendered.canvas.pixels(),
+        open.canvas.pixels(),
+        "a knockout group paints as a non-knockout does"
+    );
+}
