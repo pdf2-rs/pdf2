@@ -563,9 +563,16 @@ impl Document {
     /// one row, so the caller is correct either way. Indirect `/Filter` and
     /// `/DecodeParms` are resolved, and decryption happens first, exactly as in
     /// [`Document::decode_stream`].
+    ///
+    /// `plain_row_bytes` is the byte width of one row for a predictor that
+    /// defines no rows of its own (`/Predictor 1`, none): the image's
+    /// width × components × bytes-per-component. A PNG or TIFF predictor
+    /// carries its own `/Columns` and ignores this; pass `0` when the caller
+    /// cannot state a row width, which decodes predictor 1 in full.
     pub fn decode_stream_rows(
         &self,
         stream: &Stream,
+        plain_row_bytes: usize,
         mut visit: impl FnMut(&[u8]) -> Result<()>,
     ) -> Result<()> {
         let dict = stream.dict();
@@ -587,7 +594,13 @@ impl Document {
             return visit(&decoded);
         }
         let chain = FilterSpec::from_dict(&resolved)?;
-        filter::decode_rows_with_limit(&chain, &data, self.decode_limit.get(), &mut visit)
+        filter::decode_rows_with_limit(
+            &chain,
+            &data,
+            self.decode_limit.get(),
+            plain_row_bytes,
+            &mut visit,
+        )
     }
 
     /// Fetch a stream's payload with decryption applied and its filters left alone.

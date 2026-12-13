@@ -759,6 +759,7 @@ pub fn decode_rows_with_limit(
     chain: &[FilterSpec],
     data: &[u8],
     limit: usize,
+    plain_row_bytes: usize,
     mut visit: impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<()> {
     // Only the single-Flate case streams. Anything else (LZW, ASCII filters, a
@@ -770,13 +771,53 @@ pub fn decode_rows_with_limit(
     }
     let spec = &chain[0];
     let predictor = Predictor::from_dict(spec.parms.as_ref())?;
-    // Predictor 1 (none) has no row structure to speak of beyond the raw bytes;
-    // stream it as fixed-size rows too so the caller sees a uniform interface.
+    // Predictor 1 (none) has no row structure of its own: the `/Columns` a PNG
+    // or TIFF predictor carries is absent, so the byte width of a row is the
+    // caller's to state (`plain_row_bytes`, the image's width x components x
+    // bytes-per-component). With it, the raw inflate is streamed in fixed rows
+    // so the caller sees a uniform interface; without it there is nothing to
+    // chunk on and the whole image is visited once.
     let row_bytes = predictor_row_bytes(&predictor)?;
     if row_bytes == 0 {
-        let decoded =
-            decode_filter_with_limit(Filter::FlateDecode, data, spec.parms.as_ref(), limit)?;
-        return visit(&decoded);
+        if plain_row_bytes == 0 {
+            let decoded =
+                decode_filter_with_limit(Filter::FlateDecode, data, spec.parms.as_ref(), limit)?;
+            return visit(&decoded);
+        }
+        // Stream predictor 1 as fixed-size rows of the caller's width. No tag
+        // byte and no reconstruction: the inflated bytes are the rows.
+        let mut state = InflateState::new(DataFormat::Zlib);
+        let mut raw = FlateRowBuffer::new();
+        let mut consumed = 0usize;
+        let mut produced = 0usize;
+        loop {
+            let flush = if consumed >= data.len() {
+                MZFlush::Finish
+            } else {
+                MZFlush::None
+            };
+            let mut chunk = [0u8; 32 * 1024];
+            let result = inflate(&mut state, &data[consumed..], &mut chunk, flush);
+            consumed += result.bytes_consumed;
+            if result.bytes_written > 0 {
+                raw.extend(&chunk[..result.bytes_written], limit, &mut produced)?;
+                while raw.len() >= plain_row_bytes {
+                    let row = raw.as_slice()[..plain_row_bytes].to_vec();
+                    visit(&row)?;
+                    raw.drain(plain_row_bytes);
+                }
+            }
+            match result.status {
+                Ok(MZStatus::StreamEnd) => break,
+                Ok(MZStatus::Ok) => {
+                    if consumed >= data.len() && result.bytes_written == 0 {
+                        return Err(Error::unexpected_eof("FlateDecode payload"));
+                    }
+                }
+                _ => return Err(Error::unexpected_eof("FlateDecode payload")),
+            }
+        }
+        return Ok(());
     }
     let mut state = InflateState::new(DataFormat::Zlib);
     let mut raw = FlateRowBuffer::new();
@@ -1318,7 +1359,7 @@ mod tests {
             ])),
         }];
         let mut streamed = Vec::new();
-        decode_rows_with_limit(&chain, &compressed, 1 << 20, |row| {
+        decode_rows_with_limit(&chain, &compressed, 1 << 20, 0, |row| {
             streamed.extend_from_slice(row);
             Ok(())
         })
@@ -1345,12 +1386,50 @@ mod tests {
             ])),
         }];
         let mut tiff_streamed = Vec::new();
-        decode_rows_with_limit(&tiff_chain, &tiff_compressed, 1 << 20, |row| {
+        decode_rows_with_limit(&tiff_chain, &tiff_compressed, 1 << 20, 0, |row| {
             tiff_streamed.extend_from_slice(row);
             Ok(())
         })
         .expect("tiff stream");
         assert_eq!(tiff_streamed, tiff_expected);
+    }
+
+    /// `/Predictor 1` (none) defines no rows of its own, so the caller states
+    /// the row width and the raw inflate is streamed in fixed rows. The OCP
+    /// cover logo is exactly this: a plain Flate RGB image with an `/SMask`,
+    /// which without row streaming decoded as one whole-image "row" and so
+    /// downsampled to a blank page.
+    #[test]
+    fn a_predictor_none_image_streams_in_the_callers_rows() {
+        use miniz_oxide::deflate::compress_to_vec_zlib;
+        // 4 wide x 3 tall, 1 component: rows are [1,2,3,4] [5,6,7,8] [9,10,11,12].
+        let plain = [1u8, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+        let compressed = compress_to_vec_zlib(&plain, 6);
+        let chain = [FilterSpec {
+            filter: Filter::FlateDecode,
+            parms: None,
+        }];
+        let mut rows: Vec<Vec<u8>> = Vec::new();
+        decode_rows_with_limit(&chain, &compressed, 1 << 20, 4, |row| {
+            rows.push(row.to_vec());
+            Ok(())
+        })
+        .expect("stream");
+        assert_eq!(
+            rows,
+            vec![vec![1u8, 2, 3, 4], vec![5, 6, 7, 8], vec![9, 10, 11, 12],]
+        );
+
+        // Without a stated row width there is nothing to chunk on, so the whole
+        // image is visited once -- the behaviour a caller that decodes in full
+        // relies on.
+        let mut whole: Vec<Vec<u8>> = Vec::new();
+        decode_rows_with_limit(&chain, &compressed, 1 << 20, 0, |row| {
+            whole.push(row.to_vec());
+            Ok(())
+        })
+        .expect("whole");
+        assert_eq!(whole, vec![plain.to_vec()]);
     }
 
     /// A chain that is not a single Flate filter is decoded in full and visited
@@ -1363,7 +1442,7 @@ mod tests {
             parms: None,
         }];
         let mut rows = Vec::new();
-        decode_rows_with_limit(&chain, data, 1 << 20, |row| {
+        decode_rows_with_limit(&chain, data, 1 << 20, 0, |row| {
             rows.push(row.to_vec());
             Ok(())
         })
