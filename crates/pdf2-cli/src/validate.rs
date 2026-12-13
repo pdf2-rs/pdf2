@@ -820,7 +820,40 @@ fn pdfa2b_version(document: &Document) -> Vec<Finding> {
             "the %PDF- header does not begin at byte zero; PDF/A requires it at offset 0",
         )];
     }
+    // Rule 6.1.2-2: the header EOL marker shall be immediately followed by a %
+    // (25h) and at least four bytes each greater than 127 — the binary comment
+    // that marks the file as containing 8-bit data.
+    if !has_binary_comment(document.base_bytes()) {
+        return vec![Finding::new(
+            "pdfa-version",
+            "6.1.2",
+            "the header lacks the binary comment (a % followed by four bytes above 127) PDF/A requires",
+        )];
+    }
     Vec::new()
+}
+
+/// Whether the bytes after the `%PDF-1.n` header line carry the binary comment
+/// rule 6.1.2-2 requires: an EOL marker, then `%`, then four bytes > 127.
+fn has_binary_comment(data: &[u8]) -> bool {
+    // Skip the `%PDF-1.n` line and its EOL marker.
+    let mut i = b"%PDF-".len();
+    // The version digits and dot, up to the EOL.
+    while i < data.len() && !matches!(data[i], b'\r' | b'\n') {
+        i += 1;
+    }
+    // Consume one or two EOL bytes.
+    if data.get(i) == Some(&b'\r') {
+        i += 1;
+    }
+    if data.get(i) == Some(&b'\n') {
+        i += 1;
+    }
+    // Then `%` followed by four bytes above 127.
+    data.get(i) == Some(&b'%')
+        && data
+            .get(i + 1..i + 5)
+            .is_some_and(|bytes| bytes.iter().all(|b| *b > 127))
 }
 
 /// §6.1.3 and §6.2.2: the document catalog shall carry an `/OutputIntents` array
