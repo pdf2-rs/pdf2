@@ -70,6 +70,12 @@ pub struct Canvas {
     pixels: Vec<u8>,
     /// The pixel value a blank canvas holds, as RGBA bytes.
     background: [u8; 4],
+    /// Whether this canvas is a transparency group's buffer (11.6.6). A group
+    /// canvas accumulates each paint's alpha into the pixel instead of forcing
+    /// the pixel opaque, so the group's own transparency survives to be
+    /// composited onto the backdrop by [`Canvas::composite_group`]. A page canvas
+    /// is never a group, so its compositing is unchanged.
+    group: bool,
 }
 
 impl Canvas {
@@ -86,6 +92,59 @@ impl Canvas {
             height,
             pixels,
             background,
+            group: false,
+        }
+    }
+
+    /// A fully transparent canvas: every pixel's alpha is zero, so it is the
+    /// starting buffer of a transparency group, where nothing has been painted
+    /// yet and compositing it onto a backdrop shows nothing (11.6.6).
+    pub fn transparent(width: u32, height: u32) -> Self {
+        let mut pixels = Vec::with_capacity((width as usize) * (height as usize) * 4);
+        for _ in 0..(width as usize) * (height as usize) {
+            pixels.extend_from_slice(&[0, 0, 0, 0]);
+        }
+        Self {
+            width,
+            height,
+            pixels,
+            background: [0, 0, 0, 0],
+            group: true,
+        }
+    }
+
+    /// Pour a finished transparency group onto this backdrop (11.6.6): each pixel
+    /// whose group alpha is non-zero is composited source-over, so the group's
+    /// colour shows where it painted and the backdrop shows through where it did
+    /// not. `group_alpha` scales every pixel's coverage by the group's `/ca`.
+    pub fn composite_group(&mut self, group: &Canvas, group_alpha: f64) {
+        if group.width != self.width || group.height != self.height {
+            return;
+        }
+        let group_alpha = group_alpha.clamp(0.0, 1.0);
+        if group_alpha <= 0.0 {
+            return;
+        }
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let Some([r, g, b, a]) = group.pixel(x, y) else {
+                    continue;
+                };
+                if a == 0 {
+                    continue;
+                }
+                let alpha = f64::from(a) / 255.0 * group_alpha;
+                self.blend(
+                    x,
+                    y,
+                    Color::rgb(
+                        f64::from(r) / 255.0,
+                        f64::from(g) / 255.0,
+                        f64::from(b) / 255.0,
+                    ),
+                    alpha,
+                );
+            }
         }
     }
 
@@ -137,7 +196,10 @@ impl Canvas {
     ///
     /// The destination is opaque — this rasteriser has no alpha channel — so the
     /// compositing formula collapses to `(1-a)·Cb + a·B(Cb, Cs)`, which is what a
-    /// reader sees when painting onto a page.
+    /// reader sees when painting onto a page. On a transparency group's buffer
+    /// (`group`) the pixel's own alpha is accumulated by source-over instead, so
+    /// the group's transparency survives to be composited onto the backdrop
+    /// later (11.6.6).
     pub fn blend_with(&mut self, x: u32, y: u32, color: Color, alpha: f64, mode: BlendMode) {
         if x >= self.width || y >= self.height || alpha <= 0.0 {
             return;
@@ -145,11 +207,10 @@ impl Canvas {
         let alpha = alpha.clamp(0.0, 1.0);
         let [r, g, b] = color.to_bytes();
         let index = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
-        let target = &mut self.pixels[index..index + 4];
         let backdrop = [
-            f64::from(target[0]) / 255.0,
-            f64::from(target[1]) / 255.0,
-            f64::from(target[2]) / 255.0,
+            f64::from(self.pixels[index]) / 255.0,
+            f64::from(self.pixels[index + 1]) / 255.0,
+            f64::from(self.pixels[index + 2]) / 255.0,
         ];
         let source = [
             f64::from(r) / 255.0,
@@ -167,13 +228,26 @@ impl Canvas {
                 separable(mode, backdrop[2], source[2]),
             ]
         };
-        for (slot, (backdrop, blended)) in target.iter_mut().zip(backdrop.iter().zip(blended)) {
+        let backdrop_alpha = f64::from(self.pixels[index + 3]) / 255.0;
+        let mut out = [0_u8; 4];
+        for (slot, (backdrop, blended)) in out.iter_mut().zip(backdrop.iter().zip(blended)) {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let value = ((blended * alpha + backdrop * (1.0 - alpha)).clamp(0.0, 1.0) * 255.0)
                 .round() as u8;
             *slot = value;
         }
-        target[3] = 255;
+        // A page pixel is opaque; a group pixel keeps the coverage the paints have
+        // accumulated, so the group composites onto the backdrop by its alpha.
+        out[3] = if self.group {
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                let out_alpha = alpha + backdrop_alpha * (1.0 - alpha);
+                (out_alpha * 255.0).round() as u8
+            }
+        } else {
+            255
+        };
+        self.pixels[index..index + 4].copy_from_slice(&out);
     }
 }
 
@@ -518,5 +592,36 @@ mod tests {
         assert!(mask.contains(2, 0));
         assert_eq!(mask.count(), 6);
         assert!(!mask.contains(4, 0));
+    }
+
+    #[test]
+    fn a_group_canvas_keeps_its_own_alpha() {
+        use super::BlendMode;
+        // A transparent canvas starts fully empty: compositing it shows nothing.
+        let group = Canvas::transparent(2, 2);
+        assert_eq!(group.pixel(0, 0), Some([0, 0, 0, 0]));
+        // Painting red at full coverage makes that pixel opaque red.
+        let mut group = Canvas::transparent(2, 2);
+        group.blend_with(0, 0, Color::rgb(1.0, 0.0, 0.0), 1.0, BlendMode::Normal);
+        assert_eq!(group.pixel(0, 0), Some([255, 0, 0, 255]));
+        // The unpainted pixel is still transparent.
+        assert_eq!(group.pixel(1, 1), Some([0, 0, 0, 0]));
+        // Pouring the group onto a white page shows red where it painted and
+        // white where it did not.
+        let mut page = Canvas::new(2, 2, Color::WHITE);
+        page.composite_group(&group, 1.0);
+        assert_eq!(page.pixel(0, 0), Some([255, 0, 0, 255]));
+        assert_eq!(page.pixel(1, 1), Some([255, 255, 255, 255]));
+    }
+
+    #[test]
+    fn a_group_ca_fades_the_group_onto_the_backdrop() {
+        use super::BlendMode;
+        // A red group at `/ca 0.5` over white lands halfway: (255, 128, 128).
+        let mut group = Canvas::transparent(1, 1);
+        group.blend_with(0, 0, Color::rgb(1.0, 0.0, 0.0), 1.0, BlendMode::Normal);
+        let mut page = Canvas::new(1, 1, Color::WHITE);
+        page.composite_group(&group, 0.5);
+        assert_eq!(page.pixel(0, 0), Some([255, 128, 128, 255]));
     }
 }

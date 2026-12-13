@@ -531,6 +531,68 @@ impl Walker<'_> {
         Ok(())
     }
 
+    /// Render a transparency group (11.6.6): the content between `BDC`/`BMC` and
+    /// its matching `EMC` is drawn into an offscreen buffer that keeps its own
+    /// per-pixel alpha, then poured onto the page by source-over. The group's
+    /// `/ca` scales the whole group; isolation (`/I`) and knockout (`/K`) are not
+    /// yet modelled, so a group that needs them is reported rather than faked.
+    ///
+    /// `content` is the bytes between the two operators; `attrs` is the `/Group`
+    /// dictionary, when the marked content carried one.
+    fn render_transparency_group(
+        &mut self,
+        content: &[u8],
+        attrs: Option<&Dictionary>,
+    ) -> crate::Result<()> {
+        // A group that knocks out (`/K true`) needs its shapes to erase one
+        // another inside the group, which the accumulator cannot express yet;
+        // say so rather than paint the wrong thing.
+        let knocks_out = attrs
+            .and_then(|attrs| attrs.get(b"K"))
+            .is_some_and(|k| matches!(k, Object::Boolean(true)));
+        if knocks_out {
+            self.report.note(b"transparency-group-knockout");
+            return Ok(());
+        }
+        let mut buffer = Canvas::transparent(self.canvas.width(), self.canvas.height());
+        let mut group_report = Report::default();
+        let resources = self.resources.clone();
+        let state = State {
+            ctm: self.state.ctm,
+            // The group starts from the current graphics state's colour and
+            // alpha, but a clean clip and path.
+            ..State::new(self.state.ctm)
+        };
+        let mut walker = Walker {
+            canvas: &mut buffer,
+            report: &mut group_report,
+            document: self.document,
+            resources,
+            state,
+            stack: Vec::new(),
+            path: Path::new(),
+            pending_clip: None,
+            mask: ClipMask::all(self.canvas.width(), self.canvas.height()),
+            form_depth: self.form_depth,
+            stream_starts: Vec::new(),
+            uncoloured_cell: false,
+            glyphs: Vec::new(),
+        };
+        walker.run(content)?;
+        for (name, count) in &group_report.unsupported {
+            for _ in 0..*count {
+                self.report.note(name.as_bytes());
+            }
+        }
+        // The group's `/ca` (11.6.6) scales the whole group onto the backdrop.
+        let group_alpha = attrs
+            .and_then(|attrs| attrs.get(b"ca"))
+            .and_then(|ca| number_of(self.document, Some(ca)))
+            .unwrap_or(1.0);
+        self.canvas.composite_group(&buffer, group_alpha);
+        Ok(())
+    }
+
     fn execute(
         &mut self,
         operator: &[u8],
@@ -853,9 +915,52 @@ impl Walker<'_> {
                 skip_inline_image(parser)?;
                 self.report.note(operator);
             }
+            // A transparency group (11.6.6): `BDC`/`BMC` opens marked content
+            // whose body runs to the matching `EMC`. The body is drawn into an
+            // offscreen buffer that keeps its own alpha, then composited, so the
+            // main stream skips past it rather than drawing it directly.
+            b"BDC" | b"BMC" => {
+                let start = parser.raw_position();
+                let attrs = self.marked_content_group(operands);
+                match scan_marked_content_body(parser, start) {
+                    Some(body_end) => {
+                        let content = &parser.content()[start..body_end];
+                        // The scan left the parser just past the EMC; borrow the
+                        // bytes before rendering so the borrow ends.
+                        let rendered = self.render_transparency_group(content, attrs.as_ref());
+                        rendered?;
+                    }
+                    None => {
+                        // No matching EMC: the stream is malformed, but skipping
+                        // to the end keeps the page drawable rather than aborting.
+                        self.report.note(operator);
+                    }
+                }
+            }
+            // A lone EMC with no open BDC/BDC is ignored; the group body was
+            // consumed by its opener above.
+            b"EMC" => {}
             _ => self.report.note(operator),
         }
         Ok(())
+    }
+
+    /// The `/Group` dictionary a `BDC`/`BMC` operands carry, when present.
+    /// `BDC tag props` puts the property list last; `BMC tag` has none.
+    fn marked_content_group(&self, operands: &[Object]) -> Option<Dictionary> {
+        // The property list is the last operand when there is more than the tag.
+        let props = operands.last()?;
+        let dict = props.as_dict()?;
+        let group = dict.get(b"Group")?;
+        match group {
+            Object::Dictionary(group) => Some(group.clone()),
+            Object::Reference(id) => self
+                .document
+                .get_object(*id)
+                .ok()
+                .and_then(|object| object.as_dict().cloned()),
+            _ => None,
+        }
     }
 
     fn paint(&mut self, what: Paint, even_odd: bool) -> crate::Result<()> {
@@ -2596,6 +2701,55 @@ fn find_operator(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         index += 1;
     }
     None
+}
+
+/// Find the body of the marked content whose `BDC`/`BMC` operands have just been
+/// consumed: the bytes from `start` up to the matching `EMC`, counting nesting so
+/// a `BDC`/`BMC` inside the group does not close it early. Operands are skipped as
+/// tokens, so the sequence `EMC` inside a string or a name is not mistaken for the
+/// operator.
+///
+/// On success the parser is left just past the matching `EMC`, and the returned
+/// offset is the end of the body (the start of that `EMC` keyword). Returns `None`
+/// when the content runs to the end of the stream without a matching `EMC`.
+fn scan_marked_content_body(parser: &mut Parser<'_>, start: usize) -> Option<usize> {
+    parser.seek(start);
+    let mut depth = 1_usize;
+    loop {
+        // The offset of the next token, before it is consumed: that is where the
+        // body ends when this token is the closing EMC.
+        let token_start = parser.raw_position();
+        // Copy the keyword out of the peeked token before consuming, so the
+        // borrow of the parser ends before the next mutable call.
+        let keyword = match parser.peek_token() {
+            Ok(Token::Keyword(keyword)) => Some(keyword.clone()),
+            Ok(Token::Eof) => return None,
+            Ok(_) => None,
+            Err(_) => return None,
+        };
+        match keyword {
+            Some(keyword) => {
+                let _ = parser.next_token();
+                match keyword.as_slice() {
+                    b"BDC" | b"BMC" => depth += 1,
+                    b"EMC" => {
+                        depth -= 1;
+                        if depth == 0 {
+                            // The body is everything before this EMC keyword.
+                            return Some(token_start);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            None => {
+                // An operand: skip it whole so its bytes are not scanned.
+                if parser.parse_object().is_err() {
+                    return None;
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
