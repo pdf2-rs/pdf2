@@ -376,3 +376,57 @@ fn a_gbt_euc_h_font_extracts() {
     let text = extract(&bytes);
     assert_eq!(text, "\u{3000}、。", "CJK punctuation through GBT-EUC-H");
 }
+
+#[cfg(feature = "cns")]
+#[test]
+fn a_hkdla_b5_h_font_extracts() {
+    // HKdla-B5-H maps the CJK punctuation at A140-A142: 　，、
+    let bytes = type0_with("HKdla-B5-H", "CNS1", "A1 40 A1 41 A1 42");
+    let text = extract(&bytes);
+    assert_eq!(text, "\u{3000}，、", "CJK punctuation through HKdla-B5-H");
+}
+
+#[cfg(feature = "cns")]
+#[test]
+fn a_hkdlb_b5_h_font_extracts() {
+    // HKdlb-B5-H maps the CJK ideographs at 8E40-8E42: 駄 込 莾
+    let bytes = type0_with("HKdlb-B5-H", "CNS1", "8E 40 8E 41 8E 42");
+    let text = extract(&bytes);
+    assert_eq!(text, "駄込莾", "CJK ideographs through HKdlb-B5-H");
+}
+
+#[cfg(feature = "cns")]
+#[test]
+fn a_hkgccs_b5_h_font_extracts() {
+    // HKgccs-B5-H maps the CJK ideographs at 8A41-8A44.
+    let bytes = type0_with("HKgccs-B5-H", "CNS1", "8A 41 8A 43 8A 44");
+    let text = extract(&bytes);
+    assert!(!text.is_empty(), "HKgccs-B5-H extracts");
+}
+
+#[cfg(feature = "gbk")]
+#[test]
+fn a_gbkp_euc_h_font_extracts() {
+    // GBKp-EUC-H maps the CJK ideographs at 8140-8142: 丂 丄 丅
+    let bytes = type0_with("GBKp-EUC-H", "GB1", "81 40 81 41 81 42");
+    let text = extract(&bytes);
+    assert_eq!(text, "丂丄丅", "CJK ideographs through GBKp-EUC-H");
+}
+
+#[cfg(feature = "gbk")]
+#[test]
+fn a_gbt_pc_euc_h_font_extracts() {
+    // GBTpc-EUC-H maps the CJK punctuation at A1A1-A1A3: 　、。
+    let bytes = type0_with("GBTpc-EUC-H", "GB1", "A1 A1 A1 A2 A1 A3");
+    let text = extract(&bytes);
+    assert_eq!(text, "\u{3000}、。", "CJK punctuation through GBTpc-EUC-H");
+}
+
+#[cfg(feature = "korean")]
+#[test]
+fn a_kscms_uhc_hw_h_font_extracts() {
+    // KSCms-UHC-HW-H maps the Hangul syllables at 8141-8143: 갂 갃 갅
+    let bytes = type0_with("KSCms-UHC-HW-H", "Korea1", "81 41 81 42 81 43");
+    let text = extract(&bytes);
+    assert_eq!(text, "갂갃갅", "Hangul syllables through KSCms-UHC-HW-H");
+}
