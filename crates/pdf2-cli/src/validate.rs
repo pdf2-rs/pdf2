@@ -937,7 +937,9 @@ fn pdfa2b_output_intent(document: &Document) -> Vec<Finding> {
 
 /// §6.2: the file shall carry XMP metadata identifying it as PDF/A, with
 /// `pdfaid:part` 2 and `pdfaid:conformance` b. The catalog's `/Metadata` stream
-/// holds the XMP packet; a PDF/A file without it does not identify itself.
+/// holds the XMP packet; a PDF/A file without it does not identify itself, and
+/// one whose packet does not declare part 2 / conformance b does not identify
+/// itself as PDF/A-2b either.
 fn pdfa2b_identification(document: &Document) -> Vec<Finding> {
     let Ok(catalog) = document.catalog() else {
         return Vec::new();
@@ -952,9 +954,65 @@ fn pdfa2b_identification(document: &Document) -> Vec<Finding> {
             "the catalog has no /Metadata stream carrying the XMP identification packet",
         )];
     };
-    // The packet is present; checking its `pdfaid:part`/`conformance` values
-    // needs the XMP model the validation plan scopes as a later round, so the
-    // presence of the stream is what this clause verifies today.
-    let _ = id;
-    Vec::new()
+    // The packet must declare `pdfaid:part` 2 and `pdfaid:conformance` b. The
+    // full XMP schema is a later round; this reads the packet's bytes and checks
+    // the two identification markers, which is what tells a PDF/A-2b file from
+    // one that merely carries metadata.
+    let packet = match document.stream_bytes(*id) {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            return vec![Finding::new(
+                "pdfa-metadata",
+                "6.2",
+                "the catalog's /Metadata stream cannot be read",
+            )];
+        }
+    };
+    let mut findings = Vec::new();
+    if !xmp_marker(&packet, b"pdfaid:part", b"2") {
+        findings.push(Finding::new(
+            "pdfa-metadata",
+            "6.2",
+            "the XMP packet does not declare `pdfaid:part` 2",
+        ));
+    }
+    if !xmp_marker(&packet, b"pdfaid:conformance", b"b")
+        && !xmp_marker(&packet, b"pdfaid:conformance", b"B")
+    {
+        findings.push(Finding::new(
+            "pdfa-metadata",
+            "6.2",
+            "the XMP packet does not declare `pdfaid:conformance` b",
+        ));
+    }
+    findings
+}
+
+/// Whether the XMP packet carries `<name>value</name>` (the value compared
+/// case-insensitively, so a conformance letter may be `b` or `B`).
+fn xmp_marker(packet: &[u8], name: &[u8], value: &[u8]) -> bool {
+    // The open tag is `<name>`; the body runs to the matching `</name>`.
+    let mut open: Vec<u8> = Vec::with_capacity(name.len() + 2);
+    open.push(b'<');
+    open.extend_from_slice(name);
+    open.push(b'>');
+    let close: Vec<u8> = [b"</", name, b">"].concat();
+    let Some(start) = find_subsequence(packet, &open) else {
+        return false;
+    };
+    let body = &packet[start + open.len()..];
+    let Some(end) = find_subsequence(body, &close) else {
+        return false;
+    };
+    body[..end].eq_ignore_ascii_case(value)
+}
+
+/// The first occurrence of `needle` in `haystack`, as a byte offset.
+fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return None;
+    }
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
 }

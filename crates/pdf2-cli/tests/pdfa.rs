@@ -381,6 +381,43 @@ fn a_missing_metadata_trips_its_clause() {
 }
 
 #[test]
+fn a_packet_without_pdfaid_part_trips_the_clause() {
+    // §6.2: the XMP packet shall declare `pdfaid:part` 2. A packet that carries
+    // metadata but not the identification does not identify the file as PDF/A.
+    let pdf = pdfa2b(b"%PDF-1.7", true, true);
+    let weakened = replace_once(
+        &pdf,
+        b"<pdfaid:part>2</pdfaid:part>",
+        b"<pdfaid:part>1</pdfaid:part>",
+    );
+    let (path, _guard) = temp_file("pdfa-wrong-part.pdf", &weakened);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    assert!(
+        stdout(&output).contains("pdfa-metadata") && stdout(&output).contains("6.2"),
+        "a packet without `pdfaid:part` 2 trips the clause: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn a_packet_without_conformance_trips_the_clause() {
+    // §6.2: the XMP packet shall declare `pdfaid:conformance` b.
+    let pdf = pdfa2b(b"%PDF-1.7", true, true);
+    let weakened = replace_once(
+        &pdf,
+        b"<pdfaid:conformance>b</pdfaid:conformance>",
+        b"<pdfaid:conformance>a</pdfaid:conformance>",
+    );
+    let (path, _guard) = temp_file("pdfa-wrong-conf.pdf", &weakened);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    assert!(
+        stdout(&output).contains("pdfa-metadata") && stdout(&output).contains("6.2"),
+        "a packet without `pdfaid:conformance` b trips the clause: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
 fn an_unembedded_font_trips_the_font_clause() {
     // §6.2.2: a font whose descriptor carries no `/FontFile*` is not embedded, so
     // it is drawn from a substitute and the appearance is not preserved.
