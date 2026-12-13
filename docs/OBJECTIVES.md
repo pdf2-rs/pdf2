@@ -32,23 +32,23 @@ disagree — `cargo run -q -p xtask -- objective` prints exactly this:
 
 ```text
 status rows: 117
-  shipped              65
+  shipped              66
   shipped (partial)    18
   partial              1
   not applicable       5
   deferred             1
   refused              8
   scheduled            1
-  unplanned            18
-open rows: 19 (1 scheduled, 18 unplanned)
+  unplanned            17
+open rows: 18 (1 scheduled, 17 unplanned)
 roadmap ranks: 21, open: 3
 deferred open: 2, refusals: 5
 plans: 10
 ```
 
-Read it as: **117 status rows** in `docs/FEATURES.md` (65 `shipped`, 18 `shipped (partial)`, 1 bare
-`partial`, 5 `not applicable`, 1 `deferred`, 8 `refused`, 1 `scheduled`, 18 `unplanned`), of which the
-**19 open** ones are listed below; **21 roadmap ranks, 3 open** (`5, 10b, 13` — image decoders (9),
+Read it as: **117 status rows** in `docs/FEATURES.md` (66 `shipped`, 18 `shipped (partial)`, 1 bare
+`partial`, 5 `not applicable`, 1 `deferred`, 8 `refused`, 1 `scheduled`, 17 `unplanned`), of which the
+**18 open** ones are listed below; **21 roadmap ranks, 3 open** (`5, 10b, 13` — image decoders (9),
 painting (10) and annotations/forms (12) shipped); **2 deferred rows still open** in
 `docs/DEFERRED.md` (ICC colour management, conformance validation) beside **5 refusals** with an ADR
 line; and **10 plans** in `docs/plans/`.
@@ -63,7 +63,7 @@ The three rows that used to read as deferred although the code shipped them (til
 `/Mask`, the `Tr` 4-7 clipping half) are struck through with their tests named, as the JPX and JBIG2 row
 already was. The ten contradictions this inventory started with were corrected in PR #160 (`bc9b72e`).
 
-## Open rows in `docs/FEATURES.md` (23)
+## Open rows in `docs/FEATURES.md` (22)
 
 | line | item | status | owner |
 | --- | --- | --- | --- |
@@ -88,7 +88,6 @@ already was. The ten contradictions this inventory started with were corrected i
 | 217 | 14.13 Associated files | scheduled 12 | 12 |
 | 231 | O Fragment identifiers | unplanned | — |
 | 232 | Q Method for determining transparency on a page | unplanned | — |
-| 254 | CLI render subcommand | unplanned | — |
 | 262 | Validation (PDF/A, PDF 2.0 conformance) | scheduled 13 | 13 |
 
 ## Open ranks in `docs/ROADMAP-NEXT.md` (4)

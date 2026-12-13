@@ -23,6 +23,7 @@ Usage:
   pdf2 pages <file> [--password <pw>] [--json]
   pdf2 text <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 check <file> [--strict] [--profile pdfa-2b|pdfa-4] [--password <pw>] [--json]
+  pdf2 render <file> [--page <n>] [--scale <f>] --out <path> [--password <pw>]
   pdf2 --help
   pdf2 --version
 
@@ -32,15 +33,19 @@ Commands:
   text    extracted text; page 1 unless --page or --all is given
   check   open, decode and extract every page, and report what fails
           (--strict adds the structural checks of docs/plans/validation.md)
+  render  rasterise one page to a PNG (--page, default 1; --scale device
+          pixels per point, default 1.0; --out the PNG path, required)
 
 Options:
   --password <pw>, -p <pw>   password for an encrypted document
-  --page <n>, -n <n>         page for `text`, counting from 1
+  --page <n>, -n <n>         page for `text`/`render`, counting from 1
   --all, -a                  every page for `text`
   --json                     machine-readable output
   --strict                   `check` only: add the structural checks
   --profile <name>           `check` only: validate a conformance profile
                              (`pdfa-2b` or `pdfa-4`); a wrong name is a usage error
+  --scale <f>                `render` only: device pixels per PDF point (default 1.0)
+  --out <path>               `render` only: where to write the PNG (required)
   --help, -h                 this help
   --version, -V              version
 
@@ -78,5 +83,11 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Pages(run) => commands::pages(&run),
         Command::Text { run, selection } => commands::text(&run, selection),
         Command::Check { run, strict } => commands::check(&run, strict),
+        Command::Render {
+            run,
+            page,
+            scale,
+            out,
+        } => commands::render(&run, page, scale, &out),
     }
 }
