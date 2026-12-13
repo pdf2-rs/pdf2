@@ -123,7 +123,7 @@ rank is the key, because the line numbers this table used to carry were already 
 | --- | --- | --- | --- |
 | 37 | ICC colour management (`10b`) | **shipped 2026-12-13** (`/ICCBased` behind the `icc` feature) | [plan](plans/icc.md), `crates/pdf2-render/src/icc.rs`, `crates/pdf2-render/tests/icc.rs`; a default CMYK profile remains a separate decision |
 | 38 | Tiling patterns (`/PatternType 1`) | **shipped 1.4.0**, row struck through in Q2 | `tests/tiling.rs`, `tests/pattern.rs` |
-| 39 | Colour-key `/Mask` | **shipped 1.4.0**, row struck through in Q2 | `tests/colour_key.rs`; a stream `/Mask` stencil is still refused (`crates/pdf2-render/src/image.rs#a /Mask image stencil`) |
+| 39 | Colour-key `/Mask` and `/Mask` stencil | **shipped 1.4.0**, stencil added 2026-12-13 | `tests/colour_key.rs`; the colour-key array and the stream `/Mask` stencil are both drawn (`crates/pdf2-render/src/image.rs`) |
 | 40 | The clipping half of `Tr` modes 4-7 | **shipped 1.5.0**, row struck through in Q2 | `tests/tr_clip.rs`, `tests/tr_clip_type3.rs` |
 | (mesh) | Mesh shadings `/ShadingType` 4-7 | **shipped 2026-12-13** | [plan](plans/mesh-shadings.md), decoded by `crates/pdf2-render/src/mesh.rs`, pinned by `crates/pdf2-render/tests/mesh_shading.rs` |
 | 24 | Editing an opened document | **shipped 1.6.0** | `src/edit.rs`, `tests/edit.rs` |
