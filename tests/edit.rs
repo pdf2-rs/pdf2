@@ -4,7 +4,7 @@
 //! rests on (ADR 0006): a reader that keeps the `Document` sees the file as it
 //! was, and only the overlay knows about the edit.
 
-use pdf2::{Document, Error, MutableDocument, Object, ObjectId};
+use pdf2::{Document, Error, FieldValue, MutableDocument, Object, ObjectId};
 
 const TEXT: &[u8] = include_bytes!("fixtures/text.pdf");
 
@@ -649,4 +649,196 @@ fn the_pnm_reader_finds_ink_and_clears_blank_pages() {
         0x10,
         "a comment line is skipped, and colour is read the same way"
     );
+}
+
+// --- Objective 8: forms filling and annotation authoring (rank 12, ADR 0006) ---
+
+/// The form fixture: a text field at `Name.First` under a `/Kids` node (the
+/// `/FT` and `/DA` live on the parent), a checkbox `Agree` whose `/AP /N`
+/// carries `/Off` (grey) and `/On` (green), and a signature field `Seal`.
+const FORMS_FILL: &[u8] = include_bytes!("fixtures/forms-fill.pdf");
+
+fn forms_opened() -> Document {
+    Document::open(FORMS_FILL).expect("forms-fill.pdf opens")
+}
+
+/// The `/AcroForm` dictionary of an opened document, resolved.
+fn acro_form(document: &Document) -> pdf2::Dictionary {
+    let catalog = document.catalog().expect("catalog");
+    match catalog.as_dict().and_then(|dict| dict.get(b"AcroForm")) {
+        Some(Object::Reference(id)) => match document.get_object(*id).expect("acro") {
+            Object::Dictionary(dict) => dict,
+            other => panic!("/AcroForm is {other:?}"),
+        },
+        other => panic!("/AcroForm is {other:?}"),
+    }
+}
+
+#[test]
+fn a_text_fill_round_trips_through_the_incremental_save() {
+    // Set a value, save incrementally (ADR 0006), reopen the appended bytes:
+    // the field reads back what was written. This is the round trip the forms
+    // plan's acceptance names, asserted at the crate's own exit criterion.
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_text("Name.First", "Ada", None).expect("fill text");
+    let saved = edit.save_incremental().expect("save");
+
+    let document = Document::open(saved).expect("the saved file opens");
+    let field = pdf2::field(&document, "Name.First")
+        .expect("lookup")
+        .expect("Name.First");
+    assert_eq!(
+        field.value,
+        Some(FieldValue::Text("Ada".into())),
+        "/V reads back what was set"
+    );
+}
+
+#[test]
+fn a_button_fill_writes_v_and_as_and_reads_back() {
+    // A button fill chooses a state that already exists in the document's
+    // `/AP /N`, so `/V` is the name and each widget carrying that state gets
+    // `/AS` — no appearance regeneration.
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_button("Agree", "On").expect("fill button");
+    let saved = edit.save_incremental().expect("save");
+
+    let document = Document::open(saved).expect("the saved file opens");
+    let field = pdf2::field(&document, "Agree")
+        .expect("lookup")
+        .expect("Agree");
+    assert_eq!(
+        field.value,
+        Some(FieldValue::Name("On".into())),
+        "the field's /V is the chosen state"
+    );
+    assert_eq!(
+        field.widgets[0].dict.get(b"AS").and_then(Object::as_name),
+        Some(b"On".as_slice()),
+        "the widget's /AS is the chosen state"
+    );
+}
+
+#[test]
+fn a_text_fill_sets_need_appearances_and_a_button_fill_alone_does_not() {
+    // A text write cannot regenerate the appearance (that needs a real
+    // Helvetica — the standard-14 plan), so it sets the standard's own
+    // hand-off, /NeedAppearances. A button fill's appearances are already
+    // correct, so it leaves the flag alone. The caller can decline.
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_text("Name.First", "Ada", None).expect("fill text");
+    let document = Document::open(edit.save_incremental().expect("save")).expect("opens");
+    assert_eq!(
+        acro_form(&document).get(b"NeedAppearances"),
+        Some(&Object::Boolean(true)),
+        "a text write sets /NeedAppearances true"
+    );
+
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_button("Agree", "On").expect("fill button");
+    let document = Document::open(edit.save_incremental().expect("save")).expect("opens");
+    assert_eq!(
+        acro_form(&document).get(b"NeedAppearances"),
+        None,
+        "a button-only fill leaves /NeedAppearances alone"
+    );
+
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_text("Name.First", "Ada", Some(false))
+        .expect("fill text");
+    let document = Document::open(edit.save_incremental().expect("save")).expect("opens");
+    assert_eq!(
+        acro_form(&document).get(b"NeedAppearances"),
+        None,
+        "the caller declined the flag"
+    );
+}
+
+#[test]
+fn a_filled_form_survives_a_second_incremental_save() {
+    // The write side has to compose with the chained-save model the edit
+    // tests already prove for pages: fill, save, reopen, add a page, save
+    // again, and the field is still filled.
+    let first = {
+        let mut edit = MutableDocument::new(forms_opened());
+        edit.set_text("Name.First", "Ada", None).expect("fill text");
+        edit.set_button("Agree", "On").expect("fill button");
+        edit.save_incremental().expect("the first save")
+    };
+
+    let second = {
+        let base = Document::open(&first[..]).expect("the first save opens");
+        let mut edit = MutableDocument::new(base);
+        edit.add_page(b"").expect("a page is added");
+        edit.save_incremental().expect("the second save")
+    };
+
+    assert!(
+        second.starts_with(&first[..]),
+        "each save appends to what it opened"
+    );
+    let reopened = Document::open(&second[..]).expect("the second save opens");
+    let text = pdf2::field(&reopened, "Name.First")
+        .expect("lookup")
+        .expect("Name.First");
+    assert_eq!(
+        text.value,
+        Some(FieldValue::Text("Ada".into())),
+        "the text fill survives the second update"
+    );
+    let button = pdf2::field(&reopened, "Agree")
+        .expect("lookup")
+        .expect("Agree");
+    assert_eq!(
+        button.value,
+        Some(FieldValue::Name("On".into())),
+        "the button fill survives the second update"
+    );
+}
+
+#[test]
+fn the_form_refusals_each_name_the_field() {
+    // Each refusal names the field, so a caller can tell which one failed.
+    let mut edit = MutableDocument::new(forms_opened());
+
+    let unknown = edit
+        .set_text("NoSuchField", "x", None)
+        .expect_err("unknown name");
+    assert!(unknown.to_string().contains("NoSuchField"), "{unknown}");
+
+    let button = edit
+        .set_text("Agree", "x", None)
+        .expect_err("set_text on a button");
+    assert!(button.to_string().contains("Agree"), "{button}");
+
+    let state = edit
+        .set_button("Agree", "Nope")
+        .expect_err("a state the /AP does not carry");
+    assert!(state.to_string().contains("Agree"), "{state}");
+
+    let signature = edit
+        .set_text("Seal", "x", None)
+        .expect_err("a signature field");
+    assert!(signature.to_string().contains("Seal"), "{signature}");
+}
+
+#[test]
+fn a_text_value_outside_pdfdocencoding_is_written_utf16_with_a_bom() {
+    // The encoding rule (7.9.2): PDFDocEncoding when every character has a
+    // byte for it, UTF-16BE behind a FE FF BOM otherwise.
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_text("Name.First", "日本語", None)
+        .expect("fill text");
+    let document = Document::open(edit.save_incremental().expect("save")).expect("opens");
+    let field = pdf2::field(&document, "Name.First")
+        .expect("field")
+        .expect("found");
+    let dict = field.dict(&document).expect("dict");
+    let string = dict.get(b"V").and_then(Object::as_string).expect("/V");
+    assert_eq!(
+        &string.as_bytes()[..2],
+        &[0xFE, 0xFF],
+        "a value with no PDFDocEncoding form is UTF-16BE behind a BOM"
+    );
+    assert_eq!(string.text_value(), "日本語", "and reads back");
 }
