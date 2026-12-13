@@ -2518,6 +2518,38 @@ fn cmaps() -> Result<(), String> {
         "src/data/cns1_hkscs_b5_h.bin",
     )?;
 
+    // --- Ninth batch of encoding variants, same pairing rule. ---
+    // Adobe-Japan1 78ms-RKSJ-H (Shift-JIS '78ms') + UniJIS-UCS2-H.
+    compose_encoding(
+        directory,
+        "78ms-RKSJ-H",
+        "UniJIS-UCS2-H",
+        "src/data/japan1_78ms_rksj_h.bin",
+    )?;
+    // Adobe-Japan1 90msp-RKSJ-H (Shift-JIS '90msp') + UniJIS-UCS2-H.
+    compose_encoding(
+        directory,
+        "90msp-RKSJ-H",
+        "UniJIS-UCS2-H",
+        "src/data/japan1_90msp_rksj_h.bin",
+    )?;
+    // Adobe-Japan1 Add-RKSJ-H (addition) + UniJIS-UCS2-H.
+    compose_encoding(
+        directory,
+        "Add-RKSJ-H",
+        "UniJIS-UCS2-H",
+        "src/data/japan1_add_rksj_h.bin",
+    )?;
+    // Adobe-Japan1 Ext-RKSJ-H (extension) + UniJIS-UCS2-H.
+    compose_encoding(
+        directory,
+        "Ext-RKSJ-H",
+        "UniJIS-UCS2-H",
+        "src/data/japan1_ext_rksj_h.bin",
+    )?;
+    // Adobe-GB1 GBT-H (GB/T) + UniGB-UCS2-H.
+    compose_encoding(directory, "GBT-H", "UniGB-UCS2-H", "src/data/gb1_gbt_h.bin")?;
+
     Ok(())
 }
 

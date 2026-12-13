@@ -457,3 +457,44 @@ fn a_hkscs_b5_h_font_extracts() {
     let text = extract(&bytes);
     assert!(!text.is_empty(), "HKscs-B5-H extracts");
 }
+
+#[test]
+fn a_78ms_rksj_h_font_extracts_japanese() {
+    // 78ms-RKSJ-H maps the halfwidth katakana at single-byte codes A1-A3: ｡｢｣
+    let bytes = type0_with("78ms-RKSJ-H", "Japan1", "A1 A2 A3");
+    let text = extract(&bytes);
+    assert_eq!(text, "｡｢｣", "halfwidth katakana through 78ms-RKSJ-H");
+}
+
+#[test]
+fn a_90msp_rksj_h_font_extracts_japanese() {
+    // 90msp-RKSJ-H maps the halfwidth katakana at single-byte codes A1-A3: ｡｢｣
+    let bytes = type0_with("90msp-RKSJ-H", "Japan1", "A1 A2 A3");
+    let text = extract(&bytes);
+    assert_eq!(text, "｡｢｣", "halfwidth katakana through 90msp-RKSJ-H");
+}
+
+#[test]
+fn a_add_rksj_h_font_extracts_japanese() {
+    // Add-RKSJ-H maps the halfwidth katakana at single-byte codes A1-A2: ｡｢
+    let bytes = type0_with("Add-RKSJ-H", "Japan1", "A1 A2");
+    let text = extract(&bytes);
+    assert_eq!(text, "｡｢", "halfwidth katakana through Add-RKSJ-H");
+}
+
+#[test]
+fn a_ext_rksj_h_font_extracts_japanese() {
+    // Ext-RKSJ-H maps the halfwidth katakana at single-byte codes A1-A2: ｡｢
+    let bytes = type0_with("Ext-RKSJ-H", "Japan1", "A1 A2");
+    let text = extract(&bytes);
+    assert_eq!(text, "｡｢", "halfwidth katakana through Ext-RKSJ-H");
+}
+
+#[cfg(feature = "gbk")]
+#[test]
+fn a_gbt_h_font_extracts() {
+    // GBT-H maps the CJK punctuation at 2121-2123: 　、。
+    let bytes = type0_with("GBT-H", "GB1", "21 21 21 22 21 23");
+    let text = extract(&bytes);
+    assert_eq!(text, "\u{3000}、。", "CJK punctuation through GBT-H");
+}

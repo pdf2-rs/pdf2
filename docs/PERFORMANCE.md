@@ -141,6 +141,13 @@ node --no-warnings crates/pdf2-wasm-smoke/smoke.mjs
 Measured 2026-11-15 with `rustc 1.99.1` and the release profile; the budgets are
 the 2026-12-13 ceilings below.
 
+**The browser and WASI budgets moved on 2026-12-13 for the ninth CMap batch**:
+`src/cmap.rs` ships four more Japan1 Shift-JIS tables (`78ms`, `90msp`, `Add`,
+`Ext`, ~75 KB raw) in the default build, so the browser module measured
+**193 289** gzip locally. The cost is those tables' code → text mappings. Both
+budgets step to 192 KiB and 215 KiB with headroom for the runner's larger
+measurements.
+
 **The browser and WASI budgets moved on 2026-12-13 for the fifth CMap batch**:
 `src/cmap.rs` ships `japan1_78_h.bin` (16 929 raw) and `japan1_ext_h.bin`
 (18 361 raw) in the default build, so the browser module measured **181 585** gzip
@@ -260,6 +267,14 @@ node --no-warnings crates/pdf2-wasm/check.mjs
 | --- | --- | --- |
 | `pdf2_wasm_bg.wasm` | 1 123 252 B | 390 373 B |
 | `pdf2_wasm.js` (glue) | 24 473 B | 5 829 B |
+
+**Both budgets moved on 2026-12-13 for the ninth CMap batch**: the npm bundle
+measured **433 280** gzip locally and **435 345** on the CI runner (a different
+rustc and linker) against the 416 KiB (425 984) budget. `src/cmap.rs` ships four
+more Japan1 Shift-JIS tables (`78ms`, `90msp`, `Add`, `Ext`, ~75 KB raw) in the
+default build, so the growth is those tables' code → text mappings. Both budgets
+step to 426 KiB and 564 KiB, clearing the CI runner's larger measurement with
+headroom.
 
 **Both budgets moved on 2026-12-13 for the fifth CMap batch**: the npm bundle
 measured **422 051** gzip locally and **424 570** on the CI runner (a different
