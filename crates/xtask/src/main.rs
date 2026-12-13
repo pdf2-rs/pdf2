@@ -2280,6 +2280,38 @@ fn cmaps() -> Result<(), String> {
         "src/data/korea1_kscms_uhc_h.bin",
     )?;
 
+    // --- Additional encoding variants, each pairing with the collection's
+    // Unicode CMap. These widen the set of `/Encoding` names a CJK page can
+    // resolve without adding a new Unicode CMap or feature. ---
+    // Adobe-Japan1 EUC-H (EUC-JP) + UniJIS-UCS2-H.
+    compose_encoding(
+        directory,
+        "EUC-H",
+        "UniJIS-UCS2-H",
+        "src/data/japan1_euc_h.bin",
+    )?;
+    // Adobe-GB1 GBpc-EUC-H (GB peripheral EUC) + UniGB-UCS2-H.
+    compose_encoding(
+        directory,
+        "GBpc-EUC-H",
+        "UniGB-UCS2-H",
+        "src/data/gb1_gbpc_euc_h.bin",
+    )?;
+    // Adobe-CNS1 CNS-EUC-H (CNS EUC) + UniCNS-UCS2-H.
+    compose_encoding(
+        directory,
+        "CNS-EUC-H",
+        "UniCNS-UCS2-H",
+        "src/data/cns1_cns_euc_h.bin",
+    )?;
+    // Adobe-Korea1 KSCpc-EUC-H (Korean PC EUC) + UniKS-UCS2-H.
+    compose_encoding(
+        directory,
+        "KSCpc-EUC-H",
+        "UniKS-UCS2-H",
+        "src/data/korea1_kscpc_euc_h.bin",
+    )?;
+
     Ok(())
 }
 

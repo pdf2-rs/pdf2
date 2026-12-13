@@ -239,6 +239,15 @@ node --no-warnings crates/pdf2-wasm/check.mjs
 | `pdf2_wasm_bg.wasm` | 1 123 252 B | 390 373 B |
 | `pdf2_wasm.js` (glue) | 24 473 B | 5 829 B |
 
+**Both budgets moved on 2026-12-13 for the Adobe-Japan1 `EUC-H` CMap table**: the
+npm bundle measured **415 631** gzip and the demo bundle **557 696** on the CI
+runner, against the 406 KiB (415 744) and 544 KiB (557 056) budgets — the demo
+over by 640 bytes. The cost is `src/data/japan1_euc_h.bin` (17 887 raw bytes),
+the code → text table `src/cmap.rs` ships in the default build for the EUC-JP
+`/EUC-H` encoding: the mappings link into any page that reads a Japan1 EUC font,
+the demo build included. The step is to 408 KiB and 546 KiB, which clear the CI
+measurements with ~2.1 KiB and ~1.4 KiB headroom.
+
 **Both budgets moved on 2026-12-13 for transparency groups**: the npm bundle
 measured **414 570** gzip on the CI runner against the 404 KiB (413 696) budget —
 over by 874 bytes. The cost is the group buffer (`Canvas::transparent`,
