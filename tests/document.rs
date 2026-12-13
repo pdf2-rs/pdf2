@@ -248,3 +248,63 @@ fn every_single_byte_mutation_is_handled() {
         }
     }
 }
+
+#[test]
+fn outlines_read_the_bookmark_tree() {
+    let bytes = std::fs::read("corpus/tier-a/bug_jpx.pdf").expect("read");
+    let document = pdf2::Document::open(bytes).expect("open");
+    let outlines = document.outlines().expect("outlines");
+    assert_eq!(outlines.len(), 1, "one top-level bookmark");
+    assert_eq!(outlines[0].title, "Blank Page");
+    // The item's /A is a GoTo to [13 0 R /XYZ 0 792 null]; object 13 is the
+    // only page, so the destination resolves to page index 0.
+    let destination = outlines[0]
+        .destination
+        .as_ref()
+        .expect("the bookmark carries a destination");
+    assert_eq!(destination.page, Some(0));
+    assert_eq!(destination.page_ref, Some(pdf2::ObjectId::new(13, 0)));
+    assert_eq!(destination.kind, pdf2::DestinationKind::Xyz);
+}
+
+#[test]
+fn a_document_without_outlines_returns_an_empty_tree() {
+    let bytes = std::fs::read("tests/fixtures/book.pdf").expect("read");
+    let document = pdf2::Document::open(bytes).expect("open");
+    assert!(document.outlines().expect("outlines").is_empty());
+}
+
+#[test]
+fn links_read_the_uri_action_and_its_rectangle() {
+    let bytes = std::fs::read("corpus/tier-a/alphatrans.pdf").expect("read");
+    let document = pdf2::Document::open(bytes).expect("open");
+    let links = document.links().expect("links");
+    assert_eq!(links.len(), 1, "the document carries one link");
+    let (page, link) = &links[0];
+    assert_eq!(*page, 0, "the link sits on page 0");
+    assert_eq!(link.rect, pdf2::Rect::new(2.83, 1.0, 19.0, 2.16));
+    match &link.action {
+        pdf2::LinkAction::Uri(uri) => assert_eq!(uri, "http://www.tcpdf.org"),
+        other => panic!("expected a /URI action, got {other:?}"),
+    }
+}
+
+#[test]
+fn links_on_a_page_without_annotations_are_empty() {
+    let bytes = std::fs::read("tests/fixtures/book.pdf").expect("read");
+    let document = pdf2::Document::open(bytes).expect("open");
+    let page = document.page(0).expect("page");
+    assert!(document.links_on(&page).expect("links").is_empty());
+}
+
+#[test]
+fn embedded_files_read_the_name_tree() {
+    let bytes = std::fs::read("corpus/tier-a/encrypted-attachment.pdf").expect("read");
+    let document = pdf2::Document::open(bytes).expect("open");
+    let files = document.embedded_files().expect("embedded files");
+    assert_eq!(files.len(), 1, "the document carries one attachment");
+    let file = &files[0];
+    assert_eq!(file.name, "attachment.pdf");
+    assert_eq!(file.filename.as_deref(), Some("attachment.pdf"));
+    assert_eq!(file.id, pdf2::ObjectId::new(9, 0), "the /Filespec object");
+}

@@ -32,26 +32,26 @@ disagree — `cargo run -q -p xtask -- objective` prints exactly this:
 
 ```text
 status rows: 117
-  shipped              61
-  shipped (partial)    16
+  shipped              63
+  shipped (partial)    18
   partial              1
   not applicable       5
   deferred             1
   refused              8
   scheduled            1
-  unplanned            24
-open rows: 25 (1 scheduled, 24 unplanned)
+  unplanned            20
+open rows: 21 (1 scheduled, 20 unplanned)
 roadmap ranks: 21, open: 3
 deferred open: 2, refusals: 5
 plans: 10
 ```
 
-Read it as: **117 status rows** in `docs/FEATURES.md` (57 `shipped`, 15 `shipped (partial)`, 1 bare
-`partial`, 5 `not applicable`, 1 `deferred`, 8 `refused`, 4 `scheduled`, 26 `unplanned`), of which the
-**30 open** ones are listed below; **21 roadmap ranks, 4 open** (`5, 10, 10b, 13` — image decoders (9)
-and annotations/forms (12) shipped, the former 2026-11-17 and the latter 2026-12-13); **2 deferred
-rows still open** in `docs/DEFERRED.md` (ICC colour management, conformance validation) beside **5
-refusals** with an ADR line; and **10 plans** in `docs/plans/`.
+Read it as: **117 status rows** in `docs/FEATURES.md` (59 `shipped`, 17 `shipped (partial)`, 1 bare
+`partial`, 5 `not applicable`, 1 `deferred`, 8 `refused`, 1 `scheduled`, 20 `unplanned`), of which the
+**21 open** ones are listed below; **21 roadmap ranks, 3 open** (`5, 10b, 13` — image decoders (9),
+painting (10) and annotations/forms (12) shipped); **2 deferred rows still open** in
+`docs/DEFERRED.md` (ICC colour management, conformance validation) beside **5 refusals** with an ADR
+line; and **10 plans** in `docs/plans/`.
 
 `cargo run -q -p xtask -- ledger` adds its own line:
 
@@ -63,23 +63,19 @@ The three rows that used to read as deferred although the code shipped them (til
 `/Mask`, the `Tr` 4-7 clipping half) are struck through with their tests named, as the JPX and JBIG2 row
 already was. The ten contradictions this inventory started with were corrected in PR #160 (`bc9b72e`).
 
-## Open rows in `docs/FEATURES.md` (29)
+## Open rows in `docs/FEATURES.md` (25)
 
 | line | item | status | owner |
 | --- | --- | --- | --- |
 | 72 | Damaged files: repair/rebuild policy beyond error reporting | unplanned | — |
 | 74 | Linearisation (write) | unplanned | — |
-| 79 | 7.11 Embedded files and file specifications (/EmbeddedFiles, /Filespec) | unplanned | — |
 | 80 | 7.12 Extensions dictionary | unplanned | — |
 | 100 | /Interpolate beyond bilinear | unplanned | — |
 | 109 | ICC colour management (profiles actually applied) | scheduled 10b | 10b |
 | 125 | Predefined CMaps (other than Japan1 90ms-RKSJ-H) | scheduled 5 | 5 |
 | 153 | 8.11 Optional content (layers, /OCProperties) | unplanned | — |
 | 180 | 12.2 Viewer preferences | unplanned | — |
-| 181 | 12.3 Document-level navigation — outlines, destinations, /OpenAction | unplanned | — |
-| 182 | 12.4 Page-level navigation — link annotations and /Dest | scheduled 12 | 12 |
 | 183 | 12.5 Annotations — read, render, appearance streams | scheduled 12 | 12 |
-| 184 | 12.6 Actions — /GoTo, /URI, JavaScript | unplanned | — |
 | 185 | 12.7 Forms — read, render, fill | scheduled 12 | 12 |
 | 187 | 12.9 Measurement properties (PDF 2.0) | unplanned | — |
 | 188 | 12.10 Geospatial features (PDF 2.0) | unplanned | — |

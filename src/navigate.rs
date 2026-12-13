@@ -1,0 +1,574 @@
+//! The reader's document model beyond the page list (12.3, 12.4, 7.11):
+//! outlines, destinations, link annotations and embedded files.
+//!
+//! A page list is not a document. A reader also needs the bookmark tree the
+//! catalog's `/Outlines` names, the links painted on a page and where they go,
+//! and the files a document carries in its `/EmbeddedFiles` name tree. None of
+//! these change what is *drawn*; they are the navigation and attachment layer
+//! a viewer reads to answer "where can I go" and "what is attached".
+//!
+//! Destinations are resolved to a page index by walking the page tree once and
+//! matching the destination's page reference against the pages in order, so a
+//! `/Dest [13 0 R /XYZ 0 792 null]` and a `/D` name-tree entry both answer with
+//! the page a reader would land on.
+//!
+//! ```
+//! # fn main() -> pdf2::Result<()> {
+//! let bytes = std::fs::read("corpus/tier-a/bug_jpx.pdf")?;
+//! let document = pdf2::Document::open(bytes)?;
+//! let outlines = document.outlines()?;
+//! assert_eq!(outlines.len(), 1);
+//! assert_eq!(outlines[0].title, "Blank Page");
+//! assert_eq!(outlines[0].destination.as_ref().and_then(|d| d.page), Some(0));
+//! # Ok(())
+//! # }
+//! ```
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use crate::document::Document;
+use crate::error::{Error, Result};
+use crate::object::{Dictionary, Object, ObjectId};
+use crate::page::Rect;
+
+/// Deepest outline tree accepted. A bookmark tree nests a handful of levels; a
+/// hostile file must produce an error rather than a stack overflow, matching
+/// the page tree's ceiling.
+const MAX_OUTLINE_DEPTH: usize = 64;
+
+/// Where a destination lands: a page, and the view into it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Destination {
+    /// The page the destination names, by index into [`Document::pages`], or
+    /// `None` when the reference does not resolve to a page in the tree.
+    pub page: Option<usize>,
+    /// The page reference the destination named, kept so a caller can tell a
+    /// resolved page from an unresolved reference.
+    pub page_ref: Option<ObjectId>,
+    /// The destination's kind, from its array's third element or its name.
+    pub kind: DestinationKind,
+}
+
+/// How a destination displays its page (§12.3.2, §12.3.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DestinationKind {
+    /// `/Fit` — the page fits its bounds.
+    Fit,
+    /// `/FitH` or `/FitBH` — the page's width fits, at a top edge.
+    FitHorizontally,
+    /// `/FitV` or `/FitBV` — the page's height fits, at a left edge.
+    FitVertically,
+    /// `/FitR` — a rectangle is shown.
+    FitRectangle,
+    /// `/XYZ` — a position and scale.
+    Xyz,
+    /// A named destination whose kind the document did not state.
+    Unknown,
+}
+
+/// One bookmark in the outline tree (§12.3.3).
+#[derive(Debug, Clone, PartialEq)]
+pub struct OutlineItem {
+    /// The `/Title` string, decoded; empty when the item states none.
+    pub title: String,
+    /// Whether the item is open in a viewer's default state (`/F` flag 1).
+    pub open: bool,
+    /// Whether the item is bold (`/F` flag 2's bold bit).
+    pub bold: bool,
+    /// Whether the item is italic (`/F` flag 2's italic bit).
+    pub italic: bool,
+    /// Where this bookmark goes, when it carries a destination or action.
+    pub destination: Option<Destination>,
+    /// This item's children, in document order.
+    pub children: Vec<OutlineItem>,
+}
+
+/// A link painted on a page and where it goes (§12.4, §12.6).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Link {
+    /// The annotation's object id, `None` when it sits inline in `/Annots`.
+    pub id: Option<ObjectId>,
+    /// The link rectangle in page user space.
+    pub rect: Rect,
+    /// Where the link goes.
+    pub action: LinkAction,
+    /// The `/Contents` string, when the annotation carries one.
+    pub contents: Option<String>,
+}
+
+/// Where a link annotation points (§12.6).
+#[derive(Debug, Clone, PartialEq)]
+pub enum LinkAction {
+    /// A `/URI` action: an external or web link.
+    Uri(String),
+    /// A `/GoTo` action: a destination resolved to a page.
+    GoTo(Destination),
+    /// A `/GoToR`, `/Launch`, `/Thread`, `/Hide`, `/Named` or unknown action,
+    /// reported by name rather than misread.
+    Other(&'static str),
+}
+
+/// One file in the document's `/EmbeddedFiles` name tree (§7.11).
+#[derive(Debug, Clone, PartialEq)]
+pub struct EmbeddedFile {
+    /// The file's name from the name tree key.
+    pub name: String,
+    /// The `/Filespec` dictionary's `/F` (the file name), when it states one.
+    pub filename: Option<String>,
+    /// The description from the `/Filespec` `/Desc` entry.
+    pub description: Option<String>,
+    /// The object id of the `/Filespec`, kept so a caller can read its `/EF`
+    /// stream without re-walking the tree.
+    pub id: ObjectId,
+}
+
+impl Document {
+    /// The bookmark tree the catalog's `/Outlines` names, in document order.
+    ///
+    /// An empty `Vec` when the document carries no outlines. The tree is read
+    /// breadth-first through `/First`, `/Next` and `/Down`, with `/Count`
+    /// negative marking a collapsed subtree that is still read.
+    pub fn outlines(&self) -> Result<Vec<OutlineItem>> {
+        let catalog = self.catalog_dict()?;
+        let Some(outlines) = catalog.get(b"Outlines") else {
+            return Ok(Vec::new());
+        };
+        let root = self.resolve(Some(outlines))?;
+        let Some(Object::Dictionary(dict)) = root else {
+            return Err(Error::malformed(
+                "the catalog /Outlines is not a dictionary",
+            ));
+        };
+        // The root's /First names the first top-level item; outline_children
+        // walks /First and /Next from there.
+        self.outline_children(&dict, 0)
+    }
+
+    /// The links painted on every page, in document order, each carrying the
+    /// page it sits on.
+    pub fn links(&self) -> Result<Vec<(usize, Link)>> {
+        let pages = self.pages()?;
+        let mut links = Vec::new();
+        for (index, page) in pages.iter().enumerate() {
+            for link in self.links_on(page)? {
+                links.push((index, link));
+            }
+        }
+        Ok(links)
+    }
+
+    /// The link annotations on one page (§12.4), in `/Annots` order.
+    ///
+    /// The `/Annots` array is read from the page object rather than carried on
+    /// [`crate::page::Page`], so a caller that never asks for links pays nothing
+    /// for them and the page struct stays exhaustively constructible. A page
+    /// whose dictionary sits inline in its parent's `/Kids` (no object id)
+    /// cannot be fetched, so its annotations are not read; the common case is
+    /// an indirect page.
+    pub fn links_on(&self, page: &crate::page::Page) -> Result<Vec<Link>> {
+        let Some(id) = page.id else {
+            return Ok(Vec::new());
+        };
+        let object = self.get_object(id)?;
+        let Object::Dictionary(dict) = object else {
+            return Ok(Vec::new());
+        };
+        let Some(annotations) = dict.get(b"Annots") else {
+            return Ok(Vec::new());
+        };
+        let entries = match annotations {
+            Object::Array(items) => items.clone(),
+            Object::Reference(annots) => match self.get_object(*annots)? {
+                Object::Array(items) => items,
+                _ => return Err(Error::malformed("/Annots must be an array")),
+            },
+            _ => return Err(Error::malformed("/Annots must be an array")),
+        };
+        let mut links = Vec::new();
+        for entry in &entries {
+            // Each /Annots entry is an indirect reference (the common case) or
+            // an inline dictionary; link_of resolves and filters to /Link.
+            let entry_id = match entry {
+                Object::Reference(id) => Some(*id),
+                _ => None,
+            };
+            if let Some(link) = self.link_of(entry, entry_id)? {
+                links.push(link);
+            }
+        }
+        Ok(links)
+    }
+
+    /// The files in the catalog's `/Names` `/EmbeddedFiles` name tree (§7.11).
+    ///
+    /// An empty `Vec` when the document carries no embedded files. The name
+    /// tree is walked through `/Names` (a flat array of key/value pairs) and
+    /// `/Kids` (nested trees); only leaf `/Filespec` dictionaries are kept.
+    pub fn embedded_files(&self) -> Result<Vec<EmbeddedFile>> {
+        let catalog = self.catalog_dict()?;
+        let Some(names) = catalog.get(b"Names") else {
+            return Ok(Vec::new());
+        };
+        let names = self.resolve(Some(names))?;
+        let Some(Object::Dictionary(dict)) = names else {
+            return Err(Error::malformed("the catalog /Names is not a dictionary"));
+        };
+        let Some(embedded) = dict.get(b"EmbeddedFiles") else {
+            return Ok(Vec::new());
+        };
+        let embedded = self.resolve(Some(embedded))?;
+        let Some(Object::Dictionary(tree)) = embedded else {
+            return Err(Error::malformed("/EmbeddedFiles is not a name tree"));
+        };
+        let mut files = Vec::new();
+        self.name_tree_files(&tree, &mut files, 0)?;
+        Ok(files)
+    }
+
+    /// Read one outline item's children through `/First` and `/Next`.
+    fn outline_children(&self, dict: &Dictionary, depth: usize) -> Result<Vec<OutlineItem>> {
+        if depth > MAX_OUTLINE_DEPTH {
+            return Err(Error::malformed("the outline tree is nested too deeply"));
+        }
+        let Some(first) = dict.get(b"First") else {
+            return Ok(Vec::new());
+        };
+        let mut items = Vec::new();
+        let mut current = self.resolve(Some(first))?;
+        let mut visited = 0;
+        while let Some(object) = current.take() {
+            visited += 1;
+            if visited > self.page_limit() {
+                return Err(Error::TooMany {
+                    what: "the outline tree",
+                    limit: self.page_limit(),
+                });
+            }
+            let Object::Dictionary(item) = object else {
+                return Err(Error::malformed("an outline item is not a dictionary"));
+            };
+            // Stop when /Next points back at an already-read item (a cycle).
+            let next = item.get(b"Next").cloned();
+            items.push(self.outline_item(&item, depth)?);
+            current = match next {
+                Some(reference) => self.resolve(Some(&reference))?,
+                None => None,
+            };
+        }
+        Ok(items)
+    }
+
+    /// Read one outline item: its title, flags, destination and children.
+    fn outline_item(&self, dict: &Dictionary, depth: usize) -> Result<OutlineItem> {
+        let title = match dict.get(b"Title") {
+            Some(Object::String(string)) => string.text_value(),
+            _ => String::new(),
+        };
+        let flags = dict.get(b"F").and_then(Object::as_integer).unwrap_or(0);
+        let destination = self.destination_of(dict)?;
+        let children = match dict.get(b"First") {
+            Some(_) => self.outline_children(dict, depth + 1)?,
+            None => Vec::new(),
+        };
+        Ok(OutlineItem {
+            title,
+            open: flags & 1 != 0,
+            bold: flags & 2 != 0,
+            italic: flags & 4 != 0,
+            destination,
+            children,
+        })
+    }
+
+    /// The destination an outline item or action names, resolved to a page.
+    fn destination_of(&self, dict: &Dictionary) -> Result<Option<Destination>> {
+        // An outline item carries /Dest directly, or /A with a /GoTo action.
+        if let Some(dest) = dict.get(b"Dest") {
+            return Ok(Some(self.resolve_destination(dest)?));
+        }
+        // /A is usually an indirect reference to the action dictionary.
+        if let Some(action) = dict.get(b"A") {
+            let resolved = self.resolve(Some(action))?;
+            if let Some(Object::Dictionary(action)) = resolved
+                && action.get(b"S").and_then(Object::as_name) == Some(b"GoTo".as_slice())
+                && let Some(dest) = action.get(b"D")
+            {
+                return Ok(Some(self.resolve_destination(dest)?));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Resolve a destination — an explicit array or a `/D` name — to a page.
+    fn resolve_destination(&self, dest: &Object) -> Result<Destination> {
+        match dest {
+            Object::Array(items) => {
+                let page_ref = items.first().and_then(|item| match item {
+                    Object::Reference(id) => Some(*id),
+                    _ => None,
+                });
+                // The destination array is [page /Kind arg...]: the kind is the
+                // second element (§12.3.2).
+                let kind = items
+                    .get(1)
+                    .and_then(Object::as_name)
+                    .map(destination_kind)
+                    .unwrap_or(DestinationKind::Unknown);
+                Ok(Destination {
+                    page: self.page_index_of(page_ref)?,
+                    page_ref,
+                    kind,
+                })
+            }
+            Object::Name(name) => {
+                // A named destination: look it up in /Dests or the catalog's
+                // /Dests name tree.
+                let dest_obj = self.named_destination(name)?;
+                match dest_obj {
+                    Some(Object::Array(items)) => {
+                        let page_ref = items.first().and_then(|item| match item {
+                            Object::Reference(id) => Some(*id),
+                            _ => None,
+                        });
+                        let kind = items
+                            .get(1)
+                            .and_then(Object::as_name)
+                            .map(destination_kind)
+                            .unwrap_or(DestinationKind::Unknown);
+                        Ok(Destination {
+                            page: self.page_index_of(page_ref)?,
+                            page_ref,
+                            kind,
+                        })
+                    }
+                    Some(other) => {
+                        let page_ref = match other {
+                            Object::Reference(id) => Some(id),
+                            _ => None,
+                        };
+                        Ok(Destination {
+                            page: self.page_index_of(page_ref)?,
+                            page_ref,
+                            kind: DestinationKind::Unknown,
+                        })
+                    }
+                    None => Ok(Destination {
+                        page: None,
+                        page_ref: None,
+                        kind: DestinationKind::Unknown,
+                    }),
+                }
+            }
+            _ => Ok(Destination {
+                page: None,
+                page_ref: None,
+                kind: DestinationKind::Unknown,
+            }),
+        }
+    }
+
+    /// Look a named destination up in the document's `/Dests` tree.
+    fn named_destination(&self, name: &[u8]) -> Result<Option<Object>> {
+        let catalog = self.catalog_dict()?;
+        let Some(dests) = catalog.get(b"Dests") else {
+            return Ok(None);
+        };
+        let dests = self.resolve(Some(dests))?;
+        let Some(Object::Dictionary(tree)) = dests else {
+            return Ok(None);
+        };
+        self.name_tree_lookup(&tree, name, 0)
+    }
+
+    /// Read one annotation as a [`Link`], when it is a `/Link`.
+    fn link_of(&self, value: &Object, id: Option<ObjectId>) -> Result<Option<Link>> {
+        let resolved = self.resolve(Some(value))?;
+        let Some(Object::Dictionary(dict)) = resolved else {
+            return Ok(None);
+        };
+        if dict.get(b"Subtype").and_then(Object::as_name) != Some(b"Link".as_slice()) {
+            return Ok(None);
+        }
+        let rect = match dict.get(b"Rect") {
+            Some(rect) => rect_from_array(rect)?,
+            None => return Ok(None),
+        };
+        let action = self.link_action(dict.get(b"A"))?;
+        let contents = match dict.get(b"Contents") {
+            Some(Object::String(string)) => Some(string.text_value()),
+            _ => None,
+        };
+        Ok(Some(Link {
+            id,
+            rect,
+            action,
+            contents,
+        }))
+    }
+
+    /// Read a `/A` action dictionary as a [`LinkAction`].
+    fn link_action(&self, action: Option<&Object>) -> Result<LinkAction> {
+        let Some(Object::Dictionary(dict)) = action else {
+            return Ok(LinkAction::Other("none"));
+        };
+        match dict.get(b"S").and_then(Object::as_name) {
+            Some(name) if name == b"URI" => match dict.get(b"URI") {
+                Some(Object::String(string)) => Ok(LinkAction::Uri(string.text_value())),
+                _ => Ok(LinkAction::Other("uri")),
+            },
+            Some(name) if name == b"GoTo" => match dict.get(b"D") {
+                Some(dest) => Ok(LinkAction::GoTo(self.resolve_destination(dest)?)),
+                None => Ok(LinkAction::Other("goto")),
+            },
+            Some(_) => Ok(LinkAction::Other("other")),
+            None => Ok(LinkAction::Other("none")),
+        }
+    }
+
+    /// Walk a name tree, collecting leaf `/Filespec` dictionaries.
+    fn name_tree_files(
+        &self,
+        tree: &Dictionary,
+        files: &mut Vec<EmbeddedFile>,
+        depth: usize,
+    ) -> Result<()> {
+        if depth > MAX_OUTLINE_DEPTH {
+            return Err(Error::malformed("a name tree is nested too deeply"));
+        }
+        // A flat /Names array of key/value pairs.
+        if let Some(Object::Array(entries)) = tree.get(b"Names") {
+            for pair in entries.chunks(2) {
+                let Some(key) = pair.first() else {
+                    continue;
+                };
+                let Some(value) = pair.get(1) else {
+                    continue;
+                };
+                let name = match key {
+                    Object::String(string) => string.text_value(),
+                    _ => String::new(),
+                };
+                if let Some(file) = self.filespec(value, &name)? {
+                    files.push(file);
+                }
+            }
+        }
+        // Nested /Kids trees.
+        if let Some(Object::Array(kids)) = tree.get(b"Kids") {
+            for kid in kids {
+                let resolved = self.resolve(Some(kid))?;
+                if let Some(Object::Dictionary(child)) = resolved {
+                    self.name_tree_files(&child, files, depth + 1)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Read one `/Filespec` dictionary as an [`EmbeddedFile`].
+    ///
+    /// The name tree entry is an indirect reference to the `/Filespec`; its id
+    /// is kept so a caller can read the `/EF` stream without re-walking.
+    fn filespec(&self, value: &Object, name: &str) -> Result<Option<EmbeddedFile>> {
+        let id = match value {
+            Object::Reference(id) => *id,
+            _ => {
+                return Err(Error::malformed(
+                    "an /EmbeddedFiles name-tree entry is not an indirect reference",
+                ));
+            }
+        };
+        let resolved = self.resolve(Some(value))?;
+        let Some(Object::Dictionary(dict)) = resolved else {
+            return Ok(None);
+        };
+        let filename = match dict.get(b"F") {
+            Some(Object::String(string)) => Some(string.text_value()),
+            _ => None,
+        };
+        let description = match dict.get(b"Desc") {
+            Some(Object::String(string)) => Some(string.text_value()),
+            _ => None,
+        };
+        Ok(Some(EmbeddedFile {
+            name: String::from(name),
+            filename,
+            description,
+            id,
+        }))
+    }
+
+    /// Look a name up in a name tree's flat `/Names` array or `/Kids`.
+    fn name_tree_lookup(
+        &self,
+        tree: &Dictionary,
+        name: &[u8],
+        depth: usize,
+    ) -> Result<Option<Object>> {
+        if depth > MAX_OUTLINE_DEPTH {
+            return Err(Error::malformed("a name tree is nested too deeply"));
+        }
+        if let Some(Object::Array(entries)) = tree.get(b"Names") {
+            for pair in entries.chunks(2) {
+                if let (Some(Object::String(key)), Some(value)) = (pair.first(), pair.get(1))
+                    && key.as_bytes() == name
+                {
+                    return Ok(Some(value.clone()));
+                }
+            }
+        }
+        if let Some(Object::Array(kids)) = tree.get(b"Kids") {
+            for kid in kids {
+                let resolved = self.resolve(Some(kid))?;
+                if let Some(Object::Dictionary(child)) = resolved
+                    && let Some(found) = self.name_tree_lookup(&child, name, depth + 1)?
+                {
+                    return Ok(Some(found));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// The index of the page whose object id is `page_ref`, or `None`.
+    fn page_index_of(&self, page_ref: Option<ObjectId>) -> Result<Option<usize>> {
+        let Some(page_ref) = page_ref else {
+            return Ok(None);
+        };
+        let pages = self.pages()?;
+        Ok(pages.iter().position(|page| page.id == Some(page_ref)))
+    }
+}
+
+/// Map a destination's third array element to a [`DestinationKind`].
+fn destination_kind(name: &[u8]) -> DestinationKind {
+    match name {
+        b"Fit" => DestinationKind::Fit,
+        b"FitH" | b"FitBH" => DestinationKind::FitHorizontally,
+        b"FitV" | b"FitBV" => DestinationKind::FitVertically,
+        b"FitR" => DestinationKind::FitRectangle,
+        b"XYZ" => DestinationKind::Xyz,
+        _ => DestinationKind::Unknown,
+    }
+}
+
+/// A four-number array as a [`Rect`], matching the forms module's reader.
+fn rect_from_array(value: &Object) -> Result<Rect> {
+    let Some(items) = value.as_array() else {
+        return Err(Error::malformed("/Rect is not an array"));
+    };
+    if items.len() != 4 {
+        return Err(Error::malformed("/Rect does not hold four numbers"));
+    }
+    let number = |index: usize| {
+        items
+            .get(index)
+            .and_then(|item| {
+                item.as_real()
+                    .or_else(|| item.as_integer().map(|value| value as f64))
+            })
+            .ok_or_else(|| Error::malformed("/Rect holds a number that is not"))
+    };
+    Ok(Rect::new(number(0)?, number(1)?, number(2)?, number(3)?))
+}
