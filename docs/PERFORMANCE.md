@@ -286,6 +286,15 @@ node --no-warnings crates/pdf2-wasm/check.mjs
 | `pdf2_wasm_bg.wasm` | 1 123 252 B | 390 373 B |
 | `pdf2_wasm.js` (glue) | 24 473 B | 5 829 B |
 
+**Both budgets moved on 2026-12-13 for the image decode resolution cap**: the
+`from_stream_with_target` downsample and `image_device_target` in
+`crates/pdf2-render/src/{image,walk}.rs` add to the default build, so the npm
+bundle measured **447 634** gzip locally and **450 033** on the CI runner (a
+different rustc and linker) against the 438 KiB budget, and the demo bundle
+**589 136** locally. Both budgets step to 440 KiB and 580 KiB, clearing the CI
+runner's larger measurement with headroom. The browser (201 690) and WASI
+(224 159) modules were unchanged by the cap, so their budgets did not move.
+
 **Both budgets moved on 2026-12-13 for objective 7 (optional content)**: the
 `/OCProperties` default-configuration read and the `BDC`/`BMC` visibility gate in
 `crates/pdf2-render/src/walk.rs` add to the default build, so the npm bundle

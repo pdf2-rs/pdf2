@@ -31,6 +31,25 @@ impl Image {
         stream: &Stream,
         id: Option<pdf2::ObjectId>,
     ) -> Result<Self> {
+        Self::from_stream_with_target(document, stream, id, None)
+    }
+
+    /// [`Image::from_stream`], capping the decode to `target` device pixels.
+    ///
+    /// An image drawn far smaller than its native resolution — a 5360-pixel scan
+    /// placed at 750 device pixels — would otherwise be decoded and colour
+    /// converted at full size only to have [`Image::paint`] sample a small part
+    /// of it. When `target` names a smaller box, the decoded samples are box
+    /// filtered down to it (the colour image, its `/SMask` luminosity and its
+    /// colour-key mask together), which is the resolution a viewer shows and the
+    /// reason a page full of such images is not decoded tens of times over.
+    /// `None`, or a target at least as large as the image, decodes in full.
+    pub(crate) fn from_stream_with_target(
+        document: &Document,
+        stream: &Stream,
+        id: Option<pdf2::ObjectId>,
+        target: Option<(u32, u32)>,
+    ) -> Result<Self> {
         let dict = stream.dict();
         // `/JPXDecode` and `/JBIG2Decode` carry their own colour space and bit
         // depth: `/ColorSpace` may be absent from a JPX image and its
@@ -44,8 +63,8 @@ impl Image {
         if is_jbig2(dict) {
             return Self::from_jbig2(document, stream, id);
         }
-        let width = integer(dict, b"Width")?;
-        let height = integer(dict, b"Height")?;
+        let mut width = integer(dict, b"Width")?;
+        let mut height = integer(dict, b"Height")?;
         if width == 0 || height == 0 {
             return Err(Error::malformed("image with zero width or height"));
         }
@@ -123,12 +142,15 @@ impl Image {
         // samples decide where the colour image paints. Resolved and decoded
         // here, before the colour stream, so a stencil and a colour key combine.
         let stencil = match dict.get(b"Mask") {
-            Some(Object::Reference(id)) => Some(Self::from_stream(
+            Some(Object::Reference(id)) => Some(Self::from_stream_with_target(
                 document,
                 &document.stream(*id)?,
                 Some(*id),
+                target,
             )?),
-            Some(Object::Stream(mask)) => Some(Self::from_stream(document, mask, id)?),
+            Some(Object::Stream(mask)) => {
+                Some(Self::from_stream_with_target(document, mask, id, target)?)
+            }
             _ => None,
         };
         if key.is_some() && is_dct(dict) {
@@ -187,32 +209,103 @@ impl Image {
         // is honoured; anything else leaves the image unmasked rather than wrong.
         let alpha = match dict.get(b"SMask") {
             Some(Object::Reference(id)) => {
-                Self::soft_mask_alpha(document, &document.stream(*id)?, width, height)?
+                Self::soft_mask_alpha(document, &document.stream(*id)?, width, height, target)?
             }
-            Some(Object::Stream(mask)) => Self::soft_mask_alpha(document, mask, width, height)?,
+            Some(Object::Stream(mask)) => {
+                Self::soft_mask_alpha(document, mask, width, height, target)?
+            }
             _ => None,
         };
         let decode = decode_ranges(dict.get(b"Decode"), per_pixel);
-        let mut pixels = Vec::with_capacity((width as usize) * (height as usize));
         // A sample is one byte at 8 bits and two bytes, big-endian, at 16 (8.9.5.2,
         // table 105); the normaliser is 255 or 65535 to match.
         let normalise = if bits == 16 { 65535.0 } else { 255.0 };
         let stride = per_pixel * bytes_per_component;
-        for index in (0..count).step_by(stride) {
-            let mut components = [0.0_f64; 4];
-            for slot in 0..per_pixel {
-                let offset = index + slot * bytes_per_component;
-                let value = if bits == 16 {
-                    let high = f64::from(data[offset]);
-                    let low = f64::from(data[offset + 1]);
-                    high * 256.0 + low
-                } else {
-                    f64::from(data[offset])
-                };
-                let (from, to) = decode[slot];
-                components[slot] = (from + value / normalise * (to - from)).clamp(0.0, 1.0);
+        // Cap the decode to the device box the image is drawn in. A far-larger
+        // source is averaged straight into the target grid as its samples are
+        // read, so neither the full-size colour buffer nor a second filtering
+        // pass is built; `/Decode` is linear, so averaging the raw samples and
+        // remapping once per target cell is the same as remapping each sample
+        // and averaging. The colour-key mask is reduced alongside, and the soft
+        // mask was decoded at the target already.
+        let native_width = width;
+        let native_height = height;
+        let (tw, th, downscale) = match target {
+            Some((tw, th)) if tw < width || th < height => (tw.max(1), th.max(1), true),
+            _ => (width, height, false),
+        };
+        let mut pixels: Vec<Color> = if downscale {
+            Vec::with_capacity((tw as usize) * (th as usize))
+        } else {
+            Vec::with_capacity((width as usize) * (height as usize))
+        };
+        if downscale {
+            // Each target cell sums the raw components of the source samples its
+            // box covers, then remaps and converts once.
+            let mut sums = vec![[0.0_f64; 4]; (tw as usize) * (th as usize)];
+            let mut counts = vec![0_u32; (tw as usize) * (th as usize)];
+            // Map each source sample to the target cell its centre falls in.
+            let x_scale = f64::from(tw) / f64::from(width);
+            let y_scale = f64::from(th) / f64::from(height);
+            for sy in 0..height {
+                let ty = ((f64::from(sy) + 0.5) * y_scale).floor() as u32;
+                let ty = ty.min(th - 1);
+                let row_base = sy as usize * width as usize;
+                for sx in 0..width {
+                    let tx = ((f64::from(sx) + 0.5) * x_scale).floor() as u32;
+                    let tx = tx.min(tw - 1);
+                    let cell = ty as usize * tw as usize + tx as usize;
+                    let index = row_base + sx as usize;
+                    let pixel_index = index * stride;
+                    let count_cell = &mut counts[cell];
+                    for (slot, sum) in sums[cell].iter_mut().enumerate().take(per_pixel) {
+                        let offset = pixel_index + slot * bytes_per_component;
+                        let value = if bits == 16 {
+                            let high = f64::from(data[offset]);
+                            let low = f64::from(data[offset + 1]);
+                            high * 256.0 + low
+                        } else {
+                            f64::from(data[offset])
+                        };
+                        *sum += value;
+                    }
+                    *count_cell += 1;
+                }
             }
-            pixels.push(colour_at(&colours, &components));
+            for cell in 0..(tw as usize * th as usize) {
+                let inv = if counts[cell] == 0 {
+                    0.0
+                } else {
+                    1.0 / f64::from(counts[cell])
+                };
+                let mut components = [0.0_f64; 4];
+                for slot in 0..per_pixel {
+                    let (from, to) = decode[slot];
+                    let averaged = sums[cell][slot] * inv;
+                    components[slot] = (from + averaged / normalise * (to - from)).clamp(0.0, 1.0);
+                }
+                pixels.push(colour_at(&colours, &components));
+            }
+            width = tw;
+            height = th;
+            masked = masked.map(|mask| box_filter_bool(&mask, native_width, native_height, tw, th));
+        } else {
+            for index in (0..count).step_by(stride) {
+                let mut components = [0.0_f64; 4];
+                for slot in 0..per_pixel {
+                    let offset = index + slot * bytes_per_component;
+                    let value = if bits == 16 {
+                        let high = f64::from(data[offset]);
+                        let low = f64::from(data[offset + 1]);
+                        high * 256.0 + low
+                    } else {
+                        f64::from(data[offset])
+                    };
+                    let (from, to) = decode[slot];
+                    components[slot] = (from + value / normalise * (to - from)).clamp(0.0, 1.0);
+                }
+                pixels.push(colour_at(&colours, &components));
+            }
         }
         Ok(Self {
             width,
@@ -233,18 +326,28 @@ impl Image {
         mask: &Stream,
         width: u32,
         height: u32,
+        target: Option<(u32, u32)>,
     ) -> Result<Option<Vec<f64>>> {
         // A transparency group carries its mask under `/G`; the group itself is
         // content, not a luminosity image, and is not decoded here.
         if mask.dict().get(b"G").is_some() {
             return Ok(None);
         }
-        let mask_image = Self::from_stream(document, mask, None)?;
-        if mask_image.width != width || mask_image.height != height {
+        // The mask must have the colour image's native dimensions; that is read
+        // from its dictionary before the decode, because the decode itself may
+        // cap the resolution and the comparison is about the source, not the
+        // box it is filtered into.
+        let mask_width = integer(mask.dict(), b"Width")?;
+        let mask_height = integer(mask.dict(), b"Height")?;
+        if mask_width != width || mask_height != height {
             return Err(Error::malformed(
                 "an /SMask whose dimensions differ from the image it masks",
             ));
         }
+        // The mask is decoded at the same capped resolution as the colour image,
+        // so a mask far larger than the page is not inflated sample by sample
+        // only to be box filtered down afterwards.
+        let mask_image = Self::from_stream_with_target(document, mask, None, target)?;
         // A grayscale mask stores its luminosity in every component; take the
         // red channel, which is the gray value for a `/DeviceGray` mask.
         let alpha = mask_image
@@ -812,6 +915,34 @@ fn mix(left: Color, right: Color, t: f64) -> Color {
     )
 }
 
+/// Box filter a colour-key mask down to `tw × th`, hiding a destination sample
+/// when any source sample it covers is hidden — the conservative reading, since
+/// a hidden source pixel must not bleed into a visible destination one.
+fn box_filter_bool(mask: &[bool], sw: u32, sh: u32, tw: u32, th: u32) -> Vec<bool> {
+    let mut out = vec![false; (tw as usize) * (th as usize)];
+    let x_ratio = f64::from(sw) / f64::from(tw);
+    let y_ratio = f64::from(sh) / f64::from(th);
+    for ty in 0..th {
+        let y0 = (f64::from(ty) * y_ratio).floor() as u32;
+        let y1 = ((f64::from(ty + 1) * y_ratio).ceil() as u32).clamp(y0 + 1, sh);
+        for tx in 0..tw {
+            let x0 = (f64::from(tx) * x_ratio).floor() as u32;
+            let x1 = ((f64::from(tx + 1) * x_ratio).ceil() as u32).clamp(x0 + 1, sw);
+            let mut hidden = false;
+            for sy in y0..y1 {
+                let row = sy as usize * sw as usize;
+                for sx in x0..x1 {
+                    if mask[row + sx as usize] {
+                        hidden = true;
+                    }
+                }
+            }
+            out[ty as usize * tw as usize + tx as usize] = hidden;
+        }
+    }
+    out
+}
+
 /// The colour space of an image, resolved to what the sampler needs.
 #[derive(Debug, Clone, PartialEq)]
 enum ColourSpace {
@@ -1238,5 +1369,82 @@ mod tests {
         assert_eq!(canvas.pixel(3, 0), Some([255, 255, 255, 255]));
         assert_eq!(canvas.pixel(0, 3), Some([255, 255, 255, 255]));
         assert_eq!(canvas.pixel(3, 3), Some([0, 0, 0, 255]));
+    }
+
+    /// A far-larger image drawn small is decoded at the device box it is drawn
+    /// in, not at its native resolution: the 8×8 source is capped to the 2×2 the
+    /// page shows it at, so the samples a viewer reads are the ones decoded.
+    #[test]
+    fn a_large_image_is_decoded_at_the_box_it_is_drawn_in() {
+        // An 8×8 /DeviceGray image, every sample white, in a one-page document.
+        let mut out = b"%PDF-2.0\n".to_vec();
+        let mut offsets = Vec::new();
+        let mut object = |number: usize, body: &[u8], out: &mut Vec<u8>| {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+            out.extend_from_slice(body);
+            out.extend_from_slice(b"\nendobj\n");
+        };
+        object(1, b"<< /Type /Catalog /Pages 2 0 R >>", &mut out);
+        object(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", &mut out);
+        object(
+            3,
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20 20] /Contents 4 0 R \
+              /Resources << /XObject << /Im1 5 0 R >> >> >>",
+            &mut out,
+        );
+        // The image is placed at 2×2 device points on a 20×20 page.
+        object(
+            4,
+            b"<< /Length 24 >>\nstream\nq 2 0 0 2 0 0 cm /Im1 Do Q\nendstream",
+            &mut out,
+        );
+        // 64 white samples, one per pixel of the 8×8 source.
+        offsets.push(out.len());
+        out.extend_from_slice(
+            b"5 0 obj\n<< /Type /XObject /Subtype /Image /Width 8 /Height 8 \
+          /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 64 >>\nstream\n",
+        );
+        out.extend_from_slice(&[255_u8; 64]);
+        out.extend_from_slice(b"\nendstream\nendobj\n");
+        let xref = out.len();
+        out.extend_from_slice(format!("xref\n0 {}\n", offsets.len() + 1).as_bytes());
+        out.extend_from_slice(b"0000000000 65535 f \n");
+        for offset in &offsets {
+            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                offsets.len() + 1
+            )
+            .as_bytes(),
+        );
+
+        let document = pdf2::Document::open(out).expect("open");
+        let object = document.get_object_by_number(5).expect("object 5");
+        let stream = object.as_stream().expect("a stream");
+        // No target: the full 8×8 decodes.
+        let full =
+            Image::from_stream(&document, stream, Some(pdf2::ObjectId::new(5, 0))).expect("decode");
+        assert_eq!((full.width(), full.height()), (8, 8));
+        // A 2×2 target caps the decode to the box the image is drawn in.
+        let capped = Image::from_stream_with_target(
+            &document,
+            stream,
+            Some(pdf2::ObjectId::new(5, 0)),
+            Some((2, 2)),
+        )
+        .expect("decode capped");
+        assert_eq!((capped.width(), capped.height()), (2, 2));
+        // A target at least as large as the source decodes in full.
+        let unchanged = Image::from_stream_with_target(
+            &document,
+            stream,
+            Some(pdf2::ObjectId::new(5, 0)),
+            Some((16, 16)),
+        )
+        .expect("decode unchanged");
+        assert_eq!((unchanged.width(), unchanged.height()), (8, 8));
     }
 }
