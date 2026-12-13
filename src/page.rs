@@ -145,6 +145,28 @@ impl Document {
         Ok(self.pages()?.len())
     }
 
+    /// The `/Count` the page tree declares at its root, as written.
+    ///
+    /// A hint, not a fact: [`page_count`](Self::page_count) counts the leaves
+    /// by walking, and the two disagreeing is a structural violation (§7.7.3.2)
+    /// that only a checker can name — the walker deliberately ignores the hint
+    /// so a wrong one cannot hide pages from a reader.
+    pub fn declared_page_count(&self) -> Result<i64> {
+        let catalog = self.catalog_dict()?;
+        let pages = catalog
+            .get(b"Pages")
+            .ok_or(Error::malformed("catalog without /Pages"))?;
+        let pages = self.resolve(Some(pages))?;
+        let dict = match pages {
+            Some(Object::Dictionary(dict)) => dict,
+            _ => return Err(Error::malformed("the catalog's /Pages is not a dictionary")),
+        };
+        match dict.get(b"Count") {
+            Some(Object::Integer(count)) => Ok(*count),
+            _ => Err(Error::malformed("the page tree root has no /Count integer")),
+        }
+    }
+
     /// The page at `index`, counting from zero.
     pub fn page(&self, index: usize) -> Result<Page> {
         self.pages()?

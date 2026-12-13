@@ -45,14 +45,31 @@ pub const DEFAULT_PAGE_LIMIT: usize = 1 << 17;
 const MAX_RESOLVE_DEPTH: usize = 32;
 
 /// Where one object lives according to the cross-reference data.
+///
+/// Read-only facts for every object number a file holds; the structural
+/// validator (`pdf2-cli check --strict`) and the editing overlay both walk
+/// [`Document::xref`] over these entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum XrefEntry {
+pub enum XrefEntry {
     /// A free entry (`f`, type 0): the object number is unused.
-    Free { generation: u16 },
-    /// An in-use entry (`n`, type 1): the object is at a byte offset.
-    InUse { offset: usize, generation: u16 },
+    Free {
+        /// The generation the free list hands out next (§7.5.4).
+        generation: u16,
+    },
+    /// A in-use entry (`n`, type 1): the object is at a byte offset.
+    InUse {
+        /// The byte offset of the object's `n g obj` header (§7.5.4).
+        offset: usize,
+        /// The generation the entry was written with (§7.5.4).
+        generation: u16,
+    },
     /// A compressed entry (type 2): the object is inside an `/ObjStm` stream.
-    Compressed { stream: u32, index: u32 },
+    Compressed {
+        /// The object stream that holds the object (§7.5.8).
+        stream: u32,
+        /// The object's index within that stream's `/N` header pairs (§7.5.8).
+        index: u32,
+    },
 }
 
 /// A parsed PDF file.
@@ -67,6 +84,15 @@ pub struct Document {
     trailer: Dictionary,
     xref: BTreeMap<u32, XrefEntry>,
     cache: RefCell<BTreeMap<ObjectId, Object>>,
+    /// Where each stream's payload sits in the file, by object number.
+    ///
+    /// Kept beside the cache rather than on [`Stream`] itself: a stream is
+    /// cloned often on the read path, and a field every clone would carry is
+    /// a cost the structural check does not need to pay. Only a stream read
+    /// from the file has an entry; a compressed stream's payload lives in
+    /// decoded object-stream data and has no file-absolute offset, so it has
+    /// no entry.
+    payload_offsets: RefCell<BTreeMap<u32, usize>>,
     /// Object numbers held by each object stream, in index order.
     object_streams: RefCell<BTreeMap<u32, Vec<u32>>>,
     /// The open security handler, when the document is encrypted.
@@ -175,6 +201,7 @@ impl Document {
             trailer,
             xref,
             cache: RefCell::new(BTreeMap::new()),
+            payload_offsets: RefCell::new(BTreeMap::new()),
             object_streams: RefCell::new(BTreeMap::new()),
             encryption: None,
             encrypt_number: None,
@@ -255,10 +282,10 @@ impl Document {
     /// The bytes this document was opened from, untouched.
     ///
     /// An incremental save appends to exactly these bytes (§7.5.6), which is what
-    /// makes a signature over the original still check out. Crate-internal: the
-    /// editing overlay in [`crate::edit`] is the only caller.
-    #[allow(dead_code)] // The save appends to these bytes; `edit` reads them.
-    pub(crate) fn base_bytes(&self) -> &[u8] {
+    /// makes a signature over the original still check out. The structural
+    /// validator (`pdf2-cli check --strict`) measures stream extents against
+    /// the same bytes.
+    pub fn base_bytes(&self) -> &[u8] {
         &self.data
     }
 
@@ -273,6 +300,31 @@ impl Document {
     /// The cross-reference as it was read, for deciding what a save must write.
     pub(crate) fn base_xref(&self) -> &BTreeMap<u32, XrefEntry> {
         &self.xref
+    }
+
+    /// The cross-reference as it was read: every object number the file holds,
+    /// free entries included.
+    ///
+    /// The entries are read-only facts — the offset each number lives at, its
+    /// generation, and whether it is in use, free or compressed inside an
+    /// object stream. The structural validator walks them to check that each
+    /// in-use entry resolves (§7.5.4) and that `/Size` covers every number
+    /// (§7.5.5); [`edit`](crate::edit) reads the same map to decide what an
+    /// incremental save must write.
+    pub fn xref(&self) -> &BTreeMap<u32, XrefEntry> {
+        &self.xref
+    }
+
+    /// Where a stream object's payload sits in the file, when it was read from
+    /// one (§7.3.8.1).
+    ///
+    /// A stream assembled in memory, or one held by an object stream (whose
+    /// payload lives in decoded data with no file mapping), has no entry and
+    /// this returns `None`. The offset is kept in a side table beside the cache
+    /// rather than on [`Stream`], so the read path's stream clones do not carry
+    /// it; a structural check measures a stream's `/Length` against this.
+    pub fn stream_payload_offset(&self, number: u32) -> Option<usize> {
+        self.payload_offsets.borrow().get(&number).copied()
     }
 
     /// The security handler the file was opened with, when it has one.
@@ -550,6 +602,16 @@ impl Document {
                 offset: Some(offset),
             });
         }
+        // The parser counts from the start of the slice it was given; a stream
+        // read from the file records where its payload sits in the file, which
+        // is what a structural check measures against. The offset is kept in a
+        // side table beside the cache rather than on the stream, so the read
+        // path's stream clones do not carry it.
+        if let Some(payload) = parser.last_payload_offset() {
+            self.payload_offsets
+                .borrow_mut()
+                .insert(number, offset + payload);
+        }
         Ok(indirect.object)
     }
 }
@@ -637,7 +699,12 @@ impl Document {
                 offset: Some(start),
             })?;
             let mut parser = Parser::new(slice);
-            objects.push((number, parser.parse_object()?));
+            // A compressed stream's payload lives in the decoded object stream,
+            // whose offsets have no file mapping, so this object is not recorded
+            // in `payload_offsets`: the structural check cannot measure it
+            // against the bytes on disk, and says so by skipping the stream.
+            let object = parser.parse_object()?;
+            objects.push((number, object));
             numbers.push(number);
         }
         let mut cache = self.cache.borrow_mut();

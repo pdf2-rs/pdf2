@@ -929,6 +929,65 @@ def make_generation_edge():
 
 
 
+def make_icc():
+    """Two `/ICCBased` profiles whose renders must differ (rank 10b's proof).
+
+    Page 1 is a 2×2 image through an sRGB profile, page 2 the same samples
+    through a gamma-1.8 grey profile, page 3 the same samples through
+    `/DeviceRGB` as the unmanaged control. The assertion is the *difference*
+    between the first two renders — the grey profile maps the red sample to
+    white and the green and blue samples to black, so the bottom-left sample
+    differs from the control's blue, which no fallback can fake.
+
+    The two profiles are small deterministic ICC profiles embedded below (the
+    `make_icc_profiles` example that generated them is not committed); the
+    samples are red, green, blue and yellow.
+    """
+    srgb = bytes.fromhex(
+        "0000026800000000043000006d6e74725247422058595a2007ea000c000d00020009000461637370000000000000000000000000000000000000000000000000000000000000f6d6000100000000d32d0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000b7258595a00000108000000146758595a0000011c000000146258595a000001300000001463686164000001440000002c72545243000001700000002067545243000001900000002062545243000001b00000002077747074000001d00000001463696370000001e40000000c64657363000001f00000003e63707274000002300000003658595a200000000000006f94000038ee0000039058595a2000000000000062a50000b790000018de58595a20000000000000249d00000f830000b6be736633320000000000010c4a000005e3fffff32a0000079b0000fd87fffffba2fffffda3000003d80000c094706172610000000000030000000266660000f2a700000d59000013d000000a5b706172610000000000030000000266660000f2a700000d59000013d000000a5b706172610000000000030000000266660000f2a700000d59000013d000000a5b58595a20000000000000f6d6000100000000d32d6369637000000000010d01006d6c756300000000000000010000000c656e5553000000220000001c0073005200470042002000490045004300360031003900360036002d0032002e003100006d6c756300000000000000010000000c656e55530000001a0000001c005000750062006c0069006300200044006f006d00610069006e0000"
+    )
+    grey = bytes.fromhex(
+        "0000013c00000000044000006d6e74724752415958595a2007ea000c000d00020009000461637370000000000000000000000000000000000000000000000000000000000000f6d6000100000000d32d0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000463686164000000b40000002c6b545243000000e00000000e77747074000000f000000014637072740000010400000036736633320000000000010c4a000005e3fffff32a0000079b0000fd87fffffba2fffffda3000003d80000c09463757276000000000000000101cd000058595a20000000000000f6d6000100000000d32d6d6c756300000000000000010000000c656e55530000001a0000001c005000750062006c0069006300200044006f006d00610069006e0000"
+    )
+    # Red, green, blue, yellow — the four samples of the 2×2 image.
+    samples = bytes([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0])
+    compressed = zlib.compress(samples)
+    writer = Writer()
+    writer.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
+    writer.obj(2, b"<< /Type /Pages /Kids [3 0 R 6 0 R 9 0 R] /Count 3 >>")
+    # The two profiles: an sRGB (3-component) and a grey (1-component) profile.
+    writer.stream(5, b"/N 3", srgb)
+    writer.stream(8, b"/N 1", grey)
+
+    def page(number, contents, image_obj):
+        writer.obj(
+            number,
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 4 4] /Contents"
+            b" %d 0 R /Resources << /XObject << /Im1 %d 0 R >> >> >>"
+            % (contents, image_obj),
+        )
+        writer.stream(contents, b"", b"q 2 0 0 2 0 0 cm /Im1 Do Q")
+
+    def image(number, colour_space):
+        writer.stream(
+            number,
+            b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace"
+            b" %s /BitsPerComponent 8 /Filter /FlateDecode" % colour_space,
+            compressed,
+        )
+
+    # Page 1: sRGB-managed. Page 2: gamma-1.8 grey-managed. Page 3: the control.
+    image(11, b"[ /ICCBased 5 0 R ]")
+    page(3, 4, 11)
+    image(12, b"[ /ICCBased 8 0 R ]")
+    page(6, 7, 12)
+    image(13, b"/DeviceRGB")
+    page(9, 10, 13)
+    classic_table(writer.out, writer.offsets, b"/Root 1 0 R", len(writer.out))
+    write("icc.pdf", bytes(writer.out))
+
+
+
 def make_icc_paint():
     """A *paint* colour space that is `/ICCBased`, and one that cannot be resolved.
 
@@ -1214,6 +1273,61 @@ def make_forms():
     write("forms.pdf", bytes(writer.out))
 
 
+def make_forms_fill():
+    """A form whose fields can be filled and re-read (rank 12's write side).
+
+    The text field lives at `Name.First`: a `/Kids` node (object 5) carrying
+    `/FT` and `/DA` on the parent, with a child (object 6) that carries neither
+    and inherits both — the inheritance `12.7.3` requires, which a plan reading
+    `/FT` only from the leaf fails. The checkbox `Agree` carries
+    `/AP /N << /Off … /On … >>` with `/Off` first, so the no-`/AS` fallback
+    shows `/Off` and filling to `/On` is a visible change. The `Sig` field
+    `Seal` must be refused, not filled. The `/AcroForm` is indirect (object 12)
+    because an overlay write replaces it.
+    """
+    writer = Writer()
+    writer.obj(1, b"<< /Type /Catalog /Pages 2 0 R /AcroForm 12 0 R >>")
+    writer.obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+    writer.obj(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R "
+        b"/Annots [11 0 R 7 0 R] >>",
+    )
+    writer.stream(4, b"", b"")
+    # The text field's parent: /FT and /DA live here, the child inherits them.
+    writer.obj(
+        5,
+        b"<< /T /Name /FT /Tx /DA (/Helv 12 Tf 0 g) /Kids [6 0 R] >>",
+    )
+    # The leaf: /T /First only — no /FT, no /DA, no /V; all inherited.
+    writer.obj(6, b"<< /T /First /Parent 5 0 R /V () /Widget 11 0 R >>")
+    # The checkbox: its own dictionary is the field and the widget at once.
+    writer.obj(
+        7,
+        b"<< /T /Agree /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /V /Off "
+        b"/Rect [20 40 60 80] /AP << /N << /Off 9 0 R /On 8 0 R >> >> "
+        b"/MK << /CA (/Off) /RC (/Off) >> >>",
+    )
+    # /On paints green, /Off grey: the fill changes the pixel, proving /AS.
+    writer.stream(8, b"/Type /XObject /Subtype /Form /BBox [0 0 40 40]", b"0 1 0 rg 0 0 40 40 re f")
+    writer.stream(9, b"/Type /XObject /Subtype /Form /BBox [0 0 40 40]", b"0.5 0.5 0.5 rg 0 0 40 40 re f")
+    # The signature field: no /Kids, its own dictionary is the field.
+    writer.obj(10, b"<< /T /Seal /FT /Sig /V () >>")
+    # The text field's widget, linked back from the field by /Widget.
+    writer.obj(
+        11,
+        b"<< /Type /Annot /Subtype /Widget /Parent 6 0 R /Rect [20 140 180 160] "
+        b"/FT /Tx /DA (/Helv 12 Tf 0 g) >>",
+    )
+    # The interactive form dictionary, indirect so an overlay write replaces it.
+    writer.obj(
+        12,
+        b"<< /Fields [5 0 R 7 0 R 10 0 R] /DA (/Helv 10 Tf 0 g) >>",
+    )
+    classic_table(writer.out, writer.offsets, b"/Root 1 0 R", len(writer.out))
+    write("forms-fill.pdf", bytes(writer.out))
+
+
 def make_form_cycle():
     """A form that draws itself: the depth cap must report it, not follow it."""
     writer = Writer()
@@ -1457,6 +1571,180 @@ def make_shading():
     classic_table(writer.out, writer.offsets, b"/Root 1 0 R", len(writer.out))
     write("shading.pdf", bytes(writer.out))
 
+
+def pack_bits(bits):
+    """Pack `(value, width)` pairs big-endian into bytes, padding the last."""
+    out = bytearray()
+    accumulator = 0
+    held = 0
+    for value, width in bits:
+        accumulator = (accumulator << width) | (value & ((1 << width) - 1))
+        held += width
+        while held >= 8:
+            held -= 8
+            out.append((accumulator >> held) & 0xFF)
+    if held:
+        out.append((accumulator << (8 - held)) & 0xFF)
+    return bytes(out)
+
+
+def make_mesh_shading():
+    """Mesh shadings (`/ShadingType` 4–7) whose pixels follow from arithmetic.
+
+    Page 1 is a type-4 triangle mesh: two triangles sharing an edge, the
+    corners red, green and blue, so the shared edge's midpoint is a 50/50
+    blend no flat fill can produce. Page 2 is a type-5 lattice, 3 × 3 vertices
+    of red, green, blue and yellow. Pages 3 and 4 are a type-6 Coons patch and
+    a type-7 tensor patch whose four corners are those colours, so the centre
+    is their average. Page 5 is a truncated type-4 stream, which must keep the
+    `sh` report.
+
+    Coordinates are 8-bit and carry no `/Decode`, so the decoder maps them onto
+    0..1; each shading's `/Matrix [255 0 0 255 0 0]` scales them back into the
+    0..255 user space the page's 200 × 200 box and the assertions use.
+    """
+    writer = Writer()
+    writer.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
+    writer.obj(
+        2,
+        b"<< /Type /Pages /Kids [3 0 R 6 0 R 9 0 R 12 0 R 15 0 R] /Count 5 >>",
+    )
+
+    def page(number, content_number, shading_number):
+        writer.obj(
+            number,
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents"
+            b" %d 0 R /Resources << /Shading << /S %d 0 R >> >> >>"
+            % (content_number, shading_number),
+        )
+        writer.stream(content_number, b"", b"/S sh")
+
+    def mesh(number, entries, bits):
+        data = pack_bits(bits)
+        writer.stream(number, entries + b" /Matrix [255 0 0 255 0 0]", data)
+
+    # --- Page 1: type 4, two triangles sharing an edge -----------------------
+    # Triangle 1: (10, 10) red, (190, 10) green, (10, 190) blue. Triangle 2
+    # continues on side vac (flag 1): (190, 190) yellow. The shared edge runs
+    # (190, 10)–(10, 190); its midpoint is half green, half blue.
+    bits = []
+    put = lambda value, width: bits.append((value, width))
+    for flag, point, colour in [
+        (0, (10, 10), (255, 0, 0)),
+        (0, (190, 10), (0, 255, 0)),
+        (0, (10, 190), (0, 0, 255)),
+        (1, (190, 190), (255, 255, 0)),
+    ]:
+        put(flag, 2)
+        put(point[0], 8)
+        put(point[1], 8)
+        put(colour[0], 8)
+        put(colour[1], 8)
+        put(colour[2], 8)
+    page(3, 4, 5)
+    mesh(
+        5,
+        b"/ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 8"
+        b" /BitsPerComponent 8 /BitsPerFlag 2",
+        bits,
+    )
+
+    # --- Page 2: type 5 lattice, 3 x 3 ---------------------------------------
+    # Rows from the top (y grows upwards in the mesh, the page flips it): the
+    # top row is red, red, green; the middle red, green, blue; the bottom green,
+    # blue, yellow. The centre vertex is green, so the centre pixel is green.
+    bits = []
+    for row, colour_row in [
+        (
+            [(10, 190), (100, 190), (190, 190)],
+            [(255, 0, 0), (255, 0, 0), (0, 255, 0)],
+        ),
+        (
+            [(10, 100), (100, 100), (190, 100)],
+            [(255, 0, 0), (0, 255, 0), (0, 0, 255)],
+        ),
+        (
+            [(10, 10), (100, 10), (190, 10)],
+            [(0, 255, 0), (0, 0, 255), (255, 255, 0)],
+        ),
+    ]:
+        for (x, y), colour in zip(row, colour_row):
+            put(x, 8)
+            put(y, 8)
+            put(colour[0], 8)
+            put(colour[1], 8)
+            put(colour[2], 8)
+    page(6, 7, 8)
+    mesh(
+        8,
+        b"/ShadingType 5 /ColorSpace /DeviceRGB /VerticesPerRow 3"
+        b" /BitsPerCoordinate 8 /BitsPerComponent 8",
+        bits,
+    )
+
+    # --- Page 3: type 6 Coons patch ------------------------------------------
+    # The four corners are red, green, blue and yellow; the eight edge handles
+    # sit on the edges so the surface fills the square. The centre is the
+    # average of the four corners within the subdivision's tolerance.
+    bits = [(0, 2)]
+    for point in [
+        (10, 10), (70, 10), (130, 10), (190, 10),
+        (10, 70), (10, 130),
+        (190, 70), (190, 130),
+        (10, 190), (70, 190), (130, 190), (190, 190),
+    ]:
+        put(point[0], 8)
+        put(point[1], 8)
+    for colour in [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0)]:
+        put(colour[0], 8)
+        put(colour[1], 8)
+        put(colour[2], 8)
+    page(9, 10, 11)
+    mesh(
+        11,
+        b"/ShadingType 6 /ColorSpace /DeviceRGB /BitsPerCoordinate 8"
+        b" /BitsPerComponent 8 /BitsPerFlag 2",
+        bits,
+    )
+
+    # --- Page 4: type 7 tensor patch -----------------------------------------
+    # Sixteen control points, four per row; the same four corner colours.
+    bits = [(0, 2)]
+    for row in [
+        [(10, 10), (70, 10), (130, 10), (190, 10)],
+        [(10, 70), (70, 70), (130, 70), (190, 70)],
+        [(10, 130), (70, 130), (130, 130), (190, 130)],
+        [(10, 190), (70, 190), (130, 190), (190, 190)],
+    ]:
+        for point in row:
+            put(point[0], 8)
+            put(point[1], 8)
+    for colour in [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0)]:
+        put(colour[0], 8)
+        put(colour[1], 8)
+        put(colour[2], 8)
+    page(12, 13, 14)
+    mesh(
+        14,
+        b"/ShadingType 7 /ColorSpace /DeviceRGB /BitsPerCoordinate 8"
+        b" /BitsPerComponent 8 /BitsPerFlag 2",
+        bits,
+    )
+
+    # --- Page 5: a truncated type-4 stream ------------------------------------
+    # One flag and one vertex, then the stream ends: the report must say `sh`
+    # rather than paint a partial triangle.
+    bits = [(0, 2), (10, 8), (10, 8), (255, 8), (0, 8), (0, 8)]
+    page(15, 16, 17)
+    mesh(
+        17,
+        b"/ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 8"
+        b" /BitsPerComponent 8 /BitsPerFlag 2",
+        bits,
+    )
+
+    classic_table(writer.out, writer.offsets, b"/Root 1 0 R", len(writer.out))
+    write("mesh-shading.pdf", bytes(writer.out))
 
 
 def colour_key_pixels():
@@ -2121,6 +2409,7 @@ if __name__ == "__main__":
     make_book()
     make_cropbox()
     make_generation_edge()
+    make_icc()
     make_icc_paint()
     make_reading_order()
     make_tounicode()
@@ -2129,12 +2418,14 @@ if __name__ == "__main__":
     make_invisible_ink()
     make_blank_page()
     make_forms()
+    make_forms_fill()
     make_form_cycle()
     make_annotations()
     make_alpha()
     make_soft_mask()
     make_blend_modes()
     make_shading()
+    make_mesh_shading()
     make_separation()
     make_tiling()
     make_tiling_type()

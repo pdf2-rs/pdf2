@@ -1,0 +1,615 @@
+//! The structural checks behind `check --strict` (docs/plans/validation.md):
+//! seven facts about the file's structure, each reported as a named finding
+//! carrying the clause it tested.
+//!
+//! Every check is a fact, not a heuristic, and every check is bounded: the
+//! object walks stop at the document's object limit, the `/Prev` chain at the
+//! same 128-section ceiling the library applies when it opens a file, and the
+//! page tree at the document's own page limit. The mode never repairs
+//! anything (ADR 0006 keeps the only write path); it reports.
+
+use pdf2::{Dictionary, Document, Object, ObjectId};
+
+/// One structural violation: the check's name, the clause it tested, and what
+/// was found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    /// The check that produced it: one of `xref`, `size`, `prev`, `length`,
+    /// `page-tree`, `objstm`, `encrypt`.
+    pub check: &'static str,
+    /// The clause the check tested, e.g. `"7.5.4"` (§7.5 of ISO 32000-2).
+    pub clause: &'static str,
+    /// What was found, without a clause or an opinion.
+    pub detail: String,
+}
+
+impl Finding {
+    fn new(check: &'static str, clause: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            check,
+            clause,
+            detail: detail.into(),
+        }
+    }
+}
+
+/// Run every structural check against an opened document.
+///
+/// The checks are independent: each one that fails adds its findings and the
+/// rest still run, so one report names every defect rather than the first.
+/// The document must already be open — a file that does not open is exit code
+/// 2, never a finding.
+pub fn validate(document: &Document) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    findings.extend(xref_coherence(document));
+    findings.extend(size_coherence(document));
+    findings.extend(prev_chain(document));
+    findings.extend(stream_extents(document));
+    findings.extend(page_tree(document));
+    findings.extend(object_streams(document));
+    findings.extend(encryption_dictionary(document));
+    findings
+}
+
+// ---------------------------------------------------------------------------
+// xref: every in-use entry resolves to an object whose header matches (§7.5.4)
+// ---------------------------------------------------------------------------
+
+/// Walk every live object number and check its entry against the bytes at the
+/// offset the cross-reference names: the `n g obj` header must carry the entry's
+/// number and generation (§7.5.4). The check reads the header itself rather
+/// than fetching the object, so a file whose page tree is intact still reports
+/// an entry that points one byte off instead of failing the whole walk.
+fn xref_coherence(document: &Document) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    let data = document.base_bytes();
+    for (number, entry) in document.xref() {
+        let pdf2::XrefEntry::InUse { offset, generation } = entry else {
+            continue;
+        };
+        if *number < 1 {
+            continue;
+        }
+        let Some(slice) = data.get(*offset..) else {
+            findings.push(Finding::new(
+                "xref",
+                "7.5.4",
+                format!(
+                    "object {number}'s cross-reference offset {offset} is past the end of the file"
+                ),
+            ));
+            continue;
+        };
+        match header_at(slice) {
+            Ok((found_number, found_generation))
+                if found_number == *number && found_generation == *generation => {}
+            Ok((found_number, found_generation)) => findings.push(Finding::new(
+                "xref",
+                "7.5.4",
+                format!(
+                    "object {number}'s entry names generation {generation} at offset {offset}, \
+                     but the bytes there read {found_number} {found_generation} obj"
+                ),
+            )),
+            Err(_) => findings.push(Finding::new(
+                "xref",
+                "7.5.4",
+                format!(
+                    "object {number}'s cross-reference offset {offset} does not hold an object header"
+                ),
+            )),
+        }
+    }
+    findings
+}
+
+/// The `n g obj` header at the start of `slice`, as `(number, generation)`.
+fn header_at(slice: &[u8]) -> Result<(u32, u16), ()> {
+    let mut lexer = pdf2::Lexer::new(slice);
+    let number = match lexer.next_token() {
+        Ok(pdf2::Token::Integer(value)) if value >= 1 => u32::try_from(value).map_err(|_| ())?,
+        _ => return Err(()),
+    };
+    let generation = match lexer.next_token() {
+        Ok(pdf2::Token::Integer(value)) if value >= 0 => u16::try_from(value).map_err(|_| ())?,
+        _ => return Err(()),
+    };
+    match lexer.next_token() {
+        Ok(pdf2::Token::Keyword(keyword)) if keyword == b"obj" => Ok((number, generation)),
+        _ => Err(()),
+    }
+}
+
+/// Every object number the cross-reference holds as in use or compressed.
+fn live_numbers(document: &Document) -> Vec<u32> {
+    let ceiling = document.object_limit().min(u32::MAX as usize);
+    let mut numbers: Vec<u32> = document
+        .xref()
+        .iter()
+        .filter(|(number, entry)| {
+            **number >= 1
+                && usize::try_from(**number).is_ok_and(|number| number <= ceiling)
+                && matches!(
+                    entry,
+                    pdf2::XrefEntry::InUse { .. } | pdf2::XrefEntry::Compressed { .. }
+                )
+        })
+        .map(|(number, _)| *number)
+        .collect();
+    numbers.sort_unstable();
+    numbers
+}
+
+// ---------------------------------------------------------------------------
+// size: /Size covers every object number (§7.5.5)
+// ---------------------------------------------------------------------------
+
+/// `/Size` must be one past the highest object number the cross-reference
+/// holds: an entry at or above it means the table and the trailer disagree
+/// about how many objects the file has (§7.5.5).
+fn size_coherence(document: &Document) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    let Some(size) = document
+        .trailer()
+        .get(b"Size")
+        .and_then(Object::as_integer)
+        .filter(|size| *size > 0)
+    else {
+        findings.push(Finding::new(
+            "size",
+            "7.5.5",
+            "the trailer has no positive /Size",
+        ));
+        return findings;
+    };
+    let highest = document
+        .xref()
+        .keys()
+        .filter(|number| **number >= 1)
+        .max()
+        .copied()
+        .unwrap_or(0);
+    if highest >= u32::try_from(size).unwrap_or(u32::MAX) {
+        findings.push(Finding::new(
+            "size",
+            "7.5.5",
+            format!(
+                "/Size is {size} but object {highest} exists; /Size must exceed every object number"
+            ),
+        ));
+    }
+    findings
+}
+
+// ---------------------------------------------------------------------------
+// prev: the /Prev chain terminates and never loops (§7.5.5)
+// ---------------------------------------------------------------------------
+
+/// The same ceiling the library applies when it opens a file: a `/Prev` chain
+/// that loops or runs forever is a finding, never a hang.
+const MAX_XREF_SECTIONS: usize = 128;
+
+/// Walk the `/Prev` chain from the newest section over the file's bytes. The
+/// document keeps only the merged result of the chain, so the chain itself is
+/// re-read here: a `/Prev` that points at itself, past the end of the file, or
+/// at something that is not an xref section is exactly what this check names.
+fn prev_chain(document: &Document) -> Vec<Finding> {
+    let data = document.base_bytes();
+    let mut findings = Vec::new();
+    let Ok(mut offset) = startxref_offset(data) else {
+        // The file does not open; exit code 2 owns that, not a finding.
+        return findings;
+    };
+    let mut visited = std::collections::BTreeSet::new();
+    for _ in 0..MAX_XREF_SECTIONS {
+        if !visited.insert(offset) {
+            findings.push(Finding::new(
+                "prev",
+                "7.5.5",
+                format!("the /Prev chain loops back to offset {offset}"),
+            ));
+            return findings;
+        }
+        // The library repairs a `startxref` that points inside the table
+        // (§7.5.4 NOTE: writers get this wrong in ordinary ways), so the chain
+        // walk applies the same repair before calling the section unreadable.
+        let Some(section) = section_dictionary(data, offset).or_else(|| {
+            let before = &data[..offset.min(data.len())];
+            let found = before
+                .windows(b"\nxref".len())
+                .rposition(|window| window == b"\nxref")
+                .map(|position| position + 1)?;
+            section_dictionary(data, found)
+        }) else {
+            findings.push(Finding::new(
+                "prev",
+                "7.5.5",
+                format!("the /Prev chain reaches offset {offset}, which holds no xref section"),
+            ));
+            return findings;
+        };
+        match section.get(b"Prev") {
+            None => return findings,
+            Some(Object::Integer(previous)) if *previous >= 0 => {
+                offset = *previous as usize;
+                if offset >= data.len() {
+                    findings.push(Finding::new(
+                        "prev",
+                        "7.5.5",
+                        format!("/Prev is {previous}, past the end of the file"),
+                    ));
+                    return findings;
+                }
+            }
+            Some(_) => {
+                findings.push(Finding::new(
+                    "prev",
+                    "7.5.5",
+                    "a trailer's /Prev is not an integer",
+                ));
+                return findings;
+            }
+        }
+    }
+    findings.push(Finding::new(
+        "prev",
+        "7.5.5",
+        format!("the /Prev chain runs past {MAX_XREF_SECTIONS} sections"),
+    ));
+    findings
+}
+
+/// The offset the last `startxref` names, re-read from the bytes.
+fn startxref_offset(data: &[u8]) -> Result<usize, ()> {
+    let at = data
+        .windows(b"startxref".len())
+        .rposition(|window| window == b"startxref")
+        .ok_or(())?;
+    let rest = &data[at + b"startxref".len()..];
+    let digits_start = rest
+        .iter()
+        .position(|byte| byte.is_ascii_digit())
+        .ok_or(())?;
+    let digits_end = digits_start
+        + rest[digits_start..]
+            .iter()
+            .position(|byte| !byte.is_ascii_digit())
+            .unwrap_or(rest.len() - digits_start);
+    let text = core::str::from_utf8(&rest[digits_start..digits_end]).map_err(|_| ())?;
+    text.parse().map_err(|_| ())
+}
+
+/// The dictionary of the xref section at `offset`, just far enough to read
+/// `/Prev`: a classic table's trailer, or a cross-reference stream's own
+/// dictionary. Bounded — the classic walk stops at the first `trailer` keyword
+/// or at 4096 tokens.
+fn section_dictionary(data: &[u8], offset: usize) -> Option<Dictionary> {
+    let slice = data.get(offset..)?;
+    let mut lexer = pdf2::Lexer::new(slice);
+    let first = lexer.peek().ok()?.clone();
+    match first {
+        pdf2::Token::Keyword(keyword) if keyword == b"xref" => {
+            let _ = lexer.next_token().ok()?;
+            for _ in 0..4096 {
+                let token = lexer.peek().ok()?.clone();
+                match token {
+                    pdf2::Token::Keyword(keyword) if keyword == b"trailer" => {
+                        let _ = lexer.next_token().ok()?;
+                        // The dictionary follows the keyword; a fresh parser
+                        // reads exactly one object from there.
+                        let rest = &slice[lexer.raw_position()..];
+                        let object = pdf2::Parser::new(rest).parse_object().ok()?;
+                        return Some(object.as_dict()?.clone());
+                    }
+                    // A malformed table: the chain check cannot read it.
+                    pdf2::Token::Eof => return None,
+                    _ => {
+                        let _ = lexer.next_token().ok()?;
+                        continue;
+                    }
+                }
+            }
+            None
+        }
+        // A cross-reference stream: its dictionary is the section. A `Parser`
+        // stops after one object; the free function would demand the whole
+        // slice, and the section is followed by the rest of the file.
+        pdf2::Token::Integer(_) => {
+            let indirect = pdf2::Parser::new(slice).parse_indirect_object().ok()?;
+            Some(indirect.object.as_stream()?.dict().clone())
+        }
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// length: each stream's /Length reaches its endstream (§7.3.8)
+// ---------------------------------------------------------------------------
+
+/// Every stream the object table holds is measured against the file on disk:
+/// the payload the dictionary declares (`/Length`, direct or through its
+/// reference) must begin at the offset the parser recorded and run to an
+/// `endstream` marker (§7.3.8.1). A direct `/Length` that lies is refused by
+/// the parser itself, so the fact this check names for it is the one the
+/// functional mode already reports; what the check adds is the measurement
+/// for the streams that did parse — where the recorded offset and the
+/// dictionary must agree with the bytes around them.
+fn stream_extents(document: &Document) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    let data = document.base_bytes();
+    for number in live_numbers(document) {
+        let id = ObjectId::new(number, 0);
+        let Ok(object) = document.get_object(id) else {
+            continue; // the xref check owns the failure
+        };
+        let Some(stream) = object.as_stream() else {
+            continue;
+        };
+        // The offset lives in the document's side table, not on the stream: a
+        // stream read from an object stream has no file-absolute payload, and
+        // the check skips it rather than measuring against decoded data.
+        let Some(offset) = document.stream_payload_offset(number) else {
+            continue;
+        };
+        let declared = match stream.dict().get(b"Length") {
+            Some(Object::Integer(value)) if *value >= 0 => *value as usize,
+            Some(Object::Reference(reference)) => match document.get_object(*reference) {
+                Ok(Object::Integer(value)) if value >= 0 => value as usize,
+                _ => {
+                    findings.push(Finding::new(
+                        "length",
+                        "7.3.8",
+                        format!(
+                            "object {number} stream's /Length is not an integer or a reference to one"
+                        ),
+                    ));
+                    continue;
+                }
+            },
+            _ => {
+                findings.push(Finding::new(
+                    "length",
+                    "7.3.8",
+                    format!("object {number} stream has no /Length"),
+                ));
+                continue;
+            }
+        };
+        let Some(payload) = data.get(offset..) else {
+            findings.push(Finding::new(
+                "length",
+                "7.3.8",
+                format!("object {number} stream's payload offset is past the end of the file"),
+            ));
+            continue;
+        };
+        if payload.len() < declared {
+            findings.push(Finding::new(
+                "length",
+                "7.3.8",
+                format!(
+                    "object {number} stream declares /Length {declared} but only {} bytes remain in the file",
+                    payload.len()
+                ),
+            ));
+            continue;
+        }
+        // The payload must be followed by an optional end-of-line and then
+        // `endstream` (§7.3.8.1).
+        let after = offset + declared;
+        let Some(rest) = data.get(after..) else {
+            findings.push(Finding::new(
+                "length",
+                "7.3.8",
+                format!(
+                    "object {number} stream's /Length {declared} runs past the end of the file"
+                ),
+            ));
+            continue;
+        };
+        // One end-of-line may precede `endstream`: CR, LF or CRLF (§7.3.8.1).
+        let mut skip = 0;
+        if rest.first() == Some(&b'\r') {
+            skip = 1 + usize::from(rest.get(1) == Some(&b'\n'));
+        } else if rest.first() == Some(&b'\n') {
+            skip = 1;
+        }
+        if !rest[skip..].starts_with(b"endstream") {
+            findings.push(Finding::new(
+                "length",
+                "7.3.8",
+                format!("object {number} stream's /Length {declared} does not end at endstream"),
+            ));
+        }
+    }
+    findings
+}
+
+// ---------------------------------------------------------------------------
+// page-tree: the walk reaches every leaf once and /Count agrees (§7.7.3)
+// ---------------------------------------------------------------------------
+
+/// The tree is walked by the document itself, which already enforces the rules
+/// that matter: a cycle, a node that is neither `/Kids` nor `/Type /Page`, and
+/// a tree past the page limit all fail the walk rather than hang it. What the
+/// check adds is the fact the walker deliberately does not enforce: every page
+/// must carry an effective `/MediaBox` (§7.7.3.2), and the leaf count must
+/// agree with what the tree declares (§7.7.3.2 says `/Count` is a hint).
+fn page_tree(document: &Document) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    let pages = match document.pages() {
+        Ok(pages) => pages,
+        Err(_) => return findings, // the walk's own error is a functional failure
+    };
+    for (index, page) in pages.iter().enumerate() {
+        if page.media_box.is_none() {
+            findings.push(Finding::new(
+                "page-tree",
+                "7.7.3",
+                format!("page {} has no effective /MediaBox", index + 1),
+            ));
+        }
+    }
+    if let (Ok(declared), Ok(counted)) = (document.declared_page_count(), document.page_count())
+        && declared != counted as i64
+    {
+        findings.push(Finding::new(
+            "page-tree",
+            "7.7.3",
+            format!("the page tree declares /Count {declared} but holds {counted} page(s)"),
+        ));
+    }
+    findings
+}
+
+// ---------------------------------------------------------------------------
+// objstm: /N and /First agree with what the stream holds (§7.6)
+// ---------------------------------------------------------------------------
+
+/// An `/ObjStm` must hold exactly `/N` objects: the header pairs number them,
+/// and a count above what the stream carries means the cross-reference entries
+/// that point into it cannot all resolve (§7.6 is the encryption clause; the
+/// object-stream rules live in §7.5.8, which this check's clause cites as the
+/// file-structure clause the plan names).
+fn object_streams(document: &Document) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for number in live_numbers(document) {
+        let id = ObjectId::new(number, 0);
+        let Ok(object) = document.get_object(id) else {
+            continue; // the xref check owns the failure
+        };
+        let Some(stream) = object.as_stream() else {
+            continue;
+        };
+        let dict = stream.dict();
+        if !matches!(dict.get(b"Type"), Some(Object::Name(name)) if name == b"ObjStm") {
+            continue;
+        }
+        let count = match dict.get(b"N").and_then(Object::as_integer) {
+            Some(count) if count >= 0 => count as usize,
+            _ => {
+                findings.push(Finding::new(
+                    "objstm",
+                    "7.6",
+                    format!("object {number} /ObjStm has no non-negative /N"),
+                ));
+                continue;
+            }
+        };
+        let data = match document.stream_data(id) {
+            Ok(data) => data,
+            Err(_) => continue, // the functional mode owns an unreadable stream
+        };
+        let held = count_header_pairs(&data);
+        if held != count {
+            findings.push(Finding::new(
+                "objstm",
+                "7.6",
+                format!(
+                    "object {number} /ObjStm declares /N {count} but its header holds {held} object pairs"
+                ),
+            ));
+        }
+    }
+    findings
+}
+
+/// Count the `(object number, offset)` pairs an object stream's decoded data
+/// begins with: the header runs to the first token that is not an integer, and
+/// each pair is two integers.
+fn count_header_pairs(data: &[u8]) -> usize {
+    let mut pairs = 0;
+    let mut numbers = 0;
+    let mut lexer = pdf2::Lexer::new(data);
+    // The loop leaves four ways — a peek error, end of file, a non-integer
+    // token, or a failed advance — so it is not a plain `while let`.
+    #[allow(clippy::while_let_loop)]
+    loop {
+        let token = match lexer.peek() {
+            Ok(token) => token.clone(),
+            Err(_) => break,
+        };
+        match token {
+            pdf2::Token::Integer(_) => {
+                numbers += 1;
+                if numbers == 2 {
+                    pairs += 1;
+                    numbers = 0;
+                }
+            }
+            pdf2::Token::Eof => break,
+            _ => break,
+        }
+        if lexer.next_token().is_err() {
+            break;
+        }
+    }
+    pairs
+}
+
+// ---------------------------------------------------------------------------
+// encrypt: the handler resolves and /ID is present when the revision needs it
+// ---------------------------------------------------------------------------
+
+/// The encryption dictionary is checked for the two facts that decide whether
+/// the file can be read at all: the handler must be one this crate resolves
+/// (§7.6.3), and a revision 2–4 file must carry the trailer `/ID` its key is
+/// derived from (§7.6.4, Algorithm 2). A dictionary that fails these keeps the
+/// document from opening, which is exit code 2; the findings here name what
+/// is wrong when the file is still readable around them.
+fn encryption_dictionary(document: &Document) -> Vec<Finding> {
+    let Some(encrypt) = document.trailer().get(b"Encrypt") else {
+        return Vec::new();
+    };
+    let dict = match encrypt {
+        Object::Reference(id) => match document.get_object(*id) {
+            Ok(Object::Dictionary(dict)) => dict.clone(),
+            _ => {
+                return vec![Finding::new(
+                    "encrypt",
+                    "7.6",
+                    "the trailer's /Encrypt is not a dictionary",
+                )];
+            }
+        },
+        Object::Dictionary(dict) => dict.clone(),
+        _ => {
+            return vec![Finding::new(
+                "encrypt",
+                "7.6",
+                "the trailer's /Encrypt is not a reference or a dictionary",
+            )];
+        }
+    };
+    let mut findings = Vec::new();
+    match dict.get(b"Filter") {
+        Some(Object::Name(name)) if name == b"Standard" => {}
+        _ => findings.push(Finding::new(
+            "encrypt",
+            "7.6",
+            "the encryption handler is not /Standard, which this crate resolves",
+        )),
+    }
+    let revision = dict.get(b"R").and_then(Object::as_integer).unwrap_or(-1);
+    if matches!(revision, 2..=4) {
+        let has_id = document
+            .trailer()
+            .get(b"ID")
+            .and_then(|value| match value {
+                Object::Array(items) => items.first(),
+                _ => None,
+            })
+            .and_then(Object::as_string)
+            .is_some();
+        if !has_id {
+            findings.push(Finding::new(
+                "encrypt",
+                "7.6",
+                format!(
+                    "revision {revision} derives its key from the trailer /ID, which the trailer has none of"
+                ),
+            ));
+        }
+    }
+    findings
+}

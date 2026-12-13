@@ -87,6 +87,27 @@ impl PdfString {
     pub fn set_bytes(&mut self, bytes: impl Into<Vec<u8>>) {
         self.bytes = bytes.into();
     }
+
+    /// The text the string carries (7.9.2): PDFDocEncoding unless the bytes
+    /// are UTF-16BE behind a byte order mark.
+    ///
+    /// This is the reading rule the writing side of the string rule in
+    /// [`crate::encoding`] mirrors: `set_text_value` encodes through the
+    /// same table and BOM decision, so a value written here reads back
+    /// unchanged.
+    pub fn text_value(&self) -> alloc::string::String {
+        crate::encoding::pdfdoc_decode(&self.bytes)
+    }
+
+    /// Set the string's bytes so that [`PdfString::text_value`] reads back
+    /// `text` (7.9.2.2).
+    ///
+    /// The bytes are PDFDocEncoding when every character has one, and
+    /// UTF-16BE behind a `FE FF` BOM otherwise; the serialization format
+    /// stays whatever it was, so a hex string stays hex.
+    pub fn set_text_value(&mut self, text: &str) {
+        self.bytes = crate::encoding::pdfdoc_encode(text);
+    }
 }
 
 impl PartialEq for PdfString {

@@ -128,6 +128,135 @@ pub fn glyph_name_character(name: &[u8]) -> Option<char> {
     glyph_name_character_lookup(name)
 }
 
+/// The code point `byte` stands for in PDFDocEncoding (Annex D, Table D.2),
+/// or `None` when the encoding does not define it.
+///
+/// PDFDocEncoding is PDF's own text encoding for string objects — form field
+/// values, metadata, annotation content. The table is byte-level: unlike the
+/// font encodings above it is not a reading of glyph codes but a mapping of
+/// the string's own bytes.
+pub fn pdfdoc_character(byte: u8) -> Option<char> {
+    match byte {
+        // The control range 0x09–0x0D and 0x20–0x7E, and 0xA1–0xFF outside
+        // the soft hyphen, are the characters with those code points.
+        0x09 | 0x0a | 0x0d | 0x20..=0x7e => Some(char::from(byte)),
+        0xa1..=0xff if byte != 0xad => Some(char::from(byte)),
+        // The eight accent marks the table places in the control range.
+        0x18 => Some('\u{02D8}'),
+        0x19 => Some('\u{02C7}'),
+        0x1a => Some('\u{02C6}'),
+        0x1b => Some('\u{02D9}'),
+        0x1c => Some('\u{02DD}'),
+        0x1d => Some('\u{02DB}'),
+        0x1e => Some('\u{02DA}'),
+        0x1f => Some('\u{02DC}'),
+        // The punctuation and ligature block 0x80–0x9E, and the euro sign.
+        0x80 => Some('\u{2022}'),
+        0x81 => Some('\u{2020}'),
+        0x82 => Some('\u{2021}'),
+        0x83 => Some('\u{2026}'),
+        0x84 => Some('\u{2014}'),
+        0x85 => Some('\u{2013}'),
+        0x86 => Some('\u{0192}'),
+        0x87 => Some('\u{2044}'),
+        0x88 => Some('\u{2039}'),
+        0x89 => Some('\u{203A}'),
+        0x8a => Some('\u{2212}'),
+        0x8b => Some('\u{2030}'),
+        0x8c => Some('\u{201E}'),
+        0x8d => Some('\u{201C}'),
+        0x8e => Some('\u{201D}'),
+        0x8f => Some('\u{2018}'),
+        0x90 => Some('\u{2019}'),
+        0x91 => Some('\u{201A}'),
+        0x92 => Some('\u{2122}'),
+        0x93 => Some('\u{FB01}'),
+        0x94 => Some('\u{FB02}'),
+        0x95 => Some('\u{0141}'),
+        0x96 => Some('\u{0152}'),
+        0x97 => Some('\u{0160}'),
+        0x98 => Some('\u{0178}'),
+        0x99 => Some('\u{017D}'),
+        0x9a => Some('\u{0131}'),
+        0x9b => Some('\u{0142}'),
+        0x9c => Some('\u{0153}'),
+        0x9d => Some('\u{0161}'),
+        0x9e => Some('\u{017E}'),
+        0xa0 => Some('\u{20AC}'),
+        _ => None,
+    }
+}
+
+/// The code point a character is written as in PDFDocEncoding, if there is
+/// one: `None` when the character has no single-byte form.
+///
+/// The Table D.2 block is not the identity — 0x80 stands for U+2022, not
+/// U+0080 — so the table is searched rather than the byte assumed.
+pub fn pdfdoc_code_point(character: char) -> Option<u8> {
+    (0x00_u8..=0xFF).find(|byte| pdfdoc_character(*byte) == Some(character))
+}
+
+/// Decode PDF string bytes as text: PDFDocEncoding unless the bytes are
+/// UTF-16BE behind a byte order mark (7.9.2).
+///
+/// The BOM rule is symmetric with [`crate::PdfString::text_value`] on the
+/// write side: a string that starts with `FE FF` is read as UTF-16BE code
+/// units, and anything else is read byte by byte through Table D.2. A unit
+/// this Rust build cannot represent becomes U+FFFD, the replacement
+/// character, rather than failing the read.
+pub fn pdfdoc_decode(bytes: &[u8]) -> alloc::string::String {
+    let mut text = alloc::string::String::with_capacity(bytes.len());
+    if bytes.starts_with(&[0xFE, 0xFF]) {
+        for unit in bytes[2..].chunks(2) {
+            let unit = if unit.len() == 2 {
+                u16::from_be_bytes([unit[0], unit[1]])
+            } else {
+                // A trailing odd byte is not a unit; it is dropped, the same
+                // leniency a reader gives a truncated file.
+                continue;
+            };
+            text.push(core::char::from_u32(u32::from(unit)).unwrap_or('\u{FFFD}'));
+        }
+        return text;
+    }
+    for &byte in bytes {
+        match pdfdoc_character(byte) {
+            Some(character) => text.push(character),
+            None => text.push('\u{FFFD}'),
+        }
+    }
+    text
+}
+
+/// Encode `text` as PDF string bytes: PDFDocEncoding when every character
+/// has a byte for it, UTF-16BE behind a BOM otherwise (7.9.2.2).
+///
+/// A BOM-prefixed string is read back as UTF-16 by every conforming reader,
+/// so this is the one encoding that survives arbitrary text; a string the
+/// caller already wrote as UTF-16 itself keeps its bytes and gains a second
+/// BOM only when it lacks one.
+pub fn pdfdoc_encode(text: &str) -> alloc::vec::Vec<u8> {
+    let mut bytes = alloc::vec::Vec::with_capacity(text.len());
+    let mut plain = true;
+    for character in text.chars() {
+        match pdfdoc_code_point(character) {
+            Some(byte) => bytes.push(byte),
+            None => {
+                plain = false;
+                break;
+            }
+        }
+    }
+    if plain {
+        return bytes;
+    }
+    let mut out = vec![0xFE, 0xFF];
+    for unit in text.encode_utf16() {
+        out.extend_from_slice(&unit.to_be_bytes());
+    }
+    out
+}
+
 /// The ASCII part of `StandardEncoding` (§D.2), which is what almost every
 /// simple font uses for its codes 32–126.
 fn standard_encoding() -> Vec<Option<char>> {
@@ -285,7 +414,7 @@ fn glyph_name_character_lookup(name: &[u8]) -> Option<char> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Encoding, glyph_name_character};
+    use super::{Encoding, glyph_name_character, pdfdoc_character, pdfdoc_decode, pdfdoc_encode};
     use crate::object::Object;
 
     #[test]
@@ -357,5 +486,24 @@ mod tests {
     #[test]
     fn a_bad_encoding_value_is_an_error() {
         assert!(Encoding::from_object(Some(&Object::Integer(1))).is_err());
+    }
+
+    #[test]
+    fn pdfdoc_round_trips_through_the_table() {
+        // ASCII and Latin-1 keep their bytes; the Table D.2 block maps.
+        assert_eq!(pdfdoc_encode("Hello"), b"Hello");
+        assert_eq!(pdfdoc_encode("café"), b"caf\xe9");
+        assert_eq!(pdfdoc_character(0x80), Some('\u{2022}'));
+        assert_eq!(pdfdoc_encode("\u{2022}"), vec![0x80]);
+        assert_eq!(pdfdoc_decode(&[0x80]), "\u{2022}");
+    }
+
+    #[test]
+    fn a_character_without_a_pdfdoc_byte_gains_a_utf16_bom() {
+        let encoded = pdfdoc_encode("日本語");
+        assert_eq!(&encoded[..2], &[0xFE, 0xFF], "the BOM comes first");
+        assert_eq!(pdfdoc_decode(&encoded), "日本語");
+        // A string that already carries a BOM is read as UTF-16BE.
+        assert_eq!(pdfdoc_decode(&[0xFE, 0xFF, 0x00, 0x61]), "a");
     }
 }

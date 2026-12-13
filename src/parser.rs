@@ -81,6 +81,11 @@ pub struct Parser<'a> {
     buffered: VecDeque<Token>,
     depth: usize,
     resolver: Option<&'a dyn LengthResolver>,
+    /// Where the most recently parsed stream's payload sits in `input`, set by
+    /// [`Parser::parse_stream`] and read once by [`Parser::parse_indirect_object`]
+    /// to fill [`IndirectObject::payload_offset`]. Slice-relative, and reset
+    /// before every indirect object so a non-stream object reports `None`.
+    last_payload_offset: Option<usize>,
 }
 
 impl<'a> Parser<'a> {
@@ -91,6 +96,7 @@ impl<'a> Parser<'a> {
             buffered: VecDeque::new(),
             depth: 0,
             resolver: None,
+            last_payload_offset: None,
         }
     }
 
@@ -101,6 +107,7 @@ impl<'a> Parser<'a> {
             buffered: VecDeque::new(),
             depth: 0,
             resolver: Some(resolver),
+            last_payload_offset: None,
         }
     }
 
@@ -198,12 +205,29 @@ impl<'a> Parser<'a> {
             offset: Some(offset),
         })?;
         self.expect_keyword(b"obj")?;
+        // Reset before parsing so a non-stream object reports `None`; a stream
+        // payload sets it in `parse_stream`, and `last_payload_offset` reads it
+        // back without changing `IndirectObject`'s public shape.
+        self.last_payload_offset = None;
         let object = self.parse_value_or_stream()?;
         self.expect_keyword(b"endobj")?;
         Ok(IndirectObject {
             id: ObjectId::new(number, generation),
             object,
         })
+    }
+
+    /// Where the most recently parsed indirect object's stream payload sits in
+    /// the input, or `None` when it was not a stream.
+    ///
+    /// Slice-relative, not file-absolute: the caller that read the object out
+    /// of a file adds the object's own offset. It is a method rather than a
+    /// field on [`IndirectObject`] so the struct's public shape is unchanged —
+    /// adding a field to an exhaustively-constructible public struct is a
+    /// breaking change, and a stream is cloned often on the read path, so the
+    /// offset does not belong on [`crate::object::Stream`] either.
+    pub fn last_payload_offset(&self) -> Option<usize> {
+        self.last_payload_offset
     }
 
     fn expect_keyword(&mut self, keyword: &[u8]) -> Result<()> {
@@ -254,6 +278,11 @@ impl<'a> Parser<'a> {
         };
         let data = input[start..data_end].to_vec();
         self.lexer.seek(after);
+        // The payload's slice-relative offset is stashed for
+        // `parse_indirect_object` to report, not carried on the stream: a
+        // stream is cloned often on the read path, and a field every clone
+        // would carry is a cost the structural check does not need to pay.
+        self.last_payload_offset = Some(start);
         Ok(Object::Stream(Stream::new(dict, data)))
     }
 
