@@ -240,25 +240,10 @@ impl From<Vec<(Vec<u8>, Object)>> for Dictionary {
 /// encrypted if the document is. Decoding is the filter layer's job (Q4);
 /// decryption is Q9's, and both use [`Stream::set_data`] so that `/Length`
 /// never drifts away from the bytes.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Stream {
     dict: Dictionary,
     data: Vec<u8>,
-    /// Where the payload sits in the file, for a stream read from one.
-    ///
-    /// Crate-internal: the parser sets it from the payload's file offset, and
-    /// [`payload_offset`](Self::payload_offset) is the public read. It is a
-    /// position in the file a stream was read from, not part of the stream's
-    /// identity, so [`PartialEq`] compares the dictionary and the bytes only:
-    /// the same stream read through two cross-reference forms, or from two
-    /// files that lay it out differently, is still the same stream.
-    pub(crate) payload_offset: Option<usize>,
-}
-
-impl PartialEq for Stream {
-    fn eq(&self, other: &Self) -> bool {
-        self.dict == other.dict && self.data == other.data
-    }
 }
 
 impl Stream {
@@ -270,27 +255,7 @@ impl Stream {
         Self {
             dict,
             data: data.into(),
-            payload_offset: None,
         }
-    }
-
-    /// Where this stream's payload sits in the file it was read from, when it
-    /// was read from one.
-    ///
-    /// A stream assembled in memory — by [`Stream::new`], by an edit or a
-    /// save — has no file offset, and this returns `None`. A parser sets it
-    /// from the offset of the `stream` keyword's payload, which is what lets a
-    /// structural check measure the payload against the bytes around it.
-    pub fn payload_offset(&self) -> Option<usize> {
-        self.payload_offset
-    }
-
-    /// Record where the payload sits in the file, for a stream the parser read
-    /// from one, or clear it when the payload has no file-absolute offset (a
-    /// compressed stream's lives in decoded object-stream data). Crate-internal:
-    /// only [`crate::parser`] and [`crate::document`] place a stream's payload.
-    pub(crate) fn set_payload_offset(&mut self, offset: Option<usize>) {
-        self.payload_offset = offset;
     }
 
     /// The stream dictionary.

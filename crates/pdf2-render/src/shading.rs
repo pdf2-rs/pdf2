@@ -101,16 +101,11 @@ impl Shading {
         if let Kind::Mesh { mesh, .. } = &mut shading.kind {
             // A malformed mesh keeps the `sh` report instead of painting a
             // partial one, so the decode error is propagated, not swallowed.
-            match mesh::decode(stream.dict(), &data, components) {
-                Ok(m) => *mesh = Some(std::rc::Rc::new(m)),
-                Err(e) => {
-                    eprintln!(
-                        "MESH DECODE ERR (components={components}, data_len={}): {e}",
-                        data.len()
-                    );
-                    return Err(e);
-                }
-            }
+            *mesh = Some(std::rc::Rc::new(mesh::decode(
+                stream.dict(),
+                &data,
+                components,
+            )?));
         }
         Ok(shading)
     }

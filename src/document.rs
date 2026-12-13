@@ -84,6 +84,15 @@ pub struct Document {
     trailer: Dictionary,
     xref: BTreeMap<u32, XrefEntry>,
     cache: RefCell<BTreeMap<ObjectId, Object>>,
+    /// Where each stream's payload sits in the file, by object number.
+    ///
+    /// Kept beside the cache rather than on [`Stream`] itself: a stream is
+    /// cloned often on the read path, and a field every clone would carry is
+    /// a cost the structural check does not need to pay. Only a stream read
+    /// from the file has an entry; a compressed stream's payload lives in
+    /// decoded object-stream data and has no file-absolute offset, so it has
+    /// no entry.
+    payload_offsets: RefCell<BTreeMap<u32, usize>>,
     /// Object numbers held by each object stream, in index order.
     object_streams: RefCell<BTreeMap<u32, Vec<u32>>>,
     /// The open security handler, when the document is encrypted.
@@ -192,6 +201,7 @@ impl Document {
             trailer,
             xref,
             cache: RefCell::new(BTreeMap::new()),
+            payload_offsets: RefCell::new(BTreeMap::new()),
             object_streams: RefCell::new(BTreeMap::new()),
             encryption: None,
             encrypt_number: None,
@@ -303,6 +313,18 @@ impl Document {
     /// incremental save must write.
     pub fn xref(&self) -> &BTreeMap<u32, XrefEntry> {
         &self.xref
+    }
+
+    /// Where a stream object's payload sits in the file, when it was read from
+    /// one (§7.3.8.1).
+    ///
+    /// A stream assembled in memory, or one held by an object stream (whose
+    /// payload lives in decoded data with no file mapping), has no entry and
+    /// this returns `None`. The offset is kept in a side table beside the cache
+    /// rather than on [`Stream`], so the read path's stream clones do not carry
+    /// it; a structural check measures a stream's `/Length` against this.
+    pub fn stream_payload_offset(&self, number: u32) -> Option<usize> {
+        self.payload_offsets.borrow().get(&number).copied()
     }
 
     /// The security handler the file was opened with, when it has one.
@@ -573,7 +595,7 @@ impl Document {
             offset: Some(offset),
         })?;
         let mut parser = Parser::with_resolver(slice, self);
-        let mut indirect = parser.parse_indirect_object()?;
+        let indirect = parser.parse_indirect_object()?;
         if indirect.id.number != number {
             return Err(Error::Malformed {
                 what: "cross-reference offset points at a different object",
@@ -582,11 +604,13 @@ impl Document {
         }
         // The parser counts from the start of the slice it was given; a stream
         // read from the file records where its payload sits in the file, which
-        // is what a structural check measures against.
-        if let Object::Stream(stream) = &mut indirect.object
-            && let Some(payload) = stream.payload_offset()
-        {
-            stream.set_payload_offset(Some(offset + payload));
+        // is what a structural check measures against. The offset is kept in a
+        // side table beside the cache rather than on the stream, so the read
+        // path's stream clones do not carry it.
+        if let Some(payload) = indirect.payload_offset {
+            self.payload_offsets
+                .borrow_mut()
+                .insert(number, offset + payload);
         }
         Ok(indirect.object)
     }
@@ -675,16 +699,11 @@ impl Document {
                 offset: Some(start),
             })?;
             let mut parser = Parser::new(slice);
-            let mut object = parser.parse_object()?;
-            // The parser records where a stream's payload sits in the slice it
-            // was given, but this slice is the *decoded* object stream: its
-            // offsets are relative to decompressed data and have no file
-            // mapping. A compressed stream therefore carries no file-absolute
-            // payload offset, the same as one the structural check cannot
-            // measure against the bytes on disk.
-            if let Object::Stream(stream) = &mut object {
-                stream.set_payload_offset(None);
-            }
+            // A compressed stream's payload lives in the decoded object stream,
+            // whose offsets have no file mapping, so this object is not recorded
+            // in `payload_offsets`: the structural check cannot measure it
+            // against the bytes on disk, and says so by skipping the stream.
+            let object = parser.parse_object()?;
             objects.push((number, object));
             numbers.push(number);
         }

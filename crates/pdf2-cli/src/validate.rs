@@ -345,7 +345,10 @@ fn stream_extents(document: &Document) -> Vec<Finding> {
         let Some(stream) = object.as_stream() else {
             continue;
         };
-        let Some(offset) = stream.payload_offset() else {
+        // The offset lives in the document's side table, not on the stream: a
+        // stream read from an object stream has no file-absolute payload, and
+        // the check skips it rather than measuring against decoded data.
+        let Some(offset) = document.stream_payload_offset(number) else {
             continue;
         };
         let declared = match stream.dict().get(b"Length") {
