@@ -820,6 +820,16 @@ fn pdfa2b_version(document: &Document) -> Vec<Finding> {
             "the %PDF- header does not begin at byte zero; PDF/A requires it at offset 0",
         )];
     }
+    // Rule 6.1.2-1: the header line shall be `%PDF-1.n` followed by a single EOL
+    // marker — no trailing whitespace between the version and the EOL (the
+    // veraPDF corpus case 6-1-2-t01-fail-e is `%PDF-1.7   \n`).
+    if !header_line_is_clean(document.base_bytes()) {
+        return vec![Finding::new(
+            "pdfa-version",
+            "6.1.2",
+            "the %PDF-1.n header line carries trailing whitespace before its EOL marker; PDF/A allows none",
+        )];
+    }
     // Rule 6.1.2-2: the header EOL marker shall be immediately followed by a %
     // (25h) and at least four bytes each greater than 127 — the binary comment
     // that marks the file as containing 8-bit data.
@@ -831,6 +841,25 @@ fn pdfa2b_version(document: &Document) -> Vec<Finding> {
         )];
     }
     Vec::new()
+}
+
+/// Whether the `%PDF-1.n` header line ends with its version immediately followed
+/// by an EOL marker, with no trailing whitespace between them (rule 6.1.2-1).
+fn header_line_is_clean(data: &[u8]) -> bool {
+    // After `%PDF-`, the version is `1.n` (three bytes: digit, dot, digit).
+    let after = &data[b"%PDF-".len()..];
+    // The version digits and dot run to the first EOL; require exactly `1.n`.
+    let eol = after
+        .iter()
+        .position(|b| *b == b'\r' || *b == b'\n')
+        .unwrap_or(after.len());
+    // `%PDF-1.n` is 8 bytes total; the version part after `%PDF-` is 3 bytes.
+    eol == 3
+        && after[..3].first() == Some(&b'1')
+        && after.get(1) == Some(&b'.')
+        && after
+            .get(2)
+            .is_some_and(|b| b.is_ascii_digit() && b - b'0' <= 7)
 }
 
 /// Whether the bytes after the `%PDF-1.n` header line carry the binary comment
