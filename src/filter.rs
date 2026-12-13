@@ -633,7 +633,13 @@ fn png_predictor(data: &[u8], predictor: Predictor) -> Result<Vec<u8>> {
     let bpp = (colors * bits).div_ceil(8);
     let row_bytes = (columns * colors * bits).div_ceil(8);
     let mut out = Vec::with_capacity(data.len());
+    // Two row buffers alternate: `current` is written while `previous` is read,
+    // then they swap, so no row is allocated per scanline. The filter type is
+    // one byte per row and constant across it, so the per-byte `match` is hoisted
+    // into one specialised loop per filter — a scanned page is hundreds of
+    // megabytes of these rows, and the branch per byte was most of the decode.
     let mut previous = vec![0_u8; row_bytes];
+    let mut current = vec![0_u8; row_bytes];
     let mut offset = 0;
     while offset < data.len() {
         let filter = data[offset];
@@ -642,35 +648,59 @@ fn png_predictor(data: &[u8], predictor: Predictor) -> Result<Vec<u8>> {
             .get(offset..offset + row_bytes)
             .ok_or(Error::unexpected_eof("PNG predictor row"))?;
         offset += row_bytes;
-        let mut current = vec![0_u8; row_bytes];
-        for index in 0..row_bytes {
-            let left = if index >= bpp {
-                current[index - bpp]
-            } else {
-                0
-            };
-            let up = previous[index];
-            let up_left = if index >= bpp {
-                previous[index - bpp]
-            } else {
-                0
-            };
-            current[index] = match filter {
-                0 => row[index],
-                1 => row[index].wrapping_add(left),
-                2 => row[index].wrapping_add(up),
-                3 => row[index].wrapping_add(((u16::from(left) + u16::from(up)) / 2) as u8),
-                4 => row[index].wrapping_add(paeth(left, up, up_left)),
-                _ => {
-                    return Err(Error::Malformed {
-                        what: "PNG predictor row filter must be 0–4",
-                        offset: None,
-                    });
+        match filter {
+            0 => current.copy_from_slice(row),
+            1 => {
+                // Sub: each byte adds the one `bpp` before it in this row. The
+                // first `bpp` bytes have no predecessor, so they pass through.
+                let head = bpp.min(row_bytes);
+                current[..head].copy_from_slice(&row[..head]);
+                for index in head..row_bytes {
+                    current[index] = row[index].wrapping_add(current[index - bpp]);
                 }
-            };
+            }
+            2 => {
+                // Up: each byte adds the one above it.
+                for index in 0..row_bytes {
+                    current[index] = row[index].wrapping_add(previous[index]);
+                }
+            }
+            3 => {
+                // Average: each byte adds the mean of left and up.
+                for index in 0..bpp.min(row_bytes) {
+                    current[index] = row[index].wrapping_add((previous[index] / 2) as u8);
+                }
+                for index in bpp..row_bytes {
+                    let left = current[index - bpp];
+                    let up = previous[index];
+                    current[index] =
+                        row[index].wrapping_add(((u16::from(left) + u16::from(up)) / 2) as u8);
+                }
+            }
+            4 => {
+                // Paeth: each byte adds the paeth predictor of left, up, up-left.
+                for index in 0..bpp.min(row_bytes) {
+                    current[index] = row[index].wrapping_add(paeth(0, previous[index], 0));
+                }
+                for index in bpp..row_bytes {
+                    let left = current[index - bpp];
+                    let up = previous[index];
+                    let up_left = previous[index - bpp];
+                    current[index] = row[index].wrapping_add(paeth(left, up, up_left));
+                }
+            }
+            _ => {
+                return Err(Error::Malformed {
+                    what: "PNG predictor row filter must be 0–4",
+                    offset: None,
+                });
+            }
         }
         out.extend_from_slice(&current);
-        previous = current;
+        // Alternate the two row buffers without a per-row allocation: `current`
+        // becomes the next `previous`, and the old `previous` is reused as the
+        // next `current`. `core::mem::swap` keeps this `no_std`-clean.
+        core::mem::swap(&mut previous, &mut current);
     }
     Ok(out)
 }
@@ -860,6 +890,56 @@ mod tests {
         assert!(
             apply_predictor(&[9, 1, 2, 3], settings).is_err(),
             "bad filter byte"
+        );
+    }
+
+    #[test]
+    fn png_predictor_handles_a_wide_pixel_and_many_rows() {
+        // A 3-component 8-bit pixel makes `bpp` 3; with two columns the row is
+        // six bytes, so the Sub and Paeth head (the first `bpp` bytes, which have
+        // no predecessor) exercise the `bpp <= row_bytes` path. Three rows also
+        // check that the two alternating buffers carry `previous` correctly.
+        let settings = Predictor {
+            predictor: 15,
+            colors: 3,
+            bits_per_component: 8,
+            columns: 2,
+        };
+        // Row 0 (None): six raw bytes pass through. Row 1 (Sub, bpp 3): the first
+        // three bytes pass through, each later byte adds the one three places
+        // before it. Row 2 (Paeth) with zero deltas: the predictor of (0, up, 0)
+        // is `up`, so the row equals row 1.
+        let encoded = [
+            0, 1, 2, 3, 4, 5, 6, // row 0, filter None
+            1, 10, 10, 10, 7, 7, 7, // row 1, filter Sub
+            4, 0, 0, 0, 0, 0, 0, // row 2, filter Paeth, zero deltas
+        ];
+        assert_eq!(
+            apply_predictor(&encoded, settings).expect("predictor"),
+            vec![
+                1, 2, 3, 4, 5, 6, // row 0: None passes through
+                10, 10, 10, 17, 17, 17, // row 1: head 10,10,10 then 7+previous
+                10, 10, 10, 17, 17, 17, // row 2: paeth(0,up,0)=up=row 1
+            ]
+        );
+    }
+
+    #[test]
+    fn png_predictor_sub_with_a_wide_pixel_head() {
+        // `bpp` (6) equals the row (6) for a single 3-component 16-bit column:
+        // the Sub head is the whole row, the differencing loop never runs, and
+        // every byte passes through.
+        let settings = Predictor {
+            predictor: 15,
+            colors: 3,
+            bits_per_component: 16,
+            columns: 1,
+        };
+        // One row, filter Sub, six bytes: no predecessor within the row.
+        let encoded = [1, 7, 8, 9, 10, 11, 12];
+        assert_eq!(
+            apply_predictor(&encoded, settings).expect("predictor"),
+            vec![7, 8, 9, 10, 11, 12]
         );
     }
 
