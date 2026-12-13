@@ -1,0 +1,54 @@
+%PDF-2.0
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 3 0 R /MarkInfo << /Marked true >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /StructTreeRoot /K [5 0 R] >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 6 0 R /StructParents 0 /Resources << /Font << /F1 10 0 R >> >> >>
+endobj
+5 0 obj
+<< /S /Document /K [7 0 R 8 0 R] >>
+endobj
+7 0 obj
+<< /S /H1 /K [0] >>
+endobj
+8 0 obj
+<< /S /P /Alt (A paragraph of text) /Lang (en-GB) /K [9 0 R] >>
+endobj
+9 0 obj
+<< /S /Span /ActualText (replaced text) /K [1] >>
+endobj
+10 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Length 85  >>
+stream
+BT /F1 12 Tf 20 160 Td (Heading) Tj ET
+BT /F1 12 Tf 20 120 Td (Paragraph text) Tj ET
+
+endstream
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000009 00000 n 
+0000000109 00000 n 
+0000000166 00000 n 
+0000000220 00000 n 
+0000000364 00000 n 
+0000000692 00000 n 
+0000000415 00000 n 
+0000000450 00000 n 
+0000000529 00000 n 
+0000000594 00000 n 
+trailer
+<< /Size 11 /Root 1 0 R >>
+startxref
+828
+%%EOF

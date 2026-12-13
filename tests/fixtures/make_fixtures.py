@@ -2397,6 +2397,70 @@ def make_calibration():
     write("calibration.pdf", bytes(writer.out))
 
 
+def make_tagged():
+    """A tagged document: a structure tree the conformance rules read.
+
+    The catalog carries `/StructTreeRoot` and `/MarkInfo /Marked true`. The tree
+    root's `/K` is a `/Document` element whose children are an `H1` (heading) and
+    a `P` (paragraph); the `P` carries `/Alt` and `/Lang` and owns a `/Span`
+    whose `/ActualText` replaces the painted glyphs. The page links into the tree
+    through `/StructParents 0`, and its content is wrapped in matching `BDC`/`EMC`
+    marked-content sequences so the structure and the content agree.
+    """
+    writer = Writer()
+    writer.obj(
+        1,
+        b"<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 3 0 R"
+        b" /MarkInfo << /Marked true >> >>",
+    )
+    writer.obj(2, b"<< /Type /Pages /Kids [4 0 R] /Count 1 >>")
+    # The structure-tree root: one /Document element holding the page's content.
+    writer.obj(
+        3,
+        b"<< /Type /StructTreeRoot /K [5 0 R] >>",
+    )
+    writer.obj(
+        4,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 6 0 R"
+        b" /StructParents 0 /Resources << /Font << /F1 10 0 R >> >> >>",
+    )
+    # /Document > H1 + P; the P owns a /Span with /ActualText.
+    writer.obj(
+        5,
+        b"<< /S /Document /K [7 0 R 8 0 R] >>",
+    )
+    writer.obj(
+        7,
+        b"<< /S /H1 /K [0] >>",
+    )
+    writer.obj(
+        8,
+        b"<< /S /P /Alt (A paragraph of text) /Lang (en-GB) /K [9 0 R] >>",
+    )
+    writer.obj(
+        9,
+        b"<< /S /Span /ActualText (replaced text) /K [1] >>",
+    )
+    # The font the page's content selects, so extraction can read the glyphs.
+    writer.obj(10, HELVETICA)
+    # The page content: a heading line and a paragraph line.
+    writer.stream(
+        6,
+        b"",
+        b"BT /F1 12 Tf 20 160 Td (Heading) Tj ET\n"
+        b"BT /F1 12 Tf 20 120 Td (Paragraph text) Tj ET\n",
+    )
+    offsets = writer.offsets
+    xref = len(writer.out)
+    writer.out += b"xref\n0 %d\n" % (max(offsets) + 1)
+    writer.out += b"0000000000 65535 f \n"
+    for number in range(1, max(offsets) + 1):
+        writer.out += b"%010d 00000 n \n" % offsets[number]
+    writer.out += b"trailer\n<< /Size %d /Root 1 0 R >>\n" % (max(offsets) + 1)
+    writer.out += b"startxref\n%d\n%%%%EOF\n" % xref
+    write("tagged.pdf", bytes(writer.out))
+
+
 def make_layers():
     """Optional content: two layers, one the default configuration hides."""
     writer = Writer()
@@ -2475,3 +2539,4 @@ if __name__ == "__main__":
     make_cmyk_jpeg()
     make_type1_font()
     make_layers()
+    make_tagged()

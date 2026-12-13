@@ -141,6 +141,12 @@ node --no-warnings crates/pdf2-wasm-smoke/smoke.mjs
 Measured 2026-11-15 with `rustc 1.99.1` and the release profile; the budgets are
 the 2026-12-13 ceilings below.
 
+**The browser and WASI budgets moved on 2026-12-13 for objective 9 (tagged
+PDF)**: the structure-tree walk in `src/structure.rs` adds the `/StructTreeRoot`
+reader to the default build, so the browser module measured **201 696** gzip
+locally and the runner **202 757**. Both budgets step to 199 KiB and 222 KiB
+with headroom for the runner's larger measurements.
+
 **The browser and WASI budgets moved on 2026-12-13 for objective 5 (repair a
 damaged file)**: the scan-based recovery in `src/document.rs` adds the rebuild
 path to the default build, so the browser module measured **201 690** gzip
