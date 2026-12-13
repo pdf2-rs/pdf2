@@ -115,6 +115,20 @@ where the page renders in a couple of milliseconds and runner noise dominates:
 `book#1` dominates because it parses and rasterises an embedded font's outlines
 for a page of text; that is the case a regression would show up in first.
 
+**The PNG predictor was most of a scanned page's decode, not the inflate**
+(2026-12-13). A scanned page image is Flate-compressed *and* wrapped in a PNG
+predictor; measuring the CUDA guide's figure page (two 6 789×6 130 and
+11 095×6 343 scans) split the decode cleanly: the inflate was ~35–66 ms per image
+but `apply_predictor` was ~148–232 ms — the byte-by-byte reconstruction, which
+ran a `match` on the row's filter type for *every byte* and allocated a fresh row
+buffer per scanline. Hoisting the filter `match` into one specialised loop per
+type and alternating two row buffers cut the predictor ~60 % (148→49 ms,
+232→88 ms) and the page from **1 264 ms to 995 ms** (release, best of seven, 2×),
+pixel-identical. The filter type is one byte per row and constant across it, so
+the per-byte branch was pure overhead; the buffer swap removes an allocation per
+scanline. This is in `src/filter.rs` and speeds every predictor-encoded Flate
+image, not only scanned pages.
+
 The benchmark suite also times rendering at page count: `pdf2-bench` renders
 every page of every group and reports `render_pages_s`, so a 200-page document
 (`pages-200`) is measured end to end — ≈ 2 400 pages/s on the reference machine
@@ -285,6 +299,15 @@ node --no-warnings crates/pdf2-wasm/check.mjs
 | --- | --- | --- |
 | `pdf2_wasm_bg.wasm` | 1 123 252 B | 390 373 B |
 | `pdf2_wasm.js` (glue) | 24 473 B | 5 829 B |
+
+**Both budgets moved on 2026-12-13 for the PNG predictor rewrite**: hoisting the
+per-row filter `match` out of the per-byte loop and reusing two row buffers in
+`src/filter.rs` adds a little to the default build — the predictor runs for every
+Flate image — so the npm bundle measured **448 425** gzip locally against the
+440 KiB budget, and the demo bundle **590 297**. Both budgets step to 442 KiB and
+582 KiB, clearing the CI runner's larger measurement with headroom. The rewrite
+is a speed win, not a size one: it cut the predictor's cost on a scanned page by
+~60 % (see Render time), and the bundle growth is the specialised loops.
 
 **Both budgets moved on 2026-12-13 for the image decode resolution cap**: the
 `from_stream_with_target` downsample and `image_device_target` in
