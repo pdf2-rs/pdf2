@@ -23,6 +23,7 @@ gbk = ["pdf2/gbk"]
 
 [dependencies]
 pdf2 = { path = "../..", version = "1.9.0" }
+pdf2-render = { path = "../pdf2-render", version = "1.9.0" }
 
 [lints]
 workspace = true

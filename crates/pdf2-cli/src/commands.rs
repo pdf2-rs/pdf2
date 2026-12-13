@@ -267,6 +267,47 @@ pub fn check(run: &Run, strict: bool) -> Result<(), Failure> {
     )))
 }
 
+/// `render`: rasterise one page to a PNG.
+///
+/// The page is numbered from 1 (`--page`, default 1) and drawn at `--scale`
+/// device pixels per PDF point (default 1.0, 72 dpi). What the renderer could
+/// not draw is reported on stderr rather than swallowed, so a page that loses
+/// an image or a font says so instead of drawing blank; the PNG is written
+/// either way, because a partially drawn page is still worth seeing.
+pub fn render(run: &Run, page: usize, scale: f64, out: &Path) -> Result<(), Failure> {
+    let document = open(run)?;
+    let count = document.page_count().map_err(|error| at(run, error))?;
+    if page > count {
+        return Err(Failure::input(format!(
+            "{}: page {page} does not exist (the document has {count})",
+            display(run)
+        )));
+    }
+    let options = pdf2_render::RenderOptions {
+        scale,
+        ..pdf2_render::RenderOptions::default()
+    };
+    let rendered = pdf2_render::render_page_number(&document, page - 1, &options)
+        .map_err(|error| at(run, error))?;
+    let png = pdf2_render::encode_png(&rendered.canvas);
+    std::fs::write(out, png).map_err(|error| {
+        Failure::input(format!("{}: {}: {error}", display(run), path_text(out)))
+    })?;
+    // What was skipped is a report, not a failure: the PNG is already written,
+    // so the operator learns what the page lost without losing the page.
+    let report = rendered.report.to_string();
+    if report != "all operators supported" {
+        eprintln!("{}: page {page}: {report}", display(run));
+    }
+    println!(
+        "wrote {}: {}x{} (page {page} at {scale}x)",
+        path_text(out),
+        rendered.canvas.width(),
+        rendered.canvas.height(),
+    );
+    Ok(())
+}
+
 fn at(run: &Run, error: impl std::fmt::Display) -> Failure {
     Failure::input(format!("{}: {error}", display(run)))
 }

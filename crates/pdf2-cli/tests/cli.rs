@@ -301,6 +301,90 @@ fn bad_command_lines_exit_one() {
 }
 
 #[test]
+fn render_writes_a_png_of_one_page() {
+    // `render` rasterises page 1 at 1x by default: a 200x200 page becomes a
+    // 200x200 PNG, and the file is a valid PNG (the eight-byte signature).
+    let file = path("paths.pdf");
+    let out = std::env::temp_dir().join(format!("pdf2-cli-render-{}.png", std::process::id()));
+    let output = run(&["render", &file, "--out", out.to_str().expect("utf-8")]);
+    assert_success(&output);
+    let png = std::fs::read(&out).expect("read the rendered PNG");
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n", "the output is a PNG");
+    // The stdout names the file and its size.
+    let text = stdout(&output);
+    assert!(text.contains("wrote "), "{text}");
+    assert!(text.contains("200x200"), "{text}");
+    let _ = std::fs::remove_file(&out);
+}
+
+#[test]
+fn render_scale_changes_the_pixel_size() {
+    // `--scale 2` doubles the device pixels per point, so a 200x200 page at
+    // 2x is a 400x400 PNG.
+    let file = path("paths.pdf");
+    let out =
+        std::env::temp_dir().join(format!("pdf2-cli-render-scale-{}.png", std::process::id()));
+    let output = run(&[
+        "render",
+        &file,
+        "--scale",
+        "2",
+        "--out",
+        out.to_str().expect("utf-8"),
+    ]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("400x400"), "{text}");
+    let _ = std::fs::remove_file(&out);
+}
+
+#[test]
+fn render_needs_an_out_path() {
+    let output = run(&["render", &path("paths.pdf")]);
+    assert_exit(&output, 1);
+    assert!(
+        stderr(&output).contains("--out"),
+        "the error names the missing option: {}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn render_rejects_a_bad_scale() {
+    let output = run(&[
+        "render",
+        &path("paths.pdf"),
+        "--scale",
+        "abc",
+        "--out",
+        "/tmp/x.png",
+    ]);
+    assert_exit(&output, 1);
+    assert!(
+        stderr(&output).contains("--scale"),
+        "the error names the bad option: {}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn render_rejects_all_and_a_missing_page() {
+    // `render` draws one page, so `--all` is refused.
+    let output = run(&["render", &path("paths.pdf"), "--all", "--out", "/tmp/x.png"]);
+    assert_exit(&output, 1);
+    // A page that does not exist is an input error, like `text`.
+    let output = run(&[
+        "render",
+        &path("paths.pdf"),
+        "--page",
+        "99",
+        "--out",
+        "/tmp/x.png",
+    ]);
+    assert_exit(&output, 2);
+}
+
+#[test]
 fn help_and_version_exit_zero() {
     for flag in ["--help", "-h", "help"] {
         let output = run(&[flag]);

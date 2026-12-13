@@ -76,7 +76,10 @@ pub enum Selection {
 }
 
 /// A parsed command line.
-#[derive(Debug, Clone, PartialEq, Eq)]
+// `PartialEq` but not `Eq`: the `render` command carries an `f64` scale, and
+// `f64` is `PartialEq` but not `Eq`. The tests compare parsed commands with
+// `assert_eq!`, which needs only `PartialEq`.
+#[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     /// `--help`: print usage and exit 0.
     Help,
@@ -90,6 +93,16 @@ pub enum Command {
     Text { run: Run, selection: Selection },
     /// `check`: read every page and report failures.
     Check { run: Run, strict: bool },
+    /// `render`: rasterise one page to a PNG.
+    Render {
+        run: Run,
+        /// Which page to render, numbered from 1.
+        page: usize,
+        /// Device pixels per PDF point; `1.0` is 72 dpi.
+        scale: f64,
+        /// Where to write the PNG.
+        out: PathBuf,
+    },
 }
 
 /// Parse the arguments following the program name.
@@ -111,8 +124,83 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
             })
         }
         "text" => parse_text(rest),
+        "render" => parse_render(rest),
         other => Err(Failure::usage(format!("unknown command `{other}`"))),
     }
+}
+
+/// `render` options, parsed on their own because the command needs `--scale`
+/// and `--out`, which the shared loop does not know.
+///
+/// Rendering is one page at a time, so `--page` selects it (default 1) and
+/// `--all` is refused; `--scale` is device pixels per point (default 1.0, 72
+/// dpi) and `--out` the PNG path, which is required.
+fn parse_render(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut page: Option<usize> = None;
+    let mut scale: Option<f64> = None;
+    let mut out: Option<PathBuf> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--page" | "-n" => {
+                let text = value(args, index)?;
+                let number: usize = text.parse().map_err(|_| {
+                    Failure::usage(format!("`--page` needs a number, got `{text}`"))
+                })?;
+                if number == 0 {
+                    return Err(Failure::usage("`--page` counts from 1"));
+                }
+                page = Some(number);
+                index += 2;
+            }
+            "--scale" => {
+                let text = value(args, index)?;
+                scale = Some(text.parse().map_err(|_| {
+                    Failure::usage(format!("`--scale` needs a number, got `{text}`"))
+                })?);
+                index += 2;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(value(args, index)?));
+                index += 2;
+            }
+            "--all" | "-a" => {
+                return Err(Failure::usage(
+                    "`render` draws one page; `--all` is not available here",
+                ));
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_some() {
+                    return Err(Failure::usage("only one file may be given"));
+                }
+                file = Some(PathBuf::from(value));
+                index += 1;
+            }
+        }
+    }
+    run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
+    let scale = scale.unwrap_or(1.0);
+    if !scale.is_finite() || scale <= 0.0 {
+        return Err(Failure::usage(format!(
+            "`--scale` must be a positive number, got `{scale}`"
+        )));
+    }
+    let out = out.ok_or_else(|| Failure::usage("`render` needs `--out <path>`"))?;
+    Ok(Command::Render {
+        run,
+        page: page.unwrap_or(1),
+        scale,
+        out,
+    })
 }
 
 /// Options for commands without page selection.
