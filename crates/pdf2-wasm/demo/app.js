@@ -1089,5 +1089,11 @@ new ResizeObserver((entries) => {
   resizeTimer = setTimeout(render, 120);
 }).observe(elements.canvasWrap);
 
-await init();
+// The binary gets the same stamp as the module: GitHub Pages serves both with
+// a cache lifetime, so a browser that loaded the demo minutes ago can hold the
+// previous `pdf2_wasm_bg.wasm` while `app.js` and `pdf2_wasm.js` refresh. The
+// import stamp alone then pairs a new module with last week's binary, and the
+// page renders the old build — the diagonal-stroke CFF glyphs a fix had already
+// removed reappearing until the cache expired.
+await init({ module_or_path: `./pkg/pdf2_wasm_bg.wasm?v=${encodeURIComponent(stamp.build)}` });
 await loadSample(0);
