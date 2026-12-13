@@ -228,15 +228,16 @@ node --no-warnings crates/pdf2-wasm/check.mjs
 | `pdf2_wasm.js` (glue) | 24 473 B | 5 829 B |
 
 **Both budgets moved on 2026-12-13 for mesh shadings and forms filling**: the npm
-bundle measured **407 771** gzip against the 392 KiB budget and the demo bundle
-**548 760** against 532 KiB — over by 6.2 KiB and 3.9 KiB. The cost is
-`crates/pdf2-render/src/mesh.rs` (the `/ShadingType` 4–7 decoder, 702 lines) and
-`src/forms.rs` (the field tree and the fill writes, 440 lines), both of which are in
-the default build: mesh shadings paint on any page that carries one, and the forms
-module is part of the library's public API. The ICC engine (`moxcms`) is **not** the
-cause — it is behind the non-default `icc` feature, so the default bundle does not
-link it. The step is to 400 KiB and 538 KiB: enough for this change plus headroom
-without spending a round on arithmetic.
+bundle measured **407 771** gzip locally and **410 605** on the CI runner (a different
+rustc and linker) against the 392 KiB budget, and the demo bundle **548 760** locally
+and **548 889** on the runner against 532 KiB — over by 6.2 KiB and 3.9 KiB locally.
+The cost is `crates/pdf2-render/src/mesh.rs` (the `/ShadingType` 4–7 decoder, 702
+lines) and `src/forms.rs` (the field tree and the fill writes, 440 lines), both of
+which are in the default build: mesh shadings paint on any page that carries one, and
+the forms module is part of the library's public API. The ICC engine (`moxcms`) is
+**not** the cause — it is behind the non-default `icc` feature, so the default bundle
+does not link it. The step is to 402 KiB and 538 KiB: the npm budget clears the CI
+runner's larger measurement with headroom, and the demo clears the runner's.
 
 **Both budgets moved on 2026-11-18 for the matched-character rectangles**: the npm
 bundle measured **396 202** gzip against the 388 KiB budget and the demo bundle

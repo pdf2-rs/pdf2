@@ -52,15 +52,6 @@ pub struct IndirectObject {
     pub id: ObjectId,
     /// The value, which may be a [`crate::object::Stream`].
     pub object: Object,
-    /// Where a stream payload sits in the slice this parser was given, or
-    /// `None` when the object is not a stream.
-    ///
-    /// Slice-relative, not file-absolute: the caller that read the object out
-    /// of a file adds the object's own offset. It lives here rather than on
-    /// [`crate::object::Stream`] because a stream is cloned often on the read
-    /// path, and a field every clone would carry is a cost the structural
-    /// check does not need to pay.
-    pub payload_offset: Option<usize>,
 }
 
 /// Parse exactly one indirect object from `input`.
@@ -215,16 +206,28 @@ impl<'a> Parser<'a> {
         })?;
         self.expect_keyword(b"obj")?;
         // Reset before parsing so a non-stream object reports `None`; a stream
-        // payload sets it in `parse_stream`.
+        // payload sets it in `parse_stream`, and `last_payload_offset` reads it
+        // back without changing `IndirectObject`'s public shape.
         self.last_payload_offset = None;
         let object = self.parse_value_or_stream()?;
-        let payload_offset = self.last_payload_offset.take();
         self.expect_keyword(b"endobj")?;
         Ok(IndirectObject {
             id: ObjectId::new(number, generation),
             object,
-            payload_offset,
         })
+    }
+
+    /// Where the most recently parsed indirect object's stream payload sits in
+    /// the input, or `None` when it was not a stream.
+    ///
+    /// Slice-relative, not file-absolute: the caller that read the object out
+    /// of a file adds the object's own offset. It is a method rather than a
+    /// field on [`IndirectObject`] so the struct's public shape is unchanged —
+    /// adding a field to an exhaustively-constructible public struct is a
+    /// breaking change, and a stream is cloned often on the read path, so the
+    /// offset does not belong on [`crate::object::Stream`] either.
+    pub fn last_payload_offset(&self) -> Option<usize> {
+        self.last_payload_offset
     }
 
     fn expect_keyword(&mut self, keyword: &[u8]) -> Result<()> {

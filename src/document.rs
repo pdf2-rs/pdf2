@@ -607,7 +607,7 @@ impl Document {
         // is what a structural check measures against. The offset is kept in a
         // side table beside the cache rather than on the stream, so the read
         // path's stream clones do not carry it.
-        if let Some(payload) = indirect.payload_offset {
+        if let Some(payload) = parser.last_payload_offset() {
             self.payload_offsets
                 .borrow_mut()
                 .insert(number, offset + payload);
