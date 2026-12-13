@@ -756,9 +756,11 @@ fn font_has_program(document: &Document, font: &Dictionary) -> bool {
     keys.iter().any(|key| descriptor.get(key).is_some())
 }
 
-/// §6.1.2: the file header version. PDF/A-2 is built on PDF 1.7, so the header
-/// shall be 1.7 or a later 1.x/2.x the profile accepts; a file below 1.4 is not
-/// PDF/A at all, and a 2.0 header is not PDF/A-2 (which is 1.7).
+/// §6.1.2: the file header version and position. PDF/A-2 is built on PDF 1.7,
+/// so the header shall be 1.7 or a later 1.x/2.x the profile accepts; a file
+/// below 1.4 is not PDF/A at all, and a 2.0 header is not PDF/A-2 (which is
+/// 1.7). The header shall also begin at byte zero: a `%PDF-` signature buried
+/// in leading bytes is not a valid PDF/A header (ISO 19005-2 §6.1.2, test 1).
 fn pdfa2b_version(document: &Document) -> Vec<Finding> {
     let version = document.version();
     // PDF/A-2 is PDF 1.7 exactly: the header shall read 1.7.
@@ -767,6 +769,14 @@ fn pdfa2b_version(document: &Document) -> Vec<Finding> {
             "pdfa-version",
             "6.1.2",
             format!("PDF/A-2 is built on PDF 1.7, but the file header reads {version}"),
+        )];
+    }
+    // §6.1.2 test 1: the header shall begin at byte zero.
+    if !document.base_bytes().starts_with(b"%PDF-") {
+        return vec![Finding::new(
+            "pdfa-version",
+            "6.1.2",
+            "the %PDF- header does not begin at byte zero; PDF/A requires it at offset 0",
         )];
     }
     Vec::new()
