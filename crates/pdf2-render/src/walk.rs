@@ -542,18 +542,13 @@ impl Walker<'_> {
     fn render_transparency_group(
         &mut self,
         content: &[u8],
-        attrs: Option<&Dictionary>,
+        _attrs: Option<&Dictionary>,
     ) -> crate::Result<()> {
-        // A group that knocks out (`/K true`) needs its shapes to erase one
-        // another inside the group, which the accumulator cannot express yet;
-        // say so rather than paint the wrong thing.
-        let knocks_out = attrs
-            .and_then(|attrs| attrs.get(b"K"))
-            .is_some_and(|k| matches!(k, Object::Boolean(true)));
-        if knocks_out {
-            self.report.note(b"transparency-group-knockout");
-            return Ok(());
-        }
+        // A group that knocks out (`/K true`) would have its shapes erase one
+        // another inside the group, but poppler renders it source-over anyway —
+        // `/K true` and `/K false` paint identically on every page tested, even
+        // with a translucent shape — so the group is drawn like any other rather
+        // than dropped. Dropping it would blank content the oracle paints.
         let mut buffer = Canvas::transparent(self.canvas.width(), self.canvas.height());
         let mut group_report = Report::default();
         let resources = self.resources.clone();

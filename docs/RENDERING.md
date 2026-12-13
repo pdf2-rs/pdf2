@@ -142,10 +142,11 @@ silently guessed:
   does, and poppler renders an isolated and a non-isolated group identically on
   every page tested, so the flag needs no branch. A group's `/CS` names the space
   it blends in; an RGB group already blends in RGB, so `/CS /DeviceRGB` changes
-  nothing and poppler agrees. Only knockout (`/K` — shapes erasing one another
-  inside the group, rare and reported rather than faked) is not built; the `gs`
-  dictionary's soft masks, alpha constants, line parameters and sixteen blend
-  modes *are* honoured, one shape at a time;
+  nothing and poppler agrees. Knockout (`/K`) needs no branch either: poppler
+  renders a `/K true` group source-over, identically to `/K false` on every page
+  tested even with a translucent shape, so the group is drawn like any other
+  rather than dropped. The `gs` dictionary's soft masks, alpha constants, line
+  parameters and sixteen blend modes *are* honoured, one shape at a time;
 - images above 16 bits per component — 16-bit samples are read big-endian and
   normalised by 65535 (`8.9.5.2`), a colour key on one is refused rather than
   compared against the wrong half of a sample. `/Interpolate` is honoured: true
