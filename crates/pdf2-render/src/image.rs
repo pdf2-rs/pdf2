@@ -402,7 +402,7 @@ impl Image {
         // column each source column maps to, so the inner loop is a gather and a
         // sum rather than a float divide per pixel.
         let mut sy = 0_u32;
-        document.decode_stream_rows(stream, |row| -> Result<()> {
+        document.decode_stream_rows(stream, row_bytes, |row| -> Result<()> {
             if row.len() < row_bytes {
                 return Err(Error::malformed(
                     "image data is shorter than width × height × components",
