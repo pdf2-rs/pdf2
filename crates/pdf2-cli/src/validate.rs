@@ -635,7 +635,68 @@ pub fn pdfa2b(document: &Document) -> Vec<Finding> {
     findings.extend(pdfa2b_version(document));
     findings.extend(pdfa2b_output_intent(document));
     findings.extend(pdfa2b_identification(document));
+    findings.extend(pdfa2b_fonts_embedded(document));
     findings
+}
+
+/// §6.2.2: every font used shall be embedded — its descriptor carries a
+/// `/FontFile`, `/FontFile2` or `/FontFile3`. A font without one is drawn from a
+/// substitute, so the document's appearance is not preserved, which is what
+/// PDF/A exists to prevent. The base-14 fonts are the exception the standard
+/// allows when no glyph outside their encoded range is used, but a file that
+/// declares a font with no embedded program is reported rather than assumed.
+fn pdfa2b_fonts_embedded(document: &Document) -> Vec<Finding> {
+    let Ok(pages) = document.pages() else {
+        return Vec::new();
+    };
+    let mut findings = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for page in &pages {
+        let Some(resources) = &page.resources else {
+            continue;
+        };
+        let Some(Object::Dictionary(fonts)) = resources.get(b"Font") else {
+            continue;
+        };
+        for (name, font) in fonts.iter() {
+            // Report each unembedded font once, by the resource name that names it.
+            if !seen.insert(name.to_vec()) {
+                continue;
+            }
+            let resolved = match font {
+                Object::Reference(id) => document.get_object(*id).ok(),
+                other => Some(other.clone()),
+            };
+            let Some(Object::Dictionary(font)) = resolved else {
+                continue;
+            };
+            if !font_has_program(document, &font) {
+                let name = String::from_utf8_lossy(name);
+                findings.push(Finding::new(
+                    "pdfa-font",
+                    "6.2.2",
+                    format!("font `/{name}` has no embedded program (/FontFile, /FontFile2 or /FontFile3)"),
+                ));
+            }
+        }
+    }
+    findings
+}
+
+/// Whether a font dictionary's descriptor carries an embedded font program.
+fn font_has_program(document: &Document, font: &Dictionary) -> bool {
+    let Some(descriptor) = font.get(b"FontDescriptor") else {
+        return false;
+    };
+    let resolved = match descriptor {
+        Object::Reference(id) => document.get_object(*id).ok(),
+        other => Some(other.clone()),
+    };
+    let Some(Object::Dictionary(descriptor)) = resolved else {
+        return false;
+    };
+    let keys: [&[u8]; 3] = [b"FontFile", b"FontFile2", b"FontFile3"];
+    keys.iter().any(|key| descriptor.get(key).is_some())
 }
 
 /// §6.1.2: the file header version. PDF/A-2 is built on PDF 1.7, so the header

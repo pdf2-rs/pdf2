@@ -204,6 +204,124 @@ fn a_missing_metadata_trips_its_clause() {
 }
 
 #[test]
+fn an_unembedded_font_trips_the_font_clause() {
+    // §6.2.2: a font whose descriptor carries no `/FontFile*` is not embedded, so
+    // it is drawn from a substitute and the appearance is not preserved.
+    let pdf = font_pdf(false);
+    let (path, _guard) = temp_file("pdfa-no-embed.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    assert!(
+        stdout(&output).contains("pdfa-font") && stdout(&output).contains("6.2.2"),
+        "an unembedded font trips its clause: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn an_embedded_font_does_not_trip_the_font_clause() {
+    // The control: the same page with an embedded program in the descriptor does
+    // not trip §6.2.2.
+    let pdf = font_pdf(true);
+    let (path, _guard) = temp_file("pdfa-embedded.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    assert!(
+        !stdout(&output).contains("pdfa-font"),
+        "an embedded font does not trip §6.2.2: {}",
+        stdout(&output)
+    );
+}
+
+/// A one-page PDF/A-2b document (header 1.7, output intent, metadata) whose page
+/// resources declare a font `/F1`; `embedded` decides whether the font's
+/// descriptor carries a `/FontFile2` program.
+fn font_pdf(embedded: bool) -> Vec<u8> {
+    use std::collections::BTreeMap;
+    let mut out = Vec::new();
+    out.extend_from_slice(b"%PDF-1.7\n");
+    let mut offsets: BTreeMap<u32, usize> = BTreeMap::new();
+    let object =
+        |out: &mut Vec<u8>, offsets: &mut BTreeMap<u32, usize>, number: u32, body: &[u8]| {
+            offsets.insert(number, out.len());
+            out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+            out.extend_from_slice(body);
+            out.extend_from_slice(b"\nendobj\n");
+        };
+    // 1 catalog, 2 pages, 3 page (with /Font << /F1 4 0 R >>), 4 font, 5
+    // descriptor, 6 program stream, 7 output intent, 8 dest profile, 9 metadata.
+    object(
+        &mut out,
+        &mut offsets,
+        1,
+        b"<< /Type /Catalog /Pages 2 0 R /OutputIntent [7 0 R] /Metadata 9 0 R >>",
+    );
+    object(
+        &mut out,
+        &mut offsets,
+        2,
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    );
+    object(
+        &mut out,
+        &mut offsets,
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /Font << /F1 4 0 R >> >> >>",
+    );
+    let descriptor: &[u8] = if embedded {
+        b"<< /Type /FontDescriptor /FontName /F1 /FontFile2 6 0 R >>"
+    } else {
+        b"<< /Type /FontDescriptor /FontName /F1 >>"
+    };
+    object(
+        &mut out,
+        &mut offsets,
+        4,
+        b"<< /Type /Font /Subtype /TrueType /BaseFont /F1 /FontDescriptor 5 0 R >>",
+    );
+    object(&mut out, &mut offsets, 5, descriptor);
+    if embedded {
+        offsets.insert(6, out.len());
+        out.extend_from_slice(b"6 0 obj\n<< /Length 4 >>\nstream\n0000\nendstream\nendobj\n");
+    }
+    object(
+        &mut out,
+        &mut offsets,
+        7,
+        b"<< /Type /OutputIntent /S /GTS_PDFX /DestOutputProfile 8 0 R >>",
+    );
+    object(
+        &mut out,
+        &mut offsets,
+        8,
+        b"<< /N 3 /Alternate /DeviceRGB /Length 0 >>\nstream\n\nendstream",
+    );
+    let xmp = b"<?xmp? <x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'><pdfaid:part>2</pdfaid:part><pdfaid:conformance>b</pdfaid:conformance></rdf:Description></rdf:RDF></x:xmpmeta>";
+    offsets.insert(9, out.len());
+    out.extend_from_slice(b"9 0 obj\n");
+    out.extend_from_slice(
+        format!(
+            "<< /Type /Metadata /Subtype /XML /Length {} >>\nstream\n",
+            xmp.len()
+        )
+        .as_bytes(),
+    );
+    out.extend_from_slice(xmp);
+    out.extend_from_slice(b"\nendstream\nendobj\n");
+    let count = 10;
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {count}\n").as_bytes());
+    out.extend_from_slice(b"0000000000 65535 f \n");
+    for number in 1..count {
+        match offsets.get(&number) {
+            Some(offset) => out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes()),
+            None => out.extend_from_slice(b"0000000000 00000 f \n"),
+        }
+    }
+    out.extend_from_slice(format!("trailer\n<< /Size {count} /Root 1 0 R >>\n").as_bytes());
+    out.extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
+    out
+}
+
+#[test]
 fn an_unknown_profile_is_a_usage_error() {
     let pdf = pdfa2b(b"%PDF-1.7", true, true);
     let (path, _guard) = temp_file("pdfa-unknown.pdf", &pdf);
