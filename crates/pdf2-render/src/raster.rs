@@ -9,6 +9,7 @@ use crate::geom::Point;
 /// `dx_dy` is the horizontal step per device row, so a scanline advances an
 /// active edge's x by one multiplication instead of recomputing the line
 /// equation (and its division) for every sub-row of every glyph.
+#[derive(Clone, Copy)]
 struct Edge {
     x0: f64,
     y0: f64,
@@ -168,10 +169,42 @@ pub fn fill_polygons(
     let first_row = ((low - 0.5).ceil().max(0.0) as u32).min(canvas.height());
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let past_last = ((high - 0.5).ceil().max(0.0) as u32).min(canvas.height());
+    // Active-edge table: bucket each edge into the device rows its y-range
+    // covers, so a row scans only the edges that cross it. A glyph is a dozen
+    // rows tall and most of its edges live in one or two of them, so this turns
+    // the per-row "scan every edge" into "scan the few that are here" — the
+    // difference between O(rows × edges) and O(edges + rows × active).
+    let row_count = usize::try_from(past_last - first_row).unwrap_or(0);
+    let mut active: Vec<Vec<Edge>> = vec![Vec::new(); row_count];
+    for edge in &edges {
+        let edge_low = edge.y0.min(edge.y1);
+        let edge_high = edge.y0.max(edge.y1);
+        // A row's four sub-scanlines are `y + 1/8, 3/8, 5/8, 7/8`, and
+        // `spans_into` keeps an edge on a sub-scanline `s` when
+        // `edge_low <= s < edge_high`. So the edge reaches row `R` exactly when
+        // some sub-scanline of `R` lies in `[edge_low, edge_high)`: the first
+        // such row is `ceil(edge_low - 7/8)` and the last is `ceil(edge_high -
+        // 1/8) - 1`. That is the tightest bucketing that misses no edge;
+        // `spans_into` still filters each sub-scanline exactly. Rows are indexed
+        // from `first_row`; an edge outside the scanned band is clamped away.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let from = ((edge_low - 0.875).ceil().max(f64::from(first_row)) as usize)
+            .saturating_sub(first_row as usize)
+            .clamp(0, row_count);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let to = ((edge_high - 0.125).ceil().max(f64::from(first_row)) as usize)
+            .saturating_sub(first_row as usize)
+            .clamp(from, row_count);
+        for slot in active.iter_mut().take(to).skip(from) {
+            slot.push(*edge);
+        }
+    }
     let mut crossings: Vec<(f64, i32)> = Vec::new();
     let mut sub_spans: [Vec<(f64, f64)>; AA_SUBROWS] = Default::default();
     let mut coverage: Vec<f64> = Vec::new();
-    for y in first_row..past_last {
+    for (offset, row_edges) in active.iter().enumerate() {
+        #[allow(clippy::cast_precision_loss)]
+        let y = first_row + offset as u32;
         // Four sub-scanlines per device row, each contributing an exact
         // horizontal fraction, summed and blended **once** per pixel: blending
         // four times at a quarter alpha is not the same thing — it lands on
@@ -180,10 +213,10 @@ pub fn fill_polygons(
         let mut high_x = i64::MIN;
         for (sub, spans) in sub_spans.iter_mut().enumerate() {
             #[allow(clippy::cast_precision_loss)]
-            let offset = (sub as f64 + 0.5) / AA_SUBROWS as f64;
+            let sub_offset = (sub as f64 + 0.5) / AA_SUBROWS as f64;
             spans_into(
-                &edges,
-                f64::from(y) + offset,
+                row_edges,
+                f64::from(y) + sub_offset,
                 even_odd,
                 &mut crossings,
                 spans,
@@ -274,6 +307,40 @@ mod tests {
             Point::new(x + width, y + height),
             Point::new(x, y + height),
         ]
+    }
+
+    #[test]
+    fn a_tall_polygon_paints_every_row_it_spans() {
+        // The active-edge table buckets each edge into the rows its sub-scanlines
+        // reach; a row whose bucket is missed paints nothing. A tall shape with
+        // diagonal edges exercises every row between its top and bottom, so a
+        // dropped edge shows as a blank band.
+        let tall = vec![
+            Point::new(2.0, 1.0),
+            Point::new(8.0, 1.0),
+            Point::new(6.0, 9.0),
+            Point::new(4.0, 9.0),
+        ];
+        let mut canvas = Canvas::new(10, 11, Color::WHITE);
+        fill_polygons(
+            &mut canvas,
+            &ClipMask::all(10, 11),
+            &[tall],
+            Color::BLACK,
+            false,
+            1.0,
+            BlendMode::Normal,
+        );
+        // Every row the shape spans (1..9) has a fully covered pixel; the row
+        // above (0) and below (10) are untouched.
+        for y in 1..9 {
+            assert!(
+                canvas.pixel(5, y).is_some_and(|p| p[0] == 0),
+                "row {y} should be painted"
+            );
+        }
+        assert_eq!(canvas.pixel(5, 0), Some([255, 255, 255, 255]));
+        assert_eq!(canvas.pixel(5, 10), Some([255, 255, 255, 255]));
     }
 
     #[test]
