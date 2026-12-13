@@ -1829,11 +1829,15 @@ fn verapdf_agreement(args: &[String]) -> Result<(), String> {
         return Err(format!("{}: no PDFs found", root.display()));
     }
 
-    // The veraPDF command: VERAPDF_CMD if set, else `java -jar $VERAPDF_JAR`.
+    // The veraPDF command: VERAPDF_CMD if set (its last argument is the file
+    // path, or it carries a `{file}` placeholder), else `java -jar $VERAPDF_JAR`.
     let verapdf: Vec<String> = match std::env::var("VERAPDF_CMD") {
         Ok(command) => {
             let mut parts: Vec<String> = command.split_whitespace().map(str::to_owned).collect();
-            parts.push("{file}".to_owned());
+            // Append the file placeholder only when the command does not carry one.
+            if !parts.iter().any(|part| part == "{file}") {
+                parts.push("{file}".to_owned());
+            }
             parts
         }
         Err(_) => {
