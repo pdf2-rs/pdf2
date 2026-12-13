@@ -4,6 +4,76 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.10.0] — 2026-12-13
+
+**The document model, the tagged structure tree, and a hardening pass over every untrusted-input path.**
+Since 1.9.0 a page that used to lose its figure or a ligature now draws it, a damaged file is repaired instead of
+refused, and the whole library has been through a security review: thirteen panic, unbounded-recursion and
+budget-bypassing DoS paths closed. The reader grew the model a viewer needs — outlines, destinations, links and
+embedded files — and the tagged-PDF structure tree, optional-content layers and PDF/A-4 all landed.
+
+### Added
+
+- **The reader's document model** (rank 4): `outlines()`, `links()`, `links_on()` and `embedded_files()` walk
+  the bookmark tree, link annotations and the name tree; destinations resolve to a page index. Backed by
+  `src/navigate.rs` and `Page::annotations`, proven against the corpus.
+- **A damaged file is repaired, not refused** (objective 5): a scan rebuilds the cross-reference and trailer when
+  the xref is unusable, a missing `%%EOF` is tolerated, and a page-tree cycle is skipped rather than aborting.
+  `Document::repaired()` reports that a rebuild happened; `tests/robustness.rs` pins each case.
+- **Optional content layers** (rank 7): the `/OCProperties` default configuration is parsed and a marked-content
+  sequence tagged `/OC` paints only when every named layer is visible; `tests/layers.rs` and the oracle gate
+  cover it.
+- **The tagged-PDF structure tree** (objective 9): `structure_tree()` models `/StructTreeRoot`, its nodes and
+  `/K` children, with `/Artifact` marked content excluded from `text()`.
+- **PDF/A-4 conformance** (objective 10): `check --profile pdfa-4` validates the ISO 19005-4 file-structure
+  clauses — the `%PDF-2.n` header, the `/ID` trailer, the `/Info` and XMP identification rules — sharing the
+  veraPDF-corpus agreement gate with PDF/A-2b.
+- **`pdf2 render <file>`**: a CLI subcommand that rasterises one page (`--page`, `--scale`) to a PNG, reporting
+  what the renderer could not draw on stderr rather than dropping it.
+- **Five more vertical CMap variants** via `usecmap` inheritance, and the `TJ` kerning / ligature / `/Artifact`
+  extraction items of objective 1 were already complete under 1.9.0.
+
+### Fixed
+
+- **An image XObject's own `/SMask` is applied** (rank: the `1961580_proforma` logo): a logo drawn on a black
+  background instead of transparent was painting without its soft mask; `Image` now decodes the image-level mask
+  into per-sample alpha and multiplies it into the paint coverage.
+- **A ligature the encoding does not name** (the CV "Profile" → "Pro le"): a TrueType font with a Mac Roman
+  `cmap` where a code (the `fi` ligature) is outside the PDF encoding's named range was dropped because
+  `encoding.character(code)?` short-circuited before the `cmap` was consulted; the `cmap` is now reached.
+- **Plain marked content is drawn in place** (the CV colour bricks): a `/P` sequence is not a `/Group`, so it was
+  being isolated into an offscreen transparency group that dropped a `/ca 0`; only a `/Group` dictionary now takes
+  that path, so a transparent fill hides its shapes.
+- **An image whose `/ColorSpace` is a `/CalRGB` array** renders instead of being reported as an unsupported
+  `Do`; the array families (`/CalRGB`, `/CalGray`, the device spaces) resolve to their channel count.
+- **XMP identification in attribute form**: `check --profile pdfa-*` now matches `pdfaid:part="2"` as well as the
+  element form, so the whole veraPDF 2b/4 corpus agrees case by case.
+- **A `/Predictor 1` (plain Flate) image is streamed row by row**: the row-streaming contract delivered the whole
+  image as one row, so a downsampled image accumulated only its top row and the body rendered blank.
+
+### Security
+
+A four-way review of the untrusted-input surface (parser/xref, filters/fax, crypto, render interpreter) found no
+memory corruption — the crate is `#![forbid(unsafe_code)]` — but thirteen logic-DoS paths, all closed:
+
+- **Panics**: the xref-rebuild scan underflowed on a leading digit run (`999 obj`).
+- **Unbounded recursion**: a cyclic `/ObjStm`, a cyclic structure-tree `/K`, nested `/Group` marked content,
+  Type-4 calculator `{` nesting and a Type-3 stitching self-reference each recursed without a depth bound.
+- **Budget-bypassing allocation**: fax `/Columns`, the PNG predictor row width, the LZW output, the page canvas
+  (a huge `/MediaBox`), the `fill_polygons` coverage (a huge path coordinate) and the CID `/W` count each
+  allocated past the decode/object limits from a small input.
+
+Each is now a refusal — a depth counter, a semantic bound or a canvas/path clamp — with a regression test that
+fails against the old code. Crypto was clean.
+
+### Performance
+
+- **An image is decoded at the resolution it is drawn in**, and the downsampled decode is streamed and stored as
+  bytes rather than `f64` colours — a scanned page that decoded 29 M pixels to draw 500 k now decodes ~24× less,
+  which matters most in wasm where every byte is a host-call copy.
+- **The active-edge table** scans only the edges a row's sub-scanlines reach instead of every edge per row, and
+  the PNG predictor hoists its per-row filter out of the byte loop.
+
 ## [1.9.0] — 2026-12-13
 
 **The renderer draws the page, not a sketch of it, and the checker says whether the file is conformant.**
