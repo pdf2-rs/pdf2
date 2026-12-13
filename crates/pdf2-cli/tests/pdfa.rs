@@ -96,6 +96,9 @@ fn pdfa2b_with_prefix(
     out.extend_from_slice(prefix);
     out.extend_from_slice(header);
     out.extend_from_slice(b"\n");
+    // Rule 6.1.2-2: the binary comment — a % followed by four bytes above 127 —
+    // marks the file as containing 8-bit data and PDF/A requires it.
+    out.extend_from_slice(b"%\xe2\xe3\xcf\xd3\n");
     // Object number → its byte offset. A case that omits an optional object
     // simply does not insert its number, and the xref writes a free entry.
     let mut offsets: BTreeMap<u32, usize> = BTreeMap::new();
@@ -283,6 +286,23 @@ fn a_header_not_at_byte_zero_trips_the_version_clause() {
     assert!(
         stdout(&output).contains("pdfa-version") && stdout(&output).contains("6.1.2"),
         "a header not at byte zero trips the version clause: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn a_missing_binary_comment_trips_the_version_clause() {
+    // §6.1.2 test 2: the header EOL marker shall be followed by a % and four
+    // bytes above 127. Replace the binary comment's high bytes with null bytes
+    // (same length, so the xref offsets stay correct) and the clause trips — the
+    // veraPDF corpus case 6-1-2-t02-fail-a is exactly this.
+    let pdf = pdfa2b(b"%PDF-1.7", true, true);
+    let stripped = replace_once(&pdf, b"%\xe2\xe3\xcf\xd3\n", b"%\x00\x00\x00\x00\n");
+    let (path, _guard) = temp_file("pdfa-no-binary-comment.pdf", &stripped);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    assert!(
+        stdout(&output).contains("pdfa-version") && stdout(&output).contains("6.1.2"),
+        "a missing binary comment trips the version clause: {}",
         stdout(&output)
     );
 }
