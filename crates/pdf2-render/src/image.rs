@@ -11,13 +11,20 @@ use crate::{Error, Result};
 pub struct Image {
     width: u32,
     height: u32,
-    pixels: Vec<Color>,
+    /// One RGB byte triple per pixel. The samples are 8-bit once decoded and
+    /// `/Decode` has been applied, so storing them as bytes — not the f64
+    /// `Color` the sampler hands out — is a quarter of the memory and a quarter
+    /// of the memcpy, which is what a wasm raster is bound by. [`Image::pixel`]
+    /// converts back to a `Color` at the one boundary the sampler reads.
+    pixels: Vec<[u8; 3]>,
     interpolate: bool,
     /// Per source pixel: masked by a colour key (`8.9.6.4`), and so not painted.
     masked: Option<Vec<bool>>,
-    /// Per source pixel: the `/SMask` luminosity (8.9.5.3), 0 hiding the sample
-    /// entirely and 1 showing it. `None` when the image carries no soft mask.
-    alpha: Option<Vec<f64>>,
+    /// Per source pixel: the `/SMask` luminosity (8.9.5.3) as a byte, 0 hiding
+    /// the sample entirely and 255 showing it. `None` when the image carries no
+    /// soft mask. A byte, not an f64: the luminosity is 8-bit and the paint loop
+    /// scales it by 1/255 at use.
+    alpha: Option<Vec<u8>>,
 }
 
 impl Image {
@@ -161,6 +168,40 @@ impl Image {
         if is_dct(dict) {
             return Self::from_dct(document, stream, id, interpolate);
         }
+        // A far-larger 8-bit image with no colour key and no stencil is the case
+        // a scan of a high-DPI page placed small is: decode it row by row and
+        // average straight into the target grid, so the full raster — which for
+        // such an image is hundreds of megabytes — is never built. Under wasm
+        // that buffer is the cost, not the arithmetic: every byte of it is a
+        // `memory.copy`/`memory.fill` host call. Any other shape (a key, a
+        // stencil, 1/16-bit samples, no downscale) keeps the whole-image path
+        // below, which is correct for them and streams nothing.
+        let streaming_target = match target {
+            Some((tw, th))
+                if (tw < width || th < height)
+                    && bits == 8
+                    && key.is_none()
+                    && stencil.is_none() =>
+            {
+                Some((tw.max(1), th.max(1)))
+            }
+            _ => None,
+        };
+        if let Some((tw, th)) = streaming_target {
+            return Self::from_stream_downscaled(
+                document,
+                stream,
+                width,
+                height,
+                tw,
+                th,
+                per_pixel,
+                bytes_per_component,
+                &colours,
+                dict.get(b"Decode"),
+                interpolate,
+            );
+        }
         let decoded = document.decode_stream(stream)?;
         let data = if bits == 1 {
             widen_one_bit(&decoded, width, height, per_pixel)?
@@ -234,7 +275,7 @@ impl Image {
             Some((tw, th)) if tw < width || th < height => (tw.max(1), th.max(1), true),
             _ => (width, height, false),
         };
-        let mut pixels: Vec<Color> = if downscale {
+        let mut pixels: Vec<[u8; 3]> = if downscale {
             Vec::with_capacity((tw as usize) * (th as usize))
         } else {
             Vec::with_capacity((width as usize) * (height as usize))
@@ -284,7 +325,7 @@ impl Image {
                     let averaged = sums[cell][slot] * inv;
                     components[slot] = (from + averaged / normalise * (to - from)).clamp(0.0, 1.0);
                 }
-                pixels.push(colour_at(&colours, &components));
+                pixels.push(colour_at(&colours, &components).to_bytes());
             }
             width = tw;
             height = th;
@@ -304,7 +345,7 @@ impl Image {
                     let (from, to) = decode[slot];
                     components[slot] = (from + value / normalise * (to - from)).clamp(0.0, 1.0);
                 }
-                pixels.push(colour_at(&colours, &components));
+                pixels.push(colour_at(&colours, &components).to_bytes());
             }
         }
         Ok(Self {
@@ -313,6 +354,113 @@ impl Image {
             pixels,
             interpolate,
             masked,
+            alpha,
+        })
+    }
+
+    /// Decode a far-larger 8-bit image straight into its `tw × th` target grid,
+    /// one reconstructed row at a time, so the full raster is never built.
+    ///
+    /// This is the downscale case of [`Image::from_stream_with_target`] for the
+    /// shape a high-DPI scan placed small has: single `/FlateDecode`, 8 bits per
+    /// component, no colour key, no stencil. Each source row is mapped to the
+    /// target row its centre falls in and its samples averaged into the target
+    /// cell, then `/Decode` is applied and the colour converted once per cell —
+    /// the same result the whole-image path's box filter produces, because
+    /// `/Decode` is linear and averaging the raw samples before remapping is the
+    /// same as remapping each and averaging. The `/SMask` is decoded at the same
+    /// target through [`Image::soft_mask_alpha`], which streams in turn.
+    #[allow(clippy::too_many_arguments)]
+    fn from_stream_downscaled(
+        document: &Document,
+        stream: &Stream,
+        width: u32,
+        height: u32,
+        tw: u32,
+        th: u32,
+        per_pixel: usize,
+        bytes_per_component: usize,
+        colours: &ColourSpace,
+        decode_obj: Option<&Object>,
+        interpolate: bool,
+    ) -> Result<Self> {
+        let decode = decode_ranges(decode_obj, per_pixel);
+        let stride = per_pixel * bytes_per_component;
+        let cells = (tw as usize) * (th as usize);
+        // One accumulator per target cell: the sum of the raw components of the
+        // source samples its box covers, and how many there were. The streaming
+        // branch is 8-bit only, so a sample is a byte and the sum of the bytes a
+        // cell covers fits a `u32` — half the memory of the f64 the whole-image
+        // path uses, which matters because this accumulator is the largest single
+        // allocation a scanned page makes.
+        let mut sums = vec![[0_u32; 4]; cells];
+        let mut counts = vec![0_u32; cells];
+        let x_scale = f64::from(tw) / f64::from(width);
+        let y_scale = f64::from(th) / f64::from(height);
+        let row_bytes = (width as usize) * stride;
+        // Precompute, per source row, the target row it lands in and the target
+        // column each source column maps to, so the inner loop is a gather and a
+        // sum rather than a float divide per pixel.
+        let mut sy = 0_u32;
+        document.decode_stream_rows(stream, |row| -> Result<()> {
+            if row.len() < row_bytes {
+                return Err(Error::malformed(
+                    "image data is shorter than width × height × components",
+                ));
+            }
+            let ty = ((f64::from(sy) + 0.5) * y_scale).floor() as usize;
+            let ty = ty.min(th as usize - 1);
+            sy += 1;
+            for sx in 0..width as usize {
+                let tx = ((f64::from(sx as u32) + 0.5) * x_scale).floor() as usize;
+                let tx = tx.min(tw as usize - 1);
+                let cell = ty * tw as usize + tx;
+                let count_cell = &mut counts[cell];
+                let sum_cell = &mut sums[cell];
+                let base = sx * stride;
+                for slot in 0..per_pixel {
+                    sum_cell[slot] += u32::from(row[base + slot]);
+                }
+                *count_cell += 1;
+            }
+            Ok(())
+        })?;
+        // Remap and convert once per target cell.
+        let mut pixels: Vec<[u8; 3]> = Vec::with_capacity(cells);
+        for cell in 0..cells {
+            let inv = if counts[cell] == 0 {
+                0.0
+            } else {
+                1.0 / f64::from(counts[cell])
+            };
+            let mut components = [0.0_f64; 4];
+            for slot in 0..per_pixel {
+                let (from, to) = decode[slot];
+                let averaged = f64::from(sums[cell][slot]) * inv;
+                components[slot] = (from + averaged / 255.0 * (to - from)).clamp(0.0, 1.0);
+            }
+            pixels.push(colour_at(colours, &components).to_bytes());
+        }
+        // The soft mask is decoded at the same target; it streams in turn.
+        let alpha = match stream.dict().get(b"SMask") {
+            Some(Object::Reference(id)) => Self::soft_mask_alpha(
+                document,
+                &document.stream(*id)?,
+                width,
+                height,
+                Some((tw, th)),
+            )?,
+            Some(Object::Stream(mask)) => {
+                Self::soft_mask_alpha(document, mask, width, height, Some((tw, th)))?
+            }
+            _ => None,
+        };
+        Ok(Self {
+            width: tw,
+            height: th,
+            pixels,
+            interpolate,
+            masked: None,
             alpha,
         })
     }
@@ -327,7 +475,7 @@ impl Image {
         width: u32,
         height: u32,
         target: Option<(u32, u32)>,
-    ) -> Result<Option<Vec<f64>>> {
+    ) -> Result<Option<Vec<u8>>> {
         // A transparency group carries its mask under `/G`; the group itself is
         // content, not a luminosity image, and is not decoded here.
         if mask.dict().get(b"G").is_some() {
@@ -349,12 +497,9 @@ impl Image {
         // only to be box filtered down afterwards.
         let mask_image = Self::from_stream_with_target(document, mask, None, target)?;
         // A grayscale mask stores its luminosity in every component; take the
-        // red channel, which is the gray value for a `/DeviceGray` mask.
-        let alpha = mask_image
-            .pixels
-            .iter()
-            .map(|pixel| pixel.r.clamp(0.0, 1.0))
-            .collect();
+        // red channel, which is the gray value for a `/DeviceGray` mask. It is
+        // already a byte, so the luminosity is kept as one.
+        let alpha = mask_image.pixels.iter().map(|[r, _, _]| *r).collect();
         Ok(Some(alpha))
     }
 
@@ -451,11 +596,12 @@ impl Image {
                     bytes.to_vec()
                 };
                 let values = sample(&bytes);
-                match components {
+                let colour = match components {
                     1 => Color::rgb(values[0], values[0], values[0]),
                     4 => Color::from_cmyk(values[0], values[1], values[2], values[3]),
                     _ => Color::rgb(values[0], values[1], values[2]),
-                }
+                };
+                colour.to_bytes()
             })
             .collect();
         Ok(Self {
@@ -549,18 +695,21 @@ impl Image {
         let sample = |byte: u8| f64::from(byte) / 255.0;
         let pixels = samples[..count]
             .chunks_exact(components)
-            .map(|bytes| match components {
-                1 => {
-                    let grey = sample(bytes[0]);
-                    Color::rgb(grey, grey, grey)
-                }
-                4 => Color::from_cmyk(
-                    sample(bytes[0]),
-                    sample(bytes[1]),
-                    sample(bytes[2]),
-                    sample(bytes[3]),
-                ),
-                _ => Color::rgb(sample(bytes[0]), sample(bytes[1]), sample(bytes[2])),
+            .map(|bytes| {
+                let colour = match components {
+                    1 => {
+                        let grey = sample(bytes[0]);
+                        Color::rgb(grey, grey, grey)
+                    }
+                    4 => Color::from_cmyk(
+                        sample(bytes[0]),
+                        sample(bytes[1]),
+                        sample(bytes[2]),
+                        sample(bytes[3]),
+                    ),
+                    _ => Color::rgb(sample(bytes[0]), sample(bytes[1]), sample(bytes[2])),
+                };
+                colour.to_bytes()
             })
             .collect();
         Ok(Self {
@@ -644,7 +793,7 @@ impl Image {
             .map(|sample| {
                 let value = f64::from(sample) / 255.0;
                 let grey = (from + value * (to - from)).clamp(0.0, 1.0);
-                Color::rgb(grey, grey, grey)
+                Color::rgb(grey, grey, grey).to_bytes()
             })
             .collect();
         Ok(Self {
@@ -711,7 +860,8 @@ impl Image {
     fn pixel(&self, x: u32, y: u32) -> Color {
         let x = x.min(self.width - 1);
         let y = y.min(self.height - 1);
-        self.pixels[(y as usize) * (self.width as usize) + (x as usize)]
+        let [r, g, b] = self.pixels[(y as usize) * (self.width as usize) + (x as usize)];
+        Color::from_bytes(r, g, b)
     }
 
     /// Paint into the canvas through `ctm`, restricted to `mask`.
@@ -785,7 +935,7 @@ impl Image {
                         let sy = (vv * f64::from(self.height)) as u32;
                         let sx = sx.min(self.width - 1);
                         let sy = sy.min(self.height - 1);
-                        alpha[(sy * self.width + sx) as usize]
+                        f64::from(alpha[(sy * self.width + sx) as usize]) / 255.0
                     }
                     None => 1.0,
                 };
@@ -873,8 +1023,8 @@ fn decode_ranges(decode: Option<&Object>, components: usize) -> Vec<(f64, f64)> 
 /// paints where its sample is white and hides where it is black, so a pixel is
 /// masked when every channel is zero. A one-bit mask widens to 0 or 255, so the
 /// test is exact rather than a tolerance.
-fn pixel_is_black(pixel: &Color) -> bool {
-    pixel.r == 0.0 && pixel.g == 0.0 && pixel.b == 0.0
+fn pixel_is_black(pixel: &[u8; 3]) -> bool {
+    pixel[0] == 0 && pixel[1] == 0 && pixel[2] == 0
 }
 
 /// Turn decoded components (0–1 each) into a colour through `colours`.
@@ -1326,9 +1476,9 @@ mod tests {
         for y in 0..height {
             for x in 0..width {
                 pixels.push(if (x + y) % 2 == 0 {
-                    Color::BLACK
+                    Color::BLACK.to_bytes()
                 } else {
-                    Color::WHITE
+                    Color::WHITE.to_bytes()
                 });
             }
         }
