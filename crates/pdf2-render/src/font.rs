@@ -251,12 +251,22 @@ impl Font {
                 has_mac_cmap,
                 ..
             } => {
-                let character = encoding.character(code)?;
-                let id = glyph_id(data, cache, character).or_else(|| {
-                    has_mac_cmap
-                        .then(|| mac_glyph_id(data, cache, code))
-                        .flatten()
-                })?;
+                // The encoding gives a character, and the character the `cmap`
+                // a glyph. But a subset writer may put a glyph — the `fi`
+                // ligature, say — at a code the PDF encoding does not name,
+                // because the encoding's upper half is unimplemented here while
+                // the font's own Mac Roman `cmap` still maps that code to a
+                // glyph. So the encoding's character is a preference, not a
+                // gate: when it names nothing, a Mac Roman `cmap` is still
+                // consulted by code, which is what draws the ligature.
+                let id = encoding
+                    .character(code)
+                    .and_then(|character| glyph_id(data, cache, character))
+                    .or_else(|| {
+                        has_mac_cmap
+                            .then(|| mac_glyph_id(data, cache, code))
+                            .flatten()
+                    })?;
                 cached_glyph(data, cache, id)
             }
             Self::Cff {
@@ -1451,5 +1461,58 @@ mod cache_tests {
         .expect("the patched subset loads");
         assert!(!font.has_character_map());
         assert!(font.glyph(b'A').is_none());
+    }
+
+    /// Rewrite the `(1,0)` subtable so one code above the ASCII range — the `fi`
+    /// ligature's code in the CV, 0xde — maps to the glyph the Unicode map gives
+    /// `A`. The PDF encoding (`MacRomanEncoding`) does not name that code, so the
+    /// only way to reach the glyph is the font's own Mac Roman map, by code.
+    fn with_mac_ligature_code(program: &[u8], code: u8) -> Vec<u8> {
+        let mut data = with_one_subtable(program, 1, 0);
+        let tables = u16::from_be_bytes([data[4], data[5]]) as usize;
+        for index in 0..tables {
+            let record = 12 + index * 16;
+            if &data[record..record + 4] != b"cmap" {
+                continue;
+            }
+            let offset = u32::from_be_bytes([
+                data[record + 8],
+                data[record + 9],
+                data[record + 10],
+                data[record + 11],
+            ]) as usize;
+            // The format 0 subtable's 256-byte map starts at offset 18 within the
+            // table header; put the glyph `A` resolved to at this code.
+            let face = ttf_parser::Face::parse(program, 0).expect("a parsable subset");
+            let glyph = face.glyph_index('A').expect("the subset maps A").0;
+            data[offset + 18 + usize::from(code)] =
+                u8::try_from(glyph).expect("a glyph id under 256");
+        }
+        data
+    }
+
+    #[test]
+    fn a_code_the_encoding_does_not_name_still_reaches_its_glyph() {
+        // The CV's `fi` ligature: the writer put it at code 0xde, which
+        // `MacRomanEncoding` does not name (its upper half is unimplemented), but
+        // the font's Mac Roman `cmap` does. Before the fix the encoding's `None`
+        // short-circuited the lookup and the ligature drew as nothing — "Pro le"
+        // for "Profile". The Mac Roman map is consulted by code when the encoding
+        // names nothing.
+        let font = Font::true_type(
+            Encoding::from_name(b"MacRomanEncoding"),
+            with_mac_ligature_code(&fixture_font(), 0xde),
+        )
+        .expect("the patched subset loads");
+        assert!(
+            font.character(0xde).is_none(),
+            "the encoding does not name 0xde"
+        );
+        let glyph = font
+            .glyph(0xde)
+            .expect("0xde reaches its glyph through the Mac Roman map");
+        assert!(!glyph.contours.is_empty(), "and the glyph has an outline");
+        // A code neither the encoding nor the map names is still no glyph.
+        assert!(font.glyph(0x01).is_none());
     }
 }
