@@ -169,13 +169,13 @@ expect(rejected, 'a wrong password throws');
 // docs/PERFORMANCE.md.
 // Both raised on 2026-12-13 for mesh shadings and forms filling: the npm bundle
 // measured 407 771 gzip locally and 410 605 on the CI runner (a different rustc and
-// linker), and the demo bundle 548 760 locally and 548 889 on the runner, against
+// linker), and the demo bundle 548 760 locally and 551 591 on the runner, against
 // budgets of 401 408 and 544 768 that left −6.2 KiB and −3.9 KiB. `mesh.rs` and
 // `forms.rs` are in the default build, so the growth is the two features' code; the
-// numbers and their causes are in docs/PERFORMANCE.md. The npm budget is 402 KiB so
-// the CI runner's larger measurement clears it with headroom.
+// numbers and their causes are in docs/PERFORMANCE.md. Both budgets clear the CI
+// runner's larger measurements with headroom (402 KiB npm, 540 KiB demo).
 const BUDGET_GZIP = 402 * 1024;
-const DEMO_BUDGET_GZIP = 538 * 1024;
+const DEMO_BUDGET_GZIP = 540 * 1024;
 
 /// Measure one artefact: the wasm module plus its JS glue, gzipped.
 const measure = (directory, budget, name) => {
