@@ -154,6 +154,13 @@ impl FilterSpec {
 /// denial of service rather than a rendering failure.
 pub const DEFAULT_DECODE_LIMIT: usize = 256 << 20;
 
+/// Bounds on a fax `/DecodeParms`, well above any real Group 3/4 image (T.4
+/// caps Group 3 at 1728 columns). `/Columns` and `/Rows` size per-line buffers
+/// allocated before any output is checked, so they must be bounded here rather
+/// than by [`DEFAULT_DECODE_LIMIT`], which only caps the decoded bytes.
+const MAX_FAX_COLUMNS: u32 = 100_000;
+const MAX_FAX_ROWS: u32 = 100_000;
+
 /// Apply a filter chain in order: the first `/Filter` is the outermost.
 pub fn decode_chain(data: &[u8], chain: &[FilterSpec]) -> Result<Vec<u8>> {
     decode_chain_with_limit(data, chain, DEFAULT_DECODE_LIMIT)
@@ -192,7 +199,7 @@ pub fn decode_filter_with_limit(
 ) -> Result<Vec<u8>> {
     let decoded = match filter {
         Filter::FlateDecode => flate_decode(data, limit)?,
-        Filter::LzwDecode => lzw_decode(data, early_change(parms)?)?,
+        Filter::LzwDecode => lzw_decode(data, early_change(parms)?, limit)?,
         Filter::AsciiHexDecode => ascii_hex_decode(data)?,
         Filter::Ascii85Decode => ascii85_decode(data)?,
         Filter::RunLengthDecode => run_length_decode(data)?,
@@ -226,13 +233,33 @@ pub(crate) fn fax_decode(data: &[u8], parms: Option<&Dictionary>, limit: usize) 
         if let Some(k) = dict.get(b"K").and_then(Object::as_integer) {
             params.k = k;
         }
+        // `/Columns` and `/Rows` size the per-line buffers in `fax::decode`,
+        // which are allocated before any decoded output is checked. A real fax
+        // is at most a few thousand across (T.4 caps Group 3 at 1728, Group 4
+        // higher); a crafted `/Columns` in the billions would otherwise ask for
+        // gigabytes of zeroed rows from a tiny input, bypassing the decode
+        // budget. Bound them well above any real image.
         if let Some(columns) = dict.get(b"Columns").and_then(Object::as_integer) {
-            params.columns = u32::try_from(columns)
+            let columns = u32::try_from(columns)
                 .map_err(|_| Error::malformed("fax /Columns must not be negative"))?;
+            if columns > MAX_FAX_COLUMNS {
+                return Err(Error::Malformed {
+                    what: "fax /Columns is implausibly large",
+                    offset: None,
+                });
+            }
+            params.columns = columns;
         }
         if let Some(rows) = dict.get(b"Rows").and_then(Object::as_integer) {
-            params.rows = u32::try_from(rows)
+            let rows = u32::try_from(rows)
                 .map_err(|_| Error::malformed("fax /Rows must not be negative"))?;
+            if rows > MAX_FAX_ROWS {
+                return Err(Error::Malformed {
+                    what: "fax /Rows is implausibly large",
+                    offset: None,
+                });
+            }
+            params.rows = rows;
         }
         params.end_of_line = flag(dict, b"EndOfLine");
         params.encoded_byte_align = flag(dict, b"EncodedByteAlign");
@@ -315,9 +342,28 @@ impl Predictor {
                 offset: None,
             })?;
         }
+        // The predictor allocates two row buffers of `columns * colors *
+        // bits / 8` bytes each before any decoded output is checked, and
+        // `/Columns` (≤ 65535) · `/Colors` (≤ 255) · `/BitsPerComponent` (≤
+        // 255) can reach ~500 MB per buffer — gigabytes from a tiny stream,
+        // bypassing [`DEFAULT_DECODE_LIMIT`]. A single scanline is never this
+        // wide; refuse an implausible row before the buffers are allocated.
+        let row_bits = (predictor.columns as usize)
+            * (predictor.colors as usize)
+            * (predictor.bits_per_component as usize);
+        if row_bits.div_ceil(8) > MAX_PREDICTOR_ROW_BYTES {
+            return Err(Error::Malformed {
+                what: "a predictor row wider than any real image",
+                offset: None,
+            });
+        }
         Ok(predictor)
     }
 }
+
+/// The largest predictor row a real image needs, in bytes. Two row buffers of
+/// this size are ~16 MiB, far above any scanned page but bounded.
+const MAX_PREDICTOR_ROW_BYTES: usize = 8 << 20;
 
 fn flate_decode(data: &[u8], limit: usize) -> Result<Vec<u8>> {
     // PDF Flate streams are zlib-wrapped, but some writers emit raw DEFLATE.
@@ -538,7 +584,7 @@ const LZW_CLEAR: u16 = 256;
 const LZW_EOD: u16 = 257;
 const LZW_MAX_CODE: usize = 4096;
 
-fn lzw_decode(data: &[u8], early_change: bool) -> Result<Vec<u8>> {
+fn lzw_decode(data: &[u8], early_change: bool, limit: usize) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     let mut table: Vec<Vec<u8>> = (0..=255_u16).map(|byte| vec![byte as u8]).collect();
     table.push(Vec::new()); // 256: clear table
@@ -580,6 +626,16 @@ fn lzw_decode(data: &[u8], early_change: bool) -> Result<Vec<u8>> {
                 });
             }
         };
+        // LZW can expand far past [`DEFAULT_DECODE_LIMIT`] from a small stream
+        // once the dictionary saturates, and the caller only checks the length
+        // after this returns. Cap the output mid-decode so peak memory stays
+        // bounded, the way `inflate_capped` does for Flate.
+        if out.len() + sequence.len() > limit {
+            return Err(Error::Limit {
+                what: "an LZW stream",
+                limit,
+            });
+        }
         out.extend_from_slice(&sequence);
         if let Some(previous) = previous
             && table.len() < LZW_MAX_CODE
@@ -1017,8 +1073,9 @@ impl FlateRowBuffer {
 #[cfg(test)]
 mod tests {
     use super::{
-        Filter, FilterSpec, Predictor, apply_predictor, ascii_hex_decode, ascii85_decode,
-        decode_chain, decode_rows_with_limit, lzw_decode, run_length_decode,
+        DEFAULT_DECODE_LIMIT, Filter, FilterSpec, Predictor, apply_predictor, ascii_hex_decode,
+        ascii85_decode, decode_chain, decode_rows_with_limit, fax_decode, lzw_decode,
+        run_length_decode,
     };
     use crate::error::Error;
     use crate::object::{Dictionary, Object};
@@ -1109,8 +1166,14 @@ mod tests {
     fn lzw_decodes_a_hand_computed_vector() {
         // 9-bit MSB-first codes 65 ('A'), 66 ('B'), 67 ('C'), 257 (EOD).
         let data = [0x20, 0x90, 0x88, 0x70, 0x10];
-        assert_eq!(lzw_decode(&data, true).expect("lzw"), b"ABC");
-        assert_eq!(lzw_decode(&data, false).expect("lzw"), b"ABC");
+        assert_eq!(
+            lzw_decode(&data, true, DEFAULT_DECODE_LIMIT).expect("lzw"),
+            b"ABC"
+        );
+        assert_eq!(
+            lzw_decode(&data, false, DEFAULT_DECODE_LIMIT).expect("lzw"),
+            b"ABC"
+        );
     }
 
     #[test]
@@ -1127,7 +1190,10 @@ mod tests {
             "ea53eb3506b144addb2694b9bd3a75519ed52eb57a1d6ad748bdd7ee17fb1dd2",
             "8184b4d166388af5befd62b9e0b1f68808"
         ));
-        assert_eq!(lzw_decode(&encoded, true).expect("lzw"), text);
+        assert_eq!(
+            lzw_decode(&encoded, true, DEFAULT_DECODE_LIMIT).expect("lzw"),
+            text
+        );
     }
 
     fn bytes(hex: &str) -> Vec<u8> {
@@ -1448,5 +1514,54 @@ mod tests {
         })
         .expect("hex");
         assert_eq!(rows, vec![b"Hello".to_vec()]);
+    }
+
+    /// A fax `/Columns` in the billions would size `fax::decode`'s per-line
+    /// buffers for gigabytes before any output is checked; the bound refuses it.
+    #[test]
+    fn an_implausible_fax_columns_is_refused() {
+        let parms = parms(&[
+            ("Columns", Object::Integer(4_000_000_000)),
+            ("K", Object::Integer(-1)),
+        ]);
+        let started = std::time::Instant::now();
+        let error = fax_decode(&[0xFF; 64], Some(&parms), DEFAULT_DECODE_LIMIT)
+            .expect_err("implausible /Columns is refused");
+        assert!(error.to_string().contains("implausibly large"), "{error}");
+        assert!(
+            started.elapsed().as_secs_f64() < 1.0,
+            "refused before allocating: {:?}",
+            started.elapsed()
+        );
+    }
+
+    /// A PNG predictor row wider than any real image is refused before its two
+    /// row buffers are allocated.
+    #[test]
+    fn an_implausible_predictor_row_is_refused() {
+        let parms = parms(&[
+            ("Predictor", Object::Integer(15)),
+            ("Columns", Object::Integer(65_535)),
+            ("Colors", Object::Integer(255)),
+            ("BitsPerComponent", Object::Integer(255)),
+        ]);
+        let error =
+            Predictor::from_dict(Some(&parms)).expect_err("implausible predictor row is refused");
+        assert!(
+            error.to_string().contains("wider than any real image"),
+            "{error}"
+        );
+    }
+
+    /// A real predictor row (a scanned page) is still accepted.
+    #[test]
+    fn a_real_predictor_row_is_accepted() {
+        let parms = parms(&[
+            ("Predictor", Object::Integer(15)),
+            ("Columns", Object::Integer(1728)),
+            ("Colors", Object::Integer(1)),
+            ("BitsPerComponent", Object::Integer(8)),
+        ]);
+        Predictor::from_dict(Some(&parms)).expect("a 1728-column row is fine");
     }
 }

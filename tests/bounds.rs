@@ -238,3 +238,49 @@ fn the_page_ceiling_refuses_a_page_tree_that_lists_too_many() {
     document.set_page_limit(usize::MAX);
     assert_eq!(document.page_count().expect("count"), total);
 }
+
+// The fixes below each turn an attacker-chosen size into a refusal instead of
+// a panic, a hang, or a gigabyte allocation. They build their input at test
+// time, never committed, for the same reason as the bomb above.
+
+/// A PNG predictor with an implausibly wide row must be refused by
+/// `Predictor::from_dict` before its two row buffers are allocated. The bound
+/// lives in the dictionary reader, so it is checked here directly.
+#[test]
+fn an_implausible_predictor_row_is_refused() {
+    // columns 65535 · colors 255 · bits 255 would size two ~500 MB row buffers.
+    let mut parms = pdf2::object::Dictionary::new();
+    parms.insert(b"Predictor".to_vec(), pdf2::object::Object::Integer(15));
+    parms.insert(b"Columns".to_vec(), pdf2::object::Object::Integer(65_535));
+    parms.insert(b"Colors".to_vec(), pdf2::object::Object::Integer(255));
+    parms.insert(
+        b"BitsPerComponent".to_vec(),
+        pdf2::object::Object::Integer(255),
+    );
+    let started = std::time::Instant::now();
+    let error = pdf2::filter::Predictor::from_dict(Some(&parms))
+        .expect_err("implausible predictor row is refused");
+    assert!(
+        error.to_string().contains("wider than any real image"),
+        "{error}"
+    );
+    assert!(
+        started.elapsed().as_secs_f64() < 1.0,
+        "refused before allocating: {:?}",
+        started.elapsed()
+    );
+}
+
+/// An xref-rebuild scan over a file whose leading bytes are all digits must
+/// not underflow-index the generation separator check.
+#[test]
+fn a_leading_digit_run_does_not_panic_the_rebuild_scan() {
+    // A valid header, no usable xref, and a leading `999 obj` that drives the
+    // scan's generation cursor to 0. Before the fix this indexed
+    // `trimmed[cursor - 1]` with `cursor == 0` and panicked.
+    let mut bytes = b"%PDF-1.7\n".to_vec();
+    bytes.extend_from_slice(b"999 obj\n");
+    bytes.extend_from_slice(b"trailer\n<< /Root 1 0 R /Size 1 >>\n");
+    // No startxref: force the rebuild path.
+    let _ = Document::open(bytes);
+}

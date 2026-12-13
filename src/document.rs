@@ -700,6 +700,21 @@ impl Document {
     /// Fetch an object stored inside an object stream, extracting the whole
     /// stream once and caching every object it holds.
     fn compressed_object(&self, number: u32, stream: u32, index: u32) -> Result<Object> {
+        // An `/ObjStm` can itself be stored in another `/ObjStm`, and a crafted
+        // cross-reference can make those references cycle. The cache only fills
+        // once a whole stream is parsed, so a cycle here recurses forever; bound
+        // it the same way `parse_at` bounds nested object resolution.
+        let depth = self.depth.get() + 1;
+        if depth > MAX_RESOLVE_DEPTH {
+            return Err(Error::malformed("object stream nested too deeply"));
+        }
+        self.depth.set(depth);
+        let result = self.compressed_object_inner(number, stream, index);
+        self.depth.set(depth - 1);
+        result
+    }
+
+    fn compressed_object_inner(&self, number: u32, stream: u32, index: u32) -> Result<Object> {
         self.load_object_stream(stream)?;
         {
             let object_streams = self.object_streams.borrow();
@@ -788,7 +803,18 @@ impl Document {
             numbers.push(number);
         }
         let mut cache = self.cache.borrow_mut();
+        // An `/ObjStm` can hold up to `/N` objects, and a crafted header can
+        // name tens of millions. `get_object` checks the budget before it
+        // parks a single object; this loop must honour the same ceiling, or one
+        // stream parks far more than `object_limit` and the budget is useless.
+        let limit = self.object_limit.get();
         for (number, object) in objects {
+            if cache.len() >= limit {
+                return Err(Error::TooMany {
+                    what: "the number of objects read",
+                    limit,
+                });
+            }
             cache.insert(ObjectId::new(number, 0), object);
         }
         drop(cache);
@@ -1169,7 +1195,11 @@ fn object_header_start(data: &[u8], obj_at: usize) -> Option<usize> {
     while cursor > 0 && trimmed[cursor - 1].is_ascii_digit() {
         cursor -= 1;
     }
-    if cursor == trimmed.len() {
+    // No generation digits at all, or the digits ran to the very start: there
+    // is no `number space generation` header here. Without this a file whose
+    // leading bytes are all digits (`999 obj`) drives `cursor` to 0 and the
+    // separator check below would index `trimmed[cursor - 1]` and underflow.
+    if cursor == trimmed.len() || cursor == 0 {
         return None;
     }
     // one whitespace byte separates the number from the generation
