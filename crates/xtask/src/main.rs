@@ -2495,6 +2495,29 @@ fn cmaps() -> Result<(), String> {
         "src/data/korea1_kscms_uhc_hw_h.bin",
     )?;
 
+    // --- Eighth batch of encoding variants, same pairing rule. ---
+    // Adobe-CNS1 HKm314-B5-H (HK m314) + UniCNS-UCS2-H.
+    compose_encoding(
+        directory,
+        "HKm314-B5-H",
+        "UniCNS-UCS2-H",
+        "src/data/cns1_hkm314_b5_h.bin",
+    )?;
+    // Adobe-CNS1 HKm471-B5-H (HK m471) + UniCNS-UCS2-H.
+    compose_encoding(
+        directory,
+        "HKm471-B5-H",
+        "UniCNS-UCS2-H",
+        "src/data/cns1_hkm471_b5_h.bin",
+    )?;
+    // Adobe-CNS1 HKscs-B5-H (HK scs) + UniCNS-UCS2-H.
+    compose_encoding(
+        directory,
+        "HKscs-B5-H",
+        "UniCNS-UCS2-H",
+        "src/data/cns1_hkscs_b5_h.bin",
+    )?;
+
     Ok(())
 }
 

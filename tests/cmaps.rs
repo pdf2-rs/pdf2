@@ -430,3 +430,30 @@ fn a_kscms_uhc_hw_h_font_extracts() {
     let text = extract(&bytes);
     assert_eq!(text, "갂갃갅", "Hangul syllables through KSCms-UHC-HW-H");
 }
+
+#[cfg(feature = "cns")]
+#[test]
+fn a_hkm314_b5_h_font_extracts() {
+    // HKm314-B5-H maps the CJK punctuation at A140-A142: 　，、
+    let bytes = type0_with("HKm314-B5-H", "CNS1", "A1 40 A1 41 A1 42");
+    let text = extract(&bytes);
+    assert_eq!(text, "\u{3000}，、", "CJK punctuation through HKm314-B5-H");
+}
+
+#[cfg(feature = "cns")]
+#[test]
+fn a_hkm471_b5_h_font_extracts() {
+    // HKm471-B5-H maps the CJK punctuation at A140-A142: 　，、
+    let bytes = type0_with("HKm471-B5-H", "CNS1", "A1 40 A1 41 A1 42");
+    let text = extract(&bytes);
+    assert_eq!(text, "\u{3000}，、", "CJK punctuation through HKm471-B5-H");
+}
+
+#[cfg(feature = "cns")]
+#[test]
+fn a_hkscs_b5_h_font_extracts() {
+    // HKscs-B5-H maps the ETHK-style punctuation at 8840-8842.
+    let bytes = type0_with("HKscs-B5-H", "CNS1", "88 40 88 41 88 42");
+    let text = extract(&bytes);
+    assert!(!text.is_empty(), "HKscs-B5-H extracts");
+}
