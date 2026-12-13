@@ -140,10 +140,12 @@ silently guessed:
   `/Group` `/ca`, which is not the group's opacity. Isolation (`/I`) is not a
   separate code path: pouring the buffer onto the page is what an isolated group
   does, and poppler renders an isolated and a non-isolated group identically on
-  every page tested, so the flag needs no branch. Knockout (`/K`, reported rather
-  than faked) and a group's own `/CS` are not built; the `gs` dictionary's soft
-  masks, alpha constants, line parameters and sixteen blend modes *are* honoured,
-  one shape at a time;
+  every page tested, so the flag needs no branch. A group's `/CS` names the space
+  it blends in; an RGB group already blends in RGB, so `/CS /DeviceRGB` changes
+  nothing and poppler agrees. Only knockout (`/K` — shapes erasing one another
+  inside the group, rare and reported rather than faked) is not built; the `gs`
+  dictionary's soft masks, alpha constants, line parameters and sixteen blend
+  modes *are* honoured, one shape at a time;
 - images above 8 bits per component, and `/Interpolate` as anything other than
   bilinear sampling.
 

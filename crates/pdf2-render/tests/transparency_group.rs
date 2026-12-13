@@ -331,6 +331,65 @@ fn isolation_pdf(isolate: bool) -> Vec<u8> {
 }
 
 #[test]
+fn a_groups_colour_space_does_not_change_an_rgb_group() {
+    // A `/Group` `/CS` names the space the group blends in; an RGB group already
+    // blends in RGB, so `/CS /DeviceRGB` changes nothing. Poppler agrees: the
+    // square is (255, 0, 0) with and without it.
+    let rendered = render(group_cs_pdf("/DeviceRGB"));
+    assert_eq!(
+        pixel(&rendered, 50, 50),
+        [255, 0, 0, 255],
+        "an RGB group with /CS /DeviceRGB is unchanged: {:?}",
+        pixel(&rendered, 50, 50)
+    );
+}
+
+/// A one-page PDF: a white page, then a group whose `/Group` carries `/CS cs`
+/// and paints a red square.
+fn group_cs_pdf(cs: &str) -> Vec<u8> {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+    let mut object = |number: usize, body: &[u8], out: &mut Vec<u8>| {
+        offsets.insert(number, out.len());
+        out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    };
+    object(1, b"<< /Type /Catalog /Pages 2 0 R >>", &mut out);
+    object(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", &mut out);
+    object(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R >>",
+        &mut out,
+    );
+    let content = format!(
+        "1 1 1 rg 0 0 100 100 re f\nq\n/P << /Group << /Type /Transparency /CS {cs} >> >> BDC\n1 0 0 rg 20 20 60 60 re f\nEMC\nQ\n"
+    );
+    object(
+        4,
+        format!(
+            "<< /Length {} >>\nstream\n{}\nendstream",
+            content.len(),
+            content
+        )
+        .as_bytes(),
+        &mut out,
+    );
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n0 5\n0000000000 65535 f \n");
+    for number in 1..5_usize {
+        match offsets.get(&number) {
+            Some(offset) => out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes()),
+            None => out.extend_from_slice(b"0000000000 00000 f \n"),
+        }
+    }
+    out.extend_from_slice(
+        format!("trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
+    );
+    out
+}
+
+#[test]
 fn isolation_does_not_change_the_result() {
     // Pouring the group buffer onto the page is what an isolated group does, so
     // `/I` needs no branch: an isolated and a non-isolated group render
