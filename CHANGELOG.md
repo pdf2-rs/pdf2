@@ -4,6 +4,89 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.11.0] — 2026-12-14
+
+**The renderer and decoder stop repeating work: decoded images are cached in
+resolution tiers, the hot paths are algorithmic arithmetic and scratch reuse
+instead of per-pixel allocations, and page 150 of the CUDA guide renders from
+1 047 ms to 498 ms in the live demo, with revisits and zoom steps at 9–39 ms
+instead of 1 045–1 150 ms.**
+
+This is the performance window of the release train (see
+`docs/RELEASE-STRATEGY.md`); rendered pixels on the measured pages are
+byte-identical to 1.10.0, and the golden and oracle gates agree.
+
+### Added
+
+- **A decoded-image cache with resolution tiers** (`pdf2-render`):
+  `ImageCache` / `SharedImageCache` and `render_page_number_cached`, plus
+  `render_page_traced_cached` / `render_page_number_traced_cached` so a viewer
+  can build a text layer without decoding the page's images again. A miss
+  decodes at the device box the render reads, a held grid serves later renders
+  until the next zoom would magnify it past `CACHE_TIER_HYSTERESIS` (1.5×),
+  and every decode looks `CACHE_TIER_AHEAD` (1.5×) past its box so the next
+  zoom step is a hit. The ladder is capped at `IMAGE_CACHE_MAX_DIM` (2 048) and
+  the image's own resolution, and the cache is bounded by a 48 MiB LRU budget
+  (`IMAGE_CACHE_BUDGET_BYTES`). Images below `IMAGE_CACHE_MIN_DIM` (1 024)
+  device pixels keep the streaming path.
+- **The wasm demo's `PdfDocument` uses the cache** for rendering and for its
+  `glyphs()` / `glyphTexts()` text layer, and memoizes the glyphs per page;
+  previously each text-layer call ran a second uncached render of the page.
+- **The rarer file-format paths** stay on the `no_std` path while `std` builds
+  decode zlib-wrapped Flate with `fdeflate` (the first new library dependency
+  since the four declared at 1.10.0; it is optional behind `std`, and the
+  output is asserted equal to `miniz_oxide`'s by the filter tests on both).
+
+### Performance
+
+- **Image decode, native** (release, page pixel hashes unchanged):
+  CUDA guide page 1 8.19 → 5.00 ms, page 24 scan 289.6 → 70.5 ms, page 150
+  scan 888.6 → 188.3 ms (4.7×); ngspice manual page 6 11.66 → 4.23 ms, page 17
+  13.34 → 5.68 ms; xfs structure page 30 14.70 → 9.07 ms.
+- **Streaming image decode**: the box downsample uses a separable mapping
+  (precomputed column runs and flat per-component sums, no per-pixel float
+  gathers into a cell array), row filters are shared between whole-image and
+  streaming paths with per-pixel chunks, TIFF Predictor 2 single-component rows
+  are undone with an 8-byte SWAR prefix, and streaming rows are consumed
+  through a cursor instead of `Vec::to_vec`/`drain`; `std` inflates with
+  `fdeflate` and its SIMD Adler32.
+- **Caches in the hot path**: the `/Pages` walk is cached on `Document`
+  (`page(149)` 0.56 ms → 0.7 µs, `page_count()` 0.95 ms → 0.02 ms on the
+  770-page guide); loaded fonts are cached per walker by font object id (a
+  page naming one font 107 times no longer re-decodes and re-parses it 107
+  times); glyph outlines are `Rc<Glyph>` instead of deep-cloned per drawn
+  letter.
+- **Rasteriser and canvas**: one `FillScratch` reused across every fill instead
+  of allocating edges, row buckets, crossings, spans and coverage per glyph;
+  small paths skip the per-row edge-bucket table; scanline crossings use an
+  insertion sort with precomputed edge bounds; `ClipMask` coverage is
+  copy-on-write `Rc<Vec<u8>>` (O(1) `q`/`Q`), its row writes avoid per-pixel
+  bounds/index work, `clip_mask` uses one span scratch and writes coverage
+  directly, `Canvas::new` fills by chunks, and opaque Normal blends write the
+  source directly instead of round-tripping six f64 conversions.
+- **Live demo, CUDA guide page 150** (headless Chromium, same viewport):
+  first visit 1 047 → 498 ms (509 ms wall including the text layer and
+  minimap); revisit 1 045 → 9 ms; zoom 150 % / 200 % / 300 %
+  1 045 / 1 075 / 1 150 ms → 10 / 17 / 39 ms. The 1.10.0 renderer had no
+  cache, and the demo paid two more uncached renders to build its text layer.
+- **Builds**: `[profile.release]` uses `lto = "thin"` and `panic = "abort"`
+  (measured against the benchmark gate: fat LTO regressed
+  `fixtures.render_pages_s` 18 %, single codegen unit regressed
+  `stream-1mb.read_mb_s` 14 %); `wasm-opt -O` runs in the wasm package and demo
+  deploy jobs. The wasm size budgets step with the runner's measurements
+  (browser 220 → 225 KiB, WASI 232 → 238 KiB, npm 446 → 454 KiB, demo
+  586 → 591 KiB), with local and runner numbers recorded in
+  `docs/PERFORMANCE.md`.
+- **A 37th fixture, `big-image.pdf`**, gates the image-decode path in
+  `pdf2-bench`; the recorded baseline moves for that fixture's allocations and
+  render time only.
+
+### Fixed
+
+- **The demo deploy installs `binaryen`**: `wasm-opt -O` arrived in the CI
+  `wasm package` job but not in `pages.yml`, so the deploy after the wasm
+  change failed and the published demo stayed on the previous build.
+
 ## [1.10.0] — 2026-12-13
 
 **The document model, the tagged structure tree, and a hardening pass over every untrusted-input path.**
