@@ -4,6 +4,34 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.0] — 2026-12-14
+
+**`check --profile` now covers PDF/A-1b, PDF/A-2b, PDF/A-3b and PDF/A-4, and the validator's shared object-model clauses are available for every profile name.**
+
+This is the Features window of the release train (see
+`docs/RELEASE-STRATEGY.md`). The profile family shares one implementation in
+`crates/pdf2-cli/src/validate.rs`: header version and byte-zero/binary-comment
+rules, encryption refusal, trailer `/ID`, `/OutputIntents`, XMP
+`pdfaid:part`/`pdfaid:conformance` identification, embedded fonts and the
+PostScript XObject ban.
+
+### Added
+
+- **`pdf2 check --profile pdfa-1b`** (ISO 19005-1) with the PDF/A-1 header
+  range (`%PDF-1.0`–`1.4`) and `pdfaid:part` 1 identification.
+- **`pdf2 check --profile pdfa-3b`** (ISO 19005-3) with the PDF 1.7 header
+  range and `pdfaid:part` 3 identification; attachments are not forbidden.
+- **`cargo xtask verapdf-agreement --profile <name>`** selects the veraPDF
+  flavour (`1b`, `2b`, `3b`, `4`) and passes a `{flavour}` placeholder through
+  `VERAPDF_CMD`, so the scheduled corpus agreement can run for the expanded
+  profile family.
+- `--profile`'s unknown-name error now lists all four supported profiles, and
+  the CLI help names them.
+
+The full XMP metadata model and colour-space clauses remain recorded in
+`docs/plans/validation.md`; F1/F2 and that remainder are the next Features
+window.
+
 ## [1.11.0] — 2026-12-14
 
 **The renderer and decoder stop repeating work: decoded images are cached in
