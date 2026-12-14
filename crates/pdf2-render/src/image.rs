@@ -853,27 +853,34 @@ impl Image {
         (width > 0 && height > 0).then_some((width, height))
     }
 
-    /// The decode target for a cached image: the long edge clamped to
-    /// [`IMAGE_CACHE_MAX_DIM`], aspect preserved.
+    /// The grid to decode a cached image to for a `need`-pixel box.
     ///
-    /// An image already smaller than the cap is returned unchanged, so the cache
-    /// holds exactly what a full decode would have produced.
-    pub(crate) fn cache_target(width: u32, height: u32) -> (u32, u32) {
-        let long = width.max(height);
-        if long <= IMAGE_CACHE_MAX_DIM {
-            return (width, height);
-        }
-        let scale = f64::from(IMAGE_CACHE_MAX_DIM) / f64::from(long);
-        let short_edge = |edge: u32| {
+    /// The scale is the one that puts a sample on every device pixel — what the
+    /// uncached path decodes to, so a cache miss paints exactly what a render
+    /// without a cache paints — clamped to the native resolution and to
+    /// [`IMAGE_CACHE_MAX_DIM`]. A 5 360-pixel scan drawn at 600 pixels therefore
+    /// decodes 600 wide rather than 2 048, and the same scan drawn at 3 000
+    /// pixels decodes to the cap instead of 3 000.
+    ///
+    /// `ahead` decodes [`CACHE_TIER_AHEAD`] past the box asked for, which only a
+    /// re-decode does: a viewer zooms in steps, and a step that is asked for
+    /// after this one is then a hit instead of another decode. The first paint
+    /// takes `false`, because that render must cost exactly an uncached one.
+    pub(crate) fn cache_tier(native: (u32, u32), need: (u32, u32), ahead: bool) -> (u32, u32) {
+        let (width, height) = (native.0.max(1), native.1.max(1));
+        let long = f64::from(width.max(height));
+        // Never past the native resolution, never past the cap.
+        let ceiling = f64::from(IMAGE_CACHE_MAX_DIM).min(long) / long;
+        let cover = (f64::from(need.0.max(1)) / f64::from(width))
+            .max(f64::from(need.1.max(1)) / f64::from(height))
+            * if ahead { CACHE_TIER_AHEAD } else { 1.0 };
+        let factor = cover.min(ceiling);
+        let scale = |edge: u32| {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let scaled = (f64::from(edge) * scale).round() as u32;
+            let scaled = (f64::from(edge) * factor).round() as u32;
             scaled.max(1)
         };
-        if width >= height {
-            (IMAGE_CACHE_MAX_DIM, short_edge(height))
-        } else {
-            (short_edge(width), IMAGE_CACHE_MAX_DIM)
-        }
+        (scale(width), scale(height))
     }
 
     /// The bytes the decoded samples hold, which is what a cache accounts.
@@ -1035,9 +1042,31 @@ pub const IMAGE_CACHE_MIN_DIM: u32 = 1024;
 /// The long edge the cache decodes an image to at most, aspect preserved.
 ///
 /// The cache holds the grid a viewer samples, not the file's native resolution:
-/// a 5 360-pixel scan placed at 750 device pixels would otherwise hold ~30 MB
+/// a 5 360-pixel scan placed at 3000 device pixels would otherwise hold ~30 MB
 /// per page for detail the raster never shows.
 pub const IMAGE_CACHE_MAX_DIM: u32 = 2048;
+
+/// How far a held grid may be magnified before it is decoded again.
+///
+/// A miss decodes to the device box the page is being drawn at, which is what
+/// the uncached path decodes to; a zoom then asks for a finer grid. Re-decoding
+/// at every crossing would pay a decode per pixel of zoom, so the held grid is
+/// reused until the new box is this much finer — and bilinear sampling covers
+/// the difference in the meantime. It is the viewer's own zoom step: the demo's
+/// ladder is 1.25, 1.333 and 1.5 between neighbours, so no step crosses it.
+/// [`IMAGE_CACHE_MAX_DIM`] is the ceiling: a grid at the cap or at the image's
+/// own resolution is never replaced.
+pub const CACHE_TIER_HYSTERESIS: f64 = 1.5;
+
+/// How far past the box a re-decode goes, so the next zoom step is a hit.
+///
+/// A re-decode is already the expensive case — it only happens when a zoom
+/// outran the held grid — and decoding [`CACHE_TIER_AHEAD`] past the box asked
+/// for costs `CACHE_TIER_AHEAD²` the pixels once instead of a second decode on
+/// the next step. Together with [`CACHE_TIER_HYSTERESIS`], a crossing decodes a
+/// grid that serves everything up to `CACHE_TIER_HYSTERESIS * CACHE_TIER_AHEAD`
+/// (2.25 ×) of the box that caused it.
+pub const CACHE_TIER_AHEAD: f64 = 1.5;
 
 /// The memory one [`ImageCache`] may hold, in bytes.
 pub const IMAGE_CACHE_BUDGET_BYTES: usize = 48 << 20;
@@ -1049,7 +1078,14 @@ pub const IMAGE_CACHE_BUDGET_BYTES: usize = 48 << 20;
 /// page is re-rendered on every zoom and scroll. A caller that renders
 /// repeatedly hands one cache to each render (see
 /// [`render_page_number_cached`](crate::render_page_number_cached)), and images
-/// above [`IMAGE_CACHE_MIN_DIM`] on their long edge are decoded once.
+/// above [`IMAGE_CACHE_MIN_DIM`] on their long edge keep the grid they were
+/// decoded to.
+///
+/// The grid is the *device box* of the render that decoded it, so a miss costs
+/// what an uncached render costs rather than decoding a large scan at the cap;
+/// a later render magnifying it past [`CACHE_TIER_HYSTERESIS`] decodes again at
+/// its own box and replaces the entry, and a render inside the hysteresis
+/// samples the held grid. Zooming out therefore never decodes.
 pub struct ImageCache {
     entries: BTreeMap<pdf2::ObjectId, CachedImage>,
     /// The bytes the entries hold, so `insert` can evict back inside `budget`.
@@ -1067,6 +1103,18 @@ struct CachedImage {
     image: Rc<Image>,
     bytes: usize,
     last_used: u64,
+}
+
+/// Whether a held grid is fine enough to paint a `need`-pixel box from.
+fn fine_enough(image: &Image, need: (u32, u32), native: (u32, u32)) -> bool {
+    let held = f64::from(image.width().max(image.height()));
+    // The finest grid this image can be decoded to, and so the end of the ladder.
+    if held >= f64::from(native.0.max(native.1).min(IMAGE_CACHE_MAX_DIM)) {
+        return true;
+    }
+    let factor = (f64::from(need.0.max(1)) / f64::from(image.width().max(1)))
+        .max(f64::from(need.1.max(1)) / f64::from(image.height().max(1)));
+    factor <= CACHE_TIER_HYSTERESIS
 }
 
 /// An [`ImageCache`] shared by every render of one document.
@@ -1088,21 +1136,40 @@ impl ImageCache {
         }
     }
 
-    /// The cached image for `id`, marking it as the most recently used.
-    pub(crate) fn get(&mut self, id: pdf2::ObjectId) -> Option<Rc<Image>> {
+    /// Whether `id` holds a grid, whether or not it is fine enough.
+    ///
+    /// A caller that missed distinguishes a first paint, which decodes the box it
+    /// asked for, from a grid too coarse for the zoom, which decodes ahead.
+    pub(crate) fn holds(&self, id: pdf2::ObjectId) -> bool {
+        self.entries.contains_key(&id)
+    }
+
+    /// The cached image for `id` if its grid is fine enough for a `need`-pixel
+    /// box, marking it as the most recently used.
+    ///
+    /// `native` is the stream's own size, so an image small enough to be held at
+    /// its native resolution is never decoded again however far it is magnified.
+    pub(crate) fn get(
+        &mut self,
+        id: pdf2::ObjectId,
+        need: (u32, u32),
+        native: (u32, u32),
+    ) -> Option<Rc<Image>> {
         self.tick += 1;
         let tick = self.tick;
-        match self.entries.get_mut(&id) {
-            Some(entry) => {
-                entry.last_used = tick;
-                self.hits += 1;
-                Some(Rc::clone(&entry.image))
-            }
-            None => {
-                self.misses += 1;
-                None
-            }
+        let Some(entry) = self.entries.get_mut(&id) else {
+            self.misses += 1;
+            return None;
+        };
+        entry.last_used = tick;
+        if !fine_enough(&entry.image, need, native) {
+            // A zoom crossed the hysteresis: the caller decodes a finer grid and
+            // replaces this one, which is a decode and so a miss.
+            self.misses += 1;
+            return None;
         }
+        self.hits += 1;
+        Some(Rc::clone(&entry.image))
     }
 
     /// Keep `image` for `id`, evicting the least recently used entries to stay
@@ -1657,9 +1724,36 @@ impl hayro_jbig2::Decoder for Rows {
 
 #[cfg(test)]
 mod tests {
-    use super::Image;
+    use super::{CACHE_TIER_AHEAD, IMAGE_CACHE_MAX_DIM, Image};
     use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
     use crate::geom::Matrix;
+
+    /// A tier is the device box, clamped to the cap and to the image; a
+    /// re-decode looks `CACHE_TIER_AHEAD` past the box so the next zoom step is
+    /// a hit, and never past the cap.
+    #[test]
+    fn a_tier_is_the_box_clamped_to_the_cap() {
+        let scan = (5360, 4020);
+        // At fit: the box the page is drawn at, not the scan's own resolution.
+        assert_eq!(Image::cache_tier(scan, (800, 600), false), (800, 600));
+        // Zooming past it decodes ahead, so 1 200 is served by 1 200.
+        assert_eq!(Image::cache_tier(scan, (800, 600), true), (1_200, 900));
+        // Drawn larger than the cap: the cap, aspect preserved.
+        assert_eq!(
+            Image::cache_tier(scan, (4000, 3000), false),
+            (IMAGE_CACHE_MAX_DIM, 1_536)
+        );
+        // Never past the image's own resolution, however far it is magnified.
+        assert_eq!(
+            Image::cache_tier((800, 600), (4000, 3000), false),
+            (800, 600)
+        );
+        assert_eq!(
+            Image::cache_tier((800, 600), (4000, 3000), true),
+            (800, 600)
+        );
+        assert_eq!(CACHE_TIER_AHEAD, 1.5);
+    }
 
     /// A JPX colour space this renderer cannot honour is refused by name, not
     /// mapped by component count: the guess is what draws a confident wrong
