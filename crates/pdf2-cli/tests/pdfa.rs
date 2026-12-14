@@ -818,10 +818,12 @@ fn an_unknown_profile_is_a_usage_error() {
     // A wrong command line is exit 1, the same code `check --strict` uses for a
     // bad argument.
     assert_exit(&output, 1);
+    let message = stderr(&output);
     assert!(
-        stderr(&output).contains("unknown profile"),
-        "an unknown profile is a usage error: {}",
-        stderr(&output)
+        message.contains("unknown profile")
+            && message.contains("pdfa-1b")
+            && message.contains("pdfa-3b"),
+        "an unknown profile is a usage error naming every profile: {message}"
     );
 }
 
@@ -1131,6 +1133,93 @@ fn an_xmp_packet_declaring_part_2_trips_the_identification_clause() {
     assert!(
         stdout(&output).contains("pdfa4-metadata") && stdout(&output).contains("6.2"),
         "a part-2 XMP packet trips §6.2: {}",
+        stdout(&output)
+    );
+}
+
+// ---------------------------------------------------------------------------
+// PDF/A-1b and PDF/A-3b (ISO 19005-1, ISO 19005-3): the profile tables built
+// on the shared object-model clauses. PDF/A-1 accepts a 1.0–1.4 header and
+// identifies as part 1; PDF/A-3 uses the PDF/A-2 header range and identifies
+// as part 3.
+// ---------------------------------------------------------------------------
+
+fn pdfa_with_part(header: &[u8], part: &[u8]) -> Vec<u8> {
+    let pdf = pdfa2b(header, true, true);
+    let replacement = [b"<pdfaid:part>".as_slice(), part, b"</pdfaid:part>"].concat();
+    replace_once(&pdf, b"<pdfaid:part>2</pdfaid:part>", &replacement)
+}
+
+#[test]
+fn a_conforming_pdfa1b_file_has_no_profile_findings() {
+    let pdf = pdfa_with_part(b"%PDF-1.4", b"1");
+    let (path, _guard) = temp_file("a1b-clean.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-1b"]);
+    assert_exit(&output, 0);
+    assert!(
+        stdout(&output).contains("no structural findings"),
+        "a conforming PDF/A-1b file has no profile findings: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn a_pdfa1b_file_accepts_a_1_0_header_but_rejects_1_5_and_7() {
+    for (header, valid) in [
+        (b"%PDF-1.0".as_slice(), true),
+        (b"%PDF-1.4".as_slice(), true),
+        (b"%PDF-1.5".as_slice(), false),
+        (b"%PDF-1.7".as_slice(), false),
+    ] {
+        let pdf = pdfa_with_part(header, b"1");
+        let (path, _guard) = temp_file("pdfa1b-version.pdf", &pdf);
+        let output = run(&["check", &case(&path), "--profile", "pdfa-1b"]);
+        let found = stdout(&output).contains("pdfa-version");
+        assert_eq!(
+            found,
+            !valid,
+            "PDF/A-1b version check for {}: {}",
+            String::from_utf8_lossy(header),
+            stdout(&output)
+        );
+    }
+}
+
+#[test]
+fn a_pdfa1b_packet_must_declare_part_1() {
+    let pdf = pdfa_with_part(b"%PDF-1.4", b"2");
+    let (path, _guard) = temp_file("pdfa1b-wrong-part.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-1b"]);
+    assert!(
+        stdout(&output).contains("pdfa-metadata")
+            && stdout(&output).contains("does not declare `pdfaid:part` 1"),
+        "a PDF/A-1b file declaring part 2 trips the identification clause: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn a_conforming_pdfa3b_file_has_no_profile_findings() {
+    let pdf = pdfa_with_part(b"%PDF-1.7", b"3");
+    let (path, _guard) = temp_file("a3b-clean.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-3b"]);
+    assert_exit(&output, 0);
+    assert!(
+        stdout(&output).contains("no structural findings"),
+        "a conforming PDF/A-3b file has no profile findings: {}",
+        stdout(&output)
+    );
+}
+
+#[test]
+fn a_pdfa3b_packet_must_declare_part_3() {
+    let pdf = pdfa_with_part(b"%PDF-1.7", b"2");
+    let (path, _guard) = temp_file("pdfa3b-wrong-part.pdf", &pdf);
+    let output = run(&["check", &case(&path), "--profile", "pdfa-3b"]);
+    assert!(
+        stdout(&output).contains("pdfa-metadata")
+            && stdout(&output).contains("does not declare `pdfaid:part` 3"),
+        "a PDF/A-3b file declaring part 2 trips the identification clause: {}",
         stdout(&output)
     );
 }

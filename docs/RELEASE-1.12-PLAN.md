@@ -40,6 +40,13 @@ independent and can run in parallel. Each track has its own rounds and proof.
 | **F2** | **Form text appearance regeneration** | `set_text` currently leaves a text field without a new `/AP` and relies on `/NeedAppearances true`, which some viewers ignore. The button path already proves the overlay writer and appearance selection. | F1 (our renderer must draw the generated Helvetica, Times and Courier appearances correctly) |
 | **F3** | **PDF/A profile completion** | `check --profile` is opt-in and useful today, but the profile model still omits the XMP metadata schema, colour-space clauses, PDF/A-1b and PDF/A-3b, and gates only three 2b corpus slices. A validator with undocumented gaps is worse than one that names them. | — |
 
+**Night-shift slice (2026-12-15).** To fit a release train into the
+00:26–06:00 window, `1.12.0` ships **F3's profile family**: `pdfa-1b`,
+`pdfa-2b`, `pdfa-3b` and `pdfa-4` through the shared object-model clauses and
+the `check --profile` selector, with the XMP/colour-space remainder recorded
+in `docs/plans/validation.md`. F1 and F2 move to the next Features window
+(`1.13.0`).
+
 ### F1 — Standard-14 fonts with real outlines
 
 **Decision required before implementation.** Lift the standard-14 refusal by
