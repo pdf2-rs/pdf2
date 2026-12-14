@@ -14,7 +14,10 @@ use wasm_bindgen::{Clamped, JsCast};
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, ImageData};
 
 use pdf2::Document as Pdf2Document;
-use pdf2_render::{RenderOptions, render_page_number};
+use pdf2_render::{
+    IMAGE_CACHE_BUDGET_BYTES, ImageCache, RenderOptions, SharedImageCache,
+    render_page_number_cached,
+};
 
 /// The renderer's report as a JSON object of `"reason": count`.
 fn report_json(report: &pdf2_render::Report) -> String {
@@ -33,6 +36,10 @@ fn report_json(report: &pdf2_render::Report) -> String {
 #[wasm_bindgen]
 pub struct PdfDocument {
     document: Pdf2Document,
+    /// Decoded images, kept for the life of the document: the demo re-renders
+    /// the same page on every zoom and scroll, and a scanned page's cost is
+    /// inflating its images. Capped by [`IMAGE_CACHE_BUDGET_BYTES`].
+    cache: SharedImageCache,
 }
 
 /// Open a PDF from bytes, with an optional password.
@@ -55,7 +62,12 @@ impl PdfDocument {
     pub fn from_bytes(bytes: &[u8], password: Option<String>) -> Result<PdfDocument, JsError> {
         let password = password.map_or_else(Vec::new, String::into_bytes);
         Pdf2Document::open_with_password(bytes, &password)
-            .map(|document| Self { document })
+            .map(|document| Self {
+                document,
+                cache: std::rc::Rc::new(std::cell::RefCell::new(ImageCache::new(
+                    IMAGE_CACHE_BUDGET_BYTES,
+                ))),
+            })
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
@@ -314,13 +326,14 @@ impl PdfDocument {
     }
 
     fn render(&self, index: usize, scale: f64) -> Result<pdf2_render::RenderedPage, String> {
-        render_page_number(
+        render_page_number_cached(
             &self.document,
             index,
             &RenderOptions {
                 scale,
                 ..RenderOptions::default()
             },
+            &self.cache,
         )
         .map_err(|error| error.to_string())
     }

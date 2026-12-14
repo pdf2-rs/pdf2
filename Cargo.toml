@@ -29,7 +29,12 @@ repository = "https://github.com/pdf2-rs/pdf2"
 default = ["std"]
 # File-system convenience APIs (`Document::open_path`, `save_to_path`) and the
 # `std::io::Error` conversion. Everything else works without `std`.
-std = []
+#
+# It also selects the Flate decoder: `fdeflate` decodes zlib streams about twice
+# as fast as `miniz_oxide` on image data, and is not a `no_std` crate, so the
+# `alloc` build keeps `miniz_oxide` for both attempts. Same output either way —
+# the filter tests run on both.
+std = ["dep:fdeflate"]
 # The `no_std` build: core + alloc, no file system, no standard library.
 alloc = []
 # The Adobe-GB1 `GBK-EUC-H` predefined CMap (Chinese text extraction).
@@ -57,8 +62,11 @@ miniz_oxide = "0.9"
 aes = { version = "0.8.4", default-features = false }
 cbc = { version = "0.1.2", default-features = false, features = ["block-padding"] }
 # Inflate/deflate without std; replaces `flate2`, whose read/write adapters
-# need `std::io`.
+# need `std::io`. It stays for deflate (the writer and the PNG encoder), for the
+# `no_std` inflate path, and for the raw-DEFLATE fallback in `src/filter.rs`.
 miniz_oxide = "0.9"
+# The fast path for zlib-wrapped Flate; see the `std` feature above.
+fdeflate = { version = "0.3", optional = true }
 sha2 = { version = "0.10.9", default-features = false }
 
 # The repository root is both the `pdf2` package and the workspace root, so the
@@ -79,6 +87,25 @@ members = [
 # inferred: `Cargo.lock` is git-ignored, so the setting is the only thing that
 # tells the next person why resolution behaves this way.
 resolver = "3"
+
+# Every release artefact — the wasm module, the CLI, the benchmark and the
+# oracle — is built with cross-crate optimisation, which is where the decoder
+# and the rasteriser inline into each other instead of paying a call per pixel.
+#
+# `lto = "thin"` and not `"fat"`: measured with `pdf2-bench --check` on
+# 2026-12-14, fat LTO put `fixtures.render_pages_s` at 1 550–1 811 against a
+# 1 902 baseline (−18 %) in three consecutive runs, while thin LTO measured
+# 2 016 and lifted the `pages-*` render groups from ~2 300 to ~2 700 pages/s.
+# `codegen-units` stays at the default 16 for the same kind of reason it is
+# tempting to drop it to 1: one codegen unit cost `stream-1mb.read_mb_s`
+# 572 → 490 MB/s (−14 %, reproducible under both fat and thin) — the 1 MB text
+# fixture is layout-sensitive in a way whole-crate single-unit compilation
+# breaks. `panic = "abort"` drops the unwind tables no `catch_unwind` in the
+# workspace can use; `#[should_panic]` tests still run, because tests are built
+# with the test profile, and the `no_std` CI job builds `dev`.
+[profile.release]
+lto = "thin"
+panic = "abort"
 
 [workspace.package]
 # Bumped for every release of the group — library, renderer, CLI, wasm crate and

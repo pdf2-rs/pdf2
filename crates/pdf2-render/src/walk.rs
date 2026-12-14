@@ -15,7 +15,7 @@ use pdf2::{Dictionary, Document, Encoding, Object, Page, Parser, Token};
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
 use crate::font::{Font, Glyph};
 use crate::geom::{Matrix, Point};
-use crate::image::{Image, resolve};
+use crate::image::{IMAGE_CACHE_MIN_DIM, Image, SharedImageCache, resolve};
 use crate::path::{Cap, Dash, Join, Path, dash_polyline, stroke_outline};
 use crate::raster::{clip_mask, fill_polygons};
 
@@ -181,7 +181,7 @@ pub fn render_page_traced(
     page: &Page,
     options: &RenderOptions,
 ) -> crate::Result<TracedPage> {
-    let (page, placed, base) = paint_page(document, page, options)?;
+    let (page, placed, base) = paint_page(document, page, options, None)?;
     let inverse = base
         .invert()
         .ok_or_else(|| pdf2::Error::malformed("the page transform is singular"))?;
@@ -333,7 +333,25 @@ pub fn render_page(
     page: &Page,
     options: &RenderOptions,
 ) -> crate::Result<RenderedPage> {
-    Ok(paint_page(document, page, options)?.0)
+    Ok(paint_page(document, page, options, None)?.0)
+}
+
+/// [`render_page_number`](crate::render_page_number), reusing decoded images
+/// across calls through `cache`.
+///
+/// A viewer renders the same page again on every zoom and scroll, and a scanned
+/// page's cost is inflating its images; with a cache those are decoded once.
+/// Images whose long edge is at most [`IMAGE_CACHE_MIN_DIM`] pixels are left on
+/// the streaming path, and [`ImageCache::new`](crate::ImageCache::new)`(0)`
+/// disables the cache entirely.
+pub fn render_page_number_cached(
+    document: &Document,
+    page_index: usize,
+    options: &RenderOptions,
+    cache: &SharedImageCache,
+) -> crate::Result<RenderedPage> {
+    let page = document.page(page_index)?;
+    Ok(paint_page(document, &page, options, Some(cache))?.0)
 }
 
 /// One glyph the walker placed, in device pixels, with the pen's two ends: the
@@ -351,6 +369,7 @@ fn paint_page(
     document: &Document,
     page: &Page,
     options: &RenderOptions,
+    image_cache: Option<&SharedImageCache>,
 ) -> crate::Result<(RenderedPage, Vec<PlacedGlyph>, Matrix)> {
     let scale = if options.scale.is_finite() && options.scale > 0.0 {
         options.scale
@@ -412,6 +431,7 @@ fn paint_page(
         glyphs: Vec::new(),
         oc_visibility: default_oc_visibility(document),
         oc_stack: Vec::new(),
+        image_cache: image_cache.cloned(),
     };
     walker.run(&content)?;
     // Annotation appearance streams are drawn after the page content (12.5.5),
@@ -538,6 +558,9 @@ struct Walker<'a> {
     /// `true` when the innermost sequence is allowed to paint. A group whose
     /// `/OC` names a hidden OCG pushes `false` and skips its body.
     oc_stack: Vec<bool>,
+    /// The decoded images of a caller that renders the same page more than once,
+    /// shared with every nested walker so a form's `/Do` hits the same cache.
+    image_cache: Option<SharedImageCache>,
 }
 
 impl Walker<'_> {
@@ -611,6 +634,7 @@ impl Walker<'_> {
             // drawn inside a hidden `/OC` sequence stays hidden.
             oc_visibility: self.oc_visibility.clone(),
             oc_stack: self.oc_stack.clone(),
+            image_cache: self.image_cache.clone(),
         };
         walker.run(content)?;
         for (name, count) in &group_report.unsupported {
@@ -1365,6 +1389,17 @@ impl Walker<'_> {
                 return Ok(());
             }
         }
+        // A large bitmap is what makes an image-heavy page slow, and a viewer
+        // re-renders the same page on every zoom and scroll. Above
+        // `IMAGE_CACHE_MIN_DIM` the decoded grid is kept, so the second render
+        // samples it instead of inflating it again; below that the streaming
+        // path stays, because decode-and-discard is cheaper than the memory.
+        if let (Some(cache), Some(id)) = (self.image_cache.clone(), object_id)
+            && let Some((width, height)) = Image::native_size(&stream)
+            && width.max(height) > IMAGE_CACHE_MIN_DIM
+        {
+            return self.draw_cached_image(&stream, id, &cache, (width, height));
+        }
         // The device box the image's unit square maps into, which is the
         // resolution its samples are ever read at: capping the decode to it
         // avoids inflating a far-larger source only to sample a corner of it.
@@ -1383,6 +1418,65 @@ impl Walker<'_> {
             // page still renders.
             Err(_) => self.report.note(b"Do"),
         }
+        Ok(())
+    }
+
+    /// Paint an image through the cache, decoding it at the cache's resolution
+    /// the first time and sampling the same grid every time after.
+    ///
+    /// The cached grid is capped at [`IMAGE_CACHE_MAX_DIM`](crate::IMAGE_CACHE_MAX_DIM)
+    /// on its long edge, so a scan drawn far smaller than its native size costs
+    /// a decode of at most that many pixels rather than thirty megabytes: the
+    /// sampler reads the grid at whatever scale the page is being rendered at.
+    fn draw_cached_image(
+        &mut self,
+        stream: &pdf2::Stream,
+        id: pdf2::ObjectId,
+        cache: &SharedImageCache,
+        native: (u32, u32),
+    ) -> crate::Result<()> {
+        // The lookup ends the borrow at the semicolon; holding it across the arms
+        // would make the cache panic on its own `insert`.
+        let found = cache.borrow_mut().get(id);
+        let image = match found {
+            Some(image) => image,
+            None => {
+                let target = Image::cache_target(native.0, native.1);
+                let image = match Image::from_stream_with_target(
+                    self.document,
+                    stream,
+                    Some(id),
+                    Some(target),
+                ) {
+                    Ok(image) => std::rc::Rc::new(image),
+                    // An image we cannot decode is reported, not fatal.
+                    Err(_) => {
+                        self.report.note(b"Do");
+                        return Ok(());
+                    }
+                };
+                cache.borrow_mut().insert(id, std::rc::Rc::clone(&image));
+                image
+            }
+        };
+        // The cached grid is capped rather than matched to the device box, so a
+        // page drawn at 700 pixels from a 2 048-pixel grid paints one sample in
+        // three: nearest sampling there would alias a scan, which is exactly what
+        // the box-filtered decode did not do. Blending the neighbourhood puts the
+        // cache within reach of the path it replaces; an image drawn larger than
+        // its grid keeps the stream's own `/Interpolate`, and a grid no larger
+        // than the device box takes the uncached path's rule the same way.
+        let interpolate = image_device_target(self.state.ctm, self.canvas)
+            .is_some_and(|(width, height)| image.width() > width || image.height() > height)
+            .then_some(true);
+        image.paint_with(
+            self.canvas,
+            &self.mask,
+            self.state.ctm,
+            self.state.fill_alpha,
+            self.state.blend,
+            interpolate,
+        );
         Ok(())
     }
 
@@ -1804,6 +1898,7 @@ impl Walker<'_> {
             // and the enclosing sequences' gating.
             oc_visibility: self.oc_visibility.clone(),
             oc_stack: self.oc_stack.clone(),
+            image_cache: self.image_cache.clone(),
         };
         walker.run(&content)?;
         // A `Do` inside the mask group is the page's business too: merging the

@@ -453,6 +453,19 @@ fn wasm_package() -> Result<(), String> {
             WASM,
         ],
     )?;
+    // `wasm-bindgen` emits the module with its own local optimisations only;
+    // `wasm-opt -O` is the extra pass a browser download deserves. Measured on
+    // 2026-12-14 it took the npm module from 2.71 MB to 2.22 MB (−18 %) with no
+    // change in output. Both published artefacts are optimised in place, and the
+    // smoke crate's artefacts are deliberately not: their budgets in
+    // `crates/pdf2-wasm-smoke/smoke.mjs` measure what cargo emits, so optimising
+    // them would hide a code-size regression behind the optimiser.
+    for wasm in [
+        "crates/pdf2-wasm/pkg/pdf2_wasm_bg.wasm",
+        "crates/pdf2-wasm/demo/pkg/pdf2_wasm_bg.wasm",
+    ] {
+        run("wasm-opt", &["-O", wasm, "-o", wasm])?;
+    }
     // GitHub Pages serves fixed file names with a cache lifetime, so a browser
     // can pair a new page with last week's wasm and render nothing where the
     // newer build would draw. The demo imports the module with this stamp.

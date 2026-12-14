@@ -209,6 +209,15 @@ jobs:
           fi
           wasm-bindgen --version
 
+      # `cargo xtask wasm-package` runs `wasm-opt -O` on both published
+      # artefacts; without it the chore fails on a missing program rather than
+      # shipping a module that is a fifth larger than it should be.
+      - name: Install wasm-opt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binaryen
+          wasm-opt --version
+
       # One chore builds the published package (wasm, glue, types, manifest,
       # README, licences), copies what the demo loads, runs the API smoke test
       # and size budget against the package, and then drives the demo page in

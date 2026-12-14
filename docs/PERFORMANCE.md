@@ -82,6 +82,14 @@ one, so **adding a fixture moves these five numbers** and the baseline must be
 re-recorded in the same change — that is why the four fixtures of 1.4.0 (tiling,
 colour-key, `Tr` and the Type 3 clip) each arrived with a baseline commit.
 
+`tests/fixtures/big-image.pdf` joined that group on 2026-12-14 (37 files) to give
+the decoded-image cache something above `IMAGE_CACHE_MIN_DIM` to hold: one
+1 600 × 1 200 Flate image, 5.76 MB decoded, in a 42 KB file. It moves what a
+heavy page in the group should move — `fixtures.alloc_bytes` 990 071 → 1 090 754,
+`fixtures.render_pages_s` 1 902 → 1 658 — while every other group stayed where it
+was (`pages-1` is 20 822 bytes and 225 allocations, exactly as before), which is
+the evidence that the cache path is not entered by the existing fixtures.
+
 What the numbers say:
 
 - Opening is dominated by cross-reference work, so `read_mb_s` grows with page
@@ -154,6 +162,31 @@ node --no-warnings crates/pdf2-wasm-smoke/smoke.mjs
 
 Measured 2026-11-15 with `rustc 1.99.1` and the release profile; the budgets are
 the 2026-12-13 ceilings below.
+
+**Both budgets moved on 2026-12-14 for the release profile**: the root
+`Cargo.toml` now builds release artefacts with `lto = "thin"` and
+`panic = "abort"`, so the decoder inlines across the `pdf2`/`pdf2-render`
+boundary instead of paying a call per sample. The runtime evidence is the
+`pages-*` render groups of `pdf2-bench`: ~2 300 pages/s before, ~2 700 after.
+The variants that lost are recorded with it: fat LTO measured
+`fixtures.render_pages_s` 1 550–1 811 against a 1 902 baseline (−18 %, three
+runs), and `codegen-units = 1` measured `stream-1mb.read_mb_s` 490 against 572
+(−14 %), so neither is in the profile. The tradeoff is size: thin LTO adds code
+gzip does not recover, so the browser smoke module measured **210 838** gzip
+(202 206 before) and the WASI binary **224 740**. Both budgets step to 209 KiB
+and 224 KiB. Neither the npm package nor the demo pays it: both are `wasm-opt
+-O`'d after the bindgen step (below), which takes ~18 % off.
+
+**Both budgets moved again on 2026-12-14, for `fdeflate`**: the zlib attempt in
+`flate_decode` (`src/filter.rs`) now goes through `fdeflate` instead of
+`miniz_oxide`, about twice as fast on image data — 704 MB/s against 360 on a
+packed-RGB scan, and 5 744 against 1 691 on `tests/fixtures/big-image.pdf`'s own
+stream, both measured with `--release` on 2026-12-14. The tables cost size: the
+browser module measured **221 322** gzip (+10 484) and the WASI binary
+**233 531** (+8 791), so both budgets step to 220 KiB and 232 KiB. `miniz_oxide`
+stays for deflate, for the raw-DEFLATE fallback and for the `alloc` build, which
+cannot link `fdeflate` at all (it is not a `no_std` crate), so the two decoders
+differ only in which crate inflates zlib bytes, never in what comes out.
 
 **The browser and WASI budgets moved on 2026-12-13 for objective 9 (tagged
 PDF)**: the structure-tree walk in `src/structure.rs` adds the `/StructTreeRoot`
@@ -292,13 +325,40 @@ plus its JS glue) is measured by `crates/pdf2-wasm/check.mjs`, which CI runs:
 cargo build -p pdf2-wasm --release --target wasm32-unknown-unknown
 wasm-bindgen --target web --no-typescript --out-dir crates/pdf2-wasm/demo/pkg \
     target/wasm32-unknown-unknown/release/pdf2_wasm.wasm
+wasm-opt -O crates/pdf2-wasm/demo/pkg/pdf2_wasm_bg.wasm \
+    -o crates/pdf2-wasm/demo/pkg/pdf2_wasm_bg.wasm
 node --no-warnings crates/pdf2-wasm/check.mjs
 ```
+
+`cargo xtask wasm-package` (and therefore `cargo xtask demo` and CI's `wasm
+package` job) runs that `wasm-opt` line on both artefacts, so the numbers below
+are post-optimiser.
 
 | File | Raw | Gzip |
 | --- | --- | --- |
 | `pdf2_wasm_bg.wasm` | 1 123 252 B | 390 373 B |
 | `pdf2_wasm.js` (glue) | 24 473 B | 5 829 B |
+
+**Both budgets moved down on 2026-12-14 for `wasm-opt -O`**: the chore that
+builds the package now runs `wasm-opt -O` on each `wasm-bindgen` web output
+(`crates/xtask/src/main.rs`, and `binaryen` in the CI job), which is a pure
+download win — the same code, laid out by an optimiser that knows wasm's
+instruction set. Measured locally on 2026-12-14: the npm module went from
+1 483 658 raw / **446 736** gzip to 1 255 762 raw / **427 542** gzip, taking the
+npm total from **452 565** to **433 371** gzip; the demo module went from
+2 112 170 raw / **589 207** gzip to 1 778 708 raw / **567 669** gzip, taking the
+demo total from **595 013** to **573 475**. For scale, the cargo artefact the
+bindgen step consumes is 2 087 271 raw, so the packaged module is 40 % of what
+the compiler emits. The smoke crate's two artefacts are deliberately left
+unoptimised — their budgets measure what `rustc` emits, so an optimiser there
+would hide a code-size regression rather than report it.
+
+**Both budgets settled on 2026-12-14 at 444 KiB and 582 KiB**: `fdeflate` (see
+Wasm sizes) and the decoded-image cache add code after that measurement, so the
+npm bundle measured **447 823** gzip and the demo bundle **588 391** — 14.5 KB
+and 14.9 KB more, and still smaller than the 452 565 and 595 013 the tree
+measured before `wasm-opt` and the release profile. The optimiser is what pays
+for the faster decoder.
 
 **Both budgets moved on 2026-12-13 for the streamed image decode**:
 `Document::decode_stream_rows` (`src/filter.rs`, `src/document.rs`) and the u8

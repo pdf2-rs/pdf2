@@ -367,7 +367,23 @@ const MAX_PREDICTOR_ROW_BYTES: usize = 8 << 20;
 
 fn flate_decode(data: &[u8], limit: usize) -> Result<Vec<u8>> {
     // PDF Flate streams are zlib-wrapped, but some writers emit raw DEFLATE.
-    match inflate_capped(data, DataFormat::Zlib, limit) {
+    //
+    // `fdeflate` decodes the zlib case about twice as fast as `miniz_oxide` on
+    // scanned page data (704 MB/s against 360 on a packed-RGB scan, measured
+    // 2026-12-14), which is the shape most of a Flate-heavy page's time is:
+    // the pixels, not the syntax. It is not a `no_std` crate (its compressor
+    // wants `std::io`), so the `alloc` build keeps `miniz_oxide` for this
+    // attempt, as does any stream below `FDEFLATE_MIN_INPUT`. Both builds share
+    // the raw-DEFLATE fallback below.
+    #[cfg(feature = "std")]
+    let zlib = if data.len() >= FDEFLATE_MIN_INPUT {
+        fdeflate_capped(data, limit)
+    } else {
+        inflate_capped(data, DataFormat::Zlib, limit)
+    };
+    #[cfg(not(feature = "std"))]
+    let zlib = inflate_capped(data, DataFormat::Zlib, limit);
+    match zlib {
         Ok(out) => return Ok(out),
         // A budget failure is final: retrying the same bytes as raw DEFLATE
         // would double the work and then report the wrong reason.
@@ -391,6 +407,57 @@ fn flate_decode(data: &[u8], limit: usize) -> Result<Vec<u8>> {
         }),
     }
 }
+
+/// The input size below which `miniz_oxide` inflates instead of `fdeflate`.
+///
+/// `fdeflate`'s decompressor allocates its Huffman tables — tens of kilobytes —
+/// before it decodes a byte, which is worth that state on a stream with bulk
+/// behind it and not on the few-hundred-byte content stream of a one-page
+/// document, where the state would be larger than the whole decoded output and
+/// the benchmark's allocation metric would call it a regression. Both decoders
+/// produce the same bytes; only the cost model differs.
+#[cfg(feature = "std")]
+const FDEFLATE_MIN_INPUT: usize = 16 << 10;
+
+/// Inflate a zlib stream with `fdeflate`, refusing output past `limit`.
+///
+/// The crate's bounded decoder is the right entry point because its back
+/// references address the output buffer itself: a chunk-at-a-time loop would
+/// lose the 32 KiB of history a scan's stream reaches back into. What it does
+/// not do is release the capacity it grew, so a few-hundred-byte content stream
+/// would keep a 32 KiB buffer and the benchmark's allocation bytes would say a
+/// one-page document costs three times what it did. Narrowing a small buffer
+/// costs one memcpy of at most 64 KiB; a decoded scan is left alone, because
+/// copying megabytes back through the allocator would cost more than the slack.
+#[cfg(feature = "std")]
+fn fdeflate_capped(data: &[u8], limit: usize) -> Result<Vec<u8>> {
+    let out = match fdeflate::decompress_to_vec_bounded(data, limit) {
+        Ok(out) => out,
+        Err(fdeflate::BoundedDecompressionError::OutputTooLarge { .. }) => {
+            return Err(Error::Limit {
+                what: "a Flate stream",
+                limit,
+            });
+        }
+        Err(fdeflate::BoundedDecompressionError::DecompressionError { .. }) => {
+            return Err(Error::Malformed {
+                what: "FlateDecode payload",
+                offset: None,
+            });
+        }
+    };
+    if out.len() > SMALL_DECODE_BYTES || out.capacity() <= out.len() + 1024 {
+        return Ok(out);
+    }
+    // A small buffer whose capacity outlives it by a multiple: narrow it.
+    let mut out = out;
+    out.shrink_to_fit();
+    Ok(out)
+}
+
+/// The decoded size under which a buffer is narrowed after inflating.
+#[cfg(feature = "std")]
+const SMALL_DECODE_BYTES: usize = 64 * 1024;
 
 /// Inflate with an output budget, stopping as soon as it is passed.
 ///
