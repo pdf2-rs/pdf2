@@ -53,6 +53,11 @@ The example version rule follows SemVer rather than the slot: baseline 1.x
 semantics apply, so a breaking change is a major bump wherever it appears.
 Every release still publishes all five artefacts at one number (ADR 0009).
 
+The open window's work is in [`RELEASE-1.12-PLAN.md`](RELEASE-1.12-PLAN.md):
+F1 standard-14 outline faces, F2 form text appearance regeneration and F3
+PDF/A profile completion. While it is open, `main` takes only those features
+and their required tests and docs.
+
 ### Merge windows
 
 The publish workflows require a tag to point at a commit that is an ancestor
