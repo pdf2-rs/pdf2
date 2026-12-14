@@ -1830,9 +1830,38 @@ fn tier_b(roots: &[String]) -> Result<(), String> {
 /// failure, reported as such and not counted as a conformance disagreement —
 /// veraPDF's verdict on an unparseable file is not a clause this build claims.
 fn verapdf_agreement(args: &[String]) -> Result<(), String> {
-    let dir = args
-        .first()
-        .ok_or_else(|| "usage: cargo xtask verapdf-agreement <verapdf-corpus-dir>".to_owned())?;
+    let mut profile = "pdfa-2b".to_owned();
+    let mut dir: Option<&str> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--profile" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "--profile needs a name".to_owned())?;
+                profile = value.to_ascii_lowercase();
+                index += 2;
+            }
+            other => {
+                if dir.is_some() {
+                    return Err("only one veraPDF corpus directory may be given".to_owned());
+                }
+                dir = Some(other);
+                index += 1;
+            }
+        }
+    }
+    let flavour = match profile.as_str() {
+        "pdfa-1b" => "1b",
+        "pdfa-2b" => "2b",
+        "pdfa-3b" => "3b",
+        "pdfa-4" => "4",
+        other => {
+            return Err(format!(
+                "unknown profile `{other}`; this build knows pdfa-1b, pdfa-2b, pdfa-3b and pdfa-4"
+            ));
+        }
+    };
     let root = std::path::Path::new(dir);
     if !root.is_dir() {
         return Err(format!("{}: no such directory", root.display()));
