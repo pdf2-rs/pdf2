@@ -78,6 +78,15 @@ jobs:
           fi
           wasm-bindgen --version
 
+      # `cargo xtask wasm-package` runs `wasm-opt -O` on both bindgen outputs;
+      # without binaryen the package build fails before anything is checked or
+      # published (this is how the first npm-v1.11.0 run stopped).
+      - name: Install wasm-opt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binaryen
+          wasm-opt --version
+
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -147,7 +156,12 @@ jobs:
   release:
     name: GitHub release
     needs: publish
-    if: always() && (startsWith(github.ref, 'refs/tags/') || inputs.release_tag != '')
+    # A failed publish must not record a release for an artefact that is not
+    # on npm; a skipped publish (already published, or release_tag backfill)
+    # still gets its release record, and so does a successful one.
+    if: >-
+      always() && (needs.publish.result == 'success' || needs.publish.result == 'skipped')
+      && (startsWith(github.ref, 'refs/tags/') || inputs.release_tag != '')
     runs-on: ubuntu-latest
     permissions:
       contents: write
