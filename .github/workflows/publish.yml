@@ -170,8 +170,11 @@ jobs:
     name: GitHub release
     needs: publish
     # `always()` keeps a skipped publish job (release_tag) from cancelling the
-    # release, and the job decides for itself whether it has work to do.
-    if: always() && (startsWith(github.ref, 'refs/tags/') || inputs.release_tag != '')
+    # release, and the job decides for itself whether it has work to do. A
+    # failed publish must not create a release for a crate that did not ship.
+    if: >-
+      always() && (needs.publish.result == 'success' || needs.publish.result == 'skipped')
+      && (startsWith(github.ref, 'refs/tags/') || inputs.release_tag != '')
     runs-on: ubuntu-latest
     permissions:
       contents: write

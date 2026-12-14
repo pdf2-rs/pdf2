@@ -276,9 +276,17 @@ find_run() {
     wf="$1"
     sha="$2"
     ref="$3"
-    gh run list --workflow "$wf" --commit "$sha" --limit 20 \
-        --json databaseId,headBranch,event \
-        --jq "[.[] | select(.headBranch == \"$ref\")][0].databaseId // empty" 2>/dev/null || true
+    if [ "$ref" = "main" ]; then
+        gh run list --workflow "$wf" --commit "$sha" --limit 20 \
+            --json databaseId,headBranch,event \
+            --jq "[.[] | select(.headBranch == \"$ref\")][0].databaseId // empty" 2>/dev/null || true
+    else
+        # A resumed tag may point at the release commit rather than at current
+        # main's tip; find its run by tag name, not by the checked-out SHA.
+        gh run list --workflow "$wf" --limit 50 \
+            --json databaseId,headBranch,event \
+            --jq "[.[] | select(.headBranch == \"$ref\")][0].databaseId // empty" 2>/dev/null || true
+    fi
 }
 
 wait_for_run() {
