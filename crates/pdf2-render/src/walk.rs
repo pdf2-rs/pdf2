@@ -17,7 +17,7 @@ use crate::font::{Font, Glyph};
 use crate::geom::{Matrix, Point};
 use crate::image::{IMAGE_CACHE_MIN_DIM, Image, SharedImageCache, resolve};
 use crate::path::{Cap, Dash, Join, Path, dash_polyline, stroke_outline};
-use crate::raster::{clip_mask, fill_polygons};
+use crate::raster::{FillScratch, clip_mask, fill_polygons_with};
 
 /// How deep form XObjects may nest before a further `/Do` is reported instead of
 /// followed.
@@ -182,6 +182,42 @@ pub fn render_page_traced(
     options: &RenderOptions,
 ) -> crate::Result<TracedPage> {
     let (page, placed, base) = paint_page(document, page, options, None)?;
+    traced_page(page, placed, base)
+}
+
+/// [`render_page_traced`], reusing decoded images across calls through `cache`.
+///
+/// A viewer paints a page and then asks for its glyphs to build a text layer.
+/// Without the cache that second pass inflates every image on a scanned page
+/// again only to throw the raster away; with the caller's cache it is a cache
+/// hit and costs only painting the held grid.
+pub fn render_page_traced_cached(
+    document: &Document,
+    page: &Page,
+    options: &RenderOptions,
+    cache: &SharedImageCache,
+) -> crate::Result<TracedPage> {
+    let (page, placed, base) = paint_page(document, page, options, Some(cache))?;
+    traced_page(page, placed, base)
+}
+
+/// [`render_page_number_traced`], reusing decoded images through `cache`.
+pub fn render_page_number_traced_cached(
+    document: &Document,
+    page_index: usize,
+    options: &RenderOptions,
+    cache: &SharedImageCache,
+) -> crate::Result<TracedPage> {
+    let page = document.page(page_index)?;
+    render_page_traced_cached(document, &page, options, cache)
+}
+
+/// Convert a page's placed glyphs to the page-space boxes a text layer needs.
+fn traced_page(
+    page: RenderedPage,
+    placed: Vec<PlacedGlyph>,
+    base: Matrix,
+) -> crate::Result<TracedPage> {
     let inverse = base
         .invert()
         .ok_or_else(|| pdf2::Error::malformed("the page transform is singular"))?;
@@ -436,6 +472,8 @@ fn paint_page(
         oc_visibility: default_oc_visibility(document),
         oc_stack: Vec::new(),
         image_cache: image_cache.cloned(),
+        fonts: BTreeMap::new(),
+        fill: FillScratch::default(),
     };
     walker.run(&content)?;
     // Annotation appearance streams are drawn after the page content (12.5.5),
@@ -565,6 +603,19 @@ struct Walker<'a> {
     /// The decoded images of a caller that renders the same page more than once,
     /// shared with every nested walker so a form's `/Do` hits the same cache.
     image_cache: Option<SharedImageCache>,
+    /// Font programs loaded in this walk, keyed by the font's object number.
+    ///
+    /// A content stream names the same font in `/Tf` before every text run, and
+    /// loading it decoded its program stream and parsed the whole font every
+    /// time — throwing away the glyph outline cache with it, so a page's glyphs
+    /// were outlined again for each run. Keyed by object number rather than
+    /// resource name because a form's resources can reuse the same name for a
+    /// different font. The value is `None` when the font could not be loaded,
+    /// so a bad reference is not retried per run.
+    fonts: BTreeMap<pdf2::ObjectId, Option<LoadedFont>>,
+    /// Buffers reused by every fill in this walk: a page of prose fills a few
+    /// thousand glyph outlines and the scratch is the same shape each time.
+    fill: FillScratch,
 }
 
 impl Walker<'_> {
@@ -639,6 +690,8 @@ impl Walker<'_> {
             oc_visibility: self.oc_visibility.clone(),
             oc_stack: self.oc_stack.clone(),
             image_cache: self.image_cache.clone(),
+            fonts: BTreeMap::new(),
+            fill: FillScratch::default(),
         };
         walker.run(content)?;
         for (name, count) in &group_report.unsupported {
@@ -1100,7 +1153,7 @@ impl Walker<'_> {
                 self.path = Path::new();
                 return Ok(());
             }
-            fill_polygons(
+            fill_polygons_with(
                 self.canvas,
                 &self.mask,
                 &polylines,
@@ -1108,6 +1161,7 @@ impl Walker<'_> {
                 even_odd,
                 self.state.fill_alpha,
                 self.state.blend,
+                &mut self.fill,
             );
         }
         if matches!(what, Paint::Stroke | Paint::Both) {
@@ -1123,7 +1177,7 @@ impl Walker<'_> {
                 self.state.miter_limit,
             );
             if !outline.is_empty() {
-                fill_polygons(
+                fill_polygons_with(
                     self.canvas,
                     &self.mask,
                     &outline,
@@ -1131,6 +1185,7 @@ impl Walker<'_> {
                     false,
                     self.state.stroke_alpha,
                     self.state.blend,
+                    &mut self.fill,
                 );
             }
         }
@@ -1152,7 +1207,7 @@ impl Walker<'_> {
             // is placed at the current origin before the move.
             for pair in bytes.as_chunks::<2>().0 {
                 let code = u16::from_be_bytes(*pair);
-                if let Some(glyph) = cid.font.glyph_by_id(cid.glyph_id(code)) {
+                if let Some(glyph) = cid.font.glyph_by_id_shared(cid.glyph_id(code)) {
                     self.place_glyph(&glyph);
                 }
                 let advance = cid.advance(code) * self.state.font_size + self.state.char_spacing;
@@ -1210,7 +1265,7 @@ impl Walker<'_> {
                 self.state.text_matrix =
                     Matrix::new(1.0, 0.0, 0.0, 1.0, shift, 0.0).multiply(self.state.text_matrix);
             }
-            if let Some(glyph) = font.glyph(code) {
+            if let Some(glyph) = font.glyph_shared(code) {
                 self.place_glyph(&glyph);
             }
             let em = self
@@ -1276,7 +1331,7 @@ impl Walker<'_> {
         }
         let filled = matches!(mode, 0 | 2 | 4 | 6);
         if filled {
-            fill_polygons(
+            fill_polygons_with(
                 self.canvas,
                 &self.mask,
                 &polygons,
@@ -1284,6 +1339,7 @@ impl Walker<'_> {
                 false,
                 self.state.fill_alpha,
                 self.state.blend,
+                &mut self.fill,
             );
         }
         if matches!(mode, 1 | 2 | 5 | 6) {
@@ -1303,7 +1359,7 @@ impl Walker<'_> {
                 ));
             }
             if !outline.is_empty() {
-                fill_polygons(
+                fill_polygons_with(
                     self.canvas,
                     &self.mask,
                     &outline,
@@ -1311,6 +1367,7 @@ impl Walker<'_> {
                     false,
                     self.state.stroke_alpha,
                     self.state.blend,
+                    &mut self.fill,
                 );
             }
         }
@@ -1903,6 +1960,8 @@ impl Walker<'_> {
             oc_visibility: self.oc_visibility.clone(),
             oc_stack: self.oc_stack.clone(),
             image_cache: self.image_cache.clone(),
+            fonts: BTreeMap::new(),
+            fill: FillScratch::default(),
         };
         walker.run(&content)?;
         // A `Do` inside the mask group is the page's business too: merging the
@@ -2223,11 +2282,34 @@ impl Walker<'_> {
     }
 
     fn load_font(&mut self, name: &[u8]) -> Option<LoadedFont> {
-        let loaded = self.font_entry(name)?;
-        if let Some(note) = loaded.note {
+        let key = self.font_reference(name);
+        if let Some(id) = key
+            && let Some(cached) = self.fonts.get(&id)
+        {
+            return cached.clone();
+        }
+        let loaded = self.font_entry(name);
+        if let Some(note) = loaded.as_ref().and_then(|loaded| loaded.note) {
             self.report.note(note.as_bytes());
         }
-        Some(loaded)
+        if let Some(id) = key {
+            self.fonts.insert(id, loaded.clone());
+        }
+        loaded
+    }
+
+    /// The object number a `/Font` resource entry names, when it is an indirect
+    /// reference — the key [`Walker::fonts`] caches under.
+    fn font_reference(&self, name: &[u8]) -> Option<pdf2::ObjectId> {
+        let resources = self.resources.as_ref()?;
+        let fonts = match resolve(self.document, resources.get(b"Font")) {
+            Ok(Object::Dictionary(fonts)) => fonts,
+            _ => return None,
+        };
+        match fonts.get(name) {
+            Some(Object::Reference(id)) => Some(*id),
+            _ => None,
+        }
     }
 
     /// Everything the walker needs from a font resource, with a note when the

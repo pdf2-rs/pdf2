@@ -391,59 +391,154 @@ impl Image {
         let decode = decode_ranges(decode_obj, per_pixel);
         let stride = per_pixel * bytes_per_component;
         let cells = (tw as usize) * (th as usize);
-        // One accumulator per target cell: the sum of the raw components of the
-        // source samples its box covers, and how many there were. The streaming
-        // branch is 8-bit only, so a sample is a byte and the sum of the bytes a
-        // cell covers fits a `u32` — half the memory of the f64 the whole-image
-        // path uses, which matters because this accumulator is the largest single
-        // allocation a scanned page makes.
-        let mut sums = vec![[0_u32; 4]; cells];
-        let mut counts = vec![0_u32; cells];
+        // One accumulator per target cell component holds the sum of the raw
+        // samples its box covers, flat in target-row order. The streaming branch
+        // is 8-bit only, so a sample is a byte and the sum of the bytes a cell
+        // covers fits a `u32` — half the memory of the f64 the whole-image path
+        // uses, which matters because this accumulator is the largest single
+        // allocation a scanned page makes. It is `cells × per_pixel` words and
+        // not `cells × 4`, so a soft mask's accumulator is a quarter of the size
+        // a fixed four-channel cell would be.
+        //
+        // The map from a source column to a target column depends only on the
+        // column and is monotone, so it is one contiguous source run per target
+        // column (and one count per target row) instead of a float calculation
+        // and a gather into a cell per source sample. Each run is then summed
+        // straight into the target row — one sequential pass over a cache-sized
+        // slice — rather than into a random-ish multi-megabyte accumulator once
+        // per sample.
         let x_scale = f64::from(tw) / f64::from(width);
         let y_scale = f64::from(th) / f64::from(height);
         let row_bytes = (width as usize) * stride;
-        // Precompute, per source row, the target row it lands in and the target
-        // column each source column maps to, so the inner loop is a gather and a
-        // sum rather than a float divide per pixel.
-        let mut sy = 0_u32;
+        let mut col_start = vec![u32::MAX; tw as usize];
+        let mut col_end = vec![0_u32; tw as usize];
+        for sx in 0..width {
+            let tx = (((f64::from(sx) + 0.5) * x_scale).floor() as u32).min(tw - 1);
+            let tx = tx as usize;
+            if col_start[tx] == u32::MAX {
+                col_start[tx] = sx;
+            }
+            col_end[tx] = sx + 1;
+        }
+        let col_count: Vec<u32> = col_start
+            .iter()
+            .zip(&col_end)
+            .map(|(&start, &end)| if start == u32::MAX { 0 } else { end - start })
+            .collect();
+        let mut row_count = vec![0_u32; th as usize];
+        for sy in 0..height {
+            let ty = (((f64::from(sy) + 0.5) * y_scale).floor() as u32).min(th - 1);
+            row_count[ty as usize] += 1;
+        }
+        let mut sums = vec![0_u32; cells * per_pixel];
+        let mut source_row = 0_u32;
         document.decode_stream_rows(stream, row_bytes, |row| -> Result<()> {
             if row.len() < row_bytes {
                 return Err(Error::malformed(
                     "image data is shorter than width × height × components",
                 ));
             }
-            let ty = ((f64::from(sy) + 0.5) * y_scale).floor() as usize;
-            let ty = ty.min(th as usize - 1);
-            sy += 1;
-            for sx in 0..width as usize {
-                let tx = ((f64::from(sx as u32) + 0.5) * x_scale).floor() as usize;
-                let tx = tx.min(tw as usize - 1);
-                let cell = ty * tw as usize + tx;
-                let count_cell = &mut counts[cell];
-                let sum_cell = &mut sums[cell];
-                let base = sx * stride;
-                for slot in 0..per_pixel {
-                    sum_cell[slot] += u32::from(row[base + slot]);
+            let ty = (((f64::from(source_row) + 0.5) * y_scale).floor() as u32).min(th - 1);
+            source_row += 1;
+            let row_value = ty as usize * tw as usize * per_pixel;
+            let target = &mut sums[row_value..row_value + tw as usize * per_pixel];
+            match per_pixel {
+                1 => {
+                    for ((&start, &end), cell) in
+                        col_start.iter().zip(&col_end).zip(target.iter_mut())
+                    {
+                        if start != u32::MAX {
+                            let run = &row[start as usize * stride..end as usize * stride];
+                            let mut sum = 0_u32;
+                            for byte in run {
+                                sum += u32::from(*byte);
+                            }
+                            *cell += sum;
+                        }
+                    }
                 }
-                *count_cell += 1;
+                3 => {
+                    for ((&start, &end), cell) in col_start
+                        .iter()
+                        .zip(&col_end)
+                        .zip(target.as_chunks_mut::<3>().0)
+                    {
+                        if start != u32::MAX {
+                            let run = &row[start as usize * stride..end as usize * stride];
+                            let (mut s0, mut s1, mut s2) = (0_u32, 0_u32, 0_u32);
+                            for pixel in run.as_chunks::<3>().0 {
+                                s0 += u32::from(pixel[0]);
+                                s1 += u32::from(pixel[1]);
+                                s2 += u32::from(pixel[2]);
+                            }
+                            cell[0] += s0;
+                            cell[1] += s1;
+                            cell[2] += s2;
+                        }
+                    }
+                }
+                4 => {
+                    for ((&start, &end), cell) in col_start
+                        .iter()
+                        .zip(&col_end)
+                        .zip(target.as_chunks_mut::<4>().0)
+                    {
+                        if start != u32::MAX {
+                            let run = &row[start as usize * stride..end as usize * stride];
+                            let (mut s0, mut s1, mut s2, mut s3) = (0_u32, 0_u32, 0_u32, 0_u32);
+                            for pixel in run.as_chunks::<4>().0 {
+                                s0 += u32::from(pixel[0]);
+                                s1 += u32::from(pixel[1]);
+                                s2 += u32::from(pixel[2]);
+                                s3 += u32::from(pixel[3]);
+                            }
+                            cell[0] += s0;
+                            cell[1] += s1;
+                            cell[2] += s2;
+                            cell[3] += s3;
+                        }
+                    }
+                }
+                _ => {
+                    for ((&start, &end), cell) in col_start
+                        .iter()
+                        .zip(&col_end)
+                        .zip(target.chunks_exact_mut(per_pixel))
+                    {
+                        if start != u32::MAX {
+                            let run = &row[start as usize * stride..end as usize * stride];
+                            for pixel in run.chunks_exact(stride) {
+                                for slot in 0..per_pixel {
+                                    cell[slot] += u32::from(pixel[slot]);
+                                }
+                            }
+                        }
+                    }
+                }
             }
             Ok(())
         })?;
-        // Remap and convert once per target cell.
+        // Remap and convert once per target cell. A cell's sample count is the
+        // product of its column's and its row's source counts — the mapping is
+        // separable — so no per-sample counting array is needed.
         let mut pixels: Vec<[u8; 3]> = Vec::with_capacity(cells);
-        for cell in 0..cells {
-            let inv = if counts[cell] == 0 {
-                0.0
-            } else {
-                1.0 / f64::from(counts[cell])
-            };
-            let mut components = [0.0_f64; 4];
-            for slot in 0..per_pixel {
-                let (from, to) = decode[slot];
-                let averaged = f64::from(sums[cell][slot]) * inv;
-                components[slot] = (from + averaged / 255.0 * (to - from)).clamp(0.0, 1.0);
+        for (ty, &rows) in row_count.iter().enumerate() {
+            for (tx, &columns) in col_count.iter().enumerate() {
+                let cell = ty * tw as usize + tx;
+                let count = rows * columns;
+                let inv = if count == 0 {
+                    0.0
+                } else {
+                    1.0 / f64::from(count)
+                };
+                let mut components = [0.0_f64; 4];
+                for slot in 0..per_pixel {
+                    let (from, to) = decode[slot];
+                    let averaged = f64::from(sums[cell * per_pixel + slot]) * inv;
+                    components[slot] = (from + averaged / 255.0 * (to - from)).clamp(0.0, 1.0);
+                }
+                pixels.push(colour_at(colours, &components).to_bytes());
             }
-            pixels.push(colour_at(colours, &components).to_bytes());
         }
         // The soft mask is decoded at the same target; it streams in turn.
         let alpha = match stream.dict().get(b"SMask") {

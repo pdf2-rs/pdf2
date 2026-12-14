@@ -135,14 +135,17 @@ impl Document {
     }
 
     /// Walk the page tree and return every page in document order.
+    ///
+    /// The walk is cached on the document after the first call, so repeated
+    /// lookups do not re-clone every page's resources.
     pub fn pages(&self) -> Result<Vec<Page>> {
-        pages_of(self)
+        self.with_pages(|pages| pages.to_vec())
     }
 
     /// Number of pages, counted by walking the tree rather than trusting
     /// `/Count`.
     pub fn page_count(&self) -> Result<usize> {
-        Ok(self.pages()?.len())
+        self.with_pages(|pages| pages.len())
     }
 
     /// The `/Count` the page tree declares at its root, as written.
@@ -169,9 +172,7 @@ impl Document {
 
     /// The page at `index`, counting from zero.
     pub fn page(&self, index: usize) -> Result<Page> {
-        self.pages()?
-            .into_iter()
-            .nth(index)
+        self.with_pages(|pages| pages.get(index).cloned())?
             .ok_or(Error::Malformed {
                 what: "page index is past the last page",
                 offset: None,

@@ -757,10 +757,8 @@ fn png_predictor(data: &[u8], predictor: Predictor) -> Result<Vec<u8>> {
     let row_bytes = (columns * colors * bits).div_ceil(8);
     let mut out = Vec::with_capacity(data.len());
     // Two row buffers alternate: `current` is written while `previous` is read,
-    // then they swap, so no row is allocated per scanline. The filter type is
-    // one byte per row and constant across it, so the per-byte `match` is hoisted
-    // into one specialised loop per filter — a scanned page is hundreds of
-    // megabytes of these rows, and the branch per byte was most of the decode.
+    // then they swap, so no row is allocated per scanline. Each filter is one
+    // specialised routine shared with the streaming decoder.
     let mut previous = vec![0_u8; row_bytes];
     let mut current = vec![0_u8; row_bytes];
     let mut offset = 0;
@@ -771,54 +769,7 @@ fn png_predictor(data: &[u8], predictor: Predictor) -> Result<Vec<u8>> {
             .get(offset..offset + row_bytes)
             .ok_or(Error::unexpected_eof("PNG predictor row"))?;
         offset += row_bytes;
-        match filter {
-            0 => current.copy_from_slice(row),
-            1 => {
-                // Sub: each byte adds the one `bpp` before it in this row. The
-                // first `bpp` bytes have no predecessor, so they pass through.
-                let head = bpp.min(row_bytes);
-                current[..head].copy_from_slice(&row[..head]);
-                for index in head..row_bytes {
-                    current[index] = row[index].wrapping_add(current[index - bpp]);
-                }
-            }
-            2 => {
-                // Up: each byte adds the one above it.
-                for index in 0..row_bytes {
-                    current[index] = row[index].wrapping_add(previous[index]);
-                }
-            }
-            3 => {
-                // Average: each byte adds the mean of left and up.
-                for index in 0..bpp.min(row_bytes) {
-                    current[index] = row[index].wrapping_add((previous[index] / 2) as u8);
-                }
-                for index in bpp..row_bytes {
-                    let left = current[index - bpp];
-                    let up = previous[index];
-                    current[index] =
-                        row[index].wrapping_add(((u16::from(left) + u16::from(up)) / 2) as u8);
-                }
-            }
-            4 => {
-                // Paeth: each byte adds the paeth predictor of left, up, up-left.
-                for index in 0..bpp.min(row_bytes) {
-                    current[index] = row[index].wrapping_add(paeth(0, previous[index], 0));
-                }
-                for index in bpp..row_bytes {
-                    let left = current[index - bpp];
-                    let up = previous[index];
-                    let up_left = previous[index - bpp];
-                    current[index] = row[index].wrapping_add(paeth(left, up, up_left));
-                }
-            }
-            _ => {
-                return Err(Error::Malformed {
-                    what: "PNG predictor row filter must be 0–4",
-                    offset: None,
-                });
-            }
-        }
+        reconstruct_png_row(filter, row, &previous, bpp, &mut current)?;
         out.extend_from_slice(&current);
         // Alternate the two row buffers without a per-row allocation: `current`
         // becomes the next `previous`, and the old `previous` is reused as the
@@ -857,11 +808,225 @@ fn tiff_predictor(data: &[u8], predictor: Predictor) -> Result<Vec<u8>> {
     let row_bytes = colors * columns;
     let mut out = data.to_vec();
     for row in out.chunks_mut(row_bytes) {
-        for index in colors..row.len() {
-            row[index] = row[index].wrapping_add(row[index - colors]);
-        }
+        horizontal_difference_in_place(row, colors);
     }
     Ok(out)
+}
+
+/// Undo the TIFF horizontal differencing on one row in place (`/Predictor 2`):
+/// each byte adds the byte `colors` before it.
+///
+/// The single-component case is the common one for scanned grey pages and
+/// soft masks — hundreds of megabytes of a scroll — and is a serial prefix sum
+/// per byte. Eight bytes at a time are prefix-summed in `u64` registers
+/// instead: even and odd bytes go into separate 16-bit lanes (wide enough that
+/// no sum can carry into its neighbour), each lane prefix is two shifts and two
+/// adds, then the lanes are masked back to bytes and interleaved.
+fn horizontal_difference_in_place(row: &mut [u8], colors: usize) {
+    match colors {
+        1 => {
+            let mut carry = 0_u32;
+            let mut index = 0;
+            while index + 8 <= row.len() {
+                let block = u64::from_le_bytes(row[index..index + 8].try_into().unwrap());
+                let even = block & 0x00FF_00FF_00FF_00FF;
+                let odd = (block >> 8) & 0x00FF_00FF_00FF_00FF;
+                let mut even = even;
+                even = even.wrapping_add(even << 16);
+                even = even.wrapping_add(even << 32);
+                let mut odd = odd;
+                odd = odd.wrapping_add(odd << 16);
+                odd = odd.wrapping_add(odd << 32);
+                let carry_lanes = u64::from(carry) * 0x0001_0001_0001_0001;
+                // Even byte 2k sums the even bytes through k and the odd bytes
+                // before it; odd byte 2k+1 sums both through k.
+                let even_result = even.wrapping_add(odd << 16).wrapping_add(carry_lanes);
+                let odd_result = even.wrapping_add(odd).wrapping_add(carry_lanes);
+                let packed = (even_result & 0x00FF_00FF_00FF_00FF)
+                    | ((odd_result & 0x00FF_00FF_00FF_00FF) << 8);
+                row[index..index + 8].copy_from_slice(&packed.to_le_bytes());
+                carry = ((odd_result >> 48) & 0xFF) as u32;
+                index += 8;
+            }
+            let mut acc = carry as u8;
+            for byte in &mut row[index..] {
+                acc = byte.wrapping_add(acc);
+                *byte = acc;
+            }
+        }
+        3 => {
+            let (pixels, rest) = row.as_chunks_mut::<3>();
+            let (mut a, mut b, mut c) = (0_u8, 0_u8, 0_u8);
+            for pixel in pixels {
+                a = pixel[0].wrapping_add(a);
+                b = pixel[1].wrapping_add(b);
+                c = pixel[2].wrapping_add(c);
+                pixel[0] = a;
+                pixel[1] = b;
+                pixel[2] = c;
+            }
+            let mut previous = [a, b, c];
+            for (slot, byte) in rest.iter_mut().enumerate() {
+                let channel = slot % 3;
+                previous[channel] = byte.wrapping_add(previous[channel]);
+                *byte = previous[channel];
+            }
+        }
+        4 => {
+            let (pixels, rest) = row.as_chunks_mut::<4>();
+            let (mut a, mut b, mut c, mut d) = (0_u8, 0_u8, 0_u8, 0_u8);
+            for pixel in pixels {
+                a = pixel[0].wrapping_add(a);
+                b = pixel[1].wrapping_add(b);
+                c = pixel[2].wrapping_add(c);
+                d = pixel[3].wrapping_add(d);
+                pixel[0] = a;
+                pixel[1] = b;
+                pixel[2] = c;
+                pixel[3] = d;
+            }
+            let mut previous = [a, b, c, d];
+            for (slot, byte) in rest.iter_mut().enumerate() {
+                let channel = slot % 4;
+                previous[channel] = byte.wrapping_add(previous[channel]);
+                *byte = previous[channel];
+            }
+        }
+        _ => {
+            for index in colors..row.len() {
+                row[index] = row[index].wrapping_add(row[index - colors]);
+            }
+        }
+    }
+}
+
+/// Reconstruct one PNG-predictor row: `filter` is the row's tag, `row` the
+/// encoded samples after it, `previous` the row above (all `out.len()` bytes).
+///
+/// Shared by the whole-image and streaming decoder so the two cannot drift;
+/// the per-channel-chunk variants replace a bound-checked byte loop with one
+/// that walks fixed-size pixels, which is what makes a scanned page's predictor
+/// pass fast enough to sit beside the inflate rather than after it.
+fn reconstruct_png_row(
+    filter: u8,
+    row: &[u8],
+    previous: &[u8],
+    bpp: usize,
+    out: &mut [u8],
+) -> Result<()> {
+    let row_bytes = out.len();
+    match filter {
+        0 => out.copy_from_slice(row),
+        1 => match bpp {
+            1 => {
+                let mut acc = 0_u8;
+                for (byte, &encoded) in out.iter_mut().zip(row) {
+                    acc = encoded.wrapping_add(acc);
+                    *byte = acc;
+                }
+            }
+            3 => sub_pixels::<3>(row, out),
+            4 => sub_pixels::<4>(row, out),
+            _ => {
+                let head = bpp.min(row_bytes);
+                out[..head].copy_from_slice(&row[..head]);
+                for index in head..row_bytes {
+                    out[index] = row[index].wrapping_add(out[index - bpp]);
+                }
+            }
+        },
+        2 => {
+            for (byte, (&encoded, &up)) in out.iter_mut().zip(row.iter().zip(previous)) {
+                *byte = encoded.wrapping_add(up);
+            }
+        }
+        3 => match bpp {
+            1 => {
+                let mut left = 0_u8;
+                for (byte, (&encoded, &up)) in out.iter_mut().zip(row.iter().zip(previous)) {
+                    left = encoded.wrapping_add(((u16::from(left) + u16::from(up)) / 2) as u8);
+                    *byte = left;
+                }
+            }
+            3 => average_pixels::<3>(row, previous, out),
+            4 => average_pixels::<4>(row, previous, out),
+            _ => {
+                for index in 0..bpp.min(row_bytes) {
+                    out[index] = row[index].wrapping_add(previous[index] / 2);
+                }
+                for index in bpp..row_bytes {
+                    let left = out[index - bpp];
+                    let up = previous[index];
+                    out[index] =
+                        row[index].wrapping_add(((u16::from(left) + u16::from(up)) / 2) as u8);
+                }
+            }
+        },
+        4 => {
+            for index in 0..bpp.min(row_bytes) {
+                out[index] = row[index].wrapping_add(paeth(0, previous[index], 0));
+            }
+            for index in bpp..row_bytes {
+                let left = out[index - bpp];
+                let up = previous[index];
+                let up_left = previous[index - bpp];
+                out[index] = row[index].wrapping_add(paeth(left, up, up_left));
+            }
+        }
+        _ => {
+            return Err(Error::Malformed {
+                what: "PNG predictor row filter must be 0–4",
+                offset: None,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// PNG filter 1 over fixed-size pixels: each byte adds the same channel of the
+/// previous pixel (`bpp` bytes back), which is `N` independent running sums.
+fn sub_pixels<const N: usize>(row: &[u8], out: &mut [u8]) {
+    let (encoded, encoded_rest) = row.as_chunks::<N>();
+    let (decoded, decoded_rest) = out.as_chunks_mut::<N>();
+    let mut previous = [0_u8; N];
+    for (source, target) in encoded.iter().zip(decoded.iter_mut()) {
+        for slot in 0..N {
+            previous[slot] = source[slot].wrapping_add(previous[slot]);
+            target[slot] = previous[slot];
+        }
+    }
+    for (slot, (&byte, target)) in encoded_rest.iter().zip(decoded_rest.iter_mut()).enumerate() {
+        let channel = slot % N;
+        previous[channel] = byte.wrapping_add(previous[channel]);
+        *target = previous[channel];
+    }
+}
+
+/// PNG filter 3 over fixed-size pixels: each byte adds the mean of its left
+/// neighbour (same channel, previous pixel) and the byte above it.
+fn average_pixels<const N: usize>(row: &[u8], previous: &[u8], out: &mut [u8]) {
+    let (encoded, encoded_rest) = row.as_chunks::<N>();
+    let (up, up_rest) = previous.as_chunks::<N>();
+    let (decoded, decoded_rest) = out.as_chunks_mut::<N>();
+    let mut left = [0_u8; N];
+    for ((source, above), target) in encoded.iter().zip(up.iter()).zip(decoded.iter_mut()) {
+        for slot in 0..N {
+            left[slot] = source[slot]
+                .wrapping_add(((u16::from(left[slot]) + u16::from(above[slot])) / 2) as u8);
+            target[slot] = left[slot];
+        }
+    }
+    for (slot, ((&byte, &above), target)) in encoded_rest
+        .iter()
+        .zip(up_rest)
+        .zip(decoded_rest.iter_mut())
+        .enumerate()
+    {
+        let channel = slot % N;
+        left[channel] =
+            byte.wrapping_add(((u16::from(left[channel]) + u16::from(above)) / 2) as u8);
+        *target = left[channel];
+    }
 }
 
 /// Decode a stream row by row without materialising the whole image.
@@ -901,51 +1066,158 @@ pub fn decode_rows_with_limit(
     // so the caller sees a uniform interface; without it there is nothing to
     // chunk on and the whole image is visited once.
     let row_bytes = predictor_row_bytes(&predictor)?;
-    if row_bytes == 0 {
-        if plain_row_bytes == 0 {
-            let decoded =
-                decode_filter_with_limit(Filter::FlateDecode, data, spec.parms.as_ref(), limit)?;
-            return visit(&decoded);
-        }
-        // Stream predictor 1 as fixed-size rows of the caller's width. No tag
-        // byte and no reconstruction: the inflated bytes are the rows.
-        let mut state = InflateState::new(DataFormat::Zlib);
-        let mut raw = FlateRowBuffer::new();
-        let mut consumed = 0usize;
-        let mut produced = 0usize;
-        loop {
-            let flush = if consumed >= data.len() {
-                MZFlush::Finish
-            } else {
-                MZFlush::None
-            };
-            let mut chunk = [0u8; 32 * 1024];
-            let result = inflate(&mut state, &data[consumed..], &mut chunk, flush);
-            consumed += result.bytes_consumed;
-            if result.bytes_written > 0 {
-                raw.extend(&chunk[..result.bytes_written], limit, &mut produced)?;
-                while raw.len() >= plain_row_bytes {
-                    let row = raw.as_slice()[..plain_row_bytes].to_vec();
-                    visit(&row)?;
-                    raw.drain(plain_row_bytes);
-                }
-            }
-            match result.status {
-                Ok(MZStatus::StreamEnd) => break,
-                Ok(MZStatus::Ok) => {
-                    if consumed >= data.len() && result.bytes_written == 0 {
-                        return Err(Error::unexpected_eof("FlateDecode payload"));
-                    }
-                }
-                _ => return Err(Error::unexpected_eof("FlateDecode payload")),
-            }
-        }
-        return Ok(());
+    if row_bytes == 0 && plain_row_bytes == 0 {
+        let decoded =
+            decode_filter_with_limit(Filter::FlateDecode, data, spec.parms.as_ref(), limit)?;
+        return visit(&decoded);
     }
+    // Predictor 1 (none) streams fixed-size rows of the caller's width with no
+    // tag and no reconstruction; a predictor row is `tag + row_bytes`, where the
+    // tag is the PNG filter byte and TIFF has none.
+    let encoded_row = if row_bytes == 0 {
+        plain_row_bytes
+    } else {
+        predictor_tag_bytes(&predictor) + row_bytes
+    };
+    #[cfg(feature = "std")]
+    {
+        inflate_rows_fdeflate(data, limit, &predictor, row_bytes, encoded_row, visit)
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        inflate_rows_miniz(data, limit, &predictor, row_bytes, encoded_row, visit)
+    }
+}
+
+/// Turns decoded bytes into rows for [`decode_rows_with_limit`]'s caller: a
+/// predictor-1 row is visited as it inflates, and a predictor row is
+/// reconstructed against the previous one before it is visited.
+struct RowDecoder<'a, F: FnMut(&[u8]) -> Result<()>> {
+    predictor: &'a Predictor,
+    row_bytes: usize,
+    encoded_row: usize,
+    previous: Vec<u8>,
+    reconstructed: Vec<u8>,
+    visit: F,
+}
+
+impl<'a, F: FnMut(&[u8]) -> Result<()>> RowDecoder<'a, F> {
+    fn new(predictor: &'a Predictor, row_bytes: usize, encoded_row: usize, visit: F) -> Self {
+        Self {
+            predictor,
+            row_bytes,
+            encoded_row,
+            previous: vec![0_u8; row_bytes],
+            reconstructed: vec![0_u8; row_bytes],
+            visit,
+        }
+    }
+
+    /// Visit every complete encoded row in `window[start..end]` and return the
+    /// index of the next row's start.
+    fn drain(&mut self, window: &[u8], mut start: usize, end: usize) -> Result<usize> {
+        while end - start >= self.encoded_row {
+            let row = &window[start..start + self.encoded_row];
+            if self.row_bytes == 0 {
+                (self.visit)(row)?;
+            } else {
+                reconstruct_row(row, self.predictor, &self.previous, &mut self.reconstructed)?;
+                (self.visit)(&self.reconstructed)?;
+                // `previous` now holds this row for the next one's up/paeth, and
+                // `reconstructed` is reused as the next output without a fresh
+                // allocation.
+                core::mem::swap(&mut self.previous, &mut self.reconstructed);
+            }
+            start += self.encoded_row;
+        }
+        Ok(start)
+    }
+}
+
+/// Inflate a zlib stream row by row with `fdeflate`, the same fast decoder the
+/// whole-stream path uses: on a scanned page's Flate data it is about twice
+/// `miniz_oxide`'s speed, and its Adler-32 comes from a SIMD implementation
+/// rather than the scalar one in `adler2`.
+///
+/// The decompressor's back references address the output buffer itself, so the
+/// window keeps at least 32 KiB behind the write position; bytes are consumed
+/// through `start` and dropped only together with the history that can no
+/// longer be referenced.
+#[cfg(feature = "std")]
+fn inflate_rows_fdeflate(
+    data: &[u8],
+    limit: usize,
+    predictor: &Predictor,
+    row_bytes: usize,
+    encoded_row: usize,
+    visit: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<()> {
+    /// The furthest a deflate back reference can reach.
+    const HISTORY: usize = 32 * 1024;
+    /// How much output one `Decompressor::read` call is given at most.
+    const CHUNK: usize = 64 * 1024;
+    let mut decoder = RowDecoder::new(predictor, row_bytes, encoded_row, visit);
+    let mut window = vec![0_u8; encoded_row.max(HISTORY) + CHUNK];
+    let mut filled = 0usize;
+    let mut start = 0usize;
+    let mut consumed = 0usize;
+    let mut produced = 0usize;
+    let mut decompressor = fdeflate::Decompressor::new();
+    loop {
+        // Drop the consumed prefix — keeping the last `HISTORY` bytes the
+        // decompressor might still refer to, and never dropping unprocessed
+        // bytes — once less than a chunk of room is left to write into.
+        if window.len() - filled < CHUNK {
+            let keep = start.min(filled.saturating_sub(HISTORY));
+            window.copy_within(keep..filled, 0);
+            filled -= keep;
+            start -= keep;
+        }
+        let (read, written) = decompressor
+            .read(&data[consumed..], &mut window, filled, true)
+            .map_err(|_| Error::unexpected_eof("FlateDecode payload"))?;
+        consumed += read;
+        if written > 0 {
+            filled += written;
+            produced += written;
+            if produced > limit {
+                return Err(Error::Limit {
+                    what: "a Flate stream",
+                    limit,
+                });
+            }
+            start = decoder.drain(&window, start, filled)?;
+        }
+        if decompressor.is_done() {
+            break;
+        }
+        if read == 0 && written == 0 {
+            return Err(Error::unexpected_eof("FlateDecode payload"));
+        }
+    }
+    Ok(())
+}
+
+/// The `no_std` row decoder: `miniz_oxide`'s incremental inflate, since
+/// `fdeflate` is not a `no_std` crate. Same row handling, same errors.
+#[cfg(not(feature = "std"))]
+fn inflate_rows_miniz(
+    data: &[u8],
+    limit: usize,
+    predictor: &Predictor,
+    row_bytes: usize,
+    encoded_row: usize,
+    visit: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<()> {
+    let mut decoder = RowDecoder::new(predictor, row_bytes, encoded_row, visit);
     let mut state = InflateState::new(DataFormat::Zlib);
-    let mut raw = FlateRowBuffer::new();
-    let mut reconstructed = vec![0_u8; row_bytes];
-    let mut previous = vec![0_u8; row_bytes];
+    // Decoded bytes are appended to `raw` and consumed from `start`, so a row is
+    // visited where it sits instead of being moved out with `Vec::drain` every
+    // line — a scanned page is tens of thousands of rows. The buffer is
+    // compacted only once 64 KiB has been consumed (or nothing is left), which
+    // amortises the copy over the bytes it moves.
+    let mut raw: Vec<u8> = Vec::new();
+    let mut start = 0usize;
     let mut consumed = 0usize;
     let mut produced = 0usize;
     loop {
@@ -958,25 +1230,19 @@ pub fn decode_rows_with_limit(
         let result = inflate(&mut state, &data[consumed..], &mut chunk, flush);
         consumed += result.bytes_consumed;
         if result.bytes_written > 0 {
-            raw.extend(&chunk[..result.bytes_written], limit, &mut produced)?;
-            // Hand every complete encoded row to the predictor as it arrives.
-            // A PNG row is `[filter byte][row_bytes]`; a TIFF row is just
-            // `[row_bytes]`. The encoded row length is `tag + row_bytes`.
-            let tag = predictor_tag_bytes(&predictor);
-            let encoded_row = tag + row_bytes;
-            while raw.len() >= encoded_row {
-                reconstruct_row(
-                    &raw.as_slice()[..encoded_row],
-                    &predictor,
-                    &previous,
-                    &mut reconstructed,
-                )?;
-                visit(&reconstructed)?;
-                // `previous` now holds this row for the next one's up/paeth, and
-                // `reconstructed` is reused as the next output without a fresh
-                // allocation.
-                core::mem::swap(&mut previous, &mut reconstructed);
-                raw.drain(encoded_row);
+            produced += result.bytes_written;
+            if produced > limit {
+                return Err(Error::Limit {
+                    what: "a Flate stream",
+                    limit,
+                });
+            }
+            raw.extend_from_slice(&chunk[..result.bytes_written]);
+            start = decoder.drain(&raw, start, raw.len())?;
+            if start > 0 && (start >= 64 * 1024 || start >= raw.len()) {
+                raw.copy_within(start.., 0);
+                raw.truncate(raw.len() - start);
+                start = 0;
             }
         }
         match result.status {
@@ -1035,66 +1301,19 @@ fn reconstruct_row(
     previous: &[u8],
     out: &mut [u8],
 ) -> Result<()> {
-    let row_bytes = out.len();
     match predictor.predictor {
         1 => out.copy_from_slice(row),
         2 => {
             out.copy_from_slice(row);
-            let colors = usize::from(predictor.colors.max(1));
-            for index in colors..row_bytes {
-                out[index] = out[index].wrapping_add(out[index - colors]);
-            }
+            horizontal_difference_in_place(out, usize::from(predictor.colors.max(1)));
         }
         10..=15 => {
             // The filter byte prefixes the encoded row.
             let filter = row[0];
-            let row = &row[1..];
             let colors = usize::from(predictor.colors.max(1));
             let bits = usize::from(predictor.bits_per_component.max(1));
             let bpp = (colors * bits).div_ceil(8);
-            match filter {
-                0 => out.copy_from_slice(row),
-                1 => {
-                    let head = bpp.min(row_bytes);
-                    out[..head].copy_from_slice(&row[..head]);
-                    for index in head..row_bytes {
-                        out[index] = row[index].wrapping_add(out[index - bpp]);
-                    }
-                }
-                2 => {
-                    for index in 0..row_bytes {
-                        out[index] = row[index].wrapping_add(previous[index]);
-                    }
-                }
-                3 => {
-                    for index in 0..bpp.min(row_bytes) {
-                        out[index] = row[index].wrapping_add(previous[index] / 2);
-                    }
-                    for index in bpp..row_bytes {
-                        let left = out[index - bpp];
-                        let up = previous[index];
-                        out[index] =
-                            row[index].wrapping_add(((u16::from(left) + u16::from(up)) / 2) as u8);
-                    }
-                }
-                4 => {
-                    for index in 0..bpp.min(row_bytes) {
-                        out[index] = row[index].wrapping_add(paeth(0, previous[index], 0));
-                    }
-                    for index in bpp..row_bytes {
-                        let left = out[index - bpp];
-                        let up = previous[index];
-                        let up_left = previous[index - bpp];
-                        out[index] = row[index].wrapping_add(paeth(left, up, up_left));
-                    }
-                }
-                _ => {
-                    return Err(Error::Malformed {
-                        what: "PNG predictor row filter must be 0–4",
-                        offset: None,
-                    });
-                }
-            }
+            reconstruct_png_row(filter, &row[1..], previous, bpp, out)?;
         }
         _ => {
             return Err(Error::Malformed {
@@ -1104,37 +1323,6 @@ fn reconstruct_row(
         }
     }
     Ok(())
-}
-
-/// A growable byte buffer for the incremental inflate, capped by the budget.
-struct FlateRowBuffer {
-    bytes: Vec<u8>,
-}
-
-impl FlateRowBuffer {
-    fn new() -> Self {
-        Self { bytes: Vec::new() }
-    }
-    fn len(&self) -> usize {
-        self.bytes.len()
-    }
-    fn as_slice(&self) -> &[u8] {
-        &self.bytes
-    }
-    fn extend(&mut self, chunk: &[u8], limit: usize, produced: &mut usize) -> Result<()> {
-        *produced += chunk.len();
-        if *produced > limit {
-            return Err(Error::Limit {
-                what: "a Flate stream",
-                limit,
-            });
-        }
-        self.bytes.extend_from_slice(chunk);
-        Ok(())
-    }
-    fn drain(&mut self, count: usize) {
-        self.bytes.drain(..count);
-    }
 }
 
 #[cfg(test)]
@@ -1388,6 +1576,114 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    /// The TIFF predictor's one-component path works eight bytes at a time;
+    /// rows longer than that, and rows that end part-way through a block, must
+    /// still be the running sum the definition asks for, for every component
+    /// count.
+    #[test]
+    fn tiff_predictor_long_rows_wrap_like_the_definition() {
+        let mut seed = 0x1234_5678_u32;
+        let mut next = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 24) as u8
+        };
+        for (colors, columns) in [(1_usize, 37_usize), (3, 11), (4, 9)] {
+            let row_bytes = colors * columns;
+            let data: Vec<u8> = (0..row_bytes * 3).map(|_| next()).collect();
+            let settings = Predictor {
+                predictor: 2,
+                colors: u8::try_from(colors).expect("colors"),
+                bits_per_component: 8,
+                columns: u16::try_from(columns).expect("columns"),
+            };
+            let mut expected = data.clone();
+            for row in expected.chunks_mut(row_bytes) {
+                for index in colors..row.len() {
+                    row[index] = row[index].wrapping_add(row[index - colors]);
+                }
+            }
+            assert_eq!(
+                apply_predictor(&data, settings).expect("tiff"),
+                expected,
+                "{colors} components, {row_bytes}-byte rows"
+            );
+        }
+    }
+
+    /// The PNG predictors' per-pixel chunk loops must agree with the per-byte
+    /// definition on rows longer than a few bytes, over every filter type.
+    #[test]
+    fn png_predictor_long_rows_match_the_definition() {
+        let colors = 3_usize;
+        let columns = 17_usize;
+        let bpp = 3_usize;
+        let row_bytes = colors * columns;
+        let filters = [0_u8, 1, 2, 3, 4, 1, 3, 2, 4, 0, 4, 1];
+        let mut seed = 0x9E37_79B9_u32;
+        let mut next = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 24) as u8
+        };
+        let mut encoded = Vec::new();
+        for &filter in &filters {
+            encoded.push(filter);
+            encoded.extend((0..row_bytes).map(|_| next()));
+        }
+        let mut expected = Vec::new();
+        let mut previous = vec![0_u8; row_bytes];
+        for (index, &filter) in filters.iter().enumerate() {
+            let row = &encoded[index * (row_bytes + 1) + 1..(index + 1) * (row_bytes + 1)];
+            let mut current = vec![0_u8; row_bytes];
+            match filter {
+                0 => current.copy_from_slice(row),
+                1 => {
+                    current[..bpp].copy_from_slice(&row[..bpp]);
+                    for i in bpp..row_bytes {
+                        current[i] = row[i].wrapping_add(current[i - bpp]);
+                    }
+                }
+                2 => {
+                    for i in 0..row_bytes {
+                        current[i] = row[i].wrapping_add(previous[i]);
+                    }
+                }
+                3 => {
+                    for i in 0..bpp {
+                        current[i] = row[i].wrapping_add(previous[i] / 2);
+                    }
+                    for i in bpp..row_bytes {
+                        let left = current[i - bpp];
+                        let up = previous[i];
+                        current[i] =
+                            row[i].wrapping_add(((u16::from(left) + u16::from(up)) / 2) as u8);
+                    }
+                }
+                4 => {
+                    for i in 0..bpp {
+                        current[i] = row[i].wrapping_add(super::paeth(0, previous[i], 0));
+                    }
+                    for i in bpp..row_bytes {
+                        current[i] = row[i].wrapping_add(super::paeth(
+                            current[i - bpp],
+                            previous[i],
+                            previous[i - bpp],
+                        ));
+                    }
+                }
+                _ => unreachable!(),
+            }
+            expected.extend_from_slice(&current);
+            previous = current;
+        }
+        let settings = Predictor {
+            predictor: 15,
+            colors: 3,
+            bits_per_component: 8,
+            columns: 17,
+        };
+        assert_eq!(apply_predictor(&encoded, settings).expect("png"), expected);
     }
 
     #[test]

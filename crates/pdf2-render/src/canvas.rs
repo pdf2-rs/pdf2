@@ -1,5 +1,7 @@
 //! The RGBA8 canvas and the clip mask that goes with it.
 
+use std::rc::Rc;
+
 /// A colour with straight (non-premultiplied) components.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Color {
@@ -83,9 +85,9 @@ impl Canvas {
     pub fn new(width: u32, height: u32, background: Color) -> Self {
         let [r, g, b] = background.to_bytes();
         let background = [r, g, b, 255];
-        let mut pixels = Vec::with_capacity((width as usize) * (height as usize) * 4);
-        for _ in 0..(width as usize) * (height as usize) {
-            pixels.extend_from_slice(&[r, g, b, 255]);
+        let mut pixels = vec![0_u8; (width as usize) * (height as usize) * 4];
+        for pixel in pixels.as_chunks_mut::<4>().0 {
+            *pixel = background;
         }
         Self {
             width,
@@ -100,10 +102,7 @@ impl Canvas {
     /// starting buffer of a transparency group, where nothing has been painted
     /// yet and compositing it onto a backdrop shows nothing (11.6.6).
     pub fn transparent(width: u32, height: u32) -> Self {
-        let mut pixels = Vec::with_capacity((width as usize) * (height as usize) * 4);
-        for _ in 0..(width as usize) * (height as usize) {
-            pixels.extend_from_slice(&[0, 0, 0, 0]);
-        }
+        let pixels = vec![0_u8; (width as usize) * (height as usize) * 4];
         Self {
             width,
             height,
@@ -207,6 +206,18 @@ impl Canvas {
         let alpha = alpha.clamp(0.0, 1.0);
         let [r, g, b] = color.to_bytes();
         let index = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
+        // An opaque normal source is the pixel itself: `(1-a)·Cb + a·Cs` with
+        // a = 1 is `Cs`, on a group canvas too (its alpha becomes 1 and its
+        // straight colour is the source). This is the interior of every image
+        // and every opaque shape, and skipping the round trip through six f64
+        // conversions is most of a full-page image repaint.
+        if mode == BlendMode::Normal && alpha >= 1.0 {
+            self.pixels[index] = r;
+            self.pixels[index + 1] = g;
+            self.pixels[index + 2] = b;
+            self.pixels[index + 3] = 255;
+            return;
+        }
         let backdrop = [
             f64::from(self.pixels[index]) / 255.0,
             f64::from(self.pixels[index + 1]) / 255.0,
@@ -460,7 +471,11 @@ pub struct ClipMask {
     /// Coverage per pixel, 0 (outside) to 255 (fully inside). A soft mask is the
     /// same structure with values in between: that is what makes a luminosity
     /// `/SMask` a multiply here rather than a second mechanism everywhere else.
-    coverage: Vec<u8>,
+    ///
+    /// Shared copy-on-write: `q` saves the mask on the graphics-state stack and
+    /// `Q` restores it, and a clip changes it rarely. Cloning half a megabyte on
+    /// every `q` was the cost a vector-heavy page paid for its state operators.
+    coverage: Rc<Vec<u8>>,
 }
 
 impl ClipMask {
@@ -469,7 +484,7 @@ impl ClipMask {
         Self {
             width,
             height,
-            coverage: vec![255; (width as usize) * (height as usize)],
+            coverage: Rc::new(vec![255; (width as usize) * (height as usize)]),
         }
     }
 
@@ -478,7 +493,7 @@ impl ClipMask {
         Self {
             width,
             height,
-            coverage: vec![0; (width as usize) * (height as usize)],
+            coverage: Rc::new(vec![0; (width as usize) * (height as usize)]),
         }
     }
 
@@ -498,6 +513,23 @@ impl ClipMask {
         f64::from(self.coverage[(y as usize) * (self.width as usize) + (x as usize)]) / 255.0
     }
 
+    /// The coverage bytes of one row, or an empty slice outside the mask.
+    ///
+    /// The paint loops run row by row: reading the row once removes a bounds
+    /// check and an index multiply per pixel.
+    pub(crate) fn row(&self, y: u32) -> &[u8] {
+        if y >= self.height {
+            return &[];
+        }
+        let start = (y as usize) * (self.width as usize);
+        &self.coverage[start..start + self.width as usize]
+    }
+
+    /// The coverage bytes, for a caller that fills them row by row (clipping).
+    pub(crate) fn coverage_mut(&mut self) -> &mut [u8] {
+        Rc::make_mut(&mut self.coverage).as_mut_slice()
+    }
+
     /// Multiply this mask's coverage by a rendered group's luminosity (11.6.5.2).
     ///
     /// `group` is the soft mask's `/G` rendered onto black, so an unpainted area
@@ -506,6 +538,7 @@ impl ClipMask {
         if group.width != self.width || group.height != self.height {
             return;
         }
+        let coverage = Rc::make_mut(&mut self.coverage);
         for y in 0..self.height {
             for x in 0..self.width {
                 let pixel = group.pixel(x, y).unwrap_or([0, 0, 0, 255]);
@@ -513,12 +546,12 @@ impl ClipMask {
                     + 0.59 * f64::from(pixel[1])
                     + 0.11 * f64::from(pixel[2]);
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                let coverage = (luminance * 255.0 / 255.0).round() as u8;
+                let scaled_by = (luminance * 255.0 / 255.0).round() as u8;
                 let index = (y as usize) * (self.width as usize) + (x as usize);
-                let scaled = u16::from(self.coverage[index]) * u16::from(coverage) / 255;
+                let scaled = u16::from(coverage[index]) * u16::from(scaled_by) / 255;
                 #[allow(clippy::cast_possible_truncation)]
                 let scaled = scaled as u8;
-                self.coverage[index] = scaled;
+                coverage[index] = scaled;
             }
         }
     }
@@ -528,7 +561,8 @@ impl ClipMask {
         if other.width != self.width || other.height != self.height {
             return;
         }
-        for (coverage, other) in self.coverage.iter_mut().zip(&other.coverage) {
+        let coverage = Rc::make_mut(&mut self.coverage);
+        for (coverage, other) in coverage.iter_mut().zip(other.coverage.iter()) {
             let product = u16::from(*coverage) * u16::from(*other) / 255;
             *coverage = u8::try_from(product).unwrap_or(u8::MAX);
         }
@@ -538,7 +572,8 @@ impl ClipMask {
     pub fn set(&mut self, x: u32, y: u32, inside: bool) {
         if x < self.width && y < self.height {
             let value = if inside { 255 } else { 0 };
-            self.coverage[(y as usize) * (self.width as usize) + (x as usize)] = value;
+            Rc::make_mut(&mut self.coverage)[(y as usize) * (self.width as usize) + (x as usize)] =
+                value;
         }
     }
 

@@ -95,6 +95,16 @@ pub struct Document {
     payload_offsets: RefCell<BTreeMap<u32, usize>>,
     /// Object numbers held by each object stream, in index order.
     object_streams: RefCell<BTreeMap<u32, Vec<u32>>>,
+    /// The page tree walked once, filled on the first [`Document::pages`] or
+    /// [`Document::page`] call.
+    ///
+    /// Walking `/Pages` clones every page's resources and contents, which is
+    /// most of the pricier millisecond on a 770-page guide — and a viewer asks
+    /// for the same page on every zoom and every paint, calls `page_count` to
+    /// label the toolbar, and asks for the next page to pre-render. The walk is
+    /// a pure function of the object table, so caching its result is what makes
+    /// those calls free. Cleared when the page ceiling changes.
+    pages: RefCell<Option<Vec<crate::page::Page>>>,
     /// The open security handler, when the document is encrypted.
     encryption: Option<Encryption>,
     /// The number of the `/Encrypt` dictionary, which is never decrypted.
@@ -220,6 +230,7 @@ impl Document {
             cache: RefCell::new(BTreeMap::new()),
             payload_offsets: RefCell::new(BTreeMap::new()),
             object_streams: RefCell::new(BTreeMap::new()),
+            pages: RefCell::new(None),
             encryption: None,
             encrypt_number: None,
             depth: Cell::new(0),
@@ -520,6 +531,22 @@ impl Document {
     /// and a caller rendering one page at a time can lower it.
     pub fn set_page_limit(&self, pages: usize) {
         self.page_limit.set(pages);
+        // The cached walk was made under the old ceiling.
+        *self.pages.borrow_mut() = None;
+    }
+
+    /// Run `f` over the document's pages, walking the page tree on the first
+    /// call and reusing the walk after that.
+    pub(crate) fn with_pages<R>(&self, f: impl FnOnce(&[crate::page::Page]) -> R) -> Result<R> {
+        if self.pages.borrow().is_none() {
+            let pages = crate::page::pages_of(self)?;
+            *self.pages.borrow_mut() = Some(pages);
+        }
+        let pages = self.pages.borrow();
+        match pages.as_deref() {
+            Some(pages) => Ok(f(pages)),
+            None => Ok(f(&[])),
+        }
     }
 
     /// Decode a stream's payload through its filter chain.
