@@ -264,6 +264,11 @@ generated automatically. Tags are **`npm-v<version>`**, where the version is
 
 ### Release checklist
 
+0. Pick the open window from [`docs/RELEASE-STRATEGY.md`](docs/RELEASE-STRATEGY.md)
+   (features → performance → correctness → security), write the release notes, and run
+   `scripts/release.sh <version> --theme <window> --notes <file>`: it performs all
+   the steps below from a clean `main`, waits for each workflow, and verifies the
+   registries and releases. `--dry-run` prints the plan.
 1. Bump `[workspace.package] version` once, `crates/pdf2-wasm/package.json` to match,
    and the path-dependency `version` pins; `cargo run -q -p xtask -- versions` proves
    the group agrees ([ADR 0009](docs/adr/0009-one-version-per-group.md)).

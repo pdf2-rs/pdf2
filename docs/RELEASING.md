@@ -1,5 +1,9 @@
 # Releasing
 
+Releases are themed and serialized in the order features → performance →
+correctness → security; [docs/RELEASE-STRATEGY.md](RELEASE-STRATEGY.md) is the
+policy, and `scripts/release.sh` runs the mechanical steps described below.
+
 `pdf2` publishes to crates.io from GitHub Actions using
 [trusted publishing](https://crates.io/docs/trusted-publishing/): the publish
 job proves its identity over OIDC, receives a ~30-minute token and revokes it
@@ -45,14 +49,18 @@ for a crate that already exists.
    publish order and per-crate tags into `publish.yml` is Q10 in
    `rounds/ROADMAP.md`.
 
-Current state (2026-11-18), read back from the registries rather than from the logs:
+<!-- release-state:start -->
+
+Current state (2026-12-13), read back from the registries after the release:
 
 | Crate | Version | Published by | Tag |
 | --- | --- | --- | --- |
-| `pdf2` | `1.8.0` | trusted publishing | `pdf2-v1.8.0` |
-| `pdf2-render` | `1.8.0` | trusted publishing | `render-v1.8.0` |
-| `pdf2-cli` | `1.8.0` | trusted publishing | `cli-v1.8.0` |
-| `pdf2-wasm` | `1.8.0` (crate and npm) | trusted publishing | `wasm-v1.8.0`, `npm-v1.8.0` |
+| `pdf2` | `1.10.0` | trusted publishing | `pdf2-v1.10.0` |
+| `pdf2-render` | `1.10.0` | trusted publishing | `render-v1.10.0` |
+| `pdf2-cli` | `1.10.0` | trusted publishing | `cli-v1.10.0` |
+| `pdf2-wasm` | `1.10.0` (crate and npm) | trusted publishing | `wasm-v1.10.0`, `npm-v1.10.0` |
+
+<!-- release-state:end -->
 
 Every crate has a trusted publisher on crates.io now (same repository, workflow
 `publish.yml`, environment `release`), so no token is stored anywhere; npm
@@ -135,33 +143,63 @@ from `pdf2-render` 1.0.1.
 
 ## Cutting a release
 
-Tags are **per crate**, because each crate has its own version:
+Every release publishes the whole group at one version (ADR 0009); the tags are
+per-crate namespaces, all five carrying that number:
 
 | Tag | Publishes |
 | --- | --- |
-| `pdf2-v0.2.0-alpha.3` | `pdf2` |
-| `render-v0.1.0` | `pdf2-render` (and needs the matching `pdf2` first) |
-| `cli-v0.1.0` | `pdf2-cli` |
-| `wasm-v0.1.0` | `pdf2-wasm` |
+| `pdf2-v1.11.0` | `pdf2` |
+| `render-v1.11.0` | `pdf2-render` (needs the matching `pdf2` first) |
+| `cli-v1.11.0` | `pdf2-cli` |
+| `wasm-v1.11.0` | `pdf2-wasm` (crate) |
+| `npm-v1.11.0` | `pdf2-wasm` (npm package) |
 
-1. Bump that crate's version and add the entry to `CHANGELOG.md`. Every version
-   already on crates.io is taken, so the release must use a new number.
-2. Commit on `main` and wait for CI to be green.
-3. Tag and push:
+Pick the open window from [docs/RELEASE-STRATEGY.md](RELEASE-STRATEGY.md), write
+the notes, and let the script do the mechanical steps:
+
+```sh
+scripts/release.sh 1.12.0 --theme features --notes /path/to/notes.md
+```
+
+`--dry-run` prints the plan without editing. The script bumps
+`[workspace.package] version`, `crates/pdf2-wasm/package.json` and every
+path-dependency pin, inserts the CHANGELOG section, runs `cargo gate --full`,
+opens and squash-merges the release PR after checks, waits for `main` CI and
+the Pages deploy, then pushes each tag **one per git push** in dependency order
+(`pdf2-v*`, `render-v*`, `cli-v*`, `wasm-v*`, `npm-v*`) and waits for that
+publish workflow before pushing the next. Finally it verifies crates.io, npm,
+every GitHub release, docs.rs and the live Pages `build.json`.
+
+If a run stops after the merge, re-running with the same version resumes at the
+publishing step: existing tags are never moved and missing ones are pushed.
+
+The manual equivalent, if the script cannot run:
+
+1. Bump the one group version in `Cargo.toml` (`[workspace.package]`),
+   `crates/pdf2-wasm/package.json` and every path-dependency pin, add the
+   `CHANGELOG.md` section, and run `cargo gate --full`; `cargo run -q -p xtask --
+   versions` proves they agree.
+2. Land the bump through a pull request on `main` and wait for CI to be green.
+3. Tag and push the five tags, one push each, in dependency order:
 
    ```sh
-   git tag pdf2-v0.2.0-alpha.3
-   git push origin pdf2-v0.2.0-alpha.3
+   git tag pdf2-v1.11.0 && git push origin pdf2-v1.11.0
+   git tag render-v1.11.0 && git push origin render-v1.11.0
+   git tag cli-v1.11.0 && git push origin cli-v1.11.0
+   git tag wasm-v1.11.0 && git push origin wasm-v1.11.0
+   git tag npm-v1.11.0 && git push origin npm-v1.11.0
    ```
 
-4. `Publish` checks that the tag matches the crate's manifest version and that
-   the commit is on `main`, runs the workspace tests, exchanges an OIDC token and
+4. `Publish` checks that the tag matches the manifest version and that the
+   commit is on `main`, runs the workspace tests, exchanges an OIDC token and
    publishes. A crate whose version is already on crates.io is skipped, so a
    re-run is harmless.
 5. The GitHub release is created for you: the same workflow records it from the
    tag, with the CHANGELOG section as the notes and `--latest` only for `pdf2`
    (`publish.yml`, job `release`). A tag that predates that job is backfilled by
    dispatching the workflow with `release_tag`.
+6. Verify from the registries, not from the logs: crates.io API, `npm view`,
+   `gh release list`, the docs.rs page and the live Pages demo.
 
 ### Publishing the whole train
 
