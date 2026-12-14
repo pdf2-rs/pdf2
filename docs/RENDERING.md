@@ -152,23 +152,27 @@ takes an `ImageCache` for exactly that case, and images whose long edge is over
 Everything else keeps the streaming path, which is why every committed golden
 image is unchanged.
 
-The grid is a *tier*, not a fixed resolution. A miss decodes the image at the
-device box the page is being drawn at — the same grid `render_page` decodes, so
-the first paint of a cached render is the first paint of an uncached one, pixel
-for pixel, and `tests/cache.rs` asserts exactly that. A later render at the same
-scale samples the held grid; a zoom reuses it until the new box is more than
-`CACHE_TIER_HYSTERESIS` (4/3) finer, then decodes that box and replaces the
-entry, and zooming out never decodes at all. The ladder ends at the image's own
-resolution or at `IMAGE_CACHE_MAX_DIM` (2 048), whichever comes first, so a
-5 360-pixel scan renders at fit from a 750-pixel grid instead of a 30 MB one.
+The grid is a *tier*, not a fixed resolution, and every decode looks one step
+above the box it is for. A miss decodes the device box the page is being drawn
+at times `CACHE_TIER_AHEAD` (1.5), so the first zoom step reads the grid rather
+than inflating the image again; `CACHE_TIER_HYSTERESIS` (1.5) is how far a
+render may magnify the held grid before it is replaced. Together they mean a
+viewer ladder — the demo's is 1.25, 1.333 and 1.5 between neighbours — walks up
+to 2.25 × of the box that caused a decode without another one, and zooming out
+never decodes at all. That is what makes the demo's zoom feel instant on a
+scanned page; a zoom from fit to 300 % decodes once, at the first paint, and
+reads the held grid at 150 %, 200 % and 300 %. The ladder ends at the image's
+own resolution or at `IMAGE_CACHE_MAX_DIM` (2 048), whichever comes first, so a
+5 360-pixel scan renders at fit from a 1 125-pixel grid instead of a 30 MB one,
+however far it is zoomed.
 
-Two consequences are worth stating. A render that reuses a grid within the
-hysteresis reads it at a slightly different scale, and nearest sampling there
-would alias what the box-filtered decode did not, so the neighbourhood is
-blended instead — a grid that lines up one sample per device pixel keeps the
-stream's own `/Interpolate`, as on the uncached path. And the cache is bounded by
-`IMAGE_CACHE_BUDGET_BYTES` (48 MiB), evicting the least recently used image when
-a page pushes it over.
+Two consequences are worth stating. A render reusing a grid reads it at a
+different scale, so nearest sampling would alias what the box-filtered decode
+did not and the neighbourhood is blended instead — which means the cached paint
+of a first render is the same picture as the uncached one, not the same bytes;
+`tests/cache.rs` holds it to under 4 levels per channel on the fixture. And the
+cache is bounded by `IMAGE_CACHE_BUDGET_BYTES` (48 MiB), evicting the least
+recently used image when a page pushes it over.
 
 ## Still unproven
 

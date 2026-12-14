@@ -853,27 +853,25 @@ impl Image {
         (width > 0 && height > 0).then_some((width, height))
     }
 
-    /// The grid to decode a cached image to for a `need`-pixel box.
+    /// The grid to decode a cached image to for a `need`-pixel box: the box the
+    /// render reads, [`CACHE_TIER_AHEAD`] further on, clamped to the native
+    /// resolution and to [`IMAGE_CACHE_MAX_DIM`].
     ///
-    /// The scale is the one that puts a sample on every device pixel — what the
-    /// uncached path decodes to, so a cache miss paints exactly what a render
-    /// without a cache paints — clamped to the native resolution and to
-    /// [`IMAGE_CACHE_MAX_DIM`]. A 5 360-pixel scan drawn at 600 pixels therefore
-    /// decodes 600 wide rather than 2 048, and the same scan drawn at 3 000
-    /// pixels decodes to the cap instead of 3 000.
-    ///
-    /// `ahead` decodes [`CACHE_TIER_AHEAD`] past the box asked for, which only a
-    /// re-decode does: a viewer zooms in steps, and a step that is asked for
-    /// after this one is then a hit instead of another decode. The first paint
-    /// takes `false`, because that render must cost exactly an uncached one.
-    pub(crate) fn cache_tier(native: (u32, u32), need: (u32, u32), ahead: bool) -> (u32, u32) {
+    /// Every decode looks ahead, the first paint included, because a tier is
+    /// only useful if the next render can be a hit: a 5 360-pixel scan drawn at
+    /// 600 pixels is decoded 900 wide, so the ladder's next rung is a
+    /// magnification rather than a decode. The cost is on the first paint, and
+    /// it is the downsample only: the stream inflates to the same samples
+    /// whatever the target is, and the cap bounds what a zoom can ask for. A
+    /// scan drawn at 3 000 pixels decodes to the cap instead of 4 500.
+    pub(crate) fn cache_tier(native: (u32, u32), need: (u32, u32)) -> (u32, u32) {
         let (width, height) = (native.0.max(1), native.1.max(1));
         let long = f64::from(width.max(height));
         // Never past the native resolution, never past the cap.
         let ceiling = f64::from(IMAGE_CACHE_MAX_DIM).min(long) / long;
         let cover = (f64::from(need.0.max(1)) / f64::from(width))
             .max(f64::from(need.1.max(1)) / f64::from(height))
-            * if ahead { CACHE_TIER_AHEAD } else { 1.0 };
+            * CACHE_TIER_AHEAD;
         let factor = cover.min(ceiling);
         let scale = |edge: u32| {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -1048,24 +1046,25 @@ pub const IMAGE_CACHE_MAX_DIM: u32 = 2048;
 
 /// How far a held grid may be magnified before it is decoded again.
 ///
-/// A miss decodes to the device box the page is being drawn at, which is what
-/// the uncached path decodes to; a zoom then asks for a finer grid. Re-decoding
-/// at every crossing would pay a decode per pixel of zoom, so the held grid is
-/// reused until the new box is this much finer — and bilinear sampling covers
-/// the difference in the meantime. It is the viewer's own zoom step: the demo's
-/// ladder is 1.25, 1.333 and 1.5 between neighbours, so no step crosses it.
+/// A zoom asks for a finer grid than the one held; re-decoding at every crossing
+/// would pay a decode per pixel of zoom, so the held grid is reused until the
+/// new box is this much finer, and bilinear sampling covers the difference in
+/// the meantime. It is the viewer's own zoom step: the demo's ladder is 1.25,
+/// 1.333 and 1.5 between neighbours, so no step crosses it. Together with
+/// [`CACHE_TIER_AHEAD`] it is what makes a zoom stall-free: every decode lands a
+/// look-ahead past the box, and a ladder step fits inside that.
 /// [`IMAGE_CACHE_MAX_DIM`] is the ceiling: a grid at the cap or at the image's
 /// own resolution is never replaced.
 pub const CACHE_TIER_HYSTERESIS: f64 = 1.5;
 
-/// How far past the box a re-decode goes, so the next zoom step is a hit.
+/// How far past the box every decode goes, so the next zoom step is a hit.
 ///
-/// A re-decode is already the expensive case — it only happens when a zoom
-/// outran the held grid — and decoding [`CACHE_TIER_AHEAD`] past the box asked
-/// for costs `CACHE_TIER_AHEAD²` the pixels once instead of a second decode on
-/// the next step. Together with [`CACHE_TIER_HYSTERESIS`], a crossing decodes a
-/// grid that serves everything up to `CACHE_TIER_HYSTERESIS * CACHE_TIER_AHEAD`
-/// (2.25 ×) of the box that caused it.
+/// Decoding [`CACHE_TIER_AHEAD`] past the box costs `CACHE_TIER_AHEAD²` the
+/// pixels of downsample once, instead of a decode on the next step — which for a
+/// scanned page is the whole cost. The first paint pays it too, because that is
+/// the tier the first zoom reads: with [`CACHE_TIER_HYSTERESIS`] the ladder of a
+/// viewer (a 1.25 to 1.5 ratio per step) walks up to 2.25 × of the box a decode
+/// was made for without another decode, and a crossing pays for itself.
 pub const CACHE_TIER_AHEAD: f64 = 1.5;
 
 /// The memory one [`ImageCache`] may hold, in bytes.
@@ -1081,11 +1080,12 @@ pub const IMAGE_CACHE_BUDGET_BYTES: usize = 48 << 20;
 /// above [`IMAGE_CACHE_MIN_DIM`] on their long edge keep the grid they were
 /// decoded to.
 ///
-/// The grid is the *device box* of the render that decoded it, so a miss costs
-/// what an uncached render costs rather than decoding a large scan at the cap;
-/// a later render magnifying it past [`CACHE_TIER_HYSTERESIS`] decodes again at
-/// its own box and replaces the entry, and a render inside the hysteresis
-/// samples the held grid. Zooming out therefore never decodes.
+/// The grid is the *device box* of the render that decoded it with
+/// [`CACHE_TIER_AHEAD`] on top, so a miss costs what an uncached render costs
+/// plus the downsample the look-ahead adds, rather than decoding a large scan
+/// at the cap; a later render magnifying it past [`CACHE_TIER_HYSTERESIS`]
+/// decodes again at its own box and replaces the entry, and a render inside the
+/// hysteresis samples the held grid. Zooming out therefore never decodes.
 pub struct ImageCache {
     entries: BTreeMap<pdf2::ObjectId, CachedImage>,
     /// The bytes the entries hold, so `insert` can evict back inside `budget`.
@@ -1134,14 +1134,6 @@ impl ImageCache {
             hits: 0,
             misses: 0,
         }
-    }
-
-    /// Whether `id` holds a grid, whether or not it is fine enough.
-    ///
-    /// A caller that missed distinguishes a first paint, which decodes the box it
-    /// asked for, from a grid too coarse for the zoom, which decodes ahead.
-    pub(crate) fn holds(&self, id: pdf2::ObjectId) -> bool {
-        self.entries.contains_key(&id)
     }
 
     /// The cached image for `id` if its grid is fine enough for a `need`-pixel
@@ -1728,30 +1720,19 @@ mod tests {
     use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
     use crate::geom::Matrix;
 
-    /// A tier is the device box, clamped to the cap and to the image; a
-    /// re-decode looks `CACHE_TIER_AHEAD` past the box so the next zoom step is
-    /// a hit, and never past the cap.
+    /// A tier looks a step past the box, and never past the cap or the image.
     #[test]
     fn a_tier_is_the_box_clamped_to_the_cap() {
         let scan = (5360, 4020);
-        // At fit: the box the page is drawn at, not the scan's own resolution.
-        assert_eq!(Image::cache_tier(scan, (800, 600), false), (800, 600));
-        // Zooming past it decodes ahead, so 1 200 is served by 1 200.
-        assert_eq!(Image::cache_tier(scan, (800, 600), true), (1_200, 900));
+        // At fit: the look-ahead grid, which is what the first zoom reads.
+        assert_eq!(Image::cache_tier(scan, (800, 600)), (1_200, 900));
         // Drawn larger than the cap: the cap, aspect preserved.
         assert_eq!(
-            Image::cache_tier(scan, (4000, 3000), false),
+            Image::cache_tier(scan, (4000, 3000)),
             (IMAGE_CACHE_MAX_DIM, 1_536)
         );
         // Never past the image's own resolution, however far it is magnified.
-        assert_eq!(
-            Image::cache_tier((800, 600), (4000, 3000), false),
-            (800, 600)
-        );
-        assert_eq!(
-            Image::cache_tier((800, 600), (4000, 3000), true),
-            (800, 600)
-        );
+        assert_eq!(Image::cache_tier((800, 600), (4000, 3000)), (800, 600));
         assert_eq!(CACHE_TIER_AHEAD, 1.5);
     }
 
