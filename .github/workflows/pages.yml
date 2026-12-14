@@ -58,6 +58,18 @@ jobs:
             cargo +stable install wasm-bindgen-cli --version 0.2.127 --locked
           fi
 
+      # `cargo xtask wasm-package` runs `wasm-opt -O` on every artefact it
+      # builds, so this job needs the optimiser as much as CI's `wasm package`
+      # job does: without it the deploy fails on a missing program, which is
+      # how the demo went un-deployed while `main` stayed green — `ci.yml` had
+      # the install and this workflow did not, and the site is not a required
+      # check, so nothing said so.
+      - name: Install wasm-opt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binaryen
+          wasm-opt --version
+
       # The same chore CI and the release use: it builds the demo's wasm glue
       # *and* its samples, which are derived from tests/fixtures rather than
       # committed. A hand-written build step here silently deployed a site
