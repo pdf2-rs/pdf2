@@ -304,21 +304,56 @@ wait_for_run() {
     gh run watch "$id" --exit-status >/dev/null || die "$wf run $id for $ref failed"
 }
 
+wait_for_pages() {
+    # Returns 0 when a deploy for this commit succeeds, 2 when the commit has
+    # no Pages run (the demo paths did not change: a resume after a workflow
+    # fix), and 1 when deploys keep failing.
+    for attempt in 1 2 3; do
+        id=""
+        for _ in $(seq 1 6); do
+            id="$(find_run pages.yml "$SHA" main)"
+            [ -n "$id" ] && break
+            sleep 5
+        done
+        [ -n "$id" ] || return 2
+        printf 'watching pages.yml run %s for main\n' "$id" >&2
+        if gh run watch "$id" --exit-status >/dev/null; then
+            return 0
+        fi
+        printf 'pages.yml run %s failed; dispatching a fresh deploy (attempt %s)\n' "$id" "$attempt" >&2
+        gh workflow run pages.yml --ref main >/dev/null 2>&1 || true
+        sleep 5
+    done
+    return 1
+}
+
 step "waiting for main CI and the Pages deploy"
 wait_for_run ci.yml "$SHA" main
-wait_for_run pages.yml "$SHA" main
+pages_status=0
+wait_for_pages || pages_status=$?
+[ "$pages_status" -eq 1 ] && die "the Pages deploy failed after retries"
 
-step "checking the deployed demo is this commit"
+step "checking the deployed demo matches this release"
 deployed=0
 short_sha="${SHA:0:12}"
 for _ in $(seq 1 60); do
     body="$(curl -fsS https://pdf2-rs.github.io/pdf2/build.json 2>/dev/null || true)"
-    case "$body" in
-        *"\"rev\":\"$short_sha\""*) deployed=1; break ;;
-    esac
+    if [ "$pages_status" -eq 0 ]; then
+        case "$body" in
+            *"\"rev\":\"$short_sha\""*) deployed=1; break ;;
+        esac
+    else
+        case "$body" in
+            *"\"version\":\"$VERSION\""*) deployed=1; break ;;
+        esac
+    fi
     sleep 5
 done
-[ "$deployed" -eq 1 ] || die "the deployed demo build.json is not $short_sha (got: ${body:-no response})"
+if [ "$pages_status" -eq 0 ]; then
+    [ "$deployed" -eq 1 ] || die "the deployed demo build.json is not $short_sha (got: ${body:-no response})"
+else
+    [ "$deployed" -eq 1 ] || die "the deployed demo is not version $VERSION (got: ${body:-no response})"
+fi
 
 # --- tags and publish workflows --------------------------------------------
 
