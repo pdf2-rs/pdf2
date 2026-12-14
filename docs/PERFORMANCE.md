@@ -353,12 +353,16 @@ the compiler emits. The smoke crate's two artefacts are deliberately left
 unoptimised — their budgets measure what `rustc` emits, so an optimiser there
 would hide a code-size regression rather than report it.
 
-**Both budgets settled on 2026-12-14 at 444 KiB and 582 KiB**: `fdeflate` (see
-Wasm sizes) and the decoded-image cache add code after that measurement, so the
-npm bundle measured **447 823** gzip and the demo bundle **588 391** — 14.5 KB
-and 14.9 KB more, and still smaller than the 452 565 and 595 013 the tree
-measured before `wasm-opt` and the release profile. The optimiser is what pays
-for the faster decoder.
+**Both budgets settled on 2026-12-14 at 446 KiB and 586 KiB**: `fdeflate` (see
+Wasm sizes) and the decoded-image cache add code after the optimiser
+measurement — the npm bundle went from **433 371** gzip to **447 823** locally
+and the demo from **573 475** to **588 391** — so the downloaded artefacts are
+back at about the size they had before `wasm-opt` existed (452 565 and 595 013
+as raw bindgen output), with the optimiser's win spent on the faster decoder
+rather than on a smaller download. On the CI runner, whose binaryen and linker
+differ, the npm bundle measured **451 027** and the demo **592 706**; a 444/582
+KiB ceiling would have left 0.8 % and 0.55 % of headroom, so both budgets are
+the runner's measurement plus ~5 KB instead.
 
 **Both budgets moved on 2026-12-13 for the streamed image decode**:
 `Document::decode_stream_rows` (`src/filter.rs`, `src/document.rs`) and the u8
