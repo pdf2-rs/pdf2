@@ -168,16 +168,18 @@ pub fn check(run: &Run, strict: bool) -> Result<(), Failure> {
     } else {
         Vec::new()
     };
-    // `--profile pdfa-2b` adds the PDF/A-2b clauses and `--profile pdfa-4` the
-    // PDF/A-4 clauses beside the structural ones; an unknown profile name is a
-    // usage error rather than a silent no-op.
+    // `--profile` adds the named PDF/A part's clauses beside the structural
+    // ones; an unknown profile name is a usage error rather than a silent
+    // no-op, and every supported name is listed.
     if let Some(profile) = &run.profile {
         match profile.as_str() {
+            "pdfa-1b" => findings.extend(validate::pdfa1b(&document)),
             "pdfa-2b" => findings.extend(validate::pdfa2b(&document)),
+            "pdfa-3b" => findings.extend(validate::pdfa3b(&document)),
             "pdfa-4" => findings.extend(validate::pdfa4(&document)),
             other => {
                 return Err(Failure::usage(format!(
-                    "unknown profile `{other}`; this build knows `pdfa-2b` and `pdfa-4`"
+                    "unknown profile `{other}`; this build knows `pdfa-1b`, `pdfa-2b`, `pdfa-3b` and `pdfa-4`"
                 )));
             }
         }

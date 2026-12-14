@@ -22,7 +22,7 @@ Usage:
   pdf2 info <file> [--password <pw>] [--json]
   pdf2 pages <file> [--password <pw>] [--json]
   pdf2 text <file> [--page <n> | --all] [--password <pw>] [--json]
-  pdf2 check <file> [--strict] [--profile pdfa-2b|pdfa-4] [--password <pw>] [--json]
+  pdf2 check <file> [--strict] [--profile pdfa-1b|pdfa-2b|pdfa-3b|pdfa-4] [--password <pw>] [--json]
   pdf2 render <file> [--page <n>] [--scale <f>] --out <path> [--password <pw>]
   pdf2 --help
   pdf2 --version
@@ -43,7 +43,8 @@ Options:
   --json                     machine-readable output
   --strict                   `check` only: add the structural checks
   --profile <name>           `check` only: validate a conformance profile
-                             (`pdfa-2b` or `pdfa-4`); a wrong name is a usage error
+                             (`pdfa-1b`, `pdfa-2b`, `pdfa-3b` or `pdfa-4`);
+                             a wrong name is a usage error
   --scale <f>                `render` only: device pixels per PDF point (default 1.0)
   --out <path>               `render` only: where to write the PNG (required)
   --help, -h                 this help

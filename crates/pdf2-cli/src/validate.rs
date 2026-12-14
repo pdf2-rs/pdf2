@@ -621,6 +621,49 @@ fn encryption_dictionary(document: &Document) -> Vec<Finding> {
 // full-metadata clauses, and the veraPDF corpus agreement, are later rounds.
 // ---------------------------------------------------------------------------
 
+/// One PDF/A part's identity for the clauses shared across ISO 19005 parts.
+#[derive(Clone, Copy)]
+struct PdfaProfile {
+    /// The profile name used in messages and by `--profile`.
+    label: &'static str,
+    /// The `pdfaid:part` value the XMP packet must declare.
+    part: &'static [u8],
+    /// The highest `%PDF-1.n` minor version the part accepts.
+    max_minor: u8,
+}
+
+const PDFA_1B: PdfaProfile = PdfaProfile {
+    label: "PDF/A-1b",
+    part: b"1",
+    max_minor: 4,
+};
+const PDFA_2B: PdfaProfile = PdfaProfile {
+    label: "PDF/A-2b",
+    part: b"2",
+    max_minor: 7,
+};
+const PDFA_3B: PdfaProfile = PdfaProfile {
+    label: "PDF/A-3b",
+    part: b"3",
+    max_minor: 7,
+};
+
+/// The clauses shared by PDF/A-1b, PDF/A-2b and PDF/A-3b that the object model
+/// alone decides: the header version, encryption, the trailer `/ID`, the
+/// output intent, the XMP identification and embedded fonts. PDF/A-4 has its
+/// own version and trailer rules (`pdfa4`).
+fn pdfa_profile(document: &Document, profile: PdfaProfile) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    findings.extend(pdfa_version(document, profile));
+    findings.extend(pdfa_encryption(document, profile));
+    findings.extend(pdfa2b_trailer_id(document));
+    findings.extend(pdfa2b_output_intent(document));
+    findings.extend(pdfa_identification(document, profile));
+    findings.extend(pdfa2b_fonts_embedded(document));
+    findings.extend(pdfa2b_no_postscript_xobject(document));
+    findings
+}
+
 /// Check a document against the structural clauses of PDF/A-2b (ISO 19005-2)
 /// that the object model alone decides: the file version, the output intent, and
 /// the XMP identification metadata. Each failure is a named finding carrying the
@@ -631,15 +674,25 @@ fn encryption_dictionary(document: &Document) -> Vec<Finding> {
 /// agreement that follow — but it is the part a reader can verify today, and a
 /// file that fails one of these is not PDF/A-2b regardless of the rest.
 pub fn pdfa2b(document: &Document) -> Vec<Finding> {
-    let mut findings = Vec::new();
-    findings.extend(pdfa2b_version(document));
-    findings.extend(pdfa2b_encryption(document));
-    findings.extend(pdfa2b_trailer_id(document));
-    findings.extend(pdfa2b_output_intent(document));
-    findings.extend(pdfa2b_identification(document));
-    findings.extend(pdfa2b_fonts_embedded(document));
-    findings.extend(pdfa2b_no_postscript_xobject(document));
-    findings
+    pdfa_profile(document, PDFA_2B)
+}
+
+/// PDF/A-1b (ISO 19005-1) through the shared object-model clauses: a
+/// `%PDF-1.0`–`1.4` header, no encryption, a trailer `/ID`, an output intent,
+/// XMP identification as part 1 conformance b, embedded fonts and no PostScript
+/// XObjects. The PDF/A-1-specific graphics restrictions are recorded in
+/// `docs/plans/validation.md` as a later round; this is the profile table and
+/// the clauses a reader can decide today.
+pub fn pdfa1b(document: &Document) -> Vec<Finding> {
+    pdfa_profile(document, PDFA_1B)
+}
+
+/// PDF/A-3b (ISO 19005-3) through the shared object-model clauses, allowing
+/// PDF 1.7 headers and identifying the packet as part 3 conformance b. The
+/// embedded-file allowance is what distinguishes PDF/A-3 from PDF/A-2; the
+/// shared checks do not forbid attachments.
+pub fn pdfa3b(document: &Document) -> Vec<Finding> {
+    pdfa_profile(document, PDFA_3B)
 }
 
 /// §6.1.3 rule 6.1.3-1: the file trailer dictionary shall contain the `/ID`
@@ -649,6 +702,8 @@ pub fn pdfa2b(document: &Document) -> Vec<Finding> {
 /// are empty strings is a finding (the veraPDF corpus case `6-1-3-t01-fail-b`
 /// is `/ID [<><>]` — two empty identifiers).
 fn pdfa2b_trailer_id(document: &Document) -> Vec<Finding> {
+    // Shared by PDF/A-1b, 2b and 3b; the clause number is 6.1.3 in all three.
+    // (The `pdfa-` finding prefix is part of the CLI's stable finding shape.)
     let trailer = document.trailer();
     let has_nonempty_id = match trailer.get(b"ID") {
         Some(Object::Array(ids)) => ids.iter().any(|id| match id {
@@ -711,12 +766,15 @@ fn pdfa2b_no_postscript_xobject(document: &Document) -> Vec<Finding> {
 /// §6.1.2: the file shall not be encrypted. An encrypted PDF/A document cannot
 /// be validated the same way on every reader and defeats the preservation
 /// guarantee, so PDF/A forbids encryption outright.
-fn pdfa2b_encryption(document: &Document) -> Vec<Finding> {
+fn pdfa_encryption(document: &Document, profile: PdfaProfile) -> Vec<Finding> {
     if document.is_encrypted() {
         return vec![Finding::new(
             "pdfa-encrypted",
             "\u{b6} 6.1.2",
-            "the document is encrypted; PDF/A-2b forbids encryption",
+            format!(
+                "the document is encrypted; {} forbids encryption",
+                profile.label
+            ),
         )];
     }
     Vec::new()
@@ -797,18 +855,20 @@ fn font_has_program(document: &Document, font: &Dictionary) -> bool {
 /// valid PDF/A-2 header, not only 1.7 — and to begin at byte zero. A 2.x header
 /// is not PDF/A-2 (which is PDF 1.7), and a header buried in leading bytes is
 /// not at byte zero.
-fn pdfa2b_version(document: &Document) -> Vec<Finding> {
+fn pdfa_version(document: &Document, profile: PdfaProfile) -> Vec<Finding> {
     let version = document.version();
-    // Rule 6.1.2-1: `%PDF-1.n` with n a single digit 0..=7.
+    // Rule 6.1.2-1: `%PDF-1.n` with n a single digit within the part's range
+    // (1b: 0..=4; 2b/3b: 0..=7).
     let minor = version.split_once('.').map(|(_, minor)| minor);
-    let valid = matches!(minor, Some(m) if m.len() == 1 && m.bytes().next().is_some_and(|b| b.is_ascii_digit() && b - b'0' <= 7))
+    let valid = matches!(minor, Some(m) if m.len() == 1 && m.bytes().next().is_some_and(|b| b.is_ascii_digit() && b - b'0' <= profile.max_minor))
         && version.starts_with("1.");
     if !valid {
         return vec![Finding::new(
             "pdfa-version",
             "6.1.2",
             format!(
-                "PDF/A-2 requires a %PDF-1.n header (n from 0 to 7), but the file header reads {version}"
+                "{} requires a %PDF-1.n header (n from 0 to {}), but the file header reads {version}",
+                profile.label, profile.max_minor
             ),
         )];
     }
@@ -823,7 +883,7 @@ fn pdfa2b_version(document: &Document) -> Vec<Finding> {
     // Rule 6.1.2-1: the header line shall be `%PDF-1.n` followed by a single EOL
     // marker — no trailing whitespace between the version and the EOL (the
     // veraPDF corpus case 6-1-2-t01-fail-e is `%PDF-1.7   \n`).
-    if !header_line_is_clean(document.base_bytes()) {
+    if !header_line_is_clean(document.base_bytes(), profile.max_minor) {
         return vec![Finding::new(
             "pdfa-version",
             "6.1.2",
@@ -845,7 +905,7 @@ fn pdfa2b_version(document: &Document) -> Vec<Finding> {
 
 /// Whether the `%PDF-1.n` header line ends with its version immediately followed
 /// by an EOL marker, with no trailing whitespace between them (rule 6.1.2-1).
-fn header_line_is_clean(data: &[u8]) -> bool {
+fn header_line_is_clean(data: &[u8], max_minor: u8) -> bool {
     // After `%PDF-`, the version is `1.n` (three bytes: digit, dot, digit).
     let after = &data[b"%PDF-".len()..];
     // The version digits and dot run to the first EOL; require exactly `1.n`.
@@ -859,7 +919,7 @@ fn header_line_is_clean(data: &[u8]) -> bool {
         && after.get(1) == Some(&b'.')
         && after
             .get(2)
-            .is_some_and(|b| b.is_ascii_digit() && b - b'0' <= 7)
+            .is_some_and(|b| b.is_ascii_digit() && b - b'0' <= max_minor)
 }
 
 /// Whether the bytes after the `%PDF-1.n` header line carry the binary comment
@@ -940,7 +1000,7 @@ fn pdfa2b_output_intent(document: &Document) -> Vec<Finding> {
 /// holds the XMP packet; a PDF/A file without it does not identify itself, and
 /// one whose packet does not declare part 2 / conformance b does not identify
 /// itself as PDF/A-2b either.
-fn pdfa2b_identification(document: &Document) -> Vec<Finding> {
+fn pdfa_identification(document: &Document, profile: PdfaProfile) -> Vec<Finding> {
     let Ok(catalog) = document.catalog() else {
         return Vec::new();
     };
@@ -969,11 +1029,12 @@ fn pdfa2b_identification(document: &Document) -> Vec<Finding> {
         }
     };
     let mut findings = Vec::new();
-    if !xmp_marker(&packet, b"pdfaid:part", b"2") {
+    let part = String::from_utf8_lossy(profile.part);
+    if !xmp_marker(&packet, b"pdfaid:part", profile.part) {
         findings.push(Finding::new(
             "pdfa-metadata",
             "6.2",
-            "the XMP packet does not declare `pdfaid:part` 2",
+            format!("the XMP packet does not declare `pdfaid:part` {part}"),
         ));
     }
     if !xmp_marker(&packet, b"pdfaid:conformance", b"b")

@@ -62,7 +62,8 @@ pub struct Run {
     /// beside the functional one. Opt-in, so `check` without it is unchanged.
     pub strict: bool,
     /// `check` only: the conformance profile to validate against, when named
-    /// (`pdfa-2b` or `pdfa-4`). Opt-in, so `check` without it is unchanged.
+    /// (`pdfa-1b`, `pdfa-2b`, `pdfa-3b` or `pdfa-4`). Opt-in, so `check`
+    /// without it is unchanged.
     pub profile: Option<String>,
 }
 

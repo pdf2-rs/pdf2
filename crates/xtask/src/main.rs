@@ -92,11 +92,13 @@ Usage:
   corpus      run the Tier A corpus through the CLI and the renderer
   tier-b <dir>...
               measure a Tier B tree and write a failure histogram
-  verapdf-agreement <dir>
-              gate the PDF/A-2b clauses against the veraPDF corpus: both this
+  verapdf-agreement [--profile <name>] <dir>
+              gate the PDF/A clauses against the veraPDF corpus: both this
               validator and veraPDF verdict each file, and the verdicts must
               agree case by case (rank 13's exit). <dir> is a veraPDF-corpus
               directory such as `PDF_A-2b/6.1 File structure/6.1.3 File trailer`.
+              The profile defaults to `pdfa-2b`; `pdfa-1b`, `pdfa-3b` and
+              `pdfa-4` are accepted.
   ledger      check that docs/FEATURES.md and the roadmap agree
   objective   print the counts docs/OBJECTIVES.md quotes, from the documents
   versions    check the one version the whole shipped group carries
@@ -1828,9 +1830,41 @@ fn tier_b(roots: &[String]) -> Result<(), String> {
 /// failure, reported as such and not counted as a conformance disagreement —
 /// veraPDF's verdict on an unparseable file is not a clause this build claims.
 fn verapdf_agreement(args: &[String]) -> Result<(), String> {
-    let dir = args
-        .first()
-        .ok_or_else(|| "usage: cargo xtask verapdf-agreement <verapdf-corpus-dir>".to_owned())?;
+    let mut profile = "pdfa-2b".to_owned();
+    let mut dir: Option<&str> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--profile" => {
+                let value = args
+                    .get(index + 1)
+                    .ok_or_else(|| "--profile needs a name".to_owned())?;
+                profile = value.to_ascii_lowercase();
+                index += 2;
+            }
+            other => {
+                if dir.is_some() {
+                    return Err("only one veraPDF corpus directory may be given".to_owned());
+                }
+                dir = Some(other);
+                index += 1;
+            }
+        }
+    }
+    let flavour = match profile.as_str() {
+        "pdfa-1b" => "1b",
+        "pdfa-2b" => "2b",
+        "pdfa-3b" => "3b",
+        "pdfa-4" => "4",
+        other => {
+            return Err(format!(
+                "unknown profile `{other}`; this build knows pdfa-1b, pdfa-2b, pdfa-3b and pdfa-4"
+            ));
+        }
+    };
+    let dir = dir.ok_or_else(|| {
+        "usage: cargo xtask verapdf-agreement [--profile <name>] <verapdf-corpus-dir>".to_owned()
+    })?;
     let root = std::path::Path::new(dir);
     if !root.is_dir() {
         return Err(format!("{}: no such directory", root.display()));
@@ -1861,7 +1895,7 @@ fn verapdf_agreement(args: &[String]) -> Result<(), String> {
                 "-jar".to_owned(),
                 jar,
                 "--flavour".to_owned(),
-                "2b".to_owned(),
+                flavour.to_owned(),
                 "{file}".to_owned(),
             ]
         }
@@ -1882,6 +1916,8 @@ fn verapdf_agreement(args: &[String]) -> Result<(), String> {
             .map(|arg| {
                 if arg == "{file}" {
                     path.to_string_lossy().into_owned()
+                } else if arg == "{flavour}" {
+                    flavour.to_owned()
                 } else {
                     arg.clone()
                 }
@@ -1906,7 +1942,7 @@ fn verapdf_agreement(args: &[String]) -> Result<(), String> {
             .arg("check")
             .arg(path)
             .arg("--profile")
-            .arg("pdfa-2b")
+            .arg(&profile)
             .output()
             .map_err(|error| format!("pdf2 check {path:?}: {error}"))?;
         let our_text = format!(
@@ -1916,7 +1952,7 @@ fn verapdf_agreement(args: &[String]) -> Result<(), String> {
         );
         // A file that fails to open is a parse failure, not a conformance verdict.
         let opened = !our_text.contains("malformed") && !our_text.contains("does not open");
-        let our_compliant = !our_text.contains("pdfa-");
+        let our_compliant = !our_text.contains("pdfa-") && !our_text.contains("pdfa4-");
 
         let verdict = match (vp_compliant, opened) {
             (Some(vp), true) if vp == our_compliant => {

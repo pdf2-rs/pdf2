@@ -106,4 +106,7 @@ decoded by every other measurement.
 3. **PDF/A, per part** — the `pdfa` module in `pdf2-cli`, one part at a time (2b first: it is
    the one a pipeline asks for), each clause a named finding, each part gated on the veraPDF
    corpus subset agreeing case by case. One round per part, and the XMP model the metadata
-   rules need is the first of them to land.
+   rules need is the first of them to land. **Progress 2026-12-15 (1.12.0):** the profile
+   family is in `crates/pdf2-cli/src/validate.rs` — `pdfa-1b`, `pdfa-2b`, `pdfa-3b` and
+   `pdfa-4` share the object-model clauses — and `cargo xtask verapdf-agreement` accepts
+   `--profile`; the full XMP model and colour-space clauses remain the next round.
