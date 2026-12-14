@@ -340,10 +340,14 @@ pub fn render_page(
 /// across calls through `cache`.
 ///
 /// A viewer renders the same page again on every zoom and scroll, and a scanned
-/// page's cost is inflating its images; with a cache those are decoded once.
-/// Images whose long edge is at most [`IMAGE_CACHE_MIN_DIM`] pixels are left on
-/// the streaming path, and [`ImageCache::new`](crate::ImageCache::new)`(0)`
-/// disables the cache entirely.
+/// page's cost is inflating its images; with a cache the grid one render decoded
+/// serves the next. The first render is not slowed down for it: a miss decodes
+/// the device box, the same grid [`render_page_number`] decodes, and a later
+/// render decodes a finer one only when a zoom magnifies it past
+/// [`CACHE_TIER_HYSTERESIS`](crate::CACHE_TIER_HYSTERESIS). Images whose long
+/// edge is at most [`IMAGE_CACHE_MIN_DIM`] pixels are left on the streaming
+/// path, and [`ImageCache::new`](crate::ImageCache::new)`(0)` disables the cache
+/// entirely.
 pub fn render_page_number_cached(
     document: &Document,
     page_index: usize,
@@ -1421,13 +1425,14 @@ impl Walker<'_> {
         Ok(())
     }
 
-    /// Paint an image through the cache, decoding it at the cache's resolution
-    /// the first time and sampling the same grid every time after.
+    /// Paint an image through the cache, decoding it at the device box the page
+    /// is drawn at and keeping that grid for later renders.
     ///
-    /// The cached grid is capped at [`IMAGE_CACHE_MAX_DIM`](crate::IMAGE_CACHE_MAX_DIM)
-    /// on its long edge, so a scan drawn far smaller than its native size costs
-    /// a decode of at most that many pixels rather than thirty megabytes: the
-    /// sampler reads the grid at whatever scale the page is being rendered at.
+    /// The first render costs what it costs without a cache — the decode is the
+    /// one [`image_device_target`] asks for — and a later render at the same
+    /// scale samples the held grid. A zoom that magnifies it past
+    /// [`CACHE_TIER_HYSTERESIS`](crate::CACHE_TIER_HYSTERESIS) decodes the finer
+    /// grid, capped by [`IMAGE_CACHE_MAX_DIM`](crate::IMAGE_CACHE_MAX_DIM).
     fn draw_cached_image(
         &mut self,
         stream: &pdf2::Stream,
@@ -1435,13 +1440,21 @@ impl Walker<'_> {
         cache: &SharedImageCache,
         native: (u32, u32),
     ) -> crate::Result<()> {
+        let need = image_device_target(self.state.ctm, self.canvas).unwrap_or(native);
         // The lookup ends the borrow at the semicolon; holding it across the arms
         // would make the cache panic on its own `insert`.
-        let found = cache.borrow_mut().get(id);
+        let (found, replacing) = {
+            let mut cache = cache.borrow_mut();
+            let found = cache.get(id, need, native);
+            (found, cache.holds(id))
+        };
         let image = match found {
             Some(image) => image,
             None => {
-                let target = Image::cache_target(native.0, native.1);
+                // A first paint decodes exactly the box this render reads, so it
+                // costs what an uncached render costs; a grid that a zoom
+                // outran decodes ahead so the next step is a hit.
+                let target = Image::cache_tier(native, need, replacing);
                 let image = match Image::from_stream_with_target(
                     self.document,
                     stream,
@@ -1459,16 +1472,15 @@ impl Walker<'_> {
                 image
             }
         };
-        // The cached grid is capped rather than matched to the device box, so a
-        // page drawn at 700 pixels from a 2 048-pixel grid paints one sample in
-        // three: nearest sampling there would alias a scan, which is exactly what
-        // the box-filtered decode did not do. Blending the neighbourhood puts the
-        // cache within reach of the path it replaces; an image drawn larger than
-        // its grid keeps the stream's own `/Interpolate`, and a grid no larger
-        // than the device box takes the uncached path's rule the same way.
-        let interpolate = image_device_target(self.state.ctm, self.canvas)
-            .is_some_and(|(width, height)| image.width() > width || image.height() > height)
-            .then_some(true);
+        // A miss decodes the grid this render reads, so its samples line up one
+        // to one and the stream's own `/Interpolate` decides, exactly as on the
+        // uncached path. A render reusing a grid within the hysteresis reads it
+        // at a slightly different scale — magnified after a zoom, minified after
+        // a zoom out — and nearest sampling there would alias what the
+        // box-filtered decode did not, so the neighbourhood is blended instead.
+        let one_to_one =
+            image.width().abs_diff(need.0) <= 1 && image.height().abs_diff(need.1) <= 1;
+        let interpolate = (!one_to_one).then_some(true);
         image.paint_with(
             self.canvas,
             &self.mask,

@@ -147,16 +147,28 @@ line parameters and sixteen blend modes are honoured, one shape at a time.
 `render_page` decodes a page and throws it away, which is right for a batch
 renderer and wrong for a viewer: the wasm demo re-renders on every zoom and
 scroll, and a scanned page's cost is inflating its images. `render_page_number_cached`
-takes an `ImageCache` for exactly that case. An image whose long edge is over
-`IMAGE_CACHE_MIN_DIM` (1 024) device pixels is decoded once, capped at
-`IMAGE_CACHE_MAX_DIM` (2 048) on that edge, and sampled from that grid on every
-later render; everything else keeps the streaming path, which is why every
-committed golden image is unchanged. Two consequences are worth stating. The
-cached grid is not the device box, so an image painted smaller than its grid is
-sampled with bilinear blending where the streaming path box-filters the decode —
-the same picture within a few levels per sample, not the same bytes. And the
-cache is bounded by `IMAGE_CACHE_BUDGET_BYTES` (48 MiB), evicting the least
-recently used image when a page pushes it over.
+takes an `ImageCache` for exactly that case, and images whose long edge is over
+`IMAGE_CACHE_MIN_DIM` (1 024) device pixels keep the grid they were decoded to.
+Everything else keeps the streaming path, which is why every committed golden
+image is unchanged.
+
+The grid is a *tier*, not a fixed resolution. A miss decodes the image at the
+device box the page is being drawn at — the same grid `render_page` decodes, so
+the first paint of a cached render is the first paint of an uncached one, pixel
+for pixel, and `tests/cache.rs` asserts exactly that. A later render at the same
+scale samples the held grid; a zoom reuses it until the new box is more than
+`CACHE_TIER_HYSTERESIS` (4/3) finer, then decodes that box and replaces the
+entry, and zooming out never decodes at all. The ladder ends at the image's own
+resolution or at `IMAGE_CACHE_MAX_DIM` (2 048), whichever comes first, so a
+5 360-pixel scan renders at fit from a 750-pixel grid instead of a 30 MB one.
+
+Two consequences are worth stating. A render that reuses a grid within the
+hysteresis reads it at a slightly different scale, and nearest sampling there
+would alias what the box-filtered decode did not, so the neighbourhood is
+blended instead — a grid that lines up one sample per device pixel keeps the
+stream's own `/Interpolate`, as on the uncached path. And the cache is bounded by
+`IMAGE_CACHE_BUDGET_BYTES` (48 MiB), evicting the least recently used image when
+a page pushes it over.
 
 ## Still unproven
 
