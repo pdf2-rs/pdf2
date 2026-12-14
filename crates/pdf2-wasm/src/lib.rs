@@ -8,6 +8,10 @@
 //! Every error becomes a JavaScript exception with the library's message; a
 //! malformed file never traps the module.
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
 use js_sys::Uint8ClampedArray;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::{Clamped, JsCast};
@@ -16,7 +20,7 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, ImageData};
 use pdf2::Document as Pdf2Document;
 use pdf2_render::{
     IMAGE_CACHE_BUDGET_BYTES, ImageCache, RenderOptions, SharedImageCache,
-    render_page_number_cached,
+    render_page_number_cached, render_page_number_traced_cached,
 };
 
 /// The renderer's report as a JSON object of `"reason": count`.
@@ -40,6 +44,19 @@ pub struct PdfDocument {
     /// the same page on every zoom and scroll, and a scanned page's cost is
     /// inflating its images. Capped by [`IMAGE_CACHE_BUDGET_BYTES`].
     cache: SharedImageCache,
+    /// Glyph boxes already extracted per page, shared by `glyphs` and
+    /// `glyphTexts`: both are called back to back for the text layer, and a
+    /// traced render paints the page to place the glyphs. Cached with the
+    /// image cache, the second call and the second accessor are free.
+    glyphs: RefCell<BTreeMap<usize, Rc<PageGlyphs>>>,
+}
+
+/// One page's painted glyphs, in the parallel arrays the accessors hand out.
+struct PageGlyphs {
+    /// `[x, y, advance, size]` per glyph, in painting order.
+    numbers: Vec<f64>,
+    /// The character of each glyph, parallel to `numbers`.
+    texts: Vec<String>,
 }
 
 /// Open a PDF from bytes, with an optional password.
@@ -64,9 +81,8 @@ impl PdfDocument {
         Pdf2Document::open_with_password(bytes, &password)
             .map(|document| Self {
                 document,
-                cache: std::rc::Rc::new(std::cell::RefCell::new(ImageCache::new(
-                    IMAGE_CACHE_BUDGET_BYTES,
-                ))),
+                cache: Rc::new(RefCell::new(ImageCache::new(IMAGE_CACHE_BUDGET_BYTES))),
+                glyphs: RefCell::new(BTreeMap::new()),
             })
             .map_err(|error| JsError::new(&error.to_string()))
     }
@@ -147,7 +163,7 @@ impl PdfDocument {
             .collect())
     }
 
-    /// The page's painted glyphs as page-space numbers, five per glyph in
+    /// The page's painted glyphs as page-space numbers, four per glyph in
     /// painting order: `[x, y, advance, size, …]`.
     ///
     /// The text layer over the canvas is built from these: the renderer paints
@@ -158,22 +174,13 @@ impl PdfDocument {
     /// font's encoding cannot name.
     #[wasm_bindgen(js_name = glyphs)]
     pub fn glyphs(&self, index: usize) -> Result<Vec<f64>, JsError> {
-        let glyphs = self.glyphs_of(index)?;
-        let mut out = Vec::with_capacity(glyphs.len() * 4);
-        for glyph in glyphs {
-            out.extend_from_slice(&[glyph.x, glyph.y, glyph.advance, glyph.size]);
-        }
-        Ok(out)
+        Ok(self.glyphs_of(index)?.numbers.clone())
     }
 
     /// The page's glyph characters, parallel to `glyphs(index)`.
     #[wasm_bindgen(js_name = glyphTexts)]
     pub fn glyph_texts(&self, index: usize) -> Result<Vec<String>, JsError> {
-        Ok(self
-            .glyphs_of(index)?
-            .into_iter()
-            .map(|glyph| glyph.text)
-            .collect())
+        Ok(self.glyphs_of(index)?.texts.clone())
     }
 
     /// Every match's own rectangle and character offsets: `[x0, y0, x1, y1,
@@ -242,16 +249,32 @@ impl PdfDocument {
             .collect())
     }
 
-    /// The spans of one page, shared by the two accessors above.
-    /// The painted glyphs of one page, at the render scale of `1.0` points.
-    fn glyphs_of(&self, index: usize) -> Result<Vec<pdf2_render::GlyphBox>, JsError> {
-        pdf2_render::render_page_number_traced(
+    /// The painted glyphs of one page, at the render scale of `1.0` points,
+    /// extracted once and reused by both accessors.
+    ///
+    /// The trace goes through the image cache: the demo paints the page and
+    /// then asks for the glyphs, and tracing page 150 of the CUDA guide was
+    /// 875 ms with no cache — the same image inflation as painting it.
+    fn glyphs_of(&self, index: usize) -> Result<Rc<PageGlyphs>, JsError> {
+        if let Some(cached) = self.glyphs.borrow().get(&index) {
+            return Ok(Rc::clone(cached));
+        }
+        let traced = render_page_number_traced_cached(
             &self.document,
             index,
-            &pdf2_render::RenderOptions::default(),
+            &RenderOptions::default(),
+            &self.cache,
         )
-        .map(|traced| traced.glyphs)
-        .map_err(|error| JsError::new(&error.to_string()))
+        .map_err(|error| JsError::new(&error.to_string()))?;
+        let mut numbers = Vec::with_capacity(traced.glyphs.len() * 4);
+        let mut texts = Vec::with_capacity(traced.glyphs.len());
+        for glyph in traced.glyphs {
+            numbers.extend_from_slice(&[glyph.x, glyph.y, glyph.advance, glyph.size]);
+            texts.push(glyph.text);
+        }
+        let entry = Rc::new(PageGlyphs { numbers, texts });
+        self.glyphs.borrow_mut().insert(index, Rc::clone(&entry));
+        Ok(entry)
     }
 
     fn spans_of(&self, index: usize) -> Result<Vec<pdf2::TextSpan>, JsError> {

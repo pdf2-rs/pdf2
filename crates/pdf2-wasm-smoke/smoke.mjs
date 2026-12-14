@@ -67,10 +67,17 @@ const FILES = {
 // 201 696 gzip locally and the runner 202 757. Both budgets step again with
 // headroom for the runner's larger measurements; the cause is in
 // docs/PERFORMANCE.md.
+// Raised on 2026-12-14 for the algorithmic render pass: the streaming Flate
+// row decoder, page/font/glyph caches and rasterizer scratch cost size — the
+// browser module measured 224 211 gzip locally and 225 044 on the runner (under
+// 220 KiB by only 236 bytes), the WASI binary 236 539 and 237 914 (over 232 KiB
+// by 346). The work cut page 150 of the CUDA guide from 889 to 188 ms native;
+// both budgets step to 225 KiB and 238 KiB, the runner's measurement plus ~5 KB.
 const BUDGET_GZIP = {
-  browser: 220 * 1024,
-  wasi: 232 * 1024,
+  browser: 225 * 1024,
+  wasi: 238 * 1024,
 };
+
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '..', '..');

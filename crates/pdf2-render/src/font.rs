@@ -31,8 +31,11 @@ pub struct Cache {
     cmap: BTreeMap<char, Option<u16>>,
     /// Code → glyph id through a Macintosh Roman `(1,0)` subtable, when there is one.
     mac: BTreeMap<u8, Option<u16>>,
-    /// Glyph id → outline and advance.
-    glyphs: BTreeMap<u16, Option<Glyph>>,
+    /// Glyph id → outline and advance, shared by the clones of the glyph that
+    /// ask for it: a page of prose asks for the same letter hundreds of times
+    /// and a deep clone of its contours per draw was most of the allocation a
+    /// text page made.
+    glyphs: BTreeMap<u16, Option<Rc<Glyph>>>,
 }
 
 /// The shared cache behind a font's clones.
@@ -234,15 +237,21 @@ impl Font {
     }
 
     pub fn glyph(&self, code: u8) -> Option<Glyph> {
+        self.glyph_shared(code).map(|glyph| (*glyph).clone())
+    }
+
+    /// [`Font::glyph`] sharing the outline instead of copying it: the walker
+    /// only reads the contours, and a memoised glyph is one [`Rc`] clone.
+    pub(crate) fn glyph_shared(&self, code: u8) -> Option<Rc<Glyph>> {
         match self {
-            Self::Builtin { encoding } => builtin_glyph(encoding.character(code)?),
+            Self::Builtin { encoding } => builtin_glyph(encoding.character(code)?).map(Rc::new),
             Self::Type1 {
                 encoding,
                 program,
                 names,
             } => {
                 let character = encoding.character(code)?;
-                program.glyph(names.get(&character)?)
+                program.glyph(names.get(&character)?).map(Rc::new)
             }
             Self::TrueType {
                 encoding,
@@ -314,7 +323,7 @@ impl Font {
 
     /// The advance of a code in em units, falling back to the built-in metric.
     pub fn advance(&self, code: u8) -> f64 {
-        self.glyph(code)
+        self.glyph_shared(code)
             .map_or(BUILTIN_ADVANCE, |glyph| glyph.advance)
     }
 
@@ -323,6 +332,11 @@ impl Font {
     ///
     /// The built-in bitmap alphabet has no glyph ids, so it has no answer here.
     pub fn glyph_by_id(&self, id: u16) -> Option<Glyph> {
+        self.glyph_by_id_shared(id).map(|glyph| (*glyph).clone())
+    }
+
+    /// [`Font::glyph_by_id`] sharing the outline instead of copying it.
+    pub(crate) fn glyph_by_id_shared(&self, id: u16) -> Option<Rc<Glyph>> {
         match self {
             Self::Builtin { .. } => None,
             Self::TrueType { data, cache, .. } => {
@@ -401,11 +415,11 @@ fn mac_glyph_id(data: &[u8], cache: &GlyphCache, code: u8) -> Option<ttf_parser:
 }
 
 /// An outline and advance, memoised: the parse is the expensive part.
-fn cached_glyph(data: &[u8], cache: &GlyphCache, id: ttf_parser::GlyphId) -> Option<Glyph> {
+fn cached_glyph(data: &[u8], cache: &GlyphCache, id: ttf_parser::GlyphId) -> Option<Rc<Glyph>> {
     if let Some(cached) = cache.borrow().glyphs.get(&id.0) {
         return cached.clone();
     }
-    let glyph = glyph_from_face(data, id);
+    let glyph = glyph_from_face(data, id).map(Rc::new);
     cache.borrow_mut().glyphs.insert(id.0, glyph.clone());
     glyph
 }

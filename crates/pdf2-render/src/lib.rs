@@ -46,5 +46,6 @@ pub use png::encode_png;
 pub use raster::{clip_mask, fill_polygons};
 pub use walk::{
     GlyphBox, RenderOptions, RenderedPage, Report, TracedPage, render_page, render_page_number,
-    render_page_number_cached, render_page_number_traced, render_page_traced,
+    render_page_number_cached, render_page_number_traced, render_page_number_traced_cached,
+    render_page_traced, render_page_traced_cached,
 };

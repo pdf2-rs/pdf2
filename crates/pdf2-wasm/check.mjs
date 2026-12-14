@@ -281,8 +281,16 @@ expect(rejected, 'a wrong password throws');
 // budgets stay at 446 KiB and 586 KiB: the runner's measurement plus ~5 KB, so a
 // normal change fits instead of tripping on half a percent. The numbers and the
 // cause are in docs/PERFORMANCE.md.
-const BUDGET_GZIP = 446 * 1024;
-const DEMO_BUDGET_GZIP = 586 * 1024;
+// Both raised on 2026-12-14 for the algorithmic render pass: the streaming
+// predictor/box rewrites, fdeflate row decoding, page/font/glyph caches and the
+// rasterizer scratch add code — the npm bundle measured 454 910 gzip locally
+// and 458 931 on the CI runner (over 446 KiB by 2 227), the demo 595 353
+// locally. The work took page 150 of the CUDA guide from 889 to 188 ms native,
+// which is the trade; both budgets step to 454 KiB and 591 KiB, the runner's
+// measurement plus ~5 KB. Numbers and cause in docs/PERFORMANCE.md.
+const BUDGET_GZIP = 454 * 1024;
+const DEMO_BUDGET_GZIP = 591 * 1024;
+
 
 /// Measure one artefact: the wasm module plus its JS glue, gzipped.
 const measure = (directory, budget, name) => {
