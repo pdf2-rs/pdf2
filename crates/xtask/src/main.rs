@@ -1862,6 +1862,9 @@ fn verapdf_agreement(args: &[String]) -> Result<(), String> {
             ));
         }
     };
+    let dir = dir.ok_or_else(|| {
+        "usage: cargo xtask verapdf-agreement [--profile <name>] <verapdf-corpus-dir>".to_owned()
+    })?;
     let root = std::path::Path::new(dir);
     if !root.is_dir() {
         return Err(format!("{}: no such directory", root.display()));
