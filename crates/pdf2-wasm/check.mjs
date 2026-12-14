@@ -266,6 +266,21 @@ expect(rejected, 'a wrong password throws');
 // against the 442 KiB (452 608) budget, 2 210 over. Both budgets step to 446 KiB
 // npm and 586 KiB demo, clearing the CI runner's larger measurement with headroom.
 // The numbers and their cause are in docs/PERFORMANCE.md.
+// Both lowered on 2026-12-14 for `wasm-opt -O`: `cargo xtask wasm-package` runs
+// the optimiser over each bindgen output, so the npm bundle measured 433 371
+// gzip (452 565 raw bindgen output) and the demo bundle 573 475 (595 013), and
+// the budgets step down to 436 KiB and 578 KiB with headroom for the CI
+// runner's larger measurement. The numbers and the cause are in
+// docs/PERFORMANCE.md.
+// Both set finally on 2026-12-14 for `fdeflate` and the decoded-image cache:
+// the fast zlib decoder costs 14 452 gzip on the npm bundle and 14 916 on the
+// demo bundle, which puts them at 447 823 and 588 391 locally — and at 451 027
+// and 592 706 on the CI runner, whose binaryen and linker differ. Still below
+// what the tree measured before `wasm-opt` and the profile (452 565 and 595 013
+// as raw bindgen output), which is the optimiser paying for the decoder. The
+// budgets stay at 446 KiB and 586 KiB: the runner's measurement plus ~5 KB, so a
+// normal change fits instead of tripping on half a percent. The numbers and the
+// cause are in docs/PERFORMANCE.md.
 const BUDGET_GZIP = 446 * 1024;
 const DEMO_BUDGET_GZIP = 586 * 1024;
 

@@ -142,6 +142,22 @@ because poppler renders a `/K true` group source-over, identically to `/K false`
 even with a translucent shape. The `gs` dictionary's soft masks, alpha constants,
 line parameters and sixteen blend modes are honoured, one shape at a time.
 
+## Repeated renders
+
+`render_page` decodes a page and throws it away, which is right for a batch
+renderer and wrong for a viewer: the wasm demo re-renders on every zoom and
+scroll, and a scanned page's cost is inflating its images. `render_page_number_cached`
+takes an `ImageCache` for exactly that case. An image whose long edge is over
+`IMAGE_CACHE_MIN_DIM` (1 024) device pixels is decoded once, capped at
+`IMAGE_CACHE_MAX_DIM` (2 048) on that edge, and sampled from that grid on every
+later render; everything else keeps the streaming path, which is why every
+committed golden image is unchanged. Two consequences are worth stating. The
+cached grid is not the device box, so an image painted smaller than its grid is
+sampled with bilinear blending where the streaming path box-filters the decode —
+the same picture within a few levels per sample, not the same bytes. And the
+cache is bounded by `IMAGE_CACHE_BUDGET_BYTES` (48 MiB), evicting the least
+recently used image when a page pushes it over.
+
 ## Still unproven
 
 These are the gaps that remain, and content using them is reported rather than

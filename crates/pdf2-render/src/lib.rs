@@ -36,12 +36,15 @@ mod walk;
 pub use canvas::{Canvas, ClipMask, Color};
 pub use font::{Font, Glyph};
 pub use geom::{Matrix, Point};
-pub use image::Image;
+pub use image::{
+    IMAGE_CACHE_BUDGET_BYTES, IMAGE_CACHE_MAX_DIM, IMAGE_CACHE_MIN_DIM, Image, ImageCache,
+    SharedImageCache,
+};
 pub use path::{Cap, Dash, Join, Path, Segment, Subpath};
 pub use pdf2::{Error, Rect, Result};
 pub use png::encode_png;
 pub use raster::{clip_mask, fill_polygons};
 pub use walk::{
     GlyphBox, RenderOptions, RenderedPage, Report, TracedPage, render_page, render_page_number,
-    render_page_number_traced, render_page_traced,
+    render_page_number_cached, render_page_number_traced, render_page_traced,
 };

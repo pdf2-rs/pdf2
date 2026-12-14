@@ -1,5 +1,9 @@
 //! Image XObjects: decode an 8-bit image, then sample it into the canvas.
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
 use pdf2::{Dictionary, Document, Object, Stream};
 
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
@@ -836,14 +840,64 @@ impl Image {
         self.height
     }
 
+    /// The native size a `/Image` stream declares, without decoding it.
+    ///
+    /// The cache decides from this whether an image is worth keeping, so the
+    /// check has to be cheaper than the decode it avoids. `/Width` and `/Height`
+    /// are required entries (8.9.5, table 89); one that is missing or not an
+    /// integer is left to [`Image::from_stream`] to report.
+    pub(crate) fn native_size(stream: &Stream) -> Option<(u32, u32)> {
+        let dict = stream.dict();
+        let width = integer(dict, b"Width").ok()?;
+        let height = integer(dict, b"Height").ok()?;
+        (width > 0 && height > 0).then_some((width, height))
+    }
+
+    /// The decode target for a cached image: the long edge clamped to
+    /// [`IMAGE_CACHE_MAX_DIM`], aspect preserved.
+    ///
+    /// An image already smaller than the cap is returned unchanged, so the cache
+    /// holds exactly what a full decode would have produced.
+    pub(crate) fn cache_target(width: u32, height: u32) -> (u32, u32) {
+        let long = width.max(height);
+        if long <= IMAGE_CACHE_MAX_DIM {
+            return (width, height);
+        }
+        let scale = f64::from(IMAGE_CACHE_MAX_DIM) / f64::from(long);
+        let short_edge = |edge: u32| {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let scaled = (f64::from(edge) * scale).round() as u32;
+            scaled.max(1)
+        };
+        if width >= height {
+            (IMAGE_CACHE_MAX_DIM, short_edge(height))
+        } else {
+            (short_edge(width), IMAGE_CACHE_MAX_DIM)
+        }
+    }
+
+    /// The bytes the decoded samples hold, which is what a cache accounts.
+    pub(crate) fn bytes(&self) -> usize {
+        // One `[u8; 3]` per sample, then one byte per sample for the soft mask
+        // and the colour key when the image has them.
+        self.pixels.len() * core::mem::size_of::<[u8; 3]>()
+            + self.alpha.as_ref().map_or(0, Vec::len)
+            + self.masked.as_ref().map_or(0, Vec::len)
+    }
+
     /// The colour at a sample position, nearest or bilinear.
     pub fn sample(&self, u: f64, v: f64) -> Color {
+        self.sample_with(u, v, self.interpolate)
+    }
+
+    /// [`Image::sample`], with `/Interpolate` overridden.
+    fn sample_with(&self, u: f64, v: f64, interpolate: bool) -> Color {
         if self.width == 0 || self.height == 0 {
             return Color::WHITE;
         }
         let x = (u.clamp(0.0, 1.0) * f64::from(self.width) - 0.5).max(0.0);
         let y = (v.clamp(0.0, 1.0) * f64::from(self.height) - 0.5).max(0.0);
-        if !self.interpolate {
+        if !interpolate {
             return self.pixel(x.round() as u32, y.round() as u32);
         }
         let x0 = x.floor() as u32;
@@ -873,6 +927,26 @@ impl Image {
         alpha: f64,
         mode: BlendMode,
     ) {
+        self.paint_with(canvas, mask, ctm, alpha, mode, None);
+    }
+
+    /// [`Image::paint`], with the sampling rule overridden: `Some(true)` blends
+    /// however `/Interpolate` reads, `None` keeps what the stream said.
+    ///
+    /// The cache uses this because its grid is capped rather than matched to the
+    /// device box: painting a 2 048-pixel grid into 700 pixels by nearest sample
+    /// throws away every other pixel of a scan and aliases it, where blending
+    /// the neighbourhood is what the box-filtered decode used to do.
+    pub(crate) fn paint_with(
+        &self,
+        canvas: &mut Canvas,
+        mask: &ClipMask,
+        ctm: Matrix,
+        alpha: f64,
+        mode: BlendMode,
+        interpolate: Option<bool>,
+    ) {
+        let interpolate = interpolate.unwrap_or(self.interpolate);
         let Some(inverse) = ctm.invert() else {
             return;
         };
@@ -943,10 +1017,148 @@ impl Image {
                 if coverage <= 0.0 {
                     continue;
                 }
-                let colour = self.sample(user.x, v);
+                let colour = self.sample_with(user.x, v, interpolate);
                 canvas.blend_with(x, y, colour, alpha * coverage, mode);
             }
         }
+    }
+}
+
+/// The long edge, in pixels, below which a decoded image is not cached.
+///
+/// A page-sized scan decodes to tens of megabytes and is re-inflated on every
+/// zoom, which is what makes an image-heavy page feel slow; a 200-pixel
+/// decoration decodes in microseconds, so holding it would spend memory for
+/// nothing and would make the cache change the output of small fixtures.
+pub const IMAGE_CACHE_MIN_DIM: u32 = 1024;
+
+/// The long edge the cache decodes an image to at most, aspect preserved.
+///
+/// The cache holds the grid a viewer samples, not the file's native resolution:
+/// a 5 360-pixel scan placed at 750 device pixels would otherwise hold ~30 MB
+/// per page for detail the raster never shows.
+pub const IMAGE_CACHE_MAX_DIM: u32 = 2048;
+
+/// The memory one [`ImageCache`] may hold, in bytes.
+pub const IMAGE_CACHE_BUDGET_BYTES: usize = 48 << 20;
+
+/// Decoded images kept across renders, keyed by XObject object number.
+///
+/// Rendering is otherwise stateless — each page is decoded and thrown away —
+/// which is right for a batch renderer and wrong for a viewer: the same scanned
+/// page is re-rendered on every zoom and scroll. A caller that renders
+/// repeatedly hands one cache to each render (see
+/// [`render_page_number_cached`](crate::render_page_number_cached)), and images
+/// above [`IMAGE_CACHE_MIN_DIM`] on their long edge are decoded once.
+pub struct ImageCache {
+    entries: BTreeMap<pdf2::ObjectId, CachedImage>,
+    /// The bytes the entries hold, so `insert` can evict back inside `budget`.
+    bytes: usize,
+    /// `new(0)` disables the cache: every lookup misses and nothing is stored.
+    budget: usize,
+    /// A monotonic counter, not a clock: the least recently used entry is the
+    /// one with the smallest tick.
+    tick: u64,
+    hits: u64,
+    misses: u64,
+}
+
+struct CachedImage {
+    image: Rc<Image>,
+    bytes: usize,
+    last_used: u64,
+}
+
+/// An [`ImageCache`] shared by every render of one document.
+pub type SharedImageCache = Rc<RefCell<ImageCache>>;
+
+impl ImageCache {
+    /// A cache that may hold `byte_budget` bytes of decoded samples.
+    ///
+    /// `0` disables it: an image is then decoded and thrown away exactly as a
+    /// caller with no cache at all is used to.
+    pub fn new(byte_budget: usize) -> Self {
+        Self {
+            entries: BTreeMap::new(),
+            bytes: 0,
+            budget: byte_budget,
+            tick: 0,
+            hits: 0,
+            misses: 0,
+        }
+    }
+
+    /// The cached image for `id`, marking it as the most recently used.
+    pub(crate) fn get(&mut self, id: pdf2::ObjectId) -> Option<Rc<Image>> {
+        self.tick += 1;
+        let tick = self.tick;
+        match self.entries.get_mut(&id) {
+            Some(entry) => {
+                entry.last_used = tick;
+                self.hits += 1;
+                Some(Rc::clone(&entry.image))
+            }
+            None => {
+                self.misses += 1;
+                None
+            }
+        }
+    }
+
+    /// Keep `image` for `id`, evicting the least recently used entries to stay
+    /// inside the budget.
+    pub(crate) fn insert(&mut self, id: pdf2::ObjectId, image: Rc<Image>) {
+        if self.budget == 0 {
+            return;
+        }
+        let bytes = image.bytes();
+        // An image larger than the whole budget is not worth evicting every
+        // other entry for: it would be the only thing held, and the next
+        // insert would evict it anyway.
+        if bytes > self.budget {
+            return;
+        }
+        self.tick += 1;
+        if let Some(previous) = self.entries.insert(
+            id,
+            CachedImage {
+                image,
+                bytes,
+                last_used: self.tick,
+            },
+        ) {
+            self.bytes -= previous.bytes;
+        }
+        self.bytes += bytes;
+        while self.bytes > self.budget {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(id, _)| *id)
+            else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&oldest) {
+                self.bytes -= removed.bytes;
+            }
+        }
+    }
+
+    /// How many lookups found their image: the evidence that a re-render
+    /// reused a decoded image instead of inflating it again.
+    pub fn hits(&self) -> u64 {
+        self.hits
+    }
+
+    /// How many lookups had to decode an image.
+    pub fn misses(&self) -> u64 {
+        self.misses
+    }
+
+    /// The bytes the held images occupy.
+    pub fn bytes(&self) -> usize {
+        self.bytes
     }
 }
 

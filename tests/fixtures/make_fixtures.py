@@ -443,6 +443,65 @@ def make_images():
     write("images.pdf", bytes(writer.out))
 
 
+BIG_IMAGE_WIDTH = 1600
+BIG_IMAGE_HEIGHT = 1200
+
+BIG_IMAGE_CONTENT = b"q 400 0 0 300 0 0 cm /Im1 Do Q\n"
+
+
+def big_image_pixels():
+    """A 1600x1200 packed-RGB test pattern: one colour per column, all rows equal.
+
+    The pixels repeat down the page, so the Flate stream is a fraction of the
+    5.8 MB it decodes to: this fixture exists to make the decoder allocate and
+    the sampler read a grid of that size, not to weigh the repository down. Its
+    columns are three cheap ramps, so a mis-sampled column is visible.
+    """
+    row = bytearray()
+    for column in range(BIG_IMAGE_WIDTH):
+        row += bytes(
+            (
+                column * 255 // BIG_IMAGE_WIDTH,
+                (column * 3) % 251,
+                (column * 7) % 253,
+            )
+        )
+    return bytes(row) * BIG_IMAGE_HEIGHT
+
+
+def make_big_image():
+    """One 1600x1200 `/FlateDecode` image, over the decoded-image cache's floor.
+
+    Every other image fixture is small enough to be redrawn from scratch on
+    every render; this one exists to prove the cache is consulted above
+    `IMAGE_CACHE_MIN_DIM` and that a re-render reuses the decoded grid.
+    """
+    writer = Writer()
+    writer.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
+    writer.obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+    writer.obj(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 300] /Contents 4 0 R"
+        b" /Resources << /XObject << /Im1 5 0 R >> >> >>",
+    )
+    writer.stream(4, b"", BIG_IMAGE_CONTENT)
+    image_dict = (
+        b"/Type /XObject /Subtype /Image /Width %d /Height %d"
+        b" /ColorSpace /DeviceRGB /BitsPerComponent 8"
+        % (BIG_IMAGE_WIDTH, BIG_IMAGE_HEIGHT)
+    )
+    writer.stream(5, image_dict, big_image_pixels(), compress=True)
+    offsets = writer.offsets
+    xref = len(writer.out)
+    writer.out += b"xref\n0 %d\n" % (max(offsets) + 1)
+    writer.out += b"0000000000 65535 f \n"
+    for number in range(1, max(offsets) + 1):
+        writer.out += b"%010d 00000 n \n" % offsets[number]
+    writer.out += b"trailer\n<< /Size %d /Root 1 0 R >>\n" % (max(offsets) + 1)
+    writer.out += b"startxref\n%d\n%%%%EOF\n" % xref
+    write("big-image.pdf", bytes(writer.out))
+
+
 CALIBRATION_FONT = (
     b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica"
     b" /Encoding /WinAnsiEncoding >>"
@@ -2581,6 +2640,7 @@ if __name__ == "__main__":
     make_classic_xref()
     make_paths()
     make_images()
+    make_big_image()
     make_calrgb_image()
     make_calibration()
     make_book()

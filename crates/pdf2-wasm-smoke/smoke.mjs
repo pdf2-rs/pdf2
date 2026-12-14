@@ -50,14 +50,26 @@ const FILES = {
 // the browser module measured 201 690 gzip locally and the runner 202 747. Both
 // budgets step again with headroom for the runner's larger measurements; the
 // cause is in docs/PERFORMANCE.md.
+// Both raised on 2026-12-14 by the release profile (`lto = "thin"` in the root
+// `Cargo.toml`): cross-crate inlining adds code that gzip does not recover, so
+// the browser module measured 210 838 gzip (202 206 before) and the WASI binary
+// 224 740 (217 585 with fat LTO, the variant the benchmark rejected). The
+// shipped wasm is `wasm-opt`'d after this and stays far smaller than either.
+// Cause in docs/PERFORMANCE.md.
+// Raised again on 2026-12-14, by `fdeflate`: the zlib path of `flate_decode`
+// (the `std` feature's decoder) decodes about twice as fast as `miniz_oxide`
+// and its tables cost 10 484 gzip on the browser module and 8 791 on the WASI
+// binary — 221 322 and 233 531 measured. That is the price of what a scanned
+// page spends its time on; the budget steps to 220 KiB and 232 KiB. Cause in
+// docs/PERFORMANCE.md.
 // Raised on 2026-12-13 for objective 9 (tagged PDF): `src/structure.rs` walks
 // the /StructTreeRoot into the default build, so the browser module measured
 // 201 696 gzip locally and the runner 202 757. Both budgets step again with
 // headroom for the runner's larger measurements; the cause is in
 // docs/PERFORMANCE.md.
 const BUDGET_GZIP = {
-  browser: 199 * 1024,
-  wasi: 222 * 1024,
+  browser: 220 * 1024,
+  wasi: 232 * 1024,
 };
 
 const here = dirname(fileURLToPath(import.meta.url));
