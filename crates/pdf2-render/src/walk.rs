@@ -341,9 +341,9 @@ pub fn render_page(
 ///
 /// A viewer renders the same page again on every zoom and scroll, and a scanned
 /// page's cost is inflating its images; with a cache the grid one render decoded
-/// serves the next. The first render is not slowed down for it: a miss decodes
-/// the device box, the same grid [`render_page_number`] decodes, and a later
-/// render decodes a finer one only when a zoom magnifies it past
+/// serves the next. Every decode takes the device box with
+/// [`CACHE_TIER_AHEAD`](crate::CACHE_TIER_AHEAD) on top, so the zoom step after
+/// it is a hit and a ladder walks without a decode until a step magnifies past
 /// [`CACHE_TIER_HYSTERESIS`](crate::CACHE_TIER_HYSTERESIS). Images whose long
 /// edge is at most [`IMAGE_CACHE_MIN_DIM`] pixels are left on the streaming
 /// path, and [`ImageCache::new`](crate::ImageCache::new)`(0)` disables the cache
@@ -1425,14 +1425,13 @@ impl Walker<'_> {
         Ok(())
     }
 
-    /// Paint an image through the cache, decoding it at the device box the page
-    /// is drawn at and keeping that grid for later renders.
+    /// Paint an image through the cache, decoding the grid the page is drawn at
+    /// with the look-ahead on top, and keeping it for later renders.
     ///
-    /// The first render costs what it costs without a cache — the decode is the
-    /// one [`image_device_target`] asks for — and a later render at the same
-    /// scale samples the held grid. A zoom that magnifies it past
-    /// [`CACHE_TIER_HYSTERESIS`](crate::CACHE_TIER_HYSTERESIS) decodes the finer
-    /// grid, capped by [`IMAGE_CACHE_MAX_DIM`](crate::IMAGE_CACHE_MAX_DIM).
+    /// A later render samples that grid until a zoom magnifies it past
+    /// [`CACHE_TIER_HYSTERESIS`](crate::CACHE_TIER_HYSTERESIS); the decode that
+    /// then happens is capped by
+    /// [`IMAGE_CACHE_MAX_DIM`](crate::IMAGE_CACHE_MAX_DIM).
     fn draw_cached_image(
         &mut self,
         stream: &pdf2::Stream,
@@ -1443,18 +1442,11 @@ impl Walker<'_> {
         let need = image_device_target(self.state.ctm, self.canvas).unwrap_or(native);
         // The lookup ends the borrow at the semicolon; holding it across the arms
         // would make the cache panic on its own `insert`.
-        let (found, replacing) = {
-            let mut cache = cache.borrow_mut();
-            let found = cache.get(id, need, native);
-            (found, cache.holds(id))
-        };
+        let found = cache.borrow_mut().get(id, need, native);
         let image = match found {
             Some(image) => image,
             None => {
-                // A first paint decodes exactly the box this render reads, so it
-                // costs what an uncached render costs; a grid that a zoom
-                // outran decodes ahead so the next step is a hit.
-                let target = Image::cache_tier(native, need, replacing);
+                let target = Image::cache_tier(native, need);
                 let image = match Image::from_stream_with_target(
                     self.document,
                     stream,

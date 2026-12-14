@@ -1,6 +1,6 @@
-//! The decoded-image cache: a second render of the same page reuses the first
-//! decode, the cache changes no pixel of a first paint, and a zoom decodes a
-//! finer grid only once it is asked for.
+//! The decoded-image cache: the first render decodes the image with the tier
+//! look-ahead on top, later renders reuse that grid, and a zoom decodes only
+//! when it outruns the ladder.
 //!
 //! `tests/fixtures/big-image.pdf` is one 1600 × 1200 `/FlateDecode` image drawn
 //! over a 400 × 300 pt page, so its long edge is over `IMAGE_CACHE_MIN_DIM` and
@@ -65,9 +65,9 @@ fn a_second_render_reuses_the_decoded_image() {
         second.canvas.pixels(),
         "a cache hit paints exactly what a decode did"
     );
-    // 400 × 300 pt at scale 2 is a 800 × 600 device box, which is what the first
-    // render decodes: not the image's 1600 × 1200 native grid.
-    assert_eq!(cache.borrow().bytes(), grid(800, 600));
+    // 400 × 300 pt at scale 2 is an 800 × 600 device box, decoded with
+    // `CACHE_TIER_AHEAD` on top: one decode serves the first zoom steps.
+    assert_eq!(cache.borrow().bytes(), grid(1200, 900));
 }
 
 #[test]
@@ -87,66 +87,98 @@ fn a_disabled_cache_decodes_every_time() {
 }
 
 #[test]
-fn the_first_paint_costs_what_an_uncached_render_costs() {
-    // A miss decodes the device box, which is the grid the streaming path
-    // decodes, so the cached first paint is the uncached paint and not an
-    // approximation of it. Anything else here would show as a slower first
-    // render of every image-heavy page — the trade the cache is supposed not to
-    // make.
+fn the_first_paint_draws_the_same_picture_as_an_uncached_render() {
+    // A miss decodes the box it is drawn at with the look-ahead on top, so the
+    // samples are read at 2/3 of the grid rather than one to one: the same
+    // picture within a couple of levels, not the same bytes. That is the price
+    // of a zoom that never waits for a decode, and it is paid once per image.
     let document = document();
     let cache = cache();
     let cached = render_at(&document, &cache, 2.0);
     let plain = render_page_number(&document, 0, &options(2.0)).expect("render");
-    assert_eq!(cached.canvas.pixels(), plain.canvas.pixels());
+    assert_eq!(
+        (cached.canvas.width(), cached.canvas.height()),
+        (plain.canvas.width(), plain.canvas.height())
+    );
+    // 800 × 600 read from a 1200 × 900 grid: the look-ahead, and not the cap.
+    assert_eq!(cache.borrow().bytes(), grid(1200, 900));
+    let (mut total, mut worst, mut count) = (0_u32, 0_u32, 0_u32);
+    for (cached, plain) in cached
+        .canvas
+        .pixels()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(plain.canvas.pixels().as_chunks::<4>().0)
+    {
+        for channel in 0..3 {
+            let difference = u32::from(cached[channel].abs_diff(plain[channel]));
+            total += difference;
+            worst = worst.max(difference);
+            count += 1;
+        }
+    }
+    let mean = f64::from(total) / f64::from(count.max(1));
+    assert!(
+        mean < 4.0,
+        "the cached paint matches the uncached one: {mean}"
+    );
+    assert!(
+        worst < 64,
+        "no sample drifts further than a column: {worst}"
+    );
 }
 
 #[test]
-fn a_zoom_decodes_ahead_so_the_next_step_is_free() {
+fn a_zoom_ladder_decodes_once_and_the_end_of_it_again() {
     let document = document();
     let cache = cache();
-    // 400 × 300 pt at scale 1 is a 400 × 300 device box: the first paint.
+    // The first paint decodes the box with the look-ahead on top, so the first
+    // zoom steps land inside it instead of one decode per step.
     render_at(&document, &cache, 1.0);
     assert_eq!(
         (cache.borrow().misses(), cache.borrow().bytes()),
-        (1, grid(400, 300))
+        (1, grid(600, 450)),
+        "the box with the look-ahead"
     );
 
-    // 1.333 × the held grid is inside the hysteresis: 533 × 400 from 400 × 300.
-    render_at(&document, &cache, 4.0 / 3.0);
-    assert_eq!(
-        cache.borrow().misses(),
-        1,
-        "no decode within the hysteresis"
-    );
+    // 1.333 ×, 2 × and 2.25 × of the box all fit in 1.5 × the held grid:
+    // one decode serves the ladder rather than a decode per zoom step.
+    for scale in [4.0 / 3.0, 2.0, 2.25] {
+        render_at(&document, &cache, scale);
+        assert_eq!(
+            cache.borrow().misses(),
+            1,
+            "no decode for {scale}× within the look-ahead"
+        );
+    }
 
-    // Twice it: a decode, and `CACHE_TIER_AHEAD` past the 800 × 600 box asked
-    // for, so the 1 200 × 900 grid serves the next step too.
-    render_at(&document, &cache, 2.0);
+    // 2.5× is past it: a decode with the look-ahead on top, which then serves
+    // 3× and 4× (the held grid is 1500 × 1125, and 1600 × 1200 is 1.067 ×).
+    render_at(&document, &cache, 2.5);
     assert_eq!(cache.borrow().misses(), 2);
     assert_eq!(
         cache.borrow().bytes(),
-        grid(1200, 900),
+        grid(1500, 1125),
         "the look-ahead grid"
     );
+    for scale in [3.0, 4.0] {
+        render_at(&document, &cache, scale);
+        assert_eq!(cache.borrow().misses(), 2, "{scale}× inside the look-ahead");
+    }
 
-    // The step that would have been a second decode, at exactly the size held.
-    render_at(&document, &cache, 3.0);
-    assert_eq!(cache.borrow().misses(), 2, "the look-ahead covered 3×");
-
-    // 4× needs 1600 × 1200, which is 1.333 × of the held 1200 × 900: served.
-    render_at(&document, &cache, 4.0);
-    assert_eq!(cache.borrow().misses(), 2);
-
-    // 8× is past the hysteresis and past the native size: the whole image,
-    // which is the end of the ladder.
-    render_at(&document, &cache, 8.0);
+    // 6× is past that: the whole 1600 × 1200 image is the end of the ladder,
+    // and every further zoom samples it.
+    render_at(&document, &cache, 6.0);
     assert_eq!(cache.borrow().misses(), 3);
     assert_eq!(cache.borrow().bytes(), NATIVE_BYTES);
+    render_at(&document, &cache, 8.0);
+    assert_eq!(cache.borrow().misses(), 3, "native is never re-decoded");
 
     // Zooming back out always samples what is held.
     render_at(&document, &cache, 1.0);
     assert_eq!(cache.borrow().misses(), 3, "zooming out never decodes");
-    assert_eq!(cache.borrow().hits(), 4);
+    assert_eq!(cache.borrow().hits(), 7);
 }
 
 #[test]

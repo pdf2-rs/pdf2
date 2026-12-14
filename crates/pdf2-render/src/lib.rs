@@ -37,8 +37,8 @@ pub use canvas::{Canvas, ClipMask, Color};
 pub use font::{Font, Glyph};
 pub use geom::{Matrix, Point};
 pub use image::{
-    CACHE_TIER_HYSTERESIS, IMAGE_CACHE_BUDGET_BYTES, IMAGE_CACHE_MAX_DIM, IMAGE_CACHE_MIN_DIM,
-    Image, ImageCache, SharedImageCache,
+    CACHE_TIER_AHEAD, CACHE_TIER_HYSTERESIS, IMAGE_CACHE_BUDGET_BYTES, IMAGE_CACHE_MAX_DIM,
+    IMAGE_CACHE_MIN_DIM, Image, ImageCache, SharedImageCache,
 };
 pub use path::{Cap, Dash, Join, Path, Segment, Subpath};
 pub use pdf2::{Error, Rect, Result};
