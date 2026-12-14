@@ -188,6 +188,19 @@ stays for deflate, for the raw-DEFLATE fallback and for the `alloc` build, which
 cannot link `fdeflate` at all (it is not a `no_std` crate), so the two decoders
 differ only in which crate inflates zlib bytes, never in what comes out.
 
+**All four budgets moved on 2026-12-14 for the algorithmic render pass**: the
+streaming Flate row decoder (fdeflate + shared row reconstruction), page-tree,
+font and glyph caches, the traced-render image cache and rasterizer scratch
+cost code without buying compiler flags anything. The browser module measured
+**224 211** gzip locally and **225 044** on the runner (under 220 KiB by 236
+bytes), the WASI binary **236 539** and **237 914** (over 232 KiB by 346); the
+npm bundle measured **454 910** locally and **458 931** on the runner (over
+446 KiB by 2 227), the demo bundle **595 353** locally. All four budgets step
+with the runner's measurement plus ~5 KB of headroom: 225 KiB browser, 238 KiB
+WASI, 454 KiB npm, 591 KiB demo. The work it pays for is large: page 150 of the
+CUDA guide went 889 → 188 ms native, ngspice page 17 13.3 → 5.7 ms, and the two
+uncached traced renders the demo paid per page visit are gone.
+
 **The browser and WASI budgets moved on 2026-12-13 for objective 9 (tagged
 PDF)**: the structure-tree walk in `src/structure.rs` adds the `/StructTreeRoot`
 reader to the default build, so the browser module measured **201 696** gzip
