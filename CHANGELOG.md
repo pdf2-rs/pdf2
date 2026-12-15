@@ -4,6 +4,26 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.14.1] — 2026-12-15
+
+**Link annotations with an indirect `/A` or a PDF 1.1 `/Dest` now resolve to their real action instead of `Other("none")`.**
+
+This is the Correctness slot after `1.14.0` (see
+`docs/RELEASE-STRATEGY.md`).
+
+### Fixed
+
+- **Indirect link actions and `/Dest`** (`src/navigate.rs`): `Document::links`
+  passed the raw `/A` value to `link_action`, so an `/A 6 0 R` action
+  dictionary — the form every producer writes — came back as
+  `LinkAction::Other("none")`, and an annotation using the older `/Dest`
+  destination array had no action at all. `/A` is now resolved through the
+  object cache before parsing, and `/Dest` is read through
+  `resolve_destination` when `/A` is absent (`/A` wins when both appear).
+  `tests/document.rs#links_read_indirect_actions_and_dest_arrays` pins both
+  forms; the `12.4` ledger row cites the new coverage. `cargo gate --full`
+  passes.
+
 ## [1.14.0] — 2026-12-15
 
 **`Document::open_action` reads the catalog's `/OpenAction`, closing the last open row of `12.3` document-level navigation.**
