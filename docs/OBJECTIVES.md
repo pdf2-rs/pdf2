@@ -32,8 +32,8 @@ disagree — `cargo run -q -p xtask -- objective` prints exactly this:
 
 ```text
 status rows: 117
-  shipped              67
-  shipped (partial)    17
+  shipped              68
+  shipped (partial)    16
   partial              1
   not applicable       5
   deferred             1
