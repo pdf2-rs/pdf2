@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.14.2] — 2026-12-15
+
+**Composite-font text extraction no longer allocates a string per glyph.**
+
+This is the Performance slot after `1.14.1` (see
+`docs/RELEASE-STRATEGY.md`); existing output is unchanged.
+
+### Performance
+
+- **Composite extraction allocations** (`src/content.rs`): `CodeMap::text`
+  cloned the borrowed `/ToUnicode` mapping or built a one-character `String`
+  for every predefined-CMap code, only for `Font::decode`/`pieces` to copy it
+  into the run and drop it; the variable-code-space probe also allocated a
+  string just to test whether a code mapped. `CodeMap::append_text` pushes the
+  borrowed text or `char` straight into the run's `String`, and
+  `CodeMap::maps` probes without building text. `cargo test -p pdf2 --lib
+  content::` and the extraction tests pass; `pdf2-bench` over 100 copies of
+  `corpus/tier-a/ArabicCIDTrueType.pdf` (5 runs) measured allocations
+  260,900 -> 254,100 (-6,800) and `alloc_bytes` 22,082,000 -> 22,064,000
+  (-18,000), with the gated benchmark within tolerance. `cargo gate --full`
+  passes.
+
 ## [1.14.1] — 2026-12-15
 
 **Link annotations with an indirect `/A` or a PDF 1.1 `/Dest` now resolve to their real action instead of `Other("none")`.**
