@@ -183,9 +183,9 @@ rewrite to a profile (ADR 0001 non-goal 4).
   randomness API decision (`no_std` has no RNG) and is not needed for this
   window's tracks. Incremental saves already carry encryption and rewrite
   `/ID`'s second string.
-- **Extraction correctness leftovers** — MacRomanEncoding's upper half,
-  PDFDocEncoding outside the byte range, and dates in the object model belong
-  to the next Correctness window, not this feature window.
+- **Extraction correctness leftovers** — MacRomanEncoding's upper half and
+  PDFDocEncoding were taken in the 1.12.2 Correctness window; dates in the
+  object model remain for a later correctness window.
 - **Composite fonts without `/ToUnicode` and without `cmap`/`post`** — the
   remaining corpus file has absent data (`arial_unicode_en_cidfont.pdf`), so a
   glyph-name fallback cannot fix it without guessing; revisit only with a

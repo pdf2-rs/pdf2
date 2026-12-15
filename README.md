@@ -109,8 +109,9 @@ Known limits inside the supported surface:
   `90ms-RKSJ-H` and `UniJIS-UCS2-H`), so those pages extract their text, while
   any other CMap-encoded font is reported by the CMap name it needs — the data is
   generated (`cargo run -q -p xtask -- cmaps`) and its size is recorded against
-  the wasm budget; the upper half of `MacRomanEncoding` is not decoded; glyph
-  names outside the built-in table are skipped rather than guessed. Spaces are
+  the wasm budget; `MacRomanEncoding` is complete, including the PDF-specific
+  code points (0xCA space, 0xDB currency); glyph names outside the built-in
+  table are skipped rather than guessed. Spaces are
   recognised from the text itself and from wide `TJ` adjustments; a line box's
   width comes from the `/Widths` the font states, with `0.5 em` as the documented
   fallback.

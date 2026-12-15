@@ -86,7 +86,7 @@ round from the objective file that will deliver it.
 | 8.2 | Graphics objects and operators | `src/content.rs` | partial — operands consumed and ignored; nothing is painted |
 | 9.3 | Text state: `Tf`, `Td`, `TD`, `T*`, `TL`, `Tm`, `Tc`, `Tw`, `Tz`, `Ts` | `src/content.rs` (`TextInterpreter::execute`) | done for extraction (spacing values recorded but unused) |
 | 9.4 | Text objects, `Tj`, `TJ`, `'`, `"`, text extraction | `src/content.rs` (`show`, `adjust`) | done |
-| 9.6 | Simple fonts, `/Encoding` (`StandardEncoding`, `WinAnsiEncoding`), `/Differences` | `src/encoding.rs` (`Encoding`), shared by extraction and rendering | partial — ASCII and the cp1252 block; MacRoman upper half and unknown glyph names are skipped |
+| 9.6 | Simple fonts, `/Encoding` (`StandardEncoding`, `WinAnsiEncoding`, `MacRomanEncoding`), `/Differences` | `src/encoding.rs` (`Encoding`), shared by extraction and rendering | partial — complete PDF MacRoman table; unknown glyph names are skipped |
 | 9.7 | Composite (Type0) fonts, `/ToUnicode` CMaps | — | deliberately unsupported: reported as an error |
 | 14.3.2 | Metadata streams (XMP) | `src/page.rs` (`Document::metadata`, `has_metadata`), `src/writer.rs` (`XMP_PACKET`) | read + write (no `/Info` on either side) |
 

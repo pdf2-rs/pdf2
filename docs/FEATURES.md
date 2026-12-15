@@ -222,7 +222,7 @@ Checked 2026-11-15 — `cargo test --workspace` (`src/encoding.rs` unit tests, `
 
 | Annex | Status | Evidence / owner |
 | --- | --- | --- |
-| `D` Character sets and encodings | shipped (partial) | `src/encoding.rs`: `StandardEncoding`, `WinAnsiEncoding`, `/Differences`; the upper half of `MacRoman` and glyph names outside the built-in table are skipped (README limits) |
+| `D` Character sets and encodings | shipped (partial) | `src/encoding.rs`: `StandardEncoding`, `WinAnsiEncoding`, complete PDF `MacRomanEncoding` (Annex D.2, including 0xCA space and 0xDB currency), `PDFDocEncoding` as a table, `/Differences`; glyph names outside the built-in table are skipped (README limits) |
 | `E` PDF Name Registry | not applicable | A registry of names and abbreviations; no behaviour to implement |
 | `F` Linearized PDF | not applicable | Linearisation is an ordering; the parser reads such files by construction (see the linearisation row in §File structure and objects), and no writer emits it |
 | `I` PDF versions and compatibility | shipped | `src/document.rs` accepts `%PDF-1.x` and `%PDF-2.x`, refuses the rest (`tests/document.rs`) |
