@@ -4,6 +4,26 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.13.3] — 2026-12-15
+
+**Structure trees are bounded by total node count, closing a shared-subtree blow-up in `Document::structure_tree`.**
+
+This is the Security window of the release train (see
+`docs/RELEASE-STRATEGY.md`).
+
+### Fixed
+
+- **Structure tree resource exhaustion** (`src/structure.rs`): `/K` depth was
+  capped at 128 but the number of nodes was not. A structure tree whose every
+  element referenced the same child twice at each of 20 levels expanded to
+  2^20 `StructNode`s during `structure_tree()`, despite each PDF object being
+  parsed once, and could exhaust memory or stack time on a tiny crafted file.
+  `MAX_STRUCT_NODES = 65_536` now counts every element and `/K` entry through
+  a shared counter; array lengths are checked before allocating children and
+  `/K` arrays are borrowed instead of cloned. The regression test builds the
+  20-level duplicated subtree and asserts `Error::TooMany` with
+  `what: "structure tree nodes"`. `cargo gate --full` passes.
+
 ## [1.13.2] — 2026-12-15
 
 **`/SMask /S /Alpha` soft masks are now applied through the group's alpha instead of being reported as `gs` and dropped.**
