@@ -4,6 +4,26 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.15.2] — 2026-12-15
+
+**Indirect destination arrays now resolve for outline items, `/GoTo` links and named destinations.**
+
+This is the Correctness window after `1.15.1` (see
+`docs/RELEASE-STRATEGY.md` and `docs/RELEASE-1.15-PLAN.md`).
+
+### Fixed
+
+- **Destination arrays in indirect objects** (`src/navigate.rs`):
+  `resolve_destination` handled direct arrays, strings and names but not a
+  top-level indirect reference. An outline `/Dest 6 0 R`, a link action
+  `/GoTo /D 6 0 R`, or a `/Dests` value stored as a reference therefore
+  resolved to a destination with no page and kind `Unknown`. A top-level
+  reference is now resolved before the destination arms; page references
+  inside the array stay intact. The regression test
+  `tests/document.rs#indirect_destination_arrays_resolve_for_outlines_and_links`
+  pins both the outline `/Dest 6 0 R` and the link `/GoTo /D 6 0 R` resolving
+  to page 0 and kind `Fit`. `cargo gate --full` passes.
+
 ## [1.15.1] — 2026-12-15
 
 **Composite text extraction with large `/W` width tables is up to 4.4× faster.**
