@@ -73,8 +73,12 @@ const FILES = {
 // 220 KiB by only 236 bytes), the WASI binary 236 539 and 237 914 (over 232 KiB
 // by 346). The work cut page 150 of the CUDA guide from 889 to 188 ms native;
 // both budgets step to 225 KiB and 238 KiB, the runner's measurement plus ~5 KB.
+// Raised on 2026-12-15 for `MutableDocument::remove_page`: the page-removal
+// walk in `src/edit.rs` grew the browser module to 230 542 gzip on the runner,
+// 142 bytes over the 225 KiB budget. The browser budget steps to 231 KiB;
+// WASI stayed inside 238 KiB. Cause in docs/PERFORMANCE.md.
 const BUDGET_GZIP = {
-  browser: 225 * 1024,
+  browser: 231 * 1024,
   wasi: 238 * 1024,
 };
 

@@ -21,6 +21,33 @@ fn catalog_id(document: &Document) -> ObjectId {
 }
 
 #[test]
+fn remove_page_updates_the_page_tree_and_round_trips() {
+    let mut edit = MutableDocument::new(opened());
+    edit.add_page(b"").expect("first added page");
+    edit.add_page(b"").expect("second added page");
+    assert_eq!(edit.page_count().expect("count"), 3);
+    edit.remove_page(0).expect("remove base page");
+    edit.remove_page(1).expect("remove second added page");
+    assert_eq!(edit.page_count().expect("count"), 1);
+    let saved = edit.save_incremental().expect("save");
+    let document = Document::open(&saved[..]).expect("reopens");
+    assert_eq!(document.page_count().expect("reopened count"), 1);
+    let catalog = document.catalog().expect("catalog");
+    let pages_id = catalog
+        .as_dict()
+        .and_then(|dict| dict.get(b"Pages"))
+        .and_then(Object::as_reference)
+        .expect("/Pages");
+    let pages = document.get_object(pages_id).expect("pages");
+    assert_eq!(
+        pages.as_dict().and_then(|dict| dict.get(b"Count")),
+        Some(&Object::Integer(1)),
+        "the root /Count follows removals"
+    );
+    assert!(edit.remove_page(9).is_err(), "out-of-range removal refused");
+}
+
+#[test]
 fn a_replaced_object_reads_back_new_from_the_overlay_and_old_from_the_base() {
     let base = opened();
     let id = catalog_id(&base);
