@@ -21,6 +21,7 @@ pub mod error;
 pub mod fax;
 pub mod filter;
 pub mod forms;
+pub mod labels;
 pub mod lexer;
 pub mod metadata;
 pub mod navigate;

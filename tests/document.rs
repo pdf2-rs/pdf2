@@ -384,6 +384,27 @@ xmlns:dc='http://purl.org/dc/elements/1.1/' xmlns:pdf='http://ns.adobe.com/pdf/1
 }
 
 #[test]
+fn page_labels_follow_number_tree_rules_and_styles() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 << /S /r /P (pre-) >> 2 << /S /D /St 5 >> 4 << /S /A /P (App-) >>] >> >>",
+        "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R 6 0 R 7 0 R] /Count 5 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    assert_eq!(
+        document.page_labels().expect("labels"),
+        ["pre-i", "pre-ii", "5", "6", "App-A"]
+    );
+    let plain =
+        Document::open(std::fs::read("tests/fixtures/text.pdf").expect("fixture")).expect("opens");
+    assert!(plain.page_labels().expect("labels").is_empty());
+}
+
+#[test]
 fn a_document_without_outlines_returns_an_empty_tree() {
     let bytes = std::fs::read("tests/fixtures/book.pdf").expect("read");
     let document = pdf2::Document::open(bytes).expect("open");
