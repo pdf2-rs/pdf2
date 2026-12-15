@@ -4,6 +4,26 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.13.2] — 2026-12-15
+
+**`/SMask /S /Alpha` soft masks are now applied through the group's alpha instead of being reported as `gs` and dropped.**
+
+This is the Correctness window of the release train (see
+`docs/RELEASE-STRATEGY.md`).
+
+### Fixed
+
+- **Alpha soft masks** (`crates/pdf2-render/src/walk.rs`, `canvas.rs`):
+  `apply_soft_mask` accepted only `/S /Luminosity`; an `/S /Alpha` mask kept
+  the `gs` note and painted the unmasked page. The mask's `/G` group now
+  renders onto `Canvas::transparent`, and `ClipMask::multiply_alpha` scales
+  the coverage by its accumulated alpha — the same scaling the luminosity
+  path applies to a black backdrop. `soft-mask.pdf` page 2 now shows the
+  magenta square only on the alpha-allowed half, reports all operators
+  supported, and `crates/pdf2-render/tests/ext_gstate.rs` pins both the pixels
+  and the absence of a `gs` note. Docs, fixture comment and the objective
+  histogram updated; `cargo gate --full` passes.
+
 ## [1.13.1] — 2026-12-15
 
 **RGB and RGBA Paeth PNG predictor rows decode through a chunked loop, cutting the scanned CUDA-guide page by about three percent with identical pixels.**
