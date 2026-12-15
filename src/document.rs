@@ -307,6 +307,12 @@ impl Document {
         self.encryption.is_some()
     }
 
+    /// The `/P` permission bits from the encryption dictionary, when the
+    /// document is encrypted.
+    pub fn permissions(&self) -> Option<i64> {
+        self.encryption.as_ref().map(Encryption::permissions)
+    }
+
     /// Whether the cross-reference had to be rebuilt by scanning the file.
     ///
     /// `true` when [`Document::open`] could not read the cross-reference chain
