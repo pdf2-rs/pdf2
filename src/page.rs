@@ -233,9 +233,17 @@ impl Document {
     /// `None` when the document has no `/Metadata` stream; a packet larger
     /// than the bounded reader limit is refused.
     pub fn metadata_fields(&self) -> Result<Option<crate::metadata::XmpMetadata>> {
-        let Some(packet) = self.metadata()? else {
+        let catalog = self.catalog_dict()?;
+        let Some(metadata) = catalog.get(b"Metadata") else {
             return Ok(None);
         };
+        let Some(Object::Stream(stream)) = self.resolve(Some(metadata))? else {
+            return Err(Error::Malformed {
+                what: "/Metadata must be a stream",
+                offset: None,
+            });
+        };
+        let packet = self.decode_stream_with_limit(&stream, crate::metadata::MAX_XMP_BYTES)?;
         crate::metadata::parse(&packet).map(Some)
     }
 

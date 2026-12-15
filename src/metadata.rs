@@ -6,7 +6,7 @@ use alloc::string::String;
 use crate::error::{Error, Result};
 
 /// How large an XMP packet this reader will scan.
-const MAX_XMP_BYTES: usize = 1 << 20;
+pub(crate) const MAX_XMP_BYTES: usize = 1 << 20;
 
 /// The document metadata fields read from the XMP packet.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
