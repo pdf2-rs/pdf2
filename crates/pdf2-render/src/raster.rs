@@ -83,6 +83,15 @@ fn spans_into(
         }
         crossings.push((edge.x0 + (row - edge.y0) * edge.dx_dy, edge.winding));
     }
+    spans_from_crossings(crossings, even_odd, result);
+}
+
+/// Sort one sub-scanline's crossings and turn them into spans.
+fn spans_from_crossings(
+    crossings: &mut [(f64, i32)],
+    even_odd: bool,
+    result: &mut Vec<(f64, f64)>,
+) {
     let count = crossings.len();
     if count == 0 {
         return;
@@ -96,7 +105,6 @@ fn spans_into(
         }
         crossings[slot] = crossing;
     }
-
     let mut winding = 0;
     let mut start_x: Option<f64> = None;
     for &(x, direction) in crossings.iter() {
@@ -132,6 +140,37 @@ fn spans_into(
     }
 }
 
+/// The four sub-scanlines of one device row, built in one pass over the edges:
+/// each edge is tested once for the row and then pushed into only the subrows
+/// whose y it crosses. On a page of prose this replaces four edge scans per
+/// row with one while keeping every crossing value bit-for-bit the same.
+#[inline]
+fn spans_row_into(
+    edges: &[Edge],
+    y: f64,
+    even_odd: bool,
+    crossings: &mut [Vec<(f64, i32)>; AA_SUBROWS],
+    results: &mut [Vec<(f64, f64)>; AA_SUBROWS],
+) {
+    for (crossings, result) in crossings.iter_mut().zip(results.iter_mut()) {
+        crossings.clear();
+        result.clear();
+    }
+    let sub_rows = [y + 0.125, y + 0.375, y + 0.625, y + 0.875];
+    for edge in edges {
+        for (sub, row) in sub_rows.iter().enumerate() {
+            let row = *row;
+            if row < edge.low || row >= edge.high {
+                continue;
+            }
+            crossings[sub].push((edge.x0 + (row - edge.y0) * edge.dx_dy, edge.winding));
+        }
+    }
+    for (crossings, result) in crossings.iter_mut().zip(results.iter_mut()) {
+        spans_from_crossings(crossings, even_odd, result);
+    }
+}
+
 /// Device x range a fractional span touches, as `[first, past)`.
 fn span_pixels(start: f64, end: f64) -> (i64, i64) {
     #[allow(clippy::cast_possible_truncation)]
@@ -162,7 +201,7 @@ fn x_i32(x: i64) -> i32 {
 pub(crate) struct FillScratch {
     edges: Vec<Edge>,
     active: Vec<Vec<Edge>>,
-    crossings: Vec<(f64, i32)>,
+    row_crossings: [Vec<(f64, i32)>; AA_SUBROWS],
     sub_spans: [Vec<(f64, f64)>; AA_SUBROWS],
     coverage: Vec<f64>,
 }
@@ -212,7 +251,7 @@ pub(crate) fn fill_polygons_with(
     let FillScratch {
         edges,
         active,
-        crossings,
+        row_crossings,
         sub_spans,
         coverage,
     } = scratch;
@@ -297,16 +336,8 @@ pub(crate) fn fill_polygons_with(
         // `1-(1-a/4)^4`, about 68 % instead of 100 %.
         let mut low_x = i64::MAX;
         let mut high_x = i64::MIN;
-        for (sub, spans) in sub_spans.iter_mut().enumerate() {
-            #[allow(clippy::cast_precision_loss)]
-            let sub_offset = (sub as f64 + 0.5) / AA_SUBROWS as f64;
-            spans_into(
-                row_edges,
-                f64::from(y) + sub_offset,
-                even_odd,
-                crossings,
-                spans,
-            );
+        spans_row_into(row_edges, f64::from(y), even_odd, row_crossings, sub_spans);
+        for spans in sub_spans.iter() {
             for (start, end) in spans.iter() {
                 let (first, past) = span_pixels(*start, *end);
                 low_x = low_x.min(first);
