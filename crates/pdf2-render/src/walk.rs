@@ -29,6 +29,13 @@ use crate::raster::{FillScratch, clip_mask, fill_polygons_with};
 /// fires rather than a stack overflow.
 const MAX_FORM_DEPTH: usize = 8;
 
+/// How deeply soft masks may nest before a further `/SMask` is reported as
+/// `gs` instead of followed. A mask's `/G` form runs with the enclosing
+/// resources, so a stream that selects the same `/ExtGState` recursively would
+/// otherwise recurse until the stack (and every page-sized mask canvas) is
+/// exhausted.
+const MAX_SOFT_MASK_DEPTH: usize = 8;
+
 /// How many pattern cells one fill may paint.
 ///
 /// The clause sets no bound on the lattice ("Painting with the pattern replicates
@@ -466,6 +473,7 @@ fn paint_page(
         pending_clip: None,
         mask: ClipMask::all(width, height),
         form_depth: 0,
+        soft_mask_depth: 0,
         stream_starts: Vec::new(),
         uncoloured_cell: false,
         glyphs: Vec::new(),
@@ -584,6 +592,8 @@ struct Walker<'a> {
     mask: ClipMask,
     /// Form XObjects currently being drawn, for [`MAX_FORM_DEPTH`].
     form_depth: usize,
+    /// Soft masks currently being rendered, for [`MAX_SOFT_MASK_DEPTH`].
+    soft_mask_depth: usize,
     /// The state each enclosing content stream started with, innermost last: a
     /// pattern cell is painted with the parent stream's *initial* state (8.7.3.1).
     stream_starts: Vec<State>,
@@ -681,6 +691,7 @@ impl Walker<'_> {
             pending_clip: None,
             mask: ClipMask::all(self.canvas.width(), self.canvas.height()),
             form_depth: self.form_depth,
+            soft_mask_depth: self.soft_mask_depth,
             stream_starts: Vec::new(),
             uncoloured_cell: false,
             glyphs: Vec::new(),
@@ -1898,6 +1909,9 @@ impl Walker<'_> {
     /// current coverage mask: `/S /Luminosity` uses the backdrop-rendered group
     /// (black hides, white shows), `/S /Alpha` uses the group canvas's alpha.
     fn apply_soft_mask(&mut self, mask: &Dictionary) -> crate::Result<bool> {
+        if self.soft_mask_depth >= MAX_SOFT_MASK_DEPTH {
+            return Ok(false);
+        }
         let kind = mask
             .get(b"S")
             .and_then(Object::as_name)
@@ -1948,6 +1962,7 @@ impl Walker<'_> {
             pending_clip: None,
             mask: ClipMask::all(self.canvas.width(), self.canvas.height()),
             form_depth: self.form_depth,
+            soft_mask_depth: self.soft_mask_depth + 1,
             stream_starts: Vec::new(),
             uncoloured_cell: false,
             // A pattern cell's glyphs belong to the cell, not the page: the
