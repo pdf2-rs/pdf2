@@ -236,6 +236,75 @@ impl MutableDocument {
         Ok(page_id)
     }
 
+    /// Remove the page at `index` from the page tree.
+    ///
+    /// Deletes the page object and removes its reference from the immediate
+    /// parent's `/Kids`, decrementing `/Count` on that node and every ancestor
+    /// reached through `/Parent` (bounded to 64 levels). The change is written
+    /// by [`MutableDocument::save_incremental`] as a deletion row for the page
+    /// and replacement dictionaries for the updated tree nodes.
+    ///
+    /// Refuses an index past the last page, a direct (id-less) page, or a page
+    /// whose parent does not list it.
+    pub fn remove_page(&mut self, index: usize) -> Result<()> {
+        let page = self.page(index)?;
+        let page_id = page
+            .id
+            .ok_or_else(|| Error::malformed("a direct page has no object to remove"))?;
+        let page_dict = self
+            .get_object(page_id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the page object is not a dictionary"))?;
+        let Some(Object::Reference(parent_id)) = page_dict.get(b"Parent") else {
+            return Err(Error::malformed("the page has no indirect /Parent"));
+        };
+        let mut node_id = *parent_id;
+        let mut direct_parent = true;
+        for depth in 0..64 {
+            let mut node = self
+                .get_object(node_id)?
+                .as_dict()
+                .cloned()
+                .ok_or_else(|| Error::malformed("a page tree node is not a dictionary"))?;
+            if direct_parent {
+                let mut kids = match node.get(b"Kids") {
+                    Some(Object::Array(items)) => items.clone(),
+                    Some(kids) => match self.resolve(Some(kids))?.unwrap_or(Object::Null) {
+                        Object::Array(items) => items,
+                        _ => return Err(Error::malformed("/Kids must be an array")),
+                    },
+                    None => return Err(Error::malformed("the page parent has no /Kids")),
+                };
+                let before = kids.len();
+                kids.retain(|kid| kid.as_reference().map(|id| id.number) != Some(page_id.number));
+                if kids.len() == before {
+                    return Err(Error::malformed(
+                        "the page is not listed in its parent's /Kids",
+                    ));
+                }
+                node.insert("Kids", Object::Array(kids));
+            }
+            if let Some(Object::Integer(count)) = node.get(b"Count") {
+                node.insert("Count", Object::Integer((*count - 1).max(0)));
+            }
+            let parent = node.get(b"Parent").cloned();
+            self.set_object(node_id, Object::Dictionary(node));
+            if let Some(Object::Reference(next)) = parent {
+                node_id = next;
+                direct_parent = false;
+            } else {
+                self.delete_object(page_id);
+                return Ok(());
+            }
+            let _ = depth;
+        }
+        Err(Error::TooMany {
+            what: "page tree depth while removing a page",
+            limit: 64,
+        })
+    }
+
     /// Save the edits as an incremental update (§7.5.6).
     ///
     /// The returned bytes begin with the base document's bytes, byte for byte —
