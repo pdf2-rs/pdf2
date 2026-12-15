@@ -213,6 +213,26 @@ fn the_multiline_appearance_draws_its_wrapped_value() {
 }
 
 #[test]
+fn the_comb_appearance_draws_its_value_in_cells() {
+    let mut edit = MutableDocument::new(opened());
+    edit.set_text("Code", "AB12", None).expect("comb");
+    let saved = edit.save_incremental().expect("save");
+    let document = Document::open(saved).expect("opens");
+    let rendered = render_page_number(&document, 0, &RenderOptions::default()).expect("render");
+    let mut dark = 0;
+    // Widget /Rect [70 55 180 80] maps to canvas rows 120..145.
+    for y in 120..145 {
+        for x in 70..180 {
+            let pixel = rendered.canvas.pixel(x, y).expect("pixel");
+            if pixel[0] < 128 && pixel[1] < 128 && pixel[2] < 128 {
+                dark += 1;
+            }
+        }
+    }
+    assert!(dark > 0, "the comb appearance draws glyphs");
+}
+
+#[test]
 fn the_four_refusals_each_name_the_field() {
     let mut edit = MutableDocument::new(opened());
 

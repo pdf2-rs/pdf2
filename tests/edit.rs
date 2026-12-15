@@ -725,6 +725,36 @@ fn a_multiline_text_fill_wraps_lines_into_its_appearance() {
 }
 
 #[test]
+fn a_comb_text_fill_places_characters_in_cells() {
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_text("Code", "AB12", None).expect("comb");
+    let document = Document::open(edit.save_incremental().expect("save")).expect("opens");
+    assert_eq!(
+        acro_form(&document).get(b"NeedAppearances"),
+        None,
+        "a comb appearance is regenerated"
+    );
+    let field = pdf2::field(&document, "Code")
+        .expect("lookup")
+        .expect("Code");
+    let ap = field.widgets[0]
+        .dict
+        .get(b"AP")
+        .and_then(Object::as_dict)
+        .expect("/AP");
+    let Some(Object::Reference(id)) = ap.get(b"N") else {
+        panic!("expected indirect appearance stream");
+    };
+    let Object::Stream(stream) = document.get_object(*id).expect("stream") else {
+        panic!("expected appearance stream");
+    };
+    let content = String::from_utf8_lossy(stream.data());
+    for glyph in ["(A) Tj", "(B) Tj", "(1) Tj", "(2) Tj"] {
+        assert!(content.contains(glyph), "comb missing {glyph}: {content}");
+    }
+}
+
+#[test]
 fn a_button_fill_writes_v_and_as_and_reads_back() {
     // A button fill chooses a state that already exists in the document's
     // `/AP /N`, so `/V` is the name and each widget carrying that state gets
