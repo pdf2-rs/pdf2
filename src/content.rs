@@ -113,14 +113,37 @@ pub(crate) enum CodeMap {
 }
 
 impl CodeMap {
-    fn text(&self, code: u32, length: u8) -> Option<alloc::string::String> {
+    /// Append the text `code` maps to, returning whether it mapped at all.
+    ///
+    /// `ToUnicode::text` borrows its mapping and a predefined CMap yields one
+    /// `char`, so the old `Option<String>` return allocated once per glyph;
+    /// extraction pushes straight into the run's `String` instead.
+    fn append_text(&self, code: u32, length: u8, out: &mut String) -> bool {
         match self {
-            Self::ToUnicode(map) => map.text(code, length).map(alloc::borrow::ToOwned::to_owned),
-            Self::Predefined(map) => map.text(code, length).map(|text| {
-                let mut buffer = alloc::string::String::new();
-                buffer.push(text);
-                buffer
-            }),
+            Self::ToUnicode(map) => {
+                if let Some(text) = map.text(code, length) {
+                    out.push_str(text);
+                    true
+                } else {
+                    false
+                }
+            }
+            Self::Predefined(map) => {
+                if let Some(text) = map.text(code, length) {
+                    out.push(text);
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+    }
+
+    /// Whether `code` has a mapping, without building its text.
+    fn maps(&self, code: u32, length: u8) -> bool {
+        match self {
+            Self::ToUnicode(map) => map.text(code, length).is_some(),
+            Self::Predefined(map) => map.text(code, length).is_some(),
         }
     }
 
@@ -234,7 +257,7 @@ impl Font {
                         if position + width <= bytes.len() {
                             let code = pack(&bytes[position..position + width]);
                             let matched = lengths.len() == 1
-                                || map.text(code, u8::try_from(width).unwrap_or(2)).is_some();
+                                || map.maps(code, u8::try_from(width).unwrap_or(2));
                             if matched {
                                 consumed = width;
                                 break;
@@ -255,11 +278,9 @@ impl Font {
                         continue;
                     }
                     let code = pack(&bytes[position..position + consumed]);
-                    let piece = map
-                        .text(code, u8::try_from(consumed).unwrap_or(2))
-                        .unwrap_or_default();
-                    let characters = piece.chars().count();
-                    text.push_str(&piece);
+                    let before = text.len();
+                    map.append_text(code, u8::try_from(consumed).unwrap_or(2), &mut text);
+                    let characters = text[before..].chars().count();
                     pieces.push((characters, widths.width(code) / 1000.0));
                     position += consumed;
                 }
@@ -304,7 +325,7 @@ impl Font {
                         if position + width <= bytes.len() {
                             let code = pack(&bytes[position..position + width]);
                             let matched = lengths.len() == 1
-                                || map.text(code, u8::try_from(width).unwrap_or(2)).is_some();
+                                || map.maps(code, u8::try_from(width).unwrap_or(2));
                             if matched {
                                 consumed = width;
                                 break;
@@ -323,9 +344,7 @@ impl Font {
                         continue;
                     }
                     let code = pack(&bytes[position..position + consumed]);
-                    if let Some(mapped) = map.text(code, u8::try_from(consumed).unwrap_or(2)) {
-                        text.push_str(&mapped);
-                    }
+                    map.append_text(code, u8::try_from(consumed).unwrap_or(2), &mut text);
                     advance += widths.width(code) / 1000.0;
                     position += consumed;
                 }
