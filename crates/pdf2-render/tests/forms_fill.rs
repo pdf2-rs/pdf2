@@ -192,6 +192,34 @@ fn the_text_fields_appearance_shows_the_new_value_after_a_fill() {
 }
 
 #[test]
+fn multiline_comb_and_choice_appearances_draw_their_new_values() {
+    let mut edit = MutableDocument::new(opened());
+    edit.set_text("Notes", "Line one\nLine two", None)
+        .expect("multiline");
+    edit.set_text("Code", "AB12", None).expect("comb");
+    edit.set_text("Choice", "alpha", None).expect("choice");
+    let saved = edit.save_incremental().expect("save");
+    let document = Document::open(saved).expect("opens");
+    let rendered = render_page_number(&document, 0, &RenderOptions::default()).expect("render");
+    let dark = |x0: u32, x1: u32, y0: u32, y1: u32| -> usize {
+        let mut count = 0;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let pixel = rendered.canvas.pixel(x, y).expect("pixel");
+                if pixel[0] < 128 && pixel[1] < 128 && pixel[2] < 128 {
+                    count += 1;
+                }
+            }
+        }
+        count
+    };
+    // Widget rects map to canvas rows 200 - y1 .. 200 - y0.
+    assert!(dark(20, 180, 70, 110) > 0, "multi-line notes draw glyphs");
+    assert!(dark(70, 180, 120, 145) > 0, "comb code draws glyphs");
+    assert!(dark(20, 180, 170, 190) > 0, "choice display draws glyphs");
+}
+
+#[test]
 fn the_four_refusals_each_name_the_field() {
     let mut edit = MutableDocument::new(opened());
 

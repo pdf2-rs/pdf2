@@ -695,6 +695,47 @@ fn a_text_fill_round_trips_through_the_incremental_save() {
 }
 
 #[test]
+fn multiline_comb_and_choice_fills_regenerate_their_appearances() {
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_text("Notes", "Line one\nLine two", None)
+        .expect("multiline");
+    edit.set_text("Code", "AB12", None).expect("comb");
+    edit.set_text("Choice", "alpha", None).expect("choice");
+    let document = Document::open(edit.save_incremental().expect("save")).expect("opens");
+    assert_eq!(
+        acro_form(&document).get(b"NeedAppearances"),
+        None,
+        "all three shapes regenerate"
+    );
+    let stream_content = |name: &str| -> String {
+        let field = pdf2::field(&document, name)
+            .expect("lookup")
+            .expect("field");
+        let ap = field.widgets[0]
+            .dict
+            .get(b"AP")
+            .and_then(Object::as_dict)
+            .expect("/AP");
+        let Some(Object::Reference(id)) = ap.get(b"N") else {
+            panic!("expected appearance reference");
+        };
+        let Object::Stream(stream) = document.get_object(*id).expect("stream") else {
+            panic!("expected appearance stream");
+        };
+        String::from_utf8_lossy(stream.data()).into_owned()
+    };
+    let notes = stream_content("Notes");
+    assert!(notes.contains("(Line one) Tj"), "{notes}");
+    assert!(notes.contains("(Line two) Tj"), "{notes}");
+    let code = stream_content("Code");
+    for glyph in ["(A) Tj", "(B) Tj", "(1) Tj", "(2) Tj"] {
+        assert!(code.contains(glyph), "comb missing {glyph}: {code}");
+    }
+    let choice = stream_content("Choice");
+    assert!(choice.contains("(Alpha display) Tj"), "{choice}");
+}
+
+#[test]
 fn a_button_fill_writes_v_and_as_and_reads_back() {
     // A button fill chooses a state that already exists in the document's
     // `/AP /N`, so `/V` is the name and each widget carrying that state gets

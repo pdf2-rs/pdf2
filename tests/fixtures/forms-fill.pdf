@@ -6,7 +6,7 @@ endobj
 << /Type /Pages /Kids [3 0 R] /Count 1 >>
 endobj
 3 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Annots [11 0 R 7 0 R] >>
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Annots [11 0 R 7 0 R 15 0 R 16 0 R 17 0 R] >>
 endobj
 4 0 obj
 << /Length 0  >>
@@ -47,28 +47,40 @@ endobj
 14 0 obj
 << /T /Bare /FT /Tx /V () >>
 endobj
+15 0 obj
+<< /Type /Annot /Subtype /Widget /T /Notes /FT /Tx /Ff 4096 /V () /Rect [20 90 180 130] /DA (/Helv 10 Tf 0 g) >>
+endobj
+16 0 obj
+<< /Type /Annot /Subtype /Widget /T /Code /FT /Tx /Ff 16777216 /MaxLen 6 /V () /Rect [70 55 180 80] /DA (/Helv 12 Tf 0 g) >>
+endobj
+17 0 obj
+<< /Type /Annot /Subtype /Widget /T /Choice /FT /Ch /Ff 131072 /V () /Opt [[(alpha) (Alpha display)] (Beta)] /Rect [20 10 180 30] /DA (/Helv 12 Tf 0 g) >>
+endobj
 12 0 obj
-<< /Fields [5 0 R 7 0 R 10 0 R 14 0 R] /DA (/Helv 10 Tf 0 g) /DR << /Font << /Helv 13 0 R >> >> >>
+<< /Fields [5 0 R 7 0 R 10 0 R 14 0 R 15 0 R 16 0 R 17 0 R] /DA (/Helv 10 Tf 0 g) /DR << /Font << /Helv 13 0 R >> >> >>
 endobj
 xref
-0 15
+0 18
 0000000000 65535 f 
 0000000009 00000 n 
 0000000075 00000 n 
 0000000132 00000 n 
-0000000242 00000 n 
-0000000292 00000 n 
-0000000366 00000 n 
-0000000432 00000 n 
-0000000612 00000 n 
-0000000733 00000 n 
-0000000860 00000 n 
-0000000906 00000 n 
-0000001141 00000 n 
-0000001025 00000 n 
-0000001096 00000 n 
+0000000263 00000 n 
+0000000313 00000 n 
+0000000387 00000 n 
+0000000453 00000 n 
+0000000633 00000 n 
+0000000754 00000 n 
+0000000881 00000 n 
+0000000927 00000 n 
+0000001603 00000 n 
+0000001046 00000 n 
+0000001117 00000 n 
+0000001162 00000 n 
+0000001291 00000 n 
+0000001432 00000 n 
 trailer
-<< /Size 15 /Root 1 0 R >>
+<< /Size 18 /Root 1 0 R >>
 startxref
-1256
+1739
 %%EOF

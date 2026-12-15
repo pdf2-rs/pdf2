@@ -228,6 +228,17 @@ impl Document {
         Ok(self.catalog_dict()?.contains_key(b"Metadata"))
     }
 
+    /// The structured metadata fields read from the catalog's XMP packet.
+    ///
+    /// `None` when the document has no `/Metadata` stream; a packet larger
+    /// than the bounded reader limit is refused.
+    pub fn metadata_fields(&self) -> Result<Option<crate::metadata::XmpMetadata>> {
+        let Some(packet) = self.metadata()? else {
+            return Ok(None);
+        };
+        crate::metadata::parse(&packet).map(Some)
+    }
+
     /// The decoded XMP metadata packet, if the document has one.
     pub fn metadata(&self) -> Result<Option<Vec<u8>>> {
         let catalog = self.catalog_dict()?;

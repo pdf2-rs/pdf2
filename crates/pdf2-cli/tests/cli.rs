@@ -130,6 +130,61 @@ fn info_json_is_machine_readable() {
     assert!(text.contains("\"metadata\":true"), "{text}");
 }
 
+fn xmp_pdf() -> Vec<u8> {
+    let xmp = "<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description \
+xmlns:dc='http://purl.org/dc/elements/1.1/' xmlns:pdf='http://ns.adobe.com/pdf/1.3/'>\
+<dc:title><rdf:Alt><rdf:li xml:lang='x-default'>A &amp; B</rdf:li></rdf:Alt></dc:title>\
+<pdf:Producer>pdf2</pdf:Producer></rdf:Description></rdf:RDF></x:xmpmeta>";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>".to_owned(),
+        format!(
+            "<< /Type /Metadata /Subtype /XML /Length {} >>\nstream\n{}\nendstream",
+            xmp.len(),
+            xmp
+        ),
+    ];
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", index + 1, body).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
+    out.extend_from_slice(b"0000000000 65535 f \n");
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn info_reports_structured_xmp_metadata_in_text_and_json() {
+    let (file, _guard) = temp_file("xmp.pdf", &xmp_pdf());
+    let output = run(&["info", &case(&file)]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("metadata: yes"), "{text}");
+    assert!(text.contains("title: A & B"), "{text}");
+    assert!(text.contains("producer: pdf2"), "{text}");
+
+    let output = run(&["info", &case(&file), "--json"]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("\"metadata\":true"), "{text}");
+    assert!(text.contains("\"xmp\":{\"title\":\"A & B\""), "{text}");
+    assert!(text.contains("\"producer\":\"pdf2\""), "{text}");
+}
+
 #[test]
 fn info_opens_an_encrypted_document_with_its_password() {
     let output = run(&["info", &path("encrypted-r6.pdf"), "--password", "user"]);

@@ -1350,7 +1350,7 @@ def make_forms_fill():
     writer.obj(
         3,
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R "
-        b"/Annots [11 0 R 7 0 R] >>",
+        b"/Annots [11 0 R 7 0 R 15 0 R 16 0 R 17 0 R] >>",
     )
     writer.stream(4, b"", b"")
     # The text field's parent: /FT and /DA live here, the child inherits them.
@@ -1384,10 +1384,28 @@ def make_forms_fill():
     # keeps the /NeedAppearances hand-off rather than regenerating.
     writer.obj(13, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     writer.obj(14, b"<< /T /Bare /FT /Tx /V () >>")
+    # A multi-line text field (/Ff bit 12), a 6-cell comb (/Ff bit 24 + /MaxLen),
+    # and a combo choice whose /Opt pairs export and display strings.
+    writer.obj(
+        15,
+        b"<< /Type /Annot /Subtype /Widget /T /Notes /FT /Tx /Ff 4096 /V () "
+        b"/Rect [20 90 180 130] /DA (/Helv 10 Tf 0 g) >>",
+    )
+    writer.obj(
+        16,
+        b"<< /Type /Annot /Subtype /Widget /T /Code /FT /Tx /Ff 16777216 /MaxLen 6 "
+        b"/V () /Rect [70 55 180 80] /DA (/Helv 12 Tf 0 g) >>",
+    )
+    writer.obj(
+        17,
+        b"<< /Type /Annot /Subtype /Widget /T /Choice /FT /Ch /Ff 131072 /V () "
+        b"/Opt [[(alpha) (Alpha display)] (Beta)] /Rect [20 10 180 30] "
+        b"/DA (/Helv 12 Tf 0 g) >>",
+    )
     writer.obj(
         12,
-        b"<< /Fields [5 0 R 7 0 R 10 0 R 14 0 R] /DA (/Helv 10 Tf 0 g) "
-        b"/DR << /Font << /Helv 13 0 R >> >> >>",
+        b"<< /Fields [5 0 R 7 0 R 10 0 R 14 0 R 15 0 R 16 0 R 17 0 R] "
+        b"/DA (/Helv 10 Tf 0 g) /DR << /Font << /Helv 13 0 R >> >> >>",
     )
     classic_table(writer.out, writer.offsets, b"/Root 1 0 R", len(writer.out))
     write("forms-fill.pdf", bytes(writer.out))
