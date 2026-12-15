@@ -469,6 +469,24 @@ fn shared_name_tree_children_are_refused_not_expanded() {
 }
 
 #[test]
+fn embedded_file_data_decodes_the_attachment_stream() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(attached.txt) 4 0 R] >> >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        "<< /Type /Filespec /F (attached.txt) /EF << /F 5 0 R >> >>",
+        "<< /Length 5 >>\nstream\nhello\nendstream",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let files = document.embedded_files().expect("embedded files");
+    assert_eq!(files.len(), 1);
+    let data = document
+        .embedded_file_data(&files[0])
+        .expect("embedded file data");
+    assert_eq!(data, b"hello");
+}
+
+#[test]
 fn embedded_files_read_the_name_tree() {
     let bytes = std::fs::read("corpus/tier-a/encrypted-attachment.pdf").expect("read");
     let document = pdf2::Document::open(bytes).expect("open");
