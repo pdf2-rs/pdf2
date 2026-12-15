@@ -130,6 +130,25 @@ fn added_objects_take_numbers_from_size_and_never_reuse_them() {
 }
 
 #[test]
+fn set_page_boxes_write_rects_and_reopen_normalised() {
+    use pdf2::Rect;
+    let mut edit = MutableDocument::new(opened());
+    edit.set_page_media_box(0, Rect::new(0.0, 0.0, 200.0, 300.0))
+        .expect("media box");
+    edit.set_page_crop_box(0, Rect::new(10.0, 20.0, 90.0, 120.0))
+        .expect("crop box");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    let page = reopened.page(0).expect("page");
+    assert_eq!(page.media_box, Some(Rect::new(0.0, 0.0, 200.0, 300.0)));
+    assert_eq!(page.crop_box, Some(Rect::new(10.0, 20.0, 90.0, 120.0)));
+    assert!(
+        edit.set_page_media_box(9, Rect::new(0.0, 0.0, 1.0, 1.0))
+            .is_err()
+    );
+}
+
+#[test]
 fn set_page_rotation_writes_rotate_and_reopens_normalised() {
     let mut edit = MutableDocument::new(opened());
     edit.set_page_rotation(0, 90).expect("rotate 90");
