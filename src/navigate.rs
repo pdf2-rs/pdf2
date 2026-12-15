@@ -91,6 +91,15 @@ pub struct OutlineItem {
     pub children: Vec<OutlineItem>,
 }
 
+/// A named destination (§12.3.2): a name and the destination it resolves to.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NamedDestination {
+    /// The destination's name from `/Dests` or the `/Names /Dests` tree.
+    pub name: String,
+    /// The resolved destination.
+    pub destination: Destination,
+}
+
 /// A link painted on a page and where it goes (§12.4, §12.6).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Link {
@@ -131,6 +140,93 @@ pub struct EmbeddedFile {
 }
 
 impl Document {
+    /// All named destinations in the document's catalog (§12.3.2).
+    ///
+    /// Reads the plain `/Dests` dictionary (PDF 1.1 entries) and the `/Names`
+    /// `/Dests` name tree, bounded in depth and total nodes, resolving each
+    /// value through the same destination resolver as links and outlines and
+    /// returning entries sorted by name.
+    pub fn named_destinations(&self) -> Result<Vec<NamedDestination>> {
+        let catalog = self.catalog_dict()?;
+        let mut entries: Vec<(String, Object)> = Vec::new();
+        let mut nodes = 0;
+        if let Some(dests) = catalog.get(b"Dests")
+            && let Some(Object::Dictionary(dict)) = self.resolve(Some(dests))?
+        {
+            for (key, value) in dict.entries() {
+                entries.push((String::from_utf8_lossy(key).into_owned(), value.clone()));
+            }
+        }
+        if let Some(names) = catalog.get(b"Names")
+            && let Some(Object::Dictionary(names)) = self.resolve(Some(names))?
+            && let Some(dests) = names.get(b"Dests")
+            && let Some(Object::Dictionary(tree)) = self.resolve(Some(dests))?
+        {
+            self.name_tree_values(&tree, &mut entries, &mut nodes, 0)?;
+        }
+        let mut out = Vec::with_capacity(entries.len());
+        for (name, value) in entries {
+            let destination = self.resolve_destination(&value)?;
+            out.push(NamedDestination { name, destination });
+        }
+        out.sort_by(|left, right| left.name.cmp(&right.name));
+        Ok(out)
+    }
+
+    fn name_tree_values(
+        &self,
+        tree: &Dictionary,
+        entries: &mut Vec<(String, Object)>,
+        nodes: &mut usize,
+        depth: usize,
+    ) -> Result<()> {
+        if depth > MAX_OUTLINE_DEPTH {
+            return Err(Error::malformed("a name tree is nested too deeply"));
+        }
+        *nodes += 1;
+        if *nodes > MAX_NAME_TREE_NODES {
+            return Err(Error::TooMany {
+                what: "name tree nodes",
+                limit: MAX_NAME_TREE_NODES,
+            });
+        }
+        if let Some(Object::Array(items)) = tree.get(b"Names") {
+            let pairs = items.len().div_ceil(2);
+            if pairs > MAX_NAME_TREE_NODES.saturating_sub(*nodes) {
+                return Err(Error::TooMany {
+                    what: "name tree nodes",
+                    limit: MAX_NAME_TREE_NODES,
+                });
+            }
+            *nodes += pairs;
+            for pair in items.chunks(2) {
+                let Some(Object::String(key)) = pair.first() else {
+                    return Err(Error::malformed("a name tree key is not a string"));
+                };
+                let Some(value) = pair.get(1) else {
+                    return Err(Error::malformed("a name tree entry has no value"));
+                };
+                entries.push((key.text_value(), value.clone()));
+            }
+        }
+        if let Some(kids) = tree.get(b"Kids")
+            && let Some(Object::Array(kids)) = self.resolve(Some(kids))?
+        {
+            if kids.len() > MAX_NAME_TREE_NODES.saturating_sub(*nodes) {
+                return Err(Error::TooMany {
+                    what: "name tree nodes",
+                    limit: MAX_NAME_TREE_NODES,
+                });
+            }
+            for kid in kids {
+                if let Some(Object::Dictionary(child)) = self.resolve(Some(&kid))? {
+                    self.name_tree_values(&child, entries, nodes, depth + 1)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The catalog's `/OpenAction` (§12.3.2): where a viewer should go on open.
     ///
     /// A destination array or named destination (name or string) resolves to

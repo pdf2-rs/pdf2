@@ -42,7 +42,9 @@ pub use filter::{Filter, FilterSpec, Predictor};
 pub use forms::{Field, FieldKind, FieldValue, Widget, field, fields};
 pub use lexer::{Lexer, Token};
 pub use metadata::XmpMetadata;
-pub use navigate::{Destination, DestinationKind, EmbeddedFile, Link, LinkAction, OutlineItem};
+pub use navigate::{
+    Destination, DestinationKind, EmbeddedFile, Link, LinkAction, NamedDestination, OutlineItem,
+};
 pub use object::{Dictionary, Object, ObjectId, PdfString, Stream, StringFormat};
 pub use page::{Page, Rect};
 pub use parser::{IndirectObject, Parser, parse_indirect_object, parse_object};
