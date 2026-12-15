@@ -176,6 +176,62 @@ fn render_bytes(pdf: Vec<u8>) -> RenderedPage {
     render_page_number(&document, 0, &RenderOptions::default()).expect("render")
 }
 
+/// A page whose `/ExtGState /GS` carries a luminosity `/SMask` whose `/G`
+/// stream selects `/GS` again with the page's inherited resources — a
+/// recursive mask chain that must be refused at the depth cap instead of
+/// overflowing the stack.
+fn recursive_soft_mask_pdf() -> Vec<u8> {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+    let mut object = |number: usize, body: &[u8], out: &mut Vec<u8>| {
+        offsets.insert(number, out.len());
+        out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    };
+    object(1, b"<< /Type /Catalog /Pages 2 0 R >>", &mut out);
+    object(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", &mut out);
+    object(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /ExtGState << /GS 5 0 R >> >> /Contents 4 0 R >>",
+        &mut out,
+    );
+    let content = "/GS gs 1 0 0 rg 20 20 60 60 re f\n";
+    let stream = |body: &str| format!("<< /Length {} >>\nstream\n{}endstream", body.len(), body);
+    object(4, stream(content).as_bytes(), &mut out);
+    object(
+        5,
+        b"<< /Type /ExtGState /SMask << /S /Luminosity /G 6 0 R >> >>",
+        &mut out,
+    );
+    object(6, stream(content).as_bytes(), &mut out);
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n0 7\n0000000000 65535 f \n");
+    for number in 1..7_usize {
+        let offset = offsets.get(&number).copied().unwrap_or(0);
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!("trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn a_recursive_soft_mask_is_reported_not_followed() {
+    let rendered = render_bytes(recursive_soft_mask_pdf());
+    assert!(
+        rendered.report.to_string().contains("gs"),
+        "the mask depth cap reports `gs`: {}",
+        rendered.report
+    );
+    assert_eq!(
+        pixel(&rendered, 50, 50),
+        WHITE,
+        "the recursive mask paints nothing rather than crashing"
+    );
+}
+
 #[test]
 fn a_ca_zero_fill_is_hidden_inside_plain_marked_content() {
     // The CV's colour bricks: a `/ca 0` ExtGState, then a `/P` marked-content
