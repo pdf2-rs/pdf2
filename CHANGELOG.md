@@ -4,6 +4,29 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.14.3] — 2026-12-15
+
+**Name tree walks are bounded by total nodes, closing a shared-child blow-up in embedded-file and named-destination lookups.**
+
+This is an out-of-band Security patch (see `docs/RELEASE-STRATEGY.md`): the
+flaw is reachable from a tiny crafted PDF through the public reader API.
+
+### Security
+
+- **Name tree resource exhaustion** (`src/navigate.rs`): `/Kids` recursion
+  was bounded only by depth (64), not by total nodes, so a name tree whose
+  every `/Kids` entry pointed at the same next object twice at 18 levels
+  expanded to 2^18 nodes. `Document::embedded_files` and named-destination
+  resolution (`Document::links`, `outlines`, `open_action`) could spend
+  unbounded time and memory on a small file before reaching the depth limit;
+  a wide `/Names` or `/Kids` array was likewise read in full first.
+  `MAX_NAME_TREE_NODES = 65_536` now counts nodes, `/Names` pairs and `/Kids`
+  lengths through both `name_tree_files` and `name_tree_lookup`, refusing with
+  `Error::TooMany { what: "name tree nodes" }` before expanding a repeated
+  subtree. `tests/document.rs#shared_name_tree_children_are_refused_not_expanded`
+  builds the 18-level tree and asserts the refusal for both the embedded-files
+  and named-destination walks. `cargo gate --full` passes.
+
 ## [1.14.2] — 2026-12-15
 
 **Composite-font text extraction no longer allocates a string per glyph.**
