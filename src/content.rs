@@ -242,10 +242,11 @@ impl Font {
                 (text, pieces)
             }
             Self::Composite { map, widths } => {
-                let mut text = String::new();
-                let mut pieces = Vec::new();
                 let lengths = map.code_lengths();
                 let narrowest = lengths.first().map_or(1, |length| usize::from(*length));
+                let estimated_codes = bytes.len() / narrowest.max(1) + 1;
+                let mut text = String::with_capacity(bytes.len());
+                let mut pieces = Vec::with_capacity(estimated_codes);
                 let widest = usize::from(map.max_code_length());
                 let mut position = 0;
                 while position < bytes.len() {
@@ -313,10 +314,10 @@ impl Font {
                 (text, advance)
             }
             Self::Composite { map, widths } => {
-                let mut text = String::new();
-                let mut advance = 0.0;
                 let lengths = map.code_lengths();
                 let narrowest = lengths.first().map_or(1, |length| usize::from(*length));
+                let mut text = String::with_capacity(bytes.len());
+                let mut advance = 0.0;
                 let widest = usize::from(map.max_code_length());
                 let mut position = 0;
                 while position < bytes.len() {
