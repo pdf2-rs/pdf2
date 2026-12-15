@@ -4,6 +4,31 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.14.0] — 2026-12-15
+
+**`Document::open_action` reads the catalog's `/OpenAction`, closing the last open row of `12.3` document-level navigation.**
+
+This is the Features window opening the 1.14 line (see
+`docs/RELEASE-STRATEGY.md`).
+
+### Added
+
+- **`Document::open_action()`** (`src/navigate.rs`): returns
+  `Option<LinkAction>` for the catalog's `/OpenAction`. A destination array
+  resolves its page reference (preserved, not expanded) to `LinkAction::GoTo`;
+  an action dictionary uses the link action reader (`GoTo`, `URI`, other
+  actions as `Other`); a named destination given as a name or string resolves
+  through `/Dests`. `None` when the key is absent or `null`; a malformed value
+  is refused.
+- **Plain `/Dests` dictionary and `/D` destination dictionaries**: named
+  destination lookup now checks a direct `/Dests` key in addition to the
+  `/Names`/`/Kids` name tree, and a dictionary value carrying `/D` resolves
+  through that destination.
+- `tests/document.rs#open_action_resolves_arrays_actions_and_named_destinations`
+  pins the array, indirect `/GoTo` action, `/URI` action, named string
+  destination and absent cases. The `12.3` ledger row and objective histogram
+  record the row as shipped. `cargo gate --full` passes.
+
 ## [1.13.3] — 2026-12-15
 
 **Structure trees are bounded by total node count, closing a shared-subtree blow-up in `Document::structure_tree`.**
