@@ -13,6 +13,7 @@ extern crate alloc;
 mod cmap;
 pub mod content;
 pub mod crypto;
+pub mod date;
 pub mod document;
 pub mod edit;
 pub mod encoding;
@@ -30,6 +31,7 @@ pub mod writer;
 
 pub use content::{PageHits, PageMatches, SearchHit, SearchMatch, TextSpan};
 pub use crypto::Encryption;
+pub use date::PdfDate;
 pub use document::{DEFAULT_OBJECT_LIMIT, DEFAULT_PAGE_LIMIT, Document, XrefEntry};
 pub use edit::MutableDocument;
 pub use encoding::Encoding;
