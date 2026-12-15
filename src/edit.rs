@@ -157,6 +157,43 @@ impl MutableDocument {
             .ok_or(Error::malformed("page index is past the last page"))
     }
 
+    /// Set a page's `/MediaBox` to `rect` (7.7.3.3).
+    ///
+    /// The box is written as four numbers on the page object, overriding an
+    /// inherited box. A page whose dictionary is direct or an index past the
+    /// last page is refused.
+    pub fn set_page_media_box(&mut self, index: usize, rect: crate::Rect) -> Result<()> {
+        self.write_page_box(index, b"MediaBox", rect)
+    }
+
+    /// Set a page's `/CropBox` to `rect` (7.7.3.3).
+    ///
+    /// The box is written as four numbers on the page object, overriding an
+    /// inherited box. A page whose dictionary is direct or an index past the
+    /// last page is refused.
+    pub fn set_page_crop_box(&mut self, index: usize, rect: crate::Rect) -> Result<()> {
+        self.write_page_box(index, b"CropBox", rect)
+    }
+
+    fn write_page_box(&mut self, index: usize, key: &[u8], rect: crate::Rect) -> Result<()> {
+        let page = self.page(index)?;
+        let page_id = page
+            .id
+            .ok_or_else(|| Error::malformed("a direct page has no object to edit"))?;
+        let mut dict = self
+            .get_object(page_id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the page object is not a dictionary"))?;
+        let values = [rect.x0, rect.y0, rect.x1, rect.y1]
+            .into_iter()
+            .map(Object::Real)
+            .collect();
+        dict.insert(key.to_vec(), Object::Array(values));
+        self.set_object(page_id, Object::Dictionary(dict));
+        Ok(())
+    }
+
     /// Set the page's `/Rotate` value to `degrees`, normalised into 0-359.
     ///
     /// `degrees` must be a multiple of 90; a page whose dictionary is direct
