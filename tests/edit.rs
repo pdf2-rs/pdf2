@@ -675,6 +675,48 @@ fn acro_form(document: &Document) -> pdf2::Dictionary {
 }
 
 #[test]
+fn a_default_value_writes_dv_without_changing_v_or_appearances() {
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_default("Name.First", "Grace")
+        .expect("text default");
+    edit.set_default("Choice", "Beta").expect("choice default");
+    edit.set_default("Agree", "On").expect("button default");
+    let document = Document::open(edit.save_incremental().expect("save")).expect("opens");
+    assert_eq!(
+        acro_form(&document).get(b"NeedAppearances"),
+        None,
+        "setting /DV does not ask for regeneration"
+    );
+    let name = pdf2::field(&document, "Name.First")
+        .expect("lookup")
+        .expect("Name.First");
+    assert_eq!(name.value, Some(FieldValue::Text(String::new())));
+    assert_eq!(name.default, Some(FieldValue::Text("Grace".into())));
+    let choice = pdf2::field(&document, "Choice")
+        .expect("lookup")
+        .expect("Choice");
+    assert_eq!(choice.value, Some(FieldValue::Text(String::new())));
+    assert_eq!(choice.default, Some(FieldValue::Text("Beta".into())));
+    let agree = pdf2::field(&document, "Agree")
+        .expect("lookup")
+        .expect("Agree");
+    assert_eq!(agree.value, Some(FieldValue::Name("Off".into())));
+    assert_eq!(agree.default, Some(FieldValue::Name("On".into())));
+
+    let mut edit = MutableDocument::new(forms_opened());
+    let unknown = edit
+        .set_default("NoSuchField", "x")
+        .expect_err("unknown field");
+    assert!(unknown.to_string().contains("NoSuchField"), "{unknown}");
+    let signature = edit.set_default("Seal", "x").expect_err("signature");
+    assert!(signature.to_string().contains("Seal"), "{signature}");
+    let state = edit
+        .set_default("Agree", "Nope")
+        .expect_err("unknown button state");
+    assert!(state.to_string().contains("Agree"), "{state}");
+}
+
+#[test]
 fn a_text_fill_round_trips_through_the_incremental_save() {
     // Set a value, save incrementally (ADR 0006), reopen the appended bytes:
     // the field reads back what was written. This is the round trip the forms
