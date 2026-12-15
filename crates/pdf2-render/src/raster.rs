@@ -83,6 +83,15 @@ fn spans_into(
         }
         crossings.push((edge.x0 + (row - edge.y0) * edge.dx_dy, edge.winding));
     }
+    spans_from_crossings(crossings, even_odd, result);
+}
+
+/// Sort one sub-scanline's crossings and turn them into spans.
+fn spans_from_crossings(
+    crossings: &mut [(f64, i32)],
+    even_odd: bool,
+    result: &mut Vec<(f64, f64)>,
+) {
     let count = crossings.len();
     if count == 0 {
         return;
@@ -96,7 +105,6 @@ fn spans_into(
         }
         crossings[slot] = crossing;
     }
-
     let mut winding = 0;
     let mut start_x: Option<f64> = None;
     for &(x, direction) in crossings.iter() {
@@ -162,7 +170,7 @@ fn x_i32(x: i64) -> i32 {
 pub(crate) struct FillScratch {
     edges: Vec<Edge>,
     active: Vec<Vec<Edge>>,
-    crossings: Vec<(f64, i32)>,
+    row_crossings: [Vec<(f64, i32)>; AA_SUBROWS],
     sub_spans: [Vec<(f64, f64)>; AA_SUBROWS],
     coverage: Vec<f64>,
 }
@@ -212,7 +220,7 @@ pub(crate) fn fill_polygons_with(
     let FillScratch {
         edges,
         active,
-        crossings,
+        row_crossings,
         sub_spans,
         coverage,
     } = scratch;
