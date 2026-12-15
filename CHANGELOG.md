@@ -4,6 +4,29 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.15.3] — 2026-12-15
+
+**Recursive `/SMask` groups are bounded by a depth cap rather than recursing until the stack is exhausted.**
+
+This is the scheduled Security window closing the 1.15 cycle (see
+`docs/RELEASE-STRATEGY.md` and `docs/RELEASE-1.15-PLAN.md`).
+
+### Security
+
+- **Recursive soft-mask resource exhaustion** (`crates/pdf2-render/src/walk.rs`):
+  `apply_soft_mask` rendered a mask's `/G` form in a fresh `Walker` that kept
+  the enclosing resources and reset the form-depth budget. An `/ExtGState`
+  whose `/SMask /G` stream selected the same `/ExtGState` — with no `/Resources`
+  of its own, so it inherited the page's — recursed without bound, allocating
+  a page-sized canvas per level until stack or memory ran out.
+  `MAX_SOFT_MASK_DEPTH = 8` and a `soft_mask_depth` field now bound the chain:
+  transparency groups inherit the count, mask walkers increment it, and past
+  the cap `apply_soft_mask` returns false so `apply_ext_gstate` reports `gs`
+  instead of following the mask.
+  `crates/pdf2-render/tests/ext_gstate.rs#a_recursive_soft_mask_is_reported_not_followed`
+  builds the self-referential `/GS` and asserts the render completes, reports
+  `gs`, and leaves the page white. `cargo gate --full` passes.
+
 ## [1.15.2] — 2026-12-15
 
 **Indirect destination arrays now resolve for outline items, `/GoTo` links and named destinations.**
