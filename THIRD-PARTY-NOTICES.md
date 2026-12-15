@@ -105,6 +105,17 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 [pdfium_tests]: https://pdfium.googlesource.com/pdfium_tests
 
+## Bundled standard-14 faces — Liberation fonts (SIL OFL 1.1)
+
+`crates/pdf2-render/src/data/liberation/` carries subsetted, renamed derivatives
+of Liberation fonts 2.1.5 (Arimo, Tinos and Cousine), copyright 2010 Google
+Corporation and 2012 Red Hat, Inc., downloaded from
+<https://github.com/liberationfonts/liberation-fonts/releases>. They are
+licensed under the SIL Open Font License, Version 1.1; the full licence text is
+in `crates/pdf2-render/src/data/liberation/LICENSE`. The faces were subsetted to
+the Latin/WinAnsi range and renamed `Pdf2Sans`, `Pdf2Serif` and `Pdf2Mono` under
+the OFL reserved-name clause; the outlines and metrics are unchanged.
+
 ## pdf.js `src/core/ccitt.js` (Apache-2.0) — structure reference
 
 `src/fax.rs`'s two-dimensional decoder follows the *structure* of

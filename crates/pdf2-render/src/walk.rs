@@ -2426,13 +2426,33 @@ impl Walker<'_> {
                 }
             }
         }
+        let base_font = font
+            .get(b"BaseFont")
+            .and_then(Object::as_name)
+            .map(<[u8]>::to_vec)
+            .unwrap_or_default();
+        if let Some(font) = Font::base14(encoding.clone(), &base_font) {
+            return Some(LoadedFont {
+                font: Some(font),
+                widths,
+                kern,
+                cid: None,
+                type3: None,
+                note: None,
+            });
+        }
+        let note = if crate::font::is_standard14_symbol(&base_font) {
+            Some("font:base14-symbol")
+        } else {
+            None
+        };
         Some(LoadedFont {
             font: Some(Font::builtin(encoding)),
             widths,
             kern,
             cid: None,
             type3: None,
-            note: None,
+            note,
         })
     }
 

@@ -1893,9 +1893,9 @@ def make_tr_clip():
     """The clipping half of `Tr` modes 4–7 (9.3.6).
 
     Four pages, each a rectangle painted *after* text at 96 pt, so the rectangle is
-    clipped to the glyph only when the mode asks for it. The glyph is Helvetica's
-    fallback "A" — a 5x7 block alphabet with a counter — which is enough to tell a
-    fill, a clip and neither apart at known pixels.
+    clipped to the glyph only when the mode asks for it. The glyph is the fallback
+    "A" from an unknown base font — a 5x7 block alphabet with a counter — so the
+    clipping assertions do not depend on any bundled standard-14 face's outline.
 
     - page 1, `7 Tr`: blue rectangle clipped to the "A"; the glyph itself paints
       nothing, so the page is a blue "A" on white.
@@ -1909,7 +1909,7 @@ def make_tr_clip():
     writer = Writer()
     writer.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
     writer.obj(2, b"<< /Type /Pages /Kids [3 0 R 6 0 R 9 0 R 12 0 R] /Count 4 >>")
-    font = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+    font = b"<< /Type /Font /Subtype /Type1 /BaseFont /Symbolish >>"
     pages = [
         (b"BT /F1 96 Tf 7 Tr 20 120 Td (A) Tj ET", b"0 0 1 rg 0 0 200 200 re f"),
         (b"BT /F1 96 Tf 4 Tr 20 120 Td (A) Tj ET", b"0 0 1 rg 0 0 50 200 re f"),

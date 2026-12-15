@@ -162,8 +162,10 @@ both and fails if their gzip size passes the budget in
 tokenizer: paths and curves, fills (non-zero and even-odd), strokes with the
 three cap styles, miter/round/bevel joins and the miter limit, dashes and dash
 phases, clipping through `q`/`Q`, the `cm` transform, `/MediaBox` origins and
-`/Rotate` quarter turns, text through simple-font encodings (embedded TrueType
-via `ttf-parser`, a built-in base-14 fallback otherwise), and `/Image` XObjects
+`/Rotate` quarter turns, text through simple-font encodings   (embedded TrueType
+  via `ttf-parser`, bundled Pdf2Sans/Pdf2Serif/Pdf2Mono outlines for the
+  standard-14 Helvetica/Times/Courier families, bitmap fallback otherwise), and
+  `/Image` XObjects
 (DeviceGray/RGB/CMYK, `/Indexed`, `/ICCBased`, `/Decode`, nearest or bilinear
 sampling).
 

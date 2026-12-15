@@ -25,6 +25,11 @@ allow = [
     # rank 10b: it is inside the 1.100 floor already, so taking it needs no
     # change here.
     "BSD-3-Clause",
+    # Liberation fonts 2.1.5 (subsetted and renamed Pdf2Sans/Pdf2Serif/Pdf2Mono)
+    # are SIL Open Font License 1.1; the full licence notice is in
+    # `THIRD-PARTY-NOTICES.md` and beside the data in
+    # `crates/pdf2-render/src/data/liberation/LICENSE`.
+    "OFL-1.1",
 ]
 
 [bans]

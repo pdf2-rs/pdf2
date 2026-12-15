@@ -66,7 +66,7 @@ const FEATURES = [
   { label: 'Composite (Type 0) fonts over a CID map', sample: 3, page: 9 },
   { label: 'A page of prose in an embedded serif font', sample: 4, page: 0 },
   { label: 'AES-256 encrypted file (password: user)', sample: 5, page: 0 },
-  { label: 'Base-14 fallback glyphs and accents', sample: 0, page: 0 },
+  { label: 'Standard-14 outlines and accents', sample: 0, page: 0 },
   { label: 'Text extraction for the page', sample: 2, page: 0 },
   // 1.2
   { label: 'CFF outlines: a CID-keyed font program', sample: 6, page: 0 },

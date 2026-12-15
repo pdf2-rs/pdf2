@@ -44,8 +44,9 @@ independent and can run in parallel. Each track has its own rounds and proof.
 00:26–06:00 window, `1.12.0` ships **F3's profile family**: `pdfa-1b`,
 `pdfa-2b`, `pdfa-3b` and `pdfa-4` through the shared object-model clauses and
 the `check --profile` selector, with the XMP/colour-space remainder recorded
-in `docs/plans/validation.md`. F1 and F2 move to the next Features window
-(`1.13.0`).
+in `docs/plans/validation.md`. **F1** (standard-14 outline faces) ships in
+`1.13.0`; **F2** (form text appearance regeneration) moves to the following
+Features window after its dependency has landed.
 
 ### F1 — Standard-14 fonts with real outlines
 
