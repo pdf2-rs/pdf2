@@ -474,6 +474,35 @@ fn links_read_indirect_actions_and_dest_arrays() {
     }
 }
 
+#[test]
+fn link_actions_resolve_string_destinations_and_indirect_uris() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Dests << /Start [3 0 R /Fit] >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [4 0 R 5 0 R] >>",
+        "<< /Type /Annot /Subtype /Link /Rect [0 0 20 20] /A 6 0 R >>",
+        "<< /Type /Annot /Subtype /Link /Rect [0 20 20 40] /A 7 0 R >>",
+        "<< /S /GoTo /D (Start) >>",
+        "<< /S /URI /URI 8 0 R >>",
+        "(https://example.org/indirect)",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let page = document.page(0).expect("page");
+    let links = document.links_on(&page).expect("links");
+    assert_eq!(links.len(), 2);
+    match &links[0].action {
+        pdf2::LinkAction::GoTo(destination) => {
+            assert_eq!(destination.page, Some(0));
+            assert_eq!(destination.kind, pdf2::DestinationKind::Fit);
+        }
+        other => panic!("expected a named GoTo destination, got {other:?}"),
+    }
+    match &links[1].action {
+        pdf2::LinkAction::Uri(uri) => assert_eq!(uri, "https://example.org/indirect"),
+        other => panic!("expected an indirect URI string, got {other:?}"),
+    }
+}
+
 /// A structure tree whose `/K` points back at itself recurses through the
 /// object cache forever (the cache stops a re-*parse*, not the descent); the
 /// depth bound refuses it instead of overflowing the stack.

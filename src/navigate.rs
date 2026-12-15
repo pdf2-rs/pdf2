@@ -362,6 +362,10 @@ impl Document {
                     kind,
                 })
             }
+            Object::String(name) => {
+                let named = Object::Name(name.as_bytes().to_vec());
+                self.resolve_destination(&named)
+            }
             Object::Name(name) => {
                 // A named destination: look it up in /Dests or the catalog's
                 // /Dests name tree.
@@ -485,8 +489,17 @@ impl Document {
         };
         match dict.get(b"S").and_then(Object::as_name) {
             Some(name) if name == b"URI" => match dict.get(b"URI") {
-                Some(Object::String(string)) => Ok(LinkAction::Uri(string.text_value())),
-                _ => Ok(LinkAction::Other("uri")),
+                Some(value) => {
+                    let resolved = match value {
+                        Object::Reference(_) => self.resolve(Some(value))?.unwrap_or(Object::Null),
+                        other => other.clone(),
+                    };
+                    match resolved {
+                        Object::String(string) => Ok(LinkAction::Uri(string.text_value())),
+                        _ => Ok(LinkAction::Other("uri")),
+                    }
+                }
+                None => Ok(LinkAction::Other("uri")),
             },
             Some(name) if name == b"GoTo" => match dict.get(b"D") {
                 Some(dest @ Object::Reference(_)) => {
