@@ -4,6 +4,24 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.1] — 2026-12-15
+
+**Text-page rasterisation now scans each row's four sub-scanlines in one edge pass, cutting glyph fill time on a dense page by about a tenth with identical pixels.**
+
+This is the Performance window of the release train (see
+`docs/RELEASE-STRATEGY.md`). The renderer's output is unchanged — goldens,
+calibration probes and the page pixel hashes are byte-identical.
+
+### Performance
+
+- **One edge pass per device row** (`crates/pdf2-render/src/raster.rs`): the
+  scanline filler used to walk a row's active edges four times, once per
+  anti-aliasing sub-scanline. It now builds all four sub-scanline crossing
+  lists in one pass and sorts each list separately, keeping every crossing
+  value and ordering bit-for-bit the same. Locally in a release build with
+  thin LTO: ngspice manual page 17 **6.022 → 5.290 ms** and page 6
+  **4.076 → 3.610 ms**; CUDA guide pages 150 and 1 unchanged.
+
 ## [1.12.0] — 2026-12-14
 
 **`check --profile` now covers PDF/A-1b, PDF/A-2b, PDF/A-3b and PDF/A-4, and the validator's shared object-model clauses are available for every profile name.**
