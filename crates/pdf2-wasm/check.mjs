@@ -61,9 +61,14 @@ expect(
   `the page opens with its first word: ${glyphTexts.slice(0, 8).join('')}`,
 );
 const firstAdvance = glyphs[2];
+const secondAdvance = glyphs[6];
 expect(
-  Math.abs(firstAdvance - (6 / 9) * glyphs[3]) < 1e-9,
-  `the fallback advances 6/9 em: ${firstAdvance} against ${glyphs[3]} pt`,
+  firstAdvance > 0 && firstAdvance < glyphs[3],
+  `the base-14 face advances by its own width: ${firstAdvance} against ${glyphs[3]} pt`,
+);
+expect(
+  Math.abs(firstAdvance - secondAdvance) > 1e-6,
+  `the face is proportional: H ${firstAdvance} vs e ${secondAdvance}`,
 );
 
 // A match's own rectangle and character offsets, beside the line box `search`
@@ -288,8 +293,12 @@ expect(rejected, 'a wrong password throws');
 // locally. The work took page 150 of the CUDA guide from 889 to 188 ms native,
 // which is the trade; both budgets step to 454 KiB and 591 KiB, the runner's
 // measurement plus ~5 KB. Numbers and cause in docs/PERFORMANCE.md.
-const BUDGET_GZIP = 454 * 1024;
-const DEMO_BUDGET_GZIP = 591 * 1024;
+// Both raised on 2026-12-15 for the bundled standard-14 faces: the npm bundle
+// measured 590 574 gzip locally and the demo bundle 730 872 (the 12 subsetted
+// faces add ~150 KB compressed). Both budgets step to 584 KiB and 724 KiB,
+// leaving ~7-10 KB of headroom for the CI runner's measurement.
+const BUDGET_GZIP = 584 * 1024;
+const DEMO_BUDGET_GZIP = 724 * 1024;
 
 
 /// Measure one artefact: the wasm module plus its JS glue, gzipped.

@@ -188,6 +188,15 @@ stays for deflate, for the raw-DEFLATE fallback and for the `alloc` build, which
 cannot link `fdeflate` at all (it is not a `no_std` crate), so the two decoders
 differ only in which crate inflates zlib bytes, never in what comes out.
 
+**The npm and demo budgets moved on 2026-12-15 for the bundled standard-14
+faces**: 12 subsetted Liberation faces (renamed Pdf2Sans/Pdf2Serif/Pdf2Mono
+under OFL-1.1) add ~150 KB gzip, taking the npm bundle from 454 KiB to a
+measured **590 574** gzip bytes (576.7 KiB) and the demo bundle to **730 872**
+(713.7 KiB). Both budgets step to 584 KiB and 724 KiB with ~7–10 KiB of
+headroom for the CI runner's measurement. The outlines replace the 5×7 bitmap
+for standard-14 Helvetica/Times/Courier; `Symbol`/ZapfDingbats keep the
+bitmap fallback.
+
 **All four budgets moved on 2026-12-14 for the algorithmic render pass**: the
 streaming Flate row decoder (fdeflate + shared row reconstruction), page-tree,
 font and glyph caches, the traced-render image cache and rasterizer scratch

@@ -1,8 +1,8 @@
 //! The painted glyph boxes (`GlyphBox`, `render_page_number_traced`).
 //!
 //! The text layer over the demo's canvas is built from these, so the numbers
-//! have to be the numbers the renderer painted: the fallback alphabet advances
-//! every glyph by 6/9 em, and a font that states `/Widths` advances by those.
+//! have to be the numbers the renderer painted: a standard-14 face advances by
+//! its own outline metrics, and a font that states `/Widths` advances by those.
 
 use pdf2::{Document, Object};
 use pdf2_render::{RenderOptions, render_page_number, render_page_number_traced};
@@ -16,7 +16,7 @@ fn traced(bytes: &[u8]) -> pdf2_render::TracedPage {
 }
 
 #[test]
-fn the_fallback_alphabet_advances_every_glyph_by_six_ninths_of_an_em() {
+fn the_standard14_face_advances_each_glyph_by_its_own_width() {
     let page = traced(TEXT);
     let first_line: Vec<&pdf2_render::GlyphBox> = page
         .glyphs
@@ -31,23 +31,22 @@ fn the_fallback_alphabet_advances_every_glyph_by_six_ninths_of_an_em() {
         (size - 18.0).abs() < 1e-9,
         "the fixture sets 18 pt type, got {size}"
     );
-    for glyph in &first_line {
-        assert!(
-            (glyph.advance - 6.0 / 9.0 * size).abs() < 1e-9,
-            "{:?} advances {}, expected 6/9 em = {}",
-            glyph.text,
-            glyph.advance,
-            6.0 / 9.0 * size
-        );
-    }
-    // And they really are evenly spaced along the line.
+    let mut widths: Vec<f64> = first_line.iter().map(|glyph| glyph.advance).collect();
+    widths.sort_by(|left, right| left.partial_cmp(right).expect("finite"));
+    widths.dedup_by(|left, right| (*left - *right).abs() < 1e-9);
+    assert!(
+        widths.len() > 3,
+        "a real outline face is proportional, got {widths:?}"
+    );
+    // Each pen step is the glyph's own advance, not a fixed fallback cell.
     for pair in first_line.windows(2) {
         let step = pair[1].x - pair[0].x;
         assert!(
-            (step - 6.0 / 9.0 * size).abs() < 1e-9,
-            "the pen moved {step} between {:?} and {:?}",
+            (step - pair[0].advance).abs() < 1e-6,
+            "the pen moved {step} between {:?} and {:?}, glyph advance {}",
             pair[0].text,
-            pair[1].text
+            pair[1].text,
+            pair[0].advance
         );
     }
 }
@@ -63,8 +62,8 @@ fn a_line_is_a_run_of_boxes_and_a_space_is_one_of_them() {
         .find(|glyph| glyph.text == " ")
         .expect("a space");
     assert!(
-        (space.advance - 6.0 / 9.0 * space.size).abs() < 1e-9,
-        "the space advances like every other fallback glyph"
+        space.advance > 0.0 && space.advance < space.size,
+        "the space advances by its face's width"
     );
 }
 

@@ -55,10 +55,22 @@ pub struct Glyph {
 #[derive(Debug, Clone)]
 pub enum Font {
     /// The built-in fallback: a 5×7 bitmap alphabet, used when the document
-    /// carries no usable font program (all of the base-14 cases).
+    /// carries no usable font program that this renderer has a face for.
     Builtin {
         /// Code → character table.
         encoding: Encoding,
+    },
+    /// One of the standard-14 text faces (Helvetica, Times, Courier), drawn
+    /// from a bundled metric-compatible outline program rather than the
+    /// bitmap fallback. The program supplies shapes only; a document's
+    /// `/Widths` still drives placement.
+    Base14 {
+        /// Code → character table.
+        encoding: Encoding,
+        /// The bundled TrueType program.
+        data: &'static [u8],
+        /// Parsed answers, shared by clones.
+        cache: GlyphCache,
     },
     /// An embedded Type 1 program (`/FontFile`), whose glyphs are charstrings
     /// (`crate::type1`). A simple font's code reaches a glyph through its
@@ -109,10 +121,75 @@ pub enum Font {
     },
 }
 
+/// The bundled standard-14 outlines: [Sans, Serif, Mono] ×
+/// [Regular, Bold, Italic, BoldItalic]. Generated from Liberation 2.1.5 and
+/// renamed "Pdf2…" under OFL-1.1; see `src/data/liberation/README.md`.
+const BASE14_FACES: [[&[u8]; 4]; 3] = [
+    [
+        include_bytes!("data/liberation/Pdf2Sans-Regular.ttf"),
+        include_bytes!("data/liberation/Pdf2Sans-Bold.ttf"),
+        include_bytes!("data/liberation/Pdf2Sans-Italic.ttf"),
+        include_bytes!("data/liberation/Pdf2Sans-BoldItalic.ttf"),
+    ],
+    [
+        include_bytes!("data/liberation/Pdf2Serif-Regular.ttf"),
+        include_bytes!("data/liberation/Pdf2Serif-Bold.ttf"),
+        include_bytes!("data/liberation/Pdf2Serif-Italic.ttf"),
+        include_bytes!("data/liberation/Pdf2Serif-BoldItalic.ttf"),
+    ],
+    [
+        include_bytes!("data/liberation/Pdf2Mono-Regular.ttf"),
+        include_bytes!("data/liberation/Pdf2Mono-Bold.ttf"),
+        include_bytes!("data/liberation/Pdf2Mono-Italic.ttf"),
+        include_bytes!("data/liberation/Pdf2Mono-BoldItalic.ttf"),
+    ],
+];
+
+/// Strip a six-uppercase-letter subset prefix (`ABCDEF+Helvetica`).
+fn standard14_name(name: &[u8]) -> &[u8] {
+    if name.len() > 7 && name[6] == b'+' && name[..6].iter().all(u8::is_ascii_uppercase) {
+        &name[7..]
+    } else {
+        name
+    }
+}
+
+/// Whether a BaseFont is Symbol or ZapfDingbats, the two standard-14 faces
+/// without a metric-compatible bundled program here.
+pub fn is_standard14_symbol(name: &[u8]) -> bool {
+    matches!(standard14_name(name), b"Symbol" | b"ZapfDingbats")
+}
+
 impl Font {
     /// The built-in fallback with an encoding.
     pub fn builtin(encoding: Encoding) -> Self {
         Self::Builtin { encoding }
+    }
+
+    /// A standard-14 text face by `/BaseFont` name, when it is one of the
+    /// Helvetica/Times/Courier families and this build carries its outlines.
+    pub fn base14(encoding: Encoding, name: &[u8]) -> Option<Self> {
+        let name = standard14_name(name);
+        let (family, style) = match name {
+            b"Helvetica" | b"Helvetica-Roman" | b"Helvetica-Regular" => (0, 0),
+            b"Helvetica-Bold" => (0, 1),
+            b"Helvetica-Oblique" | b"Helvetica-Italic" => (0, 2),
+            b"Helvetica-BoldOblique" | b"Helvetica-BoldItalic" => (0, 3),
+            b"Times" | b"Times-Roman" | b"Times-Regular" => (1, 0),
+            b"Times-Bold" => (1, 1),
+            b"Times-Italic" | b"Times-Oblique" => (1, 2),
+            b"Times-BoldItalic" | b"Times-BoldOblique" => (1, 3),
+            b"Courier" | b"Courier-Roman" | b"Courier-Regular" => (2, 0),
+            b"Courier-Bold" => (2, 1),
+            b"Courier-Oblique" | b"Courier-Italic" => (2, 2),
+            b"Courier-BoldOblique" | b"Courier-BoldItalic" => (2, 3),
+            _ => return None,
+        };
+        Some(Self::Base14 {
+            encoding,
+            data: BASE14_FACES[family][style],
+            cache: Rc::new(RefCell::new(Cache::default())),
+        })
     }
 
     /// An embedded CFF program, bare or already wrapped in OpenType.
@@ -229,6 +306,7 @@ impl Font {
     pub fn character(&self, code: u8) -> Option<char> {
         let encoding = match self {
             Self::Builtin { encoding }
+            | Self::Base14 { encoding, .. }
             | Self::Type1 { encoding, .. }
             | Self::Cff { encoding, .. }
             | Self::TrueType { encoding, .. } => encoding,
@@ -245,6 +323,15 @@ impl Font {
     pub(crate) fn glyph_shared(&self, code: u8) -> Option<Rc<Glyph>> {
         match self {
             Self::Builtin { encoding } => builtin_glyph(encoding.character(code)?).map(Rc::new),
+            Self::Base14 {
+                encoding,
+                data,
+                cache,
+            } => {
+                let character = encoding.character(code)?;
+                let id = glyph_id(data, cache, character)?;
+                cached_glyph(data, cache, id)
+            }
             Self::Type1 {
                 encoding,
                 program,
@@ -306,6 +393,7 @@ impl Font {
             Self::Cff { names, .. } => !names.is_empty(),
             Self::TrueType { has_cmap, .. } => *has_cmap,
             Self::Builtin { .. } => false,
+            Self::Base14 { .. } => true,
         }
     }
 
@@ -315,7 +403,9 @@ impl Font {
     /// the caller reports the page instead of drawing an empty one.
     pub fn has_character_map(&self) -> bool {
         match self {
-            Self::Builtin { .. } | Self::Cff { .. } | Self::Type1 { .. } => true,
+            Self::Builtin { .. } | Self::Base14 { .. } | Self::Cff { .. } | Self::Type1 { .. } => {
+                true
+            }
             Self::TrueType { has_cmap, .. } => *has_cmap,
         }
     }
@@ -338,6 +428,7 @@ impl Font {
     pub(crate) fn glyph_by_id_shared(&self, id: u16) -> Option<Rc<Glyph>> {
         match self {
             Self::Builtin { .. } => None,
+            Self::Base14 { data, cache, .. } => cached_glyph(data, cache, ttf_parser::GlyphId(id)),
             Self::TrueType { data, cache, .. } => {
                 cached_glyph(data, cache, ttf_parser::GlyphId(id))
             }
@@ -1524,5 +1615,24 @@ mod cache_tests {
         assert!(!glyph.contours.is_empty(), "and the glyph has an outline");
         // A code neither the encoding nor the map names is still no glyph.
         assert!(font.glyph(0x01).is_none());
+    }
+
+    #[test]
+    fn standard14_faces_draw_outlines_with_proportional_advances() {
+        let font = Font::base14(Encoding::win_ansi(), b"Helvetica").expect("Helvetica face");
+        let a = font.glyph(b'A').expect("A has an outline");
+        let i = font.glyph(b'i').expect("i has an outline");
+        assert!(!a.contours.is_empty() && !i.contours.is_empty());
+        assert!(
+            i.advance < a.advance,
+            "the face is proportional: i {} vs A {}",
+            i.advance,
+            a.advance
+        );
+        assert!(Font::base14(Encoding::win_ansi(), b"Times-BoldItalic").is_some());
+        assert!(Font::base14(Encoding::win_ansi(), b"Courier").is_some());
+        assert!(Font::base14(Encoding::win_ansi(), b"ABCDEF+Helvetica").is_some());
+        assert!(Font::base14(Encoding::win_ansi(), b"Symbol").is_none());
+        assert!(super::is_standard14_symbol(b"ZapfDingbats"));
     }
 }

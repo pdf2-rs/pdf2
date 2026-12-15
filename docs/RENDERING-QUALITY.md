@@ -53,13 +53,14 @@ spread") is not reachable by a formula change.
 
 ## Standard-14 text is the fidelity floor
 
-A page set in a standard-14 font embeds no program, and this renderer draws the code
-with its built-in bitmap alphabet — a different typeface family from the one the
-oracles draw. `ShowText-ShadingPattern.pdf` measures it: our mean distance to the
-oracles is **21.271 px** against their **1.400**, entirely because rows 1 and 3 are
-Helvetica while rows 2 and 4 are an embedded Arial subset that we now draw correctly.
-So a page is only comparable when its text is embedded, and a standard-14 page is
-proven by its report and its ink, not by a pixel comparison.
+A page set in a standard-14 font embeds no program. Since 2026-12-15 this renderer
+draws Helvetica, Times and Courier from bundled metric-compatible Liberation
+outlines (Pdf2Sans/Pdf2Serif/Pdf2Mono), now with `/Widths` or the face's own
+advances; `ShowText-ShadingPattern.pdf` measures **20.303 mean at 1×1** against
+the oracles' **2.000** (previously 21.271 with the bitmap alphabet), because
+Liberation's outlines are metric-compatible with Arial rather than exact
+Helvetica shapes. So a standard-14 page remains proven by its report and ink
+rather than a pixel comparison; embedded-font pages are the comparable ones.
 
 ## Fidelity: we are inside the engines' own disagreement
 

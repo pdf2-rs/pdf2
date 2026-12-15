@@ -87,7 +87,7 @@ real bugs:
 | Simple font with `/FontFile2` (embedded TrueType) | glyph outlines from `ttf-parser`, placed by the PDF's encoding — proven by page 9, whose font this repository generates from the same 5×7 alphabet (`A` and `B` are letters with closed holes, so a probe can tell an outline from the fallback) |
 | Simple font with `/Encoding` (`WinAnsiEncoding`, `/Differences`) | codes map through the encoding; `A` remapped to `/bullet` draws the bullet |
 | `/Widths` and the descriptor's `/MissingWidth` | used for advances, so spacing matches the file instead of a fixed 0.6 em |
-| Base-14 with no program (Helvetica and friends) | the built-in 5×7 bitmap alphabet below |
+| Base-14 with no program (Helvetica and friends) | the bundled metric-compatible **Pdf2Sans / Pdf2Serif / Pdf2Mono** outlines (subsetted Liberation 2.1.5 under OFL-1.1), selected by the standard-14 name; `/Widths` still drives placement. `Symbol` and `ZapfDingbats` remain on the bitmap fallback and report `font:base14-symbol` |
 | A real book page | `book.pdf` — six paragraphs of public-domain prose set in an embedded Crimson Text subset, typeset by the fixture generator from the font's own advances, with `text()` extraction asserted on the result |
 | `/Type0` + `/Identity-H` + `CIDFontType2` with `/FontFile2` | two-byte codes, `/CIDToGIDMap` (identity or stream) to glyph ids, `/W`/`/DW` advances — proven by pages 10 and 11, where the same codes draw different glyphs once the map is swapped |
 | `/ExtGState` (`8.4.5`): `/ca`, `/CA`, `/BM` (all sixteen), `/LW`, `/LC`, `/LJ`, `/ML`, `/D`, `/SMask` `/Luminosity` | **honoured**, and carried by `q`/`Q`. A luminosity soft mask is rendered from its `/G` onto black and multiplied into the coverage mask; `/SMask /None` is not a mask; an `/S /Alpha` mask is reported as `gs`. The sixteen blend modes follow the CSS formulae the standard refers to, `(1-a)·Cb + a·B(Cb, Cs)` over an opaque backdrop |
@@ -120,13 +120,20 @@ says so, rather than looking like a page of boxes with no explanation.
 
 ## The built-in text fallback
 
-A base-14 font with no embedded program is drawn with a 5×7 bitmap alphabet:
-ASCII letters, digits and punctuation, plus Latin-1 accents composed onto their
-base letter (`é` is `E` with an acute above the glyph box, `ç` is `C` with a
-cedilla below the baseline, `ø` is `O` with a slash across it). Anything outside
-that set — `ß`, `æ`, Cyrillic, CJK — is drawn as a `.notdef` box, which is the
-standard way to say "this glyph is not here". Embedding a real font remains the
-honest fix, and is what the fallback exists to avoid for simple documents.
+The Helvetica, Times and Courier standard-14 families without an embedded
+program are drawn from bundled metric-compatible outlines: 12 subsetted faces
+generated from Liberation 2.1.5 and renamed `Pdf2Sans`, `Pdf2Serif` and
+`Pdf2Mono` under SIL OFL 1.1 (`crates/pdf2-render/src/data/liberation/`, notice
+in `THIRD-PARTY-NOTICES.md`). The program supplies shapes only; `/Widths` and
+the descriptor's `/MissingWidth` still drive advances, and a font with no
+`/Widths` uses the face's own advances.
+
+The 5×7 bitmap alphabet remains the honest fallback for anything without a
+bundled face: `Symbol` and `ZapfDingbats` (reported as `font:base14-symbol`),
+unknown base font names, and characters outside the subset's Latin/WinAnsi
+range. ASCII letters, digits and punctuation draw; Latin-1 accents compose onto
+their base letter; anything outside that set is a `.notdef` box, which is the
+standard way to say "this glyph is not here".
 
 ## Transparency groups
 

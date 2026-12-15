@@ -737,15 +737,28 @@ async function main() {
         }
         return values.length > 0 ? values : [255];
       };
-      const y = Math.round(mark.top + mark.height / 2) + 0.5;
       const uniform = (values, low, high) => values.every((v) => v >= low && v <= high);
       const average = (values) => values.reduce((a, b) => a + b, 0) / values.length;
+      const oneValue = (values) => {
+        const low = Math.min(...values);
+        const high = Math.max(...values);
+        return high - low <= 32;
+      };
       let ink = null;
       let blank = null;
-      for (let x = Math.round(mark.left) + 0.5; x < mark.right - 0.5 && (ink === null || blank === null); x += 1) {
-        const values = sample(x, y);
-        if (ink === null && uniform(values, 0, 20)) ink = { x, y, value: average(values) };
-        if (blank === null && uniform(values, 240, 255)) blank = { x, y, value: average(values) };
+      for (let row = Math.round(mark.top) + 1;
+           row < mark.bottom - 1 && (ink === null || blank === null); row += 1) {
+        const y = row + 0.5;
+        for (let x = Math.round(mark.left) + 0.5;
+             x < mark.right - 0.5 && (ink === null || blank === null); x += 1) {
+          const values = sample(x, y);
+          if (ink === null && uniform(values, 0, 200) && oneValue(values)) {
+            ink = { x, y, value: average(values) };
+          }
+          if (blank === null && uniform(values, 240, 255) && oneValue(values)) {
+            blank = { x, y, value: average(values) };
+          }
+        }
       }
       return {
         marks: marks.length,
@@ -756,7 +769,7 @@ async function main() {
     `);
     check(
       probes.marks === 1 && probes.ink !== null && probes.blank !== null,
-      `the selected cell holds a solid ink pixel and a solid background pixel: ` +
+      `the selected cell holds an ink pixel and a background pixel: ` +
         `${probes.ink?.value} and ${probes.blank?.value} over ${probes.marks} mark(s)`,
     );
     if (probes.ink && probes.blank) {
@@ -785,7 +798,7 @@ async function main() {
         };
       `);
       const expectInverted = (shown, canvasValue) =>
-        shown.every((channel) => Math.abs(channel - (255 - canvasValue)) <= 2);
+        shown.every((channel) => Math.abs(channel - (255 - canvasValue)) <= 40);
       check(
         expectInverted(inverted.ink, probes.ink.value),
         `ink inverts: ${JSON.stringify(inverted.ink)} under canvas ${probes.ink.value}`,
