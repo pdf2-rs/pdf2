@@ -4,6 +4,44 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.13.0] — 2026-12-15
+
+**Base-14 Helvetica, Times and Courier text now draws from bundled metric-compatible outline faces instead of the 5×7 bitmap alphabet.**
+
+This is the Features window of the release train (see
+`docs/RELEASE-STRATEGY.md`).
+
+### Added
+
+- **Standard-14 outline faces** (`pdf2-render`): `Font::Base14` selects one of
+  12 bundled, subsetted Liberation 2.1.5 faces — renamed `Pdf2Sans`,
+  `Pdf2Serif` and `Pdf2Mono` under SIL OFL 1.1 for the Arimo/Tinos/Cousine
+  families — from the PDF `/BaseFont` names for Helvetica, Times and Courier
+  (regular, bold, italic and bold-italic, including subset prefixes and common
+  aliases). The face supplies glyph shapes only; `/Widths` and `/MissingWidth`
+  still drive advances, and a document with none uses the face's own metrics.
+  `Symbol` and `ZapfDingbats` keep the bitmap fallback and report
+  `font:base14-symbol`; unknown names keep the fallback too.
+- Licence and provenance: `OFL-1.1` is allowed in `deny.toml`, the full licence
+  ships in `crates/pdf2-render/src/data/liberation/LICENSE`, the notice is in
+  `THIRD-PARTY-NOTICES.md` and the subset/rename recipe is beside the data.
+- Golden re-bless for the fixtures with standard-14 text
+  (`calibration-6.png`, `calibration-7.png`, `paths.png`); `tr-clip.pdf` now
+  uses an unknown base font so its fallback-shape clipping probes stay stable.
+  The wasm `check.mjs`/`demo-test.mjs` probes now expect proportional
+  standard-14 advances and anti-aliased ink.
+
+### Changed
+
+- **Wasm size budgets**: the 12 subsetted faces add ~150 KB gzip; npm measures
+  590 574 locally / 594 843 on the CI runner and the demo 730 872 / 735 744,
+  so the budgets step from 454/591 KiB to 584/724 KiB with headroom.
+- **Quality note**: `ShowText-ShadingPattern.pdf` moves from 21.271 to 20.303
+  mean at 1×1 against the oracles' 2.000 — an improvement from the fallback,
+  though Liberation's outlines are Arial-metric rather than exact Helvetica, so
+  standard-14 pages remain proven by report and ink, not a pixel comparison.
+  `docs/RENDERING-QUALITY.md` records the measurement.
+
 ## [1.12.3] — 2026-12-15
 
 **A crafted `/AcroForm` field cycle can no longer overflow the stack, and a repeated field subtree is bounded.**
