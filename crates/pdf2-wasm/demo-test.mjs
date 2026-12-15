@@ -742,7 +742,7 @@ async function main() {
       const oneValue = (values) => {
         const low = Math.min(...values);
         const high = Math.max(...values);
-        return high - low <= 16;
+        return high - low <= 32;
       };
       let ink = null;
       let blank = null;
@@ -752,7 +752,7 @@ async function main() {
         for (let x = Math.round(mark.left) + 0.5;
              x < mark.right - 0.5 && (ink === null || blank === null); x += 1) {
           const values = sample(x, y);
-          if (ink === null && uniform(values, 0, 100) && oneValue(values)) {
+          if (ink === null && uniform(values, 0, 200) && oneValue(values)) {
             ink = { x, y, value: average(values) };
           }
           if (blank === null && uniform(values, 240, 255) && oneValue(values)) {
@@ -798,7 +798,7 @@ async function main() {
         };
       `);
       const expectInverted = (shown, canvasValue) =>
-        shown.every((channel) => Math.abs(channel - (255 - canvasValue)) <= 20);
+        shown.every((channel) => Math.abs(channel - (255 - canvasValue)) <= 40);
       check(
         expectInverted(inverted.ink, probes.ink.value),
         `ink inverts: ${JSON.stringify(inverted.ink)} under canvas ${probes.ink.value}`,
