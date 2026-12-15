@@ -24,6 +24,7 @@
 //! # }
 //! ```
 
+use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -286,6 +287,10 @@ impl Document {
             return Ok(Vec::new());
         };
         let mut items = Vec::new();
+        let mut seen = BTreeSet::new();
+        if let Object::Reference(id) = first {
+            seen.insert(*id);
+        }
         let mut current = self.resolve(Some(first))?;
         let mut visited = 0;
         while let Some(object) = current.take() {
@@ -310,7 +315,14 @@ impl Document {
             let next = item.get(b"Next").cloned();
             items.push(self.outline_item(&item, depth, nodes)?);
             current = match next {
-                Some(reference) => self.resolve(Some(&reference))?,
+                Some(reference) => {
+                    if let Object::Reference(id) = &reference
+                        && !seen.insert(*id)
+                    {
+                        break;
+                    }
+                    self.resolve(Some(&reference))?
+                }
                 None => None,
             };
         }
