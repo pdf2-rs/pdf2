@@ -1,0 +1,185 @@
+//! Structured reads of the catalog's XMP `/Metadata` packet (14.3.2).
+
+use alloc::borrow::ToOwned;
+use alloc::string::String;
+
+use crate::error::{Error, Result};
+
+/// How large an XMP packet this reader will scan.
+const MAX_XMP_BYTES: usize = 1 << 20;
+
+/// The document metadata fields read from the XMP packet.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct XmpMetadata {
+    /// `dc:title` — the document title.
+    pub title: Option<String>,
+    /// `dc:creator` — the first creator entry.
+    pub creator: Option<String>,
+    /// `dc:description` — the description.
+    pub description: Option<String>,
+    /// `pdf:Producer` — the producing application.
+    pub producer: Option<String>,
+    /// `xmp:CreateDate` — the creation date string.
+    pub creation_date: Option<String>,
+    /// `xmp:ModifyDate` — the modification date string.
+    pub modification_date: Option<String>,
+}
+
+/// Parse the fields this crate exposes from an XMP packet.
+pub(crate) fn parse(packet: &[u8]) -> Result<XmpMetadata> {
+    if packet.len() > MAX_XMP_BYTES {
+        return Err(Error::TooMany {
+            what: "XMP metadata bytes",
+            limit: MAX_XMP_BYTES,
+        });
+    }
+    let text = String::from_utf8_lossy(packet);
+    Ok(XmpMetadata {
+        title: field(&text, b"dc:title"),
+        creator: field(&text, b"dc:creator"),
+        description: field(&text, b"dc:description"),
+        producer: field(&text, b"pdf:Producer"),
+        creation_date: field(&text, b"xmp:CreateDate"),
+        modification_date: field(&text, b"xmp:ModifyDate"),
+    })
+}
+
+fn field(text: &str, name: &[u8]) -> Option<String> {
+    let name = core::str::from_utf8(name).ok()?;
+    element(text, name).or_else(|| attribute(text, name))
+}
+
+fn element(text: &str, name: &str) -> Option<String> {
+    let open = alloc::format!("<{name}");
+    let close = alloc::format!("</{name}>");
+    let mut search = 0;
+    while let Some(offset) = text[search..].find(&open) {
+        let start = search + offset;
+        let after_name = start + open.len();
+        let tail = text.get(after_name..)?;
+        let boundary = tail.as_bytes().first().copied()?;
+        if boundary != b'>' && boundary != b'/' && !boundary.is_ascii_whitespace() {
+            search = after_name;
+            continue;
+        }
+        let tag_end = after_name + text[after_name..].find('>')?;
+        if text[..=tag_end].ends_with("/>") {
+            search = tag_end + 1;
+            continue;
+        }
+        let content_start = tag_end + 1;
+        let content_end = content_start + text[content_start..].find(&close)?;
+        let inner = &text[content_start..content_end];
+        if let Some(value) = first_li(inner) {
+            return clean(&value);
+        }
+        return clean(inner);
+    }
+    None
+}
+
+fn first_li(inner: &str) -> Option<String> {
+    let open = inner.find("<rdf:li").or_else(|| inner.find("<li"))?;
+    let tag_end = open + inner[open..].find('>')?;
+    if inner[..=tag_end].ends_with("/>") {
+        return None;
+    }
+    let start = tag_end + 1;
+    let end = inner[start..]
+        .find("</rdf:li>")
+        .or_else(|| inner[start..].find("</li>"))?;
+    Some(inner[start..start + end].to_owned())
+}
+
+fn attribute(text: &str, name: &str) -> Option<String> {
+    for quote in ['"', '\''] {
+        let needle = alloc::format!("{name}={quote}");
+        if let Some(at) = text.find(&needle) {
+            let start = at + needle.len();
+            let end = start + text[start..].find(quote)?;
+            return clean(&text[start..end]);
+        }
+    }
+    None
+}
+
+fn clean(raw: &str) -> Option<String> {
+    // If an element contains nested markup (for example a simple `rdf:Seq`
+    // with no `rdf:li`), take the text between the innermost tags.
+    let raw = if raw.contains('<') {
+        let start = raw.find('>')? + 1;
+        let end = raw.rfind('<')?;
+        if start > end {
+            return None;
+        }
+        &raw[start..end]
+    } else {
+        raw
+    };
+    let decoded = decode_entities(raw).trim().to_owned();
+    (!decoded.is_empty()).then_some(decoded)
+}
+
+fn decode_entities(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let tail = &rest[amp..];
+        let (replacement, consumed) = [
+            ("&amp;", "&"),
+            ("&lt;", "<"),
+            ("&gt;", ">"),
+            ("&quot;", "\""),
+            ("&apos;", "'"),
+        ]
+        .into_iter()
+        .find_map(|(entity, value)| tail.strip_prefix(entity).map(|_| (value, entity.len())))
+        .unwrap_or(("&", 1));
+        out.push_str(replacement);
+        rest = &tail[consumed..];
+    }
+    out.push_str(rest);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse;
+
+    #[test]
+    fn reads_description_elements_and_language_alternatives() {
+        let packet = br#"<?xpacket begin=''?>
+<x:xmpmeta xmlns:x='adobe:ns:meta/'>
+ <rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>
+  <rdf:Description rdf:about='' xmlns:dc='http://purl.org/dc/elements/1.1/'
+    xmlns:pdf='http://ns.adobe.com/pdf/1.3/'
+    xmlns:xmp='http://ns.adobe.com/xap/1.0/'>
+   <dc:title><rdf:Alt><rdf:li xml:lang='x-default'>A &amp; B</rdf:li></rdf:Alt></dc:title>
+   <dc:creator><rdf:Seq><rdf:li>Ada</rdf:li><rdf:li>Grace</rdf:li></rdf:Seq></dc:creator>
+   <pdf:Producer>pdf2 &lt;test&gt;</pdf:Producer>
+   <xmp:CreateDate>2026-12-15T10:00:00Z</xmp:CreateDate>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta><?xpacket end='w'?>"#;
+        let fields = parse(packet).expect("parses");
+        assert_eq!(fields.title.as_deref(), Some("A & B"));
+        assert_eq!(fields.creator.as_deref(), Some("Ada"));
+        assert_eq!(fields.producer.as_deref(), Some("pdf2 <test>"));
+        assert_eq!(
+            fields.creation_date.as_deref(),
+            Some("2026-12-15T10:00:00Z")
+        );
+        assert_eq!(fields.modification_date, None);
+    }
+
+    #[test]
+    fn reads_attribute_forms_and_refuses_oversized_packets() {
+        let packet = br#"<rdf:Description xmp:ModifyDate="2026-12-16" dc:description="Short"/>"#;
+        let fields = parse(packet).expect("parses");
+        assert_eq!(fields.modification_date.as_deref(), Some("2026-12-16"));
+        assert_eq!(fields.description.as_deref(), Some("Short"));
+        let too_big = alloc::vec![b' '; (1 << 20) + 1];
+        assert!(parse(&too_big).is_err());
+    }
+}

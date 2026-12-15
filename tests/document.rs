@@ -346,6 +346,44 @@ fn shared_outline_subtrees_are_refused_not_expanded() {
 }
 
 #[test]
+fn structured_xmp_metadata_fields_are_read_and_absent_when_missing() {
+    let xmp = "<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description \
+xmlns:dc='http://purl.org/dc/elements/1.1/' xmlns:pdf='http://ns.adobe.com/pdf/1.3/' xmlns:xmp='http://ns.adobe.com/xap/1.0/'>\
+<dc:title><rdf:Alt><rdf:li xml:lang='x-default'>A &amp; B</rdf:li></rdf:Alt></dc:title>\
+<dc:creator><rdf:Seq><rdf:li>Ada</rdf:li></rdf:Seq></dc:creator>\
+<pdf:Producer>pdf2</pdf:Producer><xmp:CreateDate>2026-12-15T10:00:00Z</xmp:CreateDate>\
+</rdf:Description></rdf:RDF></x:xmpmeta>";
+    let stream = format!(
+        "<< /Type /Metadata /Subtype /XML /Length {} >>\nstream\n{}\nendstream",
+        xmp.len(),
+        xmp
+    );
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        stream.as_str(),
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let fields = document
+        .metadata_fields()
+        .expect("metadata")
+        .expect("present");
+    assert_eq!(fields.title.as_deref(), Some("A & B"));
+    assert_eq!(fields.creator.as_deref(), Some("Ada"));
+    assert_eq!(fields.producer.as_deref(), Some("pdf2"));
+    assert_eq!(
+        fields.creation_date.as_deref(),
+        Some("2026-12-15T10:00:00Z")
+    );
+    assert_eq!(fields.modification_date, None);
+
+    let plain =
+        Document::open(std::fs::read("tests/fixtures/text.pdf").expect("fixture")).expect("opens");
+    assert_eq!(plain.metadata_fields().expect("metadata"), None);
+}
+
+#[test]
 fn a_document_without_outlines_returns_an_empty_tree() {
     let bytes = std::fs::read("tests/fixtures/book.pdf").expect("read");
     let document = pdf2::Document::open(bytes).expect("open");
