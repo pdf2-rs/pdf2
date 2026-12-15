@@ -233,6 +233,26 @@ fn the_comb_appearance_draws_its_value_in_cells() {
 }
 
 #[test]
+fn the_choice_appearance_draws_the_display_string() {
+    let mut edit = MutableDocument::new(opened());
+    edit.set_text("Choice", "alpha", None).expect("choice");
+    let saved = edit.save_incremental().expect("save");
+    let document = Document::open(saved).expect("opens");
+    let rendered = render_page_number(&document, 0, &RenderOptions::default()).expect("render");
+    let mut dark = 0;
+    // Widget /Rect [20 10 180 30] maps to canvas rows 170..190.
+    for y in 170..190 {
+        for x in 20..180 {
+            let pixel = rendered.canvas.pixel(x, y).expect("pixel");
+            if pixel[0] < 128 && pixel[1] < 128 && pixel[2] < 128 {
+                dark += 1;
+            }
+        }
+    }
+    assert!(dark > 0, "the choice appearance draws glyphs");
+}
+
+#[test]
 fn the_four_refusals_each_name_the_field() {
     let mut edit = MutableDocument::new(opened());
 

@@ -459,17 +459,19 @@ impl MutableDocument {
         Ok(())
     }
 
-    /// Write a generated `/AP /N` Form XObject on every widget of a text
-    /// field whose inherited `/DA` and `/DR` font resolve.
+    /// Write a generated `/AP /N` Form XObject on every widget of a text or
+    /// choice field whose inherited `/DA` and `/DR` font resolve.
     ///
-    /// A single-line field is centred vertically; a multi-line field (`/Ff`
-    /// bit 12) splits on newlines and wraps words to the widget width, laying
-    /// lines out top-down with leading and per-line quadding; a comb field
-    /// (`/Ff` bit 24 with `/MaxLen`) places up to `/MaxLen` characters centred
-    /// in equal cells. Returns `false` when the field shape is outside this
-    /// capability — a non-text field, a comb without `/MaxLen`, no `/DA`, an
-    /// auto-sized font, no `/DR /Font` resource or no addressable widget — so
-    /// the caller can apply the `/NeedAppearances` policy.
+    /// A single-line text field is centred vertically; a multi-line field
+    /// (`/Ff` bit 12) splits on newlines and wraps words to the widget width,
+    /// laying lines out top-down with leading and per-line quadding; a comb
+    /// field (`/Ff` bit 24 with `/MaxLen`) places up to `/MaxLen` characters
+    /// centred in equal cells; a choice field draws the selected `/Opt`
+    /// display string (or an editable combo's value). Returns `false` when the
+    /// field shape is outside this capability — a non-text/choice field, a
+    /// comb without `/MaxLen`, no `/DA`, an auto-sized font, no `/DR /Font`
+    /// resource, no addressable widget or an unmatched non-editable choice —
+    /// so the caller can apply the `/NeedAppearances` policy.
     fn regenerate_text_appearance(
         &mut self,
         field: &crate::forms::Field,
@@ -477,11 +479,15 @@ impl MutableDocument {
     ) -> Result<bool> {
         const FF_MULTILINE: i64 = 1 << 12;
         const FF_COMB: i64 = 1 << 24;
-        if field.kind != crate::forms::FieldKind::Text {
+        if !matches!(
+            field.kind,
+            crate::forms::FieldKind::Text | crate::forms::FieldKind::Choice
+        ) {
             return Ok(false);
         }
-        let comb = field.flags & FF_COMB != 0;
-        let multiline = field.flags & FF_MULTILINE != 0;
+        let comb = field.kind == crate::forms::FieldKind::Text && field.flags & FF_COMB != 0;
+        let multiline =
+            field.kind == crate::forms::FieldKind::Text && field.flags & FF_MULTILINE != 0;
         let max_len = if comb {
             match self.field_max_len(field)? {
                 Some(max_len) => max_len,
@@ -489,6 +495,14 @@ impl MutableDocument {
             }
         } else {
             0
+        };
+        let display = if field.kind == crate::forms::FieldKind::Choice {
+            match self.choice_display(field, value)? {
+                Some(display) => display,
+                None => return Ok(false),
+            }
+        } else {
+            String::from(value)
         };
         let Some(default_appearance) = field.default_appearance.as_deref() else {
             return Ok(false);
@@ -549,7 +563,7 @@ impl MutableDocument {
                 let cell = width / max_len as f64;
                 let char_width = font_size * width_factor;
                 let y = ((height - font_size) / 2.0).max(2.0);
-                for (index, ch) in value.chars().take(max_len).enumerate() {
+                for (index, ch) in display.chars().take(max_len).enumerate() {
                     let x = index as f64 * cell + ((cell - char_width) / 2.0).max(0.5);
                     placements.push((x, y, String::from(ch)));
                 }
@@ -558,7 +572,7 @@ impl MutableDocument {
                 let char_width = (font_size * width_factor).max(0.1);
                 let max_chars = ((usable / char_width) as usize).max(1);
                 let leading = font_size * 1.2;
-                for (index, line) in wrap_text(value, max_chars).into_iter().enumerate() {
+                for (index, line) in wrap_text(&display, max_chars).into_iter().enumerate() {
                     let y = height - 2.0 - font_size - index as f64 * leading;
                     if y < 0.0 {
                         break;
@@ -572,14 +586,14 @@ impl MutableDocument {
                     placements.push((x, y, line));
                 }
             } else {
-                let text_width = font_size * width_factor * value.chars().count() as f64;
+                let text_width = font_size * width_factor * display.chars().count() as f64;
                 let x = match field.quadding {
                     1 => ((width - text_width) / 2.0).max(2.0),
                     2 => (width - text_width - 2.0).max(2.0),
                     _ => 2.0,
                 };
                 let y = ((height - font_size) / 2.0).max(2.0);
-                placements.push((x, y, String::from(value)));
+                placements.push((x, y, display.clone()));
             }
             let mut content = Vec::new();
             content.extend_from_slice(b"/Tx BMC\nq\nBT\n");
@@ -630,6 +644,72 @@ impl MutableDocument {
             self.set_object(widget_id, Object::Dictionary(widget_dict));
         }
         Ok(true)
+    }
+
+    /// The display text of a selected `/Opt` value for a choice field.
+    ///
+    /// `/Opt` entries are strings or `[export display]` arrays; the selected
+    /// value is matched against the export or string and the display string is
+    /// what the appearance draws. An editable combo (`/Ff` bit 17) with no
+    /// matching option draws the value itself; other unmatched choices return
+    /// `None` so the caller can use the `/NeedAppearances` hand-off.
+    fn choice_display(
+        &self,
+        field: &crate::forms::Field,
+        selected: &str,
+    ) -> Result<Option<String>> {
+        const FF_COMBO: i64 = 1 << 17;
+        let Some(id) = field.write_id() else {
+            return Ok(None);
+        };
+        let Some(dict) = self.get_object(id)?.as_dict().cloned() else {
+            return Ok(None);
+        };
+        let Some(opt) = dict.get(b"Opt") else {
+            return Ok((field.flags & FF_COMBO != 0).then(|| String::from(selected)));
+        };
+        let Some(resolved) = self.resolve(Some(opt))? else {
+            return Ok(None);
+        };
+        let Object::Array(items) = resolved else {
+            return Ok(None);
+        };
+        for item in items {
+            let item = self.resolve(Some(&item))?.unwrap_or(Object::Null);
+            match item {
+                Object::String(string) => {
+                    let text = string.text_value();
+                    if text == selected {
+                        return Ok(Some(text));
+                    }
+                }
+                Object::Array(parts) => {
+                    let mut export = None;
+                    let mut display = None;
+                    for part in parts {
+                        let part = self.resolve(Some(&part))?.unwrap_or(Object::Null);
+                        if let Object::String(string) = part {
+                            let text = string.text_value();
+                            if export.is_none() {
+                                export = Some(text.clone());
+                            }
+                            display = Some(text);
+                        }
+                    }
+                    if (export.as_deref() == Some(selected) || display.as_deref() == Some(selected))
+                        && let Some(display) = display
+                    {
+                        return Ok(Some(display));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if field.flags & FF_COMBO != 0 {
+            Ok(Some(String::from(selected)))
+        } else {
+            Ok(None)
+        }
     }
 
     /// A comb field's `/MaxLen` from the field or its first widget dictionary.
