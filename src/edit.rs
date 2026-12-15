@@ -752,6 +752,65 @@ impl MutableDocument {
         Ok(())
     }
 
+    /// Set a field's default value (`/DV`) by fully-qualified name (12.7.4).
+    ///
+    /// Writes only `/DV`, leaving the current value `/V` and the field's
+    /// appearance untouched, so a later viewer reset can restore the default.
+    /// Text and choice fields encode the string through
+    /// [`PdfString::set_text_value`]; button fields require a state carried by
+    /// a widget's `/AP /N`. Refusals name the field: unknown name, signature
+    /// field, an invalid button state, or an object without a dictionary.
+    pub fn set_default(&mut self, name: &str, value: &str) -> Result<()> {
+        let fields = crate::forms::fields(&self.base)?;
+        let Some(field) = fields.iter().find(|field| field.name == name) else {
+            return Err(Error::form(format!("no field named `{name}`")));
+        };
+        if field.kind == crate::forms::FieldKind::Signature {
+            return Err(Error::form(format!(
+                "field `{name}` is a signature and cannot be filled"
+            )));
+        }
+        let id = field
+            .write_id()
+            .ok_or_else(|| Error::form(format!("field `{name}` has no object to write")))?;
+        let mut dict =
+            self.get_object(id)?.as_dict().cloned().ok_or_else(|| {
+                Error::form(format!("field `{name}`'s object is not a dictionary"))
+            })?;
+        match field.kind {
+            crate::forms::FieldKind::Button => {
+                let mut carried = false;
+                for widget in &field.widgets {
+                    let Some(widget_id) = widget.id else {
+                        continue;
+                    };
+                    if let Some(states) = self.ap_states(widget_id)?
+                        && states
+                            .iter()
+                            .any(|(state_name, _)| state_name.as_slice() == value.as_bytes())
+                    {
+                        carried = true;
+                        break;
+                    }
+                }
+                if !carried {
+                    return Err(Error::form(format!(
+                        "the /AP of field `{name}` does not carry a state named `{value}`"
+                    )));
+                }
+                dict.insert("DV", Object::name(value));
+            }
+            crate::forms::FieldKind::Text | crate::forms::FieldKind::Choice => {
+                let mut string = PdfString::literal(Vec::new());
+                string.set_text_value(value);
+                dict.insert("DV", Object::String(string));
+            }
+            crate::forms::FieldKind::Signature => unreachable!(),
+        }
+        self.set_object(id, Object::Dictionary(dict));
+        Ok(())
+    }
+
     /// Set a button field's state by fully-qualified name (12.7.4).
     ///
     /// Writes `/V` as the state name and `/AS` on each widget whose
