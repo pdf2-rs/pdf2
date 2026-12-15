@@ -414,6 +414,35 @@ fn links_on_a_page_without_annotations_are_empty() {
 }
 
 #[test]
+fn named_destinations_list_direct_and_name_tree_entries() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Dests << /Start [3 0 R /Fit] >> /Names << /Dests 4 0 R >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        "<< /Names [(End) [3 0 R /XYZ 0 0 0]] >>",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let named = document.named_destinations().expect("named destinations");
+    let pairs: Vec<(&str, Option<usize>, pdf2::DestinationKind)> = named
+        .iter()
+        .map(|entry| {
+            (
+                entry.name.as_str(),
+                entry.destination.page,
+                entry.destination.kind,
+            )
+        })
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            ("End", Some(0), pdf2::DestinationKind::Xyz),
+            ("Start", Some(0), pdf2::DestinationKind::Fit)
+        ]
+    );
+}
+
+#[test]
 fn shared_name_tree_children_are_refused_not_expanded() {
     // A 2^18-node name tree (every /Kids entry points at the same next object
     // twice) would expand fully if only depth were bounded.
