@@ -464,11 +464,12 @@ impl MutableDocument {
     ///
     /// A single-line field is centred vertically; a multi-line field (`/Ff`
     /// bit 12) splits on newlines and wraps words to the widget width, laying
-    /// lines out top-down with leading and per-line quadding. Returns `false`
-    /// when the field shape is outside this capability — a non-text field, a
-    /// comb field, no `/DA`, an auto-sized font, no `/DR /Font` resource or
-    /// no addressable widget — so the caller can apply the
-    /// `/NeedAppearances` policy.
+    /// lines out top-down with leading and per-line quadding; a comb field
+    /// (`/Ff` bit 24 with `/MaxLen`) places up to `/MaxLen` characters centred
+    /// in equal cells. Returns `false` when the field shape is outside this
+    /// capability — a non-text field, a comb without `/MaxLen`, no `/DA`, an
+    /// auto-sized font, no `/DR /Font` resource or no addressable widget — so
+    /// the caller can apply the `/NeedAppearances` policy.
     fn regenerate_text_appearance(
         &mut self,
         field: &crate::forms::Field,
@@ -476,10 +477,19 @@ impl MutableDocument {
     ) -> Result<bool> {
         const FF_MULTILINE: i64 = 1 << 12;
         const FF_COMB: i64 = 1 << 24;
-        if field.kind != crate::forms::FieldKind::Text || field.flags & FF_COMB != 0 {
+        if field.kind != crate::forms::FieldKind::Text {
             return Ok(false);
         }
+        let comb = field.flags & FF_COMB != 0;
         let multiline = field.flags & FF_MULTILINE != 0;
+        let max_len = if comb {
+            match self.field_max_len(field)? {
+                Some(max_len) => max_len,
+                None => return Ok(false),
+            }
+        } else {
+            0
+        };
         let Some(default_appearance) = field.default_appearance.as_deref() else {
             return Ok(false);
         };
@@ -535,7 +545,15 @@ impl MutableDocument {
             let width = widget.rect.width();
             let height = widget.rect.height();
             let mut placements: Vec<(f64, f64, String)> = Vec::new();
-            if multiline {
+            if comb {
+                let cell = width / max_len as f64;
+                let char_width = font_size * width_factor;
+                let y = ((height - font_size) / 2.0).max(2.0);
+                for (index, ch) in value.chars().take(max_len).enumerate() {
+                    let x = index as f64 * cell + ((cell - char_width) / 2.0).max(0.5);
+                    placements.push((x, y, String::from(ch)));
+                }
+            } else if multiline {
                 let usable = (width - 4.0).max(1.0);
                 let char_width = (font_size * width_factor).max(0.1);
                 let max_chars = ((usable / char_width) as usize).max(1);
@@ -612,6 +630,29 @@ impl MutableDocument {
             self.set_object(widget_id, Object::Dictionary(widget_dict));
         }
         Ok(true)
+    }
+
+    /// A comb field's `/MaxLen` from the field or its first widget dictionary.
+    fn field_max_len(&self, field: &crate::forms::Field) -> Result<Option<usize>> {
+        let mut dictionaries = Vec::new();
+        if let Some(id) = field.write_id()
+            && let Some(dict) = self.get_object(id)?.as_dict()
+        {
+            dictionaries.push(dict.clone());
+        }
+        for widget in &field.widgets {
+            dictionaries.push(widget.dict.clone());
+        }
+        for dict in dictionaries {
+            if let Some(value) = dict.get(b"MaxLen").and_then(Object::as_integer)
+                && let Ok(value) = usize::try_from(value)
+                && value > 0
+                && value <= 4096
+            {
+                return Ok(Some(value));
+            }
+        }
+        Ok(None)
     }
 
     /// Clear an existing `/AcroForm /NeedAppearances true` after regenerating

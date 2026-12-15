@@ -1350,7 +1350,7 @@ def make_forms_fill():
     writer.obj(
         3,
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R "
-        b"/Annots [11 0 R 7 0 R 15 0 R] >>",
+        b"/Annots [11 0 R 7 0 R 15 0 R 16 0 R] >>",
     )
     writer.stream(4, b"", b"")
     # The text field's parent: /FT and /DA live here, the child inherits them.
@@ -1390,10 +1390,16 @@ def make_forms_fill():
         b"<< /Type /Annot /Subtype /Widget /T /Notes /FT /Tx /Ff 4096 /V () "
         b"/Rect [20 90 180 130] /DA (/Helv 10 Tf 0 g) >>",
     )
+    # A 6-cell comb text field (/Ff bit 24 + /MaxLen).
+    writer.obj(
+        16,
+        b"<< /Type /Annot /Subtype /Widget /T /Code /FT /Tx /Ff 16777216 /MaxLen 6 "
+        b"/V () /Rect [70 55 180 80] /DA (/Helv 12 Tf 0 g) >>",
+    )
     writer.obj(
         12,
-        b"<< /Fields [5 0 R 7 0 R 10 0 R 14 0 R 15 0 R] /DA (/Helv 10 Tf 0 g) "
-        b"/DR << /Font << /Helv 13 0 R >> >> >>",
+        b"<< /Fields [5 0 R 7 0 R 10 0 R 14 0 R 15 0 R 16 0 R] "
+        b"/DA (/Helv 10 Tf 0 g) /DR << /Font << /Helv 13 0 R >> >> >>",
     )
     classic_table(writer.out, writer.offsets, b"/Root 1 0 R", len(writer.out))
     write("forms-fill.pdf", bytes(writer.out))
