@@ -1505,8 +1505,8 @@ def make_soft_mask():
 
     The mask's `/G` form paints the right half white, so the magenta square only
     shows where the mask is white — luminance 0 hides, white shows. Page 2 asks
-    for `/S /Alpha`, which needs a transparent canvas this rasteriser does not
-    have, so it must keep the `gs` note rather than be approximated.
+    for `/S /Alpha`: `/G` renders onto a transparent canvas and its accumulated
+    alpha masks the square the same way.
     """
     writer = Writer()
     writer.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
