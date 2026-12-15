@@ -903,6 +903,32 @@ impl MutableDocument {
         Ok(())
     }
 
+    /// Set or clear a field's read-only flag (`/Ff` bit 1, 12.7.4.1).
+    ///
+    /// Keeps the field's other flags and writes the resulting `/Ff` on the
+    /// field's own object so it overrides an inherited value.
+    pub fn set_field_read_only(&mut self, name: &str, read_only: bool) -> Result<()> {
+        let fields = crate::forms::fields(&self.base)?;
+        let Some(field) = fields.iter().find(|field| field.name == name) else {
+            return Err(Error::form(format!("no field named `{name}`")));
+        };
+        let id = field
+            .write_id()
+            .ok_or_else(|| Error::form(format!("field `{name}` has no object to write")))?;
+        let mut dict =
+            self.get_object(id)?.as_dict().cloned().ok_or_else(|| {
+                Error::form(format!("field `{name}`'s object is not a dictionary"))
+            })?;
+        let flags = if read_only {
+            field.flags | 1
+        } else {
+            field.flags & !1
+        };
+        dict.insert("Ff", Object::Integer(flags));
+        self.set_object(id, Object::Dictionary(dict));
+        Ok(())
+    }
+
     /// Set a button field's state by fully-qualified name (12.7.4).
     ///
     /// Writes `/V` as the state name and `/AS` on each widget whose
