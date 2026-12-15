@@ -962,17 +962,21 @@ fn reconstruct_png_row(
                 }
             }
         },
-        4 => {
-            for index in 0..bpp.min(row_bytes) {
-                out[index] = row[index].wrapping_add(paeth(0, previous[index], 0));
+        4 => match bpp {
+            3 => paeth_pixels::<3>(row, previous, out),
+            4 => paeth_pixels::<4>(row, previous, out),
+            _ => {
+                for index in 0..bpp.min(row_bytes) {
+                    out[index] = row[index].wrapping_add(paeth(0, previous[index], 0));
+                }
+                for index in bpp..row_bytes {
+                    let left = out[index - bpp];
+                    let up = previous[index];
+                    let up_left = previous[index - bpp];
+                    out[index] = row[index].wrapping_add(paeth(left, up, up_left));
+                }
             }
-            for index in bpp..row_bytes {
-                let left = out[index - bpp];
-                let up = previous[index];
-                let up_left = previous[index - bpp];
-                out[index] = row[index].wrapping_add(paeth(left, up, up_left));
-            }
-        }
+        },
         _ => {
             return Err(Error::Malformed {
                 what: "PNG predictor row filter must be 0–4",
@@ -999,6 +1003,40 @@ fn sub_pixels<const N: usize>(row: &[u8], out: &mut [u8]) {
         let channel = slot % N;
         previous[channel] = byte.wrapping_add(previous[channel]);
         *target = previous[channel];
+    }
+}
+
+/// PNG filter 4 over fixed-size pixels: each byte adds the Paeth prediction
+/// from the pixel to its left, the row above, and the row above-left. The
+/// chunked loop keeps the three neighbours in registers instead of indexing
+/// `out[index - bpp]` and `previous[index]` per byte, which is most of the
+/// predictor cost on a scanned RGB page.
+fn paeth_pixels<const N: usize>(row: &[u8], previous: &[u8], out: &mut [u8]) {
+    let (encoded, encoded_rest) = row.as_chunks::<N>();
+    let (up, up_rest) = previous.as_chunks::<N>();
+    let (decoded, decoded_rest) = out.as_chunks_mut::<N>();
+    let mut left = [0_u8; N];
+    let mut up_left = [0_u8; N];
+    for ((source, above), target) in encoded.iter().zip(up.iter()).zip(decoded.iter_mut()) {
+        for slot in 0..N {
+            let up_byte = above[slot];
+            let value = source[slot].wrapping_add(paeth(left[slot], up_byte, up_left[slot]));
+            left[slot] = value;
+            up_left[slot] = up_byte;
+            target[slot] = value;
+        }
+    }
+    for (slot, ((&byte, &above), target)) in encoded_rest
+        .iter()
+        .zip(up_rest)
+        .zip(decoded_rest.iter_mut())
+        .enumerate()
+    {
+        let channel = slot % N;
+        let value = byte.wrapping_add(paeth(left[channel], above, up_left[channel]));
+        left[channel] = value;
+        up_left[channel] = above;
+        *target = value;
     }
 }
 
