@@ -98,16 +98,19 @@ fn a_luminosity_soft_mask_hides_where_the_group_is_black() {
 }
 
 #[test]
-fn an_alpha_soft_mask_is_reported_rather_than_approximated() {
-    // Page 2 asks for `/S /Alpha`: reading a transparent canvas is what that
-    // needs, so the state keeps its note instead of standing in brightness.
+fn an_alpha_soft_mask_uses_the_group_canvas_alpha() {
+    // Page 2 asks for `/S /Alpha`: the `/G` group painted onto a transparent
+    // canvas has alpha 255 over its right half and 0 over its left, so the
+    // magenta square shows on the right and is hidden on the left.
     let bytes = std::fs::read(repo("tests/fixtures/soft-mask.pdf")).expect("fixture");
     let document = Document::open(bytes).expect("open");
     let rendered = render_page_number(&document, 1, &RenderOptions::default()).expect("render");
+    assert_eq!(pixel(&rendered, 150, 100), MAGENTA);
+    assert_eq!(pixel(&rendered, 60, 100), WHITE, "the mask hides this half");
     assert_eq!(
         rendered.report.to_string(),
-        "gs×1",
-        "an unsupported mask keeps one note: {}",
+        "all operators supported",
+        "an alpha mask is applied, so its `gs` is not reported: {}",
         rendered.report
     );
 }

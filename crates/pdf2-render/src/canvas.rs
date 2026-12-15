@@ -530,6 +530,27 @@ impl ClipMask {
         Rc::make_mut(&mut self.coverage).as_mut_slice()
     }
 
+    /// Multiply this mask's coverage by a rendered group's alpha (11.6.5.2).
+    ///
+    /// `group` is the soft mask's `/G` rendered onto a transparent canvas: its
+    /// accumulated alpha is the mask, 0 hiding and 255 showing.
+    pub fn multiply_alpha(&mut self, group: &Canvas) {
+        if group.width != self.width || group.height != self.height {
+            return;
+        }
+        let coverage = Rc::make_mut(&mut self.coverage);
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let pixel = group.pixel(x, y).unwrap_or([0, 0, 0, 0]);
+                let index = (y as usize) * (self.width as usize) + (x as usize);
+                let scaled = u16::from(coverage[index]) * u16::from(pixel[3]) / 255;
+                #[allow(clippy::cast_possible_truncation)]
+                let scaled = scaled as u8;
+                coverage[index] = scaled;
+            }
+        }
+    }
+
     /// Multiply this mask's coverage by a rendered group's luminosity (11.6.5.2).
     ///
     /// `group` is the soft mask's `/G` rendered onto black, so an unpainted area

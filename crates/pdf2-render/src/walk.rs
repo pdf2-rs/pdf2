@@ -1894,22 +1894,16 @@ impl Walker<'_> {
         Ok(())
     }
 
-    /// Apply an `/SMask` entry (11.6.5.2) by multiplying its luminosity into the
-    /// current coverage mask.
-    ///
-    /// The mask's `/G` form is rendered onto **black**, which is the backdrop the
-    /// standard specifies: unpainted areas then have luminance 0 and hide
-    /// everything, white shows everything, and greys fade proportionally. Only
-    /// `/S /Luminosity` is honoured; an `/Alpha` mask needs a transparent canvas,
-    /// which this rasteriser does not have, so it keeps the `gs` note instead of
-    /// being approximated by a different definition of alpha.
+    /// Apply an `/SMask` entry (11.6.5.2) by multiplying its group into the
+    /// current coverage mask: `/S /Luminosity` uses the backdrop-rendered group
+    /// (black hides, white shows), `/S /Alpha` uses the group canvas's alpha.
     fn apply_soft_mask(&mut self, mask: &Dictionary) -> crate::Result<bool> {
         let kind = mask
             .get(b"S")
             .and_then(Object::as_name)
             .unwrap_or(b"Luminosity")
             .to_vec();
-        if kind != b"Luminosity" {
+        if kind != b"Luminosity" && kind != b"Alpha" {
             return Ok(false);
         }
         let Some(group) = mask.get(b"G") else {
@@ -1929,11 +1923,15 @@ impl Walker<'_> {
             },
             None => self.resources.clone(),
         };
-        let mut backdrop = Canvas::new(
-            self.canvas.width(),
-            self.canvas.height(),
-            Color::rgb(0.0, 0.0, 0.0),
-        );
+        let mut backdrop = if kind == b"Alpha" {
+            Canvas::transparent(self.canvas.width(), self.canvas.height())
+        } else {
+            Canvas::new(
+                self.canvas.width(),
+                self.canvas.height(),
+                Color::rgb(0.0, 0.0, 0.0),
+            )
+        };
         let mut group_report = Report::default();
         let mut walker = Walker {
             canvas: &mut backdrop,
@@ -1971,7 +1969,11 @@ impl Walker<'_> {
                 self.report.note(name.as_bytes());
             }
         }
-        self.mask.multiply_luminosity(&backdrop);
+        if kind == b"Alpha" {
+            self.mask.multiply_alpha(&backdrop);
+        } else {
+            self.mask.multiply_luminosity(&backdrop);
+        }
         Ok(true)
     }
 
