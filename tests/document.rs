@@ -277,6 +277,36 @@ fn outlines_read_the_bookmark_tree() {
 }
 
 #[test]
+fn indirect_destination_arrays_resolve_for_outlines_and_links() {
+    // Object 6 is the destination array; the outline `/Dest` and the link
+    // `/GoTo` action both reference it indirectly.
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Annots [7 0 R] >>",
+        "<< /Type /Outlines /First 5 0 R >>",
+        "<< /Title (Indirect) /Dest 6 0 R >>",
+        "[3 0 R /Fit]",
+        "<< /Type /Annot /Subtype /Link /Rect [1 1 5 5] /A 8 0 R >>",
+        "<< /S /GoTo /D 6 0 R >>",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let outlines = document.outlines().expect("outlines");
+    let destination = outlines[0].destination.as_ref().expect("outline dest");
+    assert_eq!(destination.page, Some(0));
+    assert_eq!(destination.kind, pdf2::DestinationKind::Fit);
+    let page = document.page(0).expect("page");
+    let links = document.links_on(&page).expect("links");
+    match &links[0].action {
+        pdf2::LinkAction::GoTo(destination) => {
+            assert_eq!(destination.page, Some(0));
+            assert_eq!(destination.kind, pdf2::DestinationKind::Fit);
+        }
+        other => panic!("expected GoTo, got {other:?}"),
+    }
+}
+
+#[test]
 fn shared_outline_subtrees_are_refused_not_expanded() {
     // Every level has two siblings whose /First points at the same next
     // level: the walk would visit 2^18 items without a total-node ceiling.

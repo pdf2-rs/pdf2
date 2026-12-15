@@ -366,6 +366,14 @@ impl Document {
     /// Resolve a destination — an explicit array or a `/D` name — to a page.
     fn resolve_destination(&self, dest: &Object) -> Result<Destination> {
         match dest {
+            // A destination may sit in its own indirect object: `/Dest 6 0 R`
+            // or a `/GoTo` action's `/D 6 0 R`, and a named destination value
+            // in `/Dests` may also be a reference. Follow only the top-level
+            // reference so a page reference inside an array stays intact.
+            Object::Reference(_) => {
+                let resolved = self.resolve(Some(dest))?.unwrap_or(Object::Null);
+                self.resolve_destination(&resolved)
+            }
             Object::Array(items) => {
                 let page_ref = items.first().and_then(|item| match item {
                     Object::Reference(id) => Some(*id),
