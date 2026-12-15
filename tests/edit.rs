@@ -720,20 +720,44 @@ fn a_button_fill_writes_v_and_as_and_reads_back() {
 }
 
 #[test]
-fn a_text_fill_sets_need_appearances_and_a_button_fill_alone_does_not() {
-    // A text write cannot regenerate the appearance (that needs a real
-    // Helvetica — the standard-14 plan), so it sets the standard's own
-    // hand-off, /NeedAppearances. A button fill's appearances are already
-    // correct, so it leaves the flag alone. The caller can decline.
+fn a_supported_text_fill_regenerates_the_appearance_without_need_appearances() {
+    // The fixture carries /DA /Helv 12 Tf 0 g and /AcroForm /DR /Font /Helv,
+    // so set_text writes a Form XObject appearance and does not ask a viewer
+    // to regenerate it.
     let mut edit = MutableDocument::new(forms_opened());
     edit.set_text("Name.First", "Ada", None).expect("fill text");
     let document = Document::open(edit.save_incremental().expect("save")).expect("opens");
     assert_eq!(
         acro_form(&document).get(b"NeedAppearances"),
-        Some(&Object::Boolean(true)),
-        "a text write sets /NeedAppearances true"
+        None,
+        "regenerated appearance does not set /NeedAppearances"
     );
+    let field = pdf2::field(&document, "Name.First")
+        .expect("lookup")
+        .expect("Name.First");
+    assert_eq!(field.value, Some(FieldValue::Text("Ada".into())));
+    let widget = &field.widgets[0];
+    let ap = widget
+        .dict
+        .get(b"AP")
+        .and_then(Object::as_dict)
+        .expect("widget /AP");
+    let Some(Object::Reference(stream_id)) = ap.get(b"N") else {
+        panic!(
+            "expected an indirect appearance stream, got {:?}",
+            ap.get(b"N")
+        );
+    };
+    let Object::Stream(stream) = document.get_object(*stream_id).expect("appearance") else {
+        panic!("expected a stream");
+    };
+    let content = String::from_utf8_lossy(stream.data());
+    assert!(content.contains("/Tx BMC"), "{content}");
+    assert!(content.contains("/Helv 12 Tf 0 g"), "{content}");
+    assert!(content.contains("(Ada) Tj"), "{content}");
 
+    // A button fill's appearances are authored by the document and leaves
+    // the flag alone.
     let mut edit = MutableDocument::new(forms_opened());
     edit.set_button("Agree", "On").expect("fill button");
     let document = Document::open(edit.save_incremental().expect("save")).expect("opens");
@@ -743,15 +767,36 @@ fn a_text_fill_sets_need_appearances_and_a_button_fill_alone_does_not() {
         "a button-only fill leaves /NeedAppearances alone"
     );
 
+    // Some(true) preserves the old hand-off explicitly and writes no AP.
     let mut edit = MutableDocument::new(forms_opened());
-    edit.set_text("Name.First", "Ada", Some(false))
+    edit.set_text("Name.First", "Ada", Some(true))
         .expect("fill text");
     let document = Document::open(edit.save_incremental().expect("save")).expect("opens");
     assert_eq!(
         acro_form(&document).get(b"NeedAppearances"),
-        None,
-        "the caller declined the flag"
+        Some(&Object::Boolean(true))
     );
+    let field = pdf2::field(&document, "Name.First")
+        .expect("lookup")
+        .expect("Name.First");
+    assert!(field.widgets[0].dict.get(b"AP").is_none());
+
+    // A field with no /DA falls back to the hand-off.
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_text("Bare", "x", None).expect("bare fill");
+    let document = Document::open(edit.save_incremental().expect("save")).expect("opens");
+    assert_eq!(
+        acro_form(&document).get(b"NeedAppearances"),
+        Some(&Object::Boolean(true)),
+        "no /DA keeps the /NeedAppearances fallback"
+    );
+
+    // Some(false) refuses when the field cannot regenerate.
+    let mut edit = MutableDocument::new(forms_opened());
+    let error = edit
+        .set_text("Bare", "x", Some(false))
+        .expect_err("no /DA and regeneration demanded");
+    assert!(error.to_string().contains("Bare"), "{error}");
 }
 
 #[test]

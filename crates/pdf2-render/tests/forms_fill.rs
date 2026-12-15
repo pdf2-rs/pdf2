@@ -78,16 +78,17 @@ fn a_button_fill_writes_v_and_as_and_reads_back() {
 }
 
 #[test]
-fn a_text_fill_sets_need_appearances_and_a_button_fill_alone_does_not() {
-    // Text only: the flag is set, because the appearance is not regenerated.
+fn a_text_fill_regenerates_the_appearance_and_a_button_fill_alone_does_not() {
+    // The text field has /DA and /DR /Helv, so its appearance is regenerated
+    // and no /NeedAppearances hand-off is needed.
     let mut edit = MutableDocument::new(opened());
     edit.set_text("Name.First", "Ada", None).expect("fill text");
     let saved = edit.save_incremental().expect("save");
     let document = Document::open(saved).expect("opens");
     assert_eq!(
         acro_form(&document).get(b"NeedAppearances"),
-        Some(&Object::Boolean(true)),
-        "a text write sets /NeedAppearances true"
+        None,
+        "a regenerated appearance does not set /NeedAppearances"
     );
 
     // Button only: the flag is left alone, because the appearances are
@@ -102,16 +103,27 @@ fn a_text_fill_sets_need_appearances_and_a_button_fill_alone_does_not() {
         "a button-only fill leaves /NeedAppearances alone"
     );
 
-    // The caller can say otherwise.
+    // The caller can demand the old hand-off explicitly.
     let mut edit = MutableDocument::new(opened());
-    edit.set_text("Name.First", "Ada", Some(false))
+    edit.set_text("Name.First", "Ada", Some(true))
         .expect("fill text");
     let saved = edit.save_incremental().expect("save");
     let document = Document::open(saved).expect("opens");
     assert_eq!(
         acro_form(&document).get(b"NeedAppearances"),
-        None,
-        "the caller declined the flag"
+        Some(&Object::Boolean(true)),
+        "Some(true) sets the flag"
+    );
+
+    // A field with no /DA falls back to the flag.
+    let mut edit = MutableDocument::new(opened());
+    edit.set_text("Bare", "x", None).expect("fill bare");
+    let saved = edit.save_incremental().expect("save");
+    let document = Document::open(saved).expect("opens");
+    assert_eq!(
+        acro_form(&document).get(b"NeedAppearances"),
+        Some(&Object::Boolean(true)),
+        "an unsupported field falls back to /NeedAppearances"
     );
 }
 
@@ -139,24 +151,44 @@ fn the_checkbox_pixel_changes_when_the_state_is_chosen() {
 }
 
 #[test]
-fn the_text_fields_appearance_is_unchanged_by_a_fill() {
-    // The decision of the plan: values now, appearances when the
-    // standard-14 plan lands. A text fill does not regenerate the
-    // appearance, so the page is pixel-identical before and after — the
-    // text widget carries no /AP, so there is nothing to draw for it
-    // either way. (The checkbox is a separate test: its pixel *does*
-    // change, because /AS is the mechanism there.)
+fn the_text_fields_appearance_shows_the_new_value_after_a_fill() {
+    // The fixture's /DA and /DR resolve to Helvetica; the generated Form
+    // XObject is drawn on the widget rectangle, so the before page is blank
+    // there and the after page has dark glyph pixels.
     let before = render_page_number(&opened(), 0, &RenderOptions::default()).expect("render");
+    let dark = |rendered: &pdf2_render::RenderedPage| -> usize {
+        // Widget /Rect [20 140 180 160] maps to canvas x 20..180, rows
+        // 40..60 (y grows down on the raster).
+        let mut count = 0;
+        for y in 40..60 {
+            for x in 20..180 {
+                let pixel = rendered.canvas.pixel(x, y).expect("pixel");
+                if pixel[0] < 128 && pixel[1] < 128 && pixel[2] < 128 {
+                    count += 1;
+                }
+            }
+        }
+        count
+    };
+    assert_eq!(dark(&before), 0, "before the fill the text widget is blank");
     let mut edit = MutableDocument::new(opened());
     edit.set_text("Name.First", "Ada", None).expect("fill text");
     let saved = edit.save_incremental().expect("save");
     let document = Document::open(saved).expect("opens");
     let after = render_page_number(&document, 0, &RenderOptions::default()).expect("render");
-    assert_eq!(
-        before.canvas.pixels(),
-        after.canvas.pixels(),
-        "the text field's appearance is untouched"
+    assert!(
+        dark(&after) > 0,
+        "the regenerated appearance draws dark glyph pixels"
     );
+    let field = pdf2::field(&document, "Name.First")
+        .expect("lookup")
+        .expect("Name.First");
+    let ap = field.widgets[0]
+        .dict
+        .get(b"AP")
+        .and_then(Object::as_dict)
+        .expect("/AP");
+    assert!(matches!(ap.get(b"N"), Some(Object::Reference(_))));
 }
 
 #[test]

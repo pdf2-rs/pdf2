@@ -1379,9 +1379,15 @@ def make_forms_fill():
         b"/FT /Tx /DA (/Helv 12 Tf 0 g) >>",
     )
     # The interactive form dictionary, indirect so an overlay write replaces it.
+    # Its /DR font is the resource /DA names; /Helv points at Helvetica so a
+    # regenerated appearance draws real outlines. `Bare` has no /DA at all and
+    # keeps the /NeedAppearances hand-off rather than regenerating.
+    writer.obj(13, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    writer.obj(14, b"<< /T /Bare /FT /Tx /V () >>")
     writer.obj(
         12,
-        b"<< /Fields [5 0 R 7 0 R 10 0 R] /DA (/Helv 10 Tf 0 g) >>",
+        b"<< /Fields [5 0 R 7 0 R 10 0 R 14 0 R] /DA (/Helv 10 Tf 0 g) "
+        b"/DR << /Font << /Helv 13 0 R >> >> >>",
     )
     classic_table(writer.out, writer.offsets, b"/Root 1 0 R", len(writer.out))
     write("forms-fill.pdf", bytes(writer.out))
