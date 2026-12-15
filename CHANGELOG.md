@@ -4,6 +4,26 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.15.1] — 2026-12-15
+
+**Composite text extraction with large `/W` width tables is up to 4.4× faster.**
+
+This is the Performance window after `1.15.0` (see `docs/RELEASE-STRATEGY.md`
+and `docs/RELEASE-1.15-PLAN.md`). Existing output and API are unchanged; the
+`content::` tests and `cargo gate --full` pass.
+
+### Performance
+
+- **Binary-searched composite widths** (`src/content.rs`): `Widths::width`
+  scanned every `/W` run linearly for every glyph. `/W` runs are now sorted by
+  their first CID when parsed and looked up with `partition_point` and one
+  range check — O(log runs) instead of O(runs). Measured with `pdf2-bench` on
+  a generated 1 000-run CID font page (20 000 glyphs, 5 runs):
+  `corpus.text_pages_s` **369.8 -> 1 640.0** (4.4×). The 100-copy
+  `ArabicCIDTrueType.pdf` corpus stayed within noise, as its 20 runs are small.
+  The committed performance baseline is unchanged (gated metrics stay within
+  tolerance).
+
 ## [1.15.0] — 2026-12-15
 
 **Filling a single-line text field now writes a real appearance stream, so the new value draws without viewer regeneration.**
