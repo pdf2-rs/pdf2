@@ -4,6 +4,27 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.15.4] — 2026-12-15
+
+**Composite text extraction preallocates its buffers, cutting allocations and buffer growth across large-font pages.**
+
+This is an additional Performance patch after the `1.15.3` security window
+(the Features slot had no new feature ready; see `docs/RELEASE-STRATEGY.md`).
+Existing output and API are unchanged.
+
+### Performance
+
+- **Preallocated composite extraction buffers** (`src/content.rs`):
+  `Font::pieces` and `Font::decode` started composite `String`/`Vec` buffers
+  empty and grew them per code. The code count is bounded by
+  `bytes.len() / narrowest_code_width`, known from the CMap before the loop,
+  so `text` is now allocated with `bytes.len()` and `pieces` with that code
+  estimate. Measured with `pdf2-bench` over 100 copies of
+  `corpus/tier-a/ArabicCIDTrueType.pdf` (5 runs): `corpus.allocations`
+  254 100 -> 253 700 (-400) and `corpus.alloc_bytes` 22 064 000 -> 22 063 200
+  (-800). The content unit tests and `cargo gate --full` pass; gated benchmark
+  metrics stay within tolerance.
+
 ## [1.15.3] — 2026-12-15
 
 **Recursive `/SMask` groups are bounded by a depth cap rather than recursing until the stack is exhausted.**
