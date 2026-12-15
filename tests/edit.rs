@@ -21,6 +21,33 @@ fn catalog_id(document: &Document) -> ObjectId {
 }
 
 #[test]
+fn remove_page_updates_the_page_tree_and_round_trips() {
+    let mut edit = MutableDocument::new(opened());
+    edit.add_page(b"").expect("first added page");
+    edit.add_page(b"").expect("second added page");
+    assert_eq!(edit.page_count().expect("count"), 3);
+    edit.remove_page(0).expect("remove base page");
+    edit.remove_page(1).expect("remove second added page");
+    assert_eq!(edit.page_count().expect("count"), 1);
+    let saved = edit.save_incremental().expect("save");
+    let document = Document::open(&saved[..]).expect("reopens");
+    assert_eq!(document.page_count().expect("reopened count"), 1);
+    let catalog = document.catalog().expect("catalog");
+    let pages_id = catalog
+        .as_dict()
+        .and_then(|dict| dict.get(b"Pages"))
+        .and_then(Object::as_reference)
+        .expect("/Pages");
+    let pages = document.get_object(pages_id).expect("pages");
+    assert_eq!(
+        pages.as_dict().and_then(|dict| dict.get(b"Count")),
+        Some(&Object::Integer(1)),
+        "the root /Count follows removals"
+    );
+    assert!(edit.remove_page(9).is_err(), "out-of-range removal refused");
+}
+
+#[test]
 fn a_replaced_object_reads_back_new_from_the_overlay_and_old_from_the_base() {
     let base = opened();
     let id = catalog_id(&base);
@@ -686,6 +713,48 @@ fn acro_form(document: &Document) -> pdf2::Dictionary {
         },
         other => panic!("/AcroForm is {other:?}"),
     }
+}
+
+#[test]
+fn a_default_value_writes_dv_without_changing_v_or_appearances() {
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_default("Name.First", "Grace")
+        .expect("text default");
+    edit.set_default("Choice", "Beta").expect("choice default");
+    edit.set_default("Agree", "On").expect("button default");
+    let document = Document::open(edit.save_incremental().expect("save")).expect("opens");
+    assert_eq!(
+        acro_form(&document).get(b"NeedAppearances"),
+        None,
+        "setting /DV does not ask for regeneration"
+    );
+    let name = pdf2::field(&document, "Name.First")
+        .expect("lookup")
+        .expect("Name.First");
+    assert_eq!(name.value, Some(FieldValue::Text(String::new())));
+    assert_eq!(name.default, Some(FieldValue::Text("Grace".into())));
+    let choice = pdf2::field(&document, "Choice")
+        .expect("lookup")
+        .expect("Choice");
+    assert_eq!(choice.value, Some(FieldValue::Text(String::new())));
+    assert_eq!(choice.default, Some(FieldValue::Text("Beta".into())));
+    let agree = pdf2::field(&document, "Agree")
+        .expect("lookup")
+        .expect("Agree");
+    assert_eq!(agree.value, Some(FieldValue::Name("Off".into())));
+    assert_eq!(agree.default, Some(FieldValue::Name("On".into())));
+
+    let mut edit = MutableDocument::new(forms_opened());
+    let unknown = edit
+        .set_default("NoSuchField", "x")
+        .expect_err("unknown field");
+    assert!(unknown.to_string().contains("NoSuchField"), "{unknown}");
+    let signature = edit.set_default("Seal", "x").expect_err("signature");
+    assert!(signature.to_string().contains("Seal"), "{signature}");
+    let state = edit
+        .set_default("Agree", "Nope")
+        .expect_err("unknown button state");
+    assert!(state.to_string().contains("Agree"), "{state}");
 }
 
 #[test]

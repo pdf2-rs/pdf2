@@ -214,6 +214,52 @@ fn pages_lists_every_page_with_its_boxes() {
     }
 }
 
+fn labeled_pdf() -> Vec<u8> {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 << /S /r /P (pre-) >>] >> >>"
+            .to_owned(),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>".to_owned(),
+    ];
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", index + 1, body).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
+    out.extend_from_slice(b"0000000000 65535 f \n");
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn pages_reports_page_labels_in_text_and_json() {
+    let (file, _guard) = temp_file("labels.pdf", &labeled_pdf());
+    let output = run(&["pages", &case(&file)]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("page 1"), "{text}");
+    assert!(text.contains("label: pre-i"), "{text}");
+    assert!(text.contains("label: pre-ii"), "{text}");
+    let output = run(&["pages", &case(&file), "--json"]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("\"label\":\"pre-i\""), "{text}");
+    assert!(text.contains("\"label\":\"pre-ii\""), "{text}");
+}
+
 #[test]
 fn pages_json_reports_the_same_facts() {
     let output = run(&["pages", &path("page-tree.pdf"), "--json"]);
