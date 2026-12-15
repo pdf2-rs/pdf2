@@ -4,6 +4,38 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.15.0] — 2026-12-15
+
+**Filling a single-line text field now writes a real appearance stream, so the new value draws without viewer regeneration.**
+
+This is the Features window opening the 1.15 line (see
+`docs/RELEASE-STRATEGY.md` and `docs/RELEASE-1.15-PLAN.md`), shipping F2 from
+`docs/RELEASE-1.12-PLAN.md` now that the standard-14 outline faces are in.
+
+### Added
+
+- **Generated text-field appearances** (`MutableDocument::set_text`,
+  `src/edit.rs`): a single-line `Tx` field whose inherited `/DA` and
+  `/AcroForm /DR /Font` resource resolve gets a generated Form XObject
+  `/AP /N` on every widget — `/BBox [0 0 w h]`, `/Resources` from `/DR`, the
+  `/DA` content stream, the value encoded through the 7.9.2 string rule, and
+  `/Q`-aware placement. The fill no longer sets `/NeedAppearances true` and
+  clears an existing `true`; choice, multi-line, comb, auto-sized and
+  missing-`/DA`/`/DR` fields keep the old hand-off under `None`, refuse under
+  `Some(false)` with the field name, and honour `Some(true)` as the explicit
+  hand-off.
+- **Widget ids for `/Widget` references** (`src/forms.rs`): a field whose
+  widgets are named by indirect `/Widget` entries now records their object
+  ids, so the overlay can write `/AP` onto them.
+- **Fixture and proof**: `forms-fill.pdf` gains `/DR /Font /Helv` pointing at
+  Helvetica and a `/DA`-less `Bare` fallback field.
+  `tests/edit.rs#a_supported_text_fill_regenerates_the_appearance_without_need_appearances`
+  pins the stream contents and each hand-off branch;
+  `crates/pdf2-render/tests/forms_fill.rs#the_text_fields_appearance_shows_the_new_value_after_a_fill`
+  proves the reopened saved file draws dark glyph pixels in the widget
+  rectangle (and none before the fill). The `12.7` ledger row and `forms.rs`
+  field-tree test updated. `cargo gate --full` passes.
+
 ## [1.14.5] — 2026-12-15
 
 **Outline trees are bounded by total node count, closing a shared-`/First` expansion in `Document::outlines`.**
