@@ -36,6 +36,9 @@ use crate::page::Rect;
 /// hostile file must produce an error rather than a stack overflow, matching
 /// the page tree's ceiling.
 const MAX_OUTLINE_DEPTH: usize = 64;
+/// How many nodes and entries one name tree may hold before a walk is refused.
+/// Depth alone does not bound a tree whose `/Kids` repeat a shared child.
+const MAX_NAME_TREE_NODES: usize = 65_536;
 
 /// Where a destination lands: a page, and the view into it.
 #[derive(Debug, Clone, PartialEq)]
@@ -259,7 +262,8 @@ impl Document {
             return Err(Error::malformed("/EmbeddedFiles is not a name tree"));
         };
         let mut files = Vec::new();
-        self.name_tree_files(&tree, &mut files, 0)?;
+        let mut nodes = 0;
+        self.name_tree_files(&tree, &mut files, 0, &mut nodes)?;
         Ok(files)
     }
 
@@ -428,7 +432,8 @@ impl Document {
         if let Some(value) = tree.get(name) {
             return Ok(Some(value.clone()));
         }
-        self.name_tree_lookup(&tree, name, 0)
+        let mut nodes = 0;
+        self.name_tree_lookup(&tree, name, 0, &mut nodes)
     }
 
     /// Read one annotation as a [`Link`], when it is a `/Link`.
@@ -502,12 +507,28 @@ impl Document {
         tree: &Dictionary,
         files: &mut Vec<EmbeddedFile>,
         depth: usize,
+        nodes: &mut usize,
     ) -> Result<()> {
         if depth > MAX_OUTLINE_DEPTH {
             return Err(Error::malformed("a name tree is nested too deeply"));
         }
+        *nodes += 1;
+        if *nodes > MAX_NAME_TREE_NODES {
+            return Err(Error::TooMany {
+                what: "name tree nodes",
+                limit: MAX_NAME_TREE_NODES,
+            });
+        }
         // A flat /Names array of key/value pairs.
         if let Some(Object::Array(entries)) = tree.get(b"Names") {
+            let pairs = entries.len().div_ceil(2);
+            if pairs > MAX_NAME_TREE_NODES.saturating_sub(*nodes) {
+                return Err(Error::TooMany {
+                    what: "name tree nodes",
+                    limit: MAX_NAME_TREE_NODES,
+                });
+            }
+            *nodes += pairs;
             for pair in entries.chunks(2) {
                 let Some(key) = pair.first() else {
                     continue;
@@ -526,10 +547,16 @@ impl Document {
         }
         // Nested /Kids trees.
         if let Some(Object::Array(kids)) = tree.get(b"Kids") {
+            if kids.len() > MAX_NAME_TREE_NODES.saturating_sub(*nodes) {
+                return Err(Error::TooMany {
+                    what: "name tree nodes",
+                    limit: MAX_NAME_TREE_NODES,
+                });
+            }
             for kid in kids {
                 let resolved = self.resolve(Some(kid))?;
                 if let Some(Object::Dictionary(child)) = resolved {
-                    self.name_tree_files(&child, files, depth + 1)?;
+                    self.name_tree_files(&child, files, depth + 1, nodes)?;
                 }
             }
         }
@@ -575,11 +602,27 @@ impl Document {
         tree: &Dictionary,
         name: &[u8],
         depth: usize,
+        nodes: &mut usize,
     ) -> Result<Option<Object>> {
         if depth > MAX_OUTLINE_DEPTH {
             return Err(Error::malformed("a name tree is nested too deeply"));
         }
+        *nodes += 1;
+        if *nodes > MAX_NAME_TREE_NODES {
+            return Err(Error::TooMany {
+                what: "name tree nodes",
+                limit: MAX_NAME_TREE_NODES,
+            });
+        }
         if let Some(Object::Array(entries)) = tree.get(b"Names") {
+            let pairs = entries.len().div_ceil(2);
+            if pairs > MAX_NAME_TREE_NODES.saturating_sub(*nodes) {
+                return Err(Error::TooMany {
+                    what: "name tree nodes",
+                    limit: MAX_NAME_TREE_NODES,
+                });
+            }
+            *nodes += pairs;
             for pair in entries.chunks(2) {
                 if let (Some(Object::String(key)), Some(value)) = (pair.first(), pair.get(1))
                     && key.as_bytes() == name
@@ -589,10 +632,16 @@ impl Document {
             }
         }
         if let Some(Object::Array(kids)) = tree.get(b"Kids") {
+            if kids.len() > MAX_NAME_TREE_NODES.saturating_sub(*nodes) {
+                return Err(Error::TooMany {
+                    what: "name tree nodes",
+                    limit: MAX_NAME_TREE_NODES,
+                });
+            }
             for kid in kids {
                 let resolved = self.resolve(Some(kid))?;
                 if let Some(Object::Dictionary(child)) = resolved
-                    && let Some(found) = self.name_tree_lookup(&child, name, depth + 1)?
+                    && let Some(found) = self.name_tree_lookup(&child, name, depth + 1, nodes)?
                 {
                     return Ok(Some(found));
                 }

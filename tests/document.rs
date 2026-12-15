@@ -307,6 +307,61 @@ fn links_on_a_page_without_annotations_are_empty() {
 }
 
 #[test]
+fn shared_name_tree_children_are_refused_not_expanded() {
+    // A 2^18-node name tree (every /Kids entry points at the same next object
+    // twice) would expand fully if only depth were bounded.
+    let make = |catalog: &str| {
+        let mut objects: Vec<String> = vec![
+            catalog.into(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>".into(),
+        ];
+        let levels = 18;
+        for level in 0..levels {
+            let number = 4 + level;
+            let body = if level + 1 < levels {
+                let child = number + 1;
+                format!("<< /Kids [{child} 0 R {child} 0 R] >>")
+            } else {
+                "<< /Kids [] >>".into()
+            };
+            objects.push(body);
+        }
+        let borrowed: Vec<&str> = objects.iter().map(String::as_str).collect();
+        Document::open(pdf_with_trailer(&borrowed, "/Root 1 0 R")).expect("opens")
+    };
+    let document = make("<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles 4 0 R >> >>");
+    let error = document
+        .embedded_files()
+        .expect_err("the repeated name tree is refused");
+    assert!(
+        matches!(
+            error,
+            Error::TooMany {
+                what: "name tree nodes",
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+
+    let document = make("<< /Type /Catalog /Pages 2 0 R /Dests 4 0 R /OpenAction /Start >>");
+    let error = document
+        .open_action()
+        .expect_err("the repeated destination tree is refused");
+    assert!(
+        matches!(
+            error,
+            Error::TooMany {
+                what: "name tree nodes",
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+}
+
+#[test]
 fn embedded_files_read_the_name_tree() {
     let bytes = std::fs::read("corpus/tier-a/encrypted-attachment.pdf").expect("read");
     let document = pdf2::Document::open(bytes).expect("open");
