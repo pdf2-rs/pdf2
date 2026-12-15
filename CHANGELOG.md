@@ -4,6 +4,26 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.14.4] — 2026-12-15
+
+**String named destinations and indirect `/URI` action strings now resolve instead of producing empty actions.**
+
+This is the Correctness slot after the out-of-band `1.14.3` security patch
+(see `docs/RELEASE-STRATEGY.md`).
+
+### Fixed
+
+- **String destinations and indirect URI values** (`src/navigate.rs`):
+  `resolve_destination` matched only name objects, so a named destination
+  written as a PDF string — `/GoTo /D (Start)` or an outline `/Dest (Start)` —
+  resolved to no page even when `/Dests` carried `Start`. String destinations
+  now go through the same named-destination lookup as names. A `/URI` action
+  whose `/URI` value is an indirect string (`/URI 8 0 R`) was reported as
+  `Other("uri")`; the value is now resolved before reading its text. The
+  test `tests/document.rs#link_actions_resolve_string_destinations_and_indirect_uris`
+  pins both forms, and the `12.4` ledger evidence cites it. `cargo gate --full`
+  passes.
+
 ## [1.14.3] — 2026-12-15
 
 **Name tree walks are bounded by total nodes, closing a shared-child blow-up in embedded-file and named-destination lookups.**
