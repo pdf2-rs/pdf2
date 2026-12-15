@@ -755,6 +755,34 @@ fn a_comb_text_fill_places_characters_in_cells() {
 }
 
 #[test]
+fn a_choice_fill_draws_the_selected_option_display() {
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_text("Choice", "alpha", None).expect("choice");
+    let document = Document::open(edit.save_incremental().expect("save")).expect("opens");
+    assert_eq!(
+        acro_form(&document).get(b"NeedAppearances"),
+        None,
+        "a choice appearance is regenerated"
+    );
+    let field = pdf2::field(&document, "Choice")
+        .expect("lookup")
+        .expect("Choice");
+    let ap = field.widgets[0]
+        .dict
+        .get(b"AP")
+        .and_then(Object::as_dict)
+        .expect("/AP");
+    let Some(Object::Reference(id)) = ap.get(b"N") else {
+        panic!("expected indirect appearance stream");
+    };
+    let Object::Stream(stream) = document.get_object(*id).expect("stream") else {
+        panic!("expected appearance stream");
+    };
+    let content = String::from_utf8_lossy(stream.data());
+    assert!(content.contains("(Alpha display) Tj"), "{content}");
+}
+
+#[test]
 fn a_button_fill_writes_v_and_as_and_reads_back() {
     // A button fill chooses a state that already exists in the document's
     // `/AP /N`, so `/V` is the name and each widget carrying that state gets
