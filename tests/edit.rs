@@ -777,6 +777,29 @@ fn a_default_value_writes_dv_without_changing_v_or_appearances() {
 }
 
 #[test]
+fn set_field_read_only_toggles_the_ff_bit_and_reopens() {
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_field_read_only("Name.First", true)
+        .expect("set read-only");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    let field = pdf2::field(&reopened, "Name.First")
+        .expect("lookup")
+        .expect("Name.First");
+    assert_eq!(field.flags & 1, 1, "read-only bit set");
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_field_read_only("Name.First", false)
+        .expect("clear read-only");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    let field = pdf2::field(&reopened, "Name.First")
+        .expect("lookup")
+        .expect("Name.First");
+    assert_eq!(field.flags & 1, 0, "read-only bit clear");
+    assert!(edit.set_field_read_only("Missing", true).is_err());
+}
+
+#[test]
 fn a_text_fill_round_trips_through_the_incremental_save() {
     // Set a value, save incrementally (ADR 0006), reopen the appended bytes:
     // the field reads back what was written. This is the round trip the forms
