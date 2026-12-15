@@ -36,6 +36,10 @@ use crate::page::Rect;
 /// hostile file must produce an error rather than a stack overflow, matching
 /// the page tree's ceiling.
 const MAX_OUTLINE_DEPTH: usize = 64;
+/// How many outline items one document may produce before the walk is refused.
+/// Depth alone does not bound a tree whose siblings share a `/First` subtree:
+/// every level can double the expanded item count.
+const MAX_OUTLINE_NODES: usize = 65_536;
 /// How many nodes and entries one name tree may hold before a walk is refused.
 /// Depth alone does not bound a tree whose `/Kids` repeat a shared child.
 const MAX_NAME_TREE_NODES: usize = 65_536;
@@ -182,7 +186,8 @@ impl Document {
         };
         // The root's /First names the first top-level item; outline_children
         // walks /First and /Next from there.
-        self.outline_children(&dict, 0)
+        let mut nodes = 0;
+        self.outline_children(&dict, 0, &mut nodes)
     }
 
     /// The links painted on every page, in document order, each carrying the
@@ -268,7 +273,12 @@ impl Document {
     }
 
     /// Read one outline item's children through `/First` and `/Next`.
-    fn outline_children(&self, dict: &Dictionary, depth: usize) -> Result<Vec<OutlineItem>> {
+    fn outline_children(
+        &self,
+        dict: &Dictionary,
+        depth: usize,
+        nodes: &mut usize,
+    ) -> Result<Vec<OutlineItem>> {
         if depth > MAX_OUTLINE_DEPTH {
             return Err(Error::malformed("the outline tree is nested too deeply"));
         }
@@ -286,12 +296,19 @@ impl Document {
                     limit: self.page_limit(),
                 });
             }
+            *nodes += 1;
+            if *nodes > MAX_OUTLINE_NODES {
+                return Err(Error::TooMany {
+                    what: "outline tree nodes",
+                    limit: MAX_OUTLINE_NODES,
+                });
+            }
             let Object::Dictionary(item) = object else {
                 return Err(Error::malformed("an outline item is not a dictionary"));
             };
             // Stop when /Next points back at an already-read item (a cycle).
             let next = item.get(b"Next").cloned();
-            items.push(self.outline_item(&item, depth)?);
+            items.push(self.outline_item(&item, depth, nodes)?);
             current = match next {
                 Some(reference) => self.resolve(Some(&reference))?,
                 None => None,
@@ -301,7 +318,12 @@ impl Document {
     }
 
     /// Read one outline item: its title, flags, destination and children.
-    fn outline_item(&self, dict: &Dictionary, depth: usize) -> Result<OutlineItem> {
+    fn outline_item(
+        &self,
+        dict: &Dictionary,
+        depth: usize,
+        nodes: &mut usize,
+    ) -> Result<OutlineItem> {
         let title = match dict.get(b"Title") {
             Some(Object::String(string)) => string.text_value(),
             _ => String::new(),
@@ -309,7 +331,7 @@ impl Document {
         let flags = dict.get(b"F").and_then(Object::as_integer).unwrap_or(0);
         let destination = self.destination_of(dict)?;
         let children = match dict.get(b"First") {
-            Some(_) => self.outline_children(dict, depth + 1)?,
+            Some(_) => self.outline_children(dict, depth + 1, nodes)?,
             None => Vec::new(),
         };
         Ok(OutlineItem {

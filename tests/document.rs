@@ -277,6 +277,45 @@ fn outlines_read_the_bookmark_tree() {
 }
 
 #[test]
+fn shared_outline_subtrees_are_refused_not_expanded() {
+    // Every level has two siblings whose /First points at the same next
+    // level: the walk would visit 2^18 items without a total-node ceiling.
+    let levels = 18_usize;
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>".into(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>".into(),
+        "<< /Type /Outlines /First 5 0 R >>".into(),
+    ];
+    for level in 0..levels {
+        let first = 5 + level * 2;
+        let next = first + 1;
+        let child = if level + 1 < levels {
+            format!(" /First {} 0 R", first + 2)
+        } else {
+            String::new()
+        };
+        objects.push(format!("<< /Title (A) /Next {next} 0 R{child} >>"));
+        objects.push(format!("<< /Title (B){child} >>"));
+    }
+    let borrowed: Vec<&str> = objects.iter().map(String::as_str).collect();
+    let document = Document::open(pdf_with_trailer(&borrowed, "/Root 1 0 R")).expect("opens");
+    let error = document
+        .outlines()
+        .expect_err("the shared outline tree is refused");
+    assert!(
+        matches!(
+            error,
+            Error::TooMany {
+                what: "outline tree nodes",
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+}
+
+#[test]
 fn a_document_without_outlines_returns_an_empty_tree() {
     let bytes = std::fs::read("tests/fixtures/book.pdf").expect("read");
     let document = pdf2::Document::open(bytes).expect("open");
