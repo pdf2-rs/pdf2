@@ -42,6 +42,15 @@ use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId, PdfString};
 use crate::page::Rect;
 
+/// How deep `/Kids` may nest before the field tree is refused. Real forms are
+/// a handful of levels; a crafted cycle (`/Kids [self]`) must not recurse the
+/// stack.
+const MAX_FORM_DEPTH: usize = 64;
+/// How many fields one `/AcroForm` may produce before the walk is refused. A
+/// shared subtree repeated through several parents can otherwise multiply
+/// without bound even with the object limit intact.
+const MAX_FORM_FIELDS: usize = 65_536;
+
 /// What a field is, from its `/FT` entry (12.7.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldKind {
@@ -188,6 +197,7 @@ pub fn fields(document: &Document) -> Result<Vec<Field>> {
                     String::new(),
                     &inherited,
                     &field_ids,
+                    0,
                     &mut out,
                 )?;
             }
@@ -242,8 +252,21 @@ fn collect_fields(
     prefix: String,
     inherited: &Inherited,
     ids: &[ObjectId],
+    depth: usize,
     out: &mut Vec<Field>,
 ) -> Result<()> {
+    if depth >= MAX_FORM_DEPTH {
+        return Err(Error::TooMany {
+            what: "form field depth",
+            limit: MAX_FORM_DEPTH,
+        });
+    }
+    if out.len() >= MAX_FORM_FIELDS {
+        return Err(Error::TooMany {
+            what: "form fields",
+            limit: MAX_FORM_FIELDS,
+        });
+    }
     // `/T` is a text string in most files and a name in others (12.7.3.2);
     // both are the field's partial name.
     let name_part = match dict.get(b"T") {
@@ -296,7 +319,15 @@ fn collect_fields(
                 kid_ids.push(id);
             }
             kid_ids.extend_from_slice(ids);
-            collect_fields(document, &kid_dict, name.clone(), &inherited, &kid_ids, out)?;
+            collect_fields(
+                document,
+                &kid_dict,
+                name.clone(),
+                &inherited,
+                &kid_ids,
+                depth + 1,
+                out,
+            )?;
         }
         return Ok(());
     }
@@ -436,5 +467,55 @@ mod tests {
         let document = Document::open(std::fs::read("tests/fixtures/text.pdf").expect("fixture"))
             .expect("opens");
         assert!(fields(&document).expect("fields").is_empty());
+    }
+
+    #[test]
+    fn a_cyclic_field_tree_is_refused_not_overflowed() {
+        // `/Kids` pointing back at the field itself is a cycle; the walk must
+        // refuse it at the depth ceiling rather than recurse the stack.
+        let mut out = Vec::new();
+        out.extend_from_slice(b"%PDF-1.7\n");
+        let mut offsets = Vec::new();
+        let mut object = |out: &mut Vec<u8>, body: &str| {
+            offsets.push(out.len());
+            out.extend_from_slice(body.as_bytes());
+        };
+        object(
+            &mut out,
+            "1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 3 0 R >>\nendobj\n",
+        );
+        object(
+            &mut out,
+            "2 0 obj\n<< /Type /Pages /Kids [4 0 R] /Count 1 >>\nendobj\n",
+        );
+        object(&mut out, "3 0 obj\n<< /Fields [5 0 R] >>\nendobj\n");
+        object(
+            &mut out,
+            "4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
+        );
+        object(
+            &mut out,
+            "5 0 obj\n<< /T (loop) /FT /Tx /Kids [5 0 R] >>\nendobj\n",
+        );
+        let xref = out.len();
+        out.extend_from_slice(b"xref\n0 6\n0000000000 65535 f \n");
+        for offset in &offsets {
+            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
+        );
+        let document = Document::open(out).expect("opens");
+        let error = fields(&document).expect_err("a cyclic field tree is refused");
+        assert!(
+            matches!(
+                error,
+                crate::Error::TooMany {
+                    what: "form field depth",
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
     }
 }
