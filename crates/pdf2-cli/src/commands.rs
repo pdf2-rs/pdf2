@@ -20,9 +20,22 @@ pub fn info(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
     let pages = document.page_count().map_err(|error| at(run, error))?;
     let metadata = document.has_metadata().map_err(|error| at(run, error))?;
+    let xmp = document.metadata_fields().map_err(|error| at(run, error))?;
     if run.json {
+        let xmp = match &xmp {
+            Some(fields) => format!(
+                "{{\"title\":{},\"creator\":{},\"description\":{},\"producer\":{},\"creationDate\":{},\"modificationDate\":{}}}",
+                option_json(fields.title.as_deref()),
+                option_json(fields.creator.as_deref()),
+                option_json(fields.description.as_deref()),
+                option_json(fields.producer.as_deref()),
+                option_json(fields.creation_date.as_deref()),
+                option_json(fields.modification_date.as_deref()),
+            ),
+            None => "null".to_owned(),
+        };
         println!(
-            "{{\"file\":{},\"version\":{},\"pages\":{pages},\"encrypted\":{},\"metadata\":{metadata}}}",
+            "{{\"file\":{},\"version\":{},\"pages\":{pages},\"encrypted\":{},\"metadata\":{metadata},\"xmp\":{xmp}}}",
             json::string(&display(run)),
             json::string(document.version()),
             document.is_encrypted(),
@@ -33,8 +46,35 @@ pub fn info(run: &Run) -> Result<(), Failure> {
         println!("pages: {pages}");
         println!("encrypted: {}", yes_no(document.is_encrypted()));
         println!("metadata: {}", yes_no(metadata));
+        if let Some(fields) = &xmp {
+            if let Some(title) = &fields.title {
+                println!("title: {title}");
+            }
+            if let Some(creator) = &fields.creator {
+                println!("creator: {creator}");
+            }
+            if let Some(description) = &fields.description {
+                println!("description: {description}");
+            }
+            if let Some(producer) = &fields.producer {
+                println!("producer: {producer}");
+            }
+            if let Some(creation) = &fields.creation_date {
+                println!("creation date: {creation}");
+            }
+            if let Some(modification) = &fields.modification_date {
+                println!("modification date: {modification}");
+            }
+        }
     }
     Ok(())
+}
+
+fn option_json(value: Option<&str>) -> String {
+    match value {
+        Some(value) => json::string(value),
+        None => "null".to_owned(),
+    }
 }
 
 /// `pages`: one entry per page with its object id, boxes, rotation and content

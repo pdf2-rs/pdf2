@@ -168,7 +168,7 @@ Checked 2026-11-15 — `cargo test -p pdf2 --test pages --test document`; `cargo
 | Feature | Status | Evidence / owner |
 | --- | --- | --- |
 | `7.7.3` Page tree with inherited attributes | shipped | `src/page.rs`, `tests/pages.rs` |
-| `14.3` Metadata: XMP (`/Metadata`) read | shipped | `src/page.rs` exposes raw `Document::metadata` and bounded structured `Document::metadata_fields` (`src/metadata.rs`) for title, first creator, description, producer and create/modify dates, reading element and attribute forms and decoding basic entities; `tests/document.rs#structured_xmp_metadata_fields_are_read_and_absent_when_missing` pins the reads and absence |
+| `14.3` Metadata: XMP (`/Metadata`) read | shipped | `src/page.rs` exposes raw `Document::metadata` and bounded structured `Document::metadata_fields` (`src/metadata.rs`) for title, first creator, description, producer and create/modify dates, reading element and attribute forms and decoding basic entities; `tests/document.rs#structured_xmp_metadata_fields_are_read_and_absent_when_missing` pins the reads and absence; `pdf2 info` reports the fields in text and `--json`, pinned by `crates/pdf2-cli/tests/cli.rs#info_reports_structured_xmp_metadata_in_text_and_json` |
 | `14.3` `Info` dictionary (legacy) | refused | Deliberately out of scope in `README.md` (limits): it is not read and the writer emits none — XMP is the PDF 2.0 replacement. The earlier version of this row claimed it as *shipped*, which was false. |
 
 ## Interactive features (`12`)
