@@ -124,6 +124,43 @@ pub struct EmbeddedFile {
 }
 
 impl Document {
+    /// The catalog's `/OpenAction` (§12.3.2): where a viewer should go on open.
+    ///
+    /// A destination array or named destination (name or string) resolves to
+    /// [`LinkAction::GoTo`]; an action dictionary is read through the same
+    /// `/GoTo` and `/URI` rules as a link, with other action kinds reported as
+    /// [`LinkAction::Other`]. `None` when the catalog states no `/OpenAction`
+    /// or states `null`.
+    pub fn open_action(&self) -> Result<Option<LinkAction>> {
+        let catalog = self.catalog_dict()?;
+        let Some(open) = catalog.get(b"OpenAction") else {
+            return Ok(None);
+        };
+        // Only follow an indirect top-level object: resolving the destination
+        // array itself would replace its page reference with the page
+        // dictionary and lose the id `resolve_destination` matches against.
+        let resolved = match open {
+            Object::Reference(_) => self.resolve(Some(open))?.unwrap_or(Object::Null),
+            other => other.clone(),
+        };
+        match &resolved {
+            Object::Null => Ok(None),
+            Object::Array(_) | Object::Name(_) => {
+                Ok(Some(LinkAction::GoTo(self.resolve_destination(&resolved)?)))
+            }
+            Object::Dictionary(_) => Ok(Some(self.link_action(Some(&resolved))?)),
+            Object::String(name) => {
+                let destination = Object::Name(name.as_bytes().to_vec());
+                Ok(Some(LinkAction::GoTo(
+                    self.resolve_destination(&destination)?,
+                )))
+            }
+            _ => Err(Error::malformed(
+                "/OpenAction is not a destination or an action",
+            )),
+        }
+    }
+
     /// The bookmark tree the catalog's `/Outlines` names, in document order.
     ///
     /// An empty `Vec` when the document carries no outlines. The tree is read
@@ -342,6 +379,14 @@ impl Document {
                             kind,
                         })
                     }
+                    Some(Object::Dictionary(dict)) => match dict.get(b"D") {
+                        Some(destination) => self.resolve_destination(destination),
+                        None => Ok(Destination {
+                            page: None,
+                            page_ref: None,
+                            kind: DestinationKind::Unknown,
+                        }),
+                    },
                     Some(other) => {
                         let page_ref = match other {
                             Object::Reference(id) => Some(id),
@@ -378,6 +423,11 @@ impl Document {
         let Some(Object::Dictionary(tree)) = dests else {
             return Ok(None);
         };
+        // `/Dests` may be a plain dictionary keyed by destination name
+        // (PDF 1.1) or a name tree with `/Names` and `/Kids`.
+        if let Some(value) = tree.get(name) {
+            return Ok(Some(value.clone()));
+        }
         self.name_tree_lookup(&tree, name, 0)
     }
 
@@ -418,6 +468,10 @@ impl Document {
                 _ => Ok(LinkAction::Other("uri")),
             },
             Some(name) if name == b"GoTo" => match dict.get(b"D") {
+                Some(dest @ Object::Reference(_)) => {
+                    let dest = self.resolve(Some(dest))?.unwrap_or(Object::Null);
+                    Ok(LinkAction::GoTo(self.resolve_destination(&dest)?))
+                }
                 Some(dest) => Ok(LinkAction::GoTo(self.resolve_destination(dest)?)),
                 None => Ok(LinkAction::Other("goto")),
             },

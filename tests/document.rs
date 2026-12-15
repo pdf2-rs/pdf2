@@ -318,6 +318,79 @@ fn embedded_files_read_the_name_tree() {
     assert_eq!(file.id, pdf2::ObjectId::new(9, 0), "the /Filespec object");
 }
 
+#[test]
+fn open_action_resolves_arrays_actions_and_named_destinations() {
+    // The two pages are objects 3 and 4; object 4 is page index 1.
+    let base = [
+        "<< /Type /Catalog /Pages 2 0 R /OpenAction [4 0 R /XYZ 0 792 null] >>",
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+    ];
+    let document = Document::open(pdf_with_trailer(&base, "/Root 1 0 R")).expect("opens");
+    let action = document
+        .open_action()
+        .expect("open action")
+        .expect("present");
+    match action {
+        pdf2::LinkAction::GoTo(destination) => {
+            assert_eq!(destination.page, Some(1));
+            assert_eq!(destination.kind, pdf2::DestinationKind::Xyz);
+        }
+        other => panic!("expected a GoTo destination, got {other:?}"),
+    }
+
+    let mut objects = base;
+    objects[0] = "<< /Type /Catalog /Pages 2 0 R /OpenAction 5 0 R >>";
+    let mut with_action = objects.to_vec();
+    with_action.push("<< /S /GoTo /D [4 0 R /Fit] >>");
+    let document = Document::open(pdf_with_trailer(&with_action, "/Root 1 0 R")).expect("opens");
+    match document
+        .open_action()
+        .expect("open action")
+        .expect("present")
+    {
+        pdf2::LinkAction::GoTo(destination) => {
+            assert_eq!(destination.page, Some(1));
+            assert_eq!(destination.kind, pdf2::DestinationKind::Fit);
+        }
+        other => panic!("expected an indirect GoTo action, got {other:?}"),
+    }
+
+    let mut with_uri = base.to_vec();
+    with_uri[0] = "<< /Type /Catalog /Pages 2 0 R \
+/OpenAction << /S /URI /URI (https://example.org/) >> >>";
+    let document = Document::open(pdf_with_trailer(&with_uri, "/Root 1 0 R")).expect("opens");
+    match document
+        .open_action()
+        .expect("open action")
+        .expect("present")
+    {
+        pdf2::LinkAction::Uri(uri) => assert_eq!(uri, "https://example.org/"),
+        other => panic!("expected a URI action, got {other:?}"),
+    }
+
+    let mut with_named = base.to_vec();
+    with_named[0] = "<< /Type /Catalog /Pages 2 0 R /Dests << /Start [4 0 R /FitH 0] >> \
+/OpenAction (Start) >>";
+    let document = Document::open(pdf_with_trailer(&with_named, "/Root 1 0 R")).expect("opens");
+    match document
+        .open_action()
+        .expect("open action")
+        .expect("present")
+    {
+        pdf2::LinkAction::GoTo(destination) => {
+            assert_eq!(destination.page, Some(1));
+            assert_eq!(destination.kind, pdf2::DestinationKind::FitHorizontally);
+        }
+        other => panic!("expected a named GoTo destination, got {other:?}"),
+    }
+
+    let bytes = std::fs::read("tests/fixtures/book.pdf").expect("read");
+    let document = pdf2::Document::open(bytes).expect("open");
+    assert_eq!(document.open_action().expect("open action"), None);
+}
+
 /// A structure tree whose `/K` points back at itself recurses through the
 /// object cache forever (the cache stops a re-*parse*, not the descent); the
 /// depth bound refuses it instead of overflowing the stack.
