@@ -391,6 +391,34 @@ fn open_action_resolves_arrays_actions_and_named_destinations() {
     assert_eq!(document.open_action().expect("open action"), None);
 }
 
+#[test]
+fn links_read_indirect_actions_and_dest_arrays() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] \
+/Annots [4 0 R 5 0 R] >>",
+        "<< /Type /Annot /Subtype /Link /Rect [10 10 50 30] /A 6 0 R >>",
+        "<< /Type /Annot /Subtype /Link /Rect [10 40 50 60] /Dest [3 0 R /Fit] >>",
+        "<< /S /URI /URI (https://example.org/link) >>",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let page = document.page(0).expect("page");
+    let links = document.links_on(&page).expect("links");
+    assert_eq!(links.len(), 2);
+    match &links[0].action {
+        pdf2::LinkAction::Uri(uri) => assert_eq!(uri, "https://example.org/link"),
+        other => panic!("expected an indirect URI action, got {other:?}"),
+    }
+    match &links[1].action {
+        pdf2::LinkAction::GoTo(destination) => {
+            assert_eq!(destination.page, Some(0));
+            assert_eq!(destination.kind, pdf2::DestinationKind::Fit);
+        }
+        other => panic!("expected a Dest GoTo, got {other:?}"),
+    }
+}
+
 /// A structure tree whose `/K` points back at itself recurses through the
 /// object cache forever (the cache stops a re-*parse*, not the descent); the
 /// depth bound refuses it instead of overflowing the stack.
