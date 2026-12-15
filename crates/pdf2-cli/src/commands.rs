@@ -21,7 +21,22 @@ pub fn info(run: &Run) -> Result<(), Failure> {
     let pages = document.page_count().map_err(|error| at(run, error))?;
     let metadata = document.has_metadata().map_err(|error| at(run, error))?;
     let xmp = document.metadata_fields().map_err(|error| at(run, error))?;
+    let info = document.info_fields().map_err(|error| at(run, error))?;
     if run.json {
+        let info = match &info {
+            Some(fields) => format!(
+                "{{\"title\":{},\"author\":{},\"subject\":{},\"keywords\":{},\"creator\":{},\"producer\":{},\"creationDate\":{},\"modificationDate\":{}}}",
+                option_json(fields.title.as_deref()),
+                option_json(fields.author.as_deref()),
+                option_json(fields.subject.as_deref()),
+                option_json(fields.keywords.as_deref()),
+                option_json(fields.creator.as_deref()),
+                option_json(fields.producer.as_deref()),
+                option_json(fields.creation_date.as_deref()),
+                option_json(fields.modification_date.as_deref()),
+            ),
+            None => "null".to_owned(),
+        };
         let xmp = match &xmp {
             Some(fields) => format!(
                 "{{\"title\":{},\"creator\":{},\"description\":{},\"producer\":{},\"creationDate\":{},\"modificationDate\":{}}}",
@@ -35,7 +50,7 @@ pub fn info(run: &Run) -> Result<(), Failure> {
             None => "null".to_owned(),
         };
         println!(
-            "{{\"file\":{},\"version\":{},\"pages\":{pages},\"encrypted\":{},\"metadata\":{metadata},\"xmp\":{xmp}}}",
+            "{{\"file\":{},\"version\":{},\"pages\":{pages},\"encrypted\":{},\"metadata\":{metadata},\"info\":{info},\"xmp\":{xmp}}}",
             json::string(&display(run)),
             json::string(document.version()),
             document.is_encrypted(),
@@ -46,6 +61,25 @@ pub fn info(run: &Run) -> Result<(), Failure> {
         println!("pages: {pages}");
         println!("encrypted: {}", yes_no(document.is_encrypted()));
         println!("metadata: {}", yes_no(metadata));
+        if let Some(fields) = &info {
+            for (label, value) in [
+                ("info title", fields.title.as_deref()),
+                ("info author", fields.author.as_deref()),
+                ("info subject", fields.subject.as_deref()),
+                ("info keywords", fields.keywords.as_deref()),
+                ("info creator", fields.creator.as_deref()),
+                ("info producer", fields.producer.as_deref()),
+                ("info creation date", fields.creation_date.as_deref()),
+                (
+                    "info modification date",
+                    fields.modification_date.as_deref(),
+                ),
+            ] {
+                if let Some(value) = value {
+                    println!("{label}: {value}");
+                }
+            }
+        }
         if let Some(fields) = &xmp {
             if let Some(title) = &fields.title {
                 println!("title: {title}");

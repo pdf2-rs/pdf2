@@ -719,3 +719,26 @@ fn a_cyclic_structure_tree_is_refused_not_overflowed() {
         .expect_err("a cyclic tree is refused");
     assert!(error.to_string().contains("nested too deeply"), "{error}");
 }
+
+#[test]
+fn info_dictionary_fields_are_read_and_absent_when_missing() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        "<< /Title (A \\(test\\)) /Author (Ada) /CreationDate (D:20261215103000Z) /Producer 5 0 R >>",
+        "(pdf2)",
+    ];
+    let document =
+        Document::open(pdf_with_trailer(&objects, "/Root 1 0 R /Info 4 0 R")).expect("opens");
+    let info = document.info_fields().expect("info").expect("present");
+    assert_eq!(info.title.as_deref(), Some("A (test)"));
+    assert_eq!(info.author.as_deref(), Some("Ada"));
+    assert_eq!(info.producer.as_deref(), Some("pdf2"));
+    assert_eq!(info.creation_date.as_deref(), Some("D:20261215103000Z"));
+    assert_eq!(info.subject, None);
+    assert_eq!(info.modification_date, None);
+
+    let plain = Document::open(pdf_with_trailer(&objects[..3], "/Root 1 0 R")).expect("opens");
+    assert_eq!(plain.info_fields().expect("info"), None);
+}
