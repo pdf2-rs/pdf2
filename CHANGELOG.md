@@ -4,6 +4,40 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.16.0] — 2026-12-15
+
+**1.16.0 bundles six feature PRs: complete form appearances, PDF dates, structured XMP reads and `pdf2 info` metadata reporting.**
+
+This is the Features window of the 11:05–15:00 train (see
+`docs/RELEASE-STRATEGY.md` and `docs/RELEASE-1.16-PLAN.md`). Each feature
+merged as its own pull request; the release carries the set.
+
+### Added
+
+- **Multi-line text-field appearances** (#291): `regenerate_text_appearance`
+  now handles `/Ff` bit 12, splitting on newlines and wrapping words (and
+  over-long words) to the widget width, with 1.2× font leading and per-line
+  quadding in the generated `/AP /N` Form XObject. Fixture field `Notes`;
+  stream and render pixel tests.
+- **Comb text-field appearances** (#292): `/Ff` bit 24 with `/MaxLen` places up
+  to `/MaxLen` characters centred in equal cells. Fixture field `Code`;
+  per-character stream and render pixel tests.
+- **Choice-field appearances** (#293): `Ch` fields draw the selected `/Opt`
+  display string (string or `[export display]` entries), or the editable combo
+  value; unmatched non-editable choices keep the `/NeedAppearances` hand-off.
+  Fixture field `Choice`; stream and render pixel tests.
+- **`PdfDate`** (#294): public parse/format for PDF date strings with optional
+  `D:` prefix and omitted fields, UTC/offset/local forms and validation.
+- **Structured XMP metadata** (#295): `Document::metadata_fields` and public
+  `XmpMetadata` read title, first creator, description, producer and
+  create/modify dates from element and attribute forms, bounded at 1 MiB.
+- **`pdf2 info` XMP reporting** (#296): plain output prints the structured
+  fields when present and `--json` adds an `xmp` object (or `null`), without
+  changing the existing fields.
+
+Ledger rows for `12.7`, `7.9` and `14.3` updated; objective histogram matches.
+`cargo gate --full` passes; each feature PR passed all CI checks.
+
 ## [1.15.4] — 2026-12-15
 
 **Composite text extraction preallocates its buffers, cutting allocations and buffer growth across large-font pages.**

@@ -55,10 +55,10 @@ Current state (2026-12-15), read back from the registries after the release:
 
 | Crate | Version | Published by | Tag |
 | --- | --- | --- | --- |
-| `pdf2` | `1.15.4` | trusted publishing | `pdf2-v1.15.4` |
-| `pdf2-render` | `1.15.4` | trusted publishing | `render-v1.15.4` |
-| `pdf2-cli` | `1.15.4` | trusted publishing | `cli-v1.15.4` |
-| `pdf2-wasm` | `1.15.4` (crate and npm) | trusted publishing | `wasm-v1.15.4`, `npm-v1.15.4` |
+| `pdf2` | `1.16.0` | trusted publishing | `pdf2-v1.16.0` |
+| `pdf2-render` | `1.16.0` | trusted publishing | `render-v1.16.0` |
+| `pdf2-cli` | `1.16.0` | trusted publishing | `cli-v1.16.0` |
+| `pdf2-wasm` | `1.16.0` (crate and npm) | trusted publishing | `wasm-v1.16.0`, `npm-v1.16.0` |
 <!-- release-state:end -->
 
 Every crate has a trusted publisher on crates.io now (same repository, workflow
