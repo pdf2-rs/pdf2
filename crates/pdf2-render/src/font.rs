@@ -261,13 +261,12 @@ impl Font {
                 ..
             } => {
                 // The encoding gives a character, and the character the `cmap`
-                // a glyph. But a subset writer may put a glyph — the `fi`
-                // ligature, say — at a code the PDF encoding does not name,
-                // because the encoding's upper half is unimplemented here while
-                // the font's own Mac Roman `cmap` still maps that code to a
-                // glyph. So the encoding's character is a preference, not a
-                // gate: when it names nothing, a Mac Roman `cmap` is still
-                // consulted by code, which is what draws the ligature.
+                // a glyph. But a subset writer may put a glyph at a code the
+                // PDF encoding does not name — an undefined Mac Roman code,
+                // say — while the font's own Mac Roman `cmap` still maps that
+                // code to a glyph. So the encoding's character is a preference,
+                // not a gate: when it names nothing, a Mac Roman `cmap` is
+                // still consulted by code.
                 let id = encoding
                     .character(code)
                     .and_then(|character| glyph_id(data, cache, character))
@@ -1477,10 +1476,10 @@ mod cache_tests {
         assert!(font.glyph(b'A').is_none());
     }
 
-    /// Rewrite the `(1,0)` subtable so one code above the ASCII range — the `fi`
-    /// ligature's code in the CV, 0xde — maps to the glyph the Unicode map gives
-    /// `A`. The PDF encoding (`MacRomanEncoding`) does not name that code, so the
-    /// only way to reach the glyph is the font's own Mac Roman map, by code.
+    /// Rewrite the `(1,0)` subtable so an undefined Mac Roman code — 0x7F —
+    /// maps to the glyph the Unicode map gives `A`. The PDF encoding
+    /// (`MacRomanEncoding`) does not name that code, so the only way to reach
+    /// the glyph is the font's own Mac Roman map, by code.
     fn with_mac_ligature_code(program: &[u8], code: u8) -> Vec<u8> {
         let mut data = with_one_subtable(program, 1, 0);
         let tables = u16::from_be_bytes([data[4], data[5]]) as usize;
@@ -1507,24 +1506,21 @@ mod cache_tests {
 
     #[test]
     fn a_code_the_encoding_does_not_name_still_reaches_its_glyph() {
-        // The CV's `fi` ligature: the writer put it at code 0xde, which
-        // `MacRomanEncoding` does not name (its upper half is unimplemented), but
-        // the font's Mac Roman `cmap` does. Before the fix the encoding's `None`
-        // short-circuited the lookup and the ligature drew as nothing — "Pro le"
-        // for "Profile". The Mac Roman map is consulted by code when the encoding
-        // names nothing.
+        // Some writers put a glyph at a code the PDF encoding does not name;
+        // the font's Mac Roman `cmap` still maps that code to a glyph. The
+        // encoding's `None` must not short-circuit the Mac map lookup.
         let font = Font::true_type(
             Encoding::from_name(b"MacRomanEncoding"),
-            with_mac_ligature_code(&fixture_font(), 0xde),
+            with_mac_ligature_code(&fixture_font(), 0x7f),
         )
         .expect("the patched subset loads");
         assert!(
-            font.character(0xde).is_none(),
-            "the encoding does not name 0xde"
+            font.character(0x7f).is_none(),
+            "the encoding does not name 0x7f"
         );
         let glyph = font
-            .glyph(0xde)
-            .expect("0xde reaches its glyph through the Mac Roman map");
+            .glyph(0x7f)
+            .expect("0x7f reaches its glyph through the Mac Roman map");
         assert!(!glyph.contours.is_empty(), "and the glyph has an outline");
         // A code neither the encoding nor the map names is still no glyph.
         assert!(font.glyph(0x01).is_none());
