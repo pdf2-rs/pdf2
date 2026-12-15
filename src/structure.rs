@@ -15,7 +15,6 @@
 //! conformance rules are written against.
 
 use alloc::string::String;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::document::Document;
@@ -27,6 +26,11 @@ use crate::object::{Dictionary, Object, ObjectId};
 /// overflowing the stack, so it is kept low enough that 512 nested frames —
 /// each holding a `StructNode` and a `Vec<StructChild>` — fit a default stack.
 const MAX_STRUCT_DEPTH: usize = 128;
+/// How many structure elements and `/K` entries one tree may hold before the
+/// walk is refused. A shared subtree repeated through several parents can
+/// otherwise multiply exponentially with depth even with the object limit
+/// intact; real tagged documents are far smaller than this.
+const MAX_STRUCT_NODES: usize = 65_536;
 
 /// One structure element of the document's `/StructTreeRoot` (14.7.3).
 ///
@@ -127,7 +131,8 @@ impl Document {
                 ));
             }
         };
-        Ok(Some(self.read_struct_node(None, &dict, 0)?))
+        let mut nodes = 0;
+        Ok(Some(self.read_struct_node(None, &dict, 0, &mut nodes)?))
     }
 
     /// Whether `/MarkInfo` declares the document tagged.
@@ -160,11 +165,19 @@ impl Document {
         id: Option<ObjectId>,
         dict: &Dictionary,
         depth: usize,
+        nodes: &mut usize,
     ) -> Result<StructNode> {
         if depth > MAX_STRUCT_DEPTH {
             return Err(crate::Error::malformed(
                 "structure tree /K nested too deeply",
             ));
+        }
+        *nodes += 1;
+        if *nodes > MAX_STRUCT_NODES {
+            return Err(crate::Error::TooMany {
+                what: "structure tree nodes",
+                limit: MAX_STRUCT_NODES,
+            });
         }
         let kind = match dict.get(b"S") {
             Some(Object::Name(name)) => Some(String::from_utf8_lossy(name).into_owned()),
@@ -174,7 +187,7 @@ impl Document {
         let alt_text = string_property(self, dict, b"Alt")?;
         let language = string_property(self, dict, b"Lang")?;
         let children = match dict.get(b"K") {
-            Some(k) => self.read_struct_children(k, depth + 1)?,
+            Some(k) => self.read_struct_children(k, depth + 1, nodes)?,
             None => Vec::new(),
         };
         Ok(StructNode {
@@ -192,28 +205,48 @@ impl Document {
     /// `/K` may be a single object or an array; each entry is a structure
     /// element (reference or inline dictionary), a content integer, or an `MCR`
     /// name.
-    fn read_struct_children(&self, k: &Object, depth: usize) -> Result<Vec<StructChild>> {
-        let items = match k {
-            Object::Array(items) => items.clone(),
-            other => vec![other.clone()],
-        };
+    fn read_struct_children(
+        &self,
+        k: &Object,
+        depth: usize,
+        nodes: &mut usize,
+    ) -> Result<Vec<StructChild>> {
+        if let Object::Array(items) = k {
+            return self.read_struct_items(items, depth, nodes);
+        }
+        self.read_struct_items(core::slice::from_ref(k), depth, nodes)
+    }
+
+    fn read_struct_items(
+        &self,
+        items: &[Object],
+        depth: usize,
+        nodes: &mut usize,
+    ) -> Result<Vec<StructChild>> {
+        if items.len() > MAX_STRUCT_NODES.saturating_sub(*nodes) {
+            return Err(crate::Error::TooMany {
+                what: "structure tree nodes",
+                limit: MAX_STRUCT_NODES,
+            });
+        }
         let mut children = Vec::with_capacity(items.len());
         for item in items {
             match item {
-                Object::Integer(index) if index >= 0 => {
-                    children.push(StructChild::Content(index as usize));
+                Object::Integer(index) if *index >= 0 => {
+                    children.push(StructChild::Content(*index as usize));
                 }
                 Object::Name(name) => {
                     children.push(StructChild::Marked(
-                        String::from_utf8_lossy(&name).into_owned(),
+                        String::from_utf8_lossy(name).into_owned(),
                     ));
                 }
-                Object::Reference(id) => match self.get_object(id)? {
+                Object::Reference(id) => match self.get_object(*id)? {
                     Object::Dictionary(dict) => {
                         children.push(StructChild::Element(self.read_struct_node(
-                            Some(id),
+                            Some(*id),
                             &dict,
                             depth,
+                            nodes,
                         )?));
                     }
                     _ => {
@@ -224,7 +257,7 @@ impl Document {
                 },
                 Object::Dictionary(dict) => {
                     children.push(StructChild::Element(
-                        self.read_struct_node(None, &dict, depth)?,
+                        self.read_struct_node(None, dict, depth, nodes)?,
                     ));
                 }
                 _ => {
@@ -318,6 +351,66 @@ mod tests {
         assert_eq!(p.language.as_deref(), Some("en-GB"));
         let span = p.children[0].as_element().expect("Span");
         assert_eq!(span.actual_text.as_deref(), Some("replaced"));
+    }
+
+    #[test]
+    fn a_repeated_structure_subtree_is_refused_not_multiplied() {
+        // Every element points at the same child twice, 20 levels deep: 2^20
+        // nodes if followed literally. The total-node ceiling must stop the
+        // walk long before allocating the tree.
+        let levels = 20_u32;
+        let mut objects: Vec<(u32, String)> = vec![
+            (
+                1,
+                "<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 3 0 R >>".into(),
+            ),
+            (2, "<< /Type /Pages /Kids [4 0 R] /Count 1 >>".into()),
+            (3, "<< /Type /StructTreeRoot /K [5 0 R] >>".into()),
+            (
+                4,
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>".into(),
+            ),
+        ];
+        for level in 0..levels {
+            let number = 5 + level;
+            let body = if level + 1 < levels {
+                let child = number + 1;
+                format!("<< /S /P /K [{child} 0 R {child} 0 R] >>")
+            } else {
+                "<< /S /P /K [0] >>".into()
+            };
+            objects.push((number, body));
+        }
+        let mut out = b"%PDF-1.7\n".to_vec();
+        let mut offsets = Vec::new();
+        for (number, body) in &objects {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{number} 0 obj\n{body}\nendobj\n").as_bytes());
+        }
+        let xref = out.len();
+        let last = u32::try_from(objects.len()).expect("small");
+        out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", last + 1).as_bytes());
+        for offset in offsets {
+            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!("trailer\n<< /Size {} /Root 1 0 R >>\n", last + 1).as_bytes(),
+        );
+        out.extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
+        let document = Document::open(out).expect("opens");
+        let error = document
+            .structure_tree()
+            .expect_err("the repeated tree is refused");
+        assert!(
+            matches!(
+                error,
+                crate::Error::TooMany {
+                    what: "structure tree nodes",
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
     }
 
     #[test]
