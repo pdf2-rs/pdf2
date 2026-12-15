@@ -4,6 +4,27 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.14.5] — 2026-12-15
+
+**Outline trees are bounded by total node count, closing a shared-`/First` expansion in `Document::outlines`.**
+
+This is the scheduled Security window opening the 1.15 line (see
+`docs/RELEASE-STRATEGY.md` and `docs/RELEASE-1.15-PLAN.md`).
+
+### Security
+
+- **Outline tree resource exhaustion** (`src/navigate.rs`): sibling walks
+  were capped per nesting level by `page_limit` and by depth 64, but total
+  nodes were not counted. Two siblings at each level that point their `/First`
+  at the same next level double the expanded item count per level — 18 levels
+  produce 2^18 `OutlineItem`s from a small crafted PDF while every individual
+  call stays within `page_limit`. `MAX_OUTLINE_NODES = 65_536` now counts
+  every item through a shared counter in `outline_children`/`outline_item`,
+  refusing with `Error::TooMany { what: "outline tree nodes" }`.
+  `tests/document.rs#shared_outline_subtrees_are_refused_not_expanded` builds
+  the 18-level shared tree and asserts the refusal. `cargo gate --full`
+  passes.
+
 ## [1.14.4] — 2026-12-15
 
 **String named destinations and indirect `/URI` action strings now resolve instead of producing empty actions.**
