@@ -4,6 +4,25 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.3] — 2026-12-15
+
+**A crafted `/AcroForm` field cycle can no longer overflow the stack, and a repeated field subtree is bounded.**
+
+This is the Security window of the release train (see
+`docs/RELEASE-STRATEGY.md`).
+
+### Security
+
+- **Form field tree bounds** (`src/forms.rs`): `collect_fields` walked `/Kids`
+  with no depth limit, no cycle guard and no total-field ceiling. A file whose
+  field carried `/Kids [self]` recursed until stack overflow, and a shared
+  subtree referenced through several parents could multiply without bound
+  even with the object limit intact. The walk now refuses deeper than
+  `MAX_FORM_DEPTH` (64) or past `MAX_FORM_FIELDS` (65,536) with
+  `Error::TooMany { what: "form field depth" | "form fields", limit }`.
+- A generated cyclic-field document is now a regression test; it fails by
+  stack overflow against the old reader and returns the named refusal now.
+
 ## [1.12.2] — 2026-12-15
 
 **`MacRomanEncoding` now decodes its full PDF Annex D.2 table, including the upper half, and the `PDFDocEncoding` name maps through the real Table D.2.**
