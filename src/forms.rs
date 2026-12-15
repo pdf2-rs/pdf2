@@ -340,7 +340,7 @@ fn collect_fields(
         widgets.push(widget);
     }
     if let Some(reference) = dict.get(b"Widget")
-        && let Some(widget) = widget_of(document, reference, None)?
+        && let Some(widget) = widget_of(document, reference, reference.as_reference())?
     {
         widgets.push(widget);
     }
@@ -441,7 +441,11 @@ mod tests {
         let document = fixture();
         let fields = fields(&document).expect("fields");
         let names: Vec<&str> = fields.iter().map(|field| field.name.as_str()).collect();
-        assert_eq!(names, ["Name.First", "Agree", "Seal"], "document order");
+        assert_eq!(
+            names,
+            ["Name.First", "Agree", "Seal", "Bare"],
+            "document order"
+        );
 
         let first = fields
             .iter()

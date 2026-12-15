@@ -30,6 +30,7 @@
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -384,12 +385,18 @@ impl MutableDocument {
     ///
     /// The value is written as a PDF string through the encoding rule of
     /// [`PdfString::set_text_value`]: PDFDocEncoding when every character has
-    /// a byte for it, UTF-16BE behind a `FE FF` BOM otherwise. The field's
-    /// appearance is **not** regenerated — that needs a real Helvetica, which
-    /// is the standard-14 plan's job — so the write also sets
-    /// `/AcroForm /NeedAppearances true`, the standard's own hand-off to a
-    /// reader that constructs appearances (12.7.2), unless
-    /// `need_appearances` says otherwise.
+    /// a byte for it, UTF-16BE behind a `FE FF` BOM otherwise. For a
+    /// single-line `Tx` field whose inherited `/DA` and `/AcroForm /DR /Font`
+    /// resolve, a Form XObject appearance carrying the new value is written to
+    /// each widget's `/AP /N` and `/NeedAppearances` is left off: the saved
+    /// file draws the value without viewer regeneration (12.5.5, 12.7.2).
+    ///
+    /// `need_appearances` controls the hand-off when the appearance cannot be
+    /// regenerated (choice, multi-line, comb, no `/DA`, or no `/DR` font):
+    /// `None` falls back to setting `/AcroForm /NeedAppearances true`,
+    /// `Some(true)` skips regeneration and sets the flag, and `Some(false)`
+    /// refuses with an error naming the field. When regeneration succeeds,
+    /// an existing `/NeedAppearances true` is cleared.
     ///
     /// Refusals, each naming the field: an unknown name, a field that is not
     /// text or choice (`set_text` on a button), and a signature field, which
@@ -417,6 +424,17 @@ impl MutableDocument {
                 )));
             }
         }
+        let regenerate = need_appearances != Some(true);
+        let regenerated = if regenerate {
+            self.regenerate_text_appearance(field, value)?
+        } else {
+            false
+        };
+        if regenerate && !regenerated && need_appearances == Some(false) {
+            return Err(Error::form(format!(
+                "field `{name}` cannot regenerate its appearance"
+            )));
+        }
         let id = field
             .write_id()
             .ok_or_else(|| Error::form(format!("field `{name}` has no object to write")))?;
@@ -428,9 +446,154 @@ impl MutableDocument {
         string.set_text_value(value);
         dict.insert("V", Object::String(string));
         self.set_object(id, Object::Dictionary(dict));
-        let need = need_appearances.unwrap_or(true);
+        let need = match need_appearances {
+            Some(true) => true,
+            Some(false) => false,
+            None => !regenerated,
+        };
         if need {
             self.set_need_appearances(true)?;
+        } else if regenerated {
+            self.clear_need_appearances()?;
+        }
+        Ok(())
+    }
+
+    /// Write a generated `/AP /N` Form XObject on every widget of a
+    /// single-line text field whose inherited `/DA` and `/DR` font resolve.
+    ///
+    /// Returns `false` when the field shape is outside this capability — a
+    /// non-text field, multi-line or comb text, no `/DA`, an auto-sized font,
+    /// no `/DR /Font` resource or no addressable widget — so the caller can
+    /// apply the `/NeedAppearances` policy.
+    fn regenerate_text_appearance(
+        &mut self,
+        field: &crate::forms::Field,
+        value: &str,
+    ) -> Result<bool> {
+        const FF_MULTILINE: i64 = 1 << 12;
+        const FF_COMB: i64 = 1 << 24;
+        if field.kind != crate::forms::FieldKind::Text
+            || field.flags & (FF_MULTILINE | FF_COMB) != 0
+        {
+            return Ok(false);
+        }
+        let Some(default_appearance) = field.default_appearance.as_deref() else {
+            return Ok(false);
+        };
+        let Some((font_name, font_size)) = parse_default_appearance(default_appearance) else {
+            return Ok(false);
+        };
+        if font_size <= 0.0 {
+            return Ok(false);
+        }
+        let acro_id = match self.acro_form_id() {
+            Ok(id) => id,
+            Err(_) => return Ok(false),
+        };
+        let Some(acro) = self.get_object(acro_id)?.as_dict().cloned() else {
+            return Ok(false);
+        };
+        let Some(dr_entry) = acro.get(b"DR") else {
+            return Ok(false);
+        };
+        let Some(Object::Dictionary(resources)) = self.resolve(Some(dr_entry))? else {
+            return Ok(false);
+        };
+        let Some(font_entry) = resources.get(b"Font") else {
+            return Ok(false);
+        };
+        let Some(Object::Dictionary(fonts)) = self.resolve(Some(font_entry))? else {
+            return Ok(false);
+        };
+        if !fonts.contains_key(font_name.as_bytes()) {
+            return Ok(false);
+        }
+        let widgets: Vec<&crate::forms::Widget> = field
+            .widgets
+            .iter()
+            .filter(|widget| {
+                widget.id.is_some() && widget.rect.width() > 0.0 && widget.rect.height() > 0.0
+            })
+            .collect();
+        if widgets.is_empty() {
+            return Ok(false);
+        }
+        let mut text_string = PdfString::literal(Vec::new());
+        text_string.set_text_value(value);
+        let width_factor = if font_name.contains("Cour") {
+            0.6
+        } else if font_name.contains("Time") {
+            0.45
+        } else {
+            0.5
+        };
+        let text_width = font_size * width_factor * value.chars().count() as f64;
+        for widget in widgets {
+            let widget_id = widget.id.expect("filtered to ids");
+            let width = widget.rect.width();
+            let height = widget.rect.height();
+            let x = match field.quadding {
+                1 => ((width - text_width) / 2.0).max(2.0),
+                2 => (width - text_width - 2.0).max(2.0),
+                _ => 2.0,
+            };
+            let y = ((height - font_size) / 2.0).max(2.0);
+            let mut content = Vec::new();
+            content.extend_from_slice(b"/Tx BMC\nq\nBT\n");
+            content.extend_from_slice(default_appearance.as_bytes());
+            content.extend_from_slice(format!("\n1 0 0 1 {x:.3} {y:.3} Tm\n").as_bytes());
+            Object::String(text_string.clone()).write_to(&mut content);
+            content.extend_from_slice(b" Tj\nET\nQ\nEMC\n");
+            let mut stream_dict = Dictionary::new();
+            stream_dict.insert("Type", Object::name("XObject"));
+            stream_dict.insert("Subtype", Object::name("Form"));
+            stream_dict.insert("FormType", Object::Integer(1));
+            stream_dict.insert(
+                "BBox",
+                Object::Array(vec![
+                    Object::Real(0.0),
+                    Object::Real(0.0),
+                    Object::Real(width),
+                    Object::Real(height),
+                ]),
+            );
+            stream_dict.insert("Resources", Object::Dictionary(resources.clone()));
+            stream_dict.insert("Length", Object::Integer(content.len() as i64));
+            let stream_id = self.add_object(Object::Stream(Stream::new(stream_dict, content)));
+            let mut widget_dict = self
+                .get_object(widget_id)?
+                .as_dict()
+                .cloned()
+                .ok_or_else(|| Error::form("a widget is not a dictionary"))?;
+            let mut ap = match widget_dict.get(b"AP") {
+                Some(Object::Dictionary(dict)) => dict.clone(),
+                Some(reference) => match self.resolve(Some(reference))? {
+                    Some(Object::Dictionary(dict)) => dict,
+                    _ => Dictionary::new(),
+                },
+                None => Dictionary::new(),
+            };
+            ap.insert("N", Object::Reference(stream_id));
+            widget_dict.insert("AP", Object::Dictionary(ap));
+            self.set_object(widget_id, Object::Dictionary(widget_dict));
+        }
+        Ok(true)
+    }
+
+    /// Clear an existing `/AcroForm /NeedAppearances true` after regenerating
+    /// the appearance; leaves an absent key absent.
+    fn clear_need_appearances(&mut self) -> Result<()> {
+        let acro_id = match self.acro_form_id() {
+            Ok(id) => id,
+            Err(_) => return Ok(()),
+        };
+        let Some(mut dict) = self.get_object(acro_id)?.as_dict().cloned() else {
+            return Ok(());
+        };
+        if dict.get(b"NeedAppearances") == Some(&Object::Boolean(true)) {
+            dict.remove(b"NeedAppearances");
+            self.set_object(acro_id, Object::Dictionary(dict));
         }
         Ok(())
     }
@@ -594,6 +757,20 @@ impl core::fmt::Display for MutableDocument {
             self.deleted.len()
         )
     }
+}
+
+/// Read the font resource name and size from a `/DA` default appearance
+/// string (12.7.3.3): the first `<name> <size> Tf` triple.
+fn parse_default_appearance(da: &str) -> Option<(String, f64)> {
+    let tokens: Vec<&str> = da.split_whitespace().collect();
+    for triple in tokens.windows(3) {
+        if triple[2] == "Tf" {
+            let name = triple[0].strip_prefix('/')?;
+            let size = triple[1].parse::<f64>().ok()?;
+            return Some((String::from(name), size));
+        }
+    }
+    None
 }
 
 /// Sixteen bytes derived from what this save appended, for `/ID`'s second
