@@ -341,6 +341,37 @@ impl Document {
         Ok(links)
     }
 
+    /// The decoded bytes of an embedded file read by [`Document::embedded_files`].
+    ///
+    /// Follows the `/Filespec` object's `/EF /F` stream (or `/UF` when `/F`
+    /// is absent) through the document's decryption and filter pipeline.
+    /// Refuses a missing `/EF`, missing stream entry, non-dictionary
+    /// `/Filespec`, or non-stream target.
+    pub fn embedded_file_data(&self, file: &EmbeddedFile) -> Result<Vec<u8>> {
+        let Object::Dictionary(spec) = self.get_object(file.id)? else {
+            return Err(Error::malformed(
+                "an embedded file /Filespec is not a dictionary",
+            ));
+        };
+        let Some(ef) = spec.get(b"EF") else {
+            return Err(Error::malformed("an embedded file /Filespec has no /EF"));
+        };
+        let Some(Object::Dictionary(ef)) = self.resolve(Some(ef))? else {
+            return Err(Error::malformed("an embedded file /EF is not a dictionary"));
+        };
+        let Some(entry) = ef.get(b"F").or_else(|| ef.get(b"UF")) else {
+            return Err(Error::malformed(
+                "an embedded file /EF has no /F or /UF stream",
+            ));
+        };
+        let Some(Object::Stream(stream)) = self.resolve(Some(entry))? else {
+            return Err(Error::malformed(
+                "an embedded file /EF entry is not a stream",
+            ));
+        };
+        self.decode_stream(&stream)
+    }
+
     /// The files in the catalog's `/Names` `/EmbeddedFiles` name tree (§7.11).
     ///
     /// An empty `Vec` when the document carries no embedded files. The name

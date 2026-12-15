@@ -82,13 +82,23 @@ fn option_json(value: Option<&str>) -> String {
 pub fn pages(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
     let pages = document.pages().map_err(|error| at(run, error))?;
+    let labels = document.page_labels().map_err(|error| at(run, error))?;
+    let label_of = |index: usize| {
+        labels
+            .get(index)
+            .map(String::as_str)
+            .filter(|label| !label.is_empty())
+    };
     if run.json {
         let entries: Vec<String> = pages
             .iter()
             .enumerate()
             .map(|(index, page)| {
+                let label = label_of(index)
+                    .map(json::string)
+                    .unwrap_or_else(|| "null".to_owned());
                 format!(
-                    "{{\"index\":{},\"object\":{},\"mediaBox\":{},\"cropBox\":{},\"rotate\":{},\"contents\":[{}]}}",
+                    "{{\"index\":{},\"object\":{},\"mediaBox\":{},\"cropBox\":{},\"rotate\":{},\"contents\":[{}],\"label\":{label}}}",
                     index + 1,
                     match page.id {
                         Some(id) => json::string(&object_text(id)),
@@ -113,6 +123,9 @@ pub fn pages(run: &Run) -> Result<(), Failure> {
     } else {
         for (index, page) in pages.iter().enumerate() {
             println!("page {}", index + 1);
+            if let Some(label) = label_of(index) {
+                println!("  label: {label}");
+            }
             println!("  object: {}", object_text_or_dash(page.id));
             println!("  media box: {}", box_text(page.media_box));
             println!("  crop box: {}", box_text(page.crop_box));
