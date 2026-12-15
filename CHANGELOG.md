@@ -4,6 +4,24 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.13.1] — 2026-12-15
+
+**RGB and RGBA Paeth PNG predictor rows decode through a chunked loop, cutting the scanned CUDA-guide page by about three percent with identical pixels.**
+
+This is the Performance window of the release train (see
+`docs/RELEASE-STRATEGY.md`).
+
+### Performance
+
+- **Chunked Paeth predictor** (`src/filter.rs`): PNG filter 4 walked bytes with
+  index subtractions and three bounds-checked reads per byte, which was a top
+  stack frame while decoding scanned RGB images. A const-generic
+  `paeth_pixels::<3/4>` walks pixel chunks with the left, up and up-left
+  neighbours in registers. Output bytes are identical; locally in a release
+  build with thin LTO, CUDA guide page 150 measures **187.316 → 181.555 ms**
+  (~3.1%) with the same pixel hash; the ngspice pages are unchanged within
+  noise. Filter tests and `cargo gate --full` pass.
+
 ## [1.13.0] — 2026-12-15
 
 **Base-14 Helvetica, Times and Courier text now draws from bundled metric-compatible outline faces instead of the 5×7 bitmap alphabet.**
