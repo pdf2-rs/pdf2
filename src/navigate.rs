@@ -444,7 +444,23 @@ impl Document {
             Some(rect) => rect_from_array(rect)?,
             None => return Ok(None),
         };
-        let action = self.link_action(dict.get(b"A"))?;
+        // A link carries `/A` (usually an indirect action dictionary) or the
+        // older `/Dest` destination array; `/A` wins when both are present.
+        let action = if let Some(object) = dict.get(b"A") {
+            let resolved = match object {
+                Object::Reference(_) => self.resolve(Some(object))?.unwrap_or(Object::Null),
+                other => other.clone(),
+            };
+            self.link_action(Some(&resolved))?
+        } else if let Some(dest) = dict.get(b"Dest") {
+            let dest = match dest {
+                Object::Reference(_) => self.resolve(Some(dest))?.unwrap_or(Object::Null),
+                other => other.clone(),
+            };
+            LinkAction::GoTo(self.resolve_destination(&dest)?)
+        } else {
+            LinkAction::Other("none")
+        };
         let contents = match dict.get(b"Contents") {
             Some(Object::String(string)) => Some(string.text_value()),
             _ => None,
