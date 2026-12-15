@@ -173,16 +173,21 @@ struct Widths {
 
 impl Widths {
     /// The advance for `cid`, in thousandths of an em.
+    ///
+    /// `/W` runs are sorted by their first CID when parsed, so the lookup is a
+    /// binary search instead of a linear scan over every declared range — a
+    /// large CJK font can declare thousands of runs and a page hits one per
+    /// glyph.
     fn width(&self, cid: u32) -> f64 {
-        for (first, last, widths) in &self.runs {
-            if cid >= *first && cid <= *last {
-                let index = usize::try_from(cid - first).unwrap_or(usize::MAX);
-                if let Some(width) = widths.get(index) {
-                    return *width;
-                }
-            }
+        let index = self.runs.partition_point(|(first, _, _)| *first <= cid);
+        let Some((first, last, widths)) = index.checked_sub(1).map(|pos| &self.runs[pos]) else {
+            return self.default;
+        };
+        if cid > *last {
+            return self.default;
         }
-        self.default
+        let offset = usize::try_from(cid - first).unwrap_or(usize::MAX);
+        widths.get(offset).copied().unwrap_or(self.default)
     }
 }
 
@@ -1097,6 +1102,7 @@ impl<'a> TextInterpreter<'a> {
                 }
             }
         }
+        widths.runs.sort_by_key(|(first, ..)| *first);
         Ok(widths)
     }
 
