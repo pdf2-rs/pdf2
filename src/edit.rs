@@ -459,13 +459,16 @@ impl MutableDocument {
         Ok(())
     }
 
-    /// Write a generated `/AP /N` Form XObject on every widget of a
-    /// single-line text field whose inherited `/DA` and `/DR` font resolve.
+    /// Write a generated `/AP /N` Form XObject on every widget of a text
+    /// field whose inherited `/DA` and `/DR` font resolve.
     ///
-    /// Returns `false` when the field shape is outside this capability — a
-    /// non-text field, multi-line or comb text, no `/DA`, an auto-sized font,
-    /// no `/DR /Font` resource or no addressable widget — so the caller can
-    /// apply the `/NeedAppearances` policy.
+    /// A single-line field is centred vertically; a multi-line field (`/Ff`
+    /// bit 12) splits on newlines and wraps words to the widget width, laying
+    /// lines out top-down with leading and per-line quadding. Returns `false`
+    /// when the field shape is outside this capability — a non-text field, a
+    /// comb field, no `/DA`, an auto-sized font, no `/DR /Font` resource or
+    /// no addressable widget — so the caller can apply the
+    /// `/NeedAppearances` policy.
     fn regenerate_text_appearance(
         &mut self,
         field: &crate::forms::Field,
@@ -473,11 +476,10 @@ impl MutableDocument {
     ) -> Result<bool> {
         const FF_MULTILINE: i64 = 1 << 12;
         const FF_COMB: i64 = 1 << 24;
-        if field.kind != crate::forms::FieldKind::Text
-            || field.flags & (FF_MULTILINE | FF_COMB) != 0
-        {
+        if field.kind != crate::forms::FieldKind::Text || field.flags & FF_COMB != 0 {
             return Ok(false);
         }
+        let multiline = field.flags & FF_MULTILINE != 0;
         let Some(default_appearance) = field.default_appearance.as_deref() else {
             return Ok(false);
         };
@@ -528,23 +530,54 @@ impl MutableDocument {
         } else {
             0.5
         };
-        let text_width = font_size * width_factor * value.chars().count() as f64;
         for widget in widgets {
             let widget_id = widget.id.expect("filtered to ids");
             let width = widget.rect.width();
             let height = widget.rect.height();
-            let x = match field.quadding {
-                1 => ((width - text_width) / 2.0).max(2.0),
-                2 => (width - text_width - 2.0).max(2.0),
-                _ => 2.0,
-            };
-            let y = ((height - font_size) / 2.0).max(2.0);
+            let mut placements: Vec<(f64, f64, String)> = Vec::new();
+            if multiline {
+                let usable = (width - 4.0).max(1.0);
+                let char_width = (font_size * width_factor).max(0.1);
+                let max_chars = ((usable / char_width) as usize).max(1);
+                let leading = font_size * 1.2;
+                for (index, line) in wrap_text(value, max_chars).into_iter().enumerate() {
+                    let y = height - 2.0 - font_size - index as f64 * leading;
+                    if y < 0.0 {
+                        break;
+                    }
+                    let line_width = char_width * line.chars().count() as f64;
+                    let x = match field.quadding {
+                        1 => ((width - line_width) / 2.0).max(2.0),
+                        2 => (width - line_width - 2.0).max(2.0),
+                        _ => 2.0,
+                    };
+                    placements.push((x, y, line));
+                }
+            } else {
+                let text_width = font_size * width_factor * value.chars().count() as f64;
+                let x = match field.quadding {
+                    1 => ((width - text_width) / 2.0).max(2.0),
+                    2 => (width - text_width - 2.0).max(2.0),
+                    _ => 2.0,
+                };
+                let y = ((height - font_size) / 2.0).max(2.0);
+                placements.push((x, y, String::from(value)));
+            }
             let mut content = Vec::new();
             content.extend_from_slice(b"/Tx BMC\nq\nBT\n");
             content.extend_from_slice(default_appearance.as_bytes());
-            content.extend_from_slice(format!("\n1 0 0 1 {x:.3} {y:.3} Tm\n").as_bytes());
-            Object::String(text_string.clone()).write_to(&mut content);
-            content.extend_from_slice(b" Tj\nET\nQ\nEMC\n");
+            content.push(b'\n');
+            for (x, y, text) in placements {
+                if text.is_empty() {
+                    continue;
+                }
+                let mut string = PdfString::literal(Vec::new());
+                string.set_text_value(&text);
+                content.extend_from_slice(format!("1 0 0 1 {x:.3} {y:.3} Tm\n").as_bytes());
+                Object::String(string).write_to(&mut content);
+                content.extend_from_slice(b" Tj\n");
+            }
+            content.extend_from_slice(b"ET\nQ\nEMC\n");
             let mut stream_dict = Dictionary::new();
             stream_dict.insert("Type", Object::name("XObject"));
             stream_dict.insert("Subtype", Object::name("Form"));
@@ -757,6 +790,44 @@ impl core::fmt::Display for MutableDocument {
             self.deleted.len()
         )
     }
+}
+
+/// Wrap a multi-line field value into lines no longer than `max_chars`,
+/// preserving explicit newlines and splitting words only when a single word
+/// exceeds the width.
+fn wrap_text(text: &str, max_chars: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    if max_chars == 0 {
+        return lines;
+    }
+    for paragraph in text.split('\n') {
+        let mut current = String::new();
+        for word in paragraph.split(' ') {
+            let separator = usize::from(!current.is_empty());
+            let need = current.chars().count() + separator + word.chars().count();
+            if need <= max_chars {
+                if separator == 1 {
+                    current.push(' ');
+                }
+                current.push_str(word);
+                continue;
+            }
+            if !current.is_empty() {
+                lines.push(core::mem::take(&mut current));
+            }
+            let mut count = 0;
+            for ch in word.chars() {
+                if count == max_chars {
+                    lines.push(core::mem::take(&mut current));
+                    count = 0;
+                }
+                current.push(ch);
+                count += 1;
+            }
+        }
+        lines.push(current);
+    }
+    lines
 }
 
 /// Read the font resource name and size from a `/DA` default appearance

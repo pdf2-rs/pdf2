@@ -443,7 +443,7 @@ mod tests {
         let names: Vec<&str> = fields.iter().map(|field| field.name.as_str()).collect();
         assert_eq!(
             names,
-            ["Name.First", "Agree", "Seal", "Bare"],
+            ["Name.First", "Agree", "Seal", "Bare", "Notes"],
             "document order"
         );
 
