@@ -157,6 +157,29 @@ impl MutableDocument {
             .ok_or(Error::malformed("page index is past the last page"))
     }
 
+    /// Set the page's `/Rotate` value to `degrees`, normalised into 0-359.
+    ///
+    /// `degrees` must be a multiple of 90; a page whose dictionary is direct
+    /// (no object id) or an index past the last page is refused.
+    pub fn set_page_rotation(&mut self, index: usize, degrees: i64) -> Result<()> {
+        if degrees % 90 != 0 {
+            return Err(Error::malformed("/Rotate must be a multiple of 90"));
+        }
+        let page = self.page(index)?;
+        let page_id = page
+            .id
+            .ok_or_else(|| Error::malformed("a direct page has no object to rotate"))?;
+        let mut dict = self
+            .get_object(page_id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the page object is not a dictionary"))?;
+        let normalised = degrees.rem_euclid(360);
+        dict.insert("Rotate", Object::Integer(normalised));
+        self.set_object(page_id, Object::Dictionary(dict));
+        Ok(())
+    }
+
     /// Add a page drawing `content` to the end of the page tree.
     ///
     /// The page inherits its box and resources from the page tree when it can, so

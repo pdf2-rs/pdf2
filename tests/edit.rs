@@ -103,6 +103,20 @@ fn added_objects_take_numbers_from_size_and_never_reuse_them() {
 }
 
 #[test]
+fn set_page_rotation_writes_rotate_and_reopens_normalised() {
+    let mut edit = MutableDocument::new(opened());
+    edit.set_page_rotation(0, 90).expect("rotate 90");
+    edit.set_page_rotation(0, 450)
+        .expect("450 normalises to 90");
+    assert_eq!(edit.page(0).expect("page").rotate, 90);
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    assert_eq!(reopened.page(0).expect("page").rotate, 90);
+    assert!(edit.set_page_rotation(0, 45).is_err(), "45 refused");
+    assert!(edit.set_page_rotation(9, 90).is_err(), "past the last page");
+}
+
+#[test]
 fn an_added_page_appears_in_the_overlay_and_not_in_the_base() {
     let base = opened();
     let before = base.page_count().expect("text.pdf has pages");
