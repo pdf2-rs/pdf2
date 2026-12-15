@@ -4,6 +4,29 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.2] — 2026-12-15
+
+**`MacRomanEncoding` now decodes its full PDF Annex D.2 table, including the upper half, and the `PDFDocEncoding` name maps through the real Table D.2.**
+
+This is the Correctness window of the release train (see
+`docs/RELEASE-STRATEGY.md`).
+
+### Fixed
+
+- **MacRomanEncoding upper half** (`src/encoding.rs`): a simple font with
+  `/Encoding /MacRomanEncoding` previously fell back to `StandardEncoding` for
+  codes above ASCII, so accented Latin letters, ligatures, punctuation and
+  symbols were mapped to nothing. The full PDF Annex D.2 table is implemented,
+  with its PDF-specific code points (`0xCA` space, `0xDB` currency) and the
+  straight apostrophe at `0x27`.
+- **`PDFDocEncoding`** used as an encoding name now maps through the
+  `pdfdoc_character` Table D.2 rather than StandardEncoding, matching the
+  string-encoding rule the library already uses.
+- Added unit tests pinning the Mac Roman upper half, the PDF-specific codes,
+  and PDFDocEncoding; the renderer's unnamed-code fallback test now uses the
+  genuinely undefined `0x7F` after `0xDE` became the `fi` ligature. README,
+  FEATURES and SPEC-MAP limits updated.
+
 ## [1.12.1] — 2026-12-15
 
 **Text-page rasterisation now scans each row's four sub-scanlines in one edge pass, cutting glyph fill time on a dense page by about a tenth with identical pixels.**
