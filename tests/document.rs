@@ -42,6 +42,25 @@ fn fixture() -> Document {
 }
 
 #[test]
+fn trailer_identifiers_are_read_from_the_id_array() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let absent = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    assert_eq!(absent.identifier(), None);
+    let rejected =
+        Document::open(pdf_with_trailer(&objects, "/Root 1 0 R /ID [(only-one)]")).expect("opens");
+    assert_eq!(rejected.identifier(), None);
+    let bytes = pdf_with_trailer(&objects, "/Root 1 0 R /ID [<00112233> <aabbccdd>]");
+    let document = Document::open(bytes).expect("opens");
+    let id = document.identifier().expect("two identifiers");
+    assert_eq!(id.permanent, vec![0x00, 0x11, 0x22, 0x33]);
+    assert_eq!(id.changing, vec![0xaa, 0xbb, 0xcc, 0xdd]);
+}
+
+#[test]
 fn the_header_version_is_detected() {
     assert_eq!(fixture().version(), "2.0");
 }

@@ -72,6 +72,15 @@ pub enum XrefEntry {
     },
 }
 
+/// The two file-identifier strings from a trailer's `/ID` array (§14.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentId {
+    /// The permanent identifier, unchanged across revisions.
+    pub permanent: Vec<u8>,
+    /// The changing identifier for this revision.
+    pub changing: Vec<u8>,
+}
+
 /// A parsed PDF file.
 ///
 /// Opening is cheap: only the header, the cross-reference sections and the
@@ -318,6 +327,22 @@ impl Document {
     /// The newest trailer dictionary.
     pub fn trailer(&self) -> &Dictionary {
         &self.trailer
+    }
+
+    /// The trailer's `/ID` pair (§14.4), if both entries are strings.
+    ///
+    /// Returns `None` when the trailer has no `/ID` or carries fewer than two
+    /// string elements.
+    pub fn identifier(&self) -> Option<DocumentId> {
+        let Object::Array(items) = self.trailer.get(b"ID")? else {
+            return None;
+        };
+        let permanent = items.first()?.as_string()?.as_bytes().to_vec();
+        let changing = items.get(1)?.as_string()?.as_bytes().to_vec();
+        Some(DocumentId {
+            permanent,
+            changing,
+        })
     }
 
     /// The bytes this document was opened from, untouched.
