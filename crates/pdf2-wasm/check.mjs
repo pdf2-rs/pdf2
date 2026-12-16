@@ -208,6 +208,22 @@ expect(
   `output intent fields: ${JSON.stringify(intents)}`,
 );
 expect(text.outputIntents().length === 0, 'text.pdf has no output intents');
+const profiled = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /OutputIntents [ << /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 5 0 R >> ] >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+    'null',
+    '<< /Length 4 >>\nstream\nabcd\nendstream',
+  ]),
+  undefined,
+);
+const profileBytes = profiled.outputIntentProfile(0);
+expect(
+  profileBytes instanceof Uint8Array && new TextDecoder().decode(profileBytes) === 'abcd',
+  `output intent profile bytes: ${profileBytes}`,
+);
+expect(profiled.outputIntentProfile(1) === null, 'missing output intent profile is null');
 
 const opened = wasm.open(
   simplePdf([

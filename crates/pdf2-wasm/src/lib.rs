@@ -897,6 +897,26 @@ impl PdfDocument {
         Ok(array.into())
     }
 
+    /// Decoded `/DestOutputProfile` bytes of an output intent, or `null`.
+    #[wasm_bindgen(js_name = outputIntentProfile)]
+    pub fn output_intent_profile(&self, index: usize) -> Result<JsValue, JsError> {
+        let intents = self
+            .document
+            .output_intents()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let Some(intent) = intents.get(index) else {
+            return Ok(JsValue::NULL);
+        };
+        let Some(data) = self
+            .document
+            .output_intent_profile(intent)
+            .map_err(|error| JsError::new(&error.to_string()))?
+        else {
+            return Ok(JsValue::NULL);
+        };
+        Ok(js_sys::Uint8Array::from(data.as_slice()).into())
+    }
+
     /// The catalog's output intents as objects, empty when absent.
     #[wasm_bindgen(js_name = outputIntents)]
     pub fn output_intents(&self) -> Result<JsValue, JsError> {
