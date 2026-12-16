@@ -130,6 +130,8 @@ pub enum Command {
     Transparency { run: Run, selection: Selection },
     /// `geospatial`: a page's geospatial measure dictionary.
     Geospatial { run: Run, selection: Selection },
+    /// `document-id`: the trailer `/ID` pair.
+    DocumentId(Run),
     /// `text`: extracted text.
     Text { run: Run, selection: Selection },
     /// `search`: find text occurrences.
@@ -184,6 +186,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "measurements" => parse_measurements(rest),
         "transparency" => parse_transparency(rest),
         "geospatial" => parse_geospatial(rest),
+        "document-id" => Ok(Command::DocumentId(run_options(rest, false)?)),
         "text" => parse_text(rest),
         "search" => parse_search(rest),
         "render" => parse_render(rest),

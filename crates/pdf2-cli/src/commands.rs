@@ -1415,6 +1415,40 @@ pub fn render(run: &Run, page: usize, scale: f64, out: &Path) -> Result<(), Fail
     Ok(())
 }
 
+/// `document-id`: the trailer `/ID` permanent and changing bytes as hex.
+pub fn document_id(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    if run.json {
+        let value = match document.identifier() {
+            Some(id) => format!(
+                "{{\"permanent\":{},\"changing\":{}}}",
+                json::string(&hex(&id.permanent)),
+                json::string(&hex(&id.changing)),
+            ),
+            None => "null".to_owned(),
+        };
+        println!(
+            "{{\"file\":{},\"documentId\":{value}}}",
+            json::string(&display(run))
+        );
+    } else if let Some(id) = document.identifier() {
+        println!("permanent: {}", hex(&id.permanent));
+        println!("changing: {}", hex(&id.changing));
+    } else {
+        println!("none");
+    }
+    Ok(())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
 fn at(run: &Run, error: impl std::fmt::Display) -> Failure {
     Failure::input(format!("{}: {error}", display(run)))
 }
