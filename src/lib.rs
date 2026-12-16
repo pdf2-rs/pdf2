@@ -21,6 +21,7 @@ pub mod error;
 pub mod fax;
 pub mod filter;
 pub mod forms;
+pub mod info;
 pub mod labels;
 pub mod lexer;
 pub mod metadata;
@@ -40,6 +41,7 @@ pub use encoding::Encoding;
 pub use error::{Error, Result};
 pub use filter::{Filter, FilterSpec, Predictor};
 pub use forms::{Field, FieldKind, FieldValue, Widget, field, fields};
+pub use info::DocumentInfo;
 pub use lexer::{Lexer, Token};
 pub use metadata::XmpMetadata;
 pub use navigate::{
