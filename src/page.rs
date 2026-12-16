@@ -270,13 +270,14 @@ impl Document {
         if let [id] = page.contents.as_slice() {
             return self.stream_data(*id);
         }
-        let mut out = Vec::new();
-        for id in &page.contents {
-            let stream = self.stream_data(*id)?;
-            if !out.is_empty() {
-                out.push(b'\n');
-            }
-            out.extend_from_slice(&stream);
+        let mut ids = page.contents.iter();
+        let Some(first) = ids.next() else {
+            return Ok(Vec::new());
+        };
+        let mut out = self.stream_data(*first)?;
+        for id in ids {
+            out.push(b'\n');
+            out.extend_from_slice(&self.stream_data(*id)?);
         }
         Ok(out)
     }
