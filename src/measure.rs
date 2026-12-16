@@ -1,0 +1,84 @@
+//! Measurement dictionaries (§12.9) on pages and annotations.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use crate::document::Document;
+use crate::error::Result;
+use crate::object::Object;
+
+/// A `/Measure` dictionary attached to a page or annotation.
+///
+/// The standard defines `/Type /Measure` with an optional `/Subtype`; the
+/// rectilinear subtype carries `/R`, a human-readable scale ratio.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Measurement {
+    /// `/Subtype` name, empty when the dictionary states none.
+    pub subtype: String,
+    /// `/R` scale ratio, when present.
+    pub scale_ratio: Option<String>,
+}
+
+impl Document {
+    /// Read the measurement dictionaries on a page and its annotations.
+    ///
+    /// The page's own `/Measure` comes first, then annotation dictionaries in
+    /// `/Annots` order. A page without any returns an empty list.
+    pub fn measurements(&self, page_index: usize) -> Result<Vec<Measurement>> {
+        let page = self.page(page_index)?;
+        let mut out = Vec::new();
+        if let Some(id) = page.id
+            && let Some(dict) = self.get_object(id)?.as_dict()
+        {
+            if let Some(measure) = dict.get(b"Measure")
+                && let Some(parsed) = self.parse_measurement(measure)?
+            {
+                out.push(parsed);
+            }
+            if let Some(annots) = dict.get(b"Annots")
+                && let Some(Object::Array(items)) = self.resolve(Some(annots))?
+            {
+                for item in items.iter().take(4096) {
+                    if let Some(Object::Dictionary(annotation)) = self.resolve(Some(item))?
+                        && let Some(measure) = annotation.get(b"Measure")
+                        && let Some(parsed) = self.parse_measurement(measure)?
+                    {
+                        out.push(parsed);
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn parse_measurement(&self, object: &Object) -> Result<Option<Measurement>> {
+        let Some(Object::Dictionary(dict)) = self.resolve(Some(object))? else {
+            return Ok(None);
+        };
+        if let Some(kind) = dict.get(b"Type")
+            && let Some(name) = self.resolve(Some(kind))?.as_ref().and_then(Object::as_name)
+            && name != b"Measure"
+        {
+            return Ok(None);
+        }
+        let subtype = self
+            .string_or_name(dict.get(b"Subtype"))?
+            .unwrap_or_default();
+        let scale_ratio = self.string_or_name(dict.get(b"R"))?;
+        Ok(Some(Measurement {
+            subtype,
+            scale_ratio,
+        }))
+    }
+
+    fn string_or_name(&self, value: Option<&Object>) -> Result<Option<String>> {
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        Ok(match self.resolve(Some(value))? {
+            Some(Object::String(string)) => Some(string.text_value()),
+            Some(Object::Name(name)) => Some(String::from_utf8_lossy(&name).into_owned()),
+            _ => None,
+        })
+    }
+}

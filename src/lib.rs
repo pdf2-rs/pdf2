@@ -22,10 +22,12 @@ pub mod extensions;
 pub mod fax;
 pub mod filter;
 pub mod forms;
+pub mod geospatial;
 pub mod info;
 pub mod intents;
 pub mod labels;
 pub mod lexer;
+pub mod measure;
 pub mod metadata;
 pub mod navigate;
 pub mod object;
@@ -50,10 +52,12 @@ pub use error::{Error, Result};
 pub use extensions::DeveloperExtension;
 pub use filter::{Filter, FilterSpec, Predictor};
 pub use forms::{ChoiceOption, Field, FieldKind, FieldValue, Widget, field, fields};
+pub use geospatial::{CoordinateSystem, Geospatial};
 pub use info::DocumentInfo;
 pub use intents::OutputIntent;
 pub use labels::PageLabelRange;
 pub use lexer::{Lexer, Token};
+pub use measure::Measurement;
 pub use metadata::XmpMetadata;
 pub use navigate::{
     Annotation, AssociatedFile, Destination, DestinationKind, EmbeddedFile, Link, LinkAction,
