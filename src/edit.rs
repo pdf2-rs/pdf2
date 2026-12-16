@@ -34,8 +34,10 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use crate::date::PdfDate;
 use crate::document::{Document, ObjectSource, XrefEntry};
 use crate::error::{Error, Result};
+use crate::info::DocumentInfo;
 use crate::object::{Dictionary, Object, ObjectId, PdfString, Stream};
 use crate::page::Page;
 
@@ -49,6 +51,7 @@ pub struct MutableDocument {
     changes: BTreeMap<ObjectId, Object>,
     deleted: BTreeSet<u32>,
     next_object: u32,
+    info: Option<ObjectId>,
 }
 
 impl MutableDocument {
@@ -71,6 +74,7 @@ impl MutableDocument {
             changes: BTreeMap::new(),
             deleted: BTreeSet::new(),
             next_object: size.max(highest),
+            info: None,
             base,
         }
     }
@@ -149,6 +153,165 @@ impl MutableDocument {
         let stream_id = self.add_object(Object::Stream(Stream::new(stream_dict, xmp.to_vec())));
         catalog.insert("Metadata", Object::Reference(stream_id));
         self.set_object(root_id, Object::Dictionary(catalog));
+        Ok(())
+    }
+
+    /// Add an embedded file to the catalog's `/Names /EmbeddedFiles` tree
+    /// (§7.11) through the incremental overlay.
+    ///
+    /// Refuses an empty name, a duplicate name and a document whose `/Names`
+    /// entry is not a dictionary. Existing attachments are preserved in a
+    /// sorted flat `/Names` array.
+    pub fn attach_file(
+        &mut self,
+        name: &str,
+        data: &[u8],
+        description: Option<&str>,
+    ) -> Result<()> {
+        if name.is_empty() {
+            return Err(Error::malformed("an attachment name must not be empty"));
+        }
+        let root_id = match self.base.trailer().get(b"Root") {
+            Some(Object::Reference(id)) => *id,
+            _ => return Err(Error::malformed("/Root must be an indirect object")),
+        };
+        let catalog = self
+            .get_object(root_id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the catalog is not a dictionary"))?;
+        let mut names = match catalog.get(b"Names") {
+            Some(value) => match self.resolve(Some(value))? {
+                Some(Object::Dictionary(dict)) => dict,
+                _ => return Err(Error::malformed("the catalog /Names is not a dictionary")),
+            },
+            None => Dictionary::new(),
+        };
+        let mut entries = Vec::new();
+        if let Some(tree) = names.get(b"EmbeddedFiles") {
+            self.collect_embedded(tree, &mut entries, 0)?;
+        }
+        if entries.iter().any(|(existing, _)| existing == name) {
+            return Err(Error::malformed(
+                "an attachment with that name already exists",
+            ));
+        }
+        let mut stream_dict = Dictionary::new();
+        stream_dict.insert("Type", Object::name("EmbeddedFile"));
+        let stream_id = self.add_object(Object::Stream(Stream::new(stream_dict, data.to_vec())));
+        let mut spec = Dictionary::new();
+        spec.insert("Type", Object::name("Filespec"));
+        let mut file_name = PdfString::literal(Vec::new());
+        file_name.set_text_value(name);
+        spec.insert("F", Object::String(file_name.clone()));
+        spec.insert("UF", Object::String(file_name));
+        if let Some(text) = description {
+            let mut desc = PdfString::literal(Vec::new());
+            desc.set_text_value(text);
+            spec.insert("Desc", Object::String(desc));
+        }
+        let mut ef = Dictionary::new();
+        ef.insert("F", Object::Reference(stream_id));
+        spec.insert("EF", Object::Dictionary(ef));
+        let spec_id = self.add_object(Object::Dictionary(spec));
+        entries.push((String::from(name), spec_id));
+        entries.sort_by(|left, right| left.0.as_bytes().cmp(right.0.as_bytes()));
+        let mut pairs = Vec::with_capacity(entries.len() * 2);
+        for (key, id) in entries {
+            let mut string = PdfString::literal(Vec::new());
+            string.set_text_value(&key);
+            pairs.push(Object::String(string));
+            pairs.push(Object::Reference(id));
+        }
+        let mut tree = Dictionary::new();
+        tree.insert("Names", Object::Array(pairs));
+        names.insert("EmbeddedFiles", Object::Dictionary(tree));
+        catalog_names_update(self, root_id, names)?;
+        Ok(())
+    }
+
+    fn collect_embedded(
+        &self,
+        value: &Object,
+        entries: &mut Vec<(String, ObjectId)>,
+        depth: usize,
+    ) -> Result<()> {
+        if depth > 64 {
+            return Err(Error::malformed("an /EmbeddedFiles name tree is too deep"));
+        }
+        let node = match value {
+            Object::Reference(id) => self.get_object(*id)?,
+            other => self.resolve(Some(other))?.unwrap_or(Object::Null),
+        };
+        let Some(Object::Dictionary(dict)) = Some(node) else {
+            return Ok(());
+        };
+        if let Some(names) = dict.get(b"Names") {
+            let items = match names {
+                Object::Array(items) => items.clone(),
+                Object::Reference(id) => match self.get_object(*id)? {
+                    Object::Array(items) => items,
+                    _ => return Err(Error::malformed("/Names must be an array")),
+                },
+                _ => return Err(Error::malformed("/Names must be an array")),
+            };
+            for pair in items.chunks(2) {
+                if let [key, value] = pair {
+                    let Object::String(key) = key else { continue };
+                    let Some(id) = value.as_reference() else {
+                        continue;
+                    };
+                    entries.push((key.text_value(), id));
+                }
+            }
+        }
+        if let Some(kids) = dict.get(b"Kids") {
+            let kids = match kids {
+                Object::Array(items) => items.clone(),
+                _ => Vec::new(),
+            };
+            for kid in kids {
+                self.collect_embedded(&kid, entries, depth + 1)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Write the trailer's `/Info` dictionary (§14.3.3) through the overlay.
+    ///
+    /// Only present fields are written; `/CreationDate` and `/ModDate` are
+    /// validated with [`PdfDate::parse`] before being stored. The new `/Info`
+    /// reference is carried by the incremental trailer and replaces any base
+    /// `/Info` on reopen.
+    pub fn set_info_fields(&mut self, info: &DocumentInfo) -> Result<()> {
+        let mut dict = Dictionary::new();
+        let mut put = |key: &[u8], value: &Option<String>| -> Result<()> {
+            if let Some(text) = value {
+                let mut string = PdfString::literal(Vec::new());
+                string.set_text_value(text);
+                dict.insert(key.to_vec(), Object::String(string));
+            }
+            Ok(())
+        };
+        put(b"Title", &info.title)?;
+        put(b"Author", &info.author)?;
+        put(b"Subject", &info.subject)?;
+        put(b"Keywords", &info.keywords)?;
+        put(b"Creator", &info.creator)?;
+        put(b"Producer", &info.producer)?;
+        for (key, value) in [
+            (b"CreationDate".as_slice(), &info.creation_date),
+            (b"ModDate".as_slice(), &info.modification_date),
+        ] {
+            if let Some(text) = value {
+                PdfDate::parse(text)?;
+                let mut string = PdfString::literal(Vec::new());
+                string.set_text_value(text);
+                dict.insert(key.to_vec(), Object::String(string));
+            }
+        }
+        let id = self.add_object(Object::Dictionary(dict));
+        self.info = Some(id);
         Ok(())
     }
 
@@ -542,6 +705,9 @@ impl MutableDocument {
         trailer.insert("Size", Object::Integer(size as i64));
         if let Ok(previous) = self.base.base_startxref() {
             trailer.insert("Prev", Object::Integer(previous as i64));
+        }
+        if let Some(info) = self.info {
+            trailer.insert("Info", Object::Reference(info));
         }
         if let Some(Object::Array(mut ids)) = self.base.trailer().get(b"ID").cloned()
             && ids.len() == 2
@@ -1003,6 +1169,18 @@ impl MutableDocument {
         self.set_field_flag(name, 4, no_export)
     }
 
+    /// Set or clear `/Ff` bit 13 (multi-line) on a text field, preserving every
+    /// other flag bit. Refuses an unknown field name.
+    pub fn set_field_multiline(&mut self, name: &str, multiline: bool) -> Result<()> {
+        self.set_field_flag(name, 1 << 12, multiline)
+    }
+
+    /// Set or clear `/Ff` bit 25 (comb) on a text field, preserving every
+    /// other flag bit. Refuses an unknown field name.
+    pub fn set_field_comb(&mut self, name: &str, comb: bool) -> Result<()> {
+        self.set_field_flag(name, 1 << 24, comb)
+    }
+
     /// Set or clear one `/Ff` bit on the field's own dictionary.
     fn set_field_flag(&mut self, name: &str, mask: i64, set: bool) -> Result<()> {
         let fields = crate::forms::fields(&self.base)?;
@@ -1178,6 +1356,21 @@ impl ObjectSource for MutableDocument {
     }
 }
 
+fn catalog_names_update(
+    edit: &mut MutableDocument,
+    root_id: ObjectId,
+    names: Dictionary,
+) -> Result<()> {
+    let mut catalog = edit
+        .get_object(root_id)?
+        .as_dict()
+        .cloned()
+        .ok_or_else(|| Error::malformed("the catalog is not a dictionary"))?;
+    catalog.insert("Names", Object::Dictionary(names));
+    edit.set_object(root_id, Object::Dictionary(catalog));
+    Ok(())
+}
+
 impl core::fmt::Display for MutableDocument {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(
@@ -1244,7 +1437,7 @@ fn parse_default_appearance(da: &str) -> Option<(String, f64)> {
 /// Sixteen bytes derived from what this save appended, for `/ID`'s second
 /// string: two FNV-1a passes with different seeds. Deterministic on purpose, so
 /// the same edit saved twice produces the same file.
-fn fingerprint(data: &[u8]) -> [u8; 16] {
+pub(crate) fn fingerprint(data: &[u8]) -> [u8; 16] {
     let mut out = [0u8; 16];
     for (half, seed) in [0xcbf2_9ce4_8422_2325_u64, 0x9e37_79b9_7f4a_7c15]
         .into_iter()
