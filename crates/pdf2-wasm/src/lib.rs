@@ -31,6 +31,38 @@ fn rect_value(rect: pdf2::Rect) -> JsValue {
     array.into()
 }
 
+fn outline_value(item: &pdf2::OutlineItem) -> JsValue {
+    let object = js_sys::Object::new();
+    set_optional(&object, "title", Some(&item.title));
+    let _ = js_sys::Reflect::set(
+        &object,
+        &JsValue::from_str("open"),
+        &JsValue::from_bool(item.open),
+    );
+    let _ = js_sys::Reflect::set(
+        &object,
+        &JsValue::from_str("bold"),
+        &JsValue::from_bool(item.bold),
+    );
+    let _ = js_sys::Reflect::set(
+        &object,
+        &JsValue::from_str("italic"),
+        &JsValue::from_bool(item.italic),
+    );
+    let page = item
+        .destination
+        .as_ref()
+        .and_then(|destination| destination.page)
+        .map_or(JsValue::NULL, |page| JsValue::from_f64((page + 1) as f64));
+    let _ = js_sys::Reflect::set(&object, &JsValue::from_str("page"), &page);
+    let children = js_sys::Array::new();
+    for child in &item.children {
+        children.push(&outline_value(child));
+    }
+    let _ = js_sys::Reflect::set(&object, &JsValue::from_str("children"), &children);
+    object.into()
+}
+
 fn set_optional(object: &js_sys::Object, key: &str, value: Option<&str>) {
     let value = value.map_or(JsValue::NULL, JsValue::from_str);
     let _ = js_sys::Reflect::set(object, &JsValue::from_str(key), &value);
@@ -335,6 +367,40 @@ impl PdfDocument {
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
+    /// The first object's linearization dictionary as an object, or `null`.
+    #[wasm_bindgen(js_name = linearization)]
+    pub fn linearization(&self) -> Result<JsValue, JsError> {
+        let linearization = self
+            .document
+            .linearization()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let Some(info) = linearization else {
+            return Ok(JsValue::NULL);
+        };
+        let object = js_sys::Object::new();
+        let number = |value: Option<u64>| {
+            value.map_or(JsValue::NULL, |value| JsValue::from_f64(value as f64))
+        };
+        let _ = js_sys::Reflect::set(
+            &object,
+            &JsValue::from_str("version"),
+            &JsValue::from_f64(info.version as f64),
+        );
+        for (key, value) in [
+            ("fileLength", number(info.file_length)),
+            (
+                "firstPageObject",
+                number(info.first_page_object.map(u64::from)),
+            ),
+            ("firstPageEnd", number(info.first_page_end)),
+            ("pageCount", number(info.page_count.map(u64::from))),
+            ("mainXrefOffset", number(info.main_xref_offset)),
+        ] {
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str(key), &value);
+        }
+        Ok(object.into())
+    }
+
     /// The measurement dictionaries on a page and its annotations.
     #[wasm_bindgen(js_name = measurements)]
     pub fn measurements(&self, index: usize) -> Result<JsValue, JsError> {
@@ -347,6 +413,39 @@ impl PdfDocument {
             let object = js_sys::Object::new();
             set_optional(&object, "subtype", Some(&entry.subtype));
             set_optional(&object, "scaleRatio", entry.scale_ratio.as_deref());
+            array.push(&object);
+        }
+        Ok(array.into())
+    }
+
+    /// The page's annotations as objects with subtype, rect, contents and flags.
+    #[wasm_bindgen(js_name = annotations)]
+    pub fn annotations(&self, index: usize) -> Result<JsValue, JsError> {
+        let page = self
+            .document
+            .page(index)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let annotations = self
+            .document
+            .annotations_on(&page)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let array = js_sys::Array::new();
+        for annotation in annotations {
+            let object = js_sys::Object::new();
+            set_optional(&object, "subtype", Some(&annotation.subtype));
+            let rect = js_sys::Array::new();
+            for value in [
+                annotation.rect.x0,
+                annotation.rect.y0,
+                annotation.rect.x1,
+                annotation.rect.y1,
+            ] {
+                rect.push(&JsValue::from_f64(value));
+            }
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("rect"), &rect);
+            set_optional(&object, "contents", annotation.contents.as_deref());
+            let flags = JsValue::from_f64(annotation.flags as f64);
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("flags"), &flags);
             array.push(&object);
         }
         Ok(array.into())
@@ -420,6 +519,20 @@ impl PdfDocument {
             set_optional(&object, key, value);
         }
         Ok(object.into())
+    }
+
+    /// The document outline (bookmark tree) as an array of objects.
+    #[wasm_bindgen(js_name = outlines)]
+    pub fn outlines(&self) -> Result<JsValue, JsError> {
+        let items = self
+            .document
+            .outlines()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let array = js_sys::Array::new();
+        for item in &items {
+            array.push(&outline_value(item));
+        }
+        Ok(array.into())
     }
 
     /// The link annotations on a page as an array of objects.
@@ -523,6 +636,34 @@ impl PdfDocument {
         self.document
             .page_uses_transparency(index)
             .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// The catalog's output intents as objects, empty when absent.
+    #[wasm_bindgen(js_name = outputIntents)]
+    pub fn output_intents(&self) -> Result<JsValue, JsError> {
+        let intents = self
+            .document
+            .output_intents()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let array = js_sys::Array::new();
+        for intent in intents {
+            let object = js_sys::Object::new();
+            set_optional(&object, "subtype", Some(&intent.subtype));
+            set_optional(
+                &object,
+                "outputConditionIdentifier",
+                intent.output_condition_identifier.as_deref(),
+            );
+            set_optional(
+                &object,
+                "outputCondition",
+                intent.output_condition.as_deref(),
+            );
+            set_optional(&object, "registryName", intent.registry_name.as_deref());
+            set_optional(&object, "info", intent.info.as_deref());
+            array.push(&object);
+        }
+        Ok(array.into())
     }
 
     /// The structured XMP metadata fields as an object, or `null` when absent.
