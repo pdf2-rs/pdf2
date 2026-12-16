@@ -38,6 +38,12 @@ window can ride in it; standalone chores wait for any window.
 
 ### Maintenance releases and parallel queues
 
+Bundle size is set so releases are substantial and crates.io's 20-version
+24-hour quota is not stressed: a **feature release** carries **10-15 features**
+(one feature per PR), while a **maintenance-only release** carries **3-6
+correctness, 3-6 performance and 3-6 security fixes** (one fix per PR). A
+smaller bundle waits for more PRs instead of cutting a thin release.
+
 Every release window reserves at least one **maintenance-only release**
 (`--theme maintenance`): it carries performance, correctness and security
 entries under their own `Keep a Changelog` headings (`Performance`, `Fixed`,
