@@ -599,6 +599,65 @@ pub fn intents(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `viewer`: the catalog's `/ViewerPreferences`.
+pub fn viewer(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let preferences = document
+        .viewer_preferences()
+        .map_err(|error| at(run, error))?;
+    if run.json {
+        let value = match &preferences {
+            Some(preferences) => format!(
+                "{{\"hideToolbar\":{},\"hideMenubar\":{},\"hideWindowUI\":{},\"fitWindow\":{},\"centerWindow\":{},\"displayDocTitle\":{},\"directionRightToLeft\":{},\"printScalingNone\":{},\"pickTrayByPdfSize\":{},\"nonFullScreenPageMode\":{},\"duplex\":{}}}",
+                preferences.hide_toolbar,
+                preferences.hide_menubar,
+                preferences.hide_window_ui,
+                preferences.fit_window,
+                preferences.center_window,
+                preferences.display_doc_title,
+                preferences.direction_right_to_left,
+                preferences.print_scaling_none,
+                preferences.pick_tray_by_pdf_size,
+                option_json(preferences.non_full_screen_page_mode.as_deref()),
+                option_json(preferences.duplex.as_deref()),
+            ),
+            None => "null".to_owned(),
+        };
+        println!(
+            "{{\"file\":{},\"viewerPreferences\":{value}}}",
+            json::string(&display(run))
+        );
+    } else {
+        let Some(preferences) = preferences else {
+            println!("none");
+            return Ok(());
+        };
+        for (label, value) in [
+            ("hide toolbar", preferences.hide_toolbar),
+            ("hide menubar", preferences.hide_menubar),
+            ("hide window ui", preferences.hide_window_ui),
+            ("fit window", preferences.fit_window),
+            ("center window", preferences.center_window),
+            ("display doc title", preferences.display_doc_title),
+            (
+                "direction right to left",
+                preferences.direction_right_to_left,
+            ),
+            ("print scaling none", preferences.print_scaling_none),
+            ("pick tray by pdf size", preferences.pick_tray_by_pdf_size),
+        ] {
+            println!("{label}: {}", yes_no(value));
+        }
+        if let Some(mode) = &preferences.non_full_screen_page_mode {
+            println!("non-full-screen page mode: {mode}");
+        }
+        if let Some(duplex) = &preferences.duplex {
+            println!("duplex: {duplex}");
+        }
+    }
+    Ok(())
+}
+
 fn destination_kind_name(kind: DestinationKind) -> &'static str {
     match kind {
         DestinationKind::Fit => "fit",

@@ -110,6 +110,8 @@ pub enum Command {
     AssociatedFiles(Run),
     /// `intents`: catalog `/OutputIntents`.
     Intents(Run),
+    /// `viewer`: catalog `/ViewerPreferences`.
+    Viewer(Run),
     /// `attachments`: list or extract embedded files.
     Attachments {
         run: Run,
@@ -161,6 +163,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "pieces" => parse_pieces(rest),
         "associated-files" => Ok(Command::AssociatedFiles(run_options(rest, false)?)),
         "intents" => Ok(Command::Intents(run_options(rest, false)?)),
+        "viewer" => Ok(Command::Viewer(run_options(rest, false)?)),
         "attachments" => parse_attachments(rest),
         "check" => {
             let run = run_options_with_strict(rest)?;
