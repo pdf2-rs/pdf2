@@ -460,19 +460,29 @@ impl Document {
             return Ok(Vec::new());
         };
         let entries = match annotations {
-            Object::Array(items) => items.clone(),
+            Object::Array(items) => {
+                if items.len() > 4096 {
+                    return Err(Error::TooMany {
+                        what: "page annotation entries",
+                        limit: 4096,
+                    });
+                }
+                items.clone()
+            }
             Object::Reference(annots) => match self.get_object(*annots)? {
-                Object::Array(items) => items,
+                Object::Array(items) => {
+                    if items.len() > 4096 {
+                        return Err(Error::TooMany {
+                            what: "page annotation entries",
+                            limit: 4096,
+                        });
+                    }
+                    items
+                }
                 _ => return Err(Error::malformed("/Annots must be an array")),
             },
             _ => return Err(Error::malformed("/Annots must be an array")),
         };
-        if entries.len() > 4096 {
-            return Err(Error::TooMany {
-                what: "page annotation entries",
-                limit: 4096,
-            });
-        }
         Ok(entries)
     }
 
