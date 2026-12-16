@@ -686,6 +686,15 @@ impl Document {
             return filter::fax_decode(&data, parms, limit);
         }
         let chain = FilterSpec::from_dict(&resolved)?;
+        if chain.is_empty() {
+            if data.len() > limit {
+                return Err(Error::Limit {
+                    what: "the unfiltered stream",
+                    limit,
+                });
+            }
+            return Ok(data);
+        }
         filter::decode_chain_with_limit(&data, &chain, limit)
     }
 
