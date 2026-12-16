@@ -301,6 +301,12 @@ pub fn fields(document: &Document) -> Result<Vec<Field>> {
     let inherited = Inherited::default();
     match acro.get(b"Fields") {
         Some(Object::Array(items)) => {
+            if items.len() > 4096 {
+                return Err(Error::TooMany {
+                    what: "/AcroForm /Fields entries",
+                    limit: 4096,
+                });
+            }
             for field in items {
                 let field_dict = match document.resolve(Some(field))? {
                     Some(Object::Dictionary(dict)) => dict,
