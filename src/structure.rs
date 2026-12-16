@@ -132,7 +132,9 @@ impl Document {
             }
         };
         let mut nodes = 0;
-        Ok(Some(self.read_struct_node(None, &dict, 0, &mut nodes)?))
+        Ok(Some(
+            self.read_struct_node(None, &dict, 0, &mut nodes, None)?,
+        ))
     }
 
     /// Whether `/MarkInfo` declares the document tagged.
@@ -166,6 +168,7 @@ impl Document {
         dict: &Dictionary,
         depth: usize,
         nodes: &mut usize,
+        inherited_language: Option<&str>,
     ) -> Result<StructNode> {
         if depth > MAX_STRUCT_DEPTH {
             return Err(crate::Error::malformed(
@@ -185,9 +188,12 @@ impl Document {
         };
         let actual_text = string_property(self, dict, b"ActualText")?;
         let alt_text = string_property(self, dict, b"Alt")?;
-        let language = string_property(self, dict, b"Lang")?;
+        let language = match string_property(self, dict, b"Lang")? {
+            Some(language) => Some(language),
+            None => inherited_language.map(String::from),
+        };
         let children = match dict.get(b"K") {
-            Some(k) => self.read_struct_children(k, depth + 1, nodes)?,
+            Some(k) => self.read_struct_children(k, depth + 1, nodes, language.as_deref())?,
             None => Vec::new(),
         };
         Ok(StructNode {
@@ -210,11 +216,12 @@ impl Document {
         k: &Object,
         depth: usize,
         nodes: &mut usize,
+        inherited_language: Option<&str>,
     ) -> Result<Vec<StructChild>> {
         if let Object::Array(items) = k {
-            return self.read_struct_items(items, depth, nodes);
+            return self.read_struct_items(items, depth, nodes, inherited_language);
         }
-        self.read_struct_items(core::slice::from_ref(k), depth, nodes)
+        self.read_struct_items(core::slice::from_ref(k), depth, nodes, inherited_language)
     }
 
     fn read_struct_items(
@@ -222,6 +229,7 @@ impl Document {
         items: &[Object],
         depth: usize,
         nodes: &mut usize,
+        inherited_language: Option<&str>,
     ) -> Result<Vec<StructChild>> {
         if items.len() > MAX_STRUCT_NODES.saturating_sub(*nodes) {
             return Err(crate::Error::TooMany {
@@ -247,6 +255,7 @@ impl Document {
                             &dict,
                             depth,
                             nodes,
+                            inherited_language,
                         )?));
                     }
                     _ => {
@@ -256,9 +265,13 @@ impl Document {
                     }
                 },
                 Object::Dictionary(dict) => {
-                    children.push(StructChild::Element(
-                        self.read_struct_node(None, dict, depth, nodes)?,
-                    ));
+                    children.push(StructChild::Element(self.read_struct_node(
+                        None,
+                        dict,
+                        depth,
+                        nodes,
+                        inherited_language,
+                    )?));
                 }
                 _ => {
                     return Err(crate::Error::malformed(
@@ -351,6 +364,7 @@ mod tests {
         assert_eq!(p.language.as_deref(), Some("en-GB"));
         let span = p.children[0].as_element().expect("Span");
         assert_eq!(span.actual_text.as_deref(), Some("replaced"));
+        assert_eq!(span.language.as_deref(), Some("en-GB"));
     }
 
     #[test]
