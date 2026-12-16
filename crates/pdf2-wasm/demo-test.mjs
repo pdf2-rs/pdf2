@@ -2088,6 +2088,205 @@ async function main() {
       `renderPage exports the page raster as PNG: ${JSON.stringify(png)}`,
     );
 
+    // --- navigation: thumbnails, TOC, continuous scroll and persistence ---
+
+    await pick('/JPEG 2000/');
+    await waitFor(`document.querySelector('#factName').textContent === 'jpx.pdf'`, 'the outline sample');
+    await new Promise((done) => setTimeout(done, 200));
+    const toc = await evaluate(`
+      const button = document.querySelector('#outline button');
+      return {
+        text: button ? button.textContent : '',
+        active: button ? button.classList.contains('active') : false,
+        page: button ? button.dataset.page : null,
+      };
+    `);
+    check(
+      toc.text.includes('Blank Page') && toc.active && toc.page === '0',
+      `the table of contents marks the current page: ${JSON.stringify(toc)}`,
+    );
+
+    await pick('/Calibration/');
+    await waitFor(
+      `document.querySelector('#factName').textContent === 'calibration.pdf'`,
+      'the calibration sample for navigation',
+    );
+    await waitFor(
+      `document.querySelectorAll('#thumbnails .thumbnail').length === 11 &&
+       document.querySelector('#thumbnails canvas').width > 0`,
+      'the page thumbnails to render',
+    );
+    const thumbnails = await evaluate(`
+      const count = document.querySelectorAll('#thumbnails .thumbnail').length;
+      const first = document.querySelector('#thumbnails canvas');
+      const target = [...document.querySelectorAll('#thumbnails .thumbnail')]
+        .find((button) => button.dataset.page === '3');
+      target.click();
+      await new Promise((done) => setTimeout(done, 120));
+      return {
+        count,
+        width: first.width,
+        height: first.height,
+        page: document.querySelector('#pageInfo').textContent,
+        input: document.querySelector('#pageInput').value,
+        active: target.classList.contains('active'),
+        outlineLabel: document.querySelector('#outline').textContent,
+      };
+    `);
+    check(
+      thumbnails.count === 11 && thumbnails.width > 0 && thumbnails.height > 0,
+      `thumbnails render miniature previews: ${JSON.stringify({ width: thumbnails.width, height: thumbnails.height })}`,
+    );
+    check(
+      thumbnails.page.startsWith('4 / 11') &&
+        thumbnails.input === '4' &&
+        thumbnails.active,
+      `clicking a thumbnail navigates and marks it active: ${JSON.stringify(thumbnails)}`,
+    );
+
+    await evaluate(`
+      document.querySelector('#settingContinuous').click();
+    `);
+    await waitFor(
+      `document.querySelector('#canvasWrap').classList.contains('continuous') &&
+       document.querySelectorAll('.continuous-page').length === 11 &&
+       document.querySelectorAll('.continuous-page canvas[data-rendered="1"]').length >= 1 &&
+       document.querySelector('#pageInfo').textContent.startsWith('4 / 11')`,
+      'continuous scroll mode to render every page placeholder',
+    );
+    const continuous = await evaluate(`
+      const wrap = document.querySelector('#canvasWrap');
+      const pages = [...document.querySelectorAll('.continuous-page')];
+      const activeBefore = pages.findIndex((page) => page.classList.contains('active'));
+      const renderedBefore = pages.filter((page) => page.querySelector('canvas').dataset.rendered === '1').length;
+      const pageBox = getComputedStyle(document.querySelector('#pageBox')).display;
+      const target = pages[6];
+      const top = target.getBoundingClientRect().top - wrap.getBoundingClientRect().top + wrap.scrollTop;
+      wrap.scrollTop = top;
+      await new Promise((done) => setTimeout(done, 250));
+      return {
+        pageBox,
+        activeBefore,
+        renderedBefore,
+        height: wrap.scrollHeight,
+        client: wrap.clientHeight,
+        activeAfter: pages.findIndex((page) => page.classList.contains('active')),
+        page: document.querySelector('#pageInfo').textContent,
+        input: document.querySelector('#pageInput').value,
+      };
+    `);
+    check(
+      continuous.pageBox === 'none' && continuous.height > continuous.client,
+      `continuous mode stacks pages and hides the single canvas: ${JSON.stringify(continuous)}`,
+    );
+    check(
+      continuous.renderedBefore >= 1 &&
+        continuous.activeBefore === 3 &&
+        continuous.activeAfter === 6 &&
+        continuous.page.startsWith('7 / 11') &&
+        continuous.input === '7',
+      `scrolling continuous pages tracks the active page: ${JSON.stringify(continuous)}`,
+    );
+
+    await evaluate(`
+      const target = [...document.querySelectorAll('#thumbnails .thumbnail')]
+        .find((button) => button.dataset.page === '8');
+      target.click();
+    `);
+    await waitFor(
+      `document.querySelector('#pageInfo').textContent.startsWith('9 / 11') &&
+       document.querySelector('#pageInput').value === '9'`,
+      'thumbnail navigation in continuous mode',
+    );
+    const continuousJump = await evaluate(`
+      const wrap = document.querySelector('#canvasWrap');
+      const active = [...document.querySelectorAll('.continuous-page')]
+        .findIndex((page) => page.classList.contains('active'));
+      const page = document.querySelectorAll('.continuous-page')[8];
+      return {
+        active,
+        scrollTop: wrap.scrollTop,
+        pageTop: page.getBoundingClientRect().top - wrap.getBoundingClientRect().top + wrap.scrollTop,
+        thumbnailActive: document.querySelector('#thumbnails .thumbnail[data-page="8"]').classList.contains('active'),
+      };
+    `);
+    check(
+      continuousJump.active === 8 &&
+        continuousJump.thumbnailActive &&
+        Math.abs(continuousJump.scrollTop - (continuousJump.pageTop - 8)) <= 2,
+      `a thumbnail jump scrolls the continuous view: ${JSON.stringify(continuousJump)}`,
+    );
+
+    // Page input works in continuous mode and persists the position.
+    await evaluate(`
+      const input = document.querySelector('#pageInput');
+      input.value = '5';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    `);
+    await waitFor(
+      `document.querySelector('#pageInfo').textContent.startsWith('5 / 11')`,
+      'page input jump in continuous mode',
+    );
+    const persisted = await evaluate(`
+      return {
+        settings: JSON.parse(localStorage.getItem('pdf2.demo.settings.v1')),
+        last: JSON.parse(localStorage.getItem('pdf2.demo.last.v1')),
+      };
+    `);
+    check(
+      persisted.settings?.continuous === true &&
+        persisted.settings?.thumbnails === true &&
+        persisted.last?.sampleIndex === 3 &&
+        persisted.last?.page === 4,
+      `settings and last location persist in localStorage: ${JSON.stringify(persisted)}`,
+    );
+
+    await evaluate(`document.querySelector('#settingContinuous').click();`);
+    await waitFor(
+      `!document.querySelector('#canvasWrap').classList.contains('continuous') &&
+       document.querySelector('#canvas').width > 0 &&
+       document.querySelector('#pageInfo').textContent.startsWith('5 / 11')`,
+      'continuous mode to toggle back to the single page',
+    );
+    check(true, 'continuous scroll can be turned off again');
+
+    // Reload: settings and the sample/page resume from localStorage.
+    await evaluate(`
+      const continuous = document.querySelector('#settingContinuous');
+      continuous.click();
+      await new Promise((done) => setTimeout(done, 150));
+    `);
+    await waitFor(
+      `document.querySelector('#canvasWrap').classList.contains('continuous')`,
+      'continuous mode for the persistence check',
+    );
+    await send('Page.reload');
+    await waitFor(
+      `document.querySelector('#factName')?.textContent === 'calibration.pdf' &&
+       document.querySelector('#pageInfo')?.textContent.startsWith('5 / 11') &&
+       document.querySelector('#settingContinuous')?.checked === true &&
+       document.querySelectorAll('.continuous-page').length === 11`,
+      'the reloaded page to restore settings and location',
+      30000,
+    );
+    const restored = await evaluate(`
+      return {
+        sample: document.querySelector('#sample').value,
+        page: document.querySelector('#pageInfo').textContent,
+        continuous: document.querySelector('#canvasWrap').classList.contains('continuous'),
+        thumbnails: !document.querySelector('#thumbnailSection').hidden,
+        stored: JSON.parse(localStorage.getItem('pdf2.demo.settings.v1')),
+      };
+    `);
+    check(
+      restored.sample === '3' &&
+        restored.page.startsWith('5 / 11') &&
+        restored.continuous &&
+        restored.thumbnails &&
+        restored.stored?.remember === true,
+      `reload restores continuous mode, thumbnails and page: ${JSON.stringify(restored)}`,
+    );
+
     // Nothing above should have thrown or logged an error.
     const errors = [];
     for (const event of cdp.events) {
