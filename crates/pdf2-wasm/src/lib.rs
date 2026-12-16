@@ -371,6 +371,14 @@ impl PdfDocument {
         Ok(object.into())
     }
 
+    /// Whether a page requests transparency, per the Annex Q determination.
+    #[wasm_bindgen(js_name = pageUsesTransparency)]
+    pub fn page_uses_transparency(&self, index: usize) -> Result<bool, JsError> {
+        self.document
+            .page_uses_transparency(index)
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// The structured XMP metadata fields as an object, or `null` when absent.
     #[wasm_bindgen(js_name = metadataFields)]
     pub fn metadata_fields(&self) -> Result<JsValue, JsError> {
