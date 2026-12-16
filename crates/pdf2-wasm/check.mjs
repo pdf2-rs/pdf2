@@ -44,6 +44,9 @@ expect(
 expect(text.text(0).includes('Hello, PDF 2.0'), 'text.pdf: extracted text');
 expect(text.isEncrypted() === false, 'text.pdf: not encrypted');
 expect(text.version() === '2.0', 'text.pdf: version');
+expect(text.pageUsesTransparency(0) === false, 'text.pdf: opaque');
+const alpha = wasm.open(readFileSync(join(fixtures, 'alpha.pdf')), undefined);
+expect(alpha.pageUsesTransparency(0) === true, 'alpha.pdf: transparency detected');
 
 const pixels = text.renderPage(0, 1.0);
 expect(pixels instanceof Uint8ClampedArray, 'renderPage returns a Uint8ClampedArray');
