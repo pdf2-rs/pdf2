@@ -288,6 +288,24 @@ expect(linkList[0].action === 'uri' && linkList[0].target === 'https://example.t
 expect(linkList[1].action === 'goto' && linkList[1].target === 1, `goto link: ${JSON.stringify(linkList[1])}`);
 expect(text.links(0).length === 0, 'text.pdf has no links');
 
+const pieced = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /PieceInfo << /Writer << /LastModified (D:20260102030405Z) /Private (blob) >> >> >>',
+  ]),
+  undefined,
+);
+const pieces = pieced.pagePieceInfo(0);
+expect(Array.isArray(pieces) && pieces.length === 1, 'pagePieceInfo returns the entry');
+expect(
+  pieces[0].application === 'Writer' &&
+    pieces[0].lastModified === 'D:20260102030405Z' &&
+    pieces[0].privateType === 'string',
+  `piece fields: ${JSON.stringify(pieces)}`,
+);
+expect(text.pagePieceInfo(0).length === 0, 'text.pdf has no piece info');
+
 const geo = wasm.open(
   simplePdf([
     '<< /Type /Catalog /Pages 2 0 R >>',
