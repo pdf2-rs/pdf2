@@ -4,6 +4,30 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.28.0] — 2026-12-16
+
+### Added
+- **`pdf2 destinations` CLI**: lists named destinations with resolved page and
+  destination kind in text and `--json`.
+- **`pdf2 open-action` CLI**: reports the catalog `/OpenAction` as URI, GoTo
+  or other, and notices absence.
+- **`pdf2 parts` CLI**: prints the PDF 2.0 `/DPartRoot` hierarchy with ids,
+  parents and children.
+- **`pdf2 pieces` CLI**: lists `/PieceInfo` application entries for a page or
+  `--all`, including `/LastModified` and `/Private` type.
+- **`pdf2 associated-files` CLI**: lists catalog and page `/AF` files with
+  scope, filename, description, relationship and stream id.
+- **`pdf2 intents` CLI**: lists catalog `/OutputIntents` with subtype,
+  identifiers, condition, registry, info and destination profile.
+- **`pdf2 viewer` CLI**: prints catalog `/ViewerPreferences` flags and display
+  modes in text and `--json`.
+- **wasm `documentParts()`**: returns the document-part hierarchy as
+  `{id, parent, children}` objects.
+- **wasm `associatedFiles()`**: returns catalog and page associated files as
+  `{page, filename, description, relationship, stream}` objects.
+- **wasm `permissions()`**: decodes `/P` access permissions into a structured
+  object or `null` when unencrypted.
+
 ## [1.27.0] — 2026-12-16
 
 ### Fixed
