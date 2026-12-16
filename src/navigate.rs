@@ -171,6 +171,48 @@ pub struct EmbeddedFile {
 }
 
 impl Document {
+    /// Resolve a URI fragment identifier (Annex O) to a destination.
+    ///
+    /// Supports `#page=<1-based page number>`, `#nameddest=<name>`,
+    /// `#dest=<name>` and a bare `#<name>`, percent-decoding the name. Returns
+    /// `None` when the URI has no fragment, the page is out of range or no
+    /// named destination matches.
+    pub fn fragment_destination(&self, uri: &str) -> Result<Option<Destination>> {
+        let Some((_, fragment)) = uri.split_once('#') else {
+            return Ok(None);
+        };
+        if fragment.is_empty() {
+            return Ok(None);
+        }
+        if let Some(rest) = fragment.strip_prefix("page=") {
+            let number = rest.split('&').next().unwrap_or_default();
+            let Ok(page_number) = number.parse::<usize>() else {
+                return Ok(None);
+            };
+            if page_number == 0 || page_number > self.page_count()? {
+                return Ok(None);
+            }
+            let index = page_number - 1;
+            let page = self.page(index)?;
+            return Ok(Some(Destination {
+                page: Some(index),
+                page_ref: page.id,
+                kind: DestinationKind::Unknown,
+            }));
+        }
+        let raw = fragment
+            .strip_prefix("nameddest=")
+            .or_else(|| fragment.strip_prefix("dest="))
+            .unwrap_or(fragment);
+        let name = decode_percent(raw);
+        for entry in self.named_destinations()? {
+            if entry.name == name {
+                return Ok(Some(entry.destination));
+            }
+        }
+        Ok(None)
+    }
+
     /// All named destinations in the document's catalog (§12.3.2).
     ///
     /// Reads the plain `/Dests` dictionary (PDF 1.1 entries) and the `/Names`
@@ -1070,4 +1112,27 @@ fn rect_from_array(value: &Object) -> Result<Rect> {
             .ok_or_else(|| Error::malformed("/Rect holds a number that is not"))
     };
     Ok(Rect::new(number(0)?, number(1)?, number(2)?, number(3)?))
+}
+
+/// Decode `%XX` escapes in a URI fragment component.
+fn decode_percent(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%'
+            && index + 2 < bytes.len()
+            && let (Some(high), Some(low)) = (
+                (bytes[index + 1] as char).to_digit(16),
+                (bytes[index + 2] as char).to_digit(16),
+            )
+        {
+            out.push((high * 16 + low) as u8);
+            index += 3;
+            continue;
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }

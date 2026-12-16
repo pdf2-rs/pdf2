@@ -228,7 +228,7 @@ Checked 2026-11-15 — `cargo test --workspace` (`src/encoding.rs` unit tests, `
 | `I` PDF versions and compatibility | shipped | `src/document.rs` accepts `%PDF-1.x` and `%PDF-2.x`, refuses the rest (`tests/document.rs`) |
 | `K` XFA forms | refused | ADR non-goal 3 |
 | `L` Parent-child relationships between structure elements | refused | ADR non-goal 7 (structure trees) |
-| `O` Fragment identifiers | unplanned | No fragment/destination handling; URIs with fragments are opaque strings to the library |
+| `O` Fragment identifiers | shipped | `Document::fragment_destination(uri)` (`src/navigate.rs`) resolves `#page=<n>`, `#nameddest=<name>`, `#dest=<name>` and bare `#<name>` (percent-decoded) through page and named-destination resolution; `tests/document.rs#fragment_destinations_resolve_page_and_named` covers found, absent and out-of-range fragments |
 | `Q` Method for determining transparency on a page | unplanned | Rides with item 10: without transparency groups, there is nothing to determine |
 
 ## Encryption
