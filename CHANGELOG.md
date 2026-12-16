@@ -4,6 +4,27 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.23.0] — 2026-12-16
+
+### Added
+- **Measurement properties (`12.9`)**: `Measurement` and
+  `Document::measurements(page)` read page and annotation `/Measure`
+  dictionaries, including `/Subtype` and the rectilinear `/R` scale ratio;
+  absent measures return an empty list.
+- **Geospatial features (`12.10`)**: `CoordinateSystem`, `Geospatial` and
+  `Document::geospatial(page)` read `/Measure` subtype `/GEO` dictionaries:
+  `/Bounds`, `/GCS`/`/DCS` (`/Type`, `/EPSG`, `/WKT`), `/PDU`, `/GPTS`,
+  `/LPTS` and the 12-number `/PCSM`, refusing malformed required entries and
+  oversized arrays.
+- **Fragment identifiers (`O`)**: `Document::fragment_destination(uri)`
+  resolves `#page=<n>`, `#nameddest=<name>`, `#dest=<name>` and bare
+  `#<name>` fragments (percent-decoded) through page and named-destination
+  resolution, returning `None` for absent, malformed or out-of-range targets.
+- **Page transparency determination (`Q`)**: `Document::page_uses_transparency(page)`
+  checks page `/Group /S /Transparency`, `/ExtGState` alpha, soft masks and
+  non-Normal blend modes, and `/XObject` soft masks and transparency groups;
+  `alpha.pdf` and `soft-mask.pdf` are detected and opaque pages are not.
+
 ## [1.22.1] — 2026-12-16
 
 ### Fixed
