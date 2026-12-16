@@ -260,6 +260,16 @@ impl PdfDocument {
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
+    /// The page's effective `/Rotate`, in degrees clockwise (0, 90, 180 or 270).
+    #[wasm_bindgen(js_name = pageRotation)]
+    pub fn page_rotation(&self, index: usize) -> Result<f64, JsError> {
+        let page = self
+            .document
+            .page(index)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        Ok(page.rotate as f64)
+    }
+
     /// The document's page labels, one string per page; empty when the
     /// document has no `/PageLabels` tree.
     #[wasm_bindgen(js_name = pageLabels)]

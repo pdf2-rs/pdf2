@@ -95,6 +95,16 @@ expect(
 const cropbox = wasm.open(readFileSync(join(fixtures, 'cropbox.pdf')), undefined);
 expect(cropbox.pageUserUnit(0) === 2, 'cropbox.pdf user unit');
 expect(text.pageUserUnit(0) === 1, 'text.pdf defaults to user unit 1');
+expect(text.pageRotation(0) === 0, 'text.pdf defaults to /Rotate 0');
+const rotated = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Rotate 90 >>',
+  ]),
+  undefined,
+);
+expect(rotated.pageRotation(0) === 90, 'pageRotation reports /Rotate 90');
 
 const linearized = wasm.open(
   simplePdf([
