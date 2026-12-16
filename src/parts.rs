@@ -70,14 +70,18 @@ impl Document {
             return Err(Error::malformed("a /DPart must be a dictionary"));
         };
         let named_parent = dict.get(b"Parent").and_then(Object::as_reference);
-        let items = match dict.get(b"DParts") {
-            Some(Object::Array(items)) => items.clone(),
-            Some(Object::Reference(reference)) => match self.get_object(*reference)? {
-                Object::Array(items) => items,
-                _ => return Err(Error::malformed("/DParts must be an array")),
-            },
+        let owned;
+        let items: &[Object] = match dict.get(b"DParts") {
+            Some(Object::Array(items)) => items.as_slice(),
+            Some(Object::Reference(reference)) => {
+                owned = match self.get_object(*reference)? {
+                    Object::Array(items) => items,
+                    _ => return Err(Error::malformed("/DParts must be an array")),
+                };
+                owned.as_slice()
+            }
             Some(_) => return Err(Error::malformed("/DParts must be an array")),
-            None => Vec::new(),
+            None => &[],
         };
         if items.len() > 4096 {
             return Err(Error::TooMany {
@@ -91,7 +95,7 @@ impl Document {
             parent: named_parent.or(parent),
             children,
         });
-        for item in &items {
+        for item in items {
             self.walk_part(item, id, depth + 1, seen, out)?;
         }
         Ok(())
