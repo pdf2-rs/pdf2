@@ -41,6 +41,7 @@ Usage:
   pdf2 measurements <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 transparency <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 geospatial <file> [--page <n> | --all] [--password <pw>] [--json]
+  pdf2 document-id <file> [--password <pw>] [--json]
   pdf2 check <file> [--strict] [--profile pdfa-1b|pdfa-2b|pdfa-3b|pdfa-4] [--password <pw>] [--json]
   pdf2 render <file> [--page <n>] [--scale <f>] --out <path> [--password <pw>]
   pdf2 --help
@@ -69,6 +70,7 @@ Commands:
   measurements  page and annotation measurement dictionaries
   transparency  whether pages request transparency
   geospatial  a page's /GEO measure bounds, coordinate systems and points
+  document-id  trailer /ID permanent and changing hex strings
   check   open, decode and extract every page, and report what fails
           (--strict adds the structural checks of docs/plans/validation.md)
   render  rasterise one page to a PNG (--page, default 1; --scale device
@@ -142,6 +144,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Measurements { run, selection } => commands::measurements(&run, selection),
         Command::Transparency { run, selection } => commands::transparency(&run, selection),
         Command::Geospatial { run, selection } => commands::geospatial(&run, selection),
+        Command::DocumentId(run) => commands::document_id(&run),
         Command::Check { run, strict } => commands::check(&run, strict),
         Command::Render {
             run,
