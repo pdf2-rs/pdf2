@@ -23,6 +23,7 @@ Usage:
   pdf2 pages <file> [--password <pw>] [--json]
   pdf2 annotations <file> [--password <pw>] [--json]
   pdf2 links <file> [--password <pw>] [--json]
+  pdf2 outlines <file> [--password <pw>] [--json]
   pdf2 attachments <file> [--extract <name> [--out <path>]] [--password <pw>] [--json]
   pdf2 text <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 check <file> [--strict] [--profile pdfa-1b|pdfa-2b|pdfa-3b|pdfa-4] [--password <pw>] [--json]
@@ -35,6 +36,7 @@ Commands:
   pages   every page: object id, media box, crop box, rotation, content ids, label
   annotations  every page annotation: subtype, rectangle, contents and flags
   links   every link annotation: rectangle, action target and contents
+  outlines  the document bookmark tree
   attachments  list embedded files, or extract one with --extract
   text    extracted text; page 1 unless --page or --all is given
   check   open, decode and extract every page, and report what fails
@@ -90,6 +92,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Pages(run) => commands::pages(&run),
         Command::Annotations(run) => commands::annotations(&run),
         Command::Links(run) => commands::links(&run),
+        Command::Outlines(run) => commands::outlines(&run),
         Command::Attachments { run, extract, out } => {
             commands::attachments(&run, extract.as_deref(), out.as_deref())
         }
