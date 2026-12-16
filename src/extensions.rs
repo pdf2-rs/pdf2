@@ -31,6 +31,12 @@ impl Document {
         let Some(Object::Dictionary(dict)) = self.resolve(Some(value))? else {
             return Err(Error::malformed("/Extensions must be a dictionary"));
         };
+        if dict.entries().len() > 4096 {
+            return Err(Error::TooMany {
+                what: "/Extensions entries",
+                limit: 4096,
+            });
+        }
         let mut out = Vec::new();
         for (key, value) in dict.entries() {
             let Some(Object::Dictionary(entry)) = self.resolve(Some(value))? else {

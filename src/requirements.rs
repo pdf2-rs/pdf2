@@ -30,9 +30,20 @@ impl Document {
         let Some(value) = catalog.get(b"Requirements") else {
             return Ok(Vec::new());
         };
-        let Some(Object::Array(items)) = self.resolve(Some(value))? else {
-            return Err(Error::malformed("/Requirements must be an array"));
+        let items = match value {
+            Object::Array(items) => items.clone(),
+            Object::Reference(id) => match self.get_object(*id)? {
+                Object::Array(items) => items,
+                _ => return Err(Error::malformed("/Requirements must be an array")),
+            },
+            _ => return Err(Error::malformed("/Requirements must be an array")),
         };
+        if items.len() > 4096 {
+            return Err(Error::TooMany {
+                what: "/Requirements entries",
+                limit: 4096,
+            });
+        }
         let text = |dict: &Dictionary, key: &[u8]| -> Result<Option<String>> {
             let Some(value) = dict.get(key) else {
                 return Ok(None);
