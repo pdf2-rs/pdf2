@@ -698,6 +698,44 @@ pub fn requirements(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `extensions`: the catalog's `/Extensions` developer entries.
+pub fn extensions(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let entries = document.extensions().map_err(|error| at(run, error))?;
+    if run.json {
+        let items: Vec<String> = entries
+            .iter()
+            .map(|entry| {
+                let level = entry
+                    .extension_level
+                    .map_or_else(|| "null".to_owned(), |value| value.to_string());
+                format!(
+                    "{{\"developer\":{},\"baseVersion\":{},\"extensionLevel\":{level}}}",
+                    json::string(&entry.developer),
+                    option_json(entry.base_version.as_deref()),
+                )
+            })
+            .collect();
+        println!(
+            "{{\"file\":{},\"extensions\":[{}]}}",
+            json::string(&display(run)),
+            items.join(",")
+        );
+    } else {
+        for entry in &entries {
+            let mut parts = vec![entry.developer.clone()];
+            if let Some(base) = &entry.base_version {
+                parts.push(format!("base: {base}"));
+            }
+            if let Some(level) = entry.extension_level {
+                parts.push(format!("level: {level}"));
+            }
+            println!("{}", parts.join(", "));
+        }
+    }
+    Ok(())
+}
+
 fn destination_kind_name(kind: DestinationKind) -> &'static str {
     match kind {
         DestinationKind::Fit => "fit",

@@ -114,6 +114,8 @@ pub enum Command {
     Viewer(Run),
     /// `requirements`: catalog `/Requirements`.
     Requirements(Run),
+    /// `extensions`: catalog `/Extensions`.
+    Extensions(Run),
     /// `attachments`: list or extract embedded files.
     Attachments {
         run: Run,
@@ -167,6 +169,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "intents" => Ok(Command::Intents(run_options(rest, false)?)),
         "viewer" => Ok(Command::Viewer(run_options(rest, false)?)),
         "requirements" => Ok(Command::Requirements(run_options(rest, false)?)),
+        "extensions" => Ok(Command::Extensions(run_options(rest, false)?)),
         "attachments" => parse_attachments(rest),
         "check" => {
             let run = run_options_with_strict(rest)?;
