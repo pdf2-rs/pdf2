@@ -1721,6 +1721,18 @@ pub fn permissions(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `remove-page`: delete one page and write the incremental update.
+pub fn remove_page(run: &Run, page: usize, out: &Path) -> Result<(), Failure> {
+    let mut edit = pdf2::MutableDocument::new(open(run)?);
+    edit.remove_page(page - 1).map_err(|error| at(run, error))?;
+    let saved = edit.save_incremental().map_err(|error| at(run, error))?;
+    std::fs::write(out, saved).map_err(|error| {
+        Failure::input(format!("{}: {}: {error}", display(run), path_text(out)))
+    })?;
+    println!("wrote {}: removed page {page}", path_text(out));
+    Ok(())
+}
+
 /// `render`: rasterise one page to a PNG.
 ///
 /// The page is numbered from 1 (`--page`, default 1) and drawn at `--scale`

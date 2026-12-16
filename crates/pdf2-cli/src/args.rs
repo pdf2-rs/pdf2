@@ -92,6 +92,14 @@ pub enum Command {
     Permissions(Run),
     /// `pages`: one line per page.
     Pages(Run),
+    /// `remove-page`: delete one page and write an incremental copy.
+    RemovePage {
+        run: Run,
+        /// Which page to remove, numbered from 1.
+        page: usize,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
     /// `declared-pages`: declared /Pages /Count versus actual page count.
     DeclaredPages(Run),
     /// `annotations`: one line per page annotation.
@@ -184,6 +192,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "info" => Ok(Command::Info(run_options(rest, false)?)),
         "permissions" => Ok(Command::Permissions(run_options(rest, false)?)),
         "pages" => Ok(Command::Pages(run_options(rest, false)?)),
+        "remove-page" => parse_remove_page(rest),
         "declared-pages" => Ok(Command::DeclaredPages(run_options(rest, false)?)),
         "annotations" => Ok(Command::Annotations(run_options(rest, false)?)),
         "forms" => Ok(Command::Forms(run_options(rest, false)?)),
@@ -527,6 +536,52 @@ fn parse_transparency(args: &[String]) -> Result<Command, Failure> {
         run,
         selection: selection.unwrap_or(Selection::Page(1)),
     })
+}
+
+/// `remove-page` options: one page and an output path.
+fn parse_remove_page(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut page: Option<usize> = None;
+    let mut out: Option<PathBuf> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--page" | "-n" => {
+                let text = value(args, index)?;
+                let number: usize = text.parse().map_err(|_| {
+                    Failure::usage(format!("`--page` needs a number, got `{text}`"))
+                })?;
+                if number == 0 {
+                    return Err(Failure::usage("`--page` counts from 1"));
+                }
+                page = Some(number);
+                index += 2;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(value(args, index)?));
+                index += 2;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_some() {
+                    return Err(Failure::usage("only one file may be given"));
+                }
+                file = Some(PathBuf::from(value));
+                index += 1;
+            }
+        }
+    }
+    run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
+    let page = page.ok_or_else(|| Failure::usage("`remove-page` needs `--page <n>`"))?;
+    let out = out.ok_or_else(|| Failure::usage("`remove-page` needs `--out <path>`"))?;
+    Ok(Command::RemovePage { run, page, out })
 }
 
 fn parse_measurements(args: &[String]) -> Result<Command, Failure> {
