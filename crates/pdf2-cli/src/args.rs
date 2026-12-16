@@ -114,6 +114,8 @@ pub enum Command {
     Intents(Run),
     /// `viewer`: catalog `/ViewerPreferences`.
     Viewer(Run),
+    /// `linearization`: first-object `/Linearized` dictionary.
+    Linearization(Run),
     /// `requirements`: catalog `/Requirements`.
     Requirements(Run),
     /// `extensions`: catalog `/Extensions`.
@@ -173,6 +175,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "associated-files" => Ok(Command::AssociatedFiles(run_options(rest, false)?)),
         "intents" => Ok(Command::Intents(run_options(rest, false)?)),
         "viewer" => Ok(Command::Viewer(run_options(rest, false)?)),
+        "linearization" => Ok(Command::Linearization(run_options(rest, false)?)),
         "requirements" => Ok(Command::Requirements(run_options(rest, false)?)),
         "extensions" => Ok(Command::Extensions(run_options(rest, false)?)),
         "attachments" => parse_attachments(rest),
