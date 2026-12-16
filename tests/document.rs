@@ -1316,3 +1316,25 @@ fn annotation_lists_are_capped_at_4096_entries() {
         Err(Error::TooMany { .. })
     ));
 }
+
+#[test]
+fn transparency_resource_lists_are_capped_at_4096_entries() {
+    use std::fmt::Write as _;
+    let mut states = String::from(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Resources << /ExtGState << ",
+    );
+    for index in 0..4097 {
+        let _ = write!(states, "/K{index} << >> ");
+    }
+    states.push_str(">> >> >>");
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        states.as_str(),
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    assert!(matches!(
+        document.page_uses_transparency(0),
+        Err(Error::TooMany { .. })
+    ));
+}
