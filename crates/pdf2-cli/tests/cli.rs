@@ -181,6 +181,7 @@ fn info_reports_structured_xmp_metadata_in_text_and_json() {
     assert_success(&output);
     let text = stdout(&output);
     assert!(text.contains("\"metadata\":true"), "{text}");
+    assert!(text.contains("\"permissions\":null"), "{text}");
     assert!(text.contains("\"xmp\":{\"title\":\"A & B\""), "{text}");
     assert!(text.contains("\"producer\":\"pdf2\""), "{text}");
 }
@@ -191,7 +192,19 @@ fn info_opens_an_encrypted_document_with_its_password() {
     assert_success(&output);
     let text = stdout(&output);
     assert!(text.contains("encrypted: yes"), "{text}");
+    assert!(text.contains("permissions: -1"), "{text}");
     assert!(text.contains("metadata: yes"), "{text}");
+
+    let output = run(&[
+        "info",
+        &path("encrypted-r6.pdf"),
+        "--password",
+        "user",
+        "--json",
+    ]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("\"permissions\":-1"), "{text}");
 }
 
 #[test]
