@@ -1065,3 +1065,58 @@ fn page_piece_info_reads_application_entries() {
     let plain = Document::open(pdf_with_trailer(&plain, "/Root 1 0 R")).expect("opens");
     assert!(plain.page_piece_info(0).expect("piece info").is_empty());
 }
+
+#[test]
+fn directory_readers_refuse_more_than_4096_entries() {
+    use std::fmt::Write as _;
+    let open_catalog = |catalog: String| {
+        let objects = [
+            catalog.as_str(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        ];
+        Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens")
+    };
+    let open_page = |page: String| {
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            page.as_str(),
+        ];
+        Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens")
+    };
+    let requirements = "<< /Type /Requirement /S /X >>";
+    let mut list = String::from("[");
+    for _ in 0..4097 {
+        list.push_str(requirements);
+    }
+    list.push(']');
+    let mut catalog = String::from("<< /Type /Catalog /Pages 2 0 R /Requirements ");
+    catalog.push_str(&list);
+    catalog.push_str(" >>");
+    let document = open_catalog(catalog);
+    assert!(matches!(
+        document.requirements(),
+        Err(Error::TooMany { .. })
+    ));
+
+    let mut extensions = String::from("<< /Type /Catalog /Pages 2 0 R /Extensions << ");
+    for index in 0..4097 {
+        let _ = write!(extensions, "/K{index} << >> ");
+    }
+    extensions.push_str(">> >>");
+    let document = open_catalog(extensions);
+    assert!(matches!(document.extensions(), Err(Error::TooMany { .. })));
+
+    let mut page =
+        String::from("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /PieceInfo << ");
+    for index in 0..4097 {
+        let _ = write!(page, "/K{index} << >> ");
+    }
+    page.push_str(">> >>");
+    let document = open_page(page);
+    assert!(matches!(
+        document.page_piece_info(0),
+        Err(Error::TooMany { .. })
+    ));
+}
