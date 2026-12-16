@@ -87,6 +87,36 @@ fn a_page_can_override_the_inherited_media_box() {
 }
 
 #[test]
+fn page_boxes_resolve_inherited_trim_bleed_and_art_with_crop_defaults() {
+    let document = open(&[
+        (1, "<< /Type /Catalog /Pages 2 0 R >>"),
+        (
+            2,
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 200 300] /TrimBox [10 10 190 290] >>",
+        ),
+        (
+            3,
+            "<< /Type /Page /Parent 2 0 R /CropBox [5 5 195 295] /ArtBox [20 20 180 280] >>",
+        ),
+        (4, "<< /Type /Page /Parent 2 0 R >>"),
+    ]);
+    let pages = document.pages().expect("pages");
+    let first = document.page_boxes(&pages[0]).expect("boxes");
+    assert_eq!(first.media_box, Some(Rect::new(0.0, 0.0, 200.0, 300.0)));
+    assert_eq!(first.crop_box, Some(Rect::new(5.0, 5.0, 195.0, 295.0)));
+    assert_eq!(first.trim_box, Some(Rect::new(10.0, 10.0, 190.0, 290.0)));
+    assert_eq!(first.bleed_box, first.crop_box, "bleed defaults to crop");
+    assert_eq!(first.art_box, Some(Rect::new(20.0, 20.0, 180.0, 280.0)));
+    let second = document.page_boxes(&pages[1]).expect("boxes");
+    assert_eq!(second.trim_box, Some(Rect::new(10.0, 10.0, 190.0, 290.0)));
+    assert_eq!(
+        second.bleed_box,
+        Some(Rect::new(0.0, 0.0, 200.0, 300.0)),
+        "crop defaults to media and bleed to crop"
+    );
+}
+
+#[test]
 fn an_inherited_media_box_and_an_own_crop_box_combine() {
     let page = page_tree().page(1).expect("second page");
     assert_eq!(
