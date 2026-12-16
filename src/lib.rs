@@ -48,8 +48,8 @@ pub use intents::OutputIntent;
 pub use lexer::{Lexer, Token};
 pub use metadata::XmpMetadata;
 pub use navigate::{
-    Annotation, Destination, DestinationKind, EmbeddedFile, Link, LinkAction, NamedDestination,
-    OutlineItem,
+    Annotation, AssociatedFile, Destination, DestinationKind, EmbeddedFile, Link, LinkAction,
+    NamedDestination, OutlineItem,
 };
 pub use object::{Dictionary, Object, ObjectId, PdfString, Stream, StringFormat};
 pub use page::{Page, Rect};

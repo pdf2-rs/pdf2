@@ -214,7 +214,7 @@ Checked 2026-11-15 — no shipped row in this table (metadata is verified in §D
 | `14.10` Web capture | not applicable | Legacy PDF 1.x capture format; no processor keeps it |
 | `14.11` Prepress — output intents, separations | shipped (partial) | `Document::output_intents` (`src/intents.rs`) reads the catalog `/OutputIntents` array into `OutputIntent` (subtype, condition identifier/condition, registry, info, `/DestOutputProfile` id) and `output_intent_profile` decodes the profile stream; `tests/document.rs#output_intents_read_fields_and_destination_profile` pins fields, profile bytes and absence. Separations rendering stays with `8.6.6.4`/`10.8`. Note: `docs/SPEC-MAP.md` keys `14.11.2` to clipping paths, a map error recorded here. Owner: item 14.11 (output intents shipped 2026-12-16) |
 | `14.12` Document parts | unplanned | PDF 2.0 document parts are not modelled |
-| `14.13` Associated files | unplanned | Not modelled — no `EmbeddedFile`/`/FileSpec` handling anywhere. Rank 12's exit (appearance streams, form fill) does not need it; file-attachment annotations would, and no rank owns that yet |
+| `14.13` Associated files | shipped | `Document::associated_files` (`src/navigate.rs`) reads catalog and page `/AF` file specification arrays into `AssociatedFile` (filespec id, `/UF`/`/F` name, `/Desc`, `/AFRelationship`, `/EF` stream id), and `associated_file_data` decodes the stream; `tests/document.rs#associated_files_read_catalog_and_page_arrays_and_decode_data` pins both arrays, fields, data and absence. Owner: item 14.13 (shipped 2026-12-16) |
 
 ## Normative annexes
 

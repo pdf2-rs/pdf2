@@ -141,6 +141,21 @@ pub enum LinkAction {
     Other(&'static str),
 }
 
+/// One associated file from a catalog or page `/AF` array (§14.13).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AssociatedFile {
+    /// The `/Filespec` object id when the entry is an indirect reference.
+    pub id: Option<ObjectId>,
+    /// The file name from `/UF` when present, else `/F`.
+    pub filename: Option<String>,
+    /// The description from `/Desc`.
+    pub description: Option<String>,
+    /// The `/AFRelationship` name, e.g. `Source`, `Data`, `Alternative`.
+    pub relationship: Option<String>,
+    /// The indirect `/EF` stream id (`/F`, else `/UF`) carrying the bytes.
+    pub stream: Option<ObjectId>,
+}
+
 /// One file in the document's `/EmbeddedFiles` name tree (§7.11).
 #[derive(Debug, Clone, PartialEq)]
 pub struct EmbeddedFile {
@@ -409,6 +424,100 @@ impl Document {
             }
         }
         Ok(links)
+    }
+
+    /// All associated files declared in catalog and page `/AF` arrays
+    /// (§14.13).
+    ///
+    /// Catalog entries carry `None` as the page index; page entries carry
+    /// `Some(index)`. Filespec entries are read for `/UF`/`/F`, `/Desc`,
+    /// `/AFRelationship` and the `/EF` stream reference.
+    pub fn associated_files(&self) -> Result<Vec<(Option<usize>, AssociatedFile)>> {
+        let mut files = Vec::new();
+        let catalog = self.catalog_dict()?;
+        self.read_af(&catalog, None, &mut files)?;
+        let pages = self.pages()?;
+        for (index, page) in pages.iter().enumerate() {
+            if let Some(id) = page.id
+                && let Some(dict) = self.get_object(id)?.as_dict()
+            {
+                self.read_af(dict, Some(index), &mut files)?;
+            }
+        }
+        Ok(files)
+    }
+
+    /// Decode an associated file's `/EF` stream bytes.
+    ///
+    /// Refuses an entry with no `/EF` stream reference or a reference that is
+    /// not a stream.
+    pub fn associated_file_data(&self, file: &AssociatedFile) -> Result<Vec<u8>> {
+        let Some(id) = file.stream else {
+            return Err(Error::malformed("an associated file has no /EF stream"));
+        };
+        let Some(Object::Stream(stream)) = self.resolve(Some(&Object::Reference(id)))? else {
+            return Err(Error::malformed(
+                "an associated file /EF entry is not a stream",
+            ));
+        };
+        self.decode_stream(&stream)
+    }
+
+    fn read_af(
+        &self,
+        dict: &Dictionary,
+        page: Option<usize>,
+        files: &mut Vec<(Option<usize>, AssociatedFile)>,
+    ) -> Result<()> {
+        let Some(value) = dict.get(b"AF") else {
+            return Ok(());
+        };
+        let Some(Object::Array(items)) = self.resolve(Some(value))? else {
+            return Err(Error::malformed("/AF must be an array"));
+        };
+        let text = |dict: &Dictionary, key: &[u8]| -> Result<Option<String>> {
+            let Some(value) = dict.get(key) else {
+                return Ok(None);
+            };
+            Ok(match self.resolve(Some(value))? {
+                Some(Object::String(string)) => Some(string.text_value()),
+                Some(Object::Name(name)) => Some(String::from_utf8_lossy(&name).into_owned()),
+                _ => None,
+            })
+        };
+        for item in items {
+            let id = item.as_reference();
+            let Some(Object::Dictionary(spec)) = self.resolve(Some(&item))? else {
+                return Err(Error::malformed(
+                    "an /AF entry must be a file specification dictionary",
+                ));
+            };
+            let filename = match text(&spec, b"UF")? {
+                Some(name) => Some(name),
+                None => text(&spec, b"F")?,
+            };
+            let stream = match spec.get(b"EF") {
+                Some(ef) => match self.resolve(Some(ef))? {
+                    Some(Object::Dictionary(ef)) => ef
+                        .get(b"F")
+                        .or_else(|| ef.get(b"UF"))
+                        .and_then(Object::as_reference),
+                    _ => None,
+                },
+                None => None,
+            };
+            files.push((
+                page,
+                AssociatedFile {
+                    id,
+                    filename,
+                    description: text(&spec, b"Desc")?,
+                    relationship: text(&spec, b"AFRelationship")?,
+                    stream,
+                },
+            ));
+        }
+        Ok(())
     }
 
     /// The decoded bytes of an embedded file read by [`Document::embedded_files`].

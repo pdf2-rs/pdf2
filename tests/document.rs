@@ -784,6 +784,48 @@ fn info_dictionary_fields_are_read_and_absent_when_missing() {
 }
 
 #[test]
+fn associated_files_read_catalog_and_page_arrays_and_decode_data() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /AF [4 0 R] >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /AF [6 0 R] >>",
+        "<< /Type /Filespec /UF (catalog.xml) /Desc (catalog data) /AFRelationship /Data /EF << /F 5 0 R >> >>",
+        "<< /Length 5 >>\nstream\nhello\nendstream",
+        "<< /Type /Filespec /F (page.bin) /AFRelationship /Source /EF << /F 7 0 R >> >>",
+        "<< /Length 5 >>\nstream\nworld\nendstream",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let files = document.associated_files().expect("associated files");
+    assert_eq!(files.len(), 2);
+    let (page, catalog_file) = &files[0];
+    assert_eq!(*page, None);
+    assert_eq!(catalog_file.filename.as_deref(), Some("catalog.xml"));
+    assert_eq!(catalog_file.description.as_deref(), Some("catalog data"));
+    assert_eq!(catalog_file.relationship.as_deref(), Some("Data"));
+    assert_eq!(
+        document
+            .associated_file_data(catalog_file)
+            .expect("catalog data"),
+        b"hello"
+    );
+    let (page, page_file) = &files[1];
+    assert_eq!(*page, Some(0));
+    assert_eq!(page_file.filename.as_deref(), Some("page.bin"));
+    assert_eq!(page_file.relationship.as_deref(), Some("Source"));
+    assert_eq!(
+        document.associated_file_data(page_file).expect("page data"),
+        b"world"
+    );
+    let plain_objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let plain = Document::open(pdf_with_trailer(&plain_objects, "/Root 1 0 R")).expect("opens");
+    assert!(plain.associated_files().expect("files").is_empty());
+}
+
+#[test]
 fn output_intents_read_fields_and_destination_profile() {
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R /OutputIntents [4 0 R] >>",
