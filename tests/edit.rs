@@ -1100,3 +1100,34 @@ fn a_text_value_outside_pdfdocencoding_is_written_utf16_with_a_bom() {
     );
     assert_eq!(string.text_value(), "日本語", "and reads back");
 }
+
+#[test]
+fn set_field_required_toggles_bit_two_and_preserves_read_only() {
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_field_read_only("Name.First", true)
+        .expect("read-only");
+    edit.set_field_required("Name.First", true)
+        .expect("required");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    let field = pdf2::field(&reopened, "Name.First")
+        .expect("lookup")
+        .expect("field");
+    assert!(field.is_read_only());
+    assert!(field.is_required());
+    assert!(!field.is_no_export());
+    assert_eq!(field.flags & 3, 3);
+
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_field_required("Name.First", true)
+        .expect("required");
+    edit.set_field_required("Name.First", false)
+        .expect("clear required");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    let field = pdf2::field(&reopened, "Name.First")
+        .expect("lookup")
+        .expect("field");
+    assert_eq!(field.flags & 3, 0);
+    assert!(edit.set_field_required("Missing", true).is_err());
+}

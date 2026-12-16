@@ -945,6 +945,17 @@ impl MutableDocument {
     /// Keeps the field's other flags and writes the resulting `/Ff` on the
     /// field's own object so it overrides an inherited value.
     pub fn set_field_read_only(&mut self, name: &str, read_only: bool) -> Result<()> {
+        self.set_field_flag(name, 1, read_only)
+    }
+
+    /// Set or clear `/Ff` bit 2 (required) on a form field, preserving every
+    /// other flag bit. Refuses an unknown field name.
+    pub fn set_field_required(&mut self, name: &str, required: bool) -> Result<()> {
+        self.set_field_flag(name, 2, required)
+    }
+
+    /// Set or clear one `/Ff` bit on the field's own dictionary.
+    fn set_field_flag(&mut self, name: &str, mask: i64, set: bool) -> Result<()> {
         let fields = crate::forms::fields(&self.base)?;
         let Some(field) = fields.iter().find(|field| field.name == name) else {
             return Err(Error::form(format!("no field named `{name}`")));
@@ -956,11 +967,13 @@ impl MutableDocument {
             self.get_object(id)?.as_dict().cloned().ok_or_else(|| {
                 Error::form(format!("field `{name}`'s object is not a dictionary"))
             })?;
-        let flags = if read_only {
-            field.flags | 1
-        } else {
-            field.flags & !1
-        };
+        // Read the current overlay flags, not the base field's inherited ones:
+        // a second flag edit must preserve the first edit's bit.
+        let current = dict
+            .get(b"Ff")
+            .and_then(Object::as_integer)
+            .unwrap_or(field.flags);
+        let flags = if set { current | mask } else { current & !mask };
         dict.insert("Ff", Object::Integer(flags));
         self.set_object(id, Object::Dictionary(dict));
         Ok(())

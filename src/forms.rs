@@ -135,6 +135,21 @@ pub struct Field {
 }
 
 impl Field {
+    /// Whether `/Ff` bit 1 marks the field read-only.
+    pub fn is_read_only(&self) -> bool {
+        self.flags & 1 != 0
+    }
+
+    /// Whether `/Ff` bit 2 marks the field as required.
+    pub fn is_required(&self) -> bool {
+        self.flags & 2 != 0
+    }
+
+    /// Whether `/Ff` bit 3 forbids exporting the field's value.
+    pub fn is_no_export(&self) -> bool {
+        self.flags & 4 != 0
+    }
+
     /// The object id to write the field's value into: its own dictionary, or
     /// the nearest ancestor's when the field carries none of its own.
     pub fn write_id(&self) -> Option<ObjectId> {
