@@ -23,6 +23,11 @@ use pdf2_render::{
     render_page_number_cached, render_page_number_traced_cached,
 };
 
+fn set_optional(object: &js_sys::Object, key: &str, value: Option<&str>) {
+    let value = value.map_or(JsValue::NULL, JsValue::from_str);
+    let _ = js_sys::Reflect::set(object, &JsValue::from_str(key), &value);
+}
+
 /// The renderer's report as a JSON object of `"reason": count`.
 fn report_json(report: &pdf2_render::Report) -> String {
     let entries: Vec<String> = report
@@ -295,6 +300,56 @@ impl PdfDocument {
             .ok()
             .flatten()
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    /// The trailer `/Info` fields as an object, or `null` when absent.
+    #[wasm_bindgen(js_name = infoFields)]
+    pub fn info_fields(&self) -> Result<JsValue, JsError> {
+        let fields = self
+            .document
+            .info_fields()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let Some(fields) = fields else {
+            return Ok(JsValue::NULL);
+        };
+        let object = js_sys::Object::new();
+        for (key, value) in [
+            ("title", fields.title.as_deref()),
+            ("author", fields.author.as_deref()),
+            ("subject", fields.subject.as_deref()),
+            ("keywords", fields.keywords.as_deref()),
+            ("creator", fields.creator.as_deref()),
+            ("producer", fields.producer.as_deref()),
+            ("creationDate", fields.creation_date.as_deref()),
+            ("modificationDate", fields.modification_date.as_deref()),
+        ] {
+            set_optional(&object, key, value);
+        }
+        Ok(object.into())
+    }
+
+    /// The structured XMP metadata fields as an object, or `null` when absent.
+    #[wasm_bindgen(js_name = metadataFields)]
+    pub fn metadata_fields(&self) -> Result<JsValue, JsError> {
+        let fields = self
+            .document
+            .metadata_fields()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let Some(fields) = fields else {
+            return Ok(JsValue::NULL);
+        };
+        let object = js_sys::Object::new();
+        for (key, value) in [
+            ("title", fields.title.as_deref()),
+            ("creator", fields.creator.as_deref()),
+            ("description", fields.description.as_deref()),
+            ("producer", fields.producer.as_deref()),
+            ("creationDate", fields.creation_date.as_deref()),
+            ("modificationDate", fields.modification_date.as_deref()),
+        ] {
+            set_optional(&object, key, value);
+        }
+        Ok(object.into())
     }
 
     /// Render a page to RGBA8 pixels at `scale` device pixels per point.
