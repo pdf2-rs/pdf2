@@ -4,6 +4,24 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.0] — 2026-12-16
+
+### Added
+- **Complete form field flags**: `Field::is_multiline`, `is_password`,
+  `is_comb`, `is_editable`, `is_multi_select` and `max_length` read the
+  remaining text and choice flags; `MutableDocument::set_field_multiline` and
+  `set_field_comb` toggle the bits while preserving the others.
+- **Attach embedded files (`7.11`)**: `MutableDocument::attach_file` adds a
+  `/Filespec` and `/EmbeddedFile` stream to the catalog
+  `/Names /EmbeddedFiles` tree through the incremental overlay, preserving
+  existing attachments and refusing duplicate or empty names.
+- **Write page labels (`12.4.2`)**: `PageLabelRange` and
+  `MutableDocument::set_page_labels` write a sorted `/PageLabels` `/Nums`
+  tree through the overlay with validation and round-trip coverage.
+- **Read document parts (`14.12`)**: `DocumentPart` and
+  `Document::document_parts()` read the PDF 2.0 `/DPartRoot` `/DParts`
+  hierarchy with cycle and node bounds.
+
 ## [1.20.0] — 2026-12-16
 
 ### Added
