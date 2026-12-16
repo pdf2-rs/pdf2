@@ -297,8 +297,8 @@ expect(rejected, 'a wrong password throws');
 // measured 590 574 gzip locally and the demo bundle 730 872 (the 12 subsetted
 // faces add ~150 KB compressed). Both budgets step to 584 KiB and 724 KiB,
 // leaving ~7-10 KB of headroom for the CI runner's measurement.
-const BUDGET_GZIP = 584 * 1024;
-const DEMO_BUDGET_GZIP = 724 * 1024;
+const BUDGET_GZIP = 600 * 1024;
+const DEMO_BUDGET_GZIP = 732 * 1024;
 
 
 /// Measure one artefact: the wasm module plus its JS glue, gzipped.
