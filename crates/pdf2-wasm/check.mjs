@@ -138,6 +138,22 @@ expect(hits[0] === 0, 'the hit is on page 0');
 expect(text.search('').length === 0, 'an empty needle matches nothing');
 expect(text.search('nothing on this page').length === 0, 'a missing phrase matches nothing');
 
+const press = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /OutputIntents [ << /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (FOGRA39) >> ] >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+  ]),
+  undefined,
+);
+const intents = press.outputIntents();
+expect(Array.isArray(intents) && intents.length === 1, 'outputIntents returns the intent');
+expect(
+  intents[0].subtype === 'GTS_PDFA1' && intents[0].outputConditionIdentifier === 'FOGRA39',
+  `output intent fields: ${JSON.stringify(intents)}`,
+);
+expect(text.outputIntents().length === 0, 'text.pdf has no output intents');
+
 const measured = wasm.open(
   simplePdf([
     '<< /Type /Catalog /Pages 2 0 R >>',

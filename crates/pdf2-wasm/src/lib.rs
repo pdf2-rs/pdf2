@@ -450,6 +450,34 @@ impl PdfDocument {
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
+    /// The catalog's output intents as objects, empty when absent.
+    #[wasm_bindgen(js_name = outputIntents)]
+    pub fn output_intents(&self) -> Result<JsValue, JsError> {
+        let intents = self
+            .document
+            .output_intents()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let array = js_sys::Array::new();
+        for intent in intents {
+            let object = js_sys::Object::new();
+            set_optional(&object, "subtype", Some(&intent.subtype));
+            set_optional(
+                &object,
+                "outputConditionIdentifier",
+                intent.output_condition_identifier.as_deref(),
+            );
+            set_optional(
+                &object,
+                "outputCondition",
+                intent.output_condition.as_deref(),
+            );
+            set_optional(&object, "registryName", intent.registry_name.as_deref());
+            set_optional(&object, "info", intent.info.as_deref());
+            array.push(&object);
+        }
+        Ok(array.into())
+    }
+
     /// The structured XMP metadata fields as an object, or `null` when absent.
     #[wasm_bindgen(js_name = metadataFields)]
     pub fn metadata_fields(&self) -> Result<JsValue, JsError> {
