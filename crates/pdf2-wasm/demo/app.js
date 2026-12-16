@@ -103,6 +103,10 @@ const FEATURES = [
 ];
 
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+const SETTINGS_KEY = 'pdf2.demo.settings.v1';
+const LAST_LOCATION_KEY = 'pdf2.demo.last.v1';
+const CONTINUOUS_GAP = 14;
+const THUMBNAIL_WIDTH = 96;
 
 const elements = {
   canvas: document.querySelector('#canvas'),
@@ -139,6 +143,13 @@ const elements = {
   textLayer: document.querySelector('#textLayer'),
   selectionLayer: document.querySelector('#selectionLayer'),
   linkLayer: document.querySelector('#linkLayer'),
+  continuousPages: document.querySelector('#continuousPages'),
+  thumbnailSection: document.querySelector('#thumbnailSection'),
+  thumbnails: document.querySelector('#thumbnails'),
+  settingContinuous: document.querySelector('#settingContinuous'),
+  settingThumbnails: document.querySelector('#settingThumbnails'),
+  settingRemember: document.querySelector('#settingRemember'),
+  pageInput: document.querySelector('#pageInput'),
   find: document.querySelector('#find'),
   findPrev: document.querySelector('#findPrev'),
   findNext: document.querySelector('#findNext'),
@@ -202,6 +213,15 @@ const state = {
   canvasHeight: 0,
   documentFacts: null,
   pageFacts: new Map(),
+  pageSizes: new Map(),
+  continuous: false,
+  continuousDom: null,
+  continuousFrame: null,
+  thumbnailsEnabled: true,
+  remember: true,
+  thumbnailObserver: null,
+  thumbnailQueue: [],
+  thumbnailDrain: null,
   panelsFor: null,
   panelsDoc: null,
 };
@@ -694,8 +714,12 @@ async function focusHit() {
     return;
   }
   if (hit.page !== state.page) {
-    state.page = hit.page;
-    await render();
+    if (state.continuous) {
+      setPage(hit.page);
+    } else {
+      state.page = hit.page;
+      await render();
+    }
   }
   elements.findInfo.textContent = `${state.hitIndex + 1} / ${state.hits.length}`;
   paintHits();
@@ -709,7 +733,7 @@ async function focusHit() {
 /// when everything is visible, and its rectangle tracks the scroll position.
 function renderMinimap() {
   const document_ = state.document;
-  if (!document_) {
+  if (!document_ || state.continuous) {
     elements.minimapBox.classList.remove('visible');
     return;
   }
@@ -728,7 +752,7 @@ function renderMinimap() {
 }
 
 function updateViewport() {
-  if (!elements.minimapBox.classList.contains('visible')) {
+  if (state.continuous || !elements.minimapBox.classList.contains('visible')) {
     return;
   }
   const canvas = elements.canvas;
@@ -859,20 +883,55 @@ function outlineList(items) {
   for (const item of items) {
     if (!item || typeof item !== 'object') continue;
     const entry = document.createElement('li');
-    const button = element('button', '', item.title || '(untitled bookmark)');
+    const row = element('div', 'outline-row');
+    const children = Array.isArray(item.children) ? item.children : [];
+    let toggle = null;
+    let childrenList = null;
+    if (children.length > 0) {
+      const open = item.open === true;
+      toggle = element('button', 'outline-toggle', open ? '▾' : '▸');
+      toggle.type = 'button';
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.title = open ? 'Collapse bookmarks' : 'Expand bookmarks';
+      childrenList = element('ul', 'outline-children');
+      childrenList.hidden = !open;
+      const ensureChildren = () => {
+        if (childrenList.childElementCount === 0) {
+          childrenList.append(...outlineList(children).children);
+        }
+      };
+      if (open) ensureChildren();
+      toggle.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const opening = childrenList.hidden;
+        if (opening) ensureChildren();
+        childrenList.hidden = !opening;
+        toggle.textContent = opening ? '▾' : '▸';
+        toggle.setAttribute('aria-expanded', String(opening));
+        toggle.title = opening ? 'Collapse bookmarks' : 'Expand bookmarks';
+        if (opening) updateNavigationActive(state.page);
+      });
+    }
+    const button = element('button', 'outline-link', item.title || '(untitled bookmark)');
     button.type = 'button';
     button.style.fontWeight = item.bold ? '600' : '400';
     button.style.fontStyle = item.italic ? 'italic' : 'normal';
     if (typeof item.page === 'number') {
+      button.dataset.page = String(item.page - 1);
       button.title = `Go to page ${item.page}`;
       button.addEventListener('click', () => setPage(item.page - 1));
     } else {
       button.title = 'This bookmark has no page destination';
       button.disabled = true;
     }
-    entry.append(button);
-    if (Array.isArray(item.children) && item.children.length > 0) {
-      entry.append(outlineList(item.children));
+    if (toggle) {
+      row.append(toggle, button);
+    } else {
+      row.append(button);
+    }
+    entry.append(row);
+    if (childrenList) {
+      entry.append(childrenList);
     }
     list.append(entry);
   }
@@ -892,24 +951,34 @@ function renderOutlinePanel(facts) {
     node.append(outlineList(outlines));
   }
   if (destinations.length > 0) {
-    node.append(element('p', 'empty', 'Named destinations'));
+    const details = element('details', 'named-destinations');
+    details.append(element('summary', '', `Named destinations (${destinations.length})`));
     const list = element('ul', 'plain-list');
-    for (const destination of destinations) {
-      const entry = document.createElement('li');
-      const button = element(
-        'button',
-        '',
-        `${destination.name}${destination.page ? ` → page ${destination.page}` : ''}`,
-      );
-      button.type = 'button';
-      button.disabled = typeof destination.page !== 'number';
-      button.addEventListener('click', () => {
-        if (typeof destination.page === 'number') setPage(destination.page - 1);
-      });
-      entry.append(button);
-      list.append(entry);
-    }
-    node.append(list);
+    let built = false;
+    const build = () => {
+      if (built) return;
+      built = true;
+      for (const destination of destinations) {
+        const entry = document.createElement('li');
+        const button = element(
+          'button',
+          '',
+          `${destination.name}${destination.page ? ` → page ${destination.page}` : ''}`,
+        );
+        button.type = 'button';
+        button.disabled = typeof destination.page !== 'number';
+        button.addEventListener('click', () => {
+          if (typeof destination.page === 'number') setPage(destination.page - 1);
+        });
+        entry.append(button);
+        list.append(entry);
+      }
+    };
+    details.addEventListener('toggle', () => {
+      if (details.open) build();
+    });
+    details.append(list);
+    node.append(details);
   }
 }
 
@@ -1206,8 +1275,8 @@ function renderPageMarksPanel(facts) {
   node.append(list);
 }
 
-function renderLinkOverlay(facts, base, pageHeight) {
-  elements.linkLayer.replaceChildren();
+function renderLinkOverlay(facts, base, pageHeight, layer = elements.linkLayer) {
+  layer.replaceChildren();
   const links = Array.isArray(facts.links) ? facts.links : [];
   const annotations = Array.isArray(facts.annotations) ? facts.annotations : [];
   const place = (rect) => {
@@ -1248,7 +1317,7 @@ function renderLinkOverlay(facts, base, pageHeight) {
     cell.setAttribute('aria-label', cell.title);
     cell.dataset.action = link.action || '';
     styleCell(cell, box);
-    elements.linkLayer.append(cell);
+    layer.append(cell);
   }
   for (const annotation of annotations) {
     if (annotation.subtype === 'Link') continue;
@@ -1262,7 +1331,7 @@ function renderLinkOverlay(facts, base, pageHeight) {
     cell.dataset.action = 'annotation';
     cell.addEventListener('click', () => status(`annotation ${annotation.subtype}${annotation.contents ? `: ${annotation.contents}` : ''}`));
     styleCell(cell, box);
-    elements.linkLayer.append(cell);
+    layer.append(cell);
   }
 }
 
@@ -1335,11 +1404,508 @@ function applyFragment(hash) {
   return false;
 }
 
+function loadSettings() {
+  const settings = { continuous: false, thumbnails: true, remember: true };
+  try {
+    const stored = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
+    if (stored && typeof stored === 'object') {
+      if (typeof stored.continuous === 'boolean') settings.continuous = stored.continuous;
+      if (typeof stored.thumbnails === 'boolean') settings.thumbnails = stored.thumbnails;
+      if (typeof stored.remember === 'boolean') settings.remember = stored.remember;
+    }
+  } catch {
+    // Storage can be disabled or full; defaults are always valid.
+  }
+  return settings;
+}
+
+function saveSettings() {
+  try {
+    localStorage.setItem(
+      SETTINGS_KEY,
+      JSON.stringify({
+        continuous: state.continuous,
+        thumbnails: state.thumbnailsEnabled,
+        remember: state.remember,
+      }),
+    );
+  } catch {
+    // The viewer still works when storage is unavailable.
+  }
+}
+
+function loadLastLocation() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(LAST_LOCATION_KEY) || 'null');
+    if (
+      stored &&
+      typeof stored === 'object' &&
+      Number.isInteger(stored.sampleIndex) &&
+      stored.sampleIndex >= 0 &&
+      Number.isInteger(stored.page) &&
+      stored.page >= 0
+    ) {
+      return stored;
+    }
+  } catch {
+    // Ignore unreadable locations and fall back to the default sample.
+  }
+  return null;
+}
+
+function writeLastLocation() {
+  try {
+    if (!state.remember || !state.document || state.sampleIndex === null) {
+      localStorage.removeItem(LAST_LOCATION_KEY);
+      return;
+    }
+    localStorage.setItem(
+      LAST_LOCATION_KEY,
+      JSON.stringify({ sampleIndex: state.sampleIndex, page: state.page }),
+    );
+  } catch {
+    // Ignore storage failures; the current document remains usable.
+  }
+}
+
+function pageSizeFor(index) {
+  let size = state.pageSizes.get(index);
+  if (!size) {
+    try {
+      const [width, height] = state.document.pageSize(index);
+      size = [width, height];
+    } catch {
+      size = [612, 792];
+    }
+    state.pageSizes.set(index, size);
+  }
+  return size;
+}
+
+function labelForPage(index) {
+  const labels = state.documentFacts?.pageLabels;
+  return Array.isArray(labels) && labels[index] ? String(labels[index]) : String(index + 1);
+}
+
+function updateNavigationActive(index) {
+  for (const button of elements.outline.querySelectorAll('button[data-page]')) {
+    button.classList.toggle('active', Number(button.dataset.page) === index);
+  }
+  for (const button of elements.thumbnails.querySelectorAll('.thumbnail')) {
+    button.classList.toggle('active', Number(button.dataset.page) === index);
+  }
+  elements.pageInput.value = String(index + 1);
+  const pages = state.document ? safe(() => state.document.pageCount()) : null;
+  if (typeof pages === 'number') {
+    elements.pageInput.max = String(pages);
+  }
+}
+
+function renderThumbnails() {
+  if (state.thumbnailObserver) {
+    state.thumbnailObserver.disconnect();
+    state.thumbnailObserver = null;
+  }
+  if (state.thumbnailDrain !== null) {
+    clearTimeout(state.thumbnailDrain);
+    state.thumbnailDrain = null;
+  }
+  state.thumbnailQueue.length = 0;
+  elements.thumbnails.replaceChildren();
+  if (!state.document || !state.thumbnailsEnabled) {
+    return;
+  }
+  const pages = safe(() => state.document.pageCount());
+  if (typeof pages !== 'number') {
+    return;
+  }
+  const observer =
+    typeof IntersectionObserver === 'function'
+      ? new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (entry.isIntersecting) {
+                observer.unobserve(entry.target);
+                enqueueThumbnail(entry.target);
+              }
+            }
+          },
+          { root: elements.thumbnails, rootMargin: '160px' },
+        )
+      : null;
+  const dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
+  for (let index = 0; index < pages; index += 1) {
+    const button = element('button', 'thumbnail');
+    button.type = 'button';
+    button.dataset.page = String(index);
+    button.title = `Go to page ${labelForPage(index)}`;
+    const canvas = document.createElement('canvas');
+    const [pageWidth, pageHeight] = pageSizeFor(index);
+    canvas.width = Math.max(1, Math.round(THUMBNAIL_WIDTH * dpr));
+    canvas.height = Math.max(1, Math.round((canvas.width * pageHeight) / Math.max(pageWidth, 1)));
+    const label = element('span', '', labelForPage(index));
+    button.append(canvas, label);
+    button.addEventListener('click', () => setPage(index));
+    elements.thumbnails.append(button);
+    if (observer) {
+      observer.observe(button);
+    } else if (index < 12) {
+      enqueueThumbnail(button);
+    }
+  }
+  state.thumbnailObserver = observer;
+  updateNavigationActive(state.page);
+}
+
+function enqueueThumbnail(button) {
+  if (!state.document || !state.thumbnailsEnabled || button.dataset.rendered === '1') {
+    return;
+  }
+  if (state.thumbnailQueue.some((job) => job.button === button)) {
+    return;
+  }
+  state.thumbnailQueue.push({
+    document: state.document,
+    index: Number(button.dataset.page),
+    button,
+    canvas: button.querySelector('canvas'),
+  });
+  if (state.thumbnailDrain === null) {
+    state.thumbnailDrain = setTimeout(drainThumbnails, 0);
+  }
+}
+
+function drainThumbnails() {
+  state.thumbnailDrain = null;
+  if (!state.document || !state.thumbnailsEnabled) {
+    state.thumbnailQueue.length = 0;
+    return;
+  }
+  const job = state.thumbnailQueue.shift();
+  if (!job) {
+    return;
+  }
+  if (job.document === state.document) {
+    try {
+      const [width] = pageSizeFor(job.index);
+      const dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
+      const scale = Math.max(0.02, Math.min(2, (THUMBNAIL_WIDTH * dpr) / Math.max(width, 1)));
+      state.document.renderPageToCanvas(job.index, scale, job.canvas);
+      job.canvas.dataset.rendered = '1';
+    } catch {
+      job.button.dataset.failed = 'true';
+    }
+  }
+  if (state.thumbnailQueue.length > 0) {
+    state.thumbnailDrain = setTimeout(drainThumbnails, 0);
+  }
+}
+
+function fillTextPanel(index, notes) {
+  try {
+    const text = (state.document.text(index) || '').trim();
+    elements.text.textContent = text.length > 0 ? text.slice(0, 800) : '(no extractable text)';
+  } catch (error) {
+    elements.text.textContent = `text extraction unavailable\n${error.message || error}`;
+    notes.push('its text cannot be extracted');
+  }
+}
+
+function buildContinuousTextLayer(entry) {
+  if (!entry.textLayer) {
+    return;
+  }
+  let cached = state.glyphs.get(entry.index);
+  if (!cached) {
+    try {
+      cached = {
+        numbers: state.document.glyphs(entry.index),
+        texts: state.document.glyphTexts(entry.index),
+      };
+    } catch {
+      entry.textLayer.replaceChildren();
+      return;
+    }
+    state.glyphs.set(entry.index, cached);
+  }
+  const numbers = cached.numbers;
+  const texts = cached.texts;
+  const layer = entry.textLayer;
+  layer.replaceChildren();
+  layer.style.width = `${entry.cssWidth}px`;
+  layer.style.height = `${entry.cssHeight}px`;
+  for (let index = 0; index < texts.length; index += 1) {
+    const [x, y, advance, size] = Array.from(numbers.slice(index * 4, index * 4 + 4));
+    const width = Math.max(1, advance * entry.scale);
+    const height = Math.max(1, size * entry.scale);
+    const span = document.createElement('span');
+    span.textContent = texts[index];
+    span.style.left = `${x * entry.scale}px`;
+    span.style.top = `${(entry.height - y - size) * entry.scale}px`;
+    span.style.width = `${width}px`;
+    span.style.height = `${height}px`;
+    span.style.fontSize = `${height}px`;
+    layer.append(span);
+  }
+}
+
+function scrollContinuousToPage(index) {
+  const dom = state.continuousDom;
+  const entry = dom?.entries[index];
+  if (!entry) {
+    return;
+  }
+  elements.canvasWrap.scrollTop = Math.max(0, entry.top - 8);
+}
+
+function activePageFromScroll(dom) {
+  const scrollTop = elements.canvasWrap.scrollTop;
+  for (const entry of dom.entries) {
+    if (entry.top + entry.cssHeight > scrollTop + 1) {
+      return entry.index;
+    }
+  }
+  return Math.max(0, dom.entries.length - 1);
+}
+
+function visibleContinuousEntries(dom) {
+  const wrap = elements.canvasWrap;
+  const viewHeight = Math.max(wrap.clientHeight || 0, 600);
+  const viewTop = wrap.scrollTop;
+  const viewBottom = viewTop + viewHeight;
+  const margin = Math.max(320, viewHeight * 0.75);
+  return dom.entries.filter(
+    (entry) => entry.top + entry.cssHeight >= viewTop - margin && entry.top <= viewBottom + margin,
+  );
+}
+
+function renderVisibleContinuous() {
+  if (!state.continuous || !state.document || !state.continuousDom || state.continuousDom.doc !== state.document) {
+    return;
+  }
+  const dom = state.continuousDom;
+  const dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
+  for (const entry of visibleContinuousEntries(dom)) {
+    const key = `${entry.scale.toFixed(6)}:${dpr}`;
+    if (entry.renderedKey === key) {
+      continue;
+    }
+    try {
+      const started = performance.now();
+      const report = JSON.parse(
+        state.document.renderPageToCanvas(entry.index, entry.scale * dpr, entry.canvas) || '{}',
+      );
+      entry.elapsed = performance.now() - started;
+      entry.report = report;
+    } catch (error) {
+      entry.elapsed = 0;
+      entry.report = { error: String(error?.message || error) };
+    }
+    entry.renderedKey = key;
+    entry.canvas.dataset.rendered = '1';
+    buildContinuousTextLayer(entry);
+    renderLinkOverlay(pageFactsFor(entry.index), entry.scale, entry.height, entry.linkLayer);
+  }
+}
+
+function updateActivePageContinuous() {
+  const dom = state.continuousDom;
+  const entry = dom?.entries[state.page];
+  if (!entry) {
+    return;
+  }
+  for (const candidate of dom.entries) {
+    candidate.node.classList.toggle('active', candidate.index === state.page);
+  }
+  const facts = pageFactsFor(state.page);
+  const pages = dom.entries.length;
+  elements.pageInfo.textContent = `${state.page + 1} / ${pages}`;
+  elements.pageLabel.textContent =
+    facts.label && facts.label !== String(state.page + 1) ? `(${facts.label})` : '';
+  elements.zoomInfo.textContent =
+    typeof state.zoom === 'number' ? `${Math.round(state.zoom * 100)}%` : state.zoom;
+  elements.prev.disabled = state.page === 0;
+  elements.next.disabled = state.page >= pages - 1;
+  fact(elements.factPages, String(pages));
+  fact(elements.factSize, `${Math.round(entry.width)} × ${Math.round(entry.height)} pt`);
+  renderPagePanels(facts);
+  updateNavigationActive(state.page);
+  const report = entry.report && !entry.report.error ? entry.report : {};
+  const reasons = Object.entries(report);
+  fact(
+    elements.factSkipped,
+    report.error
+      ? entry.report.error
+      : reasons.length === 0
+        ? 'nothing'
+        : reasons.map(([reason, count]) => `${reason} ×${count}`).join(', '),
+  );
+  fact(elements.factTime, `${(entry.elapsed ?? 0).toFixed(1)} ms (continuous)`);
+  const notes = [];
+  if (reasons.length > 0) {
+    notes.push(
+      `the page uses ${reasons
+        .map(([reason]) => reason.replace(/^font:/, 'the font '))
+        .join(', ')}`,
+    );
+  }
+  fillTextPanel(state.page, notes);
+  status(
+    `${state.name}: PDF ${state.document.version()}, ${pages} page(s), page ${state.page + 1} (continuous)` +
+      (notes.length > 0 ? ` — ${notes.join('; ')}` : ''),
+  );
+}
+
+function renderContinuous() {
+  if (!state.document) {
+    return;
+  }
+  const document_ = state.document;
+  const pages = safe(() => document_.pageCount());
+  if (typeof pages !== 'number') {
+    return;
+  }
+  elements.canvasWrap.classList.add('continuous');
+  elements.continuousPages.classList.add('visible');
+  elements.minimapBox.classList.remove('visible');
+  const wrap = elements.canvasWrap;
+  let dom = state.continuousDom;
+  const oldActive = dom?.doc === document_ ? dom.entries[state.page] : null;
+  const oldTop = oldActive?.top ?? 0;
+  const oldHeight = oldActive?.cssHeight ?? 0;
+  const relative =
+    dom?.initialized && oldHeight > 0
+      ? Math.min(1, Math.max(0, (wrap.scrollTop - oldTop) / oldHeight))
+      : 0;
+  if (!dom || dom.doc !== document_ || dom.entries.length !== pages) {
+    elements.continuousPages.replaceChildren();
+    const entries = [];
+    for (let index = 0; index < pages; index += 1) {
+      const [width, height] = pageSizeFor(index);
+      const node = element('div', 'continuous-page');
+      node.dataset.page = String(index);
+      const canvas = document.createElement('canvas');
+      canvas.width = 0;
+      canvas.height = 0;
+      const textLayer = element('div', 'text-layer');
+      const linkLayer = element('div', 'link-layer');
+      const stamp = element('span', 'page-stamp', labelForPage(index));
+      node.append(canvas, textLayer, linkLayer, stamp);
+      elements.continuousPages.append(node);
+      entries.push({
+        index,
+        node,
+        canvas,
+        textLayer,
+        linkLayer,
+        stamp,
+        width,
+        height,
+        top: 0,
+        cssWidth: 0,
+        cssHeight: 0,
+        scale: 1,
+        renderedKey: null,
+        report: {},
+        elapsed: 0,
+      });
+    }
+    dom = { doc: document_, entries, initialized: false };
+    state.continuousDom = dom;
+  }
+  let y = 0;
+  for (const entry of dom.entries) {
+    const scale = scaleFor(entry.width, entry.height);
+    const cssWidth = Math.max(1, Math.round(entry.width * scale));
+    const cssHeight = Math.max(1, Math.round(entry.height * scale));
+    entry.scale = scale;
+    entry.cssWidth = cssWidth;
+    entry.cssHeight = cssHeight;
+    entry.top = y;
+    entry.node.style.width = `${cssWidth}px`;
+    entry.node.style.height = `${cssHeight}px`;
+    y += cssHeight + CONTINUOUS_GAP;
+  }
+  if (!dom.initialized) {
+    scrollContinuousToPage(state.page);
+  } else if (oldHeight > 0) {
+    const current = dom.entries[state.page];
+    if (current) {
+      wrap.scrollTop = Math.max(0, current.top + relative * current.cssHeight);
+    }
+  }
+  dom.initialized = true;
+  renderVisibleContinuous();
+  updateActivePageContinuous();
+}
+
+function scheduleContinuousScroll() {
+  if (state.continuousFrame !== null) {
+    return;
+  }
+  state.continuousFrame = requestAnimationFrame(() => {
+    state.continuousFrame = null;
+    if (!state.continuous || !state.document || !state.continuousDom) {
+      return;
+    }
+    const dom = state.continuousDom;
+    const active = activePageFromScroll(dom);
+    const changed = active !== state.page;
+    if (changed) {
+      state.page = active;
+    }
+    renderVisibleContinuous();
+    if (changed) {
+      writeLastLocation();
+      updateActivePageContinuous();
+    }
+  });
+}
+
+function updateSettingsFromControls() {
+  const previousContinuous = state.continuous;
+  const previousThumbnails = state.thumbnailsEnabled;
+  const previousRemember = state.remember;
+  state.continuous = elements.settingContinuous.checked;
+  state.thumbnailsEnabled = elements.settingThumbnails.checked;
+  state.remember = elements.settingRemember.checked;
+  elements.thumbnailSection.hidden = !state.thumbnailsEnabled;
+  saveSettings();
+  if (!state.document) {
+    return;
+  }
+  if (previousContinuous !== state.continuous) {
+    if (state.continuous) {
+      elements.canvasWrap.classList.add('continuous');
+      elements.continuousPages.classList.add('visible');
+      elements.minimapBox.classList.remove('visible');
+    } else {
+      elements.canvasWrap.classList.remove('continuous');
+      elements.continuousPages.classList.remove('visible');
+      state.continuousDom = null;
+      elements.continuousPages.replaceChildren();
+    }
+    render();
+  }
+  if (previousThumbnails !== state.thumbnailsEnabled) {
+    renderThumbnails();
+  }
+  if (!previousRemember && state.remember) {
+    writeLastLocation();
+  }
+}
+
 async function render() {
   if (!state.document) {
     return;
   }
   const token = ++state.renderToken;
+  if (state.continuous) {
+    renderContinuous();
+    return;
+  }
+  elements.canvasWrap.classList.remove('continuous');
+  elements.continuousPages.classList.remove('visible');
   try {
     const [width, height] = state.document.pageSize(state.page);
     const base = scaleFor(width, height);
@@ -1376,6 +1942,7 @@ async function render() {
     renderMinimap();
     elements.prev.disabled = state.page === 0;
     elements.next.disabled = state.page >= pages - 1;
+    updateNavigationActive(state.page);
     fact(elements.factPages, String(pages));
     fact(elements.factSize, `${Math.round(width)} × ${Math.round(height)} pt`);
     fact(elements.factTime, `${elapsed.toFixed(1)} ms at ${base.toFixed(2)}×`);
@@ -1445,7 +2012,21 @@ async function showDocument(bytes, name, password, source) {
     state.glyphs.clear();
     state.spanTexts.clear();
     state.pageFacts.clear();
+    state.pageSizes.clear();
     state.documentFacts = null;
+    state.continuousDom = null;
+    state.continuousFrame = null;
+    elements.continuousPages.replaceChildren();
+    if (state.thumbnailObserver) {
+      state.thumbnailObserver.disconnect();
+      state.thumbnailObserver = null;
+    }
+    if (state.thumbnailDrain !== null) {
+      clearTimeout(state.thumbnailDrain);
+      state.thumbnailDrain = null;
+    }
+    state.thumbnailQueue.length = 0;
+    elements.thumbnails.replaceChildren();
     state.panelsFor = null;
     state.panelsDoc = null;
     state.bytes = bytes;
@@ -1455,7 +2036,6 @@ async function showDocument(bytes, name, password, source) {
     state.sampleIndex = source.sampleIndex ?? null;
     elements.passwordRow.classList.remove('visible');
     selectSource(source.sampleIndex ?? null, name);
-    fact(elements.factName, name);
     fact(elements.factVersion, state.document.version());
     fact(elements.factEncrypted, state.document.isEncrypted() ? 'yes' : 'no');
     elements.download.disabled = false;
@@ -1467,6 +2047,9 @@ async function showDocument(bytes, name, password, source) {
     collectDocumentFacts();
     renderDocumentPanels();
     await render();
+    fact(elements.factName, name);
+    renderThumbnails();
+    writeLastLocation();
     if (location.hash) applyFragment(location.hash);
   } catch (error) {
     elements.download.disabled = true;
@@ -1483,6 +2066,9 @@ async function showDocument(bytes, name, password, source) {
     state.document = null;
     state.documentFacts = null;
     state.pageFacts.clear();
+    elements.thumbnails.replaceChildren();
+    elements.continuousPages.replaceChildren();
+    elements.canvasWrap.classList.remove('continuous');
     fact(elements.factName, name);
     elements.linkLayer.replaceChildren();
     status(`${name}: ${error.message || error}`, true);
@@ -1491,10 +2077,23 @@ async function showDocument(bytes, name, password, source) {
 
 function setPage(index) {
   const page = clampPage(index);
+  if (state.continuous) {
+    state.page = page;
+    if (state.continuousDom && state.continuousDom.doc === state.document) {
+      scrollContinuousToPage(page);
+      renderVisibleContinuous();
+      updateActivePageContinuous();
+    } else {
+      render();
+    }
+    writeLastLocation();
+    return;
+  }
   if (page === state.page) {
     return;
   }
   state.page = page;
+  writeLastLocation();
   render();
 }
 
@@ -1675,7 +2274,17 @@ elements.zoomOut.addEventListener('click', () => zoomBy(-1));
 elements.fit.addEventListener('click', () => zoomTo('fit'));
 elements.fitPage.addEventListener('click', () => zoomTo('page'));
 
-elements.canvasWrap.addEventListener('scroll', updateViewport, { passive: true });
+elements.canvasWrap.addEventListener(
+  'scroll',
+  () => {
+    if (state.continuous) {
+      scheduleContinuousScroll();
+    } else {
+      updateViewport();
+    }
+  },
+  { passive: true },
+);
 
 let draggingMinimap = false;
 function gotoMinimap(event) {
@@ -1770,6 +2379,13 @@ new ResizeObserver((entries) => {
   if (!state.document) {
     return;
   }
+  if (state.continuous) {
+    if (widthChanged) {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(render, 120);
+    }
+    return;
+  }
   if (typeof state.zoom === 'number') {
     updateViewport();
     return;
@@ -1786,6 +2402,44 @@ new ResizeObserver((entries) => {
   resizeTimer = setTimeout(render, 120);
 }).observe(elements.canvasWrap);
 
+elements.pageInput.addEventListener('change', () => {
+  const value = Number(elements.pageInput.value);
+  if (Number.isFinite(value)) {
+    setPage(Math.round(value) - 1);
+  }
+});
+elements.pageInput.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    const value = Number(elements.pageInput.value);
+    if (Number.isFinite(value)) {
+      setPage(Math.round(value) - 1);
+    }
+  }
+});
+
+const initialSettings = loadSettings();
+state.continuous = initialSettings.continuous;
+state.thumbnailsEnabled = initialSettings.thumbnails;
+state.remember = initialSettings.remember;
+elements.settingContinuous.checked = state.continuous;
+elements.settingThumbnails.checked = state.thumbnailsEnabled;
+elements.settingRemember.checked = state.remember;
+elements.thumbnailSection.hidden = !state.thumbnailsEnabled;
+elements.settingContinuous.addEventListener('change', updateSettingsFromControls);
+elements.settingThumbnails.addEventListener('change', updateSettingsFromControls);
+elements.settingRemember.addEventListener('change', updateSettingsFromControls);
+
+let initialSample = 0;
+let initialPage = 0;
+if (state.remember) {
+  const last = loadLastLocation();
+  if (last && SAMPLES[last.sampleIndex]) {
+    initialSample = last.sampleIndex;
+    initialPage = last.page;
+  }
+}
+
 // The binary gets the same stamp as the module: GitHub Pages serves both with
 // a cache lifetime, so a browser that loaded the demo minutes ago can hold the
 // previous `pdf2_wasm_bg.wasm` while `app.js` and `pdf2_wasm.js` refresh. The
@@ -1793,4 +2447,4 @@ new ResizeObserver((entries) => {
 // page renders the old build — the diagonal-stroke CFF glyphs a fix had already
 // removed reappearing until the cache expired.
 await init({ module_or_path: `./pkg/pdf2_wasm_bg.wasm?v=${encodeURIComponent(stamp.build)}` });
-await loadSample(0);
+await loadSample(initialSample, initialPage);

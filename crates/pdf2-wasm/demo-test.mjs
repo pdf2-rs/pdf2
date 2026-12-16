@@ -915,9 +915,7 @@ async function main() {
       const spans = [...document.querySelectorAll('#textLayer span')];
       const canvas = document.querySelector('#canvas');
       const context = canvas.getContext('2d');
-      const canvasRect = canvas.getBoundingClientRect();
-      const toBitmap = canvas.width / canvasRect.width;
-      const image = context.getImageData(0, 0, canvas.width, canvas.height);
+      const beforeRect = canvas.getBoundingClientRect();
       const word = [];
       for (const span of spans) {
         if (span.textContent === ' ') break;
@@ -931,6 +929,9 @@ async function main() {
       native.addRange(range);
       document.dispatchEvent(new Event('selectionchange'));
       await new Promise((done) => requestAnimationFrame(done));
+      const canvasRect = canvas.getBoundingClientRect();
+      const toBitmap = canvas.width / canvasRect.width;
+      const image = context.getImageData(0, 0, canvas.width, canvas.height);
       const marks = [...document.querySelectorAll('#selectionLayer i')].map((mark) => mark.getBoundingClientRect());
       const selection = marks.length === 1
         ? marks[0]
@@ -950,9 +951,30 @@ async function main() {
         }
         if (ink) { if (firstInk === null) firstInk = x; lastInk = x; }
       }
+      let dark = 0;
+      for (let index = 0; index < image.data.length; index += 4000) {
+        if (image.data[index] + image.data[index + 1] + image.data[index + 2] < 600) dark += 1;
+      }
+      const box = document.querySelector('#pageBox').getBoundingClientRect();
+      const layer = document.querySelector('#textLayer').getBoundingClientRect();
+      const wrap = document.querySelector('#canvasWrap');
       return {
         text: word.map((span) => span.textContent).join(''),
         selection: [selection.left, selection.right],
+        selectionBox: [selection.left, selection.top, selection.right, selection.bottom],
+        marks: marks.length,
+        spans: spans.length,
+        word: word.length,
+        canvas: [canvas.width, canvas.height, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height],
+        beforeRect: [beforeRect.left, beforeRect.top, beforeRect.width, beforeRect.height],
+        box: [box.left, box.top, box.width, box.height],
+        layer: [layer.left, layer.top, layer.width, layer.height],
+        spanStyle: { top: word[0].style.top, left: word[0].style.left, height: word[0].style.height, fontSize: word[0].style.fontSize },
+        dpr: window.devicePixelRatio,
+        scroll: [window.scrollY, wrap.scrollTop, wrap.scrollLeft],
+        dark,
+        status: document.querySelector('#status')?.textContent,
+        page: document.querySelector('#pageInfo')?.textContent,
         ink: firstInk === null ? null : [firstInk / toBitmap + canvasRect.left, (lastInk + 1) / toBitmap + canvasRect.left],
       };
     `);
@@ -962,7 +984,8 @@ async function main() {
         serifAlignment.ink[1] <= serifAlignment.selection[1] + 2,
       `the embedded serif's word is covered too: "${serifAlignment.text}" ink ` +
         `${serifAlignment.ink?.map((v) => v.toFixed(1))} inside selection ` +
-        `${serifAlignment.selection.map((v) => v.toFixed(1))}`,
+        `${serifAlignment.selection.map((v) => v.toFixed(1))} ` +
+        `${JSON.stringify({ ...serifAlignment, ink: undefined })}`,
     );
     // Back to the text sample for the checks that follow.
     await evaluate(`
@@ -2086,6 +2109,274 @@ async function main() {
         png.download === 'text-page-1.png' &&
         /exported 1224×1584 PNG/.test(png.status),
       `renderPage exports the page raster as PNG: ${JSON.stringify(png)}`,
+    );
+
+    // --- navigation: thumbnails, TOC, continuous scroll and persistence ---
+
+    await pick('/JPEG 2000/');
+    await waitFor(`document.querySelector('#factName').textContent === 'jpx.pdf'`, 'the outline sample');
+    await new Promise((done) => setTimeout(done, 200));
+    const toc = await evaluate(`
+      const button = document.querySelector('#outline button');
+      return {
+        text: button ? button.textContent : '',
+        active: button ? button.classList.contains('active') : false,
+        page: button ? button.dataset.page : null,
+      };
+    `);
+    check(
+      toc.text.includes('Blank Page') && toc.active && toc.page === '0',
+      `the table of contents marks the current page: ${JSON.stringify(toc)}`,
+    );
+
+    // A big document (the CUDA guide has 3 000+ bookmarks and 2 000+ named
+    // destinations) must not expand into a 100 000 px sidebar. Nested
+    // bookmarks and named destinations start collapsed and build lazily.
+    await evaluate(`
+      const objects = [
+        '<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R /Names << /Dests 7 0 R >> >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+        '<< /Type /Outlines /First 5 0 R /Last 5 0 R /Count 1 >>',
+        '<< /Title (Chapter) /Parent 4 0 R /First 6 0 R /Last 6 0 R /Count -1 /Dest [3 0 R /Fit] >>',
+        '<< /Title (Section) /Parent 5 0 R /Dest [3 0 R /Fit] >>',
+        '<< /Names [(dest1) [3 0 R /Fit]] >>',
+      ];
+      let out = '%PDF-2.0\\n';
+      const offsets = [];
+      objects.forEach((body, index) => {
+        offsets.push(out.length);
+        out += (index + 1) + ' 0 obj\\n' + body + '\\nendobj\\n';
+      });
+      const xref = out.length;
+      out += 'xref\\n0 ' + (objects.length + 1) + '\\n0000000000 65535 f \\n';
+      for (const offset of offsets) {
+        out += String(offset).padStart(10, '0') + ' 00000 n \\n';
+      }
+      out += 'trailer\\n<< /Size ' + (objects.length + 1) + ' /Root 1 0 R >>\\nstartxref\\n' + xref + '\\n%%EOF\\n';
+      const file = new File([new TextEncoder().encode(out)], 'nested.pdf', { type: 'application/pdf' });
+      const data = new DataTransfer();
+      data.items.add(file);
+      window.dispatchEvent(new DragEvent('drop', {
+        dataTransfer: data,
+        bubbles: true,
+        cancelable: true,
+      }));
+    `);
+    await waitFor(
+      `document.querySelector('#factName').textContent === 'nested.pdf'`,
+      'the nested-outline document',
+    );
+    const collapsed = await evaluate(`
+      const outline = document.querySelector('#outline');
+      const details = outline.querySelector('details.named-destinations');
+      return {
+        links: [...outline.querySelectorAll('.outline-link')].map((button) => button.textContent),
+        namedOpen: details ? details.open : null,
+        namedButtons: details ? details.querySelectorAll('button').length : 0,
+        outlineHeight: outline.clientHeight,
+      };
+    `);
+    check(
+      collapsed.links.length === 1 &&
+        collapsed.links[0] === 'Chapter' &&
+        collapsed.namedOpen === false &&
+        collapsed.namedButtons === 0,
+      `nested bookmarks and named destinations start compact: ${JSON.stringify(collapsed)}`,
+    );
+    await evaluate(`
+      document.querySelector('#outline .outline-toggle').click();
+      const details = document.querySelector('#outline details.named-destinations');
+      details.open = true;
+      details.dispatchEvent(new Event('toggle'));
+    `);
+    await waitFor(
+      `document.querySelector('#outline').textContent.includes('Section') &&
+       [...document.querySelectorAll('#outline details.named-destinations button')]
+         .some((button) => button.textContent.includes('dest1'))`,
+      'expanded bookmarks and named destinations',
+    );
+    check(true, 'bookmarks and named destinations expand on demand');
+
+    await pick('/Calibration/');
+    await waitFor(
+      `document.querySelector('#factName').textContent === 'calibration.pdf'`,
+      'the calibration sample for navigation',
+    );
+    await waitFor(
+      `document.querySelectorAll('#thumbnails .thumbnail').length === 11 &&
+       document.querySelector('#thumbnails canvas').dataset.rendered === '1'`,
+      'the page thumbnails to render',
+    );
+    const thumbnails = await evaluate(`
+      const count = document.querySelectorAll('#thumbnails .thumbnail').length;
+      const first = document.querySelector('#thumbnails canvas');
+      const target = [...document.querySelectorAll('#thumbnails .thumbnail')]
+        .find((button) => button.dataset.page === '3');
+      target.click();
+      await new Promise((done) => setTimeout(done, 120));
+      return {
+        count,
+        width: first.width,
+        height: first.height,
+        page: document.querySelector('#pageInfo').textContent,
+        input: document.querySelector('#pageInput').value,
+        active: target.classList.contains('active'),
+        outlineLabel: document.querySelector('#outline').textContent,
+      };
+    `);
+    check(
+      thumbnails.count === 11 && thumbnails.width > 0 && thumbnails.height > 0,
+      `thumbnails render miniature previews: ${JSON.stringify({ width: thumbnails.width, height: thumbnails.height })}`,
+    );
+    check(
+      thumbnails.page.startsWith('4 / 11') &&
+        thumbnails.input === '4' &&
+        thumbnails.active,
+      `clicking a thumbnail navigates and marks it active: ${JSON.stringify(thumbnails)}`,
+    );
+
+    await evaluate(`
+      document.querySelector('#settingContinuous').click();
+    `);
+    await waitFor(
+      `document.querySelector('#canvasWrap').classList.contains('continuous') &&
+       document.querySelectorAll('.continuous-page').length === 11 &&
+       document.querySelectorAll('.continuous-page canvas[data-rendered="1"]').length >= 1 &&
+       document.querySelector('#pageInfo').textContent.startsWith('4 / 11')`,
+      'continuous scroll mode to render every page placeholder',
+    );
+    const continuous = await evaluate(`
+      const wrap = document.querySelector('#canvasWrap');
+      const pages = [...document.querySelectorAll('.continuous-page')];
+      const activeBefore = pages.findIndex((page) => page.classList.contains('active'));
+      const renderedBefore = pages.filter((page) => page.querySelector('canvas').dataset.rendered === '1').length;
+      const pageBox = getComputedStyle(document.querySelector('#pageBox')).display;
+      const target = pages[6];
+      const top = target.getBoundingClientRect().top - wrap.getBoundingClientRect().top + wrap.scrollTop;
+      wrap.scrollTop = top;
+      await new Promise((done) => setTimeout(done, 250));
+      return {
+        pageBox,
+        activeBefore,
+        renderedBefore,
+        height: wrap.scrollHeight,
+        client: wrap.clientHeight,
+        activeAfter: pages.findIndex((page) => page.classList.contains('active')),
+        page: document.querySelector('#pageInfo').textContent,
+        input: document.querySelector('#pageInput').value,
+      };
+    `);
+    check(
+      continuous.pageBox === 'none' && continuous.height > continuous.client,
+      `continuous mode stacks pages and hides the single canvas: ${JSON.stringify(continuous)}`,
+    );
+    check(
+      continuous.renderedBefore >= 1 &&
+        continuous.activeBefore === 3 &&
+        continuous.activeAfter === 6 &&
+        continuous.page.startsWith('7 / 11') &&
+        continuous.input === '7',
+      `scrolling continuous pages tracks the active page: ${JSON.stringify(continuous)}`,
+    );
+
+    await evaluate(`
+      const target = [...document.querySelectorAll('#thumbnails .thumbnail')]
+        .find((button) => button.dataset.page === '8');
+      target.click();
+    `);
+    await waitFor(
+      `document.querySelector('#pageInfo').textContent.startsWith('9 / 11') &&
+       document.querySelector('#pageInput').value === '9'`,
+      'thumbnail navigation in continuous mode',
+    );
+    const continuousJump = await evaluate(`
+      const wrap = document.querySelector('#canvasWrap');
+      const active = [...document.querySelectorAll('.continuous-page')]
+        .findIndex((page) => page.classList.contains('active'));
+      const page = document.querySelectorAll('.continuous-page')[8];
+      return {
+        active,
+        scrollTop: wrap.scrollTop,
+        pageTop: page.getBoundingClientRect().top - wrap.getBoundingClientRect().top + wrap.scrollTop,
+        thumbnailActive: document.querySelector('#thumbnails .thumbnail[data-page="8"]').classList.contains('active'),
+      };
+    `);
+    check(
+      continuousJump.active === 8 &&
+        continuousJump.thumbnailActive &&
+        Math.abs(continuousJump.scrollTop - (continuousJump.pageTop - 8)) <= 2,
+      `a thumbnail jump scrolls the continuous view: ${JSON.stringify(continuousJump)}`,
+    );
+
+    // Page input works in continuous mode and persists the position.
+    await evaluate(`
+      const input = document.querySelector('#pageInput');
+      input.value = '5';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    `);
+    await waitFor(
+      `document.querySelector('#pageInfo').textContent.startsWith('5 / 11')`,
+      'page input jump in continuous mode',
+    );
+    const persisted = await evaluate(`
+      return {
+        settings: JSON.parse(localStorage.getItem('pdf2.demo.settings.v1')),
+        last: JSON.parse(localStorage.getItem('pdf2.demo.last.v1')),
+      };
+    `);
+    check(
+      persisted.settings?.continuous === true &&
+        persisted.settings?.thumbnails === true &&
+        persisted.last?.sampleIndex === 3 &&
+        persisted.last?.page === 4,
+      `settings and last location persist in localStorage: ${JSON.stringify(persisted)}`,
+    );
+
+    await evaluate(`document.querySelector('#settingContinuous').click();`);
+    await waitFor(
+      `!document.querySelector('#canvasWrap').classList.contains('continuous') &&
+       document.querySelector('#canvas').width > 0 &&
+       document.querySelector('#pageInfo').textContent.startsWith('5 / 11')`,
+      'continuous mode to toggle back to the single page',
+    );
+    check(true, 'continuous scroll can be turned off again');
+
+    // Reload: settings and the sample/page resume from localStorage.
+    await evaluate(`
+      const continuous = document.querySelector('#settingContinuous');
+      continuous.click();
+      await new Promise((done) => setTimeout(done, 150));
+    `);
+    await waitFor(
+      `document.querySelector('#canvasWrap').classList.contains('continuous')`,
+      'continuous mode for the persistence check',
+    );
+    await send('Page.reload');
+    await waitFor(
+      `document.querySelector('#factName')?.textContent === 'calibration.pdf' &&
+       document.querySelector('#pageInfo')?.textContent.startsWith('5 / 11') &&
+       document.querySelector('#settingContinuous')?.checked === true &&
+       document.querySelectorAll('.continuous-page').length === 11`,
+      'the reloaded page to restore settings and location',
+      30000,
+    );
+    const restored = await evaluate(`
+      return {
+        sample: document.querySelector('#sample').value,
+        page: document.querySelector('#pageInfo').textContent,
+        continuous: document.querySelector('#canvasWrap').classList.contains('continuous'),
+        thumbnails: !document.querySelector('#thumbnailSection').hidden,
+        stored: JSON.parse(localStorage.getItem('pdf2.demo.settings.v1')),
+      };
+    `);
+    check(
+      restored.sample === '3' &&
+        restored.page.startsWith('5 / 11') &&
+        restored.continuous &&
+        restored.thumbnails &&
+        restored.stored?.remember === true,
+      `reload restores continuous mode, thumbnails and page: ${JSON.stringify(restored)}`,
     );
 
     // Nothing above should have thrown or logged an error.
