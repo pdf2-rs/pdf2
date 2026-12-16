@@ -453,8 +453,12 @@ fn collect_pages<S: ObjectSource + ?Sized>(
         return Ok(());
     }
 
+    let type_value = match dict.get(b"Type") {
+        Some(value) => source.resolve(Some(value))?,
+        None => None,
+    };
     let is_page = matches!(
-        dict.get(b"Type").and_then(Object::as_name),
+        type_value.as_ref().and_then(Object::as_name),
         Some(name) if name == b"Page"
     ) || dict.contains_key(b"MediaBox")
         || inherited.media_box.is_some();
