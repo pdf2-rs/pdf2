@@ -766,6 +766,20 @@ impl Document {
     /// Fetch a stream by id and decode its payload in one step.
     pub fn stream_data(&self, id: ObjectId) -> Result<Vec<u8>> {
         let stream = self.stream(id)?;
+        if self.encryption.is_none()
+            && stream.dict().get(b"Filter").is_none()
+            && stream.dict().get(b"DecodeParms").is_none()
+        {
+            let data = stream.into_data();
+            let limit = self.decode_limit.get();
+            if data.len() > limit {
+                return Err(Error::Limit {
+                    what: "the unfiltered stream",
+                    limit,
+                });
+            }
+            return Ok(data);
+        }
         self.decode_stream(&stream)
     }
 
