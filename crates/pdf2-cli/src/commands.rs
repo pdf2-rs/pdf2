@@ -445,6 +445,48 @@ pub fn pages(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `search`: find a phrase and print each match's page, text and rectangle.
+pub fn search(run: &Run, needle: &str) -> Result<(), Failure> {
+    let document = open(run)?;
+    let pages = document.search(needle).map_err(|error| at(run, error))?;
+    if run.json {
+        let entries: Vec<String> = pages
+            .iter()
+            .flat_map(|page| {
+                page.hits.iter().map(move |hit| {
+                    format!(
+                        "{{\"page\":{},\"text\":{},\"bounds\":{}}}",
+                        page.page + 1,
+                        json::string(&hit.text),
+                        json::numbers(Some(rect_array(hit.bounds))),
+                    )
+                })
+            })
+            .collect();
+        println!(
+            "{{\"file\":{},\"needle\":{},\"matches\":[{}]}}",
+            json::string(&display(run)),
+            json::string(needle),
+            entries.join(",")
+        );
+    } else {
+        for page in &pages {
+            for hit in &page.hits {
+                println!(
+                    "page {}: {} [{}, {}, {}, {}]",
+                    page.page + 1,
+                    hit.text,
+                    hit.bounds.x0,
+                    hit.bounds.y0,
+                    hit.bounds.x1,
+                    hit.bounds.y1,
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `text`: extracted text for the selected pages.
 pub fn text(run: &Run, selection: Selection) -> Result<(), Failure> {
     let document = open(run)?;

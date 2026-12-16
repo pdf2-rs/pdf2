@@ -104,6 +104,8 @@ pub enum Command {
     },
     /// `text`: extracted text.
     Text { run: Run, selection: Selection },
+    /// `search`: find text occurrences.
+    Search { run: Run, needle: String },
     /// `check`: read every page and report failures.
     Check { run: Run, strict: bool },
     /// `render`: rasterise one page to a PNG.
@@ -141,6 +143,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
             })
         }
         "text" => parse_text(rest),
+        "search" => parse_search(rest),
         "render" => parse_render(rest),
         other => Err(Failure::usage(format!("unknown command `{other}`"))),
     }
@@ -281,6 +284,41 @@ fn parse_attachments(args: &[String]) -> Result<Command, Failure> {
         return Err(Failure::usage("`--out` needs `--extract <name>`"));
     }
     Ok(Command::Attachments { run, extract, out })
+}
+
+fn parse_search(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut needle: Option<String> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--json" => {
+                run.json = true;
+                index += 1;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_none() {
+                    file = Some(PathBuf::from(value));
+                } else if needle.is_none() {
+                    needle = Some(value.to_owned());
+                } else {
+                    return Err(Failure::usage("only one search needle may be given"));
+                }
+                index += 1;
+            }
+        }
+    }
+    run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
+    let needle = needle.ok_or_else(|| Failure::usage("missing <needle>"))?;
+    Ok(Command::Search { run, needle })
 }
 
 fn parse_text(args: &[String]) -> Result<Command, Failure> {

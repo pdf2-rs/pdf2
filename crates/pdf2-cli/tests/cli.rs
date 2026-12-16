@@ -711,3 +711,21 @@ fn outlines_prints_the_bookmark_tree() {
     assert!(text.contains("\"outlines\":["), "{text}");
     assert!(text.contains("\"title\":\"Blank Page\""), "{text}");
 }
+
+#[test]
+fn search_prints_hits_and_json() {
+    let output = run(&["search", &path("reading-order.pdf"), "first line"]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("page 1: first line ["), "{text}");
+    let output = run(&["search", &path("reading-order.pdf"), "FIRST LINE", "--json"]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("\"matches\":["), "{text}");
+    assert!(text.contains("\"text\":\"first line\""), "{text}");
+    let output = run(&["search", &path("reading-order.pdf"), "missing phrase"]);
+    assert_success(&output);
+    assert!(stdout(&output).trim().is_empty());
+    let output = run(&["search", &path("reading-order.pdf")]);
+    assert_exit(&output, 1);
+}
