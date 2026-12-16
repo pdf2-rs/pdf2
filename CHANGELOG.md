@@ -4,6 +4,37 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.27.0] — 2026-12-16
+
+### Fixed
+- **Button fill validation before write**: `MutableDocument::set_button` now
+  checks the target widget `/AP` state before writing field `/V`, so a rejected
+  state leaves the document unchanged.
+- **Odd page-label `/Nums` arrays**: `Document::page_labels` refuses a
+  `/PageLabels /Nums` array with an odd number of elements instead of silently
+  dropping the trailing key.
+- **Indirect page-tree `/Count` on removal**: `remove_page` resolves an
+  indirect `/Count` before decrementing it, keeping the declared count right.
+- **Output intent bound**: `/OutputIntents` arrays above 4096 entries are
+  refused with `Error::TooMany` before decoding their entries.
+- **AcroForm field bound**: `/AcroForm /Fields` arrays above 4096 entries are
+  refused with `Error::TooMany` before walking fields.
+- **Direct named-destination bound**: a catalog `/Dests` dictionary above 4096
+  entries is refused with `Error::TooMany` before resolving destinations.
+
+### Performance
+- **Text extraction resource borrow**: `TextInterpreter` borrows the page
+  resources dictionary instead of cloning it per extraction. On the fixtures
+  benchmark allocations fell 12 183 -> 11 822 and allocated bytes 1 088 966 ->
+  1 073 891.
+- **Unfiltered content streams**: `stream_data` consumes an unfiltered,
+  unencrypted stream payload instead of copying it twice. Fixtures benchmark:
+  allocations 12 183 -> 12 046, allocated bytes 1 088 966 -> 1 077 530.
+- **Filtered stream decode**: filtered `stream_data` decodes from the owned
+  stream payload instead of copying it into a new buffer first. Fixtures
+  benchmark: allocations 12 183 -> 12 181, allocated bytes 1 088 966 ->
+  1 087 172.
+
 ## [1.26.0] — 2026-12-16
 
 ### Added
