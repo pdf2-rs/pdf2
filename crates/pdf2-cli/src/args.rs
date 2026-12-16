@@ -128,6 +128,16 @@ pub enum Command {
     },
     /// `links`: one line per link annotation.
     Links(Run),
+    /// `set-button`: choose a button state and write an incremental copy.
+    SetButton {
+        run: Run,
+        /// Fully-qualified field name.
+        field: String,
+        /// Appearance state to select, e.g. `On` or `Off`.
+        state: String,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
     /// `outlines`: the bookmark tree.
     Outlines(Run),
     /// `structure`: tagged-document structure tree.
@@ -228,6 +238,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "field-choices" => parse_field_choices(rest),
         "fill" => parse_fill(rest),
         "links" => Ok(Command::Links(run_options(rest, false)?)),
+        "set-button" => parse_set_button(rest),
         "outlines" => Ok(Command::Outlines(run_options(rest, false)?)),
         "structure" => Ok(Command::Structure(run_options(rest, false)?)),
         "destinations" => Ok(Command::Destinations(run_options(rest, false)?)),
@@ -539,6 +550,44 @@ fn parse_fragment(args: &[String]) -> Result<Command, Failure> {
     let uri = uri.ok_or_else(|| Failure::usage("missing <uri>"))?;
     Ok(Command::Fragment { run, uri })
 }
+/// `set-button` options: field name, state and output path.
+fn parse_set_button(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut positional: Vec<String> = Vec::new();
+    let mut out: Option<PathBuf> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(value(args, index)?));
+                index += 2;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                positional.push(value.to_owned());
+                index += 1;
+            }
+        }
+    }
+    if positional.len() != 3 {
+        return Err(Failure::usage("`set-button` needs <file> <field> <state>"));
+    }
+    run.file = PathBuf::from(&positional[0]);
+    let out = out.ok_or_else(|| Failure::usage("`set-button` needs `--out <path>`"))?;
+    Ok(Command::SetButton {
+        run,
+        field: positional[1].clone(),
+        state: positional[2].clone(),
+        out,
+    })
+}
+
 fn parse_search(args: &[String]) -> Result<Command, Failure> {
     let mut run = Run::default();
     let mut file: Option<PathBuf> = None;

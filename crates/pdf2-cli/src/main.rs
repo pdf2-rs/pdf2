@@ -29,6 +29,7 @@ Usage:
   pdf2 field-choices <file> <name> [--password <pw>] [--json]
   pdf2 fill <file> <field> <value> --out <path> [--need-appearances] [--password <pw>]
   pdf2 links <file> [--password <pw>] [--json]
+  pdf2 set-button <file> <field> <state> --out <path> [--password <pw>]
   pdf2 outlines <file> [--password <pw>] [--json]
   pdf2 structure <file> [--password <pw>] [--json]
   pdf2 destinations <file> [--password <pw>] [--json]
@@ -71,6 +72,7 @@ Commands:
   field-choices  list /Opt options of a named choice field
   fill    set a text or choice field value and write an incremental copy to --out
   links   every link annotation: rectangle, action target and contents
+  set-button  choose a button state and write an incremental copy to --out
   outlines  the document bookmark tree
   structure  tagged PDF structure tree and /MarkInfo /Marked state
   destinations  named destinations: name, page and destination kind
@@ -163,6 +165,12 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
             out,
         } => commands::fill(&run, &field, &value, need_appearances, &out),
         Command::Links(run) => commands::links(&run),
+        Command::SetButton {
+            run,
+            field,
+            state,
+            out,
+        } => commands::set_button(&run, &field, &state, &out),
         Command::Outlines(run) => commands::outlines(&run),
         Command::Structure(run) => commands::structure(&run),
         Command::Destinations(run) => commands::destinations(&run),
