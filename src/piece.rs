@@ -40,6 +40,12 @@ impl Document {
         let Some(Object::Dictionary(pieces)) = self.resolve(Some(value))? else {
             return Err(Error::malformed("/PieceInfo must be a dictionary"));
         };
+        if pieces.entries().len() > 4096 {
+            return Err(Error::TooMany {
+                what: "/PieceInfo entries",
+                limit: 4096,
+            });
+        }
         let mut out = Vec::new();
         for (key, value) in pieces.entries() {
             let Some(Object::Dictionary(piece)) = self.resolve(Some(value))? else {
