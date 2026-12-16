@@ -22,6 +22,7 @@ Usage:
   pdf2 info <file> [--password <pw>] [--json]
   pdf2 permissions <file> [--password <pw>] [--json]
   pdf2 pages <file> [--password <pw>] [--json]
+  pdf2 declared-pages <file> [--password <pw>] [--json]
   pdf2 annotations <file> [--password <pw>] [--json]
   pdf2 forms <file> [--password <pw>] [--json]
   pdf2 field-choices <file> <name> [--password <pw>] [--json]
@@ -56,6 +57,7 @@ Commands:
   permissions  decoded /P permission bits, or unencrypted
   info    document version, page count, encryption and metadata state
   pages   every page: object id, media box, crop box, rotation, content ids, label
+  declared-pages  declared /Pages /Count and actual page count
   annotations  every page annotation: subtype, rectangle, contents and flags
   forms   AcroForm fields: name, kind, value and flags
   field-choices  list /Opt options of a named choice field
@@ -133,6 +135,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Info(run) => commands::info(&run),
         Command::Permissions(run) => commands::permissions(&run),
         Command::Pages(run) => commands::pages(&run),
+        Command::DeclaredPages(run) => commands::declared_pages(&run),
         Command::Annotations(run) => commands::annotations(&run),
         Command::Forms(run) => commands::forms(&run),
         Command::FieldChoices { run, name } => commands::field_choices(&run, &name),

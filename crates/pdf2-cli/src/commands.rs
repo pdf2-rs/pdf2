@@ -112,6 +112,25 @@ pub fn info(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `declared-pages`: the declared `/Pages /Count` against the actual count.
+pub fn declared_pages(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let declared = document
+        .declared_page_count()
+        .map_err(|error| at(run, error))?;
+    let actual = document.page_count().map_err(|error| at(run, error))?;
+    if run.json {
+        println!(
+            "{{\"file\":{},\"declared\":{declared},\"actual\":{actual}}}",
+            json::string(&display(run))
+        );
+    } else {
+        println!("declared: {declared}");
+        println!("actual: {actual}");
+    }
+    Ok(())
+}
+
 /// `annotations`: every page annotation with subtype, rectangle, contents and
 /// flags.
 pub fn annotations(run: &Run) -> Result<(), Failure> {

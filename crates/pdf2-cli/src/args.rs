@@ -92,6 +92,8 @@ pub enum Command {
     Permissions(Run),
     /// `pages`: one line per page.
     Pages(Run),
+    /// `declared-pages`: declared /Pages /Count versus actual page count.
+    DeclaredPages(Run),
     /// `annotations`: one line per page annotation.
     Annotations(Run),
     /// `forms`: AcroForm fields.
@@ -172,6 +174,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "info" => Ok(Command::Info(run_options(rest, false)?)),
         "permissions" => Ok(Command::Permissions(run_options(rest, false)?)),
         "pages" => Ok(Command::Pages(run_options(rest, false)?)),
+        "declared-pages" => Ok(Command::DeclaredPages(run_options(rest, false)?)),
         "annotations" => Ok(Command::Annotations(run_options(rest, false)?)),
         "forms" => Ok(Command::Forms(run_options(rest, false)?)),
         "field-choices" => parse_field_choices(rest),
