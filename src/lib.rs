@@ -22,6 +22,7 @@ pub mod fax;
 pub mod filter;
 pub mod forms;
 pub mod info;
+pub mod intents;
 pub mod labels;
 pub mod lexer;
 pub mod metadata;
@@ -43,6 +44,7 @@ pub use error::{Error, Result};
 pub use filter::{Filter, FilterSpec, Predictor};
 pub use forms::{ChoiceOption, Field, FieldKind, FieldValue, Widget, field, fields};
 pub use info::DocumentInfo;
+pub use intents::OutputIntent;
 pub use lexer::{Lexer, Token};
 pub use metadata::XmpMetadata;
 pub use navigate::{
