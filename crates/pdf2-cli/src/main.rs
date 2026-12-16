@@ -25,6 +25,7 @@ Usage:
   pdf2 forms <file> [--password <pw>] [--json]
   pdf2 links <file> [--password <pw>] [--json]
   pdf2 outlines <file> [--password <pw>] [--json]
+  pdf2 structure <file> [--password <pw>] [--json]
   pdf2 destinations <file> [--password <pw>] [--json]
   pdf2 open-action <file> [--password <pw>] [--json]
   pdf2 parts <file> [--password <pw>] [--json]
@@ -52,6 +53,7 @@ Commands:
   forms   AcroForm fields: name, kind, value and flags
   links   every link annotation: rectangle, action target and contents
   outlines  the document bookmark tree
+  structure  tagged PDF structure tree and /MarkInfo /Marked state
   destinations  named destinations: name, page and destination kind
   open-action  the catalog /OpenAction destination or action
   parts   PDF 2.0 document part hierarchy: id, parent and children
@@ -122,6 +124,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Forms(run) => commands::forms(&run),
         Command::Links(run) => commands::links(&run),
         Command::Outlines(run) => commands::outlines(&run),
+        Command::Structure(run) => commands::structure(&run),
         Command::Destinations(run) => commands::destinations(&run),
         Command::OpenAction(run) => commands::open_action(&run),
         Command::Parts(run) => commands::parts(&run),

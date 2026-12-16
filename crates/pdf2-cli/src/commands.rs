@@ -1464,6 +1464,87 @@ fn number_text(value: f64) -> String {
     }
 }
 
+/// `structure`: whether the document is tagged and its structure tree.
+pub fn structure(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let tagged = document.is_tagged().map_err(|error| at(run, error))?;
+    let tree = document.structure_tree().map_err(|error| at(run, error))?;
+    if run.json {
+        let tree_json = tree
+            .as_ref()
+            .map_or_else(|| "null".to_owned(), struct_node_json);
+        println!(
+            "{{\"file\":{},\"tagged\":{tagged},\"structure\":{tree_json}}}",
+            json::string(&display(run)),
+        );
+    } else {
+        println!("tagged: {}", yes_no(tagged));
+        if let Some(root) = &tree {
+            struct_lines(root, 0);
+        }
+    }
+    Ok(())
+}
+
+fn struct_node_json(node: &pdf2::StructNode) -> String {
+    let id = match node.id {
+        Some(id) => json::string(&object_text(id)),
+        None => "null".to_owned(),
+    };
+    let children: Vec<String> = node
+        .children
+        .iter()
+        .map(|child| match child {
+            pdf2::StructChild::Element(element) => {
+                format!("{{\"element\":{}}}", struct_node_json(element))
+            }
+            pdf2::StructChild::Content(index) => format!("{{\"content\":{index}}}"),
+            pdf2::StructChild::Marked(name) => {
+                format!("{{\"marked\":{}}}", json::string(name))
+            }
+        })
+        .collect();
+    format!(
+        "{{\"id\":{id},\"kind\":{},\"actualText\":{},\"altText\":{},\"language\":{},\"children\":[{}]}}",
+        option_json(node.kind.as_deref()),
+        option_json(node.actual_text.as_deref()),
+        option_json(node.alt_text.as_deref()),
+        option_json(node.language.as_deref()),
+        children.join(","),
+    )
+}
+
+fn struct_lines(node: &pdf2::StructNode, depth: usize) {
+    let kind = node.kind.as_deref().unwrap_or("marker");
+    let mut details = Vec::new();
+    if let Some(text) = &node.actual_text {
+        details.push(format!("actual: {text}"));
+    }
+    if let Some(text) = &node.alt_text {
+        details.push(format!("alt: {text}"));
+    }
+    if let Some(language) = &node.language {
+        details.push(format!("lang: {language}"));
+    }
+    let suffix = if details.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", details.join(", "))
+    };
+    println!("{}{kind}{suffix}", "  ".repeat(depth));
+    for child in &node.children {
+        match child {
+            pdf2::StructChild::Element(element) => struct_lines(element, depth + 1),
+            pdf2::StructChild::Content(index) => {
+                println!("{}content {index}", "  ".repeat(depth + 1));
+            }
+            pdf2::StructChild::Marked(name) => {
+                println!("{}marked {name}", "  ".repeat(depth + 1));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{box_text, number_text, object_text_or_dash};
