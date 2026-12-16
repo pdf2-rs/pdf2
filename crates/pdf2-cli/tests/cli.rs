@@ -827,3 +827,21 @@ fn geo_pdf() -> Vec<u8> {
     );
     out
 }
+
+#[test]
+fn transparency_reports_pages() {
+    let output = run(&["transparency", &path("alpha.pdf")]);
+    assert_success(&output);
+    assert!(
+        stdout(&output).contains("page 1: yes"),
+        "{}",
+        stdout(&output)
+    );
+    let output = run(&["transparency", &path("text.pdf"), "--json"]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("\"transparent\":false"), "{text}");
+    let output = run(&["transparency", &path("alpha.pdf"), "--all"]);
+    assert_success(&output);
+    assert!(stdout(&output).contains("page 1: yes"));
+}

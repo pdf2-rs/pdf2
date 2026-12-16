@@ -28,6 +28,7 @@ Usage:
   pdf2 text <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 search <file> <text> [--password <pw>] [--json]
   pdf2 measurements <file> [--page <n> | --all] [--password <pw>] [--json]
+  pdf2 transparency <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 geospatial <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 check <file> [--strict] [--profile pdfa-1b|pdfa-2b|pdfa-3b|pdfa-4] [--password <pw>] [--json]
   pdf2 render <file> [--page <n>] [--scale <f>] --out <path> [--password <pw>]
@@ -44,6 +45,7 @@ Commands:
   text    extracted text; page 1 unless --page or --all is given
   search  find a phrase and print each match's page, text and rectangle
   measurements  page and annotation measurement dictionaries
+  transparency  whether pages request transparency
   geospatial  a page's /GEO measure bounds, coordinate systems and points
   check   open, decode and extract every page, and report what fails
           (--strict adds the structural checks of docs/plans/validation.md)
@@ -105,6 +107,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Text { run, selection } => commands::text(&run, selection),
         Command::Search { run, needle } => commands::search(&run, &needle),
         Command::Measurements { run, selection } => commands::measurements(&run, selection),
+        Command::Transparency { run, selection } => commands::transparency(&run, selection),
         Command::Geospatial { run, selection } => commands::geospatial(&run, selection),
         Command::Check { run, strict } => commands::check(&run, strict),
         Command::Render {

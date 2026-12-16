@@ -104,6 +104,8 @@ pub enum Command {
     },
     /// `measurements`: page and annotation measurement dictionaries.
     Measurements { run: Run, selection: Selection },
+    /// `transparency`: whether pages request transparency.
+    Transparency { run: Run, selection: Selection },
     /// `geospatial`: a page's geospatial measure dictionary.
     Geospatial { run: Run, selection: Selection },
     /// `text`: extracted text.
@@ -147,6 +149,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
             })
         }
         "measurements" => parse_measurements(rest),
+        "transparency" => parse_transparency(rest),
         "geospatial" => parse_geospatial(rest),
         "text" => parse_text(rest),
         "search" => parse_search(rest),
@@ -330,6 +333,14 @@ fn parse_search(args: &[String]) -> Result<Command, Failure> {
 fn parse_geospatial(args: &[String]) -> Result<Command, Failure> {
     let (run, selection) = options(args, true, false)?;
     Ok(Command::Geospatial {
+        run,
+        selection: selection.unwrap_or(Selection::Page(1)),
+    })
+}
+
+fn parse_transparency(args: &[String]) -> Result<Command, Failure> {
+    let (run, selection) = options(args, true, false)?;
+    Ok(Command::Transparency {
         run,
         selection: selection.unwrap_or(Selection::Page(1)),
     })
