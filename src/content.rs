@@ -1368,36 +1368,39 @@ impl Document {
         if folded.is_empty() {
             return Ok(found);
         }
-        for (index, page) in self.pages()?.iter().enumerate() {
-            let content = self.page_content(page)?;
-            let mut hits = Vec::new();
-            // A hit needs its own rectangle, which is cut from the characters'
-            // advances -- so this path asks the interpreter to keep them.
-            for span in self.spans_with_positions(&content, page.resources.as_ref())? {
-                let haystack = span.text.to_lowercase();
-                let mut from = 0;
-                while let Some(at) = haystack[from..].find(&folded) {
-                    let start = from + at;
-                    let end = start + folded.len();
-                    // The matched slice of the *original* text, which keeps its case.
-                    let first = char_boundary(&span.text, start);
-                    let last = char_boundary(&span.text, end);
-                    let text = span
-                        .text
-                        .get(first..last)
-                        .unwrap_or(span.text.as_str())
-                        .to_string();
-                    hits.push(SearchHit {
-                        text,
-                        bounds: span.bounds,
-                    });
-                    from = end;
+        self.with_pages(|pages| -> Result<()> {
+            for (index, page) in pages.iter().enumerate() {
+                let content = self.page_content(page)?;
+                let mut hits = Vec::new();
+                // A hit needs its own rectangle, which is cut from the characters'
+                // advances -- so this path asks the interpreter to keep them.
+                for span in self.spans_with_positions(&content, page.resources.as_ref())? {
+                    let haystack = span.text.to_lowercase();
+                    let mut from = 0;
+                    while let Some(at) = haystack[from..].find(&folded) {
+                        let start = from + at;
+                        let end = start + folded.len();
+                        // The matched slice of the *original* text, which keeps its case.
+                        let first = char_boundary(&span.text, start);
+                        let last = char_boundary(&span.text, end);
+                        let text = span
+                            .text
+                            .get(first..last)
+                            .unwrap_or(span.text.as_str())
+                            .to_string();
+                        hits.push(SearchHit {
+                            text,
+                            bounds: span.bounds,
+                        });
+                        from = end;
+                    }
+                }
+                if !hits.is_empty() {
+                    found.push(PageHits { page: index, hits });
                 }
             }
-            if !hits.is_empty() {
-                found.push(PageHits { page: index, hits });
-            }
-        }
+            Ok(())
+        })??;
         Ok(found)
     }
 
@@ -1432,37 +1435,40 @@ impl Document {
         if folded_needle.is_empty() {
             return Ok(found);
         }
-        for (index, page) in self.pages()?.iter().enumerate() {
-            let content = self.page_content(page)?;
-            let lines = TextInterpreter::new(self, page.resources.as_ref())
-                .with_positions()
-                .run(&content)?;
-            let mut matches = Vec::new();
-            for line in &lines {
-                let (folded, origin) = fold_with_origin(&line.text);
-                let mut from = 0;
-                while let Some(at) = folded[from..].find(&folded_needle) {
-                    let start = from + at;
-                    let end = start + folded_needle.len();
-                    let first = origin[start];
-                    let last = origin[end - 1] + 1;
-                    matches.push(SearchMatch {
-                        text: line.text.chars().skip(first).take(last - first).collect(),
-                        line: line.bounds(),
-                        bounds: line.bounds_of(first, last),
-                        start: first,
-                        end: last,
+        self.with_pages(|pages| -> Result<()> {
+            for (index, page) in pages.iter().enumerate() {
+                let content = self.page_content(page)?;
+                let lines = TextInterpreter::new(self, page.resources.as_ref())
+                    .with_positions()
+                    .run(&content)?;
+                let mut matches = Vec::new();
+                for line in &lines {
+                    let (folded, origin) = fold_with_origin(&line.text);
+                    let mut from = 0;
+                    while let Some(at) = folded[from..].find(&folded_needle) {
+                        let start = from + at;
+                        let end = start + folded_needle.len();
+                        let first = origin[start];
+                        let last = origin[end - 1] + 1;
+                        matches.push(SearchMatch {
+                            text: line.text.chars().skip(first).take(last - first).collect(),
+                            line: line.bounds(),
+                            bounds: line.bounds_of(first, last),
+                            start: first,
+                            end: last,
+                        });
+                        from = end;
+                    }
+                }
+                if !matches.is_empty() {
+                    found.push(PageMatches {
+                        page: index,
+                        matches,
                     });
-                    from = end;
                 }
             }
-            if !matches.is_empty() {
-                found.push(PageMatches {
-                    page: index,
-                    matches,
-                });
-            }
-        }
+            Ok(())
+        })??;
         Ok(found)
     }
 

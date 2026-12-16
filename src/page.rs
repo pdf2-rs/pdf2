@@ -413,11 +413,20 @@ fn collect_pages<S: ObjectSource + ?Sized>(
 
     if let Some(kids) = dict.get(b"Kids") {
         // Only the array itself may be indirect: the entries stay
-        // references so that each page keeps its object id.
-        let kids = match kids {
-            Object::Array(items) => items.clone(),
+        // references so that each page keeps its object id. A direct array
+        // is iterated in place rather than cloned for every tree node.
+        match kids {
+            Object::Array(items) => {
+                for kid in items {
+                    collect_pages(source, kid, &inherited, depth + 1, visited, pages)?;
+                }
+            }
             Object::Reference(id) => match source.get_object(*id)? {
-                Object::Array(items) => items,
+                Object::Array(items) => {
+                    for kid in &items {
+                        collect_pages(source, kid, &inherited, depth + 1, visited, pages)?;
+                    }
+                }
                 _ => {
                     return Err(Error::Malformed {
                         what: "/Kids must be an array",
@@ -431,9 +440,6 @@ fn collect_pages<S: ObjectSource + ?Sized>(
                     offset: None,
                 });
             }
-        };
-        for kid in &kids {
-            collect_pages(source, kid, &inherited, depth + 1, visited, pages)?;
         }
         return Ok(());
     }
