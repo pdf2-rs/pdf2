@@ -1237,16 +1237,7 @@ impl MutableDocument {
                 )));
             }
         }
-        let id = field
-            .write_id()
-            .ok_or_else(|| Error::form(format!("field `{name}` has no object to write")))?;
-        let mut dict =
-            self.get_object(id)?.as_dict().cloned().ok_or_else(|| {
-                Error::form(format!("field `{name}`'s object is not a dictionary"))
-            })?;
-        dict.insert("V", Object::name(state));
-        self.set_object(id, Object::Dictionary(dict));
-
+        let mut updates = Vec::new();
         let mut carried = false;
         for widget in &field.widgets {
             let Some(widget_id) = widget.id else {
@@ -1262,6 +1253,28 @@ impl MutableDocument {
                 continue;
             }
             carried = true;
+            if self.get_object(widget_id)?.as_dict().is_none() {
+                return Err(Error::form(format!(
+                    "widget of `{name}` is not a dictionary"
+                )));
+            }
+            updates.push(widget_id);
+        }
+        if !carried {
+            return Err(Error::form(format!(
+                "the /AP of field `{name}` does not carry a state named `{state}`"
+            )));
+        }
+        let id = field
+            .write_id()
+            .ok_or_else(|| Error::form(format!("field `{name}` has no object to write")))?;
+        let mut dict =
+            self.get_object(id)?.as_dict().cloned().ok_or_else(|| {
+                Error::form(format!("field `{name}`'s object is not a dictionary"))
+            })?;
+        dict.insert("V", Object::name(state));
+        self.set_object(id, Object::Dictionary(dict));
+        for widget_id in updates {
             let mut widget_dict = self
                 .get_object(widget_id)?
                 .as_dict()
@@ -1269,11 +1282,6 @@ impl MutableDocument {
                 .ok_or_else(|| Error::form(format!("widget of `{name}` is not a dictionary")))?;
             widget_dict.insert("AS", Object::name(state));
             self.set_object(widget_id, Object::Dictionary(widget_dict));
-        }
-        if !carried {
-            return Err(Error::form(format!(
-                "the /AP of field `{name}` does not carry a state named `{state}`"
-            )));
         }
         Ok(())
     }
