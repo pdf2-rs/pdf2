@@ -94,6 +94,8 @@ pub enum Command {
     Annotations(Run),
     /// `links`: one line per link annotation.
     Links(Run),
+    /// `outlines`: the bookmark tree.
+    Outlines(Run),
     /// `attachments`: list or extract embedded files.
     Attachments {
         run: Run,
@@ -131,6 +133,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "pages" => Ok(Command::Pages(run_options(rest, false)?)),
         "annotations" => Ok(Command::Annotations(run_options(rest, false)?)),
         "links" => Ok(Command::Links(run_options(rest, false)?)),
+        "outlines" => Ok(Command::Outlines(run_options(rest, false)?)),
         "attachments" => parse_attachments(rest),
         "check" => {
             let run = run_options_with_strict(rest)?;

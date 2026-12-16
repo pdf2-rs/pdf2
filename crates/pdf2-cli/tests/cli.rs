@@ -697,6 +697,22 @@ fn link_pdf() -> Vec<u8> {
 }
 
 #[test]
+fn outlines_prints_the_bookmark_tree() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../corpus/tier-a/bug_jpx.pdf");
+    let file = case(&path);
+    let output = run(&["outlines", &file]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("Blank Page"), "{text}");
+    assert!(text.contains("-> page 1"), "{text}");
+    let output = run(&["outlines", &file, "--json"]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("\"outlines\":["), "{text}");
+    assert!(text.contains("\"title\":\"Blank Page\""), "{text}");
+}
+
+#[test]
 fn search_prints_hits_and_json() {
     let output = run(&["search", &path("reading-order.pdf"), "first line"]);
     assert_success(&output);
