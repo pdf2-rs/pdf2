@@ -2195,7 +2195,7 @@ async function main() {
     );
     await waitFor(
       `document.querySelectorAll('#thumbnails .thumbnail').length === 11 &&
-       document.querySelector('#thumbnails canvas').width > 0`,
+       document.querySelector('#thumbnails canvas').dataset.rendered === '1'`,
       'the page thumbnails to render',
     );
     const thumbnails = await evaluate(`

@@ -1533,14 +1533,16 @@ function renderThumbnails() {
           { root: elements.thumbnails, rootMargin: '160px' },
         )
       : null;
+  const dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
   for (let index = 0; index < pages; index += 1) {
     const button = element('button', 'thumbnail');
     button.type = 'button';
     button.dataset.page = String(index);
     button.title = `Go to page ${labelForPage(index)}`;
     const canvas = document.createElement('canvas');
-    canvas.width = 0;
-    canvas.height = 0;
+    const [pageWidth, pageHeight] = pageSizeFor(index);
+    canvas.width = Math.max(1, Math.round(THUMBNAIL_WIDTH * dpr));
+    canvas.height = Math.max(1, Math.round((canvas.width * pageHeight) / Math.max(pageWidth, 1)));
     const label = element('span', '', labelForPage(index));
     button.append(canvas, label);
     button.addEventListener('click', () => setPage(index));
