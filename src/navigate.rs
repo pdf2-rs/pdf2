@@ -368,27 +368,29 @@ impl Document {
     /// The links painted on every page, in document order, each carrying the
     /// page it sits on.
     pub fn links(&self) -> Result<Vec<(usize, Link)>> {
-        let pages = self.pages()?;
-        let mut links = Vec::new();
-        for (index, page) in pages.iter().enumerate() {
-            for link in self.links_on(page)? {
-                links.push((index, link));
+        self.with_pages(|pages| {
+            let mut links = Vec::new();
+            for (index, page) in pages.iter().enumerate() {
+                for link in self.links_on(page)? {
+                    links.push((index, link));
+                }
             }
-        }
-        Ok(links)
+            Ok(links)
+        })?
     }
 
     /// Every annotation on every page, in document order, each carrying the
     /// page index it sits on.
     pub fn annotations(&self) -> Result<Vec<(usize, Annotation)>> {
-        let pages = self.pages()?;
-        let mut out = Vec::new();
-        for (index, page) in pages.iter().enumerate() {
-            for annotation in self.annotations_on(page)? {
-                out.push((index, annotation));
+        self.with_pages(|pages| {
+            let mut out = Vec::new();
+            for (index, page) in pages.iter().enumerate() {
+                for annotation in self.annotations_on(page)? {
+                    out.push((index, annotation));
+                }
             }
-        }
-        Ok(out)
+            Ok(out)
+        })?
     }
 
     /// The annotations on one page (§12.5), in `/Annots` order.
@@ -520,14 +522,16 @@ impl Document {
         let mut files = Vec::new();
         let catalog = self.catalog_dict()?;
         self.read_af(&catalog, None, &mut files)?;
-        let pages = self.pages()?;
-        for (index, page) in pages.iter().enumerate() {
-            if let Some(id) = page.id
-                && let Some(dict) = self.get_object(id)?.as_dict()
-            {
-                self.read_af(dict, Some(index), &mut files)?;
+        self.with_pages(|pages| -> Result<()> {
+            for (index, page) in pages.iter().enumerate() {
+                if let Some(id) = page.id
+                    && let Some(dict) = self.get_object(id)?.as_dict()
+                {
+                    self.read_af(dict, Some(index), &mut files)?;
+                }
             }
-        }
+            Ok(())
+        })??;
         Ok(files)
     }
 
@@ -1122,8 +1126,7 @@ impl Document {
         let Some(page_ref) = page_ref else {
             return Ok(None);
         };
-        let pages = self.pages()?;
-        Ok(pages.iter().position(|page| page.id == Some(page_ref)))
+        self.with_pages(|pages| pages.iter().position(|page| page.id == Some(page_ref)))
     }
 }
 

@@ -106,7 +106,7 @@ impl FilterSpec {
                 });
             }
         };
-        let parms = match dict.get(b"DecodeParms") {
+        let mut parms = match dict.get(b"DecodeParms") {
             None | Some(Object::Null) => Vec::new(),
             Some(Object::Dictionary(parms)) => vec![Some(parms.clone())],
             Some(Object::Array(items)) => items
@@ -133,14 +133,14 @@ impl FilterSpec {
                 });
             }
         };
-        Ok(filters
-            .into_iter()
-            .enumerate()
-            .map(|(index, filter)| FilterSpec {
+        let mut specs = Vec::with_capacity(filters.len());
+        for (index, filter) in filters.into_iter().enumerate() {
+            specs.push(FilterSpec {
                 filter,
-                parms: parms.get(index).cloned().flatten(),
-            })
-            .collect())
+                parms: parms.get_mut(index).and_then(Option::take),
+            });
+        }
+        Ok(specs)
     }
 }
 
