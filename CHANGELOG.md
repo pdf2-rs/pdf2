@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.25.1] — 2026-12-16
+
+### Fixed
+- **Calendar validation in PDF dates**: `PdfDate::parse` now rejects days
+  past the end of the month (Feb 30, Apr 31 and non-leap Feb 29) instead of
+  accepting impossible dates, while leap days (`2024-02-29`, `2000-02-29`)
+  parse; tests cover all cases.
+
+### Performance
+- **Unfiltered stream decoding**: `decode_stream_with_limit` returns the
+  stream bytes directly after the limit check instead of copying them again
+  in `decode_chain`; `pdf2-bench --runs 1` against the same tree measured
+  `fixtures` allocations 12 324 -> 12 183 and bytes 1 100 586 -> 1 088 966,
+  `pages-100` 9 982 -> 9 782 allocations and 1 048 154 -> 1 040 574 bytes,
+  `pages-1000` 98 491 -> 96 491 allocations and 10 454 722 -> 10 376 942
+  bytes.
+
+### Security
+- **Transparency resource bounds**: `Document::page_uses_transparency`
+  refuses `/ExtGState` and `/XObject` dictionaries above 4096 entries with
+  `Error::TooMany` before walking them; regression test covers the cap.
+
 ## [1.25.0] — 2026-12-16
 
 ### Added
