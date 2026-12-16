@@ -148,6 +148,8 @@ pub enum Command {
     Measurements { run: Run, selection: Selection },
     /// `transparency`: whether pages request transparency.
     Transparency { run: Run, selection: Selection },
+    /// `page-content`: decoded content streams of selected pages.
+    PageContent { run: Run, selection: Selection },
     /// `geospatial`: a page's geospatial measure dictionary.
     Geospatial { run: Run, selection: Selection },
     /// `document-id`: the trailer `/ID` pair.
@@ -213,6 +215,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         }
         "measurements" => parse_measurements(rest),
         "transparency" => parse_transparency(rest),
+        "page-content" => parse_page_content(rest),
         "geospatial" => parse_geospatial(rest),
         "document-id" => Ok(Command::DocumentId(run_options(rest, false)?)),
         "text" => parse_text(rest),
@@ -501,6 +504,14 @@ fn parse_field_choices(args: &[String]) -> Result<Command, Failure> {
     run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
     let name = name.ok_or_else(|| Failure::usage("missing <name>"))?;
     Ok(Command::FieldChoices { run, name })
+}
+
+fn parse_page_content(args: &[String]) -> Result<Command, Failure> {
+    let (run, selection) = options(args, true, false)?;
+    Ok(Command::PageContent {
+        run,
+        selection: selection.unwrap_or(Selection::Page(1)),
+    })
 }
 fn parse_geospatial(args: &[String]) -> Result<Command, Failure> {
     let (run, selection) = options(args, true, false)?;

@@ -1356,6 +1356,59 @@ pub fn linearization(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `page-content`: decoded content streams of the selected pages.
+pub fn page_content(run: &Run, selection: Selection) -> Result<(), Failure> {
+    let document = open(run)?;
+    let count = document.page_count().map_err(|error| at(run, error))?;
+    let indexes: Vec<usize> = match selection {
+        Selection::All => (1..=count).collect(),
+        Selection::Page(page) => {
+            if page > count {
+                return Err(Failure::input(format!(
+                    "{}: page {page} does not exist (the document has {count})",
+                    display(run)
+                )));
+            }
+            vec![page]
+        }
+    };
+    let mut pages = Vec::with_capacity(indexes.len());
+    for page_number in indexes {
+        let page = document
+            .page(page_number - 1)
+            .map_err(|error| at(run, error))?;
+        let content = document
+            .page_content(&page)
+            .map_err(|error| at(run, error))?;
+        pages.push((page_number, String::from_utf8_lossy(&content).into_owned()));
+    }
+    if run.json {
+        let items: Vec<String> = pages
+            .iter()
+            .map(|(page, content)| {
+                format!("{{\"page\":{page},\"content\":{}}}", json::string(content),)
+            })
+            .collect();
+        println!(
+            "{{\"file\":{},\"pages\":[{}]}}",
+            json::string(&display(run)),
+            items.join(",")
+        );
+    } else {
+        let multiple = pages.len() > 1;
+        for (page, content) in pages {
+            if multiple {
+                println!("page {page}:");
+            }
+            print!("{content}");
+            if !content.ends_with('\n') {
+                println!();
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `measurements`: page and annotation `/Measure` dictionaries.
 pub fn measurements(run: &Run, selection: Selection) -> Result<(), Failure> {
     let document = open(run)?;
