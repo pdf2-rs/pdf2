@@ -100,6 +100,21 @@ pub struct NamedDestination {
     pub destination: Destination,
 }
 
+/// One annotation on a page (§12.5), independent of its specific subtype.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Annotation {
+    /// The annotation's object id, `None` when it sits inline in `/Annots`.
+    pub id: Option<ObjectId>,
+    /// The `/Subtype` name, e.g. `Link`, `Text`, `Widget`, `FreeText`.
+    pub subtype: String,
+    /// The annotation rectangle in page user space.
+    pub rect: Rect,
+    /// The `/Contents` string, when the annotation carries one.
+    pub contents: Option<String>,
+    /// The `/F` annotation flags, defaulting to 0.
+    pub flags: i64,
+}
+
 /// A link painted on a page and where it goes (§12.4, §12.6).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Link {
@@ -299,15 +314,57 @@ impl Document {
         Ok(links)
     }
 
-    /// The link annotations on one page (§12.4), in `/Annots` order.
+    /// Every annotation on every page, in document order, each carrying the
+    /// page index it sits on.
+    pub fn annotations(&self) -> Result<Vec<(usize, Annotation)>> {
+        let pages = self.pages()?;
+        let mut out = Vec::new();
+        for (index, page) in pages.iter().enumerate() {
+            for annotation in self.annotations_on(page)? {
+                out.push((index, annotation));
+            }
+        }
+        Ok(out)
+    }
+
+    /// The annotations on one page (§12.5), in `/Annots` order.
     ///
-    /// The `/Annots` array is read from the page object rather than carried on
-    /// [`crate::page::Page`], so a caller that never asks for links pays nothing
-    /// for them and the page struct stays exhaustively constructible. A page
-    /// whose dictionary sits inline in its parent's `/Kids` (no object id)
-    /// cannot be fetched, so its annotations are not read; the common case is
-    /// an indirect page.
-    pub fn links_on(&self, page: &crate::page::Page) -> Result<Vec<Link>> {
+    /// Entries without a `/Subtype` or a valid `/Rect` are skipped rather than
+    /// guessed at; a malformed `/Annots` array or rectangle is refused.
+    pub fn annotations_on(&self, page: &crate::page::Page) -> Result<Vec<Annotation>> {
+        let entries = self.annotation_entries(page)?;
+        let mut annotations = Vec::new();
+        for entry in &entries {
+            let id = entry.as_reference();
+            let resolved = self.resolve(Some(entry))?;
+            let Some(Object::Dictionary(dict)) = resolved else {
+                continue;
+            };
+            let Some(subtype) = dict.get(b"Subtype").and_then(Object::as_name) else {
+                continue;
+            };
+            let Some(rect) = dict.get(b"Rect") else {
+                continue;
+            };
+            let rect = rect_from_array(rect)?;
+            let contents = match dict.get(b"Contents") {
+                Some(Object::String(string)) => Some(string.text_value()),
+                _ => None,
+            };
+            let flags = dict.get(b"F").and_then(Object::as_integer).unwrap_or(0);
+            annotations.push(Annotation {
+                id,
+                subtype: String::from_utf8_lossy(subtype).into_owned(),
+                rect,
+                contents,
+                flags,
+            });
+        }
+        Ok(annotations)
+    }
+
+    /// The raw `/Annots` entries of a page, in order.
+    fn annotation_entries(&self, page: &crate::page::Page) -> Result<Vec<Object>> {
         let Some(id) = page.id else {
             return Ok(Vec::new());
         };
@@ -318,14 +375,26 @@ impl Document {
         let Some(annotations) = dict.get(b"Annots") else {
             return Ok(Vec::new());
         };
-        let entries = match annotations {
-            Object::Array(items) => items.clone(),
+        match annotations {
+            Object::Array(items) => Ok(items.clone()),
             Object::Reference(annots) => match self.get_object(*annots)? {
-                Object::Array(items) => items,
-                _ => return Err(Error::malformed("/Annots must be an array")),
+                Object::Array(items) => Ok(items),
+                _ => Err(Error::malformed("/Annots must be an array")),
             },
-            _ => return Err(Error::malformed("/Annots must be an array")),
-        };
+            _ => Err(Error::malformed("/Annots must be an array")),
+        }
+    }
+
+    /// The link annotations on one page (§12.4), in `/Annots` order.
+    ///
+    /// The `/Annots` array is read from the page object rather than carried on
+    /// [`crate::page::Page`], so a caller that never asks for links pays nothing
+    /// for them and the page struct stays exhaustively constructible. A page
+    /// whose dictionary sits inline in its parent's `/Kids` (no object id)
+    /// cannot be fetched, so its annotations are not read; the common case is
+    /// an indirect page.
+    pub fn links_on(&self, page: &crate::page::Page) -> Result<Vec<Link>> {
+        let entries = self.annotation_entries(page)?;
         let mut links = Vec::new();
         for entry in &entries {
             // Each /Annots entry is an indirect reference (the common case) or
