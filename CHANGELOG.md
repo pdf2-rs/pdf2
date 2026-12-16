@@ -4,6 +4,22 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.30.0] — 2026-12-16
+
+### Added
+- **`pdf2 fragment` CLI**: resolves URI fragment destinations (`#page=`, `#nameddest=` and bare names) in text and `--json`.
+- **`pdf2 field-choices` CLI**: lists `/Opt` export and display options of a named choice field.
+- **`pdf2 declared-pages` CLI**: reports the declared `/Pages /Count` against the actual page count.
+- **`pdf2 output-profile` CLI**: extracts a selected output intent's `/DestOutputProfile` stream to a file.
+- **`pdf2 page-content` CLI**: prints decoded content streams of one page or every page.
+- **`pdf2 stream-data` CLI**: decodes one object stream and prints its bytes as text or JSON.
+- **wasm `fragmentDestination(uri)`**: resolves URI fragment destinations to `{page, kind}` objects or `null`.
+- **wasm `fieldChoices(name)`**: returns `/Opt` export/display options of a named field or `null`.
+- **wasm `declaredPageCount()`**: returns the declared `/Pages /Count` integer.
+- **wasm `attachmentData(name)`**: returns an embedded file's decoded bytes as a `Uint8Array`.
+- **wasm `outputIntentProfile(index)`**: returns an output intent's decoded profile bytes as a `Uint8Array` or `null`.
+- **wasm `pageContent(index)`**: returns a page's decoded content stream bytes as a `Uint8Array`.
+
 ## [1.29.1] — 2026-12-16
 
 ### Fixed
