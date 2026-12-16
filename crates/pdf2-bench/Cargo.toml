@@ -13,8 +13,8 @@ name = "pdf2-bench"
 path = "src/main.rs"
 
 [dependencies]
-pdf2 = { path = "../..", version = "1.18.0" }
-pdf2-render = { path = "../pdf2-render", version = "1.18.0" }
+pdf2 = { path = "../..", version = "1.19.0" }
+pdf2-render = { path = "../pdf2-render", version = "1.19.0" }
 
 [lints]
 workspace = true
