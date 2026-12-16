@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Cut a themed reactor release, from a clean main to verified registries.
 #
-#   scripts/release.sh <version> --theme <features|performance|correctness|security> \
+#   scripts/release.sh <version> --theme <features|performance|correctness|security|maintenance> \
 #       --notes <changelog-notes.md>
 #
 # Steps: validate -> bump one group version + CHANGELOG + release state ->
@@ -19,13 +19,13 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-usage: scripts/release.sh <version> --theme <features|performance|correctness|security> --notes <file> [--dry-run]
+usage: scripts/release.sh <version> --theme <features|performance|correctness|security|maintenance> --notes <file> [--dry-run]
 
 Cut one themed release of the pdf2 group (library, renderer, CLI, wasm crate,
 npm package) from main and publish all five artefacts.
 
   <version>     new group version, e.g. 1.12.0 (must be SemVer and newer)
-  --theme       release window: features | performance | correctness | security
+  --theme       release window: features | performance | correctness | security | maintenance
   --notes FILE  markdown body for the new CHANGELOG.md section
   --dry-run     validate and print the plan without changing anything
 
@@ -82,8 +82,8 @@ done
 
 [ -n "$VERSION" ] && [ -n "$THEME" ] || { usage >&2; exit 2; }
 case "$THEME" in
-    features|performance|correctness|security) ;;
-    *) die "--theme must be features, performance, correctness or security (got '$THEME')" ;;
+    features|performance|correctness|security|maintenance) ;;
+    *) die "--theme must be features, performance, correctness, security or maintenance (got '$THEME')" ;;
 esac
 case "$VERSION" in
     [0-9]*.[0-9]*.[0-9]*) ;;
