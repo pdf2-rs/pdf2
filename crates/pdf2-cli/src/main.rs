@@ -143,6 +143,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::PageUnits(run) => commands::page_units(&run),
         Command::AssociatedFiles(run) => commands::associated_files(&run),
         Command::Intents(run) => commands::intents(&run),
+        Command::OutputProfile { run, index, out } => commands::output_profile(&run, index, &out),
         Command::Viewer(run) => commands::viewer(&run),
         Command::Linearization(run) => commands::linearization(&run),
         Command::Requirements(run) => commands::requirements(&run),
