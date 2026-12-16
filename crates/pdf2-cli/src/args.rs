@@ -92,6 +92,8 @@ pub enum Command {
     Pages(Run),
     /// `annotations`: one line per page annotation.
     Annotations(Run),
+    /// `forms`: AcroForm fields.
+    Forms(Run),
     /// `links`: one line per link annotation.
     Links(Run),
     /// `outlines`: the bookmark tree.
@@ -138,6 +140,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "info" => Ok(Command::Info(run_options(rest, false)?)),
         "pages" => Ok(Command::Pages(run_options(rest, false)?)),
         "annotations" => Ok(Command::Annotations(run_options(rest, false)?)),
+        "forms" => Ok(Command::Forms(run_options(rest, false)?)),
         "links" => Ok(Command::Links(run_options(rest, false)?)),
         "outlines" => Ok(Command::Outlines(run_options(rest, false)?)),
         "attachments" => parse_attachments(rest),
