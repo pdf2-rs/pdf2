@@ -302,15 +302,18 @@ impl Font {
     fn decode(&self, bytes: &[u8]) -> (String, f64) {
         match self {
             Self::Simple { encoding, widths } => {
-                let text = bytes
-                    .iter()
-                    .filter_map(|code| encoding.character(*code))
-                    .collect();
-                let advance: f64 = if let Some(widths) = widths {
-                    bytes.iter().filter_map(|code| widths.advance(*code)).sum()
-                } else {
-                    0.0
-                };
+                let mut text = String::with_capacity(bytes.len());
+                let mut advance = 0.0;
+                for code in bytes {
+                    if let Some(character) = encoding.character(*code) {
+                        text.push(character);
+                    }
+                    if let Some(widths) = widths
+                        && let Some(width) = widths.advance(*code)
+                    {
+                        advance += width;
+                    }
+                }
                 (text, advance)
             }
             Self::Composite { map, widths } => {

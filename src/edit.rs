@@ -157,6 +157,84 @@ impl MutableDocument {
             .ok_or(Error::malformed("page index is past the last page"))
     }
 
+    /// Set a page's `/MediaBox` to `rect` (7.7.3.3).
+    ///
+    /// The box is written as four numbers on the page object, overriding an
+    /// inherited box. A page whose dictionary is direct or an index past the
+    /// last page is refused.
+    pub fn set_page_media_box(&mut self, index: usize, rect: crate::Rect) -> Result<()> {
+        self.write_page_box(index, b"MediaBox", rect)
+    }
+
+    /// Set a page's `/CropBox` to `rect` (7.7.3.3).
+    ///
+    /// The box is written as four numbers on the page object, overriding an
+    /// inherited box. A page whose dictionary is direct or an index past the
+    /// last page is refused.
+    pub fn set_page_crop_box(&mut self, index: usize, rect: crate::Rect) -> Result<()> {
+        self.write_page_box(index, b"CropBox", rect)
+    }
+
+    /// Set a page's `/TrimBox` to `rect` (7.7.3.3).
+    ///
+    /// Written as four numbers on the page object, overriding any inherited
+    /// value; a direct page or out-of-range index is refused.
+    pub fn set_page_trim_box(&mut self, index: usize, rect: crate::Rect) -> Result<()> {
+        self.write_page_box(index, b"TrimBox", rect)
+    }
+
+    /// Set a page's `/BleedBox` to `rect` (7.7.3.3).
+    pub fn set_page_bleed_box(&mut self, index: usize, rect: crate::Rect) -> Result<()> {
+        self.write_page_box(index, b"BleedBox", rect)
+    }
+
+    /// Set a page's `/ArtBox` to `rect` (7.7.3.3).
+    pub fn set_page_art_box(&mut self, index: usize, rect: crate::Rect) -> Result<()> {
+        self.write_page_box(index, b"ArtBox", rect)
+    }
+
+    fn write_page_box(&mut self, index: usize, key: &[u8], rect: crate::Rect) -> Result<()> {
+        let page = self.page(index)?;
+        let page_id = page
+            .id
+            .ok_or_else(|| Error::malformed("a direct page has no object to edit"))?;
+        let mut dict = self
+            .get_object(page_id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the page object is not a dictionary"))?;
+        let values = [rect.x0, rect.y0, rect.x1, rect.y1]
+            .into_iter()
+            .map(Object::Real)
+            .collect();
+        dict.insert(key.to_vec(), Object::Array(values));
+        self.set_object(page_id, Object::Dictionary(dict));
+        Ok(())
+    }
+
+    /// Set the page's `/Rotate` value to `degrees`, normalised into 0-359.
+    ///
+    /// `degrees` must be a multiple of 90; a page whose dictionary is direct
+    /// (no object id) or an index past the last page is refused.
+    pub fn set_page_rotation(&mut self, index: usize, degrees: i64) -> Result<()> {
+        if degrees % 90 != 0 {
+            return Err(Error::malformed("/Rotate must be a multiple of 90"));
+        }
+        let page = self.page(index)?;
+        let page_id = page
+            .id
+            .ok_or_else(|| Error::malformed("a direct page has no object to rotate"))?;
+        let mut dict = self
+            .get_object(page_id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the page object is not a dictionary"))?;
+        let normalised = degrees.rem_euclid(360);
+        dict.insert("Rotate", Object::Integer(normalised));
+        self.set_object(page_id, Object::Dictionary(dict));
+        Ok(())
+    }
+
     /// Add a page drawing `content` to the end of the page tree.
     ///
     /// The page inherits its box and resources from the page tree when it can, so
@@ -234,6 +312,75 @@ impl MutableDocument {
         pages.insert("Count", Object::Integer((count + 1) as i64));
         self.set_object(pages_id, Object::Dictionary(pages));
         Ok(page_id)
+    }
+
+    /// Remove the page at `index` from the page tree.
+    ///
+    /// Deletes the page object and removes its reference from the immediate
+    /// parent's `/Kids`, decrementing `/Count` on that node and every ancestor
+    /// reached through `/Parent` (bounded to 64 levels). The change is written
+    /// by [`MutableDocument::save_incremental`] as a deletion row for the page
+    /// and replacement dictionaries for the updated tree nodes.
+    ///
+    /// Refuses an index past the last page, a direct (id-less) page, or a page
+    /// whose parent does not list it.
+    pub fn remove_page(&mut self, index: usize) -> Result<()> {
+        let page = self.page(index)?;
+        let page_id = page
+            .id
+            .ok_or_else(|| Error::malformed("a direct page has no object to remove"))?;
+        let page_dict = self
+            .get_object(page_id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the page object is not a dictionary"))?;
+        let Some(Object::Reference(parent_id)) = page_dict.get(b"Parent") else {
+            return Err(Error::malformed("the page has no indirect /Parent"));
+        };
+        let mut node_id = *parent_id;
+        let mut direct_parent = true;
+        for depth in 0..64 {
+            let mut node = self
+                .get_object(node_id)?
+                .as_dict()
+                .cloned()
+                .ok_or_else(|| Error::malformed("a page tree node is not a dictionary"))?;
+            if direct_parent {
+                let mut kids = match node.get(b"Kids") {
+                    Some(Object::Array(items)) => items.clone(),
+                    Some(kids) => match self.resolve(Some(kids))?.unwrap_or(Object::Null) {
+                        Object::Array(items) => items,
+                        _ => return Err(Error::malformed("/Kids must be an array")),
+                    },
+                    None => return Err(Error::malformed("the page parent has no /Kids")),
+                };
+                let before = kids.len();
+                kids.retain(|kid| kid.as_reference().map(|id| id.number) != Some(page_id.number));
+                if kids.len() == before {
+                    return Err(Error::malformed(
+                        "the page is not listed in its parent's /Kids",
+                    ));
+                }
+                node.insert("Kids", Object::Array(kids));
+            }
+            if let Some(Object::Integer(count)) = node.get(b"Count") {
+                node.insert("Count", Object::Integer((*count - 1).max(0)));
+            }
+            let parent = node.get(b"Parent").cloned();
+            self.set_object(node_id, Object::Dictionary(node));
+            if let Some(Object::Reference(next)) = parent {
+                node_id = next;
+                direct_parent = false;
+            } else {
+                self.delete_object(page_id);
+                return Ok(());
+            }
+            let _ = depth;
+        }
+        Err(Error::TooMany {
+            what: "page tree depth while removing a page",
+            limit: 64,
+        })
     }
 
     /// Save the edits as an incremental update (§7.5.6).
@@ -749,6 +896,104 @@ impl MutableDocument {
             dict.remove(b"NeedAppearances");
             self.set_object(acro_id, Object::Dictionary(dict));
         }
+        Ok(())
+    }
+
+    /// Set a field's default value (`/DV`) by fully-qualified name (12.7.4).
+    ///
+    /// Writes only `/DV`, leaving the current value `/V` and the field's
+    /// appearance untouched, so a later viewer reset can restore the default.
+    /// Text and choice fields encode the string through
+    /// [`PdfString::set_text_value`]; button fields require a state carried by
+    /// a widget's `/AP /N`. Refusals name the field: unknown name, signature
+    /// field, an invalid button state, or an object without a dictionary.
+    pub fn set_default(&mut self, name: &str, value: &str) -> Result<()> {
+        let fields = crate::forms::fields(&self.base)?;
+        let Some(field) = fields.iter().find(|field| field.name == name) else {
+            return Err(Error::form(format!("no field named `{name}`")));
+        };
+        if field.kind == crate::forms::FieldKind::Signature {
+            return Err(Error::form(format!(
+                "field `{name}` is a signature and cannot be filled"
+            )));
+        }
+        let id = field
+            .write_id()
+            .ok_or_else(|| Error::form(format!("field `{name}` has no object to write")))?;
+        let mut dict =
+            self.get_object(id)?.as_dict().cloned().ok_or_else(|| {
+                Error::form(format!("field `{name}`'s object is not a dictionary"))
+            })?;
+        match field.kind {
+            crate::forms::FieldKind::Button => {
+                let mut carried = false;
+                for widget in &field.widgets {
+                    let Some(widget_id) = widget.id else {
+                        continue;
+                    };
+                    if let Some(states) = self.ap_states(widget_id)?
+                        && states
+                            .iter()
+                            .any(|(state_name, _)| state_name.as_slice() == value.as_bytes())
+                    {
+                        carried = true;
+                        break;
+                    }
+                }
+                if !carried {
+                    return Err(Error::form(format!(
+                        "the /AP of field `{name}` does not carry a state named `{value}`"
+                    )));
+                }
+                dict.insert("DV", Object::name(value));
+            }
+            crate::forms::FieldKind::Text | crate::forms::FieldKind::Choice => {
+                let mut string = PdfString::literal(Vec::new());
+                string.set_text_value(value);
+                dict.insert("DV", Object::String(string));
+            }
+            crate::forms::FieldKind::Signature => unreachable!(),
+        }
+        self.set_object(id, Object::Dictionary(dict));
+        Ok(())
+    }
+
+    /// Set or clear a field's read-only flag (`/Ff` bit 1, 12.7.4.1).
+    ///
+    /// Keeps the field's other flags and writes the resulting `/Ff` on the
+    /// field's own object so it overrides an inherited value.
+    pub fn set_field_read_only(&mut self, name: &str, read_only: bool) -> Result<()> {
+        self.set_field_flag(name, 1, read_only)
+    }
+
+    /// Set or clear `/Ff` bit 2 (required) on a form field, preserving every
+    /// other flag bit. Refuses an unknown field name.
+    pub fn set_field_required(&mut self, name: &str, required: bool) -> Result<()> {
+        self.set_field_flag(name, 2, required)
+    }
+
+    /// Set or clear one `/Ff` bit on the field's own dictionary.
+    fn set_field_flag(&mut self, name: &str, mask: i64, set: bool) -> Result<()> {
+        let fields = crate::forms::fields(&self.base)?;
+        let Some(field) = fields.iter().find(|field| field.name == name) else {
+            return Err(Error::form(format!("no field named `{name}`")));
+        };
+        let id = field
+            .write_id()
+            .ok_or_else(|| Error::form(format!("field `{name}` has no object to write")))?;
+        let mut dict =
+            self.get_object(id)?.as_dict().cloned().ok_or_else(|| {
+                Error::form(format!("field `{name}`'s object is not a dictionary"))
+            })?;
+        // Read the current overlay flags, not the base field's inherited ones:
+        // a second flag edit must preserve the first edit's bit.
+        let current = dict
+            .get(b"Ff")
+            .and_then(Object::as_integer)
+            .unwrap_or(field.flags);
+        let flags = if set { current | mask } else { current & !mask };
+        dict.insert("Ff", Object::Integer(flags));
+        self.set_object(id, Object::Dictionary(dict));
         Ok(())
     }
 

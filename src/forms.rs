@@ -107,6 +107,15 @@ impl FieldValue {
     }
 }
 
+/// One choice option from a field's `/Opt` array (12.7.4.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChoiceOption {
+    /// The export value written to `/V` when the option is selected.
+    pub export: String,
+    /// The display text shown to the user.
+    pub display: String,
+}
+
 /// A form field with its inherited attributes applied (12.7.3).
 #[derive(Debug, Clone)]
 pub struct Field {
@@ -135,6 +144,79 @@ pub struct Field {
 }
 
 impl Field {
+    /// The `/Opt` choices of a choice field, in declaration order.
+    ///
+    /// A string entry exports and displays the same text; a two-string array
+    /// entry exports the first string and displays the second (when only one
+    /// is present it is used for both). A non-choice field or a field without
+    /// `/Opt` returns an empty list; a malformed `/Opt` returns an error.
+    pub fn choices(&self, document: &Document) -> Result<Vec<ChoiceOption>> {
+        let Some(id) = self.write_id() else {
+            return Ok(Vec::new());
+        };
+        let Some(dict) = document.get_object(id)?.as_dict().cloned() else {
+            return Err(Error::malformed("the field's object is not a dictionary"));
+        };
+        let Some(opt) = dict.get(b"Opt") else {
+            return Ok(Vec::new());
+        };
+        let Some(resolved) = document.resolve(Some(opt))? else {
+            return Ok(Vec::new());
+        };
+        let Object::Array(items) = resolved else {
+            return Err(Error::malformed("/Opt must be an array"));
+        };
+        let mut options = Vec::with_capacity(items.len());
+        for item in items {
+            let item = document.resolve(Some(&item))?.unwrap_or(Object::Null);
+            match item {
+                Object::String(string) => {
+                    let text = string.text_value();
+                    options.push(ChoiceOption {
+                        export: text.clone(),
+                        display: text,
+                    });
+                }
+                Object::Array(parts) => {
+                    let mut strings = parts.into_iter().filter_map(|part| {
+                        let part = document.resolve(Some(&part)).ok().flatten();
+                        match part {
+                            Some(Object::String(string)) => Some(string.text_value()),
+                            _ => None,
+                        }
+                    });
+                    match (strings.next(), strings.next()) {
+                        (Some(export), Some(display)) => {
+                            options.push(ChoiceOption { export, display })
+                        }
+                        (Some(text), None) => options.push(ChoiceOption {
+                            export: text.clone(),
+                            display: text,
+                        }),
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(options)
+    }
+
+    /// Whether `/Ff` bit 1 marks the field read-only.
+    pub fn is_read_only(&self) -> bool {
+        self.flags & 1 != 0
+    }
+
+    /// Whether `/Ff` bit 2 marks the field as required.
+    pub fn is_required(&self) -> bool {
+        self.flags & 2 != 0
+    }
+
+    /// Whether `/Ff` bit 3 forbids exporting the field's value.
+    pub fn is_no_export(&self) -> bool {
+        self.flags & 4 != 0
+    }
+
     /// The object id to write the field's value into: its own dictionary, or
     /// the nearest ancestor's when the field carries none of its own.
     pub fn write_id(&self) -> Option<ObjectId> {

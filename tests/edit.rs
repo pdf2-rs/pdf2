@@ -21,6 +21,33 @@ fn catalog_id(document: &Document) -> ObjectId {
 }
 
 #[test]
+fn remove_page_updates_the_page_tree_and_round_trips() {
+    let mut edit = MutableDocument::new(opened());
+    edit.add_page(b"").expect("first added page");
+    edit.add_page(b"").expect("second added page");
+    assert_eq!(edit.page_count().expect("count"), 3);
+    edit.remove_page(0).expect("remove base page");
+    edit.remove_page(1).expect("remove second added page");
+    assert_eq!(edit.page_count().expect("count"), 1);
+    let saved = edit.save_incremental().expect("save");
+    let document = Document::open(&saved[..]).expect("reopens");
+    assert_eq!(document.page_count().expect("reopened count"), 1);
+    let catalog = document.catalog().expect("catalog");
+    let pages_id = catalog
+        .as_dict()
+        .and_then(|dict| dict.get(b"Pages"))
+        .and_then(Object::as_reference)
+        .expect("/Pages");
+    let pages = document.get_object(pages_id).expect("pages");
+    assert_eq!(
+        pages.as_dict().and_then(|dict| dict.get(b"Count")),
+        Some(&Object::Integer(1)),
+        "the root /Count follows removals"
+    );
+    assert!(edit.remove_page(9).is_err(), "out-of-range removal refused");
+}
+
+#[test]
 fn a_replaced_object_reads_back_new_from_the_overlay_and_old_from_the_base() {
     let base = opened();
     let id = catalog_id(&base);
@@ -100,6 +127,66 @@ fn added_objects_take_numbers_from_size_and_never_reuse_them() {
     assert_eq!(second.number, size + 1, "numbers increase by one");
     assert_eq!(edit.get_object(first).unwrap(), Object::Integer(1));
     assert_eq!(edit.get_object(second).unwrap(), Object::Integer(2));
+}
+
+#[test]
+fn set_page_boxes_write_rects_and_reopen_normalised() {
+    use pdf2::Rect;
+    let mut edit = MutableDocument::new(opened());
+    edit.set_page_media_box(0, Rect::new(0.0, 0.0, 200.0, 300.0))
+        .expect("media box");
+    edit.set_page_crop_box(0, Rect::new(10.0, 20.0, 90.0, 120.0))
+        .expect("crop box");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    let page = reopened.page(0).expect("page");
+    assert_eq!(page.media_box, Some(Rect::new(0.0, 0.0, 200.0, 300.0)));
+    assert_eq!(page.crop_box, Some(Rect::new(10.0, 20.0, 90.0, 120.0)));
+    assert!(
+        edit.set_page_media_box(9, Rect::new(0.0, 0.0, 1.0, 1.0))
+            .is_err()
+    );
+    let mut edit = MutableDocument::new(opened());
+    edit.set_page_trim_box(0, Rect::new(5.0, 6.0, 195.0, 294.0))
+        .expect("trim box");
+    edit.set_page_bleed_box(0, Rect::new(1.0, 2.0, 199.0, 298.0))
+        .expect("bleed box");
+    edit.set_page_art_box(0, Rect::new(3.0, 4.0, 197.0, 296.0))
+        .expect("art box");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    let page = reopened.page(0).expect("page");
+    let dict = reopened
+        .get_object(page.id.expect("page id"))
+        .expect("page object")
+        .as_dict()
+        .cloned()
+        .expect("dictionary");
+    let array = |key: &[u8]| match dict.get(key) {
+        Some(Object::Array(items)) => items.clone(),
+        other => panic!("{}: {other:?}", String::from_utf8_lossy(key)),
+    };
+    assert_eq!(array(b"TrimBox").len(), 4);
+    assert_eq!(array(b"BleedBox").len(), 4);
+    assert_eq!(array(b"ArtBox").len(), 4);
+    assert!(
+        edit.set_page_trim_box(9, Rect::new(0.0, 0.0, 1.0, 1.0))
+            .is_err()
+    );
+}
+
+#[test]
+fn set_page_rotation_writes_rotate_and_reopens_normalised() {
+    let mut edit = MutableDocument::new(opened());
+    edit.set_page_rotation(0, 90).expect("rotate 90");
+    edit.set_page_rotation(0, 450)
+        .expect("450 normalises to 90");
+    assert_eq!(edit.page(0).expect("page").rotate, 90);
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    assert_eq!(reopened.page(0).expect("page").rotate, 90);
+    assert!(edit.set_page_rotation(0, 45).is_err(), "45 refused");
+    assert!(edit.set_page_rotation(9, 90).is_err(), "past the last page");
 }
 
 #[test]
@@ -675,6 +762,71 @@ fn acro_form(document: &Document) -> pdf2::Dictionary {
 }
 
 #[test]
+fn a_default_value_writes_dv_without_changing_v_or_appearances() {
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_default("Name.First", "Grace")
+        .expect("text default");
+    edit.set_default("Choice", "Beta").expect("choice default");
+    edit.set_default("Agree", "On").expect("button default");
+    let document = Document::open(edit.save_incremental().expect("save")).expect("opens");
+    assert_eq!(
+        acro_form(&document).get(b"NeedAppearances"),
+        None,
+        "setting /DV does not ask for regeneration"
+    );
+    let name = pdf2::field(&document, "Name.First")
+        .expect("lookup")
+        .expect("Name.First");
+    assert_eq!(name.value, Some(FieldValue::Text(String::new())));
+    assert_eq!(name.default, Some(FieldValue::Text("Grace".into())));
+    let choice = pdf2::field(&document, "Choice")
+        .expect("lookup")
+        .expect("Choice");
+    assert_eq!(choice.value, Some(FieldValue::Text(String::new())));
+    assert_eq!(choice.default, Some(FieldValue::Text("Beta".into())));
+    let agree = pdf2::field(&document, "Agree")
+        .expect("lookup")
+        .expect("Agree");
+    assert_eq!(agree.value, Some(FieldValue::Name("Off".into())));
+    assert_eq!(agree.default, Some(FieldValue::Name("On".into())));
+
+    let mut edit = MutableDocument::new(forms_opened());
+    let unknown = edit
+        .set_default("NoSuchField", "x")
+        .expect_err("unknown field");
+    assert!(unknown.to_string().contains("NoSuchField"), "{unknown}");
+    let signature = edit.set_default("Seal", "x").expect_err("signature");
+    assert!(signature.to_string().contains("Seal"), "{signature}");
+    let state = edit
+        .set_default("Agree", "Nope")
+        .expect_err("unknown button state");
+    assert!(state.to_string().contains("Agree"), "{state}");
+}
+
+#[test]
+fn set_field_read_only_toggles_the_ff_bit_and_reopens() {
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_field_read_only("Name.First", true)
+        .expect("set read-only");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    let field = pdf2::field(&reopened, "Name.First")
+        .expect("lookup")
+        .expect("Name.First");
+    assert_eq!(field.flags & 1, 1, "read-only bit set");
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_field_read_only("Name.First", false)
+        .expect("clear read-only");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    let field = pdf2::field(&reopened, "Name.First")
+        .expect("lookup")
+        .expect("Name.First");
+    assert_eq!(field.flags & 1, 0, "read-only bit clear");
+    assert!(edit.set_field_read_only("Missing", true).is_err());
+}
+
+#[test]
 fn a_text_fill_round_trips_through_the_incremental_save() {
     // Set a value, save incrementally (ADR 0006), reopen the appended bytes:
     // the field reads back what was written. This is the round trip the forms
@@ -974,4 +1126,61 @@ fn a_text_value_outside_pdfdocencoding_is_written_utf16_with_a_bom() {
         "a value with no PDFDocEncoding form is UTF-16BE behind a BOM"
     );
     assert_eq!(string.text_value(), "日本語", "and reads back");
+}
+
+#[test]
+fn choice_options_read_export_and_display_strings() {
+    let document = forms_opened();
+    let choice = pdf2::field(&document, "Choice")
+        .expect("lookup")
+        .expect("Choice");
+    let options = choice.choices(&document).expect("choices");
+    assert_eq!(
+        options,
+        vec![
+            pdf2::ChoiceOption {
+                export: "alpha".to_owned(),
+                display: "Alpha display".to_owned(),
+            },
+            pdf2::ChoiceOption {
+                export: "Beta".to_owned(),
+                display: "Beta".to_owned(),
+            },
+        ]
+    );
+    let text = pdf2::field(&document, "Name.First")
+        .expect("lookup")
+        .expect("text");
+    assert!(text.choices(&document).expect("text choices").is_empty());
+}
+
+#[test]
+fn set_field_required_toggles_bit_two_and_preserves_read_only() {
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_field_read_only("Name.First", true)
+        .expect("read-only");
+    edit.set_field_required("Name.First", true)
+        .expect("required");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    let field = pdf2::field(&reopened, "Name.First")
+        .expect("lookup")
+        .expect("field");
+    assert!(field.is_read_only());
+    assert!(field.is_required());
+    assert!(!field.is_no_export());
+    assert_eq!(field.flags & 3, 3);
+
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_field_required("Name.First", true)
+        .expect("required");
+    edit.set_field_required("Name.First", false)
+        .expect("clear required");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    let field = pdf2::field(&reopened, "Name.First")
+        .expect("lookup")
+        .expect("field");
+    assert_eq!(field.flags & 3, 0);
+    assert!(edit.set_field_required("Missing", true).is_err());
 }
