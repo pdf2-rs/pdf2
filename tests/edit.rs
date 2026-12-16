@@ -48,6 +48,30 @@ fn remove_page_updates_the_page_tree_and_round_trips() {
 }
 
 #[test]
+fn set_info_fields_writes_the_trailer_dictionary() {
+    let mut edit = MutableDocument::new(opened());
+    let info = pdf2::DocumentInfo {
+        title: Some("Edited title".into()),
+        author: Some("A. Author".into()),
+        creation_date: Some("D:20261216120000Z".into()),
+        ..Default::default()
+    };
+    edit.set_info_fields(&info).expect("set info");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    assert_eq!(reopened.info_fields().expect("info"), Some(info));
+    let invalid = pdf2::DocumentInfo {
+        modification_date: Some("not a date".into()),
+        ..Default::default()
+    };
+    assert!(
+        MutableDocument::new(opened())
+            .set_info_fields(&invalid)
+            .is_err()
+    );
+}
+
+#[test]
 fn set_metadata_attaches_an_xmp_packet_that_reopens() {
     let xmp = "<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description xmlns:dc='http://purl.org/dc/elements/1.1/' xmlns:pdf='http://ns.adobe.com/pdf/1.3/'><dc:title><rdf:Alt><rdf:li xml:lang='x-default'>Edited title</rdf:li></rdf:Alt></dc:title><pdf:Producer>pdf2</pdf:Producer></rdf:Description></rdf:RDF></x:xmpmeta>";
     let mut edit = MutableDocument::new(opened());
@@ -1233,4 +1257,103 @@ fn set_field_required_toggles_bit_two_and_preserves_read_only() {
         .expect("field");
     assert_eq!(field.flags & 3, 0);
     assert!(edit.set_field_required("Missing", true).is_err());
+}
+
+#[test]
+fn text_field_multiline_and_comb_flags_round_trip() {
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_field_multiline("Name.First", true)
+        .expect("multiline");
+    edit.set_field_comb("Name.First", true).expect("comb");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    let field = pdf2::field(&reopened, "Name.First")
+        .expect("lookup")
+        .expect("field");
+    assert!(field.is_multiline());
+    assert!(field.is_comb());
+    assert!(!field.is_password());
+    assert!(!field.is_editable());
+    assert!(!field.is_multi_select());
+    assert_eq!(field.max_length(&reopened).expect("max length"), None);
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_field_multiline("Name.First", true)
+        .expect("multiline");
+    edit.set_field_multiline("Name.First", false)
+        .expect("clear multiline");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    let field = pdf2::field(&reopened, "Name.First")
+        .expect("lookup")
+        .expect("field");
+    assert!(!field.is_multiline());
+    assert!(edit.set_field_comb("Missing", true).is_err());
+}
+
+#[test]
+fn set_page_labels_writes_a_number_tree_that_reopens() {
+    let mut edit = MutableDocument::new(opened());
+    edit.add_page(b"").expect("add page 2");
+    edit.add_page(b"").expect("add page 3");
+    let ranges = [
+        pdf2::PageLabelRange {
+            start: 0,
+            style: Some("D".into()),
+            prefix: Some("p-".into()),
+            first: 1,
+        },
+        pdf2::PageLabelRange {
+            start: 2,
+            style: Some("R".into()),
+            prefix: Some("A-".into()),
+            first: 4,
+        },
+    ];
+    edit.set_page_labels(&ranges).expect("set labels");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    assert_eq!(
+        reopened.page_labels().expect("labels"),
+        ["p-1", "p-2", "A-IV"]
+    );
+    assert!(MutableDocument::new(opened()).set_page_labels(&[]).is_err());
+    let bad = [pdf2::PageLabelRange {
+        start: 3,
+        style: None,
+        prefix: None,
+        first: 1,
+    }];
+    assert!(
+        MutableDocument::new(opened())
+            .set_page_labels(&bad)
+            .is_err()
+    );
+}
+
+#[test]
+fn attach_file_writes_embedded_files_that_reopen() {
+    let mut edit = MutableDocument::new(opened());
+    edit.attach_file("b.txt", b"second", Some("Second file"))
+        .expect("attach b");
+    edit.attach_file("a.txt", b"first", None).expect("attach a");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    let files = reopened.embedded_files().expect("files");
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0].name, "a.txt");
+    assert_eq!(files[1].name, "b.txt");
+    assert_eq!(files[1].description.as_deref(), Some("Second file"));
+    assert_eq!(reopened.embedded_file_data(&files[0]).expect("a"), b"first");
+    assert_eq!(
+        reopened.embedded_file_data(&files[1]).expect("b"),
+        b"second"
+    );
+    let mut duplicate = MutableDocument::new(opened());
+    duplicate.attach_file("a.txt", b"one", None).expect("first");
+    assert!(duplicate.attach_file("a.txt", b"two", None).is_err());
+    assert!(
+        MutableDocument::new(opened())
+            .attach_file("", b"x", None)
+            .is_err()
+    );
 }

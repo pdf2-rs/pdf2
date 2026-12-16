@@ -10,8 +10,88 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::document::Document;
+use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
-use crate::object::{Dictionary, Object};
+use crate::object::{Dictionary, Object, PdfString};
+
+/// One page-label range written by [`MutableDocument::set_page_labels`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageLabelRange {
+    /// First page index this range applies to (zero-based).
+    pub start: usize,
+    /// `/S` style: `D`, `R`, `r`, `A`, or `a`; `None` leaves the number off.
+    pub style: Option<String>,
+    /// `/P` prefix text.
+    pub prefix: Option<String>,
+    /// `/St` first number in the range; defaults to 1.
+    pub first: i64,
+}
+
+impl MutableDocument {
+    /// Replace the catalog's `/PageLabels` number tree (§12.4.2).
+    ///
+    /// Ranges must be non-empty, have starts within the document and unique
+    /// starts, use one of the five label styles when present, and start at a
+    /// positive number. The tree is written into the overlay as one `/Nums`
+    /// array sorted by start.
+    pub fn set_page_labels(&mut self, ranges: &[PageLabelRange]) -> Result<()> {
+        if ranges.is_empty() {
+            return Err(Error::malformed("/PageLabels needs at least one range"));
+        }
+        let pages = self.page_count()?;
+        let mut sorted = ranges.to_vec();
+        sorted.sort_by_key(|range| range.start);
+        for (index, range) in sorted.iter().enumerate() {
+            if range.start >= pages {
+                return Err(Error::malformed(
+                    "a page label range starts past the last page",
+                ));
+            }
+            if index > 0 && sorted[index - 1].start == range.start {
+                return Err(Error::malformed("page label ranges need unique starts"));
+            }
+            if range.first < 1 {
+                return Err(Error::malformed("a page label /St must be positive"));
+            }
+            if let Some(style) = &range.style
+                && !matches!(style.as_str(), "D" | "R" | "r" | "A" | "a")
+            {
+                return Err(Error::malformed("unknown page label style"));
+            }
+        }
+        let mut nums = Vec::with_capacity(sorted.len() * 2);
+        for range in sorted {
+            nums.push(Object::Integer(range.start as i64));
+            let mut dict = Dictionary::new();
+            if let Some(style) = range.style {
+                dict.insert("S", Object::name(style));
+            }
+            if let Some(prefix) = range.prefix {
+                let mut string = PdfString::literal(Vec::new());
+                string.set_text_value(&prefix);
+                dict.insert("P", Object::String(string));
+            }
+            if range.first != 1 {
+                dict.insert("St", Object::Integer(range.first));
+            }
+            nums.push(Object::Dictionary(dict));
+        }
+        let mut tree = Dictionary::new();
+        tree.insert("Nums", Object::Array(nums));
+        let root_id = match self.base().trailer().get(b"Root") {
+            Some(Object::Reference(id)) => *id,
+            _ => return Err(Error::malformed("/Root must be an indirect object")),
+        };
+        let mut catalog = self
+            .get_object(root_id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the catalog is not a dictionary"))?;
+        catalog.insert("PageLabels", Object::Dictionary(tree));
+        self.set_object(root_id, Object::Dictionary(catalog));
+        Ok(())
+    }
+}
 
 const MAX_LABEL_TREE_DEPTH: usize = 64;
 const MAX_LABEL_RULES: usize = 65_536;
