@@ -788,6 +788,49 @@ pub fn output_profile(run: &Run, index: usize, out: &Path) -> Result<(), Failure
     Ok(())
 }
 
+/// `set-info`: update trailer `/Info` fields and write the incremental update.
+pub fn set_info(run: &Run, changes: &pdf2::DocumentInfo, out: &Path) -> Result<(), Failure> {
+    let document = open(run)?;
+    let mut info = document
+        .info_fields()
+        .map_err(|error| at(run, error))?
+        .unwrap_or_default();
+    if changes.title.is_some() {
+        info.title.clone_from(&changes.title);
+    }
+    if changes.author.is_some() {
+        info.author.clone_from(&changes.author);
+    }
+    if changes.subject.is_some() {
+        info.subject.clone_from(&changes.subject);
+    }
+    if changes.keywords.is_some() {
+        info.keywords.clone_from(&changes.keywords);
+    }
+    if changes.creator.is_some() {
+        info.creator.clone_from(&changes.creator);
+    }
+    if changes.producer.is_some() {
+        info.producer.clone_from(&changes.producer);
+    }
+    if changes.creation_date.is_some() {
+        info.creation_date.clone_from(&changes.creation_date);
+    }
+    if changes.modification_date.is_some() {
+        info.modification_date
+            .clone_from(&changes.modification_date);
+    }
+    let mut edit = pdf2::MutableDocument::new(document);
+    edit.set_info_fields(&info)
+        .map_err(|error| at(run, error))?;
+    let saved = edit.save_incremental().map_err(|error| at(run, error))?;
+    std::fs::write(out, saved).map_err(|error| {
+        Failure::input(format!("{}: {}: {error}", display(run), path_text(out)))
+    })?;
+    println!("wrote {}: updated /Info", path_text(out));
+    Ok(())
+}
+
 /// `viewer`: the catalog's `/ViewerPreferences`.
 pub fn viewer(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
