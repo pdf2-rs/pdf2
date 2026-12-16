@@ -26,6 +26,22 @@ writeFileSync(
 );
 const wasm = require(join(here, 'pkg-node', 'pdf2_wasm.js'));
 
+function simplePdf(objects) {
+  let out = '%PDF-2.0\n';
+  const offsets = [];
+  objects.forEach((body, index) => {
+    offsets.push(out.length);
+    out += `${index + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) {
+    out += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  }
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new TextEncoder().encode(out);
+}
+
 function expect(condition, message) {
   if (!condition) {
     throw new Error(message);
@@ -121,6 +137,22 @@ expect(hitTexts.length === 1 && hitTexts[0].toLowerCase() === 'hello', `the hit'
 expect(hits[0] === 0, 'the hit is on page 0');
 expect(text.search('').length === 0, 'an empty needle matches nothing');
 expect(text.search('nothing on this page').length === 0, 'a missing phrase matches nothing');
+
+const measured = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Measure << /Type /Measure /Subtype /RL /R (1 in = 1 ft) >> >>',
+  ]),
+  undefined,
+);
+const measuredEntries = measured.measurements(0);
+expect(Array.isArray(measuredEntries) && measuredEntries.length === 1, 'measurements returns the page entry');
+expect(
+  measuredEntries[0].subtype === 'RL' && measuredEntries[0].scaleRatio === '1 in = 1 ft',
+  `measurements fields: ${JSON.stringify(measuredEntries)}`,
+);
+expect(text.measurements(0).length === 0, 'text.pdf has no measurements');
 
 const tree = wasm.open(readFileSync(join(fixtures, 'page-tree.pdf')), undefined);
 expect(tree.pageCount() === 3, 'page-tree.pdf: page count');
