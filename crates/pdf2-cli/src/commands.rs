@@ -1787,6 +1787,22 @@ pub fn document_id(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `rotate`: set one page's `/Rotate` and write the incremental update.
+pub fn rotate(run: &Run, page: usize, degrees: i64, out: &Path) -> Result<(), Failure> {
+    let mut edit = pdf2::MutableDocument::new(open(run)?);
+    edit.set_page_rotation(page - 1, degrees)
+        .map_err(|error| at(run, error))?;
+    let saved = edit.save_incremental().map_err(|error| at(run, error))?;
+    std::fs::write(out, saved).map_err(|error| {
+        Failure::input(format!("{}: {}: {error}", display(run), path_text(out)))
+    })?;
+    println!(
+        "wrote {}: page {page} rotated to {degrees} degrees",
+        path_text(out)
+    );
+    Ok(())
+}
+
 fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     let mut out = String::with_capacity(bytes.len() * 2);
