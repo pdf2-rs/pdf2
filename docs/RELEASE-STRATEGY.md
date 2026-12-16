@@ -2,9 +2,10 @@
 
 `pdf2` ships the library, renderer, CLI, wasm crate and npm package as one
 versioned group ([ADR 0009](adr/0009-one-version-per-group.md)). Releases are
-**themed and serialized**: one category of change per release, in a fixed
-repeating order. A feature release does not carry a security fix nobody
-reviewed as a release; a performance release does not quietly change what a
+**themed and serialized**: a feature release carries only features, and a
+maintenance release carries only performance, correctness and security work.
+A feature release does not carry a security fix nobody reviewed as a release;
+a maintenance release does not carry a new feature or quietly change what a
 page looks like.
 
 The mechanical steps are automated by `scripts/release.sh`
@@ -31,9 +32,22 @@ The four windows repeat in this order:
    advisories.
 
 An empty window is skipped — move to the next one without cutting a release.
-Order is never inverted, and a release never mixes two windows. Documentation,
-CI and release tooling that are required to ship the window can ride in it;
-standalone chores wait for any window.
+Order is never inverted, and a feature release never mixes in maintenance
+work. Documentation, CI and release tooling that are required to ship the
+window can ride in it; standalone chores wait for any window.
+
+### Maintenance releases and parallel queues
+
+Every release window reserves at least one **maintenance-only release**
+(`--theme maintenance`): it carries performance, correctness and security
+entries under their own `Keep a Changelog` headings (`Performance`, `Fixed`,
+`Security`) and no `Added` entries. Feature PRs and maintenance PRs are
+prepared in parallel; maintenance work is never folded into a feature release
+because the feature bundle ran out of time, and feature work never consumes
+the maintenance slot. A feature window that finishes early cuts its feature
+release and then cuts the pending maintenance release rather than adding more
+features to fill the slot. Urgent security fixes still follow the
+out-of-band rule below.
 
 ### Where the train starts
 

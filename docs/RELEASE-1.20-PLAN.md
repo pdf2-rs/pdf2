@@ -6,8 +6,10 @@ This window closes on the local clock at **00:00 CET (12:00 AM) on
 
 Rules for this window:
 
-- At most **three releases** (`1.20.0`, `1.21.0`, `1.22.0`). Each release
-  bundles **several user-visible features**, never a single small feature.
+- At most **three feature releases** (`1.20.0`, `1.21.0`, `1.22.0`) plus one
+  **maintenance-only release** (`1.22.1`): feature bundles carry several
+  user-visible features, while the maintenance release carries only
+  correctness, performance and security work and no features.
 - **One feature per pull request**; a release is cut only after its feature
   PRs are green and merged. A bundle with fewer than three green feature PRs
   is not released — carry it into the next bundle or skip the slot.
@@ -38,7 +40,15 @@ Rules for this window:
 If Bundle A finishes early, start Bundle B PRs immediately but keep the
 `1.20.0` cut at its slot so the next release stays spaced. If a slot misses
 its cutoff because a feature PR is not green, drop that slot and merge its
-features into the next bundle; the total stays within three releases.
+features into the next bundle; the total stays within three feature releases.
+
+### Amendment 09:55 — maintenance release and parallel queues
+
+The original plan spent all three slots on features and left no maintenance
+release. The window adds `1.22.1` (theme `maintenance`): correctness, performance
+and security fixes only, no features. Feature and maintenance PRs are now
+prepared in parallel: one queue never consumes the other's slot, and every
+future window reserves at least one maintenance-only release.
 
 ## Bundle A — `1.20.0` (Features)
 
