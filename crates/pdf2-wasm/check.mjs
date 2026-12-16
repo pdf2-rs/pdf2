@@ -138,6 +138,22 @@ expect(hits[0] === 0, 'the hit is on page 0');
 expect(text.search('').length === 0, 'an empty needle matches nothing');
 expect(text.search('nothing on this page').length === 0, 'a missing phrase matches nothing');
 
+const measured = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Measure << /Type /Measure /Subtype /RL /R (1 in = 1 ft) >> >>',
+  ]),
+  undefined,
+);
+const measuredEntries = measured.measurements(0);
+expect(Array.isArray(measuredEntries) && measuredEntries.length === 1, 'measurements returns the page entry');
+expect(
+  measuredEntries[0].subtype === 'RL' && measuredEntries[0].scaleRatio === '1 in = 1 ft',
+  `measurements fields: ${JSON.stringify(measuredEntries)}`,
+);
+expect(text.measurements(0).length === 0, 'text.pdf has no measurements');
+
 const geo = wasm.open(
   simplePdf([
     '<< /Type /Catalog /Pages 2 0 R >>',

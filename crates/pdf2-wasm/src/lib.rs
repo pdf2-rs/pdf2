@@ -335,6 +335,23 @@ impl PdfDocument {
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
+    /// The measurement dictionaries on a page and its annotations.
+    #[wasm_bindgen(js_name = measurements)]
+    pub fn measurements(&self, index: usize) -> Result<JsValue, JsError> {
+        let entries = self
+            .document
+            .measurements(index)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let array = js_sys::Array::new();
+        for entry in entries {
+            let object = js_sys::Object::new();
+            set_optional(&object, "subtype", Some(&entry.subtype));
+            set_optional(&object, "scaleRatio", entry.scale_ratio.as_deref());
+            array.push(&object);
+        }
+        Ok(array.into())
+    }
+
     /// The XMP metadata packet as text, when the document has one.
     #[wasm_bindgen(js_name = metadata)]
     pub fn metadata(&self) -> Option<String> {
