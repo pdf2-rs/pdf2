@@ -39,7 +39,7 @@ hayro-jpeg2000 = { version = "0.5.0", optional = true, default-features = false,
 ] }
 miniz_oxide = "0.9"
 moxcms = { version = "0.9.2", optional = true }
-pdf2 = { path = "../..", version = "1.28.0" }
+pdf2 = { path = "../..", version = "1.28.1" }
 ttf-parser = "0.25.1"
 # 0.5.17 (published 2026-12-16) adds ~63 KiB gzip to the wasm bundle; pin 0.5.15.
 zune-jpeg = { version = "=0.5.15", optional = true }

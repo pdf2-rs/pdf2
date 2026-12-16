@@ -4,6 +4,32 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.28.1] — 2026-12-16
+
+### Fixed
+- Page-box setters normalise an inverted `Rect` through `Rect::new` before
+  writing `/MediaBox`, `/CropBox`, `/TrimBox`, `/BleedBox` or `/ArtBox`.
+- `MutableDocument::set_field_flag` resolves an indirect `/Ff` value before
+  preserving its bits, so a second flag edit no longer drops existing flags.
+- `Document::measurements` refuses `/Annots` arrays above 4096 entries with
+  `Error::TooMany` instead of silently truncating the measurement list.
+
+### Performance
+- `Document::page_content` reuses the first decoded content stream as the
+  output buffer for multi-stream pages, avoiding an extra allocation and copy.
+- `Document::page_boxes` moves page-tree dictionaries instead of cloning them
+  twice while resolving effective boxes.
+- `Document::page_piece_info` moves the page dictionary instead of cloning it
+  twice while reading `/PieceInfo`.
+
+### Security
+- `/AF` arrays on catalogs and pages are capped at 4096 entries with
+  `Error::TooMany { what: "/AF entries", limit: 4096 }`.
+- Page `/Contents` arrays are capped at 4096 content streams with
+  `Error::TooMany { what: "page content streams", limit: 4096 }`.
+- `/DParts` child arrays and total document-part output are capped at 4096
+  entries before recursion.
+
 ## [1.28.0] — 2026-12-16
 
 ### Added
