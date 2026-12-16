@@ -950,9 +950,21 @@ async function main() {
         }
         if (ink) { if (firstInk === null) firstInk = x; lastInk = x; }
       }
+      let dark = 0;
+      for (let index = 0; index < image.data.length; index += 4000) {
+        if (image.data[index] + image.data[index + 1] + image.data[index + 2] < 600) dark += 1;
+      }
       return {
         text: word.map((span) => span.textContent).join(''),
         selection: [selection.left, selection.right],
+        selectionBox: [selection.left, selection.top, selection.right, selection.bottom],
+        marks: marks.length,
+        spans: spans.length,
+        word: word.length,
+        canvas: [canvas.width, canvas.height, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height],
+        dark,
+        status: document.querySelector('#status')?.textContent,
+        page: document.querySelector('#pageInfo')?.textContent,
         ink: firstInk === null ? null : [firstInk / toBitmap + canvasRect.left, (lastInk + 1) / toBitmap + canvasRect.left],
       };
     `);
@@ -962,7 +974,8 @@ async function main() {
         serifAlignment.ink[1] <= serifAlignment.selection[1] + 2,
       `the embedded serif's word is covered too: "${serifAlignment.text}" ink ` +
         `${serifAlignment.ink?.map((v) => v.toFixed(1))} inside selection ` +
-        `${serifAlignment.selection.map((v) => v.toFixed(1))}`,
+        `${serifAlignment.selection.map((v) => v.toFixed(1))} ` +
+        `${JSON.stringify({ ...serifAlignment, ink: undefined })}`,
     );
     // Back to the text sample for the checks that follow.
     await evaluate(`
