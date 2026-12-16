@@ -26,6 +26,7 @@ pub mod info;
 pub mod intents;
 pub mod labels;
 pub mod lexer;
+pub mod measure;
 pub mod metadata;
 pub mod navigate;
 pub mod object;
@@ -54,6 +55,7 @@ pub use info::DocumentInfo;
 pub use intents::OutputIntent;
 pub use labels::PageLabelRange;
 pub use lexer::{Lexer, Token};
+pub use measure::Measurement;
 pub use metadata::XmpMetadata;
 pub use navigate::{
     Annotation, AssociatedFile, Destination, DestinationKind, EmbeddedFile, Link, LinkAction,
