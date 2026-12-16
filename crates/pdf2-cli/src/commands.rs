@@ -1986,6 +1986,36 @@ fn number_text(value: f64) -> String {
     }
 }
 
+/// `set-field-flag`: set or clear one field `/Ff` bit and write the incremental update.
+pub fn set_field_flag(
+    run: &Run,
+    field: &str,
+    flag: &str,
+    on: bool,
+    out: &Path,
+) -> Result<(), Failure> {
+    let mut edit = pdf2::MutableDocument::new(open(run)?);
+    match flag {
+        "read-only" => edit.set_field_read_only(field, on),
+        "required" => edit.set_field_required(field, on),
+        "no-export" => edit.set_field_no_export(field, on),
+        "multiline" => edit.set_field_multiline(field, on),
+        "comb" => edit.set_field_comb(field, on),
+        _ => return Err(Failure::usage(format!("unknown field flag `{flag}`"))),
+    }
+    .map_err(|error| at(run, error))?;
+    let saved = edit.save_incremental().map_err(|error| at(run, error))?;
+    std::fs::write(out, saved).map_err(|error| {
+        Failure::input(format!("{}: {}: {error}", display(run), path_text(out)))
+    })?;
+    println!(
+        "wrote {}: field `{field}` flag `{flag}` {}",
+        path_text(out),
+        if on { "set" } else { "cleared" }
+    );
+    Ok(())
+}
+
 /// `structure`: whether the document is tagged and its structure tree.
 pub fn structure(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;

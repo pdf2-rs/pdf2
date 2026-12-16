@@ -32,6 +32,7 @@ Usage:
   pdf2 set-button <file> <field> <state> --out <path> [--password <pw>]
   pdf2 outlines <file> [--password <pw>] [--json]
   pdf2 structure <file> [--password <pw>] [--json]
+  pdf2 set-field-flag <file> <field> --flag <read-only|required|no-export|multiline|comb> [--off] --out <path> [--password <pw>]
   pdf2 destinations <file> [--password <pw>] [--json]
   pdf2 fragment <file> <uri> [--password <pw>] [--json]
   pdf2 open-action <file> [--password <pw>] [--json]
@@ -77,6 +78,7 @@ Commands:
   set-button  choose a button state and write an incremental copy to --out
   outlines  the document bookmark tree
   structure  tagged PDF structure tree and /MarkInfo /Marked state
+  set-field-flag  set or clear one field /Ff flag and write an incremental copy to --out
   destinations  named destinations: name, page and destination kind
   fragment  resolve a URI fragment destination (#page= or nameddest=)
   open-action  the catalog /OpenAction destination or action
@@ -177,6 +179,13 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         } => commands::set_button(&run, &field, &state, &out),
         Command::Outlines(run) => commands::outlines(&run),
         Command::Structure(run) => commands::structure(&run),
+        Command::SetFieldFlag {
+            run,
+            field,
+            flag,
+            on,
+            out,
+        } => commands::set_field_flag(&run, &field, &flag, on, &out),
         Command::Destinations(run) => commands::destinations(&run),
         Command::Fragment { run, uri } => commands::fragment(&run, &uri),
         Command::OpenAction(run) => commands::open_action(&run),
