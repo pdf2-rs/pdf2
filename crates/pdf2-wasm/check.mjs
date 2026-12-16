@@ -318,6 +318,24 @@ expect(
 );
 expect(text.namedDestinations().length === 0, 'text.pdf has no named destinations');
 
+const taggedStructure = wasm.open(readFileSync(join(fixtures, 'tagged.pdf')), undefined);
+const structure = taggedStructure.structureTree();
+expect(structure !== null && Array.isArray(structure.children), 'structureTree returns the root');
+const documentElement = structure.children[0].element;
+expect(documentElement.kind === 'Document', `structure root kind: ${JSON.stringify(structure)}`);
+const paragraphElement = documentElement.children
+  .map((child) => child.element)
+  .find((element) => element && element.kind === 'P');
+expect(
+  paragraphElement && paragraphElement.language === 'en-GB' && paragraphElement.altText === 'A paragraph of text',
+  `structure paragraph fields: ${JSON.stringify(paragraphElement)}`,
+);
+expect(
+  paragraphElement.children[0].element.actualText === 'replaced text',
+  `structure span actual text: ${JSON.stringify(paragraphElement.children)}`,
+);
+expect(text.structureTree() === null, 'text.pdf has no structure tree');
+
 const annotated = wasm.open(
   simplePdf([
     '<< /Type /Catalog /Pages 2 0 R >>',
