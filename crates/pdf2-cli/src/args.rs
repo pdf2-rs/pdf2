@@ -104,6 +104,8 @@ pub enum Command {
     Structure(Run),
     /// `destinations`: named destinations.
     Destinations(Run),
+    /// `fragment`: resolve a URI fragment destination.
+    Fragment { run: Run, uri: String },
     /// `open-action`: the catalog's OpenAction.
     OpenAction(Run),
     /// `parts`: PDF 2.0 document parts.
@@ -174,6 +176,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "outlines" => Ok(Command::Outlines(run_options(rest, false)?)),
         "structure" => Ok(Command::Structure(run_options(rest, false)?)),
         "destinations" => Ok(Command::Destinations(run_options(rest, false)?)),
+        "fragment" => parse_fragment(rest),
         "open-action" => Ok(Command::OpenAction(run_options(rest, false)?)),
         "parts" => Ok(Command::Parts(run_options(rest, false)?)),
         "pieces" => parse_pieces(rest),
@@ -340,6 +343,40 @@ fn parse_attachments(args: &[String]) -> Result<Command, Failure> {
     Ok(Command::Attachments { run, extract, out })
 }
 
+fn parse_fragment(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut uri: Option<String> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--json" => {
+                run.json = true;
+                index += 1;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_none() {
+                    file = Some(PathBuf::from(value));
+                } else if uri.is_none() {
+                    uri = Some(value.to_owned());
+                } else {
+                    return Err(Failure::usage("only one URI may be given"));
+                }
+                index += 1;
+            }
+        }
+    }
+    run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
+    let uri = uri.ok_or_else(|| Failure::usage("missing <uri>"))?;
+    Ok(Command::Fragment { run, uri })
+}
 fn parse_search(args: &[String]) -> Result<Command, Failure> {
     let mut run = Run::default();
     let mut file: Option<PathBuf> = None;

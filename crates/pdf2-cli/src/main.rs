@@ -28,6 +28,7 @@ Usage:
   pdf2 outlines <file> [--password <pw>] [--json]
   pdf2 structure <file> [--password <pw>] [--json]
   pdf2 destinations <file> [--password <pw>] [--json]
+  pdf2 fragment <file> <uri> [--password <pw>] [--json]
   pdf2 open-action <file> [--password <pw>] [--json]
   pdf2 parts <file> [--password <pw>] [--json]
   pdf2 pieces <file> [--page <n> | --all] [--password <pw>] [--json]
@@ -60,6 +61,7 @@ Commands:
   outlines  the document bookmark tree
   structure  tagged PDF structure tree and /MarkInfo /Marked state
   destinations  named destinations: name, page and destination kind
+  fragment  resolve a URI fragment destination (#page= or nameddest=)
   open-action  the catalog /OpenAction destination or action
   parts   PDF 2.0 document part hierarchy: id, parent and children
   pieces  /PieceInfo application entries for selected pages
@@ -135,6 +137,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Outlines(run) => commands::outlines(&run),
         Command::Structure(run) => commands::structure(&run),
         Command::Destinations(run) => commands::destinations(&run),
+        Command::Fragment { run, uri } => commands::fragment(&run, &uri),
         Command::OpenAction(run) => commands::open_action(&run),
         Command::Parts(run) => commands::parts(&run),
         Command::Pieces { run, selection } => commands::pieces(&run, selection),

@@ -336,6 +336,44 @@ pub fn destinations(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `fragment`: resolve a URI fragment identifier to a destination.
+pub fn fragment(run: &Run, uri: &str) -> Result<(), Failure> {
+    let document = open(run)?;
+    let destination = document
+        .fragment_destination(uri)
+        .map_err(|error| at(run, error))?;
+    if run.json {
+        let value = match &destination {
+            Some(destination) => format!(
+                "{{\"page\":{},\"kind\":{}}}",
+                match destination.page {
+                    Some(index) => (index + 1).to_string(),
+                    None => "null".to_owned(),
+                },
+                json::string(destination_kind_name(destination.kind)),
+            ),
+            None => "null".to_owned(),
+        };
+        println!(
+            "{{\"file\":{},\"uri\":{},\"destination\":{value}}}",
+            json::string(&display(run)),
+            json::string(uri)
+        );
+    } else {
+        match destination {
+            Some(destination) => {
+                let page = match destination.page {
+                    Some(index) => format!("page {}", index + 1),
+                    None => "unresolved".to_owned(),
+                };
+                println!("{page} ({})", destination_kind_name(destination.kind));
+            }
+            None => println!("none"),
+        }
+    }
+    Ok(())
+}
+
 /// `open-action`: the catalog's `/OpenAction`, or absence.
 pub fn open_action(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
