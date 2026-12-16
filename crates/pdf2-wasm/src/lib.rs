@@ -352,6 +352,39 @@ impl PdfDocument {
         Ok(array.into())
     }
 
+    /// The page's annotations as objects with subtype, rect, contents and flags.
+    #[wasm_bindgen(js_name = annotations)]
+    pub fn annotations(&self, index: usize) -> Result<JsValue, JsError> {
+        let page = self
+            .document
+            .page(index)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let annotations = self
+            .document
+            .annotations_on(&page)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let array = js_sys::Array::new();
+        for annotation in annotations {
+            let object = js_sys::Object::new();
+            set_optional(&object, "subtype", Some(&annotation.subtype));
+            let rect = js_sys::Array::new();
+            for value in [
+                annotation.rect.x0,
+                annotation.rect.y0,
+                annotation.rect.x1,
+                annotation.rect.y1,
+            ] {
+                rect.push(&JsValue::from_f64(value));
+            }
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("rect"), &rect);
+            set_optional(&object, "contents", annotation.contents.as_deref());
+            let flags = JsValue::from_f64(annotation.flags as f64);
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("flags"), &flags);
+            array.push(&object);
+        }
+        Ok(array.into())
+    }
+
     /// The XMP metadata packet as text, when the document has one.
     #[wasm_bindgen(js_name = metadata)]
     pub fn metadata(&self) -> Option<String> {

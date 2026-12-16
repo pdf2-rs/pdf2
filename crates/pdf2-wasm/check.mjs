@@ -168,6 +168,26 @@ expect(geoValue.pdu.join(' ') === 'M SQM DEG', `geospatial pdu: ${geoValue.pdu}`
 expect(geoValue.gpts.length === 2 && geoValue.pcsm.length === 12, 'geospatial point arrays');
 expect(text.geospatial(0) === null, 'text.pdf has no geospatial dictionary');
 
+const annotated = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [4 0 R] >>',
+    '<< /Type /Annot /Subtype /Text /Rect [10 20 30 40] /Contents (Note) /F 4 >>',
+  ]),
+  undefined,
+);
+const pageAnnotations = annotated.annotations(0);
+expect(Array.isArray(pageAnnotations) && pageAnnotations.length === 1, 'annotations returns the page entry');
+expect(
+  pageAnnotations[0].subtype === 'Text' &&
+    pageAnnotations[0].contents === 'Note' &&
+    pageAnnotations[0].flags === 4 &&
+    pageAnnotations[0].rect.join(',') === '10,20,30,40',
+  `annotation fields: ${JSON.stringify(pageAnnotations)}`,
+);
+expect(text.annotations(0).length === 0, 'text.pdf has no annotations');
+
 const tree = wasm.open(readFileSync(join(fixtures, 'page-tree.pdf')), undefined);
 expect(tree.pageCount() === 3, 'page-tree.pdf: page count');
 const labels = tree.pageLabels();
