@@ -217,6 +217,48 @@ impl Field {
         self.flags & 4 != 0
     }
 
+    /// Whether `/Ff` bit 13 asks for a multi-line text field.
+    pub fn is_multiline(&self) -> bool {
+        self.flags & (1 << 12) != 0
+    }
+
+    /// Whether `/Ff` bit 14 marks a password text field.
+    pub fn is_password(&self) -> bool {
+        self.flags & (1 << 13) != 0
+    }
+
+    /// Whether `/Ff` bit 25 marks a comb text field.
+    pub fn is_comb(&self) -> bool {
+        self.flags & (1 << 24) != 0
+    }
+
+    /// Whether `/Ff` bit 19 allows editing a choice field's value.
+    pub fn is_editable(&self) -> bool {
+        self.kind == FieldKind::Choice && self.flags & (1 << 18) != 0
+    }
+
+    /// Whether `/Ff` bit 22 allows selecting more than one choice.
+    pub fn is_multi_select(&self) -> bool {
+        self.kind == FieldKind::Choice && self.flags & (1 << 21) != 0
+    }
+
+    /// The `/MaxLen` limit of a text field, from the field or its first
+    /// widget.
+    pub fn max_length(&self, document: &Document) -> Result<Option<i64>> {
+        if let Some(id) = self.write_id()
+            && let Some(dict) = document.get_object(id)?.as_dict()
+            && let Some(value) = dict.get(b"MaxLen").and_then(Object::as_integer)
+        {
+            return Ok(Some(value));
+        }
+        if let Some(widget) = self.widgets.first()
+            && let Some(value) = widget.dict.get(b"MaxLen").and_then(Object::as_integer)
+        {
+            return Ok(Some(value));
+        }
+        Ok(None)
+    }
+
     /// The object id to write the field's value into: its own dictionary, or
     /// the nearest ancestor's when the field carries none of its own.
     pub fn write_id(&self) -> Option<ObjectId> {

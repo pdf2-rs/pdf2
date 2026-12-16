@@ -31,6 +31,7 @@ pub mod navigate;
 pub mod object;
 pub mod page;
 pub mod parser;
+pub mod parts;
 pub mod piece;
 pub mod requirements;
 pub mod structure;
@@ -51,6 +52,7 @@ pub use filter::{Filter, FilterSpec, Predictor};
 pub use forms::{ChoiceOption, Field, FieldKind, FieldValue, Widget, field, fields};
 pub use info::DocumentInfo;
 pub use intents::OutputIntent;
+pub use labels::PageLabelRange;
 pub use lexer::{Lexer, Token};
 pub use metadata::XmpMetadata;
 pub use navigate::{
@@ -60,6 +62,7 @@ pub use navigate::{
 pub use object::{Dictionary, Object, ObjectId, PdfString, Stream, StringFormat};
 pub use page::{Page, PageBoxes, Rect};
 pub use parser::{IndirectObject, Parser, parse_indirect_object, parse_object};
+pub use parts::DocumentPart;
 pub use piece::PagePiece;
 pub use requirements::DocumentRequirement;
 pub use structure::{StructChild, StructNode};
