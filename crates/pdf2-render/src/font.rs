@@ -601,6 +601,106 @@ fn cff_table_of_sfnt(data: &[u8]) -> Option<&[u8]> {
     None
 }
 
+/// The Top DICT of the first font in a CFF table.
+fn cff_top_dict(cff: &[u8]) -> Option<&[u8]> {
+    let header_size = usize::from(*cff.get(2)?);
+    let (_, after_name) = cff_index(cff, header_size)?;
+    let (top_count, _) = cff_index(cff, after_name)?;
+    if top_count == 0 {
+        return None;
+    }
+    cff_index_item(cff, after_name, 0)
+}
+
+/// Decode one CFF DICT number at `index`.
+fn cff_dict_real(dict: &[u8], mut index: usize) -> Option<(f64, usize)> {
+    let mut text = String::new();
+    'outer: loop {
+        let byte = *dict.get(index)?;
+        index += 1;
+        for nibble in [byte >> 4, byte & 0x0f] {
+            match nibble {
+                0..=9 => text.push(char::from(b'0' + nibble)),
+                0x0a => text.push('.'),
+                0x0b => text.push('e'),
+                0x0c => text.push_str("e-"),
+                0x0e => text.push('-'),
+                0x0f => break 'outer,
+                _ => {}
+            }
+        }
+    }
+    text.parse::<f64>().ok().map(|value| (value, index))
+}
+
+/// Read a CFF Top DICT `/FontMatrix` (12 7), defaulting to 0.001 scale.
+fn top_dict_font_matrix(dict: &[u8]) -> Option<[f64; 6]> {
+    let default = [0.001, 0.0, 0.0, 0.001, 0.0, 0.0];
+    let mut operands: Vec<f64> = Vec::new();
+    let mut index = 0;
+    while index < dict.len() {
+        let byte = *dict.get(index)?;
+        index += 1;
+        let value = match byte {
+            28 => {
+                let value = i16::from_be_bytes([*dict.get(index)?, *dict.get(index + 1)?]);
+                index += 2;
+                f64::from(value)
+            }
+            29 => {
+                let mut bytes = [0_u8; 4];
+                for (offset, slot) in bytes.iter_mut().enumerate() {
+                    *slot = *dict.get(index + offset)?;
+                }
+                index += 4;
+                f64::from(i32::from_be_bytes(bytes))
+            }
+            30 => {
+                let (value, next) = cff_dict_real(dict, index)?;
+                index = next;
+                value
+            }
+            32..=246 => f64::from(byte) - 139.0,
+            247..=250 => {
+                let next = f64::from(*dict.get(index)?);
+                index += 1;
+                (f64::from(byte) - 247.0) * 256.0 + next + 108.0
+            }
+            251..=254 => {
+                let next = f64::from(*dict.get(index)?);
+                index += 1;
+                -(f64::from(byte) - 251.0) * 256.0 - next - 108.0
+            }
+            0..=21 => {
+                if byte == 12 {
+                    let second = *dict.get(index)?;
+                    index += 1;
+                    if second == 7 && operands.len() >= 6 {
+                        let mut matrix = [0.0; 6];
+                        matrix.copy_from_slice(&operands[operands.len() - 6..]);
+                        return Some(matrix);
+                    }
+                }
+                operands.clear();
+                continue;
+            }
+            _ => {
+                operands.clear();
+                continue;
+            }
+        };
+        operands.push(value);
+    }
+    Some(default)
+}
+
+/// The `/FontMatrix` of a CFF table, defaulting to the CFF 0.001 matrix.
+fn cff_font_matrix(cff: &[u8]) -> [f64; 6] {
+    cff_top_dict(cff)
+        .and_then(top_dict_font_matrix)
+        .unwrap_or([0.001, 0.0, 0.0, 0.001, 0.0, 0.0])
+}
+
 /// A CFF table's charset offset and glyph count.
 fn cff_layout(cff: &[u8]) -> Option<(usize, u16)> {
     let header_size = usize::from(*cff.get(2)?);
@@ -804,7 +904,10 @@ fn top_dict_operator(dict: &[u8], operator: u8) -> Option<usize> {
 fn glyph_from_face(data: &[u8], glyph_id: ttf_parser::GlyphId) -> Option<Glyph> {
     let face = ttf_parser::Face::parse(data, 0).ok()?;
     let units = f64::from(face.units_per_em());
-    let mut builder = OutlineBuilder::new(units);
+    let mut builder = match cff_table_of_sfnt(data) {
+        Some(cff) => OutlineBuilder::with_matrix(cff_font_matrix(cff)),
+        None => OutlineBuilder::new(units),
+    };
     face.outline_glyph(glyph_id, &mut builder)?;
     let advance = f64::from(face.glyph_hor_advance(glyph_id).unwrap_or(0)) / units;
     Some(Glyph {
@@ -1158,6 +1261,7 @@ fn glyph_rows(code: u8) -> Option<[u8; 7]> {
 /// Collects `ttf-parser` outlines into em-space contours.
 struct OutlineBuilder {
     units: f64,
+    matrix: Option<[f64; 6]>,
     contours: Vec<Vec<Point>>,
     current: Vec<Point>,
 }
@@ -1166,13 +1270,28 @@ impl OutlineBuilder {
     fn new(units: f64) -> Self {
         Self {
             units,
+            matrix: None,
+            contours: Vec::new(),
+            current: Vec::new(),
+        }
+    }
+
+    fn with_matrix(matrix: [f64; 6]) -> Self {
+        Self {
+            units: 1.0,
+            matrix: Some(matrix),
             contours: Vec::new(),
             current: Vec::new(),
         }
     }
 
     fn point(&self, x: f32, y: f32) -> Point {
-        Point::new(f64::from(x) / self.units, f64::from(y) / self.units)
+        let x = f64::from(x);
+        let y = f64::from(y);
+        match self.matrix {
+            Some(m) => Point::new(m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]),
+            None => Point::new(x / self.units, y / self.units),
+        }
     }
 
     fn finish_contour(&mut self) {
@@ -1380,7 +1499,9 @@ mod tests {
 
 #[cfg(test)]
 mod cff_tests {
-    use super::{Font, cff_layout, top_dict_operator, wrap_cff};
+    use super::{
+        Font, cff_font_matrix, cff_layout, top_dict_font_matrix, top_dict_operator, wrap_cff,
+    };
 
     /// A three-glyph bare CFF built by hand: header, one-entry Name INDEX, a Top
     /// DICT pointing at its CharStrings, empty String and Global Subr INDEXes,
@@ -1419,6 +1540,28 @@ mod cff_tests {
         let cff = synthetic_cff();
         assert!(cff_layout(&cff[..8]).is_none());
         assert!(Font::cff(pdf2::Encoding::standard(), vec![0, 1]).is_none());
+    }
+
+    #[test]
+    fn the_font_matrix_uses_real_operands_and_defaults_to_0_001() {
+        let dict = [
+            0x1e, 0x0a, 0x00, 0x04, 0x88, 0x3f, 0x8b, 0x8b, 0x1e, 0x0a, 0x00, 0x04, 0x88, 0x3f,
+            0x8b, 0x8b, 12, 7,
+        ];
+        let matrix = top_dict_font_matrix(&dict).expect("matrix");
+        assert!((matrix[0] - 0.0004883).abs() < 1e-9, "{matrix:?}");
+        assert_eq!(matrix[1], 0.0);
+        assert!((matrix[3] - 0.0004883).abs() < 1e-9, "{matrix:?}");
+        let default = cff_font_matrix(&synthetic_cff());
+        assert!((default[0] - 0.001).abs() < 1e-9, "{default:?}");
+        let mut builder = super::OutlineBuilder::with_matrix(matrix);
+        use ttf_parser::OutlineBuilder as _;
+        builder.move_to(2048.0, 0.0);
+        builder.line_to(2048.0, 2048.0);
+        builder.close();
+        let contour = &builder.contours[0];
+        assert!((contour[0].x - 1.0).abs() < 1e-3, "{contour:?}");
+        assert!((contour[1].y - 1.0).abs() < 1e-3, "{contour:?}");
     }
 
     #[test]
