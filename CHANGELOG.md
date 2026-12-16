@@ -4,6 +4,31 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.23.1] — 2026-12-16
+
+### Fixed
+- **Page `/UserUnit` is not inheritable**: `Document::page_user_unit` now
+  reads only the page dictionary instead of walking `/Parent` and applying a
+  stray page-tree node value; a page under a parent with `/UserUnit 2`
+  measures `1.0`. `tests/pages.rs#user_unit_is_not_inherited_from_a_page_tree_node`
+  pins the rule and `cropbox.pdf` still reads its page-local `2.0`.
+
+### Performance
+- **Single-stream page content**: `Document::page_content` returns the
+  decoded stream directly for pages with one `/Contents` stream instead of
+  copying it into a second buffer; multi-stream joining is unchanged and
+  `tests/pages.rs` pins the bytes. Measured against the same tree with
+  `pdf2-bench --runs 1`: `pages-1000` allocations 100 491 -> 98 491 and
+  `alloc_bytes` 10 532 502 -> 10 454 722; `pages-100` 10 182 -> 9 982
+  allocations and 1 055 734 -> 1 048 154 bytes.
+
+### Security
+- **Annotation list bound**: a page `/Annots` array above 4096 entries is
+  refused with `Error::TooMany` before any annotation walk, so `links_on` and
+  `annotations_on` cannot be driven into unbounded work;
+  `tests/document.rs#annotation_lists_are_capped_at_4096_entries` pins both
+  readers.
+
 ## [1.23.0] — 2026-12-16
 
 ### Added
