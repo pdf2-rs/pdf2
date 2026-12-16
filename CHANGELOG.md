@@ -4,6 +4,21 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.24.0] — 2026-12-16
+
+### Added
+- **`pdf2 links` CLI**: lists every link annotation with page, object id,
+  rectangle, contents and resolved URI/GoTo target in text and `--json`,
+  including a URI and self-page GoTo regression.
+- **`pdf2 outlines` CLI**: prints the bookmark tree with indentation and page
+  targets, and exposes the nested tree as JSON.
+- **`pdf2 search` CLI**: finds a phrase (case-insensitively) and prints each
+  match's page, matched text and rectangle in text and JSON; an empty result
+  prints nothing.
+- **wasm page transparency**: `PdfDocument.pageUsesTransparency(index)` wraps
+  the Annex Q determination, with opaque and transparent fixture checks in
+  `check.mjs`.
+
 ## [1.23.1] — 2026-12-16
 
 ### Fixed
