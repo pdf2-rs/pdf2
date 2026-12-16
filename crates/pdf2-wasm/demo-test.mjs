@@ -954,6 +954,9 @@ async function main() {
       for (let index = 0; index < image.data.length; index += 4000) {
         if (image.data[index] + image.data[index + 1] + image.data[index + 2] < 600) dark += 1;
       }
+      const box = document.querySelector('#pageBox').getBoundingClientRect();
+      const layer = document.querySelector('#textLayer').getBoundingClientRect();
+      const wrap = document.querySelector('#canvasWrap');
       return {
         text: word.map((span) => span.textContent).join(''),
         selection: [selection.left, selection.right],
@@ -962,6 +965,11 @@ async function main() {
         spans: spans.length,
         word: word.length,
         canvas: [canvas.width, canvas.height, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height],
+        box: [box.left, box.top, box.width, box.height],
+        layer: [layer.left, layer.top, layer.width, layer.height],
+        spanStyle: { top: word[0].style.top, left: word[0].style.left, height: word[0].style.height, fontSize: word[0].style.fontSize },
+        dpr: window.devicePixelRatio,
+        scroll: [window.scrollY, wrap.scrollTop, wrap.scrollLeft],
         dark,
         status: document.querySelector('#status')?.textContent,
         page: document.querySelector('#pageInfo')?.textContent,
