@@ -64,6 +64,39 @@ fn outline_value(item: &pdf2::OutlineItem) -> JsValue {
     object.into()
 }
 
+fn struct_node_value(node: &pdf2::StructNode) -> JsValue {
+    let object = js_sys::Object::new();
+    let id = node.id.map_or(JsValue::NULL, |id| {
+        JsValue::from_str(&format!("{} {}", id.number, id.generation))
+    });
+    let _ = js_sys::Reflect::set(&object, &JsValue::from_str("id"), &id);
+    set_optional(&object, "kind", node.kind.as_deref());
+    set_optional(&object, "actualText", node.actual_text.as_deref());
+    set_optional(&object, "altText", node.alt_text.as_deref());
+    set_optional(&object, "language", node.language.as_deref());
+    let children = js_sys::Array::new();
+    for child in &node.children {
+        let entry = js_sys::Object::new();
+        match child {
+            pdf2::StructChild::Element(element) => {
+                let value = struct_node_value(element);
+                let _ = js_sys::Reflect::set(&entry, &JsValue::from_str("element"), &value);
+            }
+            pdf2::StructChild::Content(index) => {
+                let value = JsValue::from_f64(*index as f64);
+                let _ = js_sys::Reflect::set(&entry, &JsValue::from_str("content"), &value);
+            }
+            pdf2::StructChild::Marked(name) => {
+                let value = JsValue::from_str(name);
+                let _ = js_sys::Reflect::set(&entry, &JsValue::from_str("marked"), &value);
+            }
+        }
+        children.push(&entry);
+    }
+    let _ = js_sys::Reflect::set(&object, &JsValue::from_str("children"), &children);
+    object.into()
+}
+
 fn set_optional(object: &js_sys::Object, key: &str, value: Option<&str>) {
     let value = value.map_or(JsValue::NULL, JsValue::from_str);
     let _ = js_sys::Reflect::set(object, &JsValue::from_str(key), &value);
@@ -787,6 +820,16 @@ impl PdfDocument {
             set_optional(&object, key, value);
         }
         Ok(object.into())
+    }
+
+    /// The tagged structure tree as nested objects, or `null` if untagged.
+    #[wasm_bindgen(js_name = structureTree)]
+    pub fn structure_tree(&self) -> Result<JsValue, JsError> {
+        let tree = self
+            .document
+            .structure_tree()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        Ok(tree.as_ref().map_or(JsValue::NULL, struct_node_value))
     }
 
     /// PDF 2.0 document parts as objects with id, parent and children.
