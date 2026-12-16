@@ -152,6 +152,127 @@ impl MutableDocument {
         Ok(())
     }
 
+    /// Add an embedded file to the catalog's `/Names /EmbeddedFiles` tree
+    /// (§7.11) through the incremental overlay.
+    ///
+    /// Refuses an empty name, a duplicate name and a document whose `/Names`
+    /// entry is not a dictionary. Existing attachments are preserved in a
+    /// sorted flat `/Names` array.
+    pub fn attach_file(
+        &mut self,
+        name: &str,
+        data: &[u8],
+        description: Option<&str>,
+    ) -> Result<()> {
+        if name.is_empty() {
+            return Err(Error::malformed("an attachment name must not be empty"));
+        }
+        let root_id = match self.base.trailer().get(b"Root") {
+            Some(Object::Reference(id)) => *id,
+            _ => return Err(Error::malformed("/Root must be an indirect object")),
+        };
+        let catalog = self
+            .get_object(root_id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the catalog is not a dictionary"))?;
+        let mut names = match catalog.get(b"Names") {
+            Some(value) => match self.resolve(Some(value))? {
+                Some(Object::Dictionary(dict)) => dict,
+                _ => return Err(Error::malformed("the catalog /Names is not a dictionary")),
+            },
+            None => Dictionary::new(),
+        };
+        let mut entries = Vec::new();
+        if let Some(tree) = names.get(b"EmbeddedFiles") {
+            self.collect_embedded(tree, &mut entries, 0)?;
+        }
+        if entries.iter().any(|(existing, _)| existing == name) {
+            return Err(Error::malformed(
+                "an attachment with that name already exists",
+            ));
+        }
+        let mut stream_dict = Dictionary::new();
+        stream_dict.insert("Type", Object::name("EmbeddedFile"));
+        let stream_id = self.add_object(Object::Stream(Stream::new(stream_dict, data.to_vec())));
+        let mut spec = Dictionary::new();
+        spec.insert("Type", Object::name("Filespec"));
+        let mut file_name = PdfString::literal(Vec::new());
+        file_name.set_text_value(name);
+        spec.insert("F", Object::String(file_name.clone()));
+        spec.insert("UF", Object::String(file_name));
+        if let Some(text) = description {
+            let mut desc = PdfString::literal(Vec::new());
+            desc.set_text_value(text);
+            spec.insert("Desc", Object::String(desc));
+        }
+        let mut ef = Dictionary::new();
+        ef.insert("F", Object::Reference(stream_id));
+        spec.insert("EF", Object::Dictionary(ef));
+        let spec_id = self.add_object(Object::Dictionary(spec));
+        entries.push((String::from(name), spec_id));
+        entries.sort_by(|left, right| left.0.as_bytes().cmp(right.0.as_bytes()));
+        let mut pairs = Vec::with_capacity(entries.len() * 2);
+        for (key, id) in entries {
+            let mut string = PdfString::literal(Vec::new());
+            string.set_text_value(&key);
+            pairs.push(Object::String(string));
+            pairs.push(Object::Reference(id));
+        }
+        let mut tree = Dictionary::new();
+        tree.insert("Names", Object::Array(pairs));
+        names.insert("EmbeddedFiles", Object::Dictionary(tree));
+        catalog_names_update(self, root_id, names)?;
+        Ok(())
+    }
+
+    fn collect_embedded(
+        &self,
+        value: &Object,
+        entries: &mut Vec<(String, ObjectId)>,
+        depth: usize,
+    ) -> Result<()> {
+        if depth > 64 {
+            return Err(Error::malformed("an /EmbeddedFiles name tree is too deep"));
+        }
+        let node = match value {
+            Object::Reference(id) => self.get_object(*id)?,
+            other => self.resolve(Some(other))?.unwrap_or(Object::Null),
+        };
+        let Some(Object::Dictionary(dict)) = Some(node) else {
+            return Ok(());
+        };
+        if let Some(names) = dict.get(b"Names") {
+            let items = match names {
+                Object::Array(items) => items.clone(),
+                Object::Reference(id) => match self.get_object(*id)? {
+                    Object::Array(items) => items,
+                    _ => return Err(Error::malformed("/Names must be an array")),
+                },
+                _ => return Err(Error::malformed("/Names must be an array")),
+            };
+            for pair in items.chunks(2) {
+                if let [key, value] = pair {
+                    let Object::String(key) = key else { continue };
+                    let Some(id) = value.as_reference() else {
+                        continue;
+                    };
+                    entries.push((key.text_value(), id));
+                }
+            }
+        }
+        if let Some(kids) = dict.get(b"Kids") {
+            let kids = match kids {
+                Object::Array(items) => items.clone(),
+                _ => Vec::new(),
+            };
+            for kid in kids {
+                self.collect_embedded(&kid, entries, depth + 1)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Delete an object.
     ///
     /// An object this edit added is dropped outright; one the base holds becomes
