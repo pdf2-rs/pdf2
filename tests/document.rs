@@ -403,6 +403,22 @@ xmlns:dc='http://purl.org/dc/elements/1.1/' xmlns:pdf='http://ns.adobe.com/pdf/1
 }
 
 #[test]
+fn an_outline_next_cycle_stops_at_the_repeated_item() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        "<< /Type /Outlines /First 5 0 R >>",
+        "<< /Title (A) /Next 6 0 R >>",
+        "<< /Title (B) /Next 5 0 R >>",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let outlines = document.outlines().expect("cycle stops");
+    let titles: Vec<&str> = outlines.iter().map(|item| item.title.as_str()).collect();
+    assert_eq!(titles, ["A", "B"]);
+}
+
+#[test]
 fn page_labels_follow_number_tree_rules_and_styles() {
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 << /S /r /P (pre-) >> 2 << /S /D /St 5 >> 4 << /S /A /P (App-) >>] >> >>",
