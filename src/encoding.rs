@@ -75,6 +75,12 @@ impl Encoding {
 
     /// Apply a `/Differences` array: code numbers followed by glyph names.
     pub fn apply_differences(&mut self, items: &[Object]) -> Result<()> {
+        if items.len() > 4096 {
+            return Err(Error::TooMany {
+                what: "/Differences entries",
+                limit: 4096,
+            });
+        }
         let mut code = 0_usize;
         for item in items {
             match item {
@@ -633,6 +639,24 @@ mod tests {
     #[test]
     fn a_bad_encoding_value_is_an_error() {
         assert!(Encoding::from_object(Some(&Object::Integer(1))).is_err());
+    }
+
+    #[test]
+    fn an_oversized_differences_array_is_refused() {
+        let items: Vec<Object> = (0..4097).map(|_| Object::Integer(65)).collect();
+        let error = Encoding::win_ansi()
+            .apply_differences(&items)
+            .expect_err("oversized /Differences is refused");
+        assert!(
+            matches!(
+                error,
+                crate::Error::TooMany {
+                    what: "/Differences entries",
+                    limit: 4096
+                }
+            ),
+            "{error:?}"
+        );
     }
 
     #[test]
