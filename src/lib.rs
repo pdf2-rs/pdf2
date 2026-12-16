@@ -36,6 +36,7 @@ pub mod parts;
 pub mod piece;
 pub mod requirements;
 pub mod structure;
+pub mod transparency;
 pub mod viewer;
 pub mod writer;
 

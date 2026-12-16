@@ -229,7 +229,7 @@ Checked 2026-11-15 — `cargo test --workspace` (`src/encoding.rs` unit tests, `
 | `K` XFA forms | refused | ADR non-goal 3 |
 | `L` Parent-child relationships between structure elements | refused | ADR non-goal 7 (structure trees) |
 | `O` Fragment identifiers | unplanned | No fragment/destination handling; URIs with fragments are opaque strings to the library |
-| `Q` Method for determining transparency on a page | unplanned | Rides with item 10: without transparency groups, there is nothing to determine |
+| `Q` Method for determining transparency on a page | shipped | `Document::page_uses_transparency(page)` (`src/transparency.rs`) checks `/Group /S /Transparency`, `/ExtGState` alpha, soft masks and non-Normal blend modes, and `/XObject` soft masks and groups; `tests/document.rs#page_transparency_detects_alpha_soft_masks_and_groups` pins alpha.pdf, soft-mask.pdf, blank-page.pdf and a transparency group |
 
 ## Encryption
 
