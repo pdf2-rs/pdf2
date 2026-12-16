@@ -658,6 +658,46 @@ pub fn viewer(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `requirements`: the catalog's `/Requirements` document entries.
+pub fn requirements(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let entries = document.requirements().map_err(|error| at(run, error))?;
+    if run.json {
+        let items: Vec<String> = entries
+            .iter()
+            .map(|entry| {
+                format!(
+                    "{{\"requirementType\":{},\"subtype\":{},\"version\":{},\"info\":{}}}",
+                    option_json(entry.requirement_type.as_deref()),
+                    json::string(&entry.subtype),
+                    option_json(entry.version.as_deref()),
+                    option_json(entry.info.as_deref()),
+                )
+            })
+            .collect();
+        println!(
+            "{{\"file\":{},\"requirements\":[{}]}}",
+            json::string(&display(run)),
+            items.join(",")
+        );
+    } else {
+        for entry in &entries {
+            let mut parts = vec![entry.subtype.clone()];
+            if let Some(kind) = &entry.requirement_type {
+                parts.push(format!("type: {kind}"));
+            }
+            if let Some(version) = &entry.version {
+                parts.push(format!("version: {version}"));
+            }
+            if let Some(info) = &entry.info {
+                parts.push(format!("info: {info}"));
+            }
+            println!("{}", parts.join(", "));
+        }
+    }
+    Ok(())
+}
+
 fn destination_kind_name(kind: DestinationKind) -> &'static str {
     match kind {
         DestinationKind::Fit => "fit",

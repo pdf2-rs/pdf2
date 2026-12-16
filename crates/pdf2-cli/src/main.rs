@@ -32,6 +32,7 @@ Usage:
   pdf2 associated-files <file> [--password <pw>] [--json]
   pdf2 intents <file> [--password <pw>] [--json]
   pdf2 viewer <file> [--password <pw>] [--json]
+  pdf2 requirements <file> [--password <pw>] [--json]
   pdf2 attachments <file> [--extract <name> [--out <path>]] [--password <pw>] [--json]
   pdf2 text <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 search <file> <text> [--password <pw>] [--json]
@@ -57,6 +58,7 @@ Commands:
   associated-files  catalog and page /AF associated file specifications
   intents  catalog /OutputIntents with subtype, identifiers and profile
   viewer  catalog /ViewerPreferences flags and display modes
+  requirements  catalog /Requirements document requirement entries
   attachments  list embedded files, or extract one with --extract
   text    extracted text; page 1 unless --page or --all is given
   search  find a phrase and print each match's page, text and rectangle
@@ -125,6 +127,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::AssociatedFiles(run) => commands::associated_files(&run),
         Command::Intents(run) => commands::intents(&run),
         Command::Viewer(run) => commands::viewer(&run),
+        Command::Requirements(run) => commands::requirements(&run),
         Command::Attachments { run, extract, out } => {
             commands::attachments(&run, extract.as_deref(), out.as_deref())
         }
