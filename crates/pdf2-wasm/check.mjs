@@ -855,6 +855,9 @@ expect(
     'samples/book.pdf': 'book.pdf',
     'samples/calibration.pdf': 'calibration.pdf',
     'samples/encrypted.pdf': 'encrypted-r6.pdf',
+    'samples/annotations.pdf': 'annotations.pdf',
+    'samples/forms.pdf': 'forms-fill.pdf',
+    'samples/tagged.pdf': 'tagged.pdf',
   };
   for (const [sample, source] of Object.entries(sources)) {
     const copied = readFileSync(join(demo, sample));

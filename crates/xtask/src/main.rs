@@ -583,14 +583,37 @@ fn wasm_package() -> Result<(), String> {
             "tests/fixtures/tr-clip-type3.pdf",
             "crates/pdf2-wasm/demo/samples/tr-clip-type3.pdf",
         ),
+        // The inspector samples: annotations, form choices, tagged structure,
+        // metadata/links and an embedded attachment.
+        (
+            "tests/fixtures/annotations.pdf",
+            "crates/pdf2-wasm/demo/samples/annotations.pdf",
+        ),
+        (
+            "tests/fixtures/forms-fill.pdf",
+            "crates/pdf2-wasm/demo/samples/forms.pdf",
+        ),
+        (
+            "tests/fixtures/tagged.pdf",
+            "crates/pdf2-wasm/demo/samples/tagged.pdf",
+        ),
+        (
+            "corpus/tier-a/alphatrans.pdf",
+            "crates/pdf2-wasm/demo/samples/alphatrans.pdf",
+        ),
+        (
+            "corpus/tier-a/encrypted-attachment.pdf",
+            "crates/pdf2-wasm/demo/samples/attachment.pdf",
+        ),
     ] {
         copy(from, to)?;
     }
-    // Five samples come from pdf.js's corpus (Apache-2.0), so the page ships the
+    // Seven samples come from pdf.js's corpus (Apache-2.0), so the page ships the
     // attribution beside them rather than only in the repository.
     std::fs::write(
         "crates/pdf2-wasm/demo/samples/NOTICE.md",
-        "`cff.pdf`, `cjk.pdf`, `colorkeymask.pdf`, `jpx.pdf` and `jbig2-scan.pdf` are from\n\
+        "`cff.pdf`, `cjk.pdf`, `colorkeymask.pdf`, `jpx.pdf`, `jbig2-scan.pdf`,\n\
+         `alphatrans.pdf` and `attachment.pdf` are from\n\
          the pdf.js test corpus,\n\
          commit d60bc7426aa0968d5b95ff8ca3a76dbc6ce23a3a, used under the\n\
          Apache License 2.0 (`corpus/LICENSES/Apache-2.0.txt`).\n\

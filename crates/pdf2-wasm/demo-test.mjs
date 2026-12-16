@@ -1859,6 +1859,235 @@ async function main() {
     );
     check((await ink()) > 3_000, 'and still draws the rest of the page');
 
+    // --- the document inspector features --------------------------------
+    //
+    // Every wasm accessor the crate grew after the viewer was written is
+    // exercised here: annotations and overlays, form choices, tagged structure,
+    // metadata/links/transparency, attachments, and the renderPage raster path.
+
+    await pick('/Annotations: Square/');
+    await waitFor(
+      `document.querySelector('#factName').textContent === 'annotations.pdf'`,
+      'the annotations sample',
+    );
+    await new Promise((done) => setTimeout(done, 300));
+    const annotations = await evaluate(`
+      const page = JSON.parse(document.querySelector('#pageJson').textContent);
+      return {
+        marks: document.querySelector('#pageMarks').textContent,
+        overlays: document.querySelectorAll('#linkLayer .annotation').length,
+        page,
+        boxes: document.querySelector('#factPageBoxes').textContent,
+      };
+    `);
+    check(
+      /Square/.test(annotations.marks) && /Widget/.test(annotations.marks),
+      `annotations appear in the inspector: ${annotations.marks}`,
+    );
+    check(
+      annotations.overlays === 2,
+      `visible annotations become overlay targets: ${annotations.overlays}`,
+    );
+    check(
+      annotations.page.annotations.length === 3 &&
+        annotations.page.content &&
+        Number.isFinite(annotations.page.content.byteLength),
+      'page facts carry annotations and decoded content bytes',
+    );
+    check(
+      annotations.boxes.includes('×') && !JSON.stringify(annotations.page).includes('"error"'),
+      `page boxes and page facts carry no API errors: ${annotations.boxes}`,
+    );
+
+    await pick('/AcroForm fields/');
+    await waitFor(
+      `document.querySelector('#factName').textContent === 'forms.pdf'`,
+      'the forms sample',
+    );
+    await new Promise((done) => setTimeout(done, 200));
+    await evaluate(`
+      const input = document.querySelector('#fieldName');
+      input.value = 'Choice';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#fieldLookup').click();
+    `);
+    await waitFor(
+      `document.querySelector('#fieldLookupInfo').textContent.includes('Alpha display')`,
+      'form field choices to resolve',
+    );
+    const choices = await evaluate(`
+      return {
+        text: document.querySelector('#fieldLookupInfo').textContent,
+        unit: document.querySelector('#factUserUnit').textContent,
+      };
+    `);
+    check(
+      choices.text.includes('Alpha display') && choices.text.includes('Beta'),
+      `fieldChoices lists the /Opt options: ${choices.text}`,
+    );
+    check(choices.unit === '1', `page user unit is reported: ${choices.unit}`);
+
+    await pick('/Tagged PDF/');
+    await waitFor(
+      `document.querySelector('#factName').textContent === 'tagged.pdf'`,
+      'the tagged sample',
+    );
+    await new Promise((done) => setTimeout(done, 200));
+    const tagged = await evaluate(`
+      const doc = JSON.parse(document.querySelector('#documentJson').textContent);
+      return {
+        tagged: document.querySelector('#factTagged').textContent,
+        structure: document.querySelector('#structure').textContent,
+        doc,
+      };
+    `);
+    check(
+      tagged.tagged === 'yes' &&
+        /Document/.test(tagged.structure) &&
+        /H1/.test(tagged.structure) &&
+        /en-GB/.test(tagged.structure) &&
+        /replaced text/.test(tagged.structure),
+      `tagged structure and language are shown: ${tagged.structure.slice(0, 160)}`,
+    );
+    check(
+      tagged.doc.isTagged === true && tagged.doc.structureTree !== null,
+      'document facts include isTagged and structureTree',
+    );
+
+    await pick('/Links, metadata/');
+    await waitFor(
+      `document.querySelector('#factName').textContent === 'alphatrans.pdf'`,
+      'the links and metadata sample',
+    );
+    await new Promise((done) => setTimeout(done, 300));
+    const linked = await evaluate(`
+      const doc = JSON.parse(document.querySelector('#documentJson').textContent);
+      const page = JSON.parse(document.querySelector('#pageJson').textContent);
+      return {
+        metadata: document.querySelector('#metadata').textContent,
+        marks: document.querySelector('#pageMarks').textContent,
+        transparency: document.querySelector('#factTransparency').textContent,
+        links: document.querySelectorAll('#linkLayer .link').length,
+        doc,
+        page,
+      };
+    `);
+    const documentKeys = [
+      'version', 'encrypted', 'pages', 'declaredPages', 'permissions',
+      'linearization', 'documentId', 'info', 'metadataFields', 'metadata',
+      'isTagged', 'structureTree', 'outlines', 'namedDestinations',
+      'openAction', 'documentParts', 'requirements', 'extensions',
+      'outputIntents', 'viewerPreferences', 'attachments', 'associatedFiles',
+      'pageLabels',
+    ];
+    const pageKeys = [
+      'page', 'label', 'boxes', 'userUnit', 'usesTransparency', 'links',
+      'annotations', 'measurements', 'pagePieceInfo', 'geospatial', 'content',
+    ];
+    check(
+      /Alpha Transparency Test/.test(linked.metadata) &&
+        /Brendan Dahl/.test(linked.metadata),
+      `document metadata is shown: ${linked.metadata.slice(0, 120)}`,
+    );
+    check(
+      /Link/.test(linked.marks) && linked.links >= 1 && linked.transparency === 'yes',
+      `links and transparency are shown: links=${linked.links}, transparency=${linked.transparency}`,
+    );
+    const missingDocKeys = documentKeys.filter((key) => !(key in linked.doc));
+    const missingPageKeys = pageKeys.filter((key) => !(key in linked.page));
+    check(
+      missingDocKeys.length === 0 && missingPageKeys.length === 0,
+      `the inspector calls every wasm accessor: missing doc ${missingDocKeys.join(',') || 'none'}, page ${missingPageKeys.join(',') || 'none'}`,
+    );
+    check(
+      !JSON.stringify({ doc: linked.doc, page: linked.page }).includes('"error"'),
+      'the inspector accessors complete without errors',
+    );
+
+    await evaluate(`
+      const input = document.querySelector('#fragmentUri');
+      input.value = '#page=1';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('#fragmentLookup').click();
+    `);
+    const fragment = await evaluate(`return document.querySelector('#fragmentInfo').textContent;`);
+    check(fragment.startsWith('page 1'), `fragmentDestination resolves a hash: ${fragment}`);
+
+    await pick('/with an attachment/');
+    await waitFor(
+      `document.querySelector('#factName').textContent === 'attachment.pdf'`,
+      'the attachment sample',
+    );
+    await new Promise((done) => setTimeout(done, 200));
+    const attachment = await evaluate(`
+      const before = {
+        text: document.querySelector('#attachments').textContent,
+        encrypted: document.querySelector('#factEncrypted').textContent,
+        permissions: document.querySelector('#factPermissions').textContent,
+      };
+      window.__attachment = null;
+      const original = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {
+        window.__attachment = { download: this.download, href: this.href };
+      };
+      document.querySelector('#attachments button').click();
+      HTMLAnchorElement.prototype.click = original;
+      await new Promise((done) => setTimeout(done, 80));
+      return {
+        ...before,
+        save: window.__attachment,
+        status: document.querySelector('#status').textContent,
+      };
+    `);
+    check(
+      attachment.text.includes('attachment.pdf') && attachment.encrypted === 'yes',
+      `attachment metadata and encryption are shown: ${attachment.text}`,
+    );
+    const delivered =
+      attachment.save?.download === 'attachment.pdf' &&
+      String(attachment.save?.href).startsWith('blob:') &&
+      /saved attachment/.test(attachment.status);
+    const reported =
+      attachment.save === null && /^attachment attachment\.pdf:/.test(attachment.status);
+    check(
+      attachment.permissions === 'all allowed' && (delivered || reported),
+      `attachmentData either downloads the embedded file or reports its crypt filter: ${JSON.stringify(attachment.save)} (${attachment.status})`,
+    );
+
+    await pick('/Text and accents/');
+    await waitFor(`document.querySelector('#factName').textContent === 'text.pdf'`, 'the text sample');
+    await new Promise((done) => setTimeout(done, 200));
+    const png = await evaluate(`
+      window.__png = null;
+      window.__pngSize = null;
+      const anchorClick = HTMLAnchorElement.prototype.click;
+      const toBlob = HTMLCanvasElement.prototype.toBlob;
+      HTMLAnchorElement.prototype.click = function () {
+        window.__png = { download: this.download, href: this.href };
+      };
+      HTMLCanvasElement.prototype.toBlob = function (callback, type) {
+        window.__pngSize = { width: this.width, height: this.height, type };
+        callback(new Blob(['png'], { type: 'image/png' }));
+      };
+      document.querySelector('#exportPng').click();
+      await new Promise((done) => setTimeout(done, 120));
+      HTMLCanvasElement.prototype.toBlob = toBlob;
+      HTMLAnchorElement.prototype.click = anchorClick;
+      return {
+        ...window.__png,
+        ...window.__pngSize,
+        status: document.querySelector('#status').textContent,
+      };
+    `);
+    check(
+      png.width === 1224 &&
+        png.height === 1584 &&
+        png.type === 'image/png' &&
+        png.download === 'text-page-1.png' &&
+        /exported 1224×1584 PNG/.test(png.status),
+      `renderPage exports the page raster as PNG: ${JSON.stringify(png)}`,
+    );
+
     // Nothing above should have thrown or logged an error.
     const errors = [];
     for (const event of cdp.events) {
