@@ -92,6 +92,12 @@ pub enum Command {
     Pages(Run),
     /// `annotations`: one line per page annotation.
     Annotations(Run),
+    /// `attachments`: list or extract embedded files.
+    Attachments {
+        run: Run,
+        extract: Option<String>,
+        out: Option<PathBuf>,
+    },
     /// `text`: extracted text.
     Text { run: Run, selection: Selection },
     /// `check`: read every page and report failures.
@@ -120,6 +126,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "info" => Ok(Command::Info(run_options(rest, false)?)),
         "pages" => Ok(Command::Pages(run_options(rest, false)?)),
         "annotations" => Ok(Command::Annotations(run_options(rest, false)?)),
+        "attachments" => parse_attachments(rest),
         "check" => {
             let run = run_options_with_strict(rest)?;
             Ok(Command::Check {
@@ -225,6 +232,49 @@ fn run_options_with_strict(args: &[String]) -> Result<Run, Failure> {
         return Err(Failure::usage("page selection is not available here"));
     }
     Ok(run)
+}
+
+fn parse_attachments(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut extract: Option<String> = None;
+    let mut out: Option<PathBuf> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--json" => {
+                run.json = true;
+                index += 1;
+            }
+            "--extract" => {
+                extract = Some(value(args, index)?.to_owned());
+                index += 2;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(value(args, index)?));
+                index += 2;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_some() {
+                    return Err(Failure::usage("only one file may be given"));
+                }
+                file = Some(PathBuf::from(value));
+                index += 1;
+            }
+        }
+    }
+    run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
+    if out.is_some() && extract.is_none() {
+        return Err(Failure::usage("`--out` needs `--extract <name>`"));
+    }
+    Ok(Command::Attachments { run, extract, out })
 }
 
 fn parse_text(args: &[String]) -> Result<Command, Failure> {
