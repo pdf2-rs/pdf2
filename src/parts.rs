@@ -1,0 +1,93 @@
+//! PDF 2.0 document parts (`/DPartRoot`, §14.12).
+
+use alloc::vec::Vec;
+
+use crate::document::Document;
+use crate::error::{Error, Result};
+use crate::object::{Object, ObjectId};
+
+/// One node of the document part hierarchy (§14.12).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentPart {
+    /// The node's object id when it is an indirect object.
+    pub id: Option<ObjectId>,
+    /// The parent part's object id, when the node names one.
+    pub parent: Option<ObjectId>,
+    /// The `/DParts` child references, in declaration order.
+    pub children: Vec<ObjectId>,
+}
+
+impl Document {
+    /// Read the catalog's `/DPartRoot` hierarchy (§14.12), root first.
+    ///
+    /// Returns an empty list when the catalog has no `/DPartRoot`; a malformed
+    /// root or a tree past the node/depth bound is refused.
+    pub fn document_parts(&self) -> Result<Vec<DocumentPart>> {
+        let catalog = self.catalog_dict()?;
+        let Some(root_value) = catalog.get(b"DPartRoot") else {
+            return Ok(Vec::new());
+        };
+        let Some(Object::Dictionary(root)) = self.resolve(Some(root_value))? else {
+            return Err(Error::malformed("/DPartRoot must be a dictionary"));
+        };
+        let Some(node) = root.get(b"DPartRootNode") else {
+            return Err(Error::malformed("/DPartRoot needs /DPartRootNode"));
+        };
+        let mut out = Vec::new();
+        let mut seen = Vec::new();
+        self.walk_part(node, None, 0, &mut seen, &mut out)?;
+        Ok(out)
+    }
+
+    fn walk_part(
+        &self,
+        value: &Object,
+        parent: Option<ObjectId>,
+        depth: usize,
+        seen: &mut Vec<ObjectId>,
+        out: &mut Vec<DocumentPart>,
+    ) -> Result<()> {
+        if depth > 64 || seen.len() >= 4096 {
+            return Err(Error::TooMany {
+                what: "document parts",
+                limit: 4096,
+            });
+        }
+        let id = value.as_reference();
+        if let Some(id) = id {
+            if seen.contains(&id) {
+                return Ok(());
+            }
+            if seen.len() >= 4096 {
+                return Err(Error::TooMany {
+                    what: "document parts",
+                    limit: 4096,
+                });
+            }
+            seen.push(id);
+        }
+        let Some(Object::Dictionary(dict)) = self.resolve(Some(value))? else {
+            return Err(Error::malformed("a /DPart must be a dictionary"));
+        };
+        let named_parent = dict.get(b"Parent").and_then(Object::as_reference);
+        let items = match dict.get(b"DParts") {
+            Some(Object::Array(items)) => items.clone(),
+            Some(Object::Reference(reference)) => match self.get_object(*reference)? {
+                Object::Array(items) => items,
+                _ => return Err(Error::malformed("/DParts must be an array")),
+            },
+            Some(_) => return Err(Error::malformed("/DParts must be an array")),
+            None => Vec::new(),
+        };
+        let children: Vec<ObjectId> = items.iter().filter_map(Object::as_reference).collect();
+        out.push(DocumentPart {
+            id,
+            parent: named_parent.or(parent),
+            children,
+        });
+        for item in &items {
+            self.walk_part(item, id, depth + 1, seen, out)?;
+        }
+        Ok(())
+    }
+}
