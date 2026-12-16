@@ -155,7 +155,7 @@ impl Document {
                 let Some(object_id) = current else {
                     break;
                 };
-                let Some(dict) = self.get_object(object_id)?.as_dict().cloned() else {
+                let Object::Dictionary(dict) = self.get_object(object_id)? else {
                     break;
                 };
                 if trim.is_none() {
