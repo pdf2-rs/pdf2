@@ -31,19 +31,29 @@ impl Document {
             return Ok(Vec::new());
         };
         let items = match value {
-            Object::Array(items) => items.clone(),
+            Object::Array(items) => {
+                if items.len() > 4096 {
+                    return Err(Error::TooMany {
+                        what: "/Requirements entries",
+                        limit: 4096,
+                    });
+                }
+                items.clone()
+            }
             Object::Reference(id) => match self.get_object(*id)? {
-                Object::Array(items) => items,
+                Object::Array(items) => {
+                    if items.len() > 4096 {
+                        return Err(Error::TooMany {
+                            what: "/Requirements entries",
+                            limit: 4096,
+                        });
+                    }
+                    items
+                }
                 _ => return Err(Error::malformed("/Requirements must be an array")),
             },
             _ => return Err(Error::malformed("/Requirements must be an array")),
         };
-        if items.len() > 4096 {
-            return Err(Error::TooMany {
-                what: "/Requirements entries",
-                limit: 4096,
-            });
-        }
         let text = |dict: &Dictionary, key: &[u8]| -> Result<Option<String>> {
             let Some(value) = dict.get(key) else {
                 return Ok(None);
