@@ -602,3 +602,31 @@ fn every_command_accepts_every_committed_fixture() {
     }
     assert_eq!(runs, PLAIN_FIXTURES.len() * 4 * 2 + 4 * 2);
 }
+
+#[test]
+fn attachments_lists_and_extracts_an_embedded_file() {
+    let (attachment, _attachment_guard) = temp_file("embedded.pdf", &embedded_pdf());
+    let file = case(&attachment);
+    let output = run(&["attachments", &file]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("notes.txt"), "{text}");
+    let output = run(&["attachments", &file, "--json"]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("\"attachments\":["), "{text}");
+    assert!(text.contains("\"name\":\"notes.txt\""), "{text}");
+    let (out, _guard) = temp_file("extracted.bin", b"");
+    let output = run(&[
+        "attachments",
+        &file,
+        "--extract",
+        "notes.txt",
+        "--out",
+        &case(&out),
+    ]);
+    assert_success(&output);
+    assert_eq!(std::fs::read(&out).expect("extracted bytes"), b"hello");
+    let output = run(&["attachments", &file, "--extract", "missing.txt"]);
+    assert_exit(&output, 2);
+}
