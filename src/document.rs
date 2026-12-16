@@ -780,7 +780,44 @@ impl Document {
             }
             return Ok(data);
         }
+        if stream.dict().get(b"Filter").is_some() || self.encryption.is_some() {
+            return self.decode_stream_owned(stream, self.decode_limit.get());
+        }
         self.decode_stream(&stream)
+    }
+
+    fn decode_stream_owned(&self, stream: Stream, limit: usize) -> Result<Vec<u8>> {
+        let dict = stream.dict();
+        let mut resolved = Dictionary::new();
+        if let Some(filter) = self.resolve(dict.get(b"Filter"))? {
+            resolved.insert(b"Filter", filter);
+        }
+        if let Some(parms) = self.resolve(dict.get(b"DecodeParms"))? {
+            resolved.insert(b"DecodeParms", parms);
+        }
+        let data = match &self.encryption {
+            Some(encryption) => encryption.decrypt_stream(&stream)?,
+            None => stream.into_data(),
+        };
+        self.finish_decode(&resolved, data, limit)
+    }
+
+    fn finish_decode(&self, resolved: &Dictionary, data: Vec<u8>, limit: usize) -> Result<Vec<u8>> {
+        if Self::is_fax_stream(resolved) {
+            let parms = resolved.get(b"DecodeParms").and_then(Object::as_dict);
+            return filter::fax_decode(&data, parms, limit);
+        }
+        let chain = FilterSpec::from_dict(resolved)?;
+        if chain.is_empty() {
+            if data.len() > limit {
+                return Err(Error::Limit {
+                    what: "the unfiltered stream",
+                    limit,
+                });
+            }
+            return Ok(data);
+        }
+        filter::decode_chain_with_limit(&data, &chain, limit)
     }
 
     /// Whether a resolved stream dictionary names `/CCITTFaxDecode`.
