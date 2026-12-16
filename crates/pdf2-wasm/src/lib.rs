@@ -31,6 +31,38 @@ fn rect_value(rect: pdf2::Rect) -> JsValue {
     array.into()
 }
 
+fn outline_value(item: &pdf2::OutlineItem) -> JsValue {
+    let object = js_sys::Object::new();
+    set_optional(&object, "title", Some(&item.title));
+    let _ = js_sys::Reflect::set(
+        &object,
+        &JsValue::from_str("open"),
+        &JsValue::from_bool(item.open),
+    );
+    let _ = js_sys::Reflect::set(
+        &object,
+        &JsValue::from_str("bold"),
+        &JsValue::from_bool(item.bold),
+    );
+    let _ = js_sys::Reflect::set(
+        &object,
+        &JsValue::from_str("italic"),
+        &JsValue::from_bool(item.italic),
+    );
+    let page = item
+        .destination
+        .as_ref()
+        .and_then(|destination| destination.page)
+        .map_or(JsValue::NULL, |page| JsValue::from_f64((page + 1) as f64));
+    let _ = js_sys::Reflect::set(&object, &JsValue::from_str("page"), &page);
+    let children = js_sys::Array::new();
+    for child in &item.children {
+        children.push(&outline_value(child));
+    }
+    let _ = js_sys::Reflect::set(&object, &JsValue::from_str("children"), &children);
+    object.into()
+}
+
 fn set_optional(object: &js_sys::Object, key: &str, value: Option<&str>) {
     let value = value.map_or(JsValue::NULL, JsValue::from_str);
     let _ = js_sys::Reflect::set(object, &JsValue::from_str(key), &value);
@@ -386,6 +418,20 @@ impl PdfDocument {
             set_optional(&object, key, value);
         }
         Ok(object.into())
+    }
+
+    /// The document outline (bookmark tree) as an array of objects.
+    #[wasm_bindgen(js_name = outlines)]
+    pub fn outlines(&self) -> Result<JsValue, JsError> {
+        let items = self
+            .document
+            .outlines()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let array = js_sys::Array::new();
+        for item in &items {
+            array.push(&outline_value(item));
+        }
+        Ok(array.into())
     }
 
     /// The page's `/GEO` measure dictionary as an object, or `null`.
