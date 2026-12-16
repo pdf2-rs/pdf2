@@ -85,6 +85,24 @@ impl Rect {
     }
 }
 
+/// The effective page boxes (§7.7.3.3) of one page.
+///
+/// `trim_box`, `bleed_box` and `art_box` default to the crop box when the page
+/// and its ancestors state none, matching `media_box`/`crop_box` resolution.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PageBoxes {
+    /// Effective `/MediaBox`.
+    pub media_box: Option<Rect>,
+    /// Effective `/CropBox` (defaults to the media box).
+    pub crop_box: Option<Rect>,
+    /// Effective `/TrimBox` (defaults to the crop box).
+    pub trim_box: Option<Rect>,
+    /// Effective `/BleedBox` (defaults to the crop box).
+    pub bleed_box: Option<Rect>,
+    /// Effective `/ArtBox` (defaults to the crop box).
+    pub art_box: Option<Rect>,
+}
+
 /// One page, with every inheritable attribute already resolved.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Page {
@@ -123,6 +141,47 @@ struct Inherited {
 }
 
 impl Document {
+    /// The page's effective media, crop, trim, bleed and art boxes
+    /// (§7.7.3.3).
+    ///
+    /// `/TrimBox`, `/BleedBox` and `/ArtBox` are read from the page object and
+    /// its `/Parent` chain (bounded to 64 levels); each defaults to the page's
+    /// crop box when neither the page nor an ancestor states it.
+    pub fn page_boxes(&self, page: &Page) -> Result<PageBoxes> {
+        let (mut trim, mut bleed, mut art) = (None, None, None);
+        if let Some(id) = page.id {
+            let mut current = Some(id);
+            for _ in 0..64 {
+                let Some(object_id) = current else {
+                    break;
+                };
+                let Some(dict) = self.get_object(object_id)?.as_dict().cloned() else {
+                    break;
+                };
+                if trim.is_none() {
+                    trim = box_of(self, &dict, b"TrimBox")?;
+                }
+                if bleed.is_none() {
+                    bleed = box_of(self, &dict, b"BleedBox")?;
+                }
+                if art.is_none() {
+                    art = box_of(self, &dict, b"ArtBox")?;
+                }
+                if trim.is_some() && bleed.is_some() && art.is_some() {
+                    break;
+                }
+                current = dict.get(b"Parent").and_then(Object::as_reference);
+            }
+        }
+        Ok(PageBoxes {
+            media_box: page.media_box,
+            crop_box: page.crop_box,
+            trim_box: trim.or(page.crop_box),
+            bleed_box: bleed.or(page.crop_box),
+            art_box: art.or(page.crop_box),
+        })
+    }
+
     /// The catalog dictionary.
     pub fn catalog_dict(&self) -> Result<Dictionary> {
         match self.catalog()? {

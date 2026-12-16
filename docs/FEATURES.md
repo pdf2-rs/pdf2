@@ -167,7 +167,7 @@ Checked 2026-11-15 — `cargo test -p pdf2 --test pages --test document`; `cargo
 
 | Feature | Status | Evidence / owner |
 | --- | --- | --- |
-| `7.7.3` Page tree with inherited attributes | shipped | `src/page.rs`, `tests/pages.rs` |
+| `7.7.3` Page tree with inherited attributes | shipped | `src/page.rs`, `tests/pages.rs`; `Document::page_boxes` resolves effective media/crop/trim/bleed/art boxes with crop defaults, pinned by `tests/pages.rs#page_boxes_resolve_inherited_trim_bleed_and_art_with_crop_defaults` |
 | `14.3` Metadata: XMP (`/Metadata`) read/write | shipped | `src/page.rs` exposes raw `Document::metadata` and bounded structured `Document::metadata_fields` (`src/metadata.rs`) for title, first creator, description, producer and create/modify dates, reading element and attribute forms and decoding basic entities; `tests/document.rs#structured_xmp_metadata_fields_are_read_and_absent_when_missing` pins the reads and absence; `pdf2 info` reports the fields in text and `--json`, pinned by `crates/pdf2-cli/tests/cli.rs#info_reports_structured_xmp_metadata_in_text_and_json`; `MutableDocument::set_metadata` writes a new catalog `/Metadata` stream, pinned by `tests/edit.rs#set_metadata_attaches_an_xmp_packet_that_reopens` |
 | `14.3` `Info` dictionary (legacy) | shipped | `Document::info_fields` (`src/info.rs`) reads the trailer `/Info` dictionary's standard fields (Title, Author, Subject, Keywords, Creator, Producer, CreationDate, ModDate), returning `None` when absent and refusing a non-dictionary; `pdf2 info` reports them in text and under `info` in `--json`; `tests/document.rs#info_dictionary_fields_are_read_and_absent_when_missing` pins the read and absence. Owner: item 14.3 (shipped 2026-12-16) |
 

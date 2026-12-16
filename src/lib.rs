@@ -52,7 +52,7 @@ pub use navigate::{
     OutlineItem,
 };
 pub use object::{Dictionary, Object, ObjectId, PdfString, Stream, StringFormat};
-pub use page::{Page, Rect};
+pub use page::{Page, PageBoxes, Rect};
 pub use parser::{IndirectObject, Parser, parse_indirect_object, parse_object};
 pub use structure::{StructChild, StructNode};
 pub use viewer::ViewerPreferences;
