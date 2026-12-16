@@ -31,7 +31,7 @@ impl Document {
         let Some(page_id) = page.id else {
             return Ok(Vec::new());
         };
-        let Some(dict) = self.get_object(page_id)?.as_dict().cloned() else {
+        let Object::Dictionary(dict) = self.get_object(page_id)? else {
             return Ok(Vec::new());
         };
         let Some(value) = dict.get(b"PieceInfo") else {
