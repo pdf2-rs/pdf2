@@ -156,7 +156,6 @@ impl MutableDocument {
         Ok(())
     }
 
-<<<<<<< HEAD
     /// Add an embedded file to the catalog's `/Names /EmbeddedFiles` tree
     /// (§7.11) through the incremental overlay.
     ///
