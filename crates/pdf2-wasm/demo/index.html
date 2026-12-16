@@ -181,6 +181,37 @@
         background: #fff;
         mix-blend-mode: difference;
       }
+      /* Links and annotations sit above the readable paint: the transparent
+         cells over them make a clickable target with a visible hover edge. */
+      .link-layer {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        pointer-events: none;
+      }
+      .link-layer a,
+      .link-layer button {
+        position: absolute;
+        display: block;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 2px;
+        background: transparent;
+        color: transparent;
+        cursor: pointer;
+        pointer-events: auto;
+      }
+      .link-layer a:hover,
+      .link-layer button:hover {
+        background: rgba(27, 100, 209, 0.18);
+        outline: 1px solid var(--accent);
+      }
+      .link-layer .annotation:hover {
+        background: rgba(27, 100, 209, 0.08);
+        outline: 1px dashed var(--accent);
+      }
+      .page-label { color: var(--muted); font-size: 0.85rem; }
       /* High contrast discards an author's blend (MDN, forced-colors), so the
          overlay paints a system highlight there rather than a bare white box. */
       @media (forced-colors: active) {
@@ -244,6 +275,85 @@
       dl { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 0.75rem; margin: 0; }
       dt { color: var(--muted); }
       dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+      aside section { margin-top: 1rem; }
+      aside section h2 { margin-top: 0; }
+      .section-body { font-size: 0.88rem; }
+      .empty { color: var(--muted); font-size: 0.85rem; }
+      .outline-tree,
+      .outline-tree ul,
+      .plain-list,
+      .plain-list ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .outline-tree ul { padding-left: 0.8rem; border-left: 1px solid var(--line); margin-left: 0.35rem; }
+      .outline-tree button,
+      .plain-list button,
+      .entry button,
+      .entry a {
+        font: inherit;
+        color: inherit;
+        text-align: left;
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        padding: 0.15rem 0.35rem;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      .outline-tree button:hover,
+      .plain-list button:hover,
+      .entry button:hover,
+      .entry a:hover {
+        border-color: var(--line);
+        background: var(--accent-soft);
+      }
+      .outline-tree button { width: 100%; }
+      .plain-list li { padding: 0.12rem 0; overflow-wrap: anywhere; }
+      .entry { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.45rem; padding: 0.16rem 0; overflow-wrap: anywhere; }
+      .entry .meta { color: var(--muted); font-size: 0.82rem; }
+      .entry button, .entry a { border-color: var(--line); }
+      .section-body details { margin-top: 0.35rem; }
+      .section-body summary, details.inspector summary { cursor: pointer; color: var(--muted); }
+      .metadata-grid { display: grid; grid-template-columns: auto 1fr; gap: 0.15rem 0.55rem; margin: 0; font-size: 0.86rem; }
+      .metadata-grid dt { color: var(--muted); }
+      .metadata-grid dd { margin: 0; overflow-wrap: anywhere; }
+      .field-lookup { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; margin: 0.5rem 0; font-size: 0.85rem; }
+      .field-lookup input {
+        font: inherit;
+        color: inherit;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 0.2rem 0.4rem;
+        width: 8.5rem;
+      }
+      .field-lookup button {
+        font: inherit;
+        color: inherit;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 0.2rem 0.5rem;
+        cursor: pointer;
+      }
+      .field-lookup button:hover { background: var(--accent-soft); }
+      details.inspector { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: 0.75rem; }
+      details.inspector h3 { margin: 0.75rem 0 0.25rem; font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+      pre.inspector-json {
+        margin: 0;
+        max-height: 18rem;
+        overflow: auto;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        color: var(--ink);
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 0.45rem;
+        font-size: 0.78rem;
+      }
       pre#text {
         margin: 0;
         max-height: 12rem;
@@ -344,6 +454,7 @@
         <div class="group">
           <button id="prev" type="button" aria-label="Previous page">‹</button>
           <span id="pageInfo" aria-live="polite">– / –</span>
+          <span id="pageLabel" class="page-label" aria-live="polite"></span>
           <button id="next" type="button" aria-label="Next page">›</button>
         </div>
         <div class="group">
@@ -361,6 +472,7 @@
           <button id="copySelection" type="button" disabled title="Copy the selected text">Copy</button>
         </div>
         <span id="selectionInfo" class="selection-info" aria-live="polite"></span>
+        <button id="exportPng" type="button" disabled title="Rasterise this page with renderPage">Page PNG</button>
         <button id="download" type="button" disabled>Download</button>
       </section>
 
@@ -371,6 +483,7 @@
               <canvas id="canvas" width="0" height="0"></canvas>
               <div class="text-layer" id="textLayer"></div>
               <div class="selection-layer" id="selectionLayer" aria-hidden="true"></div>
+              <div class="link-layer" id="linkLayer"></div>
             </div>
           </div>
           <div class="minimap" id="minimapBox" aria-hidden="true">
@@ -382,18 +495,72 @@
         </section>
 
         <aside aria-label="Document facts">
-          <h2>Document</h2>
-          <dl id="facts">
-            <dt>File</dt><dd id="factName">–</dd>
-            <dt>Version</dt><dd id="factVersion">–</dd>
-            <dt>Pages</dt><dd id="factPages">–</dd>
-            <dt>Page size</dt><dd id="factSize">–</dd>
-            <dt>Encrypted</dt><dd id="factEncrypted">–</dd>
-            <dt>Rendered</dt><dd id="factTime">–</dd>
-            <dt>Skipped</dt><dd id="factSkipped">–</dd>
-          </dl>
-          <h2>Text on this page</h2>
-          <pre id="text">–</pre>
+          <section>
+            <h2>Document</h2>
+            <dl id="facts">
+              <dt>File</dt><dd id="factName">–</dd>
+              <dt>Version</dt><dd id="factVersion">–</dd>
+              <dt>Pages</dt><dd id="factPages">–</dd>
+              <dt>Declared pages</dt><dd id="factDeclaredPages">–</dd>
+              <dt>Page size</dt><dd id="factSize">–</dd>
+              <dt>Page label</dt><dd id="factPageLabel">–</dd>
+              <dt>Page boxes</dt><dd id="factPageBoxes">–</dd>
+              <dt>User unit</dt><dd id="factUserUnit">–</dd>
+              <dt>Transparency</dt><dd id="factTransparency">–</dd>
+              <dt>Encrypted</dt><dd id="factEncrypted">–</dd>
+              <dt>Permissions</dt><dd id="factPermissions">–</dd>
+              <dt>Linearized</dt><dd id="factLinearized">–</dd>
+              <dt>Tagged</dt><dd id="factTagged">–</dd>
+              <dt>Document ID</dt><dd id="factDocumentId">–</dd>
+              <dt>Rendered</dt><dd id="factTime">–</dd>
+              <dt>Skipped</dt><dd id="factSkipped">–</dd>
+            </dl>
+          </section>
+          <section>
+            <h2>Bookmarks</h2>
+            <div id="outline" class="section-body"></div>
+          </section>
+          <section>
+            <h2>Links &amp; annotations</h2>
+            <div id="pageMarks" class="section-body"></div>
+          </section>
+          <section>
+            <h2>Metadata</h2>
+            <div id="metadata" class="section-body"></div>
+          </section>
+          <section>
+            <h2>Tagged structure</h2>
+            <div id="structure" class="section-body"></div>
+          </section>
+          <section>
+            <h2>Attachments &amp; files</h2>
+            <div id="attachments" class="section-body"></div>
+            <div id="associatedFiles" class="section-body"></div>
+            <div id="outputIntents" class="section-body"></div>
+          </section>
+          <section>
+            <h2>Text on this page</h2>
+            <pre id="text">–</pre>
+          </section>
+          <details class="inspector" id="inspector">
+            <summary>Inspector — every document and page fact</summary>
+            <div class="field-lookup">
+              <label for="fieldName">Form field</label>
+              <input id="fieldName" type="text" placeholder="Choice" spellcheck="false" />
+              <button id="fieldLookup" type="button">Look up choices</button>
+              <span id="fieldLookupInfo" class="empty"></span>
+            </div>
+            <div class="field-lookup">
+              <label for="fragmentUri">URI fragment</label>
+              <input id="fragmentUri" type="text" placeholder="#page=2" spellcheck="false" />
+              <button id="fragmentLookup" type="button">Resolve</button>
+              <span id="fragmentInfo" class="empty"></span>
+            </div>
+            <h3>Document facts</h3>
+            <pre id="documentJson" class="inspector-json"></pre>
+            <h3>Page facts</h3>
+            <pre id="pageJson" class="inspector-json"></pre>
+          </details>
         </aside>
       </div>
 

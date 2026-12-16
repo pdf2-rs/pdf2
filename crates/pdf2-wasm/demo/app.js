@@ -45,6 +45,13 @@ const SAMPLES = [
   // the npm package deliberately does not (ADR 0007).
   { file: 'samples/jpx.pdf', title: 'JPEG 2000: a /JPXDecode image' },
   { file: 'samples/jbig2-scan.pdf', title: 'JBIG2: a bi-level scan' },
+  // The inspector samples: annotations, form choices, tagged structure,
+  // metadata/links and an embedded attachment, all from the crate's fixtures.
+  { file: 'samples/annotations.pdf', title: 'Annotations: Square marks and a widget' },
+  { file: 'samples/forms.pdf', title: 'AcroForm fields and choices' },
+  { file: 'samples/tagged.pdf', title: 'Tagged PDF with a structure tree' },
+  { file: 'samples/alphatrans.pdf', title: 'Links, metadata and alpha transparency' },
+  { file: 'samples/attachment.pdf', title: 'An encrypted file with an attachment' },
 ];
 
 // Each entry names a sample (index into SAMPLES) and the page it starts on, so a
@@ -87,6 +94,12 @@ const FEATURES = [
   // 1.5
   { label: 'A JPEG 2000 codestream decoded and drawn', sample: 17, page: 0 },
   { label: 'A JBIG2 scan, ink on white', sample: 18, page: 0 },
+  // The document-model samples: what the inspector exposes above the canvas.
+  { label: 'Annotations: Square, Widget and flags', sample: 19, page: 0 },
+  { label: 'Form field choices through /Opt', sample: 20, page: 0 },
+  { label: 'Tagged structure tree and /Lang', sample: 21, page: 0 },
+  { label: 'Link annotation, metadata and transparency', sample: 22, page: 0 },
+  { label: 'Encrypted document and embedded attachment', sample: 23, page: 0 },
 ];
 
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
@@ -125,12 +138,39 @@ const elements = {
   pageBox: document.querySelector('#pageBox'),
   textLayer: document.querySelector('#textLayer'),
   selectionLayer: document.querySelector('#selectionLayer'),
+  linkLayer: document.querySelector('#linkLayer'),
   find: document.querySelector('#find'),
   findPrev: document.querySelector('#findPrev'),
   findNext: document.querySelector('#findNext'),
   findInfo: document.querySelector('#findInfo'),
   copySelection: document.querySelector('#copySelection'),
   selectionInfo: document.querySelector('#selectionInfo'),
+  pageLabel: document.querySelector('#pageLabel'),
+  exportPng: document.querySelector('#exportPng'),
+  outline: document.querySelector('#outline'),
+  pageMarks: document.querySelector('#pageMarks'),
+  metadata: document.querySelector('#metadata'),
+  structure: document.querySelector('#structure'),
+  attachments: document.querySelector('#attachments'),
+  associatedFiles: document.querySelector('#associatedFiles'),
+  outputIntents: document.querySelector('#outputIntents'),
+  fieldName: document.querySelector('#fieldName'),
+  fieldLookup: document.querySelector('#fieldLookup'),
+  fieldLookupInfo: document.querySelector('#fieldLookupInfo'),
+  fragmentUri: document.querySelector('#fragmentUri'),
+  fragmentLookup: document.querySelector('#fragmentLookup'),
+  fragmentInfo: document.querySelector('#fragmentInfo'),
+  documentJson: document.querySelector('#documentJson'),
+  pageJson: document.querySelector('#pageJson'),
+  factDeclaredPages: document.querySelector('#factDeclaredPages'),
+  factPageLabel: document.querySelector('#factPageLabel'),
+  factPageBoxes: document.querySelector('#factPageBoxes'),
+  factUserUnit: document.querySelector('#factUserUnit'),
+  factTransparency: document.querySelector('#factTransparency'),
+  factPermissions: document.querySelector('#factPermissions'),
+  factLinearized: document.querySelector('#factLinearized'),
+  factTagged: document.querySelector('#factTagged'),
+  factDocumentId: document.querySelector('#factDocumentId'),
 };
 
 const state = {
@@ -160,6 +200,10 @@ const state = {
   hitIndex: 0,
   canvasWidth: 0,
   canvasHeight: 0,
+  documentFacts: null,
+  pageFacts: new Map(),
+  panelsFor: null,
+  panelsDoc: null,
 };
 
 function status(message, isError = false) {
@@ -711,6 +755,586 @@ function fact(element, value) {
   element.textContent = value;
 }
 
+function safe(callback) {
+  try {
+    return callback();
+  } catch (error) {
+    return { error: String(error?.message || error) };
+  }
+}
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function downloadBytes(bytes, name, type = 'application/octet-stream') {
+  const url = URL.createObjectURL(new Blob([bytes], { type }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function displayValue(value) {
+  if (value === null || value === undefined) return '–';
+  if (typeof value === 'object' && value.error) return '–';
+  return String(value);
+}
+
+function shortId(value) {
+  if (!value || typeof value !== 'object' || value.error) return '–';
+  const permanent = String(value.permanent ?? '');
+  const changing = String(value.changing ?? '');
+  const id = permanent || changing;
+  return id ? `${id.slice(0, 12)}${id.length > 12 ? '…' : ''}` : '–';
+}
+
+function permissionSummary(permissions) {
+  if (permissions === null || permissions === undefined) return 'unencrypted';
+  if (typeof permissions === 'object' && permissions.error) return '–';
+  if (typeof permissions !== 'object') return String(permissions);
+  const denied = Object.entries(permissions)
+    .filter(([, allowed]) => allowed === false)
+    .map(([key]) => key);
+  return denied.length === 0 ? 'all allowed' : `denied: ${denied.join(', ')}`;
+}
+
+function formatBoxSize(box) {
+  if (!Array.isArray(box) || box.length !== 4) return 'none';
+  const width = Math.round(box[2] - box[0]);
+  const height = Math.round(box[3] - box[1]);
+  return `${width} × ${height} pt`;
+}
+
+function describeBoxes(boxes) {
+  if (!boxes || typeof boxes !== 'object' || boxes.error) return '–';
+  const crop = boxes.cropBox ?? boxes.mediaBox;
+  const media = boxes.mediaBox;
+  const same =
+    Array.isArray(crop) &&
+    Array.isArray(media) &&
+    crop.every((value, index) => Math.abs(value - media[index]) < 0.01);
+  return same
+    ? `media/crop ${formatBoxSize(crop)}`
+    : `crop ${formatBoxSize(crop)} (media ${formatBoxSize(media)})`;
+}
+
+function collectDocumentFacts() {
+  const document_ = state.document;
+  const facts = {
+    version: document_.version(),
+    encrypted: document_.isEncrypted(),
+    pages: safe(() => document_.pageCount()),
+    declaredPages: safe(() => document_.declaredPageCount()),
+    permissions: safe(() => document_.permissions()),
+    linearization: safe(() => document_.linearization()),
+    documentId: safe(() => document_.documentId()),
+    info: safe(() => document_.infoFields()),
+    metadataFields: safe(() => document_.metadataFields()),
+    metadata: safe(() => document_.metadata()),
+    isTagged: safe(() => document_.isTagged()),
+    structureTree: safe(() => document_.structureTree()),
+    outlines: safe(() => document_.outlines()),
+    namedDestinations: safe(() => document_.namedDestinations()),
+    openAction: safe(() => document_.openAction()),
+    documentParts: safe(() => document_.documentParts()),
+    requirements: safe(() => document_.requirements()),
+    extensions: safe(() => document_.extensions()),
+    outputIntents: safe(() => document_.outputIntents()),
+    viewerPreferences: safe(() => document_.viewerPreferences()),
+    attachments: safe(() => document_.attachments()),
+    associatedFiles: safe(() => document_.associatedFiles()),
+    pageLabels: safe(() => document_.pageLabels()),
+  };
+  state.documentFacts = facts;
+  return facts;
+}
+
+function outlineList(items) {
+  const list = element('ul', 'outline-tree');
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const entry = document.createElement('li');
+    const button = element('button', '', item.title || '(untitled bookmark)');
+    button.type = 'button';
+    button.style.fontWeight = item.bold ? '600' : '400';
+    button.style.fontStyle = item.italic ? 'italic' : 'normal';
+    if (typeof item.page === 'number') {
+      button.title = `Go to page ${item.page}`;
+      button.addEventListener('click', () => setPage(item.page - 1));
+    } else {
+      button.title = 'This bookmark has no page destination';
+      button.disabled = true;
+    }
+    entry.append(button);
+    if (Array.isArray(item.children) && item.children.length > 0) {
+      entry.append(outlineList(item.children));
+    }
+    list.append(entry);
+  }
+  return list;
+}
+
+function renderOutlinePanel(facts) {
+  const node = elements.outline;
+  const outlines = Array.isArray(facts.outlines) ? facts.outlines : [];
+  const destinations = Array.isArray(facts.namedDestinations)
+    ? facts.namedDestinations
+    : [];
+  node.replaceChildren();
+  if (outlines.length === 0) {
+    node.append(element('p', 'empty', 'No bookmarks.'));
+  } else {
+    node.append(outlineList(outlines));
+  }
+  if (destinations.length > 0) {
+    node.append(element('p', 'empty', 'Named destinations'));
+    const list = element('ul', 'plain-list');
+    for (const destination of destinations) {
+      const entry = document.createElement('li');
+      const button = element(
+        'button',
+        '',
+        `${destination.name}${destination.page ? ` → page ${destination.page}` : ''}`,
+      );
+      button.type = 'button';
+      button.disabled = typeof destination.page !== 'number';
+      button.addEventListener('click', () => {
+        if (typeof destination.page === 'number') setPage(destination.page - 1);
+      });
+      entry.append(button);
+      list.append(entry);
+    }
+    node.append(list);
+  }
+}
+
+const METADATA_LABELS = [
+  ['title', 'Title'],
+  ['author', 'Author'],
+  ['creator', 'Creator'],
+  ['subject', 'Subject'],
+  ['description', 'Description'],
+  ['keywords', 'Keywords'],
+  ['producer', 'Producer'],
+  ['creationDate', 'Created'],
+  ['modificationDate', 'Modified'],
+];
+
+function renderMetadataPanel(facts) {
+  const node = elements.metadata;
+  node.replaceChildren();
+  const info = facts.info && !facts.info.error ? facts.info : null;
+  const xmp = facts.metadataFields && !facts.metadataFields.error ? facts.metadataFields : null;
+  const rows = [];
+  for (const [key, label] of METADATA_LABELS) {
+    const infoValue = info?.[key];
+    const xmpValue = xmp?.[key];
+    if (infoValue !== null && infoValue !== undefined && infoValue !== '') {
+      rows.push([`Info · ${label}`, String(infoValue)]);
+    }
+    if (
+      xmpValue !== null &&
+      xmpValue !== undefined &&
+      xmpValue !== '' &&
+      String(xmpValue) !== String(infoValue ?? '')
+    ) {
+      rows.push([`XMP · ${label}`, String(xmpValue)]);
+    }
+  }
+  if (rows.length === 0) {
+    node.append(element('p', 'empty', 'No document metadata.'));
+  } else {
+    const grid = element('dl', 'metadata-grid');
+    for (const [label, value] of rows) {
+      grid.append(element('dt', '', label), element('dd', '', value));
+    }
+    node.append(grid);
+  }
+  if (typeof facts.metadata === 'string' && facts.metadata.length > 0) {
+    const details = document.createElement('details');
+    details.append(element('summary', '', `XMP packet (${facts.metadata.length} bytes)`));
+    const pre = element('pre', 'inspector-json', facts.metadata);
+    details.append(pre);
+    node.append(details);
+  }
+}
+
+function structureTree(node) {
+  if (!node || typeof node !== 'object' || node.error) return null;
+  const list = element('ul', 'outline-tree');
+  const item = document.createElement('li');
+  const parts = [String(node.kind ?? '(root)')];
+  if (node.language) parts.push(`lang=${node.language}`);
+  if (node.altText) parts.push(`alt=${JSON.stringify(node.altText)}`);
+  if (node.actualText) parts.push(`actual=${JSON.stringify(node.actualText)}`);
+  item.append(element('span', 'meta', parts.join(' · ')));
+  const children = Array.isArray(node.children) ? node.children : [];
+  if (children.length > 0) {
+    const childList = element('ul', '');
+    for (const child of children) {
+      const entry = document.createElement('li');
+      if (child && child.element) {
+        const nested = structureTree(child.element);
+        if (nested) {
+          const first = nested.firstElementChild;
+          entry.append(first ?? nested);
+        }
+      } else if (child && typeof child.content === 'number') {
+        entry.append(element('span', 'empty', `content #${child.content}`));
+      } else if (child && typeof child.marked === 'string') {
+        entry.append(element('span', 'empty', `marked /${child.marked}`));
+      }
+      if (entry.childNodes.length > 0) childList.append(entry);
+    }
+    if (childList.childNodes.length > 0) item.append(childList);
+  }
+  list.append(item);
+  return list;
+}
+
+function renderStructurePanel(facts) {
+  const node = elements.structure;
+  node.replaceChildren();
+  if (facts.isTagged !== true) {
+    node.append(element('p', 'empty', 'Not a tagged PDF.'));
+    return;
+  }
+  const tree = structureTree(facts.structureTree);
+  node.append(tree ?? element('p', 'empty', 'The structure tree is empty.'));
+}
+
+function renderAttachmentsPanel(facts) {
+  const attachments = Array.isArray(facts.attachments) ? facts.attachments : [];
+  elements.attachments.replaceChildren();
+  if (attachments.length === 0) {
+    elements.attachments.append(element('p', 'empty', 'No embedded attachments.'));
+  } else {
+    for (const file of attachments) {
+      const entry = element('div', 'entry');
+      const label = file.description || file.filename || file.name;
+      entry.append(element('span', '', label));
+      if (file.filename && file.filename !== label) {
+        entry.append(element('span', 'meta', file.filename));
+      }
+      if (file.description && file.filename && file.description !== label) {
+        entry.append(element('span', 'meta', file.description));
+      }
+      const button = element('button', '', 'Save');
+      button.type = 'button';
+      button.title = `Save embedded file ${file.name}`;
+      button.addEventListener('click', () => {
+        try {
+          const data = state.document.attachmentData(file.name);
+          downloadBytes(data, file.filename || file.name, 'application/octet-stream');
+          status(`saved attachment ${file.name} (${data.length} bytes)`);
+        } catch (error) {
+          status(`attachment ${file.name}: ${error.message || error}`, true);
+        }
+      });
+      entry.append(button);
+      elements.attachments.append(entry);
+    }
+  }
+
+  const associated = Array.isArray(facts.associatedFiles) ? facts.associatedFiles : [];
+  elements.associatedFiles.replaceChildren();
+  if (associated.length > 0) {
+    elements.associatedFiles.append(element('p', 'empty', 'Associated files'));
+    for (const file of associated) {
+      const entry = element('div', 'entry');
+      entry.append(element('span', '', file.filename || file.description || '(unnamed)'));
+      const meta = [
+        typeof file.page === 'number' ? `page ${file.page}` : null,
+        file.relationship,
+        file.description,
+      ].filter(Boolean);
+      if (meta.length > 0) entry.append(element('span', 'meta', meta.join(' · ')));
+      elements.associatedFiles.append(entry);
+    }
+  }
+
+  const intents = Array.isArray(facts.outputIntents) ? facts.outputIntents : [];
+  elements.outputIntents.replaceChildren();
+  if (intents.length > 0) {
+    elements.outputIntents.append(element('p', 'empty', 'Output intents'));
+    intents.forEach((intent, index) => {
+      const entry = element('div', 'entry');
+      const name =
+        intent.outputConditionIdentifier || intent.info || intent.subtype || `output intent ${index + 1}`;
+      entry.append(element('span', '', name));
+      const meta = [intent.subtype, intent.registryName].filter(Boolean);
+      if (meta.length > 0) entry.append(element('span', 'meta', meta.join(' · ')));
+      const profile = safe(() => state.document.outputIntentProfile(index));
+      if (profile instanceof Uint8Array && profile.length > 0) {
+        const button = element('button', '', `Save profile (${profile.length} bytes)`);
+        button.type = 'button';
+        button.addEventListener('click', () => {
+          downloadBytes(profile, `${String(name).replaceAll(/[^A-Za-z0-9._-]+/g, '_')}.icc`, 'application/octet-stream');
+          status(`saved output profile ${name}`);
+        });
+        entry.append(button);
+      }
+      elements.outputIntents.append(entry);
+    });
+  }
+}
+
+function renderDocumentPanels() {
+  if (!state.document || !state.documentFacts) return;
+  const facts = state.documentFacts;
+  fact(elements.factDeclaredPages, displayValue(facts.declaredPages));
+  fact(elements.factPermissions, permissionSummary(facts.permissions));
+  fact(
+    elements.factLinearized,
+    facts.linearization && !facts.linearization.error
+      ? `yes (v${facts.linearization.version})`
+      : facts.linearization === null || facts.linearization === undefined
+        ? 'no'
+        : '–',
+  );
+  fact(elements.factTagged, facts.isTagged === true ? 'yes' : 'no');
+  fact(elements.factDocumentId, shortId(facts.documentId));
+  const info = facts.info && !facts.info.error ? facts.info : null;
+  const preferences = facts.viewerPreferences && !facts.viewerPreferences.error
+    ? facts.viewerPreferences
+    : null;
+  const title =
+    preferences?.displayDocTitle && info?.title ? String(info.title) : state.name;
+  document.title = `pdf2 — ${title}`;
+  renderOutlinePanel(facts);
+  renderMetadataPanel(facts);
+  renderStructurePanel(facts);
+  renderAttachmentsPanel(facts);
+  elements.documentJson.textContent = JSON.stringify(facts, null, 2);
+}
+
+function collectPageFacts(index) {
+  const document_ = state.document;
+  const labels = state.documentFacts?.pageLabels;
+  const label = Array.isArray(labels) ? (labels[index] ?? null) : null;
+  const content = safe(() => {
+    const bytes = document_.pageContent(index);
+    return { byteLength: bytes.length };
+  });
+  return {
+    page: index + 1,
+    label,
+    boxes: safe(() => document_.pageBoxes(index)),
+    userUnit: safe(() => document_.pageUserUnit(index)),
+    usesTransparency: safe(() => document_.pageUsesTransparency(index)),
+    links: safe(() => document_.links(index)),
+    annotations: safe(() => document_.annotations(index)),
+    measurements: safe(() => document_.measurements(index)),
+    pagePieceInfo: safe(() => document_.pagePieceInfo(index)),
+    geospatial: safe(() => document_.geospatial(index)),
+    content,
+  };
+}
+
+function pageFactsFor(index) {
+  let facts = state.pageFacts.get(index);
+  if (!facts) {
+    facts = collectPageFacts(index);
+    state.pageFacts.set(index, facts);
+  }
+  return facts;
+}
+
+function followLink(link) {
+  if (!state.document || !link) return;
+  if (link.action === 'goto' && typeof link.target === 'number') {
+    setPage(link.target - 1);
+    status(`followed a ${link.contents || 'link'} to page ${link.target}`);
+    return;
+  }
+  if (link.action === 'uri') {
+    const target = String(link.target ?? '');
+    if (target.startsWith('#')) {
+      const destination = safe(() => state.document.fragmentDestination(target));
+      if (destination && typeof destination === 'object' && !destination.error && typeof destination.page === 'number') {
+        setPage(destination.page - 1);
+        status(`resolved ${target} to page ${destination.page}`);
+      } else {
+        status(`unresolved URI fragment ${target}`, true);
+      }
+    } else if (target) {
+      globalThis.open(target, '_blank', 'noopener');
+      status(`link: ${target}`);
+    }
+    return;
+  }
+  status(`link action: ${link.action}${link.target ? ` → ${link.target}` : ''}`);
+}
+
+function renderPageMarksPanel(facts) {
+  const node = elements.pageMarks;
+  node.replaceChildren();
+  const links = Array.isArray(facts.links) ? facts.links : [];
+  const annotations = Array.isArray(facts.annotations) ? facts.annotations : [];
+  if (links.length === 0 && annotations.length === 0) {
+    node.append(element('p', 'empty', 'No links or annotations on this page.'));
+    return;
+  }
+  const list = element('ul', 'plain-list');
+  for (const link of links) {
+    const entry = document.createElement('li');
+    const target =
+      link.action === 'goto'
+        ? typeof link.target === 'number'
+          ? `page ${link.target}`
+          : 'destination'
+        : String(link.target ?? link.action);
+    const button = element('button', '', `Link → ${target}`);
+    button.type = 'button';
+    button.title = link.contents || target;
+    button.addEventListener('click', () => followLink(link));
+    entry.append(button);
+    list.append(entry);
+  }
+  for (const annotation of annotations) {
+    if (annotation.subtype === 'Link') continue;
+    const entry = document.createElement('li');
+    const text = `${annotation.subtype}${annotation.contents ? `: ${annotation.contents}` : ''}`;
+    entry.append(element('span', '', text));
+    list.append(entry);
+  }
+  node.append(list);
+}
+
+function renderLinkOverlay(facts, base, pageHeight) {
+  elements.linkLayer.replaceChildren();
+  const links = Array.isArray(facts.links) ? facts.links : [];
+  const annotations = Array.isArray(facts.annotations) ? facts.annotations : [];
+  const place = (rect) => {
+    if (!Array.isArray(rect) || rect.length !== 4) return null;
+    const [x0, y0, x1, y1] = rect;
+    return {
+      left: x0 * base,
+      top: (pageHeight - y1) * base,
+      width: Math.max(2, (x1 - x0) * base),
+      height: Math.max(2, (y1 - y0) * base),
+    };
+  };
+  const styleCell = (cell, box) => {
+    cell.style.left = `${box.left}px`;
+    cell.style.top = `${box.top}px`;
+    cell.style.width = `${box.width}px`;
+    cell.style.height = `${box.height}px`;
+  };
+  for (const link of links) {
+    const box = place(link.rect);
+    if (!box) continue;
+    const target = link.action === 'goto' && typeof link.target === 'number'
+      ? `page ${link.target}`
+      : String(link.target ?? link.action);
+    const cell = link.action === 'uri' && !String(link.target ?? '').startsWith('#')
+      ? element('a')
+      : element('button');
+    if (cell.tagName === 'A') {
+      cell.href = String(link.target);
+      cell.target = '_blank';
+      cell.rel = 'noopener';
+    } else {
+      cell.type = 'button';
+      cell.addEventListener('click', () => followLink(link));
+    }
+    cell.className = 'link';
+    cell.title = `${link.action === 'goto' ? 'Go to' : 'Open'} ${target}${link.contents ? ` — ${link.contents}` : ''}`;
+    cell.setAttribute('aria-label', cell.title);
+    cell.dataset.action = link.action || '';
+    styleCell(cell, box);
+    elements.linkLayer.append(cell);
+  }
+  for (const annotation of annotations) {
+    if (annotation.subtype === 'Link') continue;
+    if (typeof annotation.flags === 'number' && (annotation.flags & 3) !== 0) continue;
+    const box = place(annotation.rect);
+    if (!box) continue;
+    const cell = element('button', 'annotation');
+    cell.type = 'button';
+    cell.title = `${annotation.subtype}${annotation.contents ? `: ${annotation.contents}` : ''}`;
+    cell.setAttribute('aria-label', cell.title);
+    cell.dataset.action = 'annotation';
+    cell.addEventListener('click', () => status(`annotation ${annotation.subtype}${annotation.contents ? `: ${annotation.contents}` : ''}`));
+    styleCell(cell, box);
+    elements.linkLayer.append(cell);
+  }
+}
+
+function renderPagePanels(facts) {
+  fact(elements.factPageLabel, facts.label ?? '–');
+  fact(elements.factPageBoxes, describeBoxes(facts.boxes));
+  fact(elements.factUserUnit, displayValue(facts.userUnit));
+  fact(
+    elements.factTransparency,
+    facts.usesTransparency === true ? 'yes' : facts.usesTransparency === false ? 'no' : '–',
+  );
+  elements.pageLabel.textContent =
+    facts.label && facts.label !== String(facts.page) ? `(${facts.label})` : '';
+  renderPageMarksPanel(facts);
+  elements.pageJson.textContent = JSON.stringify(facts, null, 2);
+}
+
+function lookupFieldChoices() {
+  if (!state.document) return;
+  const name = elements.fieldName.value.trim();
+  if (!name) {
+    elements.fieldLookupInfo.textContent = 'enter a field name';
+    return;
+  }
+  try {
+    const choices = state.document.fieldChoices(name);
+    if (choices === null) {
+      elements.fieldLookupInfo.textContent = `no field named ${name}`;
+      return;
+    }
+    if (!Array.isArray(choices)) {
+      elements.fieldLookupInfo.textContent = 'no choices returned';
+      return;
+    }
+    elements.fieldLookupInfo.textContent =
+      choices.length === 0
+        ? `${name}: no options`
+        : choices
+            .map((choice) => choice.display || choice.export || '')
+            .filter(Boolean)
+            .join(', ');
+  } catch (error) {
+    elements.fieldLookupInfo.textContent = `field: ${error.message || error}`;
+  }
+}
+
+function resolveFragmentInput() {
+  if (!state.document) return;
+  const uri = elements.fragmentUri.value.trim();
+  if (!uri) {
+    elements.fragmentInfo.textContent = 'enter a fragment';
+    return;
+  }
+  const destination = safe(() => state.document.fragmentDestination(uri));
+  if (destination && typeof destination === 'object' && !destination.error && typeof destination.page === 'number') {
+    elements.fragmentInfo.textContent = `page ${destination.page} (${destination.kind})`;
+    setPage(destination.page - 1);
+  } else {
+    elements.fragmentInfo.textContent = 'no matching destination';
+  }
+}
+
+function applyFragment(hash) {
+  if (!state.document || !hash) return false;
+  const destination = safe(() => state.document.fragmentDestination(hash));
+  if (destination && typeof destination === 'object' && !destination.error && typeof destination.page === 'number') {
+    setPage(destination.page - 1);
+    return true;
+  }
+  return false;
+}
+
 async function render() {
   if (!state.document) {
     return;
@@ -719,6 +1343,7 @@ async function render() {
   try {
     const [width, height] = state.document.pageSize(state.page);
     const base = scaleFor(width, height);
+    const pageFacts = pageFactsFor(state.page);
     const dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
     const started = performance.now();
     const skipped = JSON.parse(
@@ -738,6 +1363,12 @@ async function render() {
     // The find mark is drawn from the same geometry, at this render's scale: a
     // zoom rebuilds the layer, so the mark has to be rebuilt with it.
     paintHits();
+    renderLinkOverlay(pageFacts, base, height);
+    if (state.panelsFor !== state.page || state.panelsDoc !== state.document) {
+      state.panelsFor = state.page;
+      state.panelsDoc = state.document;
+      renderPagePanels(pageFacts);
+    }
     const pages = state.document.pageCount();
     elements.pageInfo.textContent = `${state.page + 1} / ${pages}`;
     elements.zoomInfo.textContent =
@@ -813,6 +1444,10 @@ async function showDocument(bytes, name, password, source) {
     state.document = open(bytes, password ?? null);
     state.glyphs.clear();
     state.spanTexts.clear();
+    state.pageFacts.clear();
+    state.documentFacts = null;
+    state.panelsFor = null;
+    state.panelsDoc = null;
     state.bytes = bytes;
     state.name = name;
     state.password = password ?? null;
@@ -825,10 +1460,17 @@ async function showDocument(bytes, name, password, source) {
     fact(elements.factEncrypted, state.document.isEncrypted() ? 'yes' : 'no');
     elements.download.disabled = false;
     elements.download.textContent = `Download ${name}`;
+    elements.exportPng.disabled = false;
+    elements.fieldLookupInfo.textContent = '';
+    elements.fragmentInfo.textContent = '';
     document.title = `pdf2 — ${name}`;
+    collectDocumentFacts();
+    renderDocumentPanels();
     await render();
+    if (location.hash) applyFragment(location.hash);
   } catch (error) {
     elements.download.disabled = true;
+    elements.exportPng.disabled = true;
     if (looksEncrypted(error) && !password) {
       state.sampleIndex = source.sampleIndex ?? null;
       state.pending = { bytes, name, source };
@@ -839,7 +1481,10 @@ async function showDocument(bytes, name, password, source) {
       return;
     }
     state.document = null;
+    state.documentFacts = null;
+    state.pageFacts.clear();
     fact(elements.factName, name);
+    elements.linkLayer.replaceChildren();
     status(`${name}: ${error.message || error}`, true);
   }
 }
@@ -924,6 +1569,58 @@ elements.download.addEventListener('click', () => {
   link.download = state.name === '–' ? 'document.pdf' : state.name;
   link.click();
   URL.revokeObjectURL(url);
+});
+
+elements.exportPng.addEventListener('click', async () => {
+  if (!state.document) {
+    return;
+  }
+  try {
+    const [width, height] = state.document.pageSize(state.page);
+    const scale = 2;
+    const pixels = state.document.renderPage(state.page, scale);
+    const pixelWidth = Math.max(1, Math.round(width * scale));
+    const pixelHeight = Math.max(1, Math.round(height * scale));
+    if (pixels.length !== pixelWidth * pixelHeight * 4) {
+      throw new Error(
+        `renderPage returned ${pixels.length} bytes for ${pixelWidth}×${pixelHeight} pixels`,
+      );
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = pixelWidth;
+    canvas.height = pixelHeight;
+    const context = canvas.getContext('2d');
+    context.putImageData(new ImageData(pixels, pixelWidth, pixelHeight), 0, 0);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('could not encode the page as PNG');
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${state.name.replace(/\.pdf$/i, '')}-page-${state.page + 1}.png`;
+    link.click();
+    URL.revokeObjectURL(url);
+    status(`exported ${pixelWidth}×${pixelHeight} PNG of page ${state.page + 1}`);
+  } catch (error) {
+    status(`PNG export: ${error.message || error}`, true);
+  }
+});
+
+elements.fieldLookup.addEventListener('click', lookupFieldChoices);
+elements.fieldName.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    lookupFieldChoices();
+  }
+});
+elements.fragmentLookup.addEventListener('click', resolveFragmentInput);
+elements.fragmentUri.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    resolveFragmentInput();
+  }
+});
+window.addEventListener('hashchange', () => {
+  if (location.hash) applyFragment(location.hash);
 });
 
 for (const [index, feature] of FEATURES.entries()) {
