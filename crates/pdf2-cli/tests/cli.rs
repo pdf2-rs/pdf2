@@ -645,3 +645,19 @@ fn attachments_lists_and_extracts_an_embedded_file() {
     let output = run(&["attachments", &file, "--extract", "missing.txt"]);
     assert_exit(&output, 2);
 }
+
+#[test]
+fn outlines_prints_the_bookmark_tree() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../corpus/tier-a/bug_jpx.pdf");
+    let file = case(&path);
+    let output = run(&["outlines", &file]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("Blank Page"), "{text}");
+    assert!(text.contains("-> page 1"), "{text}");
+    let output = run(&["outlines", &file, "--json"]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("\"outlines\":["), "{text}");
+    assert!(text.contains("\"title\":\"Blank Page\""), "{text}");
+}

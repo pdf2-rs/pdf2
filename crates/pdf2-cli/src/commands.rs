@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use pdf2::{Document, ObjectId, Rect};
+use pdf2::{Document, ObjectId, OutlineItem, Rect};
 
 use crate::args::{Failure, Run, Selection};
 use crate::json;
@@ -172,6 +172,58 @@ pub fn annotations(run: &Run) -> Result<(), Failure> {
         }
     }
     Ok(())
+}
+
+/// `outlines`: the bookmark tree, in document order.
+pub fn outlines(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let items = document.outlines().map_err(|error| at(run, error))?;
+    if run.json {
+        println!(
+            "{{\"file\":{},\"outlines\":[{}]}}",
+            json::string(&display(run)),
+            items.iter().map(outline_json).collect::<Vec<_>>().join(",")
+        );
+    } else {
+        outline_lines(&items, 0);
+    }
+    Ok(())
+}
+
+fn outline_json(item: &OutlineItem) -> String {
+    let destination = item.destination.as_ref().map(|destination| {
+        let page = match destination.page {
+            Some(index) => (index + 1).to_string(),
+            None => "null".to_owned(),
+        };
+        format!("{{\"page\":{page}}}")
+    });
+    format!(
+        "{{\"title\":{},\"open\":{},\"bold\":{},\"italic\":{},\"destination\":{},\"children\":[{}]}}",
+        json::string(&item.title),
+        item.open,
+        item.bold,
+        item.italic,
+        destination.unwrap_or_else(|| "null".to_owned()),
+        item.children
+            .iter()
+            .map(outline_json)
+            .collect::<Vec<_>>()
+            .join(","),
+    )
+}
+
+fn outline_lines(items: &[OutlineItem], depth: usize) {
+    for item in items {
+        let destination = item
+            .destination
+            .as_ref()
+            .and_then(|destination| destination.page)
+            .map(|index| format!(" -> page {}", index + 1))
+            .unwrap_or_default();
+        println!("{}{}{destination}", "  ".repeat(depth), item.title);
+        outline_lines(&item.children, depth + 1);
+    }
 }
 
 /// `attachments`: list embedded files, or extract one by name.
