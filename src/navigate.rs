@@ -874,7 +874,11 @@ impl Document {
         let Some(Object::Dictionary(dict)) = resolved else {
             return Ok(None);
         };
-        if dict.get(b"Subtype").and_then(Object::as_name) != Some(b"Link".as_slice()) {
+        let subtype = match dict.get(b"Subtype") {
+            Some(value) => self.resolve(Some(value))?.unwrap_or(Object::Null),
+            None => return Ok(None),
+        };
+        if subtype.as_name() != Some(b"Link".as_slice()) {
             return Ok(None);
         }
         let rect = match dict.get(b"Rect") {
@@ -899,8 +903,11 @@ impl Document {
             LinkAction::Other("none")
         };
         let contents = match dict.get(b"Contents") {
-            Some(Object::String(string)) => Some(string.text_value()),
-            _ => None,
+            Some(value) => match self.resolve(Some(value))? {
+                Some(Object::String(string)) => Some(string.text_value()),
+                _ => None,
+            },
+            None => None,
         };
         Ok(Some(Link {
             id,
@@ -915,7 +922,13 @@ impl Document {
         let Some(Object::Dictionary(dict)) = action else {
             return Ok(LinkAction::Other("none"));
         };
-        match dict.get(b"S").and_then(Object::as_name) {
+        let kind = match dict.get(b"S") {
+            Some(value) => self
+                .resolve(Some(value))?
+                .and_then(|value| value.as_name().map(<[u8]>::to_vec)),
+            None => None,
+        };
+        match kind.as_deref() {
             Some(name) if name == b"URI" => match dict.get(b"URI") {
                 Some(value) => {
                     let resolved = match value {
