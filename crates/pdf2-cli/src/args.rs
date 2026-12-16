@@ -100,6 +100,18 @@ pub enum Command {
     Forms(Run),
     /// `field-choices`: `/Opt` options of a choice field.
     FieldChoices { run: Run, name: String },
+    /// `fill`: set a text or choice field value and write an incremental copy.
+    Fill {
+        run: Run,
+        /// Fully-qualified field name.
+        field: String,
+        /// Text value to write.
+        value: String,
+        /// Ask the viewer to regenerate appearances.
+        need_appearances: bool,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
     /// `links`: one line per link annotation.
     Links(Run),
     /// `outlines`: the bookmark tree.
@@ -188,6 +200,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "annotations" => Ok(Command::Annotations(run_options(rest, false)?)),
         "forms" => Ok(Command::Forms(run_options(rest, false)?)),
         "field-choices" => parse_field_choices(rest),
+        "fill" => parse_fill(rest),
         "links" => Ok(Command::Links(run_options(rest, false)?)),
         "outlines" => Ok(Command::Outlines(run_options(rest, false)?)),
         "structure" => Ok(Command::Structure(run_options(rest, false)?)),
@@ -469,6 +482,50 @@ fn parse_search(args: &[String]) -> Result<Command, Failure> {
     run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
     let needle = needle.ok_or_else(|| Failure::usage("missing <needle>"))?;
     Ok(Command::Search { run, needle })
+}
+
+/// `fill` options: field name, value, output path and appearance preference.
+fn parse_fill(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut positional: Vec<String> = Vec::new();
+    let mut need_appearances = false;
+    let mut out: Option<PathBuf> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--need-appearances" => {
+                need_appearances = true;
+                index += 1;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(value(args, index)?));
+                index += 2;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                positional.push(value.to_owned());
+                index += 1;
+            }
+        }
+    }
+    if positional.len() != 3 {
+        return Err(Failure::usage("`fill` needs <file> <field> <value>"));
+    }
+    run.file = PathBuf::from(&positional[0]);
+    let out = out.ok_or_else(|| Failure::usage("`fill` needs `--out <path>`"))?;
+    Ok(Command::Fill {
+        run,
+        field: positional[1].clone(),
+        value: positional[2].clone(),
+        need_appearances,
+        out,
+    })
 }
 
 fn parse_field_choices(args: &[String]) -> Result<Command, Failure> {

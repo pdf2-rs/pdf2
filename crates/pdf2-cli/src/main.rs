@@ -26,6 +26,7 @@ Usage:
   pdf2 annotations <file> [--password <pw>] [--json]
   pdf2 forms <file> [--password <pw>] [--json]
   pdf2 field-choices <file> <name> [--password <pw>] [--json]
+  pdf2 fill <file> <field> <value> --out <path> [--need-appearances] [--password <pw>]
   pdf2 links <file> [--password <pw>] [--json]
   pdf2 outlines <file> [--password <pw>] [--json]
   pdf2 structure <file> [--password <pw>] [--json]
@@ -64,6 +65,7 @@ Commands:
   annotations  every page annotation: subtype, rectangle, contents and flags
   forms   AcroForm fields: name, kind, value and flags
   field-choices  list /Opt options of a named choice field
+  fill    set a text or choice field value and write an incremental copy to --out
   links   every link annotation: rectangle, action target and contents
   outlines  the document bookmark tree
   structure  tagged PDF structure tree and /MarkInfo /Marked state
@@ -145,6 +147,13 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Annotations(run) => commands::annotations(&run),
         Command::Forms(run) => commands::forms(&run),
         Command::FieldChoices { run, name } => commands::field_choices(&run, &name),
+        Command::Fill {
+            run,
+            field,
+            value,
+            need_appearances,
+            out,
+        } => commands::fill(&run, &field, &value, need_appearances, &out),
         Command::Links(run) => commands::links(&run),
         Command::Outlines(run) => commands::outlines(&run),
         Command::Structure(run) => commands::structure(&run),

@@ -193,6 +193,25 @@ pub fn annotations(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `fill`: set a text or choice field value and write the incremental update.
+pub fn fill(
+    run: &Run,
+    field: &str,
+    value: &str,
+    need_appearances: bool,
+    out: &Path,
+) -> Result<(), Failure> {
+    let mut edit = pdf2::MutableDocument::new(open(run)?);
+    edit.set_text(field, value, (need_appearances).then_some(true))
+        .map_err(|error| at(run, error))?;
+    let saved = edit.save_incremental().map_err(|error| at(run, error))?;
+    std::fs::write(out, saved).map_err(|error| {
+        Failure::input(format!("{}: {}: {error}", display(run), path_text(out)))
+    })?;
+    println!("wrote {}: field `{field}` set to `{value}`", path_text(out));
+    Ok(())
+}
+
 /// `forms`: AcroForm fields with their current values and flags.
 pub fn forms(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
