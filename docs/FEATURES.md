@@ -186,7 +186,7 @@ Checked 2026-11-15 — no shipped row in this table; the absences were re-confir
 | `12.8` Digital signatures | refused | ADR non-goal 3; a signature implementation is a security product with its own review burden |
 | `12.9` Measurement properties (PDF 2.0) | unplanned | Not modelled |
 | `12.10` Geospatial features (PDF 2.0) | unplanned | Not modelled |
-| `12.11` Document requirements (PDF 2.0) | unplanned | Not modelled |
+| `12.11` Document requirements (PDF 2.0) | shipped | `Document::requirements` (`src/requirements.rs`) reads the catalog `/Requirements` array into `DocumentRequirement` (type, subtype, version, info), refusing non-array entries and dictionaries without `/S`; `tests/document.rs#requirements_read_the_catalog_array` pins fields and absence. Owner: item 12.11 (shipped 2026-12-16) |
 
 ## Multimedia (`13`)
 
