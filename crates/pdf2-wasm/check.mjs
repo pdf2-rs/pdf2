@@ -172,6 +172,22 @@ expect(
 );
 expect(text.outlines().length === 0, 'text.pdf has no outlines');
 
+const linked = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [4 0 R 5 0 R] >>',
+    '<< /Type /Annot /Subtype /Link /Rect [1 1 20 20] /A << /S /URI /URI (https://example.test/) >> /Contents (web) >>',
+    '<< /Type /Annot /Subtype /Link /Rect [2 2 30 30] /A << /S /GoTo /D [3 0 R /Fit] >> /Contents (page) >>',
+  ]),
+  undefined,
+);
+const linkList = linked.links(0);
+expect(Array.isArray(linkList) && linkList.length === 2, `links length: ${linkList?.length}`);
+expect(linkList[0].action === 'uri' && linkList[0].target === 'https://example.test/', `uri link: ${JSON.stringify(linkList[0])}`);
+expect(linkList[1].action === 'goto' && linkList[1].target === 1, `goto link: ${JSON.stringify(linkList[1])}`);
+expect(text.links(0).length === 0, 'text.pdf has no links');
+
 const geo = wasm.open(
   simplePdf([
     '<< /Type /Catalog /Pages 2 0 R >>',
