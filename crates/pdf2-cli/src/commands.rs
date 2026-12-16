@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use pdf2::{Document, LinkAction, ObjectId, OutlineItem, Rect};
+use pdf2::{DestinationKind, Document, LinkAction, ObjectId, OutlineItem, Rect};
 
 use crate::args::{Failure, Run, Selection};
 use crate::json;
@@ -291,6 +291,60 @@ pub fn links(run: &Run) -> Result<(), Failure> {
         }
     }
     Ok(())
+}
+
+/// `destinations`: named destinations with their resolved page and kind.
+pub fn destinations(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let entries = document
+        .named_destinations()
+        .map_err(|error| at(run, error))?;
+    if run.json {
+        let items: Vec<String> = entries
+            .iter()
+            .map(|entry| {
+                let page = match entry.destination.page {
+                    Some(index) => (index + 1).to_string(),
+                    None => "null".to_owned(),
+                };
+                format!(
+                    "{{\"name\":{},\"page\":{page},\"kind\":{}}}",
+                    json::string(&entry.name),
+                    json::string(destination_kind_name(entry.destination.kind)),
+                )
+            })
+            .collect();
+        println!(
+            "{{\"file\":{},\"destinations\":[{}]}}",
+            json::string(&display(run)),
+            items.join(",")
+        );
+    } else {
+        for entry in &entries {
+            let page = match entry.destination.page {
+                Some(index) => format!("page {}", index + 1),
+                None => "unresolved".to_owned(),
+            };
+            println!(
+                "{} -> {} ({})",
+                entry.name,
+                page,
+                destination_kind_name(entry.destination.kind)
+            );
+        }
+    }
+    Ok(())
+}
+
+fn destination_kind_name(kind: DestinationKind) -> &'static str {
+    match kind {
+        DestinationKind::Fit => "fit",
+        DestinationKind::FitHorizontally => "fit-horizontal",
+        DestinationKind::FitVertically => "fit-vertical",
+        DestinationKind::FitRectangle => "fit-rectangle",
+        DestinationKind::Xyz => "xyz",
+        DestinationKind::Unknown => "unknown",
+    }
 }
 
 /// `outlines`: the bookmark tree, in document order.
