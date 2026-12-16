@@ -1198,10 +1198,13 @@ impl MutableDocument {
             })?;
         // Read the current overlay flags, not the base field's inherited ones:
         // a second flag edit must preserve the first edit's bit.
-        let current = dict
-            .get(b"Ff")
-            .and_then(Object::as_integer)
-            .unwrap_or(field.flags);
+        let current = match dict.get(b"Ff").cloned() {
+            Some(value) => self
+                .resolve(Some(&value))?
+                .and_then(|value| value.as_integer())
+                .unwrap_or(field.flags),
+            None => field.flags,
+        };
         let flags = if set { current | mask } else { current & !mask };
         dict.insert("Ff", Object::Integer(flags));
         self.set_object(id, Object::Dictionary(dict));
