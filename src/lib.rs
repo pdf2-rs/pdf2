@@ -37,7 +37,9 @@ pub mod writer;
 pub use content::{PageHits, PageMatches, SearchHit, SearchMatch, TextSpan};
 pub use crypto::Encryption;
 pub use date::PdfDate;
-pub use document::{DEFAULT_OBJECT_LIMIT, DEFAULT_PAGE_LIMIT, Document, DocumentId, XrefEntry};
+pub use document::{
+    DEFAULT_OBJECT_LIMIT, DEFAULT_PAGE_LIMIT, Document, DocumentId, Linearization, XrefEntry,
+};
 pub use edit::MutableDocument;
 pub use encoding::Encoding;
 pub use error::{Error, Result};
