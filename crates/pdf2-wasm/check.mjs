@@ -64,6 +64,21 @@ expect(text.pageUsesTransparency(0) === false, 'text.pdf: opaque');
 const alpha = wasm.open(readFileSync(join(fixtures, 'alpha.pdf')), undefined);
 expect(alpha.pageUsesTransparency(0) === true, 'alpha.pdf: transparency detected');
 
+const linearized = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /Linearized 1 /L 2048 /O 3 /E 1024 /N 1 >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+  ]),
+  undefined,
+);
+const linear = linearized.linearization();
+expect(
+  linear !== null && linear.version === 1 && linear.fileLength === 2048 && linear.pageCount === 1,
+  `linearization fields: ${JSON.stringify(linear)}`,
+);
+expect(text.linearization() === null, 'text.pdf has no linearization dictionary');
+
 const pixels = text.renderPage(0, 1.0);
 expect(pixels instanceof Uint8ClampedArray, 'renderPage returns a Uint8ClampedArray');
 expect(pixels.length === 612 * 792 * 4, `renderPage length: ${pixels.length}`);
@@ -138,6 +153,22 @@ expect(hits[0] === 0, 'the hit is on page 0');
 expect(text.search('').length === 0, 'an empty needle matches nothing');
 expect(text.search('nothing on this page').length === 0, 'a missing phrase matches nothing');
 
+const press = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /OutputIntents [ << /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (FOGRA39) >> ] >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+  ]),
+  undefined,
+);
+const intents = press.outputIntents();
+expect(Array.isArray(intents) && intents.length === 1, 'outputIntents returns the intent');
+expect(
+  intents[0].subtype === 'GTS_PDFA1' && intents[0].outputConditionIdentifier === 'FOGRA39',
+  `output intent fields: ${JSON.stringify(intents)}`,
+);
+expect(text.outputIntents().length === 0, 'text.pdf has no output intents');
+
 const measured = wasm.open(
   simplePdf([
     '<< /Type /Catalog /Pages 2 0 R >>',
@@ -153,6 +184,24 @@ expect(
   `measurements fields: ${JSON.stringify(measuredEntries)}`,
 );
 expect(text.measurements(0).length === 0, 'text.pdf has no measurements');
+
+const outlined = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+    '<< /Type /Outlines /First 5 0 R >>',
+    '<< /Title (Bookmark) /Dest [3 0 R /Fit] >>',
+  ]),
+  undefined,
+);
+const outlineList = outlined.outlines();
+expect(Array.isArray(outlineList) && outlineList.length === 1, 'outlines returns one top-level item');
+expect(
+  outlineList[0].title === 'Bookmark' && outlineList[0].page === 1 && Array.isArray(outlineList[0].children),
+  `outline fields: ${JSON.stringify(outlineList[0])}`,
+);
+expect(text.outlines().length === 0, 'text.pdf has no outlines');
 
 const linked = wasm.open(
   simplePdf([
@@ -183,6 +232,26 @@ expect(geoValue !== null && geoValue.gcs.epsg === 4326, `geospatial gcs: ${JSON.
 expect(geoValue.pdu.join(' ') === 'M SQM DEG', `geospatial pdu: ${geoValue.pdu}`);
 expect(geoValue.gpts.length === 2 && geoValue.pcsm.length === 12, 'geospatial point arrays');
 expect(text.geospatial(0) === null, 'text.pdf has no geospatial dictionary');
+
+const annotated = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [4 0 R] >>',
+    '<< /Type /Annot /Subtype /Text /Rect [10 20 30 40] /Contents (Note) /F 4 >>',
+  ]),
+  undefined,
+);
+const pageAnnotations = annotated.annotations(0);
+expect(Array.isArray(pageAnnotations) && pageAnnotations.length === 1, 'annotations returns the page entry');
+expect(
+  pageAnnotations[0].subtype === 'Text' &&
+    pageAnnotations[0].contents === 'Note' &&
+    pageAnnotations[0].flags === 4 &&
+    pageAnnotations[0].rect.join(',') === '10,20,30,40',
+  `annotation fields: ${JSON.stringify(pageAnnotations)}`,
+);
+expect(text.annotations(0).length === 0, 'text.pdf has no annotations');
 
 const tree = wasm.open(readFileSync(join(fixtures, 'page-tree.pdf')), undefined);
 expect(tree.pageCount() === 3, 'page-tree.pdf: page count');
