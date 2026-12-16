@@ -47,7 +47,7 @@ impl Document {
         seen: &mut Vec<ObjectId>,
         out: &mut Vec<DocumentPart>,
     ) -> Result<()> {
-        if depth > 64 || seen.len() >= 4096 {
+        if depth > 64 || seen.len() >= 4096 || out.len() >= 4096 {
             return Err(Error::TooMany {
                 what: "document parts",
                 limit: 4096,
@@ -79,6 +79,12 @@ impl Document {
             Some(_) => return Err(Error::malformed("/DParts must be an array")),
             None => Vec::new(),
         };
+        if items.len() > 4096 {
+            return Err(Error::TooMany {
+                what: "document parts",
+                limit: 4096,
+            });
+        }
         let children: Vec<ObjectId> = items.iter().filter_map(Object::as_reference).collect();
         out.push(DocumentPart {
             id,
