@@ -1129,6 +1129,32 @@ fn a_text_value_outside_pdfdocencoding_is_written_utf16_with_a_bom() {
 }
 
 #[test]
+fn choice_options_read_export_and_display_strings() {
+    let document = forms_opened();
+    let choice = pdf2::field(&document, "Choice")
+        .expect("lookup")
+        .expect("Choice");
+    let options = choice.choices(&document).expect("choices");
+    assert_eq!(
+        options,
+        vec![
+            pdf2::ChoiceOption {
+                export: "alpha".to_owned(),
+                display: "Alpha display".to_owned(),
+            },
+            pdf2::ChoiceOption {
+                export: "Beta".to_owned(),
+                display: "Beta".to_owned(),
+            },
+        ]
+    );
+    let text = pdf2::field(&document, "Name.First")
+        .expect("lookup")
+        .expect("text");
+    assert!(text.choices(&document).expect("text choices").is_empty());
+}
+
+#[test]
 fn set_field_required_toggles_bit_two_and_preserves_read_only() {
     let mut edit = MutableDocument::new(forms_opened());
     edit.set_field_read_only("Name.First", true)

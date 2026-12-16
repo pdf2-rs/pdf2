@@ -40,7 +40,7 @@ pub use edit::MutableDocument;
 pub use encoding::Encoding;
 pub use error::{Error, Result};
 pub use filter::{Filter, FilterSpec, Predictor};
-pub use forms::{Field, FieldKind, FieldValue, Widget, field, fields};
+pub use forms::{ChoiceOption, Field, FieldKind, FieldValue, Widget, field, fields};
 pub use info::DocumentInfo;
 pub use lexer::{Lexer, Token};
 pub use metadata::XmpMetadata;
