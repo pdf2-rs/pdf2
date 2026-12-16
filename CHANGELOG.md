@@ -4,6 +4,20 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.30.1] — 2026-12-16
+
+### Fixed
+- **CFF `/FontMatrix` scaling**: embedded CFF subsets with a non-default Top DICT `/FontMatrix` (such as 2048-unit `/Type1C` subsets) are now normalized by that matrix when outlines are extracted. Previously `wrap_cff` assumed a 1000-unit em, so those glyphs were drawn 2.048× oversized and overlapped; text in affected PDFs now renders at its intended size.
+- **Indirect entries**: outline `/Title`, `/F` and `/GoTo` action `/S`, form field `/T`, `/FT`, `/Ff`, `/DA`, `/Q`, `/Kids` and widget `/Subtype`/`/Rect`, and structure `/S` and `/K` array references now resolve indirect objects. Direct `/Kids` arrays keep their child references so form writes still find the field object id.
+- **Resource caps**: filter chains are capped at 64 filters, associated files at 4096 entries across the catalog and pages, and concatenated page content streams at the document's decoded-byte limit, closing three amplification paths.
+
+### Performance
+- **Read-path allocations**: `links`, `annotations`, `associated_files`, `search`, `search_matches` and destination page lookup iterate the cached page slice instead of cloning the whole page vector; page-tree `/Kids` arrays are no longer cloned on direct arrays; and `/DecodeParms` dictionaries are moved into filter specs instead of cloned twice.
+
+### Changed
+- **Browser demo**: the demo now surfaces the full wasm document model — outlines and named destinations, metadata and XMP, tagged structure, attachments and associated files, output intents and profiles, permissions, page labels/boxes/UserUnit/transparency, links and annotation overlays, form field choices, a complete document/page inspector, and a Page PNG export through `renderPage`.
+- **Browser demo navigation**: adds continuous scrolling with lazily rendered page canvases, text layers and link overlays; a thumbnail rail with aspect-reserved miniature previews and page labels; active-page tracking in contents and thumbnails; page-number jump; and viewer settings for continuous mode, thumbnails and resuming the last sample and page, persisted in localStorage. Nested bookmarks and named destinations start collapsed and build on demand, with bounded Contents/structure panels so large PDFs (CUDA guide: 3 000+ bookmarks, 2 000+ destinations) no longer expand the sidebar to 100 000 px.
+
 ## [1.30.0] — 2026-12-16
 
 ### Added
