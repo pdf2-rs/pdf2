@@ -190,7 +190,7 @@ impl Document {
         let alt_text = string_property(self, dict, b"Alt")?;
         let language = match string_property(self, dict, b"Lang")? {
             Some(language) => Some(language),
-            None => inherited_language.map(str::to_owned),
+            None => inherited_language.map(String::from),
         };
         let children = match dict.get(b"K") {
             Some(k) => self.read_struct_children(k, depth + 1, nodes, language.as_deref())?,
