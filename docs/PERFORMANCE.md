@@ -194,6 +194,11 @@ the default build, measuring **230 542** gzip on the CI runner against the
 225 KiB (230 400) budget. The browser budget steps to 231 KiB with headroom;
 the WASI binary stayed inside 238 KiB.
 
+**The npm and demo budgets moved on 2026-12-16 for the structured metadata
+bindings**: `infoFields()` and `metadataFields()` expose the trailer `/Info`
+and XMP fields as JavaScript objects, measuring **598 543** gzip locally for
+the npm bundle; the budgets step to 600 KiB and 732 KiB with runner headroom.
+
 **The npm and demo budgets moved on 2026-12-16 for the document model readers**:
 the page-piece reader crossed the previous 584 KiB npm limit by 19 bytes
 (598 035 on the runner), so the budgets step to 600 KiB and 732 KiB with

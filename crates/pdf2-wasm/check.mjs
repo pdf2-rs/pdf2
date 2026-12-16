@@ -125,6 +125,12 @@ const labels = tree.pageLabels();
 expect(Array.isArray(labels), 'page-tree.pdf: page labels array');
 const metadata = tree.metadata();
 expect(typeof metadata === 'string' && metadata.includes('xmpmeta'), 'page-tree.pdf: metadata');
+expect(text.infoFields() === null, 'text.pdf: no Info fields');
+const metadataFields = tree.metadataFields();
+expect(
+  metadataFields !== null && typeof metadataFields === 'object' && metadataFields.title === null,
+  'page-tree.pdf: structured XMP fields',
+);
 
 const encrypted = wasm.open(readFileSync(join(fixtures, 'encrypted-r6.pdf')), 'user');
 expect(encrypted.isEncrypted() === true, 'encrypted.pdf: flag');
@@ -304,6 +310,10 @@ expect(rejected, 'a wrong password throws');
 // measured 590 574 gzip locally and the demo bundle 730 872 (the 12 subsetted
 // faces add ~150 KB compressed). Both budgets step to 584 KiB and 724 KiB,
 // leaving ~7-10 KB of headroom for the CI runner's measurement.
+// Raised on 2026-12-16 for the structured metadata bindings: infoFields() and
+// metadataFields() add the object builder, taking the npm bundle to 598 543
+// gzip locally (the CI runner runs ~7 KB higher than local). The budgets step
+// to 600 KiB and 732 KiB with runner headroom. Cause in docs/PERFORMANCE.md.
 const BUDGET_GZIP = 600 * 1024;
 const DEMO_BUDGET_GZIP = 732 * 1024;
 

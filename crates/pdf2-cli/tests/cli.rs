@@ -531,7 +531,7 @@ fn every_command_accepts_every_committed_fixture() {
     let mut runs = 0;
     for name in PLAIN_FIXTURES {
         let file = path(name);
-        for command in ["info", "pages", "text", "check"] {
+        for command in ["info", "pages", "annotations", "text", "check"] {
             for json in [false, true] {
                 let mut arguments: Vec<&str> = vec![command, &file];
                 if json {
@@ -549,7 +549,7 @@ fn every_command_accepts_every_committed_fixture() {
         }
     }
     let encrypted = path("encrypted-r6.pdf");
-    for command in ["info", "pages", "text", "check"] {
+    for command in ["info", "pages", "annotations", "text", "check"] {
         for json in [false, true] {
             let mut arguments: Vec<&str> = vec![command, &encrypted, "--password", "user"];
             if json {
@@ -565,5 +565,20 @@ fn every_command_accepts_every_committed_fixture() {
             runs += 1;
         }
     }
-    assert_eq!(runs, PLAIN_FIXTURES.len() * 4 * 2 + 4 * 2);
+    assert_eq!(runs, PLAIN_FIXTURES.len() * 5 * 2 + 5 * 2);
+}
+
+#[test]
+fn annotations_lists_subtype_rect_contents_and_flags() {
+    let output = run(&["annotations", &path("annotations.pdf")]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("page 1:"), "{text}");
+    assert!(text.contains("rect ["), "{text}");
+    let output = run(&["annotations", &path("annotations.pdf"), "--json"]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("\"annotations\":["), "{text}");
+    assert!(text.contains("\"subtype\":\""), "{text}");
+    assert!(text.contains("\"rect\":["), "{text}");
 }
