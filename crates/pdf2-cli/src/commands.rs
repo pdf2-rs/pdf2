@@ -224,6 +224,41 @@ pub fn forms(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `field-choices`: list the `/Opt` options of a named choice field.
+pub fn field_choices(run: &Run, name: &str) -> Result<(), Failure> {
+    let document = open(run)?;
+    let Some(field) = pdf2::field(&document, name).map_err(|error| at(run, error))? else {
+        return Err(Failure::input(format!(
+            "{}: no form field named `{name}`",
+            display(run)
+        )));
+    };
+    let choices = field.choices(&document).map_err(|error| at(run, error))?;
+    if run.json {
+        let items: Vec<String> = choices
+            .iter()
+            .map(|choice| {
+                format!(
+                    "{{\"export\":{},\"display\":{}}}",
+                    json::string(&choice.export),
+                    json::string(&choice.display),
+                )
+            })
+            .collect();
+        println!(
+            "{{\"file\":{},\"field\":{},\"choices\":[{}]}}",
+            json::string(&display(run)),
+            json::string(name),
+            items.join(",")
+        );
+    } else {
+        for choice in &choices {
+            println!("{}: {}", choice.export, choice.display);
+        }
+    }
+    Ok(())
+}
+
 /// `links`: every link annotation with its rectangle and action target.
 pub fn links(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
