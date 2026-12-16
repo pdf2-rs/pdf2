@@ -176,6 +176,19 @@ impl Document {
             });
         }
         if let Some(nums) = node.get(b"Nums") {
+            if let Object::Array(items) = nums {
+                if !items.len().is_multiple_of(2) {
+                    return Err(Error::malformed(
+                        "/PageLabels /Nums must have key/value pairs",
+                    ));
+                }
+                if items.len() / 2 > MAX_LABEL_RULES.saturating_sub(*nodes) {
+                    return Err(Error::TooMany {
+                        what: "page label tree nodes",
+                        limit: MAX_LABEL_RULES,
+                    });
+                }
+            }
             let Some(resolved) = self.resolve(Some(nums))? else {
                 return Ok(());
             };
@@ -245,6 +258,14 @@ impl Document {
             }
         }
         if let Some(kids) = node.get(b"Kids") {
+            if let Object::Array(items) = kids
+                && items.len() > MAX_LABEL_RULES.saturating_sub(*nodes)
+            {
+                return Err(Error::TooMany {
+                    what: "page label tree nodes",
+                    limit: MAX_LABEL_RULES,
+                });
+            }
             let Some(resolved) = self.resolve(Some(kids))? else {
                 return Ok(());
             };
