@@ -48,6 +48,7 @@ Usage:
   pdf2 requirements <file> [--password <pw>] [--json]
   pdf2 extensions <file> [--password <pw>] [--json]
   pdf2 attachments <file> [--extract <name> [--out <path>]] [--password <pw>] [--json]
+  pdf2 attach <file> <name> <payload> [--description <text>] --out <path> [--password <pw>]
   pdf2 text <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 search <file> <text> [--password <pw>] [--json]
   pdf2 measurements <file> [--page <n> | --all] [--password <pw>] [--json]
@@ -91,6 +92,7 @@ Commands:
   requirements  catalog /Requirements document requirement entries
   extensions  catalog /Extensions developer extension entries
   attachments  list embedded files, or extract one with --extract
+  attach  embed a file by name and write an incremental copy to --out
   text    extracted text; page 1 unless --page or --all is given
   search  find a phrase and print each match's page, text and rectangle
   measurements  page and annotation measurement dictionaries
@@ -191,6 +193,13 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Attachments { run, extract, out } => {
             commands::attachments(&run, extract.as_deref(), out.as_deref())
         }
+        Command::Attach {
+            run,
+            name,
+            payload,
+            description,
+            out,
+        } => commands::attach(&run, &name, &payload, description.as_deref(), &out),
         Command::Text { run, selection } => commands::text(&run, selection),
         Command::Search { run, needle } => commands::search(&run, &needle),
         Command::Measurements { run, selection } => commands::measurements(&run, selection),

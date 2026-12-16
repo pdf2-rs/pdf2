@@ -988,6 +988,31 @@ fn outline_lines(items: &[OutlineItem], depth: usize) {
     }
 }
 
+/// `attach`: embed a file under a name and write the incremental update.
+pub fn attach(
+    run: &Run,
+    name: &str,
+    payload: &Path,
+    description: Option<&str>,
+    out: &Path,
+) -> Result<(), Failure> {
+    let data = std::fs::read(payload)
+        .map_err(|error| Failure::input(format!("{}: {error}", path_text(payload))))?;
+    let mut edit = pdf2::MutableDocument::new(open(run)?);
+    edit.attach_file(name, &data, description)
+        .map_err(|error| at(run, error))?;
+    let saved = edit.save_incremental().map_err(|error| at(run, error))?;
+    std::fs::write(out, saved).map_err(|error| {
+        Failure::input(format!("{}: {}: {error}", display(run), path_text(out)))
+    })?;
+    println!(
+        "wrote {}: attached `{name}` ({} bytes)",
+        path_text(out),
+        data.len()
+    );
+    Ok(())
+}
+
 /// `attachments`: list embedded files, or extract one by name.
 pub fn attachments(run: &Run, extract: Option<&str>, out: Option<&Path>) -> Result<(), Failure> {
     let document = open(run)?;
