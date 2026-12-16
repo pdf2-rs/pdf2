@@ -980,3 +980,28 @@ fn annotations_list_subtypes_rects_contents_and_flags() {
         2
     );
 }
+
+#[test]
+fn requirements_read_the_catalog_array() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Requirements [ << /Type /Requirement /S /PDFA /V (1) /Info (Archive) >> << /Type /Requirement /S /Other /V (2) >> ] >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let entries = document.requirements().expect("requirements");
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].requirement_type.as_deref(), Some("Requirement"));
+    assert_eq!(entries[0].subtype, "PDFA");
+    assert_eq!(entries[0].version.as_deref(), Some("1"));
+    assert_eq!(entries[0].info.as_deref(), Some("Archive"));
+    assert_eq!(entries[1].subtype, "Other");
+    assert_eq!(entries[1].info, None);
+    let absent = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let absent = Document::open(pdf_with_trailer(&absent, "/Root 1 0 R")).expect("opens");
+    assert!(absent.requirements().expect("requirements").is_empty());
+}
