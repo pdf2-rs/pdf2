@@ -8,6 +8,7 @@
 //! Every error becomes a JavaScript exception with the library's message; a
 //! malformed file never traps the module.
 
+use core::fmt::Write as _;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -628,6 +629,33 @@ impl PdfDocument {
             .map_or(JsValue::NULL, |values| numbers(values).into());
         let _ = js_sys::Reflect::set(&object, &JsValue::from_str("pcsm"), &pcsm);
         Ok(object.into())
+    }
+
+    /// The trailer `/ID` pair as `{ permanent, changing }` hex strings, or `null`.
+    #[wasm_bindgen(js_name = documentId)]
+    pub fn document_id(&self) -> JsValue {
+        let Some(id) = self.document.identifier() else {
+            return JsValue::NULL;
+        };
+        let hex = |bytes: &[u8]| {
+            let mut out = String::with_capacity(bytes.len() * 2);
+            for byte in bytes {
+                let _ = write!(out, "{byte:02x}");
+            }
+            out
+        };
+        let object = js_sys::Object::new();
+        let _ = js_sys::Reflect::set(
+            &object,
+            &JsValue::from_str("permanent"),
+            &JsValue::from_str(&hex(&id.permanent)),
+        );
+        let _ = js_sys::Reflect::set(
+            &object,
+            &JsValue::from_str("changing"),
+            &JsValue::from_str(&hex(&id.changing)),
+        );
+        object.into()
     }
 
     /// Whether a page requests transparency, per the Annex Q determination.
