@@ -4,6 +4,32 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.26.0] — 2026-12-16
+
+### Added
+- **`pdf2 forms` CLI**: lists AcroForm fields with name, kind, current value,
+  default value and flags in text and JSON.
+- **wasm page links**: `PdfDocument.links(index)` returns each link
+  annotation's rectangle, action kind, target and contents for URI, GoTo and
+  other actions.
+- **wasm document outline**: `PdfDocument.outlines()` returns the bookmark tree
+  as nested title/open/bold/italic/page/children objects.
+- **wasm page annotations**: `PdfDocument.annotations(index)` returns each
+  annotation's subtype, rectangle, contents and `/F` flags.
+- **wasm named destinations**: `PdfDocument.namedDestinations()` returns each
+  named destination's name, resolved page and destination kind.
+- **wasm embedded files**: `PdfDocument.attachments()` returns each embedded
+  file's name, filename, description and object id.
+- **wasm document identifiers**: `PdfDocument.documentId()` returns the
+  trailer `/ID` permanent and changing identifiers as hex strings.
+- **wasm output intents**: `PdfDocument.outputIntents()` returns each output
+  intent's subtype, condition identifier, condition, registry and info.
+- **wasm viewer preferences**: `PdfDocument.viewerPreferences()` returns the
+  boolean viewing flags, non-full-screen page mode and duplex setting.
+- **wasm linearization data**: `PdfDocument.linearization()` returns the first
+  object's linearization dictionary fields (version, lengths, page count,
+  xref offset).
+
 ## [1.25.1] — 2026-12-16
 
 ### Fixed
