@@ -367,6 +367,40 @@ impl PdfDocument {
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
+    /// The first object's linearization dictionary as an object, or `null`.
+    #[wasm_bindgen(js_name = linearization)]
+    pub fn linearization(&self) -> Result<JsValue, JsError> {
+        let linearization = self
+            .document
+            .linearization()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let Some(info) = linearization else {
+            return Ok(JsValue::NULL);
+        };
+        let object = js_sys::Object::new();
+        let number = |value: Option<u64>| {
+            value.map_or(JsValue::NULL, |value| JsValue::from_f64(value as f64))
+        };
+        let _ = js_sys::Reflect::set(
+            &object,
+            &JsValue::from_str("version"),
+            &JsValue::from_f64(info.version as f64),
+        );
+        for (key, value) in [
+            ("fileLength", number(info.file_length)),
+            (
+                "firstPageObject",
+                number(info.first_page_object.map(u64::from)),
+            ),
+            ("firstPageEnd", number(info.first_page_end)),
+            ("pageCount", number(info.page_count.map(u64::from))),
+            ("mainXrefOffset", number(info.main_xref_offset)),
+        ] {
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str(key), &value);
+        }
+        Ok(object.into())
+    }
+
     /// The measurement dictionaries on a page and its annotations.
     #[wasm_bindgen(js_name = measurements)]
     pub fn measurements(&self, index: usize) -> Result<JsValue, JsError> {

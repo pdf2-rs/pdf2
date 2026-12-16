@@ -64,6 +64,21 @@ expect(text.pageUsesTransparency(0) === false, 'text.pdf: opaque');
 const alpha = wasm.open(readFileSync(join(fixtures, 'alpha.pdf')), undefined);
 expect(alpha.pageUsesTransparency(0) === true, 'alpha.pdf: transparency detected');
 
+const linearized = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /Linearized 1 /L 2048 /O 3 /E 1024 /N 1 >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+  ]),
+  undefined,
+);
+const linear = linearized.linearization();
+expect(
+  linear !== null && linear.version === 1 && linear.fileLength === 2048 && linear.pageCount === 1,
+  `linearization fields: ${JSON.stringify(linear)}`,
+);
+expect(text.linearization() === null, 'text.pdf has no linearization dictionary');
+
 const pixels = text.renderPage(0, 1.0);
 expect(pixels instanceof Uint8ClampedArray, 'renderPage returns a Uint8ClampedArray');
 expect(pixels.length === 612 * 792 * 4, `renderPage length: ${pixels.length}`);
