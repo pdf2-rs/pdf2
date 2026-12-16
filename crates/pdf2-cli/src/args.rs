@@ -90,6 +90,8 @@ pub enum Command {
     Info(Run),
     /// `pages`: one line per page.
     Pages(Run),
+    /// `annotations`: one line per page annotation.
+    Annotations(Run),
     /// `attachments`: list or extract embedded files.
     Attachments {
         run: Run,
@@ -123,6 +125,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "--version" | "-V" => Ok(Command::Version),
         "info" => Ok(Command::Info(run_options(rest, false)?)),
         "pages" => Ok(Command::Pages(run_options(rest, false)?)),
+        "annotations" => Ok(Command::Annotations(run_options(rest, false)?)),
         "attachments" => parse_attachments(rest),
         "check" => {
             let run = run_options_with_strict(rest)?;
