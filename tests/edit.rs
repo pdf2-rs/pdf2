@@ -48,6 +48,30 @@ fn remove_page_updates_the_page_tree_and_round_trips() {
 }
 
 #[test]
+fn set_info_fields_writes_the_trailer_dictionary() {
+    let mut edit = MutableDocument::new(opened());
+    let info = pdf2::DocumentInfo {
+        title: Some("Edited title".into()),
+        author: Some("A. Author".into()),
+        creation_date: Some("D:20261216120000Z".into()),
+        ..Default::default()
+    };
+    edit.set_info_fields(&info).expect("set info");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    assert_eq!(reopened.info_fields().expect("info"), Some(info));
+    let invalid = pdf2::DocumentInfo {
+        modification_date: Some("not a date".into()),
+        ..Default::default()
+    };
+    assert!(
+        MutableDocument::new(opened())
+            .set_info_fields(&invalid)
+            .is_err()
+    );
+}
+
+#[test]
 fn set_metadata_attaches_an_xmp_packet_that_reopens() {
     let xmp = "<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description xmlns:dc='http://purl.org/dc/elements/1.1/' xmlns:pdf='http://ns.adobe.com/pdf/1.3/'><dc:title><rdf:Alt><rdf:li xml:lang='x-default'>Edited title</rdf:li></rdf:Alt></dc:title><pdf:Producer>pdf2</pdf:Producer></rdf:Description></rdf:RDF></x:xmpmeta>";
     let mut edit = MutableDocument::new(opened());

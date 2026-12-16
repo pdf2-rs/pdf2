@@ -23,6 +23,16 @@ fn same_object(left: &Object, right: &Object) -> bool {
     }
 }
 
+#[test]
+fn new_documents_carry_an_id_pair() {
+    let bytes = builder_with_two_pages().save().expect("save");
+    let reopened = Document::open(bytes).expect("reopen");
+    let id = reopened.identifier().expect("id pair");
+    assert_eq!(id.permanent.len(), 16);
+    assert_eq!(id.changing.len(), 16);
+    assert_ne!(id.permanent, id.changing);
+}
+
 fn builder_with_two_pages() -> DocumentBuilder {
     let mut document = Document::new();
     document.add_page(

@@ -42,6 +42,31 @@ fn fixture() -> Document {
 }
 
 #[test]
+fn extensions_dictionary_reads_developer_entries() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Extensions << /X << /BaseVersion /2.0 >> /ADBE << /BaseVersion /1.7 /ExtensionLevel 3 >> >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let entries = document.extensions().expect("extensions");
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].developer, "ADBE");
+    assert_eq!(entries[0].base_version.as_deref(), Some("1.7"));
+    assert_eq!(entries[0].extension_level, Some(3));
+    assert_eq!(entries[1].developer, "X");
+    assert_eq!(entries[1].base_version.as_deref(), Some("2.0"));
+    assert_eq!(entries[1].extension_level, None);
+    let plain = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let plain = Document::open(pdf_with_trailer(&plain, "/Root 1 0 R")).expect("opens");
+    assert!(plain.extensions().expect("extensions").is_empty());
+}
+
+#[test]
 fn linearization_dictionary_is_read_from_the_first_object() {
     let objects = [
         "<< /Linearized 1 /L 4096 /O 3 /E 2048 /N 1 /T 3800 /H [1024 128] >>",
@@ -954,4 +979,58 @@ fn annotations_list_subtypes_rects_contents_and_flags() {
         document.annotations_on(&pages[0]).expect("on page").len(),
         2
     );
+}
+
+#[test]
+fn requirements_read_the_catalog_array() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Requirements [ << /Type /Requirement /S /PDFA /V (1) /Info (Archive) >> << /Type /Requirement /S /Other /V (2) >> ] >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let entries = document.requirements().expect("requirements");
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].requirement_type.as_deref(), Some("Requirement"));
+    assert_eq!(entries[0].subtype, "PDFA");
+    assert_eq!(entries[0].version.as_deref(), Some("1"));
+    assert_eq!(entries[0].info.as_deref(), Some("Archive"));
+    assert_eq!(entries[1].subtype, "Other");
+    assert_eq!(entries[1].info, None);
+    let absent = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let absent = Document::open(pdf_with_trailer(&absent, "/Root 1 0 R")).expect("opens");
+    assert!(absent.requirements().expect("requirements").is_empty());
+}
+
+#[test]
+fn page_piece_info_reads_application_entries() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /PieceInfo << /MyApp << /LastModified (D:20261216120000Z) /Private << /X 1 >> >> >> >>",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let pieces = document.page_piece_info(0).expect("piece info");
+    assert_eq!(pieces.len(), 1);
+    assert_eq!(pieces[0].application, "MyApp");
+    assert_eq!(
+        pieces[0]
+            .last_modified
+            .as_ref()
+            .map(pdf2::PdfDate::format)
+            .as_deref(),
+        Some("D:20261216120000Z")
+    );
+    assert_eq!(pieces[0].private_type.as_deref(), Some("dictionary"));
+    let plain = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let plain = Document::open(pdf_with_trailer(&plain, "/Root 1 0 R")).expect("opens");
+    assert!(plain.page_piece_info(0).expect("piece info").is_empty());
 }
