@@ -997,6 +997,12 @@ impl MutableDocument {
         self.set_field_flag(name, 2, required)
     }
 
+    /// Set or clear `/Ff` bit 3 (no-export) on a form field, preserving every
+    /// other flag bit. Refuses an unknown field name.
+    pub fn set_field_no_export(&mut self, name: &str, no_export: bool) -> Result<()> {
+        self.set_field_flag(name, 4, no_export)
+    }
+
     /// Set or clear one `/Ff` bit on the field's own dictionary.
     fn set_field_flag(&mut self, name: &str, mask: i64, set: bool) -> Result<()> {
         let fields = crate::forms::fields(&self.base)?;
