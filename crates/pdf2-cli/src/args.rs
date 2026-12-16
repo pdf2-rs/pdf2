@@ -208,6 +208,18 @@ pub enum Command {
         extract: Option<String>,
         out: Option<PathBuf>,
     },
+    /// `attach`: embed a file and write an incremental copy.
+    Attach {
+        run: Run,
+        /// Name used in the /EmbeddedFiles name tree.
+        name: String,
+        /// File whose bytes are embedded.
+        payload: PathBuf,
+        /// Optional /Desc text.
+        description: Option<String>,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
     /// `measurements`: page and annotation measurement dictionaries.
     Measurements { run: Run, selection: Selection },
     /// `transparency`: whether pages request transparency.
@@ -299,6 +311,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "requirements" => Ok(Command::Requirements(run_options(rest, false)?)),
         "extensions" => Ok(Command::Extensions(run_options(rest, false)?)),
         "attachments" => parse_attachments(rest),
+        "attach" => parse_attach(rest),
         "check" => {
             let run = run_options_with_strict(rest)?;
             Ok(Command::Check {
@@ -515,6 +528,50 @@ fn parse_stream_data(args: &[String]) -> Result<Command, Failure> {
         return Err(Failure::usage("object numbers count from 1"));
     }
     Ok(Command::StreamData { run, number })
+}
+
+/// `attach` options: name, payload file, optional description and output path.
+fn parse_attach(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut positional: Vec<String> = Vec::new();
+    let mut description: Option<String> = None;
+    let mut out: Option<PathBuf> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--description" => {
+                description = Some(value(args, index)?.to_owned());
+                index += 2;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(value(args, index)?));
+                index += 2;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                positional.push(value.to_owned());
+                index += 1;
+            }
+        }
+    }
+    if positional.len() != 3 {
+        return Err(Failure::usage("`attach` needs <file> <name> <payload>"));
+    }
+    run.file = PathBuf::from(&positional[0]);
+    let out = out.ok_or_else(|| Failure::usage("`attach` needs `--out <path>`"))?;
+    Ok(Command::Attach {
+        run,
+        name: positional[1].clone(),
+        payload: PathBuf::from(&positional[2]),
+        description,
+        out,
+    })
 }
 
 fn parse_attachments(args: &[String]) -> Result<Command, Failure> {
