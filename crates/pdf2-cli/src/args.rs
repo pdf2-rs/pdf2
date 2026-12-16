@@ -140,8 +140,20 @@ pub enum Command {
     },
     /// `outlines`: the bookmark tree.
     Outlines(Run),
-    /// `structure`: tagged-document structure tree.
+    /// `structure`: tagged document structure tree.
     Structure(Run),
+    /// `set-field-flag`: set or clear one AcroForm `/Ff` flag.
+    SetFieldFlag {
+        run: Run,
+        /// Fully-qualified field name.
+        field: String,
+        /// Flag name: read-only, required, no-export, multiline or comb.
+        flag: String,
+        /// True to set the bit, false to clear it.
+        on: bool,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
     /// `destinations`: named destinations.
     Destinations(Run),
     /// `fragment`: resolve a URI fragment destination.
@@ -241,6 +253,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "set-button" => parse_set_button(rest),
         "outlines" => Ok(Command::Outlines(run_options(rest, false)?)),
         "structure" => Ok(Command::Structure(run_options(rest, false)?)),
+        "set-field-flag" => parse_set_field_flag(rest),
         "destinations" => Ok(Command::Destinations(run_options(rest, false)?)),
         "fragment" => parse_fragment(rest),
         "open-action" => Ok(Command::OpenAction(run_options(rest, false)?)),
@@ -700,6 +713,74 @@ fn parse_field_choices(args: &[String]) -> Result<Command, Failure> {
     run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
     let name = name.ok_or_else(|| Failure::usage("missing <name>"))?;
     Ok(Command::FieldChoices { run, name })
+}
+
+/// `set-field-flag` options: one flag, optionally cleared, and an output path.
+fn parse_set_field_flag(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut positional: Vec<String> = Vec::new();
+    let mut flag: Option<String> = None;
+    let mut on = true;
+    let mut off_seen = false;
+    let mut out: Option<PathBuf> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--flag" => {
+                flag = Some(value(args, index)?.to_owned());
+                index += 2;
+            }
+            "--off" => {
+                on = false;
+                off_seen = true;
+                index += 1;
+            }
+            "--on" => {
+                on = true;
+                off_seen = true;
+                index += 1;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(value(args, index)?));
+                index += 2;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                positional.push(value.to_owned());
+                index += 1;
+            }
+        }
+    }
+    if positional.len() != 2 {
+        return Err(Failure::usage("`set-field-flag` needs <file> <field>"));
+    }
+    if !off_seen {
+        on = true;
+    }
+    run.file = PathBuf::from(&positional[0]);
+    let flag = flag.ok_or_else(|| Failure::usage("`set-field-flag` needs `--flag <name>`"))?;
+    if !matches!(
+        flag.as_str(),
+        "read-only" | "required" | "no-export" | "multiline" | "comb"
+    ) {
+        return Err(Failure::usage(format!(
+            "unknown field flag `{flag}` (use read-only, required, no-export, multiline or comb)"
+        )));
+    }
+    let out = out.ok_or_else(|| Failure::usage("`set-field-flag` needs `--out <path>`"))?;
+    Ok(Command::SetFieldFlag {
+        run,
+        field: positional[1].clone(),
+        flag,
+        on,
+        out,
+    })
 }
 
 fn parse_page_content(args: &[String]) -> Result<Command, Failure> {
