@@ -453,14 +453,21 @@ impl Document {
         let Some(annotations) = dict.get(b"Annots") else {
             return Ok(Vec::new());
         };
-        match annotations {
-            Object::Array(items) => Ok(items.clone()),
+        let entries = match annotations {
+            Object::Array(items) => items.clone(),
             Object::Reference(annots) => match self.get_object(*annots)? {
-                Object::Array(items) => Ok(items),
-                _ => Err(Error::malformed("/Annots must be an array")),
+                Object::Array(items) => items,
+                _ => return Err(Error::malformed("/Annots must be an array")),
             },
-            _ => Err(Error::malformed("/Annots must be an array")),
+            _ => return Err(Error::malformed("/Annots must be an array")),
+        };
+        if entries.len() > 4096 {
+            return Err(Error::TooMany {
+                what: "page annotation entries",
+                limit: 4096,
+            });
         }
+        Ok(entries)
     }
 
     /// The link annotations on one page (§12.4), in `/Annots` order.
