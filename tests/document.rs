@@ -1007,6 +1007,37 @@ fn requirements_read_the_catalog_array() {
 }
 
 #[test]
+fn document_parts_read_the_d_part_root_tree() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /DPartRoot 4 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        "<< /DPartRootNode 5 0 R >>",
+        "<< /Type /DPart /DParts [6 0 R 7 0 R] >>",
+        "<< /Type /DPart /Parent 5 0 R >>",
+        "<< /Type /DPart /Parent 5 0 R >>",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let parts = document.document_parts().expect("parts");
+    assert_eq!(parts.len(), 3);
+    assert_eq!(parts[0].id, Some(ObjectId::new(5, 0)));
+    assert_eq!(parts[0].parent, None);
+    assert_eq!(
+        parts[0].children,
+        vec![ObjectId::new(6, 0), ObjectId::new(7, 0)]
+    );
+    assert_eq!(parts[1].parent, Some(ObjectId::new(5, 0)));
+    assert_eq!(parts[2].parent, Some(ObjectId::new(5, 0)));
+    let absent = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let absent = Document::open(pdf_with_trailer(&absent, "/Root 1 0 R")).expect("opens");
+    assert!(absent.document_parts().expect("parts").is_empty());
+}
+
+#[test]
 fn page_piece_info_reads_application_entries() {
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R >>",
