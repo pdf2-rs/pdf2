@@ -471,7 +471,7 @@ fn collect_pages<S: ObjectSource + ?Sized>(
         crop_box,
         rotate: inherited.rotate,
         resources: inherited.resources,
-        contents: page_contents(&dict)?,
+        contents: page_contents_of(source, &dict)?,
     });
     Ok(())
 }
@@ -529,32 +529,48 @@ fn page_contents(dict: &Dictionary) -> Result<Vec<ObjectId>> {
     match dict.get(b"Contents") {
         None | Some(Object::Null) => Ok(Vec::new()),
         Some(Object::Reference(id)) => Ok(vec![*id]),
-        Some(Object::Array(items)) => {
-            if items.len() > 4096 {
-                return Err(Error::TooMany {
-                    what: "page content streams",
-                    limit: 4096,
-                });
-            }
-            let mut contents = Vec::with_capacity(items.len());
-            for item in items {
-                match item {
-                    Object::Reference(id) => contents.push(*id),
-                    _ => {
-                        return Err(Error::Malformed {
-                            what: "/Contents array entries must be stream references",
-                            offset: None,
-                        });
-                    }
-                }
-            }
-            Ok(contents)
-        }
+        Some(Object::Array(items)) => content_refs(items),
         Some(_) => Err(Error::Malformed {
             what: "/Contents must be a stream reference or an array",
             offset: None,
         }),
     }
+}
+
+/// A `/Contents` reference may itself point to an array of stream references;
+/// resolve that case while leaving a single stream reference intact.
+fn page_contents_of<S: ObjectSource + ?Sized>(
+    source: &S,
+    dict: &Dictionary,
+) -> Result<Vec<ObjectId>> {
+    if let Some(Object::Reference(_)) = dict.get(b"Contents")
+        && let Some(Object::Array(items)) = source.resolve(dict.get(b"Contents"))?
+    {
+        return content_refs(&items);
+    }
+    page_contents(dict)
+}
+
+fn content_refs(items: &[Object]) -> Result<Vec<ObjectId>> {
+    if items.len() > 4096 {
+        return Err(Error::TooMany {
+            what: "page content streams",
+            limit: 4096,
+        });
+    }
+    let mut contents = Vec::with_capacity(items.len());
+    for item in items {
+        match item {
+            Object::Reference(id) => contents.push(*id),
+            _ => {
+                return Err(Error::Malformed {
+                    what: "/Contents array entries must be stream references",
+                    offset: None,
+                });
+            }
+        }
+    }
+    Ok(contents)
 }
 
 #[cfg(test)]
