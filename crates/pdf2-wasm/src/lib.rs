@@ -413,6 +413,33 @@ impl PdfDocument {
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
+    /// Resolve a URI fragment destination as `{page, kind}` or `null`.
+    #[wasm_bindgen(js_name = fragmentDestination)]
+    pub fn fragment_destination(&self, uri: &str) -> Result<JsValue, JsError> {
+        let destination = self
+            .document
+            .fragment_destination(uri)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let Some(destination) = destination else {
+            return Ok(JsValue::NULL);
+        };
+        let object = js_sys::Object::new();
+        let page = destination
+            .page
+            .map_or(JsValue::NULL, |index| JsValue::from_f64((index + 1) as f64));
+        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("page"), &page);
+        let kind = match destination.kind {
+            pdf2::DestinationKind::Fit => "fit",
+            pdf2::DestinationKind::FitHorizontally => "fitHorizontally",
+            pdf2::DestinationKind::FitVertically => "fitVertically",
+            pdf2::DestinationKind::FitRectangle => "fitRectangle",
+            pdf2::DestinationKind::Xyz => "xyz",
+            pdf2::DestinationKind::Unknown => "unknown",
+        };
+        set_optional(&object, "kind", Some(kind));
+        Ok(object.into())
+    }
+
     /// The first object's linearization dictionary as an object, or `null`.
     #[wasm_bindgen(js_name = linearization)]
     pub fn linearization(&self) -> Result<JsValue, JsError> {

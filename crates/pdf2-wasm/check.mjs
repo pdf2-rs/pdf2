@@ -226,6 +226,21 @@ expect(
 );
 expect(text.openAction() === null, 'text.pdf has no open action');
 
+const fragmentDocument = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /Dests << /chapter [3 0 R /Fit] >> >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+  ]),
+  undefined,
+);
+const fragment = fragmentDocument.fragmentDestination('#chapter');
+expect(
+  fragment !== null && fragment.page === 1 && fragment.kind === 'fit',
+  `fragment destination fields: ${JSON.stringify(fragment)}`,
+);
+expect(fragmentDocument.fragmentDestination('#missing') === null, 'missing fragment is null');
+
 const measured = wasm.open(
   simplePdf([
     '<< /Type /Catalog /Pages 2 0 R >>',
