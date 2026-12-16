@@ -4,6 +4,21 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.31.0] — 2026-12-16
+
+### Added
+- **`pdf2 rotate` CLI**: set one page's `/Rotate` (a multiple of 90 degrees) and write an incremental copy to `--out`.
+- **`pdf2 remove-page` CLI**: delete a page by number and write an incremental copy, updating the page tree and declared count.
+- **`pdf2 add-page` CLI**: append a blank page inheriting the document's box and resources and write an incremental copy.
+- **`pdf2 fill` CLI**: set a text or choice field value and write an incremental copy, with `--need-appearances` for viewers that regenerate appearances.
+- **`pdf2 set-button` CLI**: choose a button appearance state (`On`/`Off`) and write an incremental copy.
+- **`pdf2 set-info` CLI**: update trailer `/Info` fields (`--title`, `--author`, `--subject`, `--keywords`, `--creator`, `--producer`, `--creation-date`, `--mod-date`) while preserving unspecified fields; invalid dates are refused.
+- **`pdf2 set-metadata` CLI**: replace the catalog XMP packet from a file and write an incremental copy.
+- **`pdf2 set-field-flag` CLI**: set or clear a form field's read-only, required, no-export, multiline or comb `/Ff` bit while preserving other bits.
+- **`pdf2 set-box` CLI**: set one page's `/MediaBox`, `/CropBox`, `/TrimBox`, `/BleedBox` or `/ArtBox` from four rectangle numbers and write an incremental copy.
+- **`pdf2 attach` CLI**: embed a file under a name with an optional description and write an incremental copy.
+- **wasm `pageRotation(index)`**: returns the page's effective `/Rotate` in degrees clockwise (0, 90, 180 or 270).
+
 ## [1.30.1] — 2026-12-16
 
 ### Fixed
