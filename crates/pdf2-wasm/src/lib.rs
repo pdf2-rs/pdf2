@@ -522,6 +522,26 @@ impl PdfDocument {
         Ok(object.into())
     }
 
+    /// The document's embedded files as objects with name, filename and description.
+    #[wasm_bindgen(js_name = attachments)]
+    pub fn attachments(&self) -> Result<JsValue, JsError> {
+        let files = self
+            .document
+            .embedded_files()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let array = js_sys::Array::new();
+        for file in files {
+            let object = js_sys::Object::new();
+            set_optional(&object, "name", Some(&file.name));
+            set_optional(&object, "filename", file.filename.as_deref());
+            set_optional(&object, "description", file.description.as_deref());
+            let id = format!("{} {}", file.id.number, file.id.generation);
+            set_optional(&object, "id", Some(&id));
+            array.push(&object);
+        }
+        Ok(array.into())
+    }
+
     /// The document outline (bookmark tree) as an array of objects.
     #[wasm_bindgen(js_name = outlines)]
     pub fn outlines(&self) -> Result<JsValue, JsError> {

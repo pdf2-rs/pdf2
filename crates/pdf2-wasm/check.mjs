@@ -313,6 +313,26 @@ expect(
   'page-tree.pdf: structured XMP fields',
 );
 
+const attached = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles 4 0 R >> >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+    '<< /Names [(notes.txt) 5 0 R] >>',
+    '<< /Type /Filespec /F (notes.txt) /UF (notes.txt) /Desc (A note) >>',
+  ]),
+  undefined,
+);
+const files = attached.attachments();
+expect(Array.isArray(files) && files.length === 1, 'attachments returns the entry');
+expect(
+  files[0].name === 'notes.txt' &&
+    files[0].filename === 'notes.txt' &&
+    files[0].description === 'A note',
+  `attachment fields: ${JSON.stringify(files)}`,
+);
+expect(text.attachments().length === 0, 'text.pdf has no attachments');
+
 const encrypted = wasm.open(readFileSync(join(fixtures, 'encrypted-r6.pdf')), 'user');
 expect(encrypted.isEncrypted() === true, 'encrypted.pdf: flag');
 expect(encrypted.text(0).includes('Encrypted hello'), 'encrypted.pdf: text');
