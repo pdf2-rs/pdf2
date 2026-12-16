@@ -445,6 +445,59 @@ pub fn pages(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `measurements`: page and annotation `/Measure` dictionaries.
+pub fn measurements(run: &Run, selection: Selection) -> Result<(), Failure> {
+    let document = open(run)?;
+    let count = document.page_count().map_err(|error| at(run, error))?;
+    let indexes: Vec<usize> = match selection {
+        Selection::All => (1..=count).collect(),
+        Selection::Page(page) => {
+            if page > count {
+                return Err(Failure::input(format!(
+                    "{}: page {page} does not exist (the document has {count})",
+                    display(run)
+                )));
+            }
+            vec![page]
+        }
+    };
+    if run.json {
+        let mut entries = Vec::new();
+        for page in indexes {
+            for measure in document
+                .measurements(page - 1)
+                .map_err(|error| at(run, error))?
+            {
+                entries.push(format!(
+                    "{{\"page\":{page},\"subtype\":{},\"scaleRatio\":{}}}",
+                    json::string(&measure.subtype),
+                    option_json(measure.scale_ratio.as_deref()),
+                ));
+            }
+        }
+        println!(
+            "{{\"file\":{},\"measurements\":[{}]}}",
+            json::string(&display(run)),
+            entries.join(",")
+        );
+    } else {
+        for page in indexes {
+            for measure in document
+                .measurements(page - 1)
+                .map_err(|error| at(run, error))?
+            {
+                let ratio = measure
+                    .scale_ratio
+                    .as_deref()
+                    .map(|ratio| format!(" ratio: {ratio}"))
+                    .unwrap_or_default();
+                println!("page {page}: {}{ratio}", measure.subtype);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `search`: find a phrase and print each match's page, text and rectangle.
 pub fn search(run: &Run, needle: &str) -> Result<(), Failure> {
     let document = open(run)?;
