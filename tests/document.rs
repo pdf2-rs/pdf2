@@ -784,6 +784,42 @@ fn info_dictionary_fields_are_read_and_absent_when_missing() {
 }
 
 #[test]
+fn output_intents_read_fields_and_destination_profile() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /OutputIntents [4 0 R] >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        "<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (FOGRA39) /Info (Coated FOGRA39) /RegistryName (http://www.color.org) /DestOutputProfile 5 0 R >>",
+        "<< /Length 3 >>\nstream\nICC\nendstream",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let intents = document.output_intents().expect("intents");
+    assert_eq!(intents.len(), 1);
+    let intent = &intents[0];
+    assert_eq!(intent.subtype, "GTS_PDFA1");
+    assert_eq!(
+        intent.output_condition_identifier.as_deref(),
+        Some("FOGRA39")
+    );
+    assert_eq!(intent.info.as_deref(), Some("Coated FOGRA39"));
+    assert_eq!(
+        intent.registry_name.as_deref(),
+        Some("http://www.color.org")
+    );
+    assert_eq!(
+        document.output_intent_profile(intent).expect("profile"),
+        Some(b"ICC".to_vec())
+    );
+    let plain_objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let plain = Document::open(pdf_with_trailer(&plain_objects, "/Root 1 0 R")).expect("opens");
+    assert!(plain.output_intents().expect("intents").is_empty());
+}
+
+#[test]
 fn viewer_preferences_read_flags_and_name_modes() {
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /HideToolbar true /FitWindow true /Direction /R /PrintScaling /None /Duplex /DuplexFlipLongEdge /NonFullScreenPageMode /UseOutlines /DisplayDocTitle 1 >> >>",
