@@ -4,6 +4,75 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.18.0] — 2026-12-16
+
+**Six document, encryption, form and annotation features in one bundle, plus
+the queued performance, correctness and bounded-decode fixes.**
+
+### Features
+
+- **Trailer `/Info` dictionary** (`#310`): `DocumentInfo` and
+  `Document::info_fields` read Title, Author, Subject, Keywords, Creator,
+  Producer, CreationDate and ModDate, returning `None` when absent and
+  refusing a non-dictionary; `pdf2 info` reports the fields in text and under
+  `info` in `--json`.
+- **Encryption `/P` permissions** (`#311`): `Encryption::permissions` stores
+  the `/P` integer and `Document::permissions` returns it for encrypted
+  documents (`None` when unencrypted); tested on r6 (-1), r4 (-3904) and a
+  plain document.
+- **Form field flags** (`#314`): `Field::is_read_only`, `is_required` and
+  `is_no_export` read `/Ff` bits 1-3, and `MutableDocument::set_field_required`
+  toggles bit 2 while preserving other bits. The shared flag setter now reads
+  the current overlay `/Ff`, so consecutive edits do not revert earlier bits.
+- **Page annotation listing** (`#315`): `Annotation` and
+  `Document::annotations`/`annotations_on` return every page annotation's id,
+  subtype, rect, contents and `/F` flags in `/Annots` order; `links_on` shares
+  the same `/Annots` reader.
+- **Trim, bleed and art boxes** (`#316`): `MutableDocument::set_page_trim_box`,
+  `set_page_bleed_box` and `set_page_art_box` write four-number boxes on the
+  page object using the existing page-box helper.
+- **Choice `/Opt` options** (`#317`): `ChoiceOption` and `Field::choices` read
+  choice option export/display strings, handling both string and
+  `[export display]` entries.
+- **CLI permissions** (`#319`): `pdf2 info` prints `permissions: <P>` for an
+  encrypted document and emits `permissions` (integer or `null`) in `--json`.
+- **XMP metadata write** (`#320`): `MutableDocument::set_metadata` attaches a
+  new `/Type /Metadata /Subtype /XML` stream to the catalog through the
+  overlay; reopened raw and structured metadata are pinned by test.
+- **Viewer preferences** (`#321`): `ViewerPreferences` and
+  `Document::viewer_preferences` read catalog `/ViewerPreferences` flags and
+  name modes (`HideToolbar`, `FitWindow`, `Direction`, `PrintScaling`,
+  `NonFullScreenPageMode`, `Duplex`, `PickTrayByPDFSize`), returning `None`
+  when absent.
+- **Output intents** (`#322`): `OutputIntent` and `Document::output_intents`
+  read the catalog `/OutputIntents` array (subtype, condition identifier and
+  condition, registry, info, `/DestOutputProfile` reference), and
+  `output_intent_profile` decodes the ICC stream.
+- **No-export field flag** (`#324`): `MutableDocument::set_field_no_export`
+  toggles `/Ff` bit 3 through the overlay-preserving flag setter.
+
+### Also included
+
+- **Simple-font decode pass** (`#300`): one preallocated pass over shown bytes
+  in `Font::decode` replaces two passes; measured on 100 `book.pdf` copies:
+  `corpus.text_pages_s` 26 771 -> 28 360, allocations 51 500 -> 44 300,
+  `alloc_bytes` 13 306 900 -> 13 042 100.
+- **Outline `/Next` cycles** (`#301`): outline sibling walks stop at a
+  repeated item id instead of expanding to the total-node ceiling.
+- **XMP decode bound** (`#305`): `Document::metadata_fields` applies the 1 MiB
+  XMP cap before decoding the metadata stream rather than after.
+- **Crypto test initializers** (`#313`): completes the test-only `Encryption`
+  constructors for the new `permissions` field.
+- **Full-page rectangle clip fast path** (`#318`): Word-produced PDFs wrap
+  nearly every text run in a full-page `re W* n` clip. `clip_covers_canvas`
+  recognizes a single axis-aligned rectangle covering every pixel centre and
+  skips allocating/intersecting a page-sized mask; the OCP MX spec page 15
+  (427 clips) renders byte-identically in 0.03 s instead of 0.13 s in the
+  native CLI, and the wasm demo benefits from the same renderer path.
+
+All PRs passed CI; `cargo gate --full`, registry, npm, GitHub release, docs.rs
+and Pages verification are recorded by `scripts/release.sh`.
+
 ## [1.17.0] — 2026-12-15
 
 **Nine document-model, editing and forms features in one release.**
