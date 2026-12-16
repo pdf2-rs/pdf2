@@ -154,6 +154,24 @@ expect(
 );
 expect(text.measurements(0).length === 0, 'text.pdf has no measurements');
 
+const outlined = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+    '<< /Type /Outlines /First 5 0 R >>',
+    '<< /Title (Bookmark) /Dest [3 0 R /Fit] >>',
+  ]),
+  undefined,
+);
+const outlineList = outlined.outlines();
+expect(Array.isArray(outlineList) && outlineList.length === 1, 'outlines returns one top-level item');
+expect(
+  outlineList[0].title === 'Bookmark' && outlineList[0].page === 1 && Array.isArray(outlineList[0].children),
+  `outline fields: ${JSON.stringify(outlineList[0])}`,
+);
+expect(text.outlines().length === 0, 'text.pdf has no outlines');
+
 const linked = wasm.open(
   simplePdf([
     '<< /Type /Catalog /Pages 2 0 R >>',
