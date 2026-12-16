@@ -112,6 +112,68 @@ pub fn info(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `annotations`: every page annotation with subtype, rectangle, contents and
+/// flags.
+pub fn annotations(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let annotations = document.annotations().map_err(|error| at(run, error))?;
+    if run.json {
+        let entries: Vec<String> = annotations
+            .iter()
+            .map(|(page, annotation)| {
+                let object = match annotation.id {
+                    Some(id) => json::string(&object_text(id)),
+                    None => "null".to_owned(),
+                };
+                let contents = match &annotation.contents {
+                    Some(text) => json::string(text),
+                    None => "null".to_owned(),
+                };
+                format!(
+                    "{{\"page\":{},\"object\":{object},\"subtype\":{},\"rect\":{},\"contents\":{contents},\"flags\":{}}}",
+                    page + 1,
+                    json::string(&annotation.subtype),
+                    json::numbers(Some([
+                        annotation.rect.x0,
+                        annotation.rect.y0,
+                        annotation.rect.x1,
+                        annotation.rect.y1,
+                    ])),
+                    annotation.flags,
+                )
+            })
+            .collect();
+        println!(
+            "{{\"file\":{},\"annotations\":[{}]}}",
+            json::string(&display(run)),
+            entries.join(",")
+        );
+    } else {
+        for (page, annotation) in &annotations {
+            let object = match annotation.id {
+                Some(id) => object_text(id),
+                None => "-".to_owned(),
+            };
+            let contents = annotation
+                .contents
+                .as_deref()
+                .map(|text| format!(" contents: {text}"))
+                .unwrap_or_default();
+            println!(
+                "page {}: {} {object} rect [{}, {}, {}, {}] flags {}{contents}",
+                page + 1,
+                annotation.subtype,
+                annotation.rect.x0,
+                annotation.rect.y0,
+                annotation.rect.x1,
+                annotation.rect.y1,
+                annotation.flags,
+            );
+        }
+    }
+    Ok(())
+}
+
 fn option_json(value: Option<&str>) -> String {
     match value {
         Some(value) => json::string(value),
