@@ -83,16 +83,24 @@ impl FilterSpec {
         let filters = match dict.get(b"Filter") {
             None | Some(Object::Null) => return Ok(Vec::new()),
             Some(Object::Name(name)) => vec![Filter::from_name(name)?],
-            Some(Object::Array(items)) => items
-                .iter()
-                .map(|item| match item {
-                    Object::Name(name) => Filter::from_name(name),
-                    _ => Err(Error::Malformed {
-                        what: "/Filter array entries must be names",
-                        offset: None,
-                    }),
-                })
-                .collect::<Result<Vec<_>>>()?,
+            Some(Object::Array(items)) => {
+                if items.len() > MAX_FILTER_CHAIN {
+                    return Err(Error::TooMany {
+                        what: "/Filter entries",
+                        limit: MAX_FILTER_CHAIN,
+                    });
+                }
+                items
+                    .iter()
+                    .map(|item| match item {
+                        Object::Name(name) => Filter::from_name(name),
+                        _ => Err(Error::Malformed {
+                            what: "/Filter array entries must be names",
+                            offset: None,
+                        }),
+                    })
+                    .collect::<Result<Vec<_>>>()?
+            }
             Some(Object::Reference(_)) => {
                 return Err(Error::Malformed {
                     what: "indirect /Filter needs the document",
@@ -109,17 +117,25 @@ impl FilterSpec {
         let mut parms = match dict.get(b"DecodeParms") {
             None | Some(Object::Null) => Vec::new(),
             Some(Object::Dictionary(parms)) => vec![Some(parms.clone())],
-            Some(Object::Array(items)) => items
-                .iter()
-                .map(|item| match item {
-                    Object::Null => Ok(None),
-                    Object::Dictionary(parms) => Ok(Some(parms.clone())),
-                    _ => Err(Error::Malformed {
-                        what: "/DecodeParms array entries must be dictionaries or null",
-                        offset: None,
-                    }),
-                })
-                .collect::<Result<Vec<_>>>()?,
+            Some(Object::Array(items)) => {
+                if items.len() > MAX_FILTER_CHAIN {
+                    return Err(Error::TooMany {
+                        what: "/DecodeParms entries",
+                        limit: MAX_FILTER_CHAIN,
+                    });
+                }
+                items
+                    .iter()
+                    .map(|item| match item {
+                        Object::Null => Ok(None),
+                        Object::Dictionary(parms) => Ok(Some(parms.clone())),
+                        _ => Err(Error::Malformed {
+                            what: "/DecodeParms array entries must be dictionaries or null",
+                            offset: None,
+                        }),
+                    })
+                    .collect::<Result<Vec<_>>>()?
+            }
             Some(Object::Reference(_)) => {
                 return Err(Error::Malformed {
                     what: "indirect /DecodeParms needs the document",
@@ -154,6 +170,11 @@ impl FilterSpec {
 /// denial of service rather than a rendering failure.
 pub const DEFAULT_DECODE_LIMIT: usize = 256 << 20;
 
+/// Most filters one stream chain may name. Real files use one or two;
+/// bounding the array stops a tiny stream from asking for an unbounded
+/// sequence of decoders.
+const MAX_FILTER_CHAIN: usize = 64;
+
 /// Bounds on a fax `/DecodeParms`, well above any real Group 3/4 image (T.4
 /// caps Group 3 at 1728 columns). `/Columns` and `/Rows` size per-line buffers
 /// allocated before any output is checked, so they must be bounded here rather
@@ -168,6 +189,12 @@ pub fn decode_chain(data: &[u8], chain: &[FilterSpec]) -> Result<Vec<u8>> {
 
 /// Apply a filter chain with an explicit byte budget on its output.
 pub fn decode_chain_with_limit(data: &[u8], chain: &[FilterSpec], limit: usize) -> Result<Vec<u8>> {
+    if chain.len() > MAX_FILTER_CHAIN {
+        return Err(Error::TooMany {
+            what: "filter chain",
+            limit: MAX_FILTER_CHAIN,
+        });
+    }
     if data.len() > limit {
         return Err(Error::Limit {
             what: "the unfiltered stream",
@@ -1366,9 +1393,9 @@ fn reconstruct_row(
 #[cfg(test)]
 mod tests {
     use super::{
-        DEFAULT_DECODE_LIMIT, Filter, FilterSpec, Predictor, apply_predictor, ascii_hex_decode,
-        ascii85_decode, decode_chain, decode_rows_with_limit, fax_decode, lzw_decode,
-        run_length_decode,
+        DEFAULT_DECODE_LIMIT, Filter, FilterSpec, MAX_FILTER_CHAIN, Predictor, apply_predictor,
+        ascii_hex_decode, ascii85_decode, decode_chain, decode_rows_with_limit, fax_decode,
+        lzw_decode, run_length_decode,
     };
     use crate::error::Error;
     use crate::object::{Dictionary, Object};
@@ -1768,6 +1795,51 @@ mod tests {
         assert!(FilterSpec::from_dict(&indirect).is_err());
         let bad_entry = parms(&[("Filter", Object::array([Object::Integer(1)]))]);
         assert!(FilterSpec::from_dict(&bad_entry).is_err());
+    }
+
+    #[test]
+    fn filter_chains_are_capped_at_64_filters() {
+        let filters = Object::Array(
+            (0..=MAX_FILTER_CHAIN)
+                .map(|_| Object::name("FlateDecode"))
+                .collect(),
+        );
+        let dict = parms(&[("Filter", filters)]);
+        assert!(matches!(
+            FilterSpec::from_dict(&dict),
+            Err(Error::TooMany {
+                what: "/Filter entries",
+                limit: MAX_FILTER_CHAIN
+            })
+        ));
+
+        let parms_array = Object::Array(vec![Object::Null; MAX_FILTER_CHAIN + 1]);
+        let dict = parms(&[
+            ("Filter", Object::name("FlateDecode")),
+            ("DecodeParms", parms_array),
+        ]);
+        assert!(matches!(
+            FilterSpec::from_dict(&dict),
+            Err(Error::TooMany {
+                what: "/DecodeParms entries",
+                limit: MAX_FILTER_CHAIN
+            })
+        ));
+
+        let chain = vec![
+            FilterSpec {
+                filter: Filter::RunLengthDecode,
+                parms: None,
+            };
+            MAX_FILTER_CHAIN + 1
+        ];
+        assert!(matches!(
+            decode_chain(&[], &chain),
+            Err(Error::TooMany {
+                what: "filter chain",
+                limit: MAX_FILTER_CHAIN
+            })
+        ));
     }
 
     #[test]

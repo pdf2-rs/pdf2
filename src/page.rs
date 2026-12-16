@@ -274,10 +274,19 @@ impl Document {
         let Some(first) = ids.next() else {
             return Ok(Vec::new());
         };
+        let limit = self.decoded_limit();
         let mut out = self.stream_data(*first)?;
         for id in ids {
+            let next = self.stream_data(*id)?;
+            let total = out.len().saturating_add(1).saturating_add(next.len());
+            if total > limit {
+                return Err(Error::Limit {
+                    what: "page content",
+                    limit,
+                });
+            }
             out.push(b'\n');
-            out.extend_from_slice(&self.stream_data(*id)?);
+            out.extend_from_slice(&next);
         }
         Ok(out)
     }
