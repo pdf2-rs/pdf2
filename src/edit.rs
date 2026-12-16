@@ -382,6 +382,7 @@ impl MutableDocument {
     }
 
     fn write_page_box(&mut self, index: usize, key: &[u8], rect: crate::Rect) -> Result<()> {
+        let rect = crate::Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
         let page = self.page(index)?;
         let page_id = page
             .id
