@@ -63,6 +63,23 @@ expect(text.version() === '2.0', 'text.pdf: version');
 expect(text.pageUsesTransparency(0) === false, 'text.pdf: opaque');
 const alpha = wasm.open(readFileSync(join(fixtures, 'alpha.pdf')), undefined);
 expect(alpha.pageUsesTransparency(0) === true, 'alpha.pdf: transparency detected');
+expect(text.permissions() === null, 'text.pdf has no encryption permissions');
+const encryptedPermissions = wasm.open(
+  readFileSync(join(fixtures, 'encrypted-r6.pdf')),
+  'user',
+).permissions();
+expect(
+  encryptedPermissions !== null &&
+    encryptedPermissions.print === true &&
+    encryptedPermissions.modify === true &&
+    encryptedPermissions.copy === true &&
+    encryptedPermissions.annotate === true &&
+    encryptedPermissions.fillForms === true &&
+    encryptedPermissions.accessibility === true &&
+    encryptedPermissions.assemble === true &&
+    encryptedPermissions.highQualityPrint === true,
+  `permission fields: ${JSON.stringify(encryptedPermissions)}`,
+);
 
 const linearized = wasm.open(
   simplePdf([
