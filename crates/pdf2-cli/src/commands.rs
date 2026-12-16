@@ -278,6 +278,22 @@ pub fn field_choices(run: &Run, name: &str) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `set-button`: select a button appearance state and write the incremental update.
+pub fn set_button(run: &Run, field: &str, state: &str, out: &Path) -> Result<(), Failure> {
+    let mut edit = pdf2::MutableDocument::new(open(run)?);
+    edit.set_button(field, state)
+        .map_err(|error| at(run, error))?;
+    let saved = edit.save_incremental().map_err(|error| at(run, error))?;
+    std::fs::write(out, saved).map_err(|error| {
+        Failure::input(format!("{}: {}: {error}", display(run), path_text(out)))
+    })?;
+    println!(
+        "wrote {}: field `{field}` button state `{state}`",
+        path_text(out)
+    );
+    Ok(())
+}
+
 /// `links`: every link annotation with its rectangle and action target.
 pub fn links(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
