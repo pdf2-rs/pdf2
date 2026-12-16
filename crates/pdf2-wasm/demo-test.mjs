@@ -915,9 +915,7 @@ async function main() {
       const spans = [...document.querySelectorAll('#textLayer span')];
       const canvas = document.querySelector('#canvas');
       const context = canvas.getContext('2d');
-      const canvasRect = canvas.getBoundingClientRect();
-      const toBitmap = canvas.width / canvasRect.width;
-      const image = context.getImageData(0, 0, canvas.width, canvas.height);
+      const beforeRect = canvas.getBoundingClientRect();
       const word = [];
       for (const span of spans) {
         if (span.textContent === ' ') break;
@@ -931,6 +929,9 @@ async function main() {
       native.addRange(range);
       document.dispatchEvent(new Event('selectionchange'));
       await new Promise((done) => requestAnimationFrame(done));
+      const canvasRect = canvas.getBoundingClientRect();
+      const toBitmap = canvas.width / canvasRect.width;
+      const image = context.getImageData(0, 0, canvas.width, canvas.height);
       const marks = [...document.querySelectorAll('#selectionLayer i')].map((mark) => mark.getBoundingClientRect());
       const selection = marks.length === 1
         ? marks[0]
@@ -965,6 +966,7 @@ async function main() {
         spans: spans.length,
         word: word.length,
         canvas: [canvas.width, canvas.height, canvasRect.left, canvasRect.top, canvasRect.width, canvasRect.height],
+        beforeRect: [beforeRect.left, beforeRect.top, beforeRect.width, beforeRect.height],
         box: [box.left, box.top, box.width, box.height],
         layer: [layer.left, layer.top, layer.width, layer.height],
         spanStyle: { top: word[0].style.top, left: word[0].style.left, height: word[0].style.height, fontSize: word[0].style.fontSize },
