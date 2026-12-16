@@ -379,6 +379,56 @@ pub fn open_action(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `parts`: the catalog's PDF 2.0 `/DPartRoot` hierarchy.
+pub fn parts(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let entries = document.document_parts().map_err(|error| at(run, error))?;
+    if run.json {
+        let items: Vec<String> = entries
+            .iter()
+            .map(|part| {
+                let id = match part.id {
+                    Some(id) => json::string(&object_text(id)),
+                    None => "null".to_owned(),
+                };
+                let parent = match part.parent {
+                    Some(id) => json::string(&object_text(id)),
+                    None => "null".to_owned(),
+                };
+                let children = part
+                    .children
+                    .iter()
+                    .map(|id| json::string(&object_text(*id)))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                format!("{{\"id\":{id},\"parent\":{parent},\"children\":[{children}]}}")
+            })
+            .collect();
+        println!(
+            "{{\"file\":{},\"parts\":[{}]}}",
+            json::string(&display(run)),
+            items.join(",")
+        );
+    } else {
+        for part in &entries {
+            println!("part {}", object_text_or_dash(part.id));
+            if let Some(parent) = part.parent {
+                println!("  parent: {}", object_text(parent));
+            }
+            if !part.children.is_empty() {
+                let children = part
+                    .children
+                    .iter()
+                    .map(|id| object_text(*id))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                println!("  children: {children}");
+            }
+        }
+    }
+    Ok(())
+}
+
 fn destination_kind_name(kind: DestinationKind) -> &'static str {
     match kind {
         DestinationKind::Fit => "fit",
