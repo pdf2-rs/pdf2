@@ -760,6 +760,27 @@ impl PdfDocument {
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
+    /// Catalog `/Extensions` developer entries as objects.
+    #[wasm_bindgen(js_name = extensions)]
+    pub fn extensions(&self) -> Result<JsValue, JsError> {
+        let entries = self
+            .document
+            .extensions()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let array = js_sys::Array::new();
+        for entry in entries {
+            let object = js_sys::Object::new();
+            set_optional(&object, "developer", Some(&entry.developer));
+            set_optional(&object, "baseVersion", entry.base_version.as_deref());
+            let level = entry
+                .extension_level
+                .map_or(JsValue::NULL, |value| JsValue::from_f64(value as f64));
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("extensionLevel"), &level);
+            array.push(&object);
+        }
+        Ok(array.into())
+    }
+
     /// The catalog's output intents as objects, empty when absent.
     #[wasm_bindgen(js_name = outputIntents)]
     pub fn output_intents(&self) -> Result<JsValue, JsError> {

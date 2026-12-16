@@ -415,6 +415,24 @@ expect(
 );
 expect(text.associatedFiles().length === 0, 'text.pdf has no associated files');
 
+const extended = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /Extensions << /ADBE << /BaseVersion /1.7 /ExtensionLevel 3 >> >> >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+  ]),
+  undefined,
+);
+const extensions = extended.extensions();
+expect(Array.isArray(extensions) && extensions.length === 1, 'extensions returns the entry');
+expect(
+  extensions[0].developer === 'ADBE' &&
+    extensions[0].baseVersion === '1.7' &&
+    extensions[0].extensionLevel === 3,
+  `extension fields: ${JSON.stringify(extensions)}`,
+);
+expect(text.extensions().length === 0, 'text.pdf has no extensions');
+
 const encrypted = wasm.open(readFileSync(join(fixtures, 'encrypted-r6.pdf')), 'user');
 expect(encrypted.isEncrypted() === true, 'encrypted.pdf: flag');
 expect(encrypted.text(0).includes('Encrypted hello'), 'encrypted.pdf: text');
