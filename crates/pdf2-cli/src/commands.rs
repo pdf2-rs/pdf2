@@ -1104,6 +1104,59 @@ pub fn transparency(run: &Run, selection: Selection) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `linearization`: the first object's `/Linearized` dictionary.
+pub fn linearization(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let info = document.linearization().map_err(|error| at(run, error))?;
+    if run.json {
+        let value = match &info {
+            Some(info) => {
+                let number = |value: Option<u64>| {
+                    value.map_or_else(|| "null".to_owned(), |value| value.to_string())
+                };
+                format!(
+                    "{{\"version\":{},\"fileLength\":{},\"firstPageObject\":{},\"firstPageEnd\":{},\"pageCount\":{},\"mainXrefOffset\":{},\"hintOffset\":{}}}",
+                    info.version,
+                    number(info.file_length),
+                    info.first_page_object
+                        .map_or_else(|| "null".to_owned(), |v| v.to_string()),
+                    number(info.first_page_end),
+                    info.page_count
+                        .map_or_else(|| "null".to_owned(), |v| v.to_string()),
+                    number(info.main_xref_offset),
+                    number(info.hint_offset),
+                )
+            }
+            None => "null".to_owned(),
+        };
+        println!(
+            "{{\"file\":{},\"linearization\":{value}}}",
+            json::string(&display(run))
+        );
+    } else if let Some(info) = info {
+        println!("version: {}", info.version);
+        let optional =
+            |value: Option<u64>| value.map_or_else(|| "none".to_owned(), |value| value.to_string());
+        println!("file length: {}", optional(info.file_length));
+        println!(
+            "first page object: {}",
+            info.first_page_object
+                .map_or_else(|| "none".to_owned(), |v| v.to_string())
+        );
+        println!("first page end: {}", optional(info.first_page_end));
+        println!(
+            "page count: {}",
+            info.page_count
+                .map_or_else(|| "none".to_owned(), |v| v.to_string())
+        );
+        println!("main xref offset: {}", optional(info.main_xref_offset));
+        println!("hint offset: {}", optional(info.hint_offset));
+    } else {
+        println!("none");
+    }
+    Ok(())
+}
+
 /// `measurements`: page and annotation `/Measure` dictionaries.
 pub fn measurements(run: &Run, selection: Selection) -> Result<(), Failure> {
     let document = open(run)?;
