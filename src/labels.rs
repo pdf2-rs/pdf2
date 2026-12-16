@@ -178,6 +178,11 @@ impl Document {
             let Object::Array(items) = resolved else {
                 return Err(Error::malformed("/PageLabels /Nums is not an array"));
             };
+            if !items.len().is_multiple_of(2) {
+                return Err(Error::malformed(
+                    "/PageLabels /Nums must have key/value pairs",
+                ));
+            }
             let pairs = items.len() / 2;
             if pairs > MAX_LABEL_RULES.saturating_sub(*nodes) {
                 return Err(Error::TooMany {

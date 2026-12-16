@@ -404,7 +404,7 @@ fn pack(bytes: &[u8]) -> u32 {
 /// The text state and the glyph mapping needed to read a page.
 struct TextInterpreter<'a> {
     document: &'a Document,
-    resources: Option<Dictionary>,
+    resources: Option<&'a Dictionary>,
     fonts: BTreeMap<Vec<u8>, Font>,
     font: Option<Font>,
     leading: f64,
@@ -458,7 +458,7 @@ struct Capture {
 }
 
 impl<'a> TextInterpreter<'a> {
-    fn new(document: &'a Document, resources: Option<Dictionary>) -> Self {
+    fn new(document: &'a Document, resources: Option<&'a Dictionary>) -> Self {
         Self {
             document,
             resources,
@@ -891,11 +891,7 @@ impl<'a> TextInterpreter<'a> {
     }
 
     fn read_font(&self, name: &[u8]) -> Result<Font> {
-        let font = match self
-            .resources
-            .as_ref()
-            .and_then(|resources| resources.get(b"Font"))
-        {
+        let font = match self.resources.and_then(|resources| resources.get(b"Font")) {
             Some(fonts) => {
                 let fonts = self.document.resolve(Some(fonts))?.unwrap_or(Object::Null);
                 match fonts {
@@ -1336,7 +1332,7 @@ impl Document {
         content: &[u8],
         resources: Option<&Dictionary>,
     ) -> Result<String> {
-        let lines = TextInterpreter::new(self, resources.cloned()).run(content)?;
+        let lines = TextInterpreter::new(self, resources).run(content)?;
         let capacity = lines
             .iter()
             .map(|line| line.text.len())
@@ -1412,7 +1408,7 @@ impl Document {
         content: &[u8],
         resources: Option<&Dictionary>,
     ) -> Result<Vec<TextSpan>> {
-        let lines = TextInterpreter::new(self, resources.cloned())
+        let lines = TextInterpreter::new(self, resources)
             .with_positions()
             .run(content)?;
         Ok(lines
@@ -1438,7 +1434,7 @@ impl Document {
         }
         for (index, page) in self.pages()?.iter().enumerate() {
             let content = self.page_content(page)?;
-            let lines = TextInterpreter::new(self, page.resources.clone())
+            let lines = TextInterpreter::new(self, page.resources.as_ref())
                 .with_positions()
                 .run(&content)?;
             let mut matches = Vec::new();
@@ -1476,7 +1472,7 @@ impl Document {
         content: &[u8],
         resources: Option<&Dictionary>,
     ) -> Result<Vec<TextSpan>> {
-        let lines = TextInterpreter::new(self, resources.cloned()).run(content)?;
+        let lines = TextInterpreter::new(self, resources).run(content)?;
         Ok(lines
             .into_iter()
             .map(|line| TextSpan {
@@ -1636,7 +1632,7 @@ mod width_tests {
             ),
         ]);
         let page = document.page(0).expect("page");
-        let lines = super::TextInterpreter::new(&document, page.resources.clone())
+        let lines = super::TextInterpreter::new(&document, page.resources.as_ref())
             .with_positions()
             .run("BT /F1 10 Tf 10 10 Td (AB) Tj ET".as_bytes())
             .expect("the content runs");

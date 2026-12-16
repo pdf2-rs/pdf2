@@ -20,8 +20,8 @@ decoders = ["pdf2-render/jpx", "pdf2-render/jbig2"]
 icc = ["pdf2-render/icc"]
 
 [dependencies]
-pdf2 = { path = "../..", version = "1.25.1" }
-pdf2-render = { path = "../pdf2-render", version = "1.25.1" }
+pdf2 = { path = "../..", version = "1.26.0" }
+pdf2-render = { path = "../pdf2-render", version = "1.26.0" }
 
 [lints]
 workspace = true

@@ -551,8 +551,10 @@ impl MutableDocument {
                 }
                 node.insert("Kids", Object::Array(kids));
             }
-            if let Some(Object::Integer(count)) = node.get(b"Count") {
-                node.insert("Count", Object::Integer((*count - 1).max(0)));
+            if let Some(count) = node.get(b"Count").cloned()
+                && let Some(Object::Integer(count)) = self.resolve(Some(&count))?
+            {
+                node.insert("Count", Object::Integer((count - 1).max(0)));
             }
             let parent = node.get(b"Parent").cloned();
             self.set_object(node_id, Object::Dictionary(node));
