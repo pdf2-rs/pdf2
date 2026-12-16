@@ -147,8 +147,11 @@ impl Document {
         };
         match self.resolve(Some(info))?.unwrap_or(Object::Null) {
             Object::Dictionary(dict) => match dict.get(b"Marked") {
-                Some(Object::Boolean(marked)) => Ok(*marked),
-                _ => Ok(false),
+                Some(value) => match self.resolve(Some(value))? {
+                    Some(Object::Boolean(marked)) => Ok(marked),
+                    _ => Ok(false),
+                },
+                None => Ok(false),
             },
             _ => Ok(false),
         }
@@ -411,6 +414,39 @@ mod tests {
             ),
             "{error:?}"
         );
+    }
+
+    fn marked_document(marked: &str) -> Document {
+        let objects: &[(u32, &str)] = &[
+            (
+                1,
+                "<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked 4 0 R >> >>",
+            ),
+            (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+            (3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>"),
+            (4, marked),
+        ];
+        let mut out = b"%PDF-1.7\n".to_vec();
+        let mut offsets = Vec::new();
+        for (number, body) in objects {
+            offsets.push((*number, out.len()));
+            out.extend_from_slice(format!("{number} 0 obj\n{body}\nendobj\n").as_bytes());
+        }
+        let xref = out.len();
+        out.extend_from_slice(b"xref\n0 5\n0000000000 65535 f \n");
+        for number in 1..=4u32 {
+            let offset = offsets.iter().find(|(n, _)| *n == number).unwrap().1;
+            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(b"trailer\n<< /Size 5 /Root 1 0 R >>\n");
+        out.extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
+        Document::open(out).expect("opens")
+    }
+
+    #[test]
+    fn an_indirect_marked_flag_is_resolved() {
+        assert!(marked_document("true").is_tagged().expect("true"));
+        assert!(!marked_document("false").is_tagged().expect("false"));
     }
 
     #[test]
