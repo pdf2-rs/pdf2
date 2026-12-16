@@ -34,8 +34,10 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use crate::date::PdfDate;
 use crate::document::{Document, ObjectSource, XrefEntry};
 use crate::error::{Error, Result};
+use crate::info::DocumentInfo;
 use crate::object::{Dictionary, Object, ObjectId, PdfString, Stream};
 use crate::page::Page;
 
@@ -49,6 +51,7 @@ pub struct MutableDocument {
     changes: BTreeMap<ObjectId, Object>,
     deleted: BTreeSet<u32>,
     next_object: u32,
+    info: Option<ObjectId>,
 }
 
 impl MutableDocument {
@@ -71,6 +74,7 @@ impl MutableDocument {
             changes: BTreeMap::new(),
             deleted: BTreeSet::new(),
             next_object: size.max(highest),
+            info: None,
             base,
         }
     }
@@ -149,6 +153,44 @@ impl MutableDocument {
         let stream_id = self.add_object(Object::Stream(Stream::new(stream_dict, xmp.to_vec())));
         catalog.insert("Metadata", Object::Reference(stream_id));
         self.set_object(root_id, Object::Dictionary(catalog));
+        Ok(())
+    }
+
+    /// Write the trailer's `/Info` dictionary (§14.3.3) through the overlay.
+    ///
+    /// Only present fields are written; `/CreationDate` and `/ModDate` are
+    /// validated with [`PdfDate::parse`] before being stored. The new `/Info`
+    /// reference is carried by the incremental trailer and replaces any base
+    /// `/Info` on reopen.
+    pub fn set_info_fields(&mut self, info: &DocumentInfo) -> Result<()> {
+        let mut dict = Dictionary::new();
+        let mut put = |key: &[u8], value: &Option<String>| -> Result<()> {
+            if let Some(text) = value {
+                let mut string = PdfString::literal(Vec::new());
+                string.set_text_value(text);
+                dict.insert(key.to_vec(), Object::String(string));
+            }
+            Ok(())
+        };
+        put(b"Title", &info.title)?;
+        put(b"Author", &info.author)?;
+        put(b"Subject", &info.subject)?;
+        put(b"Keywords", &info.keywords)?;
+        put(b"Creator", &info.creator)?;
+        put(b"Producer", &info.producer)?;
+        for (key, value) in [
+            (b"CreationDate".as_slice(), &info.creation_date),
+            (b"ModDate".as_slice(), &info.modification_date),
+        ] {
+            if let Some(text) = value {
+                PdfDate::parse(text)?;
+                let mut string = PdfString::literal(Vec::new());
+                string.set_text_value(text);
+                dict.insert(key.to_vec(), Object::String(string));
+            }
+        }
+        let id = self.add_object(Object::Dictionary(dict));
+        self.info = Some(id);
         Ok(())
     }
 
@@ -542,6 +584,9 @@ impl MutableDocument {
         trailer.insert("Size", Object::Integer(size as i64));
         if let Ok(previous) = self.base.base_startxref() {
             trailer.insert("Prev", Object::Integer(previous as i64));
+        }
+        if let Some(info) = self.info {
+            trailer.insert("Info", Object::Reference(info));
         }
         if let Some(Object::Array(mut ids)) = self.base.trailer().get(b"ID").cloned()
             && ids.len() == 2
@@ -1244,7 +1289,7 @@ fn parse_default_appearance(da: &str) -> Option<(String, f64)> {
 /// Sixteen bytes derived from what this save appended, for `/ID`'s second
 /// string: two FNV-1a passes with different seeds. Deterministic on purpose, so
 /// the same edit saved twice produces the same file.
-fn fingerprint(data: &[u8]) -> [u8; 16] {
+pub(crate) fn fingerprint(data: &[u8]) -> [u8; 16] {
     let mut out = [0u8; 16];
     for (half, seed) in [0xcbf2_9ce4_8422_2325_u64, 0x9e37_79b9_7f4a_7c15]
         .into_iter()
