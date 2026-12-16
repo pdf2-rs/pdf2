@@ -765,6 +765,14 @@ impl PdfDocument {
         Ok(array.into())
     }
 
+    /// Whether `/MarkInfo /Marked` declares the document tagged.
+    #[wasm_bindgen(js_name = isTagged)]
+    pub fn is_tagged(&self) -> Result<bool, JsError> {
+        self.document
+            .is_tagged()
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// The structured XMP metadata fields as an object, or `null` when absent.
     #[wasm_bindgen(js_name = metadataFields)]
     pub fn metadata_fields(&self) -> Result<JsValue, JsError> {
