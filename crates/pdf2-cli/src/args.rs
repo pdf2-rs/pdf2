@@ -104,6 +104,8 @@ pub enum Command {
     OpenAction(Run),
     /// `parts`: PDF 2.0 document parts.
     Parts(Run),
+    /// `pieces`: page `/PieceInfo` application entries.
+    Pieces { run: Run, selection: Selection },
     /// `attachments`: list or extract embedded files.
     Attachments {
         run: Run,
@@ -152,6 +154,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "destinations" => Ok(Command::Destinations(run_options(rest, false)?)),
         "open-action" => Ok(Command::OpenAction(run_options(rest, false)?)),
         "parts" => Ok(Command::Parts(run_options(rest, false)?)),
+        "pieces" => parse_pieces(rest),
         "attachments" => parse_attachments(rest),
         "check" => {
             let run = run_options_with_strict(rest)?;
@@ -361,6 +364,14 @@ fn parse_transparency(args: &[String]) -> Result<Command, Failure> {
 fn parse_measurements(args: &[String]) -> Result<Command, Failure> {
     let (run, selection) = options(args, true, false)?;
     Ok(Command::Measurements {
+        run,
+        selection: selection.unwrap_or(Selection::Page(1)),
+    })
+}
+
+fn parse_pieces(args: &[String]) -> Result<Command, Failure> {
+    let (run, selection) = options(args, true, false)?;
+    Ok(Command::Pieces {
         run,
         selection: selection.unwrap_or(Selection::Page(1)),
     })

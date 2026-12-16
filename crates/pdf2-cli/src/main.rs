@@ -28,6 +28,7 @@ Usage:
   pdf2 destinations <file> [--password <pw>] [--json]
   pdf2 open-action <file> [--password <pw>] [--json]
   pdf2 parts <file> [--password <pw>] [--json]
+  pdf2 pieces <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 attachments <file> [--extract <name> [--out <path>]] [--password <pw>] [--json]
   pdf2 text <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 search <file> <text> [--password <pw>] [--json]
@@ -49,6 +50,7 @@ Commands:
   destinations  named destinations: name, page and destination kind
   open-action  the catalog /OpenAction destination or action
   parts   PDF 2.0 document part hierarchy: id, parent and children
+  pieces  /PieceInfo application entries for selected pages
   attachments  list embedded files, or extract one with --extract
   text    extracted text; page 1 unless --page or --all is given
   search  find a phrase and print each match's page, text and rectangle
@@ -113,6 +115,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Destinations(run) => commands::destinations(&run),
         Command::OpenAction(run) => commands::open_action(&run),
         Command::Parts(run) => commands::parts(&run),
+        Command::Pieces { run, selection } => commands::pieces(&run, selection),
         Command::Attachments { run, extract, out } => {
             commands::attachments(&run, extract.as_deref(), out.as_deref())
         }
