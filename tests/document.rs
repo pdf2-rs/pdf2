@@ -1265,3 +1265,30 @@ fn fragment_destinations_resolve_page_and_named() {
             .is_none()
     );
 }
+
+#[test]
+fn page_transparency_detects_alpha_soft_masks_and_groups() {
+    let open = |name: &str| {
+        Document::open(std::fs::read(format!("tests/fixtures/{name}")).expect("fixture"))
+            .expect("opens")
+    };
+    assert!(open("alpha.pdf").page_uses_transparency(0).expect("alpha"));
+    assert!(
+        open("soft-mask.pdf")
+            .page_uses_transparency(0)
+            .expect("mask")
+    );
+    assert!(
+        !open("blank-page.pdf")
+            .page_uses_transparency(0)
+            .expect("blank")
+    );
+
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Group << /S /Transparency >> >>",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    assert!(document.page_uses_transparency(0).expect("group"));
+}
