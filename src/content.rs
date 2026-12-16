@@ -1337,11 +1337,19 @@ impl Document {
         resources: Option<&Dictionary>,
     ) -> Result<String> {
         let lines = TextInterpreter::new(self, resources.cloned()).run(content)?;
-        Ok(lines
+        let capacity = lines
             .iter()
-            .map(|line| line.text.as_str())
-            .collect::<Vec<_>>()
-            .join("\n"))
+            .map(|line| line.text.len())
+            .sum::<usize>()
+            .saturating_add(lines.len().saturating_sub(1));
+        let mut out = String::with_capacity(capacity);
+        for (index, line) in lines.iter().enumerate() {
+            if index > 0 {
+                out.push('\n');
+            }
+            out.push_str(&line.text);
+        }
+        Ok(out)
     }
 
     /// The page's lines with their rectangles, in the same order `extract_text`
