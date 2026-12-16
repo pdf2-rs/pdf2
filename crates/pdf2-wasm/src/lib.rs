@@ -447,6 +447,28 @@ impl PdfDocument {
         Ok(object.into())
     }
 
+    /// The `/Opt` options of a named form field as `{export, display}` objects,
+    /// or `null` when no field has that name.
+    #[wasm_bindgen(js_name = fieldChoices)]
+    pub fn field_choices(&self, name: &str) -> Result<JsValue, JsError> {
+        let Some(field) =
+            pdf2::field(&self.document, name).map_err(|error| JsError::new(&error.to_string()))?
+        else {
+            return Ok(JsValue::NULL);
+        };
+        let choices = field
+            .choices(&self.document)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let array = js_sys::Array::new();
+        for choice in choices {
+            let object = js_sys::Object::new();
+            set_optional(&object, "export", Some(&choice.export));
+            set_optional(&object, "display", Some(&choice.display));
+            array.push(&object);
+        }
+        Ok(array.into())
+    }
+
     /// The measurement dictionaries on a page and its annotations.
     #[wasm_bindgen(js_name = measurements)]
     pub fn measurements(&self, index: usize) -> Result<JsValue, JsError> {

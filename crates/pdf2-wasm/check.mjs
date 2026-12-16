@@ -357,6 +357,23 @@ expect(
 );
 expect(text.namedDestinations().length === 0, 'text.pdf has no named destinations');
 
+const choiceDocument = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+    '<< /T (Choice) /FT /Ch /Opt [(one) [(two) (Second)]] >>',
+  ]),
+  undefined,
+);
+const choices = choiceDocument.fieldChoices('Choice');
+expect(Array.isArray(choices) && choices.length === 2, `fieldChoices length: ${choices?.length}`);
+expect(
+  choices[1].export === 'two' && choices[1].display === 'Second',
+  `field choice fields: ${JSON.stringify(choices)}`,
+);
+expect(choiceDocument.fieldChoices('Missing') === null, 'missing field has no choices');
+
 const taggedStructure = wasm.open(readFileSync(join(fixtures, 'tagged.pdf')), undefined);
 const structure = taggedStructure.structureTree();
 expect(structure !== null && Array.isArray(structure.children), 'structureTree returns the root');
