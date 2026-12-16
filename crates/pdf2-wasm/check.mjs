@@ -216,6 +216,27 @@ expect(
 );
 expect(text.documentId() === null, 'text.pdf has no document identifier');
 
+const partsDocument = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /DPartRoot << /DPartRootNode 4 0 R >> >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+    '<< /Type /DPart /DParts [5 0 R] >>',
+    '<< /Type /DPart /Parent 4 0 R >>',
+  ]),
+  undefined,
+);
+const documentParts = partsDocument.documentParts();
+expect(
+  Array.isArray(documentParts) &&
+    documentParts.length === 2 &&
+    documentParts[0].id === '4 0' &&
+    documentParts[0].children.join(',') === '5 0' &&
+    documentParts[1].parent === '4 0',
+  `document part fields: ${JSON.stringify(documentParts)}`,
+);
+expect(text.documentParts().length === 0, 'text.pdf has no document parts');
+
 const outlined = wasm.open(
   simplePdf([
     '<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>',

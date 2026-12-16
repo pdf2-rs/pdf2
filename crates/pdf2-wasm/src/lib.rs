@@ -738,6 +738,37 @@ impl PdfDocument {
         Ok(object.into())
     }
 
+    /// PDF 2.0 document parts as objects with id, parent and children.
+    #[wasm_bindgen(js_name = documentParts)]
+    pub fn document_parts(&self) -> Result<JsValue, JsError> {
+        let parts = self
+            .document
+            .document_parts()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let array = js_sys::Array::new();
+        for part in parts {
+            let object = js_sys::Object::new();
+            let id = part.id.map_or(JsValue::NULL, |id| {
+                JsValue::from_str(&format!("{} {}", id.number, id.generation))
+            });
+            let parent = part.parent.map_or(JsValue::NULL, |id| {
+                JsValue::from_str(&format!("{} {}", id.number, id.generation))
+            });
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("id"), &id);
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("parent"), &parent);
+            let children = js_sys::Array::new();
+            for child in part.children {
+                children.push(&JsValue::from_str(&format!(
+                    "{} {}",
+                    child.number, child.generation
+                )));
+            }
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("children"), &children);
+            array.push(&object);
+        }
+        Ok(array.into())
+    }
+
     /// The catalog's viewer preferences as an object, or `null` when absent.
     #[wasm_bindgen(js_name = viewerPreferences)]
     pub fn viewer_preferences(&self) -> Result<JsValue, JsError> {
