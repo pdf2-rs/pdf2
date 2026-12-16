@@ -167,6 +167,41 @@ xmlns:dc='http://purl.org/dc/elements/1.1/' xmlns:pdf='http://ns.adobe.com/pdf/1
     out
 }
 
+fn embedded_pdf() -> Vec<u8> {
+    let data = b"hello";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(notes.txt) 4 0 R] >> >> >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>".to_owned(),
+        "<< /Type /Filespec /F (notes.txt) /UF (notes.txt) /Desc (A note) /EF << /F 5 0 R >> >>".to_owned(),
+        format!(
+            "<< /Type /EmbeddedFile /Length {} >>\nstream\n{}\nendstream",
+            data.len(),
+            String::from_utf8_lossy(data)
+        ),
+    ];
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", index + 1, body).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
+    out.extend_from_slice(b"0000000000 65535 f \n");
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
 #[test]
 fn info_reports_structured_xmp_metadata_in_text_and_json() {
     let (file, _guard) = temp_file("xmp.pdf", &xmp_pdf());
