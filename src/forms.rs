@@ -445,7 +445,18 @@ fn collect_fields(
         inherited.quadding = Some(quadding);
     }
 
-    if let Some(Object::Array(items)) = document.resolve(dict.get(b"Kids"))? {
+    // Resolve only an indirect `/Kids` array itself; resolving a direct array
+    // would replace each child reference with its dictionary and lose the id
+    // the write side needs.
+    let kids = match dict.get(b"Kids") {
+        Some(Object::Array(items)) => Some(items.clone()),
+        Some(value @ Object::Reference(_)) => match document.resolve(Some(value))? {
+            Some(Object::Array(items)) => Some(items),
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some(items) = kids {
         if items.len() > 4096 {
             return Err(Error::TooMany {
                 what: "/Kids entries",
