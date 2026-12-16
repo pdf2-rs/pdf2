@@ -38,6 +38,12 @@ impl Document {
         let Some(Object::Array(items)) = self.resolve(Some(value))? else {
             return Err(Error::malformed("/OutputIntents must be an array"));
         };
+        if items.len() > 4096 {
+            return Err(Error::TooMany {
+                what: "/OutputIntents entries",
+                limit: 4096,
+            });
+        }
         let string = |dict: &crate::object::Dictionary, key: &[u8]| -> Result<Option<String>> {
             let Some(value) = dict.get(key) else {
                 return Ok(None);
