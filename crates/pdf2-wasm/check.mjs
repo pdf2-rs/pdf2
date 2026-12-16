@@ -370,6 +370,10 @@ expect(
   'page-tree.pdf: structured XMP fields',
 );
 
+const tagged = wasm.open(readFileSync(join(fixtures, 'tagged.pdf')), undefined);
+expect(tagged.isTagged() === true, 'tagged.pdf: tagged');
+expect(text.isTagged() === false, 'text.pdf is not tagged');
+
 const attached = wasm.open(
   simplePdf([
     '<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles 4 0 R >> >>',
