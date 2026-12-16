@@ -514,6 +514,12 @@ fn page_contents(dict: &Dictionary) -> Result<Vec<ObjectId>> {
         None | Some(Object::Null) => Ok(Vec::new()),
         Some(Object::Reference(id)) => Ok(vec![*id]),
         Some(Object::Array(items)) => {
+            if items.len() > 4096 {
+                return Err(Error::TooMany {
+                    what: "page content streams",
+                    limit: 4096,
+                });
+            }
             let mut contents = Vec::with_capacity(items.len());
             for item in items {
                 match item {
