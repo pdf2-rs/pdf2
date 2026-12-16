@@ -106,6 +106,8 @@ pub enum Command {
     Parts(Run),
     /// `pieces`: page `/PieceInfo` application entries.
     Pieces { run: Run, selection: Selection },
+    /// `associated-files`: catalog and page `/AF` file specifications.
+    AssociatedFiles(Run),
     /// `attachments`: list or extract embedded files.
     Attachments {
         run: Run,
@@ -155,6 +157,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "open-action" => Ok(Command::OpenAction(run_options(rest, false)?)),
         "parts" => Ok(Command::Parts(run_options(rest, false)?)),
         "pieces" => parse_pieces(rest),
+        "associated-files" => Ok(Command::AssociatedFiles(run_options(rest, false)?)),
         "attachments" => parse_attachments(rest),
         "check" => {
             let run = run_options_with_strict(rest)?;
