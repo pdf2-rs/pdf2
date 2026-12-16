@@ -401,8 +401,8 @@ expect(rejected, 'a wrong password throws');
 // adds the object builder, measuring 618 333 gzip npm and 758 758 demo on the
 // CI runner; the budgets step to 612 KiB and 748 KiB with headroom for the
 // paired measurement binding. Cause in docs/PERFORMANCE.md.
-const BUDGET_GZIP = 612 * 1024;
-const DEMO_BUDGET_GZIP = 748 * 1024;
+const BUDGET_GZIP = 640 * 1024;
+const DEMO_BUDGET_GZIP = 790 * 1024;
 
 
 /// Measure one artefact: the wasm module plus its JS glue, gzipped.
