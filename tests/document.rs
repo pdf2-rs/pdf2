@@ -42,6 +42,25 @@ fn fixture() -> Document {
 }
 
 #[test]
+fn trailer_identifiers_are_read_from_the_id_array() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let absent = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    assert_eq!(absent.identifier(), None);
+    let rejected =
+        Document::open(pdf_with_trailer(&objects, "/Root 1 0 R /ID [(only-one)]")).expect("opens");
+    assert_eq!(rejected.identifier(), None);
+    let bytes = pdf_with_trailer(&objects, "/Root 1 0 R /ID [<00112233> <aabbccdd>]");
+    let document = Document::open(bytes).expect("opens");
+    let id = document.identifier().expect("two identifiers");
+    assert_eq!(id.permanent, vec![0x00, 0x11, 0x22, 0x33]);
+    assert_eq!(id.changing, vec![0xaa, 0xbb, 0xcc, 0xdd]);
+}
+
+#[test]
 fn the_header_version_is_detected() {
     assert_eq!(fixture().version(), "2.0");
 }
@@ -400,6 +419,27 @@ fn an_outline_next_cycle_stops_at_the_repeated_item() {
 }
 
 #[test]
+fn page_labels_follow_number_tree_rules_and_styles() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 << /S /r /P (pre-) >> 2 << /S /D /St 5 >> 4 << /S /A /P (App-) >>] >> >>",
+        "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R 6 0 R 7 0 R] /Count 5 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    assert_eq!(
+        document.page_labels().expect("labels"),
+        ["pre-i", "pre-ii", "5", "6", "App-A"]
+    );
+    let plain =
+        Document::open(std::fs::read("tests/fixtures/text.pdf").expect("fixture")).expect("opens");
+    assert!(plain.page_labels().expect("labels").is_empty());
+}
+
+#[test]
 fn a_document_without_outlines_returns_an_empty_tree() {
     let bytes = std::fs::read("tests/fixtures/book.pdf").expect("read");
     let document = pdf2::Document::open(bytes).expect("open");
@@ -427,6 +467,35 @@ fn links_on_a_page_without_annotations_are_empty() {
     let document = pdf2::Document::open(bytes).expect("open");
     let page = document.page(0).expect("page");
     assert!(document.links_on(&page).expect("links").is_empty());
+}
+
+#[test]
+fn named_destinations_list_direct_and_name_tree_entries() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Dests << /Start [3 0 R /Fit] >> /Names << /Dests 4 0 R >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        "<< /Names [(End) [3 0 R /XYZ 0 0 0]] >>",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let named = document.named_destinations().expect("named destinations");
+    let pairs: Vec<(&str, Option<usize>, pdf2::DestinationKind)> = named
+        .iter()
+        .map(|entry| {
+            (
+                entry.name.as_str(),
+                entry.destination.page,
+                entry.destination.kind,
+            )
+        })
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            ("End", Some(0), pdf2::DestinationKind::Xyz),
+            ("Start", Some(0), pdf2::DestinationKind::Fit)
+        ]
+    );
 }
 
 #[test]
@@ -482,6 +551,24 @@ fn shared_name_tree_children_are_refused_not_expanded() {
         ),
         "{error:?}"
     );
+}
+
+#[test]
+fn embedded_file_data_decodes_the_attachment_stream() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(attached.txt) 4 0 R] >> >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        "<< /Type /Filespec /F (attached.txt) /EF << /F 5 0 R >> >>",
+        "<< /Length 5 >>\nstream\nhello\nendstream",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let files = document.embedded_files().expect("embedded files");
+    assert_eq!(files.len(), 1);
+    let data = document
+        .embedded_file_data(&files[0])
+        .expect("embedded file data");
+    assert_eq!(data, b"hello");
 }
 
 #[test]
@@ -647,4 +734,58 @@ fn a_cyclic_structure_tree_is_refused_not_overflowed() {
         .structure_tree()
         .expect_err("a cyclic tree is refused");
     assert!(error.to_string().contains("nested too deeply"), "{error}");
+}
+
+#[test]
+fn info_dictionary_fields_are_read_and_absent_when_missing() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        "<< /Title (A \\(test\\)) /Author (Ada) /CreationDate (D:20261215103000Z) /Producer 5 0 R >>",
+        "(pdf2)",
+    ];
+    let document =
+        Document::open(pdf_with_trailer(&objects, "/Root 1 0 R /Info 4 0 R")).expect("opens");
+    let info = document.info_fields().expect("info").expect("present");
+    assert_eq!(info.title.as_deref(), Some("A (test)"));
+    assert_eq!(info.author.as_deref(), Some("Ada"));
+    assert_eq!(info.producer.as_deref(), Some("pdf2"));
+    assert_eq!(info.creation_date.as_deref(), Some("D:20261215103000Z"));
+    assert_eq!(info.subject, None);
+    assert_eq!(info.modification_date, None);
+
+    let plain = Document::open(pdf_with_trailer(&objects[..3], "/Root 1 0 R")).expect("opens");
+    assert_eq!(plain.info_fields().expect("info"), None);
+}
+
+#[test]
+fn annotations_list_subtypes_rects_contents_and_flags() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [4 0 R 5 0 R 6 0 R] >>",
+        "<< /Type /Annot /Subtype /Link /Rect [10 10 50 30] /Contents (go) >>",
+        "<< /Type /Annot /Subtype /Text /Rect [5 5 20 20] /Contents (note) /F 4 >>",
+        "<< /Type /Annot /Rect [0 0 1 1] >>",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let all = document.annotations().expect("annotations");
+    assert_eq!(all.len(), 2, "annotation without /Subtype is skipped");
+    let (page, link) = &all[0];
+    assert_eq!(*page, 0);
+    assert_eq!(link.subtype, "Link");
+    assert_eq!(link.contents.as_deref(), Some("go"));
+    assert_eq!(link.flags, 0);
+    assert_eq!(link.rect.x0, 10.0);
+    assert_eq!(link.rect.y1, 30.0);
+    let (_, note) = &all[1];
+    assert_eq!(note.subtype, "Text");
+    assert_eq!(note.contents.as_deref(), Some("note"));
+    assert_eq!(note.flags, 4, "hidden flag carried through");
+    let pages = document.pages().expect("pages");
+    assert_eq!(
+        document.annotations_on(&pages[0]).expect("on page").len(),
+        2
+    );
 }

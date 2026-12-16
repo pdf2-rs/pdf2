@@ -267,3 +267,25 @@ fn a_wrong_password_is_rejected_by_revision_4_handlers() {
         assert!(error.to_string().contains("password"), "{cipher}: {error}");
     }
 }
+
+#[test]
+fn permissions_are_exposed_from_the_encrypt_dictionary() {
+    let document = Document::open_with_password(
+        std::fs::read("tests/fixtures/encrypted-r6.pdf").expect("fixture"),
+        USER_PASSWORD,
+    )
+    .expect("opens");
+    assert_eq!(document.permissions(), Some(-1));
+    for (bytes, cipher) in LEGACY {
+        let document = Document::open_with_password(bytes, USER_PASSWORD)
+            .unwrap_or_else(|error| panic!("{cipher} opens: {error}"));
+        assert_eq!(
+            document.permissions(),
+            Some(-3904),
+            "{cipher}: /P is exposed"
+        );
+    }
+    let plain = Document::open(std::fs::read("tests/fixtures/plain-twin.pdf").expect("fixture"))
+        .expect("opens");
+    assert_eq!(plain.permissions(), None, "unencrypted document has no /P");
+}

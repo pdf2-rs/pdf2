@@ -21,6 +21,8 @@ pub mod error;
 pub mod fax;
 pub mod filter;
 pub mod forms;
+pub mod info;
+pub mod labels;
 pub mod lexer;
 pub mod metadata;
 pub mod navigate;
@@ -33,15 +35,19 @@ pub mod writer;
 pub use content::{PageHits, PageMatches, SearchHit, SearchMatch, TextSpan};
 pub use crypto::Encryption;
 pub use date::PdfDate;
-pub use document::{DEFAULT_OBJECT_LIMIT, DEFAULT_PAGE_LIMIT, Document, XrefEntry};
+pub use document::{DEFAULT_OBJECT_LIMIT, DEFAULT_PAGE_LIMIT, Document, DocumentId, XrefEntry};
 pub use edit::MutableDocument;
 pub use encoding::Encoding;
 pub use error::{Error, Result};
 pub use filter::{Filter, FilterSpec, Predictor};
-pub use forms::{Field, FieldKind, FieldValue, Widget, field, fields};
+pub use forms::{ChoiceOption, Field, FieldKind, FieldValue, Widget, field, fields};
+pub use info::DocumentInfo;
 pub use lexer::{Lexer, Token};
 pub use metadata::XmpMetadata;
-pub use navigate::{Destination, DestinationKind, EmbeddedFile, Link, LinkAction, OutlineItem};
+pub use navigate::{
+    Annotation, Destination, DestinationKind, EmbeddedFile, Link, LinkAction, NamedDestination,
+    OutlineItem,
+};
 pub use object::{Dictionary, Object, ObjectId, PdfString, Stream, StringFormat};
 pub use page::{Page, Rect};
 pub use parser::{IndirectObject, Parser, parse_indirect_object, parse_object};

@@ -4,6 +4,42 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.17.0] — 2026-12-15
+
+**Nine document-model, editing and forms features in one release.**
+
+The 1.17.0 feature bundle (one feature per pull request):
+
+### Features
+
+- **Page labels** (`#298`): `Document::page_labels()` walks the bounded
+  `/PageLabels` number tree and formats decimal, upper/lower Roman and
+  upper/lower letter styles with prefix and `/St`; `pdf2 pages` prints the
+  label in text and adds a `label` field (or `null`) to `--json`.
+- **Form default values** (`#299`): `MutableDocument::set_default(name, value)`
+  writes `/DV` for text, choice and button fields (button states checked
+  against `/AP /N`) without touching `/V` or appearances.
+- **Page removal** (`#302`): `MutableDocument::remove_page(index)` removes a
+  page from its parent `/Kids`, decrements `/Count` up the `/Parent` chain
+  with a 64-level bound, and writes a deletion row on incremental save.
+- **Embedded file data** (`#303`): `Document::embedded_file_data` resolves a
+  Filespec `/EF` `/F` (or `/UF`) stream through decryption and filters.
+- **Named destinations** (`#304`): `Document::named_destinations()` lists and
+  resolves sorted entries from both the catalog `/Dests` dictionary and the
+  `/Names /Dests` name tree.
+- **Document identifiers** (`#306`): `DocumentId` and `Document::identifier()`
+  expose the trailer `/ID` permanent and changing strings.
+- **Page rotation** (`#307`): `MutableDocument::set_page_rotation(index, degrees)`
+  validates multiples of 90 and writes normalised `/Rotate` on the page.
+- **Page box editing** (`#308`): `MutableDocument::set_page_media_box` and
+  `set_page_crop_box` write the four-number box arrays on the page object.
+- **Read-only field flag** (`#309`): `MutableDocument::set_field_read_only`
+  toggles `/Ff` bit 1 while preserving all other field flags.
+
+All feature PRs passed their own CI gate; `cargo gate --full` on the bundle
+and every registry/npm/GitHub release/docs.rs verification are recorded by
+`scripts/release.sh`.
+
 ## [1.16.0] — 2026-12-15
 
 **1.16.0 bundles six feature PRs: complete form appearances, PDF dates, structured XMP reads and `pdf2 info` metadata reporting.**

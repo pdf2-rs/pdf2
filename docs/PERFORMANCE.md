@@ -188,6 +188,12 @@ stays for deflate, for the raw-DEFLATE fallback and for the `alloc` build, which
 cannot link `fdeflate` at all (it is not a `no_std` crate), so the two decoders
 differ only in which crate inflates zlib bytes, never in what comes out.
 
+**The browser budget moved on 2026-12-15 for `MutableDocument::remove_page`**:
+the page-removal walk in `src/edit.rs` adds the parent-chain `/Count` update to
+the default build, measuring **230 542** gzip on the CI runner against the
+225 KiB (230 400) budget. The browser budget steps to 231 KiB with headroom;
+the WASI binary stayed inside 238 KiB.
+
 **The npm and demo budgets moved on 2026-12-15 for the bundled standard-14
 faces**: 12 subsetted Liberation faces (renamed Pdf2Sans/Pdf2Serif/Pdf2Mono
 under OFL-1.1) add ~150 KB gzip, taking the npm bundle from 454 KiB to a
