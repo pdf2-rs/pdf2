@@ -474,6 +474,40 @@ impl PdfDocument {
         Ok(object.into())
     }
 
+    /// The catalog's viewer preferences as an object, or `null` when absent.
+    #[wasm_bindgen(js_name = viewerPreferences)]
+    pub fn viewer_preferences(&self) -> Result<JsValue, JsError> {
+        let preferences = self
+            .document
+            .viewer_preferences()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let Some(preferences) = preferences else {
+            return Ok(JsValue::NULL);
+        };
+        let object = js_sys::Object::new();
+        for (key, value) in [
+            ("hideToolbar", preferences.hide_toolbar),
+            ("hideMenubar", preferences.hide_menubar),
+            ("hideWindowUI", preferences.hide_window_ui),
+            ("fitWindow", preferences.fit_window),
+            ("centerWindow", preferences.center_window),
+            ("displayDocTitle", preferences.display_doc_title),
+            ("directionRightToLeft", preferences.direction_right_to_left),
+            ("printScalingNone", preferences.print_scaling_none),
+            ("pickTrayByPdfSize", preferences.pick_tray_by_pdf_size),
+        ] {
+            let _ =
+                js_sys::Reflect::set(&object, &JsValue::from_str(key), &JsValue::from_bool(value));
+        }
+        set_optional(
+            &object,
+            "nonFullScreenPageMode",
+            preferences.non_full_screen_page_mode.as_deref(),
+        );
+        set_optional(&object, "duplex", preferences.duplex.as_deref());
+        Ok(object.into())
+    }
+
     /// Render a page to RGBA8 pixels at `scale` device pixels per point.
     ///
     /// The result is a `Uint8ClampedArray` of `width * height * 4` bytes, ready
