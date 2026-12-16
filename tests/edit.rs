@@ -1329,3 +1329,31 @@ fn set_page_labels_writes_a_number_tree_that_reopens() {
             .is_err()
     );
 }
+
+#[test]
+fn attach_file_writes_embedded_files_that_reopen() {
+    let mut edit = MutableDocument::new(opened());
+    edit.attach_file("b.txt", b"second", Some("Second file"))
+        .expect("attach b");
+    edit.attach_file("a.txt", b"first", None).expect("attach a");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    let files = reopened.embedded_files().expect("files");
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0].name, "a.txt");
+    assert_eq!(files[1].name, "b.txt");
+    assert_eq!(files[1].description.as_deref(), Some("Second file"));
+    assert_eq!(reopened.embedded_file_data(&files[0]).expect("a"), b"first");
+    assert_eq!(
+        reopened.embedded_file_data(&files[1]).expect("b"),
+        b"second"
+    );
+    let mut duplicate = MutableDocument::new(opened());
+    duplicate.attach_file("a.txt", b"one", None).expect("first");
+    assert!(duplicate.attach_file("a.txt", b"two", None).is_err());
+    assert!(
+        MutableDocument::new(opened())
+            .attach_file("", b"x", None)
+            .is_err()
+    );
+}
