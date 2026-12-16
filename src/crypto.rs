@@ -46,6 +46,8 @@ pub struct Encryption {
     kind: Kind,
     /// Whether the XMP `/Metadata` stream is encrypted too.
     encrypt_metadata: bool,
+    /// The `/P` permission flags as read from the `/Encrypt` dictionary.
+    permissions: i64,
 }
 
 /// The cipher a document's strings and streams use.
@@ -103,15 +105,25 @@ impl Encryption {
             }
             None => true,
         };
-        match version {
+        let mut encryption = match version {
             1 | 2 => Self::new_legacy(dict, password, id, encrypt_metadata, false),
             4 => Self::new_version_4(dict, password, id, encrypt_metadata),
             5 => Self::new_aes256(dict, password, encrypt_metadata),
-            _ => Err(Error::Malformed {
-                what: "encryption dictionary must be /V 1, 2, 4 or 5",
-                offset: None,
-            }),
-        }
+            _ => {
+                return Err(Error::Malformed {
+                    what: "encryption dictionary must be /V 1, 2, 4 or 5",
+                    offset: None,
+                });
+            }
+        }?;
+        encryption.permissions =
+            dict.get(b"P")
+                .and_then(Object::as_integer)
+                .ok_or(Error::Malformed {
+                    what: "encryption dictionary without /P",
+                    offset: None,
+                })?;
+        Ok(encryption)
     }
 
     /// `/V 4`: either cipher, chosen by the `/CF` entry `/StmF` names.
@@ -127,6 +139,7 @@ impl Encryption {
             return Ok(Self {
                 kind: Kind::Identity,
                 encrypt_metadata,
+                permissions: 0,
             });
         }
         if streams != strings {
@@ -231,11 +244,13 @@ impl Encryption {
                     aes,
                 },
                 encrypt_metadata,
+                permissions: 0,
             });
         }
         Ok(Self {
             kind: Kind::Legacy { file_key: key, aes },
             encrypt_metadata,
+            permissions: 0,
         })
     }
 
@@ -266,6 +281,7 @@ impl Encryption {
             return Ok(Self {
                 kind: Kind::Identity,
                 encrypt_metadata,
+                permissions: 0,
             });
         }
 
@@ -322,6 +338,7 @@ impl Encryption {
         let encryption = Self {
             kind: Kind::Aes256 { file_key },
             encrypt_metadata,
+            permissions: 0,
         };
         if let Some(perms) = dict.get(b"Perms") {
             let perms = perms.as_string().ok_or(Error::Malformed {
@@ -336,6 +353,11 @@ impl Encryption {
     /// Whether the metadata stream is encrypted.
     pub fn encrypt_metadata(&self) -> bool {
         self.encrypt_metadata
+    }
+
+    /// The `/P` permission bits from the encryption dictionary.
+    pub fn permissions(&self) -> i64 {
+        self.permissions
     }
 
     /// Whether this document's strings and streams carry no ciphertext.
