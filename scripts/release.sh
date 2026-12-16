@@ -142,6 +142,11 @@ EOF
         newer=1
     fi
     [ "$newer" -eq 1 ] || die "version $VERSION is not newer than the current $OLD"
+    if [ "$THEME" = "maintenance" ]; then
+        [ "$new_major" -eq "$old_major" ] && [ "$new_minor" -eq "$old_minor" ] \
+            && [ "$new_patch" -eq "$((old_patch + 1))" ] \
+            || die "maintenance release must bump only the patch version ($old_major.$old_minor.$((old_patch + 1))), got $VERSION"
+    fi
     if grep -q "^## \[$VERSION\]" CHANGELOG.md; then
         die "CHANGELOG.md already has a section for $VERSION"
     fi
