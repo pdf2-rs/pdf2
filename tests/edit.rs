@@ -1234,3 +1234,34 @@ fn set_field_required_toggles_bit_two_and_preserves_read_only() {
     assert_eq!(field.flags & 3, 0);
     assert!(edit.set_field_required("Missing", true).is_err());
 }
+
+#[test]
+fn text_field_multiline_and_comb_flags_round_trip() {
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_field_multiline("Name.First", true)
+        .expect("multiline");
+    edit.set_field_comb("Name.First", true).expect("comb");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    let field = pdf2::field(&reopened, "Name.First")
+        .expect("lookup")
+        .expect("field");
+    assert!(field.is_multiline());
+    assert!(field.is_comb());
+    assert!(!field.is_password());
+    assert!(!field.is_editable());
+    assert!(!field.is_multi_select());
+    assert_eq!(field.max_length(&reopened).expect("max length"), None);
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_field_multiline("Name.First", true)
+        .expect("multiline");
+    edit.set_field_multiline("Name.First", false)
+        .expect("clear multiline");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    let field = pdf2::field(&reopened, "Name.First")
+        .expect("lookup")
+        .expect("field");
+    assert!(!field.is_multiline());
+    assert!(edit.set_field_comb("Missing", true).is_err());
+}
