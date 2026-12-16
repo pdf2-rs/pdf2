@@ -23,6 +23,14 @@ use pdf2_render::{
     render_page_number_cached, render_page_number_traced_cached,
 };
 
+fn rect_value(rect: pdf2::Rect) -> JsValue {
+    let array = js_sys::Array::new();
+    for value in [rect.x0, rect.y0, rect.x1, rect.y1] {
+        array.push(&JsValue::from_f64(value));
+    }
+    array.into()
+}
+
 fn set_optional(object: &js_sys::Object, key: &str, value: Option<&str>) {
     let value = value.map_or(JsValue::NULL, JsValue::from_str);
     let _ = js_sys::Reflect::set(object, &JsValue::from_str(key), &value);
@@ -123,6 +131,41 @@ impl PdfDocument {
             .media_box
             .ok_or_else(|| JsError::new("page has no media box"))?;
         Ok(vec![rect.width(), rect.height()])
+    }
+
+    /// Effective page boxes as `{mediaBox, cropBox, trimBox, bleedBox, artBox}`,
+    /// each a four-number array or null.
+    #[wasm_bindgen(js_name = pageBoxes)]
+    pub fn page_boxes(&self, index: usize) -> Result<JsValue, JsError> {
+        let page = self
+            .document
+            .page(index)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let boxes = self
+            .document
+            .page_boxes(&page)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let object = js_sys::Object::new();
+        for (key, rect) in [
+            ("mediaBox", boxes.media_box),
+            ("cropBox", boxes.crop_box),
+            ("trimBox", boxes.trim_box),
+            ("bleedBox", boxes.bleed_box),
+            ("artBox", boxes.art_box),
+        ] {
+            let value = rect.map_or(JsValue::NULL, rect_value);
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str(key), &value);
+        }
+        Ok(object.into())
+    }
+
+    /// The document's page labels, one string per page; empty when the
+    /// document has no `/PageLabels` tree.
+    #[wasm_bindgen(js_name = pageLabels)]
+    pub fn page_labels(&self) -> Result<Vec<String>, JsError> {
+        self.document
+            .page_labels()
+            .map_err(|error| JsError::new(&error.to_string()))
     }
 
     /// Extracted text of a page.

@@ -36,6 +36,11 @@ const text = wasm.open(readFileSync(join(fixtures, 'text.pdf')), undefined);
 expect(text.pageCount() === 1, 'text.pdf: page count');
 expect(Math.round(text.pageSize(0)[0]) === 612, 'text.pdf: page width');
 expect(Math.round(text.pageSize(0)[1]) === 792, 'text.pdf: page height');
+const boxes = text.pageBoxes(0);
+expect(
+  boxes && boxes.mediaBox.length === 4 && Math.round(boxes.mediaBox[2]) === 612,
+  'text.pdf: page boxes',
+);
 expect(text.text(0).includes('Hello, PDF 2.0'), 'text.pdf: extracted text');
 expect(text.isEncrypted() === false, 'text.pdf: not encrypted');
 expect(text.version() === '2.0', 'text.pdf: version');
@@ -116,6 +121,8 @@ expect(text.search('nothing on this page').length === 0, 'a missing phrase match
 
 const tree = wasm.open(readFileSync(join(fixtures, 'page-tree.pdf')), undefined);
 expect(tree.pageCount() === 3, 'page-tree.pdf: page count');
+const labels = tree.pageLabels();
+expect(Array.isArray(labels), 'page-tree.pdf: page labels array');
 const metadata = tree.metadata();
 expect(typeof metadata === 'string' && metadata.includes('xmpmeta'), 'page-tree.pdf: metadata');
 expect(text.infoFields() === null, 'text.pdf: no Info fields');
@@ -307,8 +314,8 @@ expect(rejected, 'a wrong password throws');
 // metadataFields() add the object builder, taking the npm bundle to 598 543
 // gzip locally (the CI runner runs ~7 KB higher than local). The budgets step
 // to 600 KiB and 732 KiB with runner headroom. Cause in docs/PERFORMANCE.md.
-const BUDGET_GZIP = 600 * 1024;
-const DEMO_BUDGET_GZIP = 732 * 1024;
+const BUDGET_GZIP = 605 * 1024;
+const DEMO_BUDGET_GZIP = 740 * 1024;
 
 
 /// Measure one artefact: the wasm module plus its JS glue, gzipped.

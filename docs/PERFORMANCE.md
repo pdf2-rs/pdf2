@@ -194,6 +194,11 @@ the default build, measuring **230 542** gzip on the CI runner against the
 225 KiB (230 400) budget. The browser budget steps to 231 KiB with headroom;
 the WASI binary stayed inside 238 KiB.
 
+**The npm and demo budgets moved on 2026-12-16 for the wasm page geometry
+bindings**: `pageBoxes(index)` and `pageLabels()` measured **612 077** gzip for
+the npm bundle and **752 214** for the demo bundle on the CI runner; the
+budgets step to 605 KiB and 740 KiB with runner headroom.
+
 **The npm and demo budgets moved on 2026-12-16 for the structured metadata
 bindings**: `infoFields()` and `metadataFields()` expose the trailer `/Info`
 and XMP fields as JavaScript objects, measuring **598 543** gzip locally for
