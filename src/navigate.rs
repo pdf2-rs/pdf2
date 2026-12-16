@@ -226,6 +226,12 @@ impl Document {
         if let Some(dests) = catalog.get(b"Dests")
             && let Some(Object::Dictionary(dict)) = self.resolve(Some(dests))?
         {
+            if dict.entries().len() > 4096 {
+                return Err(Error::TooMany {
+                    what: "/Dests entries",
+                    limit: 4096,
+                });
+            }
             for (key, value) in dict.entries() {
                 entries.push((String::from_utf8_lossy(key).into_owned(), value.clone()));
             }
