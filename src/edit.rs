@@ -175,6 +175,24 @@ impl MutableDocument {
         self.write_page_box(index, b"CropBox", rect)
     }
 
+    /// Set a page's `/TrimBox` to `rect` (7.7.3.3).
+    ///
+    /// Written as four numbers on the page object, overriding any inherited
+    /// value; a direct page or out-of-range index is refused.
+    pub fn set_page_trim_box(&mut self, index: usize, rect: crate::Rect) -> Result<()> {
+        self.write_page_box(index, b"TrimBox", rect)
+    }
+
+    /// Set a page's `/BleedBox` to `rect` (7.7.3.3).
+    pub fn set_page_bleed_box(&mut self, index: usize, rect: crate::Rect) -> Result<()> {
+        self.write_page_box(index, b"BleedBox", rect)
+    }
+
+    /// Set a page's `/ArtBox` to `rect` (7.7.3.3).
+    pub fn set_page_art_box(&mut self, index: usize, rect: crate::Rect) -> Result<()> {
+        self.write_page_box(index, b"ArtBox", rect)
+    }
+
     fn write_page_box(&mut self, index: usize, key: &[u8], rect: crate::Rect) -> Result<()> {
         let page = self.page(index)?;
         let page_id = page

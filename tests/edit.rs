@@ -146,6 +146,33 @@ fn set_page_boxes_write_rects_and_reopen_normalised() {
         edit.set_page_media_box(9, Rect::new(0.0, 0.0, 1.0, 1.0))
             .is_err()
     );
+    let mut edit = MutableDocument::new(opened());
+    edit.set_page_trim_box(0, Rect::new(5.0, 6.0, 195.0, 294.0))
+        .expect("trim box");
+    edit.set_page_bleed_box(0, Rect::new(1.0, 2.0, 199.0, 298.0))
+        .expect("bleed box");
+    edit.set_page_art_box(0, Rect::new(3.0, 4.0, 197.0, 296.0))
+        .expect("art box");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    let page = reopened.page(0).expect("page");
+    let dict = reopened
+        .get_object(page.id.expect("page id"))
+        .expect("page object")
+        .as_dict()
+        .cloned()
+        .expect("dictionary");
+    let array = |key: &[u8]| match dict.get(key) {
+        Some(Object::Array(items)) => items.clone(),
+        other => panic!("{}: {other:?}", String::from_utf8_lossy(key)),
+    };
+    assert_eq!(array(b"TrimBox").len(), 4);
+    assert_eq!(array(b"BleedBox").len(), 4);
+    assert_eq!(array(b"ArtBox").len(), 4);
+    assert!(
+        edit.set_page_trim_box(9, Rect::new(0.0, 0.0, 1.0, 1.0))
+            .is_err()
+    );
 }
 
 #[test]
