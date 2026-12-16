@@ -4,6 +4,27 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.22.1] — 2026-12-16
+
+### Fixed
+- **Indirect annotation fields**: `Document::annotations_on` now resolves
+  indirect `/Subtype`, `/Rect`, `/Contents` and `/F` values instead of dropping
+  the contents or refusing the rectangle; `tests/document.rs#annotations_resolve_indirect_subtype_rect_contents_and_flags`
+  pins all four forms.
+
+### Performance
+- **Text extraction allocation**: `extract_text_from` builds the joined text
+  in one preallocated buffer instead of an intermediate `Vec` plus `join`.
+  Over 100 copies of `book.pdf` allocations drop 44 300 -> 44 200 and
+  `alloc_bytes` 13 042 100 -> 13 006 900 with identical output.
+
+### Security
+- **Bounded directory readers**: `/Extensions`, `/Requirements` and
+  `/PieceInfo` lists above 4096 entries are refused with `Error::TooMany`;
+  requirements are resolved one at a time after the length check.
+  `tests/document.rs#directory_readers_refuse_more_than_4096_entries` pins all
+  three caps.
+
 ## [1.22.0] — 2026-12-16
 
 ### Added
