@@ -742,3 +742,34 @@ fn info_dictionary_fields_are_read_and_absent_when_missing() {
     let plain = Document::open(pdf_with_trailer(&objects[..3], "/Root 1 0 R")).expect("opens");
     assert_eq!(plain.info_fields().expect("info"), None);
 }
+
+#[test]
+fn annotations_list_subtypes_rects_contents_and_flags() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [4 0 R 5 0 R 6 0 R] >>",
+        "<< /Type /Annot /Subtype /Link /Rect [10 10 50 30] /Contents (go) >>",
+        "<< /Type /Annot /Subtype /Text /Rect [5 5 20 20] /Contents (note) /F 4 >>",
+        "<< /Type /Annot /Rect [0 0 1 1] >>",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let all = document.annotations().expect("annotations");
+    assert_eq!(all.len(), 2, "annotation without /Subtype is skipped");
+    let (page, link) = &all[0];
+    assert_eq!(*page, 0);
+    assert_eq!(link.subtype, "Link");
+    assert_eq!(link.contents.as_deref(), Some("go"));
+    assert_eq!(link.flags, 0);
+    assert_eq!(link.rect.x0, 10.0);
+    assert_eq!(link.rect.y1, 30.0);
+    let (_, note) = &all[1];
+    assert_eq!(note.subtype, "Text");
+    assert_eq!(note.contents.as_deref(), Some("note"));
+    assert_eq!(note.flags, 4, "hidden flag carried through");
+    let pages = document.pages().expect("pages");
+    assert_eq!(
+        document.annotations_on(&pages[0]).expect("on page").len(),
+        2
+    );
+}

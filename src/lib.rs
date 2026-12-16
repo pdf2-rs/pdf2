@@ -45,7 +45,8 @@ pub use info::DocumentInfo;
 pub use lexer::{Lexer, Token};
 pub use metadata::XmpMetadata;
 pub use navigate::{
-    Destination, DestinationKind, EmbeddedFile, Link, LinkAction, NamedDestination, OutlineItem,
+    Annotation, Destination, DestinationKind, EmbeddedFile, Link, LinkAction, NamedDestination,
+    OutlineItem,
 };
 pub use object::{Dictionary, Object, ObjectId, PdfString, Stream, StringFormat};
 pub use page::{Page, Rect};
