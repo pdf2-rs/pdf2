@@ -429,6 +429,24 @@ pub fn parts(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `stream-data`: decode one object stream and print its bytes as text.
+pub fn stream_data(run: &Run, number: u32) -> Result<(), Failure> {
+    let document = open(run)?;
+    let id = pdf2::ObjectId::new(number, 0);
+    let data = document.stream_data(id).map_err(|error| at(run, error))?;
+    if run.json {
+        println!(
+            "{{\"file\":{},\"object\":{number},\"bytes\":{},\"data\":{}}}",
+            json::string(&display(run)),
+            data.len(),
+            json::string(&String::from_utf8_lossy(&data)),
+        );
+    } else {
+        println!("{}", String::from_utf8_lossy(&data));
+    }
+    Ok(())
+}
+
 /// `pieces`: `/PieceInfo` application entries on selected pages.
 pub fn pieces(run: &Run, selection: Selection) -> Result<(), Failure> {
     let document = open(run)?;
