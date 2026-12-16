@@ -22,7 +22,12 @@ pub fn info(run: &Run) -> Result<(), Failure> {
     let metadata = document.has_metadata().map_err(|error| at(run, error))?;
     let xmp = document.metadata_fields().map_err(|error| at(run, error))?;
     let info = document.info_fields().map_err(|error| at(run, error))?;
+    let permissions = document.permissions();
     if run.json {
+        let permissions = match permissions {
+            Some(value) => value.to_string(),
+            None => "null".to_owned(),
+        };
         let info = match &info {
             Some(fields) => format!(
                 "{{\"title\":{},\"author\":{},\"subject\":{},\"keywords\":{},\"creator\":{},\"producer\":{},\"creationDate\":{},\"modificationDate\":{}}}",
@@ -50,7 +55,7 @@ pub fn info(run: &Run) -> Result<(), Failure> {
             None => "null".to_owned(),
         };
         println!(
-            "{{\"file\":{},\"version\":{},\"pages\":{pages},\"encrypted\":{},\"metadata\":{metadata},\"info\":{info},\"xmp\":{xmp}}}",
+            "{{\"file\":{},\"version\":{},\"pages\":{pages},\"encrypted\":{},\"permissions\":{permissions},\"metadata\":{metadata},\"info\":{info},\"xmp\":{xmp}}}",
             json::string(&display(run)),
             json::string(document.version()),
             document.is_encrypted(),
@@ -60,6 +65,9 @@ pub fn info(run: &Run) -> Result<(), Failure> {
         println!("version: {}", document.version());
         println!("pages: {pages}");
         println!("encrypted: {}", yes_no(document.is_encrypted()));
+        if let Some(value) = permissions {
+            println!("permissions: {value}");
+        }
         println!("metadata: {}", yes_no(metadata));
         if let Some(fields) = &info {
             for (label, value) in [
