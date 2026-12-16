@@ -47,12 +47,15 @@ smaller bundle waits for more PRs instead of cutting a thin release.
 Every release window reserves at least one **maintenance-only release**
 (`--theme maintenance`): it carries performance, correctness and security
 entries under their own `Keep a Changelog` headings (`Performance`, `Fixed`,
-`Security`) and no `Added` entries. Feature PRs and maintenance PRs are
-prepared in parallel; maintenance work is never folded into a feature release
-because the feature bundle ran out of time, and feature work never consumes
-the maintenance slot. A feature window that finishes early cuts its feature
-release and then cuts the pending maintenance release rather than adding more
-features to fill the slot. Urgent security fixes still follow the
+`Security`) and no `Added` entries. A maintenance release is a **patch** bump
+on the current minor line (for example `1.28.0` → `1.28.1`), never a new
+minor feature version; feature releases are minor bumps. Feature PRs and
+maintenance PRs are prepared in parallel; maintenance work is never folded
+into a feature release because the feature bundle ran out of time, and
+feature work never consumes the maintenance slot. A feature window that
+finishes early cuts its feature release and then cuts the pending maintenance
+release rather than adding more features to fill the slot. Urgent security
+fixes still follow the
 out-of-band rule below.
 
 ### Where the train starts
