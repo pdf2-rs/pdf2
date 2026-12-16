@@ -72,6 +72,25 @@ pub enum XrefEntry {
     },
 }
 
+/// Linearization parameters from the first object's dictionary (§7.7.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Linearization {
+    /// The `/Linearized` version, normally 1.
+    pub version: i64,
+    /// `/L` — the file length in bytes.
+    pub file_length: Option<u64>,
+    /// `/O` — the object number of the first page.
+    pub first_page_object: Option<u32>,
+    /// `/E` — the byte offset of the end of the first page.
+    pub first_page_end: Option<u64>,
+    /// `/N` — the number of pages.
+    pub page_count: Option<u32>,
+    /// `/T` — the byte offset of the main cross-reference table.
+    pub main_xref_offset: Option<u64>,
+    /// `/H` — the byte offset of the primary hint stream.
+    pub hint_offset: Option<u64>,
+}
+
 /// The two file-identifier strings from a trailer's `/ID` array (§14.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocumentId {
@@ -349,6 +368,55 @@ impl Document {
             permanent,
             changing,
         })
+    }
+
+    /// Read the first object's linearization dictionary (§7.7.4).
+    ///
+    /// Returns `None` when the first indirect object has no `/Linearized`
+    /// integer; a file whose first object is not a dictionary returns `None`.
+    pub fn linearization(&self) -> Result<Option<Linearization>> {
+        let Some(offset) = self
+            .xref()
+            .values()
+            .filter_map(|entry| match entry {
+                XrefEntry::InUse { offset, .. } => Some(*offset),
+                _ => None,
+            })
+            .min()
+        else {
+            return Ok(None);
+        };
+        let Some(bytes) = self.base_bytes().get(offset..) else {
+            return Ok(None);
+        };
+        let mut parser = Parser::new(bytes);
+        let Ok(indirect) = parser.parse_indirect_object() else {
+            return Ok(None);
+        };
+        let Object::Dictionary(dict) = indirect.object else {
+            return Ok(None);
+        };
+        let Some(version) = dict.get(b"Linearized").and_then(Object::as_integer) else {
+            return Ok(None);
+        };
+        let integer = |key: &[u8]| dict.get(key).and_then(Object::as_integer);
+        let unsigned = |key: &[u8]| integer(key).and_then(|value| u64::try_from(value).ok());
+        let hint_offset = match dict.get(b"H") {
+            Some(Object::Array(items)) => items
+                .first()
+                .and_then(Object::as_integer)
+                .and_then(|value| u64::try_from(value).ok()),
+            _ => None,
+        };
+        Ok(Some(Linearization {
+            version,
+            file_length: unsigned(b"L"),
+            first_page_object: integer(b"O").and_then(|value| u32::try_from(value).ok()),
+            first_page_end: unsigned(b"E"),
+            page_count: integer(b"N").and_then(|value| u32::try_from(value).ok()),
+            main_xref_offset: unsigned(b"T"),
+            hint_offset,
+        }))
     }
 
     /// The bytes this document was opened from, untouched.

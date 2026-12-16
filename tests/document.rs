@@ -42,6 +42,35 @@ fn fixture() -> Document {
 }
 
 #[test]
+fn linearization_dictionary_is_read_from_the_first_object() {
+    let objects = [
+        "<< /Linearized 1 /L 4096 /O 3 /E 2048 /N 1 /T 3800 /H [1024 128] >>",
+        "<< /Type /Catalog /Pages 3 0 R >>",
+        "<< /Type /Pages /Kids [4 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 3 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 2 0 R")).expect("opens");
+    let linear = document
+        .linearization()
+        .expect("linearization")
+        .expect("present");
+    assert_eq!(linear.version, 1);
+    assert_eq!(linear.file_length, Some(4096));
+    assert_eq!(linear.first_page_object, Some(3));
+    assert_eq!(linear.first_page_end, Some(2048));
+    assert_eq!(linear.page_count, Some(1));
+    assert_eq!(linear.main_xref_offset, Some(3800));
+    assert_eq!(linear.hint_offset, Some(1024));
+    assert_eq!(
+        Document::open(std::fs::read("tests/fixtures/text.pdf").expect("fixture"))
+            .expect("opens")
+            .linearization()
+            .expect("linearization"),
+        None
+    );
+}
+
+#[test]
 fn trailer_identifiers_are_read_from_the_id_array() {
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R >>",
