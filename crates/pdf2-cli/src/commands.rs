@@ -429,6 +429,69 @@ pub fn parts(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `pieces`: `/PieceInfo` application entries on selected pages.
+pub fn pieces(run: &Run, selection: Selection) -> Result<(), Failure> {
+    let document = open(run)?;
+    let count = document.page_count().map_err(|error| at(run, error))?;
+    let indexes: Vec<usize> = match selection {
+        Selection::All => (1..=count).collect(),
+        Selection::Page(page) => {
+            if page > count {
+                return Err(Failure::input(format!(
+                    "{}: page {page} does not exist (the document has {count})",
+                    display(run)
+                )));
+            }
+            vec![page]
+        }
+    };
+    if run.json {
+        let mut entries = Vec::new();
+        for page in indexes {
+            for piece in document
+                .page_piece_info(page - 1)
+                .map_err(|error| at(run, error))?
+            {
+                let modified = piece
+                    .last_modified
+                    .as_ref()
+                    .map(|date| json::string(&date.format()));
+                entries.push(format!(
+                    "{{\"page\":{page},\"application\":{},\"lastModified\":{},\"privateType\":{}}}",
+                    json::string(&piece.application),
+                    modified.unwrap_or_else(|| "null".to_owned()),
+                    option_json(piece.private_type.as_deref()),
+                ));
+            }
+        }
+        println!(
+            "{{\"file\":{},\"pieces\":[{}]}}",
+            json::string(&display(run)),
+            entries.join(",")
+        );
+    } else {
+        for page in indexes {
+            for piece in document
+                .page_piece_info(page - 1)
+                .map_err(|error| at(run, error))?
+            {
+                let modified = piece
+                    .last_modified
+                    .as_ref()
+                    .map(|date| format!(" modified: {}", date.format()))
+                    .unwrap_or_default();
+                let private = piece
+                    .private_type
+                    .as_deref()
+                    .map(|kind| format!(" private: {kind}"))
+                    .unwrap_or_default();
+                println!("page {page}: {}{modified}{private}", piece.application);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn destination_kind_name(kind: DestinationKind) -> &'static str {
     match kind {
         DestinationKind::Fit => "fit",
