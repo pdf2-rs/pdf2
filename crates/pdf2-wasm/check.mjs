@@ -338,6 +338,25 @@ expect(
 );
 expect(text.annotations(0).length === 0, 'text.pdf has no annotations');
 
+const required = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /Requirements [ << /Type /Requirement /S /PDFA /V (1) /Info (Archive) >> ] >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+  ]),
+  undefined,
+);
+const requirements = required.requirements();
+expect(Array.isArray(requirements) && requirements.length === 1, 'requirements returns the entry');
+expect(
+  requirements[0].requirementType === 'Requirement' &&
+    requirements[0].subtype === 'PDFA' &&
+    requirements[0].version === '1' &&
+    requirements[0].info === 'Archive',
+  `requirement fields: ${JSON.stringify(requirements)}`,
+);
+expect(text.requirements().length === 0, 'text.pdf has no requirements');
+
 const tree = wasm.open(readFileSync(join(fixtures, 'page-tree.pdf')), undefined);
 expect(tree.pageCount() === 3, 'page-tree.pdf: page count');
 const labels = tree.pageLabels();
