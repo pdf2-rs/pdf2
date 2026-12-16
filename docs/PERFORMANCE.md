@@ -221,6 +221,14 @@ the page-piece reader crossed the previous 584 KiB npm limit by 19 bytes
 (598 035 on the runner), so the budgets step to 600 KiB and 732 KiB with
 runner headroom.
 
+**The npm and demo budgets step to 672 KiB and 820 KiB on 2026-12-16 for the
+1.29.0 wasm document-model bindings bundle** (requirements, extensions,
+isTagged, structureTree, openAction, pageUserUnit and pagePieceInfo), which
+added object-building wrappers to the default build. The bundle measured
+**655 376** gzip npm and **794 523** demo locally, over the previous 640 KiB
+and 790 KiB ceilings; the new budgets leave room for the CI runner's larger
+measurement.
+
 **The npm and demo budgets moved on 2026-12-15 for the bundled standard-14
 faces**: 12 subsetted Liberation faces (renamed Pdf2Sans/Pdf2Serif/Pdf2Mono
 under OFL-1.1) add ~150 KB gzip, taking the npm bundle from 454 KiB to a
