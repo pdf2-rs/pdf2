@@ -102,6 +102,10 @@ pub enum Command {
         extract: Option<String>,
         out: Option<PathBuf>,
     },
+    /// `measurements`: page and annotation measurement dictionaries.
+    Measurements { run: Run, selection: Selection },
+    /// `geospatial`: a page's geospatial measure dictionary.
+    Geospatial { run: Run, selection: Selection },
     /// `text`: extracted text.
     Text { run: Run, selection: Selection },
     /// `search`: find text occurrences.
@@ -142,6 +146,8 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
                 run,
             })
         }
+        "measurements" => parse_measurements(rest),
+        "geospatial" => parse_geospatial(rest),
         "text" => parse_text(rest),
         "search" => parse_search(rest),
         "render" => parse_render(rest),
@@ -319,6 +325,22 @@ fn parse_search(args: &[String]) -> Result<Command, Failure> {
     run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
     let needle = needle.ok_or_else(|| Failure::usage("missing <needle>"))?;
     Ok(Command::Search { run, needle })
+}
+
+fn parse_geospatial(args: &[String]) -> Result<Command, Failure> {
+    let (run, selection) = options(args, true, false)?;
+    Ok(Command::Geospatial {
+        run,
+        selection: selection.unwrap_or(Selection::Page(1)),
+    })
+}
+
+fn parse_measurements(args: &[String]) -> Result<Command, Failure> {
+    let (run, selection) = options(args, true, false)?;
+    Ok(Command::Measurements {
+        run,
+        selection: selection.unwrap_or(Selection::Page(1)),
+    })
 }
 
 fn parse_text(args: &[String]) -> Result<Command, Failure> {
