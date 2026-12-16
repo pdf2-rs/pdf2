@@ -122,6 +122,12 @@ pub enum Command {
     AssociatedFiles(Run),
     /// `intents`: catalog `/OutputIntents`.
     Intents(Run),
+    /// `output-profile`: extract an output intent profile stream.
+    OutputProfile {
+        run: Run,
+        index: usize,
+        out: PathBuf,
+    },
     /// `viewer`: catalog `/ViewerPreferences`.
     Viewer(Run),
     /// `linearization`: first-object `/Linearized` dictionary.
@@ -189,6 +195,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "page-units" => Ok(Command::PageUnits(run_options(rest, false)?)),
         "associated-files" => Ok(Command::AssociatedFiles(run_options(rest, false)?)),
         "intents" => Ok(Command::Intents(run_options(rest, false)?)),
+        "output-profile" => parse_output_profile(rest),
         "viewer" => Ok(Command::Viewer(run_options(rest, false)?)),
         "linearization" => Ok(Command::Linearization(run_options(rest, false)?)),
         "requirements" => Ok(Command::Requirements(run_options(rest, false)?)),
@@ -474,6 +481,50 @@ fn parse_measurements(args: &[String]) -> Result<Command, Failure> {
         run,
         selection: selection.unwrap_or(Selection::Page(1)),
     })
+}
+
+fn parse_output_profile(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut index = 0_usize;
+    let mut out: Option<PathBuf> = None;
+    let mut at = 0;
+    while at < args.len() {
+        match args[at].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, at)?.as_bytes().to_vec();
+                at += 2;
+            }
+            "--json" => {
+                run.json = true;
+                at += 1;
+            }
+            "--index" => {
+                let text = value(args, at)?;
+                index = text.parse().map_err(|_| {
+                    Failure::usage(format!("`--index` needs a number, got `{text}`"))
+                })?;
+                at += 2;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(value(args, at)?));
+                at += 2;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_some() {
+                    return Err(Failure::usage("only one file may be given"));
+                }
+                file = Some(PathBuf::from(value));
+                at += 1;
+            }
+        }
+    }
+    run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
+    let out = out.ok_or_else(|| Failure::usage("`output-profile` needs `--out <path>`"))?;
+    Ok(Command::OutputProfile { run, index, out })
 }
 
 fn parse_pieces(args: &[String]) -> Result<Command, Failure> {

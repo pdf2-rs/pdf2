@@ -691,6 +691,50 @@ pub fn intents(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `output-profile`: write one output intent's `/DestOutputProfile` bytes.
+pub fn output_profile(run: &Run, index: usize, out: &Path) -> Result<(), Failure> {
+    let document = open(run)?;
+    let intents = document.output_intents().map_err(|error| at(run, error))?;
+    let Some(intent) = intents.get(index) else {
+        return Err(Failure::input(format!(
+            "{}: output intent {} does not exist (the document has {})",
+            display(run),
+            index + 1,
+            intents.len()
+        )));
+    };
+    let Some(data) = document
+        .output_intent_profile(intent)
+        .map_err(|error| at(run, error))?
+    else {
+        return Err(Failure::input(format!(
+            "{}: output intent {} has no /DestOutputProfile",
+            display(run),
+            index + 1
+        )));
+    };
+    std::fs::write(out, &data).map_err(|error| {
+        Failure::input(format!("{}: {}: {error}", display(run), path_text(out)))
+    })?;
+    if run.json {
+        println!(
+            "{{\"file\":{},\"index\":{index},\"subtype\":{},\"bytes\":{},\"out\":{}}}",
+            json::string(&display(run)),
+            json::string(&intent.subtype),
+            data.len(),
+            json::string(&path_text(out)),
+        );
+    } else {
+        println!(
+            "wrote {} ({} bytes, {})",
+            path_text(out),
+            data.len(),
+            intent.subtype
+        );
+    }
+    Ok(())
+}
+
 /// `viewer`: the catalog's `/ViewerPreferences`.
 pub fn viewer(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
