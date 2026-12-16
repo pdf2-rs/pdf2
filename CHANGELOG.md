@@ -4,6 +4,21 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.22.0] — 2026-12-16
+
+### Added
+- **`pdf2 annotations` CLI**: lists every page annotation with page, object id,
+  subtype, rectangle, contents and `/F` flags in text and `--json`.
+- **`pdf2 attachments` CLI**: lists embedded files (name, filename,
+  description, object id) and extracts one with `--extract <name>` to stdout
+  or `--out <path>`, refusing missing names.
+- **wasm structured metadata**: `PdfDocument::infoFields()` and
+  `metadataFields()` return the trailer `/Info` and structured XMP fields as
+  JavaScript objects or `null`.
+- **wasm page geometry and labels**: `PdfDocument::pageBoxes(index)` returns
+  the effective media, crop, trim, bleed and art boxes, and `pageLabels()`
+  returns the document's page labels.
+
 ## [1.21.0] — 2026-12-16
 
 ### Added
