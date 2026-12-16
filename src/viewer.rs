@@ -1,0 +1,85 @@
+//! Catalog `/ViewerPreferences` (§12.2).
+
+use alloc::string::String;
+
+use crate::document::Document;
+use crate::error::{Error, Result};
+use crate::object::Object;
+
+/// The document's viewer preferences, read from the catalog's
+/// `/ViewerPreferences` dictionary (§12.2).
+///
+/// Boolean entries default to `false` when absent; name-valued entries are
+/// kept as written so a caller can present or ignore values added by later
+/// PDF versions.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ViewerPreferences {
+    /// `/HideToolbar`
+    pub hide_toolbar: bool,
+    /// `/HideMenubar`
+    pub hide_menubar: bool,
+    /// `/HideWindowUI`
+    pub hide_window_ui: bool,
+    /// `/FitWindow`
+    pub fit_window: bool,
+    /// `/CenterWindow`
+    pub center_window: bool,
+    /// `/DisplayDocTitle`
+    pub display_doc_title: bool,
+    /// `/Direction /R` (right-to-left reading order); `true` only for `/R`.
+    pub direction_right_to_left: bool,
+    /// `/PrintScaling /None`; `true` only for `/None`.
+    pub print_scaling_none: bool,
+    /// `/NonFullScreenPageMode`, e.g. `UseOutlines`, `UseThumbs`, `UseOC`.
+    pub non_full_screen_page_mode: Option<String>,
+    /// `/Duplex`, e.g. `Simplex`, `DuplexFlipShortEdge`, `DuplexFlipLongEdge`.
+    pub duplex: Option<String>,
+    /// `/PickTrayByPDFSize`
+    pub pick_tray_by_pdf_size: bool,
+}
+
+impl Document {
+    /// Read the catalog's `/ViewerPreferences` dictionary (§12.2).
+    ///
+    /// Returns `None` when the catalog has no `/ViewerPreferences` entry and
+    /// refuses a `/ViewerPreferences` value that is not a dictionary.
+    pub fn viewer_preferences(&self) -> Result<Option<ViewerPreferences>> {
+        let catalog = self.catalog_dict()?;
+        let Some(value) = catalog.get(b"ViewerPreferences") else {
+            return Ok(None);
+        };
+        let Some(Object::Dictionary(dict)) = self.resolve(Some(value))? else {
+            return Err(Error::malformed("/ViewerPreferences must be a dictionary"));
+        };
+        let flag = |key: &[u8]| -> bool {
+            matches!(
+                dict.get(key)
+                    .and_then(|value| self.resolve(Some(value)).ok().flatten()),
+                Some(Object::Boolean(true))
+            )
+        };
+        let name = |key: &[u8]| -> Result<Option<String>> {
+            let Some(value) = dict.get(key) else {
+                return Ok(None);
+            };
+            Ok(match self.resolve(Some(value))? {
+                Some(Object::Name(name)) => Some(String::from_utf8_lossy(&name).into_owned()),
+                Some(Object::String(string)) => Some(string.text_value()),
+                _ => None,
+            })
+        };
+        Ok(Some(ViewerPreferences {
+            hide_toolbar: flag(b"HideToolbar"),
+            hide_menubar: flag(b"HideMenubar"),
+            hide_window_ui: flag(b"HideWindowUI"),
+            fit_window: flag(b"FitWindow"),
+            center_window: flag(b"CenterWindow"),
+            display_doc_title: flag(b"DisplayDocTitle"),
+            direction_right_to_left: name(b"Direction")?.as_deref() == Some("R"),
+            print_scaling_none: name(b"PrintScaling")?.as_deref() == Some("None"),
+            non_full_screen_page_mode: name(b"NonFullScreenPageMode")?,
+            duplex: name(b"Duplex")?,
+            pick_tray_by_pdf_size: flag(b"PickTrayByPDFSize"),
+        }))
+    }
+}

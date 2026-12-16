@@ -784,6 +784,41 @@ fn info_dictionary_fields_are_read_and_absent_when_missing() {
 }
 
 #[test]
+fn viewer_preferences_read_flags_and_name_modes() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /HideToolbar true /FitWindow true /Direction /R /PrintScaling /None /Duplex /DuplexFlipLongEdge /NonFullScreenPageMode /UseOutlines /DisplayDocTitle 1 >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let prefs = document
+        .viewer_preferences()
+        .expect("preferences")
+        .expect("present");
+    assert!(prefs.hide_toolbar);
+    assert!(!prefs.hide_menubar);
+    assert!(prefs.fit_window);
+    assert!(prefs.direction_right_to_left);
+    assert!(prefs.print_scaling_none);
+    assert_eq!(prefs.duplex.as_deref(), Some("DuplexFlipLongEdge"));
+    assert_eq!(
+        prefs.non_full_screen_page_mode.as_deref(),
+        Some("UseOutlines")
+    );
+    assert!(
+        !prefs.display_doc_title,
+        "non-boolean DisplayDocTitle is false"
+    );
+    let plain_objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let plain = Document::open(pdf_with_trailer(&plain_objects, "/Root 1 0 R")).expect("opens");
+    assert_eq!(plain.viewer_preferences().expect("preferences"), None);
+}
+
+#[test]
 fn annotations_list_subtypes_rects_contents_and_flags() {
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R >>",
