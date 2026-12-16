@@ -4,6 +4,25 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.25.0] — 2026-12-16
+
+### Added
+- **`pdf2 measurements` CLI**: lists page and annotation measurement
+  dictionaries (`subtype`, scale ratio) for one page or `--all` in text and
+  JSON, with a synthetic measure regression.
+- **`pdf2 geospatial` CLI**: prints a page's `/GEO` measure bounds,
+  GCS/DCS, PDU, GPTS, LPTS and PCSM in text and JSON, with a synthetic
+  geospatial regression and absent handling.
+- **`pdf2 transparency` CLI**: reports Annex Q page transparency for one page
+  or `--all` in text and JSON; `alpha.pdf`, `text.pdf` and `--all` are pinned.
+- **wasm `measurements(index)`**: returns page and annotation measurement
+  entries as `{subtype, scaleRatio}` objects, with measured-page and absence
+  checks in `check.mjs`.
+- **wasm `geospatial(index)`**: returns the geospatial dictionary as an object
+  or `null` (bounds, GCS/DCS, PDU, GPTS, LPTS, PCSM), with a synthetic `/GEO`
+  page and absence check; wasm budgets step to 612 KiB npm and 748 KiB demo
+  with the measured cause recorded.
+
 ## [1.24.0] — 2026-12-16
 
 ### Added
