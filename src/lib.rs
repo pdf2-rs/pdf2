@@ -30,6 +30,7 @@ pub mod navigate;
 pub mod object;
 pub mod page;
 pub mod parser;
+pub mod parts;
 pub mod structure;
 pub mod viewer;
 pub mod writer;
@@ -56,6 +57,7 @@ pub use navigate::{
 pub use object::{Dictionary, Object, ObjectId, PdfString, Stream, StringFormat};
 pub use page::{Page, PageBoxes, Rect};
 pub use parser::{IndirectObject, Parser, parse_indirect_object, parse_object};
+pub use parts::DocumentPart;
 pub use structure::{StructChild, StructNode};
 pub use viewer::ViewerPreferences;
 pub use writer::DocumentBuilder;
