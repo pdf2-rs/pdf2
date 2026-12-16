@@ -50,6 +50,17 @@ function expect(condition, message) {
 
 const text = wasm.open(readFileSync(join(fixtures, 'text.pdf')), undefined);
 expect(text.pageCount() === 1, 'text.pdf: page count');
+expect(text.declaredPageCount() === 1, 'text.pdf: declared page count');
+const mismatched = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 5 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+  ]),
+  undefined,
+);
+expect(mismatched.declaredPageCount() === 5, 'declaredPageCount reports /Count');
+expect(mismatched.pageCount() === 1, 'pageCount walks the tree');
 expect(Math.round(text.pageSize(0)[0]) === 612, 'text.pdf: page width');
 expect(Math.round(text.pageSize(0)[1]) === 792, 'text.pdf: page height');
 const boxes = text.pageBoxes(0);
