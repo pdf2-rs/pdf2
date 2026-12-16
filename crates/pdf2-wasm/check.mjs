@@ -26,6 +26,22 @@ writeFileSync(
 );
 const wasm = require(join(here, 'pkg-node', 'pdf2_wasm.js'));
 
+function simplePdf(objects) {
+  let out = '%PDF-2.0\n';
+  const offsets = [];
+  objects.forEach((body, index) => {
+    offsets.push(out.length);
+    out += `${index + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) {
+    out += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  }
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new TextEncoder().encode(out);
+}
+
 function expect(condition, message) {
   if (!condition) {
     throw new Error(message);
@@ -121,6 +137,20 @@ expect(hitTexts.length === 1 && hitTexts[0].toLowerCase() === 'hello', `the hit'
 expect(hits[0] === 0, 'the hit is on page 0');
 expect(text.search('').length === 0, 'an empty needle matches nothing');
 expect(text.search('nothing on this page').length === 0, 'a missing phrase matches nothing');
+
+const geo = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Measure << /Type /Measure /Subtype /GEO /Bounds [0 0 1 1] /GCS << /Type /GEOGCS /EPSG 4326 >> /PDU [/M /SQM /DEG] /GPTS [51.5 -0.12] /LPTS [0 0] /PCSM [1 0 0 0 1 0 0 0 1 0 0 0] >> >>',
+  ]),
+  undefined,
+);
+const geoValue = geo.geospatial(0);
+expect(geoValue !== null && geoValue.gcs.epsg === 4326, `geospatial gcs: ${JSON.stringify(geoValue)}`);
+expect(geoValue.pdu.join(' ') === 'M SQM DEG', `geospatial pdu: ${geoValue.pdu}`);
+expect(geoValue.gpts.length === 2 && geoValue.pcsm.length === 12, 'geospatial point arrays');
+expect(text.geospatial(0) === null, 'text.pdf has no geospatial dictionary');
 
 const tree = wasm.open(readFileSync(join(fixtures, 'page-tree.pdf')), undefined);
 expect(tree.pageCount() === 3, 'page-tree.pdf: page count');
