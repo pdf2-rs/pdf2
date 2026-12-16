@@ -114,6 +114,8 @@ pub enum Command {
     OpenAction(Run),
     /// `parts`: PDF 2.0 document parts.
     Parts(Run),
+    /// `stream-data`: decoded bytes of one object stream.
+    StreamData { run: Run, number: u32 },
     /// `pieces`: page `/PieceInfo` application entries.
     Pieces { run: Run, selection: Selection },
     /// `page-units`: effective `/UserUnit` and media-box dimensions per page.
@@ -191,6 +193,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "fragment" => parse_fragment(rest),
         "open-action" => Ok(Command::OpenAction(run_options(rest, false)?)),
         "parts" => Ok(Command::Parts(run_options(rest, false)?)),
+        "stream-data" => parse_stream_data(rest),
         "pieces" => parse_pieces(rest),
         "page-units" => Ok(Command::PageUnits(run_options(rest, false)?)),
         "associated-files" => Ok(Command::AssociatedFiles(run_options(rest, false)?)),
@@ -311,6 +314,46 @@ fn run_options_with_strict(args: &[String]) -> Result<Run, Failure> {
         return Err(Failure::usage("page selection is not available here"));
     }
     Ok(run)
+}
+
+fn parse_stream_data(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut number: Option<u32> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--json" => {
+                run.json = true;
+                index += 1;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_none() {
+                    file = Some(PathBuf::from(value));
+                } else if number.is_none() {
+                    number = Some(value.parse().map_err(|_| {
+                        Failure::usage(format!("object number needs a number, got `{value}`"))
+                    })?);
+                } else {
+                    return Err(Failure::usage("only one object number may be given"));
+                }
+                index += 1;
+            }
+        }
+    }
+    run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
+    let number = number.ok_or_else(|| Failure::usage("missing <object>"))?;
+    if number == 0 {
+        return Err(Failure::usage("object numbers count from 1"));
+    }
+    Ok(Command::StreamData { run, number })
 }
 
 fn parse_attachments(args: &[String]) -> Result<Command, Failure> {

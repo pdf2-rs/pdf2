@@ -33,6 +33,7 @@ Usage:
   pdf2 fragment <file> <uri> [--password <pw>] [--json]
   pdf2 open-action <file> [--password <pw>] [--json]
   pdf2 parts <file> [--password <pw>] [--json]
+  pdf2 stream-data <file> <object> [--password <pw>] [--json]
   pdf2 pieces <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 page-units <file> [--password <pw>] [--json]
   pdf2 associated-files <file> [--password <pw>] [--json]
@@ -69,6 +70,7 @@ Commands:
   fragment  resolve a URI fragment destination (#page= or nameddest=)
   open-action  the catalog /OpenAction destination or action
   parts   PDF 2.0 document part hierarchy: id, parent and children
+  stream-data  decoded bytes of one object stream
   pieces  /PieceInfo application entries for selected pages
   page-units  each page's effective /UserUnit and media-box dimensions
   associated-files  catalog and page /AF associated file specifications
@@ -148,6 +150,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Fragment { run, uri } => commands::fragment(&run, &uri),
         Command::OpenAction(run) => commands::open_action(&run),
         Command::Parts(run) => commands::parts(&run),
+        Command::StreamData { run, number } => commands::stream_data(&run, number),
         Command::Pieces { run, selection } => commands::pieces(&run, selection),
         Command::PageUnits(run) => commands::page_units(&run),
         Command::AssociatedFiles(run) => commands::associated_files(&run),
