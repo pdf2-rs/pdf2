@@ -44,6 +44,10 @@ const MAX_OUTLINE_NODES: usize = 65_536;
 /// How many nodes and entries one name tree may hold before a walk is refused.
 /// Depth alone does not bound a tree whose `/Kids` repeat a shared child.
 const MAX_NAME_TREE_NODES: usize = 65_536;
+/// How many associated-file entries one document may declare across the
+/// catalog and every page. The per-array cap alone lets a page tree multiply
+/// it by the page count.
+const MAX_ASSOCIATED_FILES: usize = 4096;
 
 /// Where a destination lands: a page, and the view into it.
 #[derive(Debug, Clone, PartialEq)]
@@ -600,6 +604,12 @@ impl Document {
                 },
                 None => None,
             };
+            if files.len() >= MAX_ASSOCIATED_FILES {
+                return Err(Error::TooMany {
+                    what: "/AF entries",
+                    limit: MAX_ASSOCIATED_FILES,
+                });
+            }
             files.push((
                 page,
                 AssociatedFile {
