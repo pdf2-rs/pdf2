@@ -1216,6 +1216,23 @@ fn number_list(values: &[f64]) -> String {
         .join(" ")
 }
 
+/// `add-page`: append a blank page and write the incremental update.
+pub fn add_page(run: &Run, out: &Path) -> Result<(), Failure> {
+    let mut edit = pdf2::MutableDocument::new(open(run)?);
+    let id = edit.add_page(b"").map_err(|error| at(run, error))?;
+    let saved = edit.save_incremental().map_err(|error| at(run, error))?;
+    std::fs::write(out, saved).map_err(|error| {
+        Failure::input(format!("{}: {}: {error}", display(run), path_text(out)))
+    })?;
+    println!(
+        "wrote {}: added page object {} {}",
+        path_text(out),
+        id.number,
+        id.generation
+    );
+    Ok(())
+}
+
 /// `page-units`: each page's effective `/UserUnit` and media-box dimensions.
 pub fn page_units(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;

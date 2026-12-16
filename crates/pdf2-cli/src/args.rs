@@ -102,6 +102,12 @@ pub enum Command {
     },
     /// `declared-pages`: declared /Pages /Count versus actual page count.
     DeclaredPages(Run),
+    /// `add-page`: append a blank page and write an incremental copy.
+    AddPage {
+        run: Run,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
     /// `annotations`: one line per page annotation.
     Annotations(Run),
     /// `forms`: AcroForm fields.
@@ -204,6 +210,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "pages" => Ok(Command::Pages(run_options(rest, false)?)),
         "remove-page" => parse_remove_page(rest),
         "declared-pages" => Ok(Command::DeclaredPages(run_options(rest, false)?)),
+        "add-page" => parse_add_page(rest),
         "annotations" => Ok(Command::Annotations(run_options(rest, false)?)),
         "forms" => Ok(Command::Forms(run_options(rest, false)?)),
         "field-choices" => parse_field_choices(rest),
@@ -602,6 +609,39 @@ fn parse_geospatial(args: &[String]) -> Result<Command, Failure> {
         run,
         selection: selection.unwrap_or(Selection::Page(1)),
     })
+}
+
+/// `add-page` options: an output path besides the file and password.
+fn parse_add_page(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut out: Option<PathBuf> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(value(args, index)?));
+                index += 2;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_some() {
+                    return Err(Failure::usage("only one file may be given"));
+                }
+                file = Some(PathBuf::from(value));
+                index += 1;
+            }
+        }
+    }
+    run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
+    let out = out.ok_or_else(|| Failure::usage("`add-page` needs `--out <path>`"))?;
+    Ok(Command::AddPage { run, out })
 }
 
 fn parse_transparency(args: &[String]) -> Result<Command, Failure> {

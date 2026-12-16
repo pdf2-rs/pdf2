@@ -37,6 +37,7 @@ Usage:
   pdf2 stream-data <file> <object> [--password <pw>] [--json]
   pdf2 pieces <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 page-units <file> [--password <pw>] [--json]
+  pdf2 add-page <file> --out <path> [--password <pw>]
   pdf2 associated-files <file> [--password <pw>] [--json]
   pdf2 intents <file> [--password <pw>] [--json]
   pdf2 output-profile <file> [--index <n>] --out <path> [--password <pw>] [--json]
@@ -77,6 +78,7 @@ Commands:
   stream-data  decoded bytes of one object stream
   pieces  /PieceInfo application entries for selected pages
   page-units  each page's effective /UserUnit and media-box dimensions
+  add-page  append a blank page and write an incremental copy to --out
   associated-files  catalog and page /AF associated file specifications
   intents  catalog /OutputIntents with subtype, identifiers and profile
   output-profile  extract an output intent /DestOutputProfile stream
@@ -161,6 +163,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::StreamData { run, number } => commands::stream_data(&run, number),
         Command::Pieces { run, selection } => commands::pieces(&run, selection),
         Command::PageUnits(run) => commands::page_units(&run),
+        Command::AddPage { run, out } => commands::add_page(&run, &out),
         Command::AssociatedFiles(run) => commands::associated_files(&run),
         Command::Intents(run) => commands::intents(&run),
         Command::OutputProfile { run, index, out } => commands::output_profile(&run, index, &out),
