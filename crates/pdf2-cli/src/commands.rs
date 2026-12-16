@@ -1374,6 +1374,48 @@ pub fn check(run: &Run, strict: bool) -> Result<(), Failure> {
     )))
 }
 
+/// `permissions`: decode the encrypted document's /P permission bits.
+pub fn permissions(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let Some(value) = document.permissions() else {
+        if run.json {
+            println!(
+                "{{\"file\":{},\"permissions\":null}}",
+                json::string(&display(run))
+            );
+        } else {
+            println!("unencrypted");
+        }
+        return Ok(());
+    };
+    let flags = [
+        ("print", 4_i64, "print"),
+        ("modify", 8, "modify"),
+        ("copy", 16, "copy"),
+        ("annotate", 32, "annotate"),
+        ("fillForms", 256, "fill forms"),
+        ("accessibility", 512, "accessibility"),
+        ("assemble", 1024, "assemble"),
+        ("highQualityPrint", 2048, "high-quality print"),
+    ];
+    if run.json {
+        let entries: Vec<String> = flags
+            .iter()
+            .map(|(key, mask, _)| format!("\"{key}\":{}", value & mask != 0))
+            .collect();
+        println!(
+            "{{\"file\":{},\"permissions\":{{{}}}}}",
+            json::string(&display(run)),
+            entries.join(",")
+        );
+    } else {
+        for (_, mask, label) in flags {
+            println!("{label}: {}", yes_no(value & mask != 0));
+        }
+    }
+    Ok(())
+}
+
 /// `render`: rasterise one page to a PNG.
 ///
 /// The page is numbered from 1 (`--page`, default 1) and drawn at `--scale`

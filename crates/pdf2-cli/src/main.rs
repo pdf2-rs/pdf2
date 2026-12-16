@@ -20,6 +20,7 @@ pdf2 — inspect PDF 2.0 files
 
 Usage:
   pdf2 info <file> [--password <pw>] [--json]
+  pdf2 permissions <file> [--password <pw>] [--json]
   pdf2 pages <file> [--password <pw>] [--json]
   pdf2 annotations <file> [--password <pw>] [--json]
   pdf2 forms <file> [--password <pw>] [--json]
@@ -48,6 +49,7 @@ Usage:
   pdf2 --version
 
 Commands:
+  permissions  decoded /P permission bits, or unencrypted
   info    document version, page count, encryption and metadata state
   pages   every page: object id, media box, crop box, rotation, content ids, label
   annotations  every page annotation: subtype, rectangle, contents and flags
@@ -121,6 +123,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
             Ok(())
         }
         Command::Info(run) => commands::info(&run),
+        Command::Permissions(run) => commands::permissions(&run),
         Command::Pages(run) => commands::pages(&run),
         Command::Annotations(run) => commands::annotations(&run),
         Command::Forms(run) => commands::forms(&run),

@@ -88,6 +88,8 @@ pub enum Command {
     Version,
     /// `info`: document facts.
     Info(Run),
+    /// `permissions`: decoded encryption /P permission bits.
+    Permissions(Run),
     /// `pages`: one line per page.
     Pages(Run),
     /// `annotations`: one line per page annotation.
@@ -160,6 +162,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "--help" | "-h" | "help" => Ok(Command::Help),
         "--version" | "-V" => Ok(Command::Version),
         "info" => Ok(Command::Info(run_options(rest, false)?)),
+        "permissions" => Ok(Command::Permissions(run_options(rest, false)?)),
         "pages" => Ok(Command::Pages(run_options(rest, false)?)),
         "annotations" => Ok(Command::Annotations(run_options(rest, false)?)),
         "forms" => Ok(Command::Forms(run_options(rest, false)?)),
