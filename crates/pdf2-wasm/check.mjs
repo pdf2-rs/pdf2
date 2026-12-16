@@ -84,6 +84,25 @@ expect(pixels instanceof Uint8ClampedArray, 'renderPage returns a Uint8ClampedAr
 expect(pixels.length === 612 * 792 * 4, `renderPage length: ${pixels.length}`);
 expect(pixels[0] === 255, 'renderPage starts on the white background');
 
+const viewing = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /HideToolbar true /DisplayDocTitle true /Direction /R /Duplex /DuplexFlipLongEdge >> >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+  ]),
+  undefined,
+);
+const viewer = viewing.viewerPreferences();
+expect(
+  viewer !== null &&
+    viewer.hideToolbar === true &&
+    viewer.displayDocTitle === true &&
+    viewer.directionRightToLeft === true &&
+    viewer.duplex === 'DuplexFlipLongEdge',
+  `viewer preferences fields: ${JSON.stringify(viewer)}`,
+);
+expect(text.viewerPreferences() === null, 'text.pdf has no viewer preferences');
+
 // The painted glyphs, which is what the demo's text layer is built from: five
 // numbers per glyph ([x, y, advance, size]) with the characters parallel to
 // them. The extractor's span box for this page is a quarter too narrow, so the
