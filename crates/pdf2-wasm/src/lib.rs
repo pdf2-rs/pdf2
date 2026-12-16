@@ -178,6 +178,15 @@ impl PdfDocument {
         self.document.is_encrypted()
     }
 
+    /// The declared `/Pages /Count` integer.
+    #[wasm_bindgen(js_name = declaredPageCount)]
+    pub fn declared_page_count(&self) -> Result<f64, JsError> {
+        self.document
+            .declared_page_count()
+            .map(|count| count as f64)
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// Number of pages.
     #[wasm_bindgen(js_name = pageCount)]
     pub fn page_count(&self) -> Result<usize, JsError> {
