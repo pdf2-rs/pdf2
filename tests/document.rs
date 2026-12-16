@@ -1005,3 +1005,32 @@ fn requirements_read_the_catalog_array() {
     let absent = Document::open(pdf_with_trailer(&absent, "/Root 1 0 R")).expect("opens");
     assert!(absent.requirements().expect("requirements").is_empty());
 }
+
+#[test]
+fn page_piece_info_reads_application_entries() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /PieceInfo << /MyApp << /LastModified (D:20261216120000Z) /Private << /X 1 >> >> >> >>",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let pieces = document.page_piece_info(0).expect("piece info");
+    assert_eq!(pieces.len(), 1);
+    assert_eq!(pieces[0].application, "MyApp");
+    assert_eq!(
+        pieces[0]
+            .last_modified
+            .as_ref()
+            .map(pdf2::PdfDate::format)
+            .as_deref(),
+        Some("D:20261216120000Z")
+    );
+    assert_eq!(pieces[0].private_type.as_deref(), Some("dictionary"));
+    let plain = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let plain = Document::open(pdf_with_trailer(&plain, "/Root 1 0 R")).expect("opens");
+    assert!(plain.page_piece_info(0).expect("piece info").is_empty());
+}
