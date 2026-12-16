@@ -98,6 +98,8 @@ pub enum Command {
     Links(Run),
     /// `outlines`: the bookmark tree.
     Outlines(Run),
+    /// `structure`: tagged-document structure tree.
+    Structure(Run),
     /// `destinations`: named destinations.
     Destinations(Run),
     /// `open-action`: the catalog's OpenAction.
@@ -161,6 +163,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "forms" => Ok(Command::Forms(run_options(rest, false)?)),
         "links" => Ok(Command::Links(run_options(rest, false)?)),
         "outlines" => Ok(Command::Outlines(run_options(rest, false)?)),
+        "structure" => Ok(Command::Structure(run_options(rest, false)?)),
         "destinations" => Ok(Command::Destinations(run_options(rest, false)?)),
         "open-action" => Ok(Command::OpenAction(run_options(rest, false)?)),
         "parts" => Ok(Command::Parts(run_options(rest, false)?)),
