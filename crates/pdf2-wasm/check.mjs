@@ -252,6 +252,22 @@ expect(geoValue.pdu.join(' ') === 'M SQM DEG', `geospatial pdu: ${geoValue.pdu}`
 expect(geoValue.gpts.length === 2 && geoValue.pcsm.length === 12, 'geospatial point arrays');
 expect(text.geospatial(0) === null, 'text.pdf has no geospatial dictionary');
 
+const destinations = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /Dests << /one [3 0 R /XYZ null null null] >> >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+  ]),
+  undefined,
+);
+const named = destinations.namedDestinations();
+expect(Array.isArray(named) && named.length === 1, 'namedDestinations returns the entry');
+expect(
+  named[0].name === 'one' && named[0].page === 1 && named[0].kind === 'xyz',
+  `named destination fields: ${JSON.stringify(named)}`,
+);
+expect(text.namedDestinations().length === 0, 'text.pdf has no named destinations');
+
 const annotated = wasm.open(
   simplePdf([
     '<< /Type /Catalog /Pages 2 0 R >>',

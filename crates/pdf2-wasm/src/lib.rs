@@ -461,6 +461,40 @@ impl PdfDocument {
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
     }
 
+    /// The document's named destinations as objects with name, page and kind.
+    #[wasm_bindgen(js_name = namedDestinations)]
+    pub fn named_destinations(&self) -> Result<JsValue, JsError> {
+        let entries = self
+            .document
+            .named_destinations()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let array = js_sys::Array::new();
+        for entry in entries {
+            let object = js_sys::Object::new();
+            set_optional(&object, "name", Some(&entry.name));
+            let page = entry
+                .destination
+                .page
+                .map_or(JsValue::NULL, |page| JsValue::from_f64((page + 1) as f64));
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("page"), &page);
+            let kind = match entry.destination.kind {
+                pdf2::DestinationKind::Fit => "fit",
+                pdf2::DestinationKind::FitHorizontally => "fitHorizontally",
+                pdf2::DestinationKind::FitVertically => "fitVertically",
+                pdf2::DestinationKind::FitRectangle => "fitRectangle",
+                pdf2::DestinationKind::Xyz => "xyz",
+                pdf2::DestinationKind::Unknown => "unknown",
+            };
+            let _ = js_sys::Reflect::set(
+                &object,
+                &JsValue::from_str("kind"),
+                &JsValue::from_str(kind),
+            );
+            array.push(&object);
+        }
+        Ok(array.into())
+    }
+
     /// The trailer `/Info` fields as an object, or `null` when absent.
     #[wasm_bindgen(js_name = infoFields)]
     pub fn info_fields(&self) -> Result<JsValue, JsError> {
