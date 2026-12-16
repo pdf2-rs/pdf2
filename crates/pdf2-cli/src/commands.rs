@@ -728,6 +728,24 @@ pub fn intents(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `set-metadata`: replace the catalog XMP packet and write the incremental update.
+pub fn set_metadata(run: &Run, xmp: &Path, out: &Path) -> Result<(), Failure> {
+    let data = std::fs::read(xmp)
+        .map_err(|error| Failure::input(format!("{}: {error}", path_text(xmp))))?;
+    let mut edit = pdf2::MutableDocument::new(open(run)?);
+    edit.set_metadata(&data).map_err(|error| at(run, error))?;
+    let saved = edit.save_incremental().map_err(|error| at(run, error))?;
+    std::fs::write(out, saved).map_err(|error| {
+        Failure::input(format!("{}: {}: {error}", display(run), path_text(out)))
+    })?;
+    println!(
+        "wrote {}: embedded XMP packet from {}",
+        path_text(out),
+        path_text(xmp)
+    );
+    Ok(())
+}
+
 /// `output-profile`: write one output intent's `/DestOutputProfile` bytes.
 pub fn output_profile(run: &Run, index: usize, out: &Path) -> Result<(), Failure> {
     let document = open(run)?;

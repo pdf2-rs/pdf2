@@ -42,6 +42,7 @@ Usage:
   pdf2 associated-files <file> [--password <pw>] [--json]
   pdf2 intents <file> [--password <pw>] [--json]
   pdf2 output-profile <file> [--index <n>] --out <path> [--password <pw>] [--json]
+  pdf2 set-metadata <file> <xmp-file> --out <path> [--password <pw>]
   pdf2 viewer <file> [--password <pw>] [--json]
   pdf2 linearization <file> [--password <pw>] [--json]
   pdf2 requirements <file> [--password <pw>] [--json]
@@ -84,6 +85,7 @@ Commands:
   associated-files  catalog and page /AF associated file specifications
   intents  catalog /OutputIntents with subtype, identifiers and profile
   output-profile  extract an output intent /DestOutputProfile stream
+  set-metadata  replace the catalog XMP packet and write an incremental copy to --out
   viewer  catalog /ViewerPreferences flags and display modes
   linearization  first-object /Linearized dictionary fields
   requirements  catalog /Requirements document requirement entries
@@ -176,6 +178,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::AssociatedFiles(run) => commands::associated_files(&run),
         Command::Intents(run) => commands::intents(&run),
         Command::OutputProfile { run, index, out } => commands::output_profile(&run, index, &out),
+        Command::SetMetadata { run, xmp, out } => commands::set_metadata(&run, &xmp, &out),
         Command::Viewer(run) => commands::viewer(&run),
         Command::Linearization(run) => commands::linearization(&run),
         Command::Requirements(run) => commands::requirements(&run),
