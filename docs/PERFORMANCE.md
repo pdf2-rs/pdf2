@@ -199,6 +199,12 @@ bindings**: `pageBoxes(index)` and `pageLabels()` measured **612 077** gzip for
 the npm bundle and **752 214** for the demo bundle on the CI runner; the
 budgets step to 605 KiB and 740 KiB with runner headroom.
 
+**The npm and demo budgets moved again on 2026-12-16 for the wasm geospatial
+binding**: `geospatial(index)` builds the bounds, coordinate systems, points
+and matrix object, measuring **618 333** gzip npm and **758 758** demo on the
+CI runner; the budgets step to 612 KiB and 748 KiB to also cover the paired
+measurement binding with runner headroom.
+
 **The npm and demo budgets moved on 2026-12-16 for the structured metadata
 bindings**: `infoFields()` and `metadataFields()` expose the trailer `/Info`
 and XMP fields as JavaScript objects, measuring **598 543** gzip locally for

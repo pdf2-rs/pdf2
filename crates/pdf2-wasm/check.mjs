@@ -154,6 +154,20 @@ expect(
 );
 expect(text.measurements(0).length === 0, 'text.pdf has no measurements');
 
+const geo = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Measure << /Type /Measure /Subtype /GEO /Bounds [0 0 1 1] /GCS << /Type /GEOGCS /EPSG 4326 >> /PDU [/M /SQM /DEG] /GPTS [51.5 -0.12] /LPTS [0 0] /PCSM [1 0 0 0 1 0 0 0 1 0 0 0] >> >>',
+  ]),
+  undefined,
+);
+const geoValue = geo.geospatial(0);
+expect(geoValue !== null && geoValue.gcs.epsg === 4326, `geospatial gcs: ${JSON.stringify(geoValue)}`);
+expect(geoValue.pdu.join(' ') === 'M SQM DEG', `geospatial pdu: ${geoValue.pdu}`);
+expect(geoValue.gpts.length === 2 && geoValue.pcsm.length === 12, 'geospatial point arrays');
+expect(text.geospatial(0) === null, 'text.pdf has no geospatial dictionary');
+
 const tree = wasm.open(readFileSync(join(fixtures, 'page-tree.pdf')), undefined);
 expect(tree.pageCount() === 3, 'page-tree.pdf: page count');
 const labels = tree.pageLabels();
@@ -349,8 +363,12 @@ expect(rejected, 'a wrong password throws');
 // metadataFields() add the object builder, taking the npm bundle to 598 543
 // gzip locally (the CI runner runs ~7 KB higher than local). The budgets step
 // to 600 KiB and 732 KiB with runner headroom. Cause in docs/PERFORMANCE.md.
-const BUDGET_GZIP = 605 * 1024;
-const DEMO_BUDGET_GZIP = 740 * 1024;
+// Raised on 2026-12-16 for the wasm geospatial binding: geospatial(index)
+// adds the object builder, measuring 618 333 gzip npm and 758 758 demo on the
+// CI runner; the budgets step to 612 KiB and 748 KiB with headroom for the
+// paired measurement binding. Cause in docs/PERFORMANCE.md.
+const BUDGET_GZIP = 612 * 1024;
+const DEMO_BUDGET_GZIP = 748 * 1024;
 
 
 /// Measure one artefact: the wasm module plus its JS glue, gzipped.
