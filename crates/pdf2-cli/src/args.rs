@@ -96,6 +96,8 @@ pub enum Command {
     Annotations(Run),
     /// `forms`: AcroForm fields.
     Forms(Run),
+    /// `field-choices`: `/Opt` options of a choice field.
+    FieldChoices { run: Run, name: String },
     /// `links`: one line per link annotation.
     Links(Run),
     /// `outlines`: the bookmark tree.
@@ -172,6 +174,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "pages" => Ok(Command::Pages(run_options(rest, false)?)),
         "annotations" => Ok(Command::Annotations(run_options(rest, false)?)),
         "forms" => Ok(Command::Forms(run_options(rest, false)?)),
+        "field-choices" => parse_field_choices(rest),
         "links" => Ok(Command::Links(run_options(rest, false)?)),
         "outlines" => Ok(Command::Outlines(run_options(rest, false)?)),
         "structure" => Ok(Command::Structure(run_options(rest, false)?)),
@@ -412,6 +415,40 @@ fn parse_search(args: &[String]) -> Result<Command, Failure> {
     Ok(Command::Search { run, needle })
 }
 
+fn parse_field_choices(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut name: Option<String> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--json" => {
+                run.json = true;
+                index += 1;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_none() {
+                    file = Some(PathBuf::from(value));
+                } else if name.is_none() {
+                    name = Some(value.to_owned());
+                } else {
+                    return Err(Failure::usage("only one field name may be given"));
+                }
+                index += 1;
+            }
+        }
+    }
+    run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
+    let name = name.ok_or_else(|| Failure::usage("missing <name>"))?;
+    Ok(Command::FieldChoices { run, name })
+}
 fn parse_geospatial(args: &[String]) -> Result<Command, Failure> {
     let (run, selection) = options(args, true, false)?;
     Ok(Command::Geospatial {

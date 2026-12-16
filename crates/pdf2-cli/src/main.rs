@@ -24,6 +24,7 @@ Usage:
   pdf2 pages <file> [--password <pw>] [--json]
   pdf2 annotations <file> [--password <pw>] [--json]
   pdf2 forms <file> [--password <pw>] [--json]
+  pdf2 field-choices <file> <name> [--password <pw>] [--json]
   pdf2 links <file> [--password <pw>] [--json]
   pdf2 outlines <file> [--password <pw>] [--json]
   pdf2 structure <file> [--password <pw>] [--json]
@@ -57,6 +58,7 @@ Commands:
   pages   every page: object id, media box, crop box, rotation, content ids, label
   annotations  every page annotation: subtype, rectangle, contents and flags
   forms   AcroForm fields: name, kind, value and flags
+  field-choices  list /Opt options of a named choice field
   links   every link annotation: rectangle, action target and contents
   outlines  the document bookmark tree
   structure  tagged PDF structure tree and /MarkInfo /Marked state
@@ -133,6 +135,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Pages(run) => commands::pages(&run),
         Command::Annotations(run) => commands::annotations(&run),
         Command::Forms(run) => commands::forms(&run),
+        Command::FieldChoices { run, name } => commands::field_choices(&run, &name),
         Command::Links(run) => commands::links(&run),
         Command::Outlines(run) => commands::outlines(&run),
         Command::Structure(run) => commands::structure(&run),
