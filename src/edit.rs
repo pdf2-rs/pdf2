@@ -1178,6 +1178,21 @@ impl ObjectSource for MutableDocument {
     }
 }
 
+fn catalog_names_update(
+    edit: &mut MutableDocument,
+    root_id: ObjectId,
+    names: Dictionary,
+) -> Result<()> {
+    let mut catalog = edit
+        .get_object(root_id)?
+        .as_dict()
+        .cloned()
+        .ok_or_else(|| Error::malformed("the catalog is not a dictionary"))?;
+    catalog.insert("Names", Object::Dictionary(names));
+    edit.set_object(root_id, Object::Dictionary(catalog));
+    Ok(())
+}
+
 impl core::fmt::Display for MutableDocument {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(
