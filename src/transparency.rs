@@ -1,7 +1,7 @@
 //! Determining whether a page uses transparency (Annex Q).
 
 use crate::document::Document;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
 
 impl Document {
@@ -28,6 +28,12 @@ impl Document {
         if let Some(states) = resources.get(b"ExtGState")
             && let Some(Object::Dictionary(states)) = self.resolve(Some(states))?
         {
+            if states.entries().len() > 4096 {
+                return Err(Error::TooMany {
+                    what: "/ExtGState entries",
+                    limit: 4096,
+                });
+            }
             for (_, value) in states.entries() {
                 if let Some(Object::Dictionary(state)) = self.resolve(Some(value))?
                     && self.transparent_graphics_state(&state)?
@@ -39,6 +45,12 @@ impl Document {
         if let Some(xobjects) = resources.get(b"XObject")
             && let Some(Object::Dictionary(xobjects)) = self.resolve(Some(xobjects))?
         {
+            if xobjects.entries().len() > 4096 {
+                return Err(Error::TooMany {
+                    what: "/XObject entries",
+                    limit: 4096,
+                });
+            }
             for (_, value) in xobjects.entries() {
                 match self.resolve(Some(value))? {
                     Some(Object::Stream(stream)) => {
