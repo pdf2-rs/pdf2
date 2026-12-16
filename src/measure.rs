@@ -4,7 +4,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::document::Document;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::object::Object;
 
 /// A `/Measure` dictionary attached to a page or annotation.
@@ -38,7 +38,13 @@ impl Document {
             if let Some(annots) = dict.get(b"Annots")
                 && let Some(Object::Array(items)) = self.resolve(Some(annots))?
             {
-                for item in items.iter().take(4096) {
+                if items.len() > 4096 {
+                    return Err(Error::TooMany {
+                        what: "page annotation entries",
+                        limit: 4096,
+                    });
+                }
+                for item in &items {
                     if let Some(Object::Dictionary(annotation)) = self.resolve(Some(item))?
                         && let Some(measure) = annotation.get(b"Measure")
                         && let Some(parsed) = self.parse_measurement(measure)?
