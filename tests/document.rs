@@ -1224,3 +1224,44 @@ fn geospatial_measure_reads_polygon_systems_and_points() {
     let bad = Document::open(pdf_with_trailer(&bad, "/Root 1 0 R")).expect("opens");
     assert!(matches!(bad.geospatial(0), Err(Error::Malformed { .. })));
 }
+
+#[test]
+fn fragment_destinations_resolve_page_and_named() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Dests << /intro [4 0 R /Fit] /start [3 0 R /Fit] >> >>",
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let uri = "https://example.test/doc.pdf";
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    assert_eq!(document.fragment_destination(uri).expect("none"), None);
+    let page = document
+        .fragment_destination("doc.pdf#page=2")
+        .expect("page")
+        .expect("found");
+    assert_eq!(page.page, Some(1));
+    let named = document
+        .fragment_destination("doc.pdf#nameddest=in%74ro")
+        .expect("named")
+        .expect("found");
+    assert_eq!(named.page, Some(1));
+    assert!(
+        document
+            .fragment_destination("doc.pdf#page=0")
+            .expect("zero")
+            .is_none()
+    );
+    assert!(
+        document
+            .fragment_destination("doc.pdf#page=9")
+            .expect("range")
+            .is_none()
+    );
+    assert!(
+        document
+            .fragment_destination("doc.pdf#missing")
+            .expect("missing")
+            .is_none()
+    );
+}
