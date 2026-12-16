@@ -39,7 +39,7 @@ use alloc::vec::Vec;
 
 use crate::document::Document;
 use crate::error::{Error, Result};
-use crate::object::{Dictionary, Object, ObjectId, PdfString};
+use crate::object::{Dictionary, Object, ObjectId};
 use crate::page::Rect;
 
 /// How deep `/Kids` may nest before the field tree is refused. Real forms are
@@ -404,10 +404,10 @@ fn collect_fields(
         });
     }
     // `/T` is a text string in most files and a name in others (12.7.3.2);
-    // both are the field's partial name.
-    let name_part = match dict.get(b"T") {
+    // both are the field's partial name. Entries may be indirect.
+    let name_part = match document.resolve(dict.get(b"T"))? {
         Some(Object::String(string)) => string.text_value(),
-        Some(Object::Name(name)) => String::from_utf8_lossy(name).into_owned(),
+        Some(Object::Name(name)) => String::from_utf8_lossy(&name).into_owned(),
         _ => String::new(),
     };
     let mut name = prefix;
@@ -417,14 +417,16 @@ fn collect_fields(
     name.push_str(&name_part);
 
     let mut inherited = inherited.clone();
-    if let Some(kind) = dict
-        .get(b"FT")
-        .and_then(Object::as_name)
-        .and_then(FieldKind::from_name)
+    if let Some(kind) = document
+        .resolve(dict.get(b"FT"))?
+        .and_then(|value| value.as_name().and_then(FieldKind::from_name))
     {
         inherited.kind = Some(kind);
     }
-    if let Some(flags) = dict.get(b"Ff").and_then(Object::as_integer) {
+    if let Some(flags) = document
+        .resolve(dict.get(b"Ff"))?
+        .and_then(|value| value.as_integer())
+    {
         inherited.flags = Some(flags);
     }
     if let Some(value) = dict.get(b"V") {
@@ -433,14 +435,28 @@ fn collect_fields(
     if let Some(default) = dict.get(b"DV") {
         inherited.default = field_value(document, default)?;
     }
-    if let Some(da) = dict.get(b"DA") {
-        inherited.default_appearance = da.as_string().map(PdfString::text_value);
+    if let Some(Object::String(da)) = document.resolve(dict.get(b"DA"))? {
+        inherited.default_appearance = Some(da.text_value());
     }
-    if let Some(quadding) = dict.get(b"Q").and_then(Object::as_integer) {
+    if let Some(quadding) = document
+        .resolve(dict.get(b"Q"))?
+        .and_then(|value| value.as_integer())
+    {
         inherited.quadding = Some(quadding);
     }
 
-    if let Some(Object::Array(items)) = dict.get(b"Kids") {
+    // Resolve only an indirect `/Kids` array itself; resolving a direct array
+    // would replace each child reference with its dictionary and lose the id
+    // the write side needs.
+    let kids = match dict.get(b"Kids") {
+        Some(Object::Array(items)) => Some(items.clone()),
+        Some(value @ Object::Reference(_)) => match document.resolve(Some(value))? {
+            Some(Object::Array(items)) => Some(items),
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some(items) = kids {
         if items.len() > 4096 {
             return Err(Error::TooMany {
                 what: "/Kids entries",
@@ -449,7 +465,7 @@ fn collect_fields(
         }
         if !items.is_empty() {
             for kid in items {
-                let kid_dict = match document.resolve(Some(kid))? {
+                let kid_dict = match document.resolve(Some(&kid))? {
                     Some(Object::Dictionary(dict)) => dict,
                     Some(_) => return Err(Error::malformed("a /Kids entry is not a dictionary")),
                     None => return Err(Error::malformed("a /Kids entry is null")),
@@ -532,12 +548,18 @@ fn widget_of_dict(
     dict: &Dictionary,
     id: Option<ObjectId>,
 ) -> Result<Option<Widget>> {
-    let _ = document;
-    if dict.get(b"Subtype").and_then(Object::as_name) != Some(b"Widget".as_slice()) {
+    let is_widget = match document.resolve(dict.get(b"Subtype"))? {
+        Some(Object::Name(name)) => name.as_slice() == b"Widget",
+        _ => false,
+    };
+    if !is_widget {
         return Ok(None);
     }
     let rect = match dict.get(b"Rect") {
-        Some(rect) => rect_from_array(rect)?,
+        Some(rect) => {
+            let rect = document.resolve(Some(rect))?.unwrap_or(Object::Null);
+            rect_from_array(&rect)?
+        }
         None => return Ok(None),
     };
     Ok(Some(Widget {

@@ -707,16 +707,16 @@ impl Document {
                 return Err(Error::malformed("an outline item is not a dictionary"));
             };
             // Stop when /Next points back at an already-read item (a cycle).
-            let next = item.get(b"Next").cloned();
+            let next = item.get(b"Next");
             items.push(self.outline_item(&item, depth, nodes)?);
             current = match next {
                 Some(reference) => {
-                    if let Object::Reference(id) = &reference
+                    if let Object::Reference(id) = reference
                         && !seen.insert(*id)
                     {
                         break;
                     }
-                    self.resolve(Some(&reference))?
+                    self.resolve(Some(reference))?
                 }
                 None => None,
             };
@@ -731,11 +731,14 @@ impl Document {
         depth: usize,
         nodes: &mut usize,
     ) -> Result<OutlineItem> {
-        let title = match dict.get(b"Title") {
+        let title = match self.resolve(dict.get(b"Title"))? {
             Some(Object::String(string)) => string.text_value(),
             _ => String::new(),
         };
-        let flags = dict.get(b"F").and_then(Object::as_integer).unwrap_or(0);
+        let flags = self
+            .resolve(dict.get(b"F"))?
+            .and_then(|value| value.as_integer())
+            .unwrap_or(0);
         let destination = self.destination_of(dict)?;
         let children = match dict.get(b"First") {
             Some(_) => self.outline_children(dict, depth + 1, nodes)?,
@@ -761,7 +764,8 @@ impl Document {
         if let Some(action) = dict.get(b"A") {
             let resolved = self.resolve(Some(action))?;
             if let Some(Object::Dictionary(action)) = resolved
-                && action.get(b"S").and_then(Object::as_name) == Some(b"GoTo".as_slice())
+                && let Some(Object::Name(kind)) = self.resolve(action.get(b"S"))?
+                && kind.as_slice() == b"GoTo"
                 && let Some(dest) = action.get(b"D")
             {
                 return Ok(Some(self.resolve_destination(dest)?));
