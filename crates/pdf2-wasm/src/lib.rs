@@ -421,6 +421,47 @@ impl PdfDocument {
         Ok(object.into())
     }
 
+    /// The link annotations on a page as an array of objects.
+    #[wasm_bindgen(js_name = links)]
+    pub fn links(&self, index: usize) -> Result<JsValue, JsError> {
+        let page = self
+            .document
+            .page(index)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let links = self
+            .document
+            .links_on(&page)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let array = js_sys::Array::new();
+        for link in links {
+            let object = js_sys::Object::new();
+            let rect = js_sys::Array::new();
+            for value in [link.rect.x0, link.rect.y0, link.rect.x1, link.rect.y1] {
+                rect.push(&JsValue::from_f64(value));
+            }
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("rect"), &rect);
+            let (action, target) = match &link.action {
+                pdf2::LinkAction::Uri(uri) => ("uri", JsValue::from_str(uri)),
+                pdf2::LinkAction::GoTo(destination) => (
+                    "goto",
+                    destination
+                        .page
+                        .map_or(JsValue::NULL, |page| JsValue::from_f64((page + 1) as f64)),
+                ),
+                pdf2::LinkAction::Other(name) => ("other", JsValue::from_str(name)),
+            };
+            let _ = js_sys::Reflect::set(
+                &object,
+                &JsValue::from_str("action"),
+                &JsValue::from_str(action),
+            );
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("target"), &target);
+            set_optional(&object, "contents", link.contents.as_deref());
+            array.push(&object);
+        }
+        Ok(array.into())
+    }
+
     /// The page's `/GEO` measure dictionary as an object, or `null`.
     #[wasm_bindgen(js_name = geospatial)]
     pub fn geospatial(&self, index: usize) -> Result<JsValue, JsError> {
