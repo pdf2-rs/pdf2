@@ -855,6 +855,26 @@ fn viewer_preferences_read_flags_and_name_modes() {
 }
 
 #[test]
+fn named_link_actions_carry_their_action_name() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [4 0 R] >>",
+        "<< /Type /Annot /Subtype /Link /Rect [0 0 20 20] /A 5 0 R >>",
+        "<< /Type /Action /S /Named /N 6 0 R >>",
+        "/NextPage",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let links = document.links().expect("links");
+    assert_eq!(links.len(), 1);
+    assert!(
+        matches!(&links[0].1.action, pdf2::LinkAction::Named(name) if name == "NextPage"),
+        "{:?}",
+        links[0].1.action
+    );
+}
+
+#[test]
 fn annotations_list_subtypes_rects_contents_and_flags() {
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R >>",

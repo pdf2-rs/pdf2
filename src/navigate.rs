@@ -136,7 +136,10 @@ pub enum LinkAction {
     Uri(String),
     /// A `/GoTo` action: a destination resolved to a page.
     GoTo(Destination),
-    /// A `/GoToR`, `/Launch`, `/Thread`, `/Hide`, `/Named` or unknown action,
+    /// A `/Named` action: the action name, e.g. `NextPage`, `PrevPage`,
+    /// `FirstPage`, `LastPage`.
+    Named(String),
+    /// A `/GoToR`, `/Launch`, `/Thread`, `/Hide` or unknown action,
     /// reported by name rather than misread.
     Other(&'static str),
 }
@@ -747,6 +750,21 @@ impl Document {
                 Some(dest) => Ok(LinkAction::GoTo(self.resolve_destination(dest)?)),
                 None => Ok(LinkAction::Other("goto")),
             },
+            Some(name) if name == b"Named" => {
+                let Some(value) = dict.get(b"N") else {
+                    return Ok(LinkAction::Other("named"));
+                };
+                let resolved = match value {
+                    Object::Reference(_) => self.resolve(Some(value))?.unwrap_or(Object::Null),
+                    other => other.clone(),
+                };
+                match resolved {
+                    Object::Name(name) => Ok(LinkAction::Named(
+                        String::from_utf8_lossy(&name).into_owned(),
+                    )),
+                    _ => Ok(LinkAction::Other("named")),
+                }
+            }
             Some(_) => Ok(LinkAction::Other("other")),
             None => Ok(LinkAction::Other("none")),
         }
