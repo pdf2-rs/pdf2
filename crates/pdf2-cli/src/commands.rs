@@ -174,6 +174,56 @@ pub fn annotations(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `forms`: AcroForm fields with their current values and flags.
+pub fn forms(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let fields = pdf2::fields(&document).map_err(|error| at(run, error))?;
+    if run.json {
+        let entries: Vec<String> = fields
+            .iter()
+            .map(|field| {
+                let value = field
+                    .value
+                    .as_ref()
+                    .map(|value| json::string(value.as_text()))
+                    .unwrap_or_else(|| "null".to_owned());
+                let default = field
+                    .default
+                    .as_ref()
+                    .map(|value| json::string(value.as_text()))
+                    .unwrap_or_else(|| "null".to_owned());
+                format!(
+                    "{{\"name\":{},\"kind\":{},\"value\":{value},\"default\":{default},\"flags\":{}}}",
+                    json::string(&field.name),
+                    json::string(field.kind.as_name()),
+                    field.flags,
+                )
+            })
+            .collect();
+        println!(
+            "{{\"file\":{},\"fields\":[{}]}}",
+            json::string(&display(run)),
+            entries.join(",")
+        );
+    } else {
+        for field in &fields {
+            let value = field
+                .value
+                .as_ref()
+                .map(|value| value.as_text())
+                .unwrap_or("-");
+            println!(
+                "{}: {} value {} flags {}",
+                field.name,
+                field.kind.as_name(),
+                value,
+                field.flags
+            );
+        }
+    }
+    Ok(())
+}
+
 /// `links`: every link annotation with its rectangle and action target.
 pub fn links(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
