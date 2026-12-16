@@ -407,12 +407,11 @@ impl Document {
             let Some(subtype_value) = dict.get(b"Subtype") else {
                 continue;
             };
-            let Some(subtype) = self
-                .resolve(Some(subtype_value))?
-                .as_ref()
-                .and_then(Object::as_name)
-                .map(<[u8]>::to_vec)
-            else {
+            let Some(subtype) = self.resolve(Some(subtype_value))?.and_then(|value| {
+                value
+                    .as_name()
+                    .map(|name| String::from_utf8_lossy(name).into_owned())
+            }) else {
                 continue;
             };
             let Some(rect_value) = dict.get(b"Rect") else {
@@ -438,7 +437,7 @@ impl Document {
             };
             annotations.push(Annotation {
                 id,
-                subtype: String::from_utf8_lossy(&subtype).into_owned(),
+                subtype,
                 rect,
                 contents,
                 flags,
