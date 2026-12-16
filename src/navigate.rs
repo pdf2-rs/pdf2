@@ -457,11 +457,10 @@ impl Document {
         let Some(id) = page.id else {
             return Ok(Vec::new());
         };
-        let object = self.get_object(id)?;
-        let Object::Dictionary(dict) = object else {
+        let Object::Dictionary(mut dict) = self.get_object(id)? else {
             return Ok(Vec::new());
         };
-        let Some(annotations) = dict.get(b"Annots") else {
+        let Some(annotations) = dict.remove(b"Annots") else {
             return Ok(Vec::new());
         };
         let entries = match annotations {
@@ -472,9 +471,9 @@ impl Document {
                         limit: 4096,
                     });
                 }
-                items.clone()
+                items
             }
-            Object::Reference(annots) => match self.get_object(*annots)? {
+            Object::Reference(annots) => match self.get_object(annots)? {
                 Object::Array(items) => {
                     if items.len() > 4096 {
                         return Err(Error::TooMany {
