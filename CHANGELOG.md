@@ -4,6 +4,30 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.19.0] — 2026-12-16
+
+**Three page-geometry, associated-file and CLI listing features in one bundle.**
+
+### Features
+
+- **Effective page boxes** (`#326`): `PageBoxes` and `Document::page_boxes`
+  resolve `/TrimBox`, `/BleedBox` and `/ArtBox` from the page and its bounded
+  `/Parent` chain (64 levels), defaulting each to the crop box, alongside the
+  existing effective media and crop boxes.
+- **Associated files** (`#327`): `AssociatedFile` and
+  `Document::associated_files` read catalog and page `/AF` file specification
+  arrays into filespec id, `/UF`/`/F` name, `/Desc`, `/AFRelationship` and the
+  `/EF` stream id; `associated_file_data` decodes the referenced stream.
+- **CLI page boxes** (`#328`): `pdf2 pages` prints effective media, crop,
+  trim, bleed and art boxes and adds `trimBox`, `bleedBox` and `artBox` arrays
+  to `--json`.
+- **Linearization read** (`#329`): `Linearization` and
+  `Document::linearization` read `/Linearized`, `/L`, `/O`, `/E`, `/N`, `/T`
+  and `/H` from the first indirect object.
+
+All PRs passed CI; `cargo gate --full`, registry, npm, GitHub release, docs.rs
+and Pages verification are recorded by `scripts/release.sh`.
+
 ## [1.18.0] — 2026-12-16
 
 **Six document, encryption, form and annotation features in one bundle, plus
