@@ -1187,6 +1187,7 @@ mod tests {
         let encryption = super::Encryption {
             kind: super::Kind::Aes256 { file_key: [7; 32] },
             encrypt_metadata: true,
+            permissions: 0,
         };
         assert!(encryption.decrypt_string(b"short").is_err());
         assert!(encryption.decrypt_string(&[0; 47]).is_err());
@@ -1215,6 +1216,7 @@ mod nist {
         let handler = |kind| super::Encryption {
             kind,
             encrypt_metadata: true,
+            permissions: 0,
         };
         let id = crate::object::ObjectId::new(42, 0);
         let rc4_handler = handler(super::Kind::Legacy {
@@ -1262,6 +1264,7 @@ mod nist {
                 file_key: [9; super::KEY_LENGTH],
             },
             encrypt_metadata: true,
+            permissions: 0,
         };
         let id = crate::object::ObjectId::new(3, 0);
         let first = handler.encrypt(b"a payload", Some(id)).expect("encrypt");
