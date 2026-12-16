@@ -31,6 +31,7 @@ Usage:
   pdf2 open-action <file> [--password <pw>] [--json]
   pdf2 parts <file> [--password <pw>] [--json]
   pdf2 pieces <file> [--page <n> | --all] [--password <pw>] [--json]
+  pdf2 page-units <file> [--password <pw>] [--json]
   pdf2 associated-files <file> [--password <pw>] [--json]
   pdf2 intents <file> [--password <pw>] [--json]
   pdf2 viewer <file> [--password <pw>] [--json]
@@ -62,6 +63,7 @@ Commands:
   open-action  the catalog /OpenAction destination or action
   parts   PDF 2.0 document part hierarchy: id, parent and children
   pieces  /PieceInfo application entries for selected pages
+  page-units  each page's effective /UserUnit and media-box dimensions
   associated-files  catalog and page /AF associated file specifications
   intents  catalog /OutputIntents with subtype, identifiers and profile
   viewer  catalog /ViewerPreferences flags and display modes
@@ -136,6 +138,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::OpenAction(run) => commands::open_action(&run),
         Command::Parts(run) => commands::parts(&run),
         Command::Pieces { run, selection } => commands::pieces(&run, selection),
+        Command::PageUnits(run) => commands::page_units(&run),
         Command::AssociatedFiles(run) => commands::associated_files(&run),
         Command::Intents(run) => commands::intents(&run),
         Command::Viewer(run) => commands::viewer(&run),

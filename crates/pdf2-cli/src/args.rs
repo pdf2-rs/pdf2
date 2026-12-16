@@ -110,6 +110,8 @@ pub enum Command {
     Parts(Run),
     /// `pieces`: page `/PieceInfo` application entries.
     Pieces { run: Run, selection: Selection },
+    /// `page-units`: effective `/UserUnit` and media-box dimensions per page.
+    PageUnits(Run),
     /// `associated-files`: catalog and page `/AF` file specifications.
     AssociatedFiles(Run),
     /// `intents`: catalog `/OutputIntents`.
@@ -175,6 +177,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "open-action" => Ok(Command::OpenAction(run_options(rest, false)?)),
         "parts" => Ok(Command::Parts(run_options(rest, false)?)),
         "pieces" => parse_pieces(rest),
+        "page-units" => Ok(Command::PageUnits(run_options(rest, false)?)),
         "associated-files" => Ok(Command::AssociatedFiles(run_options(rest, false)?)),
         "intents" => Ok(Command::Intents(run_options(rest, false)?)),
         "viewer" => Ok(Command::Viewer(run_options(rest, false)?)),
