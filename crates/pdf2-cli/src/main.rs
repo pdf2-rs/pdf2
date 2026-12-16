@@ -42,6 +42,7 @@ Usage:
   pdf2 intents <file> [--password <pw>] [--json]
   pdf2 output-profile <file> [--index <n>] --out <path> [--password <pw>] [--json]
   pdf2 viewer <file> [--password <pw>] [--json]
+  pdf2 set-info <file> [--title <s>] [--author <s>] [--subject <s>] [--keywords <s>] [--creator <s>] [--producer <s>] [--creation-date <d>] [--mod-date <d>] --out <path> [--password <pw>]
   pdf2 linearization <file> [--password <pw>] [--json]
   pdf2 requirements <file> [--password <pw>] [--json]
   pdf2 extensions <file> [--password <pw>] [--json]
@@ -83,6 +84,7 @@ Commands:
   intents  catalog /OutputIntents with subtype, identifiers and profile
   output-profile  extract an output intent /DestOutputProfile stream
   viewer  catalog /ViewerPreferences flags and display modes
+  set-info  update trailer /Info fields and write an incremental copy to --out
   linearization  first-object /Linearized dictionary fields
   requirements  catalog /Requirements document requirement entries
   extensions  catalog /Extensions developer extension entries
@@ -168,6 +170,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Intents(run) => commands::intents(&run),
         Command::OutputProfile { run, index, out } => commands::output_profile(&run, index, &out),
         Command::Viewer(run) => commands::viewer(&run),
+        Command::SetInfo { run, info, out } => commands::set_info(&run, &info, &out),
         Command::Linearization(run) => commands::linearization(&run),
         Command::Requirements(run) => commands::requirements(&run),
         Command::Extensions(run) => commands::extensions(&run),
