@@ -1149,6 +1149,36 @@ fn a_text_value_outside_pdfdocencoding_is_written_utf16_with_a_bom() {
 }
 
 #[test]
+fn set_field_no_export_toggles_bit_three_and_preserves_other_flags() {
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_field_required("Name.First", true)
+        .expect("required");
+    edit.set_field_no_export("Name.First", true)
+        .expect("no-export");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    let field = pdf2::field(&reopened, "Name.First")
+        .expect("lookup")
+        .expect("field");
+    assert!(field.is_required());
+    assert!(field.is_no_export());
+    assert_eq!(field.flags & 6, 6);
+
+    let mut edit = MutableDocument::new(forms_opened());
+    edit.set_field_no_export("Name.First", true)
+        .expect("no-export");
+    edit.set_field_no_export("Name.First", false)
+        .expect("clear no-export");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    let field = pdf2::field(&reopened, "Name.First")
+        .expect("lookup")
+        .expect("field");
+    assert_eq!(field.flags & 4, 0);
+    assert!(edit.set_field_no_export("Missing", true).is_err());
+}
+
+#[test]
 fn choice_options_read_export_and_display_strings() {
     let document = forms_opened();
     let choice = pdf2::field(&document, "Choice")
