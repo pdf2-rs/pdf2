@@ -1289,7 +1289,7 @@ fn parse_default_appearance(da: &str) -> Option<(String, f64)> {
 /// Sixteen bytes derived from what this save appended, for `/ID`'s second
 /// string: two FNV-1a passes with different seeds. Deterministic on purpose, so
 /// the same edit saved twice produces the same file.
-fn fingerprint(data: &[u8]) -> [u8; 16] {
+pub(crate) fn fingerprint(data: &[u8]) -> [u8; 16] {
     let mut out = [0u8; 16];
     for (half, seed) in [0xcbf2_9ce4_8422_2325_u64, 0x9e37_79b9_7f4a_7c15]
         .into_iter()
