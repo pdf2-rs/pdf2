@@ -154,6 +154,18 @@ expect(
 );
 expect(text.measurements(0).length === 0, 'text.pdf has no measurements');
 
+const twin = wasm.open(readFileSync(join(fixtures, 'plain-twin.pdf')), undefined);
+const documentId = twin.documentId();
+expect(
+  documentId !== null &&
+    typeof documentId.permanent === 'string' &&
+    documentId.permanent.length > 0 &&
+    typeof documentId.changing === 'string' &&
+    documentId.changing.length > 0,
+  `documentId fields: ${JSON.stringify(documentId)}`,
+);
+expect(text.documentId() === null, 'text.pdf has no document identifier');
+
 const geo = wasm.open(
   simplePdf([
     '<< /Type /Catalog /Pages 2 0 R >>',
