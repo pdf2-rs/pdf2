@@ -496,6 +496,29 @@ impl PdfDocument {
         Ok(array.into())
     }
 
+    /// The catalog `/Requirements` entries as objects.
+    #[wasm_bindgen(js_name = requirements)]
+    pub fn requirements(&self) -> Result<JsValue, JsError> {
+        let entries = self
+            .document
+            .requirements()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let array = js_sys::Array::new();
+        for entry in entries {
+            let object = js_sys::Object::new();
+            set_optional(
+                &object,
+                "requirementType",
+                entry.requirement_type.as_deref(),
+            );
+            set_optional(&object, "subtype", Some(&entry.subtype));
+            set_optional(&object, "version", entry.version.as_deref());
+            set_optional(&object, "info", entry.info.as_deref());
+            array.push(&object);
+        }
+        Ok(array.into())
+    }
+
     /// The trailer `/Info` fields as an object, or `null` when absent.
     #[wasm_bindgen(js_name = infoFields)]
     pub fn info_fields(&self) -> Result<JsValue, JsError> {
