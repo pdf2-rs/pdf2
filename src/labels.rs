@@ -5,9 +5,9 @@
 //! and a starting number (`/St`, default 1). The returned vector has one label
 //! per page in document order.
 
-use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt::Write as _;
 
 use crate::document::Document;
 use crate::edit::MutableDocument;
@@ -140,12 +140,16 @@ impl Document {
                 let number = rule.first.saturating_add(offset);
                 if number > 0 {
                     match style.as_slice() {
-                        b"D" => label.push_str(&format!("{number}")),
-                        b"R" => label.push_str(&roman(number, true)),
-                        b"r" => label.push_str(&roman(number, false)),
-                        b"A" => label.push_str(&letters(number, true)),
-                        b"a" => label.push_str(&letters(number, false)),
-                        _ => label.push_str(&format!("{number}")),
+                        b"D" => {
+                            let _ = write!(&mut label, "{number}");
+                        }
+                        b"R" => roman_into(number, true, &mut label),
+                        b"r" => roman_into(number, false, &mut label),
+                        b"A" => letters_into(number, true, &mut label),
+                        b"a" => letters_into(number, false, &mut label),
+                        _ => {
+                            let _ = write!(&mut label, "{number}");
+                        }
                     }
                 }
             }
@@ -264,12 +268,12 @@ impl Document {
     }
 }
 
-fn roman(number: i64, upper: bool) -> String {
+fn roman_into(number: i64, upper: bool, out: &mut String) {
     if number > 3999 {
-        return format!("{number}");
+        let _ = write!(out, "{number}");
+        return;
     }
     let mut n = number;
-    let mut out = String::new();
     for (value, symbol) in [
         (1000, "M"),
         (900, "CM"),
@@ -286,26 +290,49 @@ fn roman(number: i64, upper: bool) -> String {
         (1, "I"),
     ] {
         while n >= value {
-            out.push_str(symbol);
+            if upper {
+                out.push_str(symbol);
+            } else {
+                for character in symbol.chars() {
+                    out.push(character.to_ascii_lowercase());
+                }
+            }
             n -= value;
         }
     }
-    if upper { out } else { out.to_lowercase() }
 }
 
-fn letters(number: i64, upper: bool) -> String {
+#[cfg(test)]
+fn roman(number: i64, upper: bool) -> String {
+    let mut out = String::new();
+    roman_into(number, upper, &mut out);
+    out
+}
+
+fn letters_into(number: i64, upper: bool, out: &mut String) {
     let mut n = number;
-    let mut bytes = Vec::new();
-    while n > 0 {
+    let mut buffer = [0_u8; 32];
+    let mut len = 0;
+    while n > 0 && len < buffer.len() {
         n -= 1;
-        bytes.push(b'a' + u8::try_from(n % 26).unwrap_or(0));
+        buffer[len] = b'a' + u8::try_from(n % 26).unwrap_or(0);
+        len += 1;
         n /= 26;
     }
-    bytes.reverse();
-    let mut out = String::from_utf8_lossy(&bytes).into_owned();
-    if upper {
-        out = out.to_uppercase();
+    for byte in buffer[..len].iter().rev() {
+        let character = if upper {
+            byte.to_ascii_uppercase() as char
+        } else {
+            *byte as char
+        };
+        out.push(character);
     }
+}
+
+#[cfg(test)]
+fn letters(number: i64, upper: bool) -> String {
+    let mut out = String::new();
+    letters_into(number, upper, &mut out);
     out
 }
 
