@@ -1067,6 +1067,27 @@ fn page_piece_info_reads_application_entries() {
 }
 
 #[test]
+fn annotations_resolve_indirect_subtype_rect_contents_and_flags() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Annots [4 0 R] >>",
+        "<< /Type /Annot /Subtype 5 0 R /Rect 6 0 R /Contents 7 0 R /F 8 0 R >>",
+        "/Text",
+        "[1 2 3 4]",
+        "(indirect)",
+        "4",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let annotation = &document.annotations().expect("annotations")[0].1;
+    assert_eq!(annotation.subtype, "Text");
+    assert_eq!(annotation.rect.x0, 1.0);
+    assert_eq!(annotation.rect.y1, 4.0);
+    assert_eq!(annotation.contents.as_deref(), Some("indirect"));
+    assert_eq!(annotation.flags, 4);
+}
+
+#[test]
 fn directory_readers_refuse_more_than_4096_entries() {
     use std::fmt::Write as _;
     let open_catalog = |catalog: String| {

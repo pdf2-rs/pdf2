@@ -356,21 +356,41 @@ impl Document {
             let Some(Object::Dictionary(dict)) = resolved else {
                 continue;
             };
-            let Some(subtype) = dict.get(b"Subtype").and_then(Object::as_name) else {
+            let Some(subtype_value) = dict.get(b"Subtype") else {
                 continue;
             };
-            let Some(rect) = dict.get(b"Rect") else {
+            let Some(subtype) = self
+                .resolve(Some(subtype_value))?
+                .as_ref()
+                .and_then(Object::as_name)
+                .map(<[u8]>::to_vec)
+            else {
                 continue;
             };
-            let rect = rect_from_array(rect)?;
+            let Some(rect_value) = dict.get(b"Rect") else {
+                continue;
+            };
+            let Some(rect_object) = self.resolve(Some(rect_value))? else {
+                continue;
+            };
+            let rect = rect_from_array(&rect_object)?;
             let contents = match dict.get(b"Contents") {
-                Some(Object::String(string)) => Some(string.text_value()),
-                _ => None,
+                Some(value) => match self.resolve(Some(value))? {
+                    Some(Object::String(string)) => Some(string.text_value()),
+                    _ => None,
+                },
+                None => None,
             };
-            let flags = dict.get(b"F").and_then(Object::as_integer).unwrap_or(0);
+            let flags = match dict.get(b"F") {
+                Some(value) => self
+                    .resolve(Some(value))?
+                    .and_then(|value| value.as_integer())
+                    .unwrap_or(0),
+                None => 0,
+            };
             annotations.push(Annotation {
                 id,
-                subtype: String::from_utf8_lossy(subtype).into_owned(),
+                subtype: String::from_utf8_lossy(&subtype).into_owned(),
                 rect,
                 contents,
                 flags,
