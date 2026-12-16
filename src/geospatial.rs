@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use crate::document::Document;
 use crate::error::{Error, Result};
-use crate::object::{Dictionary, Object};
+use crate::object::Object;
 
 /// A coordinate system dictionary inside a geospatial measure (§12.10.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
