@@ -18,6 +18,7 @@ pub mod document;
 pub mod edit;
 pub mod encoding;
 pub mod error;
+pub mod extensions;
 pub mod fax;
 pub mod filter;
 pub mod forms;
@@ -44,6 +45,7 @@ pub use document::{
 pub use edit::MutableDocument;
 pub use encoding::Encoding;
 pub use error::{Error, Result};
+pub use extensions::DeveloperExtension;
 pub use filter::{Filter, FilterSpec, Predictor};
 pub use forms::{ChoiceOption, Field, FieldKind, FieldValue, Widget, field, fields};
 pub use info::DocumentInfo;
