@@ -336,6 +336,49 @@ pub fn destinations(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `open-action`: the catalog's `/OpenAction`, or absence.
+pub fn open_action(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let action = document.open_action().map_err(|error| at(run, error))?;
+    if run.json {
+        let value = match &action {
+            Some(LinkAction::Uri(uri)) => {
+                format!("{{\"action\":\"uri\",\"target\":{}}}", json::string(uri))
+            }
+            Some(LinkAction::GoTo(destination)) => format!(
+                "{{\"action\":\"goto\",\"page\":{},\"kind\":{}}}",
+                match destination.page {
+                    Some(index) => (index + 1).to_string(),
+                    None => "null".to_owned(),
+                },
+                json::string(destination_kind_name(destination.kind)),
+            ),
+            Some(LinkAction::Other(name)) => {
+                format!("{{\"action\":\"other\",\"target\":{}}}", json::string(name))
+            }
+            None => "null".to_owned(),
+        };
+        println!(
+            "{{\"file\":{},\"openAction\":{value}}}",
+            json::string(&display(run))
+        );
+    } else {
+        match &action {
+            Some(LinkAction::Uri(uri)) => println!("uri {uri}"),
+            Some(LinkAction::GoTo(destination)) => {
+                let page = match destination.page {
+                    Some(index) => format!("page {}", index + 1),
+                    None => "unresolved".to_owned(),
+                };
+                println!("goto {page} ({})", destination_kind_name(destination.kind));
+            }
+            Some(LinkAction::Other(name)) => println!("other {name}"),
+            None => println!("none"),
+        }
+    }
+    Ok(())
+}
+
 fn destination_kind_name(kind: DestinationKind) -> &'static str {
     match kind {
         DestinationKind::Fit => "fit",
