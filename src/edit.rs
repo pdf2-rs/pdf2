@@ -127,6 +127,31 @@ impl MutableDocument {
         id
     }
 
+    /// Attach a new XMP metadata packet to the catalog (§14.3.2).
+    ///
+    /// Writes the packet as a fresh `/Type /Metadata /Subtype /XML` stream and
+    /// points the catalog's `/Metadata` at it. An existing metadata stream is
+    /// left in the base; the new one supersedes it through the overlay.
+    /// Refuses a catalog that is not an indirect dictionary.
+    pub fn set_metadata(&mut self, xmp: &[u8]) -> Result<()> {
+        let root_id = match self.base.trailer().get(b"Root") {
+            Some(Object::Reference(id)) => *id,
+            _ => return Err(Error::malformed("/Root must be an indirect object")),
+        };
+        let mut catalog = self
+            .get_object(root_id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the catalog is not a dictionary"))?;
+        let mut stream_dict = Dictionary::new();
+        stream_dict.insert("Type", Object::Name(b"Metadata".to_vec()));
+        stream_dict.insert("Subtype", Object::Name(b"XML".to_vec()));
+        let stream_id = self.add_object(Object::Stream(Stream::new(stream_dict, xmp.to_vec())));
+        catalog.insert("Metadata", Object::Reference(stream_id));
+        self.set_object(root_id, Object::Dictionary(catalog));
+        Ok(())
+    }
+
     /// Delete an object.
     ///
     /// An object this edit added is dropped outright; one the base holds becomes

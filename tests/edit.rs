@@ -48,6 +48,26 @@ fn remove_page_updates_the_page_tree_and_round_trips() {
 }
 
 #[test]
+fn set_metadata_attaches_an_xmp_packet_that_reopens() {
+    let xmp = "<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description xmlns:dc='http://purl.org/dc/elements/1.1/' xmlns:pdf='http://ns.adobe.com/pdf/1.3/'><dc:title><rdf:Alt><rdf:li xml:lang='x-default'>Edited title</rdf:li></rdf:Alt></dc:title><pdf:Producer>pdf2</pdf:Producer></rdf:Description></rdf:RDF></x:xmpmeta>";
+    let mut edit = MutableDocument::new(opened());
+    edit.set_metadata(xmp.as_bytes()).expect("set metadata");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    assert!(reopened.has_metadata().expect("has metadata"));
+    let fields = reopened
+        .metadata_fields()
+        .expect("fields")
+        .expect("present");
+    assert_eq!(fields.title.as_deref(), Some("Edited title"));
+    assert_eq!(fields.producer.as_deref(), Some("pdf2"));
+    assert_eq!(
+        reopened.metadata().expect("raw").expect("raw present"),
+        xmp.as_bytes()
+    );
+}
+
+#[test]
 fn a_replaced_object_reads_back_new_from_the_overlay_and_old_from_the_base() {
     let base = opened();
     let id = catalog_id(&base);
