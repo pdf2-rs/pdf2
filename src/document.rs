@@ -586,6 +586,16 @@ impl Document {
     /// object table first, which is what the plain [`Stream::decode`] cannot
     /// do on its own.
     pub fn decode_stream(&self, stream: &Stream) -> Result<Vec<u8>> {
+        self.decode_stream_with_limit(stream, self.decode_limit.get())
+    }
+
+    /// Decode a stream with an explicit byte ceiling, used by readers with a
+    /// tighter bound than the document-wide decode budget.
+    pub(crate) fn decode_stream_with_limit(
+        &self,
+        stream: &Stream,
+        limit: usize,
+    ) -> Result<Vec<u8>> {
         let dict = stream.dict();
         let mut resolved = Dictionary::new();
         if let Some(filter) = self.resolve(dict.get(b"Filter"))? {
@@ -605,10 +615,10 @@ impl Document {
         // break every exhaustive match downstream.
         if Self::is_fax_stream(&resolved) {
             let parms = resolved.get(b"DecodeParms").and_then(Object::as_dict);
-            return filter::fax_decode(&data, parms, self.decode_limit.get());
+            return filter::fax_decode(&data, parms, limit);
         }
         let chain = FilterSpec::from_dict(&resolved)?;
-        filter::decode_chain_with_limit(&data, &chain, self.decode_limit.get())
+        filter::decode_chain_with_limit(&data, &chain, limit)
     }
 
     /// Decode a stream's payload row by row, handing each reconstructed row to

@@ -403,6 +403,30 @@ xmlns:dc='http://purl.org/dc/elements/1.1/' xmlns:pdf='http://ns.adobe.com/pdf/1
 }
 
 #[test]
+fn oversized_metadata_is_refused_at_its_decode_bound() {
+    let big = "a".repeat((1 << 20) + 1);
+    let stream = format!(
+        "<< /Type /Metadata /Subtype /XML /Length {} >>\nstream\n{}\nendstream",
+        big.len(),
+        big
+    );
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        stream.as_str(),
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let error = document
+        .metadata_fields()
+        .expect_err("oversized metadata refused");
+    assert!(
+        matches!(error, Error::Limit { limit, .. } if limit == 1 << 20),
+        "{error:?}"
+    );
+}
+
+#[test]
 fn an_outline_next_cycle_stops_at_the_repeated_item() {
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>",
