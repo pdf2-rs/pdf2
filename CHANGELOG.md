@@ -4,6 +4,26 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.20.0] — 2026-12-16
+
+### Added
+- **Extensions dictionary (`7.12`)**: `DeveloperExtension` and
+  `Document::extensions()` read the catalog `/Extensions` entries with
+  `/BaseVersion` and `/ExtensionLevel`.
+- **Document requirements (`12.11`)**: `DocumentRequirement` and
+  `Document::requirements()` read the catalog `/Requirements` array.
+- **Page-piece dictionaries (`14.5`)**: `PagePiece` and
+  `Document::page_piece_info(index)` read a page's `/PieceInfo` application
+  entries, parsing `/LastModified` with `PdfDate` and reporting the `/Private`
+  object type.
+- **Info dictionary write (`14.3`)**: `MutableDocument::set_info_fields`
+  writes the standard `/Info` fields through the incremental overlay,
+  validating dates and preserving the round trip.
+- **`/ID` for new documents (`14.4`)**: `DocumentBuilder::save` emits a
+  deterministic permanent identifier and a content-derived changing identifier
+  in the xref stream, so `Document::identifier()` reads both from a saved new
+  document.
+
 ## [1.19.0] — 2026-12-16
 
 **Three page-geometry, associated-file and CLI listing features in one bundle.**

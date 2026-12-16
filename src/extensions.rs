@@ -1,0 +1,64 @@
+//! Catalog `/Extensions` developer extensions (§7.12).
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use crate::document::Document;
+use crate::error::{Error, Result};
+use crate::object::Object;
+
+/// One entry in the catalog's `/Extensions` dictionary (§7.12).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeveloperExtension {
+    /// The developer prefix key, e.g. `ADBE`.
+    pub developer: String,
+    /// `/BaseVersion`, the PDF version the extension builds on.
+    pub base_version: Option<String>,
+    /// `/ExtensionLevel`, an integer when the entry declares one.
+    pub extension_level: Option<i64>,
+}
+
+impl Document {
+    /// Read the catalog's `/Extensions` dictionary (§7.12).
+    ///
+    /// Returns an empty list when absent; a non-dictionary `/Extensions` or a
+    /// non-dictionary entry is refused.
+    pub fn extensions(&self) -> Result<Vec<DeveloperExtension>> {
+        let catalog = self.catalog_dict()?;
+        let Some(value) = catalog.get(b"Extensions") else {
+            return Ok(Vec::new());
+        };
+        let Some(Object::Dictionary(dict)) = self.resolve(Some(value))? else {
+            return Err(Error::malformed("/Extensions must be a dictionary"));
+        };
+        let mut out = Vec::new();
+        for (key, value) in dict.entries() {
+            let Some(Object::Dictionary(entry)) = self.resolve(Some(value))? else {
+                return Err(Error::malformed(
+                    "an /Extensions entry must be a dictionary",
+                ));
+            };
+            let base_version = match entry.get(b"BaseVersion") {
+                Some(value) => match self.resolve(Some(value))? {
+                    Some(Object::Name(name)) => Some(String::from_utf8_lossy(&name).into_owned()),
+                    Some(Object::String(text)) => Some(text.text_value()),
+                    _ => None,
+                },
+                None => None,
+            };
+            let extension_level = match entry.get(b"ExtensionLevel") {
+                Some(value) => self
+                    .resolve(Some(value))?
+                    .and_then(|value| value.as_integer()),
+                None => None,
+            };
+            out.push(DeveloperExtension {
+                developer: String::from_utf8_lossy(key).into_owned(),
+                base_version,
+                extension_level,
+            });
+        }
+        out.sort_by(|left, right| left.developer.cmp(&right.developer));
+        Ok(out)
+    }
+}
