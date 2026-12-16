@@ -166,6 +166,14 @@ pub enum Command {
         index: usize,
         out: PathBuf,
     },
+    /// `set-metadata`: replace the catalog XMP packet and write an incremental copy.
+    SetMetadata {
+        run: Run,
+        /// File containing the XMP packet bytes.
+        xmp: PathBuf,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
     /// `viewer`: catalog `/ViewerPreferences`.
     Viewer(Run),
     /// `set-info`: update trailer `/Info` fields and write an incremental copy.
@@ -259,6 +267,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "associated-files" => Ok(Command::AssociatedFiles(run_options(rest, false)?)),
         "intents" => Ok(Command::Intents(run_options(rest, false)?)),
         "output-profile" => parse_output_profile(rest),
+        "set-metadata" => parse_set_metadata(rest),
         "viewer" => Ok(Command::Viewer(run_options(rest, false)?)),
         "set-info" => parse_set_info(rest),
         "linearization" => Ok(Command::Linearization(run_options(rest, false)?)),
@@ -819,6 +828,44 @@ fn parse_measurements(args: &[String]) -> Result<Command, Failure> {
         run,
         selection: selection.unwrap_or(Selection::Page(1)),
     })
+}
+
+/// `set-metadata` options: an XMP file and an output path.
+fn parse_set_metadata(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut xmp: Option<PathBuf> = None;
+    let mut out: Option<PathBuf> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(value(args, index)?));
+                index += 2;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_none() {
+                    file = Some(PathBuf::from(value));
+                } else if xmp.is_none() {
+                    xmp = Some(PathBuf::from(value));
+                } else {
+                    return Err(Failure::usage("only one XMP file may be given"));
+                }
+                index += 1;
+            }
+        }
+    }
+    run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
+    let xmp = xmp.ok_or_else(|| Failure::usage("missing <xmp-file>"))?;
+    let out = out.ok_or_else(|| Failure::usage("`set-metadata` needs `--out <path>`"))?;
+    Ok(Command::SetMetadata { run, xmp, out })
 }
 
 fn parse_output_profile(args: &[String]) -> Result<Command, Failure> {
