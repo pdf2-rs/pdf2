@@ -98,6 +98,8 @@ pub enum Command {
     Links(Run),
     /// `outlines`: the bookmark tree.
     Outlines(Run),
+    /// `destinations`: named destinations.
+    Destinations(Run),
     /// `attachments`: list or extract embedded files.
     Attachments {
         run: Run,
@@ -143,6 +145,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "forms" => Ok(Command::Forms(run_options(rest, false)?)),
         "links" => Ok(Command::Links(run_options(rest, false)?)),
         "outlines" => Ok(Command::Outlines(run_options(rest, false)?)),
+        "destinations" => Ok(Command::Destinations(run_options(rest, false)?)),
         "attachments" => parse_attachments(rest),
         "check" => {
             let run = run_options_with_strict(rest)?;

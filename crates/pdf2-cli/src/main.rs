@@ -25,6 +25,7 @@ Usage:
   pdf2 forms <file> [--password <pw>] [--json]
   pdf2 links <file> [--password <pw>] [--json]
   pdf2 outlines <file> [--password <pw>] [--json]
+  pdf2 destinations <file> [--password <pw>] [--json]
   pdf2 attachments <file> [--extract <name> [--out <path>]] [--password <pw>] [--json]
   pdf2 text <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 search <file> <text> [--password <pw>] [--json]
@@ -43,6 +44,7 @@ Commands:
   forms   AcroForm fields: name, kind, value and flags
   links   every link annotation: rectangle, action target and contents
   outlines  the document bookmark tree
+  destinations  named destinations: name, page and destination kind
   attachments  list embedded files, or extract one with --extract
   text    extracted text; page 1 unless --page or --all is given
   search  find a phrase and print each match's page, text and rectangle
@@ -104,6 +106,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Forms(run) => commands::forms(&run),
         Command::Links(run) => commands::links(&run),
         Command::Outlines(run) => commands::outlines(&run),
+        Command::Destinations(run) => commands::destinations(&run),
         Command::Attachments { run, extract, out } => {
             commands::attachments(&run, extract.as_deref(), out.as_deref())
         }
