@@ -678,6 +678,33 @@ impl PdfDocument {
         object.into()
     }
 
+    /// The `/P` access permissions as an object, or `null` when unencrypted.
+    #[wasm_bindgen(js_name = permissions)]
+    pub fn permissions(&self) -> JsValue {
+        let Some(value) = self.document.permissions() else {
+            return JsValue::NULL;
+        };
+        let object = js_sys::Object::new();
+        for (key, mask) in [
+            ("print", 4_i64),
+            ("modify", 8),
+            ("copy", 16),
+            ("annotate", 32),
+            ("fillForms", 256),
+            ("accessibility", 512),
+            ("assemble", 1024),
+            ("highQualityPrint", 2048),
+        ] {
+            let allowed = value & mask != 0;
+            let _ = js_sys::Reflect::set(
+                &object,
+                &JsValue::from_str(key),
+                &JsValue::from_bool(allowed),
+            );
+        }
+        object.into()
+    }
+
     /// Whether a page requests transparency, per the Annex Q determination.
     #[wasm_bindgen(js_name = pageUsesTransparency)]
     pub fn page_uses_transparency(&self, index: usize) -> Result<bool, JsError> {
