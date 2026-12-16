@@ -845,3 +845,17 @@ fn transparency_reports_pages() {
     assert_success(&output);
     assert!(stdout(&output).contains("page 1: yes"));
 }
+
+#[test]
+fn forms_lists_fields() {
+    let output = run(&["forms", &path("forms-fill.pdf")]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("Agree"), "{text}");
+    assert!(text.contains("value "), "{text}");
+    let output = run(&["forms", &path("forms-fill.pdf"), "--json"]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("\"fields\":["), "{text}");
+    assert!(text.contains("\"name\":\"Agree\""), "{text}");
+}
