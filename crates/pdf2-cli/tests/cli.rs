@@ -645,3 +645,69 @@ fn attachments_lists_and_extracts_an_embedded_file() {
     let output = run(&["attachments", &file, "--extract", "missing.txt"]);
     assert_exit(&output, 2);
 }
+
+#[test]
+fn links_lists_uri_and_goto_targets() {
+    let (file, _guard) = temp_file("links.pdf", &link_pdf());
+    let file = case(&file);
+    let output = run(&["links", &file]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("uri https://example.test/"), "{text}");
+    assert!(text.contains("goto page 1"), "{text}");
+    let output = run(&["links", &file, "--json"]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("\"action\":\"uri\""), "{text}");
+    assert!(
+        text.contains("\"target\":\"https://example.test/\""),
+        "{text}"
+    );
+    assert!(text.contains("\"action\":\"goto\""), "{text}");
+}
+
+fn link_pdf() -> Vec<u8> {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [4 0 R 5 0 R] >>",
+        "<< /Type /Annot /Subtype /Link /Rect [1 1 20 20] /A << /S /URI /URI (https://example.test/) >> /Contents (web) >>",
+        "<< /Type /Annot /Subtype /Link /Rect [2 2 30 30] /A << /S /GoTo /D [3 0 R /Fit] >> /Contents (page) >>",
+    ];
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", index + 1, body).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
+    out.extend_from_slice(b"0000000000 65535 f \n");
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn outlines_prints_the_bookmark_tree() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../corpus/tier-a/bug_jpx.pdf");
+    let file = case(&path);
+    let output = run(&["outlines", &file]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("Blank Page"), "{text}");
+    assert!(text.contains("-> page 1"), "{text}");
+    let output = run(&["outlines", &file, "--json"]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("\"outlines\":["), "{text}");
+    assert!(text.contains("\"title\":\"Blank Page\""), "{text}");
+}
