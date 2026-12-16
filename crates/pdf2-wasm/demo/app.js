@@ -883,7 +883,36 @@ function outlineList(items) {
   for (const item of items) {
     if (!item || typeof item !== 'object') continue;
     const entry = document.createElement('li');
-    const button = element('button', '', item.title || '(untitled bookmark)');
+    const row = element('div', 'outline-row');
+    const children = Array.isArray(item.children) ? item.children : [];
+    let toggle = null;
+    let childrenList = null;
+    if (children.length > 0) {
+      const open = item.open === true;
+      toggle = element('button', 'outline-toggle', open ? '▾' : '▸');
+      toggle.type = 'button';
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.title = open ? 'Collapse bookmarks' : 'Expand bookmarks';
+      childrenList = element('ul', 'outline-children');
+      childrenList.hidden = !open;
+      const ensureChildren = () => {
+        if (childrenList.childElementCount === 0) {
+          childrenList.append(...outlineList(children).children);
+        }
+      };
+      if (open) ensureChildren();
+      toggle.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const opening = childrenList.hidden;
+        if (opening) ensureChildren();
+        childrenList.hidden = !opening;
+        toggle.textContent = opening ? '▾' : '▸';
+        toggle.setAttribute('aria-expanded', String(opening));
+        toggle.title = opening ? 'Collapse bookmarks' : 'Expand bookmarks';
+        if (opening) updateNavigationActive(state.page);
+      });
+    }
+    const button = element('button', 'outline-link', item.title || '(untitled bookmark)');
     button.type = 'button';
     button.style.fontWeight = item.bold ? '600' : '400';
     button.style.fontStyle = item.italic ? 'italic' : 'normal';
@@ -895,9 +924,14 @@ function outlineList(items) {
       button.title = 'This bookmark has no page destination';
       button.disabled = true;
     }
-    entry.append(button);
-    if (Array.isArray(item.children) && item.children.length > 0) {
-      entry.append(outlineList(item.children));
+    if (toggle) {
+      row.append(toggle, button);
+    } else {
+      row.append(button);
+    }
+    entry.append(row);
+    if (childrenList) {
+      entry.append(childrenList);
     }
     list.append(entry);
   }
@@ -917,24 +951,34 @@ function renderOutlinePanel(facts) {
     node.append(outlineList(outlines));
   }
   if (destinations.length > 0) {
-    node.append(element('p', 'empty', 'Named destinations'));
+    const details = element('details', 'named-destinations');
+    details.append(element('summary', '', `Named destinations (${destinations.length})`));
     const list = element('ul', 'plain-list');
-    for (const destination of destinations) {
-      const entry = document.createElement('li');
-      const button = element(
-        'button',
-        '',
-        `${destination.name}${destination.page ? ` → page ${destination.page}` : ''}`,
-      );
-      button.type = 'button';
-      button.disabled = typeof destination.page !== 'number';
-      button.addEventListener('click', () => {
-        if (typeof destination.page === 'number') setPage(destination.page - 1);
-      });
-      entry.append(button);
-      list.append(entry);
-    }
-    node.append(list);
+    let built = false;
+    const build = () => {
+      if (built) return;
+      built = true;
+      for (const destination of destinations) {
+        const entry = document.createElement('li');
+        const button = element(
+          'button',
+          '',
+          `${destination.name}${destination.page ? ` → page ${destination.page}` : ''}`,
+        );
+        button.type = 'button';
+        button.disabled = typeof destination.page !== 'number';
+        button.addEventListener('click', () => {
+          if (typeof destination.page === 'number') setPage(destination.page - 1);
+        });
+        entry.append(button);
+        list.append(entry);
+      }
+    };
+    details.addEventListener('toggle', () => {
+      if (details.open) build();
+    });
+    details.append(list);
+    node.append(details);
   }
 }
 
@@ -1990,7 +2034,6 @@ async function showDocument(bytes, name, password, source) {
     state.sampleIndex = source.sampleIndex ?? null;
     elements.passwordRow.classList.remove('visible');
     selectSource(source.sampleIndex ?? null, name);
-    fact(elements.factName, name);
     fact(elements.factVersion, state.document.version());
     fact(elements.factEncrypted, state.document.isEncrypted() ? 'yes' : 'no');
     elements.download.disabled = false;
@@ -2001,8 +2044,9 @@ async function showDocument(bytes, name, password, source) {
     document.title = `pdf2 — ${name}`;
     collectDocumentFacts();
     renderDocumentPanels();
-    renderThumbnails();
     await render();
+    fact(elements.factName, name);
+    renderThumbnails();
     writeLastLocation();
     if (location.hash) applyFragment(location.hash);
   } catch (error) {

@@ -345,7 +345,15 @@
         margin: 0;
         padding: 0;
       }
+      .outline-row { display: flex; align-items: flex-start; gap: 0.1rem; }
       .outline-tree ul { padding-left: 0.8rem; border-left: 1px solid var(--line); margin-left: 0.35rem; }
+      .outline-tree .outline-toggle {
+        flex: none;
+        width: 1.15rem;
+        padding: 0.15rem 0;
+        color: var(--muted);
+        text-align: center;
+      }
       .outline-tree button,
       .plain-list button,
       .entry button,
@@ -367,8 +375,10 @@
         border-color: var(--line);
         background: var(--accent-soft);
       }
-      .outline-tree button { width: 100%; }
+      .outline-tree .outline-link { flex: 1; width: auto; min-width: 0; }
       .plain-list li { padding: 0.12rem 0; overflow-wrap: anywhere; }
+      #outline { max-height: 18rem; overflow-y: auto; padding-right: 0.15rem; }
+      #structure { max-height: 12rem; overflow-y: auto; padding-right: 0.15rem; }
       .entry { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.45rem; padding: 0.16rem 0; overflow-wrap: anywhere; }
       .entry .meta { color: var(--muted); font-size: 0.82rem; }
       .entry button, .entry a { border-color: var(--line); }
@@ -411,7 +421,7 @@
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 0.45rem;
-        max-height: 24rem;
+        max-height: 18rem;
         overflow-y: auto;
         padding-right: 0.15rem;
       }
