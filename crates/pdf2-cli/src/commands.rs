@@ -1062,6 +1062,51 @@ fn number_list(values: &[f64]) -> String {
         .join(" ")
 }
 
+/// `page-units`: each page's effective `/UserUnit` and media-box dimensions.
+pub fn page_units(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let count = document.page_count().map_err(|error| at(run, error))?;
+    let mut rows = Vec::with_capacity(count);
+    for index in 0..count {
+        let page = document.page(index).map_err(|error| at(run, error))?;
+        let unit = document
+            .page_user_unit(&page)
+            .map_err(|error| at(run, error))?;
+        let (width, height) = page
+            .media_box
+            .map_or((0.0, 0.0), |rect| (rect.width(), rect.height()));
+        rows.push((index + 1, unit, width, height));
+    }
+    if run.json {
+        let items: Vec<String> = rows
+            .iter()
+            .map(|(page, unit, width, height)| {
+                format!(
+                    "{{\"page\":{page},\"userUnit\":{},\"mediaWidth\":{},\"mediaHeight\":{}}}",
+                    json::number(Some(*unit)),
+                    json::number(Some(*width)),
+                    json::number(Some(*height)),
+                )
+            })
+            .collect();
+        println!(
+            "{{\"file\":{},\"pages\":[{}]}}",
+            json::string(&display(run)),
+            items.join(",")
+        );
+    } else {
+        for (page, unit, width, height) in rows {
+            println!(
+                "page {page}: user unit {} media {} x {}",
+                json::number(Some(unit)),
+                json::number(Some(width)),
+                json::number(Some(height)),
+            );
+        }
+    }
+    Ok(())
+}
+
 /// `transparency`: whether the selected pages request transparency (Annex Q).
 pub fn transparency(run: &Run, selection: Selection) -> Result<(), Failure> {
     let document = open(run)?;
