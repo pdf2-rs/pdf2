@@ -445,6 +445,119 @@ pub fn pages(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `geospatial`: a page's `/GEO` measure dictionary.
+pub fn geospatial(run: &Run, selection: Selection) -> Result<(), Failure> {
+    let document = open(run)?;
+    let count = document.page_count().map_err(|error| at(run, error))?;
+    let indexes: Vec<usize> = match selection {
+        Selection::All => (1..=count).collect(),
+        Selection::Page(page) => {
+            if page > count {
+                return Err(Failure::input(format!(
+                    "{}: page {page} does not exist (the document has {count})",
+                    display(run)
+                )));
+            }
+            vec![page]
+        }
+    };
+    if run.json {
+        let mut entries = Vec::new();
+        for page in indexes {
+            let Some(geo) = document
+                .geospatial(page - 1)
+                .map_err(|error| at(run, error))?
+            else {
+                continue;
+            };
+            let gcs = coordinate_json(&geo.gcs);
+            let dcs = geo
+                .dcs
+                .as_ref()
+                .map(coordinate_json)
+                .unwrap_or_else(|| "null".to_owned());
+            let pdu = geo
+                .pdu
+                .iter()
+                .map(|name| json::string(name))
+                .collect::<Vec<_>>()
+                .join(",");
+            entries.push(format!(
+                "{{\"page\":{page},\"bounds\":[{}],\"gcs\":{gcs},\"dcs\":{dcs},\"pdu\":[{pdu}],\"gpts\":[{}],\"lpts\":[{}],\"pcsm\":{}}}",
+                geo.bounds.iter().map(|v| format!("{v}")).collect::<Vec<_>>().join(","),
+                geo.gpts.iter().map(|v| format!("{v}")).collect::<Vec<_>>().join(","),
+                geo.lpts.iter().map(|v| format!("{v}")).collect::<Vec<_>>().join(","),
+                match &geo.pcsm {
+                    Some(values) => format!("[{}]", values.iter().map(|v| format!("{v}")).collect::<Vec<_>>().join(",")),
+                    None => "null".to_owned(),
+                },
+            ));
+        }
+        println!(
+            "{{\"file\":{},\"geospatial\":[{}]}}",
+            json::string(&display(run)),
+            entries.join(",")
+        );
+    } else {
+        for page in indexes {
+            if let Some(geo) = document
+                .geospatial(page - 1)
+                .map_err(|error| at(run, error))?
+            {
+                println!("page {page}:");
+                println!("  gcs: {}", coordinate_text(&geo.gcs));
+                if let Some(dcs) = &geo.dcs {
+                    println!("  dcs: {}", coordinate_text(dcs));
+                }
+                if !geo.pdu.is_empty() {
+                    println!("  pdu: {}", geo.pdu.join(" "));
+                }
+                println!("  bounds: {}", number_list(&geo.bounds));
+                println!("  gpts: {}", number_list(&geo.gpts));
+                println!("  lpts: {}", number_list(&geo.lpts));
+                if let Some(pcsm) = &geo.pcsm {
+                    println!("  pcsm: {}", number_list(pcsm));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn coordinate_json(cs: &pdf2::CoordinateSystem) -> String {
+    format!(
+        "{{\"type\":{},\"epsg\":{},\"wkt\":{}}}",
+        option_json(cs.kind.as_deref()),
+        match cs.epsg {
+            Some(value) => value.to_string(),
+            None => "null".to_owned(),
+        },
+        option_json(cs.wkt.as_deref()),
+    )
+}
+
+fn coordinate_text(cs: &pdf2::CoordinateSystem) -> String {
+    let mut parts = Vec::new();
+    if let Some(kind) = &cs.kind {
+        parts.push(kind.clone());
+    }
+    if let Some(epsg) = cs.epsg {
+        parts.push(format!("EPSG {epsg}"));
+    }
+    if let Some(wkt) = &cs.wkt {
+        parts.push(wkt.clone());
+    }
+    parts.join(" ")
+}
+
+fn number_list(values: &[f64]) -> String {
+    values
+        .iter()
+        .map(|value| format!("{value}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// `transparency`: whether the selected pages request transparency (Annex Q).
 pub fn transparency(run: &Run, selection: Selection) -> Result<(), Failure> {
     let document = open(run)?;
@@ -482,6 +595,59 @@ pub fn transparency(run: &Run, selection: Selection) -> Result<(), Failure> {
     } else {
         for (page, value) in pages {
             println!("page {page}: {}", yes_no(value));
+        }
+    }
+    Ok(())
+}
+
+/// `measurements`: page and annotation `/Measure` dictionaries.
+pub fn measurements(run: &Run, selection: Selection) -> Result<(), Failure> {
+    let document = open(run)?;
+    let count = document.page_count().map_err(|error| at(run, error))?;
+    let indexes: Vec<usize> = match selection {
+        Selection::All => (1..=count).collect(),
+        Selection::Page(page) => {
+            if page > count {
+                return Err(Failure::input(format!(
+                    "{}: page {page} does not exist (the document has {count})",
+                    display(run)
+                )));
+            }
+            vec![page]
+        }
+    };
+    if run.json {
+        let mut entries = Vec::new();
+        for page in indexes {
+            for measure in document
+                .measurements(page - 1)
+                .map_err(|error| at(run, error))?
+            {
+                entries.push(format!(
+                    "{{\"page\":{page},\"subtype\":{},\"scaleRatio\":{}}}",
+                    json::string(&measure.subtype),
+                    option_json(measure.scale_ratio.as_deref()),
+                ));
+            }
+        }
+        println!(
+            "{{\"file\":{},\"measurements\":[{}]}}",
+            json::string(&display(run)),
+            entries.join(",")
+        );
+    } else {
+        for page in indexes {
+            for measure in document
+                .measurements(page - 1)
+                .map_err(|error| at(run, error))?
+            {
+                let ratio = measure
+                    .scale_ratio
+                    .as_deref()
+                    .map(|ratio| format!(" ratio: {ratio}"))
+                    .unwrap_or_default();
+                println!("page {page}: {}{ratio}", measure.subtype);
+            }
         }
     }
     Ok(())

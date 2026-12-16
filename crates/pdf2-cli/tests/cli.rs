@@ -731,6 +731,104 @@ fn search_prints_hits_and_json() {
 }
 
 #[test]
+fn measurements_lists_page_entries() {
+    let (file, _guard) = temp_file("measure.pdf", &measure_pdf());
+    let file = case(&file);
+    let output = run(&["measurements", &file]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("page 1: RL ratio: 1 in = 1 ft"), "{text}");
+    let output = run(&["measurements", &file, "--json"]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("\"measurements\":["), "{text}");
+    assert!(text.contains("\"subtype\":\"RL\""), "{text}");
+    assert!(text.contains("\"scaleRatio\":\"1 in = 1 ft\""), "{text}");
+    let output = run(&["measurements", &path("text.pdf")]);
+    assert_success(&output);
+    assert!(stdout(&output).trim().is_empty());
+}
+
+fn measure_pdf() -> Vec<u8> {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Measure << /Type /Measure /Subtype /RL /R (1 in = 1 ft) >> >>",
+    ];
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", index + 1, body).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
+    out.extend_from_slice(b"0000000000 65535 f \n");
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn geospatial_prints_bounds_and_points() {
+    let (file, _guard) = temp_file("geo.pdf", &geo_pdf());
+    let file = case(&file);
+    let output = run(&["geospatial", &file]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(text.contains("gcs: GEOGCS EPSG 4326"), "{text}");
+    assert!(text.contains("pdu: M SQM DEG"), "{text}");
+    assert!(text.contains("gpts: 51.5 -0.12"), "{text}");
+    let output = run(&["geospatial", &file, "--json"]);
+    assert_success(&output);
+    let text = stdout(&output);
+    assert!(
+        text.contains("\"gcs\":{\"type\":\"GEOGCS\",\"epsg\":4326"),
+        "{text}"
+    );
+    assert!(text.contains("\"pdu\":[\"M\",\"SQM\",\"DEG\"]"), "{text}");
+    let output = run(&["geospatial", &path("text.pdf")]);
+    assert_success(&output);
+    assert!(stdout(&output).trim().is_empty());
+}
+
+fn geo_pdf() -> Vec<u8> {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Measure << /Type /Measure /Subtype /GEO /Bounds [0 0 0 1 1 1 1 0] /GCS << /Type /GEOGCS /EPSG 4326 >> /PDU [/M /SQM /DEG] /GPTS [51.5 -0.12 48.85 2.35] /LPTS [0 0 1 1] /PCSM [1 0 0 0 1 0 0 0 1 0 0 0] >> >>",
+    ];
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", index + 1, body).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
+    out.extend_from_slice(b"0000000000 65535 f \n");
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+#[test]
 fn transparency_reports_pages() {
     let output = run(&["transparency", &path("alpha.pdf")]);
     assert_success(&output);
