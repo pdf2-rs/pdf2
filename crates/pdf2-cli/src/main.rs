@@ -34,6 +34,7 @@ Usage:
   pdf2 page-units <file> [--password <pw>] [--json]
   pdf2 associated-files <file> [--password <pw>] [--json]
   pdf2 intents <file> [--password <pw>] [--json]
+  pdf2 output-profile <file> [--index <n>] --out <path> [--password <pw>] [--json]
   pdf2 viewer <file> [--password <pw>] [--json]
   pdf2 linearization <file> [--password <pw>] [--json]
   pdf2 requirements <file> [--password <pw>] [--json]
@@ -66,6 +67,7 @@ Commands:
   page-units  each page's effective /UserUnit and media-box dimensions
   associated-files  catalog and page /AF associated file specifications
   intents  catalog /OutputIntents with subtype, identifiers and profile
+  output-profile  extract an output intent /DestOutputProfile stream
   viewer  catalog /ViewerPreferences flags and display modes
   linearization  first-object /Linearized dictionary fields
   requirements  catalog /Requirements document requirement entries
