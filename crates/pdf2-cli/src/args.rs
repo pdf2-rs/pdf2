@@ -102,6 +102,8 @@ pub enum Command {
     Destinations(Run),
     /// `open-action`: the catalog's OpenAction.
     OpenAction(Run),
+    /// `parts`: PDF 2.0 document parts.
+    Parts(Run),
     /// `attachments`: list or extract embedded files.
     Attachments {
         run: Run,
@@ -149,6 +151,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "outlines" => Ok(Command::Outlines(run_options(rest, false)?)),
         "destinations" => Ok(Command::Destinations(run_options(rest, false)?)),
         "open-action" => Ok(Command::OpenAction(run_options(rest, false)?)),
+        "parts" => Ok(Command::Parts(run_options(rest, false)?)),
         "attachments" => parse_attachments(rest),
         "check" => {
             let run = run_options_with_strict(rest)?;
