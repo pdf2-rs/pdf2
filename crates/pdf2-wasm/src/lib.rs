@@ -464,6 +464,37 @@ impl PdfDocument {
         Ok(array.into())
     }
 
+    /// One page's `/PieceInfo` application entries as objects.
+    #[wasm_bindgen(js_name = pagePieceInfo)]
+    pub fn page_piece_info(&self, index: usize) -> Result<JsValue, JsError> {
+        let entries = self
+            .document
+            .page_piece_info(index)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let array = js_sys::Array::new();
+        for piece in entries {
+            let object = js_sys::Object::new();
+            set_optional(&object, "application", Some(&piece.application));
+            let modified = piece
+                .last_modified
+                .as_ref()
+                .map(|date| date.format())
+                .unwrap_or_default();
+            set_optional(
+                &object,
+                "lastModified",
+                if modified.is_empty() {
+                    None
+                } else {
+                    Some(&modified)
+                },
+            );
+            set_optional(&object, "privateType", piece.private_type.as_deref());
+            array.push(&object);
+        }
+        Ok(array.into())
+    }
+
     /// The page's annotations as objects with subtype, rect, contents and flags.
     #[wasm_bindgen(js_name = annotations)]
     pub fn annotations(&self, index: usize) -> Result<JsValue, JsError> {
