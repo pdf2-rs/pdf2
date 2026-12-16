@@ -50,7 +50,7 @@ impl Document {
         let Some(id) = page.id else {
             return Ok(None);
         };
-        let Some(dict) = self.get_object(id)?.as_dict().cloned() else {
+        let Object::Dictionary(dict) = self.get_object(id)? else {
             return Ok(None);
         };
         let Some(measure) = dict.get(b"Measure") else {
