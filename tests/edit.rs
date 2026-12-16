@@ -1234,3 +1234,43 @@ fn set_field_required_toggles_bit_two_and_preserves_read_only() {
     assert_eq!(field.flags & 3, 0);
     assert!(edit.set_field_required("Missing", true).is_err());
 }
+
+#[test]
+fn set_page_labels_writes_a_number_tree_that_reopens() {
+    let mut edit = MutableDocument::new(opened());
+    edit.add_page(b"").expect("add page 2");
+    edit.add_page(b"").expect("add page 3");
+    let ranges = [
+        pdf2::PageLabelRange {
+            start: 0,
+            style: Some("D".into()),
+            prefix: Some("p-".into()),
+            first: 1,
+        },
+        pdf2::PageLabelRange {
+            start: 2,
+            style: Some("R".into()),
+            prefix: Some("A-".into()),
+            first: 4,
+        },
+    ];
+    edit.set_page_labels(&ranges).expect("set labels");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    assert_eq!(
+        reopened.page_labels().expect("labels"),
+        ["p-1", "p-2", "A-IV"]
+    );
+    assert!(MutableDocument::new(opened()).set_page_labels(&[]).is_err());
+    let bad = [pdf2::PageLabelRange {
+        start: 3,
+        style: None,
+        prefix: None,
+        first: 1,
+    }];
+    assert!(
+        MutableDocument::new(opened())
+            .set_page_labels(&bad)
+            .is_err()
+    );
+}
