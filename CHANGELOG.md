@@ -4,6 +4,24 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.29.0] — 2026-12-16
+
+### Added
+- **`pdf2 requirements` CLI**: lists catalog `/Requirements` entries with requirement type, subtype, version and info in text and `--json`.
+- **`pdf2 extensions` CLI**: lists developer extensions with base version and extension level in text and `--json`.
+- **`pdf2 structure` CLI**: reports `/MarkInfo /Marked` and prints the tagged structure tree, including actual text, alternate text and language, in text and `--json`.
+- **`pdf2 document-id` CLI**: prints the trailer `/ID` permanent and changing identifiers as hex strings, or absence.
+- **`pdf2 permissions` CLI**: decodes encrypted `/P` permission bits into print, modify, copy, annotate, fill forms, accessibility, assemble and high-quality-print booleans.
+- **`pdf2 linearization` CLI**: prints first-object `/Linearized` fields (`/L`, `/O`, `/E`, `/N`, `/T`, `/H`) in text and `--json`.
+- **`pdf2 page-units` CLI**: lists each page's effective `/UserUnit` and media-box dimensions in text and `--json`.
+- **wasm `requirements()`**: returns catalog requirement entries as `{requirementType, subtype, version, info}` objects.
+- **wasm `extensions()`**: returns developer extensions as `{developer, baseVersion, extensionLevel}` objects.
+- **wasm `isTagged()`**: returns whether `/MarkInfo /Marked` declares the document tagged.
+- **wasm `structureTree()`**: returns the tagged document structure tree as nested element/content/marked objects, or `null`.
+- **wasm `openAction()`**: returns the catalog `/OpenAction` as a uri, goto or other action object, or `null`.
+- **wasm `pageUserUnit(index)`**: returns the page's effective `/UserUnit` as a number.
+- **wasm `pagePieceInfo(index)`**: returns one page's `/PieceInfo` application entries as `{application, lastModified, privateType}` objects.
+
 ## [1.28.1] — 2026-12-16
 
 ### Fixed
