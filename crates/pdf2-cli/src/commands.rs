@@ -492,6 +492,64 @@ pub fn pieces(run: &Run, selection: Selection) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `associated-files`: catalog and page `/AF` file specifications.
+pub fn associated_files(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let files = document
+        .associated_files()
+        .map_err(|error| at(run, error))?;
+    if run.json {
+        let entries: Vec<String> = files
+            .iter()
+            .map(|(page, file)| {
+                let page_json = match page {
+                    Some(index) => (index + 1).to_string(),
+                    None => "null".to_owned(),
+                };
+                let stream = match file.stream {
+                    Some(id) => json::string(&object_text(id)),
+                    None => "null".to_owned(),
+                };
+                format!(
+                    "{{\"page\":{page_json},\"filename\":{},\"description\":{},\"relationship\":{},\"stream\":{stream}}}",
+                    option_json(file.filename.as_deref()),
+                    option_json(file.description.as_deref()),
+                    option_json(file.relationship.as_deref()),
+                )
+            })
+            .collect();
+        println!(
+            "{{\"file\":{},\"associatedFiles\":[{}]}}",
+            json::string(&display(run)),
+            entries.join(",")
+        );
+    } else {
+        for (page, file) in &files {
+            let scope = match page {
+                Some(index) => format!("page {}", index + 1),
+                None => "catalog".to_owned(),
+            };
+            let filename = file.filename.as_deref().unwrap_or("-");
+            let mut details = Vec::new();
+            if let Some(description) = &file.description {
+                details.push(format!("description: {description}"));
+            }
+            if let Some(relationship) = &file.relationship {
+                details.push(format!("relationship: {relationship}"));
+            }
+            if let Some(stream) = file.stream {
+                details.push(format!("stream: {}", object_text(stream)));
+            }
+            if details.is_empty() {
+                println!("{scope}: {filename}");
+            } else {
+                println!("{scope}: {filename} ({})", details.join(", "));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn destination_kind_name(kind: DestinationKind) -> &'static str {
     match kind {
         DestinationKind::Fit => "fit",
