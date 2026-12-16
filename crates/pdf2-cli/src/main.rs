@@ -21,6 +21,7 @@ pdf2 — inspect PDF 2.0 files
 Usage:
   pdf2 info <file> [--password <pw>] [--json]
   pdf2 pages <file> [--password <pw>] [--json]
+  pdf2 attachments <file> [--extract <name> [--out <path>]] [--password <pw>] [--json]
   pdf2 text <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 check <file> [--strict] [--profile pdfa-1b|pdfa-2b|pdfa-3b|pdfa-4] [--password <pw>] [--json]
   pdf2 render <file> [--page <n>] [--scale <f>] --out <path> [--password <pw>]
@@ -30,6 +31,7 @@ Usage:
 Commands:
   info    document version, page count, encryption and metadata state
   pages   every page: object id, media box, crop box, rotation, content ids
+  attachments  list embedded files, or extract one with --extract
   text    extracted text; page 1 unless --page or --all is given
   check   open, decode and extract every page, and report what fails
           (--strict adds the structural checks of docs/plans/validation.md)
@@ -82,6 +84,9 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         }
         Command::Info(run) => commands::info(&run),
         Command::Pages(run) => commands::pages(&run),
+        Command::Attachments { run, extract, out } => {
+            commands::attachments(&run, extract.as_deref(), out.as_deref())
+        }
         Command::Text { run, selection } => commands::text(&run, selection),
         Command::Check { run, strict } => commands::check(&run, strict),
         Command::Render {
