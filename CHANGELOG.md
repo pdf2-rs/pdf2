@@ -4,6 +4,26 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.29.1] — 2026-12-16
+
+### Fixed
+- **Structure language inheritance**: structure elements now inherit `/Lang` from their nearest ancestor when they carry none, matching the documented `StructNode::language` contract.
+- **Indirect page-label rules**: `/PageLabels` rule dictionaries resolve indirect `/P`, `/S` and `/St` values instead of ignoring them.
+- **Indirect link fields**: `Document::links`/`links_on` resolve indirect link `/Subtype`, action `/S` and annotation `/Contents` objects.
+- **Indirect tagged flag**: `Document::is_tagged` resolves an indirect `/MarkInfo /Marked` boolean for both true and false values.
+
+### Performance
+- **Geospatial page dictionary**: `Document::geospatial` moves the fetched page dictionary into the measure read instead of cloning it.
+- **Page-label formatting**: `Document::page_labels` writes decimal, roman and letter labels directly into the result via `core::fmt::Write` instead of allocating temporary `format!` strings per page.
+- **Annotation subtype conversion**: `Document::annotations_on` converts a resolved `/Subtype` name directly to the result `String` without an intermediate byte vector.
+- **Document-part arrays**: `Document::document_parts` borrows direct `/DParts` arrays instead of cloning them before traversal.
+
+### Security
+- **Choice `/Opt` cap**: `Field::choices` refuses `/Opt` arrays above 4096 entries with `Error::TooMany` before building options.
+- **Form `/Kids` cap**: the form field walk refuses `/Kids` arrays above 4096 entries before cloning or recursing.
+- **Pre-clone `/Annots` cap**: direct page `/Annots` arrays are length-checked before cloning, returning `Error::TooMany` without the extra copy.
+- **Encoding `/Differences` cap**: `Encoding::apply_differences` refuses arrays above 4096 entries with `Error::TooMany`.
+
 ## [1.29.0] — 2026-12-16
 
 ### Added
