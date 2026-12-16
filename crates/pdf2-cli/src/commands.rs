@@ -112,6 +112,69 @@ pub fn info(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `attachments`: list embedded files, or extract one by name.
+pub fn attachments(run: &Run, extract: Option<&str>, out: Option<&Path>) -> Result<(), Failure> {
+    let document = open(run)?;
+    let files = document.embedded_files().map_err(|error| at(run, error))?;
+    if let Some(name) = extract {
+        let Some(file) = files.iter().find(|file| file.name == name) else {
+            return Err(Failure::input(format!(
+                "{}: no attachment named `{name}`",
+                display(run)
+            )));
+        };
+        let data = document
+            .embedded_file_data(file)
+            .map_err(|error| at(run, error))?;
+        if let Some(path) = out {
+            std::fs::write(path, &data).map_err(|error| {
+                Failure::input(format!("{}: {}: {error}", display(run), path_text(path)))
+            })?;
+            println!("wrote {} ({} bytes)", path_text(path), data.len());
+        } else {
+            use std::io::Write;
+            std::io::stdout()
+                .write_all(&data)
+                .map_err(|error| Failure::input(error.to_string()))?;
+        }
+        return Ok(());
+    }
+    if run.json {
+        let entries: Vec<String> = files
+            .iter()
+            .map(|file| {
+                let filename = option_json(file.filename.as_deref());
+                let description = option_json(file.description.as_deref());
+                format!(
+                    "{{\"name\":{},\"filename\":{filename},\"description\":{description},\"object\":{}}}",
+                    json::string(&file.name),
+                    json::string(&object_text(file.id)),
+                )
+            })
+            .collect();
+        println!(
+            "{{\"file\":{},\"attachments\":[{}]}}",
+            json::string(&display(run)),
+            entries.join(",")
+        );
+    } else {
+        for file in &files {
+            let description = file
+                .description
+                .as_deref()
+                .map(|text| format!(" description: {text}"))
+                .unwrap_or_default();
+            println!(
+                "{}: {} object {}{description}",
+                file.name,
+                file.filename.as_deref().unwrap_or("-"),
+                object_text(file.id),
+            );
+        }
+    }
+    Ok(())
+}
+
 fn option_json(value: Option<&str>) -> String {
     match value {
         Some(value) => json::string(value),
