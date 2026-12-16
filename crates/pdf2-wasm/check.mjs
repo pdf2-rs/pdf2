@@ -81,6 +81,10 @@ expect(
   `permission fields: ${JSON.stringify(encryptedPermissions)}`,
 );
 
+const cropbox = wasm.open(readFileSync(join(fixtures, 'cropbox.pdf')), undefined);
+expect(cropbox.pageUserUnit(0) === 2, 'cropbox.pdf user unit');
+expect(text.pageUserUnit(0) === 1, 'text.pdf defaults to user unit 1');
+
 const linearized = wasm.open(
   simplePdf([
     '<< /Type /Catalog /Pages 2 0 R /Linearized 1 /L 2048 /O 3 /E 1024 /N 1 >>',

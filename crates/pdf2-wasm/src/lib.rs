@@ -192,6 +192,18 @@ impl PdfDocument {
         Ok(object.into())
     }
 
+    /// The page's effective `/UserUnit`, defaulting to `1.0`.
+    #[wasm_bindgen(js_name = pageUserUnit)]
+    pub fn page_user_unit(&self, index: usize) -> Result<f64, JsError> {
+        let page = self
+            .document
+            .page(index)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        self.document
+            .page_user_unit(&page)
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// The document's page labels, one string per page; empty when the
     /// document has no `/PageLabels` tree.
     #[wasm_bindgen(js_name = pageLabels)]
