@@ -434,32 +434,37 @@ fn collect_fields(
         inherited.quadding = Some(quadding);
     }
 
-    let kids = dict.get(b"Kids").cloned();
-    if let Some(Object::Array(items)) = &kids
-        && !items.is_empty()
-    {
-        for kid in items {
-            let kid_dict = match document.resolve(Some(kid))? {
-                Some(Object::Dictionary(dict)) => dict,
-                Some(_) => return Err(Error::malformed("a /Kids entry is not a dictionary")),
-                None => return Err(Error::malformed("a /Kids entry is null")),
-            };
-            let mut kid_ids = Vec::with_capacity(ids.len() + 1);
-            if let Some(id) = kid.as_reference() {
-                kid_ids.push(id);
-            }
-            kid_ids.extend_from_slice(ids);
-            collect_fields(
-                document,
-                &kid_dict,
-                name.clone(),
-                &inherited,
-                &kid_ids,
-                depth + 1,
-                out,
-            )?;
+    if let Some(Object::Array(items)) = dict.get(b"Kids") {
+        if items.len() > 4096 {
+            return Err(Error::TooMany {
+                what: "/Kids entries",
+                limit: 4096,
+            });
         }
-        return Ok(());
+        if !items.is_empty() {
+            for kid in items {
+                let kid_dict = match document.resolve(Some(kid))? {
+                    Some(Object::Dictionary(dict)) => dict,
+                    Some(_) => return Err(Error::malformed("a /Kids entry is not a dictionary")),
+                    None => return Err(Error::malformed("a /Kids entry is null")),
+                };
+                let mut kid_ids = Vec::with_capacity(ids.len() + 1);
+                if let Some(id) = kid.as_reference() {
+                    kid_ids.push(id);
+                }
+                kid_ids.extend_from_slice(ids);
+                collect_fields(
+                    document,
+                    &kid_dict,
+                    name.clone(),
+                    &inherited,
+                    &kid_ids,
+                    depth + 1,
+                    out,
+                )?;
+            }
+            return Ok(());
+        }
     }
 
     // A leaf: record it, and take its widgets. A field whose own dictionary
