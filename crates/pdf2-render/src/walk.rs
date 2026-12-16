@@ -17,7 +17,7 @@ use crate::font::{Font, Glyph};
 use crate::geom::{Matrix, Point};
 use crate::image::{IMAGE_CACHE_MIN_DIM, Image, SharedImageCache, resolve};
 use crate::path::{Cap, Dash, Join, Path, dash_polyline, stroke_outline};
-use crate::raster::{FillScratch, clip_mask, fill_polygons_with};
+use crate::raster::{FillScratch, clip_covers_canvas, clip_mask, fill_polygons_with};
 
 /// How deep form XObjects may nest before a further `/Do` is reported instead of
 /// followed.
@@ -2868,6 +2868,9 @@ impl Walker<'_> {
             return;
         };
         let polylines = self.path.flatten(self.state.ctm);
+        if clip_covers_canvas(&polylines, self.canvas.width(), self.canvas.height()) {
+            return;
+        }
         let mask = clip_mask(
             self.canvas.width(),
             self.canvas.height(),

@@ -397,6 +397,72 @@ pub(crate) fn fill_polygons_with(
     }
 }
 
+/// Whether a clip path is one axis-aligned rectangle covering every pixel
+/// centre of the canvas, so intersecting the current clip with it cannot
+/// change any pixel.
+///
+/// Word-produced PDFs wrap every text run in a full-page `re W* n` clip; the
+/// rasteriser otherwise allocates and intersects a full-page mask for each
+/// run (hundreds of times per page, and most of the render time in wasm).
+pub(crate) fn clip_covers_canvas(polygons: &[Vec<Point>], width: u32, height: u32) -> bool {
+    if polygons.len() != 1 {
+        return false;
+    }
+    let points = &polygons[0];
+    if points.len() < 4 {
+        return false;
+    }
+    let mut corners: Vec<Point> = Vec::with_capacity(4);
+    for point in points {
+        if corners.last() != Some(point) {
+            corners.push(*point);
+        }
+    }
+    if corners.len() > 1 && corners.first() == corners.last() {
+        corners.pop();
+    }
+    if corners.len() != 4 {
+        return false;
+    }
+    let (mut min_x, mut max_x) = (f64::INFINITY, f64::NEG_INFINITY);
+    let (mut min_y, mut max_y) = (f64::INFINITY, f64::NEG_INFINITY);
+    for point in &corners {
+        min_x = min_x.min(point.x);
+        max_x = max_x.max(point.x);
+        min_y = min_y.min(point.y);
+        max_y = max_y.max(point.y);
+    }
+    // Every pixel centre (x + 0.5, y + 0.5) must be inside the rectangle.
+    if !(min_x <= 0.5
+        && min_y <= 0.5
+        && max_x >= f64::from(width) - 0.5
+        && max_y >= f64::from(height) - 0.5
+        && max_x > min_x
+        && max_y > min_y)
+    {
+        return false;
+    }
+    for index in 0..4 {
+        let a = corners[index];
+        let b = corners[(index + 1) % 4];
+        if a.x != b.x && a.y != b.y {
+            return false;
+        }
+    }
+    // Every corner of the bounding box must be one of the four points.
+    for (x, y) in [
+        (min_x, min_y),
+        (min_x, max_y),
+        (max_x, min_y),
+        (max_x, max_y),
+    ] {
+        if !corners.iter().any(|point| point.x == x && point.y == y) {
+            return false;
+        }
+    }
+    true
+}
+
 /// Rasterise polygons into a clip mask of the given size: inside where the
 /// fill rule says painted, outside everywhere else.
 pub fn clip_mask(width: u32, height: u32, polygons: &[Vec<Point>], even_odd: bool) -> ClipMask {
@@ -436,7 +502,7 @@ pub fn clip_mask(width: u32, height: u32, polygons: &[Vec<Point>], even_odd: boo
 
 #[cfg(test)]
 mod tests {
-    use super::{clip_mask, edges_of, fill_polygons, spans_of};
+    use super::{clip_covers_canvas, clip_mask, edges_of, fill_polygons, spans_of};
     use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
     use crate::geom::Point;
 
@@ -447,6 +513,29 @@ mod tests {
             Point::new(x + width, y + height),
             Point::new(x, y + height),
         ]
+    }
+
+    #[test]
+    fn a_full_page_rectangle_clip_covers_the_canvas() {
+        let full = vec![
+            Point::new(0.000_009_12, 0.0),
+            Point::new(612.0, 0.0),
+            Point::new(612.0, 792.0),
+            Point::new(0.000_009_12, 792.0),
+        ];
+        assert!(clip_covers_canvas(&[full], 612, 792));
+        let partial = rect(10.0, 10.0, 50.0, 50.0);
+        assert!(!clip_covers_canvas(&[partial], 612, 792));
+        let diamond = vec![
+            Point::new(306.0, 0.0),
+            Point::new(612.0, 396.0),
+            Point::new(306.0, 792.0),
+            Point::new(0.0, 396.0),
+        ];
+        assert!(!clip_covers_canvas(&[diamond], 612, 792));
+        let left = rect(0.0, 0.0, 306.0, 792.0);
+        let right = rect(306.0, 0.0, 306.0, 792.0);
+        assert!(!clip_covers_canvas(&[left, right], 612, 792));
     }
 
     #[test]
