@@ -699,6 +699,23 @@ impl PdfDocument {
         Ok(array.into())
     }
 
+    /// Decoded bytes of a named embedded file as a Uint8Array.
+    #[wasm_bindgen(js_name = attachmentData)]
+    pub fn attachment_data(&self, name: &str) -> Result<JsValue, JsError> {
+        let files = self
+            .document
+            .embedded_files()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let Some(file) = files.iter().find(|file| file.name == name) else {
+            return Err(JsError::new(&format!("no attachment named `{name}`")));
+        };
+        let data = self
+            .document
+            .embedded_file_data(file)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        Ok(js_sys::Uint8Array::from(data.as_slice()).into())
+    }
+
     /// Associated files from catalog and page `/AF` arrays as objects.
     #[wasm_bindgen(js_name = associatedFiles)]
     pub fn associated_files(&self) -> Result<JsValue, JsError> {

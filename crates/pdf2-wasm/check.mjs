@@ -494,6 +494,31 @@ expect(
 );
 expect(text.attachments().length === 0, 'text.pdf has no attachments');
 
+const attachedData = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles 4 0 R >> >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+    '<< /Names [(notes.txt) 5 0 R] >>',
+    '<< /Type /Filespec /UF (notes.txt) /EF << /F 6 0 R >> >>',
+    '<< /Length 5 >>\nstream\nhello\nendstream',
+  ]),
+  undefined,
+);
+const attachmentBytes = attachedData.attachmentData('notes.txt');
+expect(
+  attachmentBytes instanceof Uint8Array &&
+    new TextDecoder().decode(attachmentBytes) === 'hello',
+  `attachmentData bytes: ${attachmentBytes}`,
+);
+let missingAttachmentThrew = false;
+try {
+  attachedData.attachmentData('missing.txt');
+} catch {
+  missingAttachmentThrew = true;
+}
+expect(missingAttachmentThrew, 'missing attachment throws');
+
 const associated = wasm.open(
   simplePdf([
     '<< /Type /Catalog /Pages 2 0 R /AF [4 0 R] >>',
