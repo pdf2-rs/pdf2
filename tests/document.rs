@@ -1292,3 +1292,27 @@ fn page_transparency_detects_alpha_soft_masks_and_groups() {
     let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
     assert!(document.page_uses_transparency(0).expect("group"));
 }
+
+#[test]
+fn annotation_lists_are_capped_at_4096_entries() {
+    let mut page = String::from("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Annots [");
+    for _ in 0..4097 {
+        page.push_str("4 0 R ");
+    }
+    page.push_str("] >>");
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        page.as_str(),
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let page = document.page(0).expect("page");
+    assert!(matches!(
+        document.links_on(&page),
+        Err(Error::TooMany { .. })
+    ));
+    assert!(matches!(
+        document.annotations_on(&page),
+        Err(Error::TooMany { .. })
+    ));
+}
