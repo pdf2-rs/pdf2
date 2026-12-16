@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use pdf2::{Document, ObjectId, OutlineItem, Rect};
+use pdf2::{Document, LinkAction, ObjectId, OutlineItem, Rect};
 
 use crate::args::{Failure, Run, Selection};
 use crate::json;
@@ -168,6 +168,75 @@ pub fn annotations(run: &Run) -> Result<(), Failure> {
                 annotation.rect.x1,
                 annotation.rect.y1,
                 annotation.flags,
+            );
+        }
+    }
+    Ok(())
+}
+
+/// `links`: every link annotation with its rectangle and action target.
+pub fn links(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let links = document.links().map_err(|error| at(run, error))?;
+    if run.json {
+        let entries: Vec<String> = links
+            .iter()
+            .map(|(page, link)| {
+                let object = match link.id {
+                    Some(id) => json::string(&object_text(id)),
+                    None => "null".to_owned(),
+                };
+                let contents = option_json(link.contents.as_deref());
+                let (kind, target) = match &link.action {
+                    LinkAction::Uri(uri) => ("uri".to_owned(), json::string(uri)),
+                    LinkAction::GoTo(destination) => (
+                        "goto".to_owned(),
+                        match destination.page {
+                            Some(index) => (index + 1).to_string(),
+                            None => "null".to_owned(),
+                        },
+                    ),
+                    LinkAction::Other(name) => ("other".to_owned(), json::string(name)),
+                };
+                format!(
+                    "{{\"page\":{},\"object\":{object},\"rect\":{},\"action\":{},\"target\":{target},\"contents\":{contents}}}",
+                    page + 1,
+                    json::numbers(Some(rect_array(link.rect))),
+                    json::string(&kind),
+                )
+            })
+            .collect();
+        println!(
+            "{{\"file\":{},\"links\":[{}]}}",
+            json::string(&display(run)),
+            entries.join(",")
+        );
+    } else {
+        for (page, link) in &links {
+            let object = match link.id {
+                Some(id) => object_text(id),
+                None => "-".to_owned(),
+            };
+            let target = match &link.action {
+                LinkAction::Uri(uri) => format!("uri {uri}"),
+                LinkAction::GoTo(destination) => match destination.page {
+                    Some(index) => format!("goto page {}", index + 1),
+                    None => "goto unresolved".to_owned(),
+                },
+                LinkAction::Other(name) => format!("other {name}"),
+            };
+            let contents = link
+                .contents
+                .as_deref()
+                .map(|text| format!(" contents: {text}"))
+                .unwrap_or_default();
+            println!(
+                "page {}: {target} {object} rect [{}, {}, {}, {}]{contents}",
+                page + 1,
+                link.rect.x0,
+                link.rect.y0,
+                link.rect.x1,
+                link.rect.y1,
             );
         }
     }
