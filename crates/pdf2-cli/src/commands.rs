@@ -550,6 +550,55 @@ pub fn associated_files(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `intents`: the catalog's `/OutputIntents` array.
+pub fn intents(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let entries = document.output_intents().map_err(|error| at(run, error))?;
+    if run.json {
+        let items: Vec<String> = entries
+            .iter()
+            .map(|intent| {
+                let profile = match intent.destination_profile {
+                    Some(id) => json::string(&object_text(id)),
+                    None => "null".to_owned(),
+                };
+                format!(
+                    "{{\"subtype\":{},\"outputConditionIdentifier\":{},\"outputCondition\":{},\"registryName\":{},\"info\":{},\"destinationProfile\":{profile}}}",
+                    json::string(&intent.subtype),
+                    option_json(intent.output_condition_identifier.as_deref()),
+                    option_json(intent.output_condition.as_deref()),
+                    option_json(intent.registry_name.as_deref()),
+                    option_json(intent.info.as_deref()),
+                )
+            })
+            .collect();
+        println!(
+            "{{\"file\":{},\"intents\":[{}]}}",
+            json::string(&display(run)),
+            items.join(",")
+        );
+    } else {
+        for intent in &entries {
+            let mut parts = vec![intent.subtype.clone()];
+            for (label, value) in [
+                ("identifier", intent.output_condition_identifier.as_deref()),
+                ("condition", intent.output_condition.as_deref()),
+                ("registry", intent.registry_name.as_deref()),
+                ("info", intent.info.as_deref()),
+            ] {
+                if let Some(value) = value {
+                    parts.push(format!("{label}: {value}"));
+                }
+            }
+            if let Some(profile) = intent.destination_profile {
+                parts.push(format!("profile: {}", object_text(profile)));
+            }
+            println!("{}", parts.join(", "));
+        }
+    }
+    Ok(())
+}
+
 fn destination_kind_name(kind: DestinationKind) -> &'static str {
     match kind {
         DestinationKind::Fit => "fit",
