@@ -271,6 +271,12 @@ impl Document {
     ///
     /// This is the input the content-stream interpreter takes.
     pub fn page_content(&self, page: &Page) -> Result<Vec<u8>> {
+        if page.contents.is_empty() {
+            return Ok(Vec::new());
+        }
+        if let [id] = page.contents.as_slice() {
+            return self.stream_data(*id);
+        }
         let mut out = Vec::new();
         for id in &page.contents {
             let stream = self.stream_data(*id)?;
