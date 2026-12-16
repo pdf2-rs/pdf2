@@ -8,6 +8,7 @@
 
 use pdf2::{Document, Error, Object, ObjectId};
 use std::assert_matches;
+use std::io::Write;
 
 const FIXTURE: &[u8] = include_bytes!("fixtures/classic-xref.pdf");
 
@@ -1140,6 +1141,43 @@ fn directory_readers_refuse_more_than_4096_entries() {
         document.page_piece_info(0),
         Err(Error::TooMany { .. })
     ));
+}
+
+#[test]
+fn measurements_read_page_and_annotation_measures() {
+    let page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] \
+        /Measure << /Type /Measure /Subtype /RL /R (1 in = 1 ft) >> \
+        /Annots [4 0 R] >>";
+    let annot = "<< /Type /Annot /Subtype /Square /Rect [0 0 10 10] \
+        /Measure 5 0 R >>";
+    let direct = "<< /Type /Measure /Subtype /RL /R (1 cm = 1 m) >>";
+    let document = open_page_with(page, annot, direct);
+    let measures = document.measurements(0).expect("measures");
+    assert_eq!(measures.len(), 2);
+    assert_eq!(measures[0].subtype, "RL");
+    assert_eq!(measures[0].scale_ratio.as_deref(), Some("1 in = 1 ft"));
+    assert_eq!(measures[1].scale_ratio.as_deref(), Some("1 cm = 1 m"));
+}
+
+fn open_page_with(page: &str, annot: &str, measure: &str) -> Document {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        page,
+        annot,
+        measure,
+    ];
+    let mut pdf = Vec::new();
+    pdf.extend_from_slice(b"%PDF-2.0\n");
+    for (index, body) in objects.iter().enumerate() {
+        let _ = write!(pdf, "{} 0 obj\n{body}\nendobj\n", index + 1);
+    }
+    pdf.extend_from_slice(b"xref\n0 6\n0000000000 65535 f \n");
+    for _ in objects {
+        pdf.extend_from_slice(b"0000000000 00000 n \n");
+    }
+    pdf.extend_from_slice(b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n");
+    Document::open(pdf).expect("opens")
 }
 
 #[test]
