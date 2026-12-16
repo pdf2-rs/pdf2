@@ -205,6 +205,23 @@ expect(
 );
 expect(text.outputIntents().length === 0, 'text.pdf has no output intents');
 
+const opened = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /OpenAction << /S /URI /URI (https://example.test/) >> >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+  ]),
+  undefined,
+);
+const openAction = opened.openAction();
+expect(
+  openAction !== null &&
+    openAction.action === 'uri' &&
+    openAction.target === 'https://example.test/',
+  `openAction fields: ${JSON.stringify(openAction)}`,
+);
+expect(text.openAction() === null, 'text.pdf has no open action');
+
 const measured = wasm.open(
   simplePdf([
     '<< /Type /Catalog /Pages 2 0 R >>',

@@ -731,6 +731,46 @@ impl PdfDocument {
         Ok(object.into())
     }
 
+    /// The catalog `/OpenAction` as an object, or `null` when absent.
+    #[wasm_bindgen(js_name = openAction)]
+    pub fn open_action(&self) -> Result<JsValue, JsError> {
+        let action = self
+            .document
+            .open_action()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let Some(action) = action else {
+            return Ok(JsValue::NULL);
+        };
+        let object = js_sys::Object::new();
+        match action {
+            pdf2::LinkAction::Uri(uri) => {
+                set_optional(&object, "action", Some("uri"));
+                set_optional(&object, "target", Some(&uri));
+            }
+            pdf2::LinkAction::GoTo(destination) => {
+                set_optional(&object, "action", Some("goto"));
+                let page = destination
+                    .page
+                    .map_or(JsValue::NULL, |index| JsValue::from_f64((index + 1) as f64));
+                let _ = js_sys::Reflect::set(&object, &JsValue::from_str("page"), &page);
+                let kind = match destination.kind {
+                    pdf2::DestinationKind::Fit => "fit",
+                    pdf2::DestinationKind::FitHorizontally => "fitHorizontally",
+                    pdf2::DestinationKind::FitVertically => "fitVertically",
+                    pdf2::DestinationKind::FitRectangle => "fitRectangle",
+                    pdf2::DestinationKind::Xyz => "xyz",
+                    pdf2::DestinationKind::Unknown => "unknown",
+                };
+                set_optional(&object, "kind", Some(kind));
+            }
+            pdf2::LinkAction::Other(name) => {
+                set_optional(&object, "action", Some("other"));
+                set_optional(&object, "target", Some(name));
+            }
+        }
+        Ok(object.into())
+    }
+
     /// The trailer `/ID` pair as `{ permanent, changing }` hex strings, or `null`.
     #[wasm_bindgen(js_name = documentId)]
     pub fn document_id(&self) -> JsValue {
