@@ -125,6 +125,10 @@ pub fn pages(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
     let pages = document.pages().map_err(|error| at(run, error))?;
     let labels = document.page_labels().map_err(|error| at(run, error))?;
+    let boxes: Vec<_> = pages
+        .iter()
+        .map(|page| document.page_boxes(page).map_err(|error| at(run, error)))
+        .collect::<Result<_, _>>()?;
     let label_of = |index: usize| {
         labels
             .get(index)
@@ -140,7 +144,7 @@ pub fn pages(run: &Run) -> Result<(), Failure> {
                     .map(json::string)
                     .unwrap_or_else(|| "null".to_owned());
                 format!(
-                    "{{\"index\":{},\"object\":{},\"mediaBox\":{},\"cropBox\":{},\"rotate\":{},\"contents\":[{}],\"label\":{label}}}",
+                    "{{\"index\":{},\"object\":{},\"mediaBox\":{},\"cropBox\":{},\"trimBox\":{},\"bleedBox\":{},\"artBox\":{},\"rotate\":{},\"contents\":[{}],\"label\":{label}}}",
                     index + 1,
                     match page.id {
                         Some(id) => json::string(&object_text(id)),
@@ -148,6 +152,9 @@ pub fn pages(run: &Run) -> Result<(), Failure> {
                     },
                     json::numbers(page.media_box.map(rect_array)),
                     json::numbers(page.crop_box.map(rect_array)),
+                    json::numbers(boxes[index].trim_box.map(rect_array)),
+                    json::numbers(boxes[index].bleed_box.map(rect_array)),
+                    json::numbers(boxes[index].art_box.map(rect_array)),
                     page.rotate,
                     page.contents
                         .iter()
@@ -171,6 +178,9 @@ pub fn pages(run: &Run) -> Result<(), Failure> {
             println!("  object: {}", object_text_or_dash(page.id));
             println!("  media box: {}", box_text(page.media_box));
             println!("  crop box: {}", box_text(page.crop_box));
+            println!("  trim box: {}", box_text(boxes[index].trim_box));
+            println!("  bleed box: {}", box_text(boxes[index].bleed_box));
+            println!("  art box: {}", box_text(boxes[index].art_box));
             println!("  rotate: {}", page.rotate);
             println!(
                 "  contents: {}",
