@@ -170,6 +170,16 @@ pub enum Command {
         /// Where to write the PNG.
         out: PathBuf,
     },
+    /// `rotate`: set one page's `/Rotate` and write an incremental copy.
+    Rotate {
+        run: Run,
+        /// Which page to rotate, numbered from 1.
+        page: usize,
+        /// Clockwise rotation in degrees, a multiple of 90.
+        degrees: i64,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
 }
 
 /// Parse the arguments following the program name.
@@ -221,6 +231,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "text" => parse_text(rest),
         "search" => parse_search(rest),
         "render" => parse_render(rest),
+        "rotate" => parse_rotate(rest),
         other => Err(Failure::usage(format!("unknown command `{other}`"))),
     }
 }
@@ -295,6 +306,69 @@ fn parse_render(args: &[String]) -> Result<Command, Failure> {
         run,
         page: page.unwrap_or(1),
         scale,
+        out,
+    })
+}
+
+/// `rotate` options: one page, a multiple of 90 degrees, and an output path.
+fn parse_rotate(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut page: Option<usize> = None;
+    let mut degrees: Option<i64> = None;
+    let mut out: Option<PathBuf> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--page" | "-n" => {
+                let text = value(args, index)?;
+                let number: usize = text.parse().map_err(|_| {
+                    Failure::usage(format!("`--page` needs a number, got `{text}`"))
+                })?;
+                if number == 0 {
+                    return Err(Failure::usage("`--page` counts from 1"));
+                }
+                page = Some(number);
+                index += 2;
+            }
+            "--degrees" => {
+                let text = value(args, index)?;
+                degrees = Some(text.parse().map_err(|_| {
+                    Failure::usage(format!("`--degrees` needs a number, got `{text}`"))
+                })?);
+                index += 2;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(value(args, index)?));
+                index += 2;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_some() {
+                    return Err(Failure::usage("only one file may be given"));
+                }
+                file = Some(PathBuf::from(value));
+                index += 1;
+            }
+        }
+    }
+    run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
+    let page = page.ok_or_else(|| Failure::usage("`rotate` needs `--page <n>`"))?;
+    let degrees = degrees.ok_or_else(|| Failure::usage("`rotate` needs `--degrees <n>`"))?;
+    if degrees % 90 != 0 {
+        return Err(Failure::usage("`--degrees` must be a multiple of 90"));
+    }
+    let out = out.ok_or_else(|| Failure::usage("`rotate` needs `--out <path>`"))?;
+    Ok(Command::Rotate {
+        run,
+        page,
+        degrees,
         out,
     })
 }

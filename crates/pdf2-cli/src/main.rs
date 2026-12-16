@@ -53,6 +53,7 @@ Usage:
   pdf2 document-id <file> [--password <pw>] [--json]
   pdf2 check <file> [--strict] [--profile pdfa-1b|pdfa-2b|pdfa-3b|pdfa-4] [--password <pw>] [--json]
   pdf2 render <file> [--page <n>] [--scale <f>] --out <path> [--password <pw>]
+  pdf2 rotate <file> --page <n> --degrees <d> --out <path> [--password <pw>]
   pdf2 --help
   pdf2 --version
 
@@ -93,6 +94,8 @@ Commands:
           (--strict adds the structural checks of docs/plans/validation.md)
   render  rasterise one page to a PNG (--page, default 1; --scale device
           pixels per point, default 1.0; --out the PNG path, required)
+  rotate  set one page's /Rotate (a multiple of 90 degrees) and write an
+          updated copy to --out
 
 Options:
   --password <pw>, -p <pw>   password for an encrypted document
@@ -179,5 +182,11 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
             scale,
             out,
         } => commands::render(&run, page, scale, &out),
+        Command::Rotate {
+            run,
+            page,
+            degrees,
+            out,
+        } => commands::rotate(&run, page, degrees, &out),
     }
 }
