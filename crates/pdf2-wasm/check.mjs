@@ -196,6 +196,11 @@ expect(
   `the box is inside the page: ${sx0}, ${sy0}, ${sx1}, ${sy1}`,
 );
 
+const contentBytes = text.pageContent(0);
+expect(contentBytes instanceof Uint8Array, 'pageContent returns a Uint8Array');
+const contentText = new TextDecoder().decode(contentBytes);
+expect(contentText.includes('Hello, PDF 2.0') && contentText.includes('Tj'), 'pageContent carries the page stream');
+
 const hits = text.search('hello');
 const hitTexts = text.searchTexts('hello');
 expect(hits instanceof Float64Array && hits.length === 5, `one hit is page + four numbers: ${hits.length}`);
