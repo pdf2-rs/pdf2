@@ -1199,6 +1199,33 @@ pub fn pages(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `set-box`: set one page box and write the incremental update.
+pub fn set_box(
+    run: &Run,
+    page: usize,
+    box_name: &str,
+    rect: [f64; 4],
+    out: &Path,
+) -> Result<(), Failure> {
+    let mut edit = pdf2::MutableDocument::new(open(run)?);
+    let rect = Rect::new(rect[0], rect[1], rect[2], rect[3]);
+    match box_name {
+        "media" => edit.set_page_media_box(page - 1, rect),
+        "crop" => edit.set_page_crop_box(page - 1, rect),
+        "trim" => edit.set_page_trim_box(page - 1, rect),
+        "bleed" => edit.set_page_bleed_box(page - 1, rect),
+        "art" => edit.set_page_art_box(page - 1, rect),
+        _ => return Err(Failure::usage(format!("unknown box `{box_name}`"))),
+    }
+    .map_err(|error| at(run, error))?;
+    let saved = edit.save_incremental().map_err(|error| at(run, error))?;
+    std::fs::write(out, saved).map_err(|error| {
+        Failure::input(format!("{}: {}: {error}", display(run), path_text(out)))
+    })?;
+    println!("wrote {}: page {page} {box_name} box set", path_text(out));
+    Ok(())
+}
+
 /// `geospatial`: a page's `/GEO` measure dictionary.
 pub fn geospatial(run: &Run, selection: Selection) -> Result<(), Failure> {
     let document = open(run)?;

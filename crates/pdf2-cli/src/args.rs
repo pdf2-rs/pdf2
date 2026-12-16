@@ -216,6 +216,18 @@ pub enum Command {
     PageContent { run: Run, selection: Selection },
     /// `geospatial`: a page's geospatial measure dictionary.
     Geospatial { run: Run, selection: Selection },
+    /// `set-box`: set one page box and write an incremental copy.
+    SetBox {
+        run: Run,
+        /// Which page to update, numbered from 1.
+        page: usize,
+        /// Box name: media, crop, trim, bleed or art.
+        box_name: String,
+        /// Rectangle coordinates x0 y0 x1 y1.
+        rect: [f64; 4],
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
     /// `document-id`: the trailer `/ID` pair.
     DocumentId(Run),
     /// `text`: extracted text.
@@ -298,6 +310,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "transparency" => parse_transparency(rest),
         "page-content" => parse_page_content(rest),
         "geospatial" => parse_geospatial(rest),
+        "set-box" => parse_set_box(rest),
         "document-id" => Ok(Command::DocumentId(run_options(rest, false)?)),
         "text" => parse_text(rest),
         "search" => parse_search(rest),
@@ -813,6 +826,89 @@ fn parse_geospatial(args: &[String]) -> Result<Command, Failure> {
     Ok(Command::Geospatial {
         run,
         selection: selection.unwrap_or(Selection::Page(1)),
+    })
+}
+
+/// `set-box` options: page, box name, four rectangle numbers and output path.
+fn parse_set_box(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut page: Option<usize> = None;
+    let mut box_name: Option<String> = None;
+    let mut rect: Vec<f64> = Vec::new();
+    let mut out: Option<PathBuf> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--page" | "-n" => {
+                let text = value(args, index)?;
+                let number: usize = text.parse().map_err(|_| {
+                    Failure::usage(format!("`--page` needs a number, got `{text}`"))
+                })?;
+                if number == 0 {
+                    return Err(Failure::usage("`--page` counts from 1"));
+                }
+                page = Some(number);
+                index += 2;
+            }
+            "--box" => {
+                box_name = Some(value(args, index)?.to_owned());
+                index += 2;
+            }
+            "--rect" => {
+                for offset in 1..=4 {
+                    let text = value(args, index + offset - 1)?;
+                    let number: f64 = text.parse().map_err(|_| {
+                        Failure::usage(format!("`--rect` needs four numbers, got `{text}`"))
+                    })?;
+                    if !number.is_finite() {
+                        return Err(Failure::usage("`--rect` numbers must be finite"));
+                    }
+                    rect.push(number);
+                }
+                index += 5;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(value(args, index)?));
+                index += 2;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_some() {
+                    return Err(Failure::usage("only one file may be given"));
+                }
+                file = Some(PathBuf::from(value));
+                index += 1;
+            }
+        }
+    }
+    run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
+    let page = page.ok_or_else(|| Failure::usage("`set-box` needs `--page <n>`"))?;
+    let box_name = box_name.ok_or_else(|| Failure::usage("`set-box` needs `--box <name>`"))?;
+    if !matches!(
+        box_name.as_str(),
+        "media" | "crop" | "trim" | "bleed" | "art"
+    ) {
+        return Err(Failure::usage(format!(
+            "unknown box `{box_name}` (use media, crop, trim, bleed or art)"
+        )));
+    }
+    if rect.len() != 4 {
+        return Err(Failure::usage("`set-box` needs `--rect x0 y0 x1 y1`"));
+    }
+    let out = out.ok_or_else(|| Failure::usage("`set-box` needs `--out <path>`"))?;
+    Ok(Command::SetBox {
+        run,
+        page,
+        box_name,
+        rect: [rect[0], rect[1], rect[2], rect[3]],
+        out,
     })
 }
 

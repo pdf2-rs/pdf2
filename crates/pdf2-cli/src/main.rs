@@ -57,6 +57,7 @@ Usage:
   pdf2 transparency <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 page-content <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 geospatial <file> [--page <n> | --all] [--password <pw>] [--json]
+  pdf2 set-box <file> --page <n> --box <media|crop|trim|bleed|art> --rect <x0> <y0> <x1> <y1> --out <path> [--password <pw>]
   pdf2 document-id <file> [--password <pw>] [--json]
   pdf2 check <file> [--strict] [--profile pdfa-1b|pdfa-2b|pdfa-3b|pdfa-4] [--password <pw>] [--json]
   pdf2 render <file> [--page <n>] [--scale <f>] --out <path> [--password <pw>]
@@ -103,6 +104,7 @@ Commands:
   transparency  whether pages request transparency
   page-content  decoded content streams of selected pages
   geospatial  a page's /GEO measure bounds, coordinate systems and points
+  set-box  set one page /MediaBox, /CropBox, /TrimBox, /BleedBox or /ArtBox and write an incremental copy to --out
   document-id  trailer /ID permanent and changing hex strings
   check   open, decode and extract every page, and report what fails
           (--strict adds the structural checks of docs/plans/validation.md)
@@ -212,6 +214,13 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Transparency { run, selection } => commands::transparency(&run, selection),
         Command::PageContent { run, selection } => commands::page_content(&run, selection),
         Command::Geospatial { run, selection } => commands::geospatial(&run, selection),
+        Command::SetBox {
+            run,
+            page,
+            box_name,
+            rect,
+            out,
+        } => commands::set_box(&run, page, &box_name, rect, &out),
         Command::DocumentId(run) => commands::document_id(&run),
         Command::Check { run, strict } => commands::check(&run, strict),
         Command::Render {
