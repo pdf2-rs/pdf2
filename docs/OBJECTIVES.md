@@ -32,15 +32,15 @@ disagree — `cargo run -q -p xtask -- objective` prints exactly this:
 
 ```text
 status rows: 117
-  shipped              73
+  shipped              74
   shipped (partial)    17
   partial              1
   not applicable       5
   deferred             1
   refused              7
   scheduled            1
-  unplanned            12
-open rows: 13 (1 scheduled, 12 unplanned)
+  unplanned            11
+open rows: 12 (1 scheduled, 11 unplanned)
 roadmap ranks: 21, open: 3
 deferred open: 2, refusals: 5
 plans: 10
