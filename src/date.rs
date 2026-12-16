@@ -57,7 +57,8 @@ impl PdfDate {
         let minute = next(0)?;
         let second = next(0)?;
         if !(1..=12).contains(&month)
-            || !(1..=31).contains(&day)
+            || day < 1
+            || day > days_in_month(year, month)
             || hour > 23
             || minute > 59
             || second > 59
@@ -126,6 +127,18 @@ impl PdfDate {
     }
 }
 
+fn days_in_month(year: u32, month: u8) -> u8 {
+    match month {
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            let leap =
+                (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
+            if leap { 29 } else { 28 }
+        }
+        _ => 31,
+    }
+}
+
 fn parse_part(bytes: &[u8]) -> Option<u32> {
     let mut value = 0_u32;
     for byte in bytes {
@@ -179,8 +192,13 @@ mod tests {
             "D:20260132",
             "D:20260101250000",
             "D:20260101X",
+            "D:20260230",
+            "D:20260431",
+            "D:20230229",
         ] {
             assert!(PdfDate::parse(bad).is_err(), "{bad}");
         }
+        assert!(PdfDate::parse("D:20240229").is_ok());
+        assert!(PdfDate::parse("D:20000229").is_ok());
     }
 }
