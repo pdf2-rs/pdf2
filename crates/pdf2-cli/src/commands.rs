@@ -445,6 +445,48 @@ pub fn pages(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `transparency`: whether the selected pages request transparency (Annex Q).
+pub fn transparency(run: &Run, selection: Selection) -> Result<(), Failure> {
+    let document = open(run)?;
+    let count = document.page_count().map_err(|error| at(run, error))?;
+    let indexes: Vec<usize> = match selection {
+        Selection::All => (1..=count).collect(),
+        Selection::Page(page) => {
+            if page > count {
+                return Err(Failure::input(format!(
+                    "{}: page {page} does not exist (the document has {count})",
+                    display(run)
+                )));
+            }
+            vec![page]
+        }
+    };
+    let mut pages = Vec::with_capacity(indexes.len());
+    for page in indexes {
+        let value = document
+            .page_uses_transparency(page - 1)
+            .map_err(|error| at(run, error))?;
+        pages.push((page, value));
+    }
+    if run.json {
+        let entries = pages
+            .iter()
+            .map(|(page, value)| format!("{{\"page\":{page},\"transparent\":{value}}}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        println!(
+            "{{\"file\":{},\"pages\":[{}]}}",
+            json::string(&display(run)),
+            entries
+        );
+    } else {
+        for (page, value) in pages {
+            println!("page {page}: {}", yes_no(value));
+        }
+    }
+    Ok(())
+}
+
 /// `search`: find a phrase and print each match's page, text and rectangle.
 pub fn search(run: &Run, needle: &str) -> Result<(), Failure> {
     let document = open(run)?;

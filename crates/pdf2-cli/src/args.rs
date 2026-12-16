@@ -102,6 +102,8 @@ pub enum Command {
         extract: Option<String>,
         out: Option<PathBuf>,
     },
+    /// `transparency`: whether pages request transparency.
+    Transparency { run: Run, selection: Selection },
     /// `text`: extracted text.
     Text { run: Run, selection: Selection },
     /// `search`: find text occurrences.
@@ -142,6 +144,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
                 run,
             })
         }
+        "transparency" => parse_transparency(rest),
         "text" => parse_text(rest),
         "search" => parse_search(rest),
         "render" => parse_render(rest),
@@ -319,6 +322,14 @@ fn parse_search(args: &[String]) -> Result<Command, Failure> {
     run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
     let needle = needle.ok_or_else(|| Failure::usage("missing <needle>"))?;
     Ok(Command::Search { run, needle })
+}
+
+fn parse_transparency(args: &[String]) -> Result<Command, Failure> {
+    let (run, selection) = options(args, true, false)?;
+    Ok(Command::Transparency {
+        run,
+        selection: selection.unwrap_or(Selection::Page(1)),
+    })
 }
 
 fn parse_text(args: &[String]) -> Result<Command, Failure> {
