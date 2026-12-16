@@ -185,8 +185,8 @@ impl Document {
                 limit: MAX_STRUCT_NODES,
             });
         }
-        let kind = match dict.get(b"S") {
-            Some(Object::Name(name)) => Some(String::from_utf8_lossy(name).into_owned()),
+        let kind = match self.resolve(dict.get(b"S"))? {
+            Some(Object::Name(name)) => Some(String::from_utf8_lossy(&name).into_owned()),
             _ => None,
         };
         let actual_text = string_property(self, dict, b"ActualText")?;
@@ -223,6 +223,13 @@ impl Document {
     ) -> Result<Vec<StructChild>> {
         if let Object::Array(items) = k {
             return self.read_struct_items(items, depth, nodes, inherited_language);
+        }
+        // A `/K` may itself be an indirect array; resolve it, but keep a
+        // direct element reference intact so its object id is preserved.
+        if matches!(k, Object::Reference(_))
+            && let Some(Object::Array(items)) = self.resolve(Some(k))?
+        {
+            return self.read_struct_items(&items, depth, nodes, inherited_language);
         }
         self.read_struct_items(core::slice::from_ref(k), depth, nodes, inherited_language)
     }
