@@ -52,6 +52,7 @@ pub use filter::{Filter, FilterSpec, Predictor};
 pub use forms::{ChoiceOption, Field, FieldKind, FieldValue, Widget, field, fields};
 pub use info::DocumentInfo;
 pub use intents::OutputIntent;
+pub use labels::PageLabelRange;
 pub use lexer::{Lexer, Token};
 pub use metadata::XmpMetadata;
 pub use navigate::{
