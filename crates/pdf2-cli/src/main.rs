@@ -22,6 +22,7 @@ Usage:
   pdf2 info <file> [--password <pw>] [--json]
   pdf2 pages <file> [--password <pw>] [--json]
   pdf2 annotations <file> [--password <pw>] [--json]
+  pdf2 forms <file> [--password <pw>] [--json]
   pdf2 links <file> [--password <pw>] [--json]
   pdf2 outlines <file> [--password <pw>] [--json]
   pdf2 attachments <file> [--extract <name> [--out <path>]] [--password <pw>] [--json]
@@ -39,6 +40,7 @@ Commands:
   info    document version, page count, encryption and metadata state
   pages   every page: object id, media box, crop box, rotation, content ids, label
   annotations  every page annotation: subtype, rectangle, contents and flags
+  forms   AcroForm fields: name, kind, value and flags
   links   every link annotation: rectangle, action target and contents
   outlines  the document bookmark tree
   attachments  list embedded files, or extract one with --extract
@@ -99,6 +101,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Info(run) => commands::info(&run),
         Command::Pages(run) => commands::pages(&run),
         Command::Annotations(run) => commands::annotations(&run),
+        Command::Forms(run) => commands::forms(&run),
         Command::Links(run) => commands::links(&run),
         Command::Outlines(run) => commands::outlines(&run),
         Command::Attachments { run, extract, out } => {

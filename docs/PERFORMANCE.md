@@ -205,6 +205,12 @@ and matrix object, measuring **618 333** gzip npm and **758 758** demo on the
 CI runner; the budgets step to 612 KiB and 748 KiB to also cover the paired
 measurement binding with runner headroom.
 
+**The npm and demo budgets step to 640 KiB and 790 KiB on 2026-12-16 for the
+1.26 wasm document-model bindings bundle** (page links, outlines, annotations,
+named destinations, attachments, identifiers, output intents, viewer
+preferences and linearization), which adds each wrapper to the default build;
+the combined measurement is recorded in the release notes.
+
 **The npm and demo budgets moved on 2026-12-16 for the structured metadata
 bindings**: `infoFields()` and `metadataFields()` expose the trailer `/Info`
 and XMP fields as JavaScript objects, measuring **598 543** gzip locally for
