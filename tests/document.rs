@@ -1181,6 +1181,51 @@ fn open_page_with(page: &str, annot: &str, measure: &str) -> Document {
 }
 
 #[test]
+fn geospatial_measure_reads_polygon_systems_and_points() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] \
+            /Measure << /Type /Measure /Subtype /GEO \
+              /Bounds [0 0 0 1 1 1 1 0] \
+              /GCS << /Type /GEOGCS /EPSG 4326 >> \
+              /DCS << /Type /PROJCS /WKT (PROJCS[\"WGS 84\"]) >> \
+              /PDU [/M /SQM /DEG] \
+              /GPTS [51.5 -0.12 48.85 2.35] /LPTS [0 0 1 1] \
+              /PCSM [1 0 0 0 1 0 0 0 1 0 0 0] >> >>",
+    ];
+    let document = Document::open(pdf_with_trailer(&objects, "/Root 1 0 R")).expect("opens");
+    let geo = document.geospatial(0).expect("geospatial").expect("GEO");
+    assert_eq!(geo.gcs.epsg, Some(4326));
+    assert_eq!(
+        geo.dcs.as_ref().and_then(|d| d.kind.as_deref()),
+        Some("PROJCS")
+    );
+    assert_eq!(geo.pdu, ["M", "SQM", "DEG"]);
+    assert_eq!(geo.gpts, [51.5, -0.12, 48.85, 2.35]);
+    assert_eq!(geo.lpts, [0.0, 0.0, 1.0, 1.0]);
+    assert_eq!(geo.pcsm.as_ref().map(Vec::len), Some(12));
+
+    let plain = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let plain = Document::open(pdf_with_trailer(&plain, "/Root 1 0 R")).expect("opens");
+    assert!(plain.geospatial(0).expect("geospatial").is_none());
+
+    let bad = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] \
+            /Measure << /Type /Measure /Subtype /GEO /GCS << /Type /GEOGCS /EPSG 4326 >> \
+            /GPTS [1 2] /PCSM [1 2 3] >> >>",
+    ];
+    let bad = Document::open(pdf_with_trailer(&bad, "/Root 1 0 R")).expect("opens");
+    assert!(matches!(bad.geospatial(0), Err(Error::Malformed { .. })));
+}
+
+#[test]
 fn page_transparency_detects_alpha_soft_masks_and_groups() {
     let open = |name: &str| {
         Document::open(std::fs::read(format!("tests/fixtures/{name}")).expect("fixture"))
