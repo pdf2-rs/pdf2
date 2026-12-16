@@ -199,6 +199,20 @@ impl PdfDocument {
         Ok(vec![rect.width(), rect.height()])
     }
 
+    /// Decoded content stream bytes of a page as a Uint8Array.
+    #[wasm_bindgen(js_name = pageContent)]
+    pub fn page_content(&self, index: usize) -> Result<JsValue, JsError> {
+        let page = self
+            .document
+            .page(index)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let content = self
+            .document
+            .page_content(&page)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        Ok(js_sys::Uint8Array::from(content.as_slice()).into())
+    }
+
     /// Effective page boxes as `{mediaBox, cropBox, trimBox, bleedBox, artBox}`,
     /// each a four-number array or null.
     #[wasm_bindgen(js_name = pageBoxes)]
