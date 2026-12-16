@@ -19,7 +19,7 @@ use alloc::collections::BTreeMap;
 
 use crate::document::Document;
 use crate::error::{Error, Result};
-use crate::object::{Dictionary, Object, ObjectId, Stream};
+use crate::object::{Dictionary, Object, ObjectId, PdfString, Stream};
 use crate::page::Rect;
 
 /// A minimal XMP packet written when the caller does not supply one.
@@ -253,6 +253,15 @@ impl DocumentBuilder {
         );
         xref_dict.insert("Filter", Object::name("FlateDecode"));
         xref_dict.insert("Root", Object::reference(ObjectId::new(self.catalog, 0)));
+        let permanent = crate::edit::fingerprint(b"pdf2-new-document");
+        let changing = crate::edit::fingerprint(&out);
+        xref_dict.insert(
+            "ID",
+            Object::array([
+                Object::String(PdfString::hex(permanent.to_vec())),
+                Object::String(PdfString::hex(changing.to_vec())),
+            ]),
+        );
         let xref_stream = Stream::new(xref_dict, compressed_rows);
         write_stream_object(xref_number, &xref_stream, &mut out);
 
