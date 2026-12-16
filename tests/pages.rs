@@ -400,3 +400,14 @@ fn the_user_unit_is_read_from_the_page_and_defaults_to_one() {
     let page = document.page(0).expect("page");
     assert_eq!(document.page_user_unit(&page).expect("user unit"), 1.0);
 }
+
+#[test]
+fn user_unit_is_not_inherited_from_a_page_tree_node() {
+    let document = open(&[
+        (1, "<< /Type /Catalog /Pages 2 0 R >>"),
+        (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 /UserUnit 2 >>"),
+        (3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>"),
+    ]);
+    let page = document.page(0).expect("page");
+    assert_eq!(document.page_user_unit(&page).expect("user unit"), 1.0);
+}
