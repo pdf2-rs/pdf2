@@ -333,6 +333,31 @@ expect(
 );
 expect(text.attachments().length === 0, 'text.pdf has no attachments');
 
+const associated = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /AF [4 0 R] >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /AF [6 0 R] >>',
+    '<< /Type /Filespec /UF (catalog.xml) /Desc (catalog data) /AFRelationship /Data /EF << /F 5 0 R >> >>',
+    '<< /Length 5 >>\nstream\nhello\nendstream',
+    '<< /Type /Filespec /F (page.bin) /AFRelationship /Source >>',
+  ]),
+  undefined,
+);
+const associatedFiles = associated.associatedFiles();
+expect(
+  Array.isArray(associatedFiles) &&
+    associatedFiles.length === 2 &&
+    associatedFiles[0].page === null &&
+    associatedFiles[0].filename === 'catalog.xml' &&
+    associatedFiles[0].relationship === 'Data' &&
+    associatedFiles[0].stream === '5 0' &&
+    associatedFiles[1].page === 1 &&
+    associatedFiles[1].filename === 'page.bin',
+  `associated file fields: ${JSON.stringify(associatedFiles)}`,
+);
+expect(text.associatedFiles().length === 0, 'text.pdf has no associated files');
+
 const encrypted = wasm.open(readFileSync(join(fixtures, 'encrypted-r6.pdf')), 'user');
 expect(encrypted.isEncrypted() === true, 'encrypted.pdf: flag');
 expect(encrypted.text(0).includes('Encrypted hello'), 'encrypted.pdf: text');

@@ -542,6 +542,30 @@ impl PdfDocument {
         Ok(array.into())
     }
 
+    /// Associated files from catalog and page `/AF` arrays as objects.
+    #[wasm_bindgen(js_name = associatedFiles)]
+    pub fn associated_files(&self) -> Result<JsValue, JsError> {
+        let files = self
+            .document
+            .associated_files()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let array = js_sys::Array::new();
+        for (page, file) in files {
+            let object = js_sys::Object::new();
+            let page = page.map_or(JsValue::NULL, |index| JsValue::from_f64((index + 1) as f64));
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("page"), &page);
+            set_optional(&object, "filename", file.filename.as_deref());
+            set_optional(&object, "description", file.description.as_deref());
+            set_optional(&object, "relationship", file.relationship.as_deref());
+            let stream = file.stream.map_or(JsValue::NULL, |id| {
+                JsValue::from_str(&format!("{} {}", id.number, id.generation))
+            });
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("stream"), &stream);
+            array.push(&object);
+        }
+        Ok(array.into())
+    }
+
     /// The document outline (bookmark tree) as an array of objects.
     #[wasm_bindgen(js_name = outlines)]
     pub fn outlines(&self) -> Result<JsValue, JsError> {
