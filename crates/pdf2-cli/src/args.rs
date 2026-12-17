@@ -272,6 +272,8 @@ pub enum Command {
     Text { run: Run, selection: Selection },
     /// `spans`: extracted text lines with their page-space bounds.
     Spans { run: Run, selection: Selection },
+    /// `glyphs`: painted glyphs with page-space position, advance and size.
+    Glyphs { run: Run, selection: Selection },
     /// `search`: find text occurrences.
     Search { run: Run, needle: String },
     /// `check`: read every page and report failures.
@@ -362,6 +364,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "page-rotation" => parse_page_rotation(rest),
         "text" => parse_text(rest),
         "spans" => parse_spans(rest),
+        "glyphs" => parse_glyphs(rest),
         "search" => parse_search(rest),
         "render" => parse_render(rest),
         "rotate" => parse_rotate(rest),
@@ -1473,6 +1476,14 @@ fn parse_text(args: &[String]) -> Result<Command, Failure> {
 fn parse_spans(args: &[String]) -> Result<Command, Failure> {
     let (run, selection) = options(args, true, false)?;
     Ok(Command::Spans {
+        run,
+        selection: selection.unwrap_or(Selection::Page(1)),
+    })
+}
+
+fn parse_glyphs(args: &[String]) -> Result<Command, Failure> {
+    let (run, selection) = options(args, true, false)?;
+    Ok(Command::Glyphs {
         run,
         selection: selection.unwrap_or(Selection::Page(1)),
     })
