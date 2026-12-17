@@ -312,9 +312,19 @@ impl Document {
                 });
             }
         }
-        if let Some(kids) = tree.get(b"Kids")
-            && let Some(Object::Array(kids)) = self.resolve(Some(kids))?
-        {
+        let owned_kids;
+        let kids: Option<&[Object]> = match tree.get(b"Kids") {
+            Some(Object::Array(kids)) => Some(kids.as_slice()),
+            Some(value @ Object::Reference(_)) => {
+                owned_kids = match self.resolve(Some(value))? {
+                    Some(Object::Array(kids)) => Some(kids),
+                    _ => None,
+                };
+                owned_kids.as_deref()
+            }
+            _ => None,
+        };
+        if let Some(kids) = kids {
             if kids.len() > MAX_NAME_TREE_NODES.saturating_sub(*nodes) {
                 return Err(Error::TooMany {
                     what: "name tree nodes",
@@ -322,7 +332,7 @@ impl Document {
                 });
             }
             for kid in kids {
-                if let Some(Object::Dictionary(child)) = self.resolve(Some(&kid))? {
+                if let Some(Object::Dictionary(child)) = self.resolve(Some(kid))? {
                     self.name_tree_values(&child, entries, nodes, depth + 1)?;
                 }
             }

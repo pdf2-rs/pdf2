@@ -124,11 +124,16 @@ impl Document {
                             limit: 4096,
                         });
                     }
-                    for name in names {
-                        if let Some(Object::Name(name)) = self.resolve(Some(&name))?
-                            && name != b"Normal"
-                            && name != b"Compatible"
-                        {
+                    for name in &names {
+                        let non_normal = match name {
+                            Object::Name(name) => name != b"Normal" && name != b"Compatible",
+                            _ => matches!(
+                                self.resolve(Some(name))?,
+                                Some(Object::Name(name))
+                                    if name != b"Normal" && name != b"Compatible"
+                            ),
+                        };
+                        if non_normal {
                             return Ok(true);
                         }
                     }
