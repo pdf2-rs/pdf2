@@ -908,6 +908,29 @@ pub fn viewer(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `xmp`: the raw catalog XMP packet.
+pub fn xmp(run: &Run, out: Option<&Path>) -> Result<(), Failure> {
+    let document = open(run)?;
+    let Some(packet) = document.metadata().map_err(|error| at(run, error))? else {
+        return Err(Failure::input(format!(
+            "{}: the document has no XMP metadata",
+            display(run)
+        )));
+    };
+    if let Some(path) = out {
+        std::fs::write(path, &packet).map_err(|error| {
+            Failure::input(format!("{}: {}: {error}", display(run), path_text(path)))
+        })?;
+        println!("wrote {} ({} bytes)", path_text(path), packet.len());
+    } else {
+        use std::io::Write;
+        std::io::stdout()
+            .write_all(&packet)
+            .map_err(|error| Failure::input(error.to_string()))?;
+    }
+    Ok(())
+}
+
 /// `requirements`: the catalog's `/Requirements` document entries.
 pub fn requirements(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
