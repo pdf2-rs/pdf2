@@ -417,11 +417,29 @@ pub fn field(document: &Document, name: &str) -> Result<Option<Field>> {
 fn acro_form(document: &Document) -> Result<Option<Dictionary>> {
     let catalog = document.catalog()?;
     match catalog.as_dict().and_then(|dict| dict.get(b"AcroForm")) {
-        Some(value) => match document.resolve(Some(value))? {
-            Some(Object::Dictionary(dict)) => Ok(Some(dict)),
-            Some(_) => Err(Error::malformed("/AcroForm is not a dictionary")),
-            None => Ok(None),
-        },
+        Some(value) => {
+            if let Object::Dictionary(dict) = value
+                && dict.entries().len() > 4096
+            {
+                return Err(Error::TooMany {
+                    what: "/AcroForm entries",
+                    limit: 4096,
+                });
+            }
+            match document.resolve(Some(value))? {
+                Some(Object::Dictionary(dict)) => {
+                    if dict.entries().len() > 4096 {
+                        return Err(Error::TooMany {
+                            what: "/AcroForm entries",
+                            limit: 4096,
+                        });
+                    }
+                    Ok(Some(dict))
+                }
+                Some(_) => Err(Error::malformed("/AcroForm is not a dictionary")),
+                None => Ok(None),
+            }
+        }
         None => Ok(None),
     }
 }

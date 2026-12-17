@@ -121,9 +121,25 @@ impl Document {
         let Some(root) = catalog.get(b"StructTreeRoot") else {
             return Ok(None);
         };
+        if let Object::Dictionary(dict) = root
+            && dict.entries().len() > 4096
+        {
+            return Err(crate::Error::TooMany {
+                what: "/StructTreeRoot entries",
+                limit: 4096,
+            });
+        }
         let resolved = self.resolve(Some(root))?.unwrap_or(Object::Null);
         let dict = match resolved {
-            Object::Dictionary(dict) => dict,
+            Object::Dictionary(dict) => {
+                if dict.entries().len() > 4096 {
+                    return Err(crate::Error::TooMany {
+                        what: "/StructTreeRoot entries",
+                        limit: 4096,
+                    });
+                }
+                dict
+            }
             Object::Null => return Ok(None),
             _ => {
                 return Err(crate::Error::malformed(
@@ -199,6 +215,12 @@ impl Document {
             return Err(crate::Error::TooMany {
                 what: "structure tree nodes",
                 limit: MAX_STRUCT_NODES,
+            });
+        }
+        if dict.entries().len() > 4096 {
+            return Err(crate::Error::TooMany {
+                what: "structure element entries",
+                limit: 4096,
             });
         }
         let kind = match self.resolve(dict.get(b"S"))? {
