@@ -1,5 +1,6 @@
 //! PDF 2.0 document parts (`/DPartRoot`, §14.12).
 
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 use crate::document::Document;
@@ -34,7 +35,7 @@ impl Document {
             return Err(Error::malformed("/DPartRoot needs /DPartRootNode"));
         };
         let mut out = Vec::new();
-        let mut seen = Vec::new();
+        let mut seen = BTreeSet::new();
         self.walk_part(node, None, 0, &mut seen, &mut out)?;
         Ok(out)
     }
@@ -44,7 +45,7 @@ impl Document {
         value: &Object,
         parent: Option<ObjectId>,
         depth: usize,
-        seen: &mut Vec<ObjectId>,
+        seen: &mut BTreeSet<ObjectId>,
         out: &mut Vec<DocumentPart>,
     ) -> Result<()> {
         if depth > 64 || seen.len() >= 4096 || out.len() >= 4096 {
@@ -54,17 +55,10 @@ impl Document {
             });
         }
         let id = value.as_reference();
-        if let Some(id) = id {
-            if seen.contains(&id) {
-                return Ok(());
-            }
-            if seen.len() >= 4096 {
-                return Err(Error::TooMany {
-                    what: "document parts",
-                    limit: 4096,
-                });
-            }
-            seen.push(id);
+        if let Some(id) = id
+            && !seen.insert(id)
+        {
+            return Ok(());
         }
         let Some(Object::Dictionary(dict)) = self.resolve(Some(value))? else {
             return Err(Error::malformed("a /DPart must be a dictionary"));

@@ -14,75 +14,82 @@ impl Document {
     /// page that paints fully opaque shapes with no transparency state is
     /// reported as opaque even if its graphics state mentions alpha 1.
     pub fn page_uses_transparency(&self, page_index: usize) -> Result<bool> {
-        let page = self.page(page_index)?;
-        if let Some(id) = page.id
-            && let Some(dict) = self.get_object(id)?.as_dict()
-            && let Some(group) = dict.get(b"Group")
-            && self.is_transparency_group(group)?
-        {
-            return Ok(true);
-        }
-        let Some(resources) = page.resources.clone() else {
-            return Ok(false);
-        };
-        if let Some(states) = resources.get(b"ExtGState")
-            && let Some(Object::Dictionary(states)) = self.resolve(Some(states))?
-        {
-            if states.entries().len() > 4096 {
-                return Err(Error::TooMany {
-                    what: "/ExtGState entries",
-                    limit: 4096,
+        self.with_pages(|pages| -> Result<bool> {
+            let Some(page) = pages.get(page_index) else {
+                return Err(Error::Malformed {
+                    what: "page index is past the last page",
+                    offset: None,
                 });
+            };
+            if let Some(id) = page.id
+                && let Some(dict) = self.get_object(id)?.as_dict()
+                && let Some(group) = dict.get(b"Group")
+                && self.is_transparency_group(group)?
+            {
+                return Ok(true);
             }
-            for (_, value) in states.entries() {
-                if let Some(Object::Dictionary(state)) = self.resolve(Some(value))?
-                    && self.transparent_graphics_state(&state)?
-                {
-                    return Ok(true);
+            let Some(resources) = page.resources.as_ref() else {
+                return Ok(false);
+            };
+            if let Some(states) = resources.get(b"ExtGState")
+                && let Some(Object::Dictionary(states)) = self.resolve(Some(states))?
+            {
+                if states.entries().len() > 4096 {
+                    return Err(Error::TooMany {
+                        what: "/ExtGState entries",
+                        limit: 4096,
+                    });
+                }
+                for (_, value) in states.entries() {
+                    if let Some(Object::Dictionary(state)) = self.resolve(Some(value))?
+                        && self.transparent_graphics_state(&state)?
+                    {
+                        return Ok(true);
+                    }
                 }
             }
-        }
-        if let Some(xobjects) = resources.get(b"XObject")
-            && let Some(Object::Dictionary(xobjects)) = self.resolve(Some(xobjects))?
-        {
-            if xobjects.entries().len() > 4096 {
-                return Err(Error::TooMany {
-                    what: "/XObject entries",
-                    limit: 4096,
-                });
-            }
-            for (_, value) in xobjects.entries() {
-                match self.resolve(Some(value))? {
-                    Some(Object::Stream(stream)) => {
-                        let dict = stream.dict();
-                        if let Some(group) = dict.get(b"Group")
-                            && self.is_transparency_group(group)?
-                        {
-                            return Ok(true);
+            if let Some(xobjects) = resources.get(b"XObject")
+                && let Some(Object::Dictionary(xobjects)) = self.resolve(Some(xobjects))?
+            {
+                if xobjects.entries().len() > 4096 {
+                    return Err(Error::TooMany {
+                        what: "/XObject entries",
+                        limit: 4096,
+                    });
+                }
+                for (_, value) in xobjects.entries() {
+                    match self.resolve(Some(value))? {
+                        Some(Object::Stream(stream)) => {
+                            let dict = stream.dict();
+                            if let Some(group) = dict.get(b"Group")
+                                && self.is_transparency_group(group)?
+                            {
+                                return Ok(true);
+                            }
+                            if let Some(mask) = dict.get(b"SMask")
+                                && self.is_mask(mask)?
+                            {
+                                return Ok(true);
+                            }
                         }
-                        if let Some(mask) = dict.get(b"SMask")
-                            && self.is_mask(mask)?
-                        {
-                            return Ok(true);
+                        Some(Object::Dictionary(dict)) => {
+                            if let Some(group) = dict.get(b"Group")
+                                && self.is_transparency_group(group)?
+                            {
+                                return Ok(true);
+                            }
+                            if let Some(mask) = dict.get(b"SMask")
+                                && self.is_mask(mask)?
+                            {
+                                return Ok(true);
+                            }
                         }
+                        _ => {}
                     }
-                    Some(Object::Dictionary(dict)) => {
-                        if let Some(group) = dict.get(b"Group")
-                            && self.is_transparency_group(group)?
-                        {
-                            return Ok(true);
-                        }
-                        if let Some(mask) = dict.get(b"SMask")
-                            && self.is_mask(mask)?
-                        {
-                            return Ok(true);
-                        }
-                    }
-                    _ => {}
                 }
             }
-        }
-        Ok(false)
+            Ok(false)
+        })?
     }
 
     fn transparent_graphics_state(&self, state: &Dictionary) -> Result<bool> {
