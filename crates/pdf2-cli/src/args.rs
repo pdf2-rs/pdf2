@@ -222,6 +222,8 @@ pub enum Command {
     Requirements(Run),
     /// `xmp`: print or write the raw catalog XMP packet.
     Xmp { run: Run, out: Option<PathBuf> },
+    /// `metadata-fields`: parsed XMP metadata fields.
+    MetadataFields(Run),
     /// `extensions`: catalog `/Extensions`.
     Extensions(Run),
     /// `attachments`: list or extract embedded files.
@@ -344,6 +346,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "set-page-labels" => parse_set_page_labels(rest),
         "requirements" => Ok(Command::Requirements(run_options(rest, false)?)),
         "xmp" => parse_xmp(rest),
+        "metadata-fields" => Ok(Command::MetadataFields(run_options(rest, false)?)),
         "extensions" => Ok(Command::Extensions(run_options(rest, false)?)),
         "attachments" => parse_attachments(rest),
         "attach" => parse_attach(rest),

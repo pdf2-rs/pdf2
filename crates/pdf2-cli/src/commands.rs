@@ -1024,6 +1024,46 @@ pub fn requirements(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `metadata-fields`: the parsed XMP metadata fields.
+pub fn metadata_fields(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let fields = document.metadata_fields().map_err(|error| at(run, error))?;
+    if run.json {
+        match fields {
+            Some(fields) => println!(
+                "{{\"file\":{},\"fields\":{{\"title\":{},\"creator\":{},\"description\":{},\"producer\":{},\"creationDate\":{},\"modificationDate\":{}}}}}",
+                json::string(&display(run)),
+                option_json(fields.title.as_deref()),
+                option_json(fields.creator.as_deref()),
+                option_json(fields.description.as_deref()),
+                option_json(fields.producer.as_deref()),
+                option_json(fields.creation_date.as_deref()),
+                option_json(fields.modification_date.as_deref()),
+            ),
+            None => println!(
+                "{{\"file\":{},\"fields\":null}}",
+                json::string(&display(run))
+            ),
+        }
+    } else if let Some(fields) = fields {
+        for (label, value) in [
+            ("title", fields.title.as_deref()),
+            ("creator", fields.creator.as_deref()),
+            ("description", fields.description.as_deref()),
+            ("producer", fields.producer.as_deref()),
+            ("creation date", fields.creation_date.as_deref()),
+            ("modification date", fields.modification_date.as_deref()),
+        ] {
+            if let Some(value) = value {
+                println!("{label}: {value}");
+            }
+        }
+    } else {
+        println!("none");
+    }
+    Ok(())
+}
+
 /// `extensions`: the catalog's `/Extensions` developer entries.
 pub fn extensions(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
