@@ -50,12 +50,14 @@ fn field(text: &str, name: &[u8]) -> Option<String> {
 }
 
 fn element(text: &str, name: &str) -> Option<String> {
-    let open = alloc::format!("<{name}");
-    let close = alloc::format!("</{name}>");
     let mut search = 0;
-    while let Some(offset) = text[search..].find(&open) {
+    while let Some(offset) = text[search..].find('<') {
         let start = search + offset;
-        let after_name = start + open.len();
+        let after_name = start + 1 + name.len();
+        if text.get(start + 1..after_name) != Some(name) {
+            search = start + 1;
+            continue;
+        }
         let tail = text.get(after_name..)?;
         let boundary = tail.as_bytes().first().copied()?;
         if boundary != b'>' && boundary != b'/' && !boundary.is_ascii_whitespace() {
@@ -68,12 +70,27 @@ fn element(text: &str, name: &str) -> Option<String> {
             continue;
         }
         let content_start = tag_end + 1;
-        let content_end = content_start + text[content_start..].find(&close)?;
+        let content_end = find_closing(text, name, content_start)?;
         let inner = &text[content_start..content_end];
         if let Some(value) = first_li(inner) {
             return clean(&value);
         }
         return clean(inner);
+    }
+    None
+}
+
+fn find_closing(text: &str, name: &str, from: usize) -> Option<usize> {
+    let mut search = from;
+    while let Some(offset) = text[search..].find("</") {
+        let start = search + offset;
+        let after_name = start + 2 + name.len();
+        if text.get(start + 2..after_name) == Some(name)
+            && text.as_bytes().get(after_name) == Some(&b'>')
+        {
+            return Some(start);
+        }
+        search = start + 2;
     }
     None
 }

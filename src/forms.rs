@@ -508,13 +508,17 @@ fn collect_fields(
 
     // Resolve only an indirect `/Kids` array itself; resolving a direct array
     // would replace each child reference with its dictionary and lose the id
-    // the write side needs.
-    let kids = match dict.get(b"Kids") {
-        Some(Object::Array(items)) => Some(items.clone()),
-        Some(value @ Object::Reference(_)) => match document.resolve(Some(value))? {
-            Some(Object::Array(items)) => Some(items),
-            _ => None,
-        },
+    // the write side needs. Borrow a direct array instead of cloning it.
+    let owned_kids;
+    let kids: Option<&[Object]> = match dict.get(b"Kids") {
+        Some(Object::Array(items)) => Some(items.as_slice()),
+        Some(value @ Object::Reference(_)) => {
+            owned_kids = match document.resolve(Some(value))? {
+                Some(Object::Array(items)) => Some(items),
+                _ => None,
+            };
+            owned_kids.as_deref()
+        }
         _ => None,
     };
     if let Some(items) = kids {
@@ -526,7 +530,7 @@ fn collect_fields(
         }
         if !items.is_empty() {
             for kid in items {
-                let kid_dict = match document.resolve(Some(&kid))? {
+                let kid_dict = match document.resolve(Some(kid))? {
                     Some(Object::Dictionary(dict)) => dict,
                     Some(_) => return Err(Error::malformed("a /Kids entry is not a dictionary")),
                     None => return Err(Error::malformed("a /Kids entry is null")),
