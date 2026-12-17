@@ -1763,6 +1763,47 @@ pub fn linearization(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `page-content-count`: the number of content streams on each selected page.
+pub fn page_content_count(run: &Run, selection: Selection) -> Result<(), Failure> {
+    let document = open(run)?;
+    let count = document.page_count().map_err(|error| at(run, error))?;
+    let indexes: Vec<usize> = match selection {
+        Selection::All => (1..=count).collect(),
+        Selection::Page(page) => {
+            if page > count {
+                return Err(Failure::input(format!(
+                    "{}: page {page} does not exist (the document has {count})",
+                    display(run)
+                )));
+            }
+            vec![page]
+        }
+    };
+    let mut rows = Vec::with_capacity(indexes.len());
+    for page_number in indexes {
+        let page = document
+            .page(page_number - 1)
+            .map_err(|error| at(run, error))?;
+        rows.push((page_number, page.contents.len()));
+    }
+    if run.json {
+        let entries: Vec<String> = rows
+            .iter()
+            .map(|(page, streams)| format!("{{\"page\":{page},\"count\":{streams}}}"))
+            .collect();
+        println!(
+            "{{\"file\":{},\"pages\":[{}]}}",
+            json::string(&display(run)),
+            entries.join(",")
+        );
+    } else {
+        for (page, streams) in rows {
+            println!("page {page}: {streams}");
+        }
+    }
+    Ok(())
+}
+
 /// `page-content`: decoded content streams of the selected pages.
 pub fn page_content(run: &Run, selection: Selection) -> Result<(), Failure> {
     let document = open(run)?;
