@@ -1532,6 +1532,9 @@ impl ColourSpace {
                             crate::shading::Space::Gray => Ok(Self::Gray),
                             crate::shading::Space::Rgb => Ok(Self::Rgb),
                             crate::shading::Space::Cmyk => Ok(Self::Cmyk),
+                            crate::shading::Space::Lab { .. } => Err(Error::Unsupported {
+                                what: "an /ICCBased image whose alternate is Lab",
+                            }),
                             _ => Err(Error::Unsupported {
                                 what: "an /ICCBased image in a tint space",
                             }),

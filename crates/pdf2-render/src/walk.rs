@@ -1052,7 +1052,6 @@ impl Walker<'_> {
             // `EMC` (so the stream stays aligned) but not drawn (8.11). The AND
             // with the enclosing sequences is the `oc_stack`.
             b"BDC" | b"BMC" => {
-                let start = parser.raw_position();
                 let attrs = self.marked_content_group(operands);
                 let visible = optional_content_visible(&self.oc_visibility, operands)
                     && self.oc_stack.iter().all(|allowed| *allowed);
@@ -1092,17 +1091,35 @@ impl Walker<'_> {
                         } else {
                             self.report.note(operator);
                         }
+                    } else {
+                        // No matching EMC: skipping to the end keeps the page
+                        // drawable rather than aborting.
+                        self.report.note(operator);
                     }
-                } else {
-                    // No matching EMC: the stream is malformed, but skipping
-                    // to the end keeps the page drawable rather than aborting.
-                    self.report.note(operator);
+                    self.oc_stack.pop();
+                } else if !visible {
+                    // A hidden optional-content sequence without a group: its
+                    // body is still skipped to the matching EMC so following
+                    // content stays aligned.
+                    let start = parser.raw_position();
+                    if scan_marked_content_body(parser, start).is_none() {
+                        self.report.note(operator);
+                    }
                 }
-                self.oc_stack.pop();
+                // Plain visible marked content — `/P`, `/Span`, `/Artifact`,
+                // `/MCID`, `/H1` — has no effect on painting. It is deliberately
+                // not pre-scanned: writers emit unclosed repeated `/Artifact
+                // BMC` prefixes, and scanning for an EMC that never comes used
+                // to swallow the whole page (CCITT-scanned forms came out
+                // blank). The markers stay in the token stream; a lone `EMC` is
+                // ignored below.
             }
-            // A lone EMC with no open BDC/BDC is ignored; the group body was
-            // consumed by its opener above.
+            // A lone EMC with no open BDC/BDC is ignored.
             b"EMC" => {}
+            // Operators with no effect on the raster: rendering intent and
+            // flatness hints, compatibility-section delimiters around unknown
+            // operators, and marked-content points.
+            b"ri" | b"i" | b"BX" | b"EX" | b"MP" | b"DP" => {}
             _ => self.report.note(operator),
         }
         Ok(())
