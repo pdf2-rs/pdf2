@@ -544,6 +544,7 @@ expect(
 );
 expect(text.attachments().length === 0, 'text.pdf has no attachments');
 expect(text.repaired() === false, 'a clean document reports repaired false');
+expect(text.decodedLimit() > 0, 'decodedLimit reports the byte budget');
 
 const attachedData = wasm.open(
   simplePdf([
