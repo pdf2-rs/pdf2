@@ -1337,6 +1337,15 @@ impl PdfDocument {
         Ok(array.into())
     }
 
+    /// Whether the catalog carries a `/ViewerPreferences` dictionary.
+    #[wasm_bindgen(js_name = hasViewerPreferences)]
+    pub fn has_viewer_preferences(&self) -> Result<bool, JsError> {
+        self.document
+            .viewer_preferences()
+            .map(|preferences| preferences.is_some())
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// The catalog's viewer preferences as an object, or `null` when absent.
     #[wasm_bindgen(js_name = viewerPreferences)]
     pub fn viewer_preferences(&self) -> Result<JsValue, JsError> {

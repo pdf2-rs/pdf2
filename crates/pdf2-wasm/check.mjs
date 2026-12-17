@@ -162,6 +162,8 @@ expect(
   `viewer preferences fields: ${JSON.stringify(viewer)}`,
 );
 expect(text.viewerPreferences() === null, 'text.pdf has no viewer preferences');
+expect(viewing.hasViewerPreferences() === true, 'viewing.pdf has viewer preferences');
+expect(text.hasViewerPreferences() === false, 'text.pdf has no viewer preferences');
 
 // The painted glyphs, which is what the demo's text layer is built from: five
 // numbers per glyph ([x, y, advance, size]) with the characters parallel to
