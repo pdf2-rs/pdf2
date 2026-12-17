@@ -4,6 +4,23 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.36.2] — 2026-12-17
+
+This maintenance release fixes rendering, font and parsing failures found while validating every page of a large real-world document corpus, and keeps oversized JPEG scans inside the decoded-bytes budget.
+
+### Fixed
+- **Type 1 glyph programs**: the `eexec` cipher key advances on the ciphertext byte in both directions; `hintmask`/`cntrmask` consume the declared stem-hint mask bytes; `/lenIV` defaults to 4 and accepts explicit `-1`; `rlineto`/`rrcurveto` operands apply in path order; `hvcurveto`/`vhcurveto` and `hsbw` width/sidebearing are honoured.
+- **Revision 6 encryption**: `/UE` decrypts with the user password's intermediate key instead of using the hash as the file key.
+- **Platform font aliases**: non-embedded Arial, Times New Roman and Courier New aliases map to the bundled metric-compatible faces instead of the 5×7 bitmap fallback; indirect `/BaseFont` names resolve.
+- **Lab colour spaces**: `/Lab` dictionaries and their white point/range convert through Bradford-adapted XYZ to sRGB.
+- **Marked content**: plain visible `BDC`/`BMC` sequences are no-ops instead of pre-scanning to `EMC`; rendering intent, flatness, compatibility delimiters and marked-content point operators are no-ops rather than reported unsupported.
+- **Packed and masked images**: 1/2/4-bit samples unpack; Indexed `/Decode [0 255]` selects every palette entry; soft masks behind a non-Flate filter chain survive downscaling; rotated image targets follow the CTM's basis vectors; `/ImageMask` stencils draw.
+- **DCT images**: `/Filter [ /FlateDecode /DCTDecode ]` unwraps before decoding; CMYK and YCCK apply the PDF inversion and `/Decode` rules; oversized scans decode at 1/2, 1/4 or 1/8 scale instead of failing the decoded-byte budget.
+- **Malformed xref and numeric inputs**: a classic xref table whose offsets disagree with object headers is rebuilt for lookups while `xref()` keeps the file table for strict validation; references to free xref entries resolve to null (7.3.10); finite oversized numeric literals parse as reals.
+
+### Performance
+- **JPEG decoding**: `jpeg-decoder` 0.3.2 replaces `zune-jpeg` behind the `dct` feature, adding scale-on-decode for scans drawn smaller than their native resolution. Locally the npm wasm bundle measured 668 582 gzip and the demo bundle 808 120, within the 688 128 and 839 680 budgets.
+
 ## [1.36.1] — 2026-12-17
 
 ### Fixed
