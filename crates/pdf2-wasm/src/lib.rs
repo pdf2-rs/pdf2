@@ -1263,6 +1263,15 @@ impl PdfDocument {
         Ok(js_sys::Uint8Array::from(data.as_slice()).into())
     }
 
+    /// Whether the catalog declares any output intents.
+    #[wasm_bindgen(js_name = hasOutputIntents)]
+    pub fn has_output_intents(&self) -> Result<bool, JsError> {
+        self.document
+            .output_intents()
+            .map(|intents| !intents.is_empty())
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// The catalog's output intents as objects, empty when absent.
     #[wasm_bindgen(js_name = outputIntents)]
     pub fn output_intents(&self) -> Result<JsValue, JsError> {
