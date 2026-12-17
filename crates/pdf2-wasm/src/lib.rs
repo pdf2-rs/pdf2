@@ -761,6 +761,15 @@ impl PdfDocument {
         Ok(array.into())
     }
 
+    /// Whether the document has any annotations.
+    #[wasm_bindgen(js_name = hasAnnotations)]
+    pub fn has_annotations(&self) -> Result<bool, JsError> {
+        self.document
+            .annotations()
+            .map(|annotations| !annotations.is_empty())
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// The page's annotations as objects with subtype, rect, contents and flags.
     #[wasm_bindgen(js_name = annotations)]
     pub fn annotations(&self, index: usize) -> Result<JsValue, JsError> {
