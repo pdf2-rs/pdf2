@@ -287,6 +287,19 @@ impl PdfDocument {
         Ok(vec![rect.width(), rect.height()])
     }
 
+    /// The zero-based page index carrying a label, or -1 when no page does.
+    #[wasm_bindgen(js_name = pageIndexForLabel)]
+    pub fn page_index_for_label(&self, label: &str) -> Result<i32, JsError> {
+        let labels = self
+            .document
+            .page_labels()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        Ok(labels
+            .iter()
+            .position(|candidate| candidate == label)
+            .map_or(-1, |index| index as i32))
+    }
+
     /// Decoded content stream bytes of a page as a Uint8Array.
     #[wasm_bindgen(js_name = pageContent)]
     pub fn page_content(&self, index: usize) -> Result<JsValue, JsError> {
