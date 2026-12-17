@@ -51,6 +51,7 @@ Usage:
   pdf2 viewer <file> [--password <pw>] [--json]
   pdf2 set-info <file> [--title <s>] [--author <s>] [--subject <s>] [--keywords <s>] [--creator <s>] [--producer <s>] [--creation-date <d>] [--mod-date <d>] --out <path> [--password <pw>]
   pdf2 linearization <file> [--password <pw>] [--json]
+  pdf2 set-page-labels <file> --start <n> [--style <D|R|r|A|a>] [--prefix <text>] [--first <n>] --out <path> [--password <pw>]
   pdf2 requirements <file> [--password <pw>] [--json]
   pdf2 extensions <file> [--password <pw>] [--json]
   pdf2 attachments <file> [--extract <name> [--out <path>]] [--password <pw>] [--json]
@@ -104,6 +105,7 @@ Commands:
   viewer  catalog /ViewerPreferences flags and display modes
   set-info  update trailer /Info fields and write an incremental copy to --out
   linearization  first-object /Linearized dictionary fields
+  set-page-labels  write one /PageLabels range and an incremental copy to --out
   requirements  catalog /Requirements document requirement entries
   extensions  catalog /Extensions developer extension entries
   attachments  list embedded files, or extract one with --extract
@@ -223,6 +225,21 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Viewer(run) => commands::viewer(&run),
         Command::SetInfo { run, info, out } => commands::set_info(&run, &info, &out),
         Command::Linearization(run) => commands::linearization(&run),
+        Command::SetPageLabels {
+            run,
+            start,
+            style,
+            prefix,
+            first,
+            out,
+        } => commands::set_page_labels(
+            &run,
+            start,
+            style.as_deref(),
+            prefix.as_deref(),
+            first,
+            &out,
+        ),
         Command::Requirements(run) => commands::requirements(&run),
         Command::Extensions(run) => commands::extensions(&run),
         Command::Attachments { run, extract, out } => {
