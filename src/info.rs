@@ -40,10 +40,24 @@ impl Document {
         let Some(info) = self.trailer().get(b"Info") else {
             return Ok(None);
         };
+        if let Object::Dictionary(dict) = info
+            && dict.entries().len() > 4096
+        {
+            return Err(Error::TooMany {
+                what: "/Info entries",
+                limit: 4096,
+            });
+        }
         let resolved = self.resolve(Some(info))?;
         let Some(Object::Dictionary(dict)) = resolved else {
             return Err(Error::malformed("/Info must be a dictionary"));
         };
+        if dict.entries().len() > 4096 {
+            return Err(Error::TooMany {
+                what: "/Info entries",
+                limit: 4096,
+            });
+        }
         let get = |key: &[u8]| -> Result<Option<String>> {
             let Some(value) = dict.get(key) else {
                 return Ok(None);

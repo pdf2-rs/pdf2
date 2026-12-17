@@ -160,21 +160,50 @@ impl Field {
         let Some(opt) = dict.get(b"Opt") else {
             return Ok(Vec::new());
         };
-        let Some(resolved) = document.resolve(Some(opt))? else {
-            return Ok(Vec::new());
+        let owned;
+        let items: &[Object] = match opt {
+            Object::Array(items) => {
+                if items.len() > 4096 {
+                    return Err(Error::TooMany {
+                        what: "/Opt entries",
+                        limit: 4096,
+                    });
+                }
+                items.as_slice()
+            }
+            Object::Reference(id) => match document.get_object(*id)? {
+                Object::Array(items) => {
+                    if items.len() > 4096 {
+                        return Err(Error::TooMany {
+                            what: "/Opt entries",
+                            limit: 4096,
+                        });
+                    }
+                    owned = items;
+                    owned.as_slice()
+                }
+                _ => return Err(Error::malformed("/Opt must be an array")),
+            },
+            _ => return Err(Error::malformed("/Opt must be an array")),
         };
-        let Object::Array(items) = resolved else {
-            return Err(Error::malformed("/Opt must be an array"));
-        };
-        if items.len() > 4096 {
-            return Err(Error::TooMany {
-                what: "/Opt entries",
-                limit: 4096,
-            });
-        }
         let mut options = Vec::with_capacity(items.len());
         for item in items {
-            let item = document.resolve(Some(&item))?.unwrap_or(Object::Null);
+            if let Object::Array(parts) = item
+                && parts.len() > 4096
+            {
+                return Err(Error::TooMany {
+                    what: "/Opt choice option entries",
+                    limit: 4096,
+                });
+            }
+            let resolved;
+            let item = match item {
+                Object::Array(_) => item,
+                _ => {
+                    resolved = document.resolve(Some(item))?.unwrap_or(Object::Null);
+                    &resolved
+                }
+            };
             match item {
                 Object::String(string) => {
                     let text = string.text_value();
@@ -184,12 +213,25 @@ impl Field {
                     });
                 }
                 Object::Array(parts) => {
-                    let mut strings = parts.into_iter().filter_map(|part| {
-                        let part = document.resolve(Some(&part)).ok().flatten();
-                        match part {
-                            Some(Object::String(string)) => Some(string.text_value()),
-                            _ => None,
-                        }
+                    if parts.len() > 4096 {
+                        return Err(Error::TooMany {
+                            what: "/Opt choice option entries",
+                            limit: 4096,
+                        });
+                    }
+                    let mut strings = parts.iter().filter_map(|part| {
+                        let string = match part {
+                            Object::String(string) => Some(string.clone()),
+                            _ => document
+                                .resolve(Some(part))
+                                .ok()
+                                .flatten()
+                                .and_then(|part| match part {
+                                    Object::String(string) => Some(string),
+                                    _ => None,
+                                }),
+                        }?;
+                        Some(string.text_value())
                     });
                     match (strings.next(), strings.next()) {
                         (Some(export), Some(display)) => {
