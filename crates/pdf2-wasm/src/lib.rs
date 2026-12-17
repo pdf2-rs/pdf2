@@ -220,6 +220,12 @@ impl PdfDocument {
         self.document.set_page_limit(pages);
     }
 
+    /// Whether an object number exists in the cross-reference table.
+    #[wasm_bindgen(js_name = containsObject)]
+    pub fn contains_object(&self, number: u32) -> bool {
+        self.document.contains_object(number)
+    }
+
     /// The declared `/Pages /Count` integer.
     #[wasm_bindgen(js_name = declaredPageCount)]
     pub fn declared_page_count(&self) -> Result<f64, JsError> {

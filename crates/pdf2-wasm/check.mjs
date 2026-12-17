@@ -568,6 +568,8 @@ expect(
   'setPageLimit updates the page budget',
 );
 text.setPageLimit(originalPageLimit);
+expect(text.containsObject(1) === true, 'containsObject finds an existing object');
+expect(text.containsObject(999) === false, 'containsObject reports a missing object');
 
 const attachedData = wasm.open(
   simplePdf([
