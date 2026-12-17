@@ -51,6 +51,13 @@ tag of a release carries the same number, and every release publishes all five a
   (allow-list in `deny.toml`) and advisories.
 - **Every public item is documented.** `#![warn(missing_docs)]` plus rustdoc
   under `-D warnings`.
+- **No hand-written source file longer than 500 lines.** The `lines` gate step
+  covers `.rs`, `.py`, `.js`, `.mjs`, `.sh`, `.css` and `.html` outside
+  generated/vendor/corpus trees. Split a file instead of growing it past 500
+  lines. Legacy files already over the limit are frozen at their current line
+  count in [`docs/file-lengths.tsv`](docs/file-lengths.tsv): they may shrink,
+  must not grow, and their entry is removed once the file is 500 lines or
+  shorter.
 - **Fixtures are generated, not hand-edited.** `tests/fixtures/*.pdf` come from
   `tests/fixtures/make_fixtures.py` (`cargo fixtures`); the encrypted fixture
   comes from `examples/make_encrypted_fixture.rs`.
@@ -124,11 +131,15 @@ cargo gate --full   # plus no_std, wasm modules and the benchmark budget
 
 `cargo gate` runs, in order:
 
-1. `cargo fmt --all --check`
-2. `cargo clippy --workspace --all-targets -- -D warnings`
-3. `cargo test --workspace`
-4. `cargo test -p pdf2 --all-features`
-5. `cargo doc --workspace --no-deps --lib` with `RUSTDOCFLAGS=-D warnings`
+1. `cargo run -q -p xtask -- lines` — hand-written source files at or below
+   500 lines, with legacy exceptions frozen in `docs/file-lengths.tsv`
+2. `cargo fmt --all --check`
+3. `cargo clippy --workspace --all-targets -- -D warnings`
+4. `cargo test --workspace`
+5. `cargo test -p pdf2 --all-features`
+6. `cargo doc --workspace --no-deps --lib` with `RUSTDOCFLAGS=-D warnings`
+7. `cargo run -q -p xtask -- ledger`
+8. `cargo run -q -p xtask -- versions`
 
 `cargo gate` runs `cargo` from `PATH`, so it proves the *active* toolchain, not the
 MSRV: the MSRV proof is `cargo +1.100 test --workspace` (plus the `thumbv7em` build
@@ -161,7 +172,7 @@ required check in the ruleset.
 
 | Job | Guards | What a failure means |
 | --- | --- | --- |
-| Gate | fmt, clippy, tests, all-features, docs | the change is not ready; fix locally with `cargo gate` |
+| Gate | file lengths, fmt, clippy, tests, all-features, docs, ledger, versions | the change is not ready; fix locally with `cargo gate` |
 | Test (1.100, beta) | MSRV and the next toolchain | a 1.100 break or a new warning on beta |
 | Package | `cargo package -p pdf2` and `-p pdf2-cli` | a file the tests need is missing from the tarball, or metadata is invalid |
 | no_std | `alloc` build on x86_64 and thumbv7em | a `std` dependency crept into the library |

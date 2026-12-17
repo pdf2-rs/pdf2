@@ -14,8 +14,10 @@
 
 use std::process::{Command, ExitCode};
 
+mod lines;
+
 const GATE_STEPS: &[&str] = &[
-    "format", "clippy", "test", "features", "docs", "ledger", "versions",
+    "lines", "format", "clippy", "test", "features", "docs", "ledger", "versions",
 ];
 
 fn main() -> ExitCode {
@@ -38,6 +40,7 @@ fn main() -> ExitCode {
         "clippy" => step("clippy"),
         "test" => step("test"),
         "docs" => step("docs"),
+        "lines" => lines::check(),
         "ledger" => ledger(),
         "objective" => objective(),
         "versions" => versions(),
@@ -99,6 +102,7 @@ Usage:
               directory such as `PDF_A-2b/6.1 File structure/6.1.3 File trailer`.
               The profile defaults to `pdfa-2b`; `pdfa-1b`, `pdfa-3b` and
               `pdfa-4` are accepted.
+  lines       check hand-written source files against the 500-line limit
   ledger      check that docs/FEATURES.md and the roadmap agree
   objective   print the counts docs/OBJECTIVES.md quotes, from the documents
   versions    check the one version the whole shipped group carries
@@ -307,6 +311,7 @@ fn step(name: &str) -> Result<(), String> {
             &["doc", "--workspace", "--no-deps", "--lib"],
             &[("RUSTDOCFLAGS", "-D warnings")],
         ),
+        "lines" => lines::check(),
         "ledger" => ledger(),
         "versions" => versions(),
         other => Err(format!("unknown gate step `{other}`")),

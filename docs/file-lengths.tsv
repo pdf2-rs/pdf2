@@ -1,0 +1,50 @@
+# Legacy hand-written source files over the 500-line limit.
+# Format: path<TAB>maximum lines. New files must stay at or below 500;
+# legacy files may shrink but must not grow. Remove an entry once its file
+# is 500 lines or shorter.
+
+crates/pdf2-cli/src/args.rs	1912
+crates/pdf2-cli/src/commands.rs	2778
+crates/pdf2-cli/src/validate.rs	1424
+crates/pdf2-cli/tests/cli.rs	865
+crates/pdf2-cli/tests/pdfa.rs	1241
+crates/pdf2-cli/tests/strict.rs	572
+crates/pdf2-oracle/src/main.rs	625
+crates/pdf2-render/src/canvas.rs	696
+crates/pdf2-render/src/font.rs	1839
+crates/pdf2-render/src/function.rs	1218
+crates/pdf2-render/src/image.rs	2178
+crates/pdf2-render/src/mesh.rs	702
+crates/pdf2-render/src/path.rs	604
+crates/pdf2-render/src/raster.rs	738
+crates/pdf2-render/src/shading.rs	691
+crates/pdf2-render/src/type1.rs	858
+crates/pdf2-render/src/walk.rs	3268
+crates/pdf2-wasm/check.mjs	1043
+crates/pdf2-wasm/demo-test.mjs	2445
+crates/pdf2-wasm/demo/app.js	2450
+crates/pdf2-wasm/demo/index.html	724
+crates/pdf2-wasm/src/lib.rs	1527
+crates/xtask/src/main.rs	2972
+examples/make_encrypted_fixture.rs	521
+src/cmap.rs	921
+src/content.rs	1690
+src/crypto.rs	1317
+src/document.rs	2239
+src/edit.rs	1468
+src/encoding.rs	702
+src/fax.rs	897
+src/filter.rs	2048
+src/forms.rs	783
+src/lexer.rs	673
+src/navigate.rs	1306
+src/object.rs	709
+src/page.rs	753
+src/parser.rs	810
+src/structure.rs	537
+src/writer.rs	507
+tests/cmaps.rs	516
+tests/content.rs	834
+tests/document.rs	1371
+tests/edit.rs	1359
+tests/fixtures/make_fixtures.py	2767
