@@ -1468,6 +1468,36 @@ pub fn transparency(run: &Run, selection: Selection) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `set-page-labels`: write one `/PageLabels` range and the incremental update.
+pub fn set_page_labels(
+    run: &Run,
+    start: usize,
+    style: Option<&str>,
+    prefix: Option<&str>,
+    first: i64,
+    out: &Path,
+) -> Result<(), Failure> {
+    let mut edit = pdf2::MutableDocument::new(open(run)?);
+    let range = pdf2::PageLabelRange {
+        start,
+        style: style.map(str::to_owned),
+        prefix: prefix.map(str::to_owned),
+        first,
+    };
+    edit.set_page_labels(&[range])
+        .map_err(|error| at(run, error))?;
+    let saved = edit.save_incremental().map_err(|error| at(run, error))?;
+    std::fs::write(out, saved).map_err(|error| {
+        Failure::input(format!("{}: {}: {error}", display(run), path_text(out)))
+    })?;
+    println!(
+        "wrote {}: page labels from page {}",
+        path_text(out),
+        start + 1
+    );
+    Ok(())
+}
+
 /// `linearization`: the first object's `/Linearized` dictionary.
 pub fn linearization(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;

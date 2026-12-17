@@ -198,6 +198,15 @@ pub enum Command {
     },
     /// `linearization`: first-object `/Linearized` dictionary.
     Linearization(Run),
+    /// `set-page-labels`: write one /PageLabels range and an incremental copy.
+    SetPageLabels {
+        run: Run,
+        start: usize,
+        style: Option<String>,
+        prefix: Option<String>,
+        first: i64,
+        out: PathBuf,
+    },
     /// `requirements`: catalog `/Requirements`.
     Requirements(Run),
     /// `extensions`: catalog `/Extensions`.
@@ -308,6 +317,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "viewer" => Ok(Command::Viewer(run_options(rest, false)?)),
         "set-info" => parse_set_info(rest),
         "linearization" => Ok(Command::Linearization(run_options(rest, false)?)),
+        "set-page-labels" => parse_set_page_labels(rest),
         "requirements" => Ok(Command::Requirements(run_options(rest, false)?)),
         "extensions" => Ok(Command::Extensions(run_options(rest, false)?)),
         "attachments" => parse_attachments(rest),
@@ -615,6 +625,79 @@ fn parse_attachments(args: &[String]) -> Result<Command, Failure> {
         return Err(Failure::usage("`--out` needs `--extract <name>`"));
     }
     Ok(Command::Attachments { run, extract, out })
+}
+
+fn parse_set_page_labels(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut start: Option<usize> = None;
+    let mut style: Option<String> = None;
+    let mut prefix: Option<String> = None;
+    let mut first = 1i64;
+    let mut out: Option<PathBuf> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--start" => {
+                let text = value(args, index)?;
+                let number: usize = text.parse().map_err(|_| {
+                    Failure::usage(format!("`--start` needs a page number, got `{text}`"))
+                })?;
+                if number == 0 {
+                    return Err(Failure::usage("`--start` counts from 1"));
+                }
+                start = Some(number);
+                index += 2;
+            }
+            "--style" => {
+                style = Some(value(args, index)?.to_owned());
+                index += 2;
+            }
+            "--prefix" => {
+                prefix = Some(value(args, index)?.to_owned());
+                index += 2;
+            }
+            "--first" => {
+                let text = value(args, index)?;
+                first = text.parse().map_err(|_| {
+                    Failure::usage(format!("`--first` needs a positive number, got `{text}`"))
+                })?;
+                if first < 1 {
+                    return Err(Failure::usage("`--first` must be at least 1"));
+                }
+                index += 2;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(value(args, index)?));
+                index += 2;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_some() {
+                    return Err(Failure::usage("only one file may be given"));
+                }
+                file = Some(PathBuf::from(value));
+                index += 1;
+            }
+        }
+    }
+    run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
+    let start = start.ok_or_else(|| Failure::usage("`set-page-labels` needs `--start <n>`"))?;
+    let out = out.ok_or_else(|| Failure::usage("`set-page-labels` needs `--out <path>`"))?;
+    Ok(Command::SetPageLabels {
+        run,
+        start: start - 1,
+        style,
+        prefix,
+        first,
+        out,
+    })
 }
 
 fn parse_fragment(args: &[String]) -> Result<Command, Failure> {
