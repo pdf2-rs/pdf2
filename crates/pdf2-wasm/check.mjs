@@ -222,6 +222,17 @@ const contentBytes = text.pageContent(0);
 expect(contentBytes instanceof Uint8Array, 'pageContent returns a Uint8Array');
 const contentText = new TextDecoder().decode(contentBytes);
 expect(contentText.includes('Hello, PDF 2.0') && contentText.includes('Tj'), 'pageContent carries the page stream');
+const streamDoc = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R >>',
+    '<< /Length 5 >>\nstream\nhello\nendstream',
+  ]),
+  undefined,
+);
+expect(streamDoc.streamPayloadOffset(4) > 0, 'streamPayloadOffset reports a stream payload offset');
+expect(streamDoc.streamPayloadOffset(1) === undefined, 'streamPayloadOffset is undefined for a non-stream');
 
 const hits = text.search('hello');
 const hitTexts = text.searchTexts('hello');
