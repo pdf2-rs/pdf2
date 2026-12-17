@@ -449,6 +449,8 @@ expect(
   `form field summary: ${JSON.stringify(formFields[0])}`,
 );
 expect(text.formFields().length === 0, 'text.pdf has no form fields');
+expect(text.hasForms() === false, 'text.pdf hasForms is false');
+expect(choiceDocument.hasForms() === true, 'choiceDocument hasForms is true');
 
 const taggedStructure = wasm.open(readFileSync(join(fixtures, 'tagged.pdf')), undefined);
 const structure = taggedStructure.structureTree();

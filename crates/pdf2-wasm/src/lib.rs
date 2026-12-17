@@ -623,6 +623,14 @@ impl PdfDocument {
         Ok(array.into())
     }
 
+    /// Whether the document has at least one AcroForm field.
+    #[wasm_bindgen(js_name = hasForms)]
+    pub fn has_forms(&self) -> Result<bool, JsError> {
+        pdf2::fields(&self.document)
+            .map(|fields| !fields.is_empty())
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// The measurement dictionaries on a page and its annotations.
     #[wasm_bindgen(js_name = measurements)]
     pub fn measurements(&self, index: usize) -> Result<JsValue, JsError> {
