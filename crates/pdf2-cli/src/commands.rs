@@ -748,6 +748,39 @@ pub fn associated_files(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `associated-file-data`: decode and write one associated file's stream.
+pub fn associated_file_data(run: &Run, index: usize, out: &Path) -> Result<(), Failure> {
+    let document = open(run)?;
+    let files = document
+        .associated_files()
+        .map_err(|error| at(run, error))?;
+    let Some((_, file)) = files.get(index) else {
+        return Err(Failure::input(format!(
+            "{}: associated file {} does not exist (the document has {})",
+            display(run),
+            index + 1,
+            files.len()
+        )));
+    };
+    let data = document
+        .associated_file_data(file)
+        .map_err(|error| at(run, error))?;
+    std::fs::write(out, &data).map_err(|error| {
+        Failure::input(format!("{}: {}: {error}", display(run), path_text(out)))
+    })?;
+    if run.json {
+        println!(
+            "{{\"file\":{},\"index\":{index},\"bytes\":{},\"out\":{}}}",
+            json::string(&display(run)),
+            data.len(),
+            json::string(&path_text(out)),
+        );
+    } else {
+        println!("wrote {} ({} bytes)", path_text(out), data.len());
+    }
+    Ok(())
+}
+
 /// `intents`: the catalog's `/OutputIntents` array.
 pub fn intents(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
