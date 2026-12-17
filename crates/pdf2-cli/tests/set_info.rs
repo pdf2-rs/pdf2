@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 fn binary() -> Command {
     Command::new(env!("CARGO_BIN_EXE_pdf2"))
@@ -20,14 +21,12 @@ impl Drop for Temp {
 }
 
 fn temp_out() -> Temp {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     let mut path = std::env::temp_dir();
     path.push(format!(
         "pdf2-cli-set-info-{}-{}.pdf",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("clock")
-            .as_nanos()
+        NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     Temp(path)
 }
