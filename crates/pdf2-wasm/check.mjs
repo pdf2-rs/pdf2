@@ -378,6 +378,8 @@ expect(
   `outline fields: ${JSON.stringify(outlineList[0])}`,
 );
 expect(text.outlines().length === 0, 'text.pdf has no outlines');
+expect(text.hasOutlines() === false, 'text.pdf hasOutlines is false');
+expect(outlined.hasOutlines() === true, 'outlined.pdf hasOutlines is true');
 
 const linked = wasm.open(
   simplePdf([
