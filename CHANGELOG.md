@@ -4,6 +4,23 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.31.1] — 2026-12-17
+
+### Fixed
+- **Indirect page `/Rotate`**: page and page-tree `/Rotate` values may be indirect integers; they are now resolved before validation and normalisation, so indirect rotations produce the intended page orientation.
+- **Indirect page `/Contents` array**: a page `/Contents` reference to an array of stream references now resolves that array instead of treating the array object as a content stream; a single stream reference stays intact.
+- **Indirect page `/Type`**: page-tree nodes with an indirect `/Type /Page` name are now recognised as pages instead of being rejected as malformed tree nodes.
+
+### Performance
+- **Named destinations**: `Document::named_destinations` resolves each destination while walking `/Dests` and the name tree instead of cloning every value into an intermediate `Vec<Object>`.
+- **OpenAction**: `Document::open_action` borrows a direct `/OpenAction` array, dictionary or string instead of cloning it before reading.
+- **Page annotations**: `Document::annotations_on` moves a direct `/Annots` array out of the fetched page dictionary instead of cloning it.
+
+### Security
+- **Requirements array cap**: `Document::requirements` checks the 4096-entry limit before cloning a direct `/Requirements` array (and checks indirect arrays before returning them).
+- **Output intents cap**: `Document::output_intents` checks a direct `/OutputIntents` array against the 4096-entry limit before resolving/cloning it.
+- **Page-label arrays cap**: `Document::page_labels` checks direct `/PageLabels` `/Nums` and `/Kids` arrays against the label-tree limit before resolving/cloning them.
+
 ## [1.31.0] — 2026-12-16
 
 ### Added
