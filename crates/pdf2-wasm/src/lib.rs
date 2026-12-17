@@ -1296,6 +1296,15 @@ impl PdfDocument {
         Ok(object.into())
     }
 
+    /// Whether the document carries a tagged structure tree.
+    #[wasm_bindgen(js_name = hasStructureTree)]
+    pub fn has_structure_tree(&self) -> Result<bool, JsError> {
+        self.document
+            .structure_tree()
+            .map(|tree| tree.is_some())
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// The tagged structure tree as nested objects, or `null` if untagged.
     #[wasm_bindgen(js_name = structureTree)]
     pub fn structure_tree(&self) -> Result<JsValue, JsError> {
