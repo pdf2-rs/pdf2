@@ -132,6 +132,7 @@ expect(
   `linearization fields: ${JSON.stringify(linear)}`,
 );
 expect(text.linearization() === null, 'text.pdf has no linearization dictionary');
+expect(text.isLinearized() === false, 'text.pdf is not linearized');
 
 const pixels = text.renderPage(0, 1.0);
 expect(pixels instanceof Uint8ClampedArray, 'renderPage returns a Uint8ClampedArray');

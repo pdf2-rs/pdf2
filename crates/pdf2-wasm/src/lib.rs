@@ -178,6 +178,15 @@ impl PdfDocument {
         self.document.is_encrypted()
     }
 
+    /// Whether the first object carries a `/Linearized` dictionary.
+    #[wasm_bindgen(js_name = isLinearized)]
+    pub fn is_linearized(&self) -> Result<bool, JsError> {
+        self.document
+            .linearization()
+            .map(|value| value.is_some())
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// Whether opening had to rebuild a damaged cross-reference table.
     #[wasm_bindgen(js_name = repaired)]
     pub fn repaired(&self) -> bool {
