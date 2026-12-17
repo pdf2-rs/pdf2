@@ -222,6 +222,16 @@ impl PdfDocument {
         Ok(js_sys::Uint8Array::from(content.as_slice()).into())
     }
 
+    /// Number of content streams attached to a page, in painting order.
+    #[wasm_bindgen(js_name = pageContentCount)]
+    pub fn page_content_count(&self, index: usize) -> Result<usize, JsError> {
+        let page = self
+            .document
+            .page(index)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        Ok(page.contents.len())
+    }
+
     /// Effective page boxes as `{mediaBox, cropBox, trimBox, bleedBox, artBox}`,
     /// each a four-number array or null.
     #[wasm_bindgen(js_name = pageBoxes)]
