@@ -529,10 +529,19 @@ expect(tree.pageCount() === 3, 'page-tree.pdf: page count');
 const labels = tree.pageLabels();
 expect(Array.isArray(labels), 'page-tree.pdf: page labels array');
 expect(tree.pageLabel(0) === labels[0], 'pageLabel returns one page label');
+const labelled = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 << /S /D /P (p-) >>] >> >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>',
+  ]),
+  undefined,
+);
+expect(labelled.pageLabels()[0] === 'p-1', 'page labels: labelled page');
+expect(labelled.pageIndexForLabel('p-1') === 0, 'pageIndexForLabel finds a page by label');
+expect(labelled.pageIndexForLabel('missing-label') === -1, 'pageIndexForLabel reports a miss');
 const metadata = tree.metadata();
 expect(typeof metadata === 'string' && metadata.includes('xmpmeta'), 'page-tree.pdf: metadata');
-expect(tree.pageIndexForLabel(labels[0]) === 0, 'pageIndexForLabel finds a page by label');
-expect(tree.pageIndexForLabel('missing-label') === -1, 'pageIndexForLabel reports a miss');
 expect(text.infoFields() === null, 'text.pdf: no Info fields');
 const metadataFields = tree.metadataFields();
 expect(
