@@ -28,9 +28,23 @@ impl Document {
         let Some(root_value) = catalog.get(b"DPartRoot") else {
             return Ok(Vec::new());
         };
+        if let Object::Dictionary(root) = root_value
+            && root.entries().len() > 4096
+        {
+            return Err(Error::TooMany {
+                what: "/DPartRoot entries",
+                limit: 4096,
+            });
+        }
         let Some(Object::Dictionary(root)) = self.resolve(Some(root_value))? else {
             return Err(Error::malformed("/DPartRoot must be a dictionary"));
         };
+        if root.entries().len() > 4096 {
+            return Err(Error::TooMany {
+                what: "/DPartRoot entries",
+                limit: 4096,
+            });
+        }
         let Some(node) = root.get(b"DPartRootNode") else {
             return Err(Error::malformed("/DPartRoot needs /DPartRootNode"));
         };
@@ -63,6 +77,12 @@ impl Document {
         let Some(Object::Dictionary(dict)) = self.resolve(Some(value))? else {
             return Err(Error::malformed("a /DPart must be a dictionary"));
         };
+        if dict.entries().len() > 4096 {
+            return Err(Error::TooMany {
+                what: "/DPart entries",
+                limit: 4096,
+            });
+        }
         let named_parent = dict.get(b"Parent").and_then(Object::as_reference);
         let owned;
         let items: &[Object] = match dict.get(b"DParts") {
