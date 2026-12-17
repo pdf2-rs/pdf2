@@ -547,8 +547,24 @@ fn box_of<S: ObjectSource + ?Sized>(
 }
 
 fn resources_of<S: ObjectSource + ?Sized>(source: &S, resources: &Object) -> Result<Dictionary> {
+    if let Object::Dictionary(dict) = resources
+        && dict.entries().len() > 4096
+    {
+        return Err(Error::TooMany {
+            what: "/Resources entries",
+            limit: 4096,
+        });
+    }
     match source.resolve(Some(resources))?.unwrap_or(Object::Null) {
-        Object::Dictionary(dict) => Ok(dict),
+        Object::Dictionary(dict) => {
+            if dict.entries().len() > 4096 {
+                return Err(Error::TooMany {
+                    what: "/Resources entries",
+                    limit: 4096,
+                });
+            }
+            Ok(dict)
+        }
         _ => Err(Error::Malformed {
             what: "/Resources must be a dictionary",
             offset: None,
