@@ -34,7 +34,7 @@ const CHARSTRING_R: u16 = 4330;
 const MAX_SUBR_DEPTH: usize = 10;
 
 /// A parsed Type 1 font program.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Program {
     /// Glyph name → charstring, already decrypted.
     charstrings: BTreeMap<Vec<u8>, Vec<u8>>,
@@ -42,6 +42,18 @@ pub struct Program {
     subrs: Vec<Vec<u8>>,
     /// Length of the random prefix `/lenIV` strips, or `None` for `-1`.
     len_iv: Option<usize>,
+}
+
+impl Default for Program {
+    fn default() -> Self {
+        Self {
+            charstrings: BTreeMap::new(),
+            subrs: Vec::new(),
+            // Type 1's default `/lenIV` is 4: absent means the four-byte random
+            // prefix is present, while an explicit `-1` means no encryption.
+            len_iv: Some(4),
+        }
+    }
 }
 
 impl Program {
@@ -71,6 +83,7 @@ impl Program {
             x: 0.0,
             y: 0.0,
             advance: 0.0,
+            hints: 0,
         };
         interpreter.run(charstring, 0)?;
         interpreter.finish();
@@ -99,7 +112,11 @@ impl Program {
             match token.as_slice() {
                 b"/lenIV" => {
                     if let Some(value) = tokens.next_token().and_then(|token| parse_int(&token)) {
-                        self.len_iv = usize::try_from(value).ok();
+                        self.len_iv = if value < 0 {
+                            None
+                        } else {
+                            usize::try_from(value).ok()
+                        };
                     }
                 }
                 b"/Subrs" => {
@@ -186,6 +203,9 @@ struct Interpreter<'a> {
     x: f64,
     y: f64,
     advance: f64,
+    /// Stem hints declared before the current `hintmask`; the mask is one bit
+    /// per hint and the following mask bytes are not charstring operators.
+    hints: usize,
 }
 
 impl Interpreter<'_> {
@@ -236,14 +256,19 @@ impl Interpreter<'_> {
         depth: usize,
     ) -> Option<bool> {
         match operator {
-            // Hints: popped and ignored. The outlines do not depend on them.
-            1 | 3 | 18 | 23 => self.stack.clear(),
-            19 | 20 => {
-                // `hintmask`/`cntrmask`: a hint count, then one mask bit per hint.
-                let hints = self.stack.iter().sum::<f64>().max(0.0) as usize;
-                let bits = hints.div_ceil(8);
-                *index += bits;
+            // Hints: counted so a later `hintmask` skips the right number of
+            // mask bytes; the outlines themselves do not need them.
+            1 | 3 | 18 | 23 => {
+                self.hints += self.stack.len() / 2;
                 self.stack.clear();
+            }
+            19 | 20 => {
+                // `hintmask`/`cntrmask`: optional vstem operands, then one mask
+                // bit per hint declared so far.
+                self.hints += self.stack.len() / 2;
+                self.stack.clear();
+                let bits = self.hints.div_ceil(8);
+                *index += bits;
             }
             4 => {
                 // vmoveto
@@ -264,18 +289,16 @@ impl Interpreter<'_> {
                 self.move_to();
             }
             5 => {
-                // rlineto
-                while self.stack.len() >= 2 {
-                    let dy = self.pop()?;
-                    let dx = self.pop()?;
-                    self.line_by(dx, dy);
+                // rlineto: operands are in path order from the bottom of the stack.
+                let values = core::mem::take(&mut self.stack);
+                for pair in values.as_chunks::<2>().0 {
+                    self.line_by(pair[0], pair[1]);
                 }
             }
             6 | 7 => {
                 // hlineto / vlineto: alternating, starting with `operator`'s axis.
                 let horizontal = operator == 6;
-                let mut values = core::mem::take(&mut self.stack);
-                values.reverse();
+                let values = core::mem::take(&mut self.stack);
                 for (step, value) in values.into_iter().enumerate() {
                     if (step % 2 == 0) == horizontal {
                         self.line_by(value, 0.0);
@@ -285,18 +308,33 @@ impl Interpreter<'_> {
                 }
             }
             8 => {
-                // rrcurveto
-                while self.stack.len() >= 6 {
-                    let (c1x, c1y, c2x, c2y, dx, dy) = (
-                        self.pop()?,
-                        self.pop()?,
-                        self.pop()?,
-                        self.pop()?,
-                        self.pop()?,
-                        self.pop()?,
-                    );
-                    self.curve_by(c1x, c1y, c2x, c2y, dx, dy);
+                // rrcurveto: six operands per curve, in path order.
+                let values = core::mem::take(&mut self.stack);
+                for pair in values.as_chunks::<6>().0 {
+                    self.curve_by(pair[0], pair[1], pair[2], pair[3], pair[4], pair[5]);
                 }
+            }
+            30 | 31 => {
+                // vhcurveto (30) / hvcurveto (31): alternating groups of four
+                // operands, each group one curve with one control axis zero.
+                // A final optional fifth operand supplies the last endpoint's
+                // otherwise-zero component.
+                let mut args = core::mem::take(&mut self.stack);
+                let mut rest = args.as_slice();
+                let mut horizontal_first = operator == 31;
+                while !rest.is_empty() {
+                    if rest.len() < 4 {
+                        break;
+                    }
+                    let used = if horizontal_first {
+                        self.hcurve(rest)
+                    } else {
+                        self.vcurve(rest)
+                    };
+                    rest = &rest[used..];
+                    horizontal_first = !horizontal_first;
+                }
+                args.clear();
             }
             9 => self.finish_contour(),
             10 | 29 => {
@@ -309,11 +347,12 @@ impl Interpreter<'_> {
             }
             11 => return Some(false), // return
             13 => {
-                // hsbw: sidebearing x, sidebearing y, and the width.
+                // hsbw: sidebearing x, then width.
+                let wx = self.pop()?;
                 let sbx = self.pop()?;
-                let _sby = self.pop()?;
-                self.advance = sbx;
+                self.advance = wx;
                 self.x = sbx;
+                self.y = 0.0;
                 self.move_to();
             }
             14 => return Some(false), // endchar
@@ -321,8 +360,32 @@ impl Interpreter<'_> {
                 let second = *charstring.get(*index)?;
                 *index += 1;
                 match second {
-                    6 => return None,  // seac: refused, see the module docs
-                    16 => return None, // callothersubr: refused
+                    6 => return None, // seac: refused, see the module docs
+                    16 => {
+                        // OtherSubrs dispatch. The standard Type 1 flex helper
+                        // (subr index 0, three arguments in FontTools' model)
+                        // consumes the flex coordinates; the hint dispatcher
+                        // used by Computer Modern fonts calls OtherSubr 3 with
+                        // one argument and expects it left on the stack for the
+                        // following `callsubr`.
+                        let subr_index = self.pop()?;
+                        let n_args = self.pop()?;
+                        if subr_index == 0.0 && n_args == 3.0 {
+                            self.do_flex()?;
+                        }
+                    }
+                    17 => {
+                        // `pop`: the otherSubrs helper's return value (when any)
+                        // is discarded; our dispatch leaves the dispatcher
+                        // argument in place, matching the PostScript helper.
+                    }
+                    33 => {
+                        // setcurrentpoint: absolute glyph-space coordinates.
+                        let y = self.pop()?;
+                        let x = self.pop()?;
+                        self.x = x;
+                        self.y = y;
+                    }
                     12 => {
                         // div
                         let divisor = self.pop()?;
@@ -333,36 +396,63 @@ impl Interpreter<'_> {
                         self.stack.push(value / divisor);
                     }
                     7 => {
-                        // sbw
-                        let sbx = self.pop()?;
-                        let _sby = self.pop()?;
+                        // sbw: sidebearing x, sidebearing y, then width.
                         let wx = self.pop()?;
+                        let sby = self.pop()?;
+                        let sbx = self.pop()?;
                         self.advance = wx;
                         self.x = sbx;
+                        self.y = sby;
                         self.move_to();
                     }
-                    34 | 36 | 37 => {
-                        // hflex / hflex1 / flex1: six or seven points of a curve.
-                        let mut values = core::mem::take(&mut self.stack);
-                        values.reverse();
-                        let mut remaining = values.as_slice();
-                        while remaining.len() >= 6 {
-                            let (c1x, c1y, c2x, c2y, dx, dy) = (
-                                remaining[0],
-                                remaining[1],
-                                remaining[2],
-                                remaining[3],
-                                remaining[4],
-                                remaining[5],
-                            );
-                            self.curve_by(c1x, c1y, c2x, c2y, dx, dy);
-                            remaining = &remaining[6..];
+                    34 => {
+                        // hflex: dx1 dx2 dy2 dx3 dx4 dx5 dx6.
+                        let values = core::mem::take(&mut self.stack);
+                        if values.len() >= 7 {
+                            let [dx1, dx2, dy2, dx3, dx4, dx5, dx6, ..] = values.as_slice() else {
+                                return Some(true);
+                            };
+                            self.curve_by(*dx1, 0.0, *dx2, *dy2, *dx3, 0.0);
+                            self.curve_by(*dx4, 0.0, *dx5, -*dy2, *dx6, 0.0);
+                        }
+                    }
+                    36 => {
+                        // hflex1: dx1 dy1 dx2 dy2 dx3 dx4 dx5 dy5 dx6.
+                        let values = core::mem::take(&mut self.stack);
+                        if values.len() >= 9 {
+                            let [dx1, dy1, dx2, dy2, dx3, dx4, dx5, dy5, dx6, ..] =
+                                values.as_slice()
+                            else {
+                                return Some(true);
+                            };
+                            self.curve_by(*dx1, *dy1, *dx2, *dy2, *dx3, 0.0);
+                            let dy6 = -(dy1 + dy2 + dy5);
+                            self.curve_by(*dx4, 0.0, *dx5, *dy5, *dx6, dy6);
+                        }
+                    }
+                    37 => {
+                        // flex1: dx1 dy1 ... dx5 dy5 d6.
+                        let values = core::mem::take(&mut self.stack);
+                        if values.len() >= 11 {
+                            let [dx1, dy1, dx2, dy2, dx3, dy3, dx4, dy4, dx5, dy5, d6, ..] =
+                                values.as_slice()
+                            else {
+                                return Some(true);
+                            };
+                            let sum_x = dx1 + dx2 + dx3 + dx4 + dx5;
+                            let sum_y = dy1 + dy2 + dy3 + dy4 + dy5;
+                            let (dx6, dy6) = if sum_x.abs() > sum_y.abs() {
+                                (*d6, -sum_y)
+                            } else {
+                                (-sum_x, *d6)
+                            };
+                            self.curve_by(*dx1, *dy1, *dx2, *dy2, *dx3, *dy3);
+                            self.curve_by(*dx4, *dy4, *dx5, *dy5, dx6, dy6);
                         }
                     }
                     35 => {
                         // flex: two curves, then the flex depth to ignore.
-                        let mut values = core::mem::take(&mut self.stack);
-                        values.reverse();
+                        let values = core::mem::take(&mut self.stack);
                         if values.len() >= 13 {
                             for pair in values[..12].as_chunks::<6>().0 {
                                 self.curve_by(pair[0], pair[1], pair[2], pair[3], pair[4], pair[5]);
@@ -379,6 +469,63 @@ impl Interpreter<'_> {
 
     fn pop(&mut self) -> Option<f64> {
         self.stack.pop()
+    }
+
+    /// The Type 1 flex helper: two cubics from the 17 operands, then push the
+    /// final point back for the following `setcurrentpoint`.
+    fn do_flex(&mut self) -> Option<()> {
+        let finaly = self.pop()?;
+        let finalx = self.pop()?;
+        let _flex_height = self.pop()?;
+        let p3y = self.pop()?;
+        let p3x = self.pop()?;
+        let bcp4y = self.pop()?;
+        let bcp4x = self.pop()?;
+        let bcp3y = self.pop()?;
+        let bcp3x = self.pop()?;
+        let p2y = self.pop()?;
+        let p2x = self.pop()?;
+        let bcp2y = self.pop()?;
+        let bcp2x = self.pop()?;
+        let bcp1y = self.pop()?;
+        let bcp1x = self.pop()?;
+        let rpy = self.pop()?;
+        let rpx = self.pop()?;
+        self.curve_by(bcp1x + rpx, bcp1y + rpy, bcp2x, bcp2y, p2x, p2y);
+        self.curve_by(bcp3x, bcp3y, bcp4x, bcp4y, p3x, p3y);
+        self.stack.push(finalx);
+        self.stack.push(finaly);
+        Some(())
+    }
+
+    /// One curve of `hvcurveto`/`vhcurveto`: horizontal control axis first.
+    fn hcurve(&mut self, args: &[f64]) -> usize {
+        if args.len() < 4 {
+            return args.len();
+        }
+        let (dxa, dxb, dyb, dyc) = (args[0], args[1], args[2], args[3]);
+        if args.len() == 5 {
+            self.curve_by(dxa, 0.0, dxb, dyb, args[4], dyc);
+            5
+        } else {
+            self.curve_by(dxa, 0.0, dxb, dyb, 0.0, dyc);
+            4
+        }
+    }
+
+    /// One curve of `vhcurveto`/`hvcurveto`: vertical control axis first.
+    fn vcurve(&mut self, args: &[f64]) -> usize {
+        if args.len() < 4 {
+            return args.len();
+        }
+        let (dya, dxb, dyb, dxc) = (args[0], args[1], args[2], args[3]);
+        if args.len() == 5 {
+            self.curve_by(0.0, dya, dxb, dyb, dxc, args[4]);
+            5
+        } else {
+            self.curve_by(0.0, dya, dxb, dyb, dxc, 0.0);
+            4
+        }
     }
 
     /// Glyph space is 1/1000 em for the `FontMatrix [0.001 …]` every Type 1 font
@@ -548,10 +695,12 @@ fn crypt(data: &[u8], mut key: u16) -> Vec<u8> {
     for &byte in data {
         let plain = byte ^ (key >> 8) as u8;
         out.push(plain);
-        // The key steps on the **plaintext** byte, which is why the same routine
-        // both encrypts and decrypts: on the way in the plaintext is what you
-        // have, on the way out it is what you just recovered (t1utils, §7.2).
-        key = (u16::from(plain).wrapping_add(key))
+        // The key steps on the **ciphertext** byte in both directions: encryption
+        // XORs the plaintext with the current key byte, then advances from its
+        // own output, and decryption repeats the same transition from the byte
+        // it read. Stepping on the recovered plaintext instead only round-trips
+        // a self-consistent encoder and turns real Type 1 programs into noise.
+        key = (u16::from(byte).wrapping_add(key))
             .wrapping_mul(52845)
             .wrapping_add(22719);
     }
@@ -609,6 +758,80 @@ mod tests {
         let at = find(&data, b"%!PS-AdobeFont-1.0").expect("program header");
         let end = find(&data[at..], b"cleartomark").expect("trailer") + at;
         Program::parse(&data[at..end]).expect("parse")
+    }
+
+    fn number(value: i32) -> Vec<u8> {
+        if (-107..=107).contains(&value) {
+            vec![(value + 139) as u8]
+        } else if (108..=1131).contains(&value) {
+            let value = value - 108;
+            vec![(247 + value / 256) as u8, (value % 256) as u8]
+        } else {
+            let mut out = vec![255];
+            out.extend_from_slice(&value.to_be_bytes());
+            out
+        }
+    }
+
+    fn glyph_with(bytecode: &[u8]) -> super::Glyph {
+        let mut program = Program::default();
+        program.charstrings.insert(b"x".to_vec(), bytecode.to_vec());
+        program.glyph(b"x").expect("glyph parses")
+    }
+
+    #[test]
+    fn operator_operands_keep_their_path_order() {
+        let mut code = number(0); // sbx
+        code.extend(number(100)); // wx
+        code.push(13); // hsbw
+        for value in [100, 0, 0, 100] {
+            code.extend(number(value));
+        }
+        code.push(5); // rlineto
+        code.push(14); // endchar
+        let glyph = glyph_with(&code);
+        assert!((glyph.advance - 0.1).abs() < 1e-9, "{}", glyph.advance);
+        let contour = &glyph.contours[0];
+        assert!((contour[1].x - 0.1).abs() < 1e-9 && contour[1].y.abs() < 1e-9);
+        assert!((contour[2].x - 0.1).abs() < 1e-9 && (contour[2].y - 0.1).abs() < 1e-9);
+    }
+
+    #[test]
+    fn hintmask_bytes_are_skipped_not_decoded_as_operators() {
+        let mut code = number(0);
+        code.extend(number(100));
+        code.push(13); // hsbw
+        code.extend(number(0));
+        code.extend(number(100));
+        code.push(1); // hstem: one hint
+        code.extend(number(50));
+        code.extend(number(100));
+        code.push(3); // vstem: second hint
+        code.push(19); // hintmask
+        code.push(0xA5); // two mask bytes' worth? two hints = one byte
+        code.extend(number(0));
+        code.extend(number(0));
+        code.push(21); // rmoveto
+        for value in [100, 0, 0, 100] {
+            code.extend(number(value));
+        }
+        code.push(5); // rlineto
+        code.push(14);
+        let glyph = glyph_with(&code);
+        assert_eq!(glyph.contours.len(), 1);
+        let contour = &glyph.contours[0];
+        assert_eq!(contour.len(), 3);
+        assert!((contour[1].x - 0.1).abs() < 1e-9 && contour[1].y.abs() < 1e-9);
+    }
+
+    #[test]
+    fn an_absent_leniv_defaults_to_four() {
+        assert_eq!(Program::default().len_iv, Some(4));
+        let program = Program {
+            len_iv: None,
+            ..Program::default()
+        };
+        assert_eq!(program.len_iv, None);
     }
 
     #[test]

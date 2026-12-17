@@ -1116,11 +1116,19 @@ pub fn decode_rows_with_limit(
     mut visit: impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<()> {
     // Only the single-Flate case streams. Anything else (LZW, ASCII filters, a
-    // chain, fax) decodes in full and is visited once.
+    // chain, fax) decodes in full, then hands the caller the same row view the
+    // streaming case does: a row-oriented caller (image downscaling) otherwise
+    // treats the whole raster as one source row and leaves the rest black.
     let single_flate = matches!(chain, [spec] if spec.filter == Filter::FlateDecode);
     if !single_flate {
         let decoded = decode_chain_with_limit(data, chain, limit)?;
-        return visit(&decoded);
+        if plain_row_bytes == 0 {
+            return visit(&decoded);
+        }
+        for row in decoded.chunks(plain_row_bytes.max(1)) {
+            visit(row)?;
+        }
+        return Ok(());
     }
     let spec = &chain[0];
     let predictor = Predictor::from_dict(spec.parms.as_ref())?;

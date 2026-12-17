@@ -1052,57 +1052,57 @@ impl Walker<'_> {
             // `EMC` (so the stream stays aligned) but not drawn (8.11). The AND
             // with the enclosing sequences is the `oc_stack`.
             b"BDC" | b"BMC" => {
-                let start = parser.raw_position();
                 let attrs = self.marked_content_group(operands);
                 let visible = optional_content_visible(&self.oc_visibility, operands)
                     && self.oc_stack.iter().all(|allowed| *allowed);
-                self.oc_stack.push(visible);
-                let scanned = scan_marked_content_body(parser, start);
-                if let Some(body_end) = scanned {
-                    let content = &parser.content()[start..body_end];
-                    // The scan left the parser just past the EMC; borrow the
-                    // bytes before rendering so the borrow ends.
-                    if visible {
-                        // A `/Group` body is drawn into an offscreen buffer and
-                        // composited, and a plain tag runs in place; either way
-                        // a nested `BDC`/`BMC` inside the body re-enters this
-                        // arm. Bound the nesting so a crafted stream of nested
-                        // marked content cannot overflow the stack — the same
-                        // reasoning as `MAX_FORM_DEPTH` for Form XObjects. Past
-                        // the limit the body is still scanned (above), so the
-                        // stream stays aligned; only the draw is skipped.
-                        if self.form_depth < MAX_FORM_DEPTH {
-                            self.form_depth += 1;
-                            // Only a `/Group` is a transparency group (11.6.6):
-                            // its body is drawn into an offscreen buffer that
-                            // keeps its own alpha and is composited, isolating
-                            // it from the page. Plain marked content — a `/P`,
-                            // `/Span`, `/H1` tag, the common case — carries no
-                            // `/Group` and is drawn in place with the graphics
-                            // state in effect, so a `/ca 0` opened before it
-                            // hides its shapes too. Routing it through the group
-                            // buffer reset the state and painted shapes the page
-                            // had made transparent.
-                            let rendered = match attrs.as_ref() {
-                                Some(group) => self.render_transparency_group(content, Some(group)),
-                                None => self.run(content),
-                            };
-                            self.form_depth -= 1;
-                            rendered?;
-                        } else {
-                            self.report.note(operator);
+                if let Some(group) = attrs {
+                    // A `/Group` body is drawn into an offscreen buffer and
+                    // composited, so its extent has to be found before drawing.
+                    let start = parser.raw_position();
+                    self.oc_stack.push(visible);
+                    let scanned = scan_marked_content_body(parser, start);
+                    if let Some(body_end) = scanned {
+                        let content = &parser.content()[start..body_end];
+                        if visible {
+                            if self.form_depth < MAX_FORM_DEPTH {
+                                self.form_depth += 1;
+                                let rendered =
+                                    self.render_transparency_group(content, Some(&group));
+                                self.form_depth -= 1;
+                                rendered?;
+                            } else {
+                                self.report.note(operator);
+                            }
                         }
+                    } else {
+                        // No matching EMC: skipping to the end keeps the page
+                        // drawable rather than aborting.
+                        self.report.note(operator);
                     }
-                } else {
-                    // No matching EMC: the stream is malformed, but skipping
-                    // to the end keeps the page drawable rather than aborting.
-                    self.report.note(operator);
+                    self.oc_stack.pop();
+                } else if !visible {
+                    // A hidden optional-content sequence without a group: its
+                    // body is still skipped to the matching EMC so following
+                    // content stays aligned.
+                    let start = parser.raw_position();
+                    if scan_marked_content_body(parser, start).is_none() {
+                        self.report.note(operator);
+                    }
                 }
-                self.oc_stack.pop();
+                // Plain visible marked content — `/P`, `/Span`, `/Artifact`,
+                // `/MCID`, `/H1` — has no effect on painting. It is deliberately
+                // not pre-scanned: writers emit unclosed repeated `/Artifact
+                // BMC` prefixes, and scanning for an EMC that never comes used
+                // to swallow the whole page (CCITT-scanned forms came out
+                // blank). The markers stay in the token stream; a lone `EMC` is
+                // ignored below.
             }
-            // A lone EMC with no open BDC/BDC is ignored; the group body was
-            // consumed by its opener above.
+            // A lone EMC with no open BDC/BDC is ignored.
             b"EMC" => {}
+            // Operators with no effect on the raster: rendering intent and
+            // flatness hints, compatibility-section delimiters around unknown
+            // operators, and marked-content points.
+            b"ri" | b"i" | b"BX" | b"EX" | b"MP" | b"DP" => {}
             _ => self.report.note(operator),
         }
         Ok(())
@@ -1461,6 +1461,24 @@ impl Walker<'_> {
                 return Ok(());
             }
         }
+        let image_mask = matches!(
+            resolve(self.document, stream.dict().get(b"ImageMask"))?,
+            Object::Boolean(true)
+        );
+        let target = image_device_target(self.state.ctm, self.canvas);
+        if image_mask {
+            match Image::from_image_mask(self.document, &stream, target, self.state.fill) {
+                Ok(image) => image.paint(
+                    self.canvas,
+                    &self.mask,
+                    self.state.ctm,
+                    self.state.fill_alpha,
+                    self.state.blend,
+                ),
+                Err(_) => self.report.note(b"Do"),
+            }
+            return Ok(());
+        }
         // A large bitmap is what makes an image-heavy page slow, and a viewer
         // re-renders the same page on every zoom and scroll. Above
         // `IMAGE_CACHE_MIN_DIM` the decoded grid is kept, so the second render
@@ -1475,7 +1493,6 @@ impl Walker<'_> {
         // The device box the image's unit square maps into, which is the
         // resolution its samples are ever read at: capping the decode to it
         // avoids inflating a far-larger source only to sample a corner of it.
-        let target = image_device_target(self.state.ctm, self.canvas);
         match Image::from_stream_with_target(self.document, &stream, object_id, target) {
             Ok(image) => {
                 image.paint(
@@ -2445,8 +2462,8 @@ impl Walker<'_> {
         }
         let base_font = font
             .get(b"BaseFont")
-            .and_then(Object::as_name)
-            .map(<[u8]>::to_vec)
+            .and_then(|value| resolve(self.document, Some(value)).ok())
+            .and_then(|value| value.as_name().map(<[u8]>::to_vec))
             .unwrap_or_default();
         if let Some(font) = Font::base14(encoding.clone(), &base_font) {
             return Some(LoadedFont {
@@ -2901,35 +2918,23 @@ fn determinant_scale(ctm: Matrix) -> f64 {
 /// The unit square's four corners map through `ctm`; their device span, clamped
 /// to the canvas, is the target. A target at least as large as the image decodes
 /// in full, so this never shrinks an image drawn at or above its native size.
-fn image_device_target(ctm: Matrix, canvas: &Canvas) -> Option<(u32, u32)> {
-    let corners = [
-        ctm.apply(Point::new(0.0, 0.0)),
-        ctm.apply(Point::new(1.0, 0.0)),
-        ctm.apply(Point::new(0.0, 1.0)),
-        ctm.apply(Point::new(1.0, 1.0)),
-    ];
-    let min_x = corners
-        .iter()
-        .fold(f64::INFINITY, |min, p| min.min(p.x))
-        .floor()
-        .max(0.0);
-    let max_x = corners
-        .iter()
-        .fold(f64::NEG_INFINITY, |max, p| max.max(p.x))
+fn image_device_target(ctm: Matrix, _canvas: &Canvas) -> Option<(u32, u32)> {
+    // The target grid is in image space, so its axes follow the CTM's two
+    // basis vectors, not the device-space bounding box. A 90°-rotated scan has
+    // a 756×1008 bounding box while its source raster is 1008×756; using the
+    // bounding box as the target stretched one axis past the native height,
+    // leaving rows with no source samples that the box filter turned black.
+    let origin = ctm.apply(Point::new(0.0, 0.0));
+    let x_tip = ctm.apply(Point::new(1.0, 0.0));
+    let y_tip = ctm.apply(Point::new(0.0, 1.0));
+    let width = (x_tip.x - origin.x)
+        .hypot(x_tip.y - origin.y)
         .ceil()
-        .min(f64::from(canvas.width()));
-    let min_y = corners
-        .iter()
-        .fold(f64::INFINITY, |min, p| min.min(p.y))
-        .floor()
-        .max(0.0);
-    let max_y = corners
-        .iter()
-        .fold(f64::NEG_INFINITY, |max, p| max.max(p.y))
+        .clamp(1.0, f64::from(MAX_CANVAS_DIM)) as u32;
+    let height = (y_tip.x - origin.x)
+        .hypot(y_tip.y - origin.y)
         .ceil()
-        .min(f64::from(canvas.height()));
-    let width = ((max_x - min_x).ceil() as u32).max(1);
-    let height = ((max_y - min_y).ceil() as u32).max(1);
+        .clamp(1.0, f64::from(MAX_CANVAS_DIM)) as u32;
     Some((width, height))
 }
 

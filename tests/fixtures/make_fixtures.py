@@ -2156,6 +2156,69 @@ CMYK_JPEG = (
 )
 
 
+# A 16×16 YCCK JPEG (Adobe APP14 transform 2), four quadrants: red, green,
+# blue and black, written by ImageMagick 7 with `-colorspace CMYK -quality 95`.
+# The YCCK transform and `/Decode` inversion must land on those four quadrants.
+YCCK_JPEG = (
+    b"/9j/7gAOQWRvYmUAZAAAAAAC/9sAQwACAQEBAQECAQEBAgICAgIEAwICAgIFBAQDBAYFBgYGBQYGBgcJ"
+    b"CAYHCQcGBggLCAkKCgoKCgYICwwLCgwJCgoK/9sAQwECAgICAgIFAwMFCgcGBwoKCgoKCgoKCgoKCgoK"
+    b"CgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoK/8AAFAgAEAAQBAERAAIRAQMRAQQRAP/E"
+    b"ABcAAAMBAAAAAAAAAAAAAAAAAAAJCgj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFwEBAQEBAAAAAAAA"
+    b"AAAAAAAACggHCf/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAOBAEAAhEDEQQAAD8A2Yqwf8/wtdUh1gPk"
+    b"Cvcpwh3IAZWgDf/Z"
+)
+
+
+def make_ycck_jpeg():
+    """A `/DeviceCMYK` `/DCTDecode` YCCK image (Adobe transform 2)."""
+    import base64
+
+    jpeg = base64.b64decode(YCCK_JPEG)
+    writer = Writer()
+    writer.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
+    writer.obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+    writer.obj(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 16 16] /Contents 4 0 R "
+        b"/Resources << /XObject << /Im1 5 0 R >> >> >>",
+    )
+    writer.stream(4, b"", b"q 16 0 0 16 0 0 cm /Im1 Do Q")
+    writer.stream(
+        5,
+        b"/Type /XObject /Subtype /Image /Width 16 /Height 16"
+        b" /ColorSpace /DeviceCMYK /BitsPerComponent 8"
+        b" /Decode [1 0 1 0 1 0 1 0] /Filter /DCTDecode",
+        jpeg,
+    )
+    classic_table(writer.out, writer.offsets, b"/Root 1 0 R", len(writer.out))
+    write("ycck-jpeg.pdf", bytes(writer.out))
+
+
+def make_dct_wrapped():
+    """A CMYK JPEG wrapped in Flate: `/Filter [ /FlateDecode /DCTDecode ]`."""
+    import base64
+
+    jpeg = zlib.compress(base64.b64decode(CMYK_JPEG))
+    writer = Writer()
+    writer.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
+    writer.obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+    writer.obj(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 32 32] /Contents 4 0 R "
+        b"/Resources << /XObject << /Im1 5 0 R >> >> >>",
+    )
+    writer.stream(4, b"", b"q 32 0 0 32 0 0 cm /Im1 Do Q")
+    writer.stream(
+        5,
+        b"/Type /XObject /Subtype /Image /Width 16 /Height 16"
+        b" /ColorSpace /DeviceCMYK /BitsPerComponent 8"
+        b" /Filter [ /FlateDecode /DCTDecode ]",
+        jpeg,
+    )
+    classic_table(writer.out, writer.offsets, b"/Root 1 0 R", len(writer.out))
+    write("dct-wrapped.pdf", bytes(writer.out))
+
+
 def make_cmyk_jpeg():
     """A `/DeviceCMYK` `/DCTDecode` image (7.4.8), four quadrants, four colours.
 
@@ -2188,14 +2251,15 @@ def make_cmyk_jpeg():
 def type1_encrypt(data, key):
     """The Type 1 cipher (`eexec`).
 
-    The key steps on the **plaintext** byte, which is what makes the same routine
-    both encrypt and decrypt: on the way out the reader recovers the plaintext and
-    steps the key with it.
+    The key steps on the **ciphertext** byte in both directions: encryption emits
+    the XOR then advances from that output byte, and decryption repeats the same
+    transition from the byte it read.
     """
     out = bytearray()
     for plain in data:
-        out.append(plain ^ (key >> 8))
-        key = ((plain + key) * 52845 + 22719) & 0xFFFF
+        cipher = plain ^ (key >> 8)
+        out.append(cipher)
+        key = ((cipher + key) * 52845 + 22719) & 0xFFFF
     return bytes(out)
 
 
@@ -2239,14 +2303,14 @@ def make_type1_font():
     callsubr, return_ = b"\x0a", b"\x0b"
     # Each glyph declares its sidebearing with `hsbw`, then draws inside
     # `[0, width]` so the three are distinguishable when the page sets "ABC".
-    a = type1_charstring([50, 0, hsbw, 50, 0, rmoveto, 450, 700, rlineto,
+    a = type1_charstring([50, 600, hsbw, 0, 0, rmoveto, 450, 700, rlineto,
                           0, -700, rlineto, -450, 0, rlineto, closepath, endchar])
-    b = type1_charstring([50, 0, hsbw, 50, 0, rmoveto, 300, hlineto, 500, vlineto,
+    b = type1_charstring([50, 400, hsbw, 0, 0, rmoveto, 300, hlineto, 500, vlineto,
                           -300, hlineto, -500, vlineto, closepath, endchar])
     # `C` calls subr 0, which draws two sides of its rectangle.
     subr = type1_charstring([200, 0, rlineto, 0, 300, rlineto, return_])
-    c = type1_charstring([50, 0, hsbw, 50, 0, rmoveto, 0, callsubr, closepath, endchar])
-    notdef = type1_charstring([50, 0, hsbw, 50, 0, rmoveto, 0, 700, rlineto,
+    c = type1_charstring([50, 300, hsbw, 0, 0, rmoveto, 0, callsubr, closepath, endchar])
+    notdef = type1_charstring([50, 500, hsbw, 0, 0, rmoveto, 0, 700, rlineto,
                                400, 0, rlineto, 0, -700, rlineto, closepath, endchar])
 
     private = (
@@ -2696,6 +2760,8 @@ if __name__ == "__main__":
     make_tr_clip()
     make_tr_clip_type3()
     make_cmyk_jpeg()
+    make_ycck_jpeg()
+    make_dct_wrapped()
     make_type1_font()
     make_layers()
     make_tagged()

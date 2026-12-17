@@ -45,6 +45,95 @@ impl Image {
         Self::from_stream_with_target(document, stream, id, None)
     }
 
+    /// Decode an `/ImageMask` stencil (`8.9.6.1`): a 1-bit image with no colour
+    /// space, painted in the current fill colour where its decoded sample maps
+    /// to 0 (`/Decode [0 1]` default, `[1 0]` inverted). Coverage is box-filtered
+    /// to `target` so a scanned form's text mask does not alias.
+    pub(crate) fn from_image_mask(
+        document: &Document,
+        stream: &Stream,
+        target: Option<(u32, u32)>,
+        colour: Color,
+    ) -> Result<Self> {
+        let dict = stream.dict();
+        let width = integer(dict, b"Width")?;
+        let height = integer(dict, b"Height")?;
+        if width == 0 || height == 0 {
+            return Err(Error::malformed("image mask with zero width or height"));
+        }
+        let bits = dict
+            .get(b"BitsPerComponent")
+            .and_then(Object::as_integer)
+            .unwrap_or(1);
+        if bits != 1 {
+            return Err(Error::malformed(
+                "an /ImageMask must have one bit per component",
+            ));
+        }
+        let decoded = document.decode_stream(stream)?;
+        let samples = widen_packed(&decoded, width, height, 1, 1)?;
+        let (from, to) = decode_ranges(dict.get(b"Decode"), 1)[0];
+        let painted: Vec<bool> = samples
+            .iter()
+            .map(|sample| {
+                let value = f64::from(*sample) / 255.0;
+                let mapped = (from + value * (to - from)).clamp(0.0, 1.0);
+                mapped < 0.5
+            })
+            .collect();
+        let (tw, th) = match target {
+            Some((tw, th)) if tw < width || th < height => {
+                (tw.clamp(1, width), th.clamp(1, height))
+            }
+            _ => (width, height),
+        };
+        let cells = (tw as usize) * (th as usize);
+        let (pixels, alpha) = if tw == width && th == height {
+            let alpha = painted
+                .iter()
+                .map(|paint| if *paint { 255 } else { 0 })
+                .collect();
+            (vec![colour.to_bytes(); cells], alpha)
+        } else {
+            let mut sums = vec![0_u32; cells];
+            let mut counts = vec![0_u32; cells];
+            let x_scale = f64::from(tw) / f64::from(width);
+            let y_scale = f64::from(th) / f64::from(height);
+            for sy in 0..height {
+                let ty = (((f64::from(sy) + 0.5) * y_scale).floor() as u32).min(th - 1);
+                let row = sy as usize * width as usize;
+                for sx in 0..width {
+                    let tx = (((f64::from(sx) + 0.5) * x_scale).floor() as u32).min(tw - 1);
+                    let cell = ty as usize * tw as usize + tx as usize;
+                    if painted[row + sx as usize] {
+                        sums[cell] += 1;
+                    }
+                    counts[cell] += 1;
+                }
+            }
+            let alpha = sums
+                .iter()
+                .zip(&counts)
+                .map(|(&sum, &count)| {
+                    if count == 0 {
+                        0
+                    } else {
+                        ((u64::from(sum) * 255 + u64::from(count) / 2) / u64::from(count)) as u8
+                    }
+                })
+                .collect();
+            (vec![colour.to_bytes(); cells], alpha)
+        };
+        Ok(Self {
+            width: tw,
+            height: th,
+            pixels,
+            interpolate: false,
+            masked: None,
+            alpha: Some(alpha),
+        })
+    }
+
     /// [`Image::from_stream`], capping the decode to `target` device pixels.
     ///
     /// An image drawn far smaller than its native resolution — a 5360-pixel scan
@@ -79,6 +168,10 @@ impl Image {
         if width == 0 || height == 0 {
             return Err(Error::malformed("image with zero width or height"));
         }
+        // A caller's device box is a resolution hint: never inflate past the
+        // source raster. Rotation used to hand a portrait target to a landscape
+        // image, and the box filter mapped the missing rows to black.
+        let target = target.map(|(tw, th)| (tw.clamp(1, width), th.clamp(1, height)));
         let bits = dict
             .get(b"BitsPerComponent")
             .and_then(Object::as_integer)
@@ -87,9 +180,9 @@ impl Image {
         // are widened to bytes here so the sampler below has one path. Sixteen
         // bits per component is a 16-bit sample read as two bytes, big-endian
         // (8.9.5.2, table 105); the sample loop below normalises it by 65535.
-        if bits != 8 && bits != 1 && bits != 16 {
+        if !matches!(bits, 1 | 2 | 4 | 8 | 16) {
             return Err(Error::malformed(
-                "only 1, 8 and 16 bits per component images are rendered",
+                "only 1, 2, 4, 8 and 16 bits per component images are rendered",
             ));
         }
         let interpolate = matches!(dict.get(b"Interpolate"), Some(Object::Boolean(true)));
@@ -100,6 +193,7 @@ impl Image {
         // here (8 bits per component is the only depth drawn), so the decoded
         // size is width × height × components.
         let colours = ColourSpace::from_object(document, space, intent_of(dict))?;
+        let indexed = matches!(&colours, ColourSpace::Indexed { .. });
         // An `/ICCBased` image whose `/Alternates` would matter — a component
         // count the profile cannot name — is refused by name rather than
         // approximated: the writer is saying the profile may not be honoured,
@@ -122,7 +216,11 @@ impl Image {
             .and_then(|samples| samples.checked_mul(bytes_per_component))
             .ok_or_else(|| Error::malformed("image dimensions overflow"))?;
         let limit = document.decoded_limit();
-        if count > limit {
+        // A `/DCTDecode` image is measured by the decoder's own scaled grid in
+        // `from_dct`: a 143-megapixel scan drawn in a 613-pixel box is decoded at
+        // 1/8 scale and never materialises the full raster, while its declared
+        // dictionary size would refuse it under the same budget.
+        if count > limit && !is_dct(dict) {
             return Err(Error::Limit {
                 what: "an image of the /Width and /Height it declares",
                 limit,
@@ -170,7 +268,7 @@ impl Image {
             });
         }
         if is_dct(dict) {
-            return Self::from_dct(document, stream, id, interpolate);
+            return Self::from_dct(document, stream, id, interpolate, target);
         }
         // A far-larger 8-bit image with no colour key and no stencil is the case
         // a scan of a high-DPI page placed small is: decode it row by row and
@@ -207,8 +305,8 @@ impl Image {
             );
         }
         let decoded = document.decode_stream(stream)?;
-        let data = if bits == 1 {
-            widen_one_bit(&decoded, width, height, per_pixel)?
+        let data = if matches!(bits, 1 | 2 | 4) {
+            widen_packed(&decoded, width, height, per_pixel, bits as u32)?
         } else {
             decoded
         };
@@ -261,7 +359,20 @@ impl Image {
             }
             _ => None,
         };
-        let decode = decode_ranges(dict.get(b"Decode"), per_pixel);
+        // For an Indexed space the default /Decode maps sample values to
+        // palette indices 0..2^bits-1, not to 0..1: a writer often states
+        // `/Decode [0 255]`, and the old clamp to 1 sent every index above 0
+        // to the same (often black) palette entry.
+        let maxval = if bits == 16 {
+            65535.0
+        } else {
+            f64::from((1_u32 << (bits as u32)) - 1)
+        };
+        let decode = decode_ranges_with_default(
+            dict.get(b"Decode"),
+            per_pixel,
+            if indexed { maxval } else { 1.0 },
+        );
         // A sample is one byte at 8 bits and two bytes, big-endian, at 16 (8.9.5.2,
         // table 105); the normaliser is 255 or 65535 to match.
         let normalise = if bits == 16 { 65535.0 } else { 255.0 };
@@ -327,7 +438,12 @@ impl Image {
                 for slot in 0..per_pixel {
                     let (from, to) = decode[slot];
                     let averaged = sums[cell][slot] * inv;
-                    components[slot] = (from + averaged / normalise * (to - from)).clamp(0.0, 1.0);
+                    let mapped = from + averaged / normalise * (to - from);
+                    components[slot] = if indexed {
+                        (mapped / 255.0).clamp(0.0, 1.0)
+                    } else {
+                        mapped.clamp(0.0, 1.0)
+                    };
                 }
                 pixels.push(colour_at(&colours, &components).to_bytes());
             }
@@ -347,7 +463,12 @@ impl Image {
                         f64::from(data[offset])
                     };
                     let (from, to) = decode[slot];
-                    components[slot] = (from + value / normalise * (to - from)).clamp(0.0, 1.0);
+                    let mapped = from + value / normalise * (to - from);
+                    components[slot] = if indexed {
+                        (mapped / 255.0).clamp(0.0, 1.0)
+                    } else {
+                        mapped.clamp(0.0, 1.0)
+                    };
                 }
                 pixels.push(colour_at(&colours, &components).to_bytes());
             }
@@ -388,7 +509,9 @@ impl Image {
         decode_obj: Option<&Object>,
         interpolate: bool,
     ) -> Result<Self> {
-        let decode = decode_ranges(decode_obj, per_pixel);
+        let indexed = matches!(colours, ColourSpace::Indexed { .. });
+        let decode =
+            decode_ranges_with_default(decode_obj, per_pixel, if indexed { 255.0 } else { 1.0 });
         let stride = per_pixel * bytes_per_component;
         let cells = (tw as usize) * (th as usize);
         // One accumulator per target cell component holds the sum of the raw
@@ -535,7 +658,12 @@ impl Image {
                 for slot in 0..per_pixel {
                     let (from, to) = decode[slot];
                     let averaged = f64::from(sums[cell * per_pixel + slot]) * inv;
-                    components[slot] = (from + averaged / 255.0 * (to - from)).clamp(0.0, 1.0);
+                    let mapped = from + averaged / 255.0 * (to - from);
+                    components[slot] = if indexed {
+                        (mapped / 255.0).clamp(0.0, 1.0)
+                    } else {
+                        mapped.clamp(0.0, 1.0)
+                    };
                 }
                 pixels.push(colour_at(colours, &components).to_bytes());
             }
@@ -602,56 +730,62 @@ impl Image {
         Ok(Some(alpha))
     }
 
-    /// Decode a `/DCTDecode` image through `zune-jpeg`.
+    /// Decode a `/DCTDecode` image through `jpeg-decoder`, at the requested
+    /// device grid when the image is drawn smaller than its native resolution.
     ///
-    /// A JPEG in a PDF has no leading filters to unwind, so the bytes come
-    /// straight from [`Document::stream_bytes`] — decrypted, not decoded — and
-    /// `zune-jpeg` converts YCbCr to RGB itself. The size is checked against the
-    /// budget twice: once from the dictionary, and once from the JPEG's own
-    /// header, because the header is the authority on what the decoder produces.
+    /// Any non-image filters before the JPEG stage are unwound first, so
+    /// `/Filter [ /FlateDecode /DCTDecode ]` reaches the decoder as the JPEG it
+    /// wraps. The size is checked against the budget twice: once from the
+    /// dictionary, and once from the JPEG's own header, because the header is
+    /// the authority on what the decoder produces.
     #[cfg(feature = "dct")]
     fn from_dct(
         document: &Document,
-        _stream: &Stream,
+        stream: &Stream,
         id: Option<pdf2::ObjectId>,
         interpolate: bool,
+        target: Option<(u32, u32)>,
     ) -> Result<Self> {
         let Some(id) = id else {
             return Err(Error::malformed(
                 "a /DCTDecode image without an object number",
             ));
         };
-        let data = document.stream_bytes(id)?;
-        // PDF 7.4.8: a four-component JPEG from an Adobe writer stores its CMYK
-        // samples **inverted** (255 - sample), and its `/Decode` array — when the
-        // writer states one — is the same statement in words. Asking the decoder
-        // for CMYK rather than RGB is what makes the inversion possible: its RGB
-        // conversion assumes the already-uninverted order and comes out black.
-        let cmyk = dict_component_count(_stream) == Some(4);
-        let mut decoder =
-            zune_jpeg::JpegDecoder::new(zune_jpeg::zune_core::bytestream::ZCursor::new(&data));
-        if cmyk {
-            decoder.set_options(
-                zune_jpeg::zune_core::options::DecoderOptions::default()
-                    .jpeg_set_out_colorspace(zune_jpeg::zune_core::colorspace::ColorSpace::CMYK),
-            );
-        }
-        let pixels = decoder
-            .decode()
-            .map_err(|_| Error::malformed("/DCTDecode payload"))?;
+        let data = document.image_stream_data(id)?;
+        let mut decoder = jpeg_decoder::Decoder::new(&data[..]);
+        let (out_width, out_height) = match target {
+            Some((width, height)) if width > 0 && height > 0 => {
+                let requested_width = u16::try_from(width).unwrap_or(u16::MAX);
+                let requested_height = u16::try_from(height).unwrap_or(u16::MAX);
+                decoder
+                    .scale(requested_width, requested_height)
+                    .map_err(|_| Error::malformed("/DCTDecode payload"))?
+            }
+            _ => {
+                decoder
+                    .read_info()
+                    .map_err(|_| Error::malformed("/DCTDecode payload"))?;
+                let info = decoder
+                    .info()
+                    .ok_or_else(|| Error::malformed("/DCTDecode payload without a frame header"))?;
+                (info.width, info.height)
+            }
+        };
         let Some(info) = decoder.info() else {
             return Err(Error::malformed(
                 "/DCTDecode payload without a frame header",
             ));
         };
-        let components = match decoder.output_colorspace() {
-            Some(zune_jpeg::zune_core::colorspace::ColorSpace::Luma) => 1,
-            Some(zune_jpeg::zune_core::colorspace::ColorSpace::CMYK) => 4,
-            _ => 3,
-        };
-        let count = usize::from(info.width)
-            .checked_mul(usize::from(info.height))
-            .and_then(|samples| samples.checked_mul(components))
+        let format = info.pixel_format;
+        if matches!(format, jpeg_decoder::PixelFormat::L16) {
+            return Err(Error::Unsupported {
+                what: "a 16-bit /DCTDecode image",
+            });
+        }
+        let components = format.pixel_bytes();
+        let count = usize::from(out_width)
+            .checked_mul(usize::from(out_height))
+            .and_then(|pixels| pixels.checked_mul(components))
             .ok_or_else(|| Error::malformed("image dimensions overflow"))?;
         let limit = document.decoded_limit();
         if count > limit {
@@ -660,56 +794,94 @@ impl Image {
                 limit,
             });
         }
+        let pixels = decoder
+            .decode()
+            .map_err(|_| Error::malformed("/DCTDecode payload"))?;
         if pixels.len() < count {
             return Err(Error::malformed(
                 "/DCTDecode payload is shorter than its header",
             ));
         }
-        // The Adobe inversion is applied here only when the writer did not state
-        // it as `/Decode`: the two are the same statement, and applying both
-        // would invert twice (which is what pdf.js does, and what
-        // `cmykjpeg.pdf` — an Adobe APP14 all-zero transform with no `/Decode` —
-        // needs).
-        let stated_decode = _stream.dict().get(b"Decode").is_some();
-        let invert = cmyk && !stated_decode && has_adobe_marker(&data);
-        // A `/Decode` array, when the writer states one, is applied to the samples
-        // after the Adobe inversion; when it inverts, the two cancel out.
-        let decode = decode_ranges(_stream.dict().get(b"Decode"), components);
-        let sample = |bytes: &[u8]| -> Vec<f64> {
-            bytes
+        let adobe = adobe_transform(&data);
+        let decode = decode_ranges(stream.dict().get(b"Decode"), components);
+        let scale = |index: usize, byte: u8| -> f64 {
+            let value = f64::from(byte) / 255.0;
+            let (from, to) = decode[index.min(decode.len() - 1)];
+            (from + value * (to - from)).clamp(0.0, 1.0)
+        };
+        let pixels: Vec<[u8; 3]> = if format == jpeg_decoder::PixelFormat::CMYK32 {
+            let stated_decode = stream.dict().get(b"Decode").is_some();
+            if adobe == Some(2) {
+                // YCCK (Adobe APP14 transform 2): jpeg-decoder hands back the
+                // converted RGB planes and the inverted K sample; the PDF
+                // /Decode inversion is expressed by the caller's ranges.
+                let inverted = decode[0].0 > decode[0].1;
+                pixels[..count]
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|pixel| {
+                        let k_sample = 255 - pixel[3];
+                        let factor = if inverted {
+                            f64::from(k_sample) / 255.0
+                        } else {
+                            f64::from(pixel[3]) / 255.0
+                        };
+                        let mut red = f64::from(pixel[0]) / 255.0;
+                        let mut green = f64::from(pixel[1]) / 255.0;
+                        let mut blue = f64::from(pixel[2]) / 255.0;
+                        if inverted {
+                            red = 1.0 - red;
+                            green = 1.0 - green;
+                            blue = 1.0 - blue;
+                        }
+                        Color::rgb(red * factor, green * factor, blue * factor).to_bytes()
+                    })
+                    .collect()
+            } else {
+                // jpeg-decoder un-inverts four-component CMYK data; PDF 7.4.8
+                // applies the Adobe inversion only when the writer did not state
+                // it as a /Decode array, so reconstruct the sample the PDF
+                // /Decode ranges act on.
+                let invert = adobe.is_some() && !stated_decode;
+                let post = |byte: u8| if invert { byte } else { 255 - byte };
+                pixels[..count]
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|pixel| {
+                        Color::from_cmyk(
+                            scale(0, post(pixel[0])),
+                            scale(1, post(pixel[1])),
+                            scale(2, post(pixel[2])),
+                            scale(3, post(pixel[3])),
+                        )
+                        .to_bytes()
+                    })
+                    .collect()
+            }
+        } else if components == 1 {
+            pixels[..count]
                 .iter()
-                .enumerate()
-                .map(|(index, byte)| {
-                    let value = f64::from(*byte) / 255.0;
-                    let (from, to) = decode[index.min(decode.len() - 1)];
-                    (from + value * (to - from)).clamp(0.0, 1.0)
+                .map(|pixel| {
+                    let grey = scale(0, *pixel);
+                    Color::rgb(grey, grey, grey).to_bytes()
+                })
+                .collect()
+        } else {
+            pixels[..count]
+                .chunks_exact(components)
+                .map(|pixel| {
+                    Color::rgb(scale(0, pixel[0]), scale(1, pixel[1]), scale(2, pixel[2]))
+                        .to_bytes()
                 })
                 .collect()
         };
-        let pixels = pixels[..count]
-            .chunks_exact(components)
-            .map(|bytes| {
-                let bytes: Vec<u8> = if invert {
-                    bytes.iter().map(|byte| 255 - byte).collect()
-                } else {
-                    bytes.to_vec()
-                };
-                let values = sample(&bytes);
-                let colour = match components {
-                    1 => Color::rgb(values[0], values[0], values[0]),
-                    4 => Color::from_cmyk(values[0], values[1], values[2], values[3]),
-                    _ => Color::rgb(values[0], values[1], values[2]),
-                };
-                colour.to_bytes()
-            })
-            .collect();
         Ok(Self {
-            width: u32::from(info.width),
-            height: u32::from(info.height),
+            width: u32::from(out_width),
+            height: u32::from(out_height),
             pixels,
             interpolate,
-            // A `/DCTDecode` image with a key is refused above, so there is
-            // never a mask to carry here.
             masked: None,
             alpha: None,
         })
@@ -722,6 +894,7 @@ impl Image {
         _stream: &Stream,
         _id: Option<pdf2::ObjectId>,
         _interpolate: bool,
+        _target: Option<(u32, u32)>,
     ) -> Result<Self> {
         Err(Error::Unsupported {
             what: "/DCTDecode images (build with the `dct` feature)",
@@ -754,7 +927,7 @@ impl Image {
             stream.dict().get(b"Interpolate"),
             Some(Object::Boolean(true))
         );
-        let data = document.stream_bytes(id)?;
+        let data = document.image_stream_data(id)?;
         let image = hayro_jpeg2000::Image::new(&data, &hayro_jpeg2000::DecodeSettings::default())
             .map_err(|_| Error::malformed("/JPXDecode codestream"))?;
         // An alpha channel and an ICC or unknown colour space are refused by
@@ -862,7 +1035,7 @@ impl Image {
             ),
             None => None,
         };
-        let data = document.stream_bytes(id)?;
+        let data = document.image_stream_data(id)?;
         let page = hayro_jbig2::Page::new_embedded(&data, globals.as_ref(), &settings)
             .map_err(|_| Error::malformed("/JBIG2Decode page"))?;
         let width = page.width();
@@ -880,7 +1053,7 @@ impl Image {
         let mut rows = Rows::new(width as usize, height as usize);
         page.decode(&mut rows)
             .map_err(|_| Error::malformed("/JBIG2Decode payload"))?;
-        let widened = widen_one_bit(&rows.finish(), width, height, 1)?;
+        let widened = widen_packed(&rows.finish(), width, height, 1, 1)?;
         // `/Decode` remaps the samples before the colour space sees them (8.9.5.2),
         // and a 1-bit scan is exactly where a writer states `[1 0]` — the CCITT and
         // DCT paths applied it from the start, this one did not, so such an image
@@ -1369,7 +1542,15 @@ impl ColourKey {
 
 /// The `/Decode` range for each component, defaulting to the identity.
 fn decode_ranges(decode: Option<&Object>, components: usize) -> Vec<(f64, f64)> {
-    let mut ranges = vec![(0.0, 1.0); components];
+    decode_ranges_with_default(decode, components, 1.0)
+}
+
+fn decode_ranges_with_default(
+    decode: Option<&Object>,
+    components: usize,
+    default_max: f64,
+) -> Vec<(f64, f64)> {
+    let mut ranges = vec![(0.0, default_max); components];
     let Some(Object::Array(items)) = decode else {
         return ranges;
     };
@@ -1532,6 +1713,9 @@ impl ColourSpace {
                             crate::shading::Space::Gray => Ok(Self::Gray),
                             crate::shading::Space::Rgb => Ok(Self::Rgb),
                             crate::shading::Space::Cmyk => Ok(Self::Cmyk),
+                            crate::shading::Space::Lab { .. } => Err(Error::Unsupported {
+                                what: "an /ICCBased image whose alternate is Lab",
+                            }),
                             _ => Err(Error::Unsupported {
                                 what: "an /ICCBased image in a tint space",
                             }),
@@ -1587,57 +1771,66 @@ fn integer(dict: &Dictionary, key: &[u8]) -> Result<u32> {
 }
 
 /// How many components the stream's `/ColorSpace` declares, when it is a name or
-/// a known family — enough to know whether a JPEG is CMYK.
-fn dict_component_count(stream: &Stream) -> Option<usize> {
-    match stream.dict().get(b"ColorSpace") {
-        Some(Object::Name(name)) if name == b"DeviceCMYK" => Some(4),
-        Some(Object::Name(name)) if name == b"DeviceGray" => Some(1),
-        Some(Object::Name(name)) if name == b"DeviceRGB" => Some(3),
-        _ => None,
-    }
-}
-
-/// Widen packed one-bit samples to one byte each, 0 or 255.
+/// Widen packed 1-, 2- or 4-bit samples to one scaled byte each.
 ///
 /// PDF pads each row to a byte boundary, so a 1728-pixel fax line occupies 216
 /// bytes; a row shorter than its padding is malformed rather than merely short.
-fn widen_one_bit(data: &[u8], width: u32, height: u32, components: usize) -> Result<Vec<u8>> {
-    if components != 1 {
-        return Err(Error::malformed(
-            "one-bit samples need a single-component colour space",
-        ));
-    }
-    let bits_per_row = usize::try_from(width).unwrap_or(0);
+/// Scaling to 0..=255 keeps the rest of the sampler's byte-size assumptions
+/// (including `/Decode` and `/SMask`) while preserving the exact sample value
+/// (`3 * 85 = 255` for 2-bit, `15 * 17 = 255` for 4-bit).
+fn widen_packed(
+    data: &[u8],
+    width: u32,
+    height: u32,
+    components: usize,
+    bits: u32,
+) -> Result<Vec<u8>> {
+    let bits_per_row = usize::try_from(width)
+        .ok()
+        .and_then(|width| width.checked_mul(components))
+        .and_then(|samples| samples.checked_mul(bits as usize))
+        .ok_or_else(|| Error::malformed("image row width overflow"))?;
     let stride = bits_per_row.div_ceil(8);
     let rows = usize::try_from(height).unwrap_or(0);
     if data.len() < stride.saturating_mul(rows) {
         return Err(Error::malformed(
-            "one-bit image data is shorter than its rows",
+            "packed image data is shorter than its rows",
         ));
     }
-    let mut out = Vec::with_capacity(bits_per_row.saturating_mul(rows));
+    let samples = usize::try_from(width)
+        .ok()
+        .and_then(|width| {
+            width
+                .checked_mul(components)
+                .and_then(|n| n.checked_mul(rows))
+        })
+        .ok_or_else(|| Error::malformed("image dimensions overflow"))?;
+    let mask = (1_u8 << bits) - 1;
+    let scale = 255 / u16::from(mask);
+    let mut out = Vec::with_capacity(samples);
     for row in 0..rows {
-        for column in 0..bits_per_row {
-            let byte = data[row * stride + column / 8];
-            let shift = 7 - column % 8;
-            let bit = (byte >> shift) & 1;
-            out.push(if bit == 1 { 255 } else { 0 });
+        let base = row * stride;
+        for sample in 0..usize::try_from(width).unwrap_or(0) * components {
+            let bit = sample * bits as usize;
+            let byte = data[base + bit / 8];
+            let shift = 8 - bits as usize - (bit % 8);
+            let value = (byte >> shift) & mask;
+            out.push((u16::from(value) * scale) as u8);
         }
     }
     Ok(out)
 }
 
-/// Whether a JPEG carries an Adobe APP14 marker, which is what makes its CMYK
-/// samples stored inverted (PDF 7.4.8).
+/// The Adobe APP14 transform byte when the JPEG carries such a marker.
 ///
-/// The marker is `FFEE` then a two-byte length and the identifier `Adobe`; only
-/// the identifier matters here, because the transform byte says whether the
-/// samples are plain CMYK or YCCK, and both are stored inverted.
-fn has_adobe_marker(data: &[u8]) -> bool {
+/// The marker is `FFEE` then a two-byte length and the identifier `Adobe`; the
+/// transform byte says whether four-component samples are plain CMYK (0) or
+/// YCCK (2), and Adobe's four-component samples are stored inverted (PDF 7.4.8).
+fn adobe_transform(data: &[u8]) -> Option<u8> {
     let mut index = 2; // past the `FF D8` start-of-image marker
     while index + 4 <= data.len() {
         if data[index] != 0xFF {
-            return false;
+            return None;
         }
         let marker = data[index + 1];
         // Segments with no payload.
@@ -1647,19 +1840,22 @@ fn has_adobe_marker(data: &[u8]) -> bool {
         }
         let length = usize::from(u16::from_be_bytes([data[index + 2], data[index + 3]]));
         if length < 2 {
-            return false;
+            return None;
         }
         if marker == 0xEE {
             let payload = &data[index + 4..(index + 2 + length).min(data.len())];
-            return payload.starts_with(b"Adobe");
+            return payload
+                .starts_with(b"Adobe")
+                .then(|| payload.get(11).copied())
+                .flatten();
         }
         // Start of scan: no more header segments follow.
         if marker == 0xDA {
-            return false;
+            return None;
         }
         index += 2 + length;
     }
-    false
+    None
 }
 
 /// Whether the stream's filter chain ends in `name`.

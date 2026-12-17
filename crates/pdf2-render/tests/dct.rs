@@ -57,6 +57,102 @@ fn a_cmyk_jpeg_is_uninverted_and_converted_per_ink() {
 
 #[cfg(feature = "dct")]
 #[test]
+fn a_ycck_jpeg_draws_its_quadrants() {
+    let rendered = render(
+        std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/ycck-jpeg.pdf"),
+        )
+        .expect("fixture"),
+        &RenderOptions::default(),
+    );
+    assert_eq!(
+        rendered.report.to_string(),
+        "all operators supported",
+        "the YCCK image draws: {}",
+        rendered.report
+    );
+    let near = |x: u32, y: u32, want: [u8; 3]| {
+        let got = rendered.canvas.pixel(x, y).expect("in bounds");
+        let off = (0..3)
+            .map(|i| i32::from(got[i]) - i32::from(want[i]))
+            .map(i32::abs)
+            .max()
+            .unwrap_or(0);
+        assert!(off <= 16, "at ({x},{y}) got {got:?}, want {want:?} (±16)");
+    };
+    near(4, 4, [255, 0, 0]);
+    near(12, 4, [0, 255, 0]);
+    near(4, 12, [0, 0, 255]);
+    near(12, 12, [0, 0, 0]);
+}
+
+#[cfg(feature = "dct")]
+#[test]
+fn an_oversized_dct_image_decodes_at_the_requested_scale() {
+    // The 16×16 fixture's full raster is 1024 bytes; a 512-byte budget leaves
+    // room only for the 4×4 grid of a 1/4-scale decode. Without scale-on-decode
+    // the image is refused, as it would be for a 143-megapixel scan drawn small.
+    let bytes = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/cmyk-jpeg.pdf"),
+    )
+    .expect("fixture");
+    let document = Document::open(bytes).expect("open");
+    document.set_decoded_limit(512);
+    let rendered = render_page_number(
+        &document,
+        0,
+        &RenderOptions {
+            scale: 0.125,
+            ..RenderOptions::default()
+        },
+    )
+    .expect("scaled decode");
+    assert_eq!(rendered.report.to_string(), "all operators supported");
+    let pixel = |x: u32, y: u32| rendered.canvas.pixel(x, y).expect("in bounds");
+    let near = |got: [u8; 4], want: [u8; 3]| {
+        let off = (0..3)
+            .map(|i| i32::from(got[i]) - i32::from(want[i]))
+            .map(i32::abs)
+            .max()
+            .unwrap_or(0);
+        assert!(off <= 16, "got {got:?}, want {want:?} (±16)");
+    };
+    near(pixel(0, 0), [255, 255, 255]);
+    near(pixel(3, 0), [0, 255, 255]);
+    near(pixel(0, 3), [255, 0, 0]);
+    near(pixel(3, 3), [0, 0, 0]);
+}
+
+#[cfg(feature = "dct")]
+#[test]
+fn a_jpeg_behind_flatedecode_draws_like_the_bare_jpeg() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
+    let direct = render(
+        std::fs::read(base.join("cmyk-jpeg.pdf")).expect("direct fixture"),
+        &RenderOptions::default(),
+    );
+    let wrapped = render(
+        std::fs::read(base.join("dct-wrapped.pdf")).expect("wrapped fixture"),
+        &RenderOptions::default(),
+    );
+    assert_eq!(wrapped.report.to_string(), "all operators supported");
+    assert_eq!(
+        (direct.canvas.width(), direct.canvas.height()),
+        (wrapped.canvas.width(), wrapped.canvas.height())
+    );
+    for y in 0..direct.canvas.height() {
+        for x in 0..direct.canvas.width() {
+            assert_eq!(
+                direct.canvas.pixel(x, y),
+                wrapped.canvas.pixel(x, y),
+                "pixel ({x},{y})"
+            );
+        }
+    }
+}
+
+#[cfg(feature = "dct")]
+#[test]
 fn the_corpus_cmyk_photograph_draws() {
     let Some(bytes) = corpus("cmykjpeg.pdf") else {
         return;

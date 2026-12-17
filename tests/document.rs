@@ -204,6 +204,12 @@ fn free_and_unknown_objects_report_errors() {
         document.get_object_by_number(0).is_err(),
         "object 0 is free"
     );
+    assert_eq!(
+        document
+            .get_object(ObjectId::new(0, 65535))
+            .expect("a reference to a free object is null"),
+        Object::Null
+    );
     assert!(!document.contains_object(0));
     assert!(document.get_object_by_number(99).is_err());
     // A stale generation still resolves, as every real reader does: only the
@@ -258,6 +264,31 @@ fn unsupported_features_are_reported_not_misread() {
     assert!(
         document.repaired(),
         "a startxref that misses the stream is recovered, not misread"
+    );
+}
+
+#[test]
+fn a_shifted_xref_subsection_is_rebuilt() {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    ];
+    let mut shifted = pdf_with_trailer(&objects, "/Root 1 0 R");
+    let at = shifted
+        .windows(7)
+        .position(|window| window == b"xref\n0 ")
+        .expect("xref subsection");
+    shifted[at + 5] = b'1';
+    let document = Document::open(shifted).expect("recovered by scanning");
+    assert!(document.repaired(), "a shifted subsection is repaired");
+    assert_eq!(
+        document
+            .catalog()
+            .expect("catalog")
+            .as_dict()
+            .and_then(|dict| dict.get(b"Type")),
+        Some(&Object::name("Catalog"))
     );
 }
 

@@ -111,6 +111,10 @@ pub struct Document {
     version: String,
     trailer: Dictionary,
     xref: BTreeMap<u32, XrefEntry>,
+    /// The rebuilt lookup table when the file's own offsets disagreed with its
+    /// object headers. `xref` keeps what the file said so the strict validator
+    /// can report it; object fetches use this map instead.
+    repaired_xref: Option<BTreeMap<u32, XrefEntry>>,
     cache: RefCell<BTreeMap<ObjectId, Object>>,
     /// Where each stream's payload sits in the file, by object number.
     ///
@@ -234,10 +238,23 @@ impl Document {
         // file is not necessarily lost: a missing `startxref`, a corrupt table
         // or an unreachable trailer can still leave every object intact, so a
         // bounded scan rebuilds what it can and records that recovery ran.
-        let (xref, trailer, repaired) = match read_xref_chain(&data) {
-            Ok(pair) => (pair.0, pair.1, false),
+        let (xref, repaired_xref, trailer, repaired) = match read_xref_chain(&data) {
+            Ok((xref, trailer)) => {
+                if xref_offsets_consistent(&data, &xref) {
+                    (xref, None, trailer, false)
+                } else if let Some((rebuilt, trailer)) = rebuild_xref(&data) {
+                    // A table whose entries point at the wrong object headers
+                    // (some writers emit an offset subsection shifted by one
+                    // row) is structurally readable but unusable; the scanned
+                    // rebuild recovers the actual offsets for lookups, while
+                    // `xref()` keeps the file's table for strict validation.
+                    (xref, Some(rebuilt), trailer, true)
+                } else {
+                    (xref, None, trailer, false)
+                }
+            }
             Err(_) => match rebuild_xref(&data) {
-                Some(pair) => (pair.0, pair.1, true),
+                Some(pair) => (pair.0, None, pair.1, true),
                 None => return Err(read_xref_chain(&data).unwrap_err()),
             },
         };
@@ -255,6 +272,7 @@ impl Document {
             version,
             trailer,
             xref,
+            repaired_xref,
             cache: RefCell::new(BTreeMap::new()),
             payload_offsets: RefCell::new(BTreeMap::new()),
             object_streams: RefCell::new(BTreeMap::new()),
@@ -381,7 +399,7 @@ impl Document {
     /// integer; a file whose first object is not a dictionary returns `None`.
     pub fn linearization(&self) -> Result<Option<Linearization>> {
         let Some(offset) = self
-            .xref()
+            .lookup_xref()
             .values()
             .filter_map(|entry| match entry {
                 XrefEntry::InUse { offset, .. } => Some(*offset),
@@ -465,7 +483,13 @@ impl Document {
 
     /// The cross-reference as it was read, for deciding what a save must write.
     pub(crate) fn base_xref(&self) -> &BTreeMap<u32, XrefEntry> {
-        &self.xref
+        self.lookup_xref()
+    }
+
+    /// The cross-reference used to resolve object numbers: the repaired map
+    /// when the file's own offsets had to be rebuilt, otherwise `/xref` as read.
+    fn lookup_xref(&self) -> &BTreeMap<u32, XrefEntry> {
+        self.repaired_xref.as_ref().unwrap_or(&self.xref)
     }
 
     /// The cross-reference as it was read: every object number the file holds,
@@ -530,17 +554,15 @@ impl Document {
         if let Some(cached) = self.cache.borrow().get(&id) {
             return Ok(cached.clone());
         }
-        let entry = *self.xref.get(&id.number).ok_or(Error::Malformed {
+        let entry = *self.lookup_xref().get(&id.number).ok_or(Error::Malformed {
             what: "object number is not in the cross-reference",
             offset: None,
         })?;
         let object = match entry {
-            XrefEntry::Free { .. } => {
-                return Err(Error::Malformed {
-                    what: "object is free in the cross-reference",
-                    offset: None,
-                });
-            }
+            // A free entry denotes a nonexistent object (7.3.10); a reference
+            // to it is null. Keeping the lookup successful lets pages whose
+            // unused form/annotation links point at a freed object still paint.
+            XrefEntry::Free { .. } => Object::Null,
             XrefEntry::InUse { offset, .. } => self.parse_at(id.number, offset)?,
             XrefEntry::Compressed { stream, index } => {
                 self.compressed_object(id.number, stream, index)?
@@ -572,7 +594,7 @@ impl Document {
 
     /// Fetch an object by number, using the generation the cross-reference has.
     pub fn get_object_by_number(&self, number: u32) -> Result<Object> {
-        match self.xref.get(&number) {
+        match self.lookup_xref().get(&number) {
             Some(XrefEntry::InUse { generation, .. }) => {
                 self.get_object(ObjectId::new(number, *generation))
             }
@@ -591,7 +613,7 @@ impl Document {
     /// Whether the cross-reference knows `number` as a live object.
     pub fn contains_object(&self, number: u32) -> bool {
         matches!(
-            self.xref.get(&number),
+            self.lookup_xref().get(&number),
             Some(XrefEntry::InUse { .. } | XrefEntry::Compressed { .. })
         )
     }
@@ -730,8 +752,9 @@ impl Document {
     /// This is [`Document::decode_stream`] for the streaming case: a single
     /// `/FlateDecode` filter with a predictor is reconstructed one row at a time
     /// so a caller that only needs a downsampled image never builds the full
-    /// raster. Any other filter chain decodes in full and visits the result as
-    /// one row, so the caller is correct either way. Indirect `/Filter` and
+    /// raster. Any other filter chain decodes in full and then visits the result
+    /// in `plain_row_bytes` rows, so the caller is correct either way. Indirect
+    /// `/Filter` and
     /// `/DecodeParms` are resolved, and decryption happens first, exactly as in
     /// [`Document::decode_stream`].
     ///
@@ -787,6 +810,111 @@ impl Document {
             Some(encryption) => encryption.decrypt_stream(&stream),
             None => Ok(stream.data().to_vec()),
         }
+    }
+
+    /// Fetch a stream's bytes with decryption and every non-image filter
+    /// decoded, leaving the terminal image codec (`/DCTDecode`, `/JPXDecode`,
+    /// `/JBIG2Decode` or `/CCITTFaxDecode`) to the caller.
+    ///
+    /// `/Filter [ /FlateDecode /DCTDecode ]` is legal and real scanners write
+    /// it; a caller that decodes the JPEG itself needs the Flate stage unwound
+    /// first rather than the still-compressed bytes.
+    pub fn image_stream_data(&self, id: ObjectId) -> Result<Vec<u8>> {
+        let stream = self.stream(id)?;
+        let dict = stream.dict();
+        let mut resolved = Dictionary::new();
+        if let Some(filter) = self.resolve(dict.get(b"Filter"))? {
+            resolved.insert(b"Filter", filter);
+        }
+        if let Some(parms) = self.resolve(dict.get(b"DecodeParms"))? {
+            resolved.insert(b"DecodeParms", parms);
+        }
+        let data = match &self.encryption {
+            Some(encryption) => encryption.decrypt_stream(&stream)?,
+            None => stream.data().to_vec(),
+        };
+        let names: Vec<Vec<u8>> = match resolved.get(b"Filter") {
+            None | Some(Object::Null) => return Ok(data),
+            Some(Object::Name(name)) => vec![name.clone()],
+            Some(Object::Array(items)) => {
+                if items.len() > 64 {
+                    return Err(Error::TooMany {
+                        what: "/Filter entries",
+                        limit: 64,
+                    });
+                }
+                let mut names = Vec::with_capacity(items.len());
+                for item in items {
+                    let Object::Name(name) = item else {
+                        return Err(Error::Malformed {
+                            what: "/Filter array entries must be names",
+                            offset: None,
+                        });
+                    };
+                    names.push(name.clone());
+                }
+                names
+            }
+            Some(_) => {
+                return Err(Error::Malformed {
+                    what: "/Filter must be a name or an array of names",
+                    offset: None,
+                });
+            }
+        };
+        let is_image = |name: &[u8]| {
+            matches!(
+                name,
+                b"DCTDecode" | b"JPXDecode" | b"JBIG2Decode" | b"CCITTFaxDecode"
+            )
+        };
+        let Some((terminal, prefix)) = names.split_last() else {
+            return Ok(data);
+        };
+        if !is_image(terminal) {
+            return self.finish_decode(&resolved, data, self.decode_limit.get());
+        }
+        if prefix.is_empty() {
+            return Ok(data);
+        }
+        let mut specs = Vec::with_capacity(prefix.len());
+        let parms_object = resolved.get(b"DecodeParms");
+        for (index, name) in prefix.iter().enumerate() {
+            let filter = filter::Filter::from_name(name)?;
+            let parms = match parms_object {
+                None | Some(Object::Null) => None,
+                Some(Object::Dictionary(dict)) if index == 0 => Some(dict.clone()),
+                Some(Object::Array(items)) => match items.get(index) {
+                    None | Some(Object::Null) => None,
+                    Some(Object::Dictionary(dict)) => Some(dict.clone()),
+                    Some(Object::Reference(id)) => match self.get_object(*id)? {
+                        Object::Dictionary(dict) => Some(dict),
+                        Object::Null => None,
+                        _ => {
+                            return Err(Error::Malformed {
+                                what: "/DecodeParms array entries must be dictionaries or null",
+                                offset: None,
+                            });
+                        }
+                    },
+                    Some(_) => {
+                        return Err(Error::Malformed {
+                            what: "/DecodeParms array entries must be dictionaries or null",
+                            offset: None,
+                        });
+                    }
+                },
+                Some(_) => {
+                    return Err(Error::Malformed {
+                        what: "/DecodeParms must be a dictionary or an array",
+                        offset: None,
+                    });
+                }
+            };
+            specs.push(filter::FilterSpec { filter, parms });
+        }
+        let limit = self.decode_limit.get();
+        filter::decode_chain_with_limit(&data, &specs, limit)
     }
 
     /// Fetch a stream by id and decode its payload in one step.
@@ -1171,6 +1299,50 @@ fn startxref_offset(data: &[u8]) -> Result<usize> {
         });
     }
     Ok(offset)
+}
+
+/// Whether every in-use entry points at the object header it names.
+///
+/// Compressed entries have no file offset to check; free entries are not read.
+fn xref_offsets_consistent(data: &[u8], xref: &BTreeMap<u32, XrefEntry>) -> bool {
+    for (&number, entry) in xref {
+        let XrefEntry::InUse { offset, .. } = entry else {
+            continue;
+        };
+        let Some(slice) = data.get(*offset..) else {
+            return false;
+        };
+        let mut at = 0;
+        while at < slice.len() && slice[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        let start = at;
+        while at < slice.len() && slice[at].is_ascii_digit() {
+            at += 1;
+        }
+        let Some(found) = core::str::from_utf8(&slice[start..at])
+            .ok()
+            .and_then(|text| text.parse::<u32>().ok())
+        else {
+            return false;
+        };
+        if found != number {
+            return false;
+        }
+        while at < slice.len() && slice[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        while at < slice.len() && slice[at].is_ascii_digit() {
+            at += 1;
+        }
+        while at < slice.len() && slice[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        if !slice[at..].starts_with(b"obj") {
+            return false;
+        }
+    }
+    true
 }
 
 /// Read the newest cross-reference section and every `/Prev` before it.

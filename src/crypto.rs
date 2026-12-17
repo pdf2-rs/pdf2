@@ -288,11 +288,14 @@ impl Encryption {
         let owner = bytes(dict, b"O", 48)?;
         let user = bytes(dict, b"U", 48)?;
 
-        // Algorithm 2.A: the user password yields the file key directly, the
-        // owner password unwraps it from `/OE`.
+        // Algorithm 2.A: both passwords yield an intermediate key that unwraps
+        // the file key from `/UE` or `/OE`. The user password path must decrypt
+        // `/UE` too; using the hash itself as the file key only worked on files
+        // that repeated the same mistake in their producer.
         let user_hash = hash_r6(password, &user[32..40], &[])?;
         let file_key = if user_hash == user[..32] {
-            hash_r6(password, &user[40..48], &[])?
+            let intermediate = hash_r6(password, &user[40..48], &[])?;
+            decrypt_file_key(dict, b"UE", &intermediate)?
         } else {
             let owner_hash = hash_r6(password, &owner[32..40], &user[..48])?;
             if owner_hash != owner[..32] {
@@ -301,38 +304,10 @@ impl Encryption {
                     offset: None,
                 });
             }
-            let Some(ue) = dict.get(b"OE") else {
-                // Without /OE there is no way to recover the file key from the
-                // owner password.
-                return Err(Error::Malformed {
-                    what: "encrypted document without /OE",
-                    offset: None,
-                });
-            };
-            let wrapped = ue.as_string().ok_or(Error::Malformed {
-                what: "/OE must be a string",
-                offset: None,
-            })?;
             // The intermediate owner key uses the *key* salt, not the
             // validation salt the check above used.
             let owner_key = hash_r6(password, &owner[40..48], &user[..48])?;
-            let mut buffer = wrapped.as_bytes().to_vec();
-            if buffer.len() != 32 {
-                return Err(Error::Malformed {
-                    what: "/OE must be 32 bytes",
-                    offset: None,
-                });
-            }
-            let decrypted = cbc::Decryptor::<Aes256>::new_from_slices(&owner_key, &[0_u8; 16])
-                .map_err(|_| Error::malformed("AES-256 key length"))?
-                .decrypt_padded_mut::<NoPadding>(&mut buffer)
-                .map_err(|_| Error::Malformed {
-                    what: "AES-256 decryption failed",
-                    offset: None,
-                })?;
-            let mut key = [0_u8; KEY_LENGTH];
-            key.copy_from_slice(decrypted);
-            key
+            decrypt_file_key(dict, b"OE", &owner_key)?
         };
 
         let encryption = Self {
@@ -594,6 +569,54 @@ impl Encryption {
         }
         Ok(())
     }
+}
+
+/// Unwrap a revision-6 encrypted file key (`/UE` or `/OE`) with AES-256-CBC
+/// under the password's intermediate key and the fixed zero IV (Algorithm 2.A).
+fn decrypt_file_key(
+    dict: &Dictionary,
+    field: &[u8],
+    intermediate: &[u8; KEY_LENGTH],
+) -> Result<[u8; KEY_LENGTH]> {
+    let Some(value) = dict.get(field) else {
+        return Err(Error::Malformed {
+            what: if field == b"UE" {
+                "encrypted document without /UE"
+            } else {
+                "encrypted document without /OE"
+            },
+            offset: None,
+        });
+    };
+    let wrapped = value.as_string().ok_or(Error::Malformed {
+        what: if field == b"UE" {
+            "/UE must be a string"
+        } else {
+            "/OE must be a string"
+        },
+        offset: None,
+    })?;
+    let mut buffer = wrapped.as_bytes().to_vec();
+    if buffer.len() != KEY_LENGTH {
+        return Err(Error::Malformed {
+            what: if field == b"UE" {
+                "/UE must be 32 bytes"
+            } else {
+                "/OE must be 32 bytes"
+            },
+            offset: None,
+        });
+    }
+    let decrypted = cbc::Decryptor::<Aes256>::new_from_slices(intermediate, &[0_u8; 16])
+        .map_err(|_| Error::malformed("AES-256 key length"))?
+        .decrypt_padded_mut::<NoPadding>(&mut buffer)
+        .map_err(|_| Error::Malformed {
+            what: "AES-256 decryption failed",
+            offset: None,
+        })?;
+    let mut key = [0_u8; KEY_LENGTH];
+    key.copy_from_slice(decrypted);
+    Ok(key)
 }
 
 /// The crypt filter `/StmF` or `/StrF` names (7.6.5, Table 25).

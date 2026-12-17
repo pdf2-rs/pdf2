@@ -367,9 +367,10 @@ fn main() -> std::io::Result<()> {
     owner.extend_from_slice(OWNER_VALIDATION_SALT);
     owner.extend_from_slice(OWNER_KEY_SALT);
 
-    let file_key = hash_r6(USER_PASSWORD, USER_KEY_SALT, &[]);
+    let user_intermediate = hash_r6(USER_PASSWORD, USER_KEY_SALT, &[]);
+    let file_key = [0x5A_u8; 32];
     let owner_key = hash_r6(OWNER_PASSWORD, OWNER_KEY_SALT, &user);
-    let user_encrypted_key = encrypt_key(&file_key, &file_key);
+    let user_encrypted_key = encrypt_key(&user_intermediate, &file_key);
     let owner_encrypted_key = encrypt_key(&owner_key, &file_key);
 
     // /Perms: P, 0xFFFFFFFF, 'T', "adb", 4 random bytes, AES-256-ECB.

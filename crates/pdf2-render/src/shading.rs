@@ -31,6 +31,11 @@ pub(crate) enum Space {
     Gray,
     Rgb,
     Cmyk,
+    /// `/Lab` (`8.6.5.5`): CIE L*a*b* against the dictionary's white point.
+    Lab {
+        white: [f64; 3],
+        range: [f64; 4],
+    },
     /// `/ICCBased` (`8.6.5.5`): the samples are managed through `moxcms` when
     /// the `icc` feature is on, and read by component count when it is off.
     #[cfg(feature = "icc")]
@@ -286,6 +291,7 @@ impl Shading {
             Space::Gray => 1,
             Space::Rgb => 3,
             Space::Cmyk => 4,
+            Space::Lab { .. } => 3,
             #[cfg(feature = "icc")]
             Space::Icc(profile) => profile.components(),
             Space::Separation { .. } | Space::DeviceN { .. } => 1,
@@ -370,10 +376,11 @@ pub(crate) fn parse_space(document: &Document, object: &Object) -> Result<Space>
             // black — `9721 (10.9.5)`'s array sub-forms do not share a layout.
             match family.as_slice() {
                 b"ICCBased" => return icc_based(document, &items),
+                b"Lab" => return lab_space(document, &items),
                 b"Separation" | b"DeviceN" => {}
                 _ => {
                     return Err(Error::Unsupported {
-                        what: "an array colour space other than ICCBased, Separation or DeviceN",
+                        what: "an array colour space other than ICCBased, Lab, Separation or DeviceN",
                     });
                 }
             }
@@ -403,6 +410,103 @@ pub(crate) fn parse_space(document: &Document, object: &Object) -> Result<Space>
             "a colour space that is neither a name nor an array",
         )),
     }
+}
+
+/// Parse `[ /Lab << /WhitePoint [...] /Range [...] >> ]` (8.6.5.5).
+fn lab_space(document: &Document, items: &[Object]) -> Result<Space> {
+    let Some(Object::Dictionary(dict)) = items.get(1) else {
+        return Err(Error::malformed("a /Lab space without its dictionary"));
+    };
+    let array = |key: &[u8]| -> Option<Vec<f64>> {
+        let value = match dict.get(key) {
+            Some(Object::Reference(id)) => document.get_object(*id).ok()?,
+            Some(other) => other.clone(),
+            None => return None,
+        };
+        let Object::Array(items) = value else {
+            return None;
+        };
+        Some(items.iter().filter_map(Object::as_real).collect())
+    };
+    let white = match array(b"WhitePoint") {
+        Some(values) if values.len() >= 3 => [values[0], values[1], values[2]],
+        _ => [0.9642, 1.0, 0.8249],
+    };
+    let range = match array(b"Range") {
+        Some(values) if values.len() >= 4 => [values[0], values[1], values[2], values[3]],
+        _ => [-100.0, 100.0, -100.0, 100.0],
+    };
+    Ok(Space::Lab { white, range })
+}
+
+/// CIE L*a*b* to sRGB (8.6.5.5): L is 0–100, a and b are clamped to `/Range`;
+/// the XYZ result is adapted from the dictionary white to D65 with the Bradford
+/// matrix and then sent through the sRGB transfer function.
+fn lab_color(values: &[f64], white: [f64; 3], range: [f64; 4]) -> Color {
+    let l = values.first().copied().unwrap_or(0.0).clamp(0.0, 100.0);
+    let a = values
+        .get(1)
+        .copied()
+        .unwrap_or(0.0)
+        .clamp(range[0].min(range[1]), range[0].max(range[1]));
+    let b = values
+        .get(2)
+        .copied()
+        .unwrap_or(0.0)
+        .clamp(range[2].min(range[3]), range[2].max(range[3]));
+    let fy = (l + 16.0) / 116.0;
+    let fx = fy + a / 500.0;
+    let fz = fy - b / 200.0;
+    let inv = |t: f64| {
+        let cube = t * t * t;
+        if cube > 0.008_856 {
+            cube
+        } else {
+            (t - 16.0 / 116.0) / 7.787
+        }
+    };
+    let xyz = [inv(fx) * white[0], inv(fy) * white[1], inv(fz) * white[2]];
+    // Bradford cone-response adaptation from the Lab white point to D65.
+    const BRADFORD: [[f64; 3]; 3] = [
+        [0.8951, 0.2664, -0.1614],
+        [-0.7502, 1.7135, 0.0367],
+        [0.0389, -0.0685, 1.0296],
+    ];
+    const BRADFORD_INV: [[f64; 3]; 3] = [
+        [0.986_992_929, -0.147_054_380, 0.159_962_654],
+        [0.432_305_464, 0.518_360_269, 0.049_291_267],
+        [-0.008_528_713, 0.040_042_755, 0.968_486_068],
+    ];
+    let apply = |matrix: &[[f64; 3]; 3], v: [f64; 3]| {
+        [
+            matrix[0][0] * v[0] + matrix[0][1] * v[1] + matrix[0][2] * v[2],
+            matrix[1][0] * v[0] + matrix[1][1] * v[1] + matrix[1][2] * v[2],
+            matrix[2][0] * v[0] + matrix[2][1] * v[1] + matrix[2][2] * v[2],
+        ]
+    };
+    const D65: [f64; 3] = [0.950_47, 1.0, 1.088_83];
+    let src_cone = apply(&BRADFORD, white);
+    let dst_cone = apply(&BRADFORD, D65);
+    let cone = apply(&BRADFORD, xyz);
+    let adapted_cone = [
+        cone[0] * dst_cone[0] / src_cone[0],
+        cone[1] * dst_cone[1] / src_cone[1],
+        cone[2] * dst_cone[2] / src_cone[2],
+    ];
+    let adapted = apply(&BRADFORD_INV, adapted_cone);
+    // sRGB (D65) linear, then companding.
+    let red = 3.240_454_2 * adapted[0] - 1.537_138_5 * adapted[1] - 0.498_531_4 * adapted[2];
+    let green = -0.969_266 * adapted[0] + 1.876_010_8 * adapted[1] + 0.041_556 * adapted[2];
+    let blue = 0.055_643_4 * adapted[0] - 0.204_025_9 * adapted[1] + 1.057_225_2 * adapted[2];
+    let encode = |linear: f64| {
+        let linear = linear.clamp(0.0, 1.0);
+        if linear <= 0.003_130_8 {
+            12.92 * linear
+        } else {
+            1.055 * linear.powf(1.0 / 2.4) - 0.055
+        }
+    };
+    Color::rgb(encode(red), encode(green), encode(blue))
 }
 
 /// How many components an `/ICCBased` profile declares, and the space that means.
@@ -466,6 +570,7 @@ pub(crate) fn color_in(space: &Space, values: &[f64]) -> Color {
         Space::Gray => Color::rgb(at(0), at(0), at(0)),
         Space::Rgb => Color::rgb(at(0), at(1), at(2)),
         Space::Cmyk => Color::from_cmyk(at(0), at(1), at(2), at(3)),
+        Space::Lab { white, range } => lab_color(values, *white, *range),
         #[cfg(feature = "icc")]
         Space::Icc(profile) => profile.color(values),
         Space::Separation { alternate, tint } => color_in(alternate, &tint.eval(&[at(0)])),
