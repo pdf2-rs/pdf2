@@ -18,7 +18,7 @@ name = "pdf2-wasi-smoke"
 path = "src/bin/wasi.rs"
 
 [dependencies]
-pdf2 = { path = "../..", version = "1.36.1" }
+pdf2 = { path = "../..", version = "1.36.2" }
 
 [lints]
 workspace = true
