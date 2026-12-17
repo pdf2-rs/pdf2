@@ -2431,6 +2431,32 @@ pub fn page_rotation(run: &Run, selection: Selection) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `page-at`: pages whose media box contains a point.
+pub fn page_at(run: &Run, x: f64, y: f64) -> Result<(), Failure> {
+    let document = open(run)?;
+    let pages = document.pages().map_err(|error| at(run, error))?;
+    let matches: Vec<usize> = pages
+        .iter()
+        .enumerate()
+        .filter(|(_, page)| page.contains(x, y))
+        .map(|(index, _)| index + 1)
+        .collect();
+    if run.json {
+        let list: Vec<String> = matches.iter().map(usize::to_string).collect();
+        println!(
+            "{{\"file\":{},\"x\":{x},\"y\":{y},\"pages\":[{}]}}",
+            json::string(&display(run)),
+            list.join(","),
+        );
+    } else if matches.is_empty() {
+        println!("none");
+    } else {
+        let list: Vec<String> = matches.iter().map(usize::to_string).collect();
+        println!("pages: {}", list.join(" "));
+    }
+    Ok(())
+}
+
 /// `stream-offset`: file offset of a stream object's payload.
 pub fn stream_offset(run: &Run, number: u32) -> Result<(), Failure> {
     let document = open(run)?;
