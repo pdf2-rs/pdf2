@@ -494,7 +494,29 @@ fn box_of<S: ObjectSource + ?Sized>(
     };
     let value = source.resolve(Some(value))?.unwrap_or(Object::Null);
     match value {
-        Object::Array(items) => Rect::from_array(&items).map(Some),
+        Object::Array(items) => {
+            if items.len() != 4 {
+                return Err(Error::Malformed {
+                    what: "a page box must be an array of four numbers",
+                    offset: None,
+                });
+            }
+            let mut values = [0.0_f64; 4];
+            for (slot, item) in values.iter_mut().zip(&items) {
+                let resolved = source.resolve(Some(item))?.unwrap_or(Object::Null);
+                *slot = match resolved {
+                    Object::Integer(value) => value as f64,
+                    Object::Real(value) => value,
+                    _ => {
+                        return Err(Error::Malformed {
+                            what: "a page box must be an array of four numbers",
+                            offset: None,
+                        });
+                    }
+                };
+            }
+            Ok(Some(Rect::new(values[0], values[1], values[2], values[3])))
+        }
         _ => Err(Error::Malformed {
             what: "a page box must be an array of four numbers",
             offset: None,
