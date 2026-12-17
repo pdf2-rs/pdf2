@@ -511,6 +511,7 @@ const tree = wasm.open(readFileSync(join(fixtures, 'page-tree.pdf')), undefined)
 expect(tree.pageCount() === 3, 'page-tree.pdf: page count');
 const labels = tree.pageLabels();
 expect(Array.isArray(labels), 'page-tree.pdf: page labels array');
+expect(tree.pageLabel(0) === labels[0], 'pageLabel returns one page label');
 const metadata = tree.metadata();
 expect(typeof metadata === 'string' && metadata.includes('xmpmeta'), 'page-tree.pdf: metadata');
 expect(text.infoFields() === null, 'text.pdf: no Info fields');
