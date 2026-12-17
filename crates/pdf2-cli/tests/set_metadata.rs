@@ -26,10 +26,14 @@ fn temp_path(suffix: &str) -> Temp {
     path.push(format!(
         "pdf2-cli-set-metadata-{}-{}-{suffix}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("clock")
-            .as_nanos()
+        format_args!(
+            "{}-{}",
+            std::thread::current().name().unwrap_or(""),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        )
     ));
     Temp(path)
 }

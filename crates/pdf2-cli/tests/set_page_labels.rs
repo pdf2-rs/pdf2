@@ -25,10 +25,14 @@ fn set_page_labels_writes_a_decimal_range() {
     out.push(format!(
         "pdf2-cli-labels-set-{}-{}.pdf",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("clock")
-            .as_nanos()
+        format_args!(
+            "{}-{}",
+            std::thread::current().name().unwrap_or(""),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        )
     ));
     let out = Temp(out);
     let output = binary()
