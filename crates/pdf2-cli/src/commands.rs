@@ -1487,6 +1487,25 @@ pub fn page_units(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `page-labels`: each page's label from the catalog `/PageLabels` tree.
+pub fn page_labels(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let labels = document.page_labels().map_err(|error| at(run, error))?;
+    if run.json {
+        let entries: Vec<String> = labels.iter().map(|label| json::string(label)).collect();
+        println!(
+            "{{\"file\":{},\"labels\":[{}]}}",
+            json::string(&display(run)),
+            entries.join(",")
+        );
+    } else {
+        for (index, label) in labels.iter().enumerate() {
+            println!("page {}: {label}", index + 1);
+        }
+    }
+    Ok(())
+}
+
 /// `transparency`: whether the selected pages request transparency (Annex Q).
 pub fn transparency(run: &Run, selection: Selection) -> Result<(), Failure> {
     let document = open(run)?;
