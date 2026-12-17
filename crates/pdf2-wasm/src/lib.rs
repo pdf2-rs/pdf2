@@ -1351,6 +1351,15 @@ impl PdfDocument {
         Ok(tree.as_ref().map_or(JsValue::NULL, struct_node_value))
     }
 
+    /// Whether the document declares any PDF 2.0 document parts.
+    #[wasm_bindgen(js_name = hasDocumentParts)]
+    pub fn has_document_parts(&self) -> Result<bool, JsError> {
+        self.document
+            .document_parts()
+            .map(|parts| !parts.is_empty())
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// PDF 2.0 document parts as objects with id, parent and children.
     #[wasm_bindgen(js_name = documentParts)]
     pub fn document_parts(&self) -> Result<JsValue, JsError> {
