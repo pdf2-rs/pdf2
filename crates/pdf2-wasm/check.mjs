@@ -553,6 +553,13 @@ expect(
 );
 text.setDecodedLimit(originalDecodedLimit);
 expect(text.objectLimit() > 0, 'objectLimit reports the object budget');
+const originalObjectLimit = text.objectLimit();
+text.setObjectLimit(originalObjectLimit + 1);
+expect(
+  text.objectLimit() === originalObjectLimit + 1,
+  'setObjectLimit updates the object budget',
+);
+text.setObjectLimit(originalObjectLimit);
 
 const attachedData = wasm.open(
   simplePdf([
