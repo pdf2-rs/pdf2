@@ -278,6 +278,8 @@ pub enum Command {
     },
     /// `document-id`: the trailer `/ID` pair.
     DocumentId(Run),
+    /// `limits`: decoder and reader resource limits.
+    Limits(Run),
     /// `page-rotation`: each page's effective `/Rotate` in degrees.
     PageRotation { run: Run, selection: Selection },
     /// `text`: extracted text.
@@ -343,6 +345,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "open-action" => Ok(Command::OpenAction(run_options(rest, false)?)),
         "parts" => Ok(Command::Parts(run_options(rest, false)?)),
         "stream-data" => parse_stream_data(rest),
+        "limits" => Ok(Command::Limits(run_options(rest, false)?)),
         "pieces" => parse_pieces(rest),
         "page-units" => Ok(Command::PageUnits(run_options(rest, false)?)),
         "page-boxes" => parse_page_boxes(rest),
