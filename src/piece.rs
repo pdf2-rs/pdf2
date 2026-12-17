@@ -42,6 +42,14 @@ impl Document {
         let Some(value) = dict.get(b"PieceInfo") else {
             return Ok(Vec::new());
         };
+        if let Object::Dictionary(pieces) = value
+            && pieces.entries().len() > 4096
+        {
+            return Err(Error::TooMany {
+                what: "/PieceInfo entries",
+                limit: 4096,
+            });
+        }
         let Some(Object::Dictionary(pieces)) = self.resolve(Some(value))? else {
             return Err(Error::malformed("/PieceInfo must be a dictionary"));
         };
