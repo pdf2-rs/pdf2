@@ -4,6 +4,23 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.35.1] — 2026-12-17
+
+### Fixed
+- **Indirect linearization entries**: `/Linearized`, `/L`, `/O`, `/E`, `/N`, `/T` and the `/H` array now resolve indirect dictionary values.
+- **Indirect widget rectangles**: form widget `/Rect` arrays resolve indirect coordinate numbers.
+- **Indirect filespec and name-tree entries**: embedded-file `/F` and `/Desc` strings resolve indirect values, and named-destination trees resolve indirect `/Names` arrays.
+
+### Performance
+- **Form field extraction**: direct `/Kids` arrays are borrowed instead of cloned at every field node.
+- **Transparency group check**: the `/S` subtype is compared as a borrowed name without allocating a `Vec`.
+- **XMP metadata parsing**: open and close tags are matched by slice instead of formatting strings for every field.
+
+### Security
+- **`/ViewerPreferences` entry cap**: dictionaries are limited to 4096 entries before cloning/resolving.
+- **`/MarkInfo` entry cap**: marked-information dictionaries are limited to 4096 entries.
+- **`/Resources` entry cap**: page-resource dictionaries are limited to 4096 entries.
+
 ## [1.35.0] — 2026-12-17
 
 ### Added
