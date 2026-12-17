@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use pdf2::{DestinationKind, Document, LinkAction, ObjectId, OutlineItem, Rect};
+use pdf2::{DestinationKind, Document, LinkAction, ObjectId, OutlineItem, Rect, XrefEntry};
 use pdf2_render::{RenderOptions, render_page_number_traced};
 
 use crate::args::{Failure, Run, Selection};
@@ -2427,6 +2427,32 @@ pub fn page_rotation(run: &Run, selection: Selection) -> Result<(), Failure> {
                 .rotate;
             println!("page {page}: {rotation}");
         }
+    }
+    Ok(())
+}
+
+/// `xref-summary`: counts of cross-reference entries by kind.
+pub fn xref_summary(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let (mut free, mut in_use, mut compressed) = (0_u64, 0_u64, 0_u64);
+    for entry in document.xref().values() {
+        match entry {
+            XrefEntry::Free { .. } => free += 1,
+            XrefEntry::InUse { .. } => in_use += 1,
+            XrefEntry::Compressed { .. } => compressed += 1,
+        }
+    }
+    let total = free + in_use + compressed;
+    if run.json {
+        println!(
+            "{{\"file\":{},\"xref\":{{\"total\":{total},\"free\":{free},\"inUse\":{in_use},\"compressed\":{compressed}}}}}",
+            json::string(&display(run)),
+        );
+    } else {
+        println!("entries: {total}");
+        println!("free: {free}");
+        println!("in-use: {in_use}");
+        println!("compressed: {compressed}");
     }
     Ok(())
 }

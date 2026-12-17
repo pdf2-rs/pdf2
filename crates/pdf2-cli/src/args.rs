@@ -282,6 +282,8 @@ pub enum Command {
     Limits(Run),
     /// `contains-object`: whether an object number exists in the xref.
     ContainsObject { run: Run, number: u32 },
+    /// `xref-summary`: counts of xref entries by kind.
+    XrefSummary(Run),
     /// `page-rotation`: each page's effective `/Rotate` in degrees.
     PageRotation { run: Run, selection: Selection },
     /// `text`: extracted text.
@@ -349,6 +351,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "stream-data" => parse_stream_data(rest),
         "limits" => Ok(Command::Limits(run_options(rest, false)?)),
         "contains-object" => parse_contains_object(rest),
+        "xref-summary" => Ok(Command::XrefSummary(run_options(rest, false)?)),
         "pieces" => parse_pieces(rest),
         "page-units" => Ok(Command::PageUnits(run_options(rest, false)?)),
         "page-boxes" => parse_page_boxes(rest),
