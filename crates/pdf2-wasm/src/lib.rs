@@ -529,6 +529,42 @@ impl PdfDocument {
         Ok(array.into())
     }
 
+    /// Every AcroForm field as an object with name, kind, value, default,
+    /// flags and widget rectangles.
+    #[wasm_bindgen(js_name = formFields)]
+    pub fn form_fields(&self) -> Result<JsValue, JsError> {
+        let fields =
+            pdf2::fields(&self.document).map_err(|error| JsError::new(&error.to_string()))?;
+        let array = js_sys::Array::new();
+        for field in fields {
+            let object = js_sys::Object::new();
+            set_optional(&object, "name", Some(&field.name));
+            set_optional(&object, "kind", Some(field.kind.as_name()));
+            set_optional(
+                &object,
+                "value",
+                field.value.as_ref().map(pdf2::FieldValue::as_text),
+            );
+            set_optional(
+                &object,
+                "default",
+                field.default.as_ref().map(pdf2::FieldValue::as_text),
+            );
+            let _ = js_sys::Reflect::set(
+                &object,
+                &JsValue::from_str("flags"),
+                &JsValue::from_f64(field.flags as f64),
+            );
+            let widgets = js_sys::Array::new();
+            for widget in field.widgets {
+                widgets.push(&rect_value(widget.rect));
+            }
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("widgets"), &widgets);
+            array.push(&object);
+        }
+        Ok(array.into())
+    }
+
     /// The measurement dictionaries on a page and its annotations.
     #[wasm_bindgen(js_name = measurements)]
     pub fn measurements(&self, index: usize) -> Result<JsValue, JsError> {
