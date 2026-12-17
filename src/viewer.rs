@@ -51,12 +51,14 @@ impl Document {
         let Some(Object::Dictionary(dict)) = self.resolve(Some(value))? else {
             return Err(Error::malformed("/ViewerPreferences must be a dictionary"));
         };
-        let flag = |key: &[u8]| -> bool {
-            matches!(
-                dict.get(key)
-                    .and_then(|value| self.resolve(Some(value)).ok().flatten()),
+        let flag = |key: &[u8]| -> Result<bool> {
+            let Some(value) = dict.get(key) else {
+                return Ok(false);
+            };
+            Ok(matches!(
+                self.resolve(Some(value))?,
                 Some(Object::Boolean(true))
-            )
+            ))
         };
         let name = |key: &[u8]| -> Result<Option<String>> {
             let Some(value) = dict.get(key) else {
@@ -69,17 +71,17 @@ impl Document {
             })
         };
         Ok(Some(ViewerPreferences {
-            hide_toolbar: flag(b"HideToolbar"),
-            hide_menubar: flag(b"HideMenubar"),
-            hide_window_ui: flag(b"HideWindowUI"),
-            fit_window: flag(b"FitWindow"),
-            center_window: flag(b"CenterWindow"),
-            display_doc_title: flag(b"DisplayDocTitle"),
+            hide_toolbar: flag(b"HideToolbar")?,
+            hide_menubar: flag(b"HideMenubar")?,
+            hide_window_ui: flag(b"HideWindowUI")?,
+            fit_window: flag(b"FitWindow")?,
+            center_window: flag(b"CenterWindow")?,
+            display_doc_title: flag(b"DisplayDocTitle")?,
             direction_right_to_left: name(b"Direction")?.as_deref() == Some("R"),
             print_scaling_none: name(b"PrintScaling")?.as_deref() == Some("None"),
             non_full_screen_page_mode: name(b"NonFullScreenPageMode")?,
             duplex: name(b"Duplex")?,
-            pick_tray_by_pdf_size: flag(b"PickTrayByPDFSize"),
+            pick_tray_by_pdf_size: flag(b"PickTrayByPDFSize")?,
         }))
     }
 }

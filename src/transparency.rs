@@ -138,9 +138,11 @@ impl Document {
         let Some(Object::Dictionary(group)) = self.resolve(Some(value))? else {
             return Ok(false);
         };
-        Ok(group
-            .get(b"S")
-            .and_then(|value| self.resolve(Some(value)).ok().flatten())
+        let Some(subtype) = group.get(b"S") else {
+            return Ok(false);
+        };
+        Ok(self
+            .resolve(Some(subtype))?
             .and_then(|value| value.as_name().map(<[u8]>::to_vec))
             .is_some_and(|name| name == b"Transparency"))
     }
