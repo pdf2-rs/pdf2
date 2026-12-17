@@ -677,6 +677,8 @@ expect(
   `extension fields: ${JSON.stringify(extensions)}`,
 );
 expect(text.extensions().length === 0, 'text.pdf has no extensions');
+expect(extended.hasExtensions() === true, 'extended.pdf has extensions');
+expect(text.hasExtensions() === false, 'text.pdf has no extensions');
 
 const encrypted = wasm.open(readFileSync(join(fixtures, 'encrypted-r6.pdf')), 'user');
 expect(encrypted.isEncrypted() === true, 'encrypted.pdf: flag');

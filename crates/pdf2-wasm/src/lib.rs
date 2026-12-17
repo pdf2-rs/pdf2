@@ -1195,6 +1195,15 @@ impl PdfDocument {
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
+    /// Whether the catalog declares any developer extensions.
+    #[wasm_bindgen(js_name = hasExtensions)]
+    pub fn has_extensions(&self) -> Result<bool, JsError> {
+        self.document
+            .extensions()
+            .map(|entries| !entries.is_empty())
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// Catalog `/Extensions` developer entries as objects.
     #[wasm_bindgen(js_name = extensions)]
     pub fn extensions(&self) -> Result<JsValue, JsError> {
