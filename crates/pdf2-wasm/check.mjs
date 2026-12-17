@@ -396,6 +396,8 @@ expect(Array.isArray(linkList) && linkList.length === 2, `links length: ${linkLi
 expect(linkList[0].action === 'uri' && linkList[0].target === 'https://example.test/', `uri link: ${JSON.stringify(linkList[0])}`);
 expect(linkList[1].action === 'goto' && linkList[1].target === 1, `goto link: ${JSON.stringify(linkList[1])}`);
 expect(text.links(0).length === 0, 'text.pdf has no links');
+expect(linked.hasLinks() === true, 'linked.pdf has links');
+expect(text.hasLinks() === false, 'text.pdf has no links');
 
 const pieced = wasm.open(
   simplePdf([

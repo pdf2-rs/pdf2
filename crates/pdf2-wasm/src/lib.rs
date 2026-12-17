@@ -998,6 +998,15 @@ impl PdfDocument {
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
+    /// Whether the document has any link annotations.
+    #[wasm_bindgen(js_name = hasLinks)]
+    pub fn has_links(&self) -> Result<bool, JsError> {
+        self.document
+            .links()
+            .map(|links| !links.is_empty())
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// The link annotations on a page as an array of objects.
     #[wasm_bindgen(js_name = links)]
     pub fn links(&self, index: usize) -> Result<JsValue, JsError> {
