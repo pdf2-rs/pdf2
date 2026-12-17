@@ -147,14 +147,30 @@ impl Document {
         let Some(info) = catalog.get(b"MarkInfo") else {
             return Ok(false);
         };
+        if let Object::Dictionary(dict) = info
+            && dict.entries().len() > 4096
+        {
+            return Err(crate::Error::TooMany {
+                what: "/MarkInfo entries",
+                limit: 4096,
+            });
+        }
         match self.resolve(Some(info))?.unwrap_or(Object::Null) {
-            Object::Dictionary(dict) => match dict.get(b"Marked") {
-                Some(value) => match self.resolve(Some(value))? {
-                    Some(Object::Boolean(marked)) => Ok(marked),
-                    _ => Ok(false),
-                },
-                None => Ok(false),
-            },
+            Object::Dictionary(dict) => {
+                if dict.entries().len() > 4096 {
+                    return Err(crate::Error::TooMany {
+                        what: "/MarkInfo entries",
+                        limit: 4096,
+                    });
+                }
+                match dict.get(b"Marked") {
+                    Some(value) => match self.resolve(Some(value))? {
+                        Some(Object::Boolean(marked)) => Ok(marked),
+                        _ => Ok(false),
+                    },
+                    None => Ok(false),
+                }
+            }
             _ => Ok(false),
         }
     }
