@@ -225,7 +225,7 @@ impl Document {
     /// returning entries sorted by name.
     pub fn named_destinations(&self) -> Result<Vec<NamedDestination>> {
         let catalog = self.catalog_dict()?;
-        let mut entries: Vec<(String, Object)> = Vec::new();
+        let mut out: Vec<NamedDestination> = Vec::new();
         let mut nodes = 0;
         if let Some(dests) = catalog.get(b"Dests")
             && let Some(Object::Dictionary(dict)) = self.resolve(Some(dests))?
@@ -237,7 +237,10 @@ impl Document {
                 });
             }
             for (key, value) in dict.entries() {
-                entries.push((String::from_utf8_lossy(key).into_owned(), value.clone()));
+                out.push(NamedDestination {
+                    name: String::from_utf8_lossy(key).into_owned(),
+                    destination: self.resolve_destination(value)?,
+                });
             }
         }
         if let Some(names) = catalog.get(b"Names")
@@ -245,12 +248,7 @@ impl Document {
             && let Some(dests) = names.get(b"Dests")
             && let Some(Object::Dictionary(tree)) = self.resolve(Some(dests))?
         {
-            self.name_tree_values(&tree, &mut entries, &mut nodes, 0)?;
-        }
-        let mut out = Vec::with_capacity(entries.len());
-        for (name, value) in entries {
-            let destination = self.resolve_destination(&value)?;
-            out.push(NamedDestination { name, destination });
+            self.name_tree_values(&tree, &mut out, &mut nodes, 0)?;
         }
         out.sort_by(|left, right| left.name.cmp(&right.name));
         Ok(out)
@@ -259,7 +257,7 @@ impl Document {
     fn name_tree_values(
         &self,
         tree: &Dictionary,
-        entries: &mut Vec<(String, Object)>,
+        entries: &mut Vec<NamedDestination>,
         nodes: &mut usize,
         depth: usize,
     ) -> Result<()> {
@@ -289,7 +287,10 @@ impl Document {
                 let Some(value) = pair.get(1) else {
                     return Err(Error::malformed("a name tree entry has no value"));
                 };
-                entries.push((key.text_value(), value.clone()));
+                entries.push(NamedDestination {
+                    name: key.text_value(),
+                    destination: self.resolve_destination(value)?,
+                });
             }
         }
         if let Some(kids) = tree.get(b"Kids")
