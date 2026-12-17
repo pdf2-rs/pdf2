@@ -444,6 +444,8 @@ expect(
   `named destination fields: ${JSON.stringify(named)}`,
 );
 expect(text.namedDestinations().length === 0, 'text.pdf has no named destinations');
+expect(destinations.hasNamedDestinations() === true, 'destinations.pdf has named destinations');
+expect(text.hasNamedDestinations() === false, 'text.pdf has no named destinations');
 
 const choiceDocument = wasm.open(
   simplePdf([

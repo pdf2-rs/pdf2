@@ -812,6 +812,15 @@ impl PdfDocument {
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
     }
 
+    /// Whether the document has any named destinations.
+    #[wasm_bindgen(js_name = hasNamedDestinations)]
+    pub fn has_named_destinations(&self) -> Result<bool, JsError> {
+        self.document
+            .named_destinations()
+            .map(|entries| !entries.is_empty())
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// The document's named destinations as objects with name, page and kind.
     #[wasm_bindgen(js_name = namedDestinations)]
     pub fn named_destinations(&self) -> Result<JsValue, JsError> {
