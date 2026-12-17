@@ -246,6 +246,8 @@ pub enum Command {
     },
     /// `document-id`: the trailer `/ID` pair.
     DocumentId(Run),
+    /// `page-rotation`: each page's effective `/Rotate` in degrees.
+    PageRotation { run: Run, selection: Selection },
     /// `text`: extracted text.
     Text { run: Run, selection: Selection },
     /// `search`: find text occurrences.
@@ -331,6 +333,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "geospatial" => parse_geospatial(rest),
         "set-box" => parse_set_box(rest),
         "document-id" => Ok(Command::DocumentId(run_options(rest, false)?)),
+        "page-rotation" => parse_page_rotation(rest),
         "text" => parse_text(rest),
         "search" => parse_search(rest),
         "render" => parse_render(rest),
@@ -1244,6 +1247,14 @@ fn parse_set_info(args: &[String]) -> Result<Command, Failure> {
     }
     let out = out.ok_or_else(|| Failure::usage("`set-info` needs `--out <path>`"))?;
     Ok(Command::SetInfo { run, info, out })
+}
+
+fn parse_page_rotation(args: &[String]) -> Result<Command, Failure> {
+    let (run, selection) = options(args, true, false)?;
+    Ok(Command::PageRotation {
+        run,
+        selection: selection.unwrap_or(Selection::Page(1)),
+    })
 }
 
 fn parse_text(args: &[String]) -> Result<Command, Failure> {

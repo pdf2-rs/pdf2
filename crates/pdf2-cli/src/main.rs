@@ -62,6 +62,7 @@ Usage:
   pdf2 geospatial <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 set-box <file> --page <n> --box <media|crop|trim|bleed|art> --rect <x0> <y0> <x1> <y1> --out <path> [--password <pw>]
   pdf2 document-id <file> [--password <pw>] [--json]
+  pdf2 page-rotation <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 check <file> [--strict] [--profile pdfa-1b|pdfa-2b|pdfa-3b|pdfa-4] [--password <pw>] [--json]
   pdf2 render <file> [--page <n>] [--scale <f>] --out <path> [--password <pw>]
   pdf2 rotate <file> --page <n> --degrees <d> --out <path> [--password <pw>]
@@ -112,6 +113,7 @@ Commands:
   geospatial  a page's /GEO measure bounds, coordinate systems and points
   set-box  set one page /MediaBox, /CropBox, /TrimBox, /BleedBox or /ArtBox and write an incremental copy to --out
   document-id  trailer /ID permanent and changing hex strings
+  page-rotation  each page's effective /Rotate in degrees
   check   open, decode and extract every page, and report what fails
           (--strict adds the structural checks of docs/plans/validation.md)
   render  rasterise one page to a PNG (--page, default 1; --scale device
@@ -237,6 +239,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
             out,
         } => commands::set_box(&run, page, &box_name, rect, &out),
         Command::DocumentId(run) => commands::document_id(&run),
+        Command::PageRotation { run, selection } => commands::page_rotation(&run, selection),
         Command::Check { run, strict } => commands::check(&run, strict),
         Command::Render {
             run,
