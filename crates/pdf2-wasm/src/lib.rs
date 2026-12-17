@@ -178,6 +178,12 @@ impl PdfDocument {
         self.document.is_encrypted()
     }
 
+    /// Whether opening had to rebuild a damaged cross-reference table.
+    #[wasm_bindgen(js_name = repaired)]
+    pub fn repaired(&self) -> bool {
+        self.document.repaired()
+    }
+
     /// The declared `/Pages /Count` integer.
     #[wasm_bindgen(js_name = declaredPageCount)]
     pub fn declared_page_count(&self) -> Result<f64, JsError> {
