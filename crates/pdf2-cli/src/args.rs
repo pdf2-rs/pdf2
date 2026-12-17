@@ -102,9 +102,11 @@ pub enum Command {
     },
     /// `declared-pages`: declared /Pages /Count versus actual page count.
     DeclaredPages(Run),
-    /// `add-page`: append a blank page and write an incremental copy.
+    /// `add-page`: append a page and write an incremental copy.
     AddPage {
         run: Run,
+        /// Optional content-stream bytes for the new page.
+        content: Option<String>,
         /// Where to write the updated document.
         out: PathBuf,
     },
@@ -1212,6 +1214,7 @@ fn parse_add_page(args: &[String]) -> Result<Command, Failure> {
     let mut run = Run::default();
     let mut file: Option<PathBuf> = None;
     let mut out: Option<PathBuf> = None;
+    let mut content: Option<String> = None;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
@@ -1221,6 +1224,10 @@ fn parse_add_page(args: &[String]) -> Result<Command, Failure> {
             }
             "--out" => {
                 out = Some(PathBuf::from(value(args, index)?));
+                index += 2;
+            }
+            "--content" => {
+                content = Some(value(args, index)?.to_owned());
                 index += 2;
             }
             option if option.starts_with('-') => {
@@ -1237,7 +1244,7 @@ fn parse_add_page(args: &[String]) -> Result<Command, Failure> {
     }
     run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
     let out = out.ok_or_else(|| Failure::usage("`add-page` needs `--out <path>`"))?;
-    Ok(Command::AddPage { run, out })
+    Ok(Command::AddPage { run, content, out })
 }
 
 fn parse_transparency(args: &[String]) -> Result<Command, Failure> {

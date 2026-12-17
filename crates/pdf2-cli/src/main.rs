@@ -43,7 +43,7 @@ Usage:
   pdf2 pieces <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 page-units <file> [--password <pw>] [--json]
   pdf2 page-boxes <file> [--page <n> | --all] [--password <pw>] [--json]
-  pdf2 add-page <file> --out <path> [--password <pw>]
+  pdf2 add-page <file> [--content <stream>] --out <path> [--password <pw>]
   pdf2 associated-files <file> [--password <pw>] [--json]
   pdf2 associated-file-data <file> [--index <n>] --out <path> [--password <pw>] [--json]
   pdf2 intents <file> [--password <pw>] [--json]
@@ -103,7 +103,7 @@ Commands:
   pieces  /PieceInfo application entries for selected pages
   page-units  each page's effective /UserUnit and media-box dimensions
   page-boxes  effective media, crop, trim, bleed and art boxes
-  add-page  append a blank page and write an incremental copy to --out
+  add-page  append a page (with optional content stream) and write an incremental copy to --out
   associated-files  catalog and page /AF associated file specifications
   associated-file-data  extract one associated file /AF stream
   intents  catalog /OutputIntents with subtype, identifiers and profile
@@ -229,7 +229,9 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Pieces { run, selection } => commands::pieces(&run, selection),
         Command::PageUnits(run) => commands::page_units(&run),
         Command::PageBoxes { run, selection } => commands::page_boxes(&run, selection),
-        Command::AddPage { run, out } => commands::add_page(&run, &out),
+        Command::AddPage { run, content, out } => {
+            commands::add_page(&run, content.as_deref(), &out)
+        }
         Command::AssociatedFiles(run) => commands::associated_files(&run),
         Command::AssociatedFileData { run, index, out } => {
             commands::associated_file_data(&run, index, &out)
