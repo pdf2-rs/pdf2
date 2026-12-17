@@ -172,6 +172,16 @@ impl PdfDocument {
         self.document.version().to_owned()
     }
 
+    /// The trailer's `/Size` entry, when it is a direct integer.
+    #[wasm_bindgen(js_name = trailerSize)]
+    pub fn trailer_size(&self) -> Option<f64> {
+        self.document
+            .trailer()
+            .get(b"Size")
+            .and_then(pdf2::Object::as_integer)
+            .map(|value| value as f64)
+    }
+
     /// Whether the document was opened with a security handler.
     #[wasm_bindgen(js_name = isEncrypted)]
     pub fn is_encrypted(&self) -> bool {
