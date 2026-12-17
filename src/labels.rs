@@ -209,7 +209,7 @@ impl Document {
             }
             *nodes += pairs;
             for pair in items.chunks(2) {
-                let Some(Object::Integer(index)) = pair.first() else {
+                let Some(Object::Integer(index)) = self.resolve(pair.first())? else {
                     return Err(Error::malformed(
                         "a page label number tree key is not an integer",
                     ));
@@ -225,7 +225,7 @@ impl Document {
                         "a page label number tree value is not a dictionary",
                     ));
                 };
-                let Ok(start) = usize::try_from(*index) else {
+                let Ok(start) = usize::try_from(index) else {
                     continue;
                 };
                 let prefix = match rule.get(b"P") {

@@ -300,11 +300,11 @@ impl Document {
             }
             *nodes += pairs;
             for pair in items.chunks(2) {
-                let Some(Object::String(key)) = pair.first() else {
-                    return Err(Error::malformed("a name tree key is not a string"));
-                };
                 let Some(value) = pair.get(1) else {
                     return Err(Error::malformed("a name tree entry has no value"));
+                };
+                let Some(Object::String(key)) = self.resolve(pair.first())? else {
+                    return Err(Error::malformed("a name tree key is not a string"));
                 };
                 entries.push(NamedDestination {
                     name: key.text_value(),
@@ -452,7 +452,7 @@ impl Document {
             let Some(rect_object) = self.resolve(Some(rect_value))? else {
                 continue;
             };
-            let rect = rect_from_array(&rect_object)?;
+            let rect = rect_from_array(self, &rect_object)?;
             let contents = match dict.get(b"Contents") {
                 Some(value) => match self.resolve(Some(value))? {
                     Some(Object::String(string)) => Some(string.text_value()),
@@ -942,7 +942,7 @@ impl Document {
             return Ok(None);
         }
         let rect = match dict.get(b"Rect") {
-            Some(rect) => rect_from_array(rect)?,
+            Some(rect) => rect_from_array(self, rect)?,
             None => return Ok(None),
         };
         // A link carries `/A` (usually an indirect action dictionary) or the
@@ -1186,7 +1186,10 @@ impl Document {
             }
             *nodes += pairs;
             for pair in entries.chunks(2) {
-                if let (Some(Object::String(key)), Some(value)) = (pair.first(), pair.get(1))
+                let Some(value) = pair.get(1) else {
+                    continue;
+                };
+                if let Some(Object::String(key)) = self.resolve(pair.first())?
                     && key.as_bytes() == name
                 {
                     return Ok(Some(value.clone()));
@@ -1246,23 +1249,27 @@ fn destination_kind(name: &[u8]) -> DestinationKind {
 }
 
 /// A four-number array as a [`Rect`], matching the forms module's reader.
-fn rect_from_array(value: &Object) -> Result<Rect> {
+fn rect_from_array(document: &Document, value: &Object) -> Result<Rect> {
     let Some(items) = value.as_array() else {
         return Err(Error::malformed("/Rect is not an array"));
     };
     if items.len() != 4 {
         return Err(Error::malformed("/Rect does not hold four numbers"));
     }
-    let number = |index: usize| {
-        items
-            .get(index)
-            .and_then(|item| {
-                item.as_real()
-                    .or_else(|| item.as_integer().map(|value| value as f64))
-            })
-            .ok_or_else(|| Error::malformed("/Rect holds a number that is not"))
-    };
-    Ok(Rect::new(number(0)?, number(1)?, number(2)?, number(3)?))
+    let mut coordinates = [0.0; 4];
+    for (slot, item) in coordinates.iter_mut().zip(items) {
+        *slot = match document.resolve(Some(item))? {
+            Some(Object::Real(value)) => value,
+            Some(Object::Integer(value)) => value as f64,
+            _ => return Err(Error::malformed("/Rect holds a number that is not")),
+        };
+    }
+    Ok(Rect::new(
+        coordinates[0],
+        coordinates[1],
+        coordinates[2],
+        coordinates[3],
+    ))
 }
 
 /// Decode `%XX` escapes in a URI fragment component.
