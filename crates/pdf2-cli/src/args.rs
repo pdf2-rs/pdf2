@@ -168,6 +168,8 @@ pub enum Command {
     Pieces { run: Run, selection: Selection },
     /// `page-units`: effective `/UserUnit` and media-box dimensions per page.
     PageUnits(Run),
+    /// `page-boxes`: effective page boxes.
+    PageBoxes { run: Run, selection: Selection },
     /// `associated-files`: catalog and page `/AF` file specifications.
     AssociatedFiles(Run),
     /// `intents`: catalog `/OutputIntents`.
@@ -301,6 +303,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "stream-data" => parse_stream_data(rest),
         "pieces" => parse_pieces(rest),
         "page-units" => Ok(Command::PageUnits(run_options(rest, false)?)),
+        "page-boxes" => parse_page_boxes(rest),
         "associated-files" => Ok(Command::AssociatedFiles(run_options(rest, false)?)),
         "intents" => Ok(Command::Intents(run_options(rest, false)?)),
         "output-profile" => parse_output_profile(rest),
@@ -1054,6 +1057,14 @@ fn parse_remove_page(args: &[String]) -> Result<Command, Failure> {
     let page = page.ok_or_else(|| Failure::usage("`remove-page` needs `--page <n>`"))?;
     let out = out.ok_or_else(|| Failure::usage("`remove-page` needs `--out <path>`"))?;
     Ok(Command::RemovePage { run, page, out })
+}
+
+fn parse_page_boxes(args: &[String]) -> Result<Command, Failure> {
+    let (run, selection) = options(args, true, false)?;
+    Ok(Command::PageBoxes {
+        run,
+        selection: selection.unwrap_or(Selection::Page(1)),
+    })
 }
 
 fn parse_measurements(args: &[String]) -> Result<Command, Failure> {

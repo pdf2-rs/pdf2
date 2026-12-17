@@ -1381,6 +1381,67 @@ pub fn add_page(run: &Run, out: &Path) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `page-boxes`: effective media, crop, trim, bleed and art boxes.
+pub fn page_boxes(run: &Run, selection: Selection) -> Result<(), Failure> {
+    let document = open(run)?;
+    let count = document.page_count().map_err(|error| at(run, error))?;
+    let indexes: Vec<usize> = match selection {
+        Selection::All => (1..=count).collect(),
+        Selection::Page(page) => {
+            if page > count {
+                return Err(Failure::input(format!(
+                    "{}: page {page} does not exist (the document has {count})",
+                    display(run)
+                )));
+            }
+            vec![page]
+        }
+    };
+    let mut rows = Vec::with_capacity(indexes.len());
+    for page in indexes {
+        let page_ref = document.page(page - 1).map_err(|error| at(run, error))?;
+        let boxes = document
+            .page_boxes(&page_ref)
+            .map_err(|error| at(run, error))?;
+        rows.push((page, boxes));
+    }
+    if run.json {
+        let entries: Vec<String> = rows
+            .iter()
+            .map(|(page, boxes)| {
+                let numbers = |rect: Option<Rect>| {
+                    json::numbers(rect.map(|r| [r.x0, r.y0, r.x1, r.y1]))
+                };
+                format!(
+                    "{{\"page\":{page},\"mediaBox\":{},\"cropBox\":{},\"trimBox\":{},\"bleedBox\":{},\"artBox\":{}}}",
+                    numbers(boxes.media_box),
+                    numbers(boxes.crop_box),
+                    numbers(boxes.trim_box),
+                    numbers(boxes.bleed_box),
+                    numbers(boxes.art_box),
+                )
+            })
+            .collect();
+        println!(
+            "{{\"file\":{},\"pages\":[{}]}}",
+            json::string(&display(run)),
+            entries.join(",")
+        );
+    } else {
+        for (page, boxes) in rows {
+            println!(
+                "page {page}: media {} crop {} trim {} bleed {} art {}",
+                box_text(boxes.media_box),
+                box_text(boxes.crop_box),
+                box_text(boxes.trim_box),
+                box_text(boxes.bleed_box),
+                box_text(boxes.art_box),
+            );
+        }
+    }
+    Ok(())
+}
+
 /// `page-units`: each page's effective `/UserUnit` and media-box dimensions.
 pub fn page_units(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
