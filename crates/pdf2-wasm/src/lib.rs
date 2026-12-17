@@ -895,6 +895,15 @@ impl PdfDocument {
         Ok(object.into())
     }
 
+    /// Whether the document has at least one embedded file.
+    #[wasm_bindgen(js_name = hasAttachments)]
+    pub fn has_attachments(&self) -> Result<bool, JsError> {
+        self.document
+            .embedded_files()
+            .map(|files| !files.is_empty())
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// The document's embedded files as objects with name, filename and description.
     #[wasm_bindgen(js_name = attachments)]
     pub fn attachments(&self) -> Result<JsValue, JsError> {
