@@ -280,6 +280,8 @@ pub enum Command {
     DocumentId(Run),
     /// `limits`: decoder and reader resource limits.
     Limits(Run),
+    /// `contains-object`: whether an object number exists in the xref.
+    ContainsObject { run: Run, number: u32 },
     /// `page-rotation`: each page's effective `/Rotate` in degrees.
     PageRotation { run: Run, selection: Selection },
     /// `text`: extracted text.
@@ -346,6 +348,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "parts" => Ok(Command::Parts(run_options(rest, false)?)),
         "stream-data" => parse_stream_data(rest),
         "limits" => Ok(Command::Limits(run_options(rest, false)?)),
+        "contains-object" => parse_contains_object(rest),
         "pieces" => parse_pieces(rest),
         "page-units" => Ok(Command::PageUnits(run_options(rest, false)?)),
         "page-boxes" => parse_page_boxes(rest),
@@ -585,6 +588,49 @@ fn parse_stream_data(args: &[String]) -> Result<Command, Failure> {
         return Err(Failure::usage("object numbers count from 1"));
     }
     Ok(Command::StreamData { run, number })
+}
+
+fn parse_contains_object(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut number: Option<u32> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--json" => {
+                run.json = true;
+                index += 1;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_none() {
+                    file = Some(PathBuf::from(value));
+                } else if number.is_none() {
+                    number = Some(value.parse().map_err(|_| {
+                        Failure::usage(format!("object number needs a number, got `{value}`"))
+                    })?);
+                } else {
+                    return Err(Failure::usage("only one object number may be given"));
+                }
+                index += 1;
+            }
+        }
+    }
+    let run = Run {
+        file: file.ok_or_else(|| Failure::usage("missing <file>"))?,
+        ..run
+    };
+    let number = number.ok_or_else(|| Failure::usage("missing <object>"))?;
+    if number == 0 {
+        return Err(Failure::usage("object numbers count from 1"));
+    }
+    Ok(Command::ContainsObject { run, number })
 }
 
 /// `attach` options: name, payload file, optional description and output path.
