@@ -921,17 +921,19 @@ impl Document {
         // A link carries `/A` (usually an indirect action dictionary) or the
         // older `/Dest` destination array; `/A` wins when both are present.
         let action = if let Some(object) = dict.get(b"A") {
-            let resolved = match object {
-                Object::Reference(_) => self.resolve(Some(object))?.unwrap_or(Object::Null),
-                other => other.clone(),
+            let resolved = if matches!(object, Object::Reference(_)) {
+                Some(self.resolve(Some(object))?.unwrap_or(Object::Null))
+            } else {
+                None
             };
-            self.link_action(Some(&resolved))?
+            self.link_action(Some(resolved.as_ref().unwrap_or(object)))?
         } else if let Some(dest) = dict.get(b"Dest") {
-            let dest = match dest {
-                Object::Reference(_) => self.resolve(Some(dest))?.unwrap_or(Object::Null),
-                other => other.clone(),
+            let resolved = if matches!(dest, Object::Reference(_)) {
+                Some(self.resolve(Some(dest))?.unwrap_or(Object::Null))
+            } else {
+                None
             };
-            LinkAction::GoTo(self.resolve_destination(&dest)?)
+            LinkAction::GoTo(self.resolve_destination(resolved.as_ref().unwrap_or(dest))?)
         } else {
             LinkAction::Other("none")
         };
@@ -964,11 +966,12 @@ impl Document {
         match kind.as_deref() {
             Some(name) if name == b"URI" => match dict.get(b"URI") {
                 Some(value) => {
-                    let resolved = match value {
-                        Object::Reference(_) => self.resolve(Some(value))?.unwrap_or(Object::Null),
-                        other => other.clone(),
+                    let resolved = if matches!(value, Object::Reference(_)) {
+                        Some(self.resolve(Some(value))?.unwrap_or(Object::Null))
+                    } else {
+                        None
                     };
-                    match resolved {
+                    match resolved.as_ref().unwrap_or(value) {
                         Object::String(string) => Ok(LinkAction::Uri(string.text_value())),
                         _ => Ok(LinkAction::Other("uri")),
                     }
