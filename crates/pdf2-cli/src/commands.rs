@@ -1529,10 +1529,12 @@ fn number_list(values: &[f64]) -> String {
         .join(" ")
 }
 
-/// `add-page`: append a blank page and write the incremental update.
-pub fn add_page(run: &Run, out: &Path) -> Result<(), Failure> {
+/// `add-page`: append a page (with optional content) and write the incremental update.
+pub fn add_page(run: &Run, content: Option<&str>, out: &Path) -> Result<(), Failure> {
     let mut edit = pdf2::MutableDocument::new(open(run)?);
-    let id = edit.add_page(b"").map_err(|error| at(run, error))?;
+    let id = edit
+        .add_page(content.unwrap_or("").as_bytes())
+        .map_err(|error| at(run, error))?;
     let saved = edit.save_incremental().map_err(|error| at(run, error))?;
     std::fs::write(out, saved).map_err(|error| {
         Failure::input(format!("{}: {}: {error}", display(run), path_text(out)))
