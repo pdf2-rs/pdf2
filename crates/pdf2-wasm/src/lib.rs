@@ -818,6 +818,25 @@ impl PdfDocument {
         Ok(array.into())
     }
 
+    /// Decoded bytes of one associated file as a Uint8Array.
+    #[wasm_bindgen(js_name = associatedFileData)]
+    pub fn associated_file_data(&self, index: usize) -> Result<JsValue, JsError> {
+        let files = self
+            .document
+            .associated_files()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let Some((_, file)) = files.get(index) else {
+            return Err(JsError::new(&format!(
+                "no associated file at index {index}"
+            )));
+        };
+        let data = self
+            .document
+            .associated_file_data(file)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        Ok(js_sys::Uint8Array::from(data.as_slice()).into())
+    }
+
     /// The document outline (bookmark tree) as an array of objects.
     #[wasm_bindgen(js_name = outlines)]
     pub fn outlines(&self) -> Result<JsValue, JsError> {

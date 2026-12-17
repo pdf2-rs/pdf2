@@ -592,6 +592,12 @@ expect(
     associatedFiles[1].filename === 'page.bin',
   `associated file fields: ${JSON.stringify(associatedFiles)}`,
 );
+const associatedBytes = associated.associatedFileData(0);
+expect(
+  associatedBytes instanceof Uint8Array &&
+    new TextDecoder().decode(associatedBytes) === 'hello',
+  `associatedFileData bytes: ${associatedBytes}`,
+);
 expect(text.associatedFiles().length === 0, 'text.pdf has no associated files');
 
 const extended = wasm.open(
