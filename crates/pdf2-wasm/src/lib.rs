@@ -899,6 +899,15 @@ impl PdfDocument {
         Ok(array.into())
     }
 
+    /// Whether the document has at least one top-level outline item.
+    #[wasm_bindgen(js_name = hasOutlines)]
+    pub fn has_outlines(&self) -> Result<bool, JsError> {
+        self.document
+            .outlines()
+            .map(|items| !items.is_empty())
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// The link annotations on a page as an array of objects.
     #[wasm_bindgen(js_name = links)]
     pub fn links(&self, index: usize) -> Result<JsValue, JsError> {
