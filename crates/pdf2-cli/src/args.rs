@@ -114,6 +114,8 @@ pub enum Command {
     Forms(Run),
     /// `field-choices`: `/Opt` options of a choice field.
     FieldChoices { run: Run, name: String },
+    /// `form-field`: details of one named AcroForm field.
+    FormField { run: Run, name: String },
     /// `fill`: set a text or choice field value and write an incremental copy.
     Fill {
         run: Run,
@@ -288,6 +290,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "annotations" => Ok(Command::Annotations(run_options(rest, false)?)),
         "forms" => Ok(Command::Forms(run_options(rest, false)?)),
         "field-choices" => parse_field_choices(rest),
+        "form-field" => parse_form_field(rest),
         "fill" => parse_fill(rest),
         "links" => Ok(Command::Links(run_options(rest, false)?)),
         "set-button" => parse_set_button(rest),
@@ -766,6 +769,42 @@ fn parse_fill(args: &[String]) -> Result<Command, Failure> {
         need_appearances,
         out,
     })
+}
+
+/// `form-field` options: the file, the field name and optional password/json.
+fn parse_form_field(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut name: Option<String> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--json" => {
+                run.json = true;
+                index += 1;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_none() {
+                    file = Some(PathBuf::from(value));
+                } else if name.is_none() {
+                    name = Some(value.to_owned());
+                } else {
+                    return Err(Failure::usage("only one field name may be given"));
+                }
+                index += 1;
+            }
+        }
+    }
+    run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
+    let name = name.ok_or_else(|| Failure::usage("missing <name>"))?;
+    Ok(Command::FormField { run, name })
 }
 
 fn parse_field_choices(args: &[String]) -> Result<Command, Failure> {
