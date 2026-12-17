@@ -305,41 +305,58 @@ pub fn fields(document: &Document) -> Result<Vec<Field>> {
     };
     let mut out = Vec::new();
     let inherited = Inherited::default();
-    match acro.get(b"Fields") {
-        Some(Object::Array(items)) => {
+    let Some(fields_value) = acro.get(b"Fields") else {
+        return Ok(out);
+    };
+    let owned;
+    let items: &[Object] = match fields_value {
+        Object::Array(items) => {
             if items.len() > 4096 {
                 return Err(Error::TooMany {
                     what: "/AcroForm /Fields entries",
                     limit: 4096,
                 });
             }
-            for field in items {
-                let field_dict = match document.resolve(Some(field))? {
-                    Some(Object::Dictionary(dict)) => dict,
-                    Some(_) => {
-                        return Err(Error::malformed(
-                            "an /AcroForm /Fields entry is not a dictionary",
-                        ));
-                    }
-                    None => return Err(Error::malformed("an /AcroForm /Fields entry is null")),
-                };
-                let mut field_ids = Vec::new();
-                if let Some(id) = field.as_reference() {
-                    field_ids.push(id);
-                }
-                collect_fields(
-                    document,
-                    &field_dict,
-                    String::new(),
-                    &inherited,
-                    &field_ids,
-                    0,
-                    &mut out,
-                )?;
-            }
+            items.as_slice()
         }
-        Some(_) => return Err(Error::malformed("/AcroForm /Fields is not an array")),
-        None => {}
+        Object::Reference(id) => match document.get_object(*id)? {
+            Object::Array(items) => {
+                if items.len() > 4096 {
+                    return Err(Error::TooMany {
+                        what: "/AcroForm /Fields entries",
+                        limit: 4096,
+                    });
+                }
+                owned = items;
+                owned.as_slice()
+            }
+            _ => return Err(Error::malformed("/AcroForm /Fields is not an array")),
+        },
+        _ => return Err(Error::malformed("/AcroForm /Fields is not an array")),
+    };
+    for field in items {
+        let field_dict = match document.resolve(Some(field))? {
+            Some(Object::Dictionary(dict)) => dict,
+            Some(_) => {
+                return Err(Error::malformed(
+                    "an /AcroForm /Fields entry is not a dictionary",
+                ));
+            }
+            None => return Err(Error::malformed("an /AcroForm /Fields entry is null")),
+        };
+        let mut field_ids = Vec::new();
+        if let Some(id) = field.as_reference() {
+            field_ids.push(id);
+        }
+        collect_fields(
+            document,
+            &field_dict,
+            String::new(),
+            &inherited,
+            &field_ids,
+            0,
+            &mut out,
+        )?;
     }
     Ok(out)
 }
