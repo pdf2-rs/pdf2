@@ -2431,6 +2431,27 @@ pub fn page_rotation(run: &Run, selection: Selection) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `limits`: active reader limits and recovery state.
+pub fn limits(run: &Run) -> Result<(), Failure> {
+    let document = open(run)?;
+    let decoded = document.decoded_limit();
+    let objects = document.object_limit();
+    let pages = document.page_limit();
+    let repaired = document.repaired();
+    if run.json {
+        println!(
+            "{{\"file\":{},\"limits\":{{\"decoded\":{decoded},\"objects\":{objects},\"pages\":{pages},\"repaired\":{repaired}}}}}",
+            json::string(&display(run)),
+        );
+    } else {
+        println!("decoded limit: {decoded}");
+        println!("object limit: {objects}");
+        println!("page limit: {pages}");
+        println!("repaired: {}", yes_no(repaired));
+    }
+    Ok(())
+}
+
 /// `document-id`: the trailer `/ID` permanent and changing bytes as hex.
 pub fn document_id(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
