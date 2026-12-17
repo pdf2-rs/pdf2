@@ -72,6 +72,17 @@ expect(text.text(0).includes('Hello, PDF 2.0'), 'text.pdf: extracted text');
 expect(text.isEncrypted() === false, 'text.pdf: not encrypted');
 expect(text.version() === '2.0', 'text.pdf: version');
 expect(text.pageUsesTransparency(0) === false, 'text.pdf: opaque');
+expect(text.hasMetadata() === false, 'text.pdf has no XMP metadata');
+const withMetadata = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+    '<< /Type /Metadata /Subtype /XML /Length 3 >>\nstream\nabc\nendstream',
+  ]),
+  undefined,
+);
+expect(withMetadata.hasMetadata() === true, 'hasMetadata reports a catalog /Metadata stream');
 const alpha = wasm.open(readFileSync(join(fixtures, 'alpha.pdf')), undefined);
 expect(alpha.pageUsesTransparency(0) === true, 'alpha.pdf: transparency detected');
 expect(text.permissions() === null, 'text.pdf has no encryption permissions');

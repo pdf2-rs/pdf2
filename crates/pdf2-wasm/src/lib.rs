@@ -610,6 +610,14 @@ impl PdfDocument {
         Ok(array.into())
     }
 
+    /// Whether the catalog carries an XMP `/Metadata` stream.
+    #[wasm_bindgen(js_name = hasMetadata)]
+    pub fn has_metadata(&self) -> Result<bool, JsError> {
+        self.document
+            .has_metadata()
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// The XMP metadata packet as text, when the document has one.
     #[wasm_bindgen(js_name = metadata)]
     pub fn metadata(&self) -> Option<String> {
