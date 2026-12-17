@@ -154,9 +154,9 @@ impl Document {
         let Some(subtype) = group.get(b"S") else {
             return Ok(false);
         };
-        Ok(self
-            .resolve(Some(subtype))?
-            .and_then(|value| value.as_name().map(<[u8]>::to_vec))
-            .is_some_and(|name| name == b"Transparency"))
+        Ok(match self.resolve(Some(subtype))? {
+            Some(Object::Name(name)) => name.as_slice() == b"Transparency",
+            _ => false,
+        })
     }
 }
