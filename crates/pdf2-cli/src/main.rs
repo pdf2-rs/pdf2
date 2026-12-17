@@ -56,6 +56,7 @@ Usage:
   pdf2 search <file> <text> [--password <pw>] [--json]
   pdf2 measurements <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 transparency <file> [--page <n> | --all] [--password <pw>] [--json]
+  pdf2 page-labels <file> [--password <pw>] [--json]
   pdf2 page-content <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 geospatial <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 set-box <file> --page <n> --box <media|crop|trim|bleed|art> --rect <x0> <y0> <x1> <y1> --out <path> [--password <pw>]
@@ -104,6 +105,7 @@ Commands:
   search  find a phrase and print each match's page, text and rectangle
   measurements  page and annotation measurement dictionaries
   transparency  whether pages request transparency
+  page-labels  the page labels of every page
   page-content  decoded content streams of selected pages
   geospatial  a page's /GEO measure bounds, coordinate systems and points
   set-box  set one page /MediaBox, /CropBox, /TrimBox, /BleedBox or /ArtBox and write an incremental copy to --out
@@ -221,6 +223,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Search { run, needle } => commands::search(&run, &needle),
         Command::Measurements { run, selection } => commands::measurements(&run, selection),
         Command::Transparency { run, selection } => commands::transparency(&run, selection),
+        Command::PageLabels(run) => commands::page_labels(&run),
         Command::PageContent { run, selection } => commands::page_content(&run, selection),
         Command::Geospatial { run, selection } => commands::geospatial(&run, selection),
         Command::SetBox {

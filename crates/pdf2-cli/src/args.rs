@@ -224,6 +224,8 @@ pub enum Command {
     Measurements { run: Run, selection: Selection },
     /// `transparency`: whether pages request transparency.
     Transparency { run: Run, selection: Selection },
+    /// `page-labels`: the page labels of every page.
+    PageLabels(Run),
     /// `page-content`: decoded content streams of selected pages.
     PageContent { run: Run, selection: Selection },
     /// `geospatial`: a page's geospatial measure dictionary.
@@ -321,6 +323,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         }
         "measurements" => parse_measurements(rest),
         "transparency" => parse_transparency(rest),
+        "page-labels" => Ok(Command::PageLabels(run_options(rest, false)?)),
         "page-content" => parse_page_content(rest),
         "geospatial" => parse_geospatial(rest),
         "set-box" => parse_set_box(rest),
