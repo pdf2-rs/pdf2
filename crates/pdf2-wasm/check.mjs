@@ -61,6 +61,7 @@ const mismatched = wasm.open(
 );
 expect(mismatched.declaredPageCount() === 5, 'declaredPageCount reports /Count');
 expect(mismatched.pageCount() === 1, 'pageCount walks the tree');
+expect(Math.round(mismatched.trailerSize()) === 4, 'trailerSize reports /Size');
 expect(Math.round(text.pageSize(0)[0]) === 612, 'text.pdf: page width');
 expect(Math.round(text.pageSize(0)[1]) === 792, 'text.pdf: page height');
 expect(text.pageContentCount(0) === 1, 'text.pdf: one content stream');
