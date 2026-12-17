@@ -2431,6 +2431,27 @@ pub fn page_rotation(run: &Run, selection: Selection) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `stream-offset`: file offset of a stream object's payload.
+pub fn stream_offset(run: &Run, number: u32) -> Result<(), Failure> {
+    let document = open(run)?;
+    document
+        .get_object(pdf2::ObjectId::new(number, 0))
+        .map_err(|error| at(run, error))?;
+    let offset = document.stream_payload_offset(number);
+    if run.json {
+        let value = offset.map_or_else(|| "null".to_owned(), |offset| offset.to_string());
+        println!(
+            "{{\"file\":{},\"object\":{number},\"offset\":{value}}}",
+            json::string(&display(run)),
+        );
+    } else if let Some(offset) = offset {
+        println!("offset: {offset}");
+    } else {
+        println!("offset: none");
+    }
+    Ok(())
+}
+
 /// `xref-summary`: counts of cross-reference entries by kind.
 pub fn xref_summary(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
