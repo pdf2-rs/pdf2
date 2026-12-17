@@ -360,6 +360,8 @@ expect(
   `document part fields: ${JSON.stringify(documentParts)}`,
 );
 expect(text.documentParts().length === 0, 'text.pdf has no document parts');
+expect(partsDocument.hasDocumentParts() === true, 'parts.pdf has document parts');
+expect(text.hasDocumentParts() === false, 'text.pdf has no document parts');
 
 const outlined = wasm.open(
   simplePdf([
