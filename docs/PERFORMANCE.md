@@ -199,6 +199,12 @@ bindings**: `pageBoxes(index)` and `pageLabels()` measured **612 077** gzip for
 the npm bundle and **752 214** for the demo bundle on the CI runner; the
 budgets step to 605 KiB and 740 KiB with runner headroom.
 
+**The WASI smoke budget moved on 2026-12-17 for the indirect-resolution and
+borrow fixes**: the WASI binary measured **244 072** gzip on the CI runner
+against the 238 KiB (243 712) budget, 360 bytes over, while the browser module
+measured **232 484** inside its 231 KiB budget. The WASI budget steps to
+240 KiB with runner headroom; the code change is the core reader perf pack.
+
 **The npm and demo budgets moved again on 2026-12-16 for the wasm geospatial
 binding**: `geospatial(index)` builds the bounds, coordinate systems, points
 and matrix object, measuring **618 333** gzip npm and **758 758** demo on the

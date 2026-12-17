@@ -110,11 +110,18 @@ fn first_li(inner: &str) -> Option<String> {
 
 fn attribute(text: &str, name: &str) -> Option<String> {
     for quote in ['"', '\''] {
-        let needle = alloc::format!("{name}={quote}");
-        if let Some(at) = text.find(&needle) {
-            let start = at + needle.len();
-            let end = start + text[start..].find(quote)?;
-            return clean(&text[start..end]);
+        let mut search = 0;
+        while let Some(offset) = text[search..].find(name) {
+            let at = search + offset;
+            let after = at + name.len();
+            if text.as_bytes().get(after) == Some(&b'=')
+                && text.as_bytes().get(after + 1) == Some(&(quote as u8))
+            {
+                let start = after + 2;
+                let end = start + text[start..].find(quote)?;
+                return clean(&text[start..end]);
+            }
+            search = after;
         }
     }
     None
