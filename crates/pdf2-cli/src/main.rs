@@ -31,6 +31,7 @@ Usage:
   pdf2 links <file> [--password <pw>] [--json]
   pdf2 set-button <file> <field> <state> --out <path> [--password <pw>]
   pdf2 outlines <file> [--password <pw>] [--json]
+  pdf2 set-default <file> <field> <value> --out <path> [--password <pw>]
   pdf2 structure <file> [--password <pw>] [--json]
   pdf2 set-field-flag <file> <field> --flag <read-only|required|no-export|multiline|comb> [--off] --out <path> [--password <pw>]
   pdf2 destinations <file> [--password <pw>] [--json]
@@ -79,6 +80,7 @@ Commands:
   links   every link annotation: rectangle, action target and contents
   set-button  choose a button state and write an incremental copy to --out
   outlines  the document bookmark tree
+  set-default  set a field's default /DV value and write an incremental copy to --out
   structure  tagged PDF structure tree and /MarkInfo /Marked state
   set-field-flag  set or clear one field /Ff flag and write an incremental copy to --out
   destinations  named destinations: name, page and destination kind
@@ -182,6 +184,12 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
             out,
         } => commands::set_button(&run, &field, &state, &out),
         Command::Outlines(run) => commands::outlines(&run),
+        Command::SetDefault {
+            run,
+            field,
+            value,
+            out,
+        } => commands::set_default(&run, &field, &value, &out),
         Command::Structure(run) => commands::structure(&run),
         Command::SetFieldFlag {
             run,
