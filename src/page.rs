@@ -253,7 +253,11 @@ impl Document {
         let Some(value) = dictionary.get(b"UserUnit") else {
             return Ok(1.0);
         };
-        let value = self.resolve(Some(value))?.and_then(|value| value.as_real());
+        let value = self.resolve(Some(value))?.and_then(|value| match value {
+            Object::Real(value) => Some(value),
+            Object::Integer(value) => Some(value as f64),
+            _ => None,
+        });
         Ok(match value {
             Some(value) if value.is_finite() && value > 0.0 => value,
             _ => 1.0,
