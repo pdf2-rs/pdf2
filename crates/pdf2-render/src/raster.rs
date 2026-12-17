@@ -96,14 +96,21 @@ fn spans_from_crossings(
     if count == 0 {
         return;
     }
-    for index in 1..count {
-        let crossing = crossings[index];
-        let mut slot = index;
-        while slot > 0 && crossings[slot - 1].0.total_cmp(&crossing.0).is_gt() {
-            crossings[slot] = crossings[slot - 1];
-            slot -= 1;
+    if count > 16 {
+        // A dense self-overlapping outline (handwriting strokes, mesh edges)
+        // can put hundreds of crossings on one scanline; insertion sort is
+        // quadratic there, while the small fixed-cost path stays for glyphs.
+        crossings.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    } else {
+        for index in 1..count {
+            let crossing = crossings[index];
+            let mut slot = index;
+            while slot > 0 && crossings[slot - 1].0.total_cmp(&crossing.0).is_gt() {
+                crossings[slot] = crossings[slot - 1];
+                slot -= 1;
+            }
+            crossings[slot] = crossing;
         }
-        crossings[slot] = crossing;
     }
     let mut winding = 0;
     let mut start_x: Option<f64> = None;
