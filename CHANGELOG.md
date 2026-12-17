@@ -4,6 +4,20 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.35.0] — 2026-12-17
+
+### Added
+- **wasm `fileSize()`**: report the length of the original document bytes.
+- **wasm `xrefCount()`**: report the number of cross-reference entries.
+- **wasm `trailerSize()`**: report the trailer's direct `/Size` entry.
+- **wasm `isLinearized()`**: report whether the first object carries a `/Linearized` dictionary.
+- **wasm `streamPayloadOffset(number)`**: report a stream object's payload file offset.
+- **wasm `pageLabel(index)`**: return one page's label.
+- **wasm `pageIndexForLabel(label)`**: find the zero-based page index for a label.
+- **wasm `pagesAt(x, y)`**: list zero-based page indexes whose media box contains a point.
+- **wasm `hasOutlines()`**: report whether a top-level bookmark tree exists.
+- **wasm `hasForms()`**: report whether the document has any AcroForm fields.
+
 ## [1.34.1] — 2026-12-17
 
 ### Fixed
