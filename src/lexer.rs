@@ -416,16 +416,25 @@ fn parse_number(text: &[u8]) -> Result<Token> {
             .map(Token::Real)
             .map_err(|_| invalid())
     } else {
-        text_str
-            .parse::<i64>()
-            .map(Token::Integer)
-            .map_err(|_| invalid())
+        match text_str.parse::<i64>() {
+            Ok(value) => Ok(Token::Integer(value)),
+            // PDF has no exponent syntax, but writers emit oversized numeric
+            // literals (for example a float maximum written without a decimal
+            // point). A finite out-of-i64 run is still a number to every reader;
+            // keep it as a real rather than rejecting the whole document.
+            Err(_) => text_str
+                .parse::<f64>()
+                .ok()
+                .filter(|value| value.is_finite())
+                .map(Token::Real)
+                .ok_or_else(invalid),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Lexer, Token};
+    use super::{Lexer, Token, parse_number};
     use crate::object::PdfString;
 
     fn tokens(input: &str) -> Vec<Token> {
@@ -438,6 +447,16 @@ mod tests {
             }
             out.push(token);
         }
+    }
+
+    #[test]
+    fn an_oversized_integer_literal_parses_as_a_real() {
+        let Token::Real(value) =
+            parse_number(b"340282346638528859811704183484516925440").expect("finite real")
+        else {
+            panic!("expected real");
+        };
+        assert!(value.is_finite() && value > 3.4e38);
     }
 
     #[test]
@@ -466,7 +485,7 @@ mod tests {
 
     #[test]
     fn invalid_numbers_are_errors_not_keywords() {
-        for text in ["1.2.3", "1-2", "--1", "+", ".", "9223372036854775808"] {
+        for text in ["1.2.3", "1-2", "--1", "+", "."] {
             let mut lexer = Lexer::new(text.as_bytes());
             let error = lexer.next_token().expect_err(text);
             assert!(

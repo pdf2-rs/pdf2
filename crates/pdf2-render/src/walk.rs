@@ -1461,6 +1461,24 @@ impl Walker<'_> {
                 return Ok(());
             }
         }
+        let image_mask = matches!(
+            resolve(self.document, stream.dict().get(b"ImageMask"))?,
+            Object::Boolean(true)
+        );
+        let target = image_device_target(self.state.ctm, self.canvas);
+        if image_mask {
+            match Image::from_image_mask(self.document, &stream, target, self.state.fill) {
+                Ok(image) => image.paint(
+                    self.canvas,
+                    &self.mask,
+                    self.state.ctm,
+                    self.state.fill_alpha,
+                    self.state.blend,
+                ),
+                Err(_) => self.report.note(b"Do"),
+            }
+            return Ok(());
+        }
         // A large bitmap is what makes an image-heavy page slow, and a viewer
         // re-renders the same page on every zoom and scroll. Above
         // `IMAGE_CACHE_MIN_DIM` the decoded grid is kept, so the second render
@@ -1475,7 +1493,6 @@ impl Walker<'_> {
         // The device box the image's unit square maps into, which is the
         // resolution its samples are ever read at: capping the decode to it
         // avoids inflating a far-larger source only to sample a corner of it.
-        let target = image_device_target(self.state.ctm, self.canvas);
         match Image::from_stream_with_target(self.document, &stream, object_id, target) {
             Ok(image) => {
                 image.paint(
@@ -2901,35 +2918,23 @@ fn determinant_scale(ctm: Matrix) -> f64 {
 /// The unit square's four corners map through `ctm`; their device span, clamped
 /// to the canvas, is the target. A target at least as large as the image decodes
 /// in full, so this never shrinks an image drawn at or above its native size.
-fn image_device_target(ctm: Matrix, canvas: &Canvas) -> Option<(u32, u32)> {
-    let corners = [
-        ctm.apply(Point::new(0.0, 0.0)),
-        ctm.apply(Point::new(1.0, 0.0)),
-        ctm.apply(Point::new(0.0, 1.0)),
-        ctm.apply(Point::new(1.0, 1.0)),
-    ];
-    let min_x = corners
-        .iter()
-        .fold(f64::INFINITY, |min, p| min.min(p.x))
-        .floor()
-        .max(0.0);
-    let max_x = corners
-        .iter()
-        .fold(f64::NEG_INFINITY, |max, p| max.max(p.x))
+fn image_device_target(ctm: Matrix, _canvas: &Canvas) -> Option<(u32, u32)> {
+    // The target grid is in image space, so its axes follow the CTM's two
+    // basis vectors, not the device-space bounding box. A 90°-rotated scan has
+    // a 756×1008 bounding box while its source raster is 1008×756; using the
+    // bounding box as the target stretched one axis past the native height,
+    // leaving rows with no source samples that the box filter turned black.
+    let origin = ctm.apply(Point::new(0.0, 0.0));
+    let x_tip = ctm.apply(Point::new(1.0, 0.0));
+    let y_tip = ctm.apply(Point::new(0.0, 1.0));
+    let width = (x_tip.x - origin.x)
+        .hypot(x_tip.y - origin.y)
         .ceil()
-        .min(f64::from(canvas.width()));
-    let min_y = corners
-        .iter()
-        .fold(f64::INFINITY, |min, p| min.min(p.y))
-        .floor()
-        .max(0.0);
-    let max_y = corners
-        .iter()
-        .fold(f64::NEG_INFINITY, |max, p| max.max(p.y))
+        .clamp(1.0, f64::from(MAX_CANVAS_DIM)) as u32;
+    let height = (y_tip.x - origin.x)
+        .hypot(y_tip.y - origin.y)
         .ceil()
-        .min(f64::from(canvas.height()));
-    let width = ((max_x - min_x).ceil() as u32).max(1);
-    let height = ((max_y - min_y).ceil() as u32).max(1);
+        .clamp(1.0, f64::from(MAX_CANVAS_DIM)) as u32;
     Some((width, height))
 }
 

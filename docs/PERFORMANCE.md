@@ -408,6 +408,14 @@ are post-optimiser.
 | `pdf2_wasm_bg.wasm` | 1 123 252 B | 390 373 B |
 | `pdf2_wasm.js` (glue) | 24 473 B | 5 829 B |
 
+**The `dct` decoder moved from `zune-jpeg` to `jpeg-decoder` on 2026-12-17**:
+the new decoder can scale a 143-megapixel scan to 1/8 during decoding, so a
+small page pays for the grid it can show instead of the full raster, and it is
+smaller on wasm. Locally the npm bundle measured **668 582** gzip and the demo
+bundle **808 120**, against the 672 KiB (688 128) and 820 KiB (839 680) budgets;
+CI's main build before the swap measured **682 268** and **822 763**. No budget
+change was needed.
+
 **Both budgets moved down on 2026-12-14 for `wasm-opt -O`**: the chore that
 builds the package now runs `wasm-opt -O` on each `wasm-bindgen` web output
 (`crates/xtask/src/main.rs`, and `binaryen` in the CI job), which is a pure

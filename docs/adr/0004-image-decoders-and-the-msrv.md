@@ -4,6 +4,10 @@
 > ([ADR 0005](0005-msrv-1-100.md)), so the two decoders this ADR deferred —
 > JPEG 2000 and JBIG2 — are unblocked and scheduled, with their wasm cost measured.
 > The decoder choices below (DCT on `zune-jpeg`, CCITT in-crate) still stand.
+>
+> **Amended 2026-12-17**: DCT now uses `jpeg-decoder` 0.3.2 (same
+> `MIT OR Apache-2.0` licence, MSRV 1.61) for its scale-on-decode path; the
+> budget and feature-gate decision below is unchanged.
 
 - **Status:** accepted
 - **Date:** 2026-11-16

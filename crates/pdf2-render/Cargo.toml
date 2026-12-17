@@ -12,10 +12,12 @@ categories = ["graphics"]
 
 [features]
 default = ["dct"]
-# `/DCTDecode` (JPEG) images, through `zune-jpeg`: MSRV 1.75, `MIT OR Apache-2.0
-# OR Zlib`, already on `deny.toml`'s allow-list. Off only for a caller that would
-# rather not pay the wasm bytes for an image codec.
-dct = ["dep:zune-jpeg"]
+# `/DCTDecode` (JPEG) images, through `jpeg-decoder`: MSRV 1.61, `MIT OR
+# Apache-2.0`, already on `deny.toml`'s allow-list. Unlike a full-size decoder
+# it can decode an oversized scan at 1/8, 1/4 or 1/2 scale before resampling, so
+# the decoded budget is spent on the grid a page can show. Off only for a caller
+# that would rather not pay the wasm bytes for an image codec.
+dct = ["dep:jpeg-decoder"]
 # `/JPXDecode` (JPEG 2000) through `hayro-jpeg2000`: `Apache-2.0 OR MIT`, MSRV
 # 1.92, `no_std` with an allocator. Off by default because it costs ~76 KiB
 # gzip on the wasm bundle, and `default-features = false` deliberately drops
@@ -37,12 +39,11 @@ hayro-jbig2 = { version = "0.4.0", optional = true, default-features = false, fe
 hayro-jpeg2000 = { version = "0.5.0", optional = true, default-features = false, features = [
     "std",
 ] }
+jpeg-decoder = { version = "=0.3.2", optional = true, default-features = false }
 miniz_oxide = "0.9"
 moxcms = { version = "0.9.2", optional = true }
 pdf2 = { path = "../..", version = "1.36.1" }
 ttf-parser = "0.25.1"
-# 0.5.17 (published 2026-12-16) adds ~63 KiB gzip to the wasm bundle; pin 0.5.15.
-zune-jpeg = { version = "=0.5.15", optional = true }
 
 [lints]
 workspace = true
