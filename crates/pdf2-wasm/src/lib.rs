@@ -226,6 +226,12 @@ impl PdfDocument {
         self.document.contains_object(number)
     }
 
+    /// Size in bytes of the document's original file bytes.
+    #[wasm_bindgen(js_name = fileSize)]
+    pub fn file_size(&self) -> usize {
+        self.document.base_bytes().len()
+    }
+
     /// The declared `/Pages /Count` integer.
     #[wasm_bindgen(js_name = declaredPageCount)]
     pub fn declared_page_count(&self) -> Result<f64, JsError> {
