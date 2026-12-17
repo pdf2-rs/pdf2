@@ -508,6 +508,8 @@ expect(
   `annotation fields: ${JSON.stringify(pageAnnotations)}`,
 );
 expect(text.annotations(0).length === 0, 'text.pdf has no annotations');
+expect(annotated.hasAnnotations() === true, 'annotated.pdf has annotations');
+expect(text.hasAnnotations() === false, 'text.pdf has no annotations');
 
 const required = wasm.open(
   simplePdf([
