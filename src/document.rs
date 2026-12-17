@@ -359,14 +359,19 @@ impl Document {
     /// Returns `None` when the trailer has no `/ID` or carries fewer than two
     /// string elements.
     pub fn identifier(&self) -> Option<DocumentId> {
-        let Object::Array(items) = self.trailer.get(b"ID")? else {
+        let id = self.resolve(self.trailer.get(b"ID")).ok().flatten()?;
+        let Object::Array(items) = id else {
             return None;
         };
-        let permanent = items.first()?.as_string()?.as_bytes().to_vec();
-        let changing = items.get(1)?.as_string()?.as_bytes().to_vec();
+        let string = |index: usize| -> Option<Vec<u8>> {
+            match self.resolve(items.get(index)).ok().flatten()? {
+                Object::String(text) => Some(text.as_bytes().to_vec()),
+                _ => None,
+            }
+        };
         Some(DocumentId {
-            permanent,
-            changing,
+            permanent: string(0)?,
+            changing: string(1)?,
         })
     }
 
