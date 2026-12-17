@@ -4,6 +4,23 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.34.1] — 2026-12-17
+
+### Fixed
+- **Indirect declared page count**: `Document::declared_page_count` resolves an indirect `/Pages /Count` integer.
+- **Indirect form `MaxLen`**: `Field::max_length` resolves `/MaxLen` on the field dictionary and its first widget.
+- **Indirect embedded-file name tree**: `Document::embedded_files` resolves indirect `/Names` and `/Kids` arrays.
+
+### Performance
+- **Transparency page borrow**: `Document::page_uses_transparency` borrows the cached page and its resources instead of cloning both.
+- **Document parts cycle tracking**: `Document::document_parts` tracks visited ids in a `BTreeSet`, avoiding quadratic membership scans on wide part trees.
+- **Page box resolution**: `box_of` reads direct page-box arrays and direct numeric entries without cloning through `resolve`.
+
+### Security
+- **Blend mode cap**: `/BM` arrays in graphics states are capped at 4096 entries before iteration.
+- **Measurement annotation cap**: `Document::measurements` caps a direct `/Annots` array before resolving it.
+- **Extensions pre-clone cap**: `Document::extensions` caps a direct `/Extensions` dictionary before resolving it.
+
 ## [1.34.0] — 2026-12-17
 
 ### Added
