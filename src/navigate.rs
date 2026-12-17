@@ -278,7 +278,19 @@ impl Document {
                 limit: MAX_NAME_TREE_NODES,
             });
         }
-        if let Some(Object::Array(items)) = tree.get(b"Names") {
+        let owned_names;
+        let items: Option<&[Object]> = match tree.get(b"Names") {
+            Some(Object::Array(items)) => Some(items.as_slice()),
+            Some(value @ Object::Reference(_)) => {
+                owned_names = match self.resolve(Some(value))? {
+                    Some(Object::Array(items)) => Some(items),
+                    _ => None,
+                };
+                owned_names.as_deref()
+            }
+            _ => None,
+        };
+        if let Some(items) = items {
             let pairs = items.len().div_ceil(2);
             if pairs > MAX_NAME_TREE_NODES.saturating_sub(*nodes) {
                 return Err(Error::TooMany {
@@ -1115,14 +1127,17 @@ impl Document {
         let Some(Object::Dictionary(dict)) = resolved else {
             return Ok(None);
         };
-        let filename = match dict.get(b"F") {
-            Some(Object::String(string)) => Some(string.text_value()),
-            _ => None,
+        let text = |key: &[u8]| -> Result<Option<String>> {
+            let Some(value) = dict.get(key) else {
+                return Ok(None);
+            };
+            Ok(match self.resolve(Some(value))? {
+                Some(Object::String(string)) => Some(string.text_value()),
+                _ => None,
+            })
         };
-        let description = match dict.get(b"Desc") {
-            Some(Object::String(string)) => Some(string.text_value()),
-            _ => None,
-        };
+        let filename = text(b"F")?;
+        let description = text(b"Desc")?;
         Ok(Some(EmbeddedFile {
             name: String::from(name),
             filename,
@@ -1149,7 +1164,19 @@ impl Document {
                 limit: MAX_NAME_TREE_NODES,
             });
         }
-        if let Some(Object::Array(entries)) = tree.get(b"Names") {
+        let owned_names;
+        let entries: Option<&[Object]> = match tree.get(b"Names") {
+            Some(Object::Array(entries)) => Some(entries.as_slice()),
+            Some(value @ Object::Reference(_)) => {
+                owned_names = match self.resolve(Some(value))? {
+                    Some(Object::Array(entries)) => Some(entries),
+                    _ => None,
+                };
+                owned_names.as_deref()
+            }
+            _ => None,
+        };
+        if let Some(entries) = entries {
             let pairs = entries.len().div_ceil(2);
             if pairs > MAX_NAME_TREE_NODES.saturating_sub(*nodes) {
                 return Err(Error::TooMany {
@@ -1166,7 +1193,19 @@ impl Document {
                 }
             }
         }
-        if let Some(Object::Array(kids)) = tree.get(b"Kids") {
+        let owned_kids;
+        let kids: Option<&[Object]> = match tree.get(b"Kids") {
+            Some(Object::Array(kids)) => Some(kids.as_slice()),
+            Some(value @ Object::Reference(_)) => {
+                owned_kids = match self.resolve(Some(value))? {
+                    Some(Object::Array(kids)) => Some(kids),
+                    _ => None,
+                };
+                owned_kids.as_deref()
+            }
+            _ => None,
+        };
+        if let Some(kids) = kids {
             if kids.len() > MAX_NAME_TREE_NODES.saturating_sub(*nodes) {
                 return Err(Error::TooMany {
                     what: "name tree nodes",
