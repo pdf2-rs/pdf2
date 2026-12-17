@@ -72,6 +72,7 @@ expect(
 expect(text.text(0).includes('Hello, PDF 2.0'), 'text.pdf: extracted text');
 expect(text.isEncrypted() === false, 'text.pdf: not encrypted');
 expect(text.version() === '2.0', 'text.pdf: version');
+expect(text.fileSize() > 0, 'text.pdf: fileSize reports the input length');
 expect(text.pageUsesTransparency(0) === false, 'text.pdf: opaque');
 expect(text.hasMetadata() === false, 'text.pdf has no XMP metadata');
 const withMetadata = wasm.open(
