@@ -27,8 +27,13 @@ impl Document {
     /// non-dictionary `/PieceInfo`, a malformed piece dictionary or a malformed
     /// `/LastModified` value is refused.
     pub fn page_piece_info(&self, index: usize) -> Result<Vec<PagePiece>> {
-        let page = self.page(index)?;
-        let Some(page_id) = page.id else {
+        let Some(page_id) = self.with_pages(|pages| pages.get(index).map(|page| page.id))? else {
+            return Err(Error::Malformed {
+                what: "page index is past the last page",
+                offset: None,
+            });
+        };
+        let Some(page_id) = page_id else {
             return Ok(Vec::new());
         };
         let Object::Dictionary(dict) = self.get_object(page_id)? else {
