@@ -220,6 +220,8 @@ pub enum Command {
     },
     /// `requirements`: catalog `/Requirements`.
     Requirements(Run),
+    /// `xmp`: print or write the raw catalog XMP packet.
+    Xmp { run: Run, out: Option<PathBuf> },
     /// `extensions`: catalog `/Extensions`.
     Extensions(Run),
     /// `attachments`: list or extract embedded files.
@@ -337,6 +339,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "linearization" => Ok(Command::Linearization(run_options(rest, false)?)),
         "set-page-labels" => parse_set_page_labels(rest),
         "requirements" => Ok(Command::Requirements(run_options(rest, false)?)),
+        "xmp" => parse_xmp(rest),
         "extensions" => Ok(Command::Extensions(run_options(rest, false)?)),
         "attachments" => parse_attachments(rest),
         "attach" => parse_attach(rest),
@@ -602,6 +605,37 @@ fn parse_attach(args: &[String]) -> Result<Command, Failure> {
         description,
         out,
     })
+}
+
+fn parse_xmp(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut out: Option<PathBuf> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(value(args, index)?));
+                index += 2;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_some() {
+                    return Err(Failure::usage("only one file may be given"));
+                }
+                file = Some(PathBuf::from(value));
+                index += 1;
+            }
+        }
+    }
+    run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
+    Ok(Command::Xmp { run, out })
 }
 
 fn parse_attachments(args: &[String]) -> Result<Command, Failure> {

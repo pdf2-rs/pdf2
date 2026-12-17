@@ -53,6 +53,7 @@ Usage:
   pdf2 linearization <file> [--password <pw>] [--json]
   pdf2 set-page-labels <file> --start <n> [--style <D|R|r|A|a>] [--prefix <text>] [--first <n>] --out <path> [--password <pw>]
   pdf2 requirements <file> [--password <pw>] [--json]
+  pdf2 xmp <file> [--out <path>] [--password <pw>]
   pdf2 extensions <file> [--password <pw>] [--json]
   pdf2 attachments <file> [--extract <name> [--out <path>]] [--password <pw>] [--json]
   pdf2 attach <file> <name> <payload> [--description <text>] --out <path> [--password <pw>]
@@ -107,6 +108,7 @@ Commands:
   linearization  first-object /Linearized dictionary fields
   set-page-labels  write one /PageLabels range and an incremental copy to --out
   requirements  catalog /Requirements document requirement entries
+  xmp     print the raw catalog XMP packet, or write it to --out
   extensions  catalog /Extensions developer extension entries
   attachments  list embedded files, or extract one with --extract
   attach  embed a file by name and write an incremental copy to --out
@@ -241,6 +243,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
             &out,
         ),
         Command::Requirements(run) => commands::requirements(&run),
+        Command::Xmp { run, out } => commands::xmp(&run, out.as_deref()),
         Command::Extensions(run) => commands::extensions(&run),
         Command::Attachments { run, extract, out } => {
             commands::attachments(&run, extract.as_deref(), out.as_deref())
