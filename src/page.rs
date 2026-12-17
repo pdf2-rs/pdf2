@@ -544,7 +544,7 @@ fn page_contents_of<S: ObjectSource + ?Sized>(
     dict: &Dictionary,
 ) -> Result<Vec<ObjectId>> {
     if let Some(Object::Reference(_)) = dict.get(b"Contents")
-        && let Some(Object::Array(items)) = source.resolve(dict.get(b"Contents"))?
+        && let Ok(Some(Object::Array(items))) = source.resolve(dict.get(b"Contents"))
     {
         return content_refs(&items);
     }
