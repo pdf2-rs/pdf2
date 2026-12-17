@@ -154,6 +154,31 @@ fn standard14_name(name: &[u8]) -> &[u8] {
     }
 }
 
+/// ASCII case-insensitive substring test, allocation-free for `no_std` builds.
+fn contains_ascii_ignore_case(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    haystack.windows(needle.len()).any(|window| {
+        window
+            .iter()
+            .zip(needle)
+            .all(|(left, right)| left.eq_ignore_ascii_case(right))
+    })
+}
+
+/// Regular (0), Bold (1), Italic (2), or BoldItalic (3) from name tokens.
+fn alias_style(name: &[u8]) -> usize {
+    let bold = contains_ascii_ignore_case(name, b"bold")
+        || contains_ascii_ignore_case(name, b"black")
+        || contains_ascii_ignore_case(name, b"heavy")
+        || contains_ascii_ignore_case(name, b"demi");
+    let italic = contains_ascii_ignore_case(name, b"italic")
+        || contains_ascii_ignore_case(name, b"oblique")
+        || contains_ascii_ignore_case(name, b"slanted");
+    usize::from(italic) * 2 + usize::from(bold)
+}
+
 /// Whether a BaseFont is Symbol or ZapfDingbats, the two standard-14 faces
 /// without a metric-compatible bundled program here.
 pub fn is_standard14_symbol(name: &[u8]) -> bool {
@@ -168,6 +193,13 @@ impl Font {
 
     /// A standard-14 text face by `/BaseFont` name, when it is one of the
     /// Helvetica/Times/Courier families and this build carries its outlines.
+    ///
+    /// Non-embedded fonts in real documents carry their platform names
+    /// (`ArialMT`, `Arial-BoldMT`, `TimesNewRomanPSMT`, `CourierNewPSMT`) rather
+    /// than the standard-14 aliases. They are metric-compatible with Liberation
+    /// Sans/Serif/Mono, so mapping them here is the difference between readable
+    /// outlined text and the 5×7 bitmap fallback (which only has upper-case
+    /// letters — every lower-case word came out as capitals).
     pub fn base14(encoding: Encoding, name: &[u8]) -> Option<Self> {
         let name = standard14_name(name);
         let (family, style) = match name {
@@ -183,7 +215,33 @@ impl Font {
             b"Courier-Bold" => (2, 1),
             b"Courier-Oblique" | b"Courier-Italic" => (2, 2),
             b"Courier-BoldOblique" | b"Courier-BoldItalic" => (2, 3),
-            _ => return None,
+            _ => {
+                let family = if contains_ascii_ignore_case(name, b"arial")
+                    || contains_ascii_ignore_case(name, b"helvetica")
+                    || contains_ascii_ignore_case(name, b"tahoma")
+                    || contains_ascii_ignore_case(name, b"verdana")
+                    || contains_ascii_ignore_case(name, b"calibri")
+                    || contains_ascii_ignore_case(name, b"segoe")
+                    || contains_ascii_ignore_case(name, b"dejavusans")
+                    || contains_ascii_ignore_case(name, b"freesans")
+                {
+                    0
+                } else if contains_ascii_ignore_case(name, b"times")
+                    || contains_ascii_ignore_case(name, b"georgia")
+                    || contains_ascii_ignore_case(name, b"garamond")
+                    || contains_ascii_ignore_case(name, b"dejavuserif")
+                {
+                    1
+                } else if contains_ascii_ignore_case(name, b"courier")
+                    || contains_ascii_ignore_case(name, b"consolas")
+                    || contains_ascii_ignore_case(name, b"dejavusansmono")
+                {
+                    2
+                } else {
+                    return None;
+                };
+                (family, alias_style(name))
+            }
         };
         Some(Self::Base14 {
             encoding,

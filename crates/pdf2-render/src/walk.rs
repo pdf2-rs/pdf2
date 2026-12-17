@@ -2445,8 +2445,8 @@ impl Walker<'_> {
         }
         let base_font = font
             .get(b"BaseFont")
-            .and_then(Object::as_name)
-            .map(<[u8]>::to_vec)
+            .and_then(|value| resolve(self.document, Some(value)).ok())
+            .and_then(|value| value.as_name().map(<[u8]>::to_vec))
             .unwrap_or_default();
         if let Some(font) = Font::base14(encoding.clone(), &base_font) {
             return Some(LoadedFont {

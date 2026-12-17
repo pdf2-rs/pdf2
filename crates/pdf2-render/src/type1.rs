@@ -548,10 +548,12 @@ fn crypt(data: &[u8], mut key: u16) -> Vec<u8> {
     for &byte in data {
         let plain = byte ^ (key >> 8) as u8;
         out.push(plain);
-        // The key steps on the **plaintext** byte, which is why the same routine
-        // both encrypts and decrypts: on the way in the plaintext is what you
-        // have, on the way out it is what you just recovered (t1utils, §7.2).
-        key = (u16::from(plain).wrapping_add(key))
+        // The key steps on the **ciphertext** byte in both directions: encryption
+        // XORs the plaintext with the current key byte, then advances from its
+        // own output, and decryption repeats the same transition from the byte
+        // it read. Stepping on the recovered plaintext instead only round-trips
+        // a self-consistent encoder and turns real Type 1 programs into noise.
+        key = (u16::from(byte).wrapping_add(key))
             .wrapping_mul(52845)
             .wrapping_add(22719);
     }

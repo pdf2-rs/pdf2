@@ -2188,14 +2188,15 @@ def make_cmyk_jpeg():
 def type1_encrypt(data, key):
     """The Type 1 cipher (`eexec`).
 
-    The key steps on the **plaintext** byte, which is what makes the same routine
-    both encrypt and decrypt: on the way out the reader recovers the plaintext and
-    steps the key with it.
+    The key steps on the **ciphertext** byte in both directions: encryption emits
+    the XOR then advances from that output byte, and decryption repeats the same
+    transition from the byte it read.
     """
     out = bytearray()
     for plain in data:
-        out.append(plain ^ (key >> 8))
-        key = ((plain + key) * 52845 + 22719) & 0xFFFF
+        cipher = plain ^ (key >> 8)
+        out.append(cipher)
+        key = ((cipher + key) * 52845 + 22719) & 0xFFFF
     return bytes(out)
 
 
