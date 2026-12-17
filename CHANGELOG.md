@@ -4,6 +4,20 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.33.0] — 2026-12-17
+
+### Added
+- **`pdf2 spans` CLI**: print each extracted text line with its page-space bounding box in text and `--json`, with page selection.
+- **`pdf2 glyphs` CLI**: run the traced renderer and print each painted glyph's text, position, advance and size in text and `--json`.
+- **`pdf2 metadata-fields` CLI**: print the parsed XMP title, creator, description, producer and dates, or report that no packet exists.
+- **`pdf2 page-content-count` CLI**: report the number of content streams attached to each selected page.
+- **`pdf2 associated-file-data` CLI**: decode and write one catalog or page `/AF` stream by index.
+- **`pdf2 add-page --content`**: write initial content-stream bytes when appending a page; without the flag the page stays blank.
+- **wasm `associatedFileData(index)`**: decode an associated file `/AF` stream as a `Uint8Array`.
+- **wasm `repaired()`**: report whether opening had to rebuild a damaged cross-reference table.
+- **wasm `decodedLimit()`**: return the current decoded-stream byte budget.
+- **wasm `setDecodedLimit(bytes)`**: change the decoded-stream byte budget for subsequent stream decodes.
+
 ## [1.32.1] — 2026-12-17
 
 ### Fixed
