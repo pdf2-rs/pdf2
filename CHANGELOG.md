@@ -4,6 +4,20 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.34.0] — 2026-12-17
+
+### Added
+- **CLI `limits`**: report active decoded-stream, object and page limits plus repair state.
+- **CLI `contains-object`**: report whether an object number exists in the cross-reference table.
+- **CLI `xref-summary`**: summarize free, in-use and compressed cross-reference entries.
+- **CLI `stream-offset`**: report the file offset of a stream object's payload when it lies in the file.
+- **CLI `page-at`**: list pages whose media box contains a given point.
+- **wasm `objectLimit()`**: expose the current object-count budget.
+- **wasm `setObjectLimit(limit)`**: set the object-count budget.
+- **wasm `pageLimit()`**: expose the current page-count budget.
+- **wasm `setPageLimit(limit)`**: set the page-count budget.
+- **wasm `containsObject(number)`**: report whether an object number exists.
+
 ## [1.33.1] — 2026-12-17
 
 ### Correctness
