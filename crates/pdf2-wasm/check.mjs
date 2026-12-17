@@ -531,6 +531,8 @@ expect(Array.isArray(labels), 'page-tree.pdf: page labels array');
 expect(tree.pageLabel(0) === labels[0], 'pageLabel returns one page label');
 const metadata = tree.metadata();
 expect(typeof metadata === 'string' && metadata.includes('xmpmeta'), 'page-tree.pdf: metadata');
+expect(tree.pageIndexForLabel(labels[0]) === 0, 'pageIndexForLabel finds a page by label');
+expect(tree.pageIndexForLabel('missing-label') === -1, 'pageIndexForLabel reports a miss');
 expect(text.infoFields() === null, 'text.pdf: no Info fields');
 const metadataFields = tree.metadataFields();
 expect(
