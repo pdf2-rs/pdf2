@@ -35,6 +35,14 @@ impl Document {
         let Some(value) = catalog.get(b"OutputIntents") else {
             return Ok(Vec::new());
         };
+        if let Object::Array(items) = value
+            && items.len() > 4096
+        {
+            return Err(Error::TooMany {
+                what: "/OutputIntents entries",
+                limit: 4096,
+            });
+        }
         let Some(Object::Array(items)) = self.resolve(Some(value))? else {
             return Err(Error::malformed("/OutputIntents must be an array"));
         };
