@@ -263,6 +263,8 @@ expect(
   `output intent fields: ${JSON.stringify(intents)}`,
 );
 expect(text.outputIntents().length === 0, 'text.pdf has no output intents');
+expect(press.hasOutputIntents() === true, 'press.pdf has an output intent');
+expect(text.hasOutputIntents() === false, 'text.pdf has no output intents');
 const profiled = wasm.open(
   simplePdf([
     '<< /Type /Catalog /Pages 2 0 R /OutputIntents [ << /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 5 0 R >> ] >>',
