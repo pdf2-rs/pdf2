@@ -571,6 +571,14 @@ impl Document {
         let Some(value) = dict.get(b"AF") else {
             return Ok(());
         };
+        if let Object::Array(items) = value
+            && items.len() > 4096
+        {
+            return Err(Error::TooMany {
+                what: "/AF entries",
+                limit: 4096,
+            });
+        }
         let Some(Object::Array(items)) = self.resolve(Some(value))? else {
             return Err(Error::malformed("/AF must be an array"));
         };
