@@ -69,6 +69,8 @@ expect(
   boxes && boxes.mediaBox.length === 4 && Math.round(boxes.mediaBox[2]) === 612,
   'text.pdf: page boxes',
 );
+expect(JSON.stringify(Array.from(text.pagesAt(10, 10))) === '[0]', 'pagesAt finds page 0');
+expect(text.pagesAt(-1, -1).length === 0, 'pagesAt reports no page outside boxes');
 expect(text.text(0).includes('Hello, PDF 2.0'), 'text.pdf: extracted text');
 expect(text.isEncrypted() === false, 'text.pdf: not encrypted');
 expect(text.version() === '2.0', 'text.pdf: version');

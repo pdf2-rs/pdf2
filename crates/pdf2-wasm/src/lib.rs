@@ -280,6 +280,21 @@ impl PdfDocument {
         Ok(page.contents.len())
     }
 
+    /// Zero-based indexes of pages whose media box contains a point.
+    #[wasm_bindgen(js_name = pagesAt)]
+    pub fn pages_at(&self, x: f64, y: f64) -> Result<Vec<u32>, JsError> {
+        let pages = self
+            .document
+            .pages()
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        Ok(pages
+            .iter()
+            .enumerate()
+            .filter(|(_, page)| page.contains(x, y))
+            .map(|(index, _)| index as u32)
+            .collect())
+    }
+
     /// Effective page boxes as `{mediaBox, cropBox, trimBox, bleedBox, artBox}`,
     /// each a four-number array or null.
     #[wasm_bindgen(js_name = pageBoxes)]
