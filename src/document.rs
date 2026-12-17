@@ -401,25 +401,46 @@ impl Document {
         let Object::Dictionary(dict) = indirect.object else {
             return Ok(None);
         };
-        let Some(version) = dict.get(b"Linearized").and_then(Object::as_integer) else {
+        let Some(linearized) = dict.get(b"Linearized") else {
             return Ok(None);
         };
-        let integer = |key: &[u8]| dict.get(key).and_then(Object::as_integer);
-        let unsigned = |key: &[u8]| integer(key).and_then(|value| u64::try_from(value).ok());
+        let Some(version) = self
+            .resolve(Some(linearized))?
+            .and_then(|value| value.as_integer())
+        else {
+            return Ok(None);
+        };
+        let integer = |key: &[u8]| -> Result<Option<i64>> {
+            let Some(value) = dict.get(key) else {
+                return Ok(None);
+            };
+            Ok(self
+                .resolve(Some(value))?
+                .and_then(|value| value.as_integer()))
+        };
+        let unsigned = |key: &[u8]| -> Result<Option<u64>> {
+            Ok(integer(key)?.and_then(|value| u64::try_from(value).ok()))
+        };
         let hint_offset = match dict.get(b"H") {
-            Some(Object::Array(items)) => items
-                .first()
-                .and_then(Object::as_integer)
-                .and_then(|value| u64::try_from(value).ok()),
-            _ => None,
+            Some(value) => match self.resolve(Some(value))? {
+                Some(Object::Array(items)) => match items.first() {
+                    Some(item) => self
+                        .resolve(Some(item))?
+                        .and_then(|value| value.as_integer())
+                        .and_then(|value| u64::try_from(value).ok()),
+                    None => None,
+                },
+                _ => None,
+            },
+            None => None,
         };
         Ok(Some(Linearization {
             version,
-            file_length: unsigned(b"L"),
-            first_page_object: integer(b"O").and_then(|value| u32::try_from(value).ok()),
-            first_page_end: unsigned(b"E"),
-            page_count: integer(b"N").and_then(|value| u32::try_from(value).ok()),
-            main_xref_offset: unsigned(b"T"),
+            file_length: unsigned(b"L")?,
+            first_page_object: integer(b"O")?.and_then(|value| u32::try_from(value).ok()),
+            first_page_end: unsigned(b"E")?,
+            page_count: integer(b"N")?.and_then(|value| u32::try_from(value).ok()),
+            main_xref_offset: unsigned(b"T")?,
             hint_offset,
         }))
     }
