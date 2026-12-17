@@ -4,6 +4,23 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.36.1] — 2026-12-17
+
+### Fixed
+- **Indirect link and annotation rectangles**: `/Rect` arrays resolve indirect coordinate numbers.
+- **Indirect page label keys**: page-label number-tree keys resolve indirect integer values.
+- **Indirect destination keys**: named-destination name-tree keys resolve indirect string values.
+
+### Performance
+- **Destination name-tree walks**: direct `/Kids` arrays are borrowed instead of resolved and cloned.
+- **Blend-mode transparency checks**: direct `/BM` names are compared without cloning per entry.
+- **XMP metadata attributes**: attribute search avoids formatting a needle string for every field.
+
+### Security
+- **`/AcroForm` entry cap**: form dictionaries are limited to 4096 entries before cloning/resolving.
+- **Structure tree entry cap**: `/StructTreeRoot` and structure element dictionaries are limited to 4096 entries.
+- **Document part entry cap**: `/DPartRoot` and `/DPart` dictionaries are limited to 4096 entries.
+
 ## [1.36.0] — 2026-12-17
 
 ### Added
