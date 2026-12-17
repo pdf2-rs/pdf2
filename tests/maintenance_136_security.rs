@@ -75,6 +75,7 @@ fn resources_entries_are_capped() {
         &[
             "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Resources {resources} >>"),
         ],
         1,
     );

@@ -164,11 +164,11 @@ impl Document {
                     });
                 }
                 match dict.get(b"Marked") {
-                Some(value) => match self.resolve(Some(value))? {
-                    Some(Object::Boolean(marked)) => Ok(marked),
-                    _ => Ok(false),
-                },
-                None => Ok(false),
+                    Some(value) => match self.resolve(Some(value))? {
+                        Some(Object::Boolean(marked)) => Ok(marked),
+                        _ => Ok(false),
+                    },
+                    None => Ok(false),
                 }
             }
             _ => Ok(false),
