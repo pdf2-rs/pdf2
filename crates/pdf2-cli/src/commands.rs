@@ -1870,6 +1870,71 @@ pub fn search(run: &Run, needle: &str) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `spans`: extracted text lines with their page-space bounds.
+pub fn spans(run: &Run, selection: Selection) -> Result<(), Failure> {
+    let document = open(run)?;
+    let count = document.page_count().map_err(|error| at(run, error))?;
+    let indexes: Vec<usize> = match selection {
+        Selection::All => (1..=count).collect(),
+        Selection::Page(page) => {
+            if page > count {
+                return Err(Failure::input(format!(
+                    "{}: page {page} does not exist (the document has {count})",
+                    display(run)
+                )));
+            }
+            vec![page]
+        }
+    };
+    let mut rows = Vec::with_capacity(indexes.len());
+    for page_number in indexes {
+        let page = document
+            .page(page_number - 1)
+            .map_err(|error| at(run, error))?;
+        let spans = document.spans(&page).map_err(|error| at(run, error))?;
+        rows.push((page_number, spans));
+    }
+    if run.json {
+        let entries: Vec<String> = rows
+            .iter()
+            .map(|(page, spans)| {
+                let items: Vec<String> = spans
+                    .iter()
+                    .map(|span| {
+                        format!(
+                            "{{\"text\":{},\"bounds\":{}}}",
+                            json::string(&span.text),
+                            json::numbers(Some([
+                                span.bounds.x0,
+                                span.bounds.y0,
+                                span.bounds.x1,
+                                span.bounds.y1,
+                            ])),
+                        )
+                    })
+                    .collect();
+                format!("{{\"page\":{page},\"spans\":[{}]}}", items.join(","))
+            })
+            .collect();
+        println!(
+            "{{\"file\":{},\"pages\":[{}]}}",
+            json::string(&display(run)),
+            entries.join(",")
+        );
+    } else {
+        for (page, spans) in rows {
+            println!("page {page}:");
+            for span in spans {
+                println!(
+                    "[{:.2} {:.2} {:.2} {:.2}] {}",
+                    span.bounds.x0, span.bounds.y0, span.bounds.x1, span.bounds.y1, span.text
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `text`: extracted text for the selected pages.
 pub fn text(run: &Run, selection: Selection) -> Result<(), Failure> {
     let document = open(run)?;

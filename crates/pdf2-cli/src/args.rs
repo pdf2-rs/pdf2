@@ -270,6 +270,8 @@ pub enum Command {
     PageRotation { run: Run, selection: Selection },
     /// `text`: extracted text.
     Text { run: Run, selection: Selection },
+    /// `spans`: extracted text lines with their page-space bounds.
+    Spans { run: Run, selection: Selection },
     /// `search`: find text occurrences.
     Search { run: Run, needle: String },
     /// `check`: read every page and report failures.
@@ -359,6 +361,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "document-id" => Ok(Command::DocumentId(run_options(rest, false)?)),
         "page-rotation" => parse_page_rotation(rest),
         "text" => parse_text(rest),
+        "spans" => parse_spans(rest),
         "search" => parse_search(rest),
         "render" => parse_render(rest),
         "rotate" => parse_rotate(rest),
@@ -1462,6 +1465,14 @@ fn parse_page_rotation(args: &[String]) -> Result<Command, Failure> {
 fn parse_text(args: &[String]) -> Result<Command, Failure> {
     let (run, selection) = options(args, true, false)?;
     Ok(Command::Text {
+        run,
+        selection: selection.unwrap_or(Selection::Page(1)),
+    })
+}
+
+fn parse_spans(args: &[String]) -> Result<Command, Failure> {
+    let (run, selection) = options(args, true, false)?;
+    Ok(Command::Spans {
         run,
         selection: selection.unwrap_or(Selection::Page(1)),
     })
