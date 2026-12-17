@@ -4,6 +4,23 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.32.1] — 2026-12-17
+
+### Fixed
+- **Indirect trailer `/ID`**: `Document::identifier` resolves an indirect `/ID` array and indirect byte strings instead of returning `None`.
+- **Integer `/UserUnit`**: `Document::page_user_unit` accepts integer `/UserUnit` values as well as reals; `/UserUnit 2` now reports `2.0` instead of falling back to `1.0`.
+- **Indirect page-box numbers**: `/MediaBox`, `/CropBox`, `/TrimBox`, `/BleedBox` and `/ArtBox` arrays resolve indirect integer and real entries before constructing the rectangle.
+
+### Performance
+- **Requirements array borrow**: `Document::requirements` borrows a direct `/Requirements` array instead of cloning it before iteration.
+- **Link action borrow**: `Document::links`/`links_on` borrow direct `/A`, `/Dest` and `/URI` objects instead of cloning them for every link.
+- **Piece-info page lookup**: `Document::page_piece_info` reads the page id from the cached page slice instead of cloning the whole `Page` (resources and content vector) on every call.
+
+### Security
+- **Raw XMP cap**: `Document::metadata` uses the 1 MiB XMP packet limit shared with `metadata_fields` and the parser, refusing oversized `/Metadata` streams before allocation.
+- **Embedded-file list cap**: the `/EmbeddedFiles` name-tree walk refuses more than 4096 accepted files with `Error::TooMany` instead of allowing a flat `/Names` array to allocate tens of thousands of entries.
+- **Direct `/PieceInfo` pre-clone cap**: a direct `/PieceInfo` dictionary is checked against the 4096-entry limit before `resolve` clones it; indirect dictionaries keep the post-resolve cap.
+
 ## [1.32.0] — 2026-12-17
 
 ### Added
