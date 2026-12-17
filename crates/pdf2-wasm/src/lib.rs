@@ -359,6 +359,18 @@ impl PdfDocument {
         Ok(page.rotate as f64)
     }
 
+    /// The file offset of a stream object's payload, when all bytes are in the file.
+    #[wasm_bindgen(js_name = streamPayloadOffset)]
+    pub fn stream_payload_offset(&self, number: u32) -> Result<Option<f64>, JsError> {
+        self.document
+            .get_object(pdf2::ObjectId::new(number, 0))
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        Ok(self
+            .document
+            .stream_payload_offset(number)
+            .map(|offset| offset as f64))
+    }
+
     /// The document's page labels, one string per page; empty when the
     /// document has no `/PageLabels` tree.
     #[wasm_bindgen(js_name = pageLabels)]
