@@ -4,6 +4,20 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.32.0] — 2026-12-17
+
+### Added
+- **`pdf2 page-boxes` CLI**: reports each page's effective media, crop, trim, bleed and art boxes in text and `--json`, with page selection.
+- **`pdf2 page-labels` CLI**: prints the page labels from the catalog `/PageLabels` tree in text and `--json`.
+- **`pdf2 page-rotation` CLI**: reports each page's effective `/Rotate` in degrees in text and `--json`.
+- **`pdf2 form-field` CLI**: reports one named AcroForm field's kind, value, default, flags and widget rectangles, or `null`/`none` when absent.
+- **`pdf2 set-default` CLI**: sets a form field's default `/DV` value and writes an incremental copy.
+- **`pdf2 set-page-labels` CLI**: writes a `/PageLabels` range (start page, style, prefix and first number) and an incremental copy.
+- **`pdf2 xmp` CLI**: prints the raw catalog XMP packet or writes it to `--out`, with an absent packet reported as an input error.
+- **wasm `formFields()`**: returns every AcroForm field with name, kind, value, default, flags and widget rectangles.
+- **wasm `pageContentCount(index)`**: returns the number of content streams attached to a page.
+- **wasm `hasMetadata()`**: reports whether the catalog carries an XMP `/Metadata` stream.
+
 ## [1.31.1] — 2026-12-17
 
 ### Fixed
