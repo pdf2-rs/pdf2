@@ -118,6 +118,12 @@ impl Document {
                     }
                 }
                 Some(Object::Array(names)) => {
+                    if names.len() > 4096 {
+                        return Err(Error::TooMany {
+                            what: "/BM entries",
+                            limit: 4096,
+                        });
+                    }
                     for name in names {
                         if let Some(Object::Name(name)) = self.resolve(Some(&name))?
                             && name != b"Normal"

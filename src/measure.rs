@@ -41,21 +41,29 @@ impl Document {
             {
                 out.push(parsed);
             }
-            if let Some(annots) = dict.get(b"Annots")
-                && let Some(Object::Array(items)) = self.resolve(Some(annots))?
-            {
-                if items.len() > 4096 {
+            if let Some(annots) = dict.get(b"Annots") {
+                if let Object::Array(items) = annots
+                    && items.len() > 4096
+                {
                     return Err(Error::TooMany {
                         what: "page annotation entries",
                         limit: 4096,
                     });
                 }
-                for item in &items {
-                    if let Some(Object::Dictionary(annotation)) = self.resolve(Some(item))?
-                        && let Some(measure) = annotation.get(b"Measure")
-                        && let Some(parsed) = self.parse_measurement(measure)?
-                    {
-                        out.push(parsed);
+                if let Some(Object::Array(items)) = self.resolve(Some(annots))? {
+                    if items.len() > 4096 {
+                        return Err(Error::TooMany {
+                            what: "page annotation entries",
+                            limit: 4096,
+                        });
+                    }
+                    for item in &items {
+                        if let Some(Object::Dictionary(annotation)) = self.resolve(Some(item))?
+                            && let Some(measure) = annotation.get(b"Measure")
+                            && let Some(parsed) = self.parse_measurement(measure)?
+                        {
+                            out.push(parsed);
+                        }
                     }
                 }
             }

@@ -28,6 +28,14 @@ impl Document {
         let Some(value) = catalog.get(b"Extensions") else {
             return Ok(Vec::new());
         };
+        if let Object::Dictionary(dict) = value
+            && dict.entries().len() > 4096
+        {
+            return Err(Error::TooMany {
+                what: "/Extensions entries",
+                limit: 4096,
+            });
+        }
         let Some(Object::Dictionary(dict)) = self.resolve(Some(value))? else {
             return Err(Error::malformed("/Extensions must be a dictionary"));
         };
