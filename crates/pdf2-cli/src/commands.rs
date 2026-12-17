@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use pdf2::{DestinationKind, Document, LinkAction, ObjectId, OutlineItem, Rect};
+use pdf2_render::{RenderOptions, render_page_number_traced};
 
 use crate::args::{Failure, Run, Selection};
 use crate::json;
@@ -1863,6 +1864,68 @@ pub fn search(run: &Run, needle: &str) -> Result<(), Failure> {
                     hit.bounds.y0,
                     hit.bounds.x1,
                     hit.bounds.y1,
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `glyphs`: painted glyphs with page-space position, advance and size.
+pub fn glyphs(run: &Run, selection: Selection) -> Result<(), Failure> {
+    let document = open(run)?;
+    let count = document.page_count().map_err(|error| at(run, error))?;
+    let indexes: Vec<usize> = match selection {
+        Selection::All => (1..=count).collect(),
+        Selection::Page(page) => {
+            if page > count {
+                return Err(Failure::input(format!(
+                    "{}: page {page} does not exist (the document has {count})",
+                    display(run)
+                )));
+            }
+            vec![page]
+        }
+    };
+    let mut rows = Vec::with_capacity(indexes.len());
+    for page_number in indexes {
+        let traced =
+            render_page_number_traced(&document, page_number - 1, &RenderOptions::default())
+                .map_err(|error| at(run, error))?;
+        rows.push((page_number, traced.glyphs));
+    }
+    if run.json {
+        let entries: Vec<String> = rows
+            .iter()
+            .map(|(page, glyphs)| {
+                let items: Vec<String> = glyphs
+                    .iter()
+                    .map(|glyph| {
+                        format!(
+                            "{{\"text\":{},\"x\":{},\"y\":{},\"advance\":{},\"size\":{}}}",
+                            json::string(&glyph.text),
+                            glyph.x,
+                            glyph.y,
+                            glyph.advance,
+                            glyph.size,
+                        )
+                    })
+                    .collect();
+                format!("{{\"page\":{page},\"glyphs\":[{}]}}", items.join(","))
+            })
+            .collect();
+        println!(
+            "{{\"file\":{},\"pages\":[{}]}}",
+            json::string(&display(run)),
+            entries.join(",")
+        );
+    } else {
+        for (page, glyphs) in rows {
+            println!("page {page}:");
+            for glyph in glyphs {
+                println!(
+                    "{} {} {} {} {}",
+                    glyph.x, glyph.y, glyph.advance, glyph.size, glyph.text
                 );
             }
         }

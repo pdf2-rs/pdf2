@@ -59,6 +59,7 @@ Usage:
   pdf2 attach <file> <name> <payload> [--description <text>] --out <path> [--password <pw>]
   pdf2 text <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 spans <file> [--page <n> | --all] [--password <pw>] [--json]
+  pdf2 glyphs <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 search <file> <text> [--password <pw>] [--json]
   pdf2 measurements <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 transparency <file> [--page <n> | --all] [--password <pw>] [--json]
@@ -115,6 +116,7 @@ Commands:
   attach  embed a file by name and write an incremental copy to --out
   text    extracted text; page 1 unless --page or --all is given
   spans   extracted text lines with page-space bounding boxes
+  glyphs  painted glyphs with position, advance and font size
   search  find a phrase and print each match's page, text and rectangle
   measurements  page and annotation measurement dictionaries
   transparency  whether pages request transparency
@@ -259,6 +261,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         } => commands::attach(&run, &name, &payload, description.as_deref(), &out),
         Command::Text { run, selection } => commands::text(&run, selection),
         Command::Spans { run, selection } => commands::spans(&run, selection),
+        Command::Glyphs { run, selection } => commands::glyphs(&run, selection),
         Command::Search { run, needle } => commands::search(&run, &needle),
         Command::Measurements { run, selection } => commands::measurements(&run, selection),
         Command::Transparency { run, selection } => commands::transparency(&run, selection),
