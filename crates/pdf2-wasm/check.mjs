@@ -560,6 +560,7 @@ expect(
   'setObjectLimit updates the object budget',
 );
 text.setObjectLimit(originalObjectLimit);
+expect(text.pageLimit() > 0, 'pageLimit reports the page budget');
 
 const attachedData = wasm.open(
   simplePdf([
