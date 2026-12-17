@@ -212,6 +212,58 @@ pub fn fill(
     Ok(())
 }
 
+/// `form-field`: details of one named AcroForm field.
+pub fn form_field(run: &Run, name: &str) -> Result<(), Failure> {
+    let document = open(run)?;
+    let Some(field) = pdf2::field(&document, name).map_err(|error| at(run, error))? else {
+        if run.json {
+            println!(
+                "{{\"file\":{},\"field\":null}}",
+                json::string(&display(run))
+            );
+        } else {
+            println!("none");
+        }
+        return Ok(());
+    };
+    let value = field.value.as_ref().map(pdf2::FieldValue::as_text);
+    let default = field.default.as_ref().map(pdf2::FieldValue::as_text);
+    let widget_rects: Vec<String> = field
+        .widgets
+        .iter()
+        .map(|widget| {
+            json::numbers(Some([
+                widget.rect.x0,
+                widget.rect.y0,
+                widget.rect.x1,
+                widget.rect.y1,
+            ]))
+        })
+        .collect();
+    if run.json {
+        println!(
+            "{{\"file\":{},\"name\":{},\"kind\":{},\"value\":{},\"default\":{},\"flags\":{},\"widgets\":[{}]}}",
+            json::string(&display(run)),
+            json::string(&field.name),
+            json::string(field.kind.as_name()),
+            option_json(value),
+            option_json(default),
+            field.flags,
+            widget_rects.join(","),
+        );
+    } else {
+        println!("name: {}", field.name);
+        println!("kind: {}", field.kind.as_name());
+        println!("value: {}", value.unwrap_or(""));
+        println!("default: {}", default.unwrap_or(""));
+        println!("flags: {}", field.flags);
+        for rect in widget_rects {
+            println!("widget: {rect}");
+        }
+    }
+    Ok(())
+}
+
 /// `forms`: AcroForm fields with their current values and flags.
 pub fn forms(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;

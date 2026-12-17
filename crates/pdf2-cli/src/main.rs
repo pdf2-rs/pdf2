@@ -27,6 +27,7 @@ Usage:
   pdf2 annotations <file> [--password <pw>] [--json]
   pdf2 forms <file> [--password <pw>] [--json]
   pdf2 field-choices <file> <name> [--password <pw>] [--json]
+  pdf2 form-field <file> <name> [--password <pw>] [--json]
   pdf2 fill <file> <field> <value> --out <path> [--need-appearances] [--password <pw>]
   pdf2 links <file> [--password <pw>] [--json]
   pdf2 set-button <file> <field> <state> --out <path> [--password <pw>]
@@ -78,6 +79,7 @@ Commands:
   annotations  every page annotation: subtype, rectangle, contents and flags
   forms   AcroForm fields: name, kind, value and flags
   field-choices  list /Opt options of a named choice field
+  form-field  details of one named AcroForm field
   fill    set a text or choice field value and write an incremental copy to --out
   links   every link annotation: rectangle, action target and contents
   set-button  choose a button state and write an incremental copy to --out
@@ -173,6 +175,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Annotations(run) => commands::annotations(&run),
         Command::Forms(run) => commands::forms(&run),
         Command::FieldChoices { run, name } => commands::field_choices(&run, &name),
+        Command::FormField { run, name } => commands::form_field(&run, &name),
         Command::Fill {
             run,
             field,
