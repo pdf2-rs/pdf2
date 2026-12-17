@@ -295,12 +295,14 @@ impl Field {
     pub fn max_length(&self, document: &Document) -> Result<Option<i64>> {
         if let Some(id) = self.write_id()
             && let Some(dict) = document.get_object(id)?.as_dict()
-            && let Some(value) = dict.get(b"MaxLen").and_then(Object::as_integer)
+            && let Some(value) = dict.get(b"MaxLen")
+            && let Some(Object::Integer(value)) = document.resolve(Some(value))?
         {
             return Ok(Some(value));
         }
         if let Some(widget) = self.widgets.first()
-            && let Some(value) = widget.dict.get(b"MaxLen").and_then(Object::as_integer)
+            && let Some(value) = widget.dict.get(b"MaxLen")
+            && let Some(Object::Integer(value)) = document.resolve(Some(value))?
         {
             return Ok(Some(value));
         }

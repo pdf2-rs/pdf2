@@ -223,8 +223,12 @@ impl Document {
             Some(Object::Dictionary(dict)) => dict,
             _ => return Err(Error::malformed("the catalog's /Pages is not a dictionary")),
         };
-        match dict.get(b"Count") {
-            Some(Object::Integer(count)) => Ok(*count),
+        let count = match dict.get(b"Count") {
+            Some(value) => self.resolve(Some(value))?,
+            None => None,
+        };
+        match count {
+            Some(Object::Integer(count)) => Ok(count),
             _ => Err(Error::malformed("the page tree root has no /Count integer")),
         }
     }

@@ -1025,7 +1025,19 @@ impl Document {
             });
         }
         // A flat /Names array of key/value pairs.
-        if let Some(Object::Array(entries)) = tree.get(b"Names") {
+        let owned_names;
+        let names: Option<&[Object]> = match tree.get(b"Names") {
+            Some(Object::Array(entries)) => Some(entries.as_slice()),
+            Some(value @ Object::Reference(_)) => {
+                owned_names = match self.resolve(Some(value))? {
+                    Some(Object::Array(entries)) => Some(entries),
+                    _ => None,
+                };
+                owned_names.as_deref()
+            }
+            _ => None,
+        };
+        if let Some(entries) = names {
             let pairs = entries.len().div_ceil(2);
             if pairs > MAX_NAME_TREE_NODES.saturating_sub(*nodes) {
                 return Err(Error::TooMany {
@@ -1057,7 +1069,19 @@ impl Document {
             }
         }
         // Nested /Kids trees.
-        if let Some(Object::Array(kids)) = tree.get(b"Kids") {
+        let owned_kids;
+        let kids: Option<&[Object]> = match tree.get(b"Kids") {
+            Some(Object::Array(entries)) => Some(entries.as_slice()),
+            Some(value @ Object::Reference(_)) => {
+                owned_kids = match self.resolve(Some(value))? {
+                    Some(Object::Array(entries)) => Some(entries),
+                    _ => None,
+                };
+                owned_kids.as_deref()
+            }
+            _ => None,
+        };
+        if let Some(kids) = kids {
             if kids.len() > MAX_NAME_TREE_NODES.saturating_sub(*nodes) {
                 return Err(Error::TooMany {
                     what: "name tree nodes",
