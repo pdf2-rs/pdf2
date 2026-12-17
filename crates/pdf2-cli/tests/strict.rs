@@ -41,10 +41,14 @@ fn temp_file(name: &str, bytes: &[u8]) -> (PathBuf, TempFile) {
     path.push(format!(
         "pdf2-strict-test-{}-{}-{name}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("clock")
-            .as_nanos()
+        format_args!(
+            "{}-{}",
+            std::thread::current().name().unwrap_or(""),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        )
     ));
     std::fs::write(&path, bytes).expect("write temp fixture");
     let guard = TempFile(path.clone());
