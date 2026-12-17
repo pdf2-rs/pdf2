@@ -190,6 +190,12 @@ impl PdfDocument {
         self.document.decoded_limit()
     }
 
+    /// Set the decoded-stream byte budget.
+    #[wasm_bindgen(js_name = setDecodedLimit)]
+    pub fn set_decoded_limit(&self, bytes: usize) {
+        self.document.set_decoded_limit(bytes);
+    }
+
     /// The declared `/Pages /Count` integer.
     #[wasm_bindgen(js_name = declaredPageCount)]
     pub fn declared_page_count(&self) -> Result<f64, JsError> {
