@@ -75,6 +75,7 @@ Usage:
   pdf2 contains-object <file> <object> [--password <pw>] [--json]
   pdf2 xref-summary <file> [--password <pw>] [--json]
   pdf2 stream-offset <file> <object> [--password <pw>] [--json]
+  pdf2 page-at <file> <x> <y> [--password <pw>] [--json]
   pdf2 page-rotation <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 check <file> [--strict] [--profile pdfa-1b|pdfa-2b|pdfa-3b|pdfa-4] [--password <pw>] [--json]
   pdf2 render <file> [--page <n>] [--scale <f>] --out <path> [--password <pw>]
@@ -139,6 +140,7 @@ Commands:
   contains-object  whether an object number exists in the cross-reference table
   xref-summary  counts of free, in-use and compressed cross-reference entries
   stream-offset  file offset of a stream object's payload when all bytes are in the file
+  page-at  pages whose media box contains the given point
   page-rotation  each page's effective /Rotate in degrees
   check   open, decode and extract every page, and report what fails
           (--strict adds the structural checks of docs/plans/validation.md)
@@ -303,6 +305,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::ContainsObject { run, number } => commands::contains_object(&run, number),
         Command::XrefSummary(run) => commands::xref_summary(&run),
         Command::StreamOffset { run, number } => commands::stream_offset(&run, number),
+        Command::PageAt { run, x, y } => commands::page_at(&run, x, y),
         Command::PageRotation { run, selection } => commands::page_rotation(&run, selection),
         Command::Check { run, strict } => commands::check(&run, strict),
         Command::Render {

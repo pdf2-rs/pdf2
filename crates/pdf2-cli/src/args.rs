@@ -286,6 +286,8 @@ pub enum Command {
     XrefSummary(Run),
     /// `stream-offset`: file offset of a stream object's payload.
     StreamOffset { run: Run, number: u32 },
+    /// `page-at`: pages whose media box contains a point.
+    PageAt { run: Run, x: f64, y: f64 },
     /// `page-rotation`: each page's effective `/Rotate` in degrees.
     PageRotation { run: Run, selection: Selection },
     /// `text`: extracted text.
@@ -355,6 +357,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "contains-object" => parse_contains_object(rest),
         "xref-summary" => Ok(Command::XrefSummary(run_options(rest, false)?)),
         "stream-offset" => parse_stream_offset(rest),
+        "page-at" => parse_page_at(rest),
         "pieces" => parse_pieces(rest),
         "page-units" => Ok(Command::PageUnits(run_options(rest, false)?)),
         "page-boxes" => parse_page_boxes(rest),
@@ -680,6 +683,54 @@ fn parse_stream_offset(args: &[String]) -> Result<Command, Failure> {
         return Err(Failure::usage("object numbers count from 1"));
     }
     Ok(Command::StreamOffset { run, number })
+}
+
+fn parse_page_at(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut coords: Vec<f64> = Vec::new();
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--json" => {
+                run.json = true;
+                index += 1;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_none() {
+                    file = Some(PathBuf::from(value));
+                } else {
+                    let coordinate = value.parse::<f64>().map_err(|_| {
+                        Failure::usage(format!("coordinates need numbers, got `{value}`"))
+                    })?;
+                    if !coordinate.is_finite() {
+                        return Err(Failure::usage("coordinates must be finite"));
+                    }
+                    coords.push(coordinate);
+                }
+                index += 1;
+            }
+        }
+    }
+    let run = Run {
+        file: file.ok_or_else(|| Failure::usage("missing <file>"))?,
+        ..run
+    };
+    if coords.len() != 2 {
+        return Err(Failure::usage("page-at needs <x> <y>"));
+    }
+    Ok(Command::PageAt {
+        run,
+        x: coords[0],
+        y: coords[1],
+    })
 }
 
 /// `attach` options: name, payload file, optional description and output path.
