@@ -208,6 +208,12 @@ impl PdfDocument {
         self.document.set_object_limit(objects);
     }
 
+    /// The current page-count budget.
+    #[wasm_bindgen(js_name = pageLimit)]
+    pub fn page_limit(&self) -> usize {
+        self.document.page_limit()
+    }
+
     /// The declared `/Pages /Count` integer.
     #[wasm_bindgen(js_name = declaredPageCount)]
     pub fn declared_page_count(&self) -> Result<f64, JsError> {
