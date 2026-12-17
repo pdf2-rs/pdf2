@@ -4,6 +4,20 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.36.0] — 2026-12-17
+
+### Added
+- **wasm `hasViewerPreferences()`**: report whether the catalog carries a `/ViewerPreferences` dictionary.
+- **wasm `hasAttachments()`**: report whether the document has embedded files.
+- **wasm `hasAssociatedFiles()`**: report whether the catalog or a page declares associated files.
+- **wasm `hasNamedDestinations()`**: report whether the document has named destinations.
+- **wasm `hasOutputIntents()`**: report whether the catalog declares output intents.
+- **wasm `hasExtensions()`**: report whether the catalog declares developer extensions.
+- **wasm `hasDocumentParts()`**: report whether the document declares PDF 2.0 document parts.
+- **wasm `hasStructureTree()`**: report whether the document carries a tagged structure tree.
+- **wasm `hasLinks()`**: report whether the document has link annotations.
+- **wasm `hasAnnotations()`**: report whether the document has annotations.
+
 ## [1.35.1] — 2026-12-17
 
 ### Fixed
