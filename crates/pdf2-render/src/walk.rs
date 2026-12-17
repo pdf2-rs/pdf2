@@ -1055,41 +1055,24 @@ impl Walker<'_> {
                 let attrs = self.marked_content_group(operands);
                 let visible = optional_content_visible(&self.oc_visibility, operands)
                     && self.oc_stack.iter().all(|allowed| *allowed);
-                self.oc_stack.push(visible);
-                let scanned = scan_marked_content_body(parser, start);
-                if let Some(body_end) = scanned {
-                    let content = &parser.content()[start..body_end];
-                    // The scan left the parser just past the EMC; borrow the
-                    // bytes before rendering so the borrow ends.
-                    if visible {
-                        // A `/Group` body is drawn into an offscreen buffer and
-                        // composited, and a plain tag runs in place; either way
-                        // a nested `BDC`/`BMC` inside the body re-enters this
-                        // arm. Bound the nesting so a crafted stream of nested
-                        // marked content cannot overflow the stack — the same
-                        // reasoning as `MAX_FORM_DEPTH` for Form XObjects. Past
-                        // the limit the body is still scanned (above), so the
-                        // stream stays aligned; only the draw is skipped.
-                        if self.form_depth < MAX_FORM_DEPTH {
-                            self.form_depth += 1;
-                            // Only a `/Group` is a transparency group (11.6.6):
-                            // its body is drawn into an offscreen buffer that
-                            // keeps its own alpha and is composited, isolating
-                            // it from the page. Plain marked content — a `/P`,
-                            // `/Span`, `/H1` tag, the common case — carries no
-                            // `/Group` and is drawn in place with the graphics
-                            // state in effect, so a `/ca 0` opened before it
-                            // hides its shapes too. Routing it through the group
-                            // buffer reset the state and painted shapes the page
-                            // had made transparent.
-                            let rendered = match attrs.as_ref() {
-                                Some(group) => self.render_transparency_group(content, Some(group)),
-                                None => self.run(content),
-                            };
-                            self.form_depth -= 1;
-                            rendered?;
-                        } else {
-                            self.report.note(operator);
+                if let Some(group) = attrs {
+                    // A `/Group` body is drawn into an offscreen buffer and
+                    // composited, so its extent has to be found before drawing.
+                    let start = parser.raw_position();
+                    self.oc_stack.push(visible);
+                    let scanned = scan_marked_content_body(parser, start);
+                    if let Some(body_end) = scanned {
+                        let content = &parser.content()[start..body_end];
+                        if visible {
+                            if self.form_depth < MAX_FORM_DEPTH {
+                                self.form_depth += 1;
+                                let rendered =
+                                    self.render_transparency_group(content, Some(&group));
+                                self.form_depth -= 1;
+                                rendered?;
+                            } else {
+                                self.report.note(operator);
+                            }
                         }
                     } else {
                         // No matching EMC: skipping to the end keeps the page
