@@ -1049,6 +1049,22 @@ fn destination_kind_name(kind: DestinationKind) -> &'static str {
     }
 }
 
+/// `set-default`: set a field's default `/DV` value and write the incremental update.
+pub fn set_default(run: &Run, field: &str, value: &str, out: &Path) -> Result<(), Failure> {
+    let mut edit = pdf2::MutableDocument::new(open(run)?);
+    edit.set_default(field, value)
+        .map_err(|error| at(run, error))?;
+    let saved = edit.save_incremental().map_err(|error| at(run, error))?;
+    std::fs::write(out, saved).map_err(|error| {
+        Failure::input(format!("{}: {}: {error}", display(run), path_text(out)))
+    })?;
+    println!(
+        "wrote {}: field `{field}` default set to `{value}`",
+        path_text(out)
+    );
+    Ok(())
+}
+
 /// `outlines`: the bookmark tree, in document order.
 pub fn outlines(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;

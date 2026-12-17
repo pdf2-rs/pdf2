@@ -142,6 +142,13 @@ pub enum Command {
     },
     /// `outlines`: the bookmark tree.
     Outlines(Run),
+    /// `set-default`: set a field's default `/DV` value and write an incremental copy.
+    SetDefault {
+        run: Run,
+        field: String,
+        value: String,
+        out: PathBuf,
+    },
     /// `structure`: tagged document structure tree.
     Structure(Run),
     /// `set-field-flag`: set or clear one AcroForm `/Ff` flag.
@@ -301,6 +308,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "links" => Ok(Command::Links(run_options(rest, false)?)),
         "set-button" => parse_set_button(rest),
         "outlines" => Ok(Command::Outlines(run_options(rest, false)?)),
+        "set-default" => parse_set_default(rest),
         "structure" => Ok(Command::Structure(run_options(rest, false)?)),
         "set-field-flag" => parse_set_field_flag(rest),
         "destinations" => Ok(Command::Destinations(run_options(rest, false)?)),
@@ -697,6 +705,44 @@ fn parse_set_button(args: &[String]) -> Result<Command, Failure> {
         run,
         field: positional[1].clone(),
         state: positional[2].clone(),
+        out,
+    })
+}
+
+/// `set-default` options: field name, default value and output path.
+fn parse_set_default(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut positional: Vec<String> = Vec::new();
+    let mut out: Option<PathBuf> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(value(args, index)?));
+                index += 2;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                positional.push(value.to_owned());
+                index += 1;
+            }
+        }
+    }
+    if positional.len() != 3 {
+        return Err(Failure::usage("`set-default` needs <file> <field> <value>"));
+    }
+    run.file = PathBuf::from(&positional[0]);
+    let out = out.ok_or_else(|| Failure::usage("`set-default` needs `--out <path>`"))?;
+    Ok(Command::SetDefault {
+        run,
+        field: positional[1].clone(),
+        value: positional[2].clone(),
         out,
     })
 }
