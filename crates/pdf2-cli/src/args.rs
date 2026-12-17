@@ -252,6 +252,8 @@ pub enum Command {
     PageLabels(Run),
     /// `page-content`: decoded content streams of selected pages.
     PageContent { run: Run, selection: Selection },
+    /// `page-content-count`: number of content streams per page.
+    PageContentCount { run: Run, selection: Selection },
     /// `geospatial`: a page's geospatial measure dictionary.
     Geospatial { run: Run, selection: Selection },
     /// `set-box`: set one page box and write an incremental copy.
@@ -361,6 +363,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "transparency" => parse_transparency(rest),
         "page-labels" => Ok(Command::PageLabels(run_options(rest, false)?)),
         "page-content" => parse_page_content(rest),
+        "page-content-count" => parse_page_content_count(rest),
         "geospatial" => parse_geospatial(rest),
         "set-box" => parse_set_box(rest),
         "document-id" => Ok(Command::DocumentId(run_options(rest, false)?)),
@@ -1094,6 +1097,14 @@ fn parse_set_field_flag(args: &[String]) -> Result<Command, Failure> {
 fn parse_page_content(args: &[String]) -> Result<Command, Failure> {
     let (run, selection) = options(args, true, false)?;
     Ok(Command::PageContent {
+        run,
+        selection: selection.unwrap_or(Selection::Page(1)),
+    })
+}
+
+fn parse_page_content_count(args: &[String]) -> Result<Command, Failure> {
+    let (run, selection) = options(args, true, false)?;
+    Ok(Command::PageContentCount {
         run,
         selection: selection.unwrap_or(Selection::Page(1)),
     })

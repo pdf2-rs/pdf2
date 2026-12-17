@@ -66,6 +66,7 @@ Usage:
   pdf2 transparency <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 page-labels <file> [--password <pw>] [--json]
   pdf2 page-content <file> [--page <n> | --all] [--password <pw>] [--json]
+  pdf2 page-content-count <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 geospatial <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 set-box <file> --page <n> --box <media|crop|trim|bleed|art> --rect <x0> <y0> <x1> <y1> --out <path> [--password <pw>]
   pdf2 document-id <file> [--password <pw>] [--json]
@@ -124,6 +125,7 @@ Commands:
   transparency  whether pages request transparency
   page-labels  the page labels of every page
   page-content  decoded content streams of selected pages
+  page-content-count  number of content streams on each selected page
   geospatial  a page's /GEO measure bounds, coordinate systems and points
   set-box  set one page /MediaBox, /CropBox, /TrimBox, /BleedBox or /ArtBox and write an incremental copy to --out
   document-id  trailer /ID permanent and changing hex strings
@@ -270,6 +272,9 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Transparency { run, selection } => commands::transparency(&run, selection),
         Command::PageLabels(run) => commands::page_labels(&run),
         Command::PageContent { run, selection } => commands::page_content(&run, selection),
+        Command::PageContentCount { run, selection } => {
+            commands::page_content_count(&run, selection)
+        }
         Command::Geospatial { run, selection } => commands::geospatial(&run, selection),
         Command::SetBox {
             run,
