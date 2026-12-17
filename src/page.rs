@@ -322,7 +322,9 @@ impl Document {
             return Ok(None);
         };
         match self.resolve(Some(metadata))? {
-            Some(Object::Stream(stream)) => Ok(Some(self.decode_stream(&stream)?)),
+            Some(Object::Stream(stream)) => Ok(Some(
+                self.decode_stream_with_limit(&stream, crate::metadata::MAX_XMP_BYTES)?,
+            )),
             _ => Err(Error::Malformed {
                 what: "/Metadata must be a stream",
                 offset: None,
