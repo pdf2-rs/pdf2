@@ -48,6 +48,7 @@ const MAX_NAME_TREE_NODES: usize = 65_536;
 /// catalog and every page. The per-array cap alone lets a page tree multiply
 /// it by the page count.
 const MAX_ASSOCIATED_FILES: usize = 4096;
+const MAX_EMBEDDED_FILES: usize = 4096;
 
 /// Where a destination lands: a page, and the view into it.
 #[derive(Debug, Clone, PartialEq)]
@@ -1027,6 +1028,12 @@ impl Document {
                     Object::String(string) => string.text_value(),
                     _ => String::new(),
                 };
+                if files.len() >= MAX_EMBEDDED_FILES {
+                    return Err(Error::TooMany {
+                        what: "embedded files",
+                        limit: MAX_EMBEDDED_FILES,
+                    });
+                }
                 if let Some(file) = self.filespec(value, &name)? {
                     files.push(file);
                 }
