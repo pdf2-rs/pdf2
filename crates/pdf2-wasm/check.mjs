@@ -430,6 +430,13 @@ expect(
   `field choice fields: ${JSON.stringify(choices)}`,
 );
 expect(choiceDocument.fieldChoices('Missing') === null, 'missing field has no choices');
+const formFields = choiceDocument.formFields();
+expect(Array.isArray(formFields) && formFields.length === 1, `formFields length: ${formFields?.length}`);
+expect(
+  formFields[0].name === 'Choice' && formFields[0].kind === 'Ch',
+  `form field summary: ${JSON.stringify(formFields[0])}`,
+);
+expect(text.formFields().length === 0, 'text.pdf has no form fields');
 
 const taggedStructure = wasm.open(readFileSync(join(fixtures, 'tagged.pdf')), undefined);
 const structure = taggedStructure.structureTree();
