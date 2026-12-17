@@ -326,16 +326,22 @@ impl Document {
         // Only follow an indirect top-level object: resolving the destination
         // array itself would replace its page reference with the page
         // dictionary and lose the id `resolve_destination` matches against.
-        let resolved = match open {
-            Object::Reference(_) => self.resolve(Some(open))?.unwrap_or(Object::Null),
-            other => other.clone(),
-        };
-        match &resolved {
+        if matches!(open, Object::Reference(_)) {
+            let Some(resolved) = self.resolve(Some(open))? else {
+                return Ok(None);
+            };
+            return self.open_action_value(&resolved);
+        }
+        self.open_action_value(open)
+    }
+
+    fn open_action_value(&self, open: &Object) -> Result<Option<LinkAction>> {
+        match open {
             Object::Null => Ok(None),
             Object::Array(_) | Object::Name(_) => {
-                Ok(Some(LinkAction::GoTo(self.resolve_destination(&resolved)?)))
+                Ok(Some(LinkAction::GoTo(self.resolve_destination(open)?)))
             }
-            Object::Dictionary(_) => Ok(Some(self.link_action(Some(&resolved))?)),
+            Object::Dictionary(_) => Ok(Some(self.link_action(Some(open))?)),
             Object::String(name) => {
                 let destination = Object::Name(name.as_bytes().to_vec());
                 Ok(Some(LinkAction::GoTo(
