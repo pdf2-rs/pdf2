@@ -380,6 +380,17 @@ impl PdfDocument {
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
+    /// The page label of one page, or undefined when the page has none.
+    #[wasm_bindgen(js_name = pageLabel)]
+    pub fn page_label(&self, index: usize) -> Result<Option<String>, JsError> {
+        Ok(self
+            .document
+            .page_labels()
+            .map_err(|error| JsError::new(&error.to_string()))?
+            .get(index)
+            .cloned())
+    }
+
     /// Extracted text of a page.
     #[wasm_bindgen(js_name = text)]
     pub fn text(&self, index: usize) -> Result<String, JsError> {
