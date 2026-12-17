@@ -1939,6 +1939,53 @@ pub fn render(run: &Run, page: usize, scale: f64, out: &Path) -> Result<(), Fail
     Ok(())
 }
 
+/// `page-rotation`: each selected page's effective `/Rotate` in degrees.
+pub fn page_rotation(run: &Run, selection: Selection) -> Result<(), Failure> {
+    let document = open(run)?;
+    let count = document.page_count().map_err(|error| at(run, error))?;
+    let indexes: Vec<usize> = match selection {
+        Selection::All => (1..=count).collect(),
+        Selection::Page(page) => {
+            if page > count {
+                return Err(Failure::input(format!(
+                    "{}: page {page} does not exist (the document has {count})",
+                    display(run)
+                )));
+            }
+            vec![page]
+        }
+    };
+    if run.json {
+        let entries: Vec<String> = indexes
+            .iter()
+            .map(|page| {
+                let rotation = document
+                    .page(page - 1)
+                    .map_err(|error| at(run, error))
+                    .map(|p| p.rotate);
+                match rotation {
+                    Ok(rotation) => Ok(format!("{{\"page\":{page},\"rotation\":{rotation}}}")),
+                    Err(error) => Err(error),
+                }
+            })
+            .collect::<Result<Vec<_>, Failure>>()?;
+        println!(
+            "{{\"file\":{},\"pages\":[{}]}}",
+            json::string(&display(run)),
+            entries.join(",")
+        );
+    } else {
+        for page in indexes {
+            let rotation = document
+                .page(page - 1)
+                .map_err(|error| at(run, error))?
+                .rotate;
+            println!("page {page}: {rotation}");
+        }
+    }
+    Ok(())
+}
+
 /// `document-id`: the trailer `/ID` permanent and changing bytes as hex.
 pub fn document_id(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
