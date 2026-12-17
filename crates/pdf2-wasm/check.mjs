@@ -496,6 +496,8 @@ expect(
   `structure span actual text: ${JSON.stringify(paragraphElement.children)}`,
 );
 expect(text.structureTree() === null, 'text.pdf has no structure tree');
+expect(taggedStructure.hasStructureTree() === true, 'tagged.pdf has a structure tree');
+expect(text.hasStructureTree() === false, 'text.pdf has no structure tree');
 
 const annotated = wasm.open(
   simplePdf([
