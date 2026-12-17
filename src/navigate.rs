@@ -198,10 +198,16 @@ impl Document {
                 return Ok(None);
             }
             let index = page_number - 1;
-            let page = self.page(index)?;
+            let Some(page_ref) = self.with_pages(|pages| pages.get(index).map(|page| page.id))?
+            else {
+                return Err(Error::Malformed {
+                    what: "page index is past the last page",
+                    offset: None,
+                });
+            };
             return Ok(Some(Destination {
                 page: Some(index),
-                page_ref: page.id,
+                page_ref,
                 kind: DestinationKind::Unknown,
             }));
         }

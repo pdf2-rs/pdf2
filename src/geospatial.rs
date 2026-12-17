@@ -46,8 +46,14 @@ impl Document {
     /// `/GEO`. A malformed required `/GCS`, `/GPTS` or oversized array is an
     /// error rather than a partially filled value.
     pub fn geospatial(&self, page_index: usize) -> Result<Option<Geospatial>> {
-        let page = self.page(page_index)?;
-        let Some(id) = page.id else {
+        let Some(page_id) = self.with_pages(|pages| pages.get(page_index).map(|page| page.id))?
+        else {
+            return Err(Error::Malformed {
+                what: "page index is past the last page",
+                offset: None,
+            });
+        };
+        let Some(id) = page_id else {
             return Ok(None);
         };
         let Object::Dictionary(dict) = self.get_object(id)? else {
