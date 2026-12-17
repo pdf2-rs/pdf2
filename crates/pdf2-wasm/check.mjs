@@ -659,6 +659,8 @@ expect(
   `associatedFileData bytes: ${associatedBytes}`,
 );
 expect(text.associatedFiles().length === 0, 'text.pdf has no associated files');
+expect(associated.hasAssociatedFiles() === true, 'associated.pdf has associated files');
+expect(text.hasAssociatedFiles() === false, 'text.pdf has no associated files');
 
 const extended = wasm.open(
   simplePdf([

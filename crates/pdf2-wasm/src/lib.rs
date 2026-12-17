@@ -932,6 +932,15 @@ impl PdfDocument {
         Ok(js_sys::Uint8Array::from(data.as_slice()).into())
     }
 
+    /// Whether the document declares any associated files.
+    #[wasm_bindgen(js_name = hasAssociatedFiles)]
+    pub fn has_associated_files(&self) -> Result<bool, JsError> {
+        self.document
+            .associated_files()
+            .map(|files| !files.is_empty())
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
     /// Associated files from catalog and page `/AF` arrays as objects.
     #[wasm_bindgen(js_name = associatedFiles)]
     pub fn associated_files(&self) -> Result<JsValue, JsError> {
