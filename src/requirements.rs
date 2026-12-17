@@ -30,7 +30,8 @@ impl Document {
         let Some(value) = catalog.get(b"Requirements") else {
             return Ok(Vec::new());
         };
-        let items = match value {
+        let owned;
+        let items: &[Object] = match value {
             Object::Array(items) => {
                 if items.len() > 4096 {
                     return Err(Error::TooMany {
@@ -38,7 +39,7 @@ impl Document {
                         limit: 4096,
                     });
                 }
-                items.clone()
+                items.as_slice()
             }
             Object::Reference(id) => match self.get_object(*id)? {
                 Object::Array(items) => {
@@ -48,7 +49,8 @@ impl Document {
                             limit: 4096,
                         });
                     }
-                    items
+                    owned = items;
+                    owned.as_slice()
                 }
                 _ => return Err(Error::malformed("/Requirements must be an array")),
             },
@@ -66,7 +68,7 @@ impl Document {
         };
         let mut out = Vec::with_capacity(items.len());
         for item in items {
-            let Some(Object::Dictionary(dict)) = self.resolve(Some(&item))? else {
+            let Some(Object::Dictionary(dict)) = self.resolve(Some(item))? else {
                 return Err(Error::malformed(
                     "a /Requirements entry must be a dictionary",
                 ));
