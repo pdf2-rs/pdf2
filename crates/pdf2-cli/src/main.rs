@@ -72,6 +72,7 @@ Usage:
   pdf2 set-box <file> --page <n> --box <media|crop|trim|bleed|art> --rect <x0> <y0> <x1> <y1> --out <path> [--password <pw>]
   pdf2 document-id <file> [--password <pw>] [--json]
   pdf2 limits <file> [--password <pw>] [--json]
+  pdf2 contains-object <file> <object> [--password <pw>] [--json]
   pdf2 page-rotation <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 check <file> [--strict] [--profile pdfa-1b|pdfa-2b|pdfa-3b|pdfa-4] [--password <pw>] [--json]
   pdf2 render <file> [--page <n>] [--scale <f>] --out <path> [--password <pw>]
@@ -133,6 +134,7 @@ Commands:
   set-box  set one page /MediaBox, /CropBox, /TrimBox, /BleedBox or /ArtBox and write an incremental copy to --out
   document-id  trailer /ID permanent and changing hex strings
   limits  active decoded-stream, object and page limits plus repair state
+  contains-object  whether an object number exists in the cross-reference table
   page-rotation  each page's effective /Rotate in degrees
   check   open, decode and extract every page, and report what fails
           (--strict adds the structural checks of docs/plans/validation.md)
@@ -294,6 +296,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         } => commands::set_box(&run, page, &box_name, rect, &out),
         Command::DocumentId(run) => commands::document_id(&run),
         Command::Limits(run) => commands::limits(&run),
+        Command::ContainsObject { run, number } => commands::contains_object(&run, number),
         Command::PageRotation { run, selection } => commands::page_rotation(&run, selection),
         Command::Check { run, strict } => commands::check(&run, strict),
         Command::Render {

@@ -2431,6 +2431,21 @@ pub fn page_rotation(run: &Run, selection: Selection) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `contains-object`: whether an object number exists in the xref.
+pub fn contains_object(run: &Run, number: u32) -> Result<(), Failure> {
+    let document = open(run)?;
+    let exists = document.contains_object(number);
+    if run.json {
+        println!(
+            "{{\"file\":{},\"object\":{number},\"exists\":{exists}}}",
+            json::string(&display(run)),
+        );
+    } else {
+        println!("{}", yes_no(exists));
+    }
+    Ok(())
+}
+
 /// `limits`: active reader limits and recovery state.
 pub fn limits(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
