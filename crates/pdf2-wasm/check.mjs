@@ -88,6 +88,7 @@ expect(withMetadata.hasMetadata() === true, 'hasMetadata reports a catalog /Meta
 const alpha = wasm.open(readFileSync(join(fixtures, 'alpha.pdf')), undefined);
 expect(alpha.pageUsesTransparency(0) === true, 'alpha.pdf: transparency detected');
 expect(text.permissions() === null, 'text.pdf has no encryption permissions');
+expect(text.xrefCount() > 0, 'text.pdf: xrefCount reports entries');
 const encryptedPermissions = wasm.open(
   readFileSync(join(fixtures, 'encrypted-r6.pdf')),
   'user',

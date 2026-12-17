@@ -184,6 +184,12 @@ impl PdfDocument {
         self.document.repaired()
     }
 
+    /// Number of entries in the document's cross-reference table.
+    #[wasm_bindgen(js_name = xrefCount)]
+    pub fn xref_count(&self) -> usize {
+        self.document.xref().len()
+    }
+
     /// The current decoded-stream budget in bytes.
     #[wasm_bindgen(js_name = decodedLimit)]
     pub fn decoded_limit(&self) -> usize {
