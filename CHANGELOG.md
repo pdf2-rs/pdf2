@@ -4,6 +4,21 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.33.1] — 2026-12-17
+
+### Correctness
+- **Indirect `/AcroForm /Fields`**: the form field array may be an indirect object; it is now resolved while preserving field references for write paths.
+- **Viewer preference flags**: malformed references in boolean `/ViewerPreferences` entries now report the resolution error instead of being treated as `false`.
+- **Transparency group subtype**: a malformed `/Group /S` reference now reports the error instead of silently classifying the page as opaque.
+
+### Performance
+- **Page helper lookups**: `measurements`, `geospatial` and `fragment_destination` read the page object id through the cached page list instead of cloning the whole `Page` (including its resources dictionary).
+
+### Security
+- **`/Info` entry cap**: `/Info` dictionaries are limited to 4096 entries before cloning/resolving.
+- **Choice option cap**: `/Opt` arrays and nested option arrays are limited to 4096 entries before deep resolution.
+- **`/AF` pre-clone cap**: direct `/AF` arrays are capped at 4096 entries before resolution.
+
 ## [1.33.0] — 2026-12-17
 
 ### Added
