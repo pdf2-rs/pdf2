@@ -411,7 +411,7 @@ fn collect_pages<S: ObjectSource + ?Sized>(
         media_box: box_of(source, &dict, b"MediaBox")?.or(inherited.media_box),
         crop_box: box_of(source, &dict, b"CropBox")?.or(inherited.crop_box),
         rotate: match dict.get(b"Rotate") {
-            Some(rotate) => normalise_rotate(rotate)?,
+            Some(rotate) => normalise_rotate(source, rotate)?,
             None => inherited.rotate,
         },
         resources: match dict.get(b"Resources") {
@@ -505,7 +505,19 @@ fn resources_of<S: ObjectSource + ?Sized>(source: &S, resources: &Object) -> Res
 }
 
 /// `/Rotate` is a multiple of 90; normalise it into 0, 90, 180 or 270.
-fn normalise_rotate(value: &Object) -> Result<i64> {
+/// The entry is resolved first because a page or page-tree node may store
+/// the integer indirectly.
+fn normalise_rotate<S: ObjectSource + ?Sized>(source: &S, value: &Object) -> Result<i64> {
+    let Some(resolved) = source.resolve(Some(value))? else {
+        return Err(Error::Malformed {
+            what: "/Rotate must be an integer",
+            offset: None,
+        });
+    };
+    normalise_rotate_value(&resolved)
+}
+
+fn normalise_rotate_value(value: &Object) -> Result<i64> {
     let value = match value {
         Object::Integer(value) => *value,
         _ => {
@@ -559,7 +571,7 @@ fn page_contents(dict: &Dictionary) -> Result<Vec<ObjectId>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Rect, normalise_rotate, page_contents};
+    use super::{Rect, normalise_rotate_value, page_contents};
     use crate::object::{Dictionary, Object, ObjectId};
 
     #[test]
@@ -607,13 +619,25 @@ mod tests {
 
     #[test]
     fn rotations_are_normalised() {
-        assert_eq!(normalise_rotate(&Object::Integer(0)).expect("0"), 0);
-        assert_eq!(normalise_rotate(&Object::Integer(90)).expect("90"), 90);
-        assert_eq!(normalise_rotate(&Object::Integer(450)).expect("450"), 90);
-        assert_eq!(normalise_rotate(&Object::Integer(-90)).expect("-90"), 270);
-        assert_eq!(normalise_rotate(&Object::Integer(360)).expect("360"), 0);
-        assert!(normalise_rotate(&Object::Integer(45)).is_err());
-        assert!(normalise_rotate(&Object::Real(90.0)).is_err());
+        assert_eq!(normalise_rotate_value(&Object::Integer(0)).expect("0"), 0);
+        assert_eq!(
+            normalise_rotate_value(&Object::Integer(90)).expect("90"),
+            90
+        );
+        assert_eq!(
+            normalise_rotate_value(&Object::Integer(450)).expect("450"),
+            90
+        );
+        assert_eq!(
+            normalise_rotate_value(&Object::Integer(-90)).expect("-90"),
+            270
+        );
+        assert_eq!(
+            normalise_rotate_value(&Object::Integer(360)).expect("360"),
+            0
+        );
+        assert!(normalise_rotate_value(&Object::Integer(45)).is_err());
+        assert!(normalise_rotate_value(&Object::Real(90.0)).is_err());
     }
 
     #[test]
