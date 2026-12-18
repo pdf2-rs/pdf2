@@ -171,7 +171,7 @@ impl Field {
                 }
                 items.as_slice()
             }
-            Object::Reference(id) => match document.get_object(*id)? {
+            Object::Reference(_) => match crate::indirect::resolve_chain(document, opt)? {
                 Object::Array(items) => {
                     if items.len() > 4096 {
                         return Err(Error::TooMany {
