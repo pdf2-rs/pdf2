@@ -33,6 +33,7 @@ pub mod metadata;
 pub mod navigate;
 pub mod object;
 pub mod page;
+mod page_boxes;
 pub mod parser;
 pub mod parts;
 pub mod piece;
