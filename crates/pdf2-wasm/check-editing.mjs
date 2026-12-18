@@ -33,6 +33,13 @@ expect(JSON.stringify(filled.formFields()).includes('"value":"Ada"'), 'fillText 
 expect(filled.pageCount() === 1, 'fillText keeps the document pages');
 const button = wasm.open(form.setButton('Agree', 'On'), undefined);
 expect(JSON.stringify(button.formFields()).includes('"value":"On"'), 'setButton chooses the button state');
+const info = wasm.open(
+  original.setInfoFields({ title: 'Info Title', author: 'Ada', keywords: null }),
+  undefined,
+);
+const infoObject = info.infoFields();
+expect(infoObject.title === 'Info Title' && infoObject.author === 'Ada', 'setInfoFields writes supplied fields');
+expect(infoObject.subject === null || infoObject.subject === undefined, 'setInfoFields preserves or clears null fields');
 const attached = wasm.open(
   original.attachFile('note.txt', new Uint8Array([104, 105]), 'Note'),
   undefined,

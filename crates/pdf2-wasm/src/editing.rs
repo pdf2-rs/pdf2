@@ -15,6 +15,21 @@ fn failure(error: pdf2::Error) -> JsError {
     JsError::new(&error.to_string())
 }
 
+fn info_field(value: &JsValue, key: &str) -> Result<Option<Option<String>>, JsError> {
+    let field = js_sys::Reflect::get(value, &JsValue::from_str(key))
+        .map_err(|_| JsError::new(&format!("reading info field `{key}`")))?;
+    if field.is_undefined() {
+        return Ok(None);
+    }
+    if field.is_null() {
+        return Ok(Some(None));
+    }
+    let text = field
+        .as_string()
+        .ok_or_else(|| JsError::new(&format!("info field `{key}` must be a string or null")))?;
+    Ok(Some(Some(text)))
+}
+
 fn rect_arg(rect: &js_sys::Array) -> Result<Rect, JsError> {
     let mut values = [0.0; 4];
     for (index, slot) in values.iter_mut().enumerate() {
@@ -287,6 +302,34 @@ impl PdfDocument {
     pub fn set_button(&self, field: &str, state: &str) -> Result<js_sys::Uint8Array, JsError> {
         let mut edit = self.editable()?;
         edit.set_button(field, state).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
+    /// Update any supplied `/Info` fields in one incremental save and return the
+    /// updated PDF bytes. Missing keys keep their current values; null clears.
+    #[wasm_bindgen(js_name = setInfoFields)]
+    pub fn set_info_fields(&self, fields: JsValue) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        let mut info = edit
+            .base()
+            .info_fields()
+            .map_err(failure)?
+            .unwrap_or_default();
+        for (key, slot) in [
+            ("title", &mut info.title),
+            ("author", &mut info.author),
+            ("subject", &mut info.subject),
+            ("keywords", &mut info.keywords),
+            ("creator", &mut info.creator),
+            ("producer", &mut info.producer),
+            ("creationDate", &mut info.creation_date),
+            ("modDate", &mut info.modification_date),
+        ] {
+            if let Some(value) = info_field(&fields, key)? {
+                *slot = value;
+            }
+        }
+        edit.set_info_fields(&info).map_err(failure)?;
         Self::saved(&edit)
     }
 
