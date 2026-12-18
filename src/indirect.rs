@@ -4,6 +4,18 @@ use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::Object;
 
+/// Whether a catalog entry exists and resolves to a stream.
+pub(crate) fn catalog_has_stream(document: &Document, key: &[u8]) -> Result<bool> {
+    let catalog = document.catalog_dict()?;
+    let Some(value) = catalog.get(key).cloned() else {
+        return Ok(false);
+    };
+    Ok(matches!(
+        document.resolve(Some(&value))?,
+        Some(Object::Stream(_))
+    ))
+}
+
 /// Follow an indirect reference chain until a non-reference object is reached.
 ///
 /// `Document::resolve` resolves one reference level; several reader paths
