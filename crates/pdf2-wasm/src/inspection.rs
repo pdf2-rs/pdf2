@@ -28,6 +28,17 @@ impl PdfDocument {
         Ok(js_sys::Uint8Array::from(bytes.as_slice()))
     }
 
+    /// Zero-based index of the first page whose media box contains `(x, y)`,
+    /// or -1 when no page contains it.
+    #[wasm_bindgen(js_name = pageAt)]
+    pub fn page_at(&self, x: f64, y: f64) -> Result<i32, JsError> {
+        let pages = self.document.pages().map_err(failure)?;
+        Ok(pages
+            .iter()
+            .position(|page| page.contains(x, y))
+            .map_or(-1, |index| index as i32))
+    }
+
     /// Active reader limits and recovery state as `{decoded, objects, pages, repaired}`.
     #[wasm_bindgen(js_name = limits)]
     pub fn limits(&self) -> JsValue {

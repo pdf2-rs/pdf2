@@ -43,6 +43,8 @@ const info = wasm.open(
 const infoObject = info.infoFields();
 expect(infoObject.title === 'Info Title' && infoObject.author === 'Ada', 'setInfoFields writes supplied fields');
 expect(infoObject.subject === null || infoObject.subject === undefined, 'setInfoFields preserves or clears null fields');
+expect(original.pageAt(10, 10) === 0, 'pageAt finds the page containing a point');
+expect(original.pageAt(-1000, -1000) === -1, 'pageAt returns -1 outside every page');
 const limits = original.limits();
 expect(limits.decoded > 0 && limits.objects > 0 && limits.pages > 0 && typeof limits.repaired === 'boolean', 'limits reports reader limits');
 const summary = original.xrefSummary();
