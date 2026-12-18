@@ -1144,7 +1144,7 @@ impl Document {
                 _ => None,
             })
         };
-        let filename = text(b"F")?;
+        let filename = text(b"UF")?.or(text(b"F")?);
         let description = text(b"Desc")?;
         Ok(Some(EmbeddedFile {
             name: String::from(name),
