@@ -100,4 +100,16 @@ impl PdfDocument {
         edit.set_field_editable(field, on).map_err(failure)?;
         Self::saved(&edit)
     }
+
+    /// Set or clear a choice field's multi-select flag and return the bytes.
+    #[wasm_bindgen(js_name = setFieldMultiSelect)]
+    pub fn set_field_multi_select(
+        &self,
+        field: &str,
+        on: bool,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_field_multi_select(field, on).map_err(failure)?;
+        Self::saved(&edit)
+    }
 }
