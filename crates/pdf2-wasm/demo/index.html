@@ -104,6 +104,7 @@
       .spacer { flex: 1 1 auto; }
       .group { display: flex; align-items: center; gap: 0.35rem; }
       .group span { color: var(--muted); min-width: 4.5rem; text-align: center; font-variant-numeric: tabular-nums; }
+      .render-speed { padding: 0.25rem 0.55rem; border: 1px solid var(--line); border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
       .password { display: none; gap: 0.35rem; align-items: center; }
       .password.visible { display: flex; }
       input[type="password"] {
@@ -590,9 +591,8 @@
           <span id="zoomInfo">fit</span>
           <button id="zoomIn" type="button" aria-label="Zoom in">+</button>
           <button id="fit" type="button" title="Fit the width">Fit</button>
-          <button id="fitPage" type="button" title="Fit the whole page">Page</button>
-        </div>
-        <div class="group find">
+          <button id="fitPage" type="button" title="Fit the whole page">Page</button></div>
+        <span id="renderSpeed" class="render-speed" aria-live="polite" title="Last page render time">–</span><div class="group find">
           <input id="find" type="search" placeholder="Find" aria-label="Find text" spellcheck="false" />
           <button id="findPrev" type="button" aria-label="Previous match">↑</button>
           <button id="findNext" type="button" aria-label="Next match">↓</button>

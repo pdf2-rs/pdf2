@@ -122,15 +122,12 @@ const elements = {
   pageInfo: document.querySelector('#pageInfo'),
   zoomIn: document.querySelector('#zoomIn'),
   zoomOut: document.querySelector('#zoomOut'),
-  zoomInfo: document.querySelector('#zoomInfo'),
-  fit: document.querySelector('#fit'),
-  factName: document.querySelector('#factName'),
-  factVersion: document.querySelector('#factVersion'),
-  factPages: document.querySelector('#factPages'),
+  zoomInfo: document.querySelector('#zoomInfo'), renderSpeed: document.querySelector('#renderSpeed'),
+  fit: document.querySelector('#fit'), factName: document.querySelector('#factName'),
+  factVersion: document.querySelector('#factVersion'), factPages: document.querySelector('#factPages'),
   factSize: document.querySelector('#factSize'),
   factEncrypted: document.querySelector('#factEncrypted'),
-  factTime: document.querySelector('#factTime'),
-  factSkipped: document.querySelector('#factSkipped'),
+  factTime: document.querySelector('#factTime'), factSkipped: document.querySelector('#factSkipped'),
   text: document.querySelector('#text'),
   download: document.querySelector('#download'),
   features: document.querySelector('#features'),
@@ -776,7 +773,7 @@ function updateViewport() {
 }
 
 function fact(element, value) {
-  element.textContent = value;
+  element.textContent = value; if (element === elements.factTime) elements.renderSpeed.textContent = `Render ${value}`;
 }
 
 function safe(callback) {
@@ -1494,6 +1491,9 @@ function updateNavigationActive(index) {
   for (const button of elements.thumbnails.querySelectorAll('.thumbnail')) {
     button.classList.toggle('active', Number(button.dataset.page) === index);
   }
+  const active = elements.thumbnails.querySelector(`.thumbnail[data-page="${index}"]`);
+  const box = elements.thumbnails, area = box.getBoundingClientRect(), card = active?.getBoundingClientRect();
+  if (card && area.height > 0) box.scrollTop += card.top < area.top ? card.top - area.top - 8 : card.bottom > area.bottom ? card.bottom - area.bottom + 8 : 0;
   elements.pageInput.value = String(index + 1);
   const pages = state.document ? safe(() => state.document.pageCount()) : null;
   if (typeof pages === 'number') {

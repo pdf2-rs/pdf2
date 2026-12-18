@@ -1163,11 +1163,11 @@ async function main() {
       await new Promise((done) => setTimeout(done, 300));
       const rows = [];
       const snap = () => {
-        const mark = document.querySelector('#selectionLayer i.find');
+        const mark = document.querySelector('#selectionLayer i.find'), page = document.querySelector('#pageBox').getBoundingClientRect();
         const rect = mark ? mark.getBoundingClientRect() : null;
         rows.push({
           info: document.querySelector('#findInfo').textContent,
-          mark: rect ? [Math.round(rect.left), Math.round(rect.top)] : null,
+          mark: rect ? [Math.round(rect.left - page.left), Math.round(rect.top - page.top)] : null,
         });
       };
       snap();
@@ -2215,26 +2215,26 @@ async function main() {
         .find((button) => button.dataset.page === '3');
       target.click();
       await new Promise((done) => setTimeout(done, 120));
+      const box = document.querySelector('#thumbnails'), input = document.querySelector('#pageInput'); input.value = '10'; input.dispatchEvent(new Event('change', { bubbles: true })); await new Promise((done) => setTimeout(done, 150));
+      const active = box.querySelector('.thumbnail.active'), area = box.getBoundingClientRect(), card = active.getBoundingClientRect();
+      const scrolled = { page: active.dataset.page, top: box.scrollTop, visible: card.bottom > area.top && card.top < area.bottom };
+      input.value = '4'; input.dispatchEvent(new Event('change', { bubbles: true })); await new Promise((done) => setTimeout(done, 150));
       return {
-        count,
-        width: first.width,
-        height: first.height,
-        page: document.querySelector('#pageInfo').textContent,
-        input: document.querySelector('#pageInput').value,
-        active: target.classList.contains('active'),
-        outlineLabel: document.querySelector('#outline').textContent,
-      };
+        count, width: first.width, height: first.height,
+        page: document.querySelector('#pageInfo').textContent, input: input.value,
+        active: target.classList.contains('active'), outlineLabel: document.querySelector('#outline').textContent,
+        speed: document.querySelector('#renderSpeed').textContent, scrolled };
     `);
     check(
-      thumbnails.count === 11 && thumbnails.width > 0 && thumbnails.height > 0,
-      `thumbnails render miniature previews: ${JSON.stringify({ width: thumbnails.width, height: thumbnails.height })}`,
+      thumbnails.count === 11 && thumbnails.width > 0 && thumbnails.height > 0 && /Render \d+\.\d ms/.test(thumbnails.speed),
+      `thumbnails render miniature previews and the speed badge shows the time: ${JSON.stringify({ width: thumbnails.width, height: thumbnails.height, speed: thumbnails.speed })}`,
     );
     check(
-      thumbnails.page.startsWith('4 / 11') &&
-        thumbnails.input === '4' &&
-        thumbnails.active,
+      thumbnails.page.startsWith('4 / 11') && thumbnails.input === '4' && thumbnails.active,
       `clicking a thumbnail navigates and marks it active: ${JSON.stringify(thumbnails)}`,
     );
+    check(thumbnails.scrolled.page === '9' && thumbnails.scrolled.top > 0 && thumbnails.scrolled.visible,
+      `selecting a page scrolls its thumbnail into view: ${JSON.stringify(thumbnails.scrolled)}`);
 
     await evaluate(`
       document.querySelector('#settingContinuous').click();
