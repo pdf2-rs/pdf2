@@ -613,7 +613,11 @@ pub(crate) fn field_value(document: &Document, value: &Object) -> Result<Option<
 
 /// Read one annotation as a [`Widget`], when it is one: `/Subtype /Widget`
 /// with a `/Rect`.
-fn widget_of(document: &Document, value: &Object, id: Option<ObjectId>) -> Result<Option<Widget>> {
+pub(crate) fn widget_of(
+    document: &Document,
+    value: &Object,
+    id: Option<ObjectId>,
+) -> Result<Option<Widget>> {
     let resolved = document.resolve(Some(value))?;
     let Some(Object::Dictionary(dict)) = resolved else {
         return Ok(None);
