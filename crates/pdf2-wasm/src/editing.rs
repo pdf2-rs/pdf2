@@ -34,6 +34,22 @@ impl PdfDocument {
         Ok(MutableDocument::new(base))
     }
 
+    /// Update one `/Info` field while preserving the others.
+    fn update_info(
+        &self,
+        update: impl FnOnce(&mut pdf2::DocumentInfo),
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        let mut info = edit
+            .base()
+            .info_fields()
+            .map_err(failure)?
+            .unwrap_or_default();
+        update(&mut info);
+        edit.set_info_fields(&info).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Save an overlay and copy the appended bytes across the boundary.
     pub(crate) fn saved(edit: &MutableDocument) -> Result<js_sys::Uint8Array, JsError> {
         let bytes = edit.save_incremental().map_err(failure)?;
@@ -142,6 +158,12 @@ impl PdfDocument {
         edit.set_page_bleed_box(index, rect_arg(&rect)?)
             .map_err(failure)?;
         Self::saved(&edit)
+    }
+
+    /// Set or clear `/Title` in the document info dictionary and return the bytes.
+    #[wasm_bindgen(js_name = setTitle)]
+    pub fn set_title(&self, title: Option<String>) -> Result<js_sys::Uint8Array, JsError> {
+        self.update_info(|info| info.title = title)
     }
 
     /// Set or clear a named form-field flag and return the updated PDF bytes.
