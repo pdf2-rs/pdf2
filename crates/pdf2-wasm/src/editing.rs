@@ -172,6 +172,12 @@ impl PdfDocument {
         self.update_info(|info| info.author = author)
     }
 
+    /// Set or clear `/Subject` in the document info dictionary and return the bytes.
+    #[wasm_bindgen(js_name = setSubject)]
+    pub fn set_subject(&self, subject: Option<String>) -> Result<js_sys::Uint8Array, JsError> {
+        self.update_info(|info| info.subject = subject)
+    }
+
     /// Set or clear a named form-field flag and return the updated PDF bytes.
     #[wasm_bindgen(js_name = setFieldFlag)]
     pub fn set_field_flag(
