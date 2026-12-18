@@ -4,6 +4,25 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.40.0] — 2026-12-18
+
+### Features
+
+- **Page and document editing**: `MutableDocument::move_page` and the wasm
+  `movePage` binding reorder a page within its parent's `/Kids` array.
+  `duplicatePage` copies a page dictionary and inserts it after the original,
+  updating ancestor `/Count`s. `removeAttachment` removes a named
+  `/EmbeddedFiles` entry and `clearMetadata` drops `/Metadata`.
+- **Page attributes**: `setPageTabOrder` writes or clears `/Tabs`,
+  `setPageDuration` writes or clears `/Dur`, and `setDocumentPageMode` /
+  `setDocumentPageLayout` validate and write the standard catalog entries.
+- **Form field flags**: `setFieldPassword`, `setFieldEditable` and
+  `setFieldMultiSelect` set or clear the `/Ff` password, combo-box editable and
+  multi-select bits while preserving every other flag.
+
+All editing methods return incrementally updated PDF bytes; the wasm bindings
+are covered by `check-editing.mjs`.
+
 ## [1.39.1] — 2026-12-18
 
 A second maintenance release closes remaining parser and renderer edge cases, trims dictionary cloning in document inspection, and caps extraction/structure traversal inputs.
