@@ -4,6 +4,51 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.41.3] — 2026-12-18
+
+### Fixed
+
+- **Indirect appearance matrices**: `/Matrix` entries on annotation
+  appearances, nested form XObjects, tiling patterns and shadings are now
+  resolved through indirect references before placement; inline regression
+  fixtures cover annotation and form matrices.
+- **XMP named entities**: the common XHTML named entity set is decoded in XMP
+  metadata fields (the five XML predefined entities plus typographic,
+  currency and accented-letter names); unknown entities remain literal text.
+- **Indirect image `/Decode`**: `/Decode` arrays referenced indirectly are
+  resolved for image masks, streamed images, DCT images and JBIG2 images; an
+  inline inverted-mask fixture proves the decode affects painting.
+
+### Performance
+
+- **Text run appending**: positioned extraction now forwards the decoded run
+  string without cloning it before appending to the line. Measured on macOS
+  arm64, 30,000 text runs, `pdf2 spans <page> --page 1`, median of 5 runs after
+  warm-up: **16.9 ms → 14.9 ms (-11.8%)**; output unchanged.
+- **Consecutive text line lookup**: `TextInterpreter::line` checks the last
+  extracted line before scanning the whole line list, avoiding quadratic
+  scans for runs on the current line. Measured on macOS arm64, 2,000 lines ×
+  20 runs, `pdf2 spans <page> --page 1`, median of 5 runs after warm-up:
+  **27.2 ms → 11.6 ms (-57.4%, 2.34x)**; output unchanged.
+- **Single form field lookup**: `pdf2::field` walks the AcroForm tree and
+  stops at the matching fully-qualified field name instead of materializing
+  every field, preserving the read-side depth, sibling and field caps.
+  Measured on macOS arm64, 4,000 fields, `pdf2 form-field <form> Field0000`,
+  median of 5 runs after warm-up: **7.0 ms → 5.1 ms (-27.1%)**; output
+  unchanged.
+
+### Security
+
+- **Image mask depth**: `/Mask` stencil recursion is capped at 8 levels so a
+  self-referential mask cannot overflow the stack; the renderer reports `Do`
+  instead of looping.
+- **Aggregate annotation and link cap**: collecting more than 65,536
+  annotations or links across all pages in one query is refused with
+  `Error::TooMany`; a 17-page × 4,096-annotation fixture pins the bound.
+- **Sampled function size cap**: `/FunctionType 0` `/Size` dimensions are
+  checked for zero or a product above 16,777,216 samples before evaluation,
+  refusing oversized tables with `Error::TooMany`.
+
 ## [1.41.2] — 2026-12-18
 
 ### Changed
