@@ -4,6 +4,39 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.41.1] — 2026-12-18
+
+### Changed
+
+- **Pattern cell clipping**: pattern cells now reuse one bounded `ClipMask`
+  buffer instead of cloning and intersecting a full-page mask per cell, and
+  pattern fills clip their path mask in place (`raster_clip.rs`). Measured on
+  opaque corpus page `c30d117d0e8b` page 1 (595x842, scale 1) on macOS arm64,
+  median of 5 runs of `target/release/pdf2 render <file> --page 1 --scale 1
+  --out /tmp/x.png`: **7276.0 ms → 197.9 ms (-97.3%, 36.8x)**; output PNG
+  byte-identical.
+- **Shading mask bounds**: shading paint skips empty mask rows and columns and
+  reads coverage row bytes directly instead of calling `ClipMask::alpha` per
+  canvas pixel. Measured on opaque corpus page `2b4d820b3cf7` page 2 (612x792,
+  scale 1) on macOS arm64, median of 5 runs of the same command with
+  `--page 2`: **319.0 ms → 189.3 ms (-40.7%, 1.69x)**; output PNG
+  byte-identical.
+- **In-place clip intersection**: pending clips, form bboxes and text-render
+  clip modes now intersect the current mask in place, zeroing rows outside the
+  polygon and gaps inside covered rows instead of allocating a second
+  full-page mask. Measured on opaque corpus page `cae91ce7affb` page 33
+  (595x842, scale 1) on macOS arm64, median of 5 runs of the same command with
+  `--page 33`: **245.9 ms → 213.0 ms (-13.4%, 1.15x)**; output PNG
+  byte-identical.
+- **Clip span copies**: clip masks compute exact half-open pixel ranges for
+  each span and fill, zero or copy those ranges as slices. Measured on opaque
+  corpus page `b752aaa15acf` page 1 (1673x1684, scale 1) on macOS arm64, median
+  of 5 runs of the same command with `--page 1`: **279.7 ms → 241.5 ms
+  (-13.7%, 1.16x)**; output PNG byte-identical.
+
+All four changes keep observable output unchanged; `pdf2-bench --check` stays
+within the 10% tolerance.
+
 ## [1.41.0] — 2026-12-18
 
 ### Features
