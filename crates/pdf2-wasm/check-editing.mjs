@@ -54,3 +54,5 @@ const bled = wasm.open(original.setPageBleedBox(0, [15, 25, 195, 305]), undefine
 expect(Math.round(bled.pageBoxes(0).bleedBox[2]) === 195, 'setPageBleedBox writes the bleed box');
 const titled = wasm.open(original.setTitle('Titel'), undefined);
 expect(titled.infoFields().title === 'Titel', 'setTitle writes /Title');
+const authored = wasm.open(original.setAuthor('Ada'), undefined);
+expect(authored.infoFields().author === 'Ada', 'setAuthor writes /Author');
