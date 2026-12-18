@@ -23,7 +23,7 @@ use pdf2_render::{
     IMAGE_CACHE_BUDGET_BYTES, ImageCache, RenderOptions, SharedImageCache,
     render_page_number_cached, render_page_number_traced_cached,
 };
-
+mod attachment_info;
 mod editing;
 mod inspection;
 fn rect_value(rect: pdf2::Rect) -> JsValue {
