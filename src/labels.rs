@@ -38,6 +38,12 @@ impl MutableDocument {
         if ranges.is_empty() {
             return Err(Error::malformed("/PageLabels needs at least one range"));
         }
+        if ranges.len() > 4096 {
+            return Err(Error::TooMany {
+                what: "/PageLabels ranges",
+                limit: 4096,
+            });
+        }
         let pages = self.page_count()?;
         let mut sorted = ranges.to_vec();
         sorted.sort_by_key(|range| range.start);
@@ -360,7 +366,7 @@ fn letters(number: i64, upper: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::{letters, roman};
-    use crate::Document;
+    use crate::{Document, MutableDocument, PageLabelRange};
 
     fn document(objects: &[&str]) -> Document {
         let mut out = b"%PDF-2.0\n".to_vec();
@@ -400,6 +406,28 @@ mod tests {
             document.page_labels().expect("labels"),
             vec!["Pre-4".to_owned()]
         );
+    }
+
+    #[test]
+    fn page_label_ranges_are_capped() {
+        let mut edit = MutableDocument::new(document(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        ]));
+        let ranges = vec![
+            PageLabelRange {
+                start: 0,
+                style: Some("D".to_owned()),
+                prefix: None,
+                first: 1,
+            };
+            4097
+        ];
+        assert!(matches!(
+            edit.set_page_labels(&ranges),
+            Err(crate::Error::TooMany { limit: 4096, .. })
+        ));
     }
 
     #[test]
