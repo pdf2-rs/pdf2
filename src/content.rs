@@ -20,12 +20,6 @@
 //! paint a page bottom-up or in stripes; `ShowText-ShadingPattern.pdf` in the
 //! corpus paints 2, 1, 4, 3 and reads 1, 2, 3, 4. The decision and its limits are
 //! in `docs/adr/0002-text-extraction-shape.md`.
-
-use alloc::string::{String, ToString};
-use alloc::vec::Vec;
-
-use alloc::collections::BTreeMap;
-
 use crate::document::Document;
 use crate::encoding::Encoding;
 use crate::error::{Error, Result};
@@ -34,6 +28,9 @@ use crate::object::{Dictionary, Object};
 use crate::page::Page;
 use crate::page::Rect;
 use crate::parser::Parser;
+use alloc::collections::BTreeMap;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
 
 /// A `TJ` adjustment larger than this (in thousandths of an em) is treated as
 /// a word gap. Wire values land between 200 and 400 for a real space.
@@ -472,9 +469,9 @@ impl<'a> TextInterpreter<'a> {
             pen_tracked: false,
             lines: Vec::new(),
             ctm: Matrix::IDENTITY,
-            ctm_stack: Vec::new(),
+            ctm_stack: Vec::with_capacity(8),
             text_matrix: Matrix::IDENTITY,
-            captures: Vec::new(),
+            captures: Vec::with_capacity(4),
             positions: false,
         }
     }
@@ -487,7 +484,7 @@ impl<'a> TextInterpreter<'a> {
 
     fn run(mut self, content: &[u8]) -> Result<Vec<Line>> {
         let mut parser = Parser::new(content);
-        let mut operands: Vec<Object> = Vec::new();
+        let mut operands: Vec<Object> = Vec::with_capacity(8);
         loop {
             match parser.peek_token()? {
                 Token::Eof => break,
@@ -851,6 +848,7 @@ impl<'a> TextInterpreter<'a> {
             line.text.push(' ');
             line.advances.push(gap_width);
         }
+        line.text.reserve(run.len());
         line.text.push_str(&run);
         // One entry per character: a composite code can stand for several, and the
         // code's advance is shared between them.
@@ -1414,13 +1412,14 @@ impl Document {
         let lines = TextInterpreter::new(self, resources)
             .with_positions()
             .run(content)?;
-        Ok(lines
-            .into_iter()
-            .map(|line| TextSpan {
+        let mut spans = Vec::with_capacity(lines.len());
+        for line in lines {
+            spans.push(TextSpan {
                 bounds: line.bounds(),
                 text: line.text,
-            })
-            .collect())
+            });
+        }
+        Ok(spans)
     }
 
     /// Every match of `needle`, with the rectangle of the matched characters.
@@ -1479,13 +1478,14 @@ impl Document {
         resources: Option<&Dictionary>,
     ) -> Result<Vec<TextSpan>> {
         let lines = TextInterpreter::new(self, resources).run(content)?;
-        Ok(lines
-            .into_iter()
-            .map(|line| TextSpan {
+        let mut spans = Vec::with_capacity(lines.len());
+        for line in lines {
+            spans.push(TextSpan {
                 bounds: line.bounds(),
                 text: line.text,
-            })
-            .collect())
+            });
+        }
+        Ok(spans)
     }
 }
 
