@@ -26,12 +26,13 @@ use std::collections::BTreeMap;
 use crate::Glyph;
 use crate::geom::Point;
 
-/// The `eexec` section key (`t1disasm`, Adobe Type 1 Font Format §7.2).
-const EEXEC_R: u16 = 55665;
 /// The charstring key, used when `/lenIV` is not `-1`.
 const CHARSTRING_R: u16 = 4330;
 /// How deep a charstring may call into `/Subrs` before giving up.
 const MAX_SUBR_DEPTH: usize = 10;
+
+#[cfg(test)]
+mod seac_test;
 
 /// A parsed Type 1 font program.
 #[derive(Debug, Clone)]
@@ -66,7 +67,7 @@ impl Program {
         };
         let start = find(&program, b"eexec")? + b"eexec".len();
         let section = &program[start..];
-        let decrypted = eexec_decrypt(section);
+        let decrypted = crate::type1_crypt::eexec_decrypt(section);
         let mut parsed = Self::default();
         parsed.read_section(&decrypted);
         Some(parsed)
@@ -74,6 +75,10 @@ impl Program {
 
     /// The outline for a glyph name, in em units.
     pub fn glyph(&self, name: &[u8]) -> Option<Glyph> {
+        self.glyph_at(name, 0)
+    }
+
+    fn glyph_at(&self, name: &[u8], seac_depth: usize) -> Option<Glyph> {
         let charstring = self.charstrings.get(name)?;
         let mut interpreter = Interpreter {
             program: self,
@@ -84,6 +89,7 @@ impl Program {
             y: 0.0,
             advance: 0.0,
             hints: 0,
+            seac_depth,
         };
         interpreter.run(charstring, 0)?;
         interpreter.finish();
@@ -187,7 +193,7 @@ impl Program {
             None => Some(entry),
             Some(0) => Some(entry),
             Some(skip) => {
-                let decrypted = crypt(&entry, CHARSTRING_R);
+                let decrypted = crate::type1_crypt::crypt(&entry, CHARSTRING_R);
                 (decrypted.len() >= skip).then(|| decrypted[skip..].to_vec())
             }
         }
@@ -206,6 +212,8 @@ struct Interpreter<'a> {
     /// Stem hints declared before the current `hintmask`; the mask is one bit
     /// per hint and the following mask bytes are not charstring operators.
     hints: usize,
+    /// Enclosing `seac` compositions; bounds recursive accent glyphs.
+    seac_depth: usize,
 }
 
 impl Interpreter<'_> {
@@ -360,7 +368,7 @@ impl Interpreter<'_> {
                 let second = *charstring.get(*index)?;
                 *index += 1;
                 match second {
-                    6 => return None, // seac: refused, see the module docs
+                    6 => self.seac(depth)?,
                     16 => {
                         // OtherSubrs dispatch. The standard Type 1 flex helper
                         // (subr index 0, three arguments in FontTools' model)
@@ -469,6 +477,38 @@ impl Interpreter<'_> {
 
     fn pop(&mut self) -> Option<f64> {
         self.stack.pop()
+    }
+
+    /// `seac`: compose a StandardEncoding base and accent glyph
+    /// (`asb adx ady bchar achar`), shifting the accent by `adx, ady`.
+    fn seac(&mut self, depth: usize) -> Option<()> {
+        let achar = u8::try_from(self.pop()? as i64).ok()?;
+        let bchar = u8::try_from(self.pop()? as i64).ok()?;
+        let ady = self.pop()?;
+        let adx = self.pop()?;
+        let _asb = self.pop()?;
+        if depth > MAX_SUBR_DEPTH || self.seac_depth > MAX_SUBR_DEPTH {
+            return None;
+        }
+        let base_name = crate::type1_crypt::standard_name(bchar)?;
+        let accent_name = crate::type1_crypt::standard_name(achar)?;
+        let base = self
+            .program
+            .glyph_at(base_name.as_bytes(), self.seac_depth + 1)?;
+        let accent = self
+            .program
+            .glyph_at(accent_name.as_bytes(), self.seac_depth + 1)?;
+        self.advance = self.advance.max(base.advance * 1000.0);
+        self.contours.extend(base.contours);
+        for contour in accent.contours {
+            self.contours.push(
+                contour
+                    .into_iter()
+                    .map(|point| Point::new(point.x + adx, point.y + ady))
+                    .collect(),
+            );
+        }
+        Some(())
     }
 
     /// The Type 1 flex helper: two cubics from the 17 operands, then push the
@@ -646,65 +686,6 @@ impl<'a> Tokens<'a> {
         // is a token like any other and the caller ignores it.
         Some(bytes)
     }
-}
-
-/// `eexec`: a fixed-key cipher, with the first four decrypted bytes discarded.
-fn eexec_decrypt(section: &[u8]) -> Vec<u8> {
-    // The section is hex in a PFA and binary in a PFB. Hex is recognised by the
-    // first non-space bytes all being hex digits.
-    let mut start = 0;
-    while start < section.len() && section[start].is_ascii_whitespace() {
-        start += 1;
-    }
-    let hex = section[start..]
-        .iter()
-        .take(16)
-        .all(|byte| byte.is_ascii_hexdigit());
-    let bytes = if hex {
-        let mut out = Vec::with_capacity(section.len() / 2);
-        let mut high: Option<u8> = None;
-        for &byte in &section[start..] {
-            if !byte.is_ascii_hexdigit() {
-                break;
-            }
-            let value = (byte as char).to_digit(16).unwrap_or(0) as u8;
-            match high.take() {
-                Some(first) => out.push((first << 4) | value),
-                None => high = Some(value),
-            }
-        }
-        out
-    } else {
-        // Binary: up to the `cleartomark` trailer when it is ASCII-visible, or the
-        // whole rest of the stream.
-        match find(&section[start..], b"cleartomark") {
-            Some(at) => section[start..start + at].to_vec(),
-            None => section[start..].to_vec(),
-        }
-    };
-    let decrypted = crypt(&bytes, EEXEC_R);
-    if decrypted.len() <= 4 {
-        return Vec::new();
-    }
-    decrypted[4..].to_vec()
-}
-
-/// The Type 1 cipher: a fixed-key stream cipher over the bytes.
-fn crypt(data: &[u8], mut key: u16) -> Vec<u8> {
-    let mut out = Vec::with_capacity(data.len());
-    for &byte in data {
-        let plain = byte ^ (key >> 8) as u8;
-        out.push(plain);
-        // The key steps on the **ciphertext** byte in both directions: encryption
-        // XORs the plaintext with the current key byte, then advances from its
-        // own output, and decryption repeats the same transition from the byte
-        // it read. Stepping on the recovered plaintext instead only round-trips
-        // a self-consistent encoder and turns real Type 1 programs into noise.
-        key = (u16::from(byte).wrapping_add(key))
-            .wrapping_mul(52845)
-            .wrapping_add(22719);
-    }
-    out
 }
 
 /// Assemble a PFB container's segments into one program: a PFB is `0x80 type

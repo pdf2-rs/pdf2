@@ -31,6 +31,7 @@ mod png;
 mod raster;
 mod shading;
 mod type1;
+mod type1_crypt;
 mod walk;
 
 pub use canvas::{Canvas, ClipMask, Color};
