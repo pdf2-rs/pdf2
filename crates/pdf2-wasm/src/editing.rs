@@ -60,6 +60,14 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Set the default value of a form field and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = setDefault)]
+    pub fn set_default(&self, field: &str, value: &str) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_default(field, value).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Choose the state of a button field and return the updated PDF bytes.
     #[wasm_bindgen(js_name = setButton)]
     pub fn set_button(&self, field: &str, state: &str) -> Result<js_sys::Uint8Array, JsError> {
