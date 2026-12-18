@@ -423,6 +423,12 @@ the demo bundle **829 829**, against the 672 KiB (688 128) and 820 KiB (839 680)
 budgets; both budgets step to 704 KiB (720 896) and 844 KiB (864 256) with
 headroom for the remaining editing bindings.
 
+**Both budgets moved again on 2026-12-18 as the editing surface grew**: after
+`addPage`, `removePage` and `fillText`, the local npm bundle measured **705 668**
+gzip and the demo **844 759**, leaving little room for the remaining editing
+bindings. Both budgets step to 768 KiB (786 432) and 896 KiB (917 504) with
+headroom for the rest of the feature bundle.
+
 **Both budgets moved down on 2026-12-14 for `wasm-opt -O`**: the chore that
 builds the package now runs `wasm-opt -O` on each `wasm-bindgen` web output
 (`crates/xtask/src/main.rs`, and `binaryen` in the CI job), which is a pure

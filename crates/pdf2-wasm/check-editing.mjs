@@ -27,3 +27,7 @@ expect(edited.pageContentCount(1) === 1, 'addPage gives the new page one content
 const removed = wasm.open(edited.removePage(1), undefined);
 expect(removed.pageCount() === 1, 'removePage drops the selected page');
 expect(removed.text(0).includes('Hello, PDF 2.0'), 'removePage preserves the remaining page');
+const form = wasm.open(readFileSync(join(fixtures, 'forms-fill.pdf')), undefined);
+const filled = wasm.open(form.fillText('Name.First', 'Ada', true), undefined);
+expect(JSON.stringify(filled.formFields()).includes('"value":"Ada"'), 'fillText stores the field value');
+expect(filled.pageCount() === 1, 'fillText keeps the document pages');
