@@ -137,4 +137,17 @@ impl PdfDocument {
         edit.set_field_quadding(field, quadding).map_err(failure)?;
         Self::saved(&edit)
     }
+
+    /// Set or clear a field's `/DA` default appearance and return the bytes.
+    #[wasm_bindgen(js_name = setFieldDefaultAppearance)]
+    pub fn set_field_default_appearance(
+        &self,
+        field: &str,
+        appearance: Option<String>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_field_default_appearance(field, appearance.as_deref())
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
 }

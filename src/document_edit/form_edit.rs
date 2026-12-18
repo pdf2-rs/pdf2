@@ -2,8 +2,9 @@
 
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
-use crate::object::Object;
+use crate::object::{Object, PdfString};
 use alloc::format;
+use alloc::vec::Vec;
 
 impl MutableDocument {
     /// Set or clear `/Ff` bit 14 (password) on a text field, preserving every
@@ -76,6 +77,33 @@ impl MutableDocument {
             }
             None => {
                 dict.remove(b"Q");
+            }
+        }
+        self.set_object(id, Object::Dictionary(dict));
+        Ok(())
+    }
+
+    /// Set or clear a field's `/DA` default appearance string.
+    pub fn set_field_default_appearance(&mut self, name: &str, da: Option<&str>) -> Result<()> {
+        let fields = crate::forms::fields(self.base())?;
+        let Some(field) = fields.iter().find(|field| field.name == name) else {
+            return Err(Error::form(format!("no field named `{name}`")));
+        };
+        let id = field
+            .write_id()
+            .ok_or_else(|| Error::form(format!("field `{name}` has no object to write")))?;
+        let mut dict =
+            self.get_object(id)?.as_dict().cloned().ok_or_else(|| {
+                Error::form(format!("field `{name}`'s object is not a dictionary"))
+            })?;
+        match da {
+            Some(text) => {
+                let mut string = PdfString::literal(Vec::new());
+                string.set_text_value(text);
+                dict.insert("DA", Object::String(string));
+            }
+            None => {
+                dict.remove(b"DA");
             }
         }
         self.set_object(id, Object::Dictionary(dict));
