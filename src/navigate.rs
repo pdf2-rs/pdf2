@@ -396,7 +396,7 @@ impl Document {
     /// page it sits on.
     pub fn links(&self) -> Result<Vec<(usize, Link)>> {
         self.with_pages(|pages| {
-            let mut links = Vec::new();
+            let mut links = Vec::with_capacity(pages.len());
             for (index, page) in pages.iter().enumerate() {
                 for link in self.links_on(page)? {
                     links.push((index, link));
@@ -410,7 +410,7 @@ impl Document {
     /// page index it sits on.
     pub fn annotations(&self) -> Result<Vec<(usize, Annotation)>> {
         self.with_pages(|pages| {
-            let mut out = Vec::new();
+            let mut out = Vec::with_capacity(pages.len());
             for (index, page) in pages.iter().enumerate() {
                 for annotation in self.annotations_on(page)? {
                     out.push((index, annotation));
