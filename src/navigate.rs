@@ -136,7 +136,6 @@ pub enum LinkAction {
     /// reported by name rather than misread.
     Other(&'static str),
 }
-
 /// One associated file from a catalog or page `/AF` array (§14.13).
 #[derive(Debug, Clone, PartialEq)]
 pub struct AssociatedFile {
@@ -151,7 +150,6 @@ pub struct AssociatedFile {
     /// The indirect `/EF` stream id (`/F`, else `/UF`) carrying the bytes.
     pub stream: Option<ObjectId>,
 }
-
 /// One file in the document's `/EmbeddedFiles` name tree (§7.11).
 #[derive(Debug, Clone, PartialEq)]
 pub struct EmbeddedFile {
@@ -165,7 +163,6 @@ pub struct EmbeddedFile {
     /// stream without re-walking the tree.
     pub id: ObjectId,
 }
-
 impl Document {
     /// Resolve a URI fragment identifier (Annex O) to a destination.
     ///
@@ -214,7 +211,6 @@ impl Document {
         }
         Ok(None)
     }
-
     /// All named destinations in the document's catalog (§12.3.2).
     ///
     /// Reads the plain `/Dests` dictionary (PDF 1.1 entries) and the `/Names`
@@ -251,7 +247,6 @@ impl Document {
         out.sort_by(|left, right| left.name.cmp(&right.name));
         Ok(out)
     }
-
     fn name_tree_values(
         &self,
         tree: &Dictionary,
@@ -335,7 +330,6 @@ impl Document {
         }
         Ok(())
     }
-
     /// The catalog's `/OpenAction` (§12.3.2): where a viewer should go on open.
     ///
     /// A destination array or named destination (name or string) resolves to
@@ -927,6 +921,12 @@ impl Document {
         let Some(Object::Dictionary(tree)) = dests else {
             return Ok(None);
         };
+        if tree.entries().len() > 4096 {
+            return Err(Error::TooMany {
+                what: "a /Dests dictionary's entries",
+                limit: 4096,
+            });
+        }
         // `/Dests` may be a plain dictionary keyed by destination name
         // (PDF 1.1) or a name tree with `/Names` and `/Kids`.
         if let Some(value) = tree.get(name) {
