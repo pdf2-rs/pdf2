@@ -52,4 +52,16 @@ impl PdfDocument {
         edit.set_page_duration(index, seconds).map_err(failure)?;
         Self::saved(&edit)
     }
+
+    /// Set or clear the catalog's `/PageMode` and return the updated bytes.
+    #[wasm_bindgen(js_name = setDocumentPageMode)]
+    pub fn set_document_page_mode(
+        &self,
+        mode: Option<String>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_document_page_mode(mode.as_deref())
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
 }

@@ -61,4 +61,28 @@ impl MutableDocument {
         crate::edit::catalog_names_update(self, root_id, names)?;
         Ok(())
     }
+
+    /// Set or clear the catalog's `/PageMode` entry (12.2).
+    pub fn set_document_page_mode(&mut self, mode: Option<&str>) -> Result<()> {
+        if let Some(value) = mode
+            && !matches!(
+                value,
+                "UseNone" | "UseOutlines" | "UseThumbs" | "FullScreen" | "UseOC" | "UseAttachments"
+            )
+        {
+            return Err(Error::malformed("unknown /PageMode value"));
+        }
+        let root_id = catalog_id(self)?;
+        let mut catalog = catalog_dictionary(self, root_id)?;
+        match mode {
+            Some(value) => {
+                catalog.insert("PageMode", Object::name(value));
+            }
+            None => {
+                catalog.remove(b"PageMode");
+            }
+        }
+        self.set_object(root_id, Object::Dictionary(catalog));
+        Ok(())
+    }
 }
