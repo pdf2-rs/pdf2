@@ -290,6 +290,20 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Attach an embedded file and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = attachFile)]
+    pub fn attach_file(
+        &self,
+        name: &str,
+        data: &[u8],
+        description: Option<String>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.attach_file(name, data, description.as_deref())
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Remove the zero-based page `index` and return the updated PDF bytes.
     #[wasm_bindgen(js_name = removePage)]
     pub fn remove_page(&self, index: usize) -> Result<js_sys::Uint8Array, JsError> {
