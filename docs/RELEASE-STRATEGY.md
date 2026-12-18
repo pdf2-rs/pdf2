@@ -23,7 +23,10 @@ The four windows repeat in this order:
    with less memory: algorithms, data structures, caching, streaming. A
    performance release may publish the opt-in API needed to make the measured
    win reachable (e.g. a cache or a cached render entry point), but it does not
-   change the pixels an existing call produces.
+   change the pixels an existing call produces. Every performance entry
+   reports measured before/after numbers, the workload, command, machine and
+   repetition count in its PR and `CHANGELOG.md` entry; a claim without a
+   measurement is not a performance change.
 3. **Correctness** — the output was wrong or incomplete and is now right:
    parser repairs, rendering and text-extraction fixes, spec conformance,
    robustness on malformed input short of a security finding.
