@@ -24,15 +24,13 @@
 //! # }
 //! ```
 
-use alloc::collections::BTreeSet;
-use alloc::string::String;
-use alloc::vec::Vec;
-
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
 use crate::page::Rect;
-
+use alloc::collections::BTreeSet;
+use alloc::string::String;
+use alloc::vec::Vec;
 /// Deepest outline tree accepted. A bookmark tree nests a handful of levels; a
 /// hostile file must produce an error rather than a stack overflow, matching
 /// the page tree's ceiling.
@@ -1199,9 +1197,11 @@ impl Document {
                 let Some(value) = pair.get(1) else {
                     continue;
                 };
-                if let Some(Object::String(key)) = self.resolve(pair.first())?
-                    && key.as_bytes() == name
-                {
+                let matches = pair.first().is_some_and(|key| match key {
+                    Object::String(key) => key.as_bytes() == name,
+                    _ => matches!(self.resolve(Some(key)), Ok(Some(Object::String(key))) if key.as_bytes() == name),
+                });
+                if matches {
                     return Ok(Some(value.clone()));
                 }
             }
