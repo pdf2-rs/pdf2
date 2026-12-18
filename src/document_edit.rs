@@ -1,5 +1,6 @@
 //! Catalog, page and form write helpers that build on the public overlay API.
 mod catalog_edit;
+mod page_edit;
 use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};

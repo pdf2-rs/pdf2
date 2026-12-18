@@ -27,4 +27,17 @@ impl PdfDocument {
         edit.remove_attachment(name).map_err(failure)?;
         Self::saved(&edit)
     }
+
+    /// Set or clear a page's `/Tabs` order and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = setPageTabOrder)]
+    pub fn set_page_tab_order(
+        &self,
+        index: usize,
+        order: Option<String>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_page_tab_order(index, order.as_deref())
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
 }
