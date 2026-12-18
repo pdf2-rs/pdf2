@@ -29,7 +29,7 @@ expect(removed.pageCount() === 1, 'removePage drops the selected page');
 expect(removed.text(0).includes('Hello, PDF 2.0'), 'removePage preserves the remaining page');
 const form = wasm.open(readFileSync(join(fixtures, 'forms-fill.pdf')), undefined);
 const oneField = form.formField('Name.First');
-expect(oneField && oneField.name === 'Name.First' && oneField.kind === 'text', 'formField finds one field');
+expect(oneField && oneField.name === 'Name.First' && oneField.kind === 'Tx', 'formField finds one field');
 expect(form.formField('Missing.Field') === null, 'formField returns null for an unknown field');
 const filled = wasm.open(form.fillText('Name.First', 'Ada', true), undefined);
 expect(JSON.stringify(filled.formFields()).includes('"value":"Ada"'), 'fillText stores the field value');
