@@ -53,6 +53,36 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Set catalog `/ViewerPreferences` fields and return the updated bytes.
+    #[wasm_bindgen(js_name = setViewerPreferences)]
+    pub fn set_viewer_preferences(
+        &self,
+        preferences: JsValue,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let get = |key: &str| {
+            js_sys::Reflect::get(&preferences, &JsValue::from_str(key))
+                .unwrap_or(JsValue::UNDEFINED)
+        };
+        let flag = |key: &str| get(key).as_bool().unwrap_or(false);
+        let text = |key: &str| get(key).as_string().filter(|value| !value.is_empty());
+        let parsed = pdf2::viewer::ViewerPreferences {
+            hide_toolbar: flag("hideToolbar"),
+            hide_menubar: flag("hideMenubar"),
+            hide_window_ui: flag("hideWindowUI"),
+            fit_window: flag("fitWindow"),
+            center_window: flag("centerWindow"),
+            display_doc_title: flag("displayDocTitle"),
+            direction_right_to_left: flag("directionRightToLeft"),
+            print_scaling_none: flag("printScalingNone"),
+            non_full_screen_page_mode: text("nonFullScreenPageMode"),
+            duplex: text("duplex"),
+            pick_tray_by_pdf_size: flag("pickTrayByPDFSize"),
+        };
+        let mut edit = self.editable()?;
+        edit.set_viewer_preferences(&parsed).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Set or clear the catalog's `/PageMode` and return the updated bytes.
     #[wasm_bindgen(js_name = setDocumentPageMode)]
     pub fn set_document_page_mode(
