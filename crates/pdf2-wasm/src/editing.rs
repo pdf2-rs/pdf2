@@ -60,6 +60,14 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Choose the state of a button field and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = setButton)]
+    pub fn set_button(&self, field: &str, state: &str) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_button(field, state).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Remove the zero-based page `index` and return the updated PDF bytes.
     #[wasm_bindgen(js_name = removePage)]
     pub fn remove_page(&self, index: usize) -> Result<js_sys::Uint8Array, JsError> {
