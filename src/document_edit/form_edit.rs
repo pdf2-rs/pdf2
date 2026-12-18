@@ -9,4 +9,9 @@ impl MutableDocument {
     pub fn set_field_password(&mut self, name: &str, password: bool) -> Result<()> {
         self.set_field_flag(name, 1 << 13, password)
     }
+
+    /// Set or clear `/Ff` bit 19 (editable combo box) on a choice field.
+    pub fn set_field_editable(&mut self, name: &str, editable: bool) -> Result<()> {
+        self.set_field_flag(name, 1 << 18, editable)
+    }
 }
