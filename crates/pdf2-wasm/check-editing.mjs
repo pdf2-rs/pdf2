@@ -24,6 +24,8 @@ const edited = wasm.open(added, undefined);
 expect(edited.pageCount() === 2, 'addPage appends a second page');
 expect(edited.text(0).includes('Hello, PDF 2.0'), 'addPage preserves the original page');
 expect(edited.pageContentCount(1) === 1, 'addPage gives the new page one content stream');
+const duplicated = wasm.open(original.duplicatePage(0), undefined);
+expect(duplicated.pageCount() === 2 && duplicated.text(1).includes('Hello, PDF 2.0'), 'duplicatePage inserts a copy');
 const moved = wasm.open(edited.movePage(1, 0), undefined);
 expect(moved.pageCount() === 2 && !moved.text(0).includes('Hello, PDF 2.0'), 'movePage reorders pages');
 const removed = wasm.open(edited.removePage(1), undefined);
