@@ -1,5 +1,4 @@
 //! Image XObjects: decode an 8-bit image, then sample it into the canvas.
-
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
 use crate::decode_util::resolved_decode;
 use crate::geom::{Matrix, Point};
@@ -301,6 +300,7 @@ impl Image {
                 &colours,
                 Some(&resolved_decode(document, dict)?),
                 interpolate,
+                depth,
             );
         }
         let decoded = document.decode_stream(stream)?;
@@ -350,11 +350,16 @@ impl Image {
         // which this rasteriser does not have for a mask, so only the image form
         // is honoured; anything else leaves the image unmasked rather than wrong.
         let alpha = match dict.get(b"SMask") {
-            Some(Object::Reference(id)) => {
-                Self::soft_mask_alpha(document, &document.stream(*id)?, width, height, target)?
-            }
+            Some(Object::Reference(id)) => Self::soft_mask_alpha(
+                document,
+                &document.stream(*id)?,
+                width,
+                height,
+                target,
+                depth + 1,
+            )?,
             Some(Object::Stream(mask)) => {
-                Self::soft_mask_alpha(document, mask, width, height, target)?
+                Self::soft_mask_alpha(document, mask, width, height, target, depth + 1)?
             }
             _ => None,
         };
@@ -506,6 +511,7 @@ impl Image {
         colours: &ColourSpace,
         decode_obj: Option<&Object>,
         interpolate: bool,
+        depth: usize,
     ) -> Result<Self> {
         let indexed = matches!(colours, ColourSpace::Indexed { .. });
         let decode =
@@ -674,9 +680,10 @@ impl Image {
                 width,
                 height,
                 Some((tw, th)),
+                depth + 1,
             )?,
             Some(Object::Stream(mask)) => {
-                Self::soft_mask_alpha(document, mask, width, height, Some((tw, th)))?
+                Self::soft_mask_alpha(document, mask, width, height, Some((tw, th)), depth + 1)?
             }
             _ => None,
         };
@@ -699,7 +706,11 @@ impl Image {
         width: u32,
         height: u32,
         target: Option<(u32, u32)>,
+        depth: usize,
     ) -> Result<Option<Vec<u8>>> {
+        if depth > MAX_MASK_DEPTH {
+            return Err(Error::malformed("image mask nesting"));
+        }
         // A transparency group carries its mask under `/G`; the group itself is
         // content, not a luminosity image, and is not decoded here.
         if mask.dict().get(b"G").is_some() {
@@ -719,7 +730,7 @@ impl Image {
         // The mask is decoded at the same capped resolution as the colour image,
         // so a mask far larger than the page is not inflated sample by sample
         // only to be box filtered down afterwards.
-        let mask_image = Self::from_stream_with_target(document, mask, None, target, 0)?;
+        let mask_image = Self::from_stream_with_target(document, mask, None, target, depth)?;
         // A grayscale mask stores its luminosity in every component; take the
         // red channel, which is the gray value for a `/DeviceGray` mask. It is
         // already a byte, so the luminosity is kept as one.
@@ -1181,14 +1192,12 @@ impl Image {
         let bottom = mix(self.pixel(x0, y1), self.pixel(x1, y1), fx);
         mix(top, bottom, fy)
     }
-
     fn pixel(&self, x: u32, y: u32) -> Color {
         let x = x.min(self.width - 1);
         let y = y.min(self.height - 1);
         let [r, g, b] = self.pixels[(y as usize) * (self.width as usize) + (x as usize)];
         Color::from_bytes(r, g, b)
     }
-
     /// Paint into the canvas through `ctm`, restricted to `mask`.
     pub fn paint(
         &self,
@@ -1200,7 +1209,6 @@ impl Image {
     ) {
         self.paint_with(canvas, mask, ctm, alpha, mode, None);
     }
-
     /// [`Image::paint`], with the sampling rule overridden: `Some(true)` blends
     /// however `/Interpolate` reads, `None` keeps what the stream said.
     ///
@@ -1294,7 +1302,6 @@ impl Image {
         }
     }
 }
-
 /// The long edge, in pixels, below which a decoded image is not cached.
 ///
 /// A page-sized scan decodes to tens of megabytes and is re-inflated on every
@@ -1302,14 +1309,12 @@ impl Image {
 /// decoration decodes in microseconds, so holding it would spend memory for
 /// nothing and would make the cache change the output of small fixtures.
 pub const IMAGE_CACHE_MIN_DIM: u32 = 1024;
-
 /// The long edge the cache decodes an image to at most, aspect preserved.
 ///
 /// The cache holds the grid a viewer samples, not the file's native resolution:
 /// a 5 360-pixel scan placed at 3000 device pixels would otherwise hold ~30 MB
 /// per page for detail the raster never shows.
 pub const IMAGE_CACHE_MAX_DIM: u32 = 2048;
-
 /// How far a held grid may be magnified before it is decoded again.
 ///
 /// A zoom asks for a finer grid than the one held; re-decoding at every crossing
@@ -1322,7 +1327,6 @@ pub const IMAGE_CACHE_MAX_DIM: u32 = 2048;
 /// [`IMAGE_CACHE_MAX_DIM`] is the ceiling: a grid at the cap or at the image's
 /// own resolution is never replaced.
 pub const CACHE_TIER_HYSTERESIS: f64 = 1.5;
-
 /// How far past the box every decode goes, so the next zoom step is a hit.
 ///
 /// Decoding [`CACHE_TIER_AHEAD`] past the box costs `CACHE_TIER_AHEAD²` the
@@ -1332,10 +1336,8 @@ pub const CACHE_TIER_HYSTERESIS: f64 = 1.5;
 /// viewer (a 1.25 to 1.5 ratio per step) walks up to 2.25 × of the box a decode
 /// was made for without another decode, and a crossing pays for itself.
 pub const CACHE_TIER_AHEAD: f64 = 1.5;
-
 /// The memory one [`ImageCache`] may hold, in bytes.
 pub const IMAGE_CACHE_BUDGET_BYTES: usize = 48 << 20;
-
 /// Decoded images kept across renders, keyed by XObject object number.
 ///
 /// Rendering is otherwise stateless — each page is decoded and thrown away —
@@ -1364,13 +1366,11 @@ pub struct ImageCache {
     hits: u64,
     misses: u64,
 }
-
 struct CachedImage {
     image: Rc<Image>,
     bytes: usize,
     last_used: u64,
 }
-
 /// Whether a held grid is fine enough to paint a `need`-pixel box from.
 fn fine_enough(image: &Image, need: (u32, u32), native: (u32, u32)) -> bool {
     let held = f64::from(image.width().max(image.height()));
