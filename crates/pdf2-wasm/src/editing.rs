@@ -60,6 +60,27 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Set or clear a named form-field flag and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = setFieldFlag)]
+    pub fn set_field_flag(
+        &self,
+        field: &str,
+        flag: &str,
+        on: bool,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        match flag {
+            "read-only" | "readOnly" => edit.set_field_read_only(field, on),
+            "required" => edit.set_field_required(field, on),
+            "no-export" | "noExport" => edit.set_field_no_export(field, on),
+            "multiline" => edit.set_field_multiline(field, on),
+            "comb" => edit.set_field_comb(field, on),
+            _ => return Err(JsError::new(&format!("unknown field flag `{flag}`"))),
+        }
+        .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Set the default value of a form field and return the updated PDF bytes.
     #[wasm_bindgen(js_name = setDefault)]
     pub fn set_default(&self, field: &str, value: &str) -> Result<js_sys::Uint8Array, JsError> {
