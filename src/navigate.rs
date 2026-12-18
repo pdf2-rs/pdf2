@@ -47,7 +47,6 @@ const MAX_NAME_TREE_NODES: usize = 65_536;
 /// it by the page count.
 const MAX_ASSOCIATED_FILES: usize = 4096;
 const MAX_EMBEDDED_FILES: usize = 4096;
-
 /// Where a destination lands: a page, and the view into it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Destination {
@@ -60,7 +59,6 @@ pub struct Destination {
     /// The destination's kind, from its array's third element or its name.
     pub kind: DestinationKind,
 }
-
 /// How a destination displays its page (§12.3.2, §12.3.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DestinationKind {
@@ -77,7 +75,6 @@ pub enum DestinationKind {
     /// A named destination whose kind the document did not state.
     Unknown,
 }
-
 /// One bookmark in the outline tree (§12.3.3).
 #[derive(Debug, Clone, PartialEq)]
 pub struct OutlineItem {
@@ -94,7 +91,6 @@ pub struct OutlineItem {
     /// This item's children, in document order.
     pub children: Vec<OutlineItem>,
 }
-
 /// A named destination (§12.3.2): a name and the destination it resolves to.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NamedDestination {
@@ -103,7 +99,6 @@ pub struct NamedDestination {
     /// The resolved destination.
     pub destination: Destination,
 }
-
 /// One annotation on a page (§12.5), independent of its specific subtype.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Annotation {
@@ -301,11 +296,16 @@ impl Document {
                 let Some(value) = pair.get(1) else {
                     return Err(Error::malformed("a name tree entry has no value"));
                 };
-                let Some(Object::String(key)) = self.resolve(pair.first())? else {
-                    return Err(Error::malformed("a name tree key is not a string"));
+                let name = match pair.first() {
+                    Some(Object::String(key)) => key.text_value(),
+                    Some(key) => match self.resolve(Some(key))? {
+                        Some(Object::String(key)) => key.text_value(),
+                        _ => return Err(Error::malformed("a name tree key is not a string")),
+                    },
+                    None => return Err(Error::malformed("a name tree key is not a string")),
                 };
                 entries.push(NamedDestination {
-                    name: key.text_value(),
+                    name,
                     destination: self.resolve_destination(value)?,
                 });
             }
