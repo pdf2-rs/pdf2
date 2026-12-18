@@ -2215,7 +2215,7 @@ impl Walker<'_> {
             let Object::Dictionary(dict) = annotation else {
                 continue;
             };
-            if annotation_is_hidden(&dict) {
+            if annotation_is_hidden(self.document, &dict) {
                 continue;
             }
             let rect_of_resolved =
@@ -2950,10 +2950,11 @@ fn number_of(document: &Document, object: Option<&Object>) -> Option<f64> {
 
 /// Whether an annotation's `/F` flags say a viewer hides it (12.5.3, table 165):
 /// invisible (bit 1), hidden (bit 2) and no-view (bit 6).
-fn annotation_is_hidden(dict: &Dictionary) -> bool {
+fn annotation_is_hidden(document: &Document, dict: &Dictionary) -> bool {
     let flags = dict
         .get(b"F")
-        .and_then(Object::as_integer)
+        .and_then(|value| resolve_ref(document, value))
+        .and_then(|value| value.as_integer())
         .unwrap_or_default();
     flags & 0b100011 != 0
 }
