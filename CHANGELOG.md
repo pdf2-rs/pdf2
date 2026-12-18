@@ -4,6 +4,34 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.41.2] — 2026-12-18
+
+### Changed
+
+- **Sampled shading evaluation**: `Function::eval` now writes into a reusable
+  column-vector scratch buffer (`eval_into`), keeps up to 32 domain inputs on
+  the stack, clamps outputs in place and counts active sample axes without a
+  `Vec`; shading paint reuses one scratch buffer per page. Measured on opaque
+  corpus page `f01f9355a423` page 1 (612x792, scale 1; sampled axial shading)
+  on macOS arm64, median of 5 runs of `target/release/pdf2 render <file>
+  --page 1 --scale 1 --out /tmp/x.png`: **666.1 ms → 584.6 ms (-12.2%, 1.14x)**;
+  output PNG byte-identical.
+- **Sampled-axis hoisting**: sampled interpolation computes each active axis's
+  low/high index, fraction and stride once per pixel instead of repeating the
+  work for every output and interpolation corner. Same page and command:
+  **584.6 ms → 442.1 ms (-24.4%, 1.32x)**; output PNG byte-identical.
+- **Constant sampled tables**: a sampled function whose `/Size` axes are all 1
+  decodes its output samples directly instead of walking all axes and corners
+  per pixel. Same page and command: **442.1 ms → 380.5 ms (-13.9%, 1.16x)**;
+  output PNG byte-identical.
+- **18-input domain buffer**: raised the stack domain buffer from 8 to 32
+  values so multi-input sampled functions do not heap-allocate per pixel. Same
+  page and command: **380.5 ms → 253.6 ms (-33.3%, 1.50x)**; output PNG
+  byte-identical. Across the four changes the same page improved **666.1 ms →
+  253.6 ms (-61.9%, 2.63x)**.
+
+`pdf2-bench --check` stays within the 10% tolerance for every change.
+
 ## [1.41.1] — 2026-12-18
 
 ### Changed
