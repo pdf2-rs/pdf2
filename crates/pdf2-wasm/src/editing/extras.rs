@@ -180,4 +180,31 @@ impl PdfDocument {
         edit.set_form_signature_flags(flags).map_err(failure)?;
         Self::saved(&edit)
     }
+
+    /// Inspect one cross-reference entry, or return null when it is absent.
+    #[wasm_bindgen(js_name = xrefEntry)]
+    pub fn xref_entry(&self, number: u32) -> JsValue {
+        let object = js_sys::Object::new();
+        let set = |key: &str, value: JsValue| {
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str(key), &value);
+        };
+        match self.document.xref().get(&number) {
+            Some(pdf2::XrefEntry::InUse { offset, generation }) => {
+                set("kind", JsValue::from_str("in-use"));
+                set("offset", JsValue::from_f64(*offset as f64));
+                set("generation", JsValue::from_f64(f64::from(*generation)));
+            }
+            Some(pdf2::XrefEntry::Compressed { stream, index }) => {
+                set("kind", JsValue::from_str("compressed"));
+                set("stream", JsValue::from_f64(f64::from(*stream)));
+                set("index", JsValue::from_f64(f64::from(*index)));
+            }
+            Some(pdf2::XrefEntry::Free { generation }) => {
+                set("kind", JsValue::from_str("free"));
+                set("generation", JsValue::from_f64(f64::from(*generation)));
+            }
+            None => return JsValue::NULL,
+        }
+        object.into()
+    }
 }
