@@ -183,7 +183,7 @@ impl Function {
         };
         let kind = match dict.get(b"FunctionType").and_then(Object::as_integer) {
             Some(0) => Kind::Sampled {
-                sizes: integers(&dict, b"Size")?,
+                sizes: crate::function_cap::sizes(&dict)?,
                 bits: u8::try_from(
                     dict.get(b"BitsPerSample")
                         .and_then(Object::as_integer)
@@ -809,7 +809,7 @@ fn powf(base: f64, exponent: f64) -> f64 {
     base.powf(exponent)
 }
 
-fn integers(dict: &Dictionary, key: &[u8]) -> Result<Vec<usize>> {
+pub(crate) fn integers(dict: &Dictionary, key: &[u8]) -> Result<Vec<usize>> {
     match dict.get(key) {
         Some(Object::Array(items)) => items
             .iter()

@@ -21,6 +21,7 @@ mod canvas;
 mod decode_util;
 mod font;
 mod function;
+mod function_cap;
 mod function_sample;
 mod geom;
 #[cfg(feature = "icc")]
