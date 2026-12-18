@@ -213,15 +213,11 @@ pub fn pdfdoc_code_point(character: char) -> Option<u8> {
 pub fn pdfdoc_decode(bytes: &[u8]) -> alloc::string::String {
     let mut text = alloc::string::String::with_capacity(bytes.len());
     if bytes.starts_with(&[0xFE, 0xFF]) {
-        for unit in bytes[2..].chunks(2) {
-            let unit = if unit.len() == 2 {
-                u16::from_be_bytes([unit[0], unit[1]])
-            } else {
-                // A trailing odd byte is not a unit; it is dropped, the same
-                // leniency a reader gives a truncated file.
-                continue;
-            };
-            text.push(core::char::from_u32(u32::from(unit)).unwrap_or('\u{FFFD}'));
+        let units = bytes[2..]
+            .chunks_exact(2)
+            .map(|unit| u16::from_be_bytes([unit[0], unit[1]]));
+        for unit in core::char::decode_utf16(units) {
+            text.push(unit.unwrap_or('\u{FFFD}'));
         }
         return text;
     }
