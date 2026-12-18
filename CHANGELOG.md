@@ -4,6 +4,25 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.39.0] — 2026-12-18
+
+The wasm editor now covers attachments, bulk `/Info` updates, page insertion, page user units, catalog language and form appearance flags, and adds read-only parity helpers for stream bytes, single form fields, page lookup, xref counts and reader limits. Library callers get matching `MutableDocument` write helpers for page insertion, page user units, language and form appearance state.
+
+### Added
+- **wasm `attachFile(name, data, description?)`**: attach an embedded file and return updated PDF bytes.
+- **wasm `setInfoFields(fields)`**: update any supplied `/Info` fields in one incremental save; undefined preserves, null clears.
+- **wasm `insertPage(index, content?)`** and **`MutableDocument::insert_page`**: insert a page before the chosen page, inheriting its media box and resources and updating tree `/Count`.
+- **wasm `setPageUserUnit(index, unit)`** and **`MutableDocument::set_page_user_unit`**: set a positive `/UserUnit` on a page.
+- **wasm `setDocumentLanguage(language)`** and **`MutableDocument::set_document_language`**: set the catalog `/Lang`.
+- **wasm `setFormNeedAppearances(on)`** and **`MutableDocument::set_form_need_appearances`**: set or clear `/AcroForm /NeedAppearances`.
+- **wasm `streamData(object)`**: decoded bytes of a stream object by object number.
+- **wasm `formField(name)`**: one named AcroForm field in the same shape as `formFields()`, or null.
+- **wasm `pageAt(x, y)`**: zero-based first page containing a point, or -1.
+- **wasm `xrefSummary()`**: `{total, free, inUse, compressed}` cross-reference counts.
+- **wasm `limits()`**: `{decoded, objects, pages, repaired}` reader limits and recovery state.
+
+All editing methods return incrementally saved PDF bytes through the shared wasm helpers and are covered by `crates/pdf2-wasm/check-editing.mjs`; the new library methods have round-trip/refusal tests in `src/document_edit.rs`.
+
 ## [1.38.1] — 2026-12-18
 
 A maintenance release with three rendering/parsing correctness fixes, three allocation reductions on hot document-model paths, and three batch limits that stop pathological inputs from amplifying work.
