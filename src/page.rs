@@ -9,7 +9,7 @@
 //! `/Count` is deliberately not trusted: it is a hint, and a wrong hint would
 //! silently hide pages. Pages are counted by walking the tree (§7.7.3.2 says a
 //! conforming reader shall not rely on `/Count`).
-
+mod page_first;
 use crate::document::{Document, ObjectSource};
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
@@ -202,6 +202,9 @@ impl Document {
 
     /// The page at `index`, counting from zero.
     pub fn page(&self, index: usize) -> Result<Page> {
+        if index == 0 {
+            return page_first::first_page(self);
+        }
         self.with_pages(|pages| pages.get(index).cloned())?
             .ok_or(Error::Malformed {
                 what: "page index is past the last page",
@@ -457,7 +460,7 @@ fn collect_pages<S: ObjectSource + ?Sized>(
     Ok(())
 }
 
-fn box_of<S: ObjectSource + ?Sized>(
+pub(crate) fn box_of<S: ObjectSource + ?Sized>(
     source: &S,
     dict: &Dictionary,
     key: &[u8],
@@ -513,7 +516,10 @@ fn box_of<S: ObjectSource + ?Sized>(
     Ok(Some(Rect::new(values[0], values[1], values[2], values[3])))
 }
 
-fn resources_of<S: ObjectSource + ?Sized>(source: &S, resources: &Object) -> Result<Dictionary> {
+pub(crate) fn resources_of<S: ObjectSource + ?Sized>(
+    source: &S,
+    resources: &Object,
+) -> Result<Dictionary> {
     if let Object::Dictionary(dict) = resources
         && dict.entries().len() > 4096
     {
@@ -542,7 +548,10 @@ fn resources_of<S: ObjectSource + ?Sized>(source: &S, resources: &Object) -> Res
 /// `/Rotate` is a multiple of 90; normalise it into 0, 90, 180 or 270.
 /// The entry is resolved first because a page or page-tree node may store
 /// the integer indirectly.
-fn normalise_rotate<S: ObjectSource + ?Sized>(source: &S, value: &Object) -> Result<i64> {
+pub(crate) fn normalise_rotate<S: ObjectSource + ?Sized>(
+    source: &S,
+    value: &Object,
+) -> Result<i64> {
     let Some(resolved) = source.resolve(Some(value))? else {
         return Err(Error::Malformed {
             what: "/Rotate must be an integer",
@@ -586,7 +595,7 @@ fn page_contents(dict: &Dictionary) -> Result<Vec<ObjectId>> {
 
 /// A `/Contents` reference may itself point to an array of stream references;
 /// resolve that case while leaving a single stream reference intact.
-fn page_contents_of<S: ObjectSource + ?Sized>(
+pub(crate) fn page_contents_of<S: ObjectSource + ?Sized>(
     source: &S,
     dict: &Dictionary,
 ) -> Result<Vec<ObjectId>> {
