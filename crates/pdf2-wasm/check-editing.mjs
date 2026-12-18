@@ -71,6 +71,8 @@ expect((required.flags & 2) === 2, 'setFieldFlag sets the required bit');
 const password = wasm.open(form.setFieldPassword('Name.First', true), undefined);
 const passwordField = password.formFields().find((field) => field.name === 'Name.First');
 expect((passwordField.flags & (1 << 13)) !== 0, 'setFieldPassword sets the password bit');
+const marked = wasm.open(original.setMarked(true), undefined);
+expect(marked.isTagged(), 'setMarked marks the document');
 const readOnly = wasm.open(form.setFieldReadOnly('Name.First', true), undefined);
 const readOnlyField = readOnly.formFields().find((field) => field.name === 'Name.First');
 expect((readOnlyField.flags & 1) !== 0, 'setFieldReadOnly sets the read-only bit');

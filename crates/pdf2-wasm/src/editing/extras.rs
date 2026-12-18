@@ -85,6 +85,14 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Set or clear the catalog's `/MarkInfo /Marked` flag and return the bytes.
+    #[wasm_bindgen(js_name = setMarked)]
+    pub fn set_marked(&self, marked: bool) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_marked(marked).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Set or clear a field's read-only flag and return the updated bytes.
     #[wasm_bindgen(js_name = setFieldReadOnly)]
     pub fn set_field_read_only(
