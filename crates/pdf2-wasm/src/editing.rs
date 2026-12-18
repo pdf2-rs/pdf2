@@ -305,6 +305,14 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Set the catalog's `/Lang` and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = setDocumentLanguage)]
+    pub fn set_document_language(&self, language: &str) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_document_language(language).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Set a page's `/UserUnit` and return the updated PDF bytes.
     #[wasm_bindgen(js_name = setPageUserUnit)]
     pub fn set_page_user_unit(
