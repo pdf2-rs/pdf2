@@ -24,6 +24,8 @@ const edited = wasm.open(added, undefined);
 expect(edited.pageCount() === 2, 'addPage appends a second page');
 expect(edited.text(0).includes('Hello, PDF 2.0'), 'addPage preserves the original page');
 expect(edited.pageContentCount(1) === 1, 'addPage gives the new page one content stream');
+const moved = wasm.open(edited.movePage(1, 0), undefined);
+expect(moved.pageCount() === 2 && !moved.text(0).includes('Hello, PDF 2.0'), 'movePage reorders pages');
 const removed = wasm.open(edited.removePage(1), undefined);
 expect(removed.pageCount() === 1, 'removePage drops the selected page');
 expect(removed.text(0).includes('Hello, PDF 2.0'), 'removePage preserves the remaining page');

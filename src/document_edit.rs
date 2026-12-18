@@ -174,6 +174,75 @@ impl MutableDocument {
         self.set_object(id, Object::Dictionary(dict));
         Ok(())
     }
+
+    /// Reorder a page within its parent's `/Kids` array.
+    ///
+    /// `from` and `to` are zero-based page indexes; both pages must share the
+    /// same indirect parent. An unchanged index is a no-op.
+    pub fn move_page(&mut self, from: usize, to: usize) -> Result<()> {
+        let count = self.page_count()?;
+        if from >= count || to >= count {
+            return Err(Error::malformed("page index is past the last page"));
+        }
+        if from == to {
+            return Ok(());
+        }
+        let source = self.page(from)?;
+        let source_id = source
+            .id
+            .ok_or_else(|| Error::malformed("a direct page has no object to move"))?;
+        let destination = self.page(to)?;
+        let destination_id = destination
+            .id
+            .ok_or_else(|| Error::malformed("a direct page has no object to move"))?;
+        let source_dict = self
+            .get_object(source_id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the page object is not a dictionary"))?;
+        let destination_dict = self
+            .get_object(destination_id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the page object is not a dictionary"))?;
+        let (Some(Object::Reference(source_parent)), Some(Object::Reference(dest_parent))) = (
+            source_dict.get(b"Parent").cloned(),
+            destination_dict.get(b"Parent").cloned(),
+        ) else {
+            return Err(Error::malformed("both pages must have an indirect /Parent"));
+        };
+        if source_parent != dest_parent {
+            return Err(Error::malformed(
+                "move_page requires both pages to share a parent",
+            ));
+        }
+        let mut parent = self
+            .get_object(source_parent)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the page parent is not a dictionary"))?;
+        let mut kids = match parent.get(b"Kids") {
+            Some(Object::Array(items)) => items.clone(),
+            Some(kids) => match self.resolve(Some(kids))?.unwrap_or(Object::Null) {
+                Object::Array(items) => items,
+                _ => return Err(Error::malformed("/Kids must be an array")),
+            },
+            None => return Err(Error::malformed("the page parent has no /Kids")),
+        };
+        let position = kids
+            .iter()
+            .position(|kid| kid.as_reference().map(|id| id.number) == Some(source_id.number))
+            .ok_or_else(|| Error::malformed("the page is not listed in its parent's /Kids"))?;
+        let destination_position = kids
+            .iter()
+            .position(|kid| kid.as_reference().map(|id| id.number) == Some(destination_id.number))
+            .ok_or_else(|| Error::malformed("the destination page is not listed in /Kids"))?;
+        kids.remove(position);
+        kids.insert(destination_position, Object::Reference(source_id));
+        parent.insert("Kids", Object::Array(kids));
+        self.set_object(source_parent, Object::Dictionary(parent));
+        Ok(())
+    }
 }
 
 #[cfg(test)]

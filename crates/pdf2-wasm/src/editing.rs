@@ -11,7 +11,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::PdfDocument;
 
-fn failure(error: pdf2::Error) -> JsError {
+pub(crate) fn failure(error: pdf2::Error) -> JsError {
     JsError::new(&error.to_string())
 }
 
@@ -396,3 +396,5 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 }
+
+mod extras;
