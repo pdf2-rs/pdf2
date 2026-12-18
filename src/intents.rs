@@ -68,6 +68,12 @@ impl Document {
                     "an /OutputIntents entry must be a dictionary",
                 ));
             };
+            if dict.entries().len() > 4096 {
+                return Err(Error::TooMany {
+                    what: "/OutputIntents entry dictionary entries",
+                    limit: 4096,
+                });
+            }
             let subtype = match self.resolve(Some(dict.get(b"S").unwrap_or(&Object::Null)))? {
                 Some(Object::Name(name)) => String::from_utf8_lossy(&name).into_owned(),
                 _ => String::new(),
