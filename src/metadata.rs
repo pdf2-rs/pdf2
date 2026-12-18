@@ -128,6 +128,12 @@ fn attribute(text: &str, name: &str) -> Option<String> {
 }
 
 fn clean(raw: &str) -> Option<String> {
+    // CDATA is literal text: do not decode entities or scan for tags inside it.
+    let trimmed = raw.trim();
+    if let Some(inner) = trimmed.strip_prefix("<![CDATA[") {
+        let text = inner.strip_suffix("]]>")?.trim().to_owned();
+        return (!text.is_empty()).then_some(text);
+    }
     // If an element contains nested markup (for example a simple `rdf:Seq`
     // with no `rdf:li`), take the text between the innermost tags.
     let raw = if raw.contains('<') {
@@ -229,6 +235,14 @@ mod tests {
             fields.title.as_deref(),
             Some("A & B < C &#xZZ; &#xD800; &#999999999999;")
         );
+    }
+
+    #[test]
+    fn cdata_is_literal_text() {
+        let packet =
+            br#"<rdf:Description><dc:title><![CDATA[A < B &amp; C]]></dc:title></rdf:Description>"#;
+        let fields = parse(packet).expect("parses");
+        assert_eq!(fields.title.as_deref(), Some("A < B &amp; C"));
     }
 
     #[test]
