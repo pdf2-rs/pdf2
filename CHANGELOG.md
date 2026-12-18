@@ -4,6 +4,26 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.0] — 2026-12-18
+
+The WebAssembly bindings now include the document editor: each method applies one `MutableDocument` operation and returns the incrementally saved PDF bytes, so browser callers can add, remove and resize pages, fill and flag form fields, and replace XMP metadata without a server.
+
+### Added
+- **wasm `addPage(content?)`**: append a page with a UTF-8 content stream and return the updated bytes (`tests` in `check-editing.mjs`).
+- **wasm `removePage(index)`**: drop a zero-based page and return the updated bytes.
+- **wasm `fillText(field, value, needAppearances?)`**: set a text or choice field value, optionally forcing or skipping appearance regeneration.
+- **wasm `setButton(field, state)`**: choose a button field state such as `On`.
+- **wasm `setDefault(field, value)`**: set a field's default value.
+- **wasm `setFieldFlag(field, flag, on)`**: set or clear `read-only`, `required`, `no-export`, `multiline` and `comb` field flags.
+- **wasm `setPageMediaBox(index, rect)`**: replace a page's `/MediaBox` from `[x0, y0, x1, y1]`.
+- **wasm `setPageCropBox(index, rect)`**: replace a page's `/CropBox`.
+- **wasm `setPageTrimBox(index, rect)`**: replace a page's `/TrimBox`.
+- **wasm `setPageBleedBox(index, rect)`**: replace a page's `/BleedBox`.
+- **wasm `setPageRotation(index, degrees)`**: set a page's clockwise rotation.
+- **wasm `setMetadata(xmpBytes)`**: replace the document's XMP metadata.
+
+The npm and demo wasm budgets step to 768 KiB and 896 KiB for the editing writer, with the local measurements recorded in `docs/PERFORMANCE.md`. The change also includes the query-speed and demo fixes already on `main` (`perf: avoid quadratic sort for dense scanline crossings` and the render-speed/thumbnail demo updates).
+
 ## [1.36.2] — 2026-12-17
 
 This maintenance release fixes rendering, font and parsing failures found while validating every page of a large real-world document corpus, and keeps oversized JPEG scans inside the decoded-bytes budget.
