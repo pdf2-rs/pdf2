@@ -26,6 +26,8 @@ use std::fmt;
 const MAX_FORM_DEPTH: usize = 8;
 /// Deepest saved graphics state (`q`) or marked-content group stack accepted.
 const MAX_SAVED_STATES: usize = 256;
+/// Deepest pending operand stack before an operator arrives.
+const MAX_CONTENT_OPERANDS: usize = 4096;
 /// How deeply soft masks may nest before a further `/SMask` is reported as
 /// `gs` instead of followed. A mask's `/G` form runs with the enclosing
 /// resources, so a stream that selects the same `/ExtGState` recursively would
@@ -87,7 +89,6 @@ impl Report {
     pub fn unsupported_total(&self) -> usize {
         self.unsupported.values().sum()
     }
-
     fn note(&mut self, operator: &[u8]) {
         let name = String::from_utf8_lossy(operator).into_owned();
         *self.unsupported.entry(name).or_insert(0) += 1;
@@ -117,7 +118,6 @@ pub struct RenderedPage {
     /// What was skipped.
     pub report: Report,
 }
-
 /// One glyph the renderer painted, in page space: points, `y` growing upwards,
 /// the origin at the page's visible box -- the same convention
 /// [`pdf2::TextSpan`] uses, so a text layer can mix the two.
@@ -139,7 +139,6 @@ pub struct GlyphBox {
     /// Effective font size, in page units.
     pub size: f64,
 }
-
 /// A rendered page together with the glyphs it painted, in painting order.
 #[derive(Debug, Clone)]
 pub struct TracedPage {
@@ -158,7 +157,6 @@ pub fn render_page_number(
     let page = document.page(page_index)?;
     render_page(document, &page, options)
 }
-
 /// [`render_page_number`], keeping what the walker painted: the raster and the
 /// page-space box of every glyph, for the text layer over it.
 pub fn render_page_number_traced(
@@ -169,7 +167,6 @@ pub fn render_page_number_traced(
     let page = document.page(page_index)?;
     render_page_traced(document, &page, options)
 }
-
 /// [`render_page`], keeping the glyph boxes.
 pub fn render_page_traced(
     document: &Document,
@@ -179,7 +176,6 @@ pub fn render_page_traced(
     let (page, placed, base) = paint_page(document, page, options, None)?;
     traced_page(page, placed, base)
 }
-
 /// [`render_page_traced`], reusing decoded images across calls through `cache`.
 ///
 /// A viewer paints a page and then asks for its glyphs to build a text layer.
@@ -195,7 +191,6 @@ pub fn render_page_traced_cached(
     let (page, placed, base) = paint_page(document, page, options, Some(cache))?;
     traced_page(page, placed, base)
 }
-
 /// [`render_page_number_traced`], reusing decoded images through `cache`.
 pub fn render_page_number_traced_cached(
     document: &Document,
@@ -206,7 +201,6 @@ pub fn render_page_number_traced_cached(
     let page = document.page(page_index)?;
     render_page_traced_cached(document, &page, options, cache)
 }
-
 /// Convert a page's placed glyphs to the page-space boxes a text layer needs.
 fn traced_page(
     page: RenderedPage,
@@ -633,6 +627,12 @@ impl Walker<'_> {
                     operands.clear();
                 }
                 _ => {
+                    if operands.len() >= MAX_CONTENT_OPERANDS {
+                        return Err(crate::Error::TooMany {
+                            what: "content operands",
+                            limit: MAX_CONTENT_OPERANDS,
+                        });
+                    }
                     operands.push(parser.parse_object()?);
                 }
             }
