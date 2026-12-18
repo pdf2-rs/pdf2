@@ -7,6 +7,7 @@ use std::rc::Rc;
 use pdf2::{Dictionary, Document, Object, Stream};
 
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
+use crate::decode_util::resolved_decode;
 use crate::geom::{Matrix, Point};
 use crate::{Error, Result};
 
@@ -15,8 +16,7 @@ use crate::{Error, Result};
 pub struct Image {
     width: u32,
     height: u32,
-    /// One RGB byte triple per pixel. The samples are 8-bit once decoded and
-    /// `/Decode` has been applied, so storing them as bytes — not the f64
+    /// One RGB byte triple per pixel. The samples are 8-bit once decoded and `/Decode` has been applied, so storing them as bytes — not the f64
     /// `Color` the sampler hands out — is a quarter of the memory and a quarter
     /// of the memcpy, which is what a wasm raster is bound by. [`Image::pixel`]
     /// converts back to a `Color` at the one boundary the sampler reads.
@@ -70,7 +70,7 @@ impl Image {
         }
         let decoded = document.decode_stream(stream)?;
         let samples = widen_packed(&decoded, width, height, 1, 1)?;
-        let (from, to) = decode_ranges(dict.get(b"Decode"), 1)[0];
+        let (from, to) = decode_ranges(Some(&resolved_decode(document, dict)?), 1)[0];
         let painted: Vec<bool> = samples
             .iter()
             .map(|sample| {
@@ -292,7 +292,7 @@ impl Image {
                 per_pixel,
                 bytes_per_component,
                 &colours,
-                dict.get(b"Decode"),
+                Some(&resolved_decode(document, dict)?),
                 interpolate,
             );
         }
@@ -361,7 +361,7 @@ impl Image {
             f64::from((1_u32 << (bits as u32)) - 1)
         };
         let decode = decode_ranges_with_default(
-            dict.get(b"Decode"),
+            Some(&resolved_decode(document, dict)?),
             per_pixel,
             if indexed { maxval } else { 1.0 },
         );
@@ -806,7 +806,7 @@ impl Image {
                 .collect::<Vec<bool>>()
         });
         let adobe = adobe_transform(&data);
-        let decode = decode_ranges(stream.dict().get(b"Decode"), components);
+        let decode = decode_ranges(Some(&resolved_decode(document, stream.dict())?), components);
         let scale = |index: usize, byte: u8| -> f64 {
             let value = f64::from(byte) / 255.0;
             let (from, to) = decode[index.min(decode.len() - 1)];
@@ -1058,7 +1058,7 @@ impl Image {
         // and a 1-bit scan is exactly where a writer states `[1 0]` — the CCITT and
         // DCT paths applied it from the start, this one did not, so such an image
         // drew as its negative: white text on a black page.
-        let decode = decode_ranges(stream.dict().get(b"Decode"), 1);
+        let decode = decode_ranges(Some(&resolved_decode(document, stream.dict())?), 1);
         let (from, to) = decode[0];
         let pixels = widened
             .into_iter()
