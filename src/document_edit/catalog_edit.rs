@@ -115,6 +115,31 @@ impl MutableDocument {
         Ok(())
     }
 
+    /// Set or clear the catalog's `/MarkInfo /Marked` flag.
+    pub fn set_marked(&mut self, marked: bool) -> Result<()> {
+        let root_id = catalog_id(self)?;
+        let mut catalog = catalog_dictionary(self, root_id)?;
+        let mut info = match catalog.get(b"MarkInfo") {
+            Some(value) => match self.resolve(Some(value))? {
+                Some(Object::Dictionary(dict)) => dict,
+                _ => Dictionary::new(),
+            },
+            None => Dictionary::new(),
+        };
+        if marked {
+            info.insert("Marked", Object::Boolean(true));
+        } else {
+            info.remove(b"Marked");
+        }
+        if info.entries().is_empty() {
+            catalog.remove(b"MarkInfo");
+        } else {
+            catalog.insert("MarkInfo", Object::Dictionary(info));
+        }
+        self.set_object(root_id, Object::Dictionary(catalog));
+        Ok(())
+    }
+
     /// Remove the catalog's `/Metadata` stream reference.
     pub fn clear_metadata(&mut self) -> Result<()> {
         let root_id = catalog_id(self)?;
