@@ -113,7 +113,6 @@ pub struct Annotation {
     /// The `/F` annotation flags, defaulting to 0.
     pub flags: i64,
 }
-
 /// A link painted on a page and where it goes (§12.4, §12.6).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Link {
@@ -126,7 +125,6 @@ pub struct Link {
     /// The `/Contents` string, when the annotation carries one.
     pub contents: Option<String>,
 }
-
 /// Where a link annotation points (§12.6).
 #[derive(Debug, Clone, PartialEq)]
 pub enum LinkAction {
@@ -491,10 +489,12 @@ impl Document {
         let Some(id) = page.id else {
             return Ok(Vec::new());
         };
-        let Object::Dictionary(mut dict) = self.get_object(id)? else {
-            return Ok(Vec::new());
-        };
-        let Some(annotations) = dict.remove(b"Annots") else {
+        let Some(annotations) = self.with_object(id, |object| {
+            Ok(object
+                .as_dict()
+                .and_then(|dict| dict.get(b"Annots").cloned()))
+        })?
+        else {
             return Ok(Vec::new());
         };
         let entries = match annotations {

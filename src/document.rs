@@ -6,44 +6,34 @@
 //! entry for each object number. Objects are fetched lazily: the file bytes
 //! stay put, and an object is parsed (and cached) the first time somebody asks
 //! for it. Objects stored in `/ObjStm` streams are extracted on first use.
-
-use alloc::borrow::ToOwned;
-use alloc::string::String;
-use alloc::vec;
-use alloc::vec::Vec;
-
-use alloc::collections::{BTreeMap, BTreeSet};
-use core::cell::{Cell, RefCell};
-
 use crate::crypto::Encryption;
 use crate::error::{Error, Result};
 use crate::filter::{self, FilterSpec};
 use crate::lexer::Token;
 use crate::object::{Dictionary, Object, ObjectId, Stream};
 use crate::parser::{LengthResolver, Parser};
-
+use alloc::borrow::ToOwned;
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
 /// The header every file of this crate must start with.
 pub const HEADER: &[u8] = b"%PDF-";
-
 /// How far into the file the `%PDF-` header may sit (§7.5.2).
 const HEADER_SEARCH_LIMIT: usize = 1024;
-
 /// How many `/Prev` sections are followed before giving up on a loop.
 const MAX_XREF_SECTIONS: usize = 128;
-
 /// How many objects a document may hold before reading one is refused: a
 /// crafted cross-reference can name tens of millions, and every one that is read
 /// costs a parse and a cache slot.
 pub const DEFAULT_OBJECT_LIMIT: usize = 1 << 20;
-
 /// How many pages a page tree may list before it is refused, so a crafted
 /// `/Pages` cannot make every `pages()` call walk a million leaves.
 pub const DEFAULT_PAGE_LIMIT: usize = 1 << 17;
-
 /// How deep an object may be resolved while parsing another one, which bounds
 /// `/Length` and `/Filter` chains that point at each other.
 const MAX_RESOLVE_DEPTH: usize = 32;
-
 /// Where one object lives according to the cross-reference data.
 ///
 /// Read-only facts for every object number a file holds; the structural
@@ -90,7 +80,6 @@ pub struct Linearization {
     /// `/H` — the byte offset of the primary hint stream.
     pub hint_offset: Option<u64>,
 }
-
 /// The two file-identifier strings from a trailer's `/ID` array (§14.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocumentId {
@@ -99,7 +88,6 @@ pub struct DocumentId {
     /// The changing identifier for this revision.
     pub changing: Vec<u8>,
 }
-
 /// A parsed PDF file.
 ///
 /// Opening is cheap: only the header, the cross-reference sections and the
@@ -165,10 +153,8 @@ pub struct Document {
 pub(crate) trait ObjectSource {
     /// Fetch an object by id, through whatever overlay the source has.
     fn get_object(&self, id: ObjectId) -> Result<Object>;
-
     /// The page-tree ceiling this source applies.
     fn page_limit(&self) -> usize;
-
     /// The catalog's object id, reached through the trailer's `/Root`.
     fn root_id(&self) -> Result<ObjectId>;
 
@@ -590,6 +576,20 @@ impl Document {
             cache.insert(id, object.clone());
         }
         Ok(object)
+    }
+
+    /// Run `f` on the cached object when it is already in memory, cloning only
+    /// on a cache miss. The closure must not fetch other objects: the cache
+    /// borrow is held while it runs.
+    pub(crate) fn with_object<R>(
+        &self,
+        id: ObjectId,
+        f: impl FnOnce(&Object) -> Result<R>,
+    ) -> Result<R> {
+        if let Some(cached) = self.cache.borrow().get(&id) {
+            return f(cached);
+        }
+        self.get_object(id).and_then(|object| f(&object))
     }
 
     /// Fetch an object by number, using the generation the cross-reference has.
