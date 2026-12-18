@@ -70,3 +70,5 @@ const modified = wasm.open(original.setModDate('D:20261218030100Z'), undefined);
 expect(modified.infoFields().modificationDate === 'D:20261218030100Z', 'setModDate writes /ModDate');
 const art = wasm.open(original.setPageArtBox(0, [25, 35, 185, 295]), undefined);
 expect(Math.round(art.pageBoxes(0).artBox[2]) === 185, 'setPageArtBox writes the art box');
+const labeled = wasm.open(original.setPageLabels([{ start: 0, style: 'D', prefix: 'p-', first: 1 }]), undefined);
+expect(labeled.pageLabel(0) === 'p-1', 'setPageLabels writes the page label');
