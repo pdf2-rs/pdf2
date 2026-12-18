@@ -143,7 +143,6 @@ impl MutableDocument {
         self.set_object(root_id, Object::Dictionary(catalog));
         Ok(())
     }
-
     /// Add an embedded file to the catalog's `/Names /EmbeddedFiles` tree
     /// (§7.11) through the incremental overlay.
     ///
@@ -223,7 +222,6 @@ impl MutableDocument {
         catalog_names_update(self, root_id, names)?;
         Ok(())
     }
-
     fn collect_embedded(
         &self,
         value: &Object,
@@ -276,7 +274,6 @@ impl MutableDocument {
         }
         Ok(())
     }
-
     /// Write the trailer's `/Info` dictionary (§14.3.3) through the overlay.
     ///
     /// Only present fields are written; `/CreationDate` and `/ModDate` are
@@ -314,7 +311,6 @@ impl MutableDocument {
         self.info = Some(id);
         Ok(())
     }
-
     /// Delete an object.
     ///
     /// An object this edit added is dropped outright; one the base holds becomes
@@ -326,17 +322,14 @@ impl MutableDocument {
             self.deleted.insert(id.number);
         }
     }
-
     /// The page tree as this edit leaves it.
     pub fn pages(&self) -> Result<Vec<Page>> {
         crate::page::pages_of(self)
     }
-
     /// How many pages the document has after the edits.
     pub fn page_count(&self) -> Result<usize> {
         Ok(self.pages()?.len())
     }
-
     /// The page at `index`, counting from zero, after the edits.
     pub fn page(&self, index: usize) -> Result<Page> {
         self.pages()?
@@ -344,7 +337,6 @@ impl MutableDocument {
             .nth(index)
             .ok_or(Error::malformed("page index is past the last page"))
     }
-
     /// Set a page's `/MediaBox` to `rect` (7.7.3.3).
     ///
     /// The box is written as four numbers on the page object, overriding an
@@ -1310,7 +1302,15 @@ impl MutableDocument {
             return Ok(None);
         };
         match self.resolve(Some(normal))? {
-            Some(Object::Dictionary(states)) => Ok(Some(states.entries().to_vec())),
+            Some(Object::Dictionary(states)) => {
+                if states.entries().len() > 4096 {
+                    return Err(Error::TooMany {
+                        what: "an /AP /N state dictionary's entries",
+                        limit: 4096,
+                    });
+                }
+                Ok(Some(states.entries().to_vec()))
+            }
             // A single stream has no states; there is nothing to choose.
             Some(_) => Ok(None),
             None => Ok(None),
