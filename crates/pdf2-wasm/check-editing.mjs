@@ -104,6 +104,8 @@ const transitioned = original.setPageTransition(0, 'Fade', 2);
 expect(new TextDecoder().decode(transitioned).includes('/Trans'), 'setPageTransition writes /Trans');
 const opened = original.setOpenActionPage(0);
 expect(new TextDecoder().decode(opened).includes('/OpenAction'), 'setOpenActionPage writes /OpenAction');
+const uriAction = original.setOpenActionUri('https://example.test/');
+expect(new TextDecoder().decode(uriAction).includes('/URI'), 'setOpenActionUri writes a URI OpenAction');
 const signed = form.setFormSignatureFlags(3);
 expect(new TextDecoder().decode(signed).includes('/SigFlags 3'), 'setFormSignatureFlags writes /SigFlags');
 const entry = original.xrefEntry(1);

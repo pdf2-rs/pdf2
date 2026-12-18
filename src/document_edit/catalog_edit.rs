@@ -149,6 +149,20 @@ impl MutableDocument {
         Ok(())
     }
 
+    /// Point the catalog's `/OpenAction` at a URI action.
+    pub fn set_open_action_uri(&mut self, uri: &str) -> Result<()> {
+        let root_id = catalog_id(self)?;
+        let mut catalog = catalog_dictionary(self, root_id)?;
+        let mut action = Dictionary::new();
+        action.insert("S", Object::name("URI"));
+        let mut string = PdfString::literal(Vec::new());
+        string.set_text_value(uri);
+        action.insert("URI", Object::String(string));
+        catalog.insert("OpenAction", Object::Dictionary(action));
+        self.set_object(root_id, Object::Dictionary(catalog));
+        Ok(())
+    }
+
     /// Point the catalog's `/OpenAction` at page `index` with a `/Fit` view.
     pub fn set_open_action_page(&mut self, index: usize) -> Result<()> {
         let page = self.page(index)?;
