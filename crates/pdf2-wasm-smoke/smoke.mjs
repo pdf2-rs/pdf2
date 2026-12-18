@@ -77,13 +77,13 @@ const FILES = {
 // walk in `src/edit.rs` grew the browser module to 230 542 gzip on the runner,
 // 142 bytes over the 225 KiB budget. The browser budget steps to 231 KiB;
 // WASI stayed inside 238 KiB. Cause in docs/PERFORMANCE.md.
-// Raised on 2026-12-17 for the indirect-resolution and borrow fixes: the WASI
-// binary measured 244 072 gzip on the runner, 360 bytes over 238 KiB, while
-// the browser module stayed at 232 484 inside 231 KiB. The WASI budget steps
-// to 240 KiB; cause in docs/PERFORMANCE.md.
+// Raised on 2026-12-18 for the fast page-count walk: the WASI binary measured
+// 246 506 gzip on the runner, 746 bytes over 240 KiB, while the browser module
+// stayed at 233 687 inside 231 KiB. The WASI budget steps to 242 KiB; cause in
+// docs/PERFORMANCE.md.
 const BUDGET_GZIP = {
   browser: 231 * 1024,
-  wasi: 240 * 1024,
+  wasi: 242 * 1024,
 };
 
 

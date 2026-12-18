@@ -205,6 +205,12 @@ against the 238 KiB (243 712) budget, 360 bytes over, while the browser module
 measured **232 484** inside its 231 KiB budget. The WASI budget steps to
 240 KiB with runner headroom; the code change is the core reader perf pack.
 
+**The WASI smoke budget moved on 2026-12-18 for the fast page-count walk**:
+the WASI binary measured **246 506** gzip on the CI runner against the 240 KiB
+(245 760) budget, while the browser module measured **233 687** inside its
+231 KiB budget. The WASI budget steps to 242 KiB with runner headroom; the
+code change avoids materializing page models in `page_count`.
+
 **The npm and demo budgets moved again on 2026-12-16 for the wasm geospatial
 binding**: `geospatial(index)` builds the bounds, coordinate systems, points
 and matrix object, measuring **618 333** gzip npm and **758 758** demo on the
