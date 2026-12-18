@@ -85,4 +85,33 @@ impl MutableDocument {
         self.set_object(root_id, Object::Dictionary(catalog));
         Ok(())
     }
+
+    /// Set or clear the catalog's `/PageLayout` entry (12.2).
+    pub fn set_document_page_layout(&mut self, layout: Option<&str>) -> Result<()> {
+        if let Some(value) = layout
+            && !matches!(
+                value,
+                "SinglePage"
+                    | "OneColumn"
+                    | "TwoColumnLeft"
+                    | "TwoColumnRight"
+                    | "TwoPageLeft"
+                    | "TwoPageRight"
+            )
+        {
+            return Err(Error::malformed("unknown /PageLayout value"));
+        }
+        let root_id = catalog_id(self)?;
+        let mut catalog = catalog_dictionary(self, root_id)?;
+        match layout {
+            Some(value) => {
+                catalog.insert("PageLayout", Object::name(value));
+            }
+            None => {
+                catalog.remove(b"PageLayout");
+            }
+        }
+        self.set_object(root_id, Object::Dictionary(catalog));
+        Ok(())
+    }
 }

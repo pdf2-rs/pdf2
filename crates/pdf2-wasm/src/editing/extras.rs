@@ -64,4 +64,16 @@ impl PdfDocument {
             .map_err(failure)?;
         Self::saved(&edit)
     }
+
+    /// Set or clear the catalog's `/PageLayout` and return the updated bytes.
+    #[wasm_bindgen(js_name = setDocumentPageLayout)]
+    pub fn set_document_page_layout(
+        &self,
+        layout: Option<String>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_document_page_layout(layout.as_deref())
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
 }
