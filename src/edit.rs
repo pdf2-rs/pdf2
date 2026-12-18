@@ -271,7 +271,15 @@ impl MutableDocument {
         }
         if let Some(kids) = dict.get(b"Kids") {
             let kids = match kids {
-                Object::Array(items) => items.clone(),
+                Object::Array(items) => {
+                    if items.len() > 4096 {
+                        return Err(Error::TooMany {
+                            what: "an /EmbeddedFiles name tree's children",
+                            limit: 4096,
+                        });
+                    }
+                    items.clone()
+                }
                 _ => Vec::new(),
             };
             for kid in kids {
@@ -415,7 +423,6 @@ impl MutableDocument {
         self.set_object(page_id, Object::Dictionary(dict));
         Ok(())
     }
-
     /// Add a page drawing `content` to the end of the page tree.
     ///
     /// The page inherits its box and resources from the page tree when it can, so
@@ -436,7 +443,6 @@ impl MutableDocument {
                 limit,
             });
         }
-
         // A page states its own box or inherits one; taking the first page's
         // effective box is what makes the new page match the document rather than
         // the standard's default.
@@ -462,12 +468,10 @@ impl MutableDocument {
                 Err(_) => None,
             },
         };
-
         let content = content.into();
         let mut content_dict = Dictionary::new();
         content_dict.insert("Length", Object::Integer(content.len() as i64));
         let content_id = self.add_object(Object::Stream(Stream::new(content_dict, content)));
-
         let mut page = Dictionary::new();
         page.insert("Type", Object::Name(b"Page".to_vec()));
         page.insert("Parent", Object::Reference(pages_id));
@@ -479,7 +483,6 @@ impl MutableDocument {
             page.insert("Resources", resources);
         }
         let page_id = self.add_object(Object::Dictionary(page));
-
         let mut kids = match pages.get(b"Kids") {
             Some(Object::Array(items)) => items.clone(),
             Some(kids) => match self.resolve(Some(kids))?.unwrap_or(Object::Null) {
@@ -494,7 +497,6 @@ impl MutableDocument {
         self.set_object(pages_id, Object::Dictionary(pages));
         Ok(page_id)
     }
-
     /// Remove the page at `index` from the page tree.
     ///
     /// Deletes the page object and removes its reference from the immediate
@@ -565,7 +567,6 @@ impl MutableDocument {
             limit: 64,
         })
     }
-
     /// Save the edits as an incremental update (§7.5.6).
     ///
     /// The returned bytes begin with the base document's bytes, byte for byte —
@@ -596,7 +597,6 @@ impl MutableDocument {
         if !out.ends_with(b"\n") {
             out.push(b'\n');
         }
-
         let mut written: BTreeMap<u32, (usize, u16)> = BTreeMap::new();
         for (id, object) in &self.changes {
             let offset = out.len();
