@@ -147,7 +147,6 @@ pub struct TracedPage {
     /// Every glyph the walker painted, in page space.
     pub glyphs: Vec<GlyphBox>,
 }
-
 /// A document, page number (zero based) and rasterisation scale in one call.
 pub fn render_page_number(
     document: &Document,
@@ -226,7 +225,6 @@ fn traced_page(
         .collect();
     Ok(TracedPage { page, glyphs })
 }
-
 /// `/Widths` of a simple font, in 1/1000 em, with the descriptor's
 /// `/MissingWidth` for codes the array does not cover (9.2.4).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -235,7 +233,6 @@ struct SimpleWidths {
     widths: Vec<f64>,
     missing: f64,
 }
-
 impl SimpleWidths {
     fn advance(&self, code: u8) -> f64 {
         let code = i64::from(code);
@@ -249,7 +246,6 @@ impl SimpleWidths {
         self.missing / 1000.0
     }
 }
-
 /// A simple font's `/K` kern pairs (9.2.4, table 111): each pair of character
 /// codes carries a kerning adjustment in 1/1000 em, applied between the two
 /// glyphs as `TJ` or `Tj` shows them. The flat form is `c1 c2 k c1 c2 k …`; the
@@ -259,7 +255,6 @@ impl SimpleWidths {
 struct KernTable {
     pairs: Vec<((u8, u8), f64)>,
 }
-
 impl KernTable {
     /// The kern between `first` and `second`, in 1/1000 em, or `None` when the
     /// font carries no pair for them.
@@ -270,7 +265,6 @@ impl KernTable {
             .map(|(_, kern)| *kern)
     }
 }
-
 /// What a font resource yields, with the reason it is not drawable when it is
 /// not.
 #[derive(Debug, Clone, Default)]
@@ -282,7 +276,6 @@ struct LoadedFont {
     kern: Option<KernTable>,
     note: Option<&'static str>,
 }
-
 /// A Type 3 font: each glyph is a content stream, not an outline (9.6.5).
 #[derive(Debug, Clone)]
 struct Type3Font {
@@ -1765,7 +1758,12 @@ impl Walker<'_> {
             return Ok(());
         }
         let dict = stream.dict();
-        let bbox = match dict.get(b"BBox").and_then(rect_of) {
+        let bbox = match dict
+            .get(b"BBox")
+            .and_then(|value| resolve_ref(self.document, value))
+            .as_ref()
+            .and_then(rect_of)
+        {
             Some(bbox) => bbox,
             None => {
                 // `/BBox` is required; without it there is nothing to clip to.
@@ -2222,7 +2220,9 @@ impl Walker<'_> {
             if annotation_is_hidden(&dict) {
                 continue;
             }
-            let Some(rect) = dict.get(b"Rect").and_then(rect_of) else {
+            let rect_of_resolved =
+                |value: &Object| resolve_ref(self.document, value).as_ref().and_then(rect_of);
+            let Some(rect) = dict.get(b"Rect").and_then(rect_of_resolved) else {
                 continue;
             };
             if rect.width() <= 0.0 || rect.height() <= 0.0 {
@@ -2231,7 +2231,7 @@ impl Walker<'_> {
             let Some(appearance) = self.normal_appearance(&dict)? else {
                 continue;
             };
-            let Some(bbox) = appearance.dict().get(b"BBox").and_then(rect_of) else {
+            let Some(bbox) = appearance.dict().get(b"BBox").and_then(rect_of_resolved) else {
                 continue;
             };
             let matrix = appearance
