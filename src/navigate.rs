@@ -353,7 +353,6 @@ impl Document {
         }
         self.open_action_value(open)
     }
-
     fn open_action_value(&self, open: &Object) -> Result<Option<LinkAction>> {
         match open {
             Object::Null => Ok(None),
@@ -372,7 +371,6 @@ impl Document {
             )),
         }
     }
-
     /// The bookmark tree the catalog's `/Outlines` names, in document order.
     ///
     /// An empty `Vec` when the document carries no outlines. The tree is read
@@ -394,7 +392,6 @@ impl Document {
         let mut nodes = 0;
         self.outline_children(&dict, 0, &mut nodes)
     }
-
     /// The links painted on every page, in document order, each carrying the
     /// page it sits on.
     pub fn links(&self) -> Result<Vec<(usize, Link)>> {
@@ -1073,9 +1070,12 @@ impl Document {
                 let Some(value) = pair.get(1) else {
                     continue;
                 };
-                let name = match self.resolve(Some(key))? {
-                    Some(Object::String(string)) => string.text_value(),
-                    _ => String::new(),
+                let name = if let Object::String(string) = key {
+                    string.text_value()
+                } else if let Some(Object::String(string)) = self.resolve(Some(key))? {
+                    string.text_value()
+                } else {
+                    String::new()
                 };
                 if files.len() >= MAX_EMBEDDED_FILES {
                     return Err(Error::TooMany {
