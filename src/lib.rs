@@ -37,6 +37,7 @@ pub mod navigate;
 pub mod object;
 pub mod page;
 mod page_boxes;
+mod page_count;
 pub mod parser;
 pub mod parts;
 pub mod piece;
