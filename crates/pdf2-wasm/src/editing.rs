@@ -178,6 +178,12 @@ impl PdfDocument {
         self.update_info(|info| info.subject = subject)
     }
 
+    /// Set or clear `/Keywords` in the document info dictionary and return the bytes.
+    #[wasm_bindgen(js_name = setKeywords)]
+    pub fn set_keywords(&self, keywords: Option<String>) -> Result<js_sys::Uint8Array, JsError> {
+        self.update_info(|info| info.keywords = keywords)
+    }
+
     /// Set or clear a named form-field flag and return the updated PDF bytes.
     #[wasm_bindgen(js_name = setFieldFlag)]
     pub fn set_field_flag(
