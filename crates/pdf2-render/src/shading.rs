@@ -184,7 +184,7 @@ impl Shading {
     }
     /// The colour of the shading at `(x, y)` in the *shading's* space, if the
     /// point is inside its region.
-    pub(crate) fn colour_at(&self, x: f64, y: f64) -> Option<Color> {
+    pub(crate) fn colour_at(&self, x: f64, y: f64, out: &mut Vec<f64>) -> Option<Color> {
         let t = match &self.kind {
             Kind::Function { domain, function } => {
                 // `/Matrix` maps the domain rectangle into the target space, so
@@ -194,8 +194,8 @@ impl Shading {
                 if x < domain[0] || x > domain[1] || y < domain[2] || y > domain[3] {
                     return None;
                 }
-                let values = function.eval(&[x, y]);
-                return Some(self.color(&values));
+                function.eval_into(&[x, y], out);
+                return Some(self.color(out));
             }
             Kind::Axial {
                 coords,
@@ -254,7 +254,8 @@ impl Shading {
             Kind::Axial { function, .. } | Kind::Radial { function, .. } => function,
             Kind::Function { .. } | Kind::Mesh { .. } => return None,
         };
-        Some(self.color(&function.eval(&[t])))
+        function.eval_into(&[t], out);
+        Some(self.color(out))
     }
 
     /// The shading's `/Matrix`, mapping shading space to default space.
@@ -319,6 +320,7 @@ pub(crate) fn paint(
     let Some(inverse) = shading.matrix().invert() else {
         return;
     };
+    let mut colours = Vec::new();
     for y in 0..canvas.height() {
         let row = mask.row(y);
         let Some(first) = row.iter().position(|&coverage| coverage > 0) else {
@@ -338,7 +340,7 @@ pub(crate) fn paint(
             let point = (f64::from(pixel_x) + 0.5, f64::from(y) + 0.5);
             // Device space back into shading space for the sample.
             let local = inverse.apply(crate::geom::Point::new(point.0, point.1));
-            let Some(colour) = shading.colour_at(local.x, local.y) else {
+            let Some(colour) = shading.colour_at(local.x, local.y, &mut colours) else {
                 continue;
             };
             canvas.blend_with(pixel_x, y, colour, alpha * coverage, mode);
