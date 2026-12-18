@@ -305,6 +305,19 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Insert a page before zero-based `index` and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = insertPage)]
+    pub fn insert_page(
+        &self,
+        index: usize,
+        content: Option<String>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.insert_page(index, content.unwrap_or_default().into_bytes())
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Set or clear `/AcroForm /NeedAppearances` and return the updated PDF bytes.
     #[wasm_bindgen(js_name = setFormNeedAppearances)]
     pub fn set_form_need_appearances(&self, on: bool) -> Result<js_sys::Uint8Array, JsError> {
