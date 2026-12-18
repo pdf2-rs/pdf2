@@ -4,6 +4,25 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.1] — 2026-12-18
+
+A maintenance release with three rendering/parsing correctness fixes, three allocation reductions on hot document-model paths, and three batch limits that stop pathological inputs from amplifying work.
+
+### Fixed
+- **DCT colour-key `/Mask`**: array `/Mask` now applies to `/DCTDecode` samples instead of refusing the pairing; a component-count mismatch is still rejected.
+- **Type 1 `seac` accent composition**: composes StandardEncoding base and accent glyphs, shifting the accent by `adx`/`ady`, with recursive compositions bounded.
+- **XMP numeric character references**: decimal and hexadecimal `&#...;` references decode; malformed or out-of-range references remain literal.
+
+### Performance
+- Borrow cached page dictionaries when collecting annotations and links instead of cloning the page object for `/Annots`.
+- Borrow cached page dictionaries while resolving inherited `/TrimBox`, `/BleedBox` and `/ArtBox`; copy only the box values and `/Parent` id.
+- Pre-size extraction span vectors and interpreter stacks, and reserve line text for decoded runs before appending.
+
+### Security
+- Cap `/EmbeddedFiles` name trees at 4096 entries on `attach_file` so repeated writes cannot walk and rewrite an unbounded array.
+- Cap renderer saved graphics states (`q`) and marked-content group nesting at 256 entries instead of growing without bound.
+- Cap form `/AP /N` state dictionaries at 4096 entries before `set_button` snapshots them.
+
 ## [1.38.0] — 2026-12-18
 
 The wasm editor now covers document metadata and page labels: eight `/Info` setters preserve the other fields, page art boxes join the other page boxes, and page-label ranges can be replaced through the same byte-returning editing API.
