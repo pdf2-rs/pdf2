@@ -80,6 +80,8 @@ const timed = original.setPageDuration(0, 15);
 expect(new TextDecoder().decode(timed).includes('/Dur'), 'setPageDuration writes /Dur');
 const paged = original.setDocumentPageMode('UseOutlines');
 expect(new TextDecoder().decode(paged).includes('/PageMode /UseOutlines'), 'setDocumentPageMode writes /PageMode');
+const laidOut = original.setDocumentPageLayout('TwoColumnLeft');
+expect(new TextDecoder().decode(laidOut).includes('/PageLayout /TwoColumnLeft'), 'setDocumentPageLayout writes /PageLayout');
 const scaled = wasm.open(original.setPageUserUnit(0, 2.5), undefined);
 expect(scaled.pageUserUnit(0) === 2.5, 'setPageUserUnit writes the page user unit');
 const resized = wasm.open(original.setPageMediaBox(0, [10, 20, 210, 320]), undefined);
