@@ -6,7 +6,7 @@
 //! cannot corrupt a document another view is still reading. Open the returned
 //! bytes in a new `PdfDocument` to chain edits or render the result.
 
-use pdf2::{Document as Pdf2Document, MutableDocument, Rect};
+use pdf2::{Document as Pdf2Document, MutableDocument, PageLabelRange, Rect};
 use wasm_bindgen::prelude::*;
 
 use crate::PdfDocument;
@@ -24,6 +24,26 @@ fn rect_arg(rect: &js_sys::Array) -> Result<Rect, JsError> {
             .ok_or_else(|| JsError::new("rect needs four numbers"))?;
     }
     Ok(Rect::new(values[0], values[1], values[2], values[3]))
+}
+
+fn page_label_range(value: &JsValue) -> Result<PageLabelRange, JsError> {
+    let field = |name: &str| js_sys::Reflect::get(value, &JsValue::from_str(name)).ok();
+    let start = field("start")
+        .and_then(|value| value.as_f64())
+        .filter(|value| *value >= 0.0)
+        .ok_or_else(|| JsError::new("a page label range needs a non-negative start"))?
+        as usize;
+    let style = field("style").and_then(|value| value.as_string());
+    let prefix = field("prefix").and_then(|value| value.as_string());
+    let first = field("first")
+        .and_then(|value| value.as_f64())
+        .map_or(1, |value| value as i64);
+    Ok(PageLabelRange {
+        start,
+        style,
+        prefix,
+        first,
+    })
 }
 
 impl PdfDocument {
@@ -218,6 +238,18 @@ impl PdfDocument {
         let mut edit = self.editable()?;
         edit.set_page_art_box(index, rect_arg(&rect)?)
             .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
+    /// Replace the page-label ranges and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = setPageLabels)]
+    pub fn set_page_labels(&self, ranges: js_sys::Array) -> Result<js_sys::Uint8Array, JsError> {
+        let mut parsed = Vec::with_capacity(ranges.length() as usize);
+        for value in ranges.iter() {
+            parsed.push(page_label_range(&value)?);
+        }
+        let mut edit = self.editable()?;
+        edit.set_page_labels(&parsed).map_err(failure)?;
         Self::saved(&edit)
     }
 
