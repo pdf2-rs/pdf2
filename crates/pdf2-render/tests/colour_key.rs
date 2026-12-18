@@ -68,15 +68,14 @@ fn min_equal_to_max_masks_its_sample_and_nothing_else() {
 }
 
 #[test]
-fn a_dct_stream_with_a_key_is_refused_by_name() {
-    // The clause forbids the pairing (lossy samples drift across the boundary), so
-    // the refusal happens before the stream is decoded — the payload here is not a
-    // JPEG at all, and the error still names the rule rather than the bytes.
+fn a_dct_stream_with_a_key_reaches_the_decoder() {
+    // Array `/Mask` now applies to decoded DCT samples, so the refusal is no
+    // longer before decoding: a non-JPEG payload fails in the decoder instead.
     let pdf = pdf_with_image(b"/Filter /DCTDecode /Mask [0 0 0 0 0 0]", b"not a jpeg");
     let error = decode(&pdf);
     assert!(
-        matches!(&error, pdf2_render::Error::Unsupported { what } if what.contains("DCTDecode")),
-        "refused by name: {error:?}"
+        matches!(&error, pdf2_render::Error::Malformed { what, .. } if what.contains("DCTDecode payload")),
+        "decoder error: {error:?}"
     );
 }
 

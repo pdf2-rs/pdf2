@@ -57,6 +57,32 @@ fn a_cmyk_jpeg_is_uninverted_and_converted_per_ink() {
 
 #[cfg(feature = "dct")]
 #[test]
+fn a_colour_key_masks_dct_samples() {
+    let rendered = render(
+        std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/dct-colour-key.pdf"),
+        )
+        .expect("fixture"),
+        &RenderOptions::default(),
+    );
+    assert_eq!(rendered.report.to_string(), "all operators supported");
+    let near = |x: u32, y: u32, want: [u8; 3]| {
+        let got = rendered.canvas.pixel(x, y).expect("in bounds");
+        let off = (0..3)
+            .map(|i| i32::from(got[i]) - i32::from(want[i]))
+            .map(i32::abs)
+            .max()
+            .unwrap_or(0);
+        assert!(off <= 16, "at ({x},{y}) got {got:?}, want {want:?} (±16)");
+    };
+    near(8, 8, [255, 255, 255]); // white quadrant stays
+    near(24, 8, [255, 255, 255]); // cyan quadrant is masked away
+    near(8, 24, [255, 0, 0]); // red remains
+    near(24, 24, [0, 0, 0]); // black remains
+}
+
+#[cfg(feature = "dct")]
+#[test]
 fn a_ycck_jpeg_draws_its_quadrants() {
     let rendered = render(
         std::fs::read(

@@ -2101,8 +2101,6 @@ def make_tiling():
     )
     classic_table(writer.out, writer.offsets, b"/Root 1 0 R", len(writer.out))
     write("tiling.pdf", bytes(writer.out))
-
-
 def make_separation():
     """A `/Separation` colour space with its tint transform (8.6.6.4).
 
@@ -2762,6 +2760,8 @@ if __name__ == "__main__":
     make_cmyk_jpeg()
     make_ycck_jpeg()
     make_dct_wrapped()
+    from make_dct_mask import make_dct_colour_key
+    make_dct_colour_key(Writer, CMYK_JPEG, classic_table, write)
     make_type1_font()
     make_layers()
     make_tagged()
