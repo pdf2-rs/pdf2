@@ -43,6 +43,8 @@ const info = wasm.open(
 const infoObject = info.infoFields();
 expect(infoObject.title === 'Info Title' && infoObject.author === 'Ada', 'setInfoFields writes supplied fields');
 expect(infoObject.subject === null || infoObject.subject === undefined, 'setInfoFields preserves or clears null fields');
+const limits = original.limits();
+expect(limits.decoded > 0 && limits.objects > 0 && limits.pages > 0 && typeof limits.repaired === 'boolean', 'limits reports reader limits');
 const summary = original.xrefSummary();
 expect(summary.total === summary.free + summary.inUse + summary.compressed && summary.total > 0, 'xrefSummary counts entries');
 const stream = new TextDecoder().decode(original.streamData(4));
