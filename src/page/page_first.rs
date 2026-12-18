@@ -5,7 +5,7 @@ use alloc::collections::BTreeSet;
 use super::{
     MAX_PAGE_TREE_DEPTH, Page, Rect, box_of, normalise_rotate, page_contents_of, resources_of,
 };
-use crate::document::{Document, ObjectSource};
+use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
 
