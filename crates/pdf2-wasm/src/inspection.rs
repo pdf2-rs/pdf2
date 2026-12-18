@@ -28,6 +28,26 @@ impl PdfDocument {
         Ok(js_sys::Uint8Array::from(bytes.as_slice()))
     }
 
+    /// Active reader limits and recovery state as `{decoded, objects, pages, repaired}`.
+    #[wasm_bindgen(js_name = limits)]
+    pub fn limits(&self) -> JsValue {
+        let object = js_sys::Object::new();
+        for (key, value) in [
+            ("decoded", self.document.decoded_limit() as f64),
+            ("objects", self.document.object_limit() as f64),
+            ("pages", self.document.page_limit() as f64),
+        ] {
+            let _ =
+                js_sys::Reflect::set(&object, &JsValue::from_str(key), &JsValue::from_f64(value));
+        }
+        let _ = js_sys::Reflect::set(
+            &object,
+            &JsValue::from_str("repaired"),
+            &JsValue::from_bool(self.document.repaired()),
+        );
+        object.into()
+    }
+
     /// Cross-reference entry counts as `{total, free, inUse, compressed}`.
     #[wasm_bindgen(js_name = xrefSummary)]
     pub fn xref_summary(&self) -> JsValue {
