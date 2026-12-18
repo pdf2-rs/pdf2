@@ -8,6 +8,15 @@ fn extraction_error(content: &[u8]) -> Error {
 }
 
 #[test]
+fn deep_content_operand_stacks_are_refused() {
+    let err = extraction_error("1 ".repeat(4097).as_bytes());
+    assert!(
+        matches!(err, Error::TooMany { what, limit } if what.contains("content operands") && limit == 4096),
+        "{err:?}"
+    );
+}
+
+#[test]
 fn deep_ctm_and_marked_content_stacks_are_refused() {
     let q = extraction_error("q ".repeat(257).as_bytes());
     assert!(

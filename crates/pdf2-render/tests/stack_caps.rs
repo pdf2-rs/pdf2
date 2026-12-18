@@ -38,6 +38,18 @@ fn pdf_with_content(content: &[u8]) -> Vec<u8> {
 }
 
 #[test]
+fn a_deep_operand_stack_is_refused() {
+    let content = "1 ".repeat(4097);
+    let document = Document::open(pdf_with_content(content.as_bytes())).expect("open");
+    let error = render_page_number(&document, 0, &RenderOptions::default())
+        .expect_err("deep operand stack refused");
+    assert!(
+        matches!(error, Error::TooMany { what, limit } if what.contains("content operands") && limit == 4096),
+        "operand ceiling: {error:?}"
+    );
+}
+
+#[test]
 fn a_deep_saved_state_stack_is_refused() {
     let content = "q ".repeat(257);
     let document = Document::open(pdf_with_content(content.as_bytes())).expect("open");

@@ -36,6 +36,8 @@ use alloc::vec::Vec;
 const WORD_GAP: f64 = 200.0;
 /// Deepest `q` or marked-content nesting text extraction accepts.
 const MAX_STATE_DEPTH: usize = 256;
+/// Deepest pending operand stack before an operator arrives.
+const MAX_OPERANDS: usize = 4096;
 /// Movement in text space smaller than this is the same line.
 const LINE_TOLERANCE: f64 = 0.01;
 /// A run of text at one position, before the lines are put in reading order.
@@ -277,7 +279,6 @@ impl Font {
             }
         }
     }
-
     /// The text `bytes` stand for, and the advance in em.
     ///
     /// This is the path extraction takes: one `String` and one sum, no per-code
@@ -344,13 +345,11 @@ impl Font {
             }
         }
     }
-
     /// Whether `decode` reports advances, so the pen can be tracked.
     fn tracks_advances(&self) -> bool {
         matches!(self, Self::Composite { .. })
     }
 }
-
 /// A simple font's `/Widths`, in 1/1000 em, with the descriptor's `/MissingWidth`
 /// for codes the array does not cover (9.2.4).
 ///
@@ -363,7 +362,6 @@ struct SimpleWidths {
     widths: Vec<f64>,
     missing: f64,
 }
-
 impl SimpleWidths {
     /// The advance for `code`, in em, or `None` when the table says nothing.
     fn advance(&self, code: u8) -> Option<f64> {
@@ -376,14 +374,12 @@ impl SimpleWidths {
         Some(width / 1000.0)
     }
 }
-
 /// A character code packed big-endian into a `u32`.
 fn pack(bytes: &[u8]) -> u32 {
     bytes
         .iter()
         .fold(0_u32, |value, &byte| (value << 8) | u32::from(byte))
 }
-
 /// The text state and the glyph mapping needed to read a page.
 struct TextInterpreter<'a> {
     document: &'a Document,
@@ -414,7 +410,6 @@ struct TextInterpreter<'a> {
     /// for every allocation; on for a caller that needs a run's geometry.
     positions: bool,
 }
-
 /// One open marked-content sequence, as far as extraction is concerned.
 ///
 /// `/ActualText` (`14.9.4`) and `/Artifact` (`14.8.2.2.2`) are the two tags that
@@ -429,7 +424,6 @@ enum Marked {
     /// A sequence tagged `/Artifact`: furniture, not content.
     Artifact,
 }
-
 /// One `/ActualText` sequence being collected.
 struct Capture {
     /// The line it belongs to, once its first glyph has placed one.
@@ -483,6 +477,12 @@ impl<'a> TextInterpreter<'a> {
                     operands.clear();
                 }
                 _ => {
+                    if operands.len() >= MAX_OPERANDS {
+                        return Err(Error::TooMany {
+                            what: "content operands",
+                            limit: MAX_OPERANDS,
+                        });
+                    }
                     let object = parser.parse_object()?;
                     operands.push(object);
                 }
