@@ -14,4 +14,9 @@ impl MutableDocument {
     pub fn set_field_editable(&mut self, name: &str, editable: bool) -> Result<()> {
         self.set_field_flag(name, 1 << 18, editable)
     }
+
+    /// Set or clear `/Ff` bit 22 (multi-select) on a choice field.
+    pub fn set_field_multi_select(&mut self, name: &str, multi_select: bool) -> Result<()> {
+        self.set_field_flag(name, 1 << 21, multi_select)
+    }
 }
