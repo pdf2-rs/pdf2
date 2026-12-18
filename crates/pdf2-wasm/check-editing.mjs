@@ -52,3 +52,5 @@ const trimmed = wasm.open(original.setPageTrimBox(0, [30, 40, 180, 290]), undefi
 expect(Math.round(trimmed.pageBoxes(0).trimBox[3]) === 290, 'setPageTrimBox writes the trim box');
 const bled = wasm.open(original.setPageBleedBox(0, [15, 25, 195, 305]), undefined);
 expect(Math.round(bled.pageBoxes(0).bleedBox[2]) === 195, 'setPageBleedBox writes the bleed box');
+const titled = wasm.open(original.setTitle('Titel'), undefined);
+expect(titled.infoFields().title === 'Titel', 'setTitle writes /Title');
