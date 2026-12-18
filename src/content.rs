@@ -31,14 +31,13 @@ use crate::parser::Parser;
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-
 /// A `TJ` adjustment larger than this (in thousandths of an em) is treated as
 /// a word gap. Wire values land between 200 and 400 for a real space.
 const WORD_GAP: f64 = 200.0;
-
+/// Deepest `q` or marked-content nesting text extraction accepts.
+const MAX_STATE_DEPTH: usize = 256;
 /// Movement in text space smaller than this is the same line.
 const LINE_TOLERANCE: f64 = 0.01;
-
 /// A run of text at one position, before the lines are put in reading order.
 #[derive(Debug, Default)]
 struct Line {
@@ -58,7 +57,6 @@ struct Line {
     /// offset. Empty when the font states none (the estimate then applies).
     advances: Vec<f64>,
 }
-
 /// A 2-D affine transform, the six numbers `cm` and `Tm` take.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 struct Matrix {
@@ -69,7 +67,6 @@ struct Matrix {
     e: f64,
     f: f64,
 }
-
 impl Matrix {
     const IDENTITY: Self = Self {
         a: 1.0,
@@ -79,7 +76,6 @@ impl Matrix {
         e: 0.0,
         f: 0.0,
     };
-
     /// `self × other`: `other` is applied first, as PDF's matrix product is.
     fn multiply(self, other: Self) -> Self {
         Self {
@@ -91,7 +87,6 @@ impl Matrix {
             f: self.e * other.b + self.f * other.d + other.f,
         }
     }
-
     fn apply(self, x: f64, y: f64) -> (f64, f64) {
         (
             self.a * x + self.c * y + self.e,
@@ -99,7 +94,6 @@ impl Matrix {
         )
     }
 }
-
 /// How a composite font's codes become text.
 #[derive(Debug, Clone)]
 pub(crate) enum CodeMap {
@@ -108,7 +102,6 @@ pub(crate) enum CodeMap {
     /// A predefined CMap shipped as data (`/90ms-RKSJ-H` and friends).
     Predefined(crate::cmap::Predefined),
 }
-
 impl CodeMap {
     /// Append the text `code` maps to, returning whether it mapped at all.
     ///
@@ -135,7 +128,6 @@ impl CodeMap {
             }
         }
     }
-
     /// Whether `code` has a mapping, without building its text.
     fn maps(&self, code: u32, length: u8) -> bool {
         match self {
@@ -143,14 +135,12 @@ impl CodeMap {
             Self::Predefined(map) => map.text(code, length).is_some(),
         }
     }
-
     fn code_lengths(&self) -> &[u8] {
         match self {
             Self::ToUnicode(map) => map.code_lengths(),
             Self::Predefined(map) => map.code_lengths(),
         }
     }
-
     fn max_code_length(&self) -> u8 {
         match self {
             Self::ToUnicode(map) => map.max_code_length(),
@@ -158,7 +148,6 @@ impl CodeMap {
         }
     }
 }
-
 /// A CID's advance width, from `/W` with `/DW` as the default (9.7.4.3).
 #[derive(Debug, Clone, Default)]
 struct Widths {
@@ -167,7 +156,6 @@ struct Widths {
     /// `/W` entries: first CID, last CID, widths in order.
     runs: Vec<(u32, u32, Vec<f64>)>,
 }
-
 impl Widths {
     /// The advance for `cid`, in thousandths of an em.
     ///
@@ -187,7 +175,6 @@ impl Widths {
         widths.get(offset).copied().unwrap_or(self.default)
     }
 }
-
 /// A font, and the way its codes turn into text.
 #[derive(Debug, Clone)]
 enum Font {
@@ -210,7 +197,6 @@ enum Font {
         widths: Widths,
     },
 }
-
 impl Font {
     /// The text `bytes` stand for, and each code's advance in em, with the number
     /// of characters that advance covers.
@@ -556,6 +542,12 @@ impl<'a> TextInterpreter<'a> {
     /// the text it replaces is only known once the sequence closes — and a
     /// ligature glyph is exactly one code whose text is two characters.
     fn enter_marked(&mut self, tag: Option<&Object>, properties: Option<&Object>) -> Result<()> {
+        if self.captures.len() >= MAX_STATE_DEPTH {
+            return Err(Error::TooMany {
+                what: "marked-content nesting",
+                limit: MAX_STATE_DEPTH,
+            });
+        }
         if let Some(Object::Name(name)) = tag
             && name == b"Artifact"
         {
@@ -666,7 +658,15 @@ impl<'a> TextInterpreter<'a> {
             b"TL" => {
                 self.leading = number(operands.first());
             }
-            b"q" => self.ctm_stack.push(self.ctm),
+            b"q" => {
+                if self.ctm_stack.len() >= MAX_STATE_DEPTH {
+                    return Err(Error::TooMany {
+                        what: "saved graphics states",
+                        limit: MAX_STATE_DEPTH,
+                    });
+                }
+                self.ctm_stack.push(self.ctm);
+            }
             b"Q" => {
                 if let Some(saved) = self.ctm_stack.pop() {
                     self.ctm = saved;
