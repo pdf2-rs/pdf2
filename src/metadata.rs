@@ -179,21 +179,55 @@ fn decode_entities(text: &str) -> String {
             rest = &tail[consumed..];
             continue;
         }
-        let (replacement, consumed) = [
-            ("&amp;", "&"),
-            ("&lt;", "<"),
-            ("&gt;", ">"),
-            ("&quot;", "\""),
-            ("&apos;", "'"),
-        ]
-        .into_iter()
-        .find_map(|(entity, value)| tail.strip_prefix(entity).map(|_| (value, entity.len())))
-        .unwrap_or(("&", 1));
+        let (replacement, consumed) = named_entity(tail).unwrap_or(("&", 1));
         out.push_str(replacement);
         rest = &tail[consumed..];
     }
     out.push_str(rest);
     out
+}
+
+fn named_entity(tail: &str) -> Option<(&'static str, usize)> {
+    const ENTITIES: &[(&str, &str)] = &[
+        ("&amp;", "&"),
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&quot;", "\""),
+        ("&apos;", "'"),
+        ("&nbsp;", "\u{00A0}"),
+        ("&copy;", "©"),
+        ("&reg;", "®"),
+        ("&trade;", "™"),
+        ("&hyphen;", "-"),
+        ("&ndash;", "–"),
+        ("&mdash;", "—"),
+        ("&hellip;", "…"),
+        ("&lsquo;", "‘"),
+        ("&rsquo;", "’"),
+        ("&ldquo;", "“"),
+        ("&rdquo;", "”"),
+        ("&laquo;", "«"),
+        ("&raquo;", "»"),
+        ("&bull;", "•"),
+        ("&middot;", "·"),
+        ("&sect;", "§"),
+        ("&deg;", "°"),
+        ("&plusmn;", "±"),
+        ("&times;", "×"),
+        ("&divide;", "÷"),
+        ("&euro;", "€"),
+        ("&pound;", "£"),
+        ("&yen;", "¥"),
+        ("&cent;", "¢"),
+        ("&eacute;", "é"),
+        ("&egrave;", "è"),
+        ("&auml;", "ä"),
+        ("&ouml;", "ö"),
+        ("&uuml;", "ü"),
+    ];
+    ENTITIES
+        .iter()
+        .find_map(|(entity, value)| tail.strip_prefix(entity).map(|_| (*value, entity.len())))
 }
 
 #[cfg(test)]
@@ -235,6 +269,13 @@ mod tests {
             fields.title.as_deref(),
             Some("A & B < C &#xZZ; &#xD800; &#999999999999;")
         );
+    }
+
+    #[test]
+    fn common_named_entities_decode_and_unknown_ones_stay_text() {
+        let packet = br#"<rdf:Description><dc:title>A&nbsp;&mdash;&copy; &fake;</dc:title></rdf:Description>"#;
+        let fields = parse(packet).expect("parses");
+        assert_eq!(fields.title.as_deref(), Some("A\u{00A0}—© &fake;"));
     }
 
     #[test]
