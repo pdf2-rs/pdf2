@@ -1075,8 +1075,8 @@ impl Document {
                 let Some(value) = pair.get(1) else {
                     continue;
                 };
-                let name = match key {
-                    Object::String(string) => string.text_value(),
+                let name = match self.resolve(Some(key))? {
+                    Some(Object::String(string)) => string.text_value(),
                     _ => String::new(),
                 };
                 if files.len() >= MAX_EMBEDDED_FILES {
