@@ -80,6 +80,9 @@ expect((requiredField.flags & 2) === 2, 'setFieldRequired sets the required bit'
 const noExport = wasm.open(form.setFieldNoExport('Name.First', true), undefined);
 const noExportField = noExport.formFields().find((field) => field.name === 'Name.First');
 expect((noExportField.flags & 4) === 4, 'setFieldNoExport sets the no-export bit');
+const multiline = wasm.open(form.setFieldMultiline('Name.First', true), undefined);
+const multilineField = multiline.formFields().find((field) => field.name === 'Name.First');
+expect((multilineField.flags & (1 << 12)) !== 0, 'setFieldMultiline sets the multiline bit');
 const editable = wasm.open(form.setFieldEditable('Choice', true), undefined);
 const choiceField = editable.formFields().find((field) => field.name === 'Choice');
 expect((choiceField.flags & (1 << 18)) !== 0, 'setFieldEditable sets the editable bit');
