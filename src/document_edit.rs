@@ -1,11 +1,115 @@
 //! Catalog, page and form write helpers that build on the public overlay API.
 
+use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
-use crate::object::{Object, PdfString};
+use crate::object::{Dictionary, Object, ObjectId, PdfString, Stream};
+use alloc::vec;
 use alloc::vec::Vec;
 
 impl MutableDocument {
+    /// Insert a page drawing `content` at zero-based `index`.
+    ///
+    /// An index equal to the page count appends through [`add_page`](Self::add_page);
+    /// otherwise the new page is placed before that page in its parent's `/Kids`
+    /// array and `/Count` is incremented on every ancestor. Direct pages and
+    /// out-of-range indexes are refused.
+    pub fn insert_page(&mut self, index: usize, content: impl Into<Vec<u8>>) -> Result<ObjectId> {
+        let count = self.page_count()?;
+        if index > count {
+            return Err(Error::malformed("page index is past the last page"));
+        }
+        if index == count {
+            return self.add_page(content);
+        }
+        let limit = self.base().page_limit();
+        if count + 1 > limit {
+            return Err(Error::TooMany {
+                what: "the page tree",
+                limit,
+            });
+        }
+        let target = self.page(index)?;
+        let target_id = target
+            .id
+            .ok_or_else(|| Error::malformed("a direct page has no object to insert before"))?;
+        let target_dict = self
+            .get_object(target_id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the page object is not a dictionary"))?;
+        let Some(Object::Reference(parent_id)) = target_dict.get(b"Parent") else {
+            return Err(Error::malformed("the page has no indirect /Parent"));
+        };
+        let content = content.into();
+        let mut content_dict = Dictionary::new();
+        content_dict.insert("Length", Object::Integer(content.len() as i64));
+        let content_id = self.add_object(Object::Stream(Stream::new(content_dict, content)));
+        let mut page = Dictionary::new();
+        page.insert("Type", Object::Name(b"Page".to_vec()));
+        page.insert("Parent", Object::Reference(*parent_id));
+        page.insert("Contents", Object::Reference(content_id));
+        if let Some(rect) = target.media_box {
+            page.insert(
+                "MediaBox",
+                Object::Array(vec![
+                    Object::Real(rect.x0),
+                    Object::Real(rect.y0),
+                    Object::Real(rect.x1),
+                    Object::Real(rect.y1),
+                ]),
+            );
+        }
+        if let Some(resources) = target.resources.clone() {
+            page.insert("Resources", Object::Dictionary(resources));
+        }
+        let page_id = self.add_object(Object::Dictionary(page));
+        let mut node_id = *parent_id;
+        for depth in 0..64 {
+            let mut node = self
+                .get_object(node_id)?
+                .as_dict()
+                .cloned()
+                .ok_or_else(|| Error::malformed("a page tree node is not a dictionary"))?;
+            if depth == 0 {
+                let mut kids = match node.get(b"Kids") {
+                    Some(Object::Array(items)) => items.clone(),
+                    Some(kids) => match self.resolve(Some(kids))?.unwrap_or(Object::Null) {
+                        Object::Array(items) => items,
+                        _ => return Err(Error::malformed("/Kids must be an array")),
+                    },
+                    None => return Err(Error::malformed("the page parent has no /Kids")),
+                };
+                let position = kids
+                    .iter()
+                    .position(|kid| {
+                        kid.as_reference().map(|id| id.number) == Some(target_id.number)
+                    })
+                    .ok_or_else(|| {
+                        Error::malformed("the page is not listed in its parent's /Kids")
+                    })?;
+                kids.insert(position, Object::Reference(page_id));
+                node.insert("Kids", Object::Array(kids));
+            }
+            if let Some(count) = node.get(b"Count").cloned()
+                && let Some(Object::Integer(count)) = self.resolve(Some(&count))?
+            {
+                node.insert("Count", Object::Integer(count + 1));
+            }
+            let parent = node.get(b"Parent").cloned();
+            self.set_object(node_id, Object::Dictionary(node));
+            if let Some(Object::Reference(next)) = parent {
+                node_id = next;
+            } else {
+                return Ok(page_id);
+            }
+        }
+        Err(Error::TooMany {
+            what: "page tree depth while inserting a page",
+            limit: 64,
+        })
+    }
+
     /// Set or clear `/AcroForm /NeedAppearances` (§12.7.2).
     pub fn set_form_need_appearances(&mut self, value: bool) -> Result<()> {
         let root_id = match self.base().trailer().get(b"Root") {
@@ -84,6 +188,30 @@ mod tests {
 
     fn opened_form() -> Document {
         Document::open(include_bytes!("../tests/fixtures/forms-fill.pdf")).expect("open")
+    }
+
+    #[test]
+    fn insert_page_places_content_at_the_requested_index() {
+        let mut edit = MutableDocument::new(opened());
+        edit.insert_page(0, b"0 0 1 rg 10 10 50 50 re f")
+            .expect("insert");
+        assert_eq!(edit.page_count().expect("count"), 2);
+        let saved = edit.save_incremental().expect("save");
+        let reopened = Document::open(&saved[..]).expect("reopen");
+        assert_eq!(reopened.page_count().expect("count"), 2);
+        assert!(
+            !reopened
+                .extract_text(&reopened.page(0).expect("page"))
+                .expect("text")
+                .contains("Hello, PDF 2.0")
+        );
+        assert!(
+            reopened
+                .extract_text(&reopened.page(1).expect("page"))
+                .expect("text")
+                .contains("Hello, PDF 2.0")
+        );
+        assert!(edit.insert_page(9, b"").is_err());
     }
 
     #[test]

@@ -62,6 +62,8 @@ expect(JSON.stringify(defaulted.formFields()).includes('"default":"Ada"'), 'setD
 const flagged = wasm.open(form.setFieldFlag('Name.First', 'required', true), undefined);
 const required = flagged.formFields().find((field) => field.name === 'Name.First');
 expect((required.flags & 2) === 2, 'setFieldFlag sets the required bit');
+const inserted = wasm.open(original.insertPage(0, '0 0 1 rg 10 10 50 50 re f'), undefined);
+expect(inserted.pageCount() === 2 && inserted.text(1).includes('Hello, PDF 2.0'), 'insertPage places a page at the chosen index');
 const appearances = wasm.open(form.setFormNeedAppearances(true), undefined);
 expect(appearances.pageCount() === 1, 'setFormNeedAppearances keeps the form document readable');
 const localized = wasm.open(original.setDocumentLanguage('de-DE'), undefined);
