@@ -33,3 +33,5 @@ expect(JSON.stringify(filled.formFields()).includes('"value":"Ada"'), 'fillText 
 expect(filled.pageCount() === 1, 'fillText keeps the document pages');
 const button = wasm.open(form.setButton('Agree', 'On'), undefined);
 expect(JSON.stringify(button.formFields()).includes('"value":"On"'), 'setButton chooses the button state');
+const defaulted = wasm.open(form.setDefault('Name.First', 'Ada'), undefined);
+expect(JSON.stringify(defaulted.formFields()).includes('"default":"Ada"'), 'setDefault stores the default value');
