@@ -13,14 +13,11 @@
 //! at all. It does not change rendering or extraction — a tagged file paints and
 //! extracts the same either way — it exposes the meaning layer the PDF/UA
 //! conformance rules are written against.
-
-use alloc::string::String;
-use alloc::vec::Vec;
-
 use crate::document::Document;
 use crate::error::Result;
 use crate::object::{Dictionary, Object, ObjectId};
-
+use alloc::string::String;
+use alloc::vec::Vec;
 /// How deep the `/K` descent goes before it is refused. A real structure tree
 /// is shallow (a few dozen levels); this only stops a crafted `/K` cycle from
 /// overflowing the stack, so it is kept low enough that 512 nested frames —
@@ -31,7 +28,6 @@ const MAX_STRUCT_DEPTH: usize = 128;
 /// otherwise multiply exponentially with depth even with the object limit
 /// intact; real tagged documents are far smaller than this.
 const MAX_STRUCT_NODES: usize = 65_536;
-
 /// One structure element of the document's `/StructTreeRoot` (14.7.3).
 ///
 /// A node is either an *element* — it has an `/S` type and a `/K` of children —
@@ -61,7 +57,6 @@ pub struct StructNode {
     /// Empty for a leaf.
     pub children: Vec<StructChild>,
 }
-
 /// One entry of a structure element's `/K` array (14.7.4).
 ///
 /// `/K` is a homogeneous-or-mixed array: each entry is either another structure
@@ -80,13 +75,11 @@ pub enum StructChild {
     /// elsewhere in the page's content.
     Marked(String),
 }
-
 impl StructChild {
     /// Whether this child is a content integer reference to `index`.
     pub fn is_content(&self, index: usize) -> bool {
         matches!(self, StructChild::Content(value) if *value == index)
     }
-
     /// The nested element, when this child is one.
     pub fn as_element(&self) -> Option<&StructNode> {
         match self {
@@ -95,7 +88,6 @@ impl StructChild {
         }
     }
 }
-
 impl StructNode {
     /// Whether this node is a structure *element* (it has an `/S` type).
     ///
@@ -105,7 +97,6 @@ impl StructNode {
         self.kind.is_some()
     }
 }
-
 /// The structure tree of a document, or `None` when it is not tagged.
 ///
 /// A document that carries no `/StructTreeRoot` in its catalog is simply not
@@ -117,29 +108,28 @@ impl Document {
     /// The root is the catalog's `/StructTreeRoot`, read as a [`StructNode`].
     /// `None` means the document is not tagged.
     pub fn structure_tree(&self) -> Result<Option<StructNode>> {
-        let catalog = self.catalog_dict()?;
-        let Some(root) = catalog.get(b"StructTreeRoot") else {
+        let Some(root_id) = root_id(self) else {
             return Ok(None);
         };
-        if let Object::Dictionary(dict) = root
-            && dict.entries().len() > 4096
-        {
-            return Err(crate::Error::TooMany {
-                what: "/StructTreeRoot entries",
-                limit: 4096,
-            });
-        }
-        let resolved = self.resolve(Some(root))?.unwrap_or(Object::Null);
-        let dict = match resolved {
-            Object::Dictionary(dict) => {
-                if dict.entries().len() > 4096 {
-                    return Err(crate::Error::TooMany {
-                        what: "/StructTreeRoot entries",
-                        limit: 4096,
-                    });
+        let Some(root) = self.with_object(root_id, |object| {
+            Ok(object
+                .as_dict()
+                .and_then(|dict| dict.get(b"StructTreeRoot").cloned()))
+        })?
+        else {
+            return Ok(None);
+        };
+        let dict = match root {
+            Object::Dictionary(dict) => dict,
+            Object::Reference(_) => match self.resolve(Some(&root))?.unwrap_or(Object::Null) {
+                Object::Dictionary(dict) => dict,
+                Object::Null => return Ok(None),
+                _ => {
+                    return Err(crate::Error::malformed(
+                        "the catalog's /StructTreeRoot is not a dictionary",
+                    ));
                 }
-                dict
-            }
+            },
             Object::Null => return Ok(None),
             _ => {
                 return Err(crate::Error::malformed(
@@ -147,50 +137,56 @@ impl Document {
                 ));
             }
         };
+        if dict.entries().len() > 4096 {
+            return Err(crate::Error::TooMany {
+                what: "/StructTreeRoot entries",
+                limit: 4096,
+            });
+        }
         let mut nodes = 0;
         Ok(Some(
             self.read_struct_node(None, &dict, 0, &mut nodes, None)?,
         ))
     }
-
     /// Whether `/MarkInfo` declares the document tagged.
     ///
     /// A tagged document sets `/MarkInfo /Marked true`; the flag is advisory, so
     /// this is `false` both when the catalog has no `/MarkInfo` and when it
     /// carries `/Marked false`.
     pub fn is_tagged(&self) -> Result<bool> {
-        let catalog = self.catalog_dict()?;
-        let Some(info) = catalog.get(b"MarkInfo") else {
+        let Some(root_id) = root_id(self) else {
             return Ok(false);
         };
-        if let Object::Dictionary(dict) = info
-            && dict.entries().len() > 4096
-        {
+        let Some(info) = self.with_object(root_id, |object| {
+            Ok(object
+                .as_dict()
+                .and_then(|dict| dict.get(b"MarkInfo").cloned()))
+        })?
+        else {
+            return Ok(false);
+        };
+        let dict = match info {
+            Object::Dictionary(dict) => dict,
+            Object::Reference(_) => match self.resolve(Some(&info))? {
+                Some(Object::Dictionary(dict)) => dict,
+                _ => return Ok(false),
+            },
+            _ => return Ok(false),
+        };
+        if dict.entries().len() > 4096 {
             return Err(crate::Error::TooMany {
                 what: "/MarkInfo entries",
                 limit: 4096,
             });
         }
-        match self.resolve(Some(info))?.unwrap_or(Object::Null) {
-            Object::Dictionary(dict) => {
-                if dict.entries().len() > 4096 {
-                    return Err(crate::Error::TooMany {
-                        what: "/MarkInfo entries",
-                        limit: 4096,
-                    });
-                }
-                match dict.get(b"Marked") {
-                    Some(value) => match self.resolve(Some(value))? {
-                        Some(Object::Boolean(marked)) => Ok(marked),
-                        _ => Ok(false),
-                    },
-                    None => Ok(false),
-                }
-            }
-            _ => Ok(false),
+        match dict.get(b"Marked") {
+            Some(value) => match self.resolve(Some(value))? {
+                Some(Object::Boolean(marked)) => Ok(marked),
+                _ => Ok(false),
+            },
+            None => Ok(false),
         }
     }
-
     /// Read one structure element from its dictionary.
     ///
     /// `depth` bounds the `/K` descent: a crafted tree can point a `/K` entry
@@ -246,7 +242,6 @@ impl Document {
             children,
         })
     }
-
     /// Read a `/K` array into its children.
     ///
     /// `/K` may be a single object or an array; each entry is a structure
@@ -271,7 +266,6 @@ impl Document {
         }
         self.read_struct_items(core::slice::from_ref(k), depth, nodes, inherited_language)
     }
-
     fn read_struct_items(
         &self,
         items: &[Object],
@@ -331,9 +325,15 @@ impl Document {
         Ok(children)
     }
 }
-
 /// Read a string property (`/ActualText`, `/Alt`, `/Lang`), resolving a
 /// reference and decoding through the string rule (7.9.2).
+fn root_id(document: &Document) -> Option<ObjectId> {
+    match document.trailer().get(b"Root") {
+        Some(Object::Reference(id)) => Some(*id),
+        _ => None,
+    }
+}
+
 fn string_property(document: &Document, dict: &Dictionary, key: &[u8]) -> Result<Option<String>> {
     let Some(value) = dict.get(key) else {
         return Ok(None);
