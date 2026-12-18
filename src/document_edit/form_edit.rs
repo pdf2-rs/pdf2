@@ -109,4 +109,28 @@ impl MutableDocument {
         self.set_object(id, Object::Dictionary(dict));
         Ok(())
     }
+
+    /// Set `/AcroForm /SigFlags` (bit 1 signatures exist, bit 2 append only).
+    pub fn set_form_signature_flags(&mut self, flags: i32) -> Result<()> {
+        if !(0..=3).contains(&flags) {
+            return Err(Error::malformed("/SigFlags must be 0, 1, 2 or 3"));
+        }
+        let root_id = match self.base().trailer().get(b"Root") {
+            Some(Object::Reference(id)) => *id,
+            _ => return Err(Error::malformed("/Root must be an indirect object")),
+        };
+        let catalog = self.get_object(root_id)?;
+        let acro_id = match catalog.as_dict().and_then(|dict| dict.get(b"AcroForm")) {
+            Some(Object::Reference(id)) => *id,
+            _ => return Err(Error::malformed("the catalog has no indirect /AcroForm")),
+        };
+        let mut acro = self
+            .get_object(acro_id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("/AcroForm is not a dictionary"))?;
+        acro.insert("SigFlags", Object::Integer(i64::from(flags)));
+        self.set_object(acro_id, Object::Dictionary(acro));
+        Ok(())
+    }
 }

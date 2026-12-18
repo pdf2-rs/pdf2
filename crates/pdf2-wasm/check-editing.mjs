@@ -87,6 +87,8 @@ const transitioned = original.setPageTransition(0, 'Fade', 2);
 expect(new TextDecoder().decode(transitioned).includes('/Trans'), 'setPageTransition writes /Trans');
 const opened = original.setOpenActionPage(0);
 expect(new TextDecoder().decode(opened).includes('/OpenAction'), 'setOpenActionPage writes /OpenAction');
+const signed = form.setFormSignatureFlags(3);
+expect(new TextDecoder().decode(signed).includes('/SigFlags 3'), 'setFormSignatureFlags writes /SigFlags');
 const inserted = wasm.open(original.insertPage(0, '0 0 1 rg 10 10 50 50 re f'), undefined);
 expect(inserted.pageCount() === 2 && inserted.text(1).includes('Hello, PDF 2.0'), 'insertPage places a page at the chosen index');
 const appearances = wasm.open(form.setFormNeedAppearances(true), undefined);

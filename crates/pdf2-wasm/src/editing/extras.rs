@@ -172,4 +172,12 @@ impl PdfDocument {
         edit.set_open_action_page(index).map_err(failure)?;
         Self::saved(&edit)
     }
+
+    /// Set `/AcroForm /SigFlags` and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = setFormSignatureFlags)]
+    pub fn set_form_signature_flags(&self, flags: i32) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_form_signature_flags(flags).map_err(failure)?;
+        Self::saved(&edit)
+    }
 }
