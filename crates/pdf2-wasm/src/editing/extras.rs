@@ -129,6 +129,14 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Set or clear a field's comb flag and return the updated bytes.
+    #[wasm_bindgen(js_name = setFieldComb)]
+    pub fn set_field_comb(&self, field: &str, on: bool) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_field_comb(field, on).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Set or clear a field's password flag and return the updated bytes.
     #[wasm_bindgen(js_name = setFieldPassword)]
     pub fn set_field_password(&self, field: &str, on: bool) -> Result<js_sys::Uint8Array, JsError> {
