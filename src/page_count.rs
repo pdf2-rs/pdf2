@@ -2,9 +2,9 @@
 
 use alloc::collections::BTreeSet;
 
-use crate::document::{Document, ObjectSource};
+use crate::document::Document;
 use crate::error::{Error, Result};
-use crate::object::{Dictionary, Object, ObjectId};
+use crate::object::{Object, ObjectId};
 
 const MAX_PAGE_TREE_DEPTH: usize = 64;
 
