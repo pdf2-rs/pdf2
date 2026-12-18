@@ -30,7 +30,6 @@ pub struct Image {
     /// scales it by 1/255 at use.
     alpha: Option<Vec<u8>>,
 }
-
 impl Image {
     /// Decode an `/Image` XObject.
     ///
@@ -44,7 +43,6 @@ impl Image {
     ) -> Result<Self> {
         Self::from_stream_with_target(document, stream, id, None)
     }
-
     /// Decode an `/ImageMask` stencil (`8.9.6.1`): a 1-bit image with no colour
     /// space, painted in the current fill colour where its decoded sample maps
     /// to 0 (`/Decode [0 1]` default, `[1 0]` inverted). Coverage is box-filtered
@@ -133,7 +131,6 @@ impl Image {
             alpha: Some(alpha),
         })
     }
-
     /// [`Image::from_stream`], capping the decode to `target` device pixels.
     ///
     /// An image drawn far smaller than its native resolution — a 5360-pixel scan
@@ -228,10 +225,10 @@ impl Image {
         }
         // A colour key is tested on the samples *before* `/Decode` (8.9.6.4); a
         // `/Mask` that is a stream is a stencil image (8.9.6.3), a different
-        // mechanism decoded below. The clause forbids `/DCTDecode` with a key.
-        // A colour key compares whole samples, which the key below holds as one
-        // byte each; a 16-bit image's samples are two bytes, so a key on one is
-        // refused rather than compared against the wrong half of a sample.
+        // mechanism decoded below. A colour key compares whole samples, which
+        // the key below holds as one byte each; a 16-bit image's samples are two
+        // bytes, so a key on one is refused rather than compared against the
+        // wrong half of a sample.
         let key = match dict.get(b"Mask") {
             None => None,
             Some(Object::Array(items)) if bits == 16 => {
@@ -262,13 +259,8 @@ impl Image {
             }
             _ => None,
         };
-        if key.is_some() && is_dct(dict) {
-            return Err(Error::Unsupported {
-                what: "colour-key /Mask on a /DCTDecode image",
-            });
-        }
         if is_dct(dict) {
-            return Self::from_dct(document, stream, id, interpolate, target);
+            return Self::from_dct(document, stream, id, interpolate, target, key);
         }
         // A far-larger 8-bit image with no colour key and no stencil is the case
         // a scan of a high-DPI page placed small is: decode it row by row and
@@ -482,7 +474,6 @@ impl Image {
             alpha,
         })
     }
-
     /// Decode a far-larger 8-bit image straight into its `tw × th` target grid,
     /// one reconstructed row at a time, so the full raster is never built.
     ///
@@ -691,7 +682,6 @@ impl Image {
             alpha,
         })
     }
-
     /// Decode an `/SMask` image into one luminosity (0–1) per sample of the
     /// image it masks. The mask is a grayscale image sampled at the colour
     /// image's resolution; a mask whose dimensions differ is rejected, and a
@@ -729,7 +719,6 @@ impl Image {
         let alpha = mask_image.pixels.iter().map(|[r, _, _]| *r).collect();
         Ok(Some(alpha))
     }
-
     /// Decode a `/DCTDecode` image through `jpeg-decoder`, at the requested
     /// device grid when the image is drawn smaller than its native resolution.
     ///
@@ -745,6 +734,7 @@ impl Image {
         id: Option<pdf2::ObjectId>,
         interpolate: bool,
         target: Option<(u32, u32)>,
+        key: Option<ColourKey>,
     ) -> Result<Self> {
         let Some(id) = id else {
             return Err(Error::malformed(
@@ -802,6 +792,19 @@ impl Image {
                 "/DCTDecode payload is shorter than its header",
             ));
         }
+        if let Some(key) = &key
+            && key.components != components
+        {
+            return Err(Error::malformed(
+                "a colour /Mask whose component count differs from the /DCTDecode image",
+            ));
+        }
+        let masked = key.map(|key| {
+            pixels[..count]
+                .chunks_exact(components)
+                .map(|sample| key.masks(sample))
+                .collect::<Vec<bool>>()
+        });
         let adobe = adobe_transform(&data);
         let decode = decode_ranges(stream.dict().get(b"Decode"), components);
         let scale = |index: usize, byte: u8| -> f64 {
@@ -882,11 +885,10 @@ impl Image {
             height: u32::from(out_height),
             pixels,
             interpolate,
-            masked: None,
+            masked,
             alpha: None,
         })
     }
-
     /// Without the feature a JPEG is reported, not guessed at.
     #[cfg(not(feature = "dct"))]
     fn from_dct(
@@ -895,12 +897,12 @@ impl Image {
         _id: Option<pdf2::ObjectId>,
         _interpolate: bool,
         _target: Option<(u32, u32)>,
+        _key: Option<ColourKey>,
     ) -> Result<Self> {
         Err(Error::Unsupported {
             what: "/DCTDecode images (build with the `dct` feature)",
         })
     }
-
     /// A `/JPXDecode` image without the feature is reported by name.
     #[cfg(not(feature = "jpx"))]
     fn from_jpx(
@@ -912,7 +914,6 @@ impl Image {
             what: "/JPXDecode images (build with the `jpx` feature)",
         })
     }
-
     /// A `/JPXDecode` image with the feature: the codestream decides the size,
     /// the colour space and the depth (7.4.9), so all three come from its header
     /// and the budget is checked before a pixel is decoded.
@@ -993,7 +994,6 @@ impl Image {
             alpha: None,
         })
     }
-
     /// A `/JBIG2Decode` image without the feature is reported by name.
     #[cfg(not(feature = "jbig2"))]
     fn from_jbig2(
