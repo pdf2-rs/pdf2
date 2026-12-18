@@ -359,7 +359,7 @@ impl Image {
                 depth + 1,
             )?,
             Some(Object::Stream(mask)) => {
-                Self::soft_mask_alpha(document, mask, width, height, target)?
+                Self::soft_mask_alpha(document, mask, width, height, target, depth + 1)?
             }
             _ => None,
         };
@@ -683,7 +683,7 @@ impl Image {
                 depth + 1,
             )?,
             Some(Object::Stream(mask)) => {
-                Self::soft_mask_alpha(document, mask, width, height, Some((tw, th)))?
+                Self::soft_mask_alpha(document, mask, width, height, Some((tw, th)), depth + 1)?
             }
             _ => None,
         };
