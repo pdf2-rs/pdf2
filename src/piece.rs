@@ -36,22 +36,21 @@ impl Document {
         let Some(page_id) = page_id else {
             return Ok(Vec::new());
         };
-        let Object::Dictionary(dict) = self.get_object(page_id)? else {
+        let Some(value) = self.with_object(page_id, |object| {
+            Ok(object
+                .as_dict()
+                .and_then(|dict| dict.get(b"PieceInfo").cloned()))
+        })?
+        else {
             return Ok(Vec::new());
         };
-        let Some(value) = dict.get(b"PieceInfo") else {
-            return Ok(Vec::new());
-        };
-        if let Object::Dictionary(pieces) = value
-            && pieces.entries().len() > 4096
-        {
-            return Err(Error::TooMany {
-                what: "/PieceInfo entries",
-                limit: 4096,
-            });
-        }
-        let Some(Object::Dictionary(pieces)) = self.resolve(Some(value))? else {
-            return Err(Error::malformed("/PieceInfo must be a dictionary"));
+        let pieces = match value {
+            Object::Dictionary(dict) => dict,
+            Object::Reference(_) => match self.resolve(Some(&value))? {
+                Some(Object::Dictionary(dict)) => dict,
+                _ => return Err(Error::malformed("/PieceInfo must be a dictionary")),
+            },
+            _ => return Err(Error::malformed("/PieceInfo must be a dictionary")),
         };
         if pieces.entries().len() > 4096 {
             return Err(Error::TooMany {
