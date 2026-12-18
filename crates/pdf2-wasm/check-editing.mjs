@@ -40,6 +40,8 @@ const info = wasm.open(
 const infoObject = info.infoFields();
 expect(infoObject.title === 'Info Title' && infoObject.author === 'Ada', 'setInfoFields writes supplied fields');
 expect(infoObject.subject === null || infoObject.subject === undefined, 'setInfoFields preserves or clears null fields');
+const stream = new TextDecoder().decode(original.streamData(4));
+expect(stream.includes('Hello, PDF 2.0'), 'streamData decodes object stream bytes');
 const attached = wasm.open(
   original.attachFile('note.txt', new Uint8Array([104, 105]), 'Note'),
   undefined,
