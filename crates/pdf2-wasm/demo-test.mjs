@@ -1161,9 +1161,9 @@ async function main() {
       find.value = 'line';
       find.dispatchEvent(new Event('input', { bubbles: true }));
       await new Promise((done) => setTimeout(done, 300));
-      const rows = [], page = document.querySelector('#pageBox').getBoundingClientRect();
+      const rows = [];
       const snap = () => {
-        const mark = document.querySelector('#selectionLayer i.find');
+        const mark = document.querySelector('#selectionLayer i.find'), page = document.querySelector('#pageBox').getBoundingClientRect();
         const rect = mark ? mark.getBoundingClientRect() : null;
         rows.push({
           info: document.querySelector('#findInfo').textContent,
