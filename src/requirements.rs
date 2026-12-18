@@ -73,6 +73,12 @@ impl Document {
                     "a /Requirements entry must be a dictionary",
                 ));
             };
+            if dict.entries().len() > 4096 {
+                return Err(Error::TooMany {
+                    what: "/Requirements entry dictionary entries",
+                    limit: 4096,
+                });
+            }
             let subtype =
                 text(&dict, b"S")?.ok_or(Error::malformed("a /Requirements entry needs /S"))?;
             out.push(DocumentRequirement {
