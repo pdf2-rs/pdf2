@@ -56,3 +56,5 @@ const titled = wasm.open(original.setTitle('Titel'), undefined);
 expect(titled.infoFields().title === 'Titel', 'setTitle writes /Title');
 const authored = wasm.open(original.setAuthor('Ada'), undefined);
 expect(authored.infoFields().author === 'Ada', 'setAuthor writes /Author');
+const subject = wasm.open(original.setSubject('Report'), undefined);
+expect(subject.infoFields().subject === 'Report', 'setSubject writes /Subject');
