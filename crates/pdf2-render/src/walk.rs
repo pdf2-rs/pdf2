@@ -1478,7 +1478,7 @@ impl Walker<'_> {
         // The device box the image's unit square maps into, which is the
         // resolution its samples are ever read at: capping the decode to it
         // avoids inflating a far-larger source only to sample a corner of it.
-        match Image::from_stream_with_target(self.document, &stream, object_id, target) {
+        match Image::from_stream_with_target(self.document, &stream, object_id, target, 0) {
             Ok(image) => {
                 image.paint(
                     self.canvas,
@@ -1522,6 +1522,7 @@ impl Walker<'_> {
                     stream,
                     Some(id),
                     Some(target),
+                    0,
                 ) {
                     Ok(image) => std::rc::Rc::new(image),
                     // An image we cannot decode is reported, not fatal.

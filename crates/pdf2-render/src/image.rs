@@ -1,16 +1,14 @@
 //! Image XObjects: decode an 8-bit image, then sample it into the canvas.
 
-use std::cell::RefCell;
-use std::collections::BTreeMap;
-use std::rc::Rc;
-
-use pdf2::{Dictionary, Document, Object, Stream};
-
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
 use crate::decode_util::resolved_decode;
 use crate::geom::{Matrix, Point};
 use crate::{Error, Result};
-
+use pdf2::{Dictionary, Document, Object, Stream};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+const MAX_MASK_DEPTH: usize = 8;
 /// A decoded image: width, height and one colour per pixel, top row first.
 #[derive(Debug, Clone)]
 pub struct Image {
@@ -41,7 +39,7 @@ impl Image {
         stream: &Stream,
         id: Option<pdf2::ObjectId>,
     ) -> Result<Self> {
-        Self::from_stream_with_target(document, stream, id, None)
+        Self::from_stream_with_target(document, stream, id, None, 0)
     }
     /// Decode an `/ImageMask` stencil (`8.9.6.1`): a 1-bit image with no colour
     /// space, painted in the current fill colour where its decoded sample maps
@@ -146,7 +144,11 @@ impl Image {
         stream: &Stream,
         id: Option<pdf2::ObjectId>,
         target: Option<(u32, u32)>,
+        depth: usize,
     ) -> Result<Self> {
+        if depth > MAX_MASK_DEPTH {
+            return Err(Error::malformed("image mask nesting"));
+        }
         let dict = stream.dict();
         // `/JPXDecode` and `/JBIG2Decode` carry their own colour space and bit
         // depth: `/ColorSpace` may be absent from a JPX image and its
@@ -253,10 +255,15 @@ impl Image {
                 &document.stream(*id)?,
                 Some(*id),
                 target,
+                depth + 1,
             )?),
-            Some(Object::Stream(mask)) => {
-                Some(Self::from_stream_with_target(document, mask, id, target)?)
-            }
+            Some(Object::Stream(mask)) => Some(Self::from_stream_with_target(
+                document,
+                mask,
+                id,
+                target,
+                depth + 1,
+            )?),
             _ => None,
         };
         if is_dct(dict) {
@@ -712,7 +719,7 @@ impl Image {
         // The mask is decoded at the same capped resolution as the colour image,
         // so a mask far larger than the page is not inflated sample by sample
         // only to be box filtered down afterwards.
-        let mask_image = Self::from_stream_with_target(document, mask, None, target)?;
+        let mask_image = Self::from_stream_with_target(document, mask, None, target, 0)?;
         // A grayscale mask stores its luminosity in every component; take the
         // red channel, which is the gray value for a `/DeviceGray` mask. It is
         // already a byte, so the luminosity is kept as one.
@@ -1005,7 +1012,6 @@ impl Image {
             what: "/JBIG2Decode images (build with the `jbig2` feature)",
         })
     }
-
     /// A `/JBIG2Decode` image with the feature: the page information decides the
     /// size, and `/DecodeParms /JBIG2Globals` may carry shared segments that must
     /// be decoded before the page's own (7.4.7).
@@ -1077,7 +1083,6 @@ impl Image {
             alpha: None,
         })
     }
-
     /// Whether the source sample nearest to `(u, v)` is hidden by the colour key.
     fn is_masked(&self, u: f64, v: f64) -> bool {
         let Some(masked) = &self.masked else {
@@ -1097,17 +1102,14 @@ impl Image {
             .copied()
             .unwrap_or(false)
     }
-
     /// Width in samples.
     pub fn width(&self) -> u32 {
         self.width
     }
-
     /// Height in samples.
     pub fn height(&self) -> u32 {
         self.height
     }
-
     /// The native size a `/Image` stream declares, without decoding it.
     ///
     /// The cache decides from this whether an image is worth keeping, so the
@@ -1120,7 +1122,6 @@ impl Image {
         let height = integer(dict, b"Height").ok()?;
         (width > 0 && height > 0).then_some((width, height))
     }
-
     /// The grid to decode a cached image to for a `need`-pixel box: the box the
     /// render reads, [`CACHE_TIER_AHEAD`] further on, clamped to the native
     /// resolution and to [`IMAGE_CACHE_MAX_DIM`].
@@ -1148,7 +1149,6 @@ impl Image {
         };
         (scale(width), scale(height))
     }
-
     /// The bytes the decoded samples hold, which is what a cache accounts.
     pub(crate) fn bytes(&self) -> usize {
         // One `[u8; 3]` per sample, then one byte per sample for the soft mask
@@ -1157,12 +1157,10 @@ impl Image {
             + self.alpha.as_ref().map_or(0, Vec::len)
             + self.masked.as_ref().map_or(0, Vec::len)
     }
-
     /// The colour at a sample position, nearest or bilinear.
     pub fn sample(&self, u: f64, v: f64) -> Color {
         self.sample_with(u, v, self.interpolate)
     }
-
     /// [`Image::sample`], with `/Interpolate` overridden.
     fn sample_with(&self, u: f64, v: f64, interpolate: bool) -> Color {
         if self.width == 0 || self.height == 0 {
@@ -2162,6 +2160,7 @@ mod tests {
             stream,
             Some(pdf2::ObjectId::new(5, 0)),
             Some((2, 2)),
+            0,
         )
         .expect("decode capped");
         assert_eq!((capped.width(), capped.height()), (2, 2));
@@ -2171,6 +2170,7 @@ mod tests {
             stream,
             Some(pdf2::ObjectId::new(5, 0)),
             Some((16, 16)),
+            0,
         )
         .expect("decode unchanged");
         assert_eq!((unchanged.width(), unchanged.height()), (8, 8));
