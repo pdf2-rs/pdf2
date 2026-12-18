@@ -41,3 +41,5 @@ expect((required.flags & 2) === 2, 'setFieldFlag sets the required bit');
 const resized = wasm.open(original.setPageMediaBox(0, [10, 20, 210, 320]), undefined);
 expect(Math.round(resized.pageBoxes(0).mediaBox[2]) === 210, 'setPageMediaBox writes the media box');
 expect(Math.round(resized.pageBoxes(0).mediaBox[3]) === 320, 'setPageMediaBox writes the media height');
+const cropped = wasm.open(original.setPageCropBox(0, [20, 30, 190, 300]), undefined);
+expect(Math.round(cropped.pageBoxes(0).cropBox[2]) === 190, 'setPageCropBox writes the crop box');

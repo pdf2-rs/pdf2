@@ -84,6 +84,19 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Set a page's `/CropBox` from `[x0, y0, x1, y1]` and return the bytes.
+    #[wasm_bindgen(js_name = setPageCropBox)]
+    pub fn set_page_crop_box(
+        &self,
+        index: usize,
+        rect: js_sys::Array,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_page_crop_box(index, rect_arg(&rect)?)
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Set or clear a named form-field flag and return the updated PDF bytes.
     #[wasm_bindgen(js_name = setFieldFlag)]
     pub fn set_field_flag(
