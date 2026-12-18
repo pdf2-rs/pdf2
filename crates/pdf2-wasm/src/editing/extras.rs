@@ -207,4 +207,14 @@ impl PdfDocument {
         }
         object.into()
     }
+
+    /// Return the indirect object id of page `index` as `"N G"`, or null.
+    #[wasm_bindgen(js_name = pageObjectId)]
+    pub fn page_object_id(&self, index: usize) -> Result<Option<String>, JsError> {
+        let page = self
+            .document
+            .page(index)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        Ok(page.id.map(|id| format!("{} {}", id.number, id.generation)))
+    }
 }

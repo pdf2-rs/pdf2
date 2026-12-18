@@ -92,6 +92,8 @@ expect(new TextDecoder().decode(signed).includes('/SigFlags 3'), 'setFormSignatu
 const entry = original.xrefEntry(1);
 expect(entry && entry.kind === 'in-use' && typeof entry.offset === 'number', 'xrefEntry reports an in-use object');
 expect(original.xrefEntry(9999) === null, 'xrefEntry returns null for a missing object');
+const pageObject = original.pageObjectId(0);
+expect(typeof pageObject === 'string' && pageObject.includes(' '), 'pageObjectId reports the page object id');
 const inserted = wasm.open(original.insertPage(0, '0 0 1 rg 10 10 50 50 re f'), undefined);
 expect(inserted.pageCount() === 2 && inserted.text(1).includes('Hello, PDF 2.0'), 'insertPage places a page at the chosen index');
 const appearances = wasm.open(form.setFormNeedAppearances(true), undefined);
