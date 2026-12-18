@@ -86,6 +86,63 @@ impl MutableDocument {
         Ok(())
     }
 
+    /// Write the supported `/ViewerPreferences` entries, preserving others.
+    pub fn set_viewer_preferences(
+        &mut self,
+        preferences: &crate::viewer::ViewerPreferences,
+    ) -> Result<()> {
+        let root_id = catalog_id(self)?;
+        let mut catalog = catalog_dictionary(self, root_id)?;
+        let mut dict = match catalog.get(b"ViewerPreferences") {
+            Some(value) => match self.resolve(Some(value))? {
+                Some(Object::Dictionary(dict)) => dict,
+                _ => Dictionary::new(),
+            },
+            None => Dictionary::new(),
+        };
+        let flags = [
+            ("HideToolbar", preferences.hide_toolbar),
+            ("HideMenubar", preferences.hide_menubar),
+            ("HideWindowUI", preferences.hide_window_ui),
+            ("FitWindow", preferences.fit_window),
+            ("CenterWindow", preferences.center_window),
+            ("DisplayDocTitle", preferences.display_doc_title),
+            ("PickTrayByPDFSize", preferences.pick_tray_by_pdf_size),
+        ];
+        for (key, value) in flags {
+            if value {
+                dict.insert(key, Object::Boolean(true));
+            } else {
+                dict.remove(key.as_bytes());
+            }
+        }
+        match preferences.non_full_screen_page_mode.as_deref() {
+            Some(value) => dict.insert("NonFullScreenPageMode", Object::name(value)),
+            None => dict.remove(b"NonFullScreenPageMode"),
+        };
+        match preferences.duplex.as_deref() {
+            Some(value) => dict.insert("Duplex", Object::name(value)),
+            None => dict.remove(b"Duplex"),
+        };
+        if preferences.direction_right_to_left {
+            dict.insert("Direction", Object::name("R"));
+        } else {
+            dict.remove(b"Direction");
+        }
+        if preferences.print_scaling_none {
+            dict.insert("PrintScaling", Object::name("None"));
+        } else {
+            dict.remove(b"PrintScaling");
+        }
+        if dict.entries().is_empty() {
+            catalog.remove(b"ViewerPreferences");
+        } else {
+            catalog.insert("ViewerPreferences", Object::Dictionary(dict));
+        }
+        self.set_object(root_id, Object::Dictionary(catalog));
+        Ok(())
+    }
+
     /// Set or clear the catalog's `/PageLayout` entry (12.2).
     pub fn set_document_page_layout(&mut self, layout: Option<&str>) -> Result<()> {
         if let Some(value) = layout

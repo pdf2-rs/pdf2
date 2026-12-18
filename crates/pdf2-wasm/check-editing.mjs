@@ -127,6 +127,8 @@ const ordered = original.setPageTabOrder(0, 'R');
 expect(new TextDecoder().decode(ordered).includes('/Tabs /R'), 'setPageTabOrder writes /Tabs');
 const timed = original.setPageDuration(0, 15);
 expect(new TextDecoder().decode(timed).includes('/Dur'), 'setPageDuration writes /Dur');
+const viewer = wasm.open(original.setViewerPreferences({ displayDocTitle: true, hideToolbar: true }), undefined);
+expect(viewer.viewerPreferences().displayDocTitle && viewer.viewerPreferences().hideToolbar, 'setViewerPreferences writes preferences');
 const paged = original.setDocumentPageMode('UseOutlines');
 expect(new TextDecoder().decode(paged).includes('/PageMode /UseOutlines'), 'setDocumentPageMode writes /PageMode');
 const laidOut = original.setDocumentPageLayout('TwoColumnLeft');
