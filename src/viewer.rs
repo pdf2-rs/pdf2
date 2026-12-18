@@ -44,20 +44,25 @@ impl Document {
     /// Returns `None` when the catalog has no `/ViewerPreferences` entry and
     /// refuses a `/ViewerPreferences` value that is not a dictionary.
     pub fn viewer_preferences(&self) -> Result<Option<ViewerPreferences>> {
-        let catalog = self.catalog_dict()?;
-        let Some(value) = catalog.get(b"ViewerPreferences") else {
+        let root = match self.trailer().get(b"Root") {
+            Some(Object::Reference(id)) => *id,
+            _ => return Err(Error::malformed("/Root must be an indirect object")),
+        };
+        let Some(value) = self.with_object(root, |object| {
+            Ok(object
+                .as_dict()
+                .and_then(|dict| dict.get(b"ViewerPreferences").cloned()))
+        })?
+        else {
             return Ok(None);
         };
-        if let Object::Dictionary(dict) = value
-            && dict.entries().len() > 4096
-        {
-            return Err(Error::TooMany {
-                what: "/ViewerPreferences entries",
-                limit: 4096,
-            });
-        }
-        let Some(Object::Dictionary(dict)) = self.resolve(Some(value))? else {
-            return Err(Error::malformed("/ViewerPreferences must be a dictionary"));
+        let dict = match value {
+            Object::Dictionary(dict) => dict,
+            Object::Reference(_) => match self.resolve(Some(&value))? {
+                Some(Object::Dictionary(dict)) => dict,
+                _ => return Err(Error::malformed("/ViewerPreferences must be a dictionary")),
+            },
+            _ => return Err(Error::malformed("/ViewerPreferences must be a dictionary")),
         };
         if dict.entries().len() > 4096 {
             return Err(Error::TooMany {
