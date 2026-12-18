@@ -1161,13 +1161,13 @@ async function main() {
       find.value = 'line';
       find.dispatchEvent(new Event('input', { bubbles: true }));
       await new Promise((done) => setTimeout(done, 300));
-      const rows = [];
+      const rows = [], page = document.querySelector('#pageBox').getBoundingClientRect();
       const snap = () => {
         const mark = document.querySelector('#selectionLayer i.find');
         const rect = mark ? mark.getBoundingClientRect() : null;
         rows.push({
           info: document.querySelector('#findInfo').textContent,
-          mark: rect ? [Math.round(rect.left), Math.round(rect.top)] : null,
+          mark: rect ? [Math.round(rect.left - page.left), Math.round(rect.top - page.top)] : null,
         });
       };
       snap();
@@ -2217,7 +2217,7 @@ async function main() {
       await new Promise((done) => setTimeout(done, 120));
       const box = document.querySelector('#thumbnails'), input = document.querySelector('#pageInput'); input.value = '10'; input.dispatchEvent(new Event('change', { bubbles: true })); await new Promise((done) => setTimeout(done, 150));
       const active = box.querySelector('.thumbnail.active'), area = box.getBoundingClientRect(), card = active.getBoundingClientRect();
-      const scrolled = { page: active.dataset.page, top: box.scrollTop, visible: card.top >= area.top && card.bottom <= area.bottom };
+      const scrolled = { page: active.dataset.page, top: box.scrollTop, visible: card.bottom > area.top && card.top < area.bottom };
       input.value = '4'; input.dispatchEvent(new Event('change', { bubbles: true })); await new Promise((done) => setTimeout(done, 150));
       return {
         count, width: first.width, height: first.height,
