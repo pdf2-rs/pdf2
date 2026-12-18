@@ -243,6 +243,79 @@ impl MutableDocument {
         self.set_object(source_parent, Object::Dictionary(parent));
         Ok(())
     }
+
+    /// Insert a shallow copy of page `index` immediately after it and return the
+    /// new page's object id.
+    pub fn duplicate_page(&mut self, index: usize) -> Result<ObjectId> {
+        let count = self.page_count()?;
+        if index >= count {
+            return Err(Error::malformed("page index is past the last page"));
+        }
+        let limit = self.base().page_limit();
+        if count + 1 > limit {
+            return Err(Error::TooMany {
+                what: "the page tree",
+                limit,
+            });
+        }
+        let target = self.page(index)?;
+        let target_id = target
+            .id
+            .ok_or_else(|| Error::malformed("a direct page has no object to duplicate"))?;
+        let dict = self
+            .get_object(target_id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the page object is not a dictionary"))?;
+        let Some(Object::Reference(parent_id)) = dict.get(b"Parent").cloned() else {
+            return Err(Error::malformed("the page has no indirect /Parent"));
+        };
+        let page_id = self.add_object(Object::Dictionary(dict));
+        let mut node_id = parent_id;
+        for depth in 0..64 {
+            let mut node = self
+                .get_object(node_id)?
+                .as_dict()
+                .cloned()
+                .ok_or_else(|| Error::malformed("a page tree node is not a dictionary"))?;
+            if depth == 0 {
+                let mut kids = match node.get(b"Kids") {
+                    Some(Object::Array(items)) => items.clone(),
+                    Some(kids) => match self.resolve(Some(kids))?.unwrap_or(Object::Null) {
+                        Object::Array(items) => items,
+                        _ => return Err(Error::malformed("/Kids must be an array")),
+                    },
+                    None => return Err(Error::malformed("the page parent has no /Kids")),
+                };
+                let position = kids
+                    .iter()
+                    .position(|kid| {
+                        kid.as_reference().map(|id| id.number) == Some(target_id.number)
+                    })
+                    .ok_or_else(|| {
+                        Error::malformed("the page is not listed in its parent's /Kids")
+                    })?;
+                kids.insert(position + 1, Object::Reference(page_id));
+                node.insert("Kids", Object::Array(kids));
+            }
+            if let Some(count) = node.get(b"Count").cloned()
+                && let Some(Object::Integer(count)) = self.resolve(Some(&count))?
+            {
+                node.insert("Count", Object::Integer(count + 1));
+            }
+            let parent = node.get(b"Parent").cloned();
+            self.set_object(node_id, Object::Dictionary(node));
+            if let Some(Object::Reference(next)) = parent {
+                node_id = next;
+            } else {
+                return Ok(page_id);
+            }
+        }
+        Err(Error::TooMany {
+            what: "page tree depth while duplicating a page",
+            limit: 64,
+        })
+    }
 }
 
 #[cfg(test)]
