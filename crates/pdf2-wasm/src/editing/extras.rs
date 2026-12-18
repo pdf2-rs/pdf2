@@ -164,4 +164,12 @@ impl PdfDocument {
             .map_err(failure)?;
         Self::saved(&edit)
     }
+
+    /// Set the catalog's `/OpenAction` to a page `/Fit` and return the bytes.
+    #[wasm_bindgen(js_name = setOpenActionPage)]
+    pub fn set_open_action_page(&self, index: usize) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_open_action_page(index).map_err(failure)?;
+        Self::saved(&edit)
+    }
 }

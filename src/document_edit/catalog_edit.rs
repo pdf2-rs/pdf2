@@ -123,4 +123,20 @@ impl MutableDocument {
         self.set_object(root_id, Object::Dictionary(catalog));
         Ok(())
     }
+
+    /// Point the catalog's `/OpenAction` at page `index` with a `/Fit` view.
+    pub fn set_open_action_page(&mut self, index: usize) -> Result<()> {
+        let page = self.page(index)?;
+        let page_id = page
+            .id
+            .ok_or_else(|| Error::malformed("a direct page has no object to open"))?;
+        let root_id = catalog_id(self)?;
+        let mut catalog = catalog_dictionary(self, root_id)?;
+        catalog.insert(
+            "OpenAction",
+            Object::Array(alloc::vec![Object::Reference(page_id), Object::name("Fit")]),
+        );
+        self.set_object(root_id, Object::Dictionary(catalog));
+        Ok(())
+    }
 }
