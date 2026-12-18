@@ -787,14 +787,13 @@ impl<'a> TextInterpreter<'a> {
         let Some(font) = &self.font else {
             return;
         };
-        let pieces = if self.positions {
-            Some(font.pieces(bytes))
+        let (run, advance, pieces) = if self.positions {
+            let (text, pieces) = font.pieces(bytes);
+            let advance = pieces.iter().map(|(_, em)| em).sum();
+            (text, advance, Some(pieces))
         } else {
-            None
-        };
-        let (run, advance) = match &pieces {
-            Some((text, pieces)) => (text.clone(), pieces.iter().map(|(_, em)| em).sum()),
-            None => font.decode(bytes),
+            let (text, advance) = font.decode(bytes);
+            (text, advance, None)
         };
         // A new run placed well to the right of where the pen stopped is a gap a
         // reader sees as a space; only fonts whose widths are known are trusted
@@ -852,7 +851,7 @@ impl<'a> TextInterpreter<'a> {
         line.text.push_str(&run);
         // One entry per character: a composite code can stand for several, and the
         // code's advance is shared between them.
-        if let Some((_, pieces)) = &pieces
+        if let Some(pieces) = &pieces
             && advance > 0.0
             && let Some(line) = self.lines.last_mut()
         {
