@@ -4,6 +4,7 @@ use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId, PdfString, Stream};
+use alloc::vec;
 use alloc::vec::Vec;
 
 impl MutableDocument {
