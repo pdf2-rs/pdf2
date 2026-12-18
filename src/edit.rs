@@ -27,20 +27,17 @@
 //! Reading goes through the overlay first and the base second, so every reader
 //! that takes a [`Document`] keeps working on the unedited file — the base is
 //! never modified.
-
-use alloc::collections::{BTreeMap, BTreeSet};
-use alloc::format;
-use alloc::string::String;
-use alloc::vec;
-use alloc::vec::Vec;
-
 use crate::date::PdfDate;
 use crate::document::{Document, ObjectSource, XrefEntry};
 use crate::error::{Error, Result};
 use crate::info::DocumentInfo;
 use crate::object::{Dictionary, Object, ObjectId, PdfString, Stream};
 use crate::page::Page;
-
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::format;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
 /// A document being edited, overlaid on the one that was opened.
 ///
 /// Changes are recorded by object id; nothing is written until a save, and the
@@ -53,7 +50,6 @@ pub struct MutableDocument {
     next_object: u32,
     info: Option<ObjectId>,
 }
-
 impl MutableDocument {
     /// Overlay edits on an opened document.
     ///
@@ -78,27 +74,22 @@ impl MutableDocument {
             base,
         }
     }
-
     /// The document as it was opened, unchanged.
     pub fn base(&self) -> &Document {
         &self.base
     }
-
     /// The objects this edit has changed or added, by id.
     pub fn changes(&self) -> &BTreeMap<ObjectId, Object> {
         &self.changes
     }
-
     /// The object numbers this edit has deleted.
     pub fn deleted(&self) -> &BTreeSet<u32> {
         &self.deleted
     }
-
     /// The number the next added object will take.
     pub fn next_object(&self) -> u32 {
         self.next_object
     }
-
     /// Fetch an object, through the overlay first and the base second.
     ///
     /// A deleted object reads as absent — the same answer a free entry gives
@@ -112,7 +103,6 @@ impl MutableDocument {
             None => self.base.get_object(id),
         }
     }
-
     /// Replace or add the object at `id`.
     ///
     /// The id keeps its number, which is what an incremental update relies on
@@ -122,7 +112,6 @@ impl MutableDocument {
         self.next_object = self.next_object.max(id.number + 1);
         self.changes.insert(id, object);
     }
-
     /// Add an object under a fresh number and return its id.
     pub fn add_object(&mut self, object: Object) -> ObjectId {
         let id = ObjectId::new(self.next_object, 0);
@@ -130,7 +119,6 @@ impl MutableDocument {
         self.changes.insert(id, object);
         id
     }
-
     /// Attach a new XMP metadata packet to the catalog (§14.3.2).
     ///
     /// Writes the packet as a fresh `/Type /Metadata /Subtype /XML` stream and
@@ -190,6 +178,12 @@ impl MutableDocument {
         let mut entries = Vec::new();
         if let Some(tree) = names.get(b"EmbeddedFiles") {
             self.collect_embedded(tree, &mut entries, 0)?;
+        }
+        if entries.len() >= 4096 {
+            return Err(Error::TooMany {
+                what: "an /EmbeddedFiles name tree's entries",
+                limit: 4096,
+            });
         }
         if entries.iter().any(|(existing, _)| existing == name) {
             return Err(Error::malformed(
@@ -261,6 +255,12 @@ impl MutableDocument {
                     let Some(id) = value.as_reference() else {
                         continue;
                     };
+                    if entries.len() >= 4096 {
+                        return Err(Error::TooMany {
+                            what: "an /EmbeddedFiles name tree's entries",
+                            limit: 4096,
+                        });
+                    }
                     entries.push((key.text_value(), id));
                 }
             }
