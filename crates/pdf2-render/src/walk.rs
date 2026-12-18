@@ -9,6 +9,7 @@ use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
 use crate::font::{Font, Glyph};
 use crate::geom::{Matrix, Point};
 use crate::image::{IMAGE_CACHE_MIN_DIM, Image, SharedImageCache, resolve};
+use crate::matrix_util::resolved_matrix;
 use crate::path::{Cap, Dash, Join, Path, dash_polyline, stroke_outline};
 use crate::raster::{FillScratch, clip_covers_canvas, fill_polygons_with};
 use pdf2::lexer::{is_delimiter, is_whitespace};
@@ -1764,11 +1765,7 @@ impl Walker<'_> {
                 return Ok(());
             }
         };
-        let matrix = dict
-            .get(b"Matrix")
-            .and_then(Object::as_array)
-            .and_then(matrix_operand)
-            .unwrap_or(Matrix::IDENTITY);
+        let matrix = resolved_matrix(self.document, dict);
         let resources = match dict.get(b"Resources") {
             Some(value) => match resolve(self.document, Some(value))? {
                 Object::Dictionary(dict) => Some(dict),
@@ -2234,12 +2231,7 @@ impl Walker<'_> {
             let Some(bbox) = appearance.dict().get(b"BBox").and_then(rect_of_resolved) else {
                 continue;
             };
-            let matrix = appearance
-                .dict()
-                .get(b"Matrix")
-                .and_then(Object::as_array)
-                .and_then(matrix_operand)
-                .unwrap_or(Matrix::IDENTITY);
+            let matrix = resolved_matrix(self.document, appearance.dict());
             // The appearance's box, after its own matrix, is what gets mapped
             // onto `/Rect`.
             let corners = [

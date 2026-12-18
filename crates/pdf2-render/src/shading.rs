@@ -139,11 +139,7 @@ impl Shading {
             Some(4..=7) => parse_function(document, dict.get(b"Function")).ok(),
             _ => Some(parse_function(document, dict.get(b"Function"))?),
         };
-        let matrix = dict
-            .get(b"Matrix")
-            .and_then(Object::as_array)
-            .and_then(matrix_operand)
-            .unwrap_or(Matrix::IDENTITY);
+        let matrix = crate::matrix_util::resolved_matrix(document, dict);
         let kind = match dict.get(b"ShadingType").and_then(Object::as_integer) {
             Some(1) => Kind::Function {
                 domain: numbers(dict, b"Domain", 4).unwrap_or([0.0, 1.0, 0.0, 1.0]),
@@ -626,20 +622,6 @@ fn flags(dict: &Dictionary, key: &[u8]) -> [bool; 2] {
     }
 }
 
-fn matrix_operand(items: &[Object]) -> Option<Matrix> {
-    if items.len() < 6 {
-        return None;
-    }
-    let value = |index: usize| items.get(index).and_then(Object::as_real).unwrap_or(0.0);
-    Some(Matrix::new(
-        value(0),
-        value(1),
-        value(2),
-        value(3),
-        value(4),
-        value(5),
-    ))
-}
 
 #[cfg(test)]
 mod tests {
