@@ -238,12 +238,7 @@ impl MutableDocument {
             .position(|kid| kid.as_reference().map(|id| id.number) == Some(destination_id.number))
             .ok_or_else(|| Error::malformed("the destination page is not listed in /Kids"))?;
         kids.remove(position);
-        let insert_at = if position < destination_position {
-            destination_position
-        } else {
-            destination_position
-        };
-        kids.insert(insert_at, Object::Reference(source_id));
+        kids.insert(destination_position, Object::Reference(source_id));
         parent.insert("Kids", Object::Array(kids));
         self.set_object(source_parent, Object::Dictionary(parent));
         Ok(())
