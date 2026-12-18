@@ -76,4 +76,12 @@ impl PdfDocument {
             .map_err(failure)?;
         Self::saved(&edit)
     }
+
+    /// Remove the document's XMP metadata and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = clearMetadata)]
+    pub fn clear_metadata(&self) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.clear_metadata().map_err(failure)?;
+        Self::saved(&edit)
+    }
 }

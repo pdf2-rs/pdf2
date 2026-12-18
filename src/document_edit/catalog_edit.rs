@@ -114,4 +114,13 @@ impl MutableDocument {
         self.set_object(root_id, Object::Dictionary(catalog));
         Ok(())
     }
+
+    /// Remove the catalog's `/Metadata` stream reference.
+    pub fn clear_metadata(&mut self) -> Result<()> {
+        let root_id = catalog_id(self)?;
+        let mut catalog = catalog_dictionary(self, root_id)?;
+        catalog.remove(b"Metadata");
+        self.set_object(root_id, Object::Dictionary(catalog));
+        Ok(())
+    }
 }
