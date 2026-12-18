@@ -12,11 +12,8 @@
 //! next round's child — so the module is unused outside its tests for now, which
 //! is what the `dead_code` allowance below says.
 #![allow(dead_code)]
-
 use pdf2::{Dictionary, Document, Object, Stream};
-
 use crate::{Error, Result};
-
 /// A parsed `/Function`.
 #[derive(Debug, Clone)]
 pub(crate) struct Function {
@@ -24,7 +21,6 @@ pub(crate) struct Function {
     range: Vec<(f64, f64)>,
     kind: Kind,
 }
-
 #[derive(Debug, Clone)]
 enum Kind {
     /// Type 0: a table of samples, interpolated between.
@@ -50,7 +46,6 @@ enum Kind {
     /// Type 4: a PostScript calculator program.
     Calculator { program: Vec<Token> },
 }
-
 /// One token of a calculator program.
 #[derive(Debug, Clone, PartialEq)]
 enum Token {
@@ -58,7 +53,6 @@ enum Token {
     Operator(Op),
     Proc(Vec<Token>),
 }
-
 /// The calculator's operators (Table 42).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Op {
@@ -105,7 +99,6 @@ enum Op {
     Xor,
     And,
 }
-
 impl Op {
     fn from_name(name: &str) -> Option<Self> {
         Some(match name {
@@ -155,7 +148,6 @@ impl Op {
         })
     }
 }
-
 /// The most operators one evaluation may run, so a looping program cannot hang.
 const MAX_STEPS: usize = 4096;
 /// The most values the calculator stack may hold.
@@ -167,13 +159,11 @@ const MAX_CALC_DEPTH: usize = 64;
 /// The most a `/FunctionType 3` stitching descent may nest, so a function
 /// naming its own object in `/Functions` cannot recurse forever.
 const MAX_FUNCTION_DEPTH: usize = 32;
-
 impl Function {
     /// Read a `/Function` (a dictionary or a stream) and its `/FunctionType`.
     pub(crate) fn parse(document: &Document, object: &Object) -> Result<Self> {
         Self::parse_at_depth(document, object, 0)
     }
-
     /// `depth` bounds the stitching descent: a `/FunctionType 3` whose
     /// `/Functions` names its own object recurses through the object cache
     /// forever, since the cache stops a re-*parse*, not this descent. The real
@@ -273,15 +263,31 @@ impl Function {
             kind,
         })
     }
-
     /// Evaluate at `inputs`, clipping to `/Domain` and `/Range` (7.10.1).
     pub(crate) fn eval(&self, inputs: &[f64]) -> Vec<f64> {
-        let mut values = Vec::with_capacity(self.domain.len());
-        for (index, (low, high)) in self.domain.iter().enumerate() {
-            let value: f64 = inputs.get(index).copied().unwrap_or(0.0);
-            values.push(value.clamp(*low, *high));
-        }
-        let outputs = match &self.kind {
+        let mut out = Vec::new();
+        self.eval_into(inputs, &mut out);
+        out
+    }
+    pub(crate) fn eval_into(&self, inputs: &[f64], out: &mut Vec<f64>) {
+        out.clear();
+        let mut stack = [0.0; 8];
+        let mut heap = Vec::new();
+        let values: &[f64] = if self.domain.len() <= stack.len() {
+            for (index, (low, high)) in self.domain.iter().enumerate() {
+                let value: f64 = inputs.get(index).copied().unwrap_or(0.0);
+                stack[index] = value.clamp(*low, *high);
+            }
+            &stack[..self.domain.len()]
+        } else {
+            heap.reserve(self.domain.len());
+            for (index, (low, high)) in self.domain.iter().enumerate() {
+                let value: f64 = inputs.get(index).copied().unwrap_or(0.0);
+                heap.push(value.clamp(*low, *high));
+            }
+            &heap
+        };
+        match &self.kind {
             Kind::Exponential { c0, c1, exponent } => {
                 let x = values.first().copied().unwrap_or(0.0);
                 let power = if *exponent == 0.0 {
@@ -289,10 +295,7 @@ impl Function {
                 } else {
                     powf(x, *exponent)
                 };
-                c0.iter()
-                    .zip(c1)
-                    .map(|(c0, c1)| c0 + power * (c1 - c0))
-                    .collect()
+                out.extend(c0.iter().zip(c1).map(|(c0, c1)| c0 + power * (c1 - c0)));
             }
             Kind::Stitching {
                 functions,
@@ -303,7 +306,7 @@ impl Function {
                 let index = bounds.iter().filter(|bound| x >= **bound).count();
                 let function = functions.get(index).or_else(|| functions.last());
                 let Some(function) = function else {
-                    return Vec::new();
+                    return;
                 };
                 let (low, high) = bounds.get(index.wrapping_sub(1)).copied().map_or(
                     (
@@ -319,9 +322,11 @@ impl Function {
                 let (from, to) = target.unwrap_or((0.0, 1.0));
                 let span = if high > low { high - low } else { 1.0 };
                 let mapped = from + (x - low) / span * (to - from);
-                function.eval(&[mapped])
+                function.eval_into(&[mapped], out);
             }
-            Kind::Calculator { program } => evaluate(program, &values).unwrap_or_default(),
+            Kind::Calculator { program } => {
+                out.extend(evaluate(program, values).unwrap_or_default());
+            }
             Kind::Sampled {
                 sizes,
                 bits,
@@ -336,29 +341,27 @@ impl Function {
                 } else {
                     self.range.len()
                 };
-                sample(
+                sample_into(
                     sizes,
                     *bits,
                     encode,
                     decode,
                     &self.range,
                     samples,
-                    &values,
+                    values,
                     outputs,
-                )
+                    out,
+                );
             }
-        };
-        if self.range.is_empty() {
-            return outputs;
         }
-        outputs
-            .into_iter()
-            .enumerate()
-            .map(|(index, value)| match self.range.get(index) {
-                Some((low, high)) => value.clamp(*low, *high),
-                None => value,
-            })
-            .collect()
+        if self.range.is_empty() {
+            return;
+        }
+        for (index, value) in out.iter_mut().enumerate() {
+            if let Some((low, high)) = self.range.get(index) {
+                *value = value.clamp(*low, *high);
+            }
+        }
     }
 }
 
@@ -371,7 +374,7 @@ impl Function {
 /// written. Beyond eight interpolated axes the nearest sample is used, because a
 /// page is painted per pixel and `2^9` corners is already too many.
 #[allow(clippy::too_many_arguments)]
-fn sample(
+fn sample_into(
     sizes: &[usize],
     bits: u8,
     encode: &[f64],
@@ -380,14 +383,16 @@ fn sample(
     samples: &[u32],
     values: &[f64],
     outputs: usize,
-) -> Vec<f64> {
+    out: &mut Vec<f64>,
+) {
+    out.clear();
     if sizes.is_empty() {
-        return Vec::new();
+        return;
     }
-    let active: Vec<usize> = (0..sizes.len()).filter(|axis| sizes[*axis] > 1).collect();
-    let interpolate = active.len() <= 8;
+    let active_len = sizes.iter().filter(|size| **size > 1).count();
+    let interpolate = active_len <= 8;
     let max_bits = (1u32 << bits.min(31)) - 1;
-    let mut result = Vec::with_capacity(outputs);
+    out.reserve(outputs);
     for output in 0..outputs {
         let mut accumulator = 0.0;
         let corners = if interpolate {
@@ -453,9 +458,8 @@ fn sample(
                 .unwrap_or((0.0, 1.0));
             accumulator += weight * (from + normalised * (to - from));
         }
-        result.push(accumulator);
+        out.push(accumulator);
     }
-    result
 }
 
 /// The sample values of a sampled function, packed at `bits` per sample.
