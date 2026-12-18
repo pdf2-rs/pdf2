@@ -126,6 +126,12 @@ impl MutableDocument {
     /// left in the base; the new one supersedes it through the overlay.
     /// Refuses a catalog that is not an indirect dictionary.
     pub fn set_metadata(&mut self, xmp: &[u8]) -> Result<()> {
+        if xmp.len() > crate::metadata::MAX_XMP_BYTES {
+            return Err(Error::TooMany {
+                what: "XMP metadata bytes",
+                limit: crate::metadata::MAX_XMP_BYTES,
+            });
+        }
         let root_id = match self.base.trailer().get(b"Root") {
             Some(Object::Reference(id)) => *id,
             _ => return Err(Error::malformed("/Root must be an indirect object")),
@@ -345,7 +351,6 @@ impl MutableDocument {
     pub fn set_page_media_box(&mut self, index: usize, rect: crate::Rect) -> Result<()> {
         self.write_page_box(index, b"MediaBox", rect)
     }
-
     /// Set a page's `/CropBox` to `rect` (7.7.3.3).
     ///
     /// The box is written as four numbers on the page object, overriding an
@@ -354,7 +359,6 @@ impl MutableDocument {
     pub fn set_page_crop_box(&mut self, index: usize, rect: crate::Rect) -> Result<()> {
         self.write_page_box(index, b"CropBox", rect)
     }
-
     /// Set a page's `/TrimBox` to `rect` (7.7.3.3).
     ///
     /// Written as four numbers on the page object, overriding any inherited
@@ -362,17 +366,14 @@ impl MutableDocument {
     pub fn set_page_trim_box(&mut self, index: usize, rect: crate::Rect) -> Result<()> {
         self.write_page_box(index, b"TrimBox", rect)
     }
-
     /// Set a page's `/BleedBox` to `rect` (7.7.3.3).
     pub fn set_page_bleed_box(&mut self, index: usize, rect: crate::Rect) -> Result<()> {
         self.write_page_box(index, b"BleedBox", rect)
     }
-
     /// Set a page's `/ArtBox` to `rect` (7.7.3.3).
     pub fn set_page_art_box(&mut self, index: usize, rect: crate::Rect) -> Result<()> {
         self.write_page_box(index, b"ArtBox", rect)
     }
-
     fn write_page_box(&mut self, index: usize, key: &[u8], rect: crate::Rect) -> Result<()> {
         let rect = crate::Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
         let page = self.page(index)?;
@@ -392,7 +393,6 @@ impl MutableDocument {
         self.set_object(page_id, Object::Dictionary(dict));
         Ok(())
     }
-
     /// Set the page's `/Rotate` value to `degrees`, normalised into 0-359.
     ///
     /// `degrees` must be a multiple of 90; a page whose dictionary is direct
