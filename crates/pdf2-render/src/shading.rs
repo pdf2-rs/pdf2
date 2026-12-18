@@ -9,11 +9,11 @@
 //! Painting is per pixel inside the batch's bounding box and the current clip,
 //! which is slower than a scanline gradient but is the same code for all the
 //! types and cannot drift from what the `sh` operator asked for.
-use pdf2::{Dictionary, Document, Object};
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
 use crate::function::Function;
 use crate::geom::Matrix;
 use crate::{Error, Result, mesh};
+use pdf2::{Dictionary, Document, Object};
 /// A parsed shading.
 #[derive(Debug, Clone)]
 pub(crate) struct Shading {
@@ -320,9 +320,17 @@ pub(crate) fn paint(
         return;
     };
     for y in 0..canvas.height() {
-        for x in 0..canvas.width() {
-            let coverage = mask.alpha(x, y);
-            if coverage <= 0.0 {
+        let row = mask.row(y);
+        let Some(first) = row.iter().position(|&coverage| coverage > 0) else {
+            continue;
+        };
+        let last = row
+            .iter()
+            .rposition(|&coverage| coverage > 0)
+            .unwrap_or(first);
+        for x in first..=last {
+            let coverage_byte = row[x];
+            if coverage_byte == 0 {
                 continue;
             }
             let coverage = f64::from(coverage_byte) / 255.0;
