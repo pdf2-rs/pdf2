@@ -88,10 +88,7 @@ impl Tile {
             .get(b"TilingType")
             .and_then(Object::as_integer)
             .unwrap_or(1);
-        let matrix = dict
-            .get(b"Matrix")
-            .and_then(matrix_array)
-            .unwrap_or(Matrix::IDENTITY);
+        let matrix = crate::matrix_util::resolved_matrix(document, dict);
         let resources = match dict.get(b"Resources") {
             Some(Object::Dictionary(resources)) => Some(resources.clone()),
             _ => None,
@@ -118,21 +115,4 @@ fn rect_array(object: &Object) -> Option<[f64; 4]> {
     }
     let value = |index: usize| items.get(index).and_then(Object::as_real);
     Some([value(0)?, value(1)?, value(2)?, value(3)?])
-}
-
-/// Six numbers from an array (`/Matrix`).
-fn matrix_array(object: &Object) -> Option<Matrix> {
-    let items = object.as_array()?;
-    if items.len() < 6 {
-        return None;
-    }
-    let value = |index: usize| items.get(index).and_then(Object::as_real).unwrap_or(0.0);
-    Some(Matrix::new(
-        value(0),
-        value(1),
-        value(2),
-        value(3),
-        value(4),
-        value(5),
-    ))
 }

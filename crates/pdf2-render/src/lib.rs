@@ -25,6 +25,7 @@ mod geom;
 #[cfg(feature = "icc")]
 mod icc;
 mod image;
+mod matrix_util;
 mod mesh;
 mod path;
 mod pattern;
