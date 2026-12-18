@@ -202,6 +202,12 @@ impl PdfDocument {
         self.update_info(|info| info.creation_date = date)
     }
 
+    /// Set or clear `/ModDate` in the document info dictionary and return the bytes.
+    #[wasm_bindgen(js_name = setModDate)]
+    pub fn set_mod_date(&self, date: Option<String>) -> Result<js_sys::Uint8Array, JsError> {
+        self.update_info(|info| info.modification_date = date)
+    }
+
     /// Set or clear a named form-field flag and return the updated PDF bytes.
     #[wasm_bindgen(js_name = setFieldFlag)]
     pub fn set_field_flag(
