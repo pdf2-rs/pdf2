@@ -43,6 +43,25 @@ pub(crate) fn sample_into(
     let interpolate = active_len <= 8;
     let max_bits = (1u32 << bits.min(31)) - 1;
     out.reserve(outputs);
+    if active_len == 0 {
+        for output in 0..outputs {
+            let raw = samples.get(output).copied().unwrap_or(0);
+            #[allow(clippy::cast_precision_loss)]
+            let normalised = if max_bits == 0 {
+                0.0
+            } else {
+                f64::from(raw) / f64::from(max_bits)
+            };
+            let (from, to) = decode
+                .get(output * 2)
+                .copied()
+                .zip(decode.get(output * 2 + 1).copied())
+                .or_else(|| range.get(output).copied())
+                .unwrap_or((0.0, 1.0));
+            out.push(from + normalised * (to - from));
+        }
+        return;
+    }
     if interpolate {
         let mut active = [Active {
             low: 0,
