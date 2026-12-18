@@ -51,4 +51,34 @@ impl MutableDocument {
         self.set_object(id, Object::Dictionary(dict));
         Ok(())
     }
+
+    /// Set or clear a field's `/Q` quadding (0 left, 1 centre, 2 right).
+    pub fn set_field_quadding(&mut self, name: &str, quadding: Option<i32>) -> Result<()> {
+        if let Some(value) = quadding
+            && !(0..=2).contains(&value)
+        {
+            return Err(Error::malformed("field /Q must be 0, 1 or 2"));
+        }
+        let fields = crate::forms::fields(self.base())?;
+        let Some(field) = fields.iter().find(|field| field.name == name) else {
+            return Err(Error::form(format!("no field named `{name}`")));
+        };
+        let id = field
+            .write_id()
+            .ok_or_else(|| Error::form(format!("field `{name}` has no object to write")))?;
+        let mut dict =
+            self.get_object(id)?.as_dict().cloned().ok_or_else(|| {
+                Error::form(format!("field `{name}`'s object is not a dictionary"))
+            })?;
+        match quadding {
+            Some(value) => {
+                dict.insert("Q", Object::Integer(i64::from(value)));
+            }
+            None => {
+                dict.remove(b"Q");
+            }
+        }
+        self.set_object(id, Object::Dictionary(dict));
+        Ok(())
+    }
 }
