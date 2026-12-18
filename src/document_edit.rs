@@ -3,6 +3,7 @@
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::object::{Object, PdfString};
+use alloc::vec::Vec;
 
 impl MutableDocument {
     /// Set the catalog's `/Lang` entry (§14.9.2) through the incremental overlay.
