@@ -146,38 +146,7 @@ impl Document {
     /// its `/Parent` chain (bounded to 64 levels); each defaults to the page's
     /// crop box when neither the page nor an ancestor states it.
     pub fn page_boxes(&self, page: &Page) -> Result<PageBoxes> {
-        let (mut trim, mut bleed, mut art) = (None, None, None);
-        if let Some(id) = page.id {
-            let mut current = Some(id);
-            for _ in 0..64 {
-                let Some(object_id) = current else {
-                    break;
-                };
-                let Object::Dictionary(dict) = self.get_object(object_id)? else {
-                    break;
-                };
-                if trim.is_none() {
-                    trim = box_of(self, &dict, b"TrimBox")?;
-                }
-                if bleed.is_none() {
-                    bleed = box_of(self, &dict, b"BleedBox")?;
-                }
-                if art.is_none() {
-                    art = box_of(self, &dict, b"ArtBox")?;
-                }
-                if trim.is_some() && bleed.is_some() && art.is_some() {
-                    break;
-                }
-                current = dict.get(b"Parent").and_then(Object::as_reference);
-            }
-        }
-        Ok(PageBoxes {
-            media_box: page.media_box,
-            crop_box: page.crop_box,
-            trim_box: trim.or(page.crop_box),
-            bleed_box: bleed.or(page.crop_box),
-            art_box: art.or(page.crop_box),
-        })
+        crate::page_boxes::page_boxes(self, page)
     }
 
     /// The catalog dictionary.
