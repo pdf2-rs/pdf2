@@ -45,3 +45,6 @@ const cropped = wasm.open(original.setPageCropBox(0, [20, 30, 190, 300]), undefi
 expect(Math.round(cropped.pageBoxes(0).cropBox[2]) === 190, 'setPageCropBox writes the crop box');
 const rotated = wasm.open(original.setPageRotation(0, 90), undefined);
 expect(Math.round(rotated.pageRotation(0)) === 90, 'setPageRotation writes the page rotation');
+const xmp = new TextEncoder().encode('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"></rdf:RDF></x:xmpmeta>');
+const metadata = wasm.open(original.setMetadata(xmp), undefined);
+expect(metadata.hasMetadata() && metadata.metadata().includes('x:xmpmeta'), 'setMetadata writes XMP metadata');
