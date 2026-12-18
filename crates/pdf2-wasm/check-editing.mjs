@@ -31,3 +31,5 @@ const form = wasm.open(readFileSync(join(fixtures, 'forms-fill.pdf')), undefined
 const filled = wasm.open(form.fillText('Name.First', 'Ada', true), undefined);
 expect(JSON.stringify(filled.formFields()).includes('"value":"Ada"'), 'fillText stores the field value');
 expect(filled.pageCount() === 1, 'fillText keeps the document pages');
+const button = wasm.open(form.setButton('Agree', 'On'), undefined);
+expect(JSON.stringify(button.formFields()).includes('"value":"On"'), 'setButton chooses the button state');
