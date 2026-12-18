@@ -20,6 +20,7 @@
 mod canvas;
 mod font;
 mod function;
+mod function_sample;
 mod geom;
 #[cfg(feature = "icc")]
 mod icc;

@@ -341,7 +341,7 @@ impl Function {
                 } else {
                     self.range.len()
                 };
-                sample_into(
+                crate::function_sample::sample_into(
                     sizes,
                     *bits,
                     encode,
@@ -362,99 +362,6 @@ impl Function {
                 *value = value.clamp(*low, *high);
             }
         }
-    }
-}
-
-/// Multilinear interpolation in the sample table (7.10.2).
-///
-/// Only axes with more than one entry are interpolated: a table of eighteen
-/// inputs whose sizes are all one has a single sample, and enumerating `2^18`
-/// corners per pixel is the difference between a gradient and a hang — which is
-/// exactly what `axial_shading_many_inputs.pdf` found the first time this was
-/// written. Beyond eight interpolated axes the nearest sample is used, because a
-/// page is painted per pixel and `2^9` corners is already too many.
-#[allow(clippy::too_many_arguments)]
-fn sample_into(
-    sizes: &[usize],
-    bits: u8,
-    encode: &[f64],
-    decode: &[f64],
-    range: &[(f64, f64)],
-    samples: &[u32],
-    values: &[f64],
-    outputs: usize,
-    out: &mut Vec<f64>,
-) {
-    out.clear();
-    if sizes.is_empty() {
-        return;
-    }
-    let active_len = sizes.iter().filter(|size| **size > 1).count();
-    let interpolate = active_len <= 8;
-    let max_bits = (1u32 << bits.min(31)) - 1;
-    out.reserve(outputs);
-    for output in 0..outputs {
-        let mut accumulator = 0.0;
-        let corners = if interpolate { 1usize << active_len } else { 1 };
-        for corner in 0..corners {
-            let mut weight = 1.0;
-            let mut index = 0usize;
-            let mut stride = 1usize;
-            let mut position_into = 0usize;
-            for (axis, size) in sizes.iter().enumerate() {
-                // `/Encode` defaults to [0 (Size0-1) 0 (Size1-1) …] (7.10.2):
-                // the domain maps onto the whole sample table, not onto 0..1.
-                #[allow(clippy::cast_precision_loss)]
-                let default_high = ((*size).max(1) - 1) as f64;
-                let (low, high) = encode
-                    .get(axis * 2)
-                    .copied()
-                    .zip(encode.get(axis * 2 + 1).copied())
-                    .unwrap_or((0.0, default_high));
-                let value = values.get(axis).copied().unwrap_or(0.0);
-                let position = (low + value * (high - low)).clamp(0.0, (*size as f64).max(1.0));
-                let low_index = (position.floor() as usize).min(size.saturating_sub(1));
-                let fraction = (position - position.floor()).clamp(0.0, 1.0);
-                if *size > 1 && interpolate {
-                    let bit = corner & (1 << position_into) != 0;
-                    position_into += 1;
-                    let (selected, selected_weight) = if bit {
-                        ((low_index + 1).min(size - 1), fraction)
-                    } else {
-                        (low_index, 1.0 - fraction)
-                    };
-                    weight *= selected_weight;
-                    index += selected * stride;
-                } else if *size > 1 {
-                    // Nearest sample on the axes that are not interpolated.
-                    index += if fraction >= 0.5 {
-                        (low_index + 1).min(size - 1)
-                    } else {
-                        low_index
-                    } * stride;
-                }
-                stride *= (*size).max(1);
-            }
-            if weight <= 0.0 {
-                continue;
-            }
-            let sample_index = index * outputs + output;
-            let raw = samples.get(sample_index).copied().unwrap_or(0);
-            #[allow(clippy::cast_precision_loss)]
-            let normalised = if max_bits == 0 {
-                0.0
-            } else {
-                f64::from(raw) / f64::from(max_bits)
-            };
-            let (from, to) = decode
-                .get(output * 2)
-                .copied()
-                .zip(decode.get(output * 2 + 1).copied())
-                .or_else(|| range.get(output).copied())
-                .unwrap_or((0.0, 1.0));
-            accumulator += weight * (from + normalised * (to - from));
-        }
-        out.push(accumulator);
     }
 }
 
