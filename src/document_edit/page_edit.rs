@@ -2,7 +2,7 @@
 
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
-use crate::object::Object;
+use crate::object::{Dictionary, Object};
 
 impl MutableDocument {
     /// Set or clear a page's `/Tabs` order (`R`, `C`, `S` or `A`).
@@ -55,6 +55,66 @@ impl MutableDocument {
             }
             None => {
                 dict.remove(b"Dur");
+            }
+        }
+        self.set_object(id, Object::Dictionary(dict));
+        Ok(())
+    }
+
+    /// Set or clear a page's `/Trans` transition dictionary.
+    pub fn set_page_transition(
+        &mut self,
+        index: usize,
+        style: Option<&str>,
+        duration: Option<f64>,
+    ) -> Result<()> {
+        if let Some(value) = duration
+            && (!value.is_finite() || value < 0.0)
+        {
+            return Err(Error::malformed("page transition /D must be non-negative"));
+        }
+        if let Some(value) = style
+            && !matches!(
+                value,
+                "Split"
+                    | "Blinds"
+                    | "Box"
+                    | "Wipe"
+                    | "Dissolve"
+                    | "Glitter"
+                    | "R"
+                    | "Fly"
+                    | "Push"
+                    | "Cover"
+                    | "Uncover"
+                    | "Fade"
+            )
+        {
+            return Err(Error::malformed("unknown page transition style"));
+        }
+        if style.is_none() && duration.is_some() {
+            return Err(Error::malformed("a transition /D needs a style"));
+        }
+        let page = self.page(index)?;
+        let id = page
+            .id
+            .ok_or_else(|| Error::malformed("a direct page has no object to edit"))?;
+        let mut dict = self
+            .get_object(id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the page object is not a dictionary"))?;
+        match style {
+            Some(value) => {
+                let mut transition = Dictionary::new();
+                transition.insert("S", Object::name(value));
+                if let Some(seconds) = duration {
+                    transition.insert("D", Object::Real(seconds));
+                }
+                dict.insert("Trans", Object::Dictionary(transition));
+            }
+            None => {
+                dict.remove(b"Trans");
             }
         }
         self.set_object(id, Object::Dictionary(dict));
