@@ -44,4 +44,12 @@ impl PdfDocument {
             .map_err(failure)?;
         Self::saved(&edit)
     }
+
+    /// Remove the zero-based page `index` and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = removePage)]
+    pub fn remove_page(&self, index: usize) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.remove_page(index).map_err(failure)?;
+        Self::saved(&edit)
+    }
 }
