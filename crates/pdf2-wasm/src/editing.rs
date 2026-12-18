@@ -190,6 +190,12 @@ impl PdfDocument {
         self.update_info(|info| info.creator = creator)
     }
 
+    /// Set or clear `/Producer` in the document info dictionary and return the bytes.
+    #[wasm_bindgen(js_name = setProducer)]
+    pub fn set_producer(&self, producer: Option<String>) -> Result<js_sys::Uint8Array, JsError> {
+        self.update_info(|info| info.producer = producer)
+    }
+
     /// Set or clear a named form-field flag and return the updated PDF bytes.
     #[wasm_bindgen(js_name = setFieldFlag)]
     pub fn set_field_flag(

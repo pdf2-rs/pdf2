@@ -62,3 +62,5 @@ const keywords = wasm.open(original.setKeywords('one, two'), undefined);
 expect(keywords.infoFields().keywords === 'one, two', 'setKeywords writes /Keywords');
 const creator = wasm.open(original.setCreator('pdf2'), undefined);
 expect(creator.infoFields().creator === 'pdf2', 'setCreator writes /Creator');
+const producer = wasm.open(original.setProducer('pdf2-wasm'), undefined);
+expect(producer.infoFields().producer === 'pdf2-wasm', 'setProducer writes /Producer');
