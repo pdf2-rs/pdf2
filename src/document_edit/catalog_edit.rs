@@ -1,0 +1,64 @@
+//! Catalog and name-tree write helpers.
+
+use crate::document::ObjectSource;
+use crate::edit::MutableDocument;
+use crate::error::{Error, Result};
+use crate::object::{Dictionary, Object, ObjectId, PdfString};
+use alloc::vec::Vec;
+
+fn catalog_id(edit: &MutableDocument) -> Result<ObjectId> {
+    match edit.base().trailer().get(b"Root") {
+        Some(Object::Reference(id)) => Ok(*id),
+        _ => Err(Error::malformed("/Root must be an indirect object")),
+    }
+}
+
+fn catalog_dictionary(edit: &MutableDocument, id: ObjectId) -> Result<Dictionary> {
+    edit.get_object(id)?
+        .as_dict()
+        .cloned()
+        .ok_or_else(|| Error::malformed("the catalog is not a dictionary"))
+}
+
+impl MutableDocument {
+    /// Remove a named entry from `/Names /EmbeddedFiles` and return an error
+    /// when no such attachment exists.
+    pub fn remove_attachment(&mut self, name: &str) -> Result<()> {
+        if name.is_empty() {
+            return Err(Error::malformed("an attachment name must not be empty"));
+        }
+        let root_id = catalog_id(self)?;
+        let catalog = catalog_dictionary(self, root_id)?;
+        let Some(names_value) = catalog.get(b"Names").cloned() else {
+            return Err(Error::malformed("the document has no /Names dictionary"));
+        };
+        let Some(Object::Dictionary(mut names)) = self.resolve(Some(&names_value))? else {
+            return Err(Error::malformed("the catalog /Names is not a dictionary"));
+        };
+        let mut entries = Vec::new();
+        if let Some(tree) = names.get(b"EmbeddedFiles") {
+            self.collect_embedded(tree, &mut entries, 0)?;
+        }
+        let before = entries.len();
+        entries.retain(|(existing, _)| existing != name);
+        if entries.len() == before {
+            return Err(Error::malformed("no attachment with that name"));
+        }
+        let mut pairs = Vec::with_capacity(entries.len() * 2);
+        for (key, id) in entries {
+            let mut text = PdfString::literal(Vec::new());
+            text.set_text_value(&key);
+            pairs.push(Object::String(text));
+            pairs.push(Object::Reference(id));
+        }
+        if pairs.is_empty() {
+            names.remove(b"EmbeddedFiles");
+        } else {
+            let mut tree = Dictionary::new();
+            tree.insert("Names", Object::Array(pairs));
+            names.insert("EmbeddedFiles", Object::Dictionary(tree));
+        }
+        crate::edit::catalog_names_update(self, root_id, names)?;
+        Ok(())
+    }
+}

@@ -222,7 +222,7 @@ impl MutableDocument {
         catalog_names_update(self, root_id, names)?;
         Ok(())
     }
-    fn collect_embedded(
+    pub(crate) fn collect_embedded(
         &self,
         value: &Object,
         entries: &mut Vec<(String, ObjectId)>,
@@ -1370,7 +1370,7 @@ impl ObjectSource for MutableDocument {
     }
 }
 
-fn catalog_names_update(
+pub(crate) fn catalog_names_update(
     edit: &mut MutableDocument,
     root_id: ObjectId,
     names: Dictionary,
