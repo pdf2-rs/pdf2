@@ -45,12 +45,11 @@ use crate::page::Rect;
 /// How deep `/Kids` may nest before the field tree is refused. Real forms are
 /// a handful of levels; a crafted cycle (`/Kids [self]`) must not recurse the
 /// stack.
-const MAX_FORM_DEPTH: usize = 64;
+pub(crate) const MAX_FORM_DEPTH: usize = 64;
 /// How many fields one `/AcroForm` may produce before the walk is refused. A
 /// shared subtree repeated through several parents can otherwise multiply
 /// without bound even with the object limit intact.
-const MAX_FORM_FIELDS: usize = 65_536;
-
+pub(crate) const MAX_FORM_FIELDS: usize = 65_536;
 /// What a field is, from its `/FT` entry (12.7.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldKind {
@@ -407,13 +406,11 @@ pub fn fields(document: &Document) -> Result<Vec<Field>> {
 /// The field with the fully-qualified `name`, or `None` when the document
 /// has no such field.
 pub fn field(document: &Document, name: &str) -> Result<Option<Field>> {
-    Ok(fields(document)?
-        .into_iter()
-        .find(|field| field.name == name))
+    crate::forms_lookup::field(document, name)
 }
 
 /// The `/AcroForm` dictionary of the catalog, resolved, or `None`.
-fn acro_form(document: &Document) -> Result<Option<Dictionary>> {
+pub(crate) fn acro_form(document: &Document) -> Result<Option<Dictionary>> {
     let catalog = document.catalog()?;
     match catalog.as_dict().and_then(|dict| dict.get(b"AcroForm")) {
         Some(value) => {
@@ -445,13 +442,13 @@ fn acro_form(document: &Document) -> Result<Option<Dictionary>> {
 
 /// The attributes a field inherits from its ancestors (12.7.3).
 #[derive(Debug, Clone, Default)]
-struct Inherited {
-    kind: Option<FieldKind>,
-    flags: Option<i64>,
-    value: Option<FieldValue>,
-    default: Option<FieldValue>,
-    default_appearance: Option<String>,
-    quadding: Option<i64>,
+pub(crate) struct Inherited {
+    pub(crate) kind: Option<FieldKind>,
+    pub(crate) flags: Option<i64>,
+    pub(crate) value: Option<FieldValue>,
+    pub(crate) default: Option<FieldValue>,
+    pub(crate) default_appearance: Option<String>,
+    pub(crate) quadding: Option<i64>,
 }
 
 /// Walk one level of the field tree: read the node's own dictionary, update
@@ -601,7 +598,7 @@ fn collect_fields(
 }
 
 /// Read a `/V` or `/DV` entry into a [`FieldValue`].
-fn field_value(document: &Document, value: &Object) -> Result<Option<FieldValue>> {
+pub(crate) fn field_value(document: &Document, value: &Object) -> Result<Option<FieldValue>> {
     match document.resolve(Some(value))? {
         Some(Object::String(string)) => Ok(Some(FieldValue::Text(string.text_value()))),
         Some(Object::Name(name)) => Ok(Some(FieldValue::Name(
@@ -625,7 +622,7 @@ fn widget_of(document: &Document, value: &Object, id: Option<ObjectId>) -> Resul
 }
 
 /// Read a dictionary that is already resolved as a [`Widget`].
-fn widget_of_dict(
+pub(crate) fn widget_of_dict(
     document: &Document,
     dict: &Dictionary,
     id: Option<ObjectId>,

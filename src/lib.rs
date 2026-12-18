@@ -24,6 +24,7 @@ pub mod extensions;
 pub mod fax;
 pub mod filter;
 pub mod forms;
+mod forms_lookup;
 pub mod geospatial;
 mod indirect;
 pub mod info;
