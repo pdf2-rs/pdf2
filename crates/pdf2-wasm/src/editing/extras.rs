@@ -112,4 +112,17 @@ impl PdfDocument {
         edit.set_field_multi_select(field, on).map_err(failure)?;
         Self::saved(&edit)
     }
+
+    /// Set or clear a form field's `/MaxLen` limit and return the bytes.
+    #[wasm_bindgen(js_name = setFieldMaxLength)]
+    pub fn set_field_max_length(
+        &self,
+        field: &str,
+        max_length: Option<i32>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_field_max_length(field, max_length.map(i64::from))
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
 }
