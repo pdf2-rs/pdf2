@@ -110,6 +110,14 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Replace the document's XMP metadata with `xmp` and return the bytes.
+    #[wasm_bindgen(js_name = setMetadata)]
+    pub fn set_metadata(&self, xmp: &[u8]) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_metadata(xmp).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Set or clear a named form-field flag and return the updated PDF bytes.
     #[wasm_bindgen(js_name = setFieldFlag)]
     pub fn set_field_flag(
