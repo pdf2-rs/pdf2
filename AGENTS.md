@@ -49,6 +49,11 @@ tag of a release carries the same number, and every release publishes all five a
 - **No new dependencies without a justification in the commit message.** The
   library has four, chosen so `no_std` works; `cargo deny` gates licences
   (allow-list in `deny.toml`) and advisories.
+- **Performance changes report numbers.** Every performance optimization names
+  its measured before and after numbers in the commit message, PR body and
+  `CHANGELOG.md` entry, with the workload, command, machine and repetition
+  count (median; allocations or peak RSS where memory is the target). An
+  optimization without a measurement is not done.
 - **Every public item is documented.** `#![warn(missing_docs)]` plus rustdoc
   under `-D warnings`.
 - **No hand-written source file longer than 500 lines.** The `lines` gate step
