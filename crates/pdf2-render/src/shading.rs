@@ -9,14 +9,11 @@
 //! Painting is per pixel inside the batch's bounding box and the current clip,
 //! which is slower than a scanline gradient but is the same code for all the
 //! types and cannot drift from what the `sh` operator asked for.
-
-use pdf2::{Dictionary, Document, Object};
-
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
 use crate::function::Function;
 use crate::geom::Matrix;
 use crate::{Error, Result, mesh};
-
+use pdf2::{Dictionary, Document, Object};
 /// A parsed shading.
 #[derive(Debug, Clone)]
 pub(crate) struct Shading {
@@ -25,7 +22,6 @@ pub(crate) struct Shading {
     matrix: Matrix,
     kind: Kind,
 }
-
 #[derive(Debug, Clone)]
 pub(crate) enum Space {
     Gray,
@@ -52,7 +48,6 @@ pub(crate) enum Space {
         tint: Function,
     },
 }
-
 #[derive(Debug, Clone)]
 enum Kind {
     /// Type 1: `f(x, y)` over `/Domain`, which `/Matrix` maps into the page.
@@ -84,7 +79,6 @@ enum Kind {
         function: Option<Function>,
     },
 }
-
 impl Shading {
     /// Read a shading from an object that may be a reference or a dictionary.
     pub(crate) fn from_object(document: &Document, object: &Object) -> Result<Self> {
@@ -97,7 +91,6 @@ impl Shading {
             other => Self::from_value(document, other.clone()),
         }
     }
-
     /// A shading whose bits live in the stream's own payload.
     fn from_stream(document: &Document, stream: &pdf2::Stream) -> Result<Self> {
         let data = document.decode_stream(stream)?;
@@ -121,7 +114,6 @@ impl Shading {
         };
         Self::parse(document, &dict)
     }
-
     /// The colours this shading produces, as a fill would use them: `sh` paints
     /// it whole, a shading pattern paints it where a path fills.
     pub(crate) fn paint_through(
@@ -133,7 +125,6 @@ impl Shading {
     ) {
         paint(self, canvas, mask, alpha, mode);
     }
-
     /// Read a shading dictionary.
     pub(crate) fn parse(document: &Document, dict: &Dictionary) -> Result<Self> {
         let space_object = match dict.get(b"ColorSpace") {
@@ -191,7 +182,6 @@ impl Shading {
             kind,
         })
     }
-
     /// The colour of the shading at `(x, y)` in the *shading's* space, if the
     /// point is inside its region.
     pub(crate) fn colour_at(&self, x: f64, y: f64) -> Option<Color> {
@@ -271,7 +261,6 @@ impl Shading {
     pub(crate) fn matrix(&self) -> Matrix {
         self.matrix
     }
-
     /// The same shading with its matrix replaced by the full shading-to-device
     /// product, which is what `paint` needs to sample through.
     pub(crate) fn with_matrix(&self, matrix: Matrix) -> Self {
@@ -331,19 +320,28 @@ pub(crate) fn paint(
         return;
     };
     for y in 0..canvas.height() {
-        for x in 0..canvas.width() {
-            let coverage = mask.alpha(x, y);
-            if coverage <= 0.0 {
+        let row = mask.row(y);
+        let Some(first) = row.iter().position(|&coverage| coverage > 0) else {
+            continue;
+        };
+        let last = row
+            .iter()
+            .rposition(|&coverage| coverage > 0)
+            .unwrap_or(first);
+        for (x, &coverage_byte) in row.iter().enumerate().take(last + 1).skip(first) {
+            if coverage_byte == 0 {
                 continue;
             }
+            let coverage = f64::from(coverage_byte) / 255.0;
+            let pixel_x = u32::try_from(x).unwrap_or(0);
             #[allow(clippy::cast_precision_loss)]
-            let point = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+            let point = (f64::from(pixel_x) + 0.5, f64::from(y) + 0.5);
             // Device space back into shading space for the sample.
             let local = inverse.apply(crate::geom::Point::new(point.0, point.1));
             let Some(colour) = shading.colour_at(local.x, local.y) else {
                 continue;
             };
-            canvas.blend_with(x, y, colour, alpha * coverage, mode);
+            canvas.blend_with(pixel_x, y, colour, alpha * coverage, mode);
         }
     }
 }
