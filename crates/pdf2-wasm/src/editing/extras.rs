@@ -125,4 +125,16 @@ impl PdfDocument {
             .map_err(failure)?;
         Self::saved(&edit)
     }
+
+    /// Set or clear a field's `/Q` quadding and return the updated bytes.
+    #[wasm_bindgen(js_name = setFieldQuadding)]
+    pub fn set_field_quadding(
+        &self,
+        field: &str,
+        quadding: Option<i32>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_field_quadding(field, quadding).map_err(failure)?;
+        Self::saved(&edit)
+    }
 }
