@@ -214,8 +214,10 @@ pub fn pdfdoc_decode(bytes: &[u8]) -> alloc::string::String {
     let mut text = alloc::string::String::with_capacity(bytes.len());
     if bytes.starts_with(&[0xFE, 0xFF]) {
         let units = bytes[2..]
-            .chunks_exact(2)
-            .map(|unit| u16::from_be_bytes([unit[0], unit[1]]));
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|unit| u16::from_be_bytes(*unit));
         for unit in core::char::decode_utf16(units) {
             text.push(unit.unwrap_or('\u{FFFD}'));
         }
