@@ -398,9 +398,7 @@ impl Document {
         self.with_pages(|pages| {
             let mut links = Vec::with_capacity(pages.len());
             for (index, page) in pages.iter().enumerate() {
-                for link in self.links_on(page)? {
-                    links.push((index, link));
-                }
+                crate::annotation_cap::extend_indexed(&mut links, index, self.links_on(page)?)?;
             }
             Ok(links)
         })?
@@ -412,9 +410,7 @@ impl Document {
         self.with_pages(|pages| {
             let mut out = Vec::with_capacity(pages.len());
             for (index, page) in pages.iter().enumerate() {
-                for annotation in self.annotations_on(page)? {
-                    out.push((index, annotation));
-                }
+                crate::annotation_cap::extend_indexed(&mut out, index, self.annotations_on(page)?)?;
             }
             Ok(out)
         })?
