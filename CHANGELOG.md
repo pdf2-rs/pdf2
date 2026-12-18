@@ -4,6 +4,25 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.1] — 2026-12-18
+
+This maintenance release fixes indirect reference handling in name trees, choice options and metadata presence, removes avoidable dictionary and string cloning on navigation/form read paths, and caps three remaining dictionary readers.
+
+### Fixed
+- **Indirect embedded-file name-tree keys**: resolve an indirect string key in `/Names /EmbeddedFiles` before reading it, so embedded files keep their names instead of reporting an empty name.
+- **Indirect choice `/Opt` reference chains**: follow a bounded `/Opt` reference chain (max depth 32) instead of failing with `/Opt must be an array`; cycles are refused.
+- **Metadata stream presence**: `Document::has_metadata` resolves `/Metadata` and requires a stream, so a null or non-stream entry no longer disagrees with `metadata()`.
+
+### Performance
+- **Choice dictionary borrow**: `Field::choices` borrows the dictionary returned by `Document::get_object` instead of cloning it.
+- **Name-tree lookup keys**: compare direct string keys in place in `name_tree_lookup`, resolving only indirect keys.
+- **Named-destination keys**: read direct string keys in place while enumerating named destinations.
+
+### Security
+- **Geospatial dictionary cap**: refuse `/Measure` and `/GCS`/`/DCS` dictionaries above 4096 entries.
+- **Output-intent dictionary cap**: refuse `/OutputIntents` entry dictionaries above 4096 entries.
+- **Requirement dictionary cap**: refuse `/Requirements` entry dictionaries above 4096 entries.
+
 ## [1.37.0] — 2026-12-18
 
 The WebAssembly bindings now include the document editor: each method applies one `MutableDocument` operation and returns the incrementally saved PDF bytes, so browser callers can add, remove and resize pages, fill and flag form fields, and replace XMP metadata without a server.
