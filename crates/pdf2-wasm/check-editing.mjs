@@ -43,6 +43,8 @@ const info = wasm.open(
 const infoObject = info.infoFields();
 expect(infoObject.title === 'Info Title' && infoObject.author === 'Ada', 'setInfoFields writes supplied fields');
 expect(infoObject.subject === null || infoObject.subject === undefined, 'setInfoFields preserves or clears null fields');
+const summary = original.xrefSummary();
+expect(summary.total === summary.free + summary.inUse + summary.compressed && summary.total > 0, 'xrefSummary counts entries');
 const stream = new TextDecoder().decode(original.streamData(4));
 expect(stream.includes('Hello, PDF 2.0'), 'streamData decodes object stream bytes');
 const attached = wasm.open(

@@ -28,6 +28,33 @@ impl PdfDocument {
         Ok(js_sys::Uint8Array::from(bytes.as_slice()))
     }
 
+    /// Cross-reference entry counts as `{total, free, inUse, compressed}`.
+    #[wasm_bindgen(js_name = xrefSummary)]
+    pub fn xref_summary(&self) -> JsValue {
+        let (mut free, mut in_use, mut compressed) = (0_u64, 0_u64, 0_u64);
+        for entry in self.document.xref().values() {
+            match entry {
+                pdf2::document::XrefEntry::Free { .. } => free += 1,
+                pdf2::document::XrefEntry::InUse { .. } => in_use += 1,
+                pdf2::document::XrefEntry::Compressed { .. } => compressed += 1,
+            }
+        }
+        let object = js_sys::Object::new();
+        for (key, value) in [
+            ("total", free + in_use + compressed),
+            ("free", free),
+            ("inUse", in_use),
+            ("compressed", compressed),
+        ] {
+            let _ = js_sys::Reflect::set(
+                &object,
+                &JsValue::from_str(key),
+                &JsValue::from_f64(value as f64),
+            );
+        }
+        object.into()
+    }
+
     /// One named AcroForm field as an object, or null when no field matches.
     #[wasm_bindgen(js_name = formField)]
     pub fn form_field(&self, name: &str) -> Result<JsValue, JsError> {
