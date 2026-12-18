@@ -917,7 +917,6 @@ impl Document {
                     limit: 4096,
                 });
             }
-            // `/Dests` may be a dictionary or a name tree.
             if let Some(value) = tree.get(name) {
                 return Ok(Some(value.clone()));
             }
@@ -934,7 +933,6 @@ impl Document {
         }
         Ok(None)
     }
-
     /// Read one annotation as a [`Link`], when it is a `/Link`.
     fn link_of(&self, value: &Object, id: Option<ObjectId>) -> Result<Option<Link>> {
         let resolved = self.resolve(Some(value))?;
