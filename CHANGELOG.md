@@ -4,6 +4,30 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.40.1] — 2026-12-18
+
+### Fixed
+
+- **XMP CDATA**: XMP fields containing `<![CDATA[...]]>` now return the literal
+  text instead of treating the section as nested markup.
+- **Embedded file names**: prefer `/UF` over `/F` in `/Filespec` dictionaries
+  (7.11.3), falling back to `/F` when `/UF` is absent.
+- **Annotation appearances**: resolve indirect `/Rect`, `/BBox` and nested form
+  `/BBox` references before placing annotation appearance streams.
+
+### Changed
+
+- Pre-size annotation and link result vectors from the `/Annots` entry count
+  and reserve one slot per page for document-level annotations and links.
+- Read direct embedded-file name-tree keys in place instead of resolving every
+  key through `Document::resolve`.
+
+### Security
+
+- Cap `/PageLabels` writes at 4096 ranges before sorting.
+- Cap XMP metadata writes at the reader's 1 MiB limit.
+- Cap the renderer's `/Annots` array at 4096 entries, matching the reader.
+
 ## [1.40.0] — 2026-12-18
 
 ### Features
