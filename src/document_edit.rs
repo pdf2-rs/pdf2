@@ -6,6 +6,31 @@ use crate::object::{Object, PdfString};
 use alloc::vec::Vec;
 
 impl MutableDocument {
+    /// Set or clear `/AcroForm /NeedAppearances` (§12.7.2).
+    pub fn set_form_need_appearances(&mut self, value: bool) -> Result<()> {
+        let root_id = match self.base().trailer().get(b"Root") {
+            Some(Object::Reference(id)) => *id,
+            _ => return Err(Error::malformed("/Root must be an indirect object")),
+        };
+        let catalog = self.get_object(root_id)?;
+        let acro_id = match catalog.as_dict().and_then(|dict| dict.get(b"AcroForm")) {
+            Some(Object::Reference(id)) => *id,
+            _ => {
+                return Err(Error::malformed(
+                    "the catalog's /AcroForm must be an indirect reference to fill a form",
+                ));
+            }
+        };
+        let mut acro = self
+            .get_object(acro_id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("/AcroForm is not a dictionary"))?;
+        acro.insert("NeedAppearances", Object::Boolean(value));
+        self.set_object(acro_id, Object::Dictionary(acro));
+        Ok(())
+    }
+
     /// Set the catalog's `/Lang` entry (§14.9.2) through the incremental overlay.
     pub fn set_document_language(&mut self, language: &str) -> Result<()> {
         let root_id = match self.base().trailer().get(b"Root") {
@@ -55,6 +80,34 @@ mod tests {
 
     fn opened() -> Document {
         Document::open(include_bytes!("../tests/fixtures/text.pdf")).expect("open")
+    }
+
+    fn opened_form() -> Document {
+        Document::open(include_bytes!("../tests/fixtures/forms-fill.pdf")).expect("open")
+    }
+
+    #[test]
+    fn form_need_appearances_round_trips() {
+        let mut edit = MutableDocument::new(opened_form());
+        edit.set_form_need_appearances(true).expect("set flag");
+        let saved = edit.save_incremental().expect("save");
+        let reopened = Document::open(&saved[..]).expect("reopen");
+        let catalog = reopened.catalog().expect("catalog");
+        let acro_id = catalog
+            .as_dict()
+            .and_then(|dict| dict.get(b"AcroForm"))
+            .and_then(Object::as_reference)
+            .expect("/AcroForm");
+        let acro = reopened.get_object(acro_id).expect("acroform");
+        assert_eq!(
+            acro.as_dict().and_then(|dict| dict.get(b"NeedAppearances")),
+            Some(&Object::Boolean(true))
+        );
+        assert!(
+            MutableDocument::new(opened())
+                .set_form_need_appearances(true)
+                .is_err()
+        );
     }
 
     #[test]

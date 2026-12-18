@@ -62,6 +62,8 @@ expect(JSON.stringify(defaulted.formFields()).includes('"default":"Ada"'), 'setD
 const flagged = wasm.open(form.setFieldFlag('Name.First', 'required', true), undefined);
 const required = flagged.formFields().find((field) => field.name === 'Name.First');
 expect((required.flags & 2) === 2, 'setFieldFlag sets the required bit');
+const appearances = wasm.open(form.setFormNeedAppearances(true), undefined);
+expect(appearances.pageCount() === 1, 'setFormNeedAppearances keeps the form document readable');
 const localized = wasm.open(original.setDocumentLanguage('de-DE'), undefined);
 expect(localized.pageCount() === 1, 'setDocumentLanguage keeps the document readable');
 const scaled = wasm.open(original.setPageUserUnit(0, 2.5), undefined);

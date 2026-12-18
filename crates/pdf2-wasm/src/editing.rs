@@ -305,6 +305,14 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Set or clear `/AcroForm /NeedAppearances` and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = setFormNeedAppearances)]
+    pub fn set_form_need_appearances(&self, on: bool) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_form_need_appearances(on).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Set the catalog's `/Lang` and return the updated PDF bytes.
     #[wasm_bindgen(js_name = setDocumentLanguage)]
     pub fn set_document_language(&self, language: &str) -> Result<js_sys::Uint8Array, JsError> {
