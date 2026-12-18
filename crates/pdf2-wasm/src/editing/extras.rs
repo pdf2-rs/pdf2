@@ -217,4 +217,37 @@ impl PdfDocument {
             .map_err(|error| JsError::new(&error.to_string()))?;
         Ok(page.id.map(|id| format!("{} {}", id.number, id.generation)))
     }
+
+    /// Return a compact object with a page's geometry and metadata.
+    #[wasm_bindgen(js_name = pageSummary)]
+    pub fn page_summary(&self, index: usize) -> Result<JsValue, JsError> {
+        let page = self
+            .document
+            .page(index)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        let object = js_sys::Object::new();
+        let set = |key: &str, value: JsValue| {
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str(key), &value);
+        };
+        let id = page
+            .id
+            .map(|id| JsValue::from_str(&format!("{} {}", id.number, id.generation)));
+        set("object", id.unwrap_or(JsValue::NULL));
+        let (width, height) = page
+            .media_box
+            .map_or((0.0, 0.0), |rect| (rect.width(), rect.height()));
+        set("width", JsValue::from_f64(width));
+        set("height", JsValue::from_f64(height));
+        set("rotation", JsValue::from_f64(page.rotate as f64));
+        set(
+            "contentCount",
+            JsValue::from_f64(page.contents.len() as f64),
+        );
+        let unit = self
+            .document
+            .page_user_unit(&page)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        set("userUnit", JsValue::from_f64(unit));
+        Ok(object.into())
+    }
 }
