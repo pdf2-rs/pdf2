@@ -4,6 +4,25 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.39.1] — 2026-12-18
+
+A second maintenance release closes remaining parser and renderer edge cases, trims dictionary cloning in document inspection, and caps extraction/structure traversal inputs.
+
+### Fixed
+- **Type 1 flex accumulation**: `callothersubr` OtherSubr 1 now begins flex and moveto operands accumulate as the 17 flex vectors until OtherSubr 0 emits the two curves; the module documentation reflects `seac` and flex support.
+- **UTF-16BE PDF strings**: surrogate pairs now decode to one supplementary character instead of two replacement characters; lone surrogates and a truncated odd byte remain tolerated.
+- **PDF dates**: short timezone offsets such as `+02` (minutes default to zero) and lowercase `z` are accepted while trailing junk remains refused.
+
+### Performance
+- Borrow the cached catalog and `/ViewerPreferences` dictionary instead of cloning the catalog and preference dictionary twice.
+- Borrow the cached page dictionary and reuse a direct `/PieceInfo` dictionary in `page_piece_info`.
+- Borrow cached catalog entries in `structure_tree` and `is_tagged`, copying only `/StructTreeRoot` or `/MarkInfo`.
+
+### Security
+- Cap text-extraction `q` and marked-content (`BMC`/`BDC`) stacks at 256 entries.
+- Cap pending content operand stacks at 4096 in both the renderer and text extractor.
+- Cap plain `/Dests` dictionaries at 4096 entries before destination lookup.
+
 ## [1.39.0] — 2026-12-18
 
 The wasm editor now covers attachments, bulk `/Info` updates, page insertion, page user units, catalog language and form appearance flags, and adds read-only parity helpers for stream bytes, single form fields, page lookup, xref counts and reader limits. Library callers get matching `MutableDocument` write helpers for page insertion, page user units, language and form appearance state.
