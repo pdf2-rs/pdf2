@@ -10,21 +10,19 @@ use crate::geom::Point;
 /// active edge's x by one multiplication instead of recomputing the line
 /// equation (and its division) for every sub-row of every glyph.
 #[derive(Clone, Copy)]
-struct Edge {
-    x0: f64,
-    y0: f64,
-    low: f64,
-    high: f64,
-    dx_dy: f64,
-    winding: i32,
+pub(super) struct Edge {
+    pub(super) x0: f64,
+    pub(super) y0: f64,
+    pub(super) low: f64,
+    pub(super) high: f64,
+    pub(super) dx_dy: f64,
+    pub(super) winding: i32,
 }
-
-fn edges_of(polygons: &[Vec<Point>]) -> Vec<Edge> {
+pub(super) fn edges_of(polygons: &[Vec<Point>]) -> Vec<Edge> {
     let mut edges = Vec::new();
     edges_of_into(polygons, &mut edges);
     edges
 }
-
 fn edges_of_into(polygons: &[Vec<Point>], edges: &mut Vec<Edge>) {
     edges.clear();
     for polygon in polygons {
@@ -46,7 +44,6 @@ fn edges_of_into(polygons: &[Vec<Point>], edges: &mut Vec<Edge>) {
         }
     }
 }
-
 /// Horizontal spans of a scanline in device x, fractional at the ends.
 ///
 /// Anti-aliasing needs the *fraction* of a pixel a span covers, so this returns
@@ -59,7 +56,6 @@ fn spans_of(edges: &[Edge], row: f64, even_odd: bool) -> Vec<(f64, f64)> {
     spans_into(edges, row, even_odd, &mut crossings, &mut spans);
     spans
 }
-
 /// [`spans_of`] with the caller's scratch buffers, so a page of glyphs does not
 /// allocate two vectors per sub-scanline.
 ///
@@ -68,7 +64,7 @@ fn spans_of(edges: &[Edge], row: f64, even_odd: bool) -> Vec<(f64, f64)> {
 /// six crossings that fit (the generic sort's setup costs more than the
 /// comparisons) and the function is inlined into the row loop.
 #[inline]
-fn spans_into(
+pub(super) fn spans_into(
     edges: &[Edge],
     row: f64,
     even_odd: bool,
@@ -85,7 +81,6 @@ fn spans_into(
     }
     spans_from_crossings(crossings, even_odd, result);
 }
-
 /// Sort one sub-scanline's crossings and turn them into spans.
 fn spans_from_crossings(
     crossings: &mut [(f64, i32)],
@@ -146,7 +141,6 @@ fn spans_from_crossings(
         result.push((start, start));
     }
 }
-
 /// The four sub-scanlines of one device row, built in one pass over the edges:
 /// each edge is tested once for the row and then pushed into only the subrows
 /// whose y it crosses. On a page of prose this replaces four edge scans per
@@ -177,9 +171,8 @@ fn spans_row_into(
         spans_from_crossings(crossings, even_odd, result);
     }
 }
-
 /// Device x range a fractional span touches, as `[first, past)`.
-fn span_pixels(start: f64, end: f64) -> (i64, i64) {
+pub(super) fn span_pixels(start: f64, end: f64) -> (i64, i64) {
     #[allow(clippy::cast_possible_truncation)]
     let first = start.floor() as i64;
     #[allow(clippy::cast_possible_truncation)]
@@ -191,12 +184,6 @@ fn span_pixels(start: f64, end: f64) -> (i64, i64) {
 /// take the staircase off a glyph edge at normal sizes, and the horizontal
 /// coverage is exact, so the error is vertical only.
 const AA_SUBROWS: usize = 4;
-
-#[allow(clippy::cast_possible_truncation)]
-fn x_i32(x: i64) -> i32 {
-    x as i32
-}
-
 /// Scratch buffers reused across fills.
 ///
 /// A page of prose fills a few thousand glyph outlines, and each fill wants an
@@ -470,42 +457,7 @@ pub(crate) fn clip_covers_canvas(polygons: &[Vec<Point>], width: u32, height: u3
     true
 }
 
-/// Rasterise polygons into a clip mask of the given size: inside where the
-/// fill rule says painted, outside everywhere else.
-pub fn clip_mask(width: u32, height: u32, polygons: &[Vec<Point>], even_odd: bool) -> ClipMask {
-    let mut mask = ClipMask::none(width, height);
-    let edges = edges_of(polygons);
-    if edges.is_empty() {
-        return mask;
-    }
-    // One set of span scratch for the whole clip, not two allocations per
-    // device row, and the coverage is written straight into the mask's bytes:
-    // a full-page clip is hundreds of rows and half a million pixels.
-    let mut crossings = Vec::new();
-    let mut spans = Vec::new();
-    let coverage = mask.coverage_mut();
-    let row_width = width as usize;
-    for y in 0..height {
-        let row = f64::from(y) + 0.5;
-        spans_into(&edges, row, even_odd, &mut crossings, &mut spans);
-        let base = (y as usize) * row_width;
-        for &(start, end) in &spans {
-            let (first, past) = span_pixels(start, end);
-            let from = first.max(0);
-            let to = past.min(i64::from(width));
-            for x in from..to {
-                // A pixel belongs to the clip when its centre is covered.
-                let centre = f64::from(x_i32(x)) + 0.5;
-                if start <= centre && centre < end {
-                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                    let column = x as usize;
-                    coverage[base + column] = 255;
-                }
-            }
-        }
-    }
-    mask
-}
+pub use crate::raster_clip::clip_mask;
 
 #[cfg(test)]
 mod tests {

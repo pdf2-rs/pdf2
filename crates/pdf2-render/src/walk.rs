@@ -338,7 +338,6 @@ impl CidFont {
         self.widths.default / 1000.0
     }
 }
-
 /// Rasterise one page.
 pub fn render_page(
     document: &Document,
@@ -347,7 +346,6 @@ pub fn render_page(
 ) -> crate::Result<RenderedPage> {
     Ok(paint_page(document, page, options, None)?.0)
 }
-
 /// [`render_page_number`](crate::render_page_number), reusing decoded images
 /// across calls through `cache`.
 ///
@@ -369,7 +367,6 @@ pub fn render_page_number_cached(
     let page = document.page(page_index)?;
     Ok(paint_page(document, &page, options, Some(cache))?.0)
 }
-
 /// One glyph the walker placed, in device pixels, with the pen's two ends: the
 /// page-space conversion happens once, at [`render_page_traced`].
 struct PlacedGlyph {
@@ -378,7 +375,6 @@ struct PlacedGlyph {
     text: Option<char>,
     size: f64,
 }
-
 /// Render a page and keep what it painted: the raster, its report, the glyphs
 /// the walker placed, and the page-to-device transform used.
 fn paint_page(
@@ -470,7 +466,6 @@ fn paint_page(
     }
     Ok((RenderedPage { canvas, report }, glyphs, base))
 }
-
 /// The part of the graphics state that painting depends on.
 #[derive(Debug, Clone)]
 struct State {
@@ -548,7 +543,6 @@ impl State {
         }
     }
 }
-
 struct Walker<'a> {
     canvas: &'a mut Canvas,
     report: &'a mut Report,
@@ -596,7 +590,6 @@ struct Walker<'a> {
     /// thousand glyph outlines and the scratch is the same shape each time.
     fill: FillScratch,
 }
-
 impl Walker<'_> {
     fn run(&mut self, content: &[u8]) -> crate::Result<()> {
         self.stream_starts.push(self.state.clone());
@@ -627,7 +620,6 @@ impl Walker<'_> {
         self.stream_starts.pop();
         Ok(())
     }
-
     /// Render a transparency group (11.6.6): the content between `BDC`/`BMC` and
     /// its matching `EMC` is drawn into an offscreen buffer that keeps its own
     /// per-pixel alpha, then poured onto the page by source-over. The group's
@@ -1126,13 +1118,19 @@ impl Walker<'_> {
             if let Some(pattern) = self.state.pattern.clone() {
                 // A pattern paints where the path fills: the path becomes the
                 // clip and the pattern the paint (8.7.3).
-                let mut mask = self.mask.clone();
-                mask.intersect(&clip_mask(
+                let mut mask = ClipMask::none(self.canvas.width(), self.canvas.height());
+                let painted = crate::raster_clip::clip_mask_into(
+                    &self.mask,
                     self.canvas.width(),
                     self.canvas.height(),
                     &polylines,
                     even_odd,
-                ));
+                    &mut mask,
+                );
+                if painted == 0 {
+                    self.path = Path::new();
+                    return Ok(());
+                }
                 match &pattern {
                     PatternFill::Shading(shading) => {
                         let to_device = shading.matrix().multiply(ctm);
@@ -1643,6 +1641,7 @@ impl Walker<'_> {
             Point::new(tile.bbox[2], tile.bbox[3]),
             Point::new(tile.bbox[0], tile.bbox[3]),
         ];
+        let mut cell_mask = ClipMask::none(self.canvas.width(), self.canvas.height());
         for row in first_j..=last_j {
             for column in first_i..=last_i {
                 #[allow(clippy::cast_precision_loss)]
@@ -1675,17 +1674,18 @@ impl Walker<'_> {
                     .iter()
                     .map(|point| cell.apply(*point))
                     .collect();
-                let mut cell_mask = mask.clone();
-                cell_mask.intersect(&clip_mask(
+                let painted = crate::raster_clip::clip_mask_into(
+                    mask,
                     self.canvas.width(),
                     self.canvas.height(),
                     &[quad],
                     false,
-                ));
-                if cell_mask.count() == 0 {
+                    &mut cell_mask,
+                );
+                if painted == 0 {
                     continue;
                 }
-                self.run_tile(tile, colour, cell, cell_mask)?;
+                self.run_tile(tile, colour, cell, cell_mask.clone())?;
             }
         }
         Ok(())
