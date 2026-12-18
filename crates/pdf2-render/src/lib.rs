@@ -29,6 +29,7 @@ mod path;
 mod pattern;
 mod png;
 mod raster;
+mod raster_clip;
 mod shading;
 mod type1;
 mod type1_crypt;
