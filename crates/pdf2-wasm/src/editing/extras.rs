@@ -118,10 +118,10 @@ impl PdfDocument {
     pub fn set_field_max_length(
         &self,
         field: &str,
-        max_length: Option<i64>,
+        max_length: Option<i32>,
     ) -> Result<js_sys::Uint8Array, JsError> {
         let mut edit = self.editable()?;
-        edit.set_field_max_length(field, max_length)
+        edit.set_field_max_length(field, max_length.map(i64::from))
             .map_err(failure)?;
         Self::saved(&edit)
     }
