@@ -4,6 +4,30 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.42.0] — 2026-12-18
+
+### Added
+
+- **Wasm form flag bindings**: `setFieldRequired`, `setFieldNoExport`,
+  `setFieldMultiline` and `setFieldComb` write or clear the corresponding
+  `/Ff` bits through the existing overlay setters; `check-editing.mjs` covers
+  each round trip.
+- **`setMarked(marked)`**: write or clear the catalog's `/MarkInfo /Marked`
+  flag through `MutableDocument::set_marked` and the wasm binding, covered by
+  `isTagged()` in `check-editing.mjs`.
+- **`setOpenActionUri(uri)`**: write a catalog `/OpenAction` URI action through
+  `MutableDocument::set_open_action_uri` and the wasm binding.
+- **`replacePageContent(index, content)`**: replace a page's `/Contents` with
+  one new content stream through `MutableDocument::replace_page_content` and
+  the wasm binding.
+- **`setViewerPreferences(preferences)`**: write the supported
+  `/ViewerPreferences` booleans and names through
+  `MutableDocument::set_viewer_preferences`, preserving unrelated entries.
+- **`pageContentStreams(index)`**: return each page content stream's object id
+  and decoded length in paint order.
+- **`attachmentDescription(name)`**: return the filename and description of a
+  named embedded file.
+
 ## [1.41.3] — 2026-12-18
 
 ### Fixed
