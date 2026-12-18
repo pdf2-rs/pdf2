@@ -43,3 +43,5 @@ expect(Math.round(resized.pageBoxes(0).mediaBox[2]) === 210, 'setPageMediaBox wr
 expect(Math.round(resized.pageBoxes(0).mediaBox[3]) === 320, 'setPageMediaBox writes the media height');
 const cropped = wasm.open(original.setPageCropBox(0, [20, 30, 190, 300]), undefined);
 expect(Math.round(cropped.pageBoxes(0).cropBox[2]) === 190, 'setPageCropBox writes the crop box');
+const rotated = wasm.open(original.setPageRotation(0, 90), undefined);
+expect(Math.round(rotated.pageRotation(0)) === 90, 'setPageRotation writes the page rotation');

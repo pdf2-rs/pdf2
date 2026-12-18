@@ -97,6 +97,19 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Set a page's clockwise rotation in degrees and return the updated bytes.
+    #[wasm_bindgen(js_name = setPageRotation)]
+    pub fn set_page_rotation(
+        &self,
+        index: usize,
+        degrees: i32,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_page_rotation(index, i64::from(degrees))
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Set or clear a named form-field flag and return the updated PDF bytes.
     #[wasm_bindgen(js_name = setFieldFlag)]
     pub fn set_field_flag(
