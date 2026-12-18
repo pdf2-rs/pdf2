@@ -33,6 +33,12 @@ expect(JSON.stringify(filled.formFields()).includes('"value":"Ada"'), 'fillText 
 expect(filled.pageCount() === 1, 'fillText keeps the document pages');
 const button = wasm.open(form.setButton('Agree', 'On'), undefined);
 expect(JSON.stringify(button.formFields()).includes('"value":"On"'), 'setButton chooses the button state');
+const attached = wasm.open(
+  original.attachFile('note.txt', new Uint8Array([104, 105]), 'Note'),
+  undefined,
+);
+expect(attached.attachments().length === 1, 'attachFile adds an attachment');
+expect(new TextDecoder().decode(attached.attachmentData('note.txt')) === 'hi', 'attachFile payload reads back');
 const defaulted = wasm.open(form.setDefault('Name.First', 'Ada'), undefined);
 expect(JSON.stringify(defaulted.formFields()).includes('"default":"Ada"'), 'setDefault stores the default value');
 const flagged = wasm.open(form.setFieldFlag('Name.First', 'required', true), undefined);
