@@ -10,7 +10,7 @@ use crate::font::{Font, Glyph};
 use crate::geom::{Matrix, Point};
 use crate::image::{IMAGE_CACHE_MIN_DIM, Image, SharedImageCache, resolve};
 use crate::path::{Cap, Dash, Join, Path, dash_polyline, stroke_outline};
-use crate::raster::{FillScratch, clip_covers_canvas, clip_mask, fill_polygons_with};
+use crate::raster::{FillScratch, clip_covers_canvas, fill_polygons_with};
 use pdf2::lexer::{is_delimiter, is_whitespace};
 use pdf2::{Dictionary, Document, Encoding, Error, Object, Page, Parser, Token};
 use std::collections::BTreeMap;
@@ -508,7 +508,6 @@ struct State {
     text_matrix: Matrix,
     line_matrix: Matrix,
 }
-
 impl State {
     fn new(ctm: Matrix) -> Self {
         Self {
@@ -686,7 +685,6 @@ impl Walker<'_> {
         self.canvas.composite_group(&buffer, 1.0);
         Ok(())
     }
-
     fn execute(
         &mut self,
         operator: &[u8],
@@ -1086,7 +1084,6 @@ impl Walker<'_> {
         }
         Ok(())
     }
-
     /// The `/Group` dictionary a `BDC`/`BMC` operands carry, when present.
     /// `BDC tag props` puts the property list last; `BMC tag` has none.
     fn marked_content_group(&self, operands: &[Object]) -> Option<Dictionary> {
@@ -1104,7 +1101,6 @@ impl Walker<'_> {
             _ => None,
         }
     }
-
     fn paint(&mut self, what: Paint, even_odd: bool) -> crate::Result<()> {
         self.apply_pending_clip();
         let ctm = self.state.ctm;
@@ -1188,13 +1184,11 @@ impl Walker<'_> {
         self.path = Path::new();
         Ok(())
     }
-
     fn adjust_text(&mut self, adjustment: f64) {
         let tx = -adjustment / 1000.0 * self.state.font_size * self.state.horizontal_scale;
         self.state.text_matrix =
             Matrix::new(1.0, 0.0, 0.0, 1.0, tx, 0.0).multiply(self.state.text_matrix);
     }
-
     fn show_text(&mut self, bytes: &[u8]) -> crate::Result<()> {
         if let Some(cid) = self.state.cid.clone() {
             // Identity-H and friends: the string is a run of two-byte codes.
@@ -1318,8 +1312,13 @@ impl Walker<'_> {
         // filled by the non-zero winding rule (8.5.3.3). The clip accumulates and
         // belongs to the graphics state, so `q`/`Q` already restores it.
         if matches!(mode, 4..=7) {
-            let outline = clip_mask(self.canvas.width(), self.canvas.height(), &polygons, false);
-            self.mask.intersect(&outline);
+            crate::raster_clip::clip_mask_in_place(
+                &mut self.mask,
+                self.canvas.width(),
+                self.canvas.height(),
+                &polygons,
+                false,
+            );
         }
         // Mode 7 clipped; it paints nothing.
         if mode == 7 {
@@ -1799,12 +1798,13 @@ impl Walker<'_> {
             Point::new(bbox.x0, bbox.y1),
         ]
         .map(|point| self.state.ctm.apply(point));
-        self.mask.intersect(&clip_mask(
+        crate::raster_clip::clip_mask_in_place(
+            &mut self.mask,
             self.canvas.width(),
             self.canvas.height(),
             &[corners.to_vec()],
             false,
-        ));
+        );
         self.resources = resources;
         self.form_depth += 1;
         let result = self.run(&content);
@@ -2888,13 +2888,13 @@ impl Walker<'_> {
         if clip_covers_canvas(&polylines, self.canvas.width(), self.canvas.height()) {
             return;
         }
-        let mask = clip_mask(
+        crate::raster_clip::clip_mask_in_place(
+            &mut self.mask,
             self.canvas.width(),
             self.canvas.height(),
             &polylines,
             even_odd,
         );
-        self.mask.intersect(&mask);
     }
 }
 
