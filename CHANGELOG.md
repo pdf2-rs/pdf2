@@ -4,6 +4,25 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.41.0] — 2026-12-18
+
+### Features
+
+- **Form editing**: `setFieldMaxLength` writes or clears `/MaxLen`,
+  `setFieldQuadding` writes `/Q` (0/1/2), `setFieldDefaultAppearance` writes
+  `/DA`, and `setFormSignatureFlags` writes `/AcroForm /SigFlags` with
+  validation.
+- **Page and document editing**: `setPageTransition` writes or clears `/Trans`
+  with validated styles and optional `/D`; `setOpenActionPage` writes
+  `/OpenAction [pageRef /Fit]`.
+- **Inspection helpers**: `xrefEntry` returns one cross-reference entry's kind
+  and offset/generation or stream/index; `pageObjectId` returns a page's
+  indirect object id; `pageSummary` returns page geometry, rotation, user unit
+  and content count in one object; `renderReport` renders a page and returns
+  the unsupported-feature report JSON.
+
+All bindings are covered by `crates/pdf2-wasm/check-editing.mjs`.
+
 ## [1.40.1] — 2026-12-18
 
 ### Fixed
