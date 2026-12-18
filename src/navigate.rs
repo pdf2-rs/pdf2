@@ -204,12 +204,10 @@ impl Document {
             .or_else(|| fragment.strip_prefix("dest="))
             .unwrap_or(fragment);
         let name = decode_percent(raw);
-        for entry in self.named_destinations()? {
-            if entry.name == name {
-                return Ok(Some(entry.destination));
-            }
+        match self.named_destination(name.as_bytes())? {
+            Some(value) => Ok(Some(self.resolve_destination(&value)?)),
+            None => Ok(None),
         }
-        Ok(None)
     }
     /// All named destinations in the document's catalog (§12.3.2).
     ///
