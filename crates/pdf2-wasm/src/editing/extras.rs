@@ -92,4 +92,12 @@ impl PdfDocument {
         edit.set_field_password(field, on).map_err(failure)?;
         Self::saved(&edit)
     }
+
+    /// Set or clear a choice field's editable flag and return the updated bytes.
+    #[wasm_bindgen(js_name = setFieldEditable)]
+    pub fn set_field_editable(&self, field: &str, on: bool) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_field_editable(field, on).map_err(failure)?;
+        Self::saved(&edit)
+    }
 }
