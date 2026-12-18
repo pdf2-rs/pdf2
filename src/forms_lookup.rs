@@ -1,0 +1,216 @@
+//! Direct lookup of one named form field without materializing the whole tree.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use crate::document::Document;
+use crate::error::{Error, Result};
+use crate::forms::{
+    Field, Inherited, MAX_FORM_DEPTH, MAX_FORM_FIELDS, acro_form, field_value, widget_of,
+    widget_of_dict,
+};
+use crate::object::{Dictionary, Object, ObjectId};
+
+pub(crate) fn field(document: &Document, target: &str) -> Result<Option<Field>> {
+    let Some(acro) = acro_form(document)? else {
+        return Ok(None);
+    };
+    let Some(fields_value) = acro.get(b"Fields") else {
+        return Ok(None);
+    };
+    let owned;
+    let items: &[Object] = match fields_value {
+        Object::Array(items) => {
+            if items.len() > 4096 {
+                return Err(Error::TooMany {
+                    what: "/AcroForm /Fields entries",
+                    limit: 4096,
+                });
+            }
+            items.as_slice()
+        }
+        Object::Reference(id) => match document.get_object(*id)? {
+            Object::Array(items) => {
+                if items.len() > 4096 {
+                    return Err(Error::TooMany {
+                        what: "/AcroForm /Fields entries",
+                        limit: 4096,
+                    });
+                }
+                owned = items;
+                owned.as_slice()
+            }
+            _ => return Err(Error::malformed("/AcroForm /Fields is not an array")),
+        },
+        _ => return Err(Error::malformed("/AcroForm /Fields is not an array")),
+    };
+    let mut nodes = 0usize;
+    for field in items {
+        let field_dict = match document.resolve(Some(field))? {
+            Some(Object::Dictionary(dict)) => dict,
+            Some(_) => {
+                return Err(Error::malformed(
+                    "an /AcroForm /Fields entry is not a dictionary",
+                ));
+            }
+            None => return Err(Error::malformed("an /AcroForm /Fields entry is null")),
+        };
+        let mut field_ids = Vec::new();
+        if let Some(id) = field.as_reference() {
+            field_ids.push(id);
+        }
+        if let Some(found) = find_field(
+            document,
+            &field_dict,
+            String::new(),
+            &Inherited::default(),
+            &field_ids,
+            0,
+            target,
+            &mut nodes,
+        )? {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn find_field(
+    document: &Document,
+    dict: &Dictionary,
+    prefix: String,
+    inherited: &Inherited,
+    ids: &[ObjectId],
+    depth: usize,
+    target: &str,
+    nodes: &mut usize,
+) -> Result<Option<Field>> {
+    if depth >= MAX_FORM_DEPTH {
+        return Err(Error::TooMany {
+            what: "form field depth",
+            limit: MAX_FORM_DEPTH,
+        });
+    }
+    if *nodes >= MAX_FORM_FIELDS {
+        return Err(Error::TooMany {
+            what: "form fields",
+            limit: MAX_FORM_FIELDS,
+        });
+    }
+    *nodes += 1;
+    let name_part = match document.resolve(dict.get(b"T"))? {
+        Some(Object::String(string)) => string.text_value(),
+        Some(Object::Name(name)) => String::from_utf8_lossy(&name).into_owned(),
+        _ => String::new(),
+    };
+    let mut name = prefix;
+    if !name.is_empty() && !name_part.is_empty() {
+        name.push('.');
+    }
+    name.push_str(&name_part);
+
+    let mut inherited = inherited.clone();
+    if let Some(kind) = document
+        .resolve(dict.get(b"FT"))?
+        .and_then(|value| value.as_name().and_then(crate::forms::FieldKind::from_name))
+    {
+        inherited.kind = Some(kind);
+    }
+    if let Some(flags) = document
+        .resolve(dict.get(b"Ff"))?
+        .and_then(|value| value.as_integer())
+    {
+        inherited.flags = Some(flags);
+    }
+    if let Some(value) = dict.get(b"V") {
+        inherited.value = field_value(document, value)?;
+    }
+    if let Some(default) = dict.get(b"DV") {
+        inherited.default = field_value(document, default)?;
+    }
+    if let Some(Object::String(da)) = document.resolve(dict.get(b"DA"))? {
+        inherited.default_appearance = Some(da.text_value());
+    }
+    if let Some(quadding) = document
+        .resolve(dict.get(b"Q"))?
+        .and_then(|value| value.as_integer())
+    {
+        inherited.quadding = Some(quadding);
+    }
+
+    let owned_kids;
+    let kids: Option<&[Object]> = match dict.get(b"Kids") {
+        Some(Object::Array(items)) => Some(items.as_slice()),
+        Some(value @ Object::Reference(_)) => {
+            owned_kids = match document.resolve(Some(value))? {
+                Some(Object::Array(items)) => Some(items),
+                _ => None,
+            };
+            owned_kids.as_deref()
+        }
+        _ => None,
+    };
+    if let Some(items) = kids {
+        if items.len() > 4096 {
+            return Err(Error::TooMany {
+                what: "/Kids entries",
+                limit: 4096,
+            });
+        }
+        if !items.is_empty() {
+            for kid in items {
+                let kid_dict = match document.resolve(Some(kid))? {
+                    Some(Object::Dictionary(dict)) => dict,
+                    Some(_) => return Err(Error::malformed("a /Kids entry is not a dictionary")),
+                    None => return Err(Error::malformed("a /Kids entry is null")),
+                };
+                let mut kid_ids = Vec::with_capacity(ids.len() + 1);
+                if let Some(id) = kid.as_reference() {
+                    kid_ids.push(id);
+                }
+                kid_ids.extend_from_slice(ids);
+                if let Some(found) = find_field(
+                    document,
+                    &kid_dict,
+                    name.clone(),
+                    &inherited,
+                    &kid_ids,
+                    depth + 1,
+                    target,
+                    nodes,
+                )? {
+                    return Ok(Some(found));
+                }
+            }
+            return Ok(None);
+        }
+    }
+
+    let mut widgets = Vec::new();
+    if let Some(widget) = widget_of_dict(document, dict, ids.first().copied())? {
+        widgets.push(widget);
+    }
+    if let Some(reference) = dict.get(b"Widget")
+        && let Some(widget) = widget_of(document, reference, reference.as_reference())?
+    {
+        widgets.push(widget);
+    }
+    let kind = inherited.kind.ok_or_else(|| {
+        Error::malformed("a field dictionary carries no /FT and no ancestor has one")
+    })?;
+    if name != target {
+        return Ok(None);
+    }
+    Ok(Some(Field {
+        name,
+        kind,
+        value: inherited.value,
+        default: inherited.default,
+        flags: inherited.flags.unwrap_or(0),
+        default_appearance: inherited.default_appearance,
+        quadding: inherited.quadding.unwrap_or(0),
+        ids: ids.to_vec(),
+        widgets,
+    }))
+}
