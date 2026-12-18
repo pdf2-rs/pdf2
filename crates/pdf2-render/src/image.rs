@@ -1,13 +1,13 @@
 //! Image XObjects: decode an 8-bit image, then sample it into the canvas.
 
-use std::cell::RefCell;
-use std::collections::BTreeMap;
-use std::rc::Rc;
-use pdf2::{Dictionary, Document, Object, Stream};
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
 use crate::decode_util::resolved_decode;
 use crate::geom::{Matrix, Point};
 use crate::{Error, Result};
+use pdf2::{Dictionary, Document, Object, Stream};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
 const MAX_MASK_DEPTH: usize = 8;
 /// A decoded image: width, height and one colour per pixel, top row first.
 #[derive(Debug, Clone)]
@@ -257,9 +257,13 @@ impl Image {
                 target,
                 depth + 1,
             )?),
-            Some(Object::Stream(mask)) => {
-                Some(Self::from_stream_with_target(document, mask, id, target)?)
-            }
+            Some(Object::Stream(mask)) => Some(Self::from_stream_with_target(
+                document,
+                mask,
+                id,
+                target,
+                depth + 1,
+            )?),
             _ => None,
         };
         if is_dct(dict) {
