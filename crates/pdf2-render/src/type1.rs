@@ -16,15 +16,12 @@
 //! `hstemhm`, `vstemhm`, `hintmask`) which are popped and ignored, because hints
 //! are a rasteriser's business and the outlines do not need them.
 //!
-//! What is refused by name: `seac` (accent composition, which needs the font's
-//! own `StandardEncoding` and a second glyph) and `callothersubr` (the flex
-//! mechanism, which is a PostScript interpreter's job). A charstring containing
-//! either yields no glyph rather than a wrong one.
-
-use std::collections::BTreeMap;
-
+//! `seac` composes StandardEncoding base and accent glyphs, and `callothersubr`
+//! accumulates the standard flex begin/end vectors; a malformed composition or
+//! flex yields no glyph rather than a wrong one.
 use crate::Glyph;
 use crate::geom::Point;
+use std::collections::BTreeMap;
 
 /// The charstring key, used when `/lenIV` is not `-1`.
 const CHARSTRING_R: u16 = 4330;
@@ -90,6 +87,7 @@ impl Program {
             advance: 0.0,
             hints: 0,
             seac_depth,
+            flexing: false,
         };
         interpreter.run(charstring, 0)?;
         interpreter.finish();
@@ -214,6 +212,8 @@ struct Interpreter<'a> {
     hints: usize,
     /// Enclosing `seac` compositions; bounds recursive accent glyphs.
     seac_depth: usize,
+    /// Inside a `callothersubr` flex: moveto operands accumulate for `flex`.
+    flexing: bool,
 }
 
 impl Interpreter<'_> {
@@ -285,16 +285,28 @@ impl Interpreter<'_> {
             }
             21 => {
                 // rmoveto
-                let dy = self.pop()?;
-                let dx = self.pop()?;
-                self.x += dx;
-                self.y += dy;
-                self.move_to();
+                if !self.flexing {
+                    let dy = self.pop()?;
+                    let dx = self.pop()?;
+                    self.x += dx;
+                    self.y += dy;
+                    self.move_to();
+                }
             }
             22 => {
                 // hmoveto
-                self.x += self.pop()?;
-                self.move_to();
+                if self.flexing {
+                    self.stack.push(0.0);
+                } else {
+                    self.x += self.pop()?;
+                    self.move_to();
+                }
+            }
+            4 if self.flexing => {
+                // vmoveto inside flex: keep the vector in (dx, dy) order.
+                let dy = self.pop()?;
+                self.stack.push(0.0);
+                self.stack.push(dy);
             }
             5 => {
                 // rlineto: operands are in path order from the bottom of the stack.
@@ -378,8 +390,13 @@ impl Interpreter<'_> {
                         // following `callsubr`.
                         let subr_index = self.pop()?;
                         let n_args = self.pop()?;
-                        if subr_index == 0.0 && n_args == 3.0 {
-                            self.do_flex()?;
+                        match (subr_index, n_args) {
+                            (1.0, 0.0) => self.flexing = true,
+                            (0.0, 3.0) => {
+                                self.flexing = false;
+                                self.do_flex()?;
+                            }
+                            _ => {}
                         }
                     }
                     17 => {
