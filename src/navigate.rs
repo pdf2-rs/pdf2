@@ -429,7 +429,7 @@ impl Document {
     /// guessed at; a malformed `/Annots` array or rectangle is refused.
     pub fn annotations_on(&self, page: &crate::page::Page) -> Result<Vec<Annotation>> {
         let entries = self.annotation_entries(page)?;
-        let mut annotations = Vec::new();
+        let mut annotations = Vec::with_capacity(entries.len());
         for entry in &entries {
             let id = entry.as_reference();
             let resolved = self.resolve(Some(entry))?;
@@ -528,7 +528,7 @@ impl Document {
     /// an indirect page.
     pub fn links_on(&self, page: &crate::page::Page) -> Result<Vec<Link>> {
         let entries = self.annotation_entries(page)?;
-        let mut links = Vec::new();
+        let mut links = Vec::with_capacity(entries.len());
         for entry in &entries {
             // Each /Annots entry is an indirect reference (the common case) or
             // an inline dictionary; link_of resolves and filters to /Link.
