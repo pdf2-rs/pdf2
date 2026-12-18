@@ -4,6 +4,24 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.0] — 2026-12-18
+
+The wasm editor now covers document metadata and page labels: eight `/Info` setters preserve the other fields, page art boxes join the other page boxes, and page-label ranges can be replaced through the same byte-returning editing API.
+
+### Added
+- **wasm `setTitle(title?)`**: set or clear `/Title` while preserving other `/Info` fields.
+- **wasm `setAuthor(author?)`**: set or clear `/Author`.
+- **wasm `setSubject(subject?)`**: set or clear `/Subject`.
+- **wasm `setKeywords(keywords?)`**: set or clear `/Keywords`.
+- **wasm `setCreator(creator?)`**: set or clear `/Creator`.
+- **wasm `setProducer(producer?)`**: set or clear `/Producer`.
+- **wasm `setCreationDate(date?)`**: set or clear `/CreationDate`.
+- **wasm `setModDate(date?)`**: set or clear `/ModDate`.
+- **wasm `setPageArtBox(index, rect)`**: replace a page's `/ArtBox` from `[x0, y0, x1, y1]`.
+- **wasm `setPageLabels(ranges)`**: replace page labels from `[{start, style, prefix, first}, ...]`.
+
+Every setter returns the incrementally saved PDF bytes through the shared editing helpers and is covered by `crates/pdf2-wasm/check-editing.mjs`.
+
 ## [1.37.1] — 2026-12-18
 
 This maintenance release fixes indirect reference handling in name trees, choice options and metadata presence, removes avoidable dictionary and string cloning on navigation/form read paths, and caps three remaining dictionary readers.
