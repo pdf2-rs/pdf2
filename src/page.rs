@@ -171,7 +171,7 @@ impl Document {
     /// Number of pages, counted by walking the tree rather than trusting
     /// `/Count`.
     pub fn page_count(&self) -> Result<usize> {
-        self.with_pages(|pages| pages.len())
+        crate::page_count::page_count(self)
     }
 
     /// The `/Count` the page tree declares at its root, as written.
