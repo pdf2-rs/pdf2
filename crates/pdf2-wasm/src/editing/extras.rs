@@ -150,4 +150,18 @@ impl PdfDocument {
             .map_err(failure)?;
         Self::saved(&edit)
     }
+
+    /// Set or clear a page's transition style and return the updated bytes.
+    #[wasm_bindgen(js_name = setPageTransition)]
+    pub fn set_page_transition(
+        &self,
+        index: usize,
+        style: Option<String>,
+        duration: Option<f64>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_page_transition(index, style.as_deref(), duration)
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
 }
