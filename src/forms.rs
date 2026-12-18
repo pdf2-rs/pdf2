@@ -87,7 +87,6 @@ impl FieldKind {
         }
     }
 }
-
 /// A field's value as read: a text value or a state name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FieldValue {
@@ -106,7 +105,6 @@ impl FieldValue {
         }
     }
 }
-
 /// One choice option from a field's `/Opt` array (12.7.4.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChoiceOption {
@@ -154,7 +152,8 @@ impl Field {
         let Some(id) = self.write_id() else {
             return Ok(Vec::new());
         };
-        let Some(dict) = document.get_object(id)?.as_dict().cloned() else {
+        let object = document.get_object(id)?;
+        let Some(dict) = object.as_dict() else {
             return Err(Error::malformed("the field's object is not a dictionary"));
         };
         let Some(opt) = dict.get(b"Opt") else {
