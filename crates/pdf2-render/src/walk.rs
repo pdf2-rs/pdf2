@@ -5,20 +5,16 @@
 //! uses) and maps operators to draw calls. Operators it does not implement —
 //! text and images, until the next round — are counted and reported, never
 //! fatal: a page with text still paints its paths.
-
-use std::collections::BTreeMap;
-use std::fmt;
-
-use pdf2::lexer::{is_delimiter, is_whitespace};
-use pdf2::{Dictionary, Document, Encoding, Object, Page, Parser, Token};
-
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
 use crate::font::{Font, Glyph};
 use crate::geom::{Matrix, Point};
 use crate::image::{IMAGE_CACHE_MIN_DIM, Image, SharedImageCache, resolve};
 use crate::path::{Cap, Dash, Join, Path, dash_polyline, stroke_outline};
 use crate::raster::{FillScratch, clip_covers_canvas, clip_mask, fill_polygons_with};
-
+use pdf2::lexer::{is_delimiter, is_whitespace};
+use pdf2::{Dictionary, Document, Encoding, Error, Object, Page, Parser, Token};
+use std::collections::BTreeMap;
+use std::fmt;
 /// How deep form XObjects may nest before a further `/Do` is reported instead of
 /// followed.
 ///
@@ -28,14 +24,14 @@ use crate::raster::{FillScratch, clip_covers_canvas, clip_mask, fill_polygons_wi
 /// `MAX_RESOLVE_DEPTH`: a named constant, a report, and a test that proves it
 /// fires rather than a stack overflow.
 const MAX_FORM_DEPTH: usize = 8;
-
+/// Deepest saved graphics state (`q`) or marked-content group stack accepted.
+const MAX_SAVED_STATES: usize = 256;
 /// How deeply soft masks may nest before a further `/SMask` is reported as
 /// `gs` instead of followed. A mask's `/G` form runs with the enclosing
 /// resources, so a stream that selects the same `/ExtGState` recursively would
 /// otherwise recurse until the stack (and every page-sized mask canvas) is
 /// exhausted.
 const MAX_SOFT_MASK_DEPTH: usize = 8;
-
 /// How many pattern cells one fill may paint.
 ///
 /// The clause sets no bound on the lattice ("Painting with the pattern replicates
@@ -43,7 +39,6 @@ const MAX_SOFT_MASK_DEPTH: usize = 8;
 /// page is millions of cells; the budget is the renderer's own, in
 /// [`MAX_FORM_DEPTH`]'s shape: a named constant, a reported operator, a test.
 const MAX_TILE_CELLS: usize = 4096;
-
 /// The largest each canvas dimension may be, in device pixels.
 ///
 /// A `/MediaBox` or `/UserUnit` can name a page far larger than any real
@@ -52,7 +47,6 @@ const MAX_TILE_CELLS: usize = 4096;
 /// the `width * height * 4` product. 16384² is ~1 GiB at 4 bytes a pixel, far
 /// above any real page at any sane zoom.
 const MAX_CANVAS_DIM: u32 = 16384;
-
 /// Clamp a page dimension computed from `/MediaBox` × scale into
 /// `1..=MAX_CANVAS_DIM`, saturating a non-finite or overflowing value rather
 /// than casting it to `u32` (which wraps) or allocating it (which would not).
@@ -62,7 +56,6 @@ fn clamp_canvas_dim(points: f64) -> u32 {
     }
     (points.round() as u32).clamp(1, MAX_CANVAS_DIM)
 }
-
 /// What a page render should look like.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderOptions {
@@ -71,7 +64,6 @@ pub struct RenderOptions {
     /// Canvas background.
     pub background: Color,
 }
-
 impl Default for RenderOptions {
     fn default() -> Self {
         Self {
@@ -80,7 +72,6 @@ impl Default for RenderOptions {
         }
     }
 }
-
 /// What happened while rendering, beyond the pixels.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Report {
@@ -91,7 +82,6 @@ pub struct Report {
     /// and shadings. Zero means the page had nothing to draw.
     pub painted: usize,
 }
-
 impl Report {
     /// Total unsupported operators.
     pub fn unsupported_total(&self) -> usize {
@@ -103,7 +93,6 @@ impl Report {
         *self.unsupported.entry(name).or_insert(0) += 1;
     }
 }
-
 impl fmt::Display for Report {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.unsupported.is_empty() {
@@ -120,7 +109,6 @@ impl fmt::Display for Report {
         Ok(())
     }
 }
-
 /// A rendered page.
 #[derive(Debug, Clone)]
 pub struct RenderedPage {
@@ -749,6 +737,12 @@ impl Walker<'_> {
         }
         match operator {
             b"q" => {
+                if self.stack.len() >= MAX_SAVED_STATES {
+                    return Err(Error::TooMany {
+                        what: "saved graphics states",
+                        limit: MAX_SAVED_STATES,
+                    });
+                }
                 self.stack.push((self.state.clone(), self.mask.clone()));
             }
             b"Q" => {
@@ -1059,6 +1053,12 @@ impl Walker<'_> {
                     // A `/Group` body is drawn into an offscreen buffer and
                     // composited, so its extent has to be found before drawing.
                     let start = parser.raw_position();
+                    if self.oc_stack.len() >= MAX_SAVED_STATES {
+                        return Err(Error::TooMany {
+                            what: "marked-content group depth",
+                            limit: MAX_SAVED_STATES,
+                        });
+                    }
                     self.oc_stack.push(visible);
                     let scanned = scan_marked_content_body(parser, start);
                     if let Some(body_end) = scanned {
