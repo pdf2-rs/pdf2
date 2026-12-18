@@ -2292,9 +2292,9 @@ impl Walker<'_> {
                 // entry is the only thing to go on.
                 let state = dict
                     .get(b"AS")
-                    .and_then(Object::as_name)
-                    .and_then(|name| states.get(name))
-                    .cloned()
+                    .and_then(|value| resolve_ref(self.document, value))
+                    .and_then(|value| value.as_name().map(<[u8]>::to_vec))
+                    .and_then(|name| states.get(name.as_slice()).cloned())
                     .or_else(|| states.iter().next().map(|(_, value)| value.clone()));
                 match state {
                     Some(value) => match resolve(self.document, Some(&value))? {
