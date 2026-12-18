@@ -24,6 +24,8 @@ use pdf2_render::{
     render_page_number_cached, render_page_number_traced_cached,
 };
 
+mod editing;
+
 fn rect_value(rect: pdf2::Rect) -> JsValue {
     let array = js_sys::Array::new();
     for value in [rect.x0, rect.y0, rect.x1, rect.y1] {
@@ -31,7 +33,6 @@ fn rect_value(rect: pdf2::Rect) -> JsValue {
     }
     array.into()
 }
-
 fn outline_value(item: &pdf2::OutlineItem) -> JsValue {
     let object = js_sys::Object::new();
     set_optional(&object, "title", Some(&item.title));
@@ -63,7 +64,6 @@ fn outline_value(item: &pdf2::OutlineItem) -> JsValue {
     let _ = js_sys::Reflect::set(&object, &JsValue::from_str("children"), &children);
     object.into()
 }
-
 fn struct_node_value(node: &pdf2::StructNode) -> JsValue {
     let object = js_sys::Object::new();
     let id = node.id.map_or(JsValue::NULL, |id| {
@@ -96,12 +96,10 @@ fn struct_node_value(node: &pdf2::StructNode) -> JsValue {
     let _ = js_sys::Reflect::set(&object, &JsValue::from_str("children"), &children);
     object.into()
 }
-
 fn set_optional(object: &js_sys::Object, key: &str, value: Option<&str>) {
     let value = value.map_or(JsValue::NULL, JsValue::from_str);
     let _ = js_sys::Reflect::set(object, &JsValue::from_str(key), &value);
 }
-
 /// The renderer's report as a JSON object of `"reason": count`.
 fn report_json(report: &pdf2_render::Report) -> String {
     let entries: Vec<String> = report
@@ -128,6 +126,7 @@ pub struct PdfDocument {
     /// traced render paints the page to place the glyphs. Cached with the
     /// image cache, the second call and the second accessor are free.
     glyphs: RefCell<BTreeMap<usize, Rc<PageGlyphs>>>,
+    password: Vec<u8>,
 }
 
 /// One page's painted glyphs, in the parallel arrays the accessors hand out.
@@ -162,6 +161,7 @@ impl PdfDocument {
                 document,
                 cache: Rc::new(RefCell::new(ImageCache::new(IMAGE_CACHE_BUDGET_BYTES))),
                 glyphs: RefCell::new(BTreeMap::new()),
+                password,
             })
             .map_err(|error| JsError::new(&error.to_string()))
     }

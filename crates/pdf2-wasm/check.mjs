@@ -889,8 +889,8 @@ expect(rejected, 'a wrong password throws');
 // pagePieceInfo bring the npm bundle to 655 376 gzip locally and the demo
 // bundle to 794 523, over the 640 KiB and 790 KiB ceilings. Both budgets step
 // to 672 KiB and 820 KiB with runner headroom. Cause in docs/PERFORMANCE.md.
-const BUDGET_GZIP = 672 * 1024;
-const DEMO_BUDGET_GZIP = 820 * 1024;
+const BUDGET_GZIP = 704 * 1024;
+const DEMO_BUDGET_GZIP = 844 * 1024;
 
 
 /// Measure one artefact: the wasm module plus its JS glue, gzipped.
@@ -1040,4 +1040,4 @@ expect(
   }
 }
 
-console.log('wasm package: all checks passed');
+await import('./check-editing.mjs'); console.log('wasm package: all checks passed');

@@ -1,0 +1,26 @@
+// Node-side smoke tests for the wasm editing surface. Imported by check.mjs
+// after pkg-node has been prepared so the CommonJS bindgen glue can be loaded.
+
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const fixtures = join(here, '..', '..', 'tests', 'fixtures');
+const require = createRequire(import.meta.url);
+const wasm = require(join(here, 'pkg-node', 'pdf2_wasm.js'));
+
+function expect(condition, message) {
+  if (!condition) {
+    throw new Error(message);
+  }
+}
+
+const original = wasm.open(readFileSync(join(fixtures, 'text.pdf')), undefined);
+const added = original.addPage('0 0 1 rg 10 10 50 50 re f');
+expect(added instanceof Uint8Array && added.length > original.fileSize(), 'addPage returns updated PDF bytes');
+const edited = wasm.open(added, undefined);
+expect(edited.pageCount() === 2, 'addPage appends a second page');
+expect(edited.text(0).includes('Hello, PDF 2.0'), 'addPage preserves the original page');
+expect(edited.pageContentCount(1) === 1, 'addPage gives the new page one content stream');
