@@ -68,7 +68,7 @@ impl PdfDate {
         }
         let offset_minutes = match rest.first() {
             None => None,
-            Some(b'Z') => {
+            Some(b'Z') | Some(b'z') => {
                 rest = &rest[1..];
                 Some(0)
             }
@@ -81,9 +81,11 @@ impl PdfDate {
                 if rest.first() == Some(&b'\'') {
                     rest = &rest[1..];
                 }
-                let offset_minutes_part =
-                    parse_part(rest.get(..2).ok_or_else(malformed)?).ok_or_else(malformed)? as i16;
-                rest = &rest[2..];
+                let mut offset_minutes_part = 0_i16;
+                if rest.len() >= 2 && rest[..2].iter().all(u8::is_ascii_digit) {
+                    offset_minutes_part = parse_part(&rest[..2]).ok_or_else(malformed)? as i16;
+                    rest = &rest[2..];
+                }
                 if rest.first() == Some(&b'\'') {
                     rest = &rest[1..];
                 }
@@ -200,5 +202,13 @@ mod tests {
         }
         assert!(PdfDate::parse("D:20240229").is_ok());
         assert!(PdfDate::parse("D:20000229").is_ok());
+    }
+
+    #[test]
+    fn short_timezone_offsets_and_lowercase_z_are_accepted() {
+        let plus = PdfDate::parse("D:20261215100000+02").expect("hour offset");
+        assert_eq!(plus.offset_minutes, Some(120));
+        let lower = PdfDate::parse("D:20261215100000z").expect("lowercase z");
+        assert_eq!(lower.offset_minutes, Some(0));
     }
 }
