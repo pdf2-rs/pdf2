@@ -83,6 +83,9 @@ expect((noExportField.flags & 4) === 4, 'setFieldNoExport sets the no-export bit
 const multiline = wasm.open(form.setFieldMultiline('Name.First', true), undefined);
 const multilineField = multiline.formFields().find((field) => field.name === 'Name.First');
 expect((multilineField.flags & (1 << 12)) !== 0, 'setFieldMultiline sets the multiline bit');
+const comb = wasm.open(form.setFieldComb('Name.First', true), undefined);
+const combField = comb.formFields().find((field) => field.name === 'Name.First');
+expect((combField.flags & (1 << 24)) !== 0, 'setFieldComb sets the comb bit');
 const editable = wasm.open(form.setFieldEditable('Choice', true), undefined);
 const choiceField = editable.formFields().find((field) => field.name === 'Choice');
 expect((choiceField.flags & (1 << 18)) !== 0, 'setFieldEditable sets the editable bit');
