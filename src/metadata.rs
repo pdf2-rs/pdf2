@@ -144,12 +144,35 @@ fn clean(raw: &str) -> Option<String> {
     (!decoded.is_empty()).then_some(decoded)
 }
 
+/// Decode `&#nnn;` and `&#xhhh;`; malformed or out-of-range references are
+/// left for the caller to copy as ordinary text.
+fn numeric_entity(tail: &str) -> Option<(char, usize)> {
+    let body = tail.strip_prefix("&#")?;
+    let (digits, radix, prefix) = if let Some(hex) = body.strip_prefix(['x', 'X']) {
+        (hex, 16, 3)
+    } else {
+        (body, 10, 2)
+    };
+    let end = digits.find(';')?;
+    if end == 0 || end > 8 {
+        return None;
+    }
+    let value = u32::from_str_radix(&digits[..end], radix).ok()?;
+    let character = char::from_u32(value)?;
+    Some((character, prefix + end + 1))
+}
+
 fn decode_entities(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(amp) = rest.find('&') {
         out.push_str(&rest[..amp]);
         let tail = &rest[amp..];
+        if let Some((character, consumed)) = numeric_entity(tail) {
+            out.push(character);
+            rest = &tail[consumed..];
+            continue;
+        }
         let (replacement, consumed) = [
             ("&amp;", "&"),
             ("&lt;", "<"),
@@ -195,6 +218,17 @@ mod tests {
             Some("2026-12-15T10:00:00Z")
         );
         assert_eq!(fields.modification_date, None);
+    }
+
+    #[test]
+    fn numeric_character_references_decode_and_invalid_ones_stay_text() {
+        let packet =
+            br#"<rdf:Description dc:title="A &#38; B &#x3c; C &#xZZ; &#xD800; &#999999999999;"/>"#;
+        let fields = parse(packet).expect("parses");
+        assert_eq!(
+            fields.title.as_deref(),
+            Some("A & B < C &#xZZ; &#xD800; &#999999999999;")
+        );
     }
 
     #[test]
