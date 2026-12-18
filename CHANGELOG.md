@@ -4,6 +4,48 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.42.1] — 2026-12-18
+
+### Performance
+
+- **Page counting**: `Document::page_count` walks the page tree without
+  materializing page models. Measured on macOS arm64, 5,000 pages with 80 font
+  resource entries each, `pdf2 info /tmp/heavy-pages.pdf`, 5 runs after
+  warm-up: **122.6 ms → 108.1 ms (-11.8%)**; output unchanged.
+- **First-page lookup**: `Document::page(0)` resolves only the first page leaf
+  without walking the whole page tree. Measured on macOS arm64, 5,000 pages
+  with 80 font resource entries each, `pdf2 page-boxes /tmp/heavy-pages.pdf
+  --page 1`, 5 runs after warm-up: **147.5 ms → 126.8 ms (-14.0%)**; output
+  unchanged.
+- **Fragment named destinations**: `fragment_destination` looks up the named
+  destination through the catalog instead of building and sorting every named
+  destination. Measured on macOS arm64, 30,000 named destinations,
+  `pdf2 fragment /tmp/named-dests.pdf '#nameddest=Name29999'`, 5 runs after
+  warm-up: **21.1 ms → 12.5 ms (-40.8%)**; output unchanged.
+
+### Fixed
+
+- **Indirect annotation appearance states**: `/AS` is resolved through
+  indirect references before selecting an appearance state; an inline fixture
+  proves the chosen state paints.
+- **Indirect destination kind names**: a destination array's `/Kind` name is
+  resolved through indirect references before mapping it to
+  `DestinationKind`; a link destination fixture covers the case.
+- **Indirect annotation hidden flags**: annotation `/F` flags are resolved
+  through indirect references before deciding visibility; an inline
+  hidden-annotation fixture covers the case.
+
+### Security
+
+- **Soft-mask recursion depth**: image recursion depth is carried through
+  `/SMask` decoding and chains deeper than 8 are refused, matching `/Mask`; a
+  self-referential soft-mask fixture reports `Do` instead of looping.
+- **Sampled function dimensions**: sampled `/Size` arrays with more than 32
+  input dimensions are refused; a unit test pins the bound.
+- **Embedded name-tree kids**: `/EmbeddedFiles` name-tree nodes with more than
+  4096 `/Kids` entries are refused on the write path; a bounded fixture pins
+  the limit.
+
 ## [1.42.0] — 2026-12-18
 
 ### Added
