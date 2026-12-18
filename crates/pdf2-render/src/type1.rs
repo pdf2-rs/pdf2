@@ -280,8 +280,14 @@ impl Interpreter<'_> {
             }
             4 => {
                 // vmoveto
-                self.y += self.pop()?;
-                self.move_to();
+                if self.flexing {
+                    let dy = self.pop()?;
+                    self.stack.push(0.0);
+                    self.stack.push(dy);
+                } else {
+                    self.y += self.pop()?;
+                    self.move_to();
+                }
             }
             21 => {
                 // rmoveto
@@ -301,12 +307,6 @@ impl Interpreter<'_> {
                     self.x += self.pop()?;
                     self.move_to();
                 }
-            }
-            4 if self.flexing => {
-                // vmoveto inside flex: keep the vector in (dx, dy) order.
-                let dy = self.pop()?;
-                self.stack.push(0.0);
-                self.stack.push(dy);
             }
             5 => {
                 // rlineto: operands are in path order from the bottom of the stack.
