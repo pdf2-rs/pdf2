@@ -6,13 +6,24 @@
 //! cannot corrupt a document another view is still reading. Open the returned
 //! bytes in a new `PdfDocument` to chain edits or render the result.
 
-use pdf2::{Document as Pdf2Document, MutableDocument};
+use pdf2::{Document as Pdf2Document, MutableDocument, Rect};
 use wasm_bindgen::prelude::*;
 
 use crate::PdfDocument;
 
 fn failure(error: pdf2::Error) -> JsError {
     JsError::new(&error.to_string())
+}
+
+fn rect_arg(rect: &js_sys::Array) -> Result<Rect, JsError> {
+    let mut values = [0.0; 4];
+    for (index, slot) in values.iter_mut().enumerate() {
+        *slot = rect
+            .get(index as u32)
+            .as_f64()
+            .ok_or_else(|| JsError::new("rect needs four numbers"))?;
+    }
+    Ok(Rect::new(values[0], values[1], values[2], values[3]))
 }
 
 impl PdfDocument {
@@ -56,6 +67,19 @@ impl PdfDocument {
     ) -> Result<js_sys::Uint8Array, JsError> {
         let mut edit = self.editable()?;
         edit.set_text(field, value, need_appearances)
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
+    /// Set a page's `/MediaBox` from `[x0, y0, x1, y1]` and return the bytes.
+    #[wasm_bindgen(js_name = setPageMediaBox)]
+    pub fn set_page_media_box(
+        &self,
+        index: usize,
+        rect: js_sys::Array,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_page_media_box(index, rect_arg(&rect)?)
             .map_err(failure)?;
         Self::saved(&edit)
     }
