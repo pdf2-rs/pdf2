@@ -328,8 +328,7 @@ pub(crate) fn paint(
             .iter()
             .rposition(|&coverage| coverage > 0)
             .unwrap_or(first);
-        for x in first..=last {
-            let coverage_byte = row[x];
+        for (x, &coverage_byte) in row.iter().enumerate().take(last + 1).skip(first) {
             if coverage_byte == 0 {
                 continue;
             }
