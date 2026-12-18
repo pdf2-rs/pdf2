@@ -184,6 +184,12 @@ impl PdfDocument {
         self.update_info(|info| info.keywords = keywords)
     }
 
+    /// Set or clear `/Creator` in the document info dictionary and return the bytes.
+    #[wasm_bindgen(js_name = setCreator)]
+    pub fn set_creator(&self, creator: Option<String>) -> Result<js_sys::Uint8Array, JsError> {
+        self.update_info(|info| info.creator = creator)
+    }
+
     /// Set or clear a named form-field flag and return the updated PDF bytes.
     #[wasm_bindgen(js_name = setFieldFlag)]
     pub fn set_field_flag(
