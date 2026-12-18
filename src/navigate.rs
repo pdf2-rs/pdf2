@@ -905,26 +905,32 @@ impl Document {
     /// Look a named destination up in the document's `/Dests` tree.
     fn named_destination(&self, name: &[u8]) -> Result<Option<Object>> {
         let catalog = self.catalog_dict()?;
-        let Some(dests) = catalog.get(b"Dests") else {
-            return Ok(None);
-        };
-        let dests = self.resolve(Some(dests))?;
-        let Some(Object::Dictionary(tree)) = dests else {
-            return Ok(None);
-        };
-        if tree.entries().len() > 4096 {
-            return Err(Error::TooMany {
-                what: "a /Dests dictionary's entries",
-                limit: 4096,
-            });
-        }
-        // `/Dests` may be a plain dictionary keyed by destination name
-        // (PDF 1.1) or a name tree with `/Names` and `/Kids`.
-        if let Some(value) = tree.get(name) {
-            return Ok(Some(value.clone()));
-        }
         let mut nodes = 0;
-        self.name_tree_lookup(&tree, name, 0, &mut nodes)
+        if let Some(dests) = catalog.get(b"Dests")
+            && let Some(Object::Dictionary(tree)) = self.resolve(Some(dests))?
+        {
+            if tree.entries().len() > 4096 {
+                return Err(Error::TooMany {
+                    what: "a /Dests dictionary's entries",
+                    limit: 4096,
+                });
+            }
+            // `/Dests` may be a dictionary or a name tree.
+            if let Some(value) = tree.get(name) {
+                return Ok(Some(value.clone()));
+            }
+            if let Some(value) = self.name_tree_lookup(&tree, name, 0, &mut nodes)? {
+                return Ok(Some(value));
+            }
+        }
+        if let Some(names) = catalog.get(b"Names")
+            && let Some(Object::Dictionary(names)) = self.resolve(Some(names))?
+            && let Some(dests) = names.get(b"Dests")
+            && let Some(Object::Dictionary(tree)) = self.resolve(Some(dests))?
+        {
+            return self.name_tree_lookup(&tree, name, 0, &mut nodes);
+        }
+        Ok(None)
     }
 
     /// Read one annotation as a [`Link`], when it is a `/Link`.
