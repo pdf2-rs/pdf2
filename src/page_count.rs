@@ -54,6 +54,22 @@ fn walk(
             ));
         }
     };
+    if let Some(resources) = dict.get(b"Resources") {
+        let entries = match resources {
+            Object::Dictionary(dict) => Some(dict.entries().len()),
+            Object::Reference(id) => match document.get_object(*id)? {
+                Object::Dictionary(dict) => Some(dict.entries().len()),
+                _ => None,
+            },
+            _ => None,
+        };
+        if entries.is_some_and(|len| len > 4096) {
+            return Err(Error::TooMany {
+                what: "/Resources entries",
+                limit: 4096,
+            });
+        }
+    }
     let has_media = inherited_media || dict.contains_key(b"MediaBox");
     if let Some(kids) = dict.get(b"Kids") {
         let owned;
