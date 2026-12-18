@@ -288,7 +288,6 @@ struct Type3Font {
     /// The font's own `/Resources`, which its char procedures paint with.
     resources: Option<pdf2::Dictionary>,
 }
-
 /// What a `/Pattern` fill paints (8.7.3): a shading, or a tiling pattern's cell.
 #[derive(Debug, Clone)]
 enum PatternFill {
@@ -299,7 +298,6 @@ enum PatternFill {
     /// the cell's stencil is poured with (`8.7.3.3`).
     Tile(std::rc::Rc<crate::pattern::Tile>, Option<Color>),
 }
-
 /// A composite (Type 0) font: two-byte codes, CIDs mapped to glyph ids through
 /// `/CIDToGIDMap`, and advances from `/W` with `/DW` as the default (9.7.4).
 #[derive(Debug, Clone)]
@@ -311,13 +309,11 @@ struct CidFont {
     /// by each glyph's advance rather than across it (9.7.4.2).
     vertical: bool,
 }
-
 #[derive(Debug, Clone)]
 enum CidToGid {
     Identity,
     Table(Vec<u16>),
 }
-
 #[derive(Debug, Clone, Default)]
 struct CidWidths {
     /// `(first CID, widths)` runs from `/W`, in 1/1000 em.
@@ -325,7 +321,6 @@ struct CidWidths {
     /// `/DW`, which the standard sets to 1000 when absent.
     default: f64,
 }
-
 impl CidFont {
     fn glyph_id(&self, cid: u16) -> u16 {
         match &self.to_gid {
@@ -333,7 +328,6 @@ impl CidFont {
             CidToGid::Table(table) => table.get(usize::from(cid)).copied().unwrap_or(0),
         }
     }
-
     fn advance(&self, cid: u16) -> f64 {
         for (start, widths) in &self.widths.ranges {
             let index = u32::from(cid).wrapping_sub(*start);
@@ -2212,6 +2206,12 @@ impl Walker<'_> {
         let Object::Array(annotations) = annotations else {
             return Ok(());
         };
+        if annotations.len() > 4096 {
+            return Err(Error::TooMany {
+                what: "page annotation entries",
+                limit: 4096,
+            });
+        }
         for annotation in annotations {
             let annotation = resolve(self.document, Some(&annotation))?;
             let Object::Dictionary(dict) = annotation else {
