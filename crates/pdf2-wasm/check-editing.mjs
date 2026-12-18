@@ -68,3 +68,5 @@ const created = wasm.open(original.setCreationDate('D:20261218030000Z'), undefin
 expect(created.infoFields().creationDate === 'D:20261218030000Z', 'setCreationDate writes /CreationDate');
 const modified = wasm.open(original.setModDate('D:20261218030100Z'), undefined);
 expect(modified.infoFields().modificationDate === 'D:20261218030100Z', 'setModDate writes /ModDate');
+const art = wasm.open(original.setPageArtBox(0, [25, 35, 185, 295]), undefined);
+expect(Math.round(art.pageBoxes(0).artBox[2]) === 185, 'setPageArtBox writes the art box');
