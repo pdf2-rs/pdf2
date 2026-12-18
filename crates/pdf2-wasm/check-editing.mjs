@@ -64,3 +64,5 @@ const creator = wasm.open(original.setCreator('pdf2'), undefined);
 expect(creator.infoFields().creator === 'pdf2', 'setCreator writes /Creator');
 const producer = wasm.open(original.setProducer('pdf2-wasm'), undefined);
 expect(producer.infoFields().producer === 'pdf2-wasm', 'setProducer writes /Producer');
+const created = wasm.open(original.setCreationDate('D:20261218030000Z'), undefined);
+expect(created.infoFields().creationDate === 'D:20261218030000Z', 'setCreationDate writes /CreationDate');
