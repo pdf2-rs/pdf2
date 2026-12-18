@@ -116,4 +116,3 @@ fn rect_array(object: &Object) -> Option<[f64; 4]> {
     let value = |index: usize| items.get(index).and_then(Object::as_real);
     Some([value(0)?, value(1)?, value(2)?, value(3)?])
 }
-

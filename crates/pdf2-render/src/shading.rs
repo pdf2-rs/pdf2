@@ -622,7 +622,6 @@ fn flags(dict: &Dictionary, key: &[u8]) -> [bool; 2] {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::{Color, color_in, parse_space};
