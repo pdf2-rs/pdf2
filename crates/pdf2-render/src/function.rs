@@ -271,7 +271,7 @@ impl Function {
     }
     pub(crate) fn eval_into(&self, inputs: &[f64], out: &mut Vec<f64>) {
         out.clear();
-        let mut stack = [0.0; 8];
+        let mut stack = [0.0; 32];
         let mut heap = Vec::new();
         let values: &[f64] = if self.domain.len() <= stack.len() {
             for (index, (low, high)) in self.domain.iter().enumerate() {
