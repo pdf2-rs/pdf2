@@ -81,6 +81,8 @@ const limited = form.setFieldMaxLength('Name.First', 12);
 expect(new TextDecoder().decode(limited).includes('/MaxLen 12'), 'setFieldMaxLength writes /MaxLen');
 const aligned = form.setFieldQuadding('Name.First', 1);
 expect(new TextDecoder().decode(aligned).includes('/Q 1'), 'setFieldQuadding writes /Q');
+const styled = form.setFieldDefaultAppearance('Name.First', '0 g');
+expect(new TextDecoder().decode(styled).includes('/DA (0 g)'), 'setFieldDefaultAppearance writes /DA');
 const inserted = wasm.open(original.insertPage(0, '0 0 1 rg 10 10 50 50 re f'), undefined);
 expect(inserted.pageCount() === 2 && inserted.text(1).includes('Hello, PDF 2.0'), 'insertPage places a page at the chosen index');
 const appearances = wasm.open(form.setFormNeedAppearances(true), undefined);
