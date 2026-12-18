@@ -1,0 +1,131 @@
+//! Multilinear interpolation in sampled `/Function` tables (7.10.2).
+
+#[derive(Clone, Copy)]
+struct Active {
+    low: usize,
+    high: usize,
+    fraction: f64,
+    stride: usize,
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn axis_sample(size: usize, axis: usize, encode: &[f64], values: &[f64]) -> (usize, usize, f64) {
+    let default_high = (size.max(1) - 1) as f64;
+    let (low, high) = encode
+        .get(axis * 2)
+        .copied()
+        .zip(encode.get(axis * 2 + 1).copied())
+        .unwrap_or((0.0, default_high));
+    let value = values.get(axis).copied().unwrap_or(0.0);
+    let position = (low + value * (high - low)).clamp(0.0, (size as f64).max(1.0));
+    let low_index = (position.floor() as usize).min(size.saturating_sub(1));
+    let fraction = (position - position.floor()).clamp(0.0, 1.0);
+    (low_index, (low_index + 1).min(size - 1), fraction)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sample_into(
+    sizes: &[usize],
+    bits: u8,
+    encode: &[f64],
+    decode: &[f64],
+    range: &[(f64, f64)],
+    samples: &[u32],
+    values: &[f64],
+    outputs: usize,
+    out: &mut Vec<f64>,
+) {
+    out.clear();
+    if sizes.is_empty() {
+        return;
+    }
+    let active_len = sizes.iter().filter(|size| **size > 1).count();
+    let interpolate = active_len <= 8;
+    let max_bits = (1u32 << bits.min(31)) - 1;
+    out.reserve(outputs);
+    if interpolate {
+        let mut active = [Active {
+            low: 0,
+            high: 0,
+            fraction: 0.0,
+            stride: 0,
+        }; 8];
+        let mut stride = 1usize;
+        let mut count = 0usize;
+        for (axis, &size) in sizes.iter().enumerate() {
+            if size > 1 {
+                let (low, high, fraction) = axis_sample(size, axis, encode, values);
+                active[count] = Active {
+                    low,
+                    high,
+                    fraction,
+                    stride,
+                };
+                count += 1;
+            }
+            stride *= size.max(1);
+        }
+        let corners = 1usize << active_len;
+        for output in 0..outputs {
+            let mut accumulator = 0.0;
+            for corner in 0..corners {
+                let mut weight = 1.0;
+                let mut index = 0usize;
+                for (position, axis) in active.iter().enumerate().take(active_len) {
+                    if corner & (1 << position) != 0 {
+                        weight *= axis.fraction;
+                        index += axis.high * axis.stride;
+                    } else {
+                        weight *= 1.0 - axis.fraction;
+                        index += axis.low * axis.stride;
+                    }
+                }
+                if weight <= 0.0 {
+                    continue;
+                }
+                let sample_index = index * outputs + output;
+                let raw = samples.get(sample_index).copied().unwrap_or(0);
+                #[allow(clippy::cast_precision_loss)]
+                let normalised = if max_bits == 0 {
+                    0.0
+                } else {
+                    f64::from(raw) / f64::from(max_bits)
+                };
+                let (from, to) = decode
+                    .get(output * 2)
+                    .copied()
+                    .zip(decode.get(output * 2 + 1).copied())
+                    .or_else(|| range.get(output).copied())
+                    .unwrap_or((0.0, 1.0));
+                accumulator += weight * (from + normalised * (to - from));
+            }
+            out.push(accumulator);
+        }
+        return;
+    }
+    let mut index = 0usize;
+    let mut stride = 1usize;
+    for (axis, &size) in sizes.iter().enumerate() {
+        if size > 1 {
+            let (low, high, fraction) = axis_sample(size, axis, encode, values);
+            index += if fraction >= 0.5 { high } else { low } * stride;
+        }
+        stride *= size.max(1);
+    }
+    for output in 0..outputs {
+        let raw = samples.get(index * outputs + output).copied().unwrap_or(0);
+        #[allow(clippy::cast_precision_loss)]
+        let normalised = if max_bits == 0 {
+            0.0
+        } else {
+            f64::from(raw) / f64::from(max_bits)
+        };
+        let (from, to) = decode
+            .get(output * 2)
+            .copied()
+            .zip(decode.get(output * 2 + 1).copied())
+            .or_else(|| range.get(output).copied())
+            .unwrap_or((0.0, 1.0));
+        out.push(from + normalised * (to - from));
+    }
+}
