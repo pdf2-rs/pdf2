@@ -433,7 +433,6 @@ struct Capture {
     /// What the writer says the content means.
     text: String,
 }
-
 impl<'a> TextInterpreter<'a> {
     fn new(document: &'a Document, resources: Option<&'a Dictionary>) -> Self {
         Self {
@@ -455,13 +454,11 @@ impl<'a> TextInterpreter<'a> {
             positions: false,
         }
     }
-
     /// Record each character's advance as well as the line's total.
     fn with_positions(mut self) -> Self {
         self.positions = true;
         self
     }
-
     fn run(mut self, content: &[u8]) -> Result<Vec<Line>> {
         let mut parser = Parser::new(content);
         let mut operands: Vec<Object> = Vec::with_capacity(8);
@@ -490,7 +487,6 @@ impl<'a> TextInterpreter<'a> {
         }
         Ok(self.ordered_lines())
     }
-
     /// The painted lines, ordered for a reader rather than for the painter.
     ///
     /// Descending `y` is top to bottom in default user space; `x` breaks ties so
@@ -512,9 +508,14 @@ impl<'a> TextInterpreter<'a> {
         });
         self.lines
     }
-
     /// The line at the current text position, created on first use.
     fn line(&mut self) -> &mut Line {
+        if let Some(last) = self.lines.last()
+            && difference(last.y, self.line_y) <= LINE_TOLERANCE
+        {
+            let index = self.lines.len() - 1;
+            return &mut self.lines[index];
+        }
         if let Some(index) = self
             .lines
             .iter()
