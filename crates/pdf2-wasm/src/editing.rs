@@ -45,6 +45,21 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Fill a text or choice field with `value`, optionally forcing or skipping
+    /// appearance regeneration with `need_appearances`, and return the bytes.
+    #[wasm_bindgen(js_name = fillText)]
+    pub fn fill_text(
+        &self,
+        field: &str,
+        value: &str,
+        need_appearances: Option<bool>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_text(field, value, need_appearances)
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Remove the zero-based page `index` and return the updated PDF bytes.
     #[wasm_bindgen(js_name = removePage)]
     pub fn remove_page(&self, index: usize) -> Result<js_sys::Uint8Array, JsError> {
