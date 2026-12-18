@@ -76,6 +76,8 @@ const localized = wasm.open(original.setDocumentLanguage('de-DE'), undefined);
 expect(localized.pageCount() === 1, 'setDocumentLanguage keeps the document readable');
 const ordered = original.setPageTabOrder(0, 'R');
 expect(new TextDecoder().decode(ordered).includes('/Tabs /R'), 'setPageTabOrder writes /Tabs');
+const timed = original.setPageDuration(0, 15);
+expect(new TextDecoder().decode(timed).includes('/Dur'), 'setPageDuration writes /Dur');
 const scaled = wasm.open(original.setPageUserUnit(0, 2.5), undefined);
 expect(scaled.pageUserUnit(0) === 2.5, 'setPageUserUnit writes the page user unit');
 const resized = wasm.open(original.setPageMediaBox(0, [10, 20, 210, 320]), undefined);
