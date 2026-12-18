@@ -10,14 +10,12 @@
 //! silently hide pages. Pages are counted by walking the tree (§7.7.3.2 says a
 //! conforming reader shall not rely on `/Count`).
 
-use alloc::vec;
-use alloc::vec::Vec;
-
-use alloc::collections::BTreeSet;
-
 use crate::document::{Document, ObjectSource};
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
+use alloc::collections::BTreeSet;
+use alloc::vec;
+use alloc::vec::Vec;
 
 /// Deepest page tree accepted. Big documents nest a handful of levels; a
 /// hostile file must produce an error rather than a stack overflow.
@@ -301,7 +299,7 @@ impl Document {
 
     /// Whether the catalog carries an XMP `/Metadata` stream.
     pub fn has_metadata(&self) -> Result<bool> {
-        Ok(self.catalog_dict()?.contains_key(b"Metadata"))
+        crate::indirect::catalog_has_stream(self, b"Metadata")
     }
 
     /// The structured metadata fields read from the catalog's XMP packet.
