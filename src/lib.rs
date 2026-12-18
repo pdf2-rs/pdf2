@@ -15,6 +15,7 @@ pub mod content;
 pub mod crypto;
 pub mod date;
 pub mod document;
+mod document_edit;
 pub mod edit;
 pub mod encoding;
 pub mod error;

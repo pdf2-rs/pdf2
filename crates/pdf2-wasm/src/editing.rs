@@ -305,6 +305,18 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Set a page's `/UserUnit` and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = setPageUserUnit)]
+    pub fn set_page_user_unit(
+        &self,
+        index: usize,
+        unit: f64,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_page_user_unit(index, unit).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Update any supplied `/Info` fields in one incremental save and return the
     /// updated PDF bytes. Missing keys keep their current values; null clears.
     #[wasm_bindgen(js_name = setInfoFields)]
