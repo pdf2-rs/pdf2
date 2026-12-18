@@ -65,6 +65,12 @@ impl Document {
         let Some(Object::Dictionary(measure)) = self.resolve(Some(measure))? else {
             return Ok(None);
         };
+        if measure.entries().len() > MAX_ENTRIES {
+            return Err(Error::TooMany {
+                what: "a geospatial /Measure dictionary's entries",
+                limit: MAX_ENTRIES,
+            });
+        }
         let subtype = match measure.get(b"Subtype") {
             Some(value) => self
                 .resolve(Some(value))?
@@ -125,6 +131,12 @@ impl Document {
                 offset: None,
             });
         };
+        if dict.entries().len() > MAX_ENTRIES {
+            return Err(Error::TooMany {
+                what: "a geospatial coordinate system dictionary's entries",
+                limit: MAX_ENTRIES,
+            });
+        }
         let kind = self.text(dict.get(b"Type"))?;
         let epsg = match dict.get(b"EPSG") {
             Some(value) => self
