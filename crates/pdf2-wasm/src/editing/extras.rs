@@ -40,4 +40,16 @@ impl PdfDocument {
             .map_err(failure)?;
         Self::saved(&edit)
     }
+
+    /// Set or clear a page's `/Dur` duration and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = setPageDuration)]
+    pub fn set_page_duration(
+        &self,
+        index: usize,
+        seconds: Option<f64>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_page_duration(index, seconds).map_err(failure)?;
+        Self::saved(&edit)
+    }
 }
