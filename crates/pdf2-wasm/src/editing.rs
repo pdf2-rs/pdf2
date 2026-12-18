@@ -1,0 +1,47 @@
+//! Editing bindings for [`PdfDocument`](crate::PdfDocument).
+//!
+//! Each operation re-opens the original bytes, applies one
+//! [`pdf2::MutableDocument`] change, and returns the complete incrementally
+//! updated PDF as a `Uint8Array`; the receiver stays immutable so an edit
+//! cannot corrupt a document another view is still reading. Open the returned
+//! bytes in a new `PdfDocument` to chain edits or render the result.
+
+use pdf2::{Document as Pdf2Document, MutableDocument};
+use wasm_bindgen::prelude::*;
+
+use crate::PdfDocument;
+
+fn failure(error: pdf2::Error) -> JsError {
+    JsError::new(&error.to_string())
+}
+
+impl PdfDocument {
+    /// Re-open the original bytes and return a mutable overlay to edit.
+    pub(crate) fn editable(&self) -> Result<MutableDocument, JsError> {
+        let base = Pdf2Document::open_with_password(self.document.base_bytes(), &self.password)
+            .map_err(failure)?;
+        Ok(MutableDocument::new(base))
+    }
+
+    /// Save an overlay and copy the appended bytes across the boundary.
+    pub(crate) fn saved(edit: &MutableDocument) -> Result<js_sys::Uint8Array, JsError> {
+        let bytes = edit.save_incremental().map_err(failure)?;
+        Ok(js_sys::Uint8Array::from(bytes.as_slice()))
+    }
+}
+
+#[wasm_bindgen]
+impl PdfDocument {
+    /// Append a page whose content stream is the UTF-8 `content`, and return
+    /// the incrementally updated PDF bytes.
+    ///
+    /// The new page keeps the document's default page size unless the caller
+    /// changes it on the returned bytes with `setPageMediaBox`.
+    #[wasm_bindgen(js_name = addPage)]
+    pub fn add_page(&self, content: Option<String>) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.add_page(content.unwrap_or_default().into_bytes())
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+}

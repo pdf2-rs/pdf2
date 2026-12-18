@@ -416,6 +416,13 @@ bundle **808 120**, against the 672 KiB (688 128) and 820 KiB (839 680) budgets;
 CI's main build before the swap measured **682 268** and **822 763**. No budget
 change was needed.
 
+**Both budgets moved on 2026-12-18 for the wasm editing surface**: exposing
+`MutableDocument` through `pdf2-wasm` pulls the editing overlay and incremental
+writer into the bindings. Locally the npm bundle measured **690 896** gzip and
+the demo bundle **829 829**, against the 672 KiB (688 128) and 820 KiB (839 680)
+budgets; both budgets step to 704 KiB (720 896) and 844 KiB (864 256) with
+headroom for the remaining editing bindings.
+
 **Both budgets moved down on 2026-12-14 for `wasm-opt -O`**: the chore that
 builds the package now runs `wasm-opt -O` on each `wasm-bindgen` web output
 (`crates/xtask/src/main.rs`, and `binaryen` in the CI job), which is a pure
