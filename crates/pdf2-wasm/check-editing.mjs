@@ -48,3 +48,5 @@ expect(Math.round(rotated.pageRotation(0)) === 90, 'setPageRotation writes the p
 const xmp = new TextEncoder().encode('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"></rdf:RDF></x:xmpmeta>');
 const metadata = wasm.open(original.setMetadata(xmp), undefined);
 expect(metadata.hasMetadata() && metadata.metadata().includes('x:xmpmeta'), 'setMetadata writes XMP metadata');
+const trimmed = wasm.open(original.setPageTrimBox(0, [30, 40, 180, 290]), undefined);
+expect(Math.round(trimmed.pageBoxes(0).trimBox[3]) === 290, 'setPageTrimBox writes the trim box');
