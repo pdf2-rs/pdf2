@@ -96,6 +96,8 @@ const pageObject = original.pageObjectId(0);
 expect(typeof pageObject === 'string' && pageObject.includes(' '), 'pageObjectId reports the page object id');
 const pageSummary = original.pageSummary(0);
 expect(pageSummary.width > 0 && pageSummary.height > 0 && pageSummary.contentCount === 1, 'pageSummary reports page geometry');
+const report = original.renderReport(0, 1);
+expect(typeof report === 'string' && report.startsWith('{'), 'renderReport returns a JSON report');
 const inserted = wasm.open(original.insertPage(0, '0 0 1 rg 10 10 50 50 re f'), undefined);
 expect(inserted.pageCount() === 2 && inserted.text(1).includes('Hello, PDF 2.0'), 'insertPage places a page at the chosen index');
 const appearances = wasm.open(form.setFormNeedAppearances(true), undefined);

@@ -250,4 +250,13 @@ impl PdfDocument {
         set("userUnit", JsValue::from_f64(unit));
         Ok(object.into())
     }
+
+    /// Render a page and return the unsupported-feature report as JSON.
+    #[wasm_bindgen(js_name = renderReport)]
+    pub fn render_report(&self, index: usize, scale: f64) -> Result<String, JsError> {
+        let rendered = self
+            .render(index, scale)
+            .map_err(|error| JsError::new(&error))?;
+        Ok(crate::report_json(&rendered.report))
+    }
 }
