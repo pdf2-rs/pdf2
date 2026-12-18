@@ -1177,7 +1177,7 @@ impl MutableDocument {
     }
 
     /// Set or clear one `/Ff` bit on the field's own dictionary.
-    fn set_field_flag(&mut self, name: &str, mask: i64, set: bool) -> Result<()> {
+    pub(crate) fn set_field_flag(&mut self, name: &str, mask: i64, set: bool) -> Result<()> {
         let fields = crate::forms::fields(&self.base)?;
         let Some(field) = fields.iter().find(|field| field.name == name) else {
             return Err(Error::form(format!("no field named `{name}`")));
