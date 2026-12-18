@@ -2,7 +2,8 @@
 
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
-use crate::object::{Dictionary, Object};
+use crate::object::{Dictionary, Object, Stream};
+use alloc::vec::Vec;
 
 impl MutableDocument {
     /// Set or clear a page's `/Tabs` order (`R`, `C`, `S` or `A`).
@@ -29,6 +30,30 @@ impl MutableDocument {
                 dict.remove(b"Tabs");
             }
         }
+        self.set_object(id, Object::Dictionary(dict));
+        Ok(())
+    }
+
+    /// Replace a page's `/Contents` with one new content stream.
+    pub fn replace_page_content(
+        &mut self,
+        index: usize,
+        content: impl Into<Vec<u8>>,
+    ) -> Result<()> {
+        let page = self.page(index)?;
+        let id = page
+            .id
+            .ok_or_else(|| Error::malformed("a direct page has no object to edit"))?;
+        let mut dict = self
+            .get_object(id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the page object is not a dictionary"))?;
+        let content = content.into();
+        let mut content_dict = Dictionary::new();
+        content_dict.insert("Length", Object::Integer(content.len() as i64));
+        let content_id = self.add_object(Object::Stream(Stream::new(content_dict, content)));
+        dict.insert("Contents", Object::Reference(content_id));
         self.set_object(id, Object::Dictionary(dict));
         Ok(())
     }
