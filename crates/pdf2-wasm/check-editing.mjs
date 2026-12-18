@@ -50,3 +50,5 @@ const metadata = wasm.open(original.setMetadata(xmp), undefined);
 expect(metadata.hasMetadata() && metadata.metadata().includes('x:xmpmeta'), 'setMetadata writes XMP metadata');
 const trimmed = wasm.open(original.setPageTrimBox(0, [30, 40, 180, 290]), undefined);
 expect(Math.round(trimmed.pageBoxes(0).trimBox[3]) === 290, 'setPageTrimBox writes the trim box');
+const bled = wasm.open(original.setPageBleedBox(0, [15, 25, 195, 305]), undefined);
+expect(Math.round(bled.pageBoxes(0).bleedBox[2]) === 195, 'setPageBleedBox writes the bleed box');
