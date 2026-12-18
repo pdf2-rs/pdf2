@@ -12,8 +12,8 @@
 //! next round's child — so the module is unused outside its tests for now, which
 //! is what the `dead_code` allowance below says.
 #![allow(dead_code)]
-use pdf2::{Dictionary, Document, Object, Stream};
 use crate::{Error, Result};
+use pdf2::{Dictionary, Document, Object, Stream};
 /// A parsed `/Function`.
 #[derive(Debug, Clone)]
 pub(crate) struct Function {
@@ -395,11 +395,7 @@ fn sample_into(
     out.reserve(outputs);
     for output in 0..outputs {
         let mut accumulator = 0.0;
-        let corners = if interpolate {
-            1usize << active.len()
-        } else {
-            1
-        };
+        let corners = if interpolate { 1usize << active_len } else { 1 };
         for corner in 0..corners {
             let mut weight = 1.0;
             let mut index = 0usize;
