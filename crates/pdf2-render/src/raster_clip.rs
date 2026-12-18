@@ -3,7 +3,15 @@
 use crate::canvas::ClipMask;
 use crate::geom::Point;
 
-use super::raster::{edges_of, span_pixels, spans_into};
+use super::raster::{edges_of, spans_into};
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn centre_span(start: f64, end: f64, width: u32) -> (usize, usize) {
+    let limit = i64::from(width);
+    let first = ((start - 0.5).ceil().max(0.0) as i64).min(limit);
+    let past = ((end - 0.5).ceil().max(0.0) as i64).clamp(first, limit);
+    (first as usize, past as usize)
+}
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn rows(edges: &[super::raster::Edge], height: u32) -> (u32, u32) {
@@ -40,12 +48,9 @@ pub fn clip_mask(width: u32, height: u32, polygons: &[Vec<Point>], even_odd: boo
         );
         let base = (y as usize) * row_width;
         for &(start, end) in &spans {
-            let (first, past) = span_pixels(start, end);
-            for x in first.max(0)..past.min(i64::from(width)) {
-                let centre = x as f64 + 0.5;
-                if start <= centre && centre < end {
-                    coverage[base + x as usize] = 255;
-                }
+            let (first, past) = centre_span(start, end, width);
+            if past > first {
+                coverage[base + first..base + past].fill(255);
             }
         }
     }
@@ -95,29 +100,16 @@ pub(crate) fn clip_mask_in_place(
             &mut spans,
         );
         let base = (y as usize) * row_width;
-        let mut low = i64::MAX;
-        let mut high = i64::MIN;
+        let mut cursor = 0;
         for &(start, end) in &spans {
-            let (first, past) = span_pixels(start, end);
-            low = low.min(first.max(0));
-            high = high.max(past.min(i64::from(width)));
-        }
-        if low >= high {
-            coverage[base..base + row_width].fill(0);
-            continue;
-        }
-        let low = low as usize;
-        let high = high as usize;
-        coverage[base..base + low].fill(0);
-        coverage[base + high..base + row_width].fill(0);
-        for x in low..high {
-            let centre = x as f64 + 0.5;
-            let inside = spans
-                .iter()
-                .any(|&(start, end)| start <= centre && centre < end);
-            if !inside {
-                coverage[base + x] = 0;
+            let (first, past) = centre_span(start, end, width);
+            if first > cursor {
+                coverage[base + cursor..base + first].fill(0);
             }
+            cursor = cursor.max(past);
+        }
+        if cursor < row_width {
+            coverage[base + cursor..base + row_width].fill(0);
         }
     }
 }
@@ -158,17 +150,10 @@ pub(crate) fn clip_mask_into(
         let parent_row = parent.row(y);
         let base = (y as usize) * row_width;
         for &(start, end) in &spans {
-            let (first, past) = span_pixels(start, end);
-            for x in first.max(0)..past.min(i64::from(width)) {
-                let centre = x as f64 + 0.5;
-                if start <= centre && centre < end {
-                    let column = x as usize;
-                    let value = parent_row.get(column).copied().unwrap_or(0);
-                    coverage[base + column] = value;
-                    if value > 0 {
-                        painted += 1;
-                    }
-                }
+            let (first, past) = centre_span(start, end, width);
+            if let Some(source) = parent_row.get(first..past) {
+                coverage[base + first..base + past].copy_from_slice(source);
+                painted += source.iter().filter(|value| **value > 0).count();
             }
         }
     }
