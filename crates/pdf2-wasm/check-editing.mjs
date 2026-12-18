@@ -61,6 +61,8 @@ const attached = wasm.open(
 );
 expect(attached.attachments().length === 1, 'attachFile adds an attachment');
 expect(new TextDecoder().decode(attached.attachmentData('note.txt')) === 'hi', 'attachFile payload reads back');
+const detached = wasm.open(attached.removeAttachment('note.txt'), undefined);
+expect(detached.attachments().length === 0, 'removeAttachment drops the named entry');
 const defaulted = wasm.open(form.setDefault('Name.First', 'Ada'), undefined);
 expect(JSON.stringify(defaulted.formFields()).includes('"default":"Ada"'), 'setDefault stores the default value');
 const flagged = wasm.open(form.setFieldFlag('Name.First', 'required', true), undefined);
