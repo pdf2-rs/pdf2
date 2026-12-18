@@ -834,11 +834,13 @@ impl Document {
                 });
                 // The destination array is [page /Kind arg...]: the kind is the
                 // second element (§12.3.2).
-                let kind = items
-                    .get(1)
-                    .and_then(Object::as_name)
-                    .map(destination_kind)
-                    .unwrap_or(DestinationKind::Unknown);
+                let kind = match items.get(1) {
+                    Some(value) => self
+                        .resolve(Some(value))?
+                        .and_then(|value| value.as_name().map(destination_kind))
+                        .unwrap_or(DestinationKind::Unknown),
+                    None => DestinationKind::Unknown,
+                };
                 Ok(Destination {
                     page: self.page_index_of(page_ref)?,
                     page_ref,
