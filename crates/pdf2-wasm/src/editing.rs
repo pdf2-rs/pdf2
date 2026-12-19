@@ -94,6 +94,14 @@ impl PdfDocument {
 
 #[wasm_bindgen]
 impl PdfDocument {
+    /// Remove a page's /Dur duration and return the updated bytes.
+    #[wasm_bindgen(js_name = clearPageDuration)]
+    pub fn clear_page_duration(&self, index: usize) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.clear_page_duration(index).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Remove a page's /Trans dictionary and return the updated bytes.
     #[wasm_bindgen(js_name = clearPageTransition)]
     pub fn clear_page_transition(&self, index: usize) -> Result<js_sys::Uint8Array, JsError> {

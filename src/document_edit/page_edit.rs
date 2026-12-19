@@ -167,6 +167,11 @@ impl MutableDocument {
         Ok(())
     }
 
+    /// Remove a page's `/Dur` automatic-advance duration.
+    pub fn clear_page_duration(&mut self, index: usize) -> Result<()> {
+        self.set_page_duration(index, None)
+    }
+
     /// Remove a page's `/Trans` transition dictionary.
     pub fn clear_page_transition(&mut self, index: usize) -> Result<()> {
         self.set_page_transition(index, None, None)
