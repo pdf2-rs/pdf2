@@ -58,6 +58,7 @@ expect(stream.includes('Hello, PDF 2.0'), 'streamData decodes object stream byte
 const streams = original.pageContentStreams(0);
 expect(Array.isArray(streams) && streams.length === 1 && streams[0].length > 0, 'pageContentStreams reports content streams');
 expect(original.pageHasContent(0) === true, 'pageHasContent reports page content');
+expect(original.pageResourceCount(0) > 0, 'pageResourceCount counts resources');
 const attached = wasm.open(
   original.attachFile('note.txt', new Uint8Array([104, 105]), 'Note'),
   undefined,

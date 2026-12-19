@@ -132,6 +132,12 @@ impl PdfDocument {
         Ok(object.into())
     }
 
+    /// Number of entries in the page's effective /Resources dictionary.
+    #[wasm_bindgen(js_name = pageResourceCount)]
+    pub fn page_resource_count(&self, index: usize) -> Result<usize, JsError> {
+        self.document.page_resource_count(index).map_err(failure)
+    }
+
     /// Whether the page has at least one content stream.
     #[wasm_bindgen(js_name = pageHasContent)]
     pub fn page_has_content(&self, index: usize) -> Result<bool, JsError> {

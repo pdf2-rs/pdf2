@@ -43,6 +43,14 @@ impl Document {
         }
     }
 
+    /// Number of entries in the page's effective `/Resources` dictionary.
+    pub fn page_resource_count(&self, index: usize) -> Result<usize> {
+        Ok(self
+            .page(index)?
+            .resources
+            .map_or(0, |resources| resources.entries().len()))
+    }
+
     /// Whether the page has at least one content stream.
     pub fn page_has_content(&self, index: usize) -> Result<bool> {
         Ok(!self.page(index)?.contents.is_empty())
