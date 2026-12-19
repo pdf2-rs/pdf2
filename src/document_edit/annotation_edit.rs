@@ -130,6 +130,55 @@ impl MutableDocument {
         Ok(annot_id)
     }
 
+    /// Add a `/Link` annotation with a `/URI` action.
+    pub fn add_uri_link_annotation(
+        &mut self,
+        index: usize,
+        rect: crate::Rect,
+        uri: &str,
+    ) -> Result<ObjectId> {
+        let mut annot = Dictionary::new();
+        annot.insert("Type", Object::name("Annot"));
+        annot.insert("Subtype", Object::name("Link"));
+        let rect = crate::Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
+        annot.insert(
+            "Rect",
+            Object::Array(alloc::vec![
+                Object::Real(rect.x0),
+                Object::Real(rect.y0),
+                Object::Real(rect.x1),
+                Object::Real(rect.y1),
+            ]),
+        );
+        annot.insert(
+            "Border",
+            Object::Array(alloc::vec![
+                Object::Integer(0),
+                Object::Integer(0),
+                Object::Integer(0),
+            ]),
+        );
+        let mut action = Dictionary::new();
+        action.insert("S", Object::name("URI"));
+        let mut text = PdfString::literal(Vec::new());
+        text.set_text_value(uri);
+        action.insert("URI", Object::String(text));
+        annot.insert("A", Object::Dictionary(action));
+        let annot_id = self.add_object(Object::Dictionary(annot));
+        let (page_id, mut page_dict) = self.editable_page(index)?;
+        let mut items = self.page_annotations(&page_dict)?;
+        if items.len() >= 4096 {
+            return Err(Error::TooMany {
+                what: "page annotation entries",
+                limit: 4096,
+            });
+        }
+        items.push(Object::Reference(annot_id));
+        page_dict.insert("Annots", Object::Array(items));
+        self.set_object(page_id, Object::Dictionary(page_dict));
+        Ok(annot_id)
+    }
+
     /// Set or clear one annotation's hidden `/F` flag bit.
     pub fn set_page_annotation_hidden(
         &mut self,

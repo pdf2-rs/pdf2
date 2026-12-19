@@ -94,6 +94,20 @@ impl PdfDocument {
 
 #[wasm_bindgen]
 impl PdfDocument {
+    /// Add a link annotation with a URI action and return the updated bytes.
+    #[wasm_bindgen(js_name = addUriLinkAnnotation)]
+    pub fn add_uri_link_annotation(
+        &self,
+        index: usize,
+        rect: js_sys::Array,
+        uri: String,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.add_uri_link_annotation(index, rect_arg(&rect)?, &uri)
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Append a page whose content stream is the UTF-8 `content`, and return
     /// the incrementally updated PDF bytes.
     ///
