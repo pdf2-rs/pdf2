@@ -1,5 +1,4 @@
 //! Interactive forms (12.7): the field tree, read.
-//!
 //! A form is an `/AcroForm` dictionary on the catalog whose `/Fields` array
 //! holds field dictionaries. A field may be a node — carrying `/Kids` and
 //! `/T` but no value of its own — or a leaf with a `/FT` type. The name a
@@ -8,13 +7,7 @@
 //! are inheritable (12.7.3), so a leaf that says nothing about them takes the
 //! nearest ancestor's value; a plan that reads `/FT` only from the leaf fails
 //! every file that puts it on the parent, which is most of them.
-//!
-//! A widget is a field whose annotation carries `/Subtype /Widget` and a
-//! `/Rect`: the visible part of a field. A field may own several widgets
-//! (its own dictionary when it is one, or ones it points at through
-//! `/Widget`), and filling writes the value on the field and the chosen
-//! appearance state (`/AS`) on each of them.
-//!
+//! A widget is a field annotation with `/Subtype /Widget` and a `/Rect`.
 //! The write side lives in [`crate::edit`]: [`crate::MutableDocument::set_text`]
 //! and [`crate::MutableDocument::set_button`] fill a field by name through
 //! the tree read here.
@@ -205,6 +198,7 @@ impl Field {
             match item {
                 Object::String(string) => {
                     let text = string.text_value();
+                    crate::caps::check_text(&text)?;
                     options.push(ChoiceOption {
                         export: text.clone(),
                         display: text,
@@ -233,12 +227,17 @@ impl Field {
                     });
                     match (strings.next(), strings.next()) {
                         (Some(export), Some(display)) => {
+                            crate::caps::check_text(&export)?;
+                            crate::caps::check_text(&display)?;
                             options.push(ChoiceOption { export, display })
                         }
-                        (Some(text), None) => options.push(ChoiceOption {
-                            export: text.clone(),
-                            display: text,
-                        }),
+                        (Some(text), None) => {
+                            crate::caps::check_text(&text)?;
+                            options.push(ChoiceOption {
+                                export: text.clone(),
+                                display: text,
+                            });
+                        }
                         _ => {}
                     }
                 }
