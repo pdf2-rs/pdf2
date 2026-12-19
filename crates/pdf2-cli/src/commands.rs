@@ -165,17 +165,16 @@ pub fn annotations(run: &Run) -> Result<(), Failure> {
             entries.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for (page, annotation) in &annotations {
-            let object = match annotation.id {
-                Some(id) => object_text(id),
-                None => "-".to_owned(),
-            };
+            let object = annotation.id.map_or_else(|| "-".to_owned(), object_text);
             let contents = annotation
                 .contents
                 .as_deref()
                 .map(|text| format!(" contents: {text}"))
                 .unwrap_or_default();
-            println!(
+            let _ = writeln!(
+                out,
                 "page {}: {} {object} rect [{}, {}, {}, {}] flags {}{contents}",
                 page + 1,
                 annotation.subtype,
