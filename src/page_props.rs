@@ -130,6 +130,12 @@ impl Document {
         }))
     }
 
+    /// Whether the page has any annotations.
+    pub fn page_has_annotations(&self, index: usize) -> Result<bool> {
+        let page = self.page(index)?;
+        Ok(!self.annotations_on(&page)?.is_empty())
+    }
+
     /// Count the annotations on the page using the bounded annotation traversal.
     pub fn page_annotation_count(&self, index: usize) -> Result<usize> {
         let page = self.page(index)?;
