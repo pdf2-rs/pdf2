@@ -302,6 +302,20 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Add a link annotation to page `index` and return the updated bytes.
+    #[wasm_bindgen(js_name = addLinkAnnotation)]
+    pub fn add_link_annotation(
+        &self,
+        index: usize,
+        rect: js_sys::Array,
+        target_page: usize,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.add_link_annotation(index, rect_arg(&rect)?, target_page)
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Set or clear one annotation's hidden flag and return the updated bytes.
     #[wasm_bindgen(js_name = setAnnotationHidden)]
     pub fn set_annotation_hidden(
