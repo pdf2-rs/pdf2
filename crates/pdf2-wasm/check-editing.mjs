@@ -91,6 +91,9 @@ const destNames = wasm.open(simplePdf([
   '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
 ]), undefined);
 expect(destNames.namedDestinationNames().join(',') === 'alpha,beta' && original.namedDestinationNames().length === 0, 'namedDestinationNames returns sorted names');
+const openedAt = wasm.open(destNames.setOpenActionDestination('alpha'), undefined);
+const openAt = openedAt.openAction();
+expect(openAt && openAt.action === 'goto' && openAt.page === 1, 'setOpenActionDestination points at the named page');
 const limits = original.limits();
 expect(limits.decoded > 0 && limits.objects > 0 && limits.pages > 0 && typeof limits.repaired === 'boolean', 'limits reports reader limits');
 const summary = original.xrefSummary();
