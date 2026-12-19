@@ -39,6 +39,30 @@ pub struct ViewerPreferences {
 }
 
 impl Document {
+    /// Read a name-valued catalog entry, resolving indirect references.
+    fn catalog_name(&self, key: &[u8]) -> Result<Option<String>> {
+        let root = match self.trailer().get(b"Root") {
+            Some(Object::Reference(id)) => *id,
+            _ => return Err(Error::malformed("/Root must be an indirect object")),
+        };
+        let value = self.with_object(root, |object| {
+            Ok(object.as_dict().and_then(|dict| dict.get(key).cloned()))
+        })?;
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        match self.resolve(Some(&value))? {
+            Some(Object::Name(name)) => Ok(Some(String::from_utf8_lossy(&name).into_owned())),
+            Some(Object::Null) | None => Ok(None),
+            _ => Err(Error::malformed("catalog entry must be a name")),
+        }
+    }
+
+    /// Read the catalog's `/PageMode` name, or `None` when absent.
+    pub fn document_page_mode(&self) -> Result<Option<String>> {
+        self.catalog_name(b"PageMode")
+    }
+
     /// Read the catalog's `/ViewerPreferences` dictionary (§12.2).
     ///
     /// Returns `None` when the catalog has no `/ViewerPreferences` entry and

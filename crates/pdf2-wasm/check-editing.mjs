@@ -180,3 +180,5 @@ const labeled = wasm.open(original.setPageLabels([{ start: 0, style: 'D', prefix
 expect(labeled.pageLabel(0) === 'p-1', 'setPageLabels writes the page label');
 const described = attached.attachmentDescription('note.txt');
 expect(described && described.filename === 'note.txt' && described.description === 'Note', 'attachmentDescription reads file metadata');
+const pageMode = wasm.open(original.setDocumentPageMode('UseOutlines'), undefined);
+expect(pageMode.documentPageMode() === 'UseOutlines', 'setDocumentPageMode round-trips through documentPageMode');
