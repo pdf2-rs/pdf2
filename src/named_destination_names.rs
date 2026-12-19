@@ -15,4 +15,13 @@ impl Document {
             .map(|destination| destination.name)
             .collect())
     }
+
+    /// Resolved page indexes for every named destination, in name order.
+    pub fn named_destination_pages(&self) -> Result<Vec<Option<usize>>> {
+        Ok(self
+            .named_destinations()?
+            .into_iter()
+            .map(|destination| destination.destination.page)
+            .collect())
+    }
 }

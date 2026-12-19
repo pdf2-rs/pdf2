@@ -40,6 +40,18 @@ impl PdfDocument {
         self.document.named_destination_names().map_err(failure)
     }
 
+    /// Resolved page indexes of named destinations, in name order.
+    #[wasm_bindgen(js_name = namedDestinationPages)]
+    pub fn named_destination_pages(&self) -> Result<Vec<i32>, JsError> {
+        Ok(self
+            .document
+            .named_destination_pages()
+            .map_err(failure)?
+            .into_iter()
+            .map(|page| page.map_or(-1, |page| page as i32))
+            .collect())
+    }
+
     /// Number of resolved AcroForm fields.
     #[wasm_bindgen(js_name = formFieldCount)]
     pub fn form_field_count(&self) -> Result<usize, JsError> {
