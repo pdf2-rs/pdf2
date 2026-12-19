@@ -4,6 +4,37 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.46.0] — 2026-12-19
+
+### Added
+
+- **Annotation subtype list**: `Document::page_annotation_subtypes` and the
+  wasm `pageAnnotationSubtypes(index)` binding return a page's annotation
+  subtypes in declaration order.
+- **Link destination pages**: `Document::page_link_pages` and the wasm
+  `pageLinkPages(index)` binding return each link's destination page (1-based
+  in wasm), or null for non-GoTo actions.
+- **Clear page labels**: `MutableDocument::clear_page_labels` and the wasm
+  `clearPageLabels()` binding remove the catalog `/PageLabels`.
+- **Clear open action**: `MutableDocument::clear_open_action` and the wasm
+  `clearOpenAction()` binding remove the catalog `/OpenAction`.
+- **Clear viewer preferences**: `MutableDocument::clear_viewer_preferences`
+  and the wasm `clearViewerPreferences()` binding remove the catalog
+  `/ViewerPreferences`.
+- **Annotation title edit**: `MutableDocument::set_page_annotation_title` and
+  the wasm `setPageAnnotationTitle(index, annotationIndex, title)` binding
+  set or clear an annotation `/T` string.
+- **Annotation opacity edit**: `MutableDocument::set_page_annotation_opacity`
+  and the wasm `setPageAnnotationOpacity(index, annotationIndex, opacity)`
+  binding set an annotation `/CA` constant opacity between 0 and 1.
+- **Page duration presence**: `Document::page_has_duration` and the wasm
+  `pageHasDuration(index)` binding report whether a page has `/Dur`.
+- **Page transition presence**: `Document::page_has_transition` and the wasm
+  `pageHasTransition(index)` binding report whether a page has `/Trans`.
+- **Annotation subject edit**: `MutableDocument::set_page_annotation_subject`
+  and the wasm `setPageAnnotationSubject(index, annotationIndex, subject)`
+  binding set or clear an annotation `/Subj` string.
+
 ## [1.45.1] — 2026-12-19
 
 ### Fixed
