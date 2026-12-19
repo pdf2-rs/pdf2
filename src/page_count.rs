@@ -84,6 +84,12 @@ fn walk(
             },
             _ => return Err(Error::malformed("/Kids must be an array")),
         };
+        if items.len() > document.page_limit() {
+            return Err(Error::TooMany {
+                what: "/Kids entries",
+                limit: document.page_limit(),
+            });
+        }
         for kid in items {
             walk(document, kid, has_media, depth + 1, visited, count)?;
         }
