@@ -4,6 +4,33 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.47.0] — 2026-12-19
+
+### Added
+
+- **Outline depth**: `Document::document_outline_depth` and the wasm
+  `documentOutlineDepth()` binding return maximum bookmark nesting depth.
+- **Outline titles**: `Document::outline_titles` and the wasm
+  `outlineTitles()` binding return every bookmark title in depth-first order.
+- **Named destination names**: `Document::named_destination_names` and the wasm
+  `namedDestinationNames()` binding return sorted destination names.
+- **Form field count**: `Document::form_field_count` and the wasm
+  `formFieldCount()` binding count resolved AcroForm fields.
+- **Form field names**: `Document::form_field_names` and the wasm
+  `formFieldNames()` binding return fully-qualified field names.
+- **Page piece count**: `Document::page_piece_count` and the wasm
+  `pagePieceCount(index)` binding count `/PieceInfo` application entries.
+- **Document part count**: `Document::document_part_count` and the wasm
+  `documentPartCount()` binding count PDF 2.0 `/DPartRoot` nodes.
+- **URI link annotations**: `MutableDocument::add_uri_link_annotation` and the
+  wasm `addUriLinkAnnotation(index, rect, uri)` binding add a `/Link` with a
+  `/URI` action.
+- **Clear document language**: `MutableDocument::clear_document_language` and
+  the wasm `clearDocumentLanguage()` binding remove the catalog `/Lang`.
+- **Open action destination**: `MutableDocument::set_open_action_destination`
+  and the wasm `setOpenActionDestination(name)` binding point `/OpenAction` at
+  an existing named destination.
+
 ## [1.46.1] — 2026-12-19
 
 ### Fixed
