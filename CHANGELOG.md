@@ -4,6 +4,47 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.43.1] — 2026-12-19
+
+### Performance
+
+- **Page-label output**: `pdf2 page-labels` now writes through a buffered
+  stdout handle, and `Document::page_labels` pre-sizes each label buffer and
+  formats decimal numbers into a stack buffer. Measured on macOS arm64,
+  10,000 pages with a 2048-byte prefix, `pdf2 page-labels /tmp/labels-2k.pdf`,
+  5 runs after warm-up: **32.78 ms → 19.83 ms (-39.5%)**; output byte-identical.
+- **Multi-line page listings**: `pdf2 pages` now locks stdout once through a
+  buffered writer instead of per line. Measured on macOS arm64, 10,000 pages,
+  `pdf2 pages /tmp/labels-2k.pdf`, 5 runs after warm-up: **91.13 ms → 38.63 ms
+  (-57.6%)**; output byte-identical.
+- **Page-content streaming**: `pdf2 page-content` keeps non-JSON output as
+  bytes and writes through the buffered stdout handle, avoiding a full UTF-8
+  copy. Measured on macOS arm64, 1,000 content streams (8 MB),
+  `pdf2 page-content /tmp/content-big.pdf --page 1`, 5 runs after warm-up:
+  **10.14 ms → 8.18 ms (-19.3%)**; output byte-identical.
+
+### Fixed
+
+- **ViewerPreferences `/Direction`**: writing `directionRightToLeft` now emits
+  the standard `/R2L` name, and reading accepts `/R2L` plus the legacy `/R`;
+  `check-editing.mjs` covers the round trip.
+- **Page transition direction**: `pageTransition()` now reads the numeric
+  `/Di` value required by the transition dictionary, as well as legacy names;
+  a unit test pins `/Di 90`.
+- **Malformed page-label values**: `/PageLabels` rules with a non-string
+  `/P`, non-name `/S` or non-positive/non-integer `/St` now return
+  `Error::Malformed` instead of silently falling back to defaults.
+
+### Security
+
+- **Page-label prefix bound**: `/PageLabels /P` prefixes longer than 4096
+  bytes are refused on read and when writing ranges, preventing repeated large
+  allocations per page.
+- **Catalog value bound**: catalog string and name reads refuse values over
+  4096 bytes, bounding `/Lang`, `/PageMode` and `/PageLayout` allocations.
+- **Page property name bound**: `/Tabs` and `/Trans` name values over 4096
+  bytes are refused by the page property readers.
+
 ## [1.43.0] — 2026-12-19
 
 ### Added
