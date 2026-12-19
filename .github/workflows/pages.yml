@@ -9,6 +9,7 @@ on:
       # demo lag the library: the `/TilingType` snap (2026-11-17) changed
       # `pdf2-render` and the deployed page kept serving the previous build. Anything
       # that changes the bytes or the samples belongs here.
+      - "src/**"
       - "crates/pdf2-wasm/**"
       - "crates/pdf2-render/**"
       - "tests/fixtures/**"
