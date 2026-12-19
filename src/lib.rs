@@ -11,6 +11,7 @@
 extern crate alloc;
 
 mod annotation_cap;
+mod caps;
 mod cmap;
 pub mod content;
 pub mod crypto;

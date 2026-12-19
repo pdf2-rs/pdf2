@@ -230,7 +230,7 @@ impl Document {
             }
             for (key, value) in dict.entries() {
                 out.push(NamedDestination {
-                    name: String::from_utf8_lossy(key).into_owned(),
+                    name: crate::caps::bytes(key)?,
                     destination: self.resolve_destination(value)?,
                 });
             }
@@ -288,9 +288,9 @@ impl Document {
                     return Err(Error::malformed("a name tree entry has no value"));
                 };
                 let name = match pair.first() {
-                    Some(Object::String(key)) => key.text_value(),
+                    Some(Object::String(key)) => crate::caps::text(key)?,
                     Some(key) => match self.resolve(Some(key))? {
-                        Some(Object::String(key)) => key.text_value(),
+                        Some(Object::String(key)) => crate::caps::text(&key)?,
                         _ => return Err(Error::malformed("a name tree key is not a string")),
                     },
                     None => return Err(Error::malformed("a name tree key is not a string")),
@@ -1064,9 +1064,9 @@ impl Document {
                     continue;
                 };
                 let name = if let Object::String(string) = key {
-                    string.text_value()
+                    crate::caps::text(string)?
                 } else if let Some(Object::String(string)) = self.resolve(Some(key))? {
-                    string.text_value()
+                    crate::caps::text(&string)?
                 } else {
                     String::new()
                 };
