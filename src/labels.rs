@@ -126,6 +126,9 @@ impl Document {
         };
         let resolved = self.resolve(Some(labels))?.unwrap_or(Object::Null);
         let Object::Dictionary(tree) = resolved else {
+            if matches!(resolved, Object::Null) {
+                return Ok(Vec::new());
+            }
             return Err(Error::malformed("/PageLabels is not a dictionary"));
         };
         let mut rules = Vec::new();
