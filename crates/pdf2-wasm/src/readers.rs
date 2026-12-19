@@ -180,6 +180,12 @@ impl PdfDocument {
             .collect())
     }
 
+    /// Number of link annotations whose action is not URI or GoTo.
+    #[wasm_bindgen(js_name = pageLinkOtherCount)]
+    pub fn page_link_other_count(&self, index: usize) -> Result<usize, JsError> {
+        self.document.page_link_other_count(index).map_err(failure)
+    }
+
     /// Number of PDF 2.0 document part nodes.
     #[wasm_bindgen(js_name = documentPartCount)]
     pub fn document_part_count(&self) -> Result<usize, JsError> {

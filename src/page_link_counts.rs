@@ -27,6 +27,16 @@ impl Document {
             .count())
     }
 
+    /// Number of link annotations whose action is not URI or GoTo.
+    pub fn page_link_other_count(&self, index: usize) -> Result<usize> {
+        let page = self.page(index)?;
+        Ok(self
+            .links_on(&page)?
+            .iter()
+            .filter(|link| matches!(link.action, LinkAction::Other(_)))
+            .count())
+    }
+
     /// Target page indexes (or `None`) for the page's /GoTo links.
     pub fn page_link_goto_targets(&self, index: usize) -> Result<Vec<Option<usize>>> {
         let page = self.page(index)?;
