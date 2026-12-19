@@ -30,7 +30,7 @@ mod indirect;
 pub mod info;
 pub mod intents;
 mod label_format;
-mod labels;
+pub mod labels;
 pub mod lexer;
 pub mod measure;
 pub mod metadata;
