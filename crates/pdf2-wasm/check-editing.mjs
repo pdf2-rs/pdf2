@@ -184,3 +184,5 @@ const pageMode = wasm.open(original.setDocumentPageMode('UseOutlines'), undefine
 expect(pageMode.documentPageMode() === 'UseOutlines', 'setDocumentPageMode round-trips through documentPageMode');
 const pageLayout = wasm.open(original.setDocumentPageLayout('TwoColumnLeft'), undefined);
 expect(pageLayout.documentPageLayout() === 'TwoColumnLeft', 'setDocumentPageLayout round-trips through documentPageLayout');
+const language = wasm.open(original.setDocumentLanguage('de-DE'), undefined);
+expect(language.documentLanguage() === 'de-DE', 'setDocumentLanguage round-trips through documentLanguage');

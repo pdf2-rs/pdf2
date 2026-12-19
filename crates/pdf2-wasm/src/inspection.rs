@@ -98,6 +98,12 @@ impl PdfDocument {
         self.document.document_page_layout().map_err(failure)
     }
 
+    /// The catalog's `/Lang` string, or undefined when absent.
+    #[wasm_bindgen(js_name = documentLanguage)]
+    pub fn document_language(&self) -> Result<Option<String>, JsError> {
+        self.document.document_language().map_err(failure)
+    }
+
     /// One named AcroForm field as an object, or null when no field matches.
     #[wasm_bindgen(js_name = formField)]
     pub fn form_field(&self, name: &str) -> Result<JsValue, JsError> {

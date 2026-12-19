@@ -880,17 +880,15 @@ expect(rejected, 'a wrong password throws');
 // metadataFields() add the object builder, taking the npm bundle to 598 543
 // gzip locally (the CI runner runs ~7 KB higher than local). The budgets step
 // to 600 KiB and 732 KiB with runner headroom. Cause in docs/PERFORMANCE.md.
-// Raised on 2026-12-16 for the wasm geospatial binding: geospatial(index)
-// adds the object builder, measuring 618 333 gzip npm and 758 758 demo on the
-// CI runner; the budgets step to 612 KiB and 748 KiB with headroom for the
-// paired measurement binding. Cause in docs/PERFORMANCE.md.
+// Raised on 2026-12-16 for the wasm geospatial binding: geospatial(index) adds the object builder, measuring 618 333 gzip npm and 758 758 demo on the CI runner; the budgets step to 612 KiB and 748 KiB with headroom for the paired measurement binding. Cause in docs/PERFORMANCE.md.
 // Raised on 2026-12-16 for the 1.29.0 document-model bindings: requirements,
 // extensions, isTagged, structureTree, openAction, pageUserUnit and
 // pagePieceInfo bring the npm bundle to 655 376 gzip locally and the demo
 // bundle to 794 523, over the 640 KiB and 790 KiB ceilings. Both budgets step
 // to 672 KiB and 820 KiB with runner headroom. Cause in docs/PERFORMANCE.md.
-const BUDGET_GZIP = 768 * 1024;
-const DEMO_BUDGET_GZIP = 896 * 1024;
+// Raised on 2026-12-19 for the 1.43 feature batch: runner measured 775 490 npm / 917 512 demo; budgets 800/920 KiB (docs/PERFORMANCE.md).
+const BUDGET_GZIP = 800 * 1024;
+const DEMO_BUDGET_GZIP = 920 * 1024;
 
 
 /// Measure one artefact: the wasm module plus its JS glue, gzipped.
