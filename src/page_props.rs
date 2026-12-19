@@ -214,11 +214,12 @@ impl Document {
         let Some(value) = dict.get(b"Dur") else {
             return Ok(None);
         };
-        Ok(match self.resolve(Some(value))? {
-            Some(Object::Real(value)) => Some(value),
-            Some(Object::Integer(value)) => Some(value as f64),
-            _ => None,
-        })
+        match self.resolve(Some(value))? {
+            Some(Object::Real(value)) => Ok(Some(value)),
+            Some(Object::Integer(value)) => Ok(Some(value as f64)),
+            Some(Object::Null) | None => Ok(None),
+            _ => Err(Error::malformed("/Dur must be a number")),
+        }
     }
 }
 
@@ -227,6 +228,40 @@ mod tests {
     use super::*;
     use alloc::format;
     use alloc::vec::Vec;
+
+    #[test]
+    fn non_numeric_duration_is_refused() {
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Dur (slow) >>",
+        ];
+        let mut out = b"%PDF-2.0\n".to_vec();
+        let mut offsets = Vec::new();
+        for (index, body) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
+        }
+        let xref = out.len();
+        out.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+        );
+        for offset in offsets {
+            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .as_bytes(),
+        );
+        let document = Document::open(out).expect("opens");
+        assert!(matches!(
+            document.page_duration(0),
+            Err(Error::Malformed { .. })
+        ));
+    }
 
     #[test]
     fn transition_reads_numeric_direction() {
