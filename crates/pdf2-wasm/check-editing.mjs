@@ -192,3 +192,4 @@ const paused = wasm.open(original.setPageDuration(0, 5), undefined);
 expect(paused.pageDuration(0) === 5, 'setPageDuration round-trips through pageDuration');
 const transitionRead = wasm.open(original.setPageTransition(0, 'Fade', 2), undefined).pageTransition(0);
 expect(transitionRead && transitionRead.style === 'Fade' && transitionRead.duration === 2, 'setPageTransition round-trips through pageTransition');
+expect(original.pageAnnotationCount(0) === original.annotations(0).length, 'pageAnnotationCount matches annotations');

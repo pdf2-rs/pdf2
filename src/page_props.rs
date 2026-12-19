@@ -95,6 +95,12 @@ impl Document {
         }))
     }
 
+    /// Count the annotations on the page using the bounded annotation traversal.
+    pub fn page_annotation_count(&self, index: usize) -> Result<usize> {
+        let page = self.page(index)?;
+        Ok(self.annotations_on(&page)?.len())
+    }
+
     /// Read the page's `/Dur` automatic-advance duration in seconds.
     pub fn page_duration(&self, index: usize) -> Result<Option<f64>> {
         let Some(dict) = self.page_writer_dict(index)? else {

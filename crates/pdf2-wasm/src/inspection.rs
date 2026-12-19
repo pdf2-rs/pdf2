@@ -132,6 +132,12 @@ impl PdfDocument {
         Ok(object.into())
     }
 
+    /// Number of annotation entries on the page.
+    #[wasm_bindgen(js_name = pageAnnotationCount)]
+    pub fn page_annotation_count(&self, index: usize) -> Result<usize, JsError> {
+        self.document.page_annotation_count(index).map_err(failure)
+    }
+
     /// One named AcroForm field as an object, or null when no field matches.
     #[wasm_bindgen(js_name = formField)]
     pub fn form_field(&self, name: &str) -> Result<JsValue, JsError> {
