@@ -52,6 +52,12 @@ impl PdfDocument {
         self.document.page_has_piece_info(index).map_err(failure)
     }
 
+    /// Whether the page or its annotations carry a /Measure dictionary.
+    #[wasm_bindgen(js_name = pageHasMeasurements)]
+    pub fn page_has_measurements(&self, index: usize) -> Result<bool, JsError> {
+        self.document.page_has_measurements(index).map_err(failure)
+    }
+
     /// Whether the document declares page labels.
     #[wasm_bindgen(js_name = hasPageLabels)]
     pub fn has_page_labels(&self) -> Result<bool, JsError> {
