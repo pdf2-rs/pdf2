@@ -150,6 +150,12 @@ impl PdfDocument {
         self.document.page_has_annotations(index).map_err(failure)
     }
 
+    /// Number of widget annotations on the page.
+    #[wasm_bindgen(js_name = pageWidgetCount)]
+    pub fn page_widget_count(&self, index: usize) -> Result<usize, JsError> {
+        self.document.page_widget_count(index).map_err(failure)
+    }
+
     /// Number of annotation entries on the page.
     #[wasm_bindgen(js_name = pageAnnotationCount)]
     pub fn page_annotation_count(&self, index: usize) -> Result<usize, JsError> {

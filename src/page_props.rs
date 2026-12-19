@@ -148,6 +148,16 @@ impl Document {
         Ok(!self.annotations_on(&page)?.is_empty())
     }
 
+    /// Count the widget annotations on the page.
+    pub fn page_widget_count(&self, index: usize) -> Result<usize> {
+        let page = self.page(index)?;
+        Ok(self
+            .annotations_on(&page)?
+            .iter()
+            .filter(|annotation| annotation.subtype == "Widget")
+            .count())
+    }
+
     /// Count the annotations on the page using the bounded annotation traversal.
     pub fn page_annotation_count(&self, index: usize) -> Result<usize> {
         let page = self.page(index)?;
