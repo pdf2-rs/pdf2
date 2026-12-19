@@ -268,6 +268,8 @@ expect(original.pageAnnotationCount(0) === original.annotations(0).length, 'page
 const annotated = wasm.open(readFileSync(join(fixtures, 'annotations.pdf')), undefined);
 expect(annotated.pageHasAnnotations(0) === true && original.pageHasAnnotations(0) === false, 'pageHasAnnotations reflects annotation presence');
 expect(original.pageHasLinks(0) === (original.links(0).length > 0), 'pageHasLinks matches links');
+const uriLinked = wasm.open(original.addUriLinkAnnotation(0, [1, 1, 20, 20], 'https://example.test/'), undefined);
+expect(uriLinked.links(0).length === 1 && uriLinked.links(0)[0].action === 'uri' && uriLinked.links(0)[0].target === 'https://example.test/', 'addUriLinkAnnotation adds a URI link');
 expect(original.pageLinkCount(0) === original.links(0).length, 'pageLinkCount matches links');
 expect(annotated.pageWidgetCount(0) === 1, 'pageWidgetCount counts widget annotations');
 const subtypes = annotated.pageAnnotationSubtypes(0);
