@@ -178,6 +178,16 @@ impl Document {
         Ok(!self.annotations_on(&page)?.is_empty())
     }
 
+    /// The subtypes of the page's annotations, in declaration order.
+    pub fn page_annotation_subtypes(&self, index: usize) -> Result<Vec<String>> {
+        let page = self.page(index)?;
+        Ok(self
+            .annotations_on(&page)?
+            .into_iter()
+            .map(|annotation| annotation.subtype)
+            .collect())
+    }
+
     /// The page's widget annotations in declaration order.
     pub fn page_widgets(&self, index: usize) -> Result<Vec<crate::navigate::Annotation>> {
         let page = self.page(index)?;

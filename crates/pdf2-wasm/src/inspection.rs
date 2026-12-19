@@ -182,6 +182,20 @@ impl PdfDocument {
         self.document.page_has_annotations(index).map_err(failure)
     }
 
+    /// The subtypes of the page's annotations as a string array.
+    #[wasm_bindgen(js_name = pageAnnotationSubtypes)]
+    pub fn page_annotation_subtypes(&self, index: usize) -> Result<js_sys::Array, JsError> {
+        let subtypes = self
+            .document
+            .page_annotation_subtypes(index)
+            .map_err(failure)?;
+        let array = js_sys::Array::new();
+        for subtype in subtypes {
+            array.push(&JsValue::from_str(&subtype));
+        }
+        Ok(array)
+    }
+
     /// The page's widget annotations as `{subtype, rect, contents, flags}` entries.
     #[wasm_bindgen(js_name = pageWidgets)]
     pub fn page_widgets(&self, index: usize) -> Result<js_sys::Array, JsError> {

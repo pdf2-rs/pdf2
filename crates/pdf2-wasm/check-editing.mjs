@@ -220,6 +220,8 @@ expect(annotated.pageHasAnnotations(0) === true && original.pageHasAnnotations(0
 expect(original.pageHasLinks(0) === (original.links(0).length > 0), 'pageHasLinks matches links');
 expect(original.pageLinkCount(0) === original.links(0).length, 'pageLinkCount matches links');
 expect(annotated.pageWidgetCount(0) === 1, 'pageWidgetCount counts widget annotations');
+const subtypes = annotated.pageAnnotationSubtypes(0);
+expect(Array.isArray(subtypes) && subtypes.length === annotated.pageAnnotationCount(0) && subtypes.includes('Widget'), 'pageAnnotationSubtypes lists subtypes');
 expect(annotated.pageHasWidgets(0) === true && original.pageHasWidgets(0) === false, 'pageHasWidgets reports widget annotations');
 const widgets = annotated.pageWidgets(0);
 expect(Array.isArray(widgets) && widgets.length === 1 && widgets[0].subtype === 'Widget', 'pageWidgets lists widget annotations');
