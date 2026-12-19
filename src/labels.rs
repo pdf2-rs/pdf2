@@ -237,21 +237,28 @@ impl Document {
                 let prefix = match rule.get(b"P") {
                     Some(value) => match self.resolve(Some(value))? {
                         Some(Object::String(string)) => string.text_value(),
-                        _ => String::new(),
+                        Some(Object::Null) | None => String::new(),
+                        _ => return Err(Error::malformed("/PageLabels /P must be a string")),
                     },
                     None => String::new(),
                 };
                 let style = match rule.get(b"S") {
                     Some(value) => match self.resolve(Some(value))? {
                         Some(Object::Name(name)) => Some(name),
-                        _ => None,
+                        Some(Object::Null) | None => None,
+                        _ => return Err(Error::malformed("/PageLabels /S must be a name")),
                     },
                     None => None,
                 };
                 let first = match rule.get(b"St") {
                     Some(value) => match self.resolve(Some(value))? {
                         Some(Object::Integer(value)) if value >= 1 => value,
-                        _ => 1,
+                        Some(Object::Null) | None => 1,
+                        _ => {
+                            return Err(Error::malformed(
+                                "/PageLabels /St must be a positive integer",
+                            ));
+                        }
                     },
                     None => 1,
                 };
@@ -427,6 +434,20 @@ mod tests {
         assert!(matches!(
             edit.set_page_labels(&ranges),
             Err(crate::Error::TooMany { limit: 4096, .. })
+        ));
+    }
+
+    #[test]
+    fn page_label_malformed_rule_values_are_rejected() {
+        let document = document(&[
+            "<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 4 0 R] >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+            "<< /P 7 /S /D >>",
+        ]);
+        assert!(matches!(
+            document.page_labels(),
+            Err(crate::Error::Malformed { .. })
         ));
     }
 
