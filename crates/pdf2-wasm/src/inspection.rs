@@ -174,6 +174,14 @@ impl PdfDocument {
         self.document.page_has_links(index).map_err(failure)
     }
 
+    /// Remove page labels and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = clearPageLabels)]
+    pub fn clear_page_labels(&self) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.clear_page_labels().map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Clear named destinations and return the updated PDF bytes.
     #[wasm_bindgen(js_name = clearNamedDestinations)]
     pub fn clear_named_destinations(&self) -> Result<js_sys::Uint8Array, JsError> {
