@@ -1,5 +1,8 @@
 //! Count of the document's AcroForm fields.
 
+use alloc::string::String;
+use alloc::vec::Vec;
+
 use crate::document::Document;
 use crate::error::Result;
 
@@ -7,5 +10,14 @@ impl Document {
     /// Number of fully-resolved AcroForm fields; zero without a form.
     pub fn form_field_count(&self) -> Result<usize> {
         Ok(crate::forms::fields(self)?.len())
+    }
+
+    /// Names of AcroForm fields whose `/Ff` ReadOnly bit (1) is set.
+    pub fn form_field_read_only_names(&self) -> Result<Vec<String>> {
+        Ok(crate::forms::fields(self)?
+            .into_iter()
+            .filter(|field| field.flags & 1 != 0)
+            .map(|field| field.name)
+            .collect())
     }
 }

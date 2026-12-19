@@ -70,6 +70,12 @@ impl PdfDocument {
         self.document.form_field_flags().map_err(failure)
     }
 
+    /// Names of AcroForm fields whose ReadOnly flag is set.
+    #[wasm_bindgen(js_name = formFieldReadOnlyNames)]
+    pub fn form_field_read_only_names(&self) -> Result<Vec<String>, JsError> {
+        self.document.form_field_read_only_names().map_err(failure)
+    }
+
     /// Number of `/PieceInfo` application entries on the page.
     #[wasm_bindgen(js_name = pagePieceCount)]
     pub fn page_piece_count(&self, index: usize) -> Result<usize, JsError> {
