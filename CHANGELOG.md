@@ -4,6 +4,30 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.48.1] — 2026-12-19
+
+### Performance
+
+- Buffer `pdf2 transparency` output: 10,000 pages, 23.94 ms → 19.41 ms (-18.9%; #873).
+- Buffer `pdf2 page-content-count` output: 10,000 pages, 22.97 ms → 18.04 ms (-21.5%; #874).
+- Buffer `pdf2 measurements` output: 1,024 entries, 15.94 ms → 12.90 ms (-19.1%; #875).
+- Buffer `pdf2 page-rotation` output: 10,000 pages, 22.60 ms → 18.15 ms (-19.7%; #876).
+- Buffer `pdf2 spans` output: 10,000 pages, 23.62 ms → 19.96 ms (-15.5%; #877).
+
+### Fixed
+
+- `Document::info_fields()` now treats a direct or indirect `/Info null` as absent instead of rejecting the document (#878).
+- `Document::page_labels()` now treats a direct or indirect `/PageLabels null` as absent (#879).
+- `Document::outlines()` now treats a direct or indirect `/Outlines null` as absent instead of rejecting the document (#880).
+
+### Security
+
+- Cap `/Info` text strings at 4096 bytes (#881).
+- Cap `/URI` link-action strings at 4096 bytes (#882).
+- Cap `/PieceInfo` application keys at 4096 bytes (#883).
+
+Every measurement was taken on macOS arm64 with 10 runs after warm-up; outputs were byte-identical and the benchmark gate stayed within tolerance. The release-host corpus render wall time is recorded in the README history block and `docs/render-time-history.json`.
+
 ## [1.48.0] — 2026-12-19
 
 ### Added
