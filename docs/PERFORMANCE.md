@@ -205,6 +205,12 @@ against the 238 KiB (243 712) budget, 360 bytes over, while the browser module
 measured **232 484** inside its 231 KiB budget. The WASI budget steps to
 240 KiB with runner headroom; the code change is the core reader perf pack.
 
+**The WASI and browser smoke budgets moved on 2026-12-19 for the 1.45 feature
+batch**: the runner measured **234 797** gzip browser and **248 288** gzip WASI
+after the page inspection and destination readers landed, over the 231/242 KiB
+budgets. The budgets step to 240 KiB and 250 KiB for the remaining feature
+readers.
+
 **The WASI smoke budget moved on 2026-12-18 for the fast page-count walk**:
 the WASI binary measured **246 506** gzip on the CI runner against the 240 KiB
 (245 760) budget, while the browser module measured **233 687** inside its

@@ -162,6 +162,12 @@ impl PdfDocument {
         self.document.page_has_links(index).map_err(failure)
     }
 
+    /// Count all outline items, including nested children.
+    #[wasm_bindgen(js_name = documentOutlineCount)]
+    pub fn document_outline_count(&self) -> Result<usize, JsError> {
+        self.document.document_outline_count().map_err(failure)
+    }
+
     /// Whether the page has any annotations.
     #[wasm_bindgen(js_name = pageHasAnnotations)]
     pub fn page_has_annotations(&self, index: usize) -> Result<bool, JsError> {
