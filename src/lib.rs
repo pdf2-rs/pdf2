@@ -38,6 +38,7 @@ pub mod object;
 pub mod page;
 mod page_boxes;
 mod page_count;
+mod page_props;
 pub mod parser;
 pub mod parts;
 pub mod piece;
