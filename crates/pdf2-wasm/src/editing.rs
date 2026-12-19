@@ -94,6 +94,14 @@ impl PdfDocument {
 
 #[wasm_bindgen]
 impl PdfDocument {
+    /// Remove the catalog's /Lang entry and return the updated bytes.
+    #[wasm_bindgen(js_name = clearDocumentLanguage)]
+    pub fn clear_document_language(&self) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.clear_document_language().map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Add a link annotation with a URI action and return the updated bytes.
     #[wasm_bindgen(js_name = addUriLinkAnnotation)]
     pub fn add_uri_link_annotation(

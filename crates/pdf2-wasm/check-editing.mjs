@@ -253,6 +253,9 @@ const pageMode = wasm.open(original.setDocumentPageMode('UseOutlines'), undefine
 expect(pageMode.documentPageMode() === 'UseOutlines', 'setDocumentPageMode round-trips through documentPageMode');
 const pageLayout = wasm.open(original.setDocumentPageLayout('TwoColumnLeft'), undefined);
 expect(pageLayout.documentPageLayout() === 'TwoColumnLeft', 'setDocumentPageLayout round-trips through documentPageLayout');
+const langSet = wasm.open(original.setDocumentLanguage('en'), undefined);
+const langCleared = wasm.open(langSet.clearDocumentLanguage(), undefined);
+expect(langSet.documentLanguage() === 'en' && langCleared.documentLanguage() == null, 'clearDocumentLanguage removes /Lang');
 const language = wasm.open(original.setDocumentLanguage('de-DE'), undefined);
 expect(language.documentLanguage() === 'de-DE', 'setDocumentLanguage round-trips through documentLanguage');
 const tabbed = wasm.open(original.setPageTabOrder(0, 'R'), undefined);
