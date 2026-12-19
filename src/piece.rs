@@ -89,7 +89,7 @@ impl Document {
                 None => None,
             };
             out.push(PagePiece {
-                application: String::from_utf8_lossy(key).into_owned(),
+                application: crate::caps::bytes(key)?,
                 last_modified,
                 private_type,
             });
