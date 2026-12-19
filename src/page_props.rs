@@ -6,6 +6,21 @@ use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
 
+/// A page's `/Trans` transition dictionary (§12.4.4).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PageTransition {
+    /// `/S` transition style.
+    pub style: Option<String>,
+    /// `/D` duration in seconds.
+    pub duration: Option<f64>,
+    /// `/Dm` dimensions for Split, Box or Blinds.
+    pub dimension: Option<String>,
+    /// `/M` motion for Fly.
+    pub motion: Option<String>,
+    /// `/Di` direction for Wipe or other styles.
+    pub direction: Option<String>,
+}
+
 impl Document {
     fn page_writer_dict(&self, index: usize) -> Result<Option<Dictionary>> {
         let page = self.page(index)?;
@@ -31,6 +46,53 @@ impl Document {
             Some(Object::Null) | None => Ok(None),
             _ => Err(Error::malformed("/Tabs must be a name")),
         }
+    }
+
+    /// Read the page's `/Trans` transition dictionary, or `None` when absent.
+    pub fn page_transition(&self, index: usize) -> Result<Option<PageTransition>> {
+        let Some(dict) = self.page_writer_dict(index)? else {
+            return Ok(None);
+        };
+        let Some(value) = dict.get(b"Trans") else {
+            return Ok(None);
+        };
+        let transition = match self.resolve(Some(value))? {
+            Some(Object::Dictionary(dict)) => dict,
+            Some(Object::Null) | None => return Ok(None),
+            _ => return Err(Error::malformed("/Trans must be a dictionary")),
+        };
+        if transition.entries().len() > 4096 {
+            return Err(Error::TooMany {
+                what: "/Trans entries",
+                limit: 4096,
+            });
+        }
+        let name = |key: &[u8]| -> Result<Option<String>> {
+            let Some(value) = transition.get(key) else {
+                return Ok(None);
+            };
+            match self.resolve(Some(value))? {
+                Some(Object::Name(name)) => Ok(Some(String::from_utf8_lossy(&name).into_owned())),
+                _ => Ok(None),
+            }
+        };
+        let number = |key: &[u8]| -> Result<Option<f64>> {
+            let Some(value) = transition.get(key) else {
+                return Ok(None);
+            };
+            Ok(match self.resolve(Some(value))? {
+                Some(Object::Real(value)) => Some(value),
+                Some(Object::Integer(value)) => Some(value as f64),
+                _ => None,
+            })
+        };
+        Ok(Some(PageTransition {
+            style: name(b"S")?,
+            duration: number(b"D")?,
+            dimension: name(b"Dm")?,
+            motion: name(b"M")?,
+            direction: name(b"Di")?,
+        }))
     }
 
     /// Read the page's `/Dur` automatic-advance duration in seconds.
