@@ -177,6 +177,21 @@ impl MutableDocument {
         }
     }
 
+    /// Set one annotation's constant `/CA` opacity in the range 0..=1.
+    pub fn set_page_annotation_opacity(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        opacity: f64,
+    ) -> Result<()> {
+        if !opacity.is_finite() || !(0.0..=1.0).contains(&opacity) {
+            return Err(Error::malformed("annotation /CA must be in 0..=1"));
+        }
+        self.update_annotation(index, annotation_index, |dict| {
+            dict.insert("CA", Object::Real(opacity));
+        })
+    }
+
     /// Set or clear one annotation's `/T` title string.
     pub fn set_page_annotation_title(
         &mut self,
