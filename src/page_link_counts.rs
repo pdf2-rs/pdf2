@@ -1,5 +1,7 @@
 //! Per-page link action counts.
 
+use alloc::vec::Vec;
+
 use crate::document::Document;
 use crate::error::Result;
 use crate::navigate::LinkAction;
@@ -23,5 +25,18 @@ impl Document {
             .iter()
             .filter(|link| matches!(link.action, LinkAction::GoTo(_)))
             .count())
+    }
+
+    /// Target page indexes (or `None`) for the page's /GoTo links.
+    pub fn page_link_goto_targets(&self, index: usize) -> Result<Vec<Option<usize>>> {
+        let page = self.page(index)?;
+        Ok(self
+            .links_on(&page)?
+            .into_iter()
+            .filter_map(|link| match link.action {
+                LinkAction::GoTo(destination) => Some(destination.page),
+                _ => None,
+            })
+            .collect())
     }
 }
