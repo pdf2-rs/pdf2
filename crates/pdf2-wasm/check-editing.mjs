@@ -69,6 +69,12 @@ const nestedOutline = wasm.open(simplePdf([
 ]), undefined);
 expect(nestedOutline.documentOutlineDepth() === 2 && original.documentOutlineDepth() === 0, 'documentOutlineDepth counts nesting levels');
 expect(nestedOutline.outlineTitles().join(',') === 'Top,Child' && original.outlineTitles().length === 0, 'outlineTitles returns depth-first titles');
+const destNames = wasm.open(simplePdf([
+  '<< /Type /Catalog /Pages 2 0 R /Names << /Dests << /Names [(beta) [3 0 R /Fit] (alpha) [3 0 R /Fit]] >> >> >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+]), undefined);
+expect(destNames.namedDestinationNames().join(',') === 'alpha,beta' && original.namedDestinationNames().length === 0, 'namedDestinationNames returns sorted names');
 const limits = original.limits();
 expect(limits.decoded > 0 && limits.objects > 0 && limits.pages > 0 && typeof limits.repaired === 'boolean', 'limits reports reader limits');
 const summary = original.xrefSummary();

@@ -21,4 +21,10 @@ impl PdfDocument {
     pub fn outline_titles(&self) -> Result<Vec<String>, JsError> {
         self.document.outline_titles().map_err(failure)
     }
+
+    /// Sorted names of the document's named destinations.
+    #[wasm_bindgen(js_name = namedDestinationNames)]
+    pub fn named_destination_names(&self) -> Result<Vec<String>, JsError> {
+        self.document.named_destination_names().map_err(failure)
+    }
 }
