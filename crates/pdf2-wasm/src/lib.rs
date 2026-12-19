@@ -825,8 +825,7 @@ impl PdfDocument {
     #[wasm_bindgen(js_name = hasNamedDestinations)]
     pub fn has_named_destinations(&self) -> Result<bool, JsError> {
         self.document
-            .named_destinations()
-            .map(|entries| !entries.is_empty())
+            .has_named_destinations()
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
