@@ -3,7 +3,7 @@
 use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
-use crate::object::{Dictionary, Object, ObjectId};
+use crate::object::{Dictionary, Object, ObjectId, PdfString};
 use alloc::vec::Vec;
 
 impl MutableDocument {
@@ -74,6 +74,25 @@ impl MutableDocument {
             _ => return Err(Error::malformed("annotation is not a dictionary")),
         }
         Ok(())
+    }
+
+    /// Set or clear one annotation's `/Contents` text.
+    pub fn set_page_annotation_contents(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        contents: Option<&str>,
+    ) -> Result<()> {
+        self.update_annotation(index, annotation_index, |dict| match contents {
+            Some(text) => {
+                let mut string = PdfString::literal(Vec::new());
+                string.set_text_value(text);
+                dict.insert("Contents", Object::String(string));
+            }
+            None => {
+                dict.remove(b"Contents");
+            }
+        })
     }
 
     /// Replace one annotation's `/Rect` with a normalised rectangle.

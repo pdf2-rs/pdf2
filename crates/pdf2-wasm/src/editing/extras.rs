@@ -302,6 +302,20 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Set or clear one annotation's /Contents and return the updated bytes.
+    #[wasm_bindgen(js_name = setAnnotationContents)]
+    pub fn set_annotation_contents(
+        &self,
+        index: usize,
+        annotation_index: usize,
+        contents: Option<String>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_page_annotation_contents(index, annotation_index, contents.as_deref())
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Replace one annotation's rectangle and return the updated PDF bytes.
     #[wasm_bindgen(js_name = setPageAnnotationRect)]
     pub fn set_page_annotation_rect(
