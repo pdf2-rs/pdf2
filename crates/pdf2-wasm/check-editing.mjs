@@ -321,6 +321,7 @@ const mixedLinks = wasm.open(simplePdf([
   '<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /A << /S /GoTo /D [3 0 R /Fit] >> >>',
 ]), undefined);
 expect(mixedLinks.pageLinkUriCount(0) === 1 && original.pageLinkUriCount(0) === 0, 'pageLinkUriCount counts URI links');
+expect(mixedLinks.pageLinkGotoCount(0) === 1 && original.pageLinkGotoCount(0) === 0, 'pageLinkGotoCount counts GoTo links');
 const uriLinked = wasm.open(original.addUriLinkAnnotation(0, [1, 1, 20, 20], 'https://example.test/'), undefined);
 expect(uriLinked.links(0).length === 1 && uriLinked.links(0)[0].action === 'uri' && uriLinked.links(0)[0].target === 'https://example.test/', 'addUriLinkAnnotation adds a URI link');
 expect(original.pageLinkCount(0) === original.links(0).length, 'pageLinkCount matches links');

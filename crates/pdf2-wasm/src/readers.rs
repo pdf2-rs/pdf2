@@ -96,6 +96,12 @@ impl PdfDocument {
         self.document.page_link_uri_count(index).map_err(failure)
     }
 
+    /// Number of internal GoTo link annotations on the page.
+    #[wasm_bindgen(js_name = pageLinkGotoCount)]
+    pub fn page_link_goto_count(&self, index: usize) -> Result<usize, JsError> {
+        self.document.page_link_goto_count(index).map_err(failure)
+    }
+
     /// Number of PDF 2.0 document part nodes.
     #[wasm_bindgen(js_name = documentPartCount)]
     pub fn document_part_count(&self) -> Result<usize, JsError> {
