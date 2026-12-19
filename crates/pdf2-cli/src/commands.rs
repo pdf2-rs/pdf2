@@ -2101,10 +2101,12 @@ pub fn spans(run: &Run, selection: Selection) -> Result<(), Failure> {
             entries.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for (page, spans) in rows {
-            println!("page {page}:");
+            let _ = writeln!(out, "page {page}:");
             for span in spans {
-                println!(
+                let _ = writeln!(
+                    out,
                     "[{:.2} {:.2} {:.2} {:.2}] {}",
                     span.bounds.x0, span.bounds.y0, span.bounds.x1, span.bounds.y1, span.text
                 );
@@ -2113,7 +2115,6 @@ pub fn spans(run: &Run, selection: Selection) -> Result<(), Failure> {
     }
     Ok(())
 }
-
 /// `text`: extracted text for the selected pages.
 pub fn text(run: &Run, selection: Selection) -> Result<(), Failure> {
     let document = open(run)?;
