@@ -132,6 +132,12 @@ impl PdfDocument {
         Ok(object.into())
     }
 
+    /// Whether the page has at least one content stream.
+    #[wasm_bindgen(js_name = pageHasContent)]
+    pub fn page_has_content(&self, index: usize) -> Result<bool, JsError> {
+        self.document.page_has_content(index).map_err(failure)
+    }
+
     /// Number of link annotations on the page.
     #[wasm_bindgen(js_name = pageLinkCount)]
     pub fn page_link_count(&self, index: usize) -> Result<usize, JsError> {
