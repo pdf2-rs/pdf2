@@ -122,6 +122,12 @@ impl PdfDocument {
         self.document.has_page_labels().map_err(failure)
     }
 
+    /// Developer prefixes declared in the catalog's /Extensions dictionary.
+    #[wasm_bindgen(js_name = extensionDevelopers)]
+    pub fn extension_developers(&self) -> Result<Vec<String>, JsError> {
+        self.document.extension_developers().map_err(failure)
+    }
+
     /// Whether the catalog declares any /Requirements entries.
     #[wasm_bindgen(js_name = hasRequirements)]
     pub fn has_requirements(&self) -> Result<bool, JsError> {
