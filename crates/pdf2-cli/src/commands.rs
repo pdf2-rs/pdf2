@@ -1,17 +1,14 @@
 //! File commands return [`Failure`] instead of printing errors; the exit code is decided in one place.
-use std::io::Write as _;
-use std::path::Path;
+use std::{io::Write as _, path::Path};
 
 use crate::args::{Failure, Run, Selection};
 use crate::{json, validate};
 use pdf2::{DestinationKind, Document, LinkAction, ObjectId, OutlineItem, Rect, XrefEntry};
 use pdf2_render::{RenderOptions, render_page_number_traced};
-/// Open the file named on the command line, with its password.
 pub fn open(run: &Run) -> Result<Document, Failure> {
     let bytes = std::fs::read(&run.file).map_err(|error| at(run, error))?;
     Document::open_with_password(bytes, &run.password).map_err(|error| at(run, error))
 }
-/// `info`: document version, page count, encryption and metadata state.
 pub fn info(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
     let pages = document.page_count().map_err(|error| at(run, error))?;
@@ -107,7 +104,6 @@ pub fn info(run: &Run) -> Result<(), Failure> {
     }
     Ok(())
 }
-/// `declared-pages`: the declared `/Pages /Count` against the actual count.
 pub fn declared_pages(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
     let declared = document
@@ -125,8 +121,7 @@ pub fn declared_pages(run: &Run) -> Result<(), Failure> {
     }
     Ok(())
 }
-/// `annotations`: every page annotation with subtype, rectangle, contents and
-/// flags.
+/// `annotations`: every page annotation with subtype, rectangle and flags.
 pub fn annotations(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
     let annotations = document.annotations().map_err(|error| at(run, error))?;
