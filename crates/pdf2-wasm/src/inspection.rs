@@ -132,6 +132,12 @@ impl PdfDocument {
         Ok(object.into())
     }
 
+    /// Whether the page has any annotations.
+    #[wasm_bindgen(js_name = pageHasAnnotations)]
+    pub fn page_has_annotations(&self, index: usize) -> Result<bool, JsError> {
+        self.document.page_has_annotations(index).map_err(failure)
+    }
+
     /// Number of annotation entries on the page.
     #[wasm_bindgen(js_name = pageAnnotationCount)]
     pub fn page_annotation_count(&self, index: usize) -> Result<usize, JsError> {

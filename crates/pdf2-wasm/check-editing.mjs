@@ -211,3 +211,5 @@ expect(paused.pageDuration(0) === 5, 'setPageDuration round-trips through pageDu
 const transitionRead = wasm.open(original.setPageTransition(0, 'Fade', 2), undefined).pageTransition(0);
 expect(transitionRead && transitionRead.style === 'Fade' && transitionRead.duration === 2, 'setPageTransition round-trips through pageTransition');
 expect(original.pageAnnotationCount(0) === original.annotations(0).length, 'pageAnnotationCount matches annotations');
+const annotated = wasm.open(readFileSync(join(fixtures, 'annotations.pdf')), undefined);
+expect(annotated.pageHasAnnotations(0) === true && original.pageHasAnnotations(0) === false, 'pageHasAnnotations reflects annotation presence');
