@@ -2149,13 +2149,14 @@ pub fn text(run: &Run, selection: Selection) -> Result<(), Failure> {
             entries.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for (position, (_, page_text)) in extracted.iter().enumerate() {
             if position > 0 {
-                println!();
+                let _ = writeln!(out);
             }
-            print!("{page_text}");
+            let _ = write!(out, "{page_text}");
             if !page_text.ends_with('\n') {
-                println!();
+                let _ = writeln!(out);
             }
         }
     }
