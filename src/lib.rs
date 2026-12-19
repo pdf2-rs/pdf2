@@ -29,6 +29,7 @@ pub mod geospatial;
 mod indirect;
 pub mod info;
 pub mod intents;
+mod label_format;
 pub mod labels;
 pub mod lexer;
 pub mod measure;

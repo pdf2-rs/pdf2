@@ -1666,9 +1666,7 @@ pub fn page_labels(run: &Run) -> Result<(), Failure> {
             entries.join(",")
         );
     } else {
-        for (index, label) in labels.iter().enumerate() {
-            println!("page {}: {label}", index + 1);
-        }
+        json::print_labels(&labels);
     }
     Ok(())
 }
