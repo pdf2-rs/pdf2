@@ -4,6 +4,35 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.45.1] — 2026-12-19
+
+### Fixed
+
+- **Indirect link rectangles**: link annotations now resolve an indirect
+  `/Rect` before parsing it, matching the annotations reader.
+- **Malformed page durations**: non-numeric `/Dur` values are refused as
+  malformed instead of silently reporting no duration.
+- **Malformed page transitions**: wrong-typed `/Trans` values are refused as
+  malformed instead of silently dropped.
+
+### Performance
+
+- **`pdf2 links` output**: buffered stdout writer; 32,768-link workload median
+  **82.15 ms → 66.18 ms (-19.4%)**, output byte-identical.
+- **`pdf2 associated-files` output**: buffered stdout writer; 4,096-file
+  workload median **11.58 ms → 9.10 ms (-21.4%)**, output byte-identical.
+- **`pdf2 attachments` output**: buffered stdout writer; 4,096-file workload
+  median **11.53 ms → 9.74 ms (-15.5%)**, output byte-identical.
+
+### Security
+
+- **Named-destination keys**: `/Dests` keys and name-tree key strings over
+  4096 bytes are refused.
+- **Page tree `/Kids`**: a `/Kids` array larger than the document page limit
+  is refused before walking its entries.
+- **Navigation text exports**: outline titles, annotation/link contents and
+  associated/embedded file specification strings over 4096 bytes are refused.
+
 ## [1.45.0] — 2026-12-19
 
 ### Added
