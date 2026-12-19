@@ -1969,9 +1969,11 @@ pub fn search(run: &Run, needle: &str) -> Result<(), Failure> {
             entries.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for page in &pages {
             for hit in &page.hits {
-                println!(
+                let _ = writeln!(
+                    out,
                     "page {}: {} [{}, {}, {}, {}]",
                     page.page + 1,
                     hit.text,
@@ -1985,7 +1987,6 @@ pub fn search(run: &Run, needle: &str) -> Result<(), Failure> {
     }
     Ok(())
 }
-
 /// `glyphs`: painted glyphs with page-space position, advance and size.
 pub fn glyphs(run: &Run, selection: Selection) -> Result<(), Failure> {
     let document = open(run)?;
