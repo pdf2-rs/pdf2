@@ -63,7 +63,7 @@ impl Document {
                 return Ok(None);
             };
             match self.resolve(Some(value))? {
-                Some(Object::String(string)) => Ok(Some(string.text_value())),
+                Some(Object::String(string)) => Ok(Some(crate::caps::text(&string)?)),
                 _ => Ok(None),
             }
         };
