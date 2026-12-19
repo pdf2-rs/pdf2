@@ -93,6 +93,15 @@ impl Document {
         Ok(intents)
     }
 
+    /// `/OutputIntents` subtype names in declaration order.
+    pub fn output_intent_subtypes(&self) -> Result<Vec<String>> {
+        Ok(self
+            .output_intents()?
+            .into_iter()
+            .map(|intent| intent.subtype)
+            .collect())
+    }
+
     /// Decode an output intent's `/DestOutputProfile` stream, when it has one.
     ///
     /// Returns `None` when `intent.destination_profile` is `None`; a reference

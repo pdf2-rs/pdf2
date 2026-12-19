@@ -146,6 +146,12 @@ impl PdfDocument {
         self.document.page_annotation_flags(index).map_err(failure)
     }
 
+    /// /OutputIntents subtype names in declaration order.
+    #[wasm_bindgen(js_name = outputIntentSubtypes)]
+    pub fn output_intent_subtypes(&self) -> Result<Vec<String>, JsError> {
+        self.document.output_intent_subtypes().map_err(failure)
+    }
+
     /// Decoded byte length of the page's content streams.
     #[wasm_bindgen(js_name = pageContentByteCount)]
     pub fn page_content_byte_count(&self, index: usize) -> Result<usize, JsError> {
