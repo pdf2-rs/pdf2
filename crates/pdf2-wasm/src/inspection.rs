@@ -116,6 +116,22 @@ impl PdfDocument {
         self.document.page_duration(index).map_err(failure)
     }
 
+    /// The page's `/Trans` transition object, or null when absent.
+    #[wasm_bindgen(js_name = pageTransition)]
+    pub fn page_transition(&self, index: usize) -> Result<JsValue, JsError> {
+        let Some(transition) = self.document.page_transition(index).map_err(failure)? else {
+            return Ok(JsValue::NULL);
+        };
+        let object = js_sys::Object::new();
+        set_optional(&object, "style", transition.style.as_deref());
+        set_optional(&object, "dimension", transition.dimension.as_deref());
+        set_optional(&object, "motion", transition.motion.as_deref());
+        set_optional(&object, "direction", transition.direction.as_deref());
+        let duration = transition.duration.map_or(JsValue::NULL, JsValue::from_f64);
+        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("duration"), &duration);
+        Ok(object.into())
+    }
+
     /// One named AcroForm field as an object, or null when no field matches.
     #[wasm_bindgen(js_name = formField)]
     pub fn form_field(&self, name: &str) -> Result<JsValue, JsError> {

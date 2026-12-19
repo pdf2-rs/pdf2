@@ -39,6 +39,7 @@ pub mod page;
 mod page_boxes;
 mod page_count;
 mod page_props;
+pub use page_props::PageTransition;
 pub mod parser;
 pub mod parts;
 pub mod piece;
