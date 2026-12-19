@@ -12,6 +12,7 @@ mod baseline;
 mod corpus;
 mod json;
 mod metrics;
+mod report;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -35,6 +36,7 @@ Options:
   --check                 compare with the baseline; exit 1 on a regression
   --baseline <path>       baseline file (default docs/performance-baseline.json)
   --write-baseline <path> record this platform's measurements in the baseline
+  --render-report <dir>   write the corpus render-time report, history and SVG graph
   --tolerance <fraction>  allowed change before a metric counts as a regression
                           (default 0.10)
   --help, -h              this help
@@ -112,6 +114,19 @@ fn run(arguments: Vec<String>) -> Result<bool, String> {
         );
     }
 
+    if let Some(directory) = &options.render_report {
+        report::update(directory, &measured, &today(), &commit())?;
+        println!(
+            "wrote render-time report to {} ({:.1} ms total)",
+            directory.display(),
+            measured
+                .renders
+                .values()
+                .map(|render| render.render_ms)
+                .sum::<f64>()
+        );
+    }
+
     if options.json {
         println!("{}", metrics_json(&measured));
     } else {
@@ -183,8 +198,38 @@ fn metrics_json(metrics: &Metrics) -> String {
         .map(|(name, value)| format!("    {}: {}", string(name), number(*value)))
         .collect();
     out.push_str(&lines.join(",\n"));
+    out.push_str("\n  },\n  \"render_ms\": {\n");
+    let renders: Vec<String> = metrics
+        .renders
+        .iter()
+        .map(|(name, render)| format!("    {}: {}", string(name), number(render.render_ms)))
+        .collect();
+    out.push_str(&renders.join(",\n"));
+    out.push_str("\n  },\n  \"render_pages\": {\n");
+    let pages: Vec<String> = metrics
+        .renders
+        .iter()
+        .map(|(name, render)| format!("    {}: {}", string(name), render.pages))
+        .collect();
+    out.push_str(&pages.join(",\n"));
     out.push_str("\n  }\n}");
     out
+}
+
+fn commit() -> String {
+    if let Ok(sha) = std::env::var("GITHUB_SHA")
+        && !sha.is_empty()
+    {
+        return sha.chars().take(7).collect();
+    }
+    std::process::Command::new("git")
+        .args(["rev-parse", "--short", "HEAD"])
+        .output()
+        .ok()
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| "local".to_owned())
 }
 
 /// The date recorded in the baseline: `date -u +%Y-%m-%d`, or `unknown`.
@@ -207,6 +252,7 @@ struct Options {
     verbose: bool,
     baseline: PathBuf,
     write_baseline: Option<PathBuf>,
+    render_report: Option<PathBuf>,
     tolerance: f64,
     help: bool,
 }
@@ -220,6 +266,7 @@ impl Default for Options {
             verbose: false,
             baseline: default_baseline(),
             write_baseline: None,
+            render_report: None,
             tolerance: DEFAULT_TOLERANCE,
             help: false,
         }
@@ -281,6 +328,10 @@ fn parse(arguments: &[String]) -> Result<Options, String> {
                 options.write_baseline = Some(PathBuf::from(value(arguments, index)?));
                 index += 2;
             }
+            "--render-report" => {
+                options.render_report = Some(PathBuf::from(value(arguments, index)?));
+                index += 2;
+            }
             other => return Err(format!("unknown option `{other}`")),
         }
     }
@@ -327,6 +378,8 @@ mod tests {
             "b.json",
             "--write-baseline",
             "w.json",
+            "--render-report",
+            "report-dir",
         ]))
         .expect("parsed");
         assert!(options.check);
@@ -340,6 +393,13 @@ mod tests {
                 .as_deref()
                 .and_then(|path| path.to_str()),
             Some("w.json")
+        );
+        assert_eq!(
+            options
+                .render_report
+                .as_deref()
+                .and_then(|path| path.to_str()),
+            Some("report-dir")
         );
     }
 
@@ -365,6 +425,7 @@ mod tests {
         let text = metrics_json(&Metrics {
             platform: "test-platform".to_owned(),
             values,
+            renders: BTreeMap::new(),
         });
         let parsed = json::parse(&text).expect("valid json");
         assert_eq!(

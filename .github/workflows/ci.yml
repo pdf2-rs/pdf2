@@ -320,6 +320,29 @@ jobs:
 
       # Deterministic metrics (allocation counts and bytes) are gated against
       # the committed baseline on every platform; throughput is gated only for
-      # a platform that has a baseline entry of its own.
+      # a platform that has a baseline entry of its own. The report adds the
+      # committed Tier A corpus to the measured groups and prints the graph in
+      # the job summary.
       - name: Measure and compare with the committed baseline
-        run: cargo +stable run --release -p pdf2-bench -- --check
+        env:
+          PDF2_CORPUS: corpus/tier-a
+        run: cargo +stable run --release -p pdf2-bench -- --check --render-report render-time-report
+
+      - name: Publish the render-time report
+        if: always()
+        run: |
+          if [ -f render-time-report/render-time-report.md ]; then
+            cat render-time-report/render-time-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the render-time report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: render-time-report
+          path: |
+            render-time-report/render-time-report.md
+            render-time-report/render-time-history.json
+            render-time-report/render-time-current.json
+            render-time-report/render-time.svg
+          if-no-files-found: warn

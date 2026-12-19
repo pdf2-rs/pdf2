@@ -25,6 +25,17 @@ pub struct Metrics {
     pub platform: String,
     /// Metric key to value, ordered for stable output.
     pub values: BTreeMap<String, f64>,
+    /// Per-group page counts and total render wall time.
+    pub renders: BTreeMap<String, Render>,
+}
+
+/// Total render time and page count for one corpus group.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Render {
+    /// Pages rendered in one pass.
+    pub pages: u64,
+    /// Median render time for one pass over every page in the group.
+    pub render_ms: f64,
 }
 
 /// How often each timed operation is repeated before taking the median.
@@ -33,8 +44,16 @@ pub const DEFAULT_RUNS: usize = 7;
 /// Measure every group and the process-level numbers.
 pub fn collect(groups: &[Group], runs: usize) -> Result<Metrics, String> {
     let mut values = BTreeMap::new();
+    let mut renders = BTreeMap::new();
     for group in groups {
         let measured = measure_group(group, runs.max(1))?;
+        renders.insert(
+            group.name.clone(),
+            Render {
+                pages: measured.pages,
+                render_ms: measured.render_ms,
+            },
+        );
         for (suffix, value) in [
             ("read_mb_s", measured.read_mb_s),
             ("pages_s", measured.pages_s),
@@ -52,6 +71,7 @@ pub fn collect(groups: &[Group], runs: usize) -> Result<Metrics, String> {
     Ok(Metrics {
         platform: platform(),
         values,
+        renders,
     })
 }
 
@@ -69,6 +89,8 @@ struct GroupMeasurement {
     /// Pages rasterised per second at [`RENDER_SCALE`], the render-side
     /// companion of `pages_s`: the same walk, but through the painter.
     render_pages_s: f64,
+    pages: u64,
+    render_ms: f64,
     allocations: u64,
     alloc_bytes: u64,
 }
@@ -111,7 +133,7 @@ fn measure_group(group: &Group, runs: usize) -> Result<GroupMeasurement, String>
             group.name
         );
     }
-    let (pages, allocations, alloc_bytes) = allocation_pass(group)?;
+    let (page_count, allocations, alloc_bytes) = allocation_pass(group)?;
     let read = median_timing(runs, || {
         for file in &group.files {
             let document = Document::open_with_password(file.clone(), FIXTURE_PASSWORD)
@@ -174,13 +196,15 @@ fn measure_group(group: &Group, runs: usize) -> Result<GroupMeasurement, String>
         }
         Ok(())
     })?;
-    let pages = pages.max(1) as f64;
+    let pages = page_count.max(1) as f64;
     let megabytes = bytes as f64 / 1_000_000.0;
     Ok(GroupMeasurement {
         read_mb_s: rate(megabytes, read),
         pages_s: rate(pages, walk),
         text_pages_s: rate(pages, extraction),
         render_pages_s: rate(pages, render),
+        pages: page_count,
+        render_ms: render * 1000.0,
         allocations,
         alloc_bytes,
     })
