@@ -283,11 +283,15 @@ impl Document {
         let Some(metadata) = catalog.get(b"Metadata") else {
             return Ok(None);
         };
-        let Some(Object::Stream(stream)) = self.resolve(Some(metadata))? else {
-            return Err(Error::Malformed {
-                what: "/Metadata must be a stream",
-                offset: None,
-            });
+        let stream = match self.resolve(Some(metadata))? {
+            Some(Object::Stream(stream)) => stream,
+            Some(Object::Null) | None => return Ok(None),
+            _ => {
+                return Err(Error::Malformed {
+                    what: "/Metadata must be a stream",
+                    offset: None,
+                });
+            }
         };
         let packet = self.decode_stream_with_limit(&stream, crate::metadata::MAX_XMP_BYTES)?;
         crate::metadata::parse(&packet).map(Some)
@@ -303,6 +307,7 @@ impl Document {
             Some(Object::Stream(stream)) => Ok(Some(
                 self.decode_stream_with_limit(&stream, crate::metadata::MAX_XMP_BYTES)?,
             )),
+            Some(Object::Null) | None => Ok(None),
             _ => Err(Error::Malformed {
                 what: "/Metadata must be a stream",
                 offset: None,
