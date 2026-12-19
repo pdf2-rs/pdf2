@@ -401,7 +401,6 @@ impl Document {
             Ok(links)
         })?
     }
-
     /// Every annotation on every page, in document order, each carrying the
     /// page index it sits on.
     pub fn annotations(&self) -> Result<Vec<(usize, Annotation)>> {
@@ -413,7 +412,6 @@ impl Document {
             Ok(out)
         })?
     }
-
     /// The annotations on one page (§12.5), in `/Annots` order.
     ///
     /// Entries without a `/Subtype` or a valid `/Rect` are skipped rather than
@@ -468,7 +466,6 @@ impl Document {
         }
         Ok(annotations)
     }
-
     /// The raw `/Annots` entries of a page, in order.
     fn annotation_entries(&self, page: &crate::page::Page) -> Result<Vec<Object>> {
         let Some(id) = page.id else {
@@ -508,7 +505,6 @@ impl Document {
         };
         Ok(entries)
     }
-
     /// The link annotations on one page (§12.4), in `/Annots` order.
     ///
     /// The `/Annots` array is read from the page object rather than carried on
@@ -1257,6 +1253,13 @@ fn destination_kind(name: &[u8]) -> DestinationKind {
 
 /// A four-number array as a [`Rect`], matching the forms module's reader.
 fn rect_from_array(document: &Document, value: &Object) -> Result<Rect> {
+    let resolved;
+    let value = if matches!(value, Object::Reference(_)) {
+        resolved = document.resolve(Some(value))?.unwrap_or(Object::Null);
+        &resolved
+    } else {
+        value
+    };
     let Some(items) = value.as_array() else {
         return Err(Error::malformed("/Rect is not an array"));
     };
