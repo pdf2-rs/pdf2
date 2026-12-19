@@ -804,6 +804,7 @@ pub fn intents(run: &Run) -> Result<(), Failure> {
             items.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for intent in &entries {
             let mut parts = vec![intent.subtype.clone()];
             for (label, value) in [
@@ -819,12 +820,11 @@ pub fn intents(run: &Run) -> Result<(), Failure> {
             if let Some(profile) = intent.destination_profile {
                 parts.push(format!("profile: {}", object_text(profile)));
             }
-            println!("{}", parts.join(", "));
+            let _ = writeln!(out, "{}", parts.join(", "));
         }
     }
     Ok(())
 }
-
 /// `set-metadata`: replace the catalog XMP packet and write the incremental update.
 pub fn set_metadata(run: &Run, xmp: &Path, out: &Path) -> Result<(), Failure> {
     let data = std::fs::read(xmp)
