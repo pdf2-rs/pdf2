@@ -188,3 +188,5 @@ const language = wasm.open(original.setDocumentLanguage('de-DE'), undefined);
 expect(language.documentLanguage() === 'de-DE', 'setDocumentLanguage round-trips through documentLanguage');
 const tabbed = wasm.open(original.setPageTabOrder(0, 'R'), undefined);
 expect(tabbed.pageTabOrder(0) === 'R', 'setPageTabOrder round-trips through pageTabOrder');
+const timed = wasm.open(original.setPageDuration(0, 5), undefined);
+expect(timed.pageDuration(0) === 5, 'setPageDuration round-trips through pageDuration');

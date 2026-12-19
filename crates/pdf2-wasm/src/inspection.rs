@@ -110,6 +110,12 @@ impl PdfDocument {
         self.document.page_tab_order(index).map_err(failure)
     }
 
+    /// The page's `/Dur` automatic-advance duration in seconds, or undefined.
+    #[wasm_bindgen(js_name = pageDuration)]
+    pub fn page_duration(&self, index: usize) -> Result<Option<f64>, JsError> {
+        self.document.page_duration(index).map_err(failure)
+    }
+
     /// One named AcroForm field as an object, or null when no field matches.
     #[wasm_bindgen(js_name = formField)]
     pub fn form_field(&self, name: &str) -> Result<JsValue, JsError> {
