@@ -22,7 +22,9 @@ env:
 jobs:
   report:
     name: Corpus render time
-    runs-on: ubuntu-latest
+    # A stable host makes the history graph comparable; set BENCH_RUNNER to a
+    # self-hosted label to keep the scheduled series on one machine.
+    runs-on: ${{ vars.BENCH_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
