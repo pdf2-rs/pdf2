@@ -174,6 +174,11 @@ impl Document {
         Ok(!self.annotations_on(&page)?.is_empty())
     }
 
+    /// Whether the page has any widget annotations.
+    pub fn page_has_widgets(&self, index: usize) -> Result<bool> {
+        Ok(self.page_widget_count(index)? > 0)
+    }
+
     /// Count the widget annotations on the page.
     pub fn page_widget_count(&self, index: usize) -> Result<usize> {
         let page = self.page(index)?;
