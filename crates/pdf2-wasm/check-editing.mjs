@@ -182,3 +182,5 @@ const described = attached.attachmentDescription('note.txt');
 expect(described && described.filename === 'note.txt' && described.description === 'Note', 'attachmentDescription reads file metadata');
 const pageMode = wasm.open(original.setDocumentPageMode('UseOutlines'), undefined);
 expect(pageMode.documentPageMode() === 'UseOutlines', 'setDocumentPageMode round-trips through documentPageMode');
+const pageLayout = wasm.open(original.setDocumentPageLayout('TwoColumnLeft'), undefined);
+expect(pageLayout.documentPageLayout() === 'TwoColumnLeft', 'setDocumentPageLayout round-trips through documentPageLayout');
