@@ -342,18 +342,8 @@ pub fn render_page(
 ) -> crate::Result<RenderedPage> {
     Ok(paint_page(document, page, options, None)?.0)
 }
-/// [`render_page_number`](crate::render_page_number), reusing decoded images
-/// across calls through `cache`.
-///
-/// A viewer renders the same page again on every zoom and scroll, and a scanned
-/// page's cost is inflating its images; with a cache the grid one render decoded
-/// serves the next. Every decode takes the device box with
-/// [`CACHE_TIER_AHEAD`](crate::CACHE_TIER_AHEAD) on top, so the zoom step after
-/// it is a hit and a ladder walks without a decode until a step magnifies past
-/// [`CACHE_TIER_HYSTERESIS`](crate::CACHE_TIER_HYSTERESIS). Images whose long
-/// edge is at most [`IMAGE_CACHE_MIN_DIM`] pixels are left on the streaming
-/// path, and [`ImageCache::new`](crate::ImageCache::new)`(0)` disables the cache
-/// entirely.
+/// [`render_page_number`](crate::render_page_number), reusing decoded images across calls through
+/// `cache`; small images stay streaming and tier-ahead/an image cache limit apply.
 pub fn render_page_number_cached(
     document: &Document,
     page_index: usize,
@@ -1194,7 +1184,7 @@ impl Walker<'_> {
             for pair in bytes.as_chunks::<2>().0 {
                 let code = u16::from_be_bytes(*pair);
                 if let Some(glyph) = cid.font.glyph_by_id_shared(cid.glyph_id(code)) {
-                    self.place_glyph(&glyph);
+                    self.place_glyph(&glyph, None);
                 }
                 let advance = cid.advance(code) * self.state.font_size + self.state.char_spacing;
                 let advance = advance * self.state.horizontal_scale;
@@ -1239,6 +1229,7 @@ impl Walker<'_> {
         };
         let kern = self.state.kern.clone();
         let mut previous: Option<u8> = None;
+        let mut cached_bounds: Option<(u8, [f64; 4])> = None;
         for &code in bytes {
             // A kern pair tightens or loosens the space between the previous glyph
             // and this one (9.2.4). It belongs to the pen movement *into* this
@@ -1252,7 +1243,15 @@ impl Walker<'_> {
                     Matrix::new(1.0, 0.0, 0.0, 1.0, shift, 0.0).multiply(self.state.text_matrix);
             }
             if let Some(glyph) = font.glyph_shared(code) {
-                self.place_glyph(&glyph);
+                let bounds = match cached_bounds {
+                    Some((cached_code, bounds)) if cached_code == code => bounds,
+                    _ => {
+                        let bounds = crate::glyph_bounds::local(&glyph.contours);
+                        cached_bounds = Some((code, bounds));
+                        bounds
+                    }
+                };
+                self.place_glyph(&glyph, Some(bounds));
             }
             let em = self
                 .state
@@ -1272,7 +1271,7 @@ impl Walker<'_> {
     }
 
     /// Fill one glyph outline at the current text position.
-    fn place_glyph(&mut self, glyph: &Glyph) {
+    fn place_glyph(&mut self, glyph: &Glyph, cached_bounds: Option<[f64; 4]>) {
         if glyph.contours.is_empty() {
             return;
         }
@@ -1296,7 +1295,8 @@ impl Walker<'_> {
             f64::from(self.canvas.width()),
             f64::from(self.canvas.height()),
         );
-        if !crate::glyph_bounds::visible(&glyph.contours, transform, w, h, mode) {
+        let bounds = cached_bounds.unwrap_or_else(|| crate::glyph_bounds::local(&glyph.contours));
+        if !crate::glyph_bounds::visible(bounds, transform, w, h, mode) {
             return;
         }
         let polygons: Vec<Vec<Point>> = glyph
