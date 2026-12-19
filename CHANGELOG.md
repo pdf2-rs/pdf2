@@ -4,6 +4,41 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.43.0] — 2026-12-19
+
+### Added
+
+- **Catalog page-mode reader**: `Document::document_page_mode` and the wasm
+  `documentPageMode()` binding read the catalog `/PageMode` name, round-tripping
+  `setDocumentPageMode`.
+- **Catalog page-layout reader**: `Document::document_page_layout` and the wasm
+  `documentPageLayout()` binding read `/PageLayout`, round-tripping
+  `setDocumentPageLayout`.
+- **Catalog language reader**: `Document::document_language` and the wasm
+  `documentLanguage()` binding read `/Lang`, round-tripping
+  `setDocumentLanguage`.
+- **Page tab-order reader**: `Document::page_tab_order` and the wasm
+  `pageTabOrder(index)` binding read a page's `/Tabs` order, round-tripping
+  `setPageTabOrder`.
+- **Page duration reader**: `Document::page_duration` and the wasm
+  `pageDuration(index)` binding read `/Dur` as seconds, round-tripping
+  `setPageDuration`.
+- **Page transition reader**: `Document::page_transition` and the wasm
+  `pageTransition(index)` binding return the `/Trans` style, duration,
+  dimension, motion and direction, round-tripping `setPageTransition`.
+- **Page annotation count**: `Document::page_annotation_count` and the wasm
+  `pageAnnotationCount(index)` binding count a page's annotations through the
+  bounded annotation traversal.
+- **Append page content**: `MutableDocument::append_page_content` and the wasm
+  `appendPageContent(index, content)` binding add a content stream after the
+  page's existing streams while preserving resources and boxes.
+- **Prepend page content**: `MutableDocument::prepend_page_content` and the wasm
+  `prependPageContent(index, content)` binding add a content stream before the
+  page's existing streams while preserving resources and boxes.
+- **Clear page content**: `MutableDocument::clear_page_content` and the wasm
+  `clearPageContent(index)` binding remove a page's `/Contents` while keeping
+  its boxes and resources.
+
 ## [1.42.1] — 2026-12-18
 
 ### Performance
