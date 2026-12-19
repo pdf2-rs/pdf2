@@ -480,8 +480,8 @@ fn collect_fields(
     // `/T` is a text string in most files and a name in others (12.7.3.2);
     // both are the field's partial name. Entries may be indirect.
     let name_part = match document.resolve(dict.get(b"T"))? {
-        Some(Object::String(string)) => string.text_value(),
-        Some(Object::Name(name)) => String::from_utf8_lossy(&name).into_owned(),
+        Some(Object::String(string)) => crate::caps::text(&string)?,
+        Some(Object::Name(name)) => crate::caps::bytes(&name)?,
         _ => String::new(),
     };
     let mut name = prefix;
@@ -510,7 +510,7 @@ fn collect_fields(
         inherited.default = field_value(document, default)?;
     }
     if let Some(Object::String(da)) = document.resolve(dict.get(b"DA"))? {
-        inherited.default_appearance = Some(da.text_value());
+        inherited.default_appearance = Some(crate::caps::text(&da)?);
     }
     if let Some(quadding) = document
         .resolve(dict.get(b"Q"))?
@@ -599,10 +599,8 @@ fn collect_fields(
 /// Read a `/V` or `/DV` entry into a [`FieldValue`].
 pub(crate) fn field_value(document: &Document, value: &Object) -> Result<Option<FieldValue>> {
     match document.resolve(Some(value))? {
-        Some(Object::String(string)) => Ok(Some(FieldValue::Text(string.text_value()))),
-        Some(Object::Name(name)) => Ok(Some(FieldValue::Name(
-            String::from_utf8_lossy(&name).into_owned(),
-        ))),
+        Some(Object::String(string)) => Ok(Some(FieldValue::Text(crate::caps::text(&string)?))),
+        Some(Object::Name(name)) => Ok(Some(FieldValue::Name(crate::caps::bytes(&name)?))),
         Some(Object::Null) | None => Ok(None),
         Some(_) => Err(Error::malformed(
             "a field /V or /DV is neither a string nor a name",
