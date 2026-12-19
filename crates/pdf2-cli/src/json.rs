@@ -49,6 +49,12 @@ pub fn numbers(values: Option<[f64; 4]>) -> String {
     }
 }
 
+/// A buffered handle to stdout for commands that print many lines.
+pub fn buffer_stdout() -> std::io::BufWriter<std::io::StdoutLock<'static>> {
+    let stdout = std::io::stdout();
+    std::io::BufWriter::new(stdout.lock())
+}
+
 /// Print one `page N: label` line per label through a buffered stdout.
 pub fn print_labels(labels: &[String]) {
     use std::io::{BufWriter, Write};
