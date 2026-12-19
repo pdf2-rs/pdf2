@@ -337,8 +337,9 @@ pub fn field_choices(run: &Run, name: &str) -> Result<(), Failure> {
             items.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for choice in &choices {
-            println!("{}: {}", choice.export, choice.display);
+            let _ = writeln!(out, "{}: {}", choice.export, choice.display);
         }
     }
     Ok(())
@@ -358,7 +359,6 @@ pub fn set_button(run: &Run, field: &str, state: &str, out: &Path) -> Result<(),
     );
     Ok(())
 }
-
 /// `links`: every link annotation with its rectangle and action target.
 pub fn links(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
