@@ -306,20 +306,21 @@ render-time report also runs in CI against the `render-time-report` branch.
 
 <!-- render-history:start -->
 
-**Latest corpus render wall time: 3366.1 ms** across 1410 pages (1.48.0 · 2026-12-19 · macos-aarch64).
+**Latest corpus render wall time: 3444.9 ms** across 1410 pages (1.48.1 · 2026-12-19 · macos-aarch64).
 
 _Measured on: localhost Darwin/arm64 Apple M3._
 
 | Release / commit | Date | Platform | Host | Pages | Render time (ms) |
 | --- | --- | --- | --- | ---: | ---: |
+| 1.48.1 | 2026-12-19 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1410 | 3444.9 |
 | 1.48.0 | 2026-12-19 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1410 | 3366.1 |
 
 ```mermaid
 xychart-beta
     title "Corpus total render wall time (ms)"
-    x-axis [1.48.0]
+    x-axis [1.48.0, 1.48.1]
     y-axis "Render time (ms)" 0 --> 5000
-    line [3366.1]
+    line [3366.1, 3444.9]
 ```
 
 Full counter-aware history: [`docs/render-time-history.json`](docs/render-time-history.json) · report: [`docs/render-time-report.md`](docs/render-time-report.md) · graph: [`docs/render-time.svg`](docs/render-time.svg)
