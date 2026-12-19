@@ -23,6 +23,8 @@ pub struct Entry {
     pub commit: String,
     /// `os-arch` of the run.
     pub platform: String,
+    /// Optional runner host description from `PDF2_BENCH_HOST`.
+    pub host: Option<String>,
     /// Sum of all group render medians.
     pub total_render_ms: f64,
     /// Sum of all rendered pages.
@@ -61,12 +63,16 @@ pub fn update(directory: &Path, metrics: &Metrics, date: &str, commit: &str) -> 
         date: date.to_owned(),
         commit: commit.to_owned(),
         platform: metrics.platform.clone(),
+        host: host(),
         total_render_ms: groups.iter().map(|group| group.render_ms).sum(),
         total_pages: groups.iter().map(|group| group.pages).sum(),
         groups,
     };
-    entries
-        .retain(|existing| !(existing.date == entry.date && existing.platform == entry.platform));
+    entries.retain(|existing| {
+        !(existing.date == entry.date
+            && existing.platform == entry.platform
+            && existing.host == entry.host)
+    });
     entries.push(entry.clone());
     entries.sort_by(|left, right| left.date.cmp(&right.date));
     if entries.len() > MAX_HISTORY {
@@ -77,6 +83,13 @@ pub fn update(directory: &Path, metrics: &Metrics, date: &str, commit: &str) -> 
     write_text(&directory.join(REPORT_FILE), &markdown(&entry, &entries))?;
     write_text(&directory.join(GRAPH_FILE), &svg(&entry, &entries))?;
     Ok(())
+}
+
+fn host() -> Option<String> {
+    std::env::var("PDF2_BENCH_HOST")
+        .ok()
+        .map(|host| host.trim().to_owned())
+        .filter(|host| !host.is_empty())
 }
 
 fn write_text(path: &Path, text: &str) -> Result<(), String> {
@@ -109,7 +122,7 @@ fn entry_from_json(value: &Json) -> Result<Entry, String> {
     let mut groups = Vec::new();
     for (key, value) in entries {
         match key.as_str() {
-            "date" | "commit" | "platform" => {
+            "date" | "commit" | "platform" | "host" => {
                 if let Some(text) = value.as_str() {
                     strings.insert(key.as_str(), text.to_owned());
                 }
@@ -134,6 +147,7 @@ fn entry_from_json(value: &Json) -> Result<Entry, String> {
         date: strings.remove("date").ok_or("entry without date")?,
         commit: strings.remove("commit").ok_or("entry without commit")?,
         platform: strings.remove("platform").ok_or("entry without platform")?,
+        host: strings.remove("host"),
         total_render_ms: numbers
             .get("total_render_ms")
             .copied()
@@ -186,6 +200,9 @@ fn entry_json(entry: &Entry) -> String {
         "      \"platform\": {},\n",
         json::string(&entry.platform)
     ));
+    if let Some(host) = &entry.host {
+        out.push_str(&format!("      \"host\": {},\n", json::string(host)));
+    }
     out.push_str(&format!(
         "      \"total_render_ms\": {},\n",
         json::number(entry.total_render_ms)
@@ -214,7 +231,7 @@ fn entry_json(entry: &Entry) -> String {
 fn series<'a>(entry: &Entry, entries: &'a [Entry]) -> Vec<&'a Entry> {
     let same: Vec<&Entry> = entries
         .iter()
-        .filter(|candidate| candidate.platform == entry.platform)
+        .filter(|candidate| candidate.platform == entry.platform && candidate.host == entry.host)
         .collect();
     if same.is_empty() {
         entries.iter().collect()
@@ -234,6 +251,9 @@ fn markdown(entry: &Entry, entries: &[Entry]) -> String {
         "_{} · {} · commit {}_\n\n",
         entry.date, entry.platform, entry.commit
     ));
+    if let Some(host) = &entry.host {
+        out.push_str(&format!("_Host: {host}_\n\n"));
+    }
     out.push_str("| Group | Pages | Render time (ms) |\n| --- | ---: | ---: |\n");
     for group in &entry.groups {
         out.push_str(&format!(

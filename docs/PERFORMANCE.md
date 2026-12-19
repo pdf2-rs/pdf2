@@ -50,7 +50,7 @@ Measurement details, so a number can be reproduced and judged:
 | File | Contents |
 | --- | --- |
 | `render-time-current.json` | Current date, commit, platform, total render ms/pages and groups |
-| `render-time-history.json` | Last 520 dated entries (same date/platform replaced) |
+| `render-time-history.json` | Last 520 dated entries (same date/platform/host replaced) |
 | `render-time-report.md` | Total, per-group table and Mermaid history/bar graphs |
 | `render-time.svg` | Standalone SVG graph of the history |
 
@@ -60,7 +60,13 @@ runs the report with `PDF2_CORPUS=corpus/tier-a` on every push and puts the
 Markdown graph in its job summary (plus a 90-day artifact). The weekly
 `Render time report` workflow (`.github/workflows/render-time.yml`) runs the
 same measurement on the Linux runner, merges the point into the
-`render-time-report` branch and prints the graph in its job summary.
+`render-time-report` branch and prints the graph in its job summary. Both
+workflows record `PDF2_BENCH_HOST` (runner name, OS/arch and CPU model); the
+history and graph compare points only within one host, because GitHub-hosted
+`ubuntu-latest` runners are a pool of different CPU models. Wall-clock
+throughput is gated only when the current platform has a matching baseline
+entry; deterministic allocation counts and bytes remain the cross-platform CI
+gate.
 
 ## The gate
 

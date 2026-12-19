@@ -323,6 +323,10 @@ jobs:
       # a platform that has a baseline entry of its own. The report adds the
       # committed Tier A corpus to the measured groups and prints the graph in
       # the job summary.
+      - name: Record runner hardware
+        run: |
+          echo "PDF2_BENCH_HOST=${RUNNER_NAME} ${RUNNER_OS}/${RUNNER_ARCH} $(awk -F: '/model name/ {sub(/^ +/,"",$2); print $2; exit}' /proc/cpuinfo 2>/dev/null || uname -m)" >> "$GITHUB_ENV"
+
       - name: Measure and compare with the committed baseline
         env:
           PDF2_CORPUS: corpus/tier-a
