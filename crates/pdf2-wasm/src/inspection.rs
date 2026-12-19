@@ -368,6 +368,27 @@ impl PdfDocument {
         self.document.page_widget_count(index).map_err(failure)
     }
 
+    /// Object ids of the page's annotations, or null for inline dictionaries.
+    #[wasm_bindgen(js_name = pageAnnotationIds)]
+    pub fn page_annotation_ids(&self, index: usize) -> Result<js_sys::Array, JsError> {
+        let values = self.document.page_annotation_ids(index).map_err(failure)?;
+        let array = js_sys::Array::new();
+        for id in values {
+            match id {
+                Some(id) => {
+                    array.push(&JsValue::from_str(&format!(
+                        "{} {}",
+                        id.number, id.generation
+                    )));
+                }
+                None => {
+                    array.push(&JsValue::NULL);
+                }
+            }
+        }
+        Ok(array)
+    }
+
     /// Number of annotation entries on the page.
     #[wasm_bindgen(js_name = pageAnnotationCount)]
     pub fn page_annotation_count(&self, index: usize) -> Result<usize, JsError> {
