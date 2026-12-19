@@ -76,6 +76,20 @@ impl MutableDocument {
         Ok(())
     }
 
+    /// Set or clear one annotation's hidden `/F` flag bit.
+    pub fn set_page_annotation_hidden(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        hidden: bool,
+    ) -> Result<()> {
+        self.update_annotation(index, annotation_index, |dict| {
+            let current = dict.get(b"F").and_then(Object::as_integer).unwrap_or(0);
+            let flags = if hidden { current | 2 } else { current & !2 };
+            dict.insert("F", Object::Integer(flags));
+        })
+    }
+
     /// Set or clear one annotation's `/Contents` text.
     pub fn set_page_annotation_contents(
         &mut self,
