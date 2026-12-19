@@ -62,6 +62,48 @@ impl MutableDocument {
         Ok(())
     }
 
+    /// Clear named destinations while preserving unrelated `/Names` trees.
+    pub fn clear_named_destinations(&mut self) -> Result<()> {
+        let root_id = catalog_id(self)?;
+        let mut catalog = catalog_dictionary(self, root_id)?;
+        let mut changed = catalog.remove(b"Dests").is_some();
+        if let Some(names) = catalog.get(b"Names").cloned() {
+            match names {
+                Object::Reference(id) => {
+                    let mut dict = self
+                        .get_object(id)?
+                        .as_dict()
+                        .cloned()
+                        .ok_or_else(|| Error::malformed("/Names is not a dictionary"))?;
+                    if dict.remove(b"Dests").is_some() {
+                        changed = true;
+                        if dict.entries().is_empty() {
+                            catalog.remove(b"Names");
+                        } else {
+                            self.set_object(id, Object::Dictionary(dict));
+                        }
+                    }
+                }
+                Object::Dictionary(mut dict) => {
+                    if dict.remove(b"Dests").is_some() {
+                        changed = true;
+                        if dict.entries().is_empty() {
+                            catalog.remove(b"Names");
+                        } else {
+                            catalog.insert("Names", Object::Dictionary(dict));
+                        }
+                    }
+                }
+                Object::Null => {}
+                _ => return Err(Error::malformed("/Names is not a dictionary")),
+            }
+        }
+        if changed {
+            self.set_object(root_id, Object::Dictionary(catalog));
+        }
+        Ok(())
+    }
+
     /// Set or clear the catalog's `/PageMode` entry (12.2).
     pub fn set_document_page_mode(&mut self, mode: Option<&str>) -> Result<()> {
         if let Some(value) = mode

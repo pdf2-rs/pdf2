@@ -225,6 +225,8 @@ const widgets = annotated.pageWidgets(0);
 expect(Array.isArray(widgets) && widgets.length === 1 && widgets[0].subtype === 'Widget', 'pageWidgets lists widget annotations');
 const clearedAnnotations = wasm.open(annotated.clearPageAnnotations(0), undefined);
 expect(clearedAnnotations.pageAnnotationCount(0) === 0, 'clearPageAnnotations removes annotations');
+const clearedDests = wasm.open(original.clearNamedDestinations(), undefined);
+expect(clearedDests.hasNamedDestinations() === false, 'clearNamedDestinations clears named destinations');
 const fewerAnnotations = wasm.open(annotated.removePageAnnotation(0, 0), undefined);
 expect(fewerAnnotations.pageAnnotationCount(0) === annotated.pageAnnotationCount(0) - 1, 'removePageAnnotation drops one annotation');
 const rected = wasm.open(annotated.setPageAnnotationRect(0, 0, [5, 6, 7, 8]), undefined);
