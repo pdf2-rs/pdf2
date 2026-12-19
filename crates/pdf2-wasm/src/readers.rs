@@ -116,6 +116,12 @@ impl PdfDocument {
         self.document.page_has_geospatial(index).map_err(failure)
     }
 
+    /// Preferred display units of the page's geospatial measure.
+    #[wasm_bindgen(js_name = pageGeospatialPdu)]
+    pub fn page_geospatial_pdu(&self, index: usize) -> Result<Vec<String>, JsError> {
+        self.document.page_geospatial_pdu(index).map_err(failure)
+    }
+
     /// Whether the document declares page labels.
     #[wasm_bindgen(js_name = hasPageLabels)]
     pub fn has_page_labels(&self) -> Result<bool, JsError> {
