@@ -89,6 +89,40 @@ impl MutableDocument {
         Ok(())
     }
 
+    /// Insert a content stream before a page's existing `/Contents`.
+    pub fn prepend_page_content(
+        &mut self,
+        index: usize,
+        content: impl Into<Vec<u8>>,
+    ) -> Result<()> {
+        let page = self.page(index)?;
+        let id = page
+            .id
+            .ok_or_else(|| Error::malformed("a direct page has no object to edit"))?;
+        let mut dict = self
+            .get_object(id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the page object is not a dictionary"))?;
+        let mut items = match dict.get(b"Contents") {
+            Some(Object::Array(items)) => items.clone(),
+            Some(value @ Object::Reference(_)) => match self.resolve(Some(value))? {
+                Some(Object::Array(items)) => items,
+                _ => alloc::vec![value.clone()],
+            },
+            Some(Object::Null) | None => Vec::new(),
+            Some(value) => alloc::vec![value.clone()],
+        };
+        let content = content.into();
+        let mut content_dict = Dictionary::new();
+        content_dict.insert("Length", Object::Integer(content.len() as i64));
+        let content_id = self.add_object(Object::Stream(Stream::new(content_dict, content)));
+        items.insert(0, Object::Reference(content_id));
+        dict.insert("Contents", Object::Array(items));
+        self.set_object(id, Object::Dictionary(dict));
+        Ok(())
+    }
+
     /// Set or clear a page's `/Dur` automatic-advance duration in seconds.
     pub fn set_page_duration(&mut self, index: usize, seconds: Option<f64>) -> Result<()> {
         if let Some(value) = seconds
