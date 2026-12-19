@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.49.1] — 2026-12-19
+
+### Performance
+
+- Buffer `pdf2 geospatial` output: 1,000-page geospatial PDF, median 8.73 ms → 6.88 ms (-21.2%; #898).
+- Buffer `pdf2 glyphs` output: 4.5 MB / 141,500-line fixture, median 246.13 ms → 180.79 ms (-26.5%; #899).
+- Buffer `pdf2 text` output: 999-line fixture, median 6.16 ms → 5.42 ms (-12.0%; #900).
+
+### Fixed
+
+- Treat direct or indirect catalog `/Metadata null` as absent in `metadata_fields()` and `metadata()` (#901).
+- Treat direct or indirect catalog `/ViewerPreferences null` as absent (#902).
+- Treat direct or indirect catalog `/Extensions null` as an empty extension list (#903).
+
+### Security
+
+- Cap AcroForm field `/T` names, `/V` and `/DV` values, and `/DA` appearances at 4096 bytes (#904).
+- Cap associated-file `/UF` and `/F` name fallbacks at 4096 bytes (#905).
+- Cap structure-tree element names and `/ActualText`, `/Alt`, `/Lang` strings at 4096 bytes (#906).
+
+Measurements were taken on macOS arm64 after warm-up, with byte-identical output and the benchmark gate within tolerance. README render-time history is updated for this release.
+
 ## [1.49.0] — 2026-12-19
 
 ### Added
