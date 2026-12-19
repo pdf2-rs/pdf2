@@ -1928,23 +1928,22 @@ pub fn measurements(run: &Run, selection: Selection) -> Result<(), Failure> {
             entries.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for page in indexes {
             for measure in document
                 .measurements(page - 1)
                 .map_err(|error| at(run, error))?
             {
-                let ratio = measure
-                    .scale_ratio
-                    .as_deref()
-                    .map(|ratio| format!(" ratio: {ratio}"))
-                    .unwrap_or_default();
-                println!("page {page}: {}{ratio}", measure.subtype);
+                let _ = write!(out, "page {page}: {}", measure.subtype);
+                if let Some(ratio) = measure.scale_ratio.as_deref() {
+                    let _ = write!(out, " ratio: {ratio}");
+                }
+                let _ = writeln!(out);
             }
         }
     }
     Ok(())
 }
-
 /// `search`: find a phrase and print each match's page, text and rectangle.
 pub fn search(run: &Run, needle: &str) -> Result<(), Failure> {
     let document = open(run)?;
