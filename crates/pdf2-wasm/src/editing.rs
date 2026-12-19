@@ -94,6 +94,14 @@ impl PdfDocument {
 
 #[wasm_bindgen]
 impl PdfDocument {
+    /// Point /OpenAction at an existing named destination and return the bytes.
+    #[wasm_bindgen(js_name = setOpenActionDestination)]
+    pub fn set_open_action_destination(&self, name: String) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_open_action_destination(&name).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Remove the catalog's /Lang entry and return the updated bytes.
     #[wasm_bindgen(js_name = clearDocumentLanguage)]
     pub fn clear_document_language(&self) -> Result<js_sys::Uint8Array, JsError> {

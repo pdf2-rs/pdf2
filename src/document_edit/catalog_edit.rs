@@ -302,6 +302,20 @@ impl MutableDocument {
         Ok(())
     }
 
+    /// Point the catalog's `/OpenAction` at an existing named destination.
+    pub fn set_open_action_destination(&mut self, name: &str) -> Result<()> {
+        if self.base().named_destination(name)?.is_none() {
+            return Err(Error::malformed("no named destination with that name"));
+        }
+        let root_id = catalog_id(self)?;
+        let mut catalog = catalog_dictionary(self, root_id)?;
+        let mut string = PdfString::literal(Vec::new());
+        string.set_text_value(name);
+        catalog.insert("OpenAction", Object::String(string));
+        self.set_object(root_id, Object::Dictionary(catalog));
+        Ok(())
+    }
+
     /// Point the catalog's `/OpenAction` at page `index` with a `/Fit` view.
     pub fn set_open_action_page(&mut self, index: usize) -> Result<()> {
         let page = self.page(index)?;
