@@ -174,6 +174,16 @@ impl Document {
         Ok(!self.annotations_on(&page)?.is_empty())
     }
 
+    /// The page's widget annotations in declaration order.
+    pub fn page_widgets(&self, index: usize) -> Result<Vec<crate::navigate::Annotation>> {
+        let page = self.page(index)?;
+        Ok(self
+            .annotations_on(&page)?
+            .into_iter()
+            .filter(|annotation| annotation.subtype == "Widget")
+            .collect())
+    }
+
     /// Whether the page has any widget annotations.
     pub fn page_has_widgets(&self, index: usize) -> Result<bool> {
         Ok(self.page_widget_count(index)? > 0)
