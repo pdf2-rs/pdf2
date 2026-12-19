@@ -4,6 +4,37 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.44.1] — 2026-12-19
+
+### Fixed
+
+- **Indirect annotation flags on edit**: `set_page_annotation_hidden` now
+  resolves an indirect `/F` value before toggling the hidden bit, preserving
+  every other flag bit.
+- **Annotation rectangle normalisation**: `set_page_annotation_rect` and
+  `add_link_annotation` normalise inverted rectangle corners before writing
+  `/Rect`.
+- **Page-label styles**: unknown `/PageLabels /S` style names are refused as
+  malformed instead of silently falling back to decimal numbering.
+
+### Performance
+
+- **`pdf2 outlines` output**: buffered stdout writer; 30,000-item workload
+  median **48.90 ms → 36.01 ms (-26.4%)**, output byte-identical.
+- **`pdf2 annotations` output**: buffered stdout writer; 32,768-annotation
+  workload median **72.58 ms → 57.82 ms (-20.3%)**, output byte-identical.
+- **`pdf2 destinations` output**: buffered stdout writer; 30,000-destination
+  workload median **28.77 ms → 15.77 ms (-45.2%)**, output byte-identical.
+
+### Security
+
+- **Marked-content nesting**: rendering bounds nested `BDC`/`BMC` body scans
+  at 256 levels.
+- **Viewer preferences**: name and string preference values over 4096 bytes
+  are refused.
+- **Page dictionary entries**: page property readers refuse page dictionaries
+  over 4096 entries before cloning them.
+
 ## [1.44.0] — 2026-12-19
 
 ### Added
