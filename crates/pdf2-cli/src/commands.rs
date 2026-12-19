@@ -1,21 +1,17 @@
 //! File commands return [`Failure`] instead of printing errors; the exit code is decided in one place.
-
 use std::io::Write as _;
 use std::path::Path;
-
-use pdf2::{DestinationKind, Document, LinkAction, ObjectId, OutlineItem, Rect, XrefEntry};
-use pdf2_render::{RenderOptions, render_page_number_traced};
 
 use crate::args::{Failure, Run, Selection};
 use crate::json;
 use crate::validate;
-
+use pdf2::{DestinationKind, Document, LinkAction, ObjectId, OutlineItem, Rect, XrefEntry};
+use pdf2_render::{RenderOptions, render_page_number_traced};
 /// Open the file named on the command line, with its password.
 pub fn open(run: &Run) -> Result<Document, Failure> {
     let bytes = std::fs::read(&run.file).map_err(|error| at(run, error))?;
     Document::open_with_password(bytes, &run.password).map_err(|error| at(run, error))
 }
-
 /// `info`: document version, page count, encryption and metadata state.
 pub fn info(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
@@ -1863,13 +1859,16 @@ pub fn page_content(run: &Run, selection: Selection) -> Result<(), Failure> {
         let content = document
             .page_content(&page)
             .map_err(|error| at(run, error))?;
-        pages.push((page_number, String::from_utf8_lossy(&content).into_owned()));
+        pages.push((page_number, content));
     }
     if run.json {
         let items: Vec<String> = pages
             .iter()
             .map(|(page, content)| {
-                format!("{{\"page\":{page},\"content\":{}}}", json::string(content),)
+                format!(
+                    "{{\"page\":{page},\"content\":{}}}",
+                    json::string(&String::from_utf8_lossy(content)),
+                )
             })
             .collect();
         println!(
@@ -1879,13 +1878,14 @@ pub fn page_content(run: &Run, selection: Selection) -> Result<(), Failure> {
         );
     } else {
         let multiple = pages.len() > 1;
+        let mut out = json::buffer_stdout();
         for (page, content) in pages {
             if multiple {
-                println!("page {page}:");
+                let _ = writeln!(out, "page {page}:");
             }
-            print!("{content}");
-            if !content.ends_with('\n') {
-                println!();
+            let _ = out.write_all(&content);
+            if !content.ends_with(b"\n") {
+                let _ = out.write_all(b"\n");
             }
         }
     }
