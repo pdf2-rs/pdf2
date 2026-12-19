@@ -1,0 +1,29 @@
+//! Bounded text and name-key conversions for untrusted documents.
+
+use alloc::string::String;
+
+use crate::error::{Error, Result};
+use crate::object::PdfString;
+
+pub(crate) const MAX_TEXT_BYTES: usize = 4096;
+
+pub(crate) fn text(value: &PdfString) -> Result<String> {
+    let text = value.text_value();
+    if text.len() > MAX_TEXT_BYTES {
+        return Err(Error::TooMany {
+            what: "a text string",
+            limit: MAX_TEXT_BYTES,
+        });
+    }
+    Ok(text)
+}
+
+pub(crate) fn bytes(value: &[u8]) -> Result<String> {
+    if value.len() > MAX_TEXT_BYTES {
+        return Err(Error::TooMany {
+            what: "a name-key string",
+            limit: MAX_TEXT_BYTES,
+        });
+    }
+    Ok(String::from_utf8_lossy(value).into_owned())
+}
