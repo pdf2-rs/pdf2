@@ -168,6 +168,32 @@ impl PdfDocument {
         self.document.page_has_annotations(index).map_err(failure)
     }
 
+    /// The page's widget annotations as `{subtype, rect, contents, flags}` entries.
+    #[wasm_bindgen(js_name = pageWidgets)]
+    pub fn page_widgets(&self, index: usize) -> Result<js_sys::Array, JsError> {
+        let widgets = self.document.page_widgets(index).map_err(failure)?;
+        let array = js_sys::Array::new();
+        for annotation in widgets {
+            let object = js_sys::Object::new();
+            set_optional(&object, "subtype", Some(&annotation.subtype));
+            let rect = js_sys::Array::new();
+            for value in [
+                annotation.rect.x0,
+                annotation.rect.y0,
+                annotation.rect.x1,
+                annotation.rect.y1,
+            ] {
+                rect.push(&JsValue::from_f64(value));
+            }
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("rect"), &rect);
+            set_optional(&object, "contents", annotation.contents.as_deref());
+            let flags = JsValue::from_f64(annotation.flags as f64);
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("flags"), &flags);
+            array.push(&object);
+        }
+        Ok(array)
+    }
+
     /// Whether the page has any widget annotations.
     #[wasm_bindgen(js_name = pageHasWidgets)]
     pub fn page_has_widgets(&self, index: usize) -> Result<bool, JsError> {

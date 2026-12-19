@@ -220,6 +220,8 @@ expect(original.pageHasLinks(0) === (original.links(0).length > 0), 'pageHasLink
 expect(original.pageLinkCount(0) === original.links(0).length, 'pageLinkCount matches links');
 expect(annotated.pageWidgetCount(0) === 1, 'pageWidgetCount counts widget annotations');
 expect(annotated.pageHasWidgets(0) === true && original.pageHasWidgets(0) === false, 'pageHasWidgets reports widget annotations');
+const widgets = annotated.pageWidgets(0);
+expect(Array.isArray(widgets) && widgets.length === 1 && widgets[0].subtype === 'Widget', 'pageWidgets lists widget annotations');
 const clearedAnnotations = wasm.open(annotated.clearPageAnnotations(0), undefined);
 expect(clearedAnnotations.pageAnnotationCount(0) === 0, 'clearPageAnnotations removes annotations');
 const fewerAnnotations = wasm.open(annotated.removePageAnnotation(0, 0), undefined);

@@ -1,6 +1,7 @@
 //! Page dictionary property readers beyond the page tree's inherited boxes.
 
 use alloc::string::String;
+use alloc::vec::Vec;
 
 use crate::document::Document;
 use crate::error::{Error, Result};
@@ -172,6 +173,16 @@ impl Document {
     pub fn page_has_annotations(&self, index: usize) -> Result<bool> {
         let page = self.page(index)?;
         Ok(!self.annotations_on(&page)?.is_empty())
+    }
+
+    /// The page's widget annotations in declaration order.
+    pub fn page_widgets(&self, index: usize) -> Result<Vec<crate::navigate::Annotation>> {
+        let page = self.page(index)?;
+        Ok(self
+            .annotations_on(&page)?
+            .into_iter()
+            .filter(|annotation| annotation.subtype == "Widget")
+            .collect())
     }
 
     /// Whether the page has any widget annotations.
