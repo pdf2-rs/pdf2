@@ -100,6 +100,7 @@ const partsDoc = wasm.open(simplePdf([
   '<< /Type /DPart /Parent 4 0 R >>',
 ]), undefined);
 expect(partsDoc.documentPartCount() === 2 && original.documentPartCount() === 0, 'documentPartCount counts DPart nodes');
+expect(partsDoc.documentPartLeafCount() === 1 && original.documentPartLeafCount() === 0, 'documentPartLeafCount counts leaf parts');
 const nestedOutline = wasm.open(simplePdf([
   '<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>',
   '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',

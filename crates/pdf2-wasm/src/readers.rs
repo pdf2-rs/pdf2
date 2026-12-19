@@ -95,4 +95,10 @@ impl PdfDocument {
     pub fn document_part_count(&self) -> Result<usize, JsError> {
         self.document.document_part_count().map_err(failure)
     }
+
+    /// Number of document parts with no children.
+    #[wasm_bindgen(js_name = documentPartLeafCount)]
+    pub fn document_part_leaf_count(&self) -> Result<usize, JsError> {
+        self.document.document_part_leaf_count().map_err(failure)
+    }
 }
