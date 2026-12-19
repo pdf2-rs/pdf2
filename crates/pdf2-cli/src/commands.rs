@@ -584,10 +584,11 @@ pub fn parts(run: &Run) -> Result<(), Failure> {
             items.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for part in &entries {
-            println!("part {}", object_text_or_dash(part.id));
+            let _ = writeln!(out, "part {}", object_text_or_dash(part.id));
             if let Some(parent) = part.parent {
-                println!("  parent: {}", object_text(parent));
+                let _ = writeln!(out, "  parent: {}", object_text(parent));
             }
             if !part.children.is_empty() {
                 let children = part
@@ -596,13 +597,12 @@ pub fn parts(run: &Run) -> Result<(), Failure> {
                     .map(|id| object_text(*id))
                     .collect::<Vec<_>>()
                     .join(", ");
-                println!("  children: {children}");
+                let _ = writeln!(out, "  children: {children}");
             }
         }
     }
     Ok(())
 }
-
 /// `stream-data`: decode one object stream and print its bytes as text.
 pub fn stream_data(run: &Run, number: u32) -> Result<(), Failure> {
     let document = open(run)?;
