@@ -137,8 +137,11 @@ impl Document {
                 return Ok(None);
             };
             match self.resolve(Some(value))? {
-                Some(Object::Real(value)) => Ok(Some(value)),
-                Some(Object::Integer(value)) => Ok(Some(value as f64)),
+                Some(Object::Real(value)) if value >= 0.0 => Ok(Some(value)),
+                Some(Object::Integer(value)) if value >= 0 => Ok(Some(value as f64)),
+                Some(Object::Real(_)) | Some(Object::Integer(_)) => {
+                    Err(Error::malformed("page transition /D must be non-negative"))
+                }
                 Some(Object::Null) | None => Ok(None),
                 _ => Err(Error::malformed("page transition /D must be a number")),
             }
