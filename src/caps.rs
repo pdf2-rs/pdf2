@@ -7,6 +7,16 @@ use crate::object::PdfString;
 
 pub(crate) const MAX_TEXT_BYTES: usize = 4096;
 
+pub(crate) fn check_text(text: &str) -> Result<()> {
+    if text.len() > MAX_TEXT_BYTES {
+        return Err(Error::TooMany {
+            what: "a text string",
+            limit: MAX_TEXT_BYTES,
+        });
+    }
+    Ok(())
+}
+
 pub(crate) fn text(value: &PdfString) -> Result<String> {
     let text = value.text_value();
     if text.len() > MAX_TEXT_BYTES {
