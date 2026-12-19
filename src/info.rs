@@ -48,9 +48,10 @@ impl Document {
                 limit: 4096,
             });
         }
-        let resolved = self.resolve(Some(info))?;
-        let Some(Object::Dictionary(dict)) = resolved else {
-            return Err(Error::malformed("/Info must be a dictionary"));
+        let dict = match self.resolve(Some(info))? {
+            Some(Object::Dictionary(dict)) => dict,
+            Some(Object::Null) | None => return Ok(None),
+            _ => return Err(Error::malformed("/Info must be a dictionary")),
         };
         if dict.entries().len() > 4096 {
             return Err(Error::TooMany {
