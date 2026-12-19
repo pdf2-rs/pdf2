@@ -36,6 +36,7 @@ pub mod labels;
 pub mod lexer;
 pub mod measure;
 pub mod metadata;
+mod named_destination_names;
 pub mod navigate;
 pub mod object;
 mod outline_count;
