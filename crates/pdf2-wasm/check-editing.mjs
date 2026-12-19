@@ -61,6 +61,12 @@ expect(infoObject.subject === null || infoObject.subject === undefined, 'setInfo
 expect(original.pageAt(10, 10) === 0, 'pageAt finds the page containing a point');
 expect(original.pageAt(-1000, -1000) === -1, 'pageAt returns -1 outside every page');
 expect(original.documentOutlineCount() === 0, 'documentOutlineCount counts outline items');
+const labeledDoc = wasm.open(simplePdf([
+  '<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 << /S /D >>] >> >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+]), undefined);
+expect(labeledDoc.hasPageLabels() === true && original.hasPageLabels() === false, 'hasPageLabels reports label presence');
 const pieced = wasm.open(simplePdf([
   '<< /Type /Catalog /Pages 2 0 R >>',
   '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
