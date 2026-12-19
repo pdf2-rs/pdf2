@@ -74,6 +74,12 @@ const pieced = wasm.open(simplePdf([
 ]), undefined);
 expect(pieced.pagePieceCount(0) === 1 && original.pagePieceCount(0) === 0, 'pagePieceCount counts PieceInfo entries');
 expect(pieced.pageHasPieceInfo(0) === true && original.pageHasPieceInfo(0) === false, 'pageHasPieceInfo reports PieceInfo presence');
+const measuredDoc = wasm.open(simplePdf([
+  '<< /Type /Catalog /Pages 2 0 R >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Measure << /Type /Measure /Subtype /RL /R (1:100) >> >>',
+]), undefined);
+expect(measuredDoc.pageHasMeasurements(0) === true && original.pageHasMeasurements(0) === false, 'pageHasMeasurements reports /Measure presence');
 const partsDoc = wasm.open(simplePdf([
   '<< /Type /Catalog /Pages 2 0 R /DPartRoot << /DPartRootNode 4 0 R >> >>',
   '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
