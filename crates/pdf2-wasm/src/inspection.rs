@@ -192,6 +192,12 @@ impl PdfDocument {
         Ok(object.into())
     }
 
+    /// Whether the document has a named destination with this exact name.
+    #[wasm_bindgen(js_name = hasNamedDestination)]
+    pub fn has_named_destination(&self, name: &str) -> Result<bool, JsError> {
+        self.document.has_named_destination(name).map_err(failure)
+    }
+
     /// One named AcroForm field as an object, or null when no field matches.
     #[wasm_bindgen(js_name = formField)]
     pub fn form_field(&self, name: &str) -> Result<JsValue, JsError> {
