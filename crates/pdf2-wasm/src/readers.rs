@@ -39,4 +39,10 @@ impl PdfDocument {
     pub fn form_field_names(&self) -> Result<Vec<String>, JsError> {
         self.document.form_field_names().map_err(failure)
     }
+
+    /// Number of `/PieceInfo` application entries on the page.
+    #[wasm_bindgen(js_name = pagePieceCount)]
+    pub fn page_piece_count(&self, index: usize) -> Result<usize, JsError> {
+        self.document.page_piece_count(index).map_err(failure)
+    }
 }
