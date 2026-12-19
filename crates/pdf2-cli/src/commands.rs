@@ -1704,13 +1704,13 @@ pub fn transparency(run: &Run, selection: Selection) -> Result<(), Failure> {
             entries
         );
     } else {
+        let mut out = json::buffer_stdout();
         for (page, value) in pages {
-            println!("page {page}: {}", yes_no(value));
+            let _ = writeln!(out, "page {page}: {}", yes_no(value));
         }
     }
     Ok(())
 }
-
 /// `set-page-labels`: write one `/PageLabels` range and the incremental update.
 pub fn set_page_labels(
     run: &Run,
