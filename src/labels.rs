@@ -1,9 +1,5 @@
 //! Page labels (§12.4.2): the catalog's `/PageLabels` number tree.
-//!
-//! Each rule applies from a page index onward: a style (`D` decimal, `R`/`r`
-//! upper/lower roman, `A`/`a` upper/lower letters, or none), a prefix string
-//! and a starting number (`/St`, default 1). The returned vector has one label
-//! per page in document order.
+//! Each rule applies from a page index onward with its style, prefix and start number.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -59,6 +55,16 @@ impl MutableDocument {
             if range.first < 1 {
                 return Err(Error::malformed("a page label /St must be positive"));
             }
+            if range
+                .prefix
+                .as_deref()
+                .is_some_and(|prefix| prefix.len() > MAX_LABEL_PREFIX_BYTES)
+            {
+                return Err(Error::TooMany {
+                    what: "a page label /P prefix",
+                    limit: MAX_LABEL_PREFIX_BYTES,
+                });
+            }
             if let Some(style) = &range.style
                 && !matches!(style.as_str(), "D" | "R" | "r" | "A" | "a")
             {
@@ -101,6 +107,7 @@ impl MutableDocument {
 
 const MAX_LABEL_TREE_DEPTH: usize = 64;
 const MAX_LABEL_RULES: usize = 65_536;
+const MAX_LABEL_PREFIX_BYTES: usize = 4096;
 
 struct Rule {
     start: usize,
@@ -236,7 +243,16 @@ impl Document {
                 };
                 let prefix = match rule.get(b"P") {
                     Some(value) => match self.resolve(Some(value))? {
-                        Some(Object::String(string)) => string.text_value(),
+                        Some(Object::String(string)) => {
+                            let prefix = string.text_value();
+                            if prefix.len() > MAX_LABEL_PREFIX_BYTES {
+                                return Err(Error::TooMany {
+                                    what: "a page label /P prefix",
+                                    limit: MAX_LABEL_PREFIX_BYTES,
+                                });
+                            }
+                            prefix
+                        }
                         Some(Object::Null) | None => String::new(),
                         _ => return Err(Error::malformed("/PageLabels /P must be a string")),
                     },
@@ -448,6 +464,26 @@ mod tests {
         assert!(matches!(
             document.page_labels(),
             Err(crate::Error::Malformed { .. })
+        ));
+    }
+
+    #[test]
+    fn oversized_page_label_prefix_is_refused() {
+        let page = document(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        ]);
+        let mut edit = MutableDocument::new(page);
+        let range = PageLabelRange {
+            start: 0,
+            style: None,
+            prefix: Some("x".repeat(4097)),
+            first: 1,
+        };
+        assert!(matches!(
+            edit.set_page_labels(&[range]),
+            Err(crate::Error::TooMany { limit: 4096, .. })
         ));
     }
 
