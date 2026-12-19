@@ -177,6 +177,21 @@ impl MutableDocument {
         }
     }
 
+    /// Replace one annotation's `/F` flag bits.
+    pub fn set_page_annotation_flags(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        flags: i64,
+    ) -> Result<()> {
+        if flags < 0 {
+            return Err(Error::malformed("annotation /F must be non-negative"));
+        }
+        self.update_annotation(index, annotation_index, |dict| {
+            dict.insert("F", Object::Integer(flags));
+        })
+    }
+
     /// Set or clear one annotation's `/Contents` text.
     pub fn set_page_annotation_contents(
         &mut self,
