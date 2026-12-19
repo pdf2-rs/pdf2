@@ -1,4 +1,4 @@
-use super::failure;
+use super::{failure, rect_arg};
 use crate::PdfDocument;
 use wasm_bindgen::prelude::*;
 
@@ -298,6 +298,20 @@ impl PdfDocument {
     ) -> Result<js_sys::Uint8Array, JsError> {
         let mut edit = self.editable()?;
         edit.prepend_page_content(index, content.to_vec())
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
+    /// Replace one annotation's rectangle and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = setPageAnnotationRect)]
+    pub fn set_page_annotation_rect(
+        &self,
+        index: usize,
+        annotation_index: usize,
+        rect: js_sys::Array,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_page_annotation_rect(index, annotation_index, rect_arg(&rect)?)
             .map_err(failure)?;
         Self::saved(&edit)
     }
