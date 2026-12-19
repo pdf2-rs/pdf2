@@ -90,6 +90,18 @@ impl PdfDocument {
             .map_err(failure)
     }
 
+    /// /Private value kinds for the page's /PieceInfo entries.
+    #[wasm_bindgen(js_name = pagePiecePrivateTypes)]
+    pub fn page_piece_private_types(&self, index: usize) -> Result<Vec<String>, JsError> {
+        Ok(self
+            .document
+            .page_piece_private_types(index)
+            .map_err(failure)?
+            .into_iter()
+            .map(|kind| kind.unwrap_or_default())
+            .collect())
+    }
+
     /// Whether the page has any /PieceInfo entries.
     #[wasm_bindgen(js_name = pageHasPieceInfo)]
     pub fn page_has_piece_info(&self, index: usize) -> Result<bool, JsError> {
