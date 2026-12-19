@@ -122,6 +122,12 @@ impl PdfDocument {
         self.document.page_duration(index).map_err(failure)
     }
 
+    /// Whether the page has a /Trans transition dictionary.
+    #[wasm_bindgen(js_name = pageHasTransition)]
+    pub fn page_has_transition(&self, index: usize) -> Result<bool, JsError> {
+        self.document.page_has_transition(index).map_err(failure)
+    }
+
     /// The page's `/Trans` transition object, or null when absent.
     #[wasm_bindgen(js_name = pageTransition)]
     pub fn page_transition(&self, index: usize) -> Result<JsValue, JsError> {
