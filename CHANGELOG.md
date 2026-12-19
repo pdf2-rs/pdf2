@@ -4,6 +4,41 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.47.1] — 2026-12-19
+
+### Fixed
+
+- **Non-boolean MarkInfo flag**: `/MarkInfo /Marked` values that are not
+  booleans are refused as malformed instead of being reported as untagged.
+- **Transition key preservation**: editing a page transition now preserves
+  existing `/Di`, `/Dm` and `/M` entries instead of replacing the dictionary.
+- **Negative page label keys**: negative `/PageLabels /Nums` keys are refused
+  as malformed instead of being skipped.
+
+### Performance
+
+- **`pdf2 forms` output**: buffered stdout writer; 4,000-field workload median
+  **14.74 ms → 13.00 ms (-11.8%)**, output byte-identical.
+- **`pdf2 field-choices` output**: buffered stdout writer; 4,096-option
+  workload median **7.00 ms → 5.92 ms (-15.4%)**, output byte-identical.
+- **`pdf2 parts` output**: buffered stdout writer; 4,096-node workload median
+  **11.56 ms → 8.05 ms (-30.4%)**, output byte-identical.
+- **`pdf2 page-units` output**: buffered writer and allocation-free number
+  formatting; 10,000-page workload median **27.02 ms → 21.68 ms (-19.8%)**,
+  output byte-identical.
+- **`pdf2 page-boxes` output**: buffered writer and direct box formatting;
+  10,000-page workload median **42.93 ms → 31.54 ms (-26.5%)**, output
+  byte-identical.
+
+### Security
+
+- **Measurement strings**: `/Measure` subtype, scale ratio and geospatial text
+  strings or names over 4096 bytes are refused.
+- **Geospatial text**: coordinate-system names, WKT text and PDU names over
+  4096 bytes are refused.
+- **Extension strings**: `/Extensions` developer keys and `/BaseVersion`
+  strings or names over 4096 bytes are refused.
+
 ## [1.47.0] — 2026-12-19
 
 ### Added
