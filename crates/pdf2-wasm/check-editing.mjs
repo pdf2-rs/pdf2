@@ -214,3 +214,4 @@ expect(original.pageAnnotationCount(0) === original.annotations(0).length, 'page
 const annotated = wasm.open(readFileSync(join(fixtures, 'annotations.pdf')), undefined);
 expect(annotated.pageHasAnnotations(0) === true && original.pageHasAnnotations(0) === false, 'pageHasAnnotations reflects annotation presence');
 expect(original.pageHasLinks(0) === (original.links(0).length > 0), 'pageHasLinks matches links');
+expect(original.pageLinkCount(0) === original.links(0).length, 'pageLinkCount matches links');
