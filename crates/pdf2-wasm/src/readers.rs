@@ -146,6 +146,18 @@ impl PdfDocument {
         self.document.page_link_goto_count(index).map_err(failure)
     }
 
+    /// Target page indexes (or -1) for the page's /GoTo links.
+    #[wasm_bindgen(js_name = pageLinkGotoTargets)]
+    pub fn page_link_goto_targets(&self, index: usize) -> Result<Vec<i32>, JsError> {
+        Ok(self
+            .document
+            .page_link_goto_targets(index)
+            .map_err(failure)?
+            .into_iter()
+            .map(|page| page.map_or(-1, |page| page as i32))
+            .collect())
+    }
+
     /// Number of PDF 2.0 document part nodes.
     #[wasm_bindgen(js_name = documentPartCount)]
     pub fn document_part_count(&self) -> Result<usize, JsError> {
