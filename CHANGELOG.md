@@ -4,6 +4,41 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.44.0] — 2026-12-19
+
+### Added
+
+- **Per-page annotation presence**: `Document::page_has_annotations` and the
+  wasm `pageHasAnnotations(index)` binding report whether a page has
+  annotations.
+- **Per-page link presence**: `Document::page_has_links` and the wasm
+  `pageHasLinks(index)` binding report whether a page has link annotations.
+- **Per-page link count**: `Document::page_link_count` and the wasm
+  `pageLinkCount(index)` binding count a page's link annotations through the
+  bounded link traversal.
+- **Per-page widget count**: `Document::page_widget_count` and the wasm
+  `pageWidgetCount(index)` binding count widget annotations on a page.
+- **Clear page annotations**: `MutableDocument::clear_page_annotations` and
+  the wasm `clearPageAnnotations(index)` binding remove a page's `/Annots`
+  array while preserving the page dictionary.
+- **Remove one annotation**: `MutableDocument::remove_page_annotation` and
+  the wasm `removePageAnnotation(index, annotationIndex)` binding remove one
+  `/Annots` entry and preserve its siblings.
+- **Annotation rectangle edit**: `MutableDocument::set_page_annotation_rect`
+  and the wasm `setPageAnnotationRect(index, annotationIndex, rect)` binding
+  replace one annotation's `/Rect`.
+- **Annotation contents edit**:
+  `MutableDocument::set_page_annotation_contents` and the wasm
+  `setAnnotationContents(index, annotationIndex, contents)` binding set or
+  clear one annotation's `/Contents` text.
+- **Annotation visibility edit**:
+  `MutableDocument::set_page_annotation_hidden` and the wasm
+  `setAnnotationHidden(index, annotationIndex, hidden)` binding set or clear
+  the hidden `/F` flag bit while preserving other flags.
+- **Link annotation creation**: `MutableDocument::add_link_annotation` and
+  the wasm `addLinkAnnotation(index, rect, targetPage)` binding append a
+  `/Link` annotation with an explicit destination page.
+
 ## [1.43.1] — 2026-12-19
 
 ### Performance
