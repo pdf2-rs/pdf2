@@ -130,6 +130,12 @@ impl Document {
         }))
     }
 
+    /// Count the link annotations on the page.
+    pub fn page_link_count(&self, index: usize) -> Result<usize> {
+        let page = self.page(index)?;
+        Ok(self.links_on(&page)?.len())
+    }
+
     /// Whether the page has any link annotations.
     pub fn page_has_links(&self, index: usize) -> Result<bool> {
         let page = self.page(index)?;

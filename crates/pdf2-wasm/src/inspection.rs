@@ -132,6 +132,12 @@ impl PdfDocument {
         Ok(object.into())
     }
 
+    /// Number of link annotations on the page.
+    #[wasm_bindgen(js_name = pageLinkCount)]
+    pub fn page_link_count(&self, index: usize) -> Result<usize, JsError> {
+        self.document.page_link_count(index).map_err(failure)
+    }
+
     /// Whether the page has any link annotations.
     #[wasm_bindgen(js_name = pageHasLinks)]
     pub fn page_has_links(&self, index: usize) -> Result<bool, JsError> {
