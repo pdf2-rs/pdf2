@@ -1,6 +1,7 @@
 //! Page dictionary property readers beyond the page tree's inherited boxes.
 
 use alloc::string::String;
+use alloc::vec::Vec;
 
 use crate::document::Document;
 use crate::error::{Error, Result};
