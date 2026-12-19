@@ -81,4 +81,13 @@ impl Document {
         out.sort_by(|left, right| left.developer.cmp(&right.developer));
         Ok(out)
     }
+
+    /// Developer prefixes declared in the catalog's `/Extensions` dictionary.
+    pub fn extension_developers(&self) -> Result<Vec<String>> {
+        Ok(self
+            .extensions()?
+            .into_iter()
+            .map(|extension| extension.developer)
+            .collect())
+    }
 }
