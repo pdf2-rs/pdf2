@@ -39,6 +39,7 @@ pub mod metadata;
 pub mod navigate;
 pub mod object;
 mod outline_count;
+mod outline_depth;
 pub mod page;
 mod page_boxes;
 mod page_count;

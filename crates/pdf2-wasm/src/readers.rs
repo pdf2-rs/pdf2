@@ -1,0 +1,18 @@
+//! Read-only convenience bindings for document navigation metadata.
+
+use wasm_bindgen::prelude::*;
+
+use crate::PdfDocument;
+
+fn failure(error: pdf2::Error) -> JsError {
+    JsError::new(&error.to_string())
+}
+
+#[wasm_bindgen]
+impl PdfDocument {
+    /// Maximum outline nesting depth: 0 with no outline, 1 for top-level only.
+    #[wasm_bindgen(js_name = documentOutlineDepth)]
+    pub fn document_outline_depth(&self) -> Result<usize, JsError> {
+        self.document.document_outline_depth().map_err(failure)
+    }
+}

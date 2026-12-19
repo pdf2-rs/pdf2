@@ -16,6 +16,15 @@ function expect(condition, message) {
     throw new Error(message);
   }
 }
+function simplePdf(objects) {
+  let out = '%PDF-2.0\n', offsets = [];
+  objects.forEach((body, index) => { offsets.push(out.length); out += `${index + 1} 0 obj\n${body}\nendobj\n`; });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) out += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new TextEncoder().encode(out);
+}
 
 const original = wasm.open(readFileSync(join(fixtures, 'text.pdf')), undefined);
 const added = original.addPage('0 0 1 rg 10 10 50 50 re f');
@@ -50,6 +59,15 @@ expect(infoObject.subject === null || infoObject.subject === undefined, 'setInfo
 expect(original.pageAt(10, 10) === 0, 'pageAt finds the page containing a point');
 expect(original.pageAt(-1000, -1000) === -1, 'pageAt returns -1 outside every page');
 expect(original.documentOutlineCount() === 0, 'documentOutlineCount counts outline items');
+const nestedOutline = wasm.open(simplePdf([
+  '<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+  '<< /Type /Outlines /First 5 0 R >>',
+  '<< /Title (Top) /Dest [3 0 R /Fit] /First 6 0 R >>',
+  '<< /Title (Child) /Dest [3 0 R /Fit] >>',
+]), undefined);
+expect(nestedOutline.documentOutlineDepth() === 2 && original.documentOutlineDepth() === 0, 'documentOutlineDepth counts nesting levels');
 const limits = original.limits();
 expect(limits.decoded > 0 && limits.objects > 0 && limits.pages > 0 && typeof limits.repaired === 'boolean', 'limits reports reader limits');
 const summary = original.xrefSummary();

@@ -26,6 +26,7 @@ use pdf2_render::{
 mod attachment_info;
 mod editing;
 mod inspection;
+mod readers;
 fn rect_value(rect: pdf2::Rect) -> JsValue {
     let array = js_sys::Array::new();
     for value in [rect.x0, rect.y0, rect.x1, rect.y1] {
