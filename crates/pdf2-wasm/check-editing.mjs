@@ -80,6 +80,12 @@ const measuredDoc = wasm.open(simplePdf([
   '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Measure << /Type /Measure /Subtype /RL /R (1:100) >> >>',
 ]), undefined);
 expect(measuredDoc.pageHasMeasurements(0) === true && original.pageHasMeasurements(0) === false, 'pageHasMeasurements reports /Measure presence');
+const geoDoc = wasm.open(simplePdf([
+  '<< /Type /Catalog /Pages 2 0 R >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Measure << /Type /Measure /Subtype /GEO /GCS << /Type /GEOGCS /EPSG 4326 >> /GPTS [1 2] >> >>',
+]), undefined);
+expect(geoDoc.pageHasGeospatial(0) === true && original.pageHasGeospatial(0) === false, 'pageHasGeospatial reports GEO measure presence');
 const partsDoc = wasm.open(simplePdf([
   '<< /Type /Catalog /Pages 2 0 R /DPartRoot << /DPartRootNode 4 0 R >> >>',
   '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',

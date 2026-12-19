@@ -58,6 +58,12 @@ impl PdfDocument {
         self.document.page_has_measurements(index).map_err(failure)
     }
 
+    /// Whether the page has a /GEO geospatial measure.
+    #[wasm_bindgen(js_name = pageHasGeospatial)]
+    pub fn page_has_geospatial(&self, index: usize) -> Result<bool, JsError> {
+        self.document.page_has_geospatial(index).map_err(failure)
+    }
+
     /// Whether the document declares page labels.
     #[wasm_bindgen(js_name = hasPageLabels)]
     pub fn has_page_labels(&self) -> Result<bool, JsError> {
