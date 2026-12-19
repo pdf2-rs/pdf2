@@ -283,6 +283,21 @@ impl PdfDocument {
         self.document.page_has_annotations(index).map_err(failure)
     }
 
+    /// The contents strings of the page's annotations, or null entries.
+    #[wasm_bindgen(js_name = pageAnnotationContents)]
+    pub fn page_annotation_contents(&self, index: usize) -> Result<js_sys::Array, JsError> {
+        let contents = self
+            .document
+            .page_annotation_contents(index)
+            .map_err(failure)?;
+        let array = js_sys::Array::new();
+        for text in contents {
+            let value = text.as_deref().map_or(JsValue::NULL, JsValue::from_str);
+            array.push(&value);
+        }
+        Ok(array)
+    }
+
     /// The subtypes of the page's annotations as a string array.
     #[wasm_bindgen(js_name = pageAnnotationSubtypes)]
     pub fn page_annotation_subtypes(&self, index: usize) -> Result<js_sys::Array, JsError> {

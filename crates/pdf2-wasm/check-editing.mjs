@@ -252,6 +252,7 @@ const subjectBytes = annotated.setPageAnnotationSubject(0, 0, 'Subject line');
 expect(new TextDecoder().decode(subjectBytes).includes('Subject line'), 'setPageAnnotationSubject writes /Subj');
 const captioned = wasm.open(annotated.setAnnotationContents(0, 0, 'Updated note'), undefined);
 expect(captioned.annotations(0)[0].contents === 'Updated note', 'setAnnotationContents writes /Contents');
+expect(captioned.pageAnnotationContents(0)[0] === 'Updated note', 'pageAnnotationContents returns annotation contents');
 const hiddenNote = wasm.open(annotated.setAnnotationHidden(0, 0, true), undefined);
 expect((hiddenNote.annotations(0)[0].flags & 2) === 2, 'setAnnotationHidden sets the hidden flag');
 const reflagged = wasm.open(annotated.setPageAnnotationFlags(0, 0, 7), undefined);
