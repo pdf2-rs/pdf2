@@ -212,10 +212,18 @@ impl MutableDocument {
             .ok_or_else(|| Error::malformed("the page object is not a dictionary"))?;
         match style {
             Some(value) => {
-                let mut transition = Dictionary::new();
+                let mut transition = match dict.get(b"Trans").cloned() {
+                    Some(trans) => match self.resolve(Some(&trans))? {
+                        Some(Object::Dictionary(dict)) => dict,
+                        _ => Dictionary::new(),
+                    },
+                    None => Dictionary::new(),
+                };
                 transition.insert("S", Object::name(value));
                 if let Some(seconds) = duration {
                     transition.insert("D", Object::Real(seconds));
+                } else {
+                    transition.remove(b"D");
                 }
                 dict.insert("Trans", Object::Dictionary(transition));
             }
