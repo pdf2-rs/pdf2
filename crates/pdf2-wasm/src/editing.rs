@@ -94,6 +94,14 @@ impl PdfDocument {
 
 #[wasm_bindgen]
 impl PdfDocument {
+    /// Remove a page's /Trans dictionary and return the updated bytes.
+    #[wasm_bindgen(js_name = clearPageTransition)]
+    pub fn clear_page_transition(&self, index: usize) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.clear_page_transition(index).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Point /OpenAction at an existing named destination and return the bytes.
     #[wasm_bindgen(js_name = setOpenActionDestination)]
     pub fn set_open_action_destination(&self, name: String) -> Result<js_sys::Uint8Array, JsError> {
