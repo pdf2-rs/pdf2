@@ -90,6 +90,11 @@ impl Document {
         }
     }
 
+    /// Whether the page has a `/Trans` transition dictionary.
+    pub fn page_has_transition(&self, index: usize) -> Result<bool> {
+        Ok(self.page_transition(index)?.is_some())
+    }
+
     /// Read the page's `/Trans` transition dictionary, or `None` when absent.
     pub fn page_transition(&self, index: usize) -> Result<Option<PageTransition>> {
         let Some(dict) = self.page_writer_dict(index)? else {
