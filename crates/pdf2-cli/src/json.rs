@@ -57,6 +57,32 @@ pub fn numbers(values: Option<[f64; 4]>) -> String {
     }
 }
 
+fn write_box(out: &mut impl std::io::Write, rect: Option<[f64; 4]>) {
+    let _ = match rect {
+        Some([x0, y0, x1, y1]) => write!(out, "{x0} {y0} {x1} {y1}"),
+        None => write!(out, "none"),
+    };
+}
+
+/// Write one page's five boxes as one text line.
+pub fn write_page_boxes(
+    out: &mut impl std::io::Write,
+    page: usize,
+    [media, crop, trim, bleed, art]: [Option<[f64; 4]>; 5],
+) {
+    let _ = write!(out, "page {page}: media ");
+    write_box(out, media);
+    let _ = write!(out, " crop ");
+    write_box(out, crop);
+    let _ = write!(out, " trim ");
+    write_box(out, trim);
+    let _ = write!(out, " bleed ");
+    write_box(out, bleed);
+    let _ = write!(out, " art ");
+    write_box(out, art);
+    let _ = writeln!(out);
+}
+
 /// A buffered handle to stdout for commands that print many lines.
 pub fn buffer_stdout() -> std::io::BufWriter<std::io::StdoutLock<'static>> {
     let stdout = std::io::stdout();
