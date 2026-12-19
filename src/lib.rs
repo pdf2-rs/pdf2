@@ -15,6 +15,7 @@ mod cmap;
 pub mod content;
 pub mod crypto;
 pub mod date;
+mod destinations;
 pub mod document;
 mod document_edit;
 pub mod edit;
