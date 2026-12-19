@@ -102,6 +102,14 @@ impl PdfDocument {
             .map_err(failure)
     }
 
+    /// Number of content streams listed in the page's /Contents.
+    #[wasm_bindgen(js_name = pageContentStreamCount)]
+    pub fn page_content_stream_count(&self, index: usize) -> Result<usize, JsError> {
+        self.document
+            .page_content_stream_count(index)
+            .map_err(failure)
+    }
+
     /// Number of URI link annotations on the page.
     #[wasm_bindgen(js_name = pageLinkUriCount)]
     pub fn page_link_uri_count(&self, index: usize) -> Result<usize, JsError> {

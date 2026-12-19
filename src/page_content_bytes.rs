@@ -9,4 +9,9 @@ impl Document {
         let page = self.page(index)?;
         Ok(self.page_content(&page)?.len())
     }
+
+    /// Number of content streams listed in the page's `/Contents`.
+    pub fn page_content_stream_count(&self, index: usize) -> Result<usize> {
+        Ok(self.page(index)?.contents.len())
+    }
 }
