@@ -59,6 +59,7 @@ const streams = original.pageContentStreams(0);
 expect(Array.isArray(streams) && streams.length === 1 && streams[0].length > 0, 'pageContentStreams reports content streams');
 expect(original.pageHasContent(0) === true, 'pageHasContent reports page content');
 expect(original.pageResourceCount(0) > 0, 'pageResourceCount counts resources');
+expect(original.pageHasResources(0) === true, 'pageHasResources reports resources');
 const attached = wasm.open(
   original.attachFile('note.txt', new Uint8Array([104, 105]), 'Note'),
   undefined,
