@@ -66,7 +66,8 @@ history and graph compare points only within one host, because GitHub-hosted
 `ubuntu-latest` runners are a pool of different CPU models. Wall-clock
 throughput is gated only when the current platform has a matching baseline
 entry; deterministic allocation counts and bytes remain the cross-platform CI
-gate.
+gate. Set the repository variable `BENCH_RUNNER` to a self-hosted runner label
+to keep both workflows on one fixed machine.
 
 ## The gate
 

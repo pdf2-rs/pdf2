@@ -307,7 +307,9 @@ jobs:
 
   bench:
     name: Benchmarks
-    runs-on: ubuntu-latest
+    # Set the repository variable BENCH_RUNNER (e.g. a self-hosted label) when
+    # a stable benchmark host is available; the gate itself is deterministic.
+    runs-on: ${{ vars.BENCH_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v6
 
