@@ -2129,44 +2129,32 @@ async function main() {
       `the table of contents marks the current page: ${JSON.stringify(toc)}`,
     );
 
-    // A big document (the CUDA guide has 3 000+ bookmarks and 2 000+ named
-    // destinations) must not expand into a 100 000 px sidebar. Nested
-    // bookmarks and named destinations start collapsed and build lazily.
+    // Nested bookmarks and named destinations start collapsed; clicking page
+    // content links and Contents entries follows indirect named destinations.
     await evaluate(`
       const objects = [
-        '<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R /Names << /Dests 7 0 R >> >>',
-        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        '<< /Type /Catalog /Pages 2 0 R /Outlines 7 0 R /Names << /Dests 10 0 R >> >>',
+        '<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [6 0 R] >>',
         '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
-        '<< /Type /Outlines /First 5 0 R /Last 5 0 R /Count 1 >>',
-        '<< /Title (Chapter) /Parent 4 0 R /First 6 0 R /Last 6 0 R /Count -1 /Dest [3 0 R /Fit] >>',
-        '<< /Title (Section) /Parent 5 0 R /Dest [3 0 R /Fit] >>',
-        '<< /Names [(dest1) [3 0 R /Fit]] >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+        '<< /Type /Annot /Subtype /Link /Rect [1 1 40 40] /A << /S /GoTo /D (dest1) >> /Contents (jump) >>',
+        '<< /Type /Outlines /First 8 0 R /Last 8 0 R /Count 1 >>',
+        '<< /Title (Chapter) /Parent 7 0 R /First 9 0 R /Last 9 0 R /Count -1 /Dest 11 0 R >>',
+        '<< /Title (Section) /Parent 8 0 R /A << /S /GoTo /D (dest1) >> >>',
+        '<< /Names [(dest1) 12 0 R] >>',
+        '[4 0 R /Fit]',
+        '[5 0 R /Fit]',
       ];
-      let out = '%PDF-2.0\\n';
-      const offsets = [];
-      objects.forEach((body, index) => {
-        offsets.push(out.length);
-        out += (index + 1) + ' 0 obj\\n' + body + '\\nendobj\\n';
-      });
+      const offsets = []; let out = '%PDF-2.0\\n';
+      objects.forEach((body, index) => { offsets.push(out.length); out += \`\${index + 1} 0 obj\\n\${body}\\nendobj\\n\`; });
       const xref = out.length;
-      out += 'xref\\n0 ' + (objects.length + 1) + '\\n0000000000 65535 f \\n';
-      for (const offset of offsets) {
-        out += String(offset).padStart(10, '0') + ' 00000 n \\n';
-      }
-      out += 'trailer\\n<< /Size ' + (objects.length + 1) + ' /Root 1 0 R >>\\nstartxref\\n' + xref + '\\n%%EOF\\n';
-      const file = new File([new TextEncoder().encode(out)], 'nested.pdf', { type: 'application/pdf' });
-      const data = new DataTransfer();
-      data.items.add(file);
-      window.dispatchEvent(new DragEvent('drop', {
-        dataTransfer: data,
-        bubbles: true,
-        cancelable: true,
-      }));
+      out += \`xref\\n0 \${objects.length + 1}\\n0000000000 65535 f \\n\` + offsets.map((o) => \`\${String(o).padStart(10, '0')} 00000 n \\n\`).join('');
+      out += \`trailer\\n<< /Size \${objects.length + 1} /Root 1 0 R >>\\nstartxref\\n\${xref}\\n%%EOF\\n\`;
+      const file = new File([new TextEncoder().encode(out)], 'nested.pdf', { type: 'application/pdf' }), data = new DataTransfer(); data.items.add(file);
+      window.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
     `);
-    await waitFor(
-      `document.querySelector('#factName').textContent === 'nested.pdf'`,
-      'the nested-outline document',
-    );
+    await waitFor(`document.querySelector('#factName').textContent === 'nested.pdf'`, 'the nested-outline document');
     const collapsed = await evaluate(`
       const outline = document.querySelector('#outline');
       const details = outline.querySelector('details.named-destinations');
@@ -2177,13 +2165,16 @@ async function main() {
         outlineHeight: outline.clientHeight,
       };
     `);
-    check(
-      collapsed.links.length === 1 &&
-        collapsed.links[0] === 'Chapter' &&
-        collapsed.namedOpen === false &&
-        collapsed.namedButtons === 0,
-      `nested bookmarks and named destinations start compact: ${JSON.stringify(collapsed)}`,
-    );
+    check(collapsed.links.length === 1 && collapsed.links[0] === 'Chapter' && collapsed.namedOpen === false && collapsed.namedButtons === 0, `nested bookmarks and named destinations start compact: ${JSON.stringify(collapsed)}`);
+    const jumped = await evaluate(`
+      document.querySelector('#linkLayer .link').click();
+      await new Promise((done) => setTimeout(done, 150));
+      const linkPage = document.querySelector('#pageInfo').textContent;
+      const input = document.querySelector('#pageInput'); input.value = '1'; input.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise((done) => setTimeout(done, 150));
+      return { linkPage, back: document.querySelector('#pageInfo').textContent };
+    `);
+    check(jumped.linkPage.startsWith('3 / 3') && jumped.back.startsWith('1 / 3'), `clicking rendered content follows a link to its page: ${JSON.stringify(jumped)}`);
     await evaluate(`
       document.querySelector('#outline .outline-toggle').click();
       const details = document.querySelector('#outline details.named-destinations');
@@ -2197,6 +2188,15 @@ async function main() {
       'expanded bookmarks and named destinations',
     );
     check(true, 'bookmarks and named destinations expand on demand');
+    const contentsJump = await evaluate(`
+      const buttons = [...document.querySelectorAll('#outline .outline-link')];
+      buttons.find((button) => button.textContent === 'Chapter').click();
+      await new Promise((done) => setTimeout(done, 150));
+      const chapterPage = document.querySelector('#pageInfo').textContent;
+      buttons.find((button) => button.textContent === 'Section').click(); await new Promise((done) => setTimeout(done, 150));
+      return { chapterPage, sectionPage: document.querySelector('#pageInfo').textContent };
+    `);
+    check(contentsJump.chapterPage.startsWith('2 / 3') && contentsJump.sectionPage.startsWith('3 / 3'), `clicking Contents entries navigates to their pages: ${JSON.stringify(contentsJump)}`);
 
     await pick('/Calibration/');
     await waitFor(

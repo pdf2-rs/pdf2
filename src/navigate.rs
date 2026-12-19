@@ -878,17 +878,14 @@ impl Document {
                             kind: DestinationKind::Unknown,
                         }),
                     },
-                    Some(other) => {
-                        let page_ref = match other {
-                            Object::Reference(id) => Some(id),
-                            _ => None,
-                        };
-                        Ok(Destination {
-                            page: self.page_index_of(page_ref)?,
-                            page_ref,
-                            kind: DestinationKind::Unknown,
-                        })
+                    Some(value @ (Object::Reference(_) | Object::String(_))) => {
+                        self.resolve_destination(&value)
                     }
+                    Some(_) => Ok(Destination {
+                        page: None,
+                        page_ref: None,
+                        kind: DestinationKind::Unknown,
+                    }),
                     None => Ok(Destination {
                         page: None,
                         page_ref: None,
