@@ -2685,7 +2685,7 @@ pub fn structure(run: &Run) -> Result<(), Failure> {
     } else {
         println!("tagged: {}", yes_no(tagged));
         if let Some(root) = &tree {
-            struct_lines(root, 0);
+            struct_lines(root, 0, &mut json::buffer_stdout());
         }
     }
     Ok(())
@@ -2719,7 +2719,7 @@ fn struct_node_json(node: &pdf2::StructNode) -> String {
     )
 }
 
-fn struct_lines(node: &pdf2::StructNode, depth: usize) {
+fn struct_lines(node: &pdf2::StructNode, depth: usize, out: &mut impl std::io::Write) {
     let kind = node.kind.as_deref().unwrap_or("marker");
     let mut details = Vec::new();
     if let Some(text) = &node.actual_text {
@@ -2736,15 +2736,15 @@ fn struct_lines(node: &pdf2::StructNode, depth: usize) {
     } else {
         format!(" ({})", details.join(", "))
     };
-    println!("{}{kind}{suffix}", "  ".repeat(depth));
+    let _ = writeln!(out, "{}{kind}{suffix}", "  ".repeat(depth));
     for child in &node.children {
         match child {
-            pdf2::StructChild::Element(element) => struct_lines(element, depth + 1),
+            pdf2::StructChild::Element(element) => struct_lines(element, depth + 1, out),
             pdf2::StructChild::Content(index) => {
-                println!("{}content {index}", "  ".repeat(depth + 1));
+                let _ = writeln!(out, "{}content {index}", "  ".repeat(depth + 1));
             }
             pdf2::StructChild::Marked(name) => {
-                println!("{}marked {name}", "  ".repeat(depth + 1));
+                let _ = writeln!(out, "{}marked {name}", "  ".repeat(depth + 1));
             }
         }
     }
