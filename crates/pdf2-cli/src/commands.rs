@@ -1467,24 +1467,25 @@ pub fn geospatial(run: &Run, selection: Selection) -> Result<(), Failure> {
             entries.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for page in indexes {
             if let Some(geo) = document
                 .geospatial(page - 1)
                 .map_err(|error| at(run, error))?
             {
-                println!("page {page}:");
-                println!("  gcs: {}", coordinate_text(&geo.gcs));
+                let _ = writeln!(out, "page {page}:");
+                let _ = writeln!(out, "  gcs: {}", coordinate_text(&geo.gcs));
                 if let Some(dcs) = &geo.dcs {
-                    println!("  dcs: {}", coordinate_text(dcs));
+                    let _ = writeln!(out, "  dcs: {}", coordinate_text(dcs));
                 }
                 if !geo.pdu.is_empty() {
-                    println!("  pdu: {}", geo.pdu.join(" "));
+                    let _ = writeln!(out, "  pdu: {}", geo.pdu.join(" "));
                 }
-                println!("  bounds: {}", number_list(&geo.bounds));
-                println!("  gpts: {}", number_list(&geo.gpts));
-                println!("  lpts: {}", number_list(&geo.lpts));
+                let _ = writeln!(out, "  bounds: {}", number_list(&geo.bounds));
+                let _ = writeln!(out, "  gpts: {}", number_list(&geo.gpts));
+                let _ = writeln!(out, "  lpts: {}", number_list(&geo.lpts));
                 if let Some(pcsm) = &geo.pcsm {
-                    println!("  pcsm: {}", number_list(pcsm));
+                    let _ = writeln!(out, "  pcsm: {}", number_list(pcsm));
                 }
             }
         }
