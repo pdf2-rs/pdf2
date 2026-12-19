@@ -62,6 +62,16 @@ impl MutableDocument {
         Ok(())
     }
 
+    /// Remove the catalog's `/OpenAction` entry.
+    pub fn clear_open_action(&mut self) -> Result<()> {
+        let root_id = catalog_id(self)?;
+        let mut catalog = catalog_dictionary(self, root_id)?;
+        if catalog.remove(b"OpenAction").is_some() {
+            self.set_object(root_id, Object::Dictionary(catalog));
+        }
+        Ok(())
+    }
+
     /// Remove the catalog's `/PageLabels` entry.
     pub fn clear_page_labels(&mut self) -> Result<()> {
         let root_id = catalog_id(self)?;
