@@ -19,6 +19,7 @@ pub mod date;
 mod destinations;
 pub mod document;
 mod document_edit;
+mod document_part_count;
 pub mod edit;
 pub mod encoding;
 pub mod error;

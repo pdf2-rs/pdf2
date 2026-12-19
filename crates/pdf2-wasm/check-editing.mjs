@@ -67,6 +67,14 @@ const pieced = wasm.open(simplePdf([
   '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /PieceInfo << /Writer << /LastModified (D:20260102030405Z) /Private (blob) >> >> >>',
 ]), undefined);
 expect(pieced.pagePieceCount(0) === 1 && original.pagePieceCount(0) === 0, 'pagePieceCount counts PieceInfo entries');
+const partsDoc = wasm.open(simplePdf([
+  '<< /Type /Catalog /Pages 2 0 R /DPartRoot << /DPartRootNode 4 0 R >> >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+  '<< /Type /DPart /DParts [5 0 R] >>',
+  '<< /Type /DPart /Parent 4 0 R >>',
+]), undefined);
+expect(partsDoc.documentPartCount() === 2 && original.documentPartCount() === 0, 'documentPartCount counts DPart nodes');
 const nestedOutline = wasm.open(simplePdf([
   '<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>',
   '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',

@@ -45,4 +45,10 @@ impl PdfDocument {
     pub fn page_piece_count(&self, index: usize) -> Result<usize, JsError> {
         self.document.page_piece_count(index).map_err(failure)
     }
+
+    /// Number of PDF 2.0 document part nodes.
+    #[wasm_bindgen(js_name = documentPartCount)]
+    pub fn document_part_count(&self) -> Result<usize, JsError> {
+        self.document.document_part_count().map_err(failure)
+    }
 }
