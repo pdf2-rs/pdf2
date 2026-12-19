@@ -6,6 +6,8 @@ use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
 
+const MAX_PAGE_PROP_NAME_BYTES: usize = 4096;
+
 /// A page's `/Trans` transition dictionary (§12.4.4).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PageTransition {
@@ -42,7 +44,15 @@ impl Document {
             return Ok(None);
         };
         match self.resolve(Some(value))? {
-            Some(Object::Name(name)) => Ok(Some(String::from_utf8_lossy(&name).into_owned())),
+            Some(Object::Name(name)) => {
+                if name.len() > MAX_PAGE_PROP_NAME_BYTES {
+                    return Err(Error::TooMany {
+                        what: "a page /Tabs name",
+                        limit: MAX_PAGE_PROP_NAME_BYTES,
+                    });
+                }
+                Ok(Some(String::from_utf8_lossy(&name).into_owned()))
+            }
             Some(Object::Null) | None => Ok(None),
             _ => Err(Error::malformed("/Tabs must be a name")),
         }
@@ -72,7 +82,15 @@ impl Document {
                 return Ok(None);
             };
             match self.resolve(Some(value))? {
-                Some(Object::Name(name)) => Ok(Some(String::from_utf8_lossy(&name).into_owned())),
+                Some(Object::Name(name)) => {
+                    if name.len() > MAX_PAGE_PROP_NAME_BYTES {
+                        return Err(Error::TooMany {
+                            what: "a page transition name",
+                            limit: MAX_PAGE_PROP_NAME_BYTES,
+                        });
+                    }
+                    Ok(Some(String::from_utf8_lossy(&name).into_owned()))
+                }
                 _ => Ok(None),
             }
         };
@@ -88,7 +106,15 @@ impl Document {
         };
         let direction = match transition.get(b"Di") {
             Some(value) => match self.resolve(Some(value))? {
-                Some(Object::Name(name)) => Some(String::from_utf8_lossy(&name).into_owned()),
+                Some(Object::Name(name)) => {
+                    if name.len() > MAX_PAGE_PROP_NAME_BYTES {
+                        return Err(Error::TooMany {
+                            what: "a page transition direction",
+                            limit: MAX_PAGE_PROP_NAME_BYTES,
+                        });
+                    }
+                    Some(String::from_utf8_lossy(&name).into_owned())
+                }
                 Some(Object::Integer(value)) => Some(alloc::format!("{value}")),
                 Some(Object::Real(value)) => Some(alloc::format!("{value}")),
                 _ => None,
@@ -164,5 +190,41 @@ mod tests {
             .expect("reads")
             .expect("present");
         assert_eq!(transition.direction.as_deref(), Some("90"));
+    }
+
+    #[test]
+    fn oversized_page_tabs_name_is_refused() {
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Tabs /{} >>",
+                "x".repeat(4097)
+            ),
+        ];
+        let mut out = b"%PDF-2.0\n".to_vec();
+        let mut offsets = Vec::new();
+        for (index, body) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
+        }
+        let xref = out.len();
+        out.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
+        out.extend_from_slice(b"0000000000 65535 f \n");
+        for offset in offsets {
+            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .as_bytes(),
+        );
+        let document = Document::open(out).expect("opens");
+        assert!(matches!(
+            document.page_tab_order(0),
+            Err(Error::TooMany { limit: 4096, .. })
+        ));
     }
 }
