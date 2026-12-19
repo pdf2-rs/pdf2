@@ -136,11 +136,44 @@ impl MutableDocument {
         annotation_index: usize,
         hidden: bool,
     ) -> Result<()> {
+        let current = self.annotation_flags(index, annotation_index)?;
         self.update_annotation(index, annotation_index, |dict| {
-            let current = dict.get(b"F").and_then(Object::as_integer).unwrap_or(0);
             let flags = if hidden { current | 2 } else { current & !2 };
             dict.insert("F", Object::Integer(flags));
         })
+    }
+
+    fn annotation_flags(&self, index: usize, annotation_index: usize) -> Result<i64> {
+        let page = self.page(index)?;
+        let page_id = page
+            .id
+            .ok_or_else(|| Error::malformed("a direct page has no object to edit"))?;
+        let page_dict = self
+            .get_object(page_id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the page object is not a dictionary"))?;
+        let items = self.page_annotations(&page_dict)?;
+        let Some(entry) = items.get(annotation_index) else {
+            return Err(Error::malformed(
+                "annotation index is past the last annotation",
+            ));
+        };
+        let object = match entry {
+            Object::Reference(id) => self.get_object(*id)?,
+            other => other.clone(),
+        };
+        let dict = object
+            .as_dict()
+            .ok_or_else(|| Error::malformed("annotation is not a dictionary"))?;
+        let Some(value) = dict.get(b"F") else {
+            return Ok(0);
+        };
+        match self.resolve(Some(value))? {
+            Some(Object::Integer(flags)) => Ok(flags),
+            Some(Object::Null) | None => Ok(0),
+            _ => Err(Error::malformed("annotation /F must be an integer")),
+        }
     }
 
     /// Set or clear one annotation's `/Contents` text.
