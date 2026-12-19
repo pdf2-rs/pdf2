@@ -1169,7 +1169,7 @@ pub fn outlines(run: &Run) -> Result<(), Failure> {
             items.iter().map(outline_json).collect::<Vec<_>>().join(",")
         );
     } else {
-        outline_lines(&items, 0);
+        outline_lines(&items, 0, &mut json::buffer_stdout());
     }
     Ok(())
 }
@@ -1197,7 +1197,7 @@ fn outline_json(item: &OutlineItem) -> String {
     )
 }
 
-fn outline_lines(items: &[OutlineItem], depth: usize) {
+fn outline_lines(items: &[OutlineItem], depth: usize, out: &mut impl std::io::Write) {
     for item in items {
         let destination = item
             .destination
@@ -1205,8 +1205,8 @@ fn outline_lines(items: &[OutlineItem], depth: usize) {
             .and_then(|destination| destination.page)
             .map(|index| format!(" -> page {}", index + 1))
             .unwrap_or_default();
-        println!("{}{}{destination}", "  ".repeat(depth), item.title);
-        outline_lines(&item.children, depth + 1);
+        let _ = writeln!(out, "{}{}{destination}", "  ".repeat(depth), item.title);
+        outline_lines(&item.children, depth + 1, out);
     }
 }
 
