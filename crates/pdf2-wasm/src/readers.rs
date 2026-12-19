@@ -88,6 +88,12 @@ impl PdfDocument {
         self.document.has_requirements().map_err(failure)
     }
 
+    /// Number of pages whose computed page label is non-empty.
+    #[wasm_bindgen(js_name = pageLabelCount)]
+    pub fn page_label_count(&self) -> Result<usize, JsError> {
+        self.document.page_label_count().map_err(failure)
+    }
+
     /// Annotation /F flags on the page in declaration order.
     #[wasm_bindgen(js_name = pageAnnotationFlags)]
     pub fn page_annotation_flags(&self, index: usize) -> Result<Vec<i64>, JsError> {

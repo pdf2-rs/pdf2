@@ -8,4 +8,13 @@ impl Document {
     pub fn has_page_labels(&self) -> Result<bool> {
         Ok(!self.page_labels()?.is_empty())
     }
+
+    /// Number of pages whose computed label is non-empty.
+    pub fn page_label_count(&self) -> Result<usize> {
+        Ok(self
+            .page_labels()?
+            .into_iter()
+            .filter(|label| !label.is_empty())
+            .count())
+    }
 }
