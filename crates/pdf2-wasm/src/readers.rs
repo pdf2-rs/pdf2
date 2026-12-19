@@ -22,6 +22,18 @@ impl PdfDocument {
         self.document.outline_titles().map_err(failure)
     }
 
+    /// Page indexes of every outline item in depth-first order.
+    #[wasm_bindgen(js_name = outlinePages)]
+    pub fn outline_pages(&self) -> Result<Vec<i32>, JsError> {
+        Ok(self
+            .document
+            .outline_pages()
+            .map_err(failure)?
+            .into_iter()
+            .map(|page| page.map_or(-1, |page| page as i32))
+            .collect())
+    }
+
     /// Sorted names of the document's named destinations.
     #[wasm_bindgen(js_name = namedDestinationNames)]
     pub fn named_destination_names(&self) -> Result<Vec<String>, JsError> {

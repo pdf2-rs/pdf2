@@ -3,8 +3,7 @@ use std::io::Write as _;
 use std::path::Path;
 
 use crate::args::{Failure, Run, Selection};
-use crate::json;
-use crate::validate;
+use crate::{json, validate};
 use pdf2::{DestinationKind, Document, LinkAction, ObjectId, OutlineItem, Rect, XrefEntry};
 use pdf2_render::{RenderOptions, render_page_number_traced};
 /// Open the file named on the command line, with its password.
