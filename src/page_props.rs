@@ -43,6 +43,11 @@ impl Document {
         }
     }
 
+    /// Whether the page has an effective `/Resources` dictionary.
+    pub fn page_has_resources(&self, index: usize) -> Result<bool> {
+        Ok(self.page(index)?.resources.is_some())
+    }
+
     /// Number of entries in the page's effective `/Resources` dictionary.
     pub fn page_resource_count(&self, index: usize) -> Result<usize> {
         Ok(self
