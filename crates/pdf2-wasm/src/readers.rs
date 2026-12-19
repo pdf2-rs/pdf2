@@ -82,6 +82,14 @@ impl PdfDocument {
         self.document.page_annotation_flags(index).map_err(failure)
     }
 
+    /// Decoded byte length of the page's content streams.
+    #[wasm_bindgen(js_name = pageContentByteCount)]
+    pub fn page_content_byte_count(&self, index: usize) -> Result<usize, JsError> {
+        self.document
+            .page_content_byte_count(index)
+            .map_err(failure)
+    }
+
     /// Number of PDF 2.0 document part nodes.
     #[wasm_bindgen(js_name = documentPartCount)]
     pub fn document_part_count(&self) -> Result<usize, JsError> {
