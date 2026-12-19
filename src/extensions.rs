@@ -54,8 +54,8 @@ impl Document {
             };
             let base_version = match entry.get(b"BaseVersion") {
                 Some(value) => match self.resolve(Some(value))? {
-                    Some(Object::Name(name)) => Some(String::from_utf8_lossy(&name).into_owned()),
-                    Some(Object::String(text)) => Some(text.text_value()),
+                    Some(Object::Name(name)) => Some(crate::caps::bytes(&name)?),
+                    Some(Object::String(text)) => Some(crate::caps::text(&text)?),
                     _ => None,
                 },
                 None => None,
@@ -67,7 +67,7 @@ impl Document {
                 None => None,
             };
             out.push(DeveloperExtension {
-                developer: String::from_utf8_lossy(key).into_owned(),
+                developer: crate::caps::bytes(key)?,
                 base_version,
                 extension_level,
             });
