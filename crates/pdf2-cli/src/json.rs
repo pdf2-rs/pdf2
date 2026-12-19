@@ -49,6 +49,16 @@ pub fn numbers(values: Option<[f64; 4]>) -> String {
     }
 }
 
+/// Print one `page N: label` line per label through a buffered stdout.
+pub fn print_labels(labels: &[String]) {
+    use std::io::{BufWriter, Write};
+    let stdout = std::io::stdout();
+    let mut out = BufWriter::new(stdout.lock());
+    for (index, label) in labels.iter().enumerate() {
+        let _ = writeln!(out, "page {}: {label}", index + 1);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{number, numbers, string};

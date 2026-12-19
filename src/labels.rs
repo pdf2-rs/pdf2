@@ -1,5 +1,4 @@
-//! Page labels (§12.4.2): the catalog's `/PageLabels` number tree.
-//! Each rule applies from a page index onward with its style, prefix and start number.
+//! Page labels (§12.4.2): the catalog's `/PageLabels` number tree; rules apply from a page index with style, prefix and start number.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -147,22 +146,19 @@ impl Document {
                 out.push(String::new());
                 continue;
             };
-            let mut label = rule.prefix.clone();
+            let mut label = String::with_capacity(rule.prefix.len() + 8);
+            label.push_str(&rule.prefix);
             if let Some(style) = &rule.style {
                 let offset = i64::try_from(page.saturating_sub(rule.start)).unwrap_or(i64::MAX);
                 let number = rule.first.saturating_add(offset);
                 if number > 0 {
                     match style.as_slice() {
-                        b"D" => {
-                            let _ = write!(&mut label, "{number}");
-                        }
+                        b"D" => crate::label_format::decimal_into(number, &mut label),
                         b"R" => roman_into(number, true, &mut label),
                         b"r" => roman_into(number, false, &mut label),
                         b"A" => letters_into(number, true, &mut label),
                         b"a" => letters_into(number, false, &mut label),
-                        _ => {
-                            let _ = write!(&mut label, "{number}");
-                        }
+                        _ => crate::label_format::decimal_into(number, &mut label),
                     }
                 }
             }
