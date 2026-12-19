@@ -364,9 +364,7 @@ impl Document {
                     self.resolve_destination(&destination)?,
                 )))
             }
-            _ => Err(Error::malformed(
-                "/OpenAction is not a destination or an action",
-            )),
+            _ => Err(Error::malformed("/OpenAction is not a destination")),
         }
     }
     /// The bookmark tree the catalog's `/Outlines` names, in document order.
@@ -379,11 +377,12 @@ impl Document {
         let Some(outlines) = catalog.get(b"Outlines") else {
             return Ok(Vec::new());
         };
-        let root = self.resolve(Some(outlines))?;
-        let Some(Object::Dictionary(dict)) = root else {
-            return Err(Error::malformed(
-                "the catalog /Outlines is not a dictionary",
-            ));
+        let root = self.resolve(Some(outlines))?.unwrap_or(Object::Null);
+        if matches!(root, Object::Null) {
+            return Ok(Vec::new());
+        }
+        let Object::Dictionary(dict) = root else {
+            return Err(Error::malformed("catalog /Outlines is not a dictionary"));
         };
         // The root's /First names the first top-level item; outline_children
         // walks /First and /Next from there.
