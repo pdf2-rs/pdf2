@@ -166,6 +166,19 @@ impl Document {
         Ok(self.links_on(&page)?.len())
     }
 
+    /// Destination page of each link on the page, or `None` for non-GoTo links.
+    pub fn page_link_pages(&self, index: usize) -> Result<Vec<Option<usize>>> {
+        let page = self.page(index)?;
+        Ok(self
+            .links_on(&page)?
+            .into_iter()
+            .map(|link| match link.action {
+                crate::navigate::LinkAction::GoTo(destination) => destination.page,
+                _ => None,
+            })
+            .collect())
+    }
+
     /// Whether the page has any link annotations.
     pub fn page_has_links(&self, index: usize) -> Result<bool> {
         let page = self.page(index)?;
