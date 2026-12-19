@@ -220,7 +220,7 @@ impl Document {
             });
         }
         let kind = match self.resolve(dict.get(b"S"))? {
-            Some(Object::Name(name)) => Some(String::from_utf8_lossy(&name).into_owned()),
+            Some(Object::Name(name)) => Some(crate::caps::bytes(&name)?),
             _ => None,
         };
         let actual_text = string_property(self, dict, b"ActualText")?;
@@ -286,9 +286,7 @@ impl Document {
                     children.push(StructChild::Content(*index as usize));
                 }
                 Object::Name(name) => {
-                    children.push(StructChild::Marked(
-                        String::from_utf8_lossy(name).into_owned(),
-                    ));
+                    children.push(StructChild::Marked(crate::caps::bytes(name)?));
                 }
                 Object::Reference(id) => match self.get_object(*id)? {
                     Object::Dictionary(dict) => {
@@ -339,7 +337,7 @@ fn string_property(document: &Document, dict: &Dictionary, key: &[u8]) -> Result
         return Ok(None);
     };
     match document.resolve(Some(value))?.unwrap_or(Object::Null) {
-        Object::String(string) => Ok(Some(string.text_value())),
+        Object::String(string) => Ok(Some(crate::caps::text(&string)?)),
         Object::Null => Ok(None),
         _ => Err(crate::Error::malformed("a structure string property")),
     }
