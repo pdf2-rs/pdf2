@@ -82,6 +82,14 @@ impl PdfDocument {
         self.document.page_piece_count(index).map_err(failure)
     }
 
+    /// Application names in the page's /PieceInfo dictionary.
+    #[wasm_bindgen(js_name = pagePieceApplications)]
+    pub fn page_piece_applications(&self, index: usize) -> Result<Vec<String>, JsError> {
+        self.document
+            .page_piece_applications(index)
+            .map_err(failure)
+    }
+
     /// Whether the page has any /PieceInfo entries.
     #[wasm_bindgen(js_name = pageHasPieceInfo)]
     pub fn page_has_piece_info(&self, index: usize) -> Result<bool, JsError> {
