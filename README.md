@@ -297,6 +297,35 @@ fn main() -> Result<(), pdf2::Error> {
 }
 ```
 
+## Performance
+
+Corpus render wall time is measured with `cargo run --release -p pdf2-bench -- --render-report docs --render-readme README.md`
+on the release host and recorded by `scripts/release.sh` for every release. Rows with different hosts
+are not directly comparable; the chart follows the latest host. The scheduled
+render-time report also runs in CI against the `render-time-report` branch.
+
+<!-- render-history:start -->
+
+**Latest corpus render wall time: 3366.1 ms** across 1410 pages (1.48.0 · 2026-12-19 · macos-aarch64).
+
+_Measured on: localhost Darwin/arm64 Apple M3._
+
+| Release / commit | Date | Platform | Host | Pages | Render time (ms) |
+| --- | --- | --- | --- | ---: | ---: |
+| 1.48.0 | 2026-12-19 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1410 | 3366.1 |
+
+```mermaid
+xychart-beta
+    title "Corpus total render wall time (ms)"
+    x-axis [1.48.0]
+    y-axis "Render time (ms)" 0 --> 5000
+    line [3366.1]
+```
+
+Full counter-aware history: [`docs/render-time-history.json`](docs/render-time-history.json) · report: [`docs/render-time-report.md`](docs/render-time-report.md) · graph: [`docs/render-time.svg`](docs/render-time.svg)
+
+<!-- render-history:end -->
+
 ## Tests and fixtures
 
 `cargo test --workspace` runs unit tests next to each module, integration tests
