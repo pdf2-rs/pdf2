@@ -33,4 +33,10 @@ impl PdfDocument {
     pub fn form_field_count(&self) -> Result<usize, JsError> {
         self.document.form_field_count().map_err(failure)
     }
+
+    /// Fully-qualified AcroForm field names in document order.
+    #[wasm_bindgen(js_name = formFieldNames)]
+    pub fn form_field_names(&self) -> Result<Vec<String>, JsError> {
+        self.document.form_field_names().map_err(failure)
+    }
 }
