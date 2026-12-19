@@ -292,9 +292,7 @@ impl PdfDocument {
             .map_err(failure)?;
         let array = js_sys::Array::new();
         for text in contents {
-            let value = text
-                .as_deref()
-                .map_or(JsValue::NULL, |text| JsValue::from_str(text));
+            let value = text.as_deref().map_or(JsValue::NULL, JsValue::from_str);
             array.push(&value);
         }
         Ok(array)
