@@ -168,6 +168,12 @@ impl PdfDocument {
         self.document.page_has_annotations(index).map_err(failure)
     }
 
+    /// Whether the page has any widget annotations.
+    #[wasm_bindgen(js_name = pageHasWidgets)]
+    pub fn page_has_widgets(&self, index: usize) -> Result<bool, JsError> {
+        self.document.page_has_widgets(index).map_err(failure)
+    }
+
     /// Number of widget annotations on the page.
     #[wasm_bindgen(js_name = pageWidgetCount)]
     pub fn page_widget_count(&self, index: usize) -> Result<usize, JsError> {
