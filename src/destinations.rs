@@ -18,6 +18,11 @@ impl Document {
         }))
     }
 
+    /// Whether the document has any named destination.
+    pub fn has_named_destinations(&self) -> Result<bool> {
+        Ok(!self.named_destinations()?.is_empty())
+    }
+
     /// Whether the document has a named destination with this exact name.
     pub fn has_named_destination(&self, name: &str) -> Result<bool> {
         Ok(self.named_destination_object(name.as_bytes())?.is_some())
@@ -76,5 +81,6 @@ mod tests {
         );
         assert!(document.has_named_destination("Go").expect("lookup"));
         assert!(!document.has_named_destination("Missing").expect("lookup"));
+        assert!(document.has_named_destinations().expect("lookup"));
     }
 }
