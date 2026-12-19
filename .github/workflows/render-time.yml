@@ -50,6 +50,10 @@ jobs:
           git -C /tmp/render-report config user.name "github-actions[bot]"
           git -C /tmp/render-report config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+      - name: Record runner hardware
+        run: |
+          echo "PDF2_BENCH_HOST=${RUNNER_NAME} ${RUNNER_OS}/${RUNNER_ARCH} $(awk -F: '/model name/ {sub(/^ +/,"",$2); print $2; exit}' /proc/cpuinfo 2>/dev/null || uname -m)" >> "$GITHUB_ENV"
+
       - name: Measure the corpus and update the report
         env:
           PDF2_CORPUS: corpus/tier-a
