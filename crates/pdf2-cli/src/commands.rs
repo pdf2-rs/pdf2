@@ -398,11 +398,9 @@ pub fn links(run: &Run) -> Result<(), Failure> {
             entries.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for (page, link) in &links {
-            let object = match link.id {
-                Some(id) => object_text(id),
-                None => "-".to_owned(),
-            };
+            let object = link.id.map_or_else(|| "-".to_owned(), object_text);
             let target = match &link.action {
                 LinkAction::Uri(uri) => format!("uri {uri}"),
                 LinkAction::GoTo(destination) => match destination.page {
@@ -416,7 +414,8 @@ pub fn links(run: &Run) -> Result<(), Failure> {
                 .as_deref()
                 .map(|text| format!(" contents: {text}"))
                 .unwrap_or_default();
-            println!(
+            let _ = writeln!(
+                out,
                 "page {}: {target} {object} rect [{}, {}, {}, {}]{contents}",
                 page + 1,
                 link.rect.x0,
