@@ -20,4 +20,21 @@ impl Document {
         collect(&self.outlines()?, &mut out);
         Ok(out)
     }
+
+    /// Page indexes of every outline item in depth-first order.
+    pub fn outline_pages(&self) -> Result<Vec<Option<usize>>> {
+        fn collect(items: &[OutlineItem], out: &mut Vec<Option<usize>>) {
+            for item in items {
+                out.push(
+                    item.destination
+                        .as_ref()
+                        .and_then(|destination| destination.page),
+                );
+                collect(&item.children, out);
+            }
+        }
+        let mut out = Vec::new();
+        collect(&self.outlines()?, &mut out);
+        Ok(out)
+    }
 }
