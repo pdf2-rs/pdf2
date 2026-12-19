@@ -155,11 +155,29 @@ impl Document {
             let Some(value) = dict.get(key) else {
                 return Ok(None);
             };
-            Ok(match self.resolve(Some(value))? {
-                Some(Object::Name(name)) => Some(String::from_utf8_lossy(&name).into_owned()),
-                Some(Object::String(string)) => Some(string.text_value()),
+            let value = match self.resolve(Some(value))? {
+                Some(Object::Name(name)) => {
+                    if name.len() > MAX_CATALOG_VALUE_BYTES {
+                        return Err(Error::TooMany {
+                            what: "a viewer preference name",
+                            limit: MAX_CATALOG_VALUE_BYTES,
+                        });
+                    }
+                    Some(String::from_utf8_lossy(&name).into_owned())
+                }
+                Some(Object::String(string)) => {
+                    let text = string.text_value();
+                    if text.len() > MAX_CATALOG_VALUE_BYTES {
+                        return Err(Error::TooMany {
+                            what: "a viewer preference string",
+                            limit: MAX_CATALOG_VALUE_BYTES,
+                        });
+                    }
+                    Some(text)
+                }
                 _ => None,
-            })
+            };
+            Ok(value)
         };
         Ok(Some(ViewerPreferences {
             hide_toolbar: flag(b"HideToolbar")?,
@@ -216,6 +234,40 @@ mod tests {
         let document = document(&"x".repeat(MAX_CATALOG_VALUE_BYTES + 1));
         assert!(matches!(
             document.document_language(),
+            Err(Error::TooMany { limit: 4096, .. })
+        ));
+    }
+
+    #[test]
+    fn oversized_viewer_preference_name_is_refused() {
+        let name = "A".repeat(MAX_CATALOG_VALUE_BYTES + 1);
+        let objects = [
+            format!("<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /Duplex /{name} >> >>"),
+            "<< /Type /Pages /Kids [] /Count 0 >>".to_owned(),
+        ];
+        let mut out = b"%PDF-2.0\n".to_vec();
+        let mut offsets = Vec::new();
+        for (index, body) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
+        }
+        let xref = out.len();
+        out.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+        );
+        for offset in offsets {
+            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .as_bytes(),
+        );
+        let document = Document::open(out).expect("opens");
+        assert!(matches!(
+            document.viewer_preferences(),
             Err(Error::TooMany { limit: 4096, .. })
         ));
     }
