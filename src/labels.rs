@@ -233,9 +233,7 @@ impl Document {
                         "a page label number tree value is not a dictionary",
                     ));
                 };
-                let Ok(start) = usize::try_from(index) else {
-                    continue;
-                };
+                let start = usize::try_from(index).map_err(|_| Error::malformed("label key"))?;
                 let prefix = match rule.get(b"P") {
                     Some(value) => match self.resolve(Some(value))? {
                         Some(Object::String(string)) => {
