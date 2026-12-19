@@ -3179,6 +3179,7 @@ fn find_operator(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 /// offset is the end of the body (the start of that `EMC` keyword). Returns `None`
 /// when the content runs to the end of the stream without a matching `EMC`.
 fn scan_marked_content_body(parser: &mut Parser<'_>, start: usize) -> Option<usize> {
+    const MAX_MARKED_DEPTH: usize = 256;
     parser.seek(start);
     let mut depth = 1_usize;
     loop {
@@ -3197,7 +3198,12 @@ fn scan_marked_content_body(parser: &mut Parser<'_>, start: usize) -> Option<usi
             Some(keyword) => {
                 let _ = parser.next_token();
                 match keyword.as_slice() {
-                    b"BDC" | b"BMC" => depth += 1,
+                    b"BDC" | b"BMC" => {
+                        depth += 1;
+                        if depth > MAX_MARKED_DEPTH {
+                            return None;
+                        }
+                    }
                     b"EMC" => {
                         depth -= 1;
                         if depth == 0 {
