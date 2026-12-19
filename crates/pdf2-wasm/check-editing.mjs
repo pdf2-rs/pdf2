@@ -61,6 +61,12 @@ expect(infoObject.subject === null || infoObject.subject === undefined, 'setInfo
 expect(original.pageAt(10, 10) === 0, 'pageAt finds the page containing a point');
 expect(original.pageAt(-1000, -1000) === -1, 'pageAt returns -1 outside every page');
 expect(original.documentOutlineCount() === 0, 'documentOutlineCount counts outline items');
+const pieced = wasm.open(simplePdf([
+  '<< /Type /Catalog /Pages 2 0 R >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /PieceInfo << /Writer << /LastModified (D:20260102030405Z) /Private (blob) >> >> >>',
+]), undefined);
+expect(pieced.pagePieceCount(0) === 1 && original.pagePieceCount(0) === 0, 'pagePieceCount counts PieceInfo entries');
 const nestedOutline = wasm.open(simplePdf([
   '<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>',
   '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
