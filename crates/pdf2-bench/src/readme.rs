@@ -100,6 +100,24 @@ fn label(entry: &Entry) -> String {
     }
 }
 
+fn nice_max(value: f64) -> f64 {
+    if !value.is_finite() || value <= 0.0 {
+        return 1.0;
+    }
+    let magnitude = 10.0_f64.powf(value.log10().floor());
+    let scaled = value / magnitude;
+    let step = if scaled <= 1.0 {
+        1.0
+    } else if scaled <= 2.0 {
+        2.0
+    } else if scaled <= 5.0 {
+        5.0
+    } else {
+        10.0
+    };
+    step * magnitude
+}
+
 #[cfg(test)]
 mod tests {
     use super::{END, START, update};
@@ -130,20 +148,3 @@ mod tests {
     }
 }
 
-fn nice_max(value: f64) -> f64 {
-    if !value.is_finite() || value <= 0.0 {
-        return 1.0;
-    }
-    let magnitude = 10.0_f64.powf(value.log10().floor());
-    let scaled = value / magnitude;
-    let step = if scaled <= 1.0 {
-        1.0
-    } else if scaled <= 2.0 {
-        2.0
-    } else if scaled <= 5.0 {
-        5.0
-    } else {
-        10.0
-    };
-    step * magnitude
-}
