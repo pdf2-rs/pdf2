@@ -4,6 +4,35 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.46.1] — 2026-12-19
+
+### Fixed
+
+- **Negative page durations**: `/Dur` values below zero are refused as
+  malformed.
+- **Negative transition durations**: `/Trans /D` values below zero are refused
+  as malformed.
+- **Malformed viewer preferences**: wrong-typed name/string preference entries
+  are refused while non-boolean flags keep their established false fallback.
+
+### Performance
+
+- **`pdf2 structure` output**: buffered stdout writer; 30,000-element workload
+  median **69.68 ms → 45.82 ms (-34.2%)**, output byte-identical.
+- **`pdf2 requirements` output**: buffered stdout writer; 4,096-entry workload
+  median **10.91 ms → 8.29 ms (-24.0%)**, output byte-identical.
+- **`pdf2 intents` output**: buffered stdout writer; 4,096-entry workload
+  median **12.97 ms → 10.56 ms (-18.6%)**, output byte-identical.
+
+### Security
+
+- **Form choice options**: `/Opt` export and display strings over 4096 bytes
+  are refused.
+- **Requirements strings**: `/Requirements` name and string values over 4096
+  bytes are refused.
+- **Output intent strings**: `/OutputIntents` name and string values over
+  4096 bytes are refused.
+
 ## [1.46.0] — 2026-12-19
 
 ### Added
