@@ -125,7 +125,7 @@ impl MutableDocument {
             None => dict.remove(b"Duplex"),
         };
         if preferences.direction_right_to_left {
-            dict.insert("Direction", Object::name("R"));
+            dict.insert("Direction", Object::name("R2L"));
         } else {
             dict.remove(b"Direction");
         }

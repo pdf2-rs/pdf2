@@ -26,7 +26,7 @@ pub struct ViewerPreferences {
     pub center_window: bool,
     /// `/DisplayDocTitle`
     pub display_doc_title: bool,
-    /// `/Direction /R` (right-to-left reading order); `true` only for `/R`.
+    /// `/Direction /R2L` (right-to-left reading order); `/R` is accepted as a legacy spelling.
     pub direction_right_to_left: bool,
     /// `/PrintScaling /None`; `true` only for `/None`.
     pub print_scaling_none: bool,
@@ -149,7 +149,10 @@ impl Document {
             fit_window: flag(b"FitWindow")?,
             center_window: flag(b"CenterWindow")?,
             display_doc_title: flag(b"DisplayDocTitle")?,
-            direction_right_to_left: name(b"Direction")?.as_deref() == Some("R"),
+            direction_right_to_left: matches!(
+                name(b"Direction")?.as_deref(),
+                Some("R2L") | Some("R")
+            ),
             print_scaling_none: name(b"PrintScaling")?.as_deref() == Some("None"),
             non_full_screen_page_mode: name(b"NonFullScreenPageMode")?,
             duplex: name(b"Duplex")?,
