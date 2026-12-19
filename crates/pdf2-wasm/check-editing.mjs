@@ -157,6 +157,8 @@ const timed = original.setPageDuration(0, 15);
 expect(new TextDecoder().decode(timed).includes('/Dur'), 'setPageDuration writes /Dur');
 const viewer = wasm.open(original.setViewerPreferences({ displayDocTitle: true, hideToolbar: true }), undefined);
 expect(viewer.viewerPreferences().displayDocTitle && viewer.viewerPreferences().hideToolbar, 'setViewerPreferences writes preferences');
+const clearedPrefs = wasm.open(viewer.clearViewerPreferences(), undefined);
+expect(clearedPrefs.hasViewerPreferences() === false, 'clearViewerPreferences removes preferences');
 const rtlBytes = original.setViewerPreferences({ directionRightToLeft: true });
 const rtl = wasm.open(rtlBytes, undefined);
 expect(rtl.viewerPreferences().directionRightToLeft === true && new TextDecoder().decode(rtlBytes).includes('/R2L'), 'setViewerPreferences writes /R2L direction');
