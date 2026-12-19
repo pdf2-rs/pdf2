@@ -444,7 +444,7 @@ impl Document {
             let rect = rect_from_array(self, &rect_object)?;
             let contents = match dict.get(b"Contents") {
                 Some(value) => match self.resolve(Some(value))? {
-                    Some(Object::String(string)) => Some(string.text_value()),
+                    Some(Object::String(string)) => Some(crate::caps::text(&string)?),
                     _ => None,
                 },
                 None => None,
@@ -600,7 +600,7 @@ impl Document {
                 return Ok(None);
             };
             Ok(match self.resolve(Some(value))? {
-                Some(Object::String(string)) => Some(string.text_value()),
+                Some(Object::String(string)) => Some(crate::caps::text(&string)?),
                 Some(Object::Name(name)) => Some(String::from_utf8_lossy(&name).into_owned()),
                 _ => None,
             })
@@ -768,7 +768,7 @@ impl Document {
         nodes: &mut usize,
     ) -> Result<OutlineItem> {
         let title = match self.resolve(dict.get(b"Title"))? {
-            Some(Object::String(string)) => string.text_value(),
+            Some(Object::String(string)) => crate::caps::text(&string)?,
             _ => String::new(),
         };
         let flags = self
@@ -964,7 +964,7 @@ impl Document {
         };
         let contents = match dict.get(b"Contents") {
             Some(value) => match self.resolve(Some(value))? {
-                Some(Object::String(string)) => Some(string.text_value()),
+                Some(Object::String(string)) => Some(crate::caps::text(&string)?),
                 _ => None,
             },
             None => None,
@@ -1133,7 +1133,7 @@ impl Document {
                 return Ok(None);
             };
             Ok(match self.resolve(Some(value))? {
-                Some(Object::String(string)) => Some(string.text_value()),
+                Some(Object::String(string)) => Some(crate::caps::text(&string)?),
                 _ => None,
             })
         };
