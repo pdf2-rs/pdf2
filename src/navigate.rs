@@ -204,7 +204,7 @@ impl Document {
             .or_else(|| fragment.strip_prefix("dest="))
             .unwrap_or(fragment);
         let name = decode_percent(raw);
-        match self.named_destination(name.as_bytes())? {
+        match self.named_destination_object(name.as_bytes())? {
             Some(value) => Ok(Some(self.resolve_destination(&value)?)),
             None => Ok(None),
         }
@@ -815,7 +815,7 @@ impl Document {
     }
 
     /// Resolve a destination — an explicit array or a `/D` name — to a page.
-    fn resolve_destination(&self, dest: &Object) -> Result<Destination> {
+    pub(crate) fn resolve_destination(&self, dest: &Object) -> Result<Destination> {
         match dest {
             // A destination may sit in its own indirect object: `/Dest 6 0 R`
             // or a `/GoTo` action's `/D 6 0 R`, and a named destination value
@@ -852,7 +852,7 @@ impl Document {
             Object::Name(name) => {
                 // A named destination: look it up in /Dests or the catalog's
                 // /Dests name tree.
-                let dest_obj = self.named_destination(name)?;
+                let dest_obj = self.named_destination_object(name)?;
                 match dest_obj {
                     Some(Object::Array(items)) => {
                         let page_ref = items.first().and_then(|item| match item {
@@ -902,7 +902,7 @@ impl Document {
     }
 
     /// Look a named destination up in the document's `/Dests` tree.
-    fn named_destination(&self, name: &[u8]) -> Result<Option<Object>> {
+    pub(crate) fn named_destination_object(&self, name: &[u8]) -> Result<Option<Object>> {
         let catalog = self.catalog_dict()?;
         let mut nodes = 0;
         if let Some(dests) = catalog.get(b"Dests")

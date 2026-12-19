@@ -162,6 +162,36 @@ impl PdfDocument {
         self.document.page_annotation_count(index).map_err(failure)
     }
 
+    /// One named destination as `{name, page, kind}`, or null when absent.
+    #[wasm_bindgen(js_name = namedDestination)]
+    pub fn named_destination(&self, name: &str) -> Result<JsValue, JsError> {
+        let entry = self.document.named_destination(name).map_err(failure)?;
+        let Some(entry) = entry else {
+            return Ok(JsValue::NULL);
+        };
+        let object = js_sys::Object::new();
+        set_optional(&object, "name", Some(&entry.name));
+        let page = entry
+            .destination
+            .page
+            .map_or(JsValue::NULL, |page| JsValue::from_f64((page + 1) as f64));
+        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("page"), &page);
+        let kind = match entry.destination.kind {
+            pdf2::DestinationKind::Fit => "fit",
+            pdf2::DestinationKind::FitHorizontally => "fitHorizontally",
+            pdf2::DestinationKind::FitVertically => "fitVertically",
+            pdf2::DestinationKind::FitRectangle => "fitRectangle",
+            pdf2::DestinationKind::Xyz => "xyz",
+            pdf2::DestinationKind::Unknown => "unknown",
+        };
+        let _ = js_sys::Reflect::set(
+            &object,
+            &JsValue::from_str("kind"),
+            &JsValue::from_str(kind),
+        );
+        Ok(object.into())
+    }
+
     /// One named AcroForm field as an object, or null when no field matches.
     #[wasm_bindgen(js_name = formField)]
     pub fn form_field(&self, name: &str) -> Result<JsValue, JsError> {
