@@ -73,6 +73,7 @@ const pieced = wasm.open(simplePdf([
   '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /PieceInfo << /Writer << /LastModified (D:20260102030405Z) /Private (blob) >> >> >>',
 ]), undefined);
 expect(pieced.pagePieceCount(0) === 1 && original.pagePieceCount(0) === 0, 'pagePieceCount counts PieceInfo entries');
+expect(pieced.pageHasPieceInfo(0) === true && original.pageHasPieceInfo(0) === false, 'pageHasPieceInfo reports PieceInfo presence');
 const partsDoc = wasm.open(simplePdf([
   '<< /Type /Catalog /Pages 2 0 R /DPartRoot << /DPartRootNode 4 0 R >> >>',
   '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',

@@ -50,6 +50,7 @@ mod page_boxes;
 mod page_count;
 mod page_label_presence;
 mod page_piece_count;
+mod page_piece_presence;
 mod page_props;
 pub use page_props::PageTransition;
 pub mod parser;
