@@ -217,6 +217,16 @@ impl Document {
         Ok(!self.annotations_on(&page)?.is_empty())
     }
 
+    /// The contents strings of the page's annotations, in declaration order.
+    pub fn page_annotation_contents(&self, index: usize) -> Result<Vec<Option<String>>> {
+        let page = self.page(index)?;
+        Ok(self
+            .annotations_on(&page)?
+            .into_iter()
+            .map(|annotation| annotation.contents)
+            .collect())
+    }
+
     /// The subtypes of the page's annotations, in declaration order.
     pub fn page_annotation_subtypes(&self, index: usize) -> Result<Vec<String>> {
         let page = self.page(index)?;
