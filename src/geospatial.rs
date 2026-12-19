@@ -153,8 +153,8 @@ impl Document {
             return Ok(None);
         };
         Ok(match self.resolve(Some(value))? {
-            Some(Object::String(string)) => Some(string.text_value()),
-            Some(Object::Name(name)) => Some(String::from_utf8_lossy(&name).into_owned()),
+            Some(Object::String(string)) => Some(crate::caps::text(&string)?),
+            Some(Object::Name(name)) => Some(crate::caps::bytes(&name)?),
             _ => None,
         })
     }
@@ -209,7 +209,7 @@ impl Document {
         let mut out = Vec::with_capacity(items.len());
         for item in &items {
             let name = match self.resolve(Some(item))? {
-                Some(Object::Name(name)) => String::from_utf8_lossy(&name).into_owned(),
+                Some(Object::Name(name)) => crate::caps::bytes(&name)?,
                 _ => {
                     return Err(Error::Malformed {
                         what: "geospatial /PDU entries must be names",
