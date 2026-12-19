@@ -1,6 +1,6 @@
-//! The four file commands. Each returns [`Failure`] rather than printing an
-//! error, so the exit code is decided in one place.
+//! File commands return [`Failure`] instead of printing errors; the exit code is decided in one place.
 
+use std::io::Write as _;
 use std::path::Path;
 
 use pdf2::{DestinationKind, Document, LinkAction, ObjectId, OutlineItem, Rect, XrefEntry};
@@ -1360,19 +1360,21 @@ pub fn pages(run: &Run) -> Result<(), Failure> {
             entries.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for (index, page) in pages.iter().enumerate() {
-            println!("page {}", index + 1);
+            let _ = writeln!(out, "page {}", index + 1);
             if let Some(label) = label_of(index) {
-                println!("  label: {label}");
+                let _ = writeln!(out, "  label: {label}");
             }
-            println!("  object: {}", object_text_or_dash(page.id));
-            println!("  media box: {}", box_text(page.media_box));
-            println!("  crop box: {}", box_text(page.crop_box));
-            println!("  trim box: {}", box_text(boxes[index].trim_box));
-            println!("  bleed box: {}", box_text(boxes[index].bleed_box));
-            println!("  art box: {}", box_text(boxes[index].art_box));
-            println!("  rotate: {}", page.rotate);
-            println!(
+            let _ = writeln!(out, "  object: {}", object_text_or_dash(page.id));
+            let _ = writeln!(out, "  media box: {}", box_text(page.media_box));
+            let _ = writeln!(out, "  crop box: {}", box_text(page.crop_box));
+            let _ = writeln!(out, "  trim box: {}", box_text(boxes[index].trim_box));
+            let _ = writeln!(out, "  bleed box: {}", box_text(boxes[index].bleed_box));
+            let _ = writeln!(out, "  art box: {}", box_text(boxes[index].art_box));
+            let _ = writeln!(out, "  rotate: {}", page.rotate);
+            let _ = writeln!(
+                out,
                 "  contents: {}",
                 if page.contents.is_empty() {
                     "-".to_owned()
