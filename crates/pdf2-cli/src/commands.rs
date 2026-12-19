@@ -290,13 +290,15 @@ pub fn forms(run: &Run) -> Result<(), Failure> {
             entries.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for field in &fields {
             let value = field
                 .value
                 .as_ref()
                 .map(|value| value.as_text())
                 .unwrap_or("-");
-            println!(
+            let _ = writeln!(
+                out,
                 "{}: {} value {} flags {}",
                 field.name,
                 field.kind.as_name(),
@@ -307,7 +309,6 @@ pub fn forms(run: &Run) -> Result<(), Failure> {
     }
     Ok(())
 }
-
 /// `field-choices`: list the `/Opt` options of a named choice field.
 pub fn field_choices(run: &Run, name: &str) -> Result<(), Failure> {
     let document = open(run)?;
@@ -342,7 +343,6 @@ pub fn field_choices(run: &Run, name: &str) -> Result<(), Failure> {
     }
     Ok(())
 }
-
 /// `set-button`: select a button appearance state and write the incremental update.
 pub fn set_button(run: &Run, field: &str, state: &str, out: &Path) -> Result<(), Failure> {
     let mut edit = pdf2::MutableDocument::new(open(run)?);
