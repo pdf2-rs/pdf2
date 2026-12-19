@@ -218,3 +218,5 @@ expect(original.pageLinkCount(0) === original.links(0).length, 'pageLinkCount ma
 expect(annotated.pageWidgetCount(0) === 1, 'pageWidgetCount counts widget annotations');
 const clearedAnnotations = wasm.open(annotated.clearPageAnnotations(0), undefined);
 expect(clearedAnnotations.pageAnnotationCount(0) === 0, 'clearPageAnnotations removes annotations');
+const fewerAnnotations = wasm.open(annotated.removePageAnnotation(0, 0), undefined);
+expect(fewerAnnotations.pageAnnotationCount(0) === annotated.pageAnnotationCount(0) - 1, 'removePageAnnotation drops one annotation');
