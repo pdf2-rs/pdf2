@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.49.0] — 2026-12-19
+
+### Added
+
+- `Document::outline_pages()` / wasm `outlinePages()` — page index of every outline item in depth-first order (#887).
+- `Document::named_destination_pages()` / wasm `namedDestinationPages()` — resolved page indexes in name order (#888).
+- `Document::form_field_flags()` / wasm `formFieldFlags()` — AcroForm `/Ff` values in document order (#889).
+- `Document::form_field_read_only_names()` / wasm `formFieldReadOnlyNames()` — names of fields with the ReadOnly flag (#890).
+- `Document::page_piece_applications()` / wasm `pagePieceApplications()` — sorted `/PieceInfo` application names (#891).
+- `Document::page_content_stream_count()` / wasm `pageContentStreamCount()` — number of `/Contents` stream entries (#892).
+- `Document::page_measurement_subtypes()` / wasm `pageMeasurementSubtypes()` — `/Measure` subtype names (#893).
+- `Document::page_link_goto_targets()` / wasm `pageLinkGotoTargets()` — target page indexes for `/GoTo` links (#894).
+- `Document::document_part_child_counts()` / wasm `documentPartChildCounts()` — child counts per PDF 2.0 document part (#895).
+- `Document::page_label_count()` / wasm `pageLabelCount()` — count of pages with non-empty labels (#896).
+
+### Performance
+
+- Skip transforming and filling glyph outlines that fall completely outside the page canvas: corpus render report 3444.9 ms → 968.9 ms (-71.9%); `stream-1mb` 2821.5 ms → 348.4 ms (-87.7%) on macOS arm64 (#885).
+- Buffer `pdf2 search` output: 6,000-hit fixture, median 9.27 ms → 6.14 ms (-33.8%) (#886).
+
+All measured outputs were unchanged; calibration tests pass and the benchmark gate stayed within tolerance. Release-host render history is updated in `README.md` and `docs/render-time-history.json`.
+
 ## [1.48.1] — 2026-12-19
 
 ### Performance
