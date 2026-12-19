@@ -76,6 +76,12 @@ impl PdfDocument {
         self.document.has_requirements().map_err(failure)
     }
 
+    /// Annotation /F flags on the page in declaration order.
+    #[wasm_bindgen(js_name = pageAnnotationFlags)]
+    pub fn page_annotation_flags(&self, index: usize) -> Result<Vec<i64>, JsError> {
+        self.document.page_annotation_flags(index).map_err(failure)
+    }
+
     /// Number of PDF 2.0 document part nodes.
     #[wasm_bindgen(js_name = documentPartCount)]
     pub fn document_part_count(&self) -> Result<usize, JsError> {

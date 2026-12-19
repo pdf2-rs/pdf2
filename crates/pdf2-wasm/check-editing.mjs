@@ -299,6 +299,14 @@ expect(original.pageAnnotationCount(0) === original.annotations(0).length, 'page
 const annotated = wasm.open(readFileSync(join(fixtures, 'annotations.pdf')), undefined);
 expect(annotated.pageHasAnnotations(0) === true && original.pageHasAnnotations(0) === false, 'pageHasAnnotations reflects annotation presence');
 expect(original.pageHasLinks(0) === (original.links(0).length > 0), 'pageHasLinks matches links');
+const flaggedAnnots = wasm.open(simplePdf([
+  '<< /Type /Catalog /Pages 2 0 R >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [4 0 R 5 0 R] >>',
+  '<< /Type /Annot /Subtype /Text /Rect [0 0 10 10] /F 1 >>',
+  '<< /Type /Annot /Subtype /Text /Rect [0 0 10 10] /F 4 >>',
+]), undefined);
+expect(flaggedAnnots.pageAnnotationFlags(0).join(',') === '1,4' && original.pageAnnotationFlags(0).length === 0, 'pageAnnotationFlags returns /F values');
 const uriLinked = wasm.open(original.addUriLinkAnnotation(0, [1, 1, 20, 20], 'https://example.test/'), undefined);
 expect(uriLinked.links(0).length === 1 && uriLinked.links(0)[0].action === 'uri' && uriLinked.links(0)[0].target === 'https://example.test/', 'addUriLinkAnnotation adds a URI link');
 expect(original.pageLinkCount(0) === original.links(0).length, 'pageLinkCount matches links');
