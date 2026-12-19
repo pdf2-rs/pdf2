@@ -600,7 +600,7 @@ impl Document {
             };
             Ok(match self.resolve(Some(value))? {
                 Some(Object::String(string)) => Some(crate::caps::text(&string)?),
-                Some(Object::Name(name)) => Some(String::from_utf8_lossy(&name).into_owned()),
+                Some(Object::Name(name)) => Some(crate::caps::bytes(&name)?),
                 _ => None,
             })
         };
