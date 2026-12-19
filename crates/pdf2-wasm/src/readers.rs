@@ -102,6 +102,14 @@ impl PdfDocument {
         self.document.page_has_measurements(index).map_err(failure)
     }
 
+    /// /Measure subtype names attached to the page and annotations.
+    #[wasm_bindgen(js_name = pageMeasurementSubtypes)]
+    pub fn page_measurement_subtypes(&self, index: usize) -> Result<Vec<String>, JsError> {
+        self.document
+            .page_measurement_subtypes(index)
+            .map_err(failure)
+    }
+
     /// Whether the page has a /GEO geospatial measure.
     #[wasm_bindgen(js_name = pageHasGeospatial)]
     pub fn page_has_geospatial(&self, index: usize) -> Result<bool, JsError> {
