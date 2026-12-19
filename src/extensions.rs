@@ -36,7 +36,13 @@ impl Document {
                 limit: 4096,
             });
         }
-        let Some(Object::Dictionary(dict)) = self.resolve(Some(value))? else {
+        let Some(resolved) = self.resolve(Some(value))? else {
+            return Ok(Vec::new());
+        };
+        let Object::Dictionary(dict) = resolved else {
+            if matches!(resolved, Object::Null) {
+                return Ok(Vec::new());
+            }
             return Err(Error::malformed("/Extensions must be a dictionary"));
         };
         if dict.entries().len() > 4096 {
