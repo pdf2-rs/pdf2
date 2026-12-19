@@ -235,6 +235,18 @@ if [ "$RESUME" -eq 0 ]; then
         cat "$TMP/RELEASING.md" > docs/RELEASING.md
     fi
 
+    step "recording corpus render-time history in README"
+    host_name="$(uname -n 2>/dev/null || hostname 2>/dev/null || printf unknown)"
+    host_os="$(uname -s 2>/dev/null || printf unknown)"
+    host_arch="$(uname -m 2>/dev/null || printf unknown)"
+    host_cpu="$(sysctl -n machdep.cpu.brand_string 2>/dev/null || awk -F: '/model name/ {sub(/^ +/, "", $2); print $2; exit}' /proc/cpuinfo 2>/dev/null || true)"
+    default_host="$host_name $host_os/$host_arch${host_cpu:+ $host_cpu}"
+    PDF2_BENCH_LABEL="$VERSION" \
+        PDF2_BENCH_HOST="${PDF2_BENCH_HOST:-$default_host}" \
+        PDF2_CORPUS="${PDF2_CORPUS:-corpus/tier-a}" \
+        cargo run --release -q -p pdf2-bench -- \
+        --render-report docs --render-readme README.md
+
     step "running cargo gate --full"
     cargo gate --full
 
@@ -243,12 +255,13 @@ if [ "$RESUME" -eq 0 ]; then
     git commit -m "chore: prepare the $VERSION release" -m "Release window: $THEME.
 
 Bumps [workspace.package] version, package.json and the path-dependency pins to
-$VERSION, adds the CHANGELOG section and records the release state."
+$VERSION, adds the CHANGELOG section, records the release state and updates the
+README corpus render-time history."
     git push --quiet -u origin "release/$VERSION"
 
     {
         printf 'Release window: **%s**.\n\n' "$THEME"
-        printf 'Bumps `[workspace.package] version`, `package.json` and the path-dependency pins to `%s`, adds the `CHANGELOG.md` section, and records the release state in `docs/RELEASING.md`.\n\n' "$VERSION"
+        printf 'Bumps `[workspace.package] version`, `package.json` and the path-dependency pins to `%s`, adds the `CHANGELOG.md` section, records the release state in `docs/RELEASING.md` and updates the README corpus render-time history.\n\n' "$VERSION"
         printf 'Cut with `scripts/release.sh`. After merge the script tags and pushes the five artefacts in dependency order and verifies the registries.\n'
     } > "$TMP/pr.md"
 
