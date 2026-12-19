@@ -276,6 +276,19 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Append a content stream after page `index` and return the updated bytes.
+    #[wasm_bindgen(js_name = appendPageContent)]
+    pub fn append_page_content(
+        &self,
+        index: usize,
+        content: &[u8],
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.append_page_content(index, content.to_vec())
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Set the catalog's `/OpenAction` to a URI action and return the bytes.
     #[wasm_bindgen(js_name = setOpenActionUri)]
     pub fn set_open_action_uri(&self, uri: &str) -> Result<js_sys::Uint8Array, JsError> {
