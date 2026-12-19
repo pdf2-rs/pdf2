@@ -14,4 +14,12 @@ impl Document {
             .map(|field| field.name)
             .collect())
     }
+
+    /// AcroForm field `/Ff` flag values in document order.
+    pub fn form_field_flags(&self) -> Result<Vec<i64>> {
+        Ok(crate::forms::fields(self)?
+            .into_iter()
+            .map(|field| field.flags)
+            .collect())
+    }
 }
