@@ -1035,6 +1035,7 @@ pub fn requirements(run: &Run) -> Result<(), Failure> {
             items.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for entry in &entries {
             let mut parts = vec![entry.subtype.clone()];
             if let Some(kind) = &entry.requirement_type {
@@ -1046,12 +1047,11 @@ pub fn requirements(run: &Run) -> Result<(), Failure> {
             if let Some(info) = &entry.info {
                 parts.push(format!("info: {info}"));
             }
-            println!("{}", parts.join(", "));
+            let _ = writeln!(out, "{}", parts.join(", "));
         }
     }
     Ok(())
 }
-
 /// `metadata-fields`: the parsed XMP metadata fields.
 pub fn metadata_fields(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
