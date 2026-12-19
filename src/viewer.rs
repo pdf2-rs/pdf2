@@ -146,11 +146,10 @@ impl Document {
             let Some(value) = dict.get(key) else {
                 return Ok(false);
             };
-            match self.resolve(Some(value))? {
-                Some(Object::Boolean(value)) => Ok(value),
-                Some(Object::Null) | None => Ok(false),
-                _ => Err(Error::malformed("viewer preference flag must be boolean")),
-            }
+            Ok(matches!(
+                self.resolve(Some(value))?,
+                Some(Object::Boolean(true))
+            ))
         };
         let name = |key: &[u8]| -> Result<Option<String>> {
             let Some(value) = dict.get(key) else {
