@@ -1828,13 +1828,13 @@ pub fn page_content_count(run: &Run, selection: Selection) -> Result<(), Failure
             entries.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for (page, streams) in rows {
-            println!("page {page}: {streams}");
+            let _ = writeln!(out, "page {page}: {streams}");
         }
     }
     Ok(())
 }
-
 /// `page-content`: decoded content streams of the selected pages.
 pub fn page_content(run: &Run, selection: Selection) -> Result<(), Failure> {
     let document = open(run)?;
