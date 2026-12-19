@@ -302,6 +302,14 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Remove page `index` content and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = clearPageContent)]
+    pub fn clear_page_content(&self, index: usize) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.clear_page_content(index).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Set the catalog's `/OpenAction` to a URI action and return the bytes.
     #[wasm_bindgen(js_name = setOpenActionUri)]
     pub fn set_open_action_uri(&self, uri: &str) -> Result<js_sys::Uint8Array, JsError> {

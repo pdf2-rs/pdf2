@@ -125,6 +125,9 @@ const prependedContent = wasm.open(
 );
 expect(prependedContent.pageContentCount(0) === original.pageContentCount(0) + 1, 'prependPageContent adds a stream');
 expect(prependedContent.text(0).includes('Hello, PDF 2.0'), 'prependPageContent preserves page content');
+const clearedContent = wasm.open(original.clearPageContent(0), undefined);
+expect(clearedContent.pageContentCount(0) === 0, 'clearPageContent removes page content');
+expect(clearedContent.text(0).trim() === '', 'clearPageContent empties page text');
 const signed = form.setFormSignatureFlags(3);
 expect(new TextDecoder().decode(signed).includes('/SigFlags 3'), 'setFormSignatureFlags writes /SigFlags');
 const entry = original.xrefEntry(1);
