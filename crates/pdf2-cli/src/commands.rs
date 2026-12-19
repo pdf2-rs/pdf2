@@ -126,7 +126,6 @@ pub fn declared_pages(run: &Run) -> Result<(), Failure> {
     }
     Ok(())
 }
-
 /// `annotations`: every page annotation with subtype, rectangle, contents and
 /// flags.
 pub fn annotations(run: &Run) -> Result<(), Failure> {
@@ -1281,13 +1280,14 @@ pub fn attachments(run: &Run, extract: Option<&str>, out: Option<&Path>) -> Resu
             entries.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for file in &files {
-            let description = file
-                .description
-                .as_deref()
-                .map(|text| format!(" description: {text}"))
-                .unwrap_or_default();
-            println!(
+            let description = match file.description.as_deref() {
+                Some(text) => format!(" description: {text}"),
+                None => String::new(),
+            };
+            let _ = writeln!(
+                out,
                 "{}: {} object {}{description}",
                 file.name,
                 file.filename.as_deref().unwrap_or("-"),
