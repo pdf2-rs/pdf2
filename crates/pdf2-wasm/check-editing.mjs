@@ -128,6 +128,7 @@ expect(stream.includes('Hello, PDF 2.0'), 'streamData decodes object stream byte
 const streams = original.pageContentStreams(0);
 expect(Array.isArray(streams) && streams.length === 1 && streams[0].length > 0, 'pageContentStreams reports content streams');
 expect(original.pageHasContent(0) === true, 'pageHasContent reports page content');
+expect(original.pageContentByteCount(0) > 0 && labeledDoc.pageContentByteCount(0) === 0, 'pageContentByteCount returns decoded content length');
 expect(original.pageResourceCount(0) > 0, 'pageResourceCount counts resources');
 expect(original.pageHasResources(0) === true, 'pageHasResources reports resources');
 const attached = wasm.open(

@@ -48,6 +48,7 @@ mod outline_titles;
 pub mod page;
 mod page_annotation_flags;
 mod page_boxes;
+mod page_content_bytes;
 mod page_count;
 mod page_geospatial_presence;
 mod page_label_presence;
