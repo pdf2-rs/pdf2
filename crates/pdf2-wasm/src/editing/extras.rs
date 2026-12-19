@@ -316,6 +316,20 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Replace one annotation's /F flag bits and return the updated bytes.
+    #[wasm_bindgen(js_name = setPageAnnotationFlags)]
+    pub fn set_page_annotation_flags(
+        &self,
+        index: usize,
+        annotation_index: usize,
+        flags: i32,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_page_annotation_flags(index, annotation_index, i64::from(flags))
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Set or clear one annotation's hidden flag and return the updated bytes.
     #[wasm_bindgen(js_name = setAnnotationHidden)]
     pub fn set_annotation_hidden(
