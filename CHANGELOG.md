@@ -4,6 +4,40 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.45.0] — 2026-12-19
+
+### Added
+
+- **Single named-destination reader**: `Document::named_destination` and the
+  wasm `namedDestination(name)` binding resolve one name through the bounded
+  `/Dests` and `/Names` tree.
+- **Named-destination presence**: `Document::has_named_destination` and the
+  wasm `hasNamedDestination(name)` binding report whether an exact name
+  exists.
+- **Page content presence**: `Document::page_has_content` and the wasm
+  `pageHasContent(index)` binding report whether a page has any content
+  streams.
+- **Page resource count**: `Document::page_resource_count` and the wasm
+  `pageResourceCount(index)` binding count the page's effective `/Resources`
+  entries.
+- **Page resource presence**: `Document::page_has_resources` and the wasm
+  `pageHasResources(index)` binding report whether a page has resources.
+- **Widget presence**: `Document::page_has_widgets` and the wasm
+  `pageHasWidgets(index)` binding report whether a page has widget
+  annotations.
+- **Widget list**: `Document::page_widgets` and the wasm `pageWidgets(index)`
+  binding return a page's widget annotations as `{subtype, rect, contents,
+  flags}` objects.
+- **Outline item count**: `Document::document_outline_count` and the wasm
+  `documentOutlineCount()` binding count all outline items, including nested
+  children.
+- **Annotation flag edit**: `MutableDocument::set_page_annotation_flags` and
+  the wasm `setPageAnnotationFlags(index, annotationIndex, flags)` binding
+  replace one annotation's `/F` flags.
+- **Clear named destinations**: `MutableDocument::clear_named_destinations`
+  and the wasm `clearNamedDestinations()` binding remove `/Dests` entries
+  while preserving unrelated name trees.
+
 ## [1.44.1] — 2026-12-19
 
 ### Fixed
