@@ -1,5 +1,4 @@
-//! Page labels (§12.4.2): the catalog's `/PageLabels` number tree; rules apply from a page index with style, prefix and start number.
-
+//! Page labels (§12.4.2): the catalog `/PageLabels` number tree.
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write as _;
@@ -256,7 +255,10 @@ impl Document {
                 };
                 let style = match rule.get(b"S") {
                     Some(value) => match self.resolve(Some(value))? {
-                        Some(Object::Name(name)) => Some(name),
+                        Some(Object::Name(name)) => match name.as_slice() {
+                            b"D" | b"R" | b"r" | b"A" | b"a" => Some(name),
+                            _ => return Err(Error::malformed("/PageLabels /S style")),
+                        },
                         Some(Object::Null) | None => None,
                         _ => return Err(Error::malformed("/PageLabels /S must be a name")),
                     },
