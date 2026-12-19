@@ -243,6 +243,7 @@ expect(fewerAnnotations.pageAnnotationCount(0) === annotated.pageAnnotationCount
 const rected = wasm.open(annotated.setPageAnnotationRect(0, 0, [5, 6, 7, 8]), undefined);
 const rect0 = rected.annotations(0)[0].rect;
 expect(rect0[0] === 5 && rect0[1] === 6 && rect0[2] === 7 && rect0[3] === 8, 'setPageAnnotationRect writes the rectangle');
+expect(JSON.stringify(rected.pageAnnotationRects(0)[0]) === JSON.stringify([5, 6, 7, 8]), 'pageAnnotationRects returns annotation rectangles');
 const titledBytes = annotated.setPageAnnotationTitle(0, 0, 'Note title');
 expect(new TextDecoder().decode(titledBytes).includes('Note title'), 'setPageAnnotationTitle writes /T');
 const faded = annotated.setPageAnnotationOpacity(0, 0, 0.5);
