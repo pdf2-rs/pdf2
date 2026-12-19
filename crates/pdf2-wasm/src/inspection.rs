@@ -162,6 +162,17 @@ impl PdfDocument {
         self.document.page_has_content(index).map_err(failure)
     }
 
+    /// URI targets of the page's URI links, in declaration order.
+    #[wasm_bindgen(js_name = pageLinkUris)]
+    pub fn page_link_uris(&self, index: usize) -> Result<js_sys::Array, JsError> {
+        let uris = self.document.page_link_uris(index).map_err(failure)?;
+        let array = js_sys::Array::new();
+        for uri in uris {
+            array.push(&JsValue::from_str(&uri));
+        }
+        Ok(array)
+    }
+
     /// Destination pages of the page's links (1-based), or null for non-GoTo links.
     #[wasm_bindgen(js_name = pageLinkPages)]
     pub fn page_link_pages(&self, index: usize) -> Result<js_sys::Array, JsError> {

@@ -179,6 +179,19 @@ impl Document {
         Ok(self.links_on(&page)?.len())
     }
 
+    /// URI targets of the page's URI links, in declaration order.
+    pub fn page_link_uris(&self, index: usize) -> Result<Vec<String>> {
+        let page = self.page(index)?;
+        Ok(self
+            .links_on(&page)?
+            .into_iter()
+            .filter_map(|link| match link.action {
+                crate::navigate::LinkAction::Uri(uri) => Some(uri),
+                _ => None,
+            })
+            .collect())
+    }
+
     /// Destination page of each link on the page, or `None` for non-GoTo links.
     pub fn page_link_pages(&self, index: usize) -> Result<Vec<Option<usize>>> {
         let page = self.page(index)?;
