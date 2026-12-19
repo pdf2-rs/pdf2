@@ -130,8 +130,10 @@ impl Document {
         };
         let dict = match value {
             Object::Dictionary(dict) => dict,
+            Object::Null => return Ok(None),
             Object::Reference(_) => match self.resolve(Some(&value))? {
                 Some(Object::Dictionary(dict)) => dict,
+                Some(Object::Null) | None => return Ok(None),
                 _ => return Err(Error::malformed("/ViewerPreferences must be a dictionary")),
             },
             _ => return Err(Error::malformed("/ViewerPreferences must be a dictionary")),
