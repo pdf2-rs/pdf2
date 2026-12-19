@@ -61,8 +61,8 @@ impl Document {
                 return Ok(None);
             };
             Ok(match self.resolve(Some(value))? {
-                Some(Object::Name(name)) => Some(String::from_utf8_lossy(&name).into_owned()),
-                Some(Object::String(string)) => Some(string.text_value()),
+                Some(Object::Name(name)) => Some(crate::caps::bytes(&name)?),
+                Some(Object::String(string)) => Some(crate::caps::text(&string)?),
                 _ => None,
             })
         };
