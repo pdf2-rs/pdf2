@@ -42,6 +42,60 @@ impl MutableDocument {
         Ok(items)
     }
 
+    fn update_annotation(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        update: impl FnOnce(&mut Dictionary),
+    ) -> Result<()> {
+        let (page_id, mut page_dict) = self.editable_page(index)?;
+        let mut items = self.page_annotations(&page_dict)?;
+        if annotation_index >= items.len() {
+            return Err(Error::malformed(
+                "annotation index is past the last annotation",
+            ));
+        }
+        match items[annotation_index].clone() {
+            Object::Reference(id) => {
+                let mut dict = self
+                    .get_object(id)?
+                    .as_dict()
+                    .cloned()
+                    .ok_or_else(|| Error::malformed("annotation is not a dictionary"))?;
+                update(&mut dict);
+                self.set_object(id, Object::Dictionary(dict));
+            }
+            Object::Dictionary(mut dict) => {
+                update(&mut dict);
+                items[annotation_index] = Object::Dictionary(dict);
+                page_dict.insert("Annots", Object::Array(items));
+                self.set_object(page_id, Object::Dictionary(page_dict));
+            }
+            _ => return Err(Error::malformed("annotation is not a dictionary")),
+        }
+        Ok(())
+    }
+
+    /// Replace one annotation's `/Rect` with a normalised rectangle.
+    pub fn set_page_annotation_rect(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        rect: crate::Rect,
+    ) -> Result<()> {
+        self.update_annotation(index, annotation_index, |dict| {
+            dict.insert(
+                "Rect",
+                Object::Array(alloc::vec![
+                    Object::Real(rect.x0),
+                    Object::Real(rect.y0),
+                    Object::Real(rect.x1),
+                    Object::Real(rect.y1),
+                ]),
+            );
+        })
+    }
+
     /// Remove one annotation entry from a page while preserving the others.
     pub fn remove_page_annotation(&mut self, index: usize, annotation_index: usize) -> Result<()> {
         let (page_id, mut dict) = self.editable_page(index)?;

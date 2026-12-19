@@ -220,3 +220,6 @@ const clearedAnnotations = wasm.open(annotated.clearPageAnnotations(0), undefine
 expect(clearedAnnotations.pageAnnotationCount(0) === 0, 'clearPageAnnotations removes annotations');
 const fewerAnnotations = wasm.open(annotated.removePageAnnotation(0, 0), undefined);
 expect(fewerAnnotations.pageAnnotationCount(0) === annotated.pageAnnotationCount(0) - 1, 'removePageAnnotation drops one annotation');
+const rected = wasm.open(annotated.setPageAnnotationRect(0, 0, [5, 6, 7, 8]), undefined);
+const rect0 = rected.annotations(0)[0].rect;
+expect(rect0[0] === 5 && rect0[1] === 6 && rect0[2] === 7 && rect0[3] === 8, 'setPageAnnotationRect writes the rectangle');
