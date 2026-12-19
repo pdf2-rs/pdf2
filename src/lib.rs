@@ -25,6 +25,7 @@ pub mod error;
 pub mod extensions;
 pub mod fax;
 pub mod filter;
+mod form_field_count;
 pub mod forms;
 mod forms_lookup;
 pub mod geospatial;

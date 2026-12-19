@@ -27,4 +27,10 @@ impl PdfDocument {
     pub fn named_destination_names(&self) -> Result<Vec<String>, JsError> {
         self.document.named_destination_names().map_err(failure)
     }
+
+    /// Number of resolved AcroForm fields.
+    #[wasm_bindgen(js_name = formFieldCount)]
+    pub fn form_field_count(&self) -> Result<usize, JsError> {
+        self.document.form_field_count().map_err(failure)
+    }
 }
