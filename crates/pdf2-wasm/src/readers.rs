@@ -15,4 +15,10 @@ impl PdfDocument {
     pub fn document_outline_depth(&self) -> Result<usize, JsError> {
         self.document.document_outline_depth().map_err(failure)
     }
+
+    /// Every outline title in depth-first document order.
+    #[wasm_bindgen(js_name = outlineTitles)]
+    pub fn outline_titles(&self) -> Result<Vec<String>, JsError> {
+        self.document.outline_titles().map_err(failure)
+    }
 }
