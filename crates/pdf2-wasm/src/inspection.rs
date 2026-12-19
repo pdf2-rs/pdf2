@@ -174,6 +174,20 @@ impl PdfDocument {
         self.document.page_has_links(index).map_err(failure)
     }
 
+    /// Set or clear an annotation title and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = setPageAnnotationTitle)]
+    pub fn set_page_annotation_title(
+        &self,
+        index: usize,
+        annotation_index: usize,
+        title: Option<String>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_page_annotation_title(index, annotation_index, title.as_deref())
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Remove viewer preferences and return the updated PDF bytes.
     #[wasm_bindgen(js_name = clearViewerPreferences)]
     pub fn clear_viewer_preferences(&self) -> Result<js_sys::Uint8Array, JsError> {

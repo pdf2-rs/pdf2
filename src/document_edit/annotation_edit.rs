@@ -177,6 +177,25 @@ impl MutableDocument {
         }
     }
 
+    /// Set or clear one annotation's `/T` title string.
+    pub fn set_page_annotation_title(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        title: Option<&str>,
+    ) -> Result<()> {
+        self.update_annotation(index, annotation_index, |dict| match title {
+            Some(text) => {
+                let mut string = PdfString::literal(Vec::new());
+                string.set_text_value(text);
+                dict.insert("T", Object::String(string));
+            }
+            None => {
+                dict.remove(b"T");
+            }
+        })
+    }
+
     /// Replace one annotation's `/F` flag bits.
     pub fn set_page_annotation_flags(
         &mut self,

@@ -886,9 +886,9 @@ expect(rejected, 'a wrong password throws');
 // pagePieceInfo bring the npm bundle to 655 376 gzip locally and the demo
 // bundle to 794 523, over the 640 KiB and 790 KiB ceilings. Both budgets step
 // to 672 KiB and 820 KiB with runner headroom. Cause in docs/PERFORMANCE.md.
-// Raised on 2026-12-19 for the 1.43 feature batch: runner measured 775 490 npm / 917 512 demo; budgets 800/920 KiB (docs/PERFORMANCE.md).
-const BUDGET_GZIP = 800 * 1024;
-const DEMO_BUDGET_GZIP = 920 * 1024;
+// Raised on 2026-12-19 for the 1.46 feature batch: runner measured 796 826 npm / 938 691 demo; budgets 810/950 KiB (docs/PERFORMANCE.md).
+const BUDGET_GZIP = 810 * 1024;
+const DEMO_BUDGET_GZIP = 950 * 1024;
 
 
 /// Measure one artefact: the wasm module plus its JS glue, gzipped.
