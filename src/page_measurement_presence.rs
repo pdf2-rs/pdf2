@@ -20,4 +20,13 @@ impl Document {
             .map(|measurement| measurement.subtype)
             .collect())
     }
+
+    /// /Measure scale-ratio strings attached to the page and annotations.
+    pub fn page_measurement_scale_ratios(&self, index: usize) -> Result<Vec<Option<String>>> {
+        Ok(self
+            .measurements(index)?
+            .into_iter()
+            .map(|measurement| measurement.scale_ratio)
+            .collect())
+    }
 }
