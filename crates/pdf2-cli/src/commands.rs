@@ -1593,20 +1593,20 @@ pub fn page_boxes(run: &Run, selection: Selection) -> Result<(), Failure> {
             entries.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for (page, boxes) in rows {
-            println!(
-                "page {page}: media {} crop {} trim {} bleed {} art {}",
-                box_text(boxes.media_box),
-                box_text(boxes.crop_box),
-                box_text(boxes.trim_box),
-                box_text(boxes.bleed_box),
-                box_text(boxes.art_box),
-            );
+            let rects = [
+                boxes.media_box,
+                boxes.crop_box,
+                boxes.trim_box,
+                boxes.bleed_box,
+                boxes.art_box,
+            ];
+            json::write_page_boxes(&mut out, page, rects.map(|rect| rect.map(rect_array)));
         }
     }
     Ok(())
 }
-
 /// `page-units`: each page's effective `/UserUnit` and media-box dimensions.
 pub fn page_units(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
