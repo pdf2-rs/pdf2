@@ -43,6 +43,11 @@ impl Document {
         }
     }
 
+    /// Whether the page has at least one content stream.
+    pub fn page_has_content(&self, index: usize) -> Result<bool> {
+        Ok(!self.page(index)?.contents.is_empty())
+    }
+
     /// Read the page's `/Tabs` order name, or `None` when absent.
     pub fn page_tab_order(&self, index: usize) -> Result<Option<String>> {
         let Some(dict) = self.page_writer_dict(index)? else {
