@@ -140,6 +140,12 @@ impl PdfDocument {
         self.document.page_label_count().map_err(failure)
     }
 
+    /// Requirement subtype names in declaration order.
+    #[wasm_bindgen(js_name = requirementSubtypes)]
+    pub fn requirement_subtypes(&self) -> Result<Vec<String>, JsError> {
+        self.document.requirement_subtypes().map_err(failure)
+    }
+
     /// Annotation /F flags on the page in declaration order.
     #[wasm_bindgen(js_name = pageAnnotationFlags)]
     pub fn page_annotation_flags(&self, index: usize) -> Result<Vec<i64>, JsError> {
