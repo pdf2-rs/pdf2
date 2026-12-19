@@ -4,6 +4,35 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.48.0] — 2026-12-19
+
+### Added
+
+- **Page label presence**: `Document::has_page_labels` and the wasm
+  `hasPageLabels()` binding report whether a document has page labels.
+- **PieceInfo presence**: `Document::page_has_piece_info` and the wasm
+  `pageHasPieceInfo(index)` binding report whether a page has piece entries.
+- **Measurement presence**: `Document::page_has_measurements` and the wasm
+  `pageHasMeasurements(index)` binding report whether a page has `/Measure`
+  dictionaries.
+- **Geospatial presence**: `Document::page_has_geospatial` and the wasm
+  `pageHasGeospatial(index)` binding report whether a page has a `/GEO`
+  measure.
+- **Requirements presence**: `Document::has_requirements` and the wasm
+  `hasRequirements()` binding report whether the catalog has document
+  requirements.
+- **Annotation flags**: `Document::page_annotation_flags` and the wasm
+  `pageAnnotationFlags(index)` binding return annotation `/F` values in order.
+- **Content byte count**: `Document::page_content_byte_count` and the wasm
+  `pageContentByteCount(index)` binding return the decoded joined content
+  length.
+- **Document part leaf count**: `Document::document_part_leaf_count` and the
+  wasm `documentPartLeafCount()` binding count childless document parts.
+- **Clear page transition**: `MutableDocument::clear_page_transition` and the
+  wasm `clearPageTransition(index)` binding remove `/Trans` from a page.
+- **Clear page duration**: `MutableDocument::clear_page_duration` and the
+  wasm `clearPageDuration(index)` binding remove `/Dur` from a page.
+
 ## [1.47.1] — 2026-12-19
 
 ### Fixed
