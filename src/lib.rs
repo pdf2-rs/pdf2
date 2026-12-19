@@ -31,6 +31,7 @@ pub mod info;
 pub mod intents;
 pub mod labels;
 pub mod lexer;
+mod limits;
 pub mod measure;
 pub mod metadata;
 pub mod navigate;

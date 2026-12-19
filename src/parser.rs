@@ -1,9 +1,5 @@
 //! Parser for PDF objects, built on [`crate::lexer`].
-//!
-//! [`parse_object`] turns a byte slice into a direct [`Object`];
-//! [`parse_indirect_object`] reads the `n g obj … endobj` wrapper and the
-//! `stream` … `endstream` payload. The cross-reference machinery that finds
-//! those offsets is layered on top in Q3.
+//! `parse_object` reads a direct object and `parse_indirect_object` reads the wrapped form.
 
 use alloc::vec::Vec;
 
@@ -377,7 +373,10 @@ impl<'a> Parser<'a> {
                     return Ok(Object::Array(items));
                 }
                 Token::Eof => return Err(Error::unexpected_eof("array")),
-                _ => items.push(self.parse_object()?),
+                _ => {
+                    crate::limits::check_container(items.len())?;
+                    items.push(self.parse_object()?);
+                }
             }
         }
     }
@@ -396,6 +395,7 @@ impl<'a> Parser<'a> {
                         _ => return Err(Error::malformed("dictionary key")),
                     };
                     let value = self.parse_object()?;
+                    crate::limits::check_container(dict.entries().len())?;
                     dict.insert(name, value);
                 }
                 Token::Eof => return Err(Error::unexpected_eof("dictionary")),
