@@ -717,11 +717,12 @@ pub fn associated_files(run: &Run) -> Result<(), Failure> {
             entries.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for (page, file) in &files {
-            let scope = match page {
-                Some(index) => format!("page {}", index + 1),
-                None => "catalog".to_owned(),
-            };
+            let scope = page.map_or_else(
+                || "catalog".to_owned(),
+                |index| format!("page {}", index + 1),
+            );
             let filename = file.filename.as_deref().unwrap_or("-");
             let mut details = Vec::new();
             if let Some(description) = &file.description {
@@ -734,9 +735,9 @@ pub fn associated_files(run: &Run) -> Result<(), Failure> {
                 details.push(format!("stream: {}", object_text(stream)));
             }
             if details.is_empty() {
-                println!("{scope}: {filename}");
+                let _ = writeln!(out, "{scope}: {filename}");
             } else {
-                println!("{scope}: {filename} ({})", details.join(", "));
+                let _ = writeln!(out, "{scope}: {filename} ({})", details.join(", "));
             }
         }
     }
