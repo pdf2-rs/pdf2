@@ -223,3 +223,5 @@ expect(fewerAnnotations.pageAnnotationCount(0) === annotated.pageAnnotationCount
 const rected = wasm.open(annotated.setPageAnnotationRect(0, 0, [5, 6, 7, 8]), undefined);
 const rect0 = rected.annotations(0)[0].rect;
 expect(rect0[0] === 5 && rect0[1] === 6 && rect0[2] === 7 && rect0[3] === 8, 'setPageAnnotationRect writes the rectangle');
+const captioned = wasm.open(annotated.setAnnotationContents(0, 0, 'Updated note'), undefined);
+expect(captioned.annotations(0)[0].contents === 'Updated note', 'setAnnotationContents writes /Contents');
