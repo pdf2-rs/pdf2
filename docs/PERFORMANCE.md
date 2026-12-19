@@ -234,6 +234,10 @@ bindings**: `infoFields()` and `metadataFields()` expose the trailer `/Info`
 and XMP fields as JavaScript objects, measuring **598 543** gzip locally for
 the npm bundle; the budgets step to 600 KiB and 732 KiB with runner headroom.
 
+**The npm and demo budgets moved on 2026-12-19 for the 1.46 feature batch**:
+the runner measured **796 826** gzip npm and **938 691** demo; the budgets step
+to 810 KiB and 950 KiB for the remaining feature readers.
+
 **The npm and demo budgets moved on 2026-12-19 for the 1.43 feature batch**:
 the npm bundle measured **775 490** gzip and the demo bundle **917 512** on
 the CI runner, 8 bytes over the 896 KiB demo budget. The budgets step to
