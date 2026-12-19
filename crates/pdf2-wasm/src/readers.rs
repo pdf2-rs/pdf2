@@ -70,6 +70,12 @@ impl PdfDocument {
         self.document.has_page_labels().map_err(failure)
     }
 
+    /// Whether the catalog declares any /Requirements entries.
+    #[wasm_bindgen(js_name = hasRequirements)]
+    pub fn has_requirements(&self) -> Result<bool, JsError> {
+        self.document.has_requirements().map_err(failure)
+    }
+
     /// Number of PDF 2.0 document part nodes.
     #[wasm_bindgen(js_name = documentPartCount)]
     pub fn document_part_count(&self) -> Result<usize, JsError> {

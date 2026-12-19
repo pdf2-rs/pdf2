@@ -59,6 +59,7 @@ pub mod parser;
 pub mod parts;
 pub mod piece;
 pub mod requirements;
+mod requirements_presence;
 pub mod structure;
 pub mod transparency;
 pub mod viewer;

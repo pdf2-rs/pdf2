@@ -67,6 +67,12 @@ const labeledDoc = wasm.open(simplePdf([
   '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
 ]), undefined);
 expect(labeledDoc.hasPageLabels() === true && original.hasPageLabels() === false, 'hasPageLabels reports label presence');
+const requiredDoc = wasm.open(simplePdf([
+  '<< /Type /Catalog /Pages 2 0 R /Requirements [<< /S /O >>] >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>',
+]), undefined);
+expect(requiredDoc.hasRequirements() === true && original.hasRequirements() === false, 'hasRequirements reports requirement presence');
 const pieced = wasm.open(simplePdf([
   '<< /Type /Catalog /Pages 2 0 R >>',
   '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
