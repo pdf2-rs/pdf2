@@ -57,7 +57,7 @@ impl Document {
                 return Ok(None);
             };
             match self.resolve(Some(value))? {
-                Some(Object::String(text)) => Ok(Some(text.text_value())),
+                Some(Object::String(text)) => Ok(Some(crate::caps::text(&text)?)),
                 _ => Ok(None),
             }
         };
@@ -75,7 +75,7 @@ impl Document {
                 });
             }
             let subtype = match self.resolve(Some(dict.get(b"S").unwrap_or(&Object::Null)))? {
-                Some(Object::Name(name)) => String::from_utf8_lossy(&name).into_owned(),
+                Some(Object::Name(name)) => crate::caps::bytes(&name)?,
                 _ => String::new(),
             };
             let destination_profile = dict
