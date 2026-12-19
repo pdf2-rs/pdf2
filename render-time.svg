@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="320" viewBox="0 0 900 320" role="img" aria-label="Corpus total render time">
+  <title>Corpus total render time (ms)</title>
+  <style>text{font-family:system-ui,sans-serif;fill:#374151;font-size:12px} .axis{stroke:#6b7280;stroke-width:1} .grid{stroke:#e5e7eb;stroke-width:1} .plot{fill:none;stroke:#2563eb;stroke-width:2.5} .point{fill:#2563eb} .title{font-size:16px;font-weight:600;fill:#111827}</style>
+  <text class="title" x="64" y="24">Corpus total render time (ms)</text>
+  <line class="grid" x1="64" y1="266.0" x2="876" y2="266.0"/>
+  <text x="56" y="270.0" text-anchor="end">0</text>
+  <line class="grid" x1="64" y1="210.0" x2="876" y2="210.0"/>
+  <text x="56" y="214.0" text-anchor="end">1250</text>
+  <line class="grid" x1="64" y1="154.0" x2="876" y2="154.0"/>
+  <text x="56" y="158.0" text-anchor="end">2500</text>
+  <line class="grid" x1="64" y1="98.0" x2="876" y2="98.0"/>
+  <text x="56" y="102.0" text-anchor="end">3750</text>
+  <line class="grid" x1="64" y1="42.0" x2="876" y2="42.0"/>
+  <text x="56" y="46.0" text-anchor="end">5000</text>
+  <line class="axis" x1="64" y1="266.0" x2="876" y2="266.0"/>
+  <line class="axis" x1="64" y1="42" x2="64" y2="266.0"/>
+  <circle class="point" cx="470.0" cy="96.9" r="4"><title>2026-12-19: 3775.4 ms</title></circle>
+  <text x="470.0" y="284.0" text-anchor="middle">2026-12-19</text>
+</svg>
