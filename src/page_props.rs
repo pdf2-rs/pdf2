@@ -118,18 +118,20 @@ impl Document {
                     }
                     Ok(Some(String::from_utf8_lossy(&name).into_owned()))
                 }
-                _ => Ok(None),
+                Some(Object::Null) | None => Ok(None),
+                _ => Err(Error::malformed("page transition entry must be a name")),
             }
         };
         let number = |key: &[u8]| -> Result<Option<f64>> {
             let Some(value) = transition.get(key) else {
                 return Ok(None);
             };
-            Ok(match self.resolve(Some(value))? {
-                Some(Object::Real(value)) => Some(value),
-                Some(Object::Integer(value)) => Some(value as f64),
-                _ => None,
-            })
+            match self.resolve(Some(value))? {
+                Some(Object::Real(value)) => Ok(Some(value)),
+                Some(Object::Integer(value)) => Ok(Some(value as f64)),
+                Some(Object::Null) | None => Ok(None),
+                _ => Err(Error::malformed("page transition /D must be a number")),
+            }
         };
         let direction = match transition.get(b"Di") {
             Some(value) => match self.resolve(Some(value))? {
@@ -144,7 +146,8 @@ impl Document {
                 }
                 Some(Object::Integer(value)) => Some(alloc::format!("{value}")),
                 Some(Object::Real(value)) => Some(alloc::format!("{value}")),
-                _ => None,
+                Some(Object::Null) | None => None,
+                _ => return Err(Error::malformed("page transition /Di is invalid")),
             },
             None => None,
         };
@@ -259,6 +262,40 @@ mod tests {
         let document = Document::open(out).expect("opens");
         assert!(matches!(
             document.page_duration(0),
+            Err(Error::Malformed { .. })
+        ));
+    }
+
+    #[test]
+    fn non_name_transition_style_is_refused() {
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Trans << /S (bad) >> >>",
+        ];
+        let mut out = b"%PDF-2.0\n".to_vec();
+        let mut offsets = Vec::new();
+        for (index, body) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
+        }
+        let xref = out.len();
+        out.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+        );
+        for offset in offsets {
+            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .as_bytes(),
+        );
+        let document = Document::open(out).expect("opens");
+        assert!(matches!(
+            document.page_transition(0),
             Err(Error::Malformed { .. })
         ));
     }
