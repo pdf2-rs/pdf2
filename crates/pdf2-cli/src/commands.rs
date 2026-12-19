@@ -1640,18 +1640,19 @@ pub fn page_units(run: &Run) -> Result<(), Failure> {
             items.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for (page, unit, width, height) in rows {
-            println!(
-                "page {page}: user unit {} media {} x {}",
-                json::number(Some(unit)),
-                json::number(Some(width)),
-                json::number(Some(height)),
-            );
+            let _ = write!(out, "page {page}: user unit ");
+            json::write_number(&mut out, Some(unit));
+            let _ = write!(out, " media ");
+            json::write_number(&mut out, Some(width));
+            let _ = write!(out, " x ");
+            json::write_number(&mut out, Some(height));
+            let _ = writeln!(out);
         }
     }
     Ok(())
 }
-
 /// `page-labels`: each page's label from the catalog `/PageLabels` tree.
 pub fn page_labels(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
@@ -1668,7 +1669,6 @@ pub fn page_labels(run: &Run) -> Result<(), Failure> {
     }
     Ok(())
 }
-
 /// `transparency`: whether the selected pages request transparency (Annex Q).
 pub fn transparency(run: &Run, selection: Selection) -> Result<(), Failure> {
     let document = open(run)?;
