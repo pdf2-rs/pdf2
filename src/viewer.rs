@@ -175,7 +175,8 @@ impl Document {
                     }
                     Some(text)
                 }
-                _ => None,
+                Some(Object::Null) | None => None,
+                _ => return Err(Error::malformed("viewer preference must be name or string")),
             };
             Ok(value)
         };
