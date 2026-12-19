@@ -27,6 +27,14 @@ pub fn string(value: &str) -> String {
     out
 }
 
+/// Write a JSON number directly to `out`, or `null` when absent/non-finite.
+pub fn write_number(out: &mut impl std::io::Write, value: Option<f64>) {
+    let _ = match value {
+        Some(value) if value.is_finite() => write!(out, "{value}"),
+        _ => out.write_all(b"null"),
+    };
+}
+
 /// A JSON number, or `null` when absent.
 pub fn number(value: Option<f64>) -> String {
     match value {
