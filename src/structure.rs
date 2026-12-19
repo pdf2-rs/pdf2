@@ -179,12 +179,12 @@ impl Document {
                 limit: 4096,
             });
         }
-        match dict.get(b"Marked") {
-            Some(value) => match self.resolve(Some(value))? {
-                Some(Object::Boolean(marked)) => Ok(marked),
-                _ => Ok(false),
-            },
-            None => Ok(false),
+        let Some(value) = dict.get(b"Marked") else {
+            return Ok(false);
+        };
+        match self.resolve(Some(value))? {
+            Some(Object::Boolean(marked)) => Ok(marked),
+            _ => Err(crate::Error::malformed("MarkInfo /Marked not boolean")),
         }
     }
     /// Read one structure element from its dictionary.
