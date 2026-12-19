@@ -32,4 +32,19 @@ impl Document {
             _ => Err(Error::malformed("/Tabs must be a name")),
         }
     }
+
+    /// Read the page's `/Dur` automatic-advance duration in seconds.
+    pub fn page_duration(&self, index: usize) -> Result<Option<f64>> {
+        let Some(dict) = self.page_writer_dict(index)? else {
+            return Ok(None);
+        };
+        let Some(value) = dict.get(b"Dur") else {
+            return Ok(None);
+        };
+        Ok(match self.resolve(Some(value))? {
+            Some(Object::Real(value)) => Some(value),
+            Some(Object::Integer(value)) => Some(value as f64),
+            _ => None,
+        })
+    }
 }
