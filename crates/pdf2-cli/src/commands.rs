@@ -2420,17 +2420,17 @@ pub fn page_rotation(run: &Run, selection: Selection) -> Result<(), Failure> {
             entries.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for page in indexes {
             let rotation = document
                 .page(page - 1)
                 .map_err(|error| at(run, error))?
                 .rotate;
-            println!("page {page}: {rotation}");
+            let _ = writeln!(out, "page {page}: {rotation}");
         }
     }
     Ok(())
 }
-
 /// `page-at`: pages whose media box contains a point.
 pub fn page_at(run: &Run, x: f64, y: f64) -> Result<(), Failure> {
     let document = open(run)?;
