@@ -996,7 +996,7 @@ impl Document {
                         None
                     };
                     match resolved.as_ref().unwrap_or(value) {
-                        Object::String(string) => Ok(LinkAction::Uri(string.text_value())),
+                        Object::String(string) => Ok(LinkAction::Uri(crate::caps::text(string)?)),
                         _ => Ok(LinkAction::Other("uri")),
                     }
                 }
