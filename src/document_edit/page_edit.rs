@@ -167,6 +167,11 @@ impl MutableDocument {
         Ok(())
     }
 
+    /// Remove a page's `/Trans` transition dictionary.
+    pub fn clear_page_transition(&mut self, index: usize) -> Result<()> {
+        self.set_page_transition(index, None, None)
+    }
+
     /// Set or clear a page's `/Trans` transition dictionary.
     pub fn set_page_transition(
         &mut self,
