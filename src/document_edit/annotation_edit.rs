@@ -177,6 +177,25 @@ impl MutableDocument {
         }
     }
 
+    /// Set or clear one annotation's `/Subj` subject string.
+    pub fn set_page_annotation_subject(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        subject: Option<&str>,
+    ) -> Result<()> {
+        self.update_annotation(index, annotation_index, |dict| match subject {
+            Some(text) => {
+                let mut string = PdfString::literal(Vec::new());
+                string.set_text_value(text);
+                dict.insert("Subj", Object::String(string));
+            }
+            None => {
+                dict.remove(b"Subj");
+            }
+        })
+    }
+
     /// Set one annotation's constant `/CA` opacity in the range 0..=1.
     pub fn set_page_annotation_opacity(
         &mut self,

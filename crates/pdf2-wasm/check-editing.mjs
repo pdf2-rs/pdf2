@@ -248,6 +248,8 @@ expect(new TextDecoder().decode(titledBytes).includes('Note title'), 'setPageAnn
 const faded = annotated.setPageAnnotationOpacity(0, 0, 0.5);
 const fadedText = new TextDecoder().decode(faded);
 expect(fadedText.includes('/CA') && fadedText.includes('0.5'), 'setPageAnnotationOpacity writes /CA');
+const subjectBytes = annotated.setPageAnnotationSubject(0, 0, 'Subject line');
+expect(new TextDecoder().decode(subjectBytes).includes('Subject line'), 'setPageAnnotationSubject writes /Subj');
 const captioned = wasm.open(annotated.setAnnotationContents(0, 0, 'Updated note'), undefined);
 expect(captioned.annotations(0)[0].contents === 'Updated note', 'setAnnotationContents writes /Contents');
 const hiddenNote = wasm.open(annotated.setAnnotationHidden(0, 0, true), undefined);

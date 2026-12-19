@@ -186,6 +186,20 @@ impl PdfDocument {
         self.document.page_has_links(index).map_err(failure)
     }
 
+    /// Set or clear an annotation subject and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = setPageAnnotationSubject)]
+    pub fn set_page_annotation_subject(
+        &self,
+        index: usize,
+        annotation_index: usize,
+        subject: Option<String>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_page_annotation_subject(index, annotation_index, subject.as_deref())
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Set an annotation opacity and return the updated PDF bytes.
     #[wasm_bindgen(js_name = setPageAnnotationOpacity)]
     pub fn set_page_annotation_opacity(
