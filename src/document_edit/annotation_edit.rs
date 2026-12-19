@@ -90,6 +90,7 @@ impl MutableDocument {
         let mut annot = Dictionary::new();
         annot.insert("Type", Object::name("Annot"));
         annot.insert("Subtype", Object::name("Link"));
+        let rect = crate::Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
         annot.insert(
             "Rect",
             Object::Array(alloc::vec![
@@ -202,6 +203,7 @@ impl MutableDocument {
         annotation_index: usize,
         rect: crate::Rect,
     ) -> Result<()> {
+        let rect = crate::Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
         self.update_annotation(index, annotation_index, |dict| {
             dict.insert(
                 "Rect",
