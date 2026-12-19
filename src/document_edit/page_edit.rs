@@ -74,18 +74,10 @@ impl MutableDocument {
             Some(Object::Array(items)) => items.clone(),
             Some(value @ Object::Reference(_)) => match self.resolve(Some(value))? {
                 Some(Object::Array(items)) => items,
-                _ => {
-                    let mut items = Vec::new();
-                    items.push(value.clone());
-                    items
-                }
+                _ => alloc::vec![value.clone()],
             },
             Some(Object::Null) | None => Vec::new(),
-            Some(value) => {
-                let mut items = Vec::new();
-                items.push(value.clone());
-                items
-            }
+            Some(value) => alloc::vec![value.clone()],
         };
         let content = content.into();
         let mut content_dict = Dictionary::new();
