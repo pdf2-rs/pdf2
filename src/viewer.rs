@@ -39,6 +39,25 @@ pub struct ViewerPreferences {
 }
 
 impl Document {
+    /// Read a string-valued catalog entry, resolving indirect references.
+    fn catalog_string(&self, key: &[u8]) -> Result<Option<String>> {
+        let root = match self.trailer().get(b"Root") {
+            Some(Object::Reference(id)) => *id,
+            _ => return Err(Error::malformed("/Root must be an indirect object")),
+        };
+        let value = self.with_object(root, |object| {
+            Ok(object.as_dict().and_then(|dict| dict.get(key).cloned()))
+        })?;
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        match self.resolve(Some(&value))? {
+            Some(Object::String(text)) => Ok(Some(text.text_value())),
+            Some(Object::Null) | None => Ok(None),
+            _ => Err(Error::malformed("catalog entry must be a string")),
+        }
+    }
+
     /// Read a name-valued catalog entry, resolving indirect references.
     fn catalog_name(&self, key: &[u8]) -> Result<Option<String>> {
         let root = match self.trailer().get(b"Root") {
@@ -66,6 +85,11 @@ impl Document {
     /// Read the catalog's `/PageLayout` name, or `None` when absent.
     pub fn document_page_layout(&self) -> Result<Option<String>> {
         self.catalog_name(b"PageLayout")
+    }
+
+    /// Read the catalog's `/Lang` string, or `None` when absent.
+    pub fn document_language(&self) -> Result<Option<String>> {
+        self.catalog_string(b"Lang")
     }
 
     /// Read the catalog's `/ViewerPreferences` dictionary (§12.2).
