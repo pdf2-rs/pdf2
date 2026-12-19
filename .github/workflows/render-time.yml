@@ -1,0 +1,88 @@
+name: Render time report
+
+# Measures the total render wall time of the benchmark corpus (fixtures,
+# generated stress files and the committed Tier A corpus), keeps the history in
+# the `render-time-report` branch and publishes the graph in the job summary.
+on:
+  schedule:
+    # Mondays, after the nightly/weekly oracle calibration.
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: render-time-report
+  cancel-in-progress: false
+
+env:
+  REPORT_BRANCH: render-time-report
+
+jobs:
+  report:
+    name: Corpus render time
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: render-time-report
+
+      - name: Prepare the report branch
+        run: |
+          if git ls-remote --exit-code --heads origin "$REPORT_BRANCH" >/dev/null 2>&1; then
+            git fetch origin "$REPORT_BRANCH:refs/remotes/origin/$REPORT_BRANCH"
+            git worktree add -B "$REPORT_BRANCH" /tmp/render-report "origin/$REPORT_BRANCH"
+          else
+            git worktree add --detach /tmp/render-report HEAD
+            (cd /tmp/render-report && git switch --orphan "$REPORT_BRANCH")
+          fi
+          git -C /tmp/render-report config user.name "github-actions[bot]"
+          git -C /tmp/render-report config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Measure the corpus and update the report
+        env:
+          PDF2_CORPUS: corpus/tier-a
+        run: cargo +stable run --release -p pdf2-bench -- --render-report /tmp/render-report
+
+      - name: Keep the report in the report branch
+        run: |
+          mkdir -p render-time-artifact
+          cp /tmp/render-report/render-time-* render-time-artifact/
+          cd /tmp/render-report
+          git add -A
+          if git diff --cached --quiet; then
+            echo "render-time report is unchanged"
+          else
+            git commit -m "chore: update corpus render-time report"
+            git push origin "HEAD:refs/heads/$REPORT_BRANCH"
+          fi
+
+      - name: Publish the graph to the job summary
+        if: always()
+        run: |
+          if [ -f render-time-artifact/render-time-report.md ]; then
+            {
+              cat render-time-artifact/render-time-report.md
+              echo
+              echo "History and SVG artifact: https://github.com/${GITHUB_REPOSITORY}/tree/${REPORT_BRANCH}"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: render-time-report
+          path: render-time-artifact/*
+          if-no-files-found: warn

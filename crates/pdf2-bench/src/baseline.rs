@@ -208,6 +208,7 @@ mod tests {
                 .iter()
                 .map(|(name, value)| ((*name).to_owned(), *value))
                 .collect(),
+            renders: BTreeMap::new(),
         }
     }
 
