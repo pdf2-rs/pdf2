@@ -132,6 +132,12 @@ impl PdfDocument {
         Ok(object.into())
     }
 
+    /// Whether the page has any link annotations.
+    #[wasm_bindgen(js_name = pageHasLinks)]
+    pub fn page_has_links(&self, index: usize) -> Result<bool, JsError> {
+        self.document.page_has_links(index).map_err(failure)
+    }
+
     /// Whether the page has any annotations.
     #[wasm_bindgen(js_name = pageHasAnnotations)]
     pub fn page_has_annotations(&self, index: usize) -> Result<bool, JsError> {

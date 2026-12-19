@@ -130,6 +130,12 @@ impl Document {
         }))
     }
 
+    /// Whether the page has any link annotations.
+    pub fn page_has_links(&self, index: usize) -> Result<bool> {
+        let page = self.page(index)?;
+        Ok(!self.links_on(&page)?.is_empty())
+    }
+
     /// Whether the page has any annotations.
     pub fn page_has_annotations(&self, index: usize) -> Result<bool> {
         let page = self.page(index)?;
