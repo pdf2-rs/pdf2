@@ -5,15 +5,15 @@
   <line class="grid" x1="64" y1="266.0" x2="876" y2="266.0"/>
   <text x="56" y="270.0" text-anchor="end">0</text>
   <line class="grid" x1="64" y1="210.0" x2="876" y2="210.0"/>
-  <text x="56" y="214.0" text-anchor="end">1250</text>
+  <text x="56" y="214.0" text-anchor="end">2500</text>
   <line class="grid" x1="64" y1="154.0" x2="876" y2="154.0"/>
-  <text x="56" y="158.0" text-anchor="end">2500</text>
+  <text x="56" y="158.0" text-anchor="end">5000</text>
   <line class="grid" x1="64" y1="98.0" x2="876" y2="98.0"/>
-  <text x="56" y="102.0" text-anchor="end">3750</text>
+  <text x="56" y="102.0" text-anchor="end">7500</text>
   <line class="grid" x1="64" y1="42.0" x2="876" y2="42.0"/>
-  <text x="56" y="46.0" text-anchor="end">5000</text>
+  <text x="56" y="46.0" text-anchor="end">10000</text>
   <line class="axis" x1="64" y1="266.0" x2="876" y2="266.0"/>
   <line class="axis" x1="64" y1="42" x2="64" y2="266.0"/>
-  <circle class="point" cx="470.0" cy="96.9" r="4"><title>2026-12-19: 3775.4 ms</title></circle>
+  <circle class="point" cx="470.0" cy="147.2" r="4"><title>2026-12-19: 5302.9 ms</title></circle>
   <text x="470.0" y="284.0" text-anchor="middle">2026-12-19</text>
 </svg>
