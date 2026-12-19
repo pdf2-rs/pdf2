@@ -62,6 +62,11 @@ impl Document {
         Ok(!self.page(index)?.contents.is_empty())
     }
 
+    /// Whether the page has a `/Dur` automatic-advance duration.
+    pub fn page_has_duration(&self, index: usize) -> Result<bool> {
+        Ok(self.page_duration(index)?.is_some())
+    }
+
     /// Read the page's `/Tabs` order name, or `None` when absent.
     pub fn page_tab_order(&self, index: usize) -> Result<Option<String>> {
         let Some(dict) = self.page_writer_dict(index)? else {

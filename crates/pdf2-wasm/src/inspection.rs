@@ -110,6 +110,12 @@ impl PdfDocument {
         self.document.page_tab_order(index).map_err(failure)
     }
 
+    /// Whether the page has a /Dur automatic-advance duration.
+    #[wasm_bindgen(js_name = pageHasDuration)]
+    pub fn page_has_duration(&self, index: usize) -> Result<bool, JsError> {
+        self.document.page_has_duration(index).map_err(failure)
+    }
+
     /// The page's `/Dur` automatic-advance duration in seconds, or undefined.
     #[wasm_bindgen(js_name = pageDuration)]
     pub fn page_duration(&self, index: usize) -> Result<Option<f64>, JsError> {

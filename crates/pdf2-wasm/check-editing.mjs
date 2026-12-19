@@ -218,6 +218,7 @@ const tabbed = wasm.open(original.setPageTabOrder(0, 'R'), undefined);
 expect(tabbed.pageTabOrder(0) === 'R', 'setPageTabOrder round-trips through pageTabOrder');
 const paused = wasm.open(original.setPageDuration(0, 5), undefined);
 expect(paused.pageDuration(0) === 5, 'setPageDuration round-trips through pageDuration');
+expect(paused.pageHasDuration(0) === true && original.pageHasDuration(0) === false, 'pageHasDuration reports page durations');
 const transitionRead = wasm.open(original.setPageTransition(0, 'Fade', 2), undefined).pageTransition(0);
 expect(transitionRead && transitionRead.style === 'Fade' && transitionRead.duration === 2, 'setPageTransition round-trips through pageTransition');
 expect(original.pageAnnotationCount(0) === original.annotations(0).length, 'pageAnnotationCount matches annotations');
