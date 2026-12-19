@@ -162,6 +162,14 @@ impl PdfDocument {
         self.document.page_has_links(index).map_err(failure)
     }
 
+    /// Clear named destinations and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = clearNamedDestinations)]
+    pub fn clear_named_destinations(&self) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.clear_named_destinations().map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Count all outline items, including nested children.
     #[wasm_bindgen(js_name = documentOutlineCount)]
     pub fn document_outline_count(&self) -> Result<usize, JsError> {
