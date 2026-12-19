@@ -2036,10 +2036,12 @@ pub fn glyphs(run: &Run, selection: Selection) -> Result<(), Failure> {
             entries.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for (page, glyphs) in rows {
-            println!("page {page}:");
+            let _ = writeln!(out, "page {page}:");
             for glyph in glyphs {
-                println!(
+                let _ = writeln!(
+                    out,
                     "{} {} {} {} {}",
                     glyph.x, glyph.y, glyph.advance, glyph.size, glyph.text
                 );
