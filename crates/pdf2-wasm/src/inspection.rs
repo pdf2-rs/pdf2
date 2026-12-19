@@ -150,6 +150,18 @@ impl PdfDocument {
         self.document.page_has_content(index).map_err(failure)
     }
 
+    /// Destination pages of the page's links (1-based), or null for non-GoTo links.
+    #[wasm_bindgen(js_name = pageLinkPages)]
+    pub fn page_link_pages(&self, index: usize) -> Result<js_sys::Array, JsError> {
+        let pages = self.document.page_link_pages(index).map_err(failure)?;
+        let array = js_sys::Array::new();
+        for page in pages {
+            let value = page.map_or(JsValue::NULL, |page| JsValue::from_f64((page + 1) as f64));
+            array.push(&value);
+        }
+        Ok(array)
+    }
+
     /// Number of link annotations on the page.
     #[wasm_bindgen(js_name = pageLinkCount)]
     pub fn page_link_count(&self, index: usize) -> Result<usize, JsError> {

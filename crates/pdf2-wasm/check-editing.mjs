@@ -242,3 +242,4 @@ const reflagged = wasm.open(annotated.setPageAnnotationFlags(0, 0, 7), undefined
 expect(reflagged.annotations(0)[0].flags === 7, 'setPageAnnotationFlags replaces annotation flags');
 const linked = wasm.open(original.addLinkAnnotation(0, [5, 5, 25, 25], 0), undefined);
 expect(linked.pageLinkCount(0) === 1 && linked.pageAnnotationCount(0) === 1, 'addLinkAnnotation adds a link annotation');
+expect(JSON.stringify(linked.pageLinkPages(0)) === JSON.stringify([1]), 'pageLinkPages reports destination pages');
