@@ -52,6 +52,12 @@ impl PdfDocument {
         self.document.form_field_names().map_err(failure)
     }
 
+    /// AcroForm field /Ff flag values in document order.
+    #[wasm_bindgen(js_name = formFieldFlags)]
+    pub fn form_field_flags(&self) -> Result<Vec<i64>, JsError> {
+        self.document.form_field_flags().map_err(failure)
+    }
+
     /// Number of `/PieceInfo` application entries on the page.
     #[wasm_bindgen(js_name = pagePieceCount)]
     pub fn page_piece_count(&self, index: usize) -> Result<usize, JsError> {
