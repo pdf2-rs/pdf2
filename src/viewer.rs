@@ -63,6 +63,11 @@ impl Document {
         self.catalog_name(b"PageMode")
     }
 
+    /// Read the catalog's `/PageLayout` name, or `None` when absent.
+    pub fn document_page_layout(&self) -> Result<Option<String>> {
+        self.catalog_name(b"PageLayout")
+    }
+
     /// Read the catalog's `/ViewerPreferences` dictionary (§12.2).
     ///
     /// Returns `None` when the catalog has no `/ViewerPreferences` entry and
