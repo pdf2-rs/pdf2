@@ -174,6 +174,14 @@ impl PdfDocument {
         self.document.page_has_links(index).map_err(failure)
     }
 
+    /// Remove viewer preferences and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = clearViewerPreferences)]
+    pub fn clear_viewer_preferences(&self) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.clear_viewer_preferences().map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Remove the catalog OpenAction and return the updated PDF bytes.
     #[wasm_bindgen(js_name = clearOpenAction)]
     pub fn clear_open_action(&self) -> Result<js_sys::Uint8Array, JsError> {
