@@ -17,6 +17,11 @@ impl Document {
             destination: self.resolve_destination(&value)?,
         }))
     }
+
+    /// Whether the document has a named destination with this exact name.
+    pub fn has_named_destination(&self, name: &str) -> Result<bool> {
+        Ok(self.named_destination_object(name.as_bytes())?.is_some())
+    }
 }
 
 #[cfg(test)]
@@ -69,5 +74,7 @@ mod tests {
                 .expect("lookup")
                 .is_none()
         );
+        assert!(document.has_named_destination("Go").expect("lookup"));
+        assert!(!document.has_named_destination("Missing").expect("lookup"));
     }
 }
