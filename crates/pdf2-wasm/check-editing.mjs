@@ -186,3 +186,5 @@ const pageLayout = wasm.open(original.setDocumentPageLayout('TwoColumnLeft'), un
 expect(pageLayout.documentPageLayout() === 'TwoColumnLeft', 'setDocumentPageLayout round-trips through documentPageLayout');
 const language = wasm.open(original.setDocumentLanguage('de-DE'), undefined);
 expect(language.documentLanguage() === 'de-DE', 'setDocumentLanguage round-trips through documentLanguage');
+const tabbed = wasm.open(original.setPageTabOrder(0, 'R'), undefined);
+expect(tabbed.pageTabOrder(0) === 'R', 'setPageTabOrder round-trips through pageTabOrder');

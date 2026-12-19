@@ -104,6 +104,12 @@ impl PdfDocument {
         self.document.document_language().map_err(failure)
     }
 
+    /// The page's `/Tabs` order name, or undefined when absent.
+    #[wasm_bindgen(js_name = pageTabOrder)]
+    pub fn page_tab_order(&self, index: usize) -> Result<Option<String>, JsError> {
+        self.document.page_tab_order(index).map_err(failure)
+    }
+
     /// One named AcroForm field as an object, or null when no field matches.
     #[wasm_bindgen(js_name = formField)]
     pub fn form_field(&self, name: &str) -> Result<JsValue, JsError> {
