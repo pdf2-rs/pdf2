@@ -14,6 +14,6 @@
   <text x="56" y="46.0" text-anchor="end">10000</text>
   <line class="axis" x1="64" y1="266.0" x2="876" y2="266.0"/>
   <line class="axis" x1="64" y1="42" x2="64" y2="266.0"/>
-  <circle class="point" cx="470.0" cy="147.2" r="4"><title>2026-12-19: 5302.9 ms</title></circle>
+  <circle class="point" cx="470.0" cy="135.4" r="4"><title>2026-12-19: 5830.5 ms</title></circle>
   <text x="470.0" y="284.0" text-anchor="middle">2026-12-19</text>
 </svg>
