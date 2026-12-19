@@ -24,6 +24,7 @@ mod function;
 mod function_cap;
 mod function_sample;
 mod geom;
+mod glyph_bounds;
 #[cfg(feature = "icc")]
 mod icc;
 mod image;

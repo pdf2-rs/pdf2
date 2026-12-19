@@ -119,14 +119,9 @@ pub struct RenderedPage {
     /// What was skipped.
     pub report: Report,
 }
-/// One glyph the renderer painted, in page space: points, `y` growing upwards,
-/// the origin at the page's visible box -- the same convention
-/// [`pdf2::TextSpan`] uses, so a text layer can mix the two.
-///
-/// `advance` is how far the pen moved for this glyph, and `size` is the font
-/// size the renderer used for it: together they are what an invisible text
-/// layer needs to sit exactly on the paint, whatever font the browser
-/// substitutes.
+/// One glyph the renderer painted, in page space (`y` up, origin at the visible box),
+/// matching [`pdf2::TextSpan`]. `advance` and `size` are the pen movement and font size
+/// an invisible text layer needs to align with the paint.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GlyphBox {
     /// The character this code stands for, empty when the encoding has none.
@@ -1281,9 +1276,7 @@ impl Walker<'_> {
         if glyph.contours.is_empty() {
             return;
         }
-        // `Tr` (9.3.6, Table 104): 0 fill, 1 stroke, 2 both, 3 nothing, 4 fill+clip,
-        // 5 stroke+clip, 6 both+clip, 7 clip only. Mode 3 paints nothing *and* clips
-        // nothing, so it returns before the polygons are built.
+        // Mode 3 paints nothing and clips nothing; modes 1/2/5/6 stroke outside the plain outline.
         let mode = self.state.text_mode;
         if mode == 3 {
             return;
@@ -1299,6 +1292,13 @@ impl Walker<'_> {
         let transform = scale
             .multiply(self.state.text_matrix)
             .multiply(self.state.ctm);
+        let (w, h) = (
+            f64::from(self.canvas.width()),
+            f64::from(self.canvas.height()),
+        );
+        if !crate::glyph_bounds::visible(&glyph.contours, transform, w, h, mode) {
+            return;
+        }
         let polygons: Vec<Vec<Point>> = glyph
             .contours
             .iter()
