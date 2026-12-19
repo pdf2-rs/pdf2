@@ -70,6 +70,7 @@ pub fn update(directory: &Path, metrics: &Metrics, date: &str, commit: &str) -> 
     };
     entries.retain(|existing| {
         !(existing.date == entry.date
+            && existing.commit == entry.commit
             && existing.platform == entry.platform
             && existing.host == entry.host)
     });
@@ -96,7 +97,7 @@ fn write_text(path: &Path, text: &str) -> Result<(), String> {
     std::fs::write(path, text).map_err(|error| format!("{}: {error}", path.display()))
 }
 
-fn load_history(path: &Path) -> Result<Vec<Entry>, String> {
+pub(crate) fn load_history(path: &Path) -> Result<Vec<Entry>, String> {
     if !path.exists() {
         return Ok(Vec::new());
     }

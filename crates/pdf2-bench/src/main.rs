@@ -12,6 +12,7 @@ mod baseline;
 mod corpus;
 mod json;
 mod metrics;
+mod readme;
 mod report;
 
 use std::path::PathBuf;
@@ -37,6 +38,7 @@ Options:
   --baseline <path>       baseline file (default docs/performance-baseline.json)
   --write-baseline <path> record this platform's measurements in the baseline
   --render-report <dir>   write the corpus render-time report, history and SVG graph
+  --render-readme <file>  replace the render-history block in README from the report history
   --tolerance <fraction>  allowed change before a metric counts as a regression
                           (default 0.10)
   --help, -h              this help
@@ -116,6 +118,9 @@ fn run(arguments: Vec<String>) -> Result<bool, String> {
 
     if let Some(directory) = &options.render_report {
         report::update(directory, &measured, &today(), &commit())?;
+        if let Some(readme_path) = &options.render_readme {
+            readme::update(readme_path, &directory.join(report::HISTORY_FILE))?;
+        }
         println!(
             "wrote render-time report to {} ({:.1} ms total)",
             directory.display(),
@@ -217,6 +222,11 @@ fn metrics_json(metrics: &Metrics) -> String {
 }
 
 fn commit() -> String {
+    if let Ok(label) = std::env::var("PDF2_BENCH_LABEL")
+        && !label.trim().is_empty()
+    {
+        return label.trim().to_owned();
+    }
     if let Ok(sha) = std::env::var("GITHUB_SHA")
         && !sha.is_empty()
     {
@@ -253,6 +263,7 @@ struct Options {
     baseline: PathBuf,
     write_baseline: Option<PathBuf>,
     render_report: Option<PathBuf>,
+    render_readme: Option<PathBuf>,
     tolerance: f64,
     help: bool,
 }
@@ -267,6 +278,7 @@ impl Default for Options {
             baseline: default_baseline(),
             write_baseline: None,
             render_report: None,
+            render_readme: None,
             tolerance: DEFAULT_TOLERANCE,
             help: false,
         }
@@ -330,6 +342,10 @@ fn parse(arguments: &[String]) -> Result<Options, String> {
             }
             "--render-report" => {
                 options.render_report = Some(PathBuf::from(value(arguments, index)?));
+                index += 2;
+            }
+            "--render-readme" => {
+                options.render_readme = Some(PathBuf::from(value(arguments, index)?));
                 index += 2;
             }
             other => return Err(format!("unknown option `{other}`")),

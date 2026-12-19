@@ -9,7 +9,7 @@ Numbers measured by `crates/pdf2-bench` and checked in CI against
 cargo run --release -p pdf2-bench -- --check            # the gate CI runs
 cargo run --release -p pdf2-bench                       # measure and print
 cargo run --release -p pdf2-bench -- --json             # machine-readable
-cargo run --release -p pdf2-bench -- --render-report render-time-report
+cargo run --release -p pdf2-bench -- --render-report docs --render-readme README.md
 cargo run --release -p pdf2-bench -- --write-baseline docs/performance-baseline.json
 ```
 
@@ -50,7 +50,7 @@ Measurement details, so a number can be reproduced and judged:
 | File | Contents |
 | --- | --- |
 | `render-time-current.json` | Current date, commit, platform, total render ms/pages and groups |
-| `render-time-history.json` | Last 520 dated entries (same date/platform/host replaced) |
+| `render-time-history.json` | Last 520 dated entries (same date/platform/host/release replaced) |
 | `render-time-report.md` | Total, per-group table and Mermaid history/bar graphs |
 | `render-time.svg` | Standalone SVG graph of the history |
 
@@ -60,9 +60,15 @@ runs the report with `PDF2_CORPUS=corpus/tier-a` on every push and puts the
 Markdown graph in its job summary (plus a 90-day artifact). The weekly
 `Render time report` workflow (`.github/workflows/render-time.yml`) runs the
 same measurement on the Linux runner, merges the point into the
-`render-time-report` branch and prints the graph in its job summary. Both
-workflows record `PDF2_BENCH_HOST` (runner name, OS/arch and CPU model); the
-history and graph compare points only within one host, because GitHub-hosted
+ `render-time-report` branch and prints the graph in its job summary.
+`scripts/release.sh` also records one measurement per release on the release
+host with `PDF2_BENCH_LABEL=<version>`, rewrites the `README.md` performance
+block and commits `docs/render-time-history.json`, `render-time-report.md` and
+`render-time.svg`; the README table and Mermaid graph therefore track the
+released wall-clock history, while rows from different hosts remain explicitly
+labelled and are not mixed in the graph. Both workflows record
+`PDF2_BENCH_HOST` (runner name, OS/arch and CPU model); the history and graph
+compare points only within one host, because GitHub-hosted
 `ubuntu-latest` runners are a pool of different CPU models. Wall-clock
 throughput is gated only when the current platform has a matching baseline
 entry; deterministic allocation counts and bytes remain the cross-platform CI

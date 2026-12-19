@@ -47,7 +47,13 @@ Bundle size is set so releases are substantial and crates.io's 20-version
 correctness, 3-6 performance and 3-6 security fixes** (one fix per PR). A
 smaller bundle waits for more PRs instead of cutting a thin release.
 
-Every release window reserves at least one **maintenance-only release**
+Every release includes at least one **Performance** entry with before/after
+numbers and a reproducible workload; feature releases carry their feature bundle
+plus one or two measured performance PRs, while maintenance releases keep the
+dedicated performance block. `scripts/release.sh` records the release host's
+corpus render wall time in `docs/render-time-history.json` and regenerates the
+performance table and Mermaid graph in `README.md` from that committed history.
+Each release window reserves at least one **maintenance-only release**
 (`--theme maintenance`): it carries performance, correctness and security
 entries under their own `Keep a Changelog` headings (`Performance`, `Fixed`,
 `Security`) and no `Added` entries. A maintenance release is a **patch** bump
