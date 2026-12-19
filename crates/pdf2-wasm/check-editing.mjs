@@ -113,6 +113,12 @@ const replaced = wasm.open(
   undefined,
 );
 expect(replaced.pageCount() === 1 && replaced.text(0).trim() === '', 'replacePageContent replaces page content');
+const appendedContent = wasm.open(
+  original.appendPageContent(0, new TextEncoder().encode('0 0 1 rg 1 1 1 re f')),
+  undefined,
+);
+expect(appendedContent.pageContentCount(0) === original.pageContentCount(0) + 1, 'appendPageContent adds a stream');
+expect(appendedContent.text(0).includes('Hello, PDF 2.0'), 'appendPageContent preserves page content');
 const signed = form.setFormSignatureFlags(3);
 expect(new TextDecoder().decode(signed).includes('/SigFlags 3'), 'setFormSignatureFlags writes /SigFlags');
 const entry = original.xrefEntry(1);

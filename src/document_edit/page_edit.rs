@@ -1,5 +1,6 @@
 //! Page-level write helpers for the editing overlay.
 
+use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, Stream};
@@ -54,6 +55,36 @@ impl MutableDocument {
         content_dict.insert("Length", Object::Integer(content.len() as i64));
         let content_id = self.add_object(Object::Stream(Stream::new(content_dict, content)));
         dict.insert("Contents", Object::Reference(content_id));
+        self.set_object(id, Object::Dictionary(dict));
+        Ok(())
+    }
+
+    /// Append a content stream after a page's existing `/Contents`.
+    pub fn append_page_content(&mut self, index: usize, content: impl Into<Vec<u8>>) -> Result<()> {
+        let page = self.page(index)?;
+        let id = page
+            .id
+            .ok_or_else(|| Error::malformed("a direct page has no object to edit"))?;
+        let mut dict = self
+            .get_object(id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the page object is not a dictionary"))?;
+        let mut items = match dict.get(b"Contents") {
+            Some(Object::Array(items)) => items.clone(),
+            Some(value @ Object::Reference(_)) => match self.resolve(Some(value))? {
+                Some(Object::Array(items)) => items,
+                _ => alloc::vec![value.clone()],
+            },
+            Some(Object::Null) | None => Vec::new(),
+            Some(value) => alloc::vec![value.clone()],
+        };
+        let content = content.into();
+        let mut content_dict = Dictionary::new();
+        content_dict.insert("Length", Object::Integer(content.len() as i64));
+        let content_id = self.add_object(Object::Stream(Stream::new(content_dict, content)));
+        items.push(Object::Reference(content_id));
+        dict.insert("Contents", Object::Array(items));
         self.set_object(id, Object::Dictionary(dict));
         Ok(())
     }
