@@ -123,6 +123,22 @@ impl MutableDocument {
         Ok(())
     }
 
+    /// Remove a page's `/Contents` while preserving its boxes and resources.
+    pub fn clear_page_content(&mut self, index: usize) -> Result<()> {
+        let page = self.page(index)?;
+        let id = page
+            .id
+            .ok_or_else(|| Error::malformed("a direct page has no object to edit"))?;
+        let mut dict = self
+            .get_object(id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("the page object is not a dictionary"))?;
+        dict.remove(b"Contents");
+        self.set_object(id, Object::Dictionary(dict));
+        Ok(())
+    }
+
     /// Set or clear a page's `/Dur` automatic-advance duration in seconds.
     pub fn set_page_duration(&mut self, index: usize, seconds: Option<f64>) -> Result<()> {
         if let Some(value) = seconds
