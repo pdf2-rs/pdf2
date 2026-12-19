@@ -108,7 +108,6 @@ pub fn info(run: &Run) -> Result<(), Failure> {
     }
     Ok(())
 }
-
 /// `declared-pages`: the declared `/Pages /Count` against the actual count.
 pub fn declared_pages(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
@@ -457,12 +456,14 @@ pub fn destinations(run: &Run) -> Result<(), Failure> {
             items.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for entry in &entries {
-            let page = match entry.destination.page {
-                Some(index) => format!("page {}", index + 1),
-                None => "unresolved".to_owned(),
-            };
-            println!(
+            let page = entry.destination.page.map_or_else(
+                || "unresolved".to_owned(),
+                |index| format!("page {}", index + 1),
+            );
+            let _ = writeln!(
+                out,
                 "{} -> {} ({})",
                 entry.name,
                 page,
