@@ -302,6 +302,14 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Remove all annotations from page `index` and return the updated bytes.
+    #[wasm_bindgen(js_name = clearPageAnnotations)]
+    pub fn clear_page_annotations(&self, index: usize) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.clear_page_annotations(index).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Remove page `index` content and return the updated PDF bytes.
     #[wasm_bindgen(js_name = clearPageContent)]
     pub fn clear_page_content(&self, index: usize) -> Result<js_sys::Uint8Array, JsError> {
