@@ -112,6 +112,8 @@ const opened = original.setOpenActionPage(0);
 expect(new TextDecoder().decode(opened).includes('/OpenAction'), 'setOpenActionPage writes /OpenAction');
 const uriAction = original.setOpenActionUri('https://example.test/');
 expect(new TextDecoder().decode(uriAction).includes('/URI'), 'setOpenActionUri writes a URI OpenAction');
+const clearedAction = wasm.open(wasm.open(uriAction, undefined).clearOpenAction(), undefined);
+expect(clearedAction.openAction() === null, 'clearOpenAction removes OpenAction');
 const replaced = wasm.open(
   original.replacePageContent(0, new TextEncoder().encode('0 0 1 rg 10 10 50 50 re f')),
   undefined,

@@ -174,6 +174,14 @@ impl PdfDocument {
         self.document.page_has_links(index).map_err(failure)
     }
 
+    /// Remove the catalog OpenAction and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = clearOpenAction)]
+    pub fn clear_open_action(&self) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.clear_open_action().map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Remove page labels and return the updated PDF bytes.
     #[wasm_bindgen(js_name = clearPageLabels)]
     pub fn clear_page_labels(&self) -> Result<js_sys::Uint8Array, JsError> {
