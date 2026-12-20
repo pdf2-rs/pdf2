@@ -81,6 +81,22 @@ pub fn write_number(out: &mut impl std::io::Write, value: Option<f64>) {
     };
 }
 
+/// Write a JSON array of four numbers directly to `out`.
+pub fn write_numbers(out: &mut impl std::io::Write, values: Option<[f64; 4]>) {
+    let _ = match values {
+        Some(values) => {
+            let _ = out.write_all(b"[");
+            write_number(out, Some(values[0]));
+            for value in &values[1..] {
+                let _ = out.write_all(b", ");
+                write_number(out, Some(*value));
+            }
+            out.write_all(b"]")
+        }
+        None => out.write_all(b"null"),
+    };
+}
+
 /// A JSON number, or `null` when absent.
 pub fn number(value: Option<f64>) -> String {
     match value {
@@ -147,7 +163,7 @@ pub fn print_labels(labels: &[String]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{number, numbers, string, write_string};
+    use super::{number, numbers, string, write_numbers, write_string};
 
     #[test]
     fn strings_are_escaped() {
@@ -180,5 +196,10 @@ mod tests {
         assert_eq!(number(None), "null");
         assert_eq!(numbers(Some([0.0, 0.0, 612.0, 792.0])), "[0, 0, 612, 792]");
         assert_eq!(numbers(None), "null");
+        for value in [Some([0.0, 0.0, 612.0, 792.0]), None] {
+            let mut written = Vec::new();
+            write_numbers(&mut written, value);
+            assert_eq!(written, numbers(value).as_bytes());
+        }
     }
 }

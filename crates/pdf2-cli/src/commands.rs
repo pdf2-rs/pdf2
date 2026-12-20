@@ -141,15 +141,15 @@ pub fn annotations(run: &Run) -> Result<(), Failure> {
             }
             let _ = write!(out, ",\"subtype\":");
             json::write_string(&mut out, &annotation.subtype);
-            let _ = write!(
-                out,
-                ",\"rect\":{}",
-                json::numbers(Some([
+            let _ = write!(out, ",\"rect\":");
+            json::write_numbers(
+                &mut out,
+                Some([
                     annotation.rect.x0,
                     annotation.rect.y0,
                     annotation.rect.x1,
                     annotation.rect.y1,
-                ]))
+                ]),
             );
             let _ = write!(out, ",\"contents\":");
             json::write_string_option(&mut out, annotation.contents.as_deref());
