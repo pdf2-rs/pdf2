@@ -219,6 +219,93 @@ fn the_object_ceiling_refuses_a_document_that_asks_for_too_much() {
     assert_eq!(seen, 2, "exactly the budget is read");
 }
 
+/// A small PDF whose `/ObjStm` 4 declares `n` pairs and whose xref stream
+/// stores object 6 at index 0 of that stream.
+fn pdf_with_object_stream(n: usize, header: &str, body: &str) -> Vec<u8> {
+    let row = |kind: u8, a: u32, b: u16| {
+        let mut row = [0_u8; 7];
+        row[0] = kind;
+        row[1..5].copy_from_slice(&a.to_be_bytes());
+        row[5..7].copy_from_slice(&b.to_be_bytes());
+        row
+    };
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets = Vec::new();
+    let mut object = |out: &mut Vec<u8>, body: &[u8]| {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n", offsets.len()).as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    };
+    object(&mut out, b"<< /Type /Catalog /Pages 2 0 R >>");
+    object(&mut out, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    object(
+        &mut out,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+    );
+    let data = format!("{header}{body}");
+    let objstm = format!(
+        "<< /Type /ObjStm /N {n} /First {} /Length {} >>\nstream\n{data}\nendstream",
+        header.len(),
+        data.len()
+    );
+    object(&mut out, objstm.as_bytes());
+    let xref_offset = out.len() as u32;
+    offsets.push(out.len());
+    let mut rows = Vec::with_capacity(7 * 7);
+    rows.extend_from_slice(&row(0, 0, 65_535));
+    for offset in &offsets {
+        rows.extend_from_slice(&row(1, *offset as u32, 0));
+    }
+    rows.extend_from_slice(&row(2, 4, 0));
+    out.extend_from_slice(b"5 0 obj\n");
+    out.extend_from_slice(
+        format!(
+            "<< /Type /XRef /Size 7 /W [1 4 2] /Root 1 0 R /Length {} >>\nstream\n",
+            rows.len()
+        )
+        .as_bytes(),
+    );
+    out.extend_from_slice(&rows);
+    out.extend_from_slice(b"\nendstream\nendobj\n");
+    out.extend_from_slice(format!("startxref\n{xref_offset}\n%%EOF\n").as_bytes());
+    out
+}
+
+#[test]
+fn an_objstm_n_past_the_object_limit_fails_before_parsing_its_body() {
+    // Eight header pairs but a body that cannot parse: the declared count is
+    // refused against the budget before the body is touched.
+    let pdf = pdf_with_object_stream(8, &"6 0 ".repeat(8), "<<");
+    let document = Document::open(pdf).expect("open");
+    document.set_object_limit(2);
+    assert_matches!(
+        document.get_object_by_number(6),
+        Err(Error::TooMany {
+            what: "the number of objects read",
+            limit: 2
+        })
+    );
+
+    // Four pairs all naming object 6 would keep the cache small on every
+    // insert; the declared count still exceeds the budget and is refused.
+    let pdf = pdf_with_object_stream(4, &"6 0 ".repeat(4), "42");
+    let document = Document::open(pdf).expect("open");
+    document.set_object_limit(3);
+    assert_matches!(
+        document.get_object_by_number(6),
+        Err(Error::TooMany {
+            what: "the number of objects read",
+            limit: 3
+        })
+    );
+    document.set_object_limit(8);
+    assert_eq!(
+        document.get_object_by_number(6).expect("within budget"),
+        pdf2::Object::Integer(42)
+    );
+}
+
 #[test]
 fn the_page_ceiling_refuses_a_page_tree_that_lists_too_many() {
     let document = Document::open(read("tests/fixtures/page-tree.pdf")).expect("open");

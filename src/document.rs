@@ -1,11 +1,5 @@
-//! Opening a PDF 2.0 file through its cross-reference data (§7.5).
-//!
-//! [`Document::open`] sniffs the header, follows `startxref`, and reads every
-//! cross-reference section in the `/Prev` chain — classic tables, `/Type /XRef`
-//! cross-reference streams, and the hybrid `/XRefStm` form — keeping the newest
-//! entry for each object number. Objects are fetched lazily: the file bytes
-//! stay put, and an object is parsed (and cached) the first time somebody asks
-//! for it. Objects stored in `/ObjStm` streams are extracted on first use.
+//! Opening a PDF 2.0 file through its cross-reference data (§7.5), with
+//! objects fetched and cached lazily, including those inside `/ObjStm` streams.
 use crate::crypto::Encryption;
 use crate::error::{Error, Result};
 use crate::filter::{self, FilterSpec};
@@ -104,26 +98,13 @@ pub struct Document {
     /// can report it; object fetches use this map instead.
     repaired_xref: Option<BTreeMap<u32, XrefEntry>>,
     cache: RefCell<BTreeMap<ObjectId, Object>>,
-    /// Where each stream's payload sits in the file, by object number.
-    ///
-    /// Kept beside the cache rather than on [`Stream`] itself: a stream is
-    /// cloned often on the read path, and a field every clone would carry is
-    /// a cost the structural check does not need to pay. Only a stream read
-    /// from the file has an entry; a compressed stream's payload lives in
-    /// decoded object-stream data and has no file-absolute offset, so it has
-    /// no entry.
+    /// Where each file-backed stream's payload sits, by object number; a
+    /// compressed stream's payload lives inside decoded object-stream data.
     payload_offsets: RefCell<BTreeMap<u32, usize>>,
     /// Object numbers held by each object stream, in index order.
     object_streams: RefCell<BTreeMap<u32, Vec<u32>>>,
-    /// The page tree walked once, filled on the first [`Document::pages`] or
-    /// [`Document::page`] call.
-    ///
-    /// Walking `/Pages` clones every page's resources and contents, which is
-    /// most of the pricier millisecond on a 770-page guide — and a viewer asks
-    /// for the same page on every zoom and every paint, calls `page_count` to
-    /// label the toolbar, and asks for the next page to pre-render. The walk is
-    /// a pure function of the object table, so caching its result is what makes
-    /// those calls free. Cleared when the page ceiling changes.
+    /// The page tree walked once on the first [`Document::pages`] or
+    /// [`Document::page`] call; cleared when the page ceiling changes.
     pages: RefCell<Option<Vec<crate::page::Page>>>,
     /// The open security handler, when the document is encrypted.
     encryption: Option<Encryption>,
@@ -136,12 +117,7 @@ pub struct Document {
     object_limit: Cell<usize>,
     /// How many pages a page tree may list.
     page_limit: Cell<usize>,
-    /// Whether the cross-reference had to be rebuilt by scanning the file.
-    ///
-    /// `true` when [`Document::open`] could not read the cross-reference chain
-    /// and recovered by finding the objects directly. A repaired document is
-    /// fully usable; this only reports that recovery ran, so a caller can log
-    /// it. See [`Document::repaired`].
+    /// Whether [`Document::open`] rebuilt the cross-reference by scanning.
     repaired: bool,
 }
 
@@ -1110,6 +1086,9 @@ impl Document {
         };
         let count = stream_integer(&stream, b"N")?;
         let first = stream_integer(&stream, b"First")?;
+        let limit = self.object_limit.get();
+        let used = self.cache.borrow().len();
+        check_object_stream_count(count, first, used, limit)?;
         let data = self.decode_stream(&stream)?;
         if first > data.len() {
             return Err(Error::Malformed {
@@ -1117,6 +1096,9 @@ impl Document {
                 offset: None,
             });
         }
+        let limit = self.object_limit.get();
+        let used = self.cache.borrow().len();
+        check_object_stream_count(count, first, used, limit)?;
         // The header is `count` pairs of object number and relative offset.
         let mut parser = Parser::new(&data);
         let mut entries = Vec::with_capacity(count.min(1024));
@@ -1135,7 +1117,15 @@ impl Document {
         }
         let mut numbers = Vec::with_capacity(entries.len());
         let mut objects = Vec::with_capacity(entries.len());
+        let mut counted = used;
         for (number, offset) in entries {
+            counted = counted
+                .checked_add(1)
+                .filter(|counted| *counted <= limit)
+                .ok_or(Error::TooMany {
+                    what: "the number of objects read",
+                    limit,
+                })?;
             let start = first.checked_add(offset).ok_or_else(|| {
                 Error::malformed("object stream offset overflows the file length")
             })?;
@@ -1144,27 +1134,14 @@ impl Document {
                 offset: Some(start),
             })?;
             let mut parser = Parser::new(slice);
-            // A compressed stream's payload lives in the decoded object stream,
-            // whose offsets have no file mapping, so this object is not recorded
-            // in `payload_offsets`: the structural check cannot measure it
-            // against the bytes on disk, and says so by skipping the stream.
+            // Compressed payloads have no file offset; the structural check
+            // skips streams without one.
             let object = parser.parse_object()?;
             objects.push((number, object));
             numbers.push(number);
         }
         let mut cache = self.cache.borrow_mut();
-        // An `/ObjStm` can hold up to `/N` objects, and a crafted header can
-        // name tens of millions. `get_object` checks the budget before it
-        // parks a single object; this loop must honour the same ceiling, or one
-        // stream parks far more than `object_limit` and the budget is useless.
-        let limit = self.object_limit.get();
         for (number, object) in objects {
-            if cache.len() >= limit {
-                return Err(Error::TooMany {
-                    what: "the number of objects read",
-                    limit,
-                });
-            }
             cache.insert(ObjectId::new(number, 0), object);
         }
         drop(cache);
@@ -1173,6 +1150,27 @@ impl Document {
             .insert(stream_number, numbers);
         Ok(())
     }
+}
+
+/// The least bytes an `/ObjStm` header pair (`0 0`) can occupy.
+const OBJSTM_PAIR_MIN_BYTES: usize = 3;
+
+/// Validate `/N` against the object budget and the bytes before `/First`.
+fn check_object_stream_count(count: usize, first: usize, used: usize, limit: usize) -> Result<()> {
+    if used.checked_add(count).is_none_or(|total| total > limit) {
+        return Err(Error::TooMany {
+            what: "the number of objects read",
+            limit,
+        });
+    }
+    let max_entries = first / OBJSTM_PAIR_MIN_BYTES;
+    if count > max_entries {
+        return Err(Error::TooMany {
+            what: "object stream entries",
+            limit: max_entries,
+        });
+    }
+    Ok(())
 }
 
 /// A required integer entry of a stream dictionary, as a `usize`.
@@ -1424,20 +1422,11 @@ fn read_xref_chain(data: &[u8]) -> Result<(BTreeMap<u32, XrefEntry>, Dictionary)
     Ok((merged, trailer))
 }
 
-/// Rebuild the cross-reference and a trailer by scanning the whole file.
-///
-/// This is recovery, not parsing: it runs only when the normal path
-/// ([`read_xref_chain`]) has already failed, so a file with a missing or
-/// malformed `startxref`, a corrupt table, or a trailer the chain cannot reach
-/// still opens if its objects are intact. Every `n g obj … endobj` in the file
-/// is found, recorded by object number (the last wins, as an incremental update
-/// would), and the first catalog-looking dictionary is used as the trailer's
-/// `/Root`.
-///
-/// The scan is deliberately conservative: an object is only recorded when its
-/// declared number and generation match the header that was found, so a stray
-/// `obj` inside a stream payload is not mistaken for a real one. Anything that
-/// cannot be rebuilt is reported by [`Document::repaired`], never silently.
+/// Rebuild the cross-reference and a trailer by scanning the whole file when
+/// the normal [`read_xref_chain`] path fails. Every `n g obj … endobj` whose
+/// declared number and generation match is recorded (the last wins), and the
+/// first catalog-looking dictionary becomes the trailer's `/Root`. Anything
+/// that cannot be rebuilt is reported by [`Document::repaired`], never silently.
 fn rebuild_xref(data: &[u8]) -> Option<(BTreeMap<u32, XrefEntry>, Dictionary)> {
     let mut xref: BTreeMap<u32, XrefEntry> = BTreeMap::new();
     let mut cursor = 0;
@@ -1520,6 +1509,9 @@ fn register_object_stream_contents(data: &[u8], xref: &mut BTreeMap<u32, XrefEnt
         let (Ok(count), Ok(first)) = (usize::try_from(count), usize::try_from(first)) else {
             continue;
         };
+        if check_object_stream_count(count, first, xref.len(), DEFAULT_OBJECT_LIMIT).is_err() {
+            continue;
+        }
         // The stream may be filtered; decode it with the chain it names.
         let Ok(chain) = FilterSpec::from_dict(stream.dict()) else {
             continue;
@@ -1556,12 +1548,19 @@ fn register_object_stream_contents(data: &[u8], xref: &mut BTreeMap<u32, XrefEnt
         if !ok {
             continue;
         }
+        let mut counted = xref.len();
         for (index, (number, offset)) in entries.iter().enumerate() {
+            let Some(next) = counted
+                .checked_add(1)
+                .filter(|next| *next <= DEFAULT_OBJECT_LIMIT)
+            else {
+                break;
+            };
+            counted = next;
             let Some(start) = first.checked_add(*offset) else {
                 continue;
             };
-            // Only register numbers the scan did not already find in plain
-            // text; a plain object wins over its compressed copy.
+            // A plain object wins over its compressed copy.
             if xref.contains_key(number) {
                 continue;
             }
