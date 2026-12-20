@@ -105,4 +105,10 @@ impl PdfDocument {
     pub fn form_field_values(&self) -> Result<Vec<String>, JsError> {
         self.document.form_field_values().map_err(failure)
     }
+
+    /// AcroForm field default values as text, empty when absent.
+    #[wasm_bindgen(js_name = formFieldDefaultValues)]
+    pub fn form_field_default_values(&self) -> Result<Vec<String>, JsError> {
+        self.document.form_field_default_values().map_err(failure)
+    }
 }
