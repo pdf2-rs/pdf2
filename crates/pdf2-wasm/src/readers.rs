@@ -46,6 +46,18 @@ impl PdfDocument {
             .collect())
     }
 
+    /// Whether each outline item is bold, in depth-first order.
+    #[wasm_bindgen(js_name = outlineBoldFlags)]
+    pub fn outline_bold_flags(&self) -> Result<Vec<u8>, JsError> {
+        Ok(self
+            .document
+            .outline_bold_flags()
+            .map_err(failure)?
+            .into_iter()
+            .map(u8::from)
+            .collect())
+    }
+
     /// Sorted names of the document's named destinations.
     #[wasm_bindgen(js_name = namedDestinationNames)]
     pub fn named_destination_names(&self) -> Result<Vec<String>, JsError> {

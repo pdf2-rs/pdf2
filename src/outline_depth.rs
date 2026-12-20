@@ -32,4 +32,17 @@ impl Document {
         collect(&self.outlines()?, &mut out);
         Ok(out)
     }
+
+    /// Whether each outline item is bold, in depth-first order.
+    pub fn outline_bold_flags(&self) -> Result<Vec<bool>> {
+        fn collect(items: &[OutlineItem], out: &mut Vec<bool>) {
+            for item in items {
+                out.push(item.bold);
+                collect(&item.children, out);
+            }
+        }
+        let mut out = Vec::new();
+        collect(&self.outlines()?, &mut out);
+        Ok(out)
+    }
 }
