@@ -144,6 +144,18 @@ impl PdfDocument {
             .collect())
     }
 
+    /// /LastModified dates for the page's /PieceInfo entries, empty when absent.
+    #[wasm_bindgen(js_name = pagePieceDates)]
+    pub fn page_piece_dates(&self, index: usize) -> Result<Vec<String>, JsError> {
+        Ok(self
+            .document
+            .page_piece_dates(index)
+            .map_err(failure)?
+            .into_iter()
+            .map(Option::unwrap_or_default)
+            .collect())
+    }
+
     /// Whether the page has any /PieceInfo entries.
     #[wasm_bindgen(js_name = pageHasPieceInfo)]
     pub fn page_has_piece_info(&self, index: usize) -> Result<bool, JsError> {

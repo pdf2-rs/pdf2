@@ -29,4 +29,13 @@ impl Document {
             .map(|piece| piece.private_type)
             .collect())
     }
+
+    /// `/LastModified` dates for the page's `/PieceInfo` entries as PDF date strings.
+    pub fn page_piece_dates(&self, index: usize) -> Result<Vec<Option<String>>> {
+        Ok(self
+            .page_piece_info(index)?
+            .into_iter()
+            .map(|piece| piece.last_modified.map(|date| date.format()))
+            .collect())
+    }
 }
