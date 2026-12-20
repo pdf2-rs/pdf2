@@ -2,6 +2,8 @@
 #![allow(dead_code)]
 #[path = "function_fast.rs"]
 mod fast;
+#[path = "function_sampled.rs"]
+mod sampled;
 use crate::{Error, Result};
 use pdf2::{Dictionary, Document, Object, Stream};
 /// A parsed `/Function`.
@@ -380,13 +382,8 @@ impl Function {
                 );
             }
         }
-        if self.range.is_empty() {
-            return;
-        }
-        for (index, value) in out.iter_mut().enumerate() {
-            if let Some((low, high)) = self.range.get(index) {
-                *value = value.clamp(*low, *high);
-            }
+        for (value, (low, high)) in out.iter_mut().zip(&self.range) {
+            *value = value.clamp(*low, *high);
         }
     }
 
