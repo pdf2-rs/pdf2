@@ -51,7 +51,7 @@ impl Document {
                 limit: 4096,
             });
         }
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(dict.entries().len());
         for (key, value) in dict.entries() {
             let Some(Object::Dictionary(entry)) = self.resolve(Some(value))? else {
                 return Err(Error::malformed(
@@ -78,7 +78,7 @@ impl Document {
                 extension_level,
             });
         }
-        out.sort_by(|left, right| left.developer.cmp(&right.developer));
+        out.sort_unstable_by(|left, right| left.developer.cmp(&right.developer));
         Ok(out)
     }
 
