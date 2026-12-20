@@ -1,14 +1,7 @@
-//! Shadings (`8.7.4`): axial, radial, function-based and mesh gradients.
+//! Shadings (`8.7.4`): function, axial, radial and mesh gradients.
 //!
-//! A shading maps a *parameter* `t` — how far along an axis, how far out from a
-//! centre, or where a point sits in a box — through a `/Function` to a colour, and
-//! paints it over a region. Types 1 (function-based), 2 (axial) and 3 (radial) are
-//! computed per pixel here; types 4–7 (the mesh shadings, `8.7.4.5.5`–`.8`) carry
-//! their colours at vertices and are decoded and painted by [`crate::mesh`].
-//!
-//! Painting is per pixel inside the batch's bounding box and the current clip,
-//! which is slower than a scanline gradient but is the same code for all the
-//! types and cannot drift from what the `sh` operator asked for.
+//! Types 1–3 sample per pixel inside the clip; mesh types 4–7 are painted by
+//! [`crate::mesh`]. Colours come through `/Function` and the shading colour space.
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
 use crate::function::Function;
 use crate::geom::Matrix;
@@ -32,8 +25,7 @@ pub(crate) enum Space {
         white: [f64; 3],
         range: [f64; 4],
     },
-    /// `/ICCBased` (`8.6.5.5`): the samples are managed through `moxcms` when
-    /// the `icc` feature is on, and read by component count when it is off.
+    /// `/ICCBased` (`8.6.5.5`), managed by `moxcms` with the `icc` feature.
     #[cfg(feature = "icc")]
     Icc(std::rc::Rc<crate::icc::Icc>),
     /// `/Separation` (8.6.6.4): one tint value through its function into the
@@ -69,11 +61,7 @@ enum Kind {
         function: Function,
         extend: [bool; 2],
     },
-    /// Types 4–7 (`8.7.4.5`): the mesh shadings, decoded by [`crate::mesh`].
-    ///
-    /// The decoded triangles are kept so a shading is parsed once, however
-    /// often it is painted; `None` is a mesh whose decode failed, which the
-    /// paint reports rather than paints.
+    /// Types 4–7 mesh shadings; `None` marks a mesh whose decode failed.
     Mesh {
         mesh: Option<std::rc::Rc<crate::mesh::Mesh>>,
         function: Option<Function>,
@@ -254,6 +242,25 @@ impl Shading {
         Some(self.color(out))
     }
 
+    /// A constant axial shading paints one colour everywhere it extends.
+    fn constant_axial(&self) -> Option<Color> {
+        let Kind::Axial {
+            domain,
+            extend,
+            function,
+            ..
+        } = &self.kind
+        else {
+            return None;
+        };
+        if *extend != [true, true] || !function.is_constant() {
+            return None;
+        }
+        let mut values = Vec::new();
+        function.eval_into(&[domain[0]], &mut values);
+        Some(self.color(&values))
+    }
+
     /// The shading's `/Matrix`, mapping shading space to default space.
     pub(crate) fn matrix(&self) -> Matrix {
         self.matrix
@@ -294,8 +301,6 @@ pub(crate) fn paint(
     mode: BlendMode,
 ) {
     if let Kind::Mesh { mesh, function } = &shading.kind {
-        // A mesh paints by triangles, not by per-pixel sampling: the decoded
-        // mesh is mapped straight into device space.
         let Some(mesh) = mesh else {
             return;
         };
@@ -311,8 +316,18 @@ pub(crate) fn paint(
         );
         return;
     }
-    // Every device pixel is a candidate: a shading may extend past any box the
-    // operator names, and the clip decides where it lands.
+    if let Some(colour) = shading.constant_axial() {
+        for y in 0..canvas.height() {
+            for (x, &coverage_byte) in mask.row(y).iter().enumerate() {
+                if coverage_byte != 0 {
+                    let coverage = f64::from(coverage_byte) / 255.0;
+                    canvas.blend_with(x as u32, y, colour, alpha * coverage, mode);
+                }
+            }
+        }
+        return;
+    }
+    // Every device pixel is a candidate; the clip decides where it lands.
     let Some(inverse) = shading.matrix().invert() else {
         return;
     };

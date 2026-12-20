@@ -374,6 +374,15 @@ impl Function {
             .get(index)
             .map_or(value, |(low, high)| value.clamp(*low, *high))
     }
+
+    /// Whether the function's output does not depend on its input.
+    pub(crate) fn is_constant(&self) -> bool {
+        match &self.kind {
+            Kind::Sampled { active, .. } => *active == 0,
+            Kind::Exponential { c0, c1, exponent } => *exponent == 0.0 || c0 == c1,
+            Kind::Stitching { .. } | Kind::Calculator { .. } => false,
+        }
+    }
 }
 
 /// The sample values of a sampled function, packed at `bits` per sample.
