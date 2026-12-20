@@ -865,10 +865,8 @@ endcmap
             Some('日'),
             "the code is the character"
         );
-        // `UniJIS-UCS2-H` maps the Japanese CIDs, not the proportional Latin set
-        // `90ms-RKSJ-H` reaches at 0x20–0x7D, so ASCII is *not* covered here and the
-        // table says so rather than inventing it.
-        assert_eq!(unicode.text(0x0041, 2), None);
+        // `UniJIS-UCS2-H` covers ASCII as two-byte UCS-2 codes.
+        assert_eq!(unicode.text(0x0041, 2), Some('A'));
         assert_eq!(
             unicode.text(0x65E5, 1),
             None,

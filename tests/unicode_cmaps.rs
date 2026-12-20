@@ -1,4 +1,5 @@
 //! Unicode predefined CMaps (GB/CNS/Korea) extract text without /ToUnicode.
+#![cfg(any(feature = "gbk", feature = "cns", feature = "korean"))]
 
 use pdf2::Document;
 
