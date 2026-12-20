@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.55.2] — 2026-12-20
+
+### Performance
+
+- Two-axis sampled `/FunctionType 0` functions bypass the eight-entry active-axis scratch array and repeated `/Encode`/`/Domain` lookups when `/Encode` is absent: `function_based_shading_cmyk.pdf` render-only 110.3 ms → 87.2 ms (-20.9%); corpus report total 317.7 ms → 295.2 ms (-7.1%), corpus group 145.3 ms → 123.6 ms (-14.9%) on macOS arm64 M3; all 26 corpus page-1 PNGs SHA-256 identical and `function_based_shading_cmyk.pdf` page 2 byte-identical (#1027).
+- Uniform white canvases fill with one `vec![255; len]` memset instead of allocating zeroed memory and overwriting each pixel: `pages-1000` 88.5 ms → 79.6 ms (-10.1%), `pages-200` 17.2 ms → 15.4 ms (-10.5%), `pages-100` 8.5 ms → 7.6 ms (-10.6%); corpus report total 317.7 ms → 301.4 ms (-5.1%); all 26 corpus page-1 PNGs SHA-256 identical (#1028).
+- Sampled-function corners accumulate in one contiguous pass over output values instead of looping outputs around corners: `function_based_shading_cmyk.pdf` 86.93 ms → 76.56 ms (-11.9%); corpus report total 285.1 ms → 272.5 ms (-4.4%), corpus group 124.0 ms → 113.1 ms (-8.8%); all 26 corpus page-1 PNGs SHA-256 identical and `function_based_shading_cmyk.pdf` page 2 byte-identical (#1029).
+
+### Fixed
+
+- `/ActualText` is decoded as a PDF text string (PDFDocEncoding or UTF-16BE), fixing UTF-16BE and PDFDocEncoding marked-content extraction (#1033).
+- `BT` resets the text matrix and pen positions to identity, so a second text object using `Td`/`T*` no longer inherits the previous text object's translation (#1034).
+- Two-axis sampled functions without `/Encode` scale inputs by the default `[0, Size-1]` encode range before clamping, fixing table positions for `Size > 2` (#1035).
+
+### Security
+
+- Type 1 `/Subrs` declared counts and `dup` indices are capped with checked slot arithmetic before resizing, preventing parse-time multi-gigabyte allocations (#1030).
+- CID `/W` ranges are stored compactly and clamped to reachable two-byte CIDs, preventing a huge range from expanding into a multi-gigabyte `Vec` (#1031).
+- `/ObjStm` `/N` is validated against the remaining object budget and header bytes before allocation, with incremental checks in both normal and recovery paths so repeated object numbers cannot bypass the ceiling (#1032).
+
+Calibration tests pass; the performance entries keep rendered output byte-identical, and README render-time history is updated for this release.
+
 ## [1.55.1] — 2026-12-20
 
 ### Performance
