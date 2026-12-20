@@ -560,22 +560,6 @@ pub(crate) fn resources_of<S: ObjectSource + ?Sized>(
     }
 }
 
-/// `/Rotate` is a multiple of 90; normalise it into 0, 90, 180 or 270.
-/// The entry is resolved first because a page or page-tree node may store
-/// the integer indirectly.
-pub(crate) fn normalise_rotate<S: ObjectSource + ?Sized>(
-    source: &S,
-    value: &Object,
-) -> Result<i64> {
-    let Some(resolved) = source.resolve(Some(value))? else {
-        return Err(Error::Malformed {
-            what: "/Rotate must be an integer",
-            offset: None,
-        });
-    };
-    normalise_rotate_value(&resolved)
-}
-
 pub(crate) fn normalise_rotate_value(value: &Object) -> Result<i64> {
     let value = match value {
         Object::Integer(value) => *value,
