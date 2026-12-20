@@ -1,5 +1,9 @@
 //! Catalog, page and form write helpers that build on the public overlay API.
+mod annotation_appearance;
+mod annotation_author;
 mod annotation_edit;
+mod annotation_flatten;
+mod annotation_prune;
 mod catalog_edit;
 mod form_edit;
 mod page_edit;
