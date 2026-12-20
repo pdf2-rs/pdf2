@@ -168,7 +168,7 @@ pub fn render_page_traced(
     page: &Page,
     options: &RenderOptions,
 ) -> crate::Result<TracedPage> {
-    let (page, placed, base) = paint_page(document, page, options, None)?;
+    let (page, placed, base) = paint_page(document, page, options, None, true)?;
     traced_page(page, placed, base)
 }
 /// [`render_page_traced`], reusing decoded images across calls through `cache`.
@@ -183,7 +183,7 @@ pub fn render_page_traced_cached(
     options: &RenderOptions,
     cache: &SharedImageCache,
 ) -> crate::Result<TracedPage> {
-    let (page, placed, base) = paint_page(document, page, options, Some(cache))?;
+    let (page, placed, base) = paint_page(document, page, options, Some(cache), true)?;
     traced_page(page, placed, base)
 }
 /// [`render_page_number_traced`], reusing decoded images through `cache`.
@@ -340,7 +340,7 @@ pub fn render_page(
     page: &Page,
     options: &RenderOptions,
 ) -> crate::Result<RenderedPage> {
-    Ok(paint_page(document, page, options, None)?.0)
+    Ok(paint_page(document, page, options, None, false)?.0)
 }
 /// [`render_page_number`](crate::render_page_number), reusing decoded images across calls through
 /// `cache`; small images stay streaming and tier-ahead/an image cache limit apply.
@@ -351,7 +351,7 @@ pub fn render_page_number_cached(
     cache: &SharedImageCache,
 ) -> crate::Result<RenderedPage> {
     let page = document.page(page_index)?;
-    Ok(paint_page(document, &page, options, Some(cache))?.0)
+    Ok(paint_page(document, &page, options, Some(cache), false)?.0)
 }
 /// One glyph the walker placed, in device pixels, with the pen's two ends: the
 /// page-space conversion happens once, at [`render_page_traced`].
@@ -368,6 +368,7 @@ fn paint_page(
     page: &Page,
     options: &RenderOptions,
     image_cache: Option<&SharedImageCache>,
+    trace_glyphs: bool,
 ) -> crate::Result<(RenderedPage, Vec<PlacedGlyph>, Matrix)> {
     let scale = if options.scale.is_finite() && options.scale > 0.0 {
         options.scale
@@ -433,6 +434,7 @@ fn paint_page(
         image_cache: image_cache.cloned(),
         fonts: BTreeMap::new(),
         fill: FillScratch::default(),
+        trace_glyphs,
     };
     walker.run(&content)?;
     // Annotation appearance streams are drawn after the page content (12.5.5),
@@ -561,19 +563,12 @@ struct Walker<'a> {
     /// The decoded images of a caller that renders the same page more than once,
     /// shared with every nested walker so a form's `/Do` hits the same cache.
     image_cache: Option<SharedImageCache>,
-    /// Font programs loaded in this walk, keyed by the font's object number.
-    ///
-    /// A content stream names the same font in `/Tf` before every text run, and
-    /// loading it decoded its program stream and parsed the whole font every
-    /// time — throwing away the glyph outline cache with it, so a page's glyphs
-    /// were outlined again for each run. Keyed by object number rather than
-    /// resource name because a form's resources can reuse the same name for a
-    /// different font. The value is `None` when the font could not be loaded,
-    /// so a bad reference is not retried per run.
+    /// Font programs loaded in this walk, keyed by object number; `None` marks an unloadable font.
     fonts: BTreeMap<pdf2::ObjectId, Option<LoadedFont>>,
     /// Buffers reused by every fill in this walk: a page of prose fills a few
     /// thousand glyph outlines and the scratch is the same shape each time.
     fill: FillScratch,
+    trace_glyphs: bool,
 }
 impl Walker<'_> {
     fn run(&mut self, content: &[u8]) -> crate::Result<()> {
@@ -655,6 +650,7 @@ impl Walker<'_> {
             image_cache: self.image_cache.clone(),
             fonts: BTreeMap::new(),
             fill: FillScratch::default(),
+            trace_glyphs: false,
         };
         walker.run(content)?;
         for (name, count) in &group_report.unsupported {
@@ -1388,6 +1384,9 @@ impl Walker<'_> {
 
     /// Record one painted glyph for the text layer, before the pen moves.
     fn note_glyph(&mut self, text: Option<char>, advance: f64) {
+        if !self.trace_glyphs {
+            return;
+        }
         let start = self.text_origin();
         let end = self.text_origin_after(advance);
         self.glyphs.push(PlacedGlyph {
@@ -1982,6 +1981,7 @@ impl Walker<'_> {
             image_cache: self.image_cache.clone(),
             fonts: BTreeMap::new(),
             fill: FillScratch::default(),
+            trace_glyphs: false,
         };
         walker.run(&content)?;
         // A `Do` inside the mask group is the page's business too: merging the
