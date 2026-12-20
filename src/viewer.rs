@@ -111,6 +111,11 @@ impl Document {
         self.catalog_string(b"Lang")
     }
 
+    /// Read the catalog's `/Version` name, or `None` when absent.
+    pub fn document_catalog_version(&self) -> Result<Option<String>> {
+        self.catalog_name(b"Version")
+    }
+
     /// Read the catalog's `/ViewerPreferences` dictionary (§12.2).
     ///
     /// Returns `None` when the catalog has no `/ViewerPreferences` entry and
