@@ -4,6 +4,29 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.52.0] — 2026-12-20
+
+### Added
+
+- `Document::extension_levels()` / wasm `extensionLevels()` — `/ExtensionLevel` per extension (#950).
+- `Document::output_intent_identifiers()` / wasm `outputIntentIdentifiers()` — `/OutputConditionIdentifier` values (#951).
+- `Document::requirement_versions()` / wasm `requirementVersions()` — `/Requirements` version strings (#952).
+- `Document::page_annotation_titles(index)` / wasm `pageAnnotationTitles(index)` — annotation `/T` titles (#953).
+- `Document::page_annotation_subjects(index)` / wasm `pageAnnotationSubjects(index)` — annotation `/Subj` subjects (#954).
+- `Document::page_annotation_opacities(index)` / wasm `pageAnnotationOpacities(index)` — annotation `/CA` opacities, defaulting to 1.0 (#955).
+- `Document::page_annotation_dates(index)` / wasm `pageAnnotationDates(index)` — parsed annotation `/M` dates (#956).
+- `Document::page_piece_dates(index)` / wasm `pagePieceDates(index)` — `/PieceInfo` `/LastModified` dates (#957).
+- `Document::named_destination_kinds()` / wasm `namedDestinationKinds()` — destination kind names (#958).
+- `Document::form_field_kinds()` / wasm `formFieldKinds()` — AcroForm `/FT` type names (#959).
+- `Document::form_field_quaddings()` / wasm `formFieldQuaddings()` — AcroForm `/Q` quadding values (#960).
+- `Document::form_field_default_appearances()` / wasm `formFieldDefaultAppearances()` — AcroForm `/DA` default appearance strings (#961).
+
+### Performance
+
+- Stream `pdf2 glyphs --json` directly to buffered stdout instead of building per-page and per-glyph strings and joining them: 141 500 glyphs on macOS arm64 M3, 20 interleaved runs, median 188.91 ms → 182.49 ms (-3.4%), mean 196.89 ms → 188.69 ms; output SHA-256 unchanged (#962).
+
+Calibration tests pass and measured output is unchanged; README render-time history is updated for this release.
+
 ## [1.51.1] — 2026-12-20
 
 ### Fixed
