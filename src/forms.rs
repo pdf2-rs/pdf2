@@ -431,8 +431,8 @@ pub(crate) fn acro_form(document: &Document) -> Result<Option<Dictionary>> {
                     }
                     Ok(Some(dict))
                 }
+                Some(Object::Null) | None => Ok(None),
                 Some(_) => Err(Error::malformed("/AcroForm is not a dictionary")),
-                None => Ok(None),
             }
         }
         None => Ok(None),
