@@ -4,6 +4,27 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.53.0] — 2026-12-20
+
+### Added
+
+- `Document::output_intent_conditions()` / wasm `outputIntentConditions()` — `/OutputCondition` strings (#974).
+- `Document::output_intent_registry_names()` / wasm `outputIntentRegistryNames()` — `/RegistryName` strings (#975).
+- `Document::output_intent_infos()` / wasm `outputIntentInfos()` — `/Info` strings (#976).
+- `Document::requirement_types()` / wasm `requirementTypes()` — `/Requirements` `/Type` names (#977).
+- `Document::requirement_infos()` / wasm `requirementInfos()` — `/Requirements` `/Info` descriptions (#978).
+- `Document::form_field_required_names()` / wasm `formFieldRequiredNames()` — required AcroForm fields (#979).
+- `Document::form_field_multiline_names()` / wasm `formFieldMultilineNames()` — multiline AcroForm fields (#980).
+- `Document::form_field_password_names()` / wasm `formFieldPasswordNames()` — password AcroForm fields (#981).
+- `Document::embedded_file_count()` / wasm `embeddedFileCount()` — embedded file count (#982).
+- `Document::associated_file_count()` / wasm `associatedFileCount()` — associated file count (#983).
+
+### Performance
+
+- Write annotation rectangle JSON numbers directly with `json::write_numbers`, avoiding a temporary numbers string per annotation: `pdf2 annotations /tmp/perf-forms.pdf --json` (384 KB output), macOS arm64 M3, 20 interleaved runs, median 10.73 ms → 10.19 ms (-5.0%), mean 10.82 ms → 10.29 ms; output SHA-256 unchanged (#984).
+
+Calibration tests pass and measured output is unchanged; README render-time history is updated for this release.
+
 ## [1.52.1] — 2026-12-20
 
 ### Fixed
