@@ -1,10 +1,5 @@
-//! The content-stream walker: graphics state, path construction, painting
-//! operators, clipping and dash handling.
-//!
-//! The walker reuses [`pdf2::Parser`] (the same tokenizer the object parser
-//! uses) and maps operators to draw calls. Operators it does not implement —
-//! text and images, until the next round — are counted and reported, never
-//! fatal: a page with text still paints its paths.
+//! The content-stream walker: graphics state, painting, clipping and dashes.
+//! Unsupported operators are reported, not fatal: the rest of the page paints.
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
 use crate::font::{Font, Glyph};
 use crate::geom::{Matrix, Point};
@@ -287,8 +282,8 @@ struct Type3Font {
 /// What a `/Pattern` fill paints (8.7.3): a shading, or a tiling pattern's cell.
 #[derive(Debug, Clone)]
 enum PatternFill {
-    /// `/PatternType 2`: a shading that fills the path.
-    Shading(std::rc::Rc<crate::shading::Shading>),
+    /// `/PatternType 2`: a shading and its pattern `/Matrix`.
+    Shading(std::rc::Rc<crate::shading::Shading>, Matrix),
     /// `/PatternType 1`: a cell replicated over the path, and — for an
     /// uncoloured (`/PaintType 2`) pattern — the colour given at use time, which
     /// the cell's stencil is poured with (`8.7.3.3`).
@@ -1107,8 +1102,8 @@ impl Walker<'_> {
                     return Ok(());
                 }
                 match &pattern {
-                    PatternFill::Shading(shading) => {
-                        let to_device = shading.matrix().multiply(ctm);
+                    PatternFill::Shading(shading, pattern_matrix) => {
+                        let to_device = shading.matrix().multiply(*pattern_matrix).multiply(ctm);
                         shading.with_matrix(to_device).paint_through(
                             self.canvas,
                             &mask,
@@ -2085,7 +2080,9 @@ impl Walker<'_> {
                     return Ok(());
                 };
                 if let Ok(shading) = crate::shading::Shading::from_object(self.document, shading) {
-                    self.state.pattern = Some(PatternFill::Shading(std::rc::Rc::new(shading)));
+                    let matrix = crate::matrix_util::resolved_matrix(self.document, &dict);
+                    self.state.pattern =
+                        Some(PatternFill::Shading(std::rc::Rc::new(shading), matrix));
                 } else {
                     self.report.note(b"pattern");
                 }
