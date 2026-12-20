@@ -91,9 +91,11 @@ impl Document {
         let owned;
         let items: &[Object] = match dict.get(b"DParts") {
             Some(Object::Array(items)) => items.as_slice(),
+            Some(Object::Null) => &[],
             Some(Object::Reference(reference)) => {
                 owned = match self.get_object(*reference)? {
                     Object::Array(items) => items,
+                    Object::Null => Vec::new(),
                     _ => return Err(Error::malformed("/DParts must be an array")),
                 };
                 owned.as_slice()
