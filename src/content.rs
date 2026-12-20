@@ -567,7 +567,7 @@ impl<'a> TextInterpreter<'a> {
                 capture = Some(Capture {
                     line: None,
                     offset: 0,
-                    text: String::from_utf8_lossy(text.as_bytes()).into_owned(),
+                    text: text.text_value(),
                 });
             }
         }
