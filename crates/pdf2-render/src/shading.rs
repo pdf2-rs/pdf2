@@ -394,8 +394,23 @@ pub(crate) fn paint(
     }
 }
 
+/// Maximum nesting of `/Separation`, `/DeviceN` and `/ICCBased` alternates.
+pub(crate) const MAX_SPACE_DEPTH: usize = 32;
+
+pub(crate) fn check_space_depth(depth: usize) -> Result<()> {
+    if depth > MAX_SPACE_DEPTH {
+        return Err(Error::malformed("a colour space nested too deeply"));
+    }
+    Ok(())
+}
+
 /// Resolve a colour space object, including the array forms a shading may use.
 pub(crate) fn parse_space(document: &Document, object: &Object) -> Result<Space> {
+    parse_space_at(document, object, 0)
+}
+
+fn parse_space_at(document: &Document, object: &Object, depth: usize) -> Result<Space> {
+    check_space_depth(depth)?;
     let object = match object {
         Object::Reference(id) => document.get_object(*id)?,
         other => other.clone(),
@@ -416,7 +431,7 @@ pub(crate) fn parse_space(document: &Document, object: &Object) -> Result<Space>
                 .unwrap_or(b"")
                 .to_vec();
             match family.as_slice() {
-                b"ICCBased" => return icc_based(document, &items),
+                b"ICCBased" => return icc_based(document, &items, depth),
                 b"Lab" => return lab_space(document, &items),
                 b"Separation" | b"DeviceN" => {}
                 _ => {
@@ -431,7 +446,7 @@ pub(crate) fn parse_space(document: &Document, object: &Object) -> Result<Space>
                     "a colour space array without an alternate",
                 ));
             };
-            let alternate = Box::new(parse_space(document, alternate)?);
+            let alternate = Box::new(parse_space_at(document, alternate, depth + 1)?);
             let Some(tint_object) = items.last() else {
                 return Err(Error::malformed("a colour space array without a function"));
             };
@@ -491,6 +506,11 @@ fn lab_space(document: &Document, items: &[Object]) -> Result<Space> {
 
 /// How many components an `/ICCBased` profile declares, and the space that means.
 pub(crate) fn icc_components(document: &Document, items: &[Object]) -> Result<Space> {
+    icc_components_at(document, items, 0)
+}
+
+fn icc_components_at(document: &Document, items: &[Object], depth: usize) -> Result<Space> {
+    check_space_depth(depth)?;
     let Some(Object::Reference(id)) = items.get(1) else {
         return Err(Error::malformed("an /ICCBased space without a stream"));
     };
@@ -500,7 +520,7 @@ pub(crate) fn icc_components(document: &Document, items: &[Object]) -> Result<Sp
         Some(3) => Ok(Space::Rgb),
         Some(4) => Ok(Space::Cmyk),
         _ => match profile.dict().get(b"Alternate") {
-            Some(alternate) => parse_space(document, alternate),
+            Some(alternate) => parse_space_at(document, alternate, depth + 1),
             None => Err(Error::Unsupported {
                 what: "an /ICCBased colour space of a component count it cannot name",
             }),
@@ -508,12 +528,12 @@ pub(crate) fn icc_components(document: &Document, items: &[Object]) -> Result<Sp
     }
 }
 
-fn icc_based(document: &Document, items: &[Object]) -> Result<Space> {
+fn icc_based(document: &Document, items: &[Object], depth: usize) -> Result<Space> {
     #[cfg(feature = "icc")]
     if let Some(profile) = crate::icc::parse(document, items, intent_of(document, items))? {
         return Ok(Space::Icc(std::rc::Rc::new(profile)));
     }
-    icc_components(document, items)
+    icc_components_at(document, items, depth)
 }
 
 /// The `/Intent` an `/ICCBased` array states (`8.6.5.8`), defaulting to Perceptual.

@@ -238,3 +238,154 @@ fn a_sampled_function_without_encode_spans_its_table() {
         );
     }
 }
+
+const SPACE_FUNCTION: &[u8] = b"<< /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [1] /N 1 >>";
+
+fn content_object(content: &[u8]) -> Vec<u8> {
+    [
+        format!("<< /Length {} >>\nstream\n", content.len()).as_bytes(),
+        content,
+        b"\nendstream",
+    ]
+    .concat()
+}
+
+fn render_objects(objects: &[Vec<u8>]) -> Result<RenderedPage, pdf2_render::Error> {
+    let document = Document::open(build_pdf(objects)).expect("open");
+    render_page_number(&document, 0, &RenderOptions::default())
+}
+
+#[test]
+fn a_self_referential_separation_space_is_refused_by_cs() {
+    let objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R \
+          /Resources << /ColorSpace << /Cs1 5 0 R >> >> >>"
+            .to_vec(),
+        content_object(b"/Cs1 cs"),
+        b"[/Separation /Spot 5 0 R 6 0 R]".to_vec(),
+        SPACE_FUNCTION.to_vec(),
+    ];
+    let rendered = render_objects(&objects).expect("a bad space is reported, not fatal");
+    assert!(
+        rendered.report.to_string().contains("cs:Cs1"),
+        "the cyclic space is refused: {}",
+        rendered.report
+    );
+}
+
+#[test]
+fn a_self_referential_devicen_space_is_refused_by_sh() {
+    let objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R \
+          /Resources << /Shading << /Sh 7 0 R >> >> >>"
+            .to_vec(),
+        content_object(b"/Sh sh"),
+        b"[/DeviceN [/A] 5 0 R 6 0 R]".to_vec(),
+        SPACE_FUNCTION.to_vec(),
+        b"<< /ShadingType 2 /ColorSpace 5 0 R /Coords [0 0 100 0] \
+          /Function 6 0 R /Extend [true true] >>"
+            .to_vec(),
+    ];
+    let rendered = render_objects(&objects).expect("a bad shading is reported, not fatal");
+    assert!(
+        rendered.report.to_string().contains("sh"),
+        "the cyclic shading is refused: {}",
+        rendered.report
+    );
+}
+
+#[test]
+fn a_self_referential_icc_based_image_space_is_refused_by_do() {
+    let image = [
+        b"<< /Type /XObject /Subtype /Image /Width 2 /Height 2 \
+          /ColorSpace [/ICCBased 8 0 R] /BitsPerComponent 8 /Length 12 >>\n\
+          stream\n"
+            .as_slice(),
+        &[0_u8; 12],
+        b"\nendstream".as_slice(),
+    ]
+    .concat();
+    let profile = b"<< /N 2 /Alternate 5 0 R /Length 0 >>\nstream\n\nendstream".to_vec();
+    let objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R \
+          /Resources << /XObject << /Im 7 0 R >> >> >>"
+            .to_vec(),
+        content_object(b"q 100 0 0 100 0 0 cm /Im Do Q"),
+        b"[/Separation /Spot 5 0 R 6 0 R]".to_vec(),
+        SPACE_FUNCTION.to_vec(),
+        image,
+        profile,
+    ];
+    let rendered = render_objects(&objects).expect("a bad image is reported, not fatal");
+    assert!(
+        rendered.report.to_string().contains("Do"),
+        "the cyclic image space is refused: {}",
+        rendered.report
+    );
+}
+
+#[test]
+fn a_legitimate_nested_alternate_space_renders() {
+    let objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R \
+          /Resources << /ColorSpace << /CsN 5 0 R >> >> >>"
+            .to_vec(),
+        content_object(b"/CsN cs 1 scn 0 0 100 100 re f"),
+        b"[/Separation /S1 6 0 R 8 0 R]".to_vec(),
+        b"[/DeviceN [/A] 7 0 R 8 0 R]".to_vec(),
+        b"[/Separation /S3 /DeviceRGB 9 0 R]".to_vec(),
+        SPACE_FUNCTION.to_vec(),
+        b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [1 0 0] /N 1 >>".to_vec(),
+    ];
+    let rendered = render_objects(&objects).expect("render");
+    assert_eq!(
+        rendered.report.to_string(),
+        "all operators supported",
+        "nested alternates resolve: {}",
+        rendered.report
+    );
+    assert_eq!(
+        pixel(&rendered, 50, 50),
+        [255, 0, 0, 255],
+        "the nested tint reaches DeviceRGB"
+    );
+}
+
+#[test]
+fn a_long_alternate_space_chain_exceeds_the_depth_cap() {
+    let depth = 40_usize;
+    let first = 5_usize;
+    let last = first + depth - 1;
+    let function_number = last + 1;
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R \
+          /Resources << /ColorSpace << /Cs1 5 0 R >> >> >>"
+            .to_vec(),
+        content_object(b"/Cs1 cs"),
+    ];
+    for number in first..=last {
+        let alternate = if number == last {
+            "/DeviceRGB".to_string()
+        } else {
+            format!("{} 0 R", number + 1)
+        };
+        objects.push(format!("[/Separation /Spot {alternate} {function_number} 0 R]").into_bytes());
+    }
+    objects.push(SPACE_FUNCTION.to_vec());
+    let rendered = render_objects(&objects).expect("a deep chain is reported, not fatal");
+    assert!(
+        rendered.report.to_string().contains("cs:Cs1"),
+        "the chain past the cap is refused: {}",
+        rendered.report
+    );
+}

@@ -183,7 +183,7 @@ impl Image {
         // keeps a lying /Width from being paid for. Every component is one byte
         // here (8 bits per component is the only depth drawn), so the decoded
         // size is width × height × components.
-        let colours = ColourSpace::from_object(document, space, intent_of(dict))?;
+        let colours = ColourSpace::from_object(document, space, intent_of(dict), 0)?;
         let indexed = matches!(&colours, ColourSpace::Indexed { .. });
         #[cfg(feature = "icc")]
         if matches!(&colours, ColourSpace::Icc { profile, .. } if profile.components() != 3)
@@ -1660,7 +1660,8 @@ impl ColourSpace {
     /// by the `icc` feature's arm — so with that feature off it is used in the
     /// recursion alone, which is what this allow names.
     #[allow(clippy::only_used_in_recursion)]
-    fn from_object(document: &Document, object: Object, intent: i64) -> Result<Self> {
+    fn from_object(document: &Document, object: Object, intent: i64, depth: usize) -> Result<Self> {
+        crate::shading::check_space_depth(depth)?;
         match object {
             Object::Name(name) => match name.as_slice() {
                 b"DeviceGray" | b"G" | b"CalGray" => Ok(Self::Gray),
@@ -1677,7 +1678,8 @@ impl ColourSpace {
                     b"Indexed" | b"I" => {
                         let base = match items.get(1) {
                             Some(base) => {
-                                Self::from_object(document, resolve(document, Some(base))?, intent)?
+                                let base = resolve(document, Some(base))?;
+                                Self::from_object(document, base, intent, depth + 1)?
                             }
                             None => return Err(Error::malformed("Indexed image without a base")),
                         };
