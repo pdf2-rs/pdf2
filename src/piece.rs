@@ -46,8 +46,10 @@ impl Document {
         };
         let pieces = match value {
             Object::Dictionary(dict) => dict,
+            Object::Null => return Ok(Vec::new()),
             Object::Reference(_) => match self.resolve(Some(&value))? {
                 Some(Object::Dictionary(dict)) => dict,
+                Some(Object::Null) | None => return Ok(Vec::new()),
                 _ => return Err(Error::malformed("/PieceInfo must be a dictionary")),
             },
             _ => return Err(Error::malformed("/PieceInfo must be a dictionary")),
