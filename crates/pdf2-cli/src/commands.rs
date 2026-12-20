@@ -1108,6 +1108,7 @@ pub fn extensions(run: &Run) -> Result<(), Failure> {
             items.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for entry in &entries {
             let mut parts = vec![entry.developer.clone()];
             if let Some(base) = &entry.base_version {
@@ -1116,7 +1117,7 @@ pub fn extensions(run: &Run) -> Result<(), Failure> {
             if let Some(level) = entry.extension_level {
                 parts.push(format!("level: {level}"));
             }
-            println!("{}", parts.join(", "));
+            let _ = writeln!(out, "{}", parts.join(", "));
         }
     }
     Ok(())
