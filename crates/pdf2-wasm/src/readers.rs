@@ -188,6 +188,18 @@ impl PdfDocument {
         self.document.extension_developers().map_err(failure)
     }
 
+    /// `/BaseVersion` values for each extension, empty when absent, in developer order.
+    #[wasm_bindgen(js_name = extensionBaseVersions)]
+    pub fn extension_base_versions(&self) -> Result<Vec<String>, JsError> {
+        Ok(self
+            .document
+            .extension_base_versions()
+            .map_err(failure)?
+            .into_iter()
+            .map(Option::unwrap_or_default)
+            .collect())
+    }
+
     /// Whether the catalog declares any /Requirements entries.
     #[wasm_bindgen(js_name = hasRequirements)]
     pub fn has_requirements(&self) -> Result<bool, JsError> {
