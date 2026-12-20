@@ -69,4 +69,10 @@ impl PdfDocument {
             .map(Option::unwrap_or_default)
             .collect())
     }
+
+    /// Names of AcroForm fields whose Required flag is set.
+    #[wasm_bindgen(js_name = formFieldRequiredNames)]
+    pub fn form_field_required_names(&self) -> Result<Vec<String>, JsError> {
+        self.document.form_field_required_names().map_err(failure)
+    }
 }
