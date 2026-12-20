@@ -1011,7 +1011,7 @@ impl MutableDocument {
             let item = self.resolve(Some(&item))?.unwrap_or(Object::Null);
             match item {
                 Object::String(string) => {
-                    let text = string.text_value();
+                    let text = crate::caps::text(&string)?;
                     if text == selected {
                         return Ok(Some(text));
                     }
@@ -1022,7 +1022,7 @@ impl MutableDocument {
                     for part in parts {
                         let part = self.resolve(Some(&part))?.unwrap_or(Object::Null);
                         if let Object::String(string) = part {
-                            let text = string.text_value();
+                            let text = crate::caps::text(&string)?;
                             if export.is_none() {
                                 export = Some(text.clone());
                             }
