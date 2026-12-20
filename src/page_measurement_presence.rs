@@ -12,6 +12,11 @@ impl Document {
         Ok(!self.measurements(index)?.is_empty())
     }
 
+    /// Number of `/Measure` dictionaries attached to the page and its annotations.
+    pub fn page_measurement_count(&self, index: usize) -> Result<usize> {
+        Ok(self.measurements(index)?.len())
+    }
+
     /// `/Measure` subtype names attached to the page and its annotations.
     pub fn page_measurement_subtypes(&self, index: usize) -> Result<Vec<String>> {
         Ok(self

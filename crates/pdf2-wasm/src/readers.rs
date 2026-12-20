@@ -164,6 +164,12 @@ impl PdfDocument {
             .map_err(failure)
     }
 
+    /// Number of /Measure dictionaries on the page and its annotations.
+    #[wasm_bindgen(js_name = pageMeasurementCount)]
+    pub fn page_measurement_count(&self, index: usize) -> Result<usize, JsError> {
+        self.document.page_measurement_count(index).map_err(failure)
+    }
+
     /// Whether the page has a /GEO geospatial measure.
     #[wasm_bindgen(js_name = pageHasGeospatial)]
     pub fn page_has_geospatial(&self, index: usize) -> Result<bool, JsError> {
