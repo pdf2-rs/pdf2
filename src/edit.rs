@@ -245,14 +245,24 @@ impl MutableDocument {
             return Ok(());
         };
         if let Some(names) = dict.get(b"Names") {
-            let items = match names {
-                Object::Array(items) => items.clone(),
-                Object::Reference(id) => match self.get_object(*id)? {
-                    Object::Array(items) => items,
-                    _ => return Err(Error::malformed("/Names must be an array")),
-                },
+            let owned;
+            let items: &[Object] = match names {
+                Object::Array(items) => items.as_slice(),
+                Object::Reference(id) => {
+                    owned = match self.get_object(*id)? {
+                        Object::Array(items) => items,
+                        _ => return Err(Error::malformed("/Names must be an array")),
+                    };
+                    owned.as_slice()
+                }
                 _ => return Err(Error::malformed("/Names must be an array")),
             };
+            if items.len() > 8192 {
+                return Err(Error::TooMany {
+                    what: "an /EmbeddedFiles name tree's entries",
+                    limit: 4096,
+                });
+            }
             for pair in items.chunks(2) {
                 if let [key, value] = pair {
                     let Object::String(key) = key else { continue };
@@ -714,26 +724,10 @@ impl MutableDocument {
         trailer
     }
 
-    /// Set a text field's value (`/V`) by fully-qualified name (12.7.4).
-    ///
-    /// The value is written as a PDF string through the encoding rule of
-    /// [`PdfString::set_text_value`]: PDFDocEncoding when every character has
-    /// a byte for it, UTF-16BE behind a `FE FF` BOM otherwise. For a
-    /// single-line `Tx` field whose inherited `/DA` and `/AcroForm /DR /Font`
-    /// resolve, a Form XObject appearance carrying the new value is written to
-    /// each widget's `/AP /N` and `/NeedAppearances` is left off: the saved
-    /// file draws the value without viewer regeneration (12.5.5, 12.7.2).
-    ///
-    /// `need_appearances` controls the hand-off when the appearance cannot be
-    /// regenerated (choice, multi-line, comb, no `/DA`, or no `/DR` font):
-    /// `None` falls back to setting `/AcroForm /NeedAppearances true`,
-    /// `Some(true)` skips regeneration and sets the flag, and `Some(false)`
-    /// refuses with an error naming the field. When regeneration succeeds,
-    /// an existing `/NeedAppearances true` is cleared.
-    ///
-    /// Refusals, each naming the field: an unknown name, a field that is not
-    /// text or choice (`set_text` on a button), and a signature field, which
-    /// cannot be filled.
+    /// Write `/V` by name (12.7.4); text and choice fields write an appearance
+    /// when their inherited `/DA` and `/DR /Font` resolve, or set
+    /// `/NeedAppearances` according to `need_appearances`. Refuses unknown,
+    /// button and signature fields.
     pub fn set_text(
         &mut self,
         name: &str,
