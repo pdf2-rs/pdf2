@@ -107,6 +107,15 @@ impl Document {
             .collect())
     }
 
+    /// `/Type` names for each requirement, `None` when absent.
+    pub fn requirement_types(&self) -> Result<Vec<Option<String>>> {
+        Ok(self
+            .requirements()?
+            .into_iter()
+            .map(|requirement| requirement.requirement_type)
+            .collect())
+    }
+
     /// `/V` version strings for each requirement, `None` when absent.
     pub fn requirement_versions(&self) -> Result<Vec<Option<String>>> {
         Ok(self
