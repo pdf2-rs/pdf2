@@ -1567,27 +1567,26 @@ pub fn page_boxes(run: &Run, selection: Selection) -> Result<(), Failure> {
         rows.push((page, boxes));
     }
     if run.json {
-        let entries: Vec<String> = rows
-            .iter()
-            .map(|(page, boxes)| {
-                let numbers = |rect: Option<Rect>| {
-                    json::numbers(rect.map(|r| [r.x0, r.y0, r.x1, r.y1]))
-                };
-                format!(
-                    "{{\"page\":{page},\"mediaBox\":{},\"cropBox\":{},\"trimBox\":{},\"bleedBox\":{},\"artBox\":{}}}",
-                    numbers(boxes.media_box),
-                    numbers(boxes.crop_box),
-                    numbers(boxes.trim_box),
-                    numbers(boxes.bleed_box),
-                    numbers(boxes.art_box),
-                )
-            })
-            .collect();
-        println!(
-            "{{\"file\":{},\"pages\":[{}]}}",
-            json::string(&display(run)),
-            entries.join(",")
-        );
+        let mut out = json::buffer_stdout();
+        let file = json::string(&display(run));
+        let _ = write!(out, "{{\"file\":{file},\"pages\":[");
+        for (index, (page, boxes)) in rows.iter().enumerate() {
+            if index > 0 {
+                let _ = write!(out, ",");
+            }
+            let _ = write!(out, "{{\"page\":{page},\"mediaBox\":");
+            json::write_numbers(&mut out, boxes.media_box.map(rect_array));
+            let _ = write!(out, ",\"cropBox\":");
+            json::write_numbers(&mut out, boxes.crop_box.map(rect_array));
+            let _ = write!(out, ",\"trimBox\":");
+            json::write_numbers(&mut out, boxes.trim_box.map(rect_array));
+            let _ = write!(out, ",\"bleedBox\":");
+            json::write_numbers(&mut out, boxes.bleed_box.map(rect_array));
+            let _ = write!(out, ",\"artBox\":");
+            json::write_numbers(&mut out, boxes.art_box.map(rect_array));
+            let _ = write!(out, "}}");
+        }
+        let _ = writeln!(out, "]}}");
     } else {
         let mut out = json::buffer_stdout();
         for (page, boxes) in rows {
