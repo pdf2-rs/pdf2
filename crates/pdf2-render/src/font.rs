@@ -974,7 +974,7 @@ fn glyph_from_face(data: &[u8], glyph_id: ttf_parser::GlyphId) -> Option<Glyph> 
     })
 }
 
-const BUILTIN_ADVANCE: f64 = 6.0 / 9.0;
+pub(crate) const BUILTIN_ADVANCE: f64 = 6.0 / 9.0;
 const BUILTIN_CELL: f64 = 1.0 / 9.0;
 const BUILTIN_WIDTH: u8 = 5;
 const BUILTIN_HEIGHT: u8 = 7;
