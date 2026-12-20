@@ -90,4 +90,13 @@ impl Document {
         }
         Ok(out)
     }
+
+    /// `/Requirements` subtype names in declaration order.
+    pub fn requirement_subtypes(&self) -> Result<Vec<String>> {
+        Ok(self
+            .requirements()?
+            .into_iter()
+            .map(|requirement| requirement.subtype)
+            .collect())
+    }
 }
