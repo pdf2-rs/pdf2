@@ -1,6 +1,7 @@
 //! The content-stream walker: graphics state, painting, clipping and dashes.
 //! Unsupported operators are reported, not fatal: the rest of the page paints.
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
+use crate::cid::CidFont;
 use crate::font::{Font, Glyph};
 use crate::geom::{Matrix, Point};
 use crate::image::{IMAGE_CACHE_MIN_DIM, Image, SharedImageCache, resolve};
@@ -266,51 +267,6 @@ enum PatternFill {
     /// uncoloured (`/PaintType 2`) pattern — the colour given at use time, which
     /// the cell's stencil is poured with (`8.7.3.3`).
     Tile(std::rc::Rc<crate::pattern::Tile>, Option<Color>),
-}
-/// A composite (Type 0) font: two-byte codes, CIDs mapped to glyph ids, `/W`/`/DW` (9.7.4).
-#[derive(Debug, Clone)]
-struct CidFont {
-    font: Font,
-    to_gid: CidToGid,
-    widths: CidWidths,
-    /// `/WMode 1`: the font writes vertically, so the pen advances down the page
-    /// by each glyph's advance rather than across it (9.7.4.2).
-    vertical: bool,
-}
-#[derive(Debug, Clone)]
-enum CidToGid {
-    Identity,
-    Table(Vec<u16>),
-}
-/// Highest CID a two-byte content code can name; larger `/W` entries are unreachable.
-const CID_MAX: u32 = 0xFFFF;
-#[derive(Debug, Clone, Default)]
-struct CidWidths {
-    /// `/W` runs `(first, last, widths)`, in 1/1000 em; a range holds one width.
-    ranges: Vec<(u32, u32, Vec<f64>)>,
-    /// `/DW`, which the standard sets to 1000 when absent.
-    default: f64,
-}
-impl CidFont {
-    fn glyph_id(&self, cid: u16) -> u16 {
-        match &self.to_gid {
-            CidToGid::Identity => cid,
-            CidToGid::Table(table) => table.get(usize::from(cid)).copied().unwrap_or(0),
-        }
-    }
-    fn advance(&self, cid: u16) -> f64 {
-        for (first, last, widths) in &self.widths.ranges {
-            if u32::from(cid) >= *first && u32::from(cid) <= *last {
-                let offset = (u32::from(cid) - *first) as usize;
-                return if widths.len() == 1 {
-                    widths[0]
-                } else {
-                    widths[offset]
-                } / 1000.0;
-            }
-        }
-        self.widths.default / 1000.0
-    }
 }
 /// Rasterise one page.
 pub fn render_page(
@@ -1148,20 +1104,16 @@ impl Walker<'_> {
     }
     fn show_text(&mut self, bytes: &[u8]) -> crate::Result<()> {
         if let Some(cid) = self.state.cid.clone() {
-            // Identity-H: two-byte codes; `/WMode 1` places the glyph then advances down (9.7.4.2).
-            for pair in bytes.as_chunks::<2>().0 {
-                let code = u16::from_be_bytes(*pair);
-                if let Some(glyph) = cid.font.glyph_by_id_shared(cid.glyph_id(code)) {
-                    self.place_glyph(&glyph, None);
+            if let Some(encoding) = cid.encoding.clone() {
+                for (code, length) in encoding.decode(bytes) {
+                    let value = encoding.cid(code, length).unwrap_or(0);
+                    self.paint_cid(&cid, value);
                 }
-                let advance = cid.advance(code) * self.state.font_size + self.state.char_spacing;
-                let advance = advance * self.state.horizontal_scale;
-                // A composite code has no encoding character; `/ToUnicode` supplies its text.
-                self.note_glyph(None, advance);
-                if cid.vertical {
-                    self.advance_text_vertical(advance);
-                } else {
-                    self.advance_text(advance);
+            } else {
+                // Identity-H: two-byte codes; `/WMode 1` places the glyph then advances down (9.7.4.2).
+                for pair in bytes.as_chunks::<2>().0 {
+                    let code = u16::from_be_bytes(*pair);
+                    self.paint_cid(&cid, u32::from(code));
                 }
             }
             return Ok(());
@@ -1241,6 +1193,22 @@ impl Walker<'_> {
             previous = Some(code);
         }
         Ok(())
+    }
+
+    /// Paint one CID glyph and advance the pen by its `/W` width (9.7.4.2).
+    fn paint_cid(&mut self, cid: &CidFont, value: u32) {
+        if let Some(glyph) = cid.font.glyph_by_id_shared(cid.glyph_id(value)) {
+            self.place_glyph(&glyph, None);
+        }
+        let advance = cid.advance(value) * self.state.font_size + self.state.char_spacing;
+        let advance = advance * self.state.horizontal_scale;
+        // A composite code has no encoding character; `/ToUnicode` supplies its text.
+        self.note_glyph(None, advance);
+        if cid.vertical {
+            self.advance_text_vertical(advance);
+        } else {
+            self.advance_text(advance);
+        }
     }
 
     /// Fill one glyph outline at the current text position.
@@ -2676,152 +2644,16 @@ impl Walker<'_> {
     }
 
     fn cid_entry(&mut self, font: &Dictionary) -> LoadedFont {
-        let identity = matches!(
-            resolve(self.document, font.get(b"Encoding")).ok(),
-            Some(Object::Name(name)) if name.starts_with(b"Identity")
-        );
-        if !identity {
-            return LoadedFont {
-                note: Some("font:Type0-cmap"),
+        match crate::cid::load(self.document, font) {
+            Ok(cid) => LoadedFont {
+                cid: Some(cid),
                 ..LoadedFont::default()
-            };
-        }
-        let descendant = match resolve(self.document, font.get(b"DescendantFonts")).ok() {
-            Some(Object::Array(items)) => items
-                .first()
-                .and_then(|item| resolve(self.document, Some(item)).ok()),
-            _ => None,
-        };
-        let Some(Object::Dictionary(descendant)) = descendant else {
-            return LoadedFont {
-                note: Some("font:Type0-descendant"),
+            },
+            Err(note) => LoadedFont {
+                note: Some(note),
                 ..LoadedFont::default()
-            };
-        };
-        let subtype = match descendant.get(b"Subtype") {
-            Some(Object::Name(name)) => name.clone(),
-            _ => Vec::new(),
-        };
-        // CIDFontType2 is TrueType, CIDFontType0 is CFF; both draw once the
-        // program is wrapped, so the only difference here is which descriptor
-        // entry carries it.
-        if subtype != b"CIDFontType2" && subtype != b"CIDFontType0" {
-            return LoadedFont {
-                note: Some("font:CIDFontType0-unknown"),
-                ..LoadedFont::default()
-            };
+            },
         }
-        let is_cff = subtype == b"CIDFontType0";
-        let program = descendant
-            .get(b"FontDescriptor")
-            .and_then(|descriptor| resolve(self.document, Some(descriptor)).ok())
-            .and_then(|descriptor| match descriptor {
-                Object::Dictionary(descriptor) => {
-                    let entry: &[u8] = if is_cff { b"FontFile3" } else { b"FontFile2" };
-                    descriptor.get(entry).and_then(|file| match file {
-                        Object::Reference(id) => self.document.stream_data(*id).ok(),
-                        _ => None,
-                    })
-                }
-                _ => None,
-            })
-            .and_then(|data| {
-                if is_cff {
-                    // CFF arrives bare (`/CIDFontType0C`) or wrapped (`/OpenType`);
-                    // `Font::cff` accepts both.
-                    Font::cff(Encoding::standard(), data)
-                } else {
-                    Font::true_type(Encoding::standard(), data)
-                }
-            });
-        let Some(program) = program else {
-            return LoadedFont {
-                note: Some("font:Type0-no-program"),
-                ..LoadedFont::default()
-            };
-        };
-        // Read the entry unresolved: resolving it would dereference the stream
-        // reference and lose the id the bytes are behind.
-        let to_gid = match descendant.get(b"CIDToGIDMap") {
-            Some(Object::Name(name)) if name == b"Identity" => CidToGid::Identity,
-            Some(Object::Reference(id)) => self
-                .document
-                .stream_data(*id)
-                .map(|data| {
-                    CidToGid::Table(
-                        data.as_chunks::<2>()
-                            .0
-                            .iter()
-                            .map(|pair| u16::from_be_bytes(*pair))
-                            .collect(),
-                    )
-                })
-                .unwrap_or(CidToGid::Identity),
-            // Absent means identity.
-            _ => CidToGid::Identity,
-        };
-        LoadedFont {
-            font: None,
-            widths: None,
-            cid: Some(CidFont {
-                font: program,
-                to_gid,
-                widths: self.cid_widths(&descendant),
-                // `/WMode 1` is vertical writing (9.7.4.2); absent or 0 is horizontal.
-                vertical: descendant
-                    .get(b"WMode")
-                    .and_then(Object::as_integer)
-                    .unwrap_or(0)
-                    == 1,
-            }),
-            type3: None,
-            kern: None,
-            note: None,
-        }
-    }
-
-    /// `/W` runs and `/DW` from a CID font dictionary (9.7.4.3).
-    fn cid_widths(&self, descendant: &Dictionary) -> CidWidths {
-        let mut ranges = vec![];
-        if let Ok(Object::Array(items)) = resolve(self.document, descendant.get(b"W")) {
-            let number = |item: Option<&Object>| {
-                item.and_then(|item| resolve(self.document, Some(item)).ok())
-                    .and_then(|item| item.as_real())
-            };
-            let mut index = 0;
-            while index + 1 < items.len() {
-                let Some(first) = number(items.get(index)) else {
-                    break;
-                };
-                let start = first as u32;
-                match items.get(index + 1) {
-                    Some(Object::Array(list)) => {
-                        if start <= CID_MAX && !list.is_empty() {
-                            let widths: Vec<f64> = list
-                                .iter()
-                                .take((CID_MAX - start + 1) as usize)
-                                .map(|w| Object::as_real(w).unwrap_or(0.0))
-                                .collect();
-                            ranges.push((start, start + widths.len() as u32 - 1, widths));
-                        }
-                        index += 2;
-                    }
-                    second => {
-                        let Some(last) = number(second) else { break };
-                        let Some(width) = number(items.get(index + 2)) else {
-                            break;
-                        };
-                        // Store one width across the run and clamp to reachable CIDs.
-                        let span = (last - first).max(0.0).min(f64::from(CID_MAX));
-                        let end = start.saturating_add(span as u32).min(CID_MAX);
-                        ranges.push((start, end, vec![width]));
-                        index += 3;
-                    }
-                }
-            }
-        }
-        let default = number_of(self.document, descendant.get(b"DW")).unwrap_or(1000.0);
-        CidWidths { ranges, default }
     }
 
     /// `/Widths` plus the descriptor's `/MissingWidth` when stated; base-14

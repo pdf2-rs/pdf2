@@ -18,6 +18,7 @@
 //! exact and the scanline code small.
 
 mod canvas;
+mod cid;
 mod clip_cache;
 mod decode_util;
 mod font;
