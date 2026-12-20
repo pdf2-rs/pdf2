@@ -7,7 +7,7 @@ use crate::object::{Dictionary, Object, ObjectId, PdfString};
 use alloc::vec::Vec;
 
 impl MutableDocument {
-    fn editable_page(&self, index: usize) -> Result<(ObjectId, Dictionary)> {
+    pub(super) fn editable_page(&self, index: usize) -> Result<(ObjectId, Dictionary)> {
         let page = self.page(index)?;
         let id = page
             .id
@@ -20,7 +20,7 @@ impl MutableDocument {
         Ok((id, dict))
     }
 
-    fn page_annotations(&self, dict: &Dictionary) -> Result<Vec<Object>> {
+    pub(super) fn page_annotations(&self, dict: &Dictionary) -> Result<Vec<Object>> {
         let Some(value) = dict.get(b"Annots") else {
             return Ok(Vec::new());
         };
@@ -42,7 +42,7 @@ impl MutableDocument {
         Ok(items)
     }
 
-    fn update_annotation(
+    pub(super) fn update_annotation(
         &mut self,
         index: usize,
         annotation_index: usize,
@@ -310,6 +310,36 @@ impl MutableDocument {
             None => {
                 dict.remove(b"Contents");
             }
+        })
+    }
+
+    /// Set one annotation's stroke or fill `/C` colour.
+    ///
+    /// The components must be finite and in `0..=1`; they are written as a
+    /// three-element `/DeviceRGB` array. Only the dictionary entry changes —
+    /// an appearance stream already baked with the old colour is left alone.
+    pub fn set_page_annotation_color(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        color: [f64; 3],
+    ) -> Result<()> {
+        for component in color {
+            if !component.is_finite() || !(0.0..=1.0).contains(&component) {
+                return Err(Error::malformed(
+                    "annotation colour components must be in 0..=1",
+                ));
+            }
+        }
+        self.update_annotation(index, annotation_index, |dict| {
+            dict.insert(
+                "C",
+                Object::Array(alloc::vec![
+                    Object::Real(color[0]),
+                    Object::Real(color[1]),
+                    Object::Real(color[2]),
+                ]),
+            );
         })
     }
 

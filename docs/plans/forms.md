@@ -41,10 +41,13 @@ than leaving the appearance to a viewer that has a real Helvetica. So: **values 
 appearances when the standard-14 plan lands** — and `/NeedAppearances true` is the
 standard's own mechanism for exactly this hand-off, not a shortcut.
 
-**Flattening is recorded, not built**: our renderer draws annotations and content
-separately, so a "flattened" page for *display* already works; a flattened *file* would
-merge the appearance into the page's content stream, which is content-stream authoring —
-a different item. The plan says so rather than promising a one-liner.
+**Flattening and annotation authoring shipped 2026-12-20**: `MutableDocument::add_*_annotation`
+writes markup, note, free-text and shape annotations with generated `/AP /N` Form
+XObjects, and `flatten_page_annotations`/`flatten_all_annotations` merge visible
+appearances into the page's `/Contents` using the renderer's `/BBox`-to-`/Rect`
+placement, preserving resources and pruning flattened leaf widgets. `tests/annotation_authoring.rs`
+pins the authoring round trip and `crates/pdf2-render/tests/annotation_authoring.rs` pins
+the pixel-identical before/after flatten.
 
 ## Design
 

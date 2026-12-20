@@ -114,7 +114,7 @@ rank is the key, because the line numbers this table used to carry were already 
 | 40 | The clipping half of `Tr` modes 4-7 | **shipped 1.5.0**, row struck through in Q2 | `tests/tr_clip.rs`, `tests/tr_clip_type3.rs` |
 | (mesh) | Mesh shadings `/ShadingType` 4-7 | **shipped 2026-12-13** | [plan](plans/mesh-shadings.md), decoded by `crates/pdf2-render/src/mesh.rs`, pinned by `crates/pdf2-render/tests/mesh_shading.rs` |
 | 24 | Editing an opened document | **shipped 1.6.0** | `src/edit.rs`, `tests/edit.rs` |
-| 25 | Forms filling and annotation authoring | **shipped 2026-12-13** (fill) | [plan](plans/forms.md), `src/forms.rs`, `crates/pdf2-render/tests/forms_fill.rs`; appearance regeneration left to the standard-14 plan |
+| 25 | Forms filling and annotation authoring | **shipped 2026-12-20** (fill, authoring, flattening) | [plan](plans/forms.md), `src/forms.rs`, `src/document_edit/annotation_*.rs`, `crates/pdf2-render/tests/forms_fill.rs`, `tests/annotation_authoring.rs`, `crates/pdf2-render/tests/annotation_authoring.rs`; appearance regeneration and annotation authoring/flattening shipped |
 | 26 | Conformance validation, PDF/A included | **shipped 2026-12-13** (structural half) | [plan](plans/validation.md), `check --strict` in `crates/pdf2-cli/src/validate.rs`; PDF/A profile clauses remain |
 
 | line | refusal | ADR line |
