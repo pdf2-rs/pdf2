@@ -107,4 +107,13 @@ impl Document {
             .map(|extension| extension.base_version)
             .collect())
     }
+
+    /// `/ExtensionLevel` values for each extension, in developer order.
+    pub fn extension_levels(&self) -> Result<Vec<Option<i64>>> {
+        Ok(self
+            .extensions()?
+            .into_iter()
+            .map(|extension| extension.extension_level)
+            .collect())
+    }
 }
