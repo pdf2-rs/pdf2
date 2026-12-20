@@ -265,7 +265,7 @@ impl MutableDocument {
                             limit: 4096,
                         });
                     }
-                    entries.push((key.text_value(), id));
+                    entries.push((crate::caps::text(key)?, id));
                 }
             }
         }
