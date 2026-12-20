@@ -21,4 +21,16 @@ impl PdfDocument {
             .map(Option::unwrap_or_default)
             .collect())
     }
+
+    /// `/RegistryName` strings in declaration order, empty when absent.
+    #[wasm_bindgen(js_name = outputIntentRegistryNames)]
+    pub fn output_intent_registry_names(&self) -> Result<Vec<String>, JsError> {
+        Ok(self
+            .document
+            .output_intent_registry_names()
+            .map_err(failure)?
+            .into_iter()
+            .map(Option::unwrap_or_default)
+            .collect())
+    }
 }
