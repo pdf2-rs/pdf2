@@ -118,6 +118,18 @@ impl PdfDocument {
         self.document.form_field_flags().map_err(failure)
     }
 
+    /// AcroForm field /DA default appearance strings, empty when absent.
+    #[wasm_bindgen(js_name = formFieldDefaultAppearances)]
+    pub fn form_field_default_appearances(&self) -> Result<Vec<String>, JsError> {
+        Ok(self
+            .document
+            .form_field_default_appearances()
+            .map_err(failure)?
+            .into_iter()
+            .map(Option::unwrap_or_default)
+            .collect())
+    }
+
     /// AcroForm field /Q quadding values in document order.
     #[wasm_bindgen(js_name = formFieldQuaddings)]
     pub fn form_field_quaddings(&self) -> Result<Vec<i64>, JsError> {

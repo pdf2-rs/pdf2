@@ -38,4 +38,12 @@ impl Document {
             .map(|field| field.quadding)
             .collect())
     }
+
+    /// AcroForm field `/DA` default appearance strings in document order.
+    pub fn form_field_default_appearances(&self) -> Result<Vec<Option<String>>> {
+        Ok(crate::forms::fields(self)?
+            .into_iter()
+            .map(|field| field.default_appearance)
+            .collect())
+    }
 }
