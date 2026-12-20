@@ -111,4 +111,10 @@ impl PdfDocument {
     pub fn form_field_default_values(&self) -> Result<Vec<String>, JsError> {
         self.document.form_field_default_values().map_err(failure)
     }
+
+    /// Names of choice AcroForm fields in document order.
+    #[wasm_bindgen(js_name = formFieldChoiceNames)]
+    pub fn form_field_choice_names(&self) -> Result<Vec<String>, JsError> {
+        self.document.form_field_choice_names().map_err(failure)
+    }
 }
