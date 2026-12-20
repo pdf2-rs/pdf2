@@ -271,9 +271,10 @@ impl Document {
             page_limit: Cell::new(DEFAULT_PAGE_LIMIT),
             repaired,
         };
-        if let Some(encrypt) = document.trailer.get(b"Encrypt").cloned() {
-            // The `/Encrypt` dictionary is plain even in an encrypted file, so
-            // it is fetched before any handler is installed.
+        if let Some(encrypt) = document.trailer.get(b"Encrypt").cloned()
+            && !matches!(encrypt, Object::Null)
+        {
+            // The /Encrypt dictionary is plain even in an encrypted file.
             let (dictionary, number) = match &encrypt {
                 Object::Reference(id) => match document.get_object(*id)? {
                     Object::Dictionary(dict) => (dict, Some(id.number)),
@@ -292,8 +293,7 @@ impl Document {
                     });
                 }
             };
-            // Revisions 2–4 mix the first `/ID` element into the key, so the
-            // handler is built from the trailer rather than the dictionary alone.
+            // Revisions 2–4 mix the first /ID element into the key.
             let id = document
                 .trailer
                 .get(b"ID")
