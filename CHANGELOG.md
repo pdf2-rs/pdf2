@@ -4,6 +4,27 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.50.0] — 2026-12-20
+
+### Added
+
+- `Document::page_annotation_ids()` / wasm `pageAnnotationIds()` — annotation object ids, null for inline entries (#910).
+- `Document::page_link_other_count()` / wasm `pageLinkOtherCount()` — non-URI/GoTo link action count (#911).
+- `Document::extension_developers()` / wasm `extensionDevelopers()` — catalog `/Extensions` developer prefixes (#912).
+- `Document::requirement_subtypes()` / wasm `requirementSubtypes()` — `/Requirements` subtype names (#913).
+- `Document::output_intent_subtypes()` / wasm `outputIntentSubtypes()` — `/OutputIntents` subtype names (#914).
+- `Document::page_measurement_scale_ratios()` / wasm `pageMeasurementScaleRatios()` — `/Measure` scale-ratio strings (#915).
+- `Document::page_piece_private_types()` / wasm `pagePiecePrivateTypes()` — `/PieceInfo` `/Private` kinds (#916).
+- `Document::document_part_ids()` / wasm `documentPartIds()` — PDF 2.0 document part object ids (#917).
+- `Document::page_geospatial_pdu()` / wasm `pageGeospatialPdu()` — preferred display units of geospatial measures (#918).
+- `Document::outline_open_flags()` / wasm `outlineOpenFlags()` — outline open flags in depth-first order (#919).
+
+### Performance
+
+- Cache glyph-local bounds across repeated text codes and transform the box corners instead of every contour point: corpus render report 966.8 ms → 653.4 ms (-32.4%); `stream-1mb` 348.1 ms → 28.4 ms (-91.9%) on macOS arm64 (#909).
+
+Calibration tests pass and measured output is unchanged; README render-time history is updated for this release.
+
 ## [1.49.1] — 2026-12-19
 
 ### Performance
