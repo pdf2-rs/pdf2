@@ -392,17 +392,25 @@ fn collect_pages<S: ObjectSource + ?Sized>(
         }
     };
 
+    let rotate = match dict.get(b"Rotate") {
+        Some(rotate) => match source.resolve(Some(rotate))? {
+            None | Some(Object::Null) => inherited.rotate,
+            Some(rotate) => normalise_rotate_value(&rotate)?,
+        },
+        None => inherited.rotate,
+    };
+    let resources = match dict.get(b"Resources") {
+        Some(resources) => match source.resolve(Some(resources))? {
+            None | Some(Object::Null) => inherited.resources.clone(),
+            Some(resolved) => Some(resources_of(source, &resolved)?),
+        },
+        None => inherited.resources.clone(),
+    };
     let inherited = Inherited {
         media_box: box_of(source, &dict, b"MediaBox")?.or(inherited.media_box),
         crop_box: box_of(source, &dict, b"CropBox")?.or(inherited.crop_box),
-        rotate: match dict.get(b"Rotate") {
-            Some(rotate) => normalise_rotate(source, rotate)?,
-            None => inherited.rotate,
-        },
-        resources: match dict.get(b"Resources") {
-            Some(resources) => Some(resources_of(source, resources)?),
-            None => inherited.resources.clone(),
-        },
+        rotate,
+        resources,
     };
 
     if let Some(kids) = dict.get(b"Kids") {
@@ -479,6 +487,7 @@ pub(crate) fn box_of<S: ObjectSource + ?Sized>(
         Object::Reference(_) => {
             resolved_array = match source.resolve(Some(value))? {
                 Some(Object::Array(items)) => items,
+                Some(Object::Null) | None => return Ok(None),
                 _ => {
                     return Err(Error::Malformed {
                         what: "a page box must be an array of four numbers",
@@ -488,6 +497,7 @@ pub(crate) fn box_of<S: ObjectSource + ?Sized>(
             };
             resolved_array.as_slice()
         }
+        Object::Null => return Ok(None),
         _ => {
             return Err(Error::Malformed {
                 what: "a page box must be an array of four numbers",
@@ -550,23 +560,7 @@ pub(crate) fn resources_of<S: ObjectSource + ?Sized>(
     }
 }
 
-/// `/Rotate` is a multiple of 90; normalise it into 0, 90, 180 or 270.
-/// The entry is resolved first because a page or page-tree node may store
-/// the integer indirectly.
-pub(crate) fn normalise_rotate<S: ObjectSource + ?Sized>(
-    source: &S,
-    value: &Object,
-) -> Result<i64> {
-    let Some(resolved) = source.resolve(Some(value))? else {
-        return Err(Error::Malformed {
-            what: "/Rotate must be an integer",
-            offset: None,
-        });
-    };
-    normalise_rotate_value(&resolved)
-}
-
-fn normalise_rotate_value(value: &Object) -> Result<i64> {
+pub(crate) fn normalise_rotate_value(value: &Object) -> Result<i64> {
     let value = match value {
         Object::Integer(value) => *value,
         _ => {
