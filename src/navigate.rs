@@ -529,12 +529,7 @@ impl Document {
         Ok(links)
     }
 
-    /// All associated files declared in catalog and page `/AF` arrays
-    /// (§14.13).
-    ///
-    /// Catalog entries carry `None` as the page index; page entries carry
-    /// `Some(index)`. Filespec entries are read for `/UF`/`/F`, `/Desc`,
-    /// `/AFRelationship` and the `/EF` stream reference.
+    /// All catalog and page `/AF` associated files (§14.13), page-indexed.
     pub fn associated_files(&self) -> Result<Vec<(Option<usize>, AssociatedFile)>> {
         let mut files = Vec::new();
         let catalog = self.catalog_dict()?;
@@ -554,8 +549,7 @@ impl Document {
 
     /// Decode an associated file's `/EF` stream bytes.
     ///
-    /// Refuses an entry with no `/EF` stream reference or a reference that is
-    /// not a stream.
+    /// Refuses an entry with no `/EF` stream or a non-stream reference.
     pub fn associated_file_data(&self, file: &AssociatedFile) -> Result<Vec<u8>> {
         let Some(id) = file.stream else {
             return Err(Error::malformed("an associated file has no /EF stream"));
@@ -585,7 +579,13 @@ impl Document {
                 limit: 4096,
             });
         }
-        let Some(Object::Array(items)) = self.resolve(Some(value))? else {
+        let Some(resolved) = self.resolve(Some(value))? else {
+            return Ok(());
+        };
+        let Object::Array(items) = resolved else {
+            if matches!(resolved, Object::Null) {
+                return Ok(());
+            }
             return Err(Error::malformed("/AF must be an array"));
         };
         if items.len() > 4096 {
