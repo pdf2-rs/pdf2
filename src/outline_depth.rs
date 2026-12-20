@@ -1,5 +1,7 @@
 //! Deepest outline nesting level without flattening the tree.
 
+use alloc::vec::Vec;
+
 use crate::document::Document;
 use crate::error::Result;
 use crate::navigate::OutlineItem;
@@ -16,5 +18,18 @@ impl Document {
                 .unwrap_or(0)
         }
         Ok(depth(&self.outlines()?))
+    }
+
+    /// Whether each outline item is open, in depth-first order.
+    pub fn outline_open_flags(&self) -> Result<Vec<bool>> {
+        fn collect(items: &[OutlineItem], out: &mut Vec<bool>) {
+            for item in items {
+                out.push(item.open);
+                collect(&item.children, out);
+            }
+        }
+        let mut out = Vec::new();
+        collect(&self.outlines()?, &mut out);
+        Ok(out)
     }
 }

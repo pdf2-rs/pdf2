@@ -34,6 +34,18 @@ impl PdfDocument {
             .collect())
     }
 
+    /// Whether each outline item is open, in depth-first order.
+    #[wasm_bindgen(js_name = outlineOpenFlags)]
+    pub fn outline_open_flags(&self) -> Result<Vec<u8>, JsError> {
+        Ok(self
+            .document
+            .outline_open_flags()
+            .map_err(failure)?
+            .into_iter()
+            .map(u8::from)
+            .collect())
+    }
+
     /// Sorted names of the document's named destinations.
     #[wasm_bindgen(js_name = namedDestinationNames)]
     pub fn named_destination_names(&self) -> Result<Vec<String>, JsError> {
