@@ -144,8 +144,33 @@ impl<'a> Sampled2<'a> {
 
     #[inline]
     pub(crate) fn eval<const N: usize>(&self, x: f64, y: f64, out: &mut [f64; 4]) {
-        let (l0, h0, f0) = self.axes[0].sample(x);
-        let (l1, h1, f1) = self.axes[1].sample(y);
+        let x = self.axes[0].sample(x);
+        let y = self.axes[1].sample(y);
+        self.eval_prepared::<N>(x, y, out);
+    }
+
+    /// The first axis sample at input `x`, for reuse across pixels sharing it.
+    #[inline]
+    pub(crate) fn sample_x(&self, x: f64) -> (usize, usize, f64) {
+        self.axes[0].sample(x)
+    }
+
+    /// The second axis sample at input `y`, for reuse across pixels sharing it.
+    #[inline]
+    pub(crate) fn sample_y(&self, y: f64) -> (usize, usize, f64) {
+        self.axes[1].sample(y)
+    }
+
+    /// [`Sampled2::eval`] with both axis samples already taken.
+    #[inline]
+    pub(crate) fn eval_prepared<const N: usize>(
+        &self,
+        x: (usize, usize, f64),
+        y: (usize, usize, f64),
+        out: &mut [f64; 4],
+    ) {
+        let (l0, h0, f0) = x;
+        let (l1, h1, f1) = y;
         let stride = self.stride;
         let corners = [
             (l0 + l1 * stride, (1.0 - f0) * (1.0 - f1)),

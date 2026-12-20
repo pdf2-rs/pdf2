@@ -158,17 +158,18 @@ impl Shading {
         })
     }
     /// The colour at `(x, y)` in shading space, when inside its region.
-    pub(crate) fn colour_at(
+    fn colour_at(
         &self,
         x: f64,
         y: f64,
         out: &mut Vec<f64>,
         scratch: &mut EvalScratch,
+        colors: &mut ColorScratch,
     ) -> Option<Color> {
         if !self.values_at(x, y, out, scratch) {
             return None;
         }
-        Some(self.color(out))
+        Some(color_in_scratch(&self.space, out, colors))
     }
 
     /// Evaluate the shading's function at `(x, y)` into `out`, when inside its region.
@@ -354,6 +355,7 @@ pub(crate) fn paint(
     let (min_x, max_x, min_y, max_y) = bounds;
     let mut colours = Vec::new();
     let mut scratch = EvalScratch::default();
+    let mut color_scratch = ColorScratch::default();
     for y in min_y..max_y {
         let row = mask.row(y);
         let start = usize::try_from(min_x).unwrap_or(0).min(row.len());
@@ -378,8 +380,13 @@ pub(crate) fn paint(
             #[allow(clippy::cast_precision_loss)]
             let point = (f64::from(pixel_x) + 0.5, f64::from(y) + 0.5);
             let local = inverse.apply(crate::geom::Point::new(point.0, point.1));
-            let Some(colour) = shading.colour_at(local.x, local.y, &mut colours, &mut scratch)
-            else {
+            let Some(colour) = shading.colour_at(
+                local.x,
+                local.y,
+                &mut colours,
+                &mut scratch,
+                &mut color_scratch,
+            ) else {
                 continue;
             };
             canvas.blend_with(pixel_x, y, colour, alpha * coverage, mode);
@@ -523,8 +530,53 @@ fn intent_of(document: &Document, items: &[Object]) -> i64 {
         .unwrap_or(0)
 }
 
+/// Reusable buffers for the per-pixel tint evaluation `/Separation` and
+/// `/DeviceN` paint with: the tint function's output and its evaluator scratch.
+#[derive(Default)]
+pub(crate) struct ColorScratch {
+    value: Vec<f64>,
+    eval: EvalScratch,
+}
+
 /// A colour in `space` from `values` (tints for `/Separation` and `/DeviceN`).
 pub(crate) fn color_in(space: &Space, values: &[f64]) -> Color {
+    match space {
+        Space::Separation { .. } | Space::DeviceN { .. } => {
+            let mut scratch = ColorScratch::default();
+            color_in_scratch(space, values, &mut scratch)
+        }
+        _ => color_in_direct(space, values),
+    }
+}
+
+/// [`color_in`], reusing `scratch` across calls instead of allocating the tint
+/// function's output and evaluator state per pixel.
+pub(crate) fn color_in_scratch(space: &Space, values: &[f64], scratch: &mut ColorScratch) -> Color {
+    match space {
+        Space::Separation { alternate, tint } => {
+            tint.eval_into_scratch(&[clamped(values, 0)], &mut scratch.value, &mut scratch.eval);
+            color_in_alternate(alternate, &scratch.value)
+        }
+        Space::DeviceN {
+            alternate, tint, ..
+        } => {
+            tint.eval_into_scratch(values, &mut scratch.value, &mut scratch.eval);
+            color_in_alternate(alternate, &scratch.value)
+        }
+        _ => color_in_direct(space, values),
+    }
+}
+
+/// The alternate of a separation's tint is a device or CIE space in practice;
+/// a malformed nested tint falls back to [`color_in`] so it stays bounded.
+fn color_in_alternate(space: &Space, values: &[f64]) -> Color {
+    match space {
+        Space::Separation { .. } | Space::DeviceN { .. } => color_in(space, values),
+        _ => color_in_direct(space, values),
+    }
+}
+
+fn color_in_direct(space: &Space, values: &[f64]) -> Color {
     let at = |index: usize| clamped(values, index);
     match space {
         Space::Gray => Color::rgb(at(0), at(0), at(0)),
@@ -533,10 +585,7 @@ pub(crate) fn color_in(space: &Space, values: &[f64]) -> Color {
         Space::Lab { white, range } => lab_color(values, *white, *range),
         #[cfg(feature = "icc")]
         Space::Icc(profile) => profile.color(values),
-        Space::Separation { alternate, tint } => color_in(alternate, &tint.eval(&[at(0)])),
-        Space::DeviceN {
-            alternate, tint, ..
-        } => color_in(alternate, &tint.eval(values)),
+        Space::Separation { .. } | Space::DeviceN { .. } => color_in(space, values),
     }
 }
 
