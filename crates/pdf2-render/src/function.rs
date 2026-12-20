@@ -1,16 +1,5 @@
-//! `/Function` objects (`7.10`): the one-input, many-output mappings a shading,
-//! a separation or a stitching function is built from.
-//!
-//! Four of the five types are read — **0** sampled, **2** exponential, **3**
-//! stitching and **4** the PostScript calculator. Type 1 is the PDF 1.0 sampled
-//! form the standard deprecates and no file in the corpus uses, so it is refused
-//! by name rather than aliased onto type 0. The calculator is a small stack
-//! machine with the operator set of Table 42 and a bounded stack, because a
-//! function is data from an untrusted file.
-//!
-//! Nothing paints with these yet — the `sh` operator that consumes them is the
-//! next round's child — so the module is unused outside its tests for now, which
-//! is what the `dead_code` allowance below says.
+//! `/Function` objects (`7.10`): sampled, exponential, stitching and calculator
+//! functions. Type 1 is refused by name; calculator state is bounded.
 #![allow(dead_code)]
 use crate::{Error, Result};
 use pdf2::{Dictionary, Document, Object, Stream};
@@ -175,10 +164,7 @@ impl Function {
     pub(crate) fn parse(document: &Document, object: &Object) -> Result<Self> {
         Self::parse_at_depth(document, object, 0)
     }
-    /// `depth` bounds the stitching descent: a `/FunctionType 3` whose
-    /// `/Functions` names its own object recurses through the object cache
-    /// forever, since the cache stops a re-*parse*, not this descent. The real
-    /// language nests stitching only a couple of levels.
+    /// `depth` bounds `/FunctionType 3` self-reference through the object cache.
     fn parse_at_depth(document: &Document, object: &Object, depth: usize) -> Result<Self> {
         if depth > MAX_FUNCTION_DEPTH {
             return Err(Error::malformed("a stitching function nested too deeply"));
@@ -365,8 +351,7 @@ impl Function {
                 samples,
                 active,
             } => {
-                // `/Range` and `/Decode` each carry one pair per output
-                // component, and `/Decode` defaults to `/Range` (7.10.2).
+                // One pair per output; /Decode defaults to /Range (7.10.2).
                 let outputs = if self.range.is_empty() {
                     (decode.len() / 2).max(1)
                 } else {
@@ -463,10 +448,7 @@ fn parse_block(
     depth: usize,
     token_count: &mut usize,
 ) -> Result<(Vec<Token>, bool)> {
-    // Evaluation is bounded (`MAX_STEPS`/`MAX_STACK`), but the *parser*
-    // recurses on every `{`, so a stream of nested braces overflows the stack
-    // before any step limit applies. Bound the brace nesting; the real
-    // calculator language nests only a couple of levels.
+    // Bound brace nesting so a deeply nested stream cannot overflow the stack.
     if depth > MAX_CALC_DEPTH {
         return Err(Error::malformed("calculator program nested too deeply"));
     }
@@ -870,8 +852,7 @@ fn sqrt(value: f64) -> f64 {
     value.sqrt()
 }
 fn sin(degrees: f64) -> f64 {
-    // PostScript (and a PDF type-4 function, which inherits its operators)
-    // measures angles in degrees, while Rust's f64 methods use radians.
+    // PostScript angles are degrees; Rust f64 methods use radians.
     degrees.to_radians().sin()
 }
 fn cos(degrees: f64) -> f64 {
@@ -948,7 +929,6 @@ mod tests {
             out.extend_from_slice(body);
             out.extend_from_slice(b"\nendobj\n");
         }
-        // One subsection per object, so sparse numbering is legal.
         let xref = out.len();
         out.extend_from_slice(b"xref\n0 1\n0000000000 65535 f \n");
         for (number, offset) in &offsets {
@@ -985,7 +965,6 @@ mod tests {
         assert!((function.eval(&[0.0])[0] - 0.0).abs() < 1e-9);
         assert!((function.eval(&[0.5])[0] - 0.25).abs() < 1e-9);
         assert!((function.eval(&[1.0])[0] - 1.0).abs() < 1e-9);
-        // Outside the domain the input is clipped, not extrapolated.
         assert!((function.eval(&[2.0])[0] - 1.0).abs() < 1e-9);
     }
 
@@ -1017,7 +996,6 @@ mod tests {
         );
     }
 
-    /// A stream object with `/Length` computed from its body.
     fn stream(number: u32, dict: &str, body: &[u8]) -> (u32, Vec<u8>) {
         let mut out = format!("<< {dict} /Length {} >>\nstream\n", body.len()).into_bytes();
         out.extend_from_slice(body);
@@ -1031,7 +1009,6 @@ mod tests {
 
     #[test]
     fn a_calculator_program_runs_its_operators() {
-        // `{ add 2 div }` is the corpus's own averaging program.
         let (number, body) = stream(
             7,
             "/FunctionType 4 /Domain [0 1 0 1] /Range [0 1]",
@@ -1043,7 +1020,6 @@ mod tests {
 
     #[test]
     fn a_calculator_program_can_branch() {
-        // `{ 5 gt { 1 } { 0 } ifelse }`: one above five, zero otherwise.
         let (number, body) = stream(
             7,
             "/FunctionType 4 /Domain [0 10] /Range [0 1]",
@@ -1056,7 +1032,6 @@ mod tests {
 
     #[test]
     fn a_sampled_function_interpolates_its_table() {
-        // Two samples, 0 and 255, over [0 1]: the midpoint is half way.
         let (number, body) = stream(
             7,
             "/FunctionType 0 /Domain [0 1] /Range [0 1] /Size [2] /BitsPerSample 8 /Encode [0 1] /Decode [0 1]",
@@ -1081,8 +1056,6 @@ mod tests {
 
     #[test]
     fn the_corpus_functions_all_parse_and_evaluate() {
-        // The real prize: every `/Function` in the two shading pages parses, and
-        // evaluating it produces finite numbers in its range.
         for path in [
             "corpus/tier-a/function_based_shading.pdf",
             "corpus/tier-a/function_based_shading_cmyk.pdf",
@@ -1150,7 +1123,6 @@ mod tests {
 
     #[test]
     fn a_sampled_function_with_three_outputs_interpolates_each() {
-        // Two samples: black then red, so the midpoint is half red.
         let (number, body) = stream(
             7,
             "/FunctionType 0 /Domain [0 1] /Range [0 1 0 1 0 1] /Size [2] /BitsPerSample 8 \
@@ -1181,9 +1153,7 @@ mod tests {
             let t = f64::from(step) / 10.0;
             seen.push(function.eval(&[t]));
         }
-        // `axial_shading_many_inputs.pdf` is a decodability test: eighteen inputs,
-        // all of size one, and sixty-four zero samples, so its page is black on
-        // purpose. Reading it *without* crashing is the whole assertion.
+        // `axial_shading_many_inputs.pdf` has eighteen size-one inputs and is constant.
         assert!(seen[0] == seen[10], "constant, as its samples say");
         assert_eq!(seen[0], vec![0.0], "one output, zero");
     }
@@ -1199,8 +1169,7 @@ mod tests {
         assert!(error.to_string().contains("type 1"), "{error}");
     }
 
-    /// A calculator program of nested `{` overflows the parser's stack before
-    /// any step limit applies; the brace-nesting bound refuses it instead.
+    /// Nested `{` is refused by the brace-depth bound before stack overflow.
     #[test]
     fn an_oversized_calculator_program_is_refused() {
         let program = "1 ".repeat(super::MAX_CALC_TOKENS + 1);
@@ -1217,9 +1186,6 @@ mod tests {
 
     #[test]
     fn deeply_nested_braces_are_refused_not_overflowed() {
-        // Far past `MAX_CALC_DEPTH`; a few megabytes of `{`, well under the
-        // decode limit. Before the fix the parser recursed until the stack
-        // overflowed.
         let depth = 100_000;
         let mut body = Vec::with_capacity(depth + 1);
         body.extend(core::iter::repeat_n(b'{', depth));
@@ -1234,14 +1200,10 @@ mod tests {
         assert!(error.to_string().contains("nested too deeply"), "{error}");
     }
 
-    /// A `/FunctionType 3` whose `/Functions` names its own object recurses
-    /// through the object cache forever; the stitching-depth bound refuses it.
+    /// A `/FunctionType 3` self-reference is refused by the stitching-depth bound.
     #[test]
     fn a_self_referencing_stitching_function_is_refused() {
-        // Object 7 is a Type 3 function whose `/Functions` is an array holding
-        // a reference back to itself. The object cache stops a re-*parse*, not
-        // the descent, so without the bound this recurses until the stack
-        // overflowed.
+        // Object 7's Type 3 /Functions holds a reference back to itself.
         let document = document(&[object(
             7,
             "<< /FunctionType 3 /Functions [7 0 R 7 0 R] /Bounds [0.5] /Encode [0 1 0 1] >>",
