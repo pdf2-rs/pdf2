@@ -427,13 +427,13 @@ impl Document {
             let Some(subtype_value) = dict.get(b"Subtype") else {
                 continue;
             };
-            let Some(subtype) = self.resolve(Some(subtype_value))?.and_then(|value| {
-                value
-                    .as_name()
-                    .map(|name| String::from_utf8_lossy(name).into_owned())
-            }) else {
+            let Some(subtype) = self.resolve(Some(subtype_value))? else {
                 continue;
             };
+            let Some(subtype) = subtype.as_name() else {
+                continue;
+            };
+            let subtype = crate::caps::bytes(subtype)?;
             let Some(rect_value) = dict.get(b"Rect") else {
                 continue;
             };

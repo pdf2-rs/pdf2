@@ -34,14 +34,33 @@ pub(crate) fn parse(packet: &[u8]) -> Result<XmpMetadata> {
         });
     }
     let text = String::from_utf8_lossy(packet);
-    Ok(XmpMetadata {
+    let fields = XmpMetadata {
         title: field(&text, b"dc:title"),
         creator: field(&text, b"dc:creator"),
         description: field(&text, b"dc:description"),
         producer: field(&text, b"pdf:Producer"),
         creation_date: field(&text, b"xmp:CreateDate"),
         modification_date: field(&text, b"xmp:ModifyDate"),
-    })
+    };
+    let values = [
+        &fields.title,
+        &fields.creator,
+        &fields.description,
+        &fields.producer,
+        &fields.creation_date,
+        &fields.modification_date,
+    ];
+    if values
+        .into_iter()
+        .flatten()
+        .any(|value| value.len() > crate::caps::MAX_TEXT_BYTES)
+    {
+        return Err(Error::TooMany {
+            what: "an XMP metadata field",
+            limit: crate::caps::MAX_TEXT_BYTES,
+        });
+    }
+    Ok(fields)
 }
 
 fn field(text: &str, name: &[u8]) -> Option<String> {
@@ -294,5 +313,18 @@ mod tests {
         assert_eq!(fields.description.as_deref(), Some("Short"));
         let too_big = alloc::vec![b' '; (1 << 20) + 1];
         assert!(parse(&too_big).is_err());
+    }
+
+    #[test]
+    fn oversized_metadata_field_is_refused() {
+        let value = "x".repeat(crate::caps::MAX_TEXT_BYTES + 1);
+        let packet = format!("<rdf:Description><dc:title>{value}</dc:title></rdf:Description>");
+        assert!(matches!(
+            parse(packet.as_bytes()),
+            Err(crate::Error::TooMany {
+                what: "an XMP metadata field",
+                ..
+            })
+        ));
     }
 }
