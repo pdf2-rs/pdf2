@@ -242,6 +242,18 @@ impl PdfDocument {
         self.document.page_annotation_flags(index).map_err(failure)
     }
 
+    /// Annotation /T title strings in declaration order, empty when absent.
+    #[wasm_bindgen(js_name = pageAnnotationTitles)]
+    pub fn page_annotation_titles(&self, index: usize) -> Result<Vec<String>, JsError> {
+        Ok(self
+            .document
+            .page_annotation_titles(index)
+            .map_err(failure)?
+            .into_iter()
+            .map(Option::unwrap_or_default)
+            .collect())
+    }
+
     /// Number of output intents.
     #[wasm_bindgen(js_name = outputIntentCount)]
     pub fn output_intent_count(&self) -> Result<usize, JsError> {

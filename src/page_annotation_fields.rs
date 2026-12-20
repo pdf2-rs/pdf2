@@ -1,0 +1,55 @@
+//! Page annotation title strings.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use crate::document::Document;
+use crate::error::Result;
+use crate::object::{Dictionary, Object};
+
+impl Document {
+    fn annotation_dicts(&self, index: usize) -> Result<Vec<Dictionary>> {
+        let page = self.page(index)?;
+        let entries = self.annotation_entries(&page)?;
+        let mut out = Vec::with_capacity(entries.len());
+        for entry in &entries {
+            let Some(Object::Dictionary(dict)) = self.resolve(Some(entry))? else {
+                continue;
+            };
+            let Some(subtype_value) = dict.get(b"Subtype") else {
+                continue;
+            };
+            let Some(subtype) = self.resolve(Some(subtype_value))? else {
+                continue;
+            };
+            if subtype.as_name().is_none() {
+                continue;
+            }
+            let Some(rect_value) = dict.get(b"Rect") else {
+                continue;
+            };
+            let Some(rect_object) = self.resolve(Some(rect_value))? else {
+                continue;
+            };
+            crate::navigate::rect_from_array(self, &rect_object)?;
+            out.push(dict);
+        }
+        Ok(out)
+    }
+
+    /// The `/T` title strings of the page's annotations, `None` when absent.
+    pub fn page_annotation_titles(&self, index: usize) -> Result<Vec<Option<String>>> {
+        let mut out = Vec::new();
+        for dict in self.annotation_dicts(index)? {
+            let title = match dict.get(b"T") {
+                Some(value) => match self.resolve(Some(value))? {
+                    Some(Object::String(text)) => Some(crate::caps::text(&text)?),
+                    _ => None,
+                },
+                None => None,
+            };
+            out.push(title);
+        }
+        Ok(out)
+    }
+}
