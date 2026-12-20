@@ -1,24 +1,7 @@
-//! Type 1 fonts (`/FontFile`, `/Subtype /Type1`): the program, `eexec`, and the
-//! charstring interpreter.
-//!
-//! `ttf-parser` reads sfnt and CFF programs; a Type 1 program is neither. It is a
-//! PostScript program whose glyph procedures are **charstrings** — RPN bytecode
-//! with PostScript operators — wrapped in an encrypted `eexec` section whose key
-//! is fixed by the format (`R = 55665` for the section, `4330` for the
-//! charstrings when `/lenIV` is non-negative).
-//!
-//! What is read: `/Subrs` and `/CharStrings` from the decrypted section, both the
-//! binary-token form real files use (`… N RD <bytes> ND`) and the hex form, in
-//! PFA (ASCII) and PFB (binary segment) containers. What is interpreted: the
-//! drawing operators — `hsbw`, `sbw`, `rmoveto`, `hmoveto`, `vmoveto`,
-//! `rlineto`, `hlineto`, `vlineto`, `rrcurveto`, `closepath`, `callsubr`,
-//! `callgsubr`, `return`, `endchar` and `div` — plus hints (`hstem`, `vstem`,
-//! `hstemhm`, `vstemhm`, `hintmask`) which are popped and ignored, because hints
-//! are a rasteriser's business and the outlines do not need them.
-//!
-//! `seac` composes StandardEncoding base and accent glyphs, and `callothersubr`
-//! accumulates the standard flex begin/end vectors; a malformed composition or
-//! flex yields no glyph rather than a wrong one.
+//! Type 1 fonts (`/FontFile`, `/Subtype /Type1`): the program, encrypted `eexec`
+//! section, and charstring interpreter. `/Subrs` and `/CharStrings` are read in
+//! binary-token and hex forms in PFA and PFB containers; drawing, hint, `seac`
+//! and flex operators are interpreted, and a malformed composition yields no glyph.
 use crate::Glyph;
 use crate::geom::Point;
 use std::collections::BTreeMap;
@@ -27,6 +10,9 @@ use std::collections::BTreeMap;
 const CHARSTRING_R: u16 = 4330;
 /// How deep a charstring may call into `/Subrs` before giving up.
 const MAX_SUBR_DEPTH: usize = 10;
+/// Cap on `/Subrs` entries and slots, so a malformed section cannot request an
+/// unbounded parse-time `Vec` allocation.
+const MAX_SUBRS: usize = 65_536;
 
 #[cfg(test)]
 mod seac_test;
@@ -124,7 +110,16 @@ impl Program {
                     }
                 }
                 b"/Subrs" => {
-                    let _count = tokens.next_token().and_then(|t| parse_int(&t));
+                    let declared = tokens.next_token().and_then(|t| parse_int(&t));
+                    // A malformed declared count (negative or past the cap) drops
+                    // the entries rather than growing `subrs`.
+                    let limit = match declared {
+                        None => MAX_SUBRS,
+                        Some(count) => usize::try_from(count)
+                            .ok()
+                            .filter(|&count| count <= MAX_SUBRS)
+                            .unwrap_or(0),
+                    };
                     // `array` or `readonly array` — the entries follow.
                     while let Some(token) = tokens.next_token() {
                         if token == b"dup" {
@@ -135,14 +130,21 @@ impl Program {
                             let Some(entry) = tokens.binary_after_length() else {
                                 break;
                             };
-                            if let (Ok(slot), Some(data)) =
-                                (usize::try_from(index), self.decrypt_charstring(entry))
-                            {
-                                if self.subrs.len() <= slot {
-                                    self.subrs.resize(slot + 1, Vec::new());
-                                }
-                                self.subrs[slot] = data;
+                            let Some(slot) =
+                                usize::try_from(index).ok().filter(|&slot| slot < limit)
+                            else {
+                                continue;
+                            };
+                            let Some(len) = slot.checked_add(1) else {
+                                continue;
+                            };
+                            let Some(data) = self.decrypt_charstring(entry) else {
+                                continue;
+                            };
+                            if self.subrs.len() < len {
+                                self.subrs.resize(len, Vec::new());
                             }
+                            self.subrs[slot] = data;
                         } else if token == b"readonly" || token == b"/CharStrings" {
                             if token == b"/CharStrings" {
                                 tokens.push_back(token);
