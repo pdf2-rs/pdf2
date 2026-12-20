@@ -1618,22 +1618,22 @@ pub fn page_units(run: &Run) -> Result<(), Failure> {
         rows.push((index + 1, unit, width, height));
     }
     if run.json {
-        let items: Vec<String> = rows
-            .iter()
-            .map(|(page, unit, width, height)| {
-                format!(
-                    "{{\"page\":{page},\"userUnit\":{},\"mediaWidth\":{},\"mediaHeight\":{}}}",
-                    json::number(Some(*unit)),
-                    json::number(Some(*width)),
-                    json::number(Some(*height)),
-                )
-            })
-            .collect();
-        println!(
-            "{{\"file\":{},\"pages\":[{}]}}",
-            json::string(&display(run)),
-            items.join(",")
-        );
+        let mut out = json::buffer_stdout();
+        let file = json::string(&display(run));
+        let _ = write!(out, "{{\"file\":{file},\"pages\":[");
+        for (index, (page, unit, width, height)) in rows.iter().enumerate() {
+            if index > 0 {
+                let _ = write!(out, ",");
+            }
+            let _ = write!(out, "{{\"page\":{page},\"userUnit\":");
+            json::write_number(&mut out, Some(*unit));
+            let _ = write!(out, ",\"mediaWidth\":");
+            json::write_number(&mut out, Some(*width));
+            let _ = write!(out, ",\"mediaHeight\":");
+            json::write_number(&mut out, Some(*height));
+            let _ = write!(out, "}}");
+        }
+        let _ = writeln!(out, "]}}");
     } else {
         let mut out = json::buffer_stdout();
         for (page, unit, width, height) in rows {
