@@ -47,6 +47,36 @@ impl DirectSpace {
             }
         }
     }
+
+    /// [`DirectSpace::bytes`] for values the sampled table already clamped into
+    /// `[0, 1]` (or NaN, which still converts to zero): the clamps in
+    /// [`clamp01`] and [`component_to_byte`] are then exact no-ops.
+    #[inline]
+    fn bytes_in_unit(self, values: &[f64; 4]) -> [u8; 3] {
+        match self {
+            Self::Gray => [byte_in_unit(values[0]); 3],
+            Self::Rgb => [
+                byte_in_unit(values[0]),
+                byte_in_unit(values[1]),
+                byte_in_unit(values[2]),
+            ],
+            Self::Cmyk => {
+                let one_minus_k = 1.0 - values[3];
+                [
+                    byte_in_unit((1.0 - values[0]) * one_minus_k),
+                    byte_in_unit((1.0 - values[1]) * one_minus_k),
+                    byte_in_unit((1.0 - values[2]) * one_minus_k),
+                ]
+            }
+        }
+    }
+}
+
+#[inline]
+fn byte_in_unit(value: f64) -> u8 {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let byte = (value * 255.0).round() as u8;
+    byte
 }
 
 #[inline]
@@ -110,6 +140,7 @@ fn paint_sampled<const N: usize>(
     let (min_x, max_x, min_y, max_y) = bounds;
     let opaque = mode == BlendMode::Normal && alpha >= 1.0;
     let axis_aligned = inverse.b == 0.0 && inverse.c == 0.0;
+    let in_unit = sampled.range_in_unit();
     let mut values = [0.0; 4];
     if axis_aligned {
         let width = usize::try_from(max_x.saturating_sub(min_x)).unwrap_or(0);
@@ -152,7 +183,11 @@ fn paint_sampled<const N: usize>(
                 };
                 let pixel_x = u32::try_from(start + offset).unwrap_or(0);
                 sampled.eval_prepared::<N>(x_axis, y_axis, &mut values);
-                let bytes = space.bytes(&values);
+                let bytes = if in_unit {
+                    space.bytes_in_unit(&values)
+                } else {
+                    space.bytes(&values)
+                };
                 if opaque && coverage_byte == 255 {
                     canvas.write_rgb(pixel_x, y, bytes);
                 } else {
@@ -194,7 +229,11 @@ fn paint_sampled<const N: usize>(
                 continue;
             }
             sampled.eval::<N>(local.x, local.y, &mut values);
-            let bytes = space.bytes(&values);
+            let bytes = if in_unit {
+                space.bytes_in_unit(&values)
+            } else {
+                space.bytes(&values)
+            };
             if opaque && coverage_byte == 255 {
                 canvas.write_rgb(pixel_x, y, bytes);
             } else {
