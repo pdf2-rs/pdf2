@@ -80,9 +80,11 @@ const FILES = {
 // Raised on 2026-12-19 for the 1.45 feature batch: the runner measured
 // 234 797 browser / 248 288 WASI gzip, over the 231/242 KiB budgets. Budgets
 // step to 240/250 KiB for the remaining readers; cause in docs/PERFORMANCE.md.
+// Raised on 2026-12-20 for the 1.56 embedded-CMap parser: the runner measured
+// 244 744 browser / 256 160 WASI; budgets step to 242/253 KiB with headroom.
 const BUDGET_GZIP = {
-  browser: 240 * 1024,
-  wasi: 250 * 1024,
+  browser: 242 * 1024,
+  wasi: 253 * 1024,
 };
 
 

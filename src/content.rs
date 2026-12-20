@@ -31,6 +31,10 @@ use crate::parser::Parser;
 use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+
+#[path = "content_cmap.rs"]
+mod content_cmap;
+use content_cmap::CodeMap;
 /// A `TJ` adjustment larger than this (in thousandths of an em) is treated as
 /// a word gap. Wire values land between 200 and 400 for a real space.
 const WORD_GAP: f64 = 200.0;
@@ -94,60 +98,6 @@ impl Matrix {
             self.a * x + self.c * y + self.e,
             self.b * x + self.d * y + self.f,
         )
-    }
-}
-/// How a composite font's codes become text.
-#[derive(Debug, Clone)]
-pub(crate) enum CodeMap {
-    /// The page's `/ToUnicode` CMap.
-    ToUnicode(crate::cmap::ToUnicode),
-    /// A predefined CMap shipped as data (`/90ms-RKSJ-H` and friends).
-    Predefined(crate::cmap::Predefined),
-}
-impl CodeMap {
-    /// Append the text `code` maps to, returning whether it mapped at all.
-    ///
-    /// `ToUnicode::text` borrows its mapping and a predefined CMap yields one
-    /// `char`, so the old `Option<String>` return allocated once per glyph;
-    /// extraction pushes straight into the run's `String` instead.
-    fn append_text(&self, code: u32, length: u8, out: &mut String) -> bool {
-        match self {
-            Self::ToUnicode(map) => {
-                if let Some(text) = map.text(code, length) {
-                    out.push_str(text);
-                    true
-                } else {
-                    false
-                }
-            }
-            Self::Predefined(map) => {
-                if let Some(text) = map.text(code, length) {
-                    out.push(text);
-                    true
-                } else {
-                    false
-                }
-            }
-        }
-    }
-    /// Whether `code` has a mapping, without building its text.
-    fn maps(&self, code: u32, length: u8) -> bool {
-        match self {
-            Self::ToUnicode(map) => map.text(code, length).is_some(),
-            Self::Predefined(map) => map.text(code, length).is_some(),
-        }
-    }
-    fn code_lengths(&self) -> &[u8] {
-        match self {
-            Self::ToUnicode(map) => map.code_lengths(),
-            Self::Predefined(map) => map.code_lengths(),
-        }
-    }
-    fn max_code_length(&self) -> u8 {
-        match self {
-            Self::ToUnicode(map) => map.max_code_length(),
-            Self::Predefined(map) => map.max_code_length(),
-        }
     }
 }
 /// A CID's advance width, from `/W` with `/DW` as the default (9.7.4.3).
@@ -226,57 +176,7 @@ impl Font {
                 }
                 (text, pieces)
             }
-            Self::Composite { map, widths } => {
-                let lengths = map.code_lengths();
-                let narrowest = lengths.first().map_or(1, |length| usize::from(*length));
-                let estimated_codes = bytes.len() / narrowest.max(1) + 1;
-                let mut text = String::with_capacity(bytes.len());
-                let mut pieces = Vec::with_capacity(estimated_codes);
-                let widest = usize::from(map.max_code_length());
-                let mut position = 0;
-                while position < bytes.len() {
-                    // A code space with one width is the common case and splits
-                    // exactly; a variable one is tried widest first, because a
-                    // variable code space means "the longest code that matches wins".
-                    let mut consumed = 0;
-                    let mut width = if lengths.len() == 1 {
-                        narrowest
-                    } else {
-                        widest
-                    };
-                    while width >= narrowest {
-                        if position + width <= bytes.len() {
-                            let code = pack(&bytes[position..position + width]);
-                            let matched = lengths.len() == 1
-                                || map.maps(code, u8::try_from(width).unwrap_or(2));
-                            if matched {
-                                consumed = width;
-                                break;
-                            }
-                        }
-                        if width == narrowest {
-                            break;
-                        }
-                        width -= 1;
-                    }
-                    if consumed == 0 {
-                        // Nothing maps this position: step over the narrowest code
-                        // so an unmapped byte cannot stall the loop.
-                        if position + narrowest > bytes.len() {
-                            break;
-                        }
-                        position += narrowest;
-                        continue;
-                    }
-                    let code = pack(&bytes[position..position + consumed]);
-                    let before = text.len();
-                    map.append_text(code, u8::try_from(consumed).unwrap_or(2), &mut text);
-                    let characters = text[before..].chars().count();
-                    pieces.push((characters, widths.width(code) / 1000.0));
-                    position += consumed;
-                }
-                (text, pieces)
-            }
+            Self::Composite { map, widths } => map.pieces(bytes, widths),
         }
     }
     /// The text `bytes` stand for, and the advance in em.
@@ -300,49 +200,7 @@ impl Font {
                 }
                 (text, advance)
             }
-            Self::Composite { map, widths } => {
-                let lengths = map.code_lengths();
-                let narrowest = lengths.first().map_or(1, |length| usize::from(*length));
-                let mut text = String::with_capacity(bytes.len());
-                let mut advance = 0.0;
-                let widest = usize::from(map.max_code_length());
-                let mut position = 0;
-                while position < bytes.len() {
-                    let mut consumed = 0;
-                    let mut width = if lengths.len() == 1 {
-                        narrowest
-                    } else {
-                        widest
-                    };
-                    while width >= narrowest {
-                        if position + width <= bytes.len() {
-                            let code = pack(&bytes[position..position + width]);
-                            let matched = lengths.len() == 1
-                                || map.maps(code, u8::try_from(width).unwrap_or(2));
-                            if matched {
-                                consumed = width;
-                                break;
-                            }
-                        }
-                        if width == narrowest {
-                            break;
-                        }
-                        width -= 1;
-                    }
-                    if consumed == 0 {
-                        if position + narrowest > bytes.len() {
-                            break;
-                        }
-                        position += narrowest;
-                        continue;
-                    }
-                    let code = pack(&bytes[position..position + consumed]);
-                    map.append_text(code, u8::try_from(consumed).unwrap_or(2), &mut text);
-                    advance += widths.width(code) / 1000.0;
-                    position += consumed;
-                }
-                (text, advance)
-            }
+            Self::Composite { map, widths } => map.decode(bytes, widths),
         }
     }
     /// Whether `decode` reports advances, so the pen can be tracked.
@@ -964,13 +822,11 @@ impl<'a> TextInterpreter<'a> {
         }))
     }
 
-    /// A Type0 font: an Identity encoding, a `/ToUnicode` map, and its widths.
+    /// A Type0 font: its encoding, `/ToUnicode` map and widths.
     ///
-    /// Only Identity encodings are read. Any other `/Encoding` names a CMap
-    /// resource — `/90ms-RKSJ-H` and friends — whose bytes this crate does not
-    /// ship yet, and an embedded CMap stream is the same problem from the inside;
-    /// guessing a code space would produce confidently wrong text, so those are
-    /// refused by name instead.
+    /// The encoding may be Identity, a shipped predefined CMap name, or an
+    /// embedded CMap stream. An unshipped name and a stream with no text source
+    /// are refused by name rather than guessed.
     fn composite_font(&self, dict: &Dictionary) -> Result<Font> {
         match dict.get(b"Encoding") {
             Some(Object::Name(name)) if name == b"Identity-H" => {}
@@ -992,10 +848,13 @@ impl<'a> TextInterpreter<'a> {
                     what: "CMap-encoded composite (Type0) fonts",
                 });
             }
-            Some(Object::Reference(_)) | Some(Object::Stream(_)) => {
-                return Err(Error::Unsupported {
-                    what: "embedded CMap-encoded composite (Type0) fonts",
-                });
+            Some(Object::Reference(id)) => {
+                let data = self.document.stream_data(*id)?;
+                return self.embedded_font(dict, &data);
+            }
+            Some(Object::Stream(stream)) => {
+                let data = self.document.decode_stream(stream)?;
+                return self.embedded_font(dict, &data);
             }
             _ => {
                 return Err(Error::Unsupported {
@@ -1016,6 +875,38 @@ impl<'a> TextInterpreter<'a> {
         let map = crate::cmap::ToUnicode::parse(&self.document.stream_data(*id)?)?;
         Ok(Font::Composite {
             map: CodeMap::ToUnicode(map),
+            widths: self.widths_of(dict)?,
+        })
+    }
+
+    /// A Type0 font whose `/Encoding` is an embedded CMap stream.
+    ///
+    /// The CMap's code space splits the shown bytes; text comes from
+    /// `/ToUnicode` when present, otherwise from the `usecmap` base's predefined
+    /// table. Without either, the font is refused by name.
+    fn embedded_font(&self, dict: &Dictionary, data: &[u8]) -> Result<Font> {
+        let cmap = crate::cmap_encoding::EncodingCMap::parse(data)?;
+        let to_unicode = match dict.get(b"ToUnicode") {
+            None => None,
+            Some(Object::Reference(id)) => Some(crate::cmap::ToUnicode::parse(
+                &self.document.stream_data(*id)?,
+            )?),
+            Some(_) => {
+                return Err(Error::Unsupported {
+                    what: "a direct /ToUnicode stream",
+                });
+            }
+        };
+        if to_unicode.is_none() && !cmap.has_text_table() {
+            return Err(Error::Unsupported {
+                what: "embedded CMap-encoded composite (Type0) fonts",
+            });
+        }
+        Ok(Font::Composite {
+            map: CodeMap::Encoding {
+                cmap: alloc::boxed::Box::new(cmap),
+                to_unicode,
+            },
             widths: self.widths_of(dict)?,
         })
     }

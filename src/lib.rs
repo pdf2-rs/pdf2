@@ -13,6 +13,7 @@ extern crate alloc;
 mod annotation_cap;
 mod caps;
 mod cmap;
+mod cmap_encoding;
 pub mod content;
 pub mod crypto;
 pub mod date;
@@ -73,6 +74,7 @@ pub mod transparency;
 pub mod viewer;
 pub mod writer;
 
+pub use cmap_encoding::EncodingCMap;
 pub use content::{PageHits, PageMatches, SearchHit, SearchMatch, TextSpan};
 pub use crypto::Encryption;
 pub use date::PdfDate;

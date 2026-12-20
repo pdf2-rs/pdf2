@@ -270,6 +270,12 @@ fast path add parser and painter code to the wasm build; the CI runner measured
 previous 839 680 ceiling. The budgets step to **848 KiB (868 352)** and
 **984 KiB (1 007 616)** to clear the combined batch with runner headroom.
 
+**The browser and WASI smoke budgets moved on 2026-12-20 for the embedded-CMap
+parser**: the CI runner measured **244 744** browser and **256 160** WASI gzip,
+160 bytes over the 250 KiB WASI ceiling. The budgets step to **242 KiB
+(247 808)** and **253 KiB (259 072)** for the parser and the XMP writer in the
+default `pdf2` build.
+
 **The npm and demo budgets step to 640 KiB and 790 KiB on 2026-12-16 for the
 1.26 wasm document-model bindings bundle** (page links, outlines, annotations,
 named destinations, attachments, identifiers, output intents, viewer
