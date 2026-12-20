@@ -37,4 +37,17 @@ impl Document {
         collect(&self.outlines()?, &mut out);
         Ok(out)
     }
+
+    /// Whether each outline item is italic, in depth-first order.
+    pub fn outline_italic_flags(&self) -> Result<Vec<bool>> {
+        fn collect(items: &[OutlineItem], out: &mut Vec<bool>) {
+            for item in items {
+                out.push(item.italic);
+                collect(&item.children, out);
+            }
+        }
+        let mut out = Vec::new();
+        collect(&self.outlines()?, &mut out);
+        Ok(out)
+    }
 }

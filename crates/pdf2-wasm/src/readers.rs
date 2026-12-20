@@ -64,6 +64,18 @@ impl PdfDocument {
             .collect())
     }
 
+    /// Whether each outline item is italic, in depth-first order.
+    #[wasm_bindgen(js_name = outlineItalicFlags)]
+    pub fn outline_italic_flags(&self) -> Result<Vec<u8>, JsError> {
+        Ok(self
+            .document
+            .outline_italic_flags()
+            .map_err(failure)?
+            .into_iter()
+            .map(u8::from)
+            .collect())
+    }
+
     /// Number of resolved AcroForm fields.
     #[wasm_bindgen(js_name = formFieldCount)]
     pub fn form_field_count(&self) -> Result<usize, JsError> {
