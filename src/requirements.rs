@@ -106,4 +106,13 @@ impl Document {
             .map(|requirement| requirement.subtype)
             .collect())
     }
+
+    /// `/V` version strings for each requirement, `None` when absent.
+    pub fn requirement_versions(&self) -> Result<Vec<Option<String>>> {
+        Ok(self
+            .requirements()?
+            .into_iter()
+            .map(|requirement| requirement.version)
+            .collect())
+    }
 }

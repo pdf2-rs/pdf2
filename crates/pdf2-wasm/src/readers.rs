@@ -366,6 +366,18 @@ impl PdfDocument {
         self.document.document_part_leaf_count().map_err(failure)
     }
 
+    /// `/V` version strings for each requirement, empty when absent.
+    #[wasm_bindgen(js_name = requirementVersions)]
+    pub fn requirement_versions(&self) -> Result<Vec<String>, JsError> {
+        Ok(self
+            .document
+            .requirement_versions()
+            .map_err(failure)?
+            .into_iter()
+            .map(Option::unwrap_or_default)
+            .collect())
+    }
+
     /// Number of catalog /Requirements entries.
     #[wasm_bindgen(js_name = requirementCount)]
     pub fn requirement_count(&self) -> Result<usize, JsError> {
