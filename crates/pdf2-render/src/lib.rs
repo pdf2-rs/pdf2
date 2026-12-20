@@ -29,6 +29,7 @@ mod glyph_bounds;
 #[cfg(feature = "icc")]
 mod icc;
 mod image;
+mod inline_image;
 mod matrix_util;
 mod mesh;
 mod path;

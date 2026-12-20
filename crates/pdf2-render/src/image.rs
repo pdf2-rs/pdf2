@@ -734,12 +734,10 @@ impl Image {
         target: Option<(u32, u32)>,
         key: Option<ColourKey>,
     ) -> Result<Self> {
-        let Some(id) = id else {
-            return Err(Error::malformed(
-                "a /DCTDecode image without an object number",
-            ));
+        let data = match id {
+            Some(id) => document.image_stream_data(id)?,
+            None => crate::inline_image::jpeg_data(document, stream)?,
         };
-        let data = document.image_stream_data(id)?;
         let mut decoder = jpeg_decoder::Decoder::new(&data[..]);
         let (out_width, out_height) = match target {
             Some((width, height)) if width > 0 && height > 0 => {
