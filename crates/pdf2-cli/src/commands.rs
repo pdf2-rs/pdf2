@@ -257,32 +257,35 @@ pub fn forms(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
     let fields = pdf2::fields(&document).map_err(|error| at(run, error))?;
     if run.json {
-        let entries: Vec<String> = fields
-            .iter()
-            .map(|field| {
-                let value = field
-                    .value
-                    .as_ref()
-                    .map(|value| json::string(value.as_text()))
-                    .unwrap_or_else(|| "null".to_owned());
-                let default = field
-                    .default
-                    .as_ref()
-                    .map(|value| json::string(value.as_text()))
-                    .unwrap_or_else(|| "null".to_owned());
-                format!(
-                    "{{\"name\":{},\"kind\":{},\"value\":{value},\"default\":{default},\"flags\":{}}}",
-                    json::string(&field.name),
-                    json::string(field.kind.as_name()),
-                    field.flags,
-                )
-            })
-            .collect();
-        println!(
-            "{{\"file\":{},\"fields\":[{}]}}",
-            json::string(&display(run)),
-            entries.join(",")
+        let mut out = json::buffer_stdout();
+        let _ = write!(
+            out,
+            "{{\"file\":{},\"fields\":[",
+            json::string(&display(run))
         );
+        for (index, field) in fields.iter().enumerate() {
+            if index > 0 {
+                let _ = write!(out, ",");
+            }
+            let _ = write!(out, "{{\"name\":");
+            json::write_string(&mut out, &field.name);
+            let _ = write!(out, ",\"kind\":");
+            json::write_string(&mut out, field.kind.as_name());
+            let _ = write!(out, ",\"value\":");
+            if let Some(value) = field.value.as_ref() {
+                json::write_string(&mut out, value.as_text());
+            } else {
+                let _ = write!(out, "null");
+            }
+            let _ = write!(out, ",\"default\":");
+            if let Some(value) = field.default.as_ref() {
+                json::write_string(&mut out, value.as_text());
+            } else {
+                let _ = write!(out, "null");
+            }
+            let _ = write!(out, ",\"flags\":{}}}", field.flags);
+        }
+        let _ = writeln!(out, "]}}");
     } else {
         let mut out = json::buffer_stdout();
         for field in &fields {
