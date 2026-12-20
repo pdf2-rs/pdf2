@@ -3,7 +3,7 @@
 use alloc::collections::BTreeSet;
 
 use super::{
-    MAX_PAGE_TREE_DEPTH, Page, Rect, box_of, normalise_rotate, page_contents_of, resources_of,
+    MAX_PAGE_TREE_DEPTH, Page, Rect, box_of, normalise_rotate_value, page_contents_of, resources_of,
 };
 use crate::document::Document;
 use crate::error::{Error, Result};
@@ -65,17 +65,25 @@ fn find(
             ));
         }
     };
+    let rotate = match dict.get(b"Rotate") {
+        Some(rotate) => match document.resolve(Some(rotate))? {
+            None | Some(Object::Null) => inherited.rotate,
+            Some(rotate) => normalise_rotate_value(&rotate)?,
+        },
+        None => inherited.rotate,
+    };
+    let resources = match dict.get(b"Resources") {
+        Some(resources) => match document.resolve(Some(resources))? {
+            None | Some(Object::Null) => inherited.resources.clone(),
+            Some(resolved) => Some(resources_of(document, &resolved)?),
+        },
+        None => inherited.resources.clone(),
+    };
     let inherited = Inherited {
         media_box: box_of(document, &dict, b"MediaBox")?.or(inherited.media_box),
         crop_box: box_of(document, &dict, b"CropBox")?.or(inherited.crop_box),
-        rotate: match dict.get(b"Rotate") {
-            Some(rotate) => normalise_rotate(document, rotate)?,
-            None => inherited.rotate,
-        },
-        resources: match dict.get(b"Resources") {
-            Some(resources) => Some(resources_of(document, resources)?),
-            None => inherited.resources.clone(),
-        },
+        rotate,
+        resources,
     };
     if let Some(kids) = dict.get(b"Kids") {
         let owned;
