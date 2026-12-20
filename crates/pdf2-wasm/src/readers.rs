@@ -224,7 +224,13 @@ impl PdfDocument {
         self.document.page_annotation_flags(index).map_err(failure)
     }
 
-    /// /OutputIntents subtype names in declaration order.
+    /// Number of output intents.
+    #[wasm_bindgen(js_name = outputIntentCount)]
+    pub fn output_intent_count(&self) -> Result<usize, JsError> {
+        self.document.output_intent_count().map_err(failure)
+    }
+
+    /// Output intent subtype names in declaration order.
     #[wasm_bindgen(js_name = outputIntentSubtypes)]
     pub fn output_intent_subtypes(&self) -> Result<Vec<String>, JsError> {
         self.document.output_intent_subtypes().map_err(failure)

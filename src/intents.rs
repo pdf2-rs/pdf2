@@ -108,6 +108,11 @@ impl Document {
             .collect())
     }
 
+    /// Number of catalog `/OutputIntents` entries.
+    pub fn output_intent_count(&self) -> Result<usize> {
+        Ok(self.output_intents()?.len())
+    }
+
     /// Decode an output intent's `/DestOutputProfile` stream, when it has one.
     ///
     /// Returns `None` when `intent.destination_profile` is `None`; a reference
