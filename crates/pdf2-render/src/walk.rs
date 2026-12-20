@@ -692,11 +692,22 @@ impl Walker<'_> {
                     self.path.curve_to(c1, c2, to);
                 }
             }
-            b"v" | b"y" => {
-                // `v` and `y` are shorthand curves; draw them as a straight
-                // line to the end point, which keeps the path closed.
-                if let Some(to) = point_operand(operands, 1) {
-                    self.path.line_to(to);
+            b"v" => {
+                // `v`: the current point is the first control point (8.5.2.3).
+                if let (Some(current), Some(c2), Some(to)) = (
+                    self.path.current_point(),
+                    point_operand(operands, 0),
+                    point_operand(operands, 1),
+                ) {
+                    self.path.curve_to(current, c2, to);
+                }
+            }
+            b"y" => {
+                // `y`: the end point is the second control point (8.5.2.3).
+                if let (Some(c1), Some(to)) =
+                    (point_operand(operands, 0), point_operand(operands, 1))
+                {
+                    self.path.curve_to(c1, to, to);
                 }
             }
             b"h" => self.path.close(),
@@ -2971,11 +2982,6 @@ fn matrix_operand(operands: &[Object]) -> Option<Matrix> {
 }
 
 /// The `pair`th point in the operands, if all of its numbers are there.
-///
-/// Callers name a *point*, not a number: `c` takes three of them at slots 0, 1
-/// and 2, which are the numbers `(0, 1)`, `(2, 3)` and `(4, 5)`. Reading the
-/// slot as a number index silently turned every curve's last control point into
-/// its end point, which is what a wrong index looks like on the page.
 fn point_operand(operands: &[Object], pair: usize) -> Option<Point> {
     let start = pair * 2;
     if operands.len() < start + 2 {
@@ -3013,11 +3019,7 @@ fn scan_marked_content_body(parser: &mut Parser<'_>, start: usize) -> Option<usi
     parser.seek(start);
     let mut depth = 1_usize;
     loop {
-        // The offset of the next token, before it is consumed: that is where the
-        // body ends when this token is the closing EMC.
         let token_start = parser.raw_position();
-        // Copy the keyword out of the peeked token before consuming, so the
-        // borrow of the parser ends before the next mutable call.
         let keyword = match parser.peek_token() {
             Ok(Token::Keyword(keyword)) => Some(keyword.clone()),
             Ok(Token::Eof) => return None,
@@ -3037,7 +3039,6 @@ fn scan_marked_content_body(parser: &mut Parser<'_>, start: usize) -> Option<usi
                     b"EMC" => {
                         depth -= 1;
                         if depth == 0 {
-                            // The body is everything before this EMC keyword.
                             return Some(token_start);
                         }
                     }
@@ -3045,7 +3046,6 @@ fn scan_marked_content_body(parser: &mut Parser<'_>, start: usize) -> Option<usi
                 }
             }
             None => {
-                // An operand: skip it whole so its bytes are not scanned.
                 if parser.parse_object().is_err() {
                     return None;
                 }
@@ -3061,11 +3061,6 @@ mod tests {
 
     #[test]
     fn a_huge_page_dimension_is_clamped_not_allocated() {
-        // A `/MediaBox` or `/UserUnit` can name a page far larger than any real
-        // document; the clamp keeps the canvas allocation bounded instead of
-        // asking for gigabytes (or wrapping past `u32`). A non-finite or
-        // non-positive dimension is malformed and collapses to the minimum,
-        // never to the cap (which would allocate ~1 GiB).
         assert_eq!(clamp_canvas_dim(1e18), MAX_CANVAS_DIM);
         assert_eq!(clamp_canvas_dim(f64::INFINITY), 1);
         assert_eq!(clamp_canvas_dim(f64::NAN), 1);

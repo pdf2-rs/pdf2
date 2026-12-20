@@ -123,6 +123,15 @@ impl Path {
         }
     }
 
+    /// The endpoint of the current subpath, when one exists.
+    pub fn current_point(&self) -> Option<Point> {
+        let subpath = self.subpaths.last()?;
+        Some(match subpath.segments.last() {
+            Some(Segment::Line(to) | Segment::Cubic { to, .. }) => *to,
+            None => subpath.start,
+        })
+    }
+
     /// Close the current subpath.
     pub fn close(&mut self) {
         if let Some(subpath) = self.subpaths.last_mut() {
@@ -298,8 +307,6 @@ pub fn stroke_outline(
             let end = window[1];
             let first = index == 0;
             let last = index == last_index;
-            // Square caps extend the end segments by half the line width;
-            // butt caps stop exactly at the endpoint.
             let (from, to) = if cap == Cap::Square {
                 (
                     if first {
@@ -317,8 +324,6 @@ pub fn stroke_outline(
                 continue;
             }
             polygons.push(oriented(quad));
-            // A vertex between two segments joins them; the closing vertex of a
-            // closed path is a seam, covered by the first segment's quad.
             if !first {
                 polygons.push(join_polygon(polyline, index, half, join, miter_limit));
             }
@@ -351,8 +356,6 @@ fn join_polygon(
     let (Some(incoming), Some(outgoing)) = (unit(before, vertex), unit(vertex, after)) else {
         return oriented(circle(vertex, half));
     };
-    // The outer side of a turn is the side the path turns away from: opposite
-    // the left normal for a left turn, along it for a right turn.
     let cross = incoming.0 * outgoing.1 - incoming.1 * outgoing.0;
     let factor = if cross > 0.0 { -1.0 } else { 1.0 };
     let back_out = offset(vertex, incoming, half * factor);
@@ -360,8 +363,6 @@ fn join_polygon(
     if join == Join::Bevel || cross.abs() < 1e-9 {
         return oriented(vec![vertex, back_out, forward_out]);
     }
-    // Miter: the two outer edges meet at a point along the bisector; past the
-    // limit the standard cuts the corner instead (8.4.3.5).
     let Some(tip) = intersect(back_out, incoming, forward_out, outgoing) else {
         return oriented(vec![vertex, back_out, forward_out]);
     };
@@ -536,11 +537,9 @@ mod tests {
         let line = vec![Point::new(10.0, 10.0), Point::new(30.0, 10.0)];
         let polygons = stroke_outline(&[line], 4.0, Cap::Butt, Join::Miter, 10.0);
         assert!(!polygons.is_empty());
-        // Every polygon is wound counter-clockwise after orientation.
         for polygon in &polygons {
             assert!(super::signed_area(polygon) >= 0.0);
         }
-        // The quad around the segment spans y from 8 to 12.
         let quad = &polygons[0];
         let min_y = quad.iter().fold(f64::MAX, |min, point| min.min(point.y));
         let max_y = quad.iter().fold(f64::MIN, |max, point| max.max(point.y));
@@ -548,9 +547,6 @@ mod tests {
         assert!((max_y - 12.0).abs() < 1e-9, "{max_y}");
     }
 
-    /// A right-angle corner from (0, 10) to (10, 10) to (10, 20) with a 4-wide
-    /// stroke: the outer corner is the square [10, 12] x [8, 10], and a 90°
-    /// miter needs 1.41 half-widths to reach into it.
     fn corner(join: Join, limit: f64) -> Vec<Vec<Point>> {
         let path = vec![
             Point::new(0.0, 10.0),
@@ -577,7 +573,6 @@ mod tests {
 
     #[test]
     fn a_miter_join_fills_the_corner_and_a_bevel_cuts_it() {
-        // (11, 8) is inside the corner square but outside both stroke bands.
         assert!(
             painted(&corner(Join::Miter, 10.0), 11, 8),
             "the miter fills the corner"
@@ -590,8 +585,6 @@ mod tests {
 
     #[test]
     fn the_miter_limit_cuts_the_corner_back_to_a_bevel() {
-        // The 90-degree miter is 1.41 half-widths long: accepted at the default
-        // limit of 10, cut back once the limit is under 1.41 (8.4.3.5).
         assert!(
             painted(&corner(Join::Miter, 10.0), 11, 8),
             "limit 10 miters"
