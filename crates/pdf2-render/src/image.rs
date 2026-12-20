@@ -166,18 +166,11 @@ impl Image {
         if width == 0 || height == 0 {
             return Err(Error::malformed("image with zero width or height"));
         }
-        // A caller's device box is a resolution hint: never inflate past the
-        // source raster. Rotation used to hand a portrait target to a landscape
-        // image, and the box filter mapped the missing rows to black.
         let target = target.map(|(tw, th)| (tw.clamp(1, width), th.clamp(1, height)));
         let bits = dict
             .get(b"BitsPerComponent")
             .and_then(Object::as_integer)
             .unwrap_or(8);
-        // One bit per component is how every fax image arrives; the packed rows
-        // are widened to bytes here so the sampler below has one path. Sixteen
-        // bits per component is a 16-bit sample read as two bytes, big-endian
-        // (8.9.5.2, table 105); the sample loop below normalises it by 65535.
         if !matches!(bits, 1 | 2 | 4 | 8 | 16) {
             return Err(Error::malformed(
                 "only 1, 2, 4, 8 and 16 bits per component images are rendered",
@@ -192,10 +185,6 @@ impl Image {
         // size is width × height × components.
         let colours = ColourSpace::from_object(document, space, intent_of(dict))?;
         let indexed = matches!(&colours, ColourSpace::Indexed { .. });
-        // An `/ICCBased` image whose `/Alternates` would matter — a component
-        // count the profile cannot name — is refused by name rather than
-        // approximated: the writer is saying the profile may not be honoured,
-        // and a managed reader choosing between the two would be guessing.
         #[cfg(feature = "icc")]
         if matches!(&colours, ColourSpace::Icc { profile, .. } if profile.components() != 3)
             && dict.get(b"Alternates").is_some()
@@ -205,8 +194,6 @@ impl Image {
             });
         }
         let per_pixel = colours.components();
-        // A 16-bit sample is two bytes, so the decoded stream holds twice the
-        // bytes a sample per component would; the limit is on bytes either way.
         let bytes_per_component = if bits == 16 { 2 } else { 1 };
         let count = (width as usize)
             .checked_mul(height as usize)
@@ -214,10 +201,6 @@ impl Image {
             .and_then(|samples| samples.checked_mul(bytes_per_component))
             .ok_or_else(|| Error::malformed("image dimensions overflow"))?;
         let limit = document.decoded_limit();
-        // A `/DCTDecode` image is measured by the decoder's own scaled grid in
-        // `from_dct`: a 143-megapixel scan drawn in a 613-pixel box is decoded at
-        // 1/8 scale and never materialises the full raster, while its declared
-        // dictionary size would refuse it under the same budget.
         if count > limit && !is_dct(dict) {
             return Err(Error::Limit {
                 what: "an image of the /Width and /Height it declares",
@@ -245,9 +228,6 @@ impl Image {
                 ));
             }
         };
-        // A stream `/Mask` is a stencil image (8.9.6.3): a 1-bit image whose
-        // samples decide where the colour image paints. Resolved and decoded
-        // here, before the colour stream, so a stencil and a colour key combine.
         let stencil = match dict.get(b"Mask") {
             Some(Object::Reference(id)) => Some(Self::from_stream_with_target(
                 document,
@@ -1198,6 +1178,19 @@ impl Image {
         let [r, g, b] = self.pixels[(y as usize) * (self.width as usize) + (x as usize)];
         Color::from_bytes(r, g, b)
     }
+    fn nearest_rgb(&self, u: f64, v: f64) -> [u8; 3] {
+        if self.width == 0 || self.height == 0 {
+            return [255; 3];
+        }
+        let x = (u.clamp(0.0, 1.0) * f64::from(self.width) - 0.5)
+            .max(0.0)
+            .round() as u32;
+        let y = (v.clamp(0.0, 1.0) * f64::from(self.height) - 0.5)
+            .max(0.0)
+            .round() as u32;
+        self.pixels[(y.min(self.height - 1) as usize) * (self.width as usize)
+            + x.min(self.width - 1) as usize]
+    }
     /// Paint into the canvas through `ctm`, restricted to `mask`.
     pub fn paint(
         &self,
@@ -1296,8 +1289,13 @@ impl Image {
                 if coverage <= 0.0 {
                     continue;
                 }
-                let colour = self.sample_with(user.x, v, interpolate);
-                canvas.blend_with(x, y, colour, alpha * coverage, mode);
+                if interpolate {
+                    let colour = self.sample_with(user.x, v, true);
+                    canvas.blend_with(x, y, colour, alpha * coverage, mode);
+                } else {
+                    let sample = self.nearest_rgb(user.x, v);
+                    canvas.blend_rgb_with(x, y, sample, alpha * coverage, mode);
+                }
             }
         }
     }
