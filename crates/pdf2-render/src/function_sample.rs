@@ -69,6 +69,109 @@ pub(crate) fn decode_table(
     (values, defaults)
 }
 
+#[derive(Clone, Copy)]
+struct Axis {
+    low: f64,
+    high: f64,
+    scale: f64,
+    max: f64,
+    last: usize,
+}
+
+impl Axis {
+    fn new(size: usize, (low, high): (f64, f64)) -> Self {
+        Self {
+            low,
+            high,
+            #[allow(clippy::cast_precision_loss)]
+            scale: (size.max(1) - 1) as f64,
+            #[allow(clippy::cast_precision_loss)]
+            max: size as f64,
+            last: size.saturating_sub(1),
+        }
+    }
+
+    #[inline]
+    fn sample(self, input: f64) -> (usize, usize, f64) {
+        let value = input.clamp(self.low, self.high);
+        let position = (value * self.scale).clamp(0.0, self.max);
+        let floor = position.floor();
+        let index = (floor as usize).min(self.last);
+        let fraction = (position - floor).clamp(0.0, 1.0);
+        (index, (index + 1).min(self.last), fraction)
+    }
+}
+
+/// A full two-axis sampled table evaluated into a caller's four-slot buffer.
+pub(crate) struct Sampled2<'a> {
+    axes: [Axis; 2],
+    stride: usize,
+    values: &'a [f64],
+    range: &'a [(f64, f64)],
+    outputs: usize,
+}
+
+impl<'a> Sampled2<'a> {
+    pub(crate) fn new(
+        sizes: [usize; 2],
+        domain: [(f64, f64); 2],
+        values: &'a [f64],
+        range: &'a [(f64, f64)],
+        outputs: usize,
+    ) -> Option<Self> {
+        if sizes[0] == 0 || sizes[1] == 0 || outputs == 0 || outputs > 4 {
+            return None;
+        }
+        let total = sizes[0].checked_mul(sizes[1])?.checked_mul(outputs)?;
+        if values.len() < total {
+            return None;
+        }
+        Some(Self {
+            axes: [
+                Axis::new(sizes[0], domain[0]),
+                Axis::new(sizes[1], domain[1]),
+            ],
+            stride: sizes[0].max(1),
+            values,
+            range,
+            outputs,
+        })
+    }
+
+    pub(crate) fn outputs(&self) -> usize {
+        self.outputs
+    }
+
+    #[inline]
+    pub(crate) fn eval<const N: usize>(&self, x: f64, y: f64, out: &mut [f64; 4]) {
+        let (l0, h0, f0) = self.axes[0].sample(x);
+        let (l1, h1, f1) = self.axes[1].sample(y);
+        let stride = self.stride;
+        let corners = [
+            (l0 + l1 * stride, (1.0 - f0) * (1.0 - f1)),
+            (h0 + l1 * stride, f0 * (1.0 - f1)),
+            (l0 + h1 * stride, (1.0 - f0) * f1),
+            (h0 + h1 * stride, f0 * f1),
+        ];
+        let out = &mut out[..N];
+        for slot in out.iter_mut() {
+            *slot = 0.0;
+        }
+        for &(index, weight) in &corners {
+            if weight <= 0.0 {
+                continue;
+            }
+            let base = index * N;
+            for (output, slot) in out.iter_mut().enumerate() {
+                *slot += weight * self.values[base + output];
+            }
+        }
+        for (value, &(low, high)) in out.iter_mut().zip(self.range) {
+            *value = value.clamp(low, high);
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sample_into(
     sizes: &[usize],

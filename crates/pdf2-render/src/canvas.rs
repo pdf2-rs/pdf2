@@ -56,7 +56,8 @@ impl Color {
     }
 }
 
-fn component_to_byte(value: f64) -> u8 {
+#[inline]
+pub(crate) fn component_to_byte(value: f64) -> u8 {
     let scaled = (value.clamp(0.0, 1.0) * 255.0).round();
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let byte = scaled as u8;
@@ -218,6 +219,13 @@ impl Canvas {
     pub fn blend_with(&mut self, x: u32, y: u32, color: Color, alpha: f64, mode: BlendMode) {
         let [r, g, b] = color.to_bytes();
         self.blend_rgb_with(x, y, [r, g, b], alpha, mode);
+    }
+    /// Paint one opaque pixel on the normal blend path, skipping mode and alpha tests.
+    pub(crate) fn write_rgb(&mut self, x: u32, y: u32, [r, g, b]: [u8; 3]) {
+        if x < self.width && y < self.height {
+            let index = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
+            self.pixels[index..index + 4].copy_from_slice(&[r, g, b, 255]);
+        }
     }
     /// [`Canvas::blend_with`] for a source already in bytes, skipping `Color` round trips.
     pub(crate) fn blend_rgb_with(
@@ -616,79 +624,4 @@ impl ClipMask {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{Canvas, ClipMask, Color};
-
-    #[test]
-    fn a_new_canvas_is_uniformly_filled() {
-        let canvas = Canvas::new(3, 2, Color::WHITE);
-        assert_eq!(canvas.width(), 3);
-        assert_eq!(canvas.height(), 2);
-        assert_eq!(canvas.pixels().len(), 3 * 2 * 4);
-        for y in 0..2 {
-            for x in 0..3 {
-                assert_eq!(canvas.pixel(x, y), Some([255, 255, 255, 255]));
-            }
-        }
-        assert_eq!(canvas.pixel(3, 0), None);
-    }
-
-    #[test]
-    fn blending_mixes_towards_the_source() {
-        let mut canvas = Canvas::new(1, 1, Color::WHITE);
-        canvas.blend(0, 0, Color::BLACK, 1.0);
-        assert_eq!(canvas.pixel(0, 0), Some([0, 0, 0, 255]));
-        let mut canvas = Canvas::new(1, 1, Color::BLACK);
-        canvas.blend(0, 0, Color::WHITE, 0.5);
-        assert_eq!(canvas.pixel(0, 0), Some([128, 128, 128, 255]));
-        canvas.blend(0, 0, Color::WHITE, 0.0);
-        assert_eq!(canvas.pixel(0, 0), Some([128, 128, 128, 255]));
-    }
-
-    #[test]
-    fn cmyk_conversion_is_the_naive_one() {
-        let red = Color::from_cmyk(0.0, 1.0, 1.0, 0.0);
-        assert_eq!(red.to_bytes(), [255, 0, 0]);
-        assert_eq!(Color::from_cmyk(0.0, 0.0, 0.0, 1.0).to_bytes(), [0, 0, 0]);
-    }
-
-    #[test]
-    fn clip_masks_intersect() {
-        let mut mask = ClipMask::all(4, 2);
-        assert_eq!(mask.count(), 8);
-        mask.set(1, 1, false);
-        assert!(!mask.contains(1, 1));
-        let mut other = ClipMask::all(4, 2);
-        other.set(0, 0, false);
-        mask.intersect(&other);
-        assert!(!mask.contains(0, 0));
-        assert!(mask.contains(2, 0));
-        assert_eq!(mask.count(), 6);
-        assert!(!mask.contains(4, 0));
-    }
-
-    #[test]
-    fn a_group_canvas_keeps_its_own_alpha() {
-        use super::BlendMode;
-        let group = Canvas::transparent(2, 2);
-        assert_eq!(group.pixel(0, 0), Some([0, 0, 0, 0]));
-        let mut group = Canvas::transparent(2, 2);
-        group.blend_with(0, 0, Color::rgb(1.0, 0.0, 0.0), 1.0, BlendMode::Normal);
-        assert_eq!(group.pixel(0, 0), Some([255, 0, 0, 255]));
-        assert_eq!(group.pixel(1, 1), Some([0, 0, 0, 0]));
-        let mut page = Canvas::new(2, 2, Color::WHITE);
-        page.composite_group(&group, 1.0);
-        assert_eq!(page.pixel(0, 0), Some([255, 0, 0, 255]));
-        assert_eq!(page.pixel(1, 1), Some([255, 255, 255, 255]));
-    }
-
-    #[test]
-    fn composite_group_scales_by_the_alpha_it_is_given() {
-        use super::BlendMode;
-        let mut group = Canvas::transparent(1, 1);
-        group.blend_with(0, 0, Color::rgb(1.0, 0.0, 0.0), 1.0, BlendMode::Normal);
-        let mut page = Canvas::new(1, 1, Color::WHITE);
-        page.composite_group(&group, 0.5);
-        assert_eq!(page.pixel(0, 0), Some([255, 128, 128, 255]));
-    }
-}
+mod tests;
