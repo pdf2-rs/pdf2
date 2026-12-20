@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.51.1] — 2026-12-20
+
+### Fixed
+
+- Treat null `/Names` and `/EmbeddedFiles` entries as absent in `Document::embedded_files()` (#939).
+- Treat a null `/AcroForm` as absent so form readers report no fields (#940).
+- Treat a null `/DPartRoot` as absent in `Document::document_parts()` (#941).
+
+### Security
+
+- Cap form default-appearance (`/DA`) strings on the direct lookup path (#942).
+- Cap `/PieceInfo` `/LastModified` date strings before parsing (#943).
+- Cap string-based `/OpenAction` destination names (#944).
+
+### Performance
+
+- Buffer `pdf2 extensions` output: 4096-entry workload on macOS arm64 M3, 15 runs after 3 warmups: median 25.76 ms → 23.90 ms (-7.2%); output SHA-256 unchanged (#945).
+- Preallocate and unstable-sort extension entries: same workload, 25.91 ms → 25.77 ms (-0.5%) (#946).
+- Avoid cloning inline `/Extensions` dictionaries: same workload, 25.72 ms → 25.42 ms (-1.2%) (#947).
+
+Calibration tests pass and measured output is unchanged; README render-time history is updated for this release.
+
 ## [1.51.0] — 2026-12-20
 
 ### Added
