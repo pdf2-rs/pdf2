@@ -9,14 +9,23 @@ struct Active {
 }
 
 #[allow(clippy::cast_precision_loss)]
-fn axis_sample(size: usize, axis: usize, encode: &[f64], values: &[f64]) -> (usize, usize, f64) {
+fn axis_sample(
+    size: usize,
+    axis: usize,
+    encode: &[f64],
+    inputs: &[f64],
+    domain: &[(f64, f64)],
+) -> (usize, usize, f64) {
     let default_high = (size.max(1) - 1) as f64;
     let (low, high) = encode
         .get(axis * 2)
         .copied()
         .zip(encode.get(axis * 2 + 1).copied())
         .unwrap_or((0.0, default_high));
-    let value = values.get(axis).copied().unwrap_or(0.0);
+    let raw = inputs.get(axis).copied().unwrap_or(0.0);
+    let value = domain
+        .get(axis)
+        .map_or(raw, |(low, high)| raw.clamp(*low, *high));
     let position = (low + value * (high - low)).clamp(0.0, (size as f64).max(1.0));
     let low_index = (position.floor() as usize).min(size.saturating_sub(1));
     let fraction = (position - position.floor()).clamp(0.0, 1.0);
@@ -31,7 +40,9 @@ pub(crate) fn sample_into(
     decode: &[f64],
     range: &[(f64, f64)],
     samples: &[u32],
-    values: &[f64],
+    inputs: &[f64],
+    domain: &[(f64, f64)],
+    active_len: usize,
     outputs: usize,
     out: &mut Vec<f64>,
 ) {
@@ -39,7 +50,6 @@ pub(crate) fn sample_into(
     if sizes.is_empty() {
         return;
     }
-    let active_len = sizes.iter().filter(|size| **size > 1).count();
     let interpolate = active_len <= 8;
     let max_bits = (1u32 << bits.min(31)) - 1;
     out.reserve(outputs);
@@ -73,7 +83,7 @@ pub(crate) fn sample_into(
         let mut count = 0usize;
         for (axis, &size) in sizes.iter().enumerate() {
             if size > 1 {
-                let (low, high, fraction) = axis_sample(size, axis, encode, values);
+                let (low, high, fraction) = axis_sample(size, axis, encode, inputs, domain);
                 active[count] = Active {
                     low,
                     high,
@@ -126,7 +136,7 @@ pub(crate) fn sample_into(
     let mut stride = 1usize;
     for (axis, &size) in sizes.iter().enumerate() {
         if size > 1 {
-            let (low, high, fraction) = axis_sample(size, axis, encode, values);
+            let (low, high, fraction) = axis_sample(size, axis, encode, inputs, domain);
             index += if fraction >= 0.5 { high } else { low } * stride;
         }
         stride *= size.max(1);
