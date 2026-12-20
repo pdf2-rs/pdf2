@@ -236,19 +236,17 @@ fn corners_into<const N: usize>(
     defaults: &[f64],
     out: &mut Vec<f64>,
 ) {
-    for output in 0..outputs {
-        let fallback = defaults.get(output).copied().unwrap_or(0.0);
-        let mut accumulator = 0.0;
-        for &(index, weight) in corners {
-            if weight <= 0.0 {
-                continue;
-            }
-            let value = values
-                .get(index * outputs + output)
-                .copied()
-                .unwrap_or(fallback);
-            accumulator += weight * value;
+    out.clear();
+    out.resize(outputs, 0.0);
+    for &(index, weight) in corners {
+        if weight <= 0.0 {
+            continue;
         }
-        out.push(accumulator);
+        let base = index * outputs;
+        for (output, sum) in out.iter_mut().enumerate() {
+            let fallback = defaults.get(output).copied().unwrap_or(0.0);
+            let value = values.get(base + output).copied().unwrap_or(fallback);
+            *sum += weight * value;
+        }
     }
 }
