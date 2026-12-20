@@ -126,36 +126,36 @@ pub fn annotations(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
     let annotations = document.annotations().map_err(|error| at(run, error))?;
     if run.json {
-        let entries: Vec<String> = annotations
-            .iter()
-            .map(|(page, annotation)| {
-                let object = match annotation.id {
-                    Some(id) => json::string(&object_text(id)),
-                    None => "null".to_owned(),
-                };
-                let contents = match &annotation.contents {
-                    Some(text) => json::string(text),
-                    None => "null".to_owned(),
-                };
-                format!(
-                    "{{\"page\":{},\"object\":{object},\"subtype\":{},\"rect\":{},\"contents\":{contents},\"flags\":{}}}",
-                    page + 1,
-                    json::string(&annotation.subtype),
-                    json::numbers(Some([
-                        annotation.rect.x0,
-                        annotation.rect.y0,
-                        annotation.rect.x1,
-                        annotation.rect.y1,
-                    ])),
-                    annotation.flags,
-                )
-            })
-            .collect();
-        println!(
-            "{{\"file\":{},\"annotations\":[{}]}}",
-            json::string(&display(run)),
-            entries.join(",")
-        );
+        let mut out = json::buffer_stdout();
+        let file = json::string(&display(run));
+        let _ = write!(out, "{{\"file\":{file},\"annotations\":[");
+        for (index, (page, annotation)) in annotations.iter().enumerate() {
+            if index > 0 {
+                let _ = write!(out, ",");
+            }
+            let _ = write!(out, "{{\"page\":{},\"object\":", page + 1);
+            if let Some(id) = annotation.id {
+                json::write_string(&mut out, &object_text(id));
+            } else {
+                let _ = write!(out, "null");
+            }
+            let _ = write!(out, ",\"subtype\":");
+            json::write_string(&mut out, &annotation.subtype);
+            let _ = write!(
+                out,
+                ",\"rect\":{}",
+                json::numbers(Some([
+                    annotation.rect.x0,
+                    annotation.rect.y0,
+                    annotation.rect.x1,
+                    annotation.rect.y1,
+                ]))
+            );
+            let _ = write!(out, ",\"contents\":");
+            json::write_string_option(&mut out, annotation.contents.as_deref());
+            let _ = write!(out, ",\"flags\":{}}}", annotation.flags);
+        }
+        let _ = writeln!(out, "]}}");
     } else {
         let mut out = json::buffer_stdout();
         for (page, annotation) in &annotations {

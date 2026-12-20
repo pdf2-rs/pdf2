@@ -64,6 +64,15 @@ pub fn write_string(out: &mut impl std::io::Write, value: &str) {
     let _ = out.write_all(b"\"");
 }
 
+/// Write a JSON string literal or `null` directly to `out`.
+pub fn write_string_option(out: &mut impl std::io::Write, value: Option<&str>) {
+    if let Some(value) = value {
+        write_string(out, value);
+    } else {
+        let _ = out.write_all(b"null");
+    }
+}
+
 /// Write a JSON number directly to `out`, or `null` when absent/non-finite.
 pub fn write_number(out: &mut impl std::io::Write, value: Option<f64>) {
     let _ = match value {
