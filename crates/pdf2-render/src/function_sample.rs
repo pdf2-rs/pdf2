@@ -105,7 +105,7 @@ pub(crate) fn sample_into(
                 let value = domain
                     .get(axis)
                     .map_or(raw, |(low, high)| raw.clamp(*low, *high));
-                let position = value.clamp(0.0, (size.max(1) - 1) as f64);
+                let position = (value * (size.max(1) - 1) as f64).clamp(0.0, size as f64);
                 let low = (position.floor() as usize).min(size.saturating_sub(1));
                 let fraction = (position - position.floor()).clamp(0.0, 1.0);
                 (low, (low + 1).min(size - 1), fraction)

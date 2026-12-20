@@ -147,3 +147,94 @@ fn a_separation_colour_space_tints_through_its_function() {
         pixel(&rendered, 194, 100)
     );
 }
+
+/// Build a one-page PDF from raw object bodies (1-based object numbers in order).
+fn build_pdf(objects: &[Vec<u8>]) -> Vec<u8> {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets = Vec::with_capacity(objects.len());
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    }
+    let xref = out.len();
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn a_sampled_function_without_encode_spans_its_table() {
+    // A 3-column sampled table red 0, 128, 255 across x; `/Encode` defaults to
+    // `[0 Size-1]` (7.10.2), so x = 0.9 is table position 1.8 (red ≈ 230), not
+    // 0.9 (red ≈ 115) as a position clamped to `Size-1` would give.
+    let mut samples = Vec::new();
+    for _row in 0..2 {
+        for red in [0_u8, 128, 255] {
+            samples.extend_from_slice(&[red, 0, 0]);
+        }
+    }
+    let content = b"/Sh sh";
+    let objects: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R \
+          /Resources << /Shading << /Sh 6 0 R >> >> >>"
+            .to_vec(),
+        [
+            format!("<< /Length {} >>\nstream\n", content.len()).as_bytes(),
+            content,
+            b"\nendstream",
+        ]
+        .concat(),
+        [
+            format!(
+                "<< /FunctionType 0 /Domain [0 1 0 1] /Range [0 1 0 1 0 1] \
+                 /Size [3 2] /BitsPerSample 8 /Decode [0 1 0 1 0 1] /Length {} \
+                 >>\nstream\n",
+                samples.len()
+            )
+            .as_bytes()
+            .to_vec(),
+            samples,
+            b"\nendstream".to_vec(),
+        ]
+        .concat(),
+        b"<< /ShadingType 1 /ColorSpace /DeviceRGB /Domain [0 1 0 1] \
+          /Matrix [100 0 0 100 0 0] /Function 5 0 R >>"
+            .to_vec(),
+    ];
+    let document = Document::open(build_pdf(&objects)).expect("open");
+    let rendered = render_page_number(&document, 0, &RenderOptions::default()).expect("render");
+    assert_eq!(rendered.report.to_string(), "all operators supported");
+    for x in [10_u32, 50, 90] {
+        let position = ((f64::from(x) + 0.5) / 100.0) * 2.0;
+        let expected = if position <= 1.0 {
+            position * 128.0
+        } else {
+            128.0 + (position - 1.0) * 127.0
+        };
+        let pixel = pixel(&rendered, x, 50);
+        assert!(
+            (f64::from(pixel[0]) - expected).abs() <= 3.0,
+            "red at x={x}: got {pixel:?}, expected {expected:.1}"
+        );
+        assert_eq!(
+            &pixel[1..],
+            &[0, 0, 255],
+            "red-only ramp at x={x}: {pixel:?}"
+        );
+    }
+}
