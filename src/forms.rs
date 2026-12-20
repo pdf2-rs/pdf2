@@ -377,6 +377,7 @@ pub fn fields(document: &Document) -> Result<Vec<Field>> {
         Object::Null => return Ok(out),
         _ => return Err(Error::malformed("/AcroForm /Fields is not an array")),
     };
+    out.reserve(items.len());
     for field in items {
         let field_dict = match document.resolve(Some(field))? {
             Some(Object::Dictionary(dict)) => dict,
