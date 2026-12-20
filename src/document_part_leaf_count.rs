@@ -1,5 +1,7 @@
 //! Count of leaf PDF 2.0 document part nodes.
 
+use alloc::vec::Vec;
+
 use crate::document::Document;
 use crate::error::Result;
 
