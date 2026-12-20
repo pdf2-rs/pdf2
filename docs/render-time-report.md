@@ -1,21 +1,21 @@
 # Corpus render time
 
-**Total render time: 639.2 ms** across 1410 pages.
-_2026-12-20 · macos-aarch64 · commit 1.52.1_
+**Total render time: 654.5 ms** across 1410 pages.
+_2026-12-20 · macos-aarch64 · commit 1.53.0_
 
 _Host: localhost Darwin/arm64 Apple M3_
 
 | Group | Pages | Render time (ms) |
 | --- | ---: | ---: |
-| corpus | 27 | 466.8 |
-| fixtures | 80 | 28.7 |
-| objects-65000 | 1 | 11.6 |
+| corpus | 27 | 481.5 |
+| fixtures | 80 | 28.6 |
+| objects-65000 | 1 | 11.5 |
 | pages-1 | 1 | 0.1 |
-| pages-100 | 100 | 8.6 |
-| pages-1000 | 1000 | 88.6 |
-| pages-200 | 200 | 17.2 |
+| pages-100 | 100 | 8.5 |
+| pages-1000 | 1000 | 89.6 |
+| pages-200 | 200 | 17.0 |
 | stream-1mb | 1 | 17.7 |
-| **Total** | **1410** | **639.2** |
+| **Total** | **1410** | **654.5** |
 
 ## History
 
@@ -23,9 +23,9 @@ _Host: localhost Darwin/arm64 Apple M3_
 %%{init: {"theme":"base","xyChart":{"showDataLabel":true},"themeVariables":{"xyChart":{"plotColorPalette":"#1e40af","dataLabelColor":"#111827"}}}}%%
 xychart-beta
     title "Corpus total render time (ms)"
-    x-axis [2026-12-19, 2026-12-19, 2026-12-19, 2026-12-19, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20]
+    x-axis [2026-12-19, 2026-12-19, 2026-12-19, 2026-12-19, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20]
     y-axis "Render time (ms)" 0 --> 5000
-    line [3366.1, 3444.9, 969.1, 966.8, 668.2, 638.1, 641.7, 642.1, 644.9, 639.2]
+    line [3366.1, 3444.9, 969.1, 966.8, 668.2, 638.1, 641.7, 642.1, 644.9, 639.2, 654.5]
 ```
 
 ## By group
@@ -36,5 +36,5 @@ xychart-beta
     title "Render time by group (ms)"
     x-axis [corpus, fixtures, objects-65000, pages-1, pages-100, pages-1000, pages-200, stream-1mb]
     y-axis "Render time (ms)" 0 --> 500
-    bar [466.8, 28.7, 11.6, 0.1, 8.6, 88.6, 17.2, 17.7]
+    bar [481.5, 28.6, 11.5, 0.1, 8.5, 89.6, 17.0, 17.7]
 ```
