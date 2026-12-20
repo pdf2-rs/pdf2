@@ -81,4 +81,10 @@ impl PdfDocument {
     pub fn form_field_multiline_names(&self) -> Result<Vec<String>, JsError> {
         self.document.form_field_multiline_names().map_err(failure)
     }
+
+    /// Names of AcroForm fields whose Password flag is set.
+    #[wasm_bindgen(js_name = formFieldPasswordNames)]
+    pub fn form_field_password_names(&self) -> Result<Vec<String>, JsError> {
+        self.document.form_field_password_names().map_err(failure)
+    }
 }
