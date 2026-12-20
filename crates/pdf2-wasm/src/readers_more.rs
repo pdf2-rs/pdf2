@@ -99,4 +99,10 @@ impl PdfDocument {
     pub fn associated_file_count(&self) -> Result<usize, JsError> {
         self.document.associated_file_count().map_err(failure)
     }
+
+    /// AcroForm field values as text, empty when absent.
+    #[wasm_bindgen(js_name = formFieldValues)]
+    pub fn form_field_values(&self) -> Result<Vec<String>, JsError> {
+        self.document.form_field_values().map_err(failure)
+    }
 }

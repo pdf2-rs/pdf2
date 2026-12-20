@@ -46,4 +46,17 @@ impl Document {
             .map(|field| field.default_appearance)
             .collect())
     }
+
+    /// AcroForm field values as text, empty when absent.
+    pub fn form_field_values(&self) -> Result<Vec<String>> {
+        Ok(crate::forms::fields(self)?
+            .into_iter()
+            .map(|field| {
+                field
+                    .value
+                    .map(|value| String::from(value.as_text()))
+                    .unwrap_or_default()
+            })
+            .collect())
+    }
 }
