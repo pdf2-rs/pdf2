@@ -2005,30 +2005,31 @@ pub fn glyphs(run: &Run, selection: Selection) -> Result<(), Failure> {
         rows.push((page_number, traced.glyphs));
     }
     if run.json {
-        let entries: Vec<String> = rows
-            .iter()
-            .map(|(page, glyphs)| {
-                let items: Vec<String> = glyphs
-                    .iter()
-                    .map(|glyph| {
-                        format!(
-                            "{{\"text\":{},\"x\":{},\"y\":{},\"advance\":{},\"size\":{}}}",
-                            json::string(&glyph.text),
-                            glyph.x,
-                            glyph.y,
-                            glyph.advance,
-                            glyph.size,
-                        )
-                    })
-                    .collect();
-                format!("{{\"page\":{page},\"glyphs\":[{}]}}", items.join(","))
-            })
-            .collect();
-        println!(
-            "{{\"file\":{},\"pages\":[{}]}}",
-            json::string(&display(run)),
-            entries.join(",")
-        );
+        let mut out = json::buffer_stdout();
+        let file = json::string(&display(run));
+        let _ = write!(out, "{{\"file\":{file},\"pages\":[");
+        for (row_index, (page, glyphs)) in rows.iter().enumerate() {
+            if row_index > 0 {
+                let _ = write!(out, ",");
+            }
+            let _ = write!(out, "{{\"page\":{page},\"glyphs\":[");
+            for (index, glyph) in glyphs.iter().enumerate() {
+                if index > 0 {
+                    let _ = write!(out, ",");
+                }
+                let _ = write!(
+                    out,
+                    "{{\"text\":{},\"x\":{},\"y\":{},\"advance\":{},\"size\":{}}}",
+                    json::string(&glyph.text),
+                    glyph.x,
+                    glyph.y,
+                    glyph.advance,
+                    glyph.size,
+                );
+            }
+            let _ = write!(out, "]}}");
+        }
+        let _ = writeln!(out, "]}}");
     } else {
         let mut out = json::buffer_stdout();
         for (page, glyphs) in rows {
