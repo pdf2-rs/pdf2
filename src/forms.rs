@@ -371,8 +371,10 @@ pub fn fields(document: &Document) -> Result<Vec<Field>> {
                 owned = items;
                 owned.as_slice()
             }
+            Object::Null => return Ok(out),
             _ => return Err(Error::malformed("/AcroForm /Fields is not an array")),
         },
+        Object::Null => return Ok(out),
         _ => return Err(Error::malformed("/AcroForm /Fields is not an array")),
     };
     for field in items {
