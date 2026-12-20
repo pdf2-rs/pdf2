@@ -612,8 +612,8 @@ impl<'a> TextInterpreter<'a> {
     ) -> Result<()> {
         match operator {
             b"BT" => {
-                self.line_x = 0.0;
-                self.line_y = 0.0;
+                (self.line_x, self.line_y, self.pen_x) = (0.0, 0.0, 0.0);
+                self.text_matrix = Matrix::IDENTITY;
             }
             b"ET" => {}
             b"Tf" => {
