@@ -1099,8 +1099,9 @@ impl Walker<'_> {
     }
     fn adjust_text(&mut self, adjustment: f64) {
         let tx = -adjustment / 1000.0 * self.state.font_size * self.state.horizontal_scale;
-        self.state.text_matrix =
-            Matrix::new(1.0, 0.0, 0.0, 1.0, tx, 0.0).multiply(self.state.text_matrix);
+        let matrix = &mut self.state.text_matrix;
+        matrix.e += tx * matrix.a;
+        matrix.f += tx * matrix.b;
     }
     fn show_text(&mut self, bytes: &[u8]) -> crate::Result<()> {
         if let Some(cid) = self.state.cid.clone() {
@@ -1165,7 +1166,7 @@ impl Walker<'_> {
             if let Some(cached) = &glyph {
                 last_glyph = Some((code, cached.clone()));
             }
-            if let Some(glyph) = glyph {
+            if let Some(glyph) = &glyph {
                 let bounds = match cached_bounds {
                     Some((cached_code, bounds)) if cached_code == code => bounds,
                     _ => {
@@ -1174,13 +1175,16 @@ impl Walker<'_> {
                         bounds
                     }
                 };
-                self.place_glyph(&glyph, Some(bounds));
+                self.place_glyph(glyph, Some(bounds));
             }
-            let em = self
-                .state
-                .widths
-                .as_ref()
-                .map_or_else(|| font.advance(code), |widths| widths.advance(code));
+            let em = self.state.widths.as_ref().map_or_else(
+                || {
+                    glyph
+                        .as_ref()
+                        .map_or(crate::font::BUILTIN_ADVANCE, |glyph| glyph.advance)
+                },
+                |widths| widths.advance(code),
+            );
             let mut advance = em * self.state.font_size + self.state.char_spacing;
             if code == b' ' {
                 advance += self.state.word_spacing;
@@ -1343,15 +1347,17 @@ impl Walker<'_> {
     }
 
     fn advance_text(&mut self, advance: f64) {
-        self.state.text_matrix =
-            Matrix::new(1.0, 0.0, 0.0, 1.0, advance, 0.0).multiply(self.state.text_matrix);
+        let matrix = &mut self.state.text_matrix;
+        matrix.e += advance * matrix.a;
+        matrix.f += advance * matrix.b;
     }
 
     /// Move the pen down the page by `advance` for a vertically written font
     /// (`/WMode 1`, 9.7.4.2): the next glyph sits one advance below this one.
     fn advance_text_vertical(&mut self, advance: f64) {
-        self.state.text_matrix =
-            Matrix::new(1.0, 0.0, 0.0, 1.0, 0.0, -advance).multiply(self.state.text_matrix);
+        let matrix = &mut self.state.text_matrix;
+        matrix.e -= advance * matrix.c;
+        matrix.f -= advance * matrix.d;
     }
 
     fn draw_image(&mut self, name: &[u8]) -> crate::Result<()> {
