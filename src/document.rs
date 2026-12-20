@@ -1315,16 +1315,18 @@ fn xref_offsets_consistent(data: &[u8], xref: &BTreeMap<u32, XrefEntry>) -> bool
             at += 1;
         }
         let start = at;
+        let mut found = 0_u32;
         while at < slice.len() && slice[at].is_ascii_digit() {
+            let Some(digit) = found
+                .checked_mul(10)
+                .and_then(|value| value.checked_add(u32::from(slice[at] - b'0')))
+            else {
+                return false;
+            };
+            found = digit;
             at += 1;
         }
-        let Some(found) = core::str::from_utf8(&slice[start..at])
-            .ok()
-            .and_then(|text| text.parse::<u32>().ok())
-        else {
-            return false;
-        };
-        if found != number {
+        if at == start || found != number {
             return false;
         }
         while at < slice.len() && slice[at].is_ascii_whitespace() {
@@ -1360,8 +1362,14 @@ fn read_xref_chain(data: &[u8]) -> Result<(BTreeMap<u32, XrefEntry>, Dictionary)
             });
         }
         let (section, trailer) = parse_xref_section(data, offset)?;
-        for (number, entry) in section {
-            merged.entry(number).or_insert(entry);
+        if merged.is_empty() {
+            // The newest section starts empty, so its entries become the map
+            // directly instead of being re-inserted one by one.
+            merged = section;
+        } else {
+            for (number, entry) in section {
+                merged.entry(number).or_insert(entry);
+            }
         }
         // Hybrid files keep a classic table for old readers and hide the
         // compressed objects in a cross-reference stream named by `/XRefStm`.
@@ -1723,128 +1731,24 @@ fn parse_xref_section_at(
     data: &[u8],
     offset: usize,
 ) -> Result<(BTreeMap<u32, XrefEntry>, Dictionary)> {
+    if let Some(parsed) = crate::xref_table::parse_classic(data, offset) {
+        return parsed;
+    }
     let slice = data.get(offset..).ok_or(Error::Malformed {
         what: "cross-reference offset is past the end of the file",
         offset: Some(offset),
     })?;
     let mut parser = Parser::new(slice);
     match parser.next_token()? {
-        Token::Keyword(keyword) if keyword == b"xref" => parse_xref_table(data, offset, parser),
+        Token::Keyword(keyword) if keyword == b"xref" => {
+            crate::xref_table::parse_with_parser(data, offset, parser)
+        }
         Token::Integer(_) => parse_xref_stream(data, offset),
         _ => Err(Error::Malformed {
             what: "startxref does not point at an xref table or stream",
             offset: Some(offset),
         }),
     }
-}
-
-/// Read a classic `xref` table; `parser` has already consumed the keyword.
-fn parse_xref_table(
-    slice_source: &[u8],
-    offset: usize,
-    mut parser: Parser<'_>,
-) -> Result<(BTreeMap<u32, XrefEntry>, Dictionary)> {
-    let slice = slice_source;
-    let mut entries = BTreeMap::new();
-    loop {
-        match parser.peek_token()? {
-            Token::Keyword(keyword) if keyword == b"trailer" => {
-                parser.next_token()?;
-                break;
-            }
-            Token::Integer(_) => {
-                let first = as_integer(parser.next_token()?)?;
-                let count = as_integer(parser.next_token()?)?;
-                let first = u32::try_from(first).map_err(|_| Error::Malformed {
-                    what: "cross-reference subsection start",
-                    offset: Some(offset),
-                })?;
-                // Each entry needs at least three short tokens; refuse counts
-                // that cannot possibly fit in the remaining bytes.
-                let count = usize::try_from(count)
-                    .ok()
-                    .filter(|count| *count <= slice.len())
-                    .ok_or(Error::Malformed {
-                        what: "cross-reference subsection count",
-                        offset: Some(offset),
-                    })?;
-                for index in 0..count {
-                    let entry_offset = as_integer(parser.next_token()?)?;
-                    let generation = as_integer(parser.next_token()?)?;
-                    let kind = match parser.next_token()? {
-                        Token::Keyword(kind) => kind,
-                        _ => {
-                            return Err(Error::Malformed {
-                                what: "cross-reference entry kind",
-                                offset: Some(offset),
-                            });
-                        }
-                    };
-                    if generation < 0 {
-                        return Err(Error::Malformed {
-                            what: "cross-reference generation",
-                            offset: Some(offset),
-                        });
-                    }
-                    // A free entry's generation is the next one to hand out and
-                    // is never used for a lookup, so a writer that says 65536
-                    // for the free head (the standard says 65535) is clamped
-                    // rather than refused; an in-use entry stays strict.
-                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                    let generation = u16::try_from(generation).unwrap_or(u16::MAX);
-                    let index = u32::try_from(index).map_err(|_| Error::Malformed {
-                        what: "cross-reference subsection count",
-                        offset: Some(offset),
-                    })?;
-                    let number = first.checked_add(index).ok_or(Error::Malformed {
-                        what: "cross-reference object number",
-                        offset: Some(offset),
-                    })?;
-                    let entry = match kind.as_slice() {
-                        b"n" => XrefEntry::InUse {
-                            offset: usize::try_from(entry_offset).map_err(|_| {
-                                Error::Malformed {
-                                    what: "cross-reference offset must not be negative",
-                                    offset: Some(offset),
-                                }
-                            })?,
-                            generation,
-                        },
-                        b"f" => XrefEntry::Free { generation },
-                        _ => {
-                            return Err(Error::Malformed {
-                                what: "cross-reference entry kind must be n or f",
-                                offset: Some(offset),
-                            });
-                        }
-                    };
-                    entries.entry(number).or_insert(entry);
-                }
-            }
-            Token::Eof => {
-                return Err(Error::Malformed {
-                    what: "cross-reference table without a trailer",
-                    offset: Some(offset),
-                });
-            }
-            _ => {
-                return Err(Error::Malformed {
-                    what: "cross-reference subsection header",
-                    offset: Some(offset),
-                });
-            }
-        }
-    }
-    let trailer = match parser.parse_object()? {
-        Object::Dictionary(trailer) => trailer,
-        _ => {
-            return Err(Error::Malformed {
-                what: "trailer is not a dictionary",
-                offset: Some(offset),
-            });
-        }
-    };
-    Ok((entries, trailer))
 }
 
 /// Read a `/Type /XRef` cross-reference stream at `offset` (§7.5.8).
@@ -2025,16 +1929,6 @@ fn read_xref_field(row: &[u8], cursor: &mut usize, width: u8, default: u64) -> R
     Ok(field
         .iter()
         .fold(0_u64, |value, byte| (value << 8) | u64::from(*byte)))
-}
-
-fn as_integer(token: Token) -> Result<i64> {
-    match token {
-        Token::Integer(value) => Ok(value),
-        _ => Err(Error::Malformed {
-            what: "cross-reference entries must be integers",
-            offset: None,
-        }),
-    }
 }
 
 #[cfg(test)]
