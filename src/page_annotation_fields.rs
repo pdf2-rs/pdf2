@@ -3,6 +3,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::date::PdfDate;
 use crate::document::Document;
 use crate::error::Result;
 use crate::object::{Dictionary, Object};
@@ -82,6 +83,22 @@ impl Document {
                 None => 1.0,
             };
             out.push(opacity);
+        }
+        Ok(out)
+    }
+
+    /// The `/M` modification dates of the page's annotations, parsed.
+    pub fn page_annotation_dates(&self, index: usize) -> Result<Vec<Option<PdfDate>>> {
+        let mut out = Vec::new();
+        for dict in self.annotation_dicts(index)? {
+            let date = match dict.get(b"M") {
+                Some(value) => match self.resolve(Some(value))? {
+                    Some(Object::String(text)) => Some(PdfDate::parse(&crate::caps::text(&text)?)?),
+                    _ => None,
+                },
+                None => None,
+            };
+            out.push(date);
         }
         Ok(out)
     }
