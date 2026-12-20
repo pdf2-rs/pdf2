@@ -129,4 +129,12 @@ impl PdfDocument {
     pub fn page_transition_style(&self, index: usize) -> Result<Option<String>, JsError> {
         self.document.page_transition_style(index).map_err(failure)
     }
+
+    /// Page /Trans /D transition duration in seconds, or null when absent.
+    #[wasm_bindgen(js_name = pageTransitionDuration)]
+    pub fn page_transition_duration(&self, index: usize) -> Result<Option<f64>, JsError> {
+        self.document
+            .page_transition_duration(index)
+            .map_err(failure)
+    }
 }
