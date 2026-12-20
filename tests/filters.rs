@@ -5,7 +5,8 @@
 //! dependencies (`flate2`) or by small encoders below — no external tool is
 //! involved, which is the only way to prove the decoders in this environment.
 
-use pdf2::{Document, Error, Object, ObjectId};
+use pdf2::filter::decode_filter_with_limit;
+use pdf2::{Document, Error, Filter, Object, ObjectId};
 use std::assert_matches;
 
 fn deflate(data: &[u8]) -> Vec<u8> {
@@ -137,6 +138,73 @@ fn run_length_streams_decode() {
     let mut expected = CONTENT[..8].to_vec();
     expected.extend_from_slice(&[b'x'; 2]);
     assert_eq!(decoded, expected);
+}
+
+#[test]
+fn run_length_decode_is_capped_at_the_limit() {
+    // Four 0x81 0x00 repeat runs expand to 512 zero bytes from eight input bytes.
+    let bomb = [0x81, 0x00, 0x81, 0x00, 0x81, 0x00, 0x81, 0x00];
+    assert_matches!(
+        decode_filter_with_limit(Filter::RunLengthDecode, &bomb, None, 100),
+        Err(Error::Limit {
+            what: "a RunLengthDecode stream",
+            limit: 100
+        })
+    );
+    // The first run alone is 128 bytes, so a 127-byte budget refuses it too.
+    assert_matches!(
+        decode_filter_with_limit(Filter::RunLengthDecode, &bomb[..2], None, 127),
+        Err(Error::Limit {
+            what: "a RunLengthDecode stream",
+            limit: 127
+        })
+    );
+    assert_eq!(
+        decode_filter_with_limit(Filter::RunLengthDecode, &bomb[..2], None, 128)
+            .expect("exact limit"),
+        vec![0; 128]
+    );
+}
+
+#[test]
+fn run_length_literals_and_repeats_at_the_exact_limit_decode() {
+    // 3 literal bytes then 2 repeated 'x', ending at EOD.
+    let encoded = [2, b'a', b'b', b'c', 255, b'x', 128];
+    assert_eq!(
+        decode_filter_with_limit(Filter::RunLengthDecode, &encoded, None, 5).expect("exact limit"),
+        b"abcxx"
+    );
+    assert_matches!(
+        decode_filter_with_limit(Filter::RunLengthDecode, &encoded, None, 4),
+        Err(Error::Limit {
+            what: "a RunLengthDecode stream",
+            limit: 4
+        })
+    );
+}
+
+#[test]
+fn a_flate_run_length_chain_respects_the_document_limit() {
+    let payload = [0x81, 0x00, 0x81, 0x00, 0x81, 0x00, 0x81, 0x00, 128];
+    let document = document_with_stream(
+        "/Filter [/FlateDecode /RunLengthDecode]",
+        &deflate(&payload),
+    );
+    document.set_decoded_limit(100);
+    assert_matches!(
+        document.stream_data(ObjectId::new(2, 0)),
+        Err(Error::Limit {
+            what: "a RunLengthDecode stream",
+            limit: 100
+        })
+    );
+    document.set_decoded_limit(512);
+    assert_eq!(
+        document
+            .stream_data(ObjectId::new(2, 0))
+            .expect("chain at exact limit"),
+        vec![0; 512]
+    );
 }
 
 #[test]
