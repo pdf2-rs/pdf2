@@ -437,9 +437,7 @@ fn paint_page(
         trace_glyphs,
     };
     walker.run(&content)?;
-    // Annotation appearance streams are drawn after the page content (12.5.5),
-    // and are the reason a page with an empty `/Contents` can still show
-    // something: 25 of the 49 silent-blank sample pages were exactly this.
+    // Annotation appearance streams follow page content (12.5.5) and can draw on empty pages.
     walker.draw_annotations(page)?;
     // Take the glyphs and release the walker's borrows before the report is
     // read again below.
@@ -906,8 +904,7 @@ impl Walker<'_> {
                 } else {
                     0
                 };
-                // Modes 4–7 add clipping, which the rasteriser does not model
-                // yet; the fill and stroke halves are what a page shows.
+                // Modes 4–7 add clipping the rasteriser does not model; paint fill/stroke halves.
                 self.state.text_mode = mode;
             }
             b"Tj" => {
@@ -1173,10 +1170,7 @@ impl Walker<'_> {
     }
     fn show_text(&mut self, bytes: &[u8]) -> crate::Result<()> {
         if let Some(cid) = self.state.cid.clone() {
-            // Identity-H and friends: the string is a run of two-byte codes.
-            // `/WMode 1` writes vertically (9.7.4.2): the pen advances down the
-            // page by each glyph's advance rather than across it, and the glyph
-            // is placed at the current origin before the move.
+            // Identity-H: two-byte codes; `/WMode 1` places the glyph then advances down (9.7.4.2).
             for pair in bytes.as_chunks::<2>().0 {
                 let code = u16::from_be_bytes(*pair);
                 if let Some(glyph) = cid.font.glyph_by_id_shared(cid.glyph_id(code)) {
@@ -1184,8 +1178,7 @@ impl Walker<'_> {
                 }
                 let advance = cid.advance(code) * self.state.font_size + self.state.char_spacing;
                 let advance = advance * self.state.horizontal_scale;
-                // A composite code has no character in the font's encoding: its
-                // text comes from `/ToUnicode`, which is the extractor's job.
+                // A composite code has no encoding character; `/ToUnicode` supplies its text.
                 self.note_glyph(None, advance);
                 if cid.vertical {
                     self.advance_text_vertical(advance);
@@ -1208,8 +1201,7 @@ impl Walker<'_> {
                     advance += self.state.word_spacing;
                 }
                 let advance = advance * self.state.horizontal_scale;
-                // A Type 3 font names its glyphs; the name is what a reader can
-                // quote, and a name nobody recognises leaves the box textless.
+                // A Type 3 glyph name is the readable character; unrecognised names leave no text.
                 let text = type3
                     .names
                     .get(usize::from(code))
@@ -1226,11 +1218,9 @@ impl Walker<'_> {
         let kern = self.state.kern.clone();
         let mut previous: Option<u8> = None;
         let mut cached_bounds: Option<(u8, [f64; 4])> = None;
+        let mut last_glyph: Option<(u8, std::rc::Rc<crate::font::Glyph>)> = None;
         for &code in bytes {
-            // A kern pair tightens or loosens the space between the previous glyph
-            // and this one (9.2.4). It belongs to the pen movement *into* this
-            // glyph, so it is applied to the text matrix before this glyph is
-            // placed: the pair costs its own advance plus the kern.
+            // A kern pair (9.2.4) adjusts the pen movement into this glyph before placement.
             if let (Some(kern), Some(first)) = (&kern, previous)
                 && let Some(kern_em) = kern.kern(first, code)
             {
@@ -1238,7 +1228,14 @@ impl Walker<'_> {
                 self.state.text_matrix =
                     Matrix::new(1.0, 0.0, 0.0, 1.0, shift, 0.0).multiply(self.state.text_matrix);
             }
-            if let Some(glyph) = font.glyph_shared(code) {
+            let glyph = match last_glyph.as_ref() {
+                Some((last_code, glyph)) if *last_code == code => Some(glyph.clone()),
+                _ => font.glyph_shared(code),
+            };
+            if let Some(cached) = &glyph {
+                last_glyph = Some((code, cached.clone()));
+            }
+            if let Some(glyph) = glyph {
                 let bounds = match cached_bounds {
                     Some((cached_code, bounds)) if cached_code == code => bounds,
                     _ => {
@@ -1259,7 +1256,9 @@ impl Walker<'_> {
                 advance += self.state.word_spacing;
             }
             let advance = advance * self.state.horizontal_scale;
-            self.note_glyph(font.character(code), advance);
+            if self.trace_glyphs {
+                self.note_glyph(font.character(code), advance);
+            }
             self.advance_text(advance);
             previous = Some(code);
         }
