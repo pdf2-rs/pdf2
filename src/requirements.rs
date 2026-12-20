@@ -42,6 +42,7 @@ impl Document {
                 items.as_slice()
             }
             Object::Reference(id) => match self.get_object(*id)? {
+                Object::Null => return Ok(Vec::new()),
                 Object::Array(items) => {
                     if items.len() > 4096 {
                         return Err(Error::TooMany {
@@ -54,6 +55,7 @@ impl Document {
                 }
                 _ => return Err(Error::malformed("/Requirements must be an array")),
             },
+            Object::Null => return Ok(Vec::new()),
             _ => return Err(Error::malformed("/Requirements must be an array")),
         };
         let text = |dict: &Dictionary, key: &[u8]| -> Result<Option<String>> {

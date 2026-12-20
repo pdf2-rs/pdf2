@@ -43,7 +43,13 @@ impl Document {
                 limit: 4096,
             });
         }
-        let Some(Object::Array(items)) = self.resolve(Some(value))? else {
+        let Some(resolved) = self.resolve(Some(value))? else {
+            return Ok(Vec::new());
+        };
+        let Object::Array(items) = resolved else {
+            if matches!(resolved, Object::Null) {
+                return Ok(Vec::new());
+            }
             return Err(Error::malformed("/OutputIntents must be an array"));
         };
         if items.len() > 4096 {
