@@ -1,10 +1,9 @@
 // The demo drives the wasm package through its public API only: open a
 // document, read its facts, render a page straight onto the canvas opaque.
 //
-// The module is imported with a build stamp from `build.json`. GitHub Pages
-// serves a fixed filename with a cache lifetime, so without it a browser can
-// pair this page with a wasm build from before composite fonts existed and show
-// a blank page where the current renderer draws text.
+// The module is imported with a build stamp from `build.json` so a cached filename
+// cannot pair this page with an older wasm build and show a blank page.
+import './selection-drag.js';
 const stamp = await fetch('build.json', { cache: 'no-store' }).then((response) => response.json());
 const module = await import(`./pkg/pdf2_wasm.js?v=${encodeURIComponent(stamp.build)}`);
 // The page says which build it is, from the same file the import stamp came
