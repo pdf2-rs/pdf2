@@ -111,10 +111,11 @@ Known limits inside the supported surface:
   generated (`cargo run -q -p xtask -- cmaps`) and its size is recorded against
   the wasm budget; `MacRomanEncoding` is complete, including the PDF-specific
   code points (0xCA space, 0xDB currency); glyph names outside the built-in
-  table are skipped rather than guessed. Spaces are
-  recognised from the text itself and from wide `TJ` adjustments; a line box's
-  width comes from the `/Widths` the font states, with `0.5 em` as the documented
-  fallback.
+  table are skipped rather than guessed. Spaces are recognised from the text
+  itself, from wide `TJ` adjustments, and from a gap between positioned runs when
+  a simple font states `/Widths` or `/MissingWidth` (composite fonts do the same
+  from `/W`/`/DW`); a line box's width comes from the stated widths, with
+  `0.5 em` as the documented fallback.
 - Encryption is read for revisions 2–6 (RC4, AES-128 and AES-256, with
   `/V 1/2/4/5`); an incremental save re-encrypts every appended object with the
   base's handler, while a document built with `Document::new` is written

@@ -60,8 +60,9 @@ Two measured facts bound the options:
   two-column article therefore interleaves its columns. This is a layout engine's
   job and item 2b's ranking does not buy one.
 - Spaces come from space glyphs and wide `TJ` adjustments, not from advance
-  widths. Advances arrive with `/Widths` in Q5, for composite fonts, where they
-  are also needed to keep glyphs apart.
+  widths. **Amended 2026-12-20**: composite `/W`/`/DW` and simple-font
+  `/Widths`/`/MissingWidth` advances the pen, so a positioned gap becomes a
+  space; fonts that state no widths keep the old rule.
 - Ligatures are not decomposed (`ﬁ` stays one character), which matches what
   `text()` returns today — **amended 2026-11-17**: a writer that states the
   decomposition in `/ActualText` gets it honoured (`14.9.4`), because that is the
