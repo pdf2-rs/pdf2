@@ -306,12 +306,13 @@ render-time report also runs in CI against the `render-time-report` branch.
 
 <!-- render-history:start -->
 
-**Latest corpus render wall time: 638.1 ms** across 1410 pages (1.50.1 · 2026-12-20 · macos-aarch64).
+**Latest corpus render wall time: 641.7 ms** across 1410 pages (1.51.0 · 2026-12-20 · macos-aarch64).
 
 _Measured on: localhost Darwin/arm64 Apple M3._
 
 | Release / commit | Date | Platform | Host | Pages | Render time (ms) |
 | --- | --- | --- | --- | ---: | ---: |
+| 1.51.0 | 2026-12-20 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1410 | 641.7 |
 | 1.50.1 | 2026-12-20 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1410 | 638.1 |
 | 1.50.0 | 2026-12-20 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1410 | 668.2 |
 | 1.49.1 | 2026-12-19 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1410 | 966.8 |
@@ -320,11 +321,12 @@ _Measured on: localhost Darwin/arm64 Apple M3._
 | 1.48.0 | 2026-12-19 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1410 | 3366.1 |
 
 ```mermaid
+%%{init: {"theme":"base","xyChart":{"showDataLabel":true},"themeVariables":{"xyChart":{"plotColorPalette":"#1e40af","dataLabelColor":"#111827"}}}}%%
 xychart-beta
     title "Corpus total render wall time (ms)"
-    x-axis [1.48.0, 1.48.1, 1.49.0, 1.49.1, 1.50.0, 1.50.1]
+    x-axis [1.48.0, 1.48.1, 1.49.0, 1.49.1, 1.50.0, 1.50.1, 1.51.0]
     y-axis "Render time (ms)" 0 --> 5000
-    line [3366.1, 3444.9, 969.1, 966.8, 668.2, 638.1]
+    line [3366.1, 3444.9, 969.1, 966.8, 668.2, 638.1, 641.7]
 ```
 
 Full counter-aware history: [`docs/render-time-history.json`](docs/render-time-history.json) · report: [`docs/render-time-report.md`](docs/render-time-report.md) · graph: [`docs/render-time.svg`](docs/render-time.svg)
