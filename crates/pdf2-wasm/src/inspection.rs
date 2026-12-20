@@ -485,4 +485,16 @@ impl PdfDocument {
         }
         Ok(streams)
     }
+
+    /// /Measure scale-ratio strings attached to the page and annotations.
+    #[wasm_bindgen(js_name = pageMeasurementScaleRatios)]
+    pub fn page_measurement_scale_ratios(&self, index: usize) -> Result<Vec<String>, JsError> {
+        Ok(self
+            .document
+            .page_measurement_scale_ratios(index)
+            .map_err(failure)?
+            .into_iter()
+            .map(|ratio| ratio.unwrap_or_default())
+            .collect())
+    }
 }
