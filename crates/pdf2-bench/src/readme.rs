@@ -77,7 +77,7 @@ fn render(latest: &Entry, entries: &[Entry]) -> String {
         .iter()
         .map(|entry| entry.total_render_ms)
         .fold(0.0_f64, f64::max);
-    out.push_str("\n```mermaid\nxychart-beta\n");
+    out.push_str("\n```mermaid\n%%{init: {\"theme\":\"base\",\"xyChart\":{\"showDataLabel\":true},\"themeVariables\":{\"xyChart\":{\"plotColorPalette\":\"#1e40af\",\"dataLabelColor\":\"#111827\"}}}}%%\nxychart-beta\n");
     out.push_str("    title \"Corpus total render wall time (ms)\"\n");
     out.push_str(&format!("    x-axis [{}]\n", labels.join(", ")));
     out.push_str(&format!(
