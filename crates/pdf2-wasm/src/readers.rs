@@ -118,6 +118,12 @@ impl PdfDocument {
         self.document.form_field_flags().map_err(failure)
     }
 
+    /// AcroForm field /Q quadding values in document order.
+    #[wasm_bindgen(js_name = formFieldQuaddings)]
+    pub fn form_field_quaddings(&self) -> Result<Vec<i64>, JsError> {
+        self.document.form_field_quaddings().map_err(failure)
+    }
+
     /// AcroForm field /FT type names in document order.
     #[wasm_bindgen(js_name = formFieldKinds)]
     pub fn form_field_kinds(&self) -> Result<Vec<String>, JsError> {

@@ -30,4 +30,12 @@ impl Document {
             .map(|field| String::from(field.kind.as_name()))
             .collect())
     }
+
+    /// AcroForm field `/Q` quadding values in document order.
+    pub fn form_field_quaddings(&self) -> Result<Vec<i64>> {
+        Ok(crate::forms::fields(self)?
+            .into_iter()
+            .map(|field| field.quadding)
+            .collect())
+    }
 }
