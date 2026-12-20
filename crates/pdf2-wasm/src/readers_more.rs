@@ -145,4 +145,10 @@ impl PdfDocument {
             .page_transition_dimension(index)
             .map_err(failure)
     }
+
+    /// Page /Trans /M transition motion, or null when absent.
+    #[wasm_bindgen(js_name = pageTransitionMotion)]
+    pub fn page_transition_motion(&self, index: usize) -> Result<Option<String>, JsError> {
+        self.document.page_transition_motion(index).map_err(failure)
+    }
 }
