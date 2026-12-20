@@ -29,4 +29,13 @@ impl Document {
             .map(|field| field.name)
             .collect())
     }
+
+    /// Names of AcroForm fields whose `/Ff` Multiline bit (12) is set.
+    pub fn form_field_multiline_names(&self) -> Result<Vec<String>> {
+        Ok(crate::forms::fields(self)?
+            .into_iter()
+            .filter(|field| field.flags & (1 << 12) != 0)
+            .map(|field| field.name)
+            .collect())
+    }
 }
