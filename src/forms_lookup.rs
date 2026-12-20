@@ -40,8 +40,10 @@ pub(crate) fn field(document: &Document, target: &str) -> Result<Option<Field>> 
                 owned = items;
                 owned.as_slice()
             }
+            Object::Null => return Ok(None),
             _ => return Err(Error::malformed("/AcroForm /Fields is not an array")),
         },
+        Object::Null => return Ok(None),
         _ => return Err(Error::malformed("/AcroForm /Fields is not an array")),
     };
     let mut nodes = 0usize;
