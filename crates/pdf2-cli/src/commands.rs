@@ -656,22 +656,20 @@ pub fn pieces(run: &Run, selection: Selection) -> Result<(), Failure> {
             entries.join(",")
         );
     } else {
+        let mut out = json::buffer_stdout();
         for page in indexes {
             for piece in document
                 .page_piece_info(page - 1)
                 .map_err(|error| at(run, error))?
             {
-                let modified = piece
-                    .last_modified
-                    .as_ref()
-                    .map(|date| format!(" modified: {}", date.format()))
-                    .unwrap_or_default();
-                let private = piece
-                    .private_type
-                    .as_deref()
-                    .map(|kind| format!(" private: {kind}"))
-                    .unwrap_or_default();
-                println!("page {page}: {}{modified}{private}", piece.application);
+                let _ = write!(out, "page {page}: {}", piece.application);
+                if let Some(date) = &piece.last_modified {
+                    let _ = write!(out, " modified: {}", date.format());
+                }
+                if let Some(kind) = piece.private_type.as_deref() {
+                    let _ = write!(out, " private: {kind}");
+                }
+                let _ = writeln!(out);
             }
         }
     }
