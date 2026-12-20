@@ -97,16 +97,17 @@ impl Document {
 
     /// The page's `/Trans /S` transition style, when present.
     pub fn page_transition_style(&self, index: usize) -> Result<Option<String>> {
-        Ok(self
-            .page_transition(index)?
-            .and_then(|transition| transition.style))
+        Ok(self.page_transition(index)?.and_then(|t| t.style))
     }
 
     /// The page's `/Trans /D` transition duration in seconds, when present.
     pub fn page_transition_duration(&self, index: usize) -> Result<Option<f64>> {
-        Ok(self
-            .page_transition(index)?
-            .and_then(|transition| transition.duration))
+        Ok(self.page_transition(index)?.and_then(|t| t.duration))
+    }
+
+    /// The page's `/Trans /Dm` transition dimension, when present.
+    pub fn page_transition_dimension(&self, index: usize) -> Result<Option<String>> {
+        Ok(self.page_transition(index)?.and_then(|t| t.dimension))
     }
 
     /// Read the page's `/Trans` transition dictionary, or `None` when absent.

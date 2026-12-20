@@ -137,4 +137,12 @@ impl PdfDocument {
             .page_transition_duration(index)
             .map_err(failure)
     }
+
+    /// Page /Trans /Dm transition dimension, or null when absent.
+    #[wasm_bindgen(js_name = pageTransitionDimension)]
+    pub fn page_transition_dimension(&self, index: usize) -> Result<Option<String>, JsError> {
+        self.document
+            .page_transition_dimension(index)
+            .map_err(failure)
+    }
 }
