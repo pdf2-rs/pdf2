@@ -30,6 +30,8 @@ enum Kind {
         encode: Vec<f64>,
         decode: Vec<f64>,
         samples: Vec<u32>,
+        /// Number of axes whose table is larger than one.
+        active: usize,
     },
     /// Type 2: `C0 + x^N (C1 - C0)`.
     Exponential {
@@ -182,29 +184,30 @@ impl Function {
             _ => return Err(Error::malformed("a /Function that is not a dictionary")),
         };
         let kind = match dict.get(b"FunctionType").and_then(Object::as_integer) {
-            Some(0) => Kind::Sampled {
-                sizes: crate::function_cap::sizes(&dict)?,
-                bits: u8::try_from(
+            Some(0) => {
+                let sizes = crate::function_cap::sizes(&dict)?;
+                let bits = u8::try_from(
                     dict.get(b"BitsPerSample")
                         .and_then(Object::as_integer)
                         .unwrap_or(8),
                 )
-                .map_err(|_| Error::malformed("a /BitsPerSample outside a byte"))?,
-                encode: reals(&dict, b"Encode")?,
-                decode: reals(&dict, b"Decode")?,
-                samples: unpack_samples(
-                    document,
-                    stream
-                        .as_ref()
-                        .ok_or(Error::malformed("a sampled function without a stream"))?,
-                    u8::try_from(
-                        dict.get(b"BitsPerSample")
-                            .and_then(Object::as_integer)
-                            .unwrap_or(8),
-                    )
-                    .unwrap_or(8),
-                )?,
-            },
+                .map_err(|_| Error::malformed("a /BitsPerSample outside a byte"))?;
+                let active = sizes.iter().filter(|size| **size > 1).count();
+                Kind::Sampled {
+                    samples: unpack_samples(
+                        document,
+                        stream
+                            .as_ref()
+                            .ok_or(Error::malformed("a sampled function without a stream"))?,
+                        bits,
+                    )?,
+                    sizes,
+                    bits,
+                    encode: reals(&dict, b"Encode")?,
+                    decode: reals(&dict, b"Decode")?,
+                    active,
+                }
+            }
             Some(2) => Kind::Exponential {
                 c0: if dict.get(b"C0").is_some() {
                     reals(&dict, b"C0")?
@@ -271,25 +274,9 @@ impl Function {
     }
     pub(crate) fn eval_into(&self, inputs: &[f64], out: &mut Vec<f64>) {
         out.clear();
-        let mut stack = [0.0; 32];
-        let mut heap = Vec::new();
-        let values: &[f64] = if self.domain.len() <= stack.len() {
-            for (index, (low, high)) in self.domain.iter().enumerate() {
-                let value: f64 = inputs.get(index).copied().unwrap_or(0.0);
-                stack[index] = value.clamp(*low, *high);
-            }
-            &stack[..self.domain.len()]
-        } else {
-            heap.reserve(self.domain.len());
-            for (index, (low, high)) in self.domain.iter().enumerate() {
-                let value: f64 = inputs.get(index).copied().unwrap_or(0.0);
-                heap.push(value.clamp(*low, *high));
-            }
-            &heap
-        };
         match &self.kind {
             Kind::Exponential { c0, c1, exponent } => {
-                let x = values.first().copied().unwrap_or(0.0);
+                let x = self.clamped_input(inputs, 0);
                 let power = if *exponent == 0.0 {
                     1.0
                 } else {
@@ -302,7 +289,7 @@ impl Function {
                 bounds,
                 encode,
             } => {
-                let x = values.first().copied().unwrap_or(0.0);
+                let x = self.clamped_input(inputs, 0);
                 let index = bounds.iter().filter(|bound| x >= **bound).count();
                 let function = functions.get(index).or_else(|| functions.last());
                 let Some(function) = function else {
@@ -325,7 +312,21 @@ impl Function {
                 function.eval_into(&[mapped], out);
             }
             Kind::Calculator { program } => {
-                out.extend(evaluate(program, values).unwrap_or_default());
+                let mut stack = [0.0; 32];
+                if self.domain.len() <= stack.len() {
+                    for (index, (low, high)) in self.domain.iter().enumerate() {
+                        let value = inputs.get(index).copied().unwrap_or(0.0);
+                        stack[index] = value.clamp(*low, *high);
+                    }
+                    out.extend(evaluate(program, &stack[..self.domain.len()]).unwrap_or_default());
+                } else {
+                    let mut values = Vec::with_capacity(self.domain.len());
+                    for (index, (low, high)) in self.domain.iter().enumerate() {
+                        let value = inputs.get(index).copied().unwrap_or(0.0);
+                        values.push(value.clamp(*low, *high));
+                    }
+                    out.extend(evaluate(program, &values).unwrap_or_default());
+                }
             }
             Kind::Sampled {
                 sizes,
@@ -333,6 +334,7 @@ impl Function {
                 encode,
                 decode,
                 samples,
+                active,
             } => {
                 // `/Range` and `/Decode` each carry one pair per output
                 // component, and `/Decode` defaults to `/Range` (7.10.2).
@@ -348,7 +350,9 @@ impl Function {
                     decode,
                     &self.range,
                     samples,
-                    values,
+                    inputs,
+                    &self.domain,
+                    *active,
                     outputs,
                     out,
                 );
@@ -362,6 +366,13 @@ impl Function {
                 *value = value.clamp(*low, *high);
             }
         }
+    }
+
+    fn clamped_input(&self, inputs: &[f64], index: usize) -> f64 {
+        let value = inputs.get(index).copied().unwrap_or(0.0);
+        self.domain
+            .get(index)
+            .map_or(value, |(low, high)| value.clamp(*low, *high))
     }
 }
 
