@@ -131,7 +131,7 @@ fn find_field(
         inherited.default = field_value(document, default)?;
     }
     if let Some(Object::String(da)) = document.resolve(dict.get(b"DA"))? {
-        inherited.default_appearance = Some(da.text_value());
+        inherited.default_appearance = Some(crate::caps::text(&da)?);
     }
     if let Some(quadding) = document
         .resolve(dict.get(b"Q"))?
