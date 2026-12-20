@@ -2017,14 +2017,12 @@ pub fn glyphs(run: &Run, selection: Selection) -> Result<(), Failure> {
                 if index > 0 {
                     let _ = write!(out, ",");
                 }
+                let _ = write!(out, "{{\"text\":");
+                json::write_string(&mut out, &glyph.text);
                 let _ = write!(
                     out,
-                    "{{\"text\":{},\"x\":{},\"y\":{},\"advance\":{},\"size\":{}}}",
-                    json::string(&glyph.text),
-                    glyph.x,
-                    glyph.y,
-                    glyph.advance,
-                    glyph.size,
+                    ",\"x\":{},\"y\":{},\"advance\":{},\"size\":{}}}",
+                    glyph.x, glyph.y, glyph.advance, glyph.size,
                 );
             }
             let _ = write!(out, "]}}");

@@ -27,6 +27,43 @@ pub fn string(value: &str) -> String {
     out
 }
 
+/// Write a JSON string literal directly to `out`.
+pub fn write_string(out: &mut impl std::io::Write, value: &str) {
+    let _ = out.write_all(b"\"");
+    for character in value.chars() {
+        match character {
+            '"' => {
+                let _ = out.write_all(b"\\\"");
+            }
+            '\\' => {
+                let _ = out.write_all(b"\\\\");
+            }
+            '\n' => {
+                let _ = out.write_all(b"\\n");
+            }
+            '\r' => {
+                let _ = out.write_all(b"\\r");
+            }
+            '\t' => {
+                let _ = out.write_all(b"\\t");
+            }
+            '\u{08}' => {
+                let _ = out.write_all(b"\\b");
+            }
+            '\u{0c}' => {
+                let _ = out.write_all(b"\\f");
+            }
+            character if (character as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", character as u32);
+            }
+            character => {
+                let _ = write!(out, "{character}");
+            }
+        }
+    }
+    let _ = out.write_all(b"\"");
+}
+
 /// Write a JSON number directly to `out`, or `null` when absent/non-finite.
 pub fn write_number(out: &mut impl std::io::Write, value: Option<f64>) {
     let _ = match value {
@@ -101,7 +138,7 @@ pub fn print_labels(labels: &[String]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{number, numbers, string};
+    use super::{number, numbers, string, write_string};
 
     #[test]
     fn strings_are_escaped() {
@@ -113,6 +150,18 @@ mod tests {
         assert_eq!(string("bell\u{07}"), "\"bell\\u0007\"");
         assert_eq!(string("caf\u{e9}"), "\"caf\u{e9}\"");
         assert_eq!(string(""), "\"\"");
+        for value in [
+            "",
+            "plain",
+            "a\"b",
+            "back\\slash",
+            "line\nbreak",
+            "caf\u{e9}",
+        ] {
+            let mut written = Vec::new();
+            write_string(&mut written, value);
+            assert_eq!(written, string(value).as_bytes());
+        }
     }
 
     #[test]
