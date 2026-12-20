@@ -20,4 +20,13 @@ impl Document {
             .map(|piece| piece.application)
             .collect())
     }
+
+    /// `/Private` value kinds for the page's `/PieceInfo` entries.
+    pub fn page_piece_private_types(&self, index: usize) -> Result<Vec<Option<String>>> {
+        Ok(self
+            .page_piece_info(index)?
+            .into_iter()
+            .map(|piece| piece.private_type)
+            .collect())
+    }
 }
