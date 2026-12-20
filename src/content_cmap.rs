@@ -117,7 +117,11 @@ impl CodeMap {
     }
 
     /// The text `bytes` stand for, with each piece's character count and advance.
-    pub(super) fn pieces(&self, bytes: &[u8], widths: &Widths) -> (String, Vec<(usize, f64)>) {
+    pub(super) fn pieces(
+        &self,
+        bytes: &[u8],
+        widths: &Widths,
+    ) -> (String, Vec<(usize, f64, bool)>) {
         let narrowest = self.narrowest();
         let estimated_codes = bytes.len() / narrowest + 1;
         let mut text = String::with_capacity(bytes.len());
@@ -134,17 +138,17 @@ impl CodeMap {
             let before = text.len();
             self.append_text(code, length, &mut text);
             let characters = text[before..].chars().count();
-            pieces.push((characters, self.advance_em(code, length, widths)));
+            pieces.push((characters, self.advance_em(code, length, widths), false));
             position = next;
         }
         (text, pieces)
     }
 
-    /// The text `bytes` stand for, and the sum of its advances in em.
-    pub(super) fn decode(&self, bytes: &[u8], widths: &Widths) -> (String, f64) {
+    /// The text `bytes` stand for, the sum of its advances in em, and the code/space counts.
+    pub(super) fn decode(&self, bytes: &[u8], widths: &Widths) -> (String, f64, usize, usize) {
         let narrowest = self.narrowest();
         let mut text = String::with_capacity(bytes.len());
-        let mut advance = 0.0;
+        let (mut advance, mut codes) = (0.0, 0);
         let mut position = 0;
         while position < bytes.len() {
             let Some((code, length, next)) = self.next_code(bytes, position) else {
@@ -156,9 +160,10 @@ impl CodeMap {
             };
             self.append_text(code, length, &mut text);
             advance += self.advance_em(code, length, widths);
+            codes += 1;
             position = next;
         }
-        (text, advance)
+        (text, advance, codes, 0)
     }
 }
 

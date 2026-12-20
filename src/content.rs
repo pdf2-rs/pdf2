@@ -55,6 +55,9 @@ struct Line {
     matrix: Matrix,
     /// Font size in effect, which is the box's height in text space.
     size: f64,
+    /// `Ts` and `Tz` in effect, which shift the baseline and scale horizontal advances.
+    rise: f64,
+    horizontal_scale: f64,
     /// How far the pen advanced on this line, in text space.
     advance: f64,
     /// Each character's advance in text space, which lets a run be sliced by
@@ -147,13 +150,15 @@ enum Font {
     },
 }
 impl Font {
-    /// The text `bytes` stand for, and each code's advance in em and character count.
+    /// The text `bytes` stand for, and each code's advance in em, with the number
+    /// of characters that advance covers and whether word spacing applies.
     ///
-    /// A simple font's advance comes from its `/Widths`; without them it reports
-    /// zero and the caller falls back to the documented estimate. The text is one
-    /// `String` and the advances one `Vec`, because per-character strings made a
-    /// 1 MB page thirteen times slower (measured by `text_pages_s`).
-    fn pieces(&self, bytes: &[u8]) -> (String, Vec<(usize, f64)>) {
+    /// A simple font's advance comes from its `/Widths`; a font that states none
+    /// reports zero, and the caller falls back to the documented estimate rather
+    /// than inventing a width. The text is one `String` and the advances one
+    /// `Vec`, because a per-character `String` made a 1 MB page thirteen times
+    /// slower (measured by `pdf2-bench`'s `text_pages_s`).
+    fn pieces(&self, bytes: &[u8]) -> (String, Vec<(usize, f64, bool)>) {
         match self {
             Self::Simple { encoding, widths } => {
                 let mut text = String::with_capacity(bytes.len());
@@ -167,25 +172,30 @@ impl Font {
                         .as_ref()
                         .and_then(|widths| widths.advance(*code))
                         .unwrap_or(0.0);
-                    pieces.push((1, em));
+                    pieces.push((1, em, *code == b' '));
                 }
                 (text, pieces)
             }
             Self::Composite { map, widths } => map.pieces(bytes, widths),
         }
     }
-    /// The text `bytes` stand for, and the advance in em.
+    /// The text `bytes` stand for, the advance in em, and the code and space
+    /// counts character and word spacing apply to.
     ///
     /// This is the path extraction takes: one `String` and one sum, no per-code
     /// vector, because a 1 MB page pays for every allocation it makes.
-    fn decode(&self, bytes: &[u8]) -> (String, f64) {
+    fn decode(&self, bytes: &[u8]) -> (String, f64, usize, usize) {
         match self {
             Self::Simple { encoding, widths } => {
                 let mut text = String::with_capacity(bytes.len());
-                let mut advance = 0.0;
+                let (mut advance, mut codes, mut spaces) = (0.0, 0, 0);
                 for code in bytes {
                     if let Some(character) = encoding.character(*code) {
                         text.push(character);
+                    }
+                    codes += 1;
+                    if *code == b' ' {
+                        spaces += 1;
                     }
                     if let Some(widths) = widths
                         && let Some(width) = widths.advance(*code)
@@ -193,7 +203,7 @@ impl Font {
                         advance += width;
                     }
                 }
-                (text, advance)
+                (text, advance, codes, spaces)
             }
             Self::Composite { map, widths } => map.decode(bytes, widths),
         }
@@ -239,6 +249,11 @@ struct TextInterpreter<'a> {
     leading: f64,
     /// Font size from `Tf`, needed to turn a pen position into an em.
     size: f64,
+    /// `Tc`, `Tw`, `Tz` and `Ts` from the graphics state (`9.3.3`, `8.4.1`).
+    char_spacing: f64,
+    word_spacing: f64,
+    horizontal_scale: f64,
+    rise: f64,
     /// Current text line origin, in text space.
     line_x: f64,
     line_y: f64,
@@ -252,8 +267,8 @@ struct TextInterpreter<'a> {
     lines: Vec<Line>,
     /// Current transform matrix, saved and restored by `q`/`Q` (`8.4.4`, `8.4.2`).
     ctm: Matrix,
-    /// The `q` stack.
-    ctm_stack: Vec<Matrix>,
+    /// The `q` stack: CTM plus the text state parameters `q`/`Q` save (`8.4.1`).
+    ctm_stack: Vec<(Matrix, f64, f64, f64, f64)>,
     /// The text matrix, which `BT` resets and `Tm`/`Td`/`TD`/`T*` move (`9.4.2`).
     text_matrix: Matrix,
     /// The open marked-content sequences — a stack, because `BDC` nests.
@@ -294,6 +309,10 @@ impl<'a> TextInterpreter<'a> {
             font: None,
             leading: 0.0,
             size: 0.0,
+            char_spacing: 0.0,
+            word_spacing: 0.0,
+            horizontal_scale: 1.0,
+            rise: 0.0,
             line_x: 0.0,
             line_y: 0.0,
             pen_x: 0.0,
@@ -301,7 +320,7 @@ impl<'a> TextInterpreter<'a> {
             pen_positioned: true,
             lines: Vec::new(),
             ctm: Matrix::IDENTITY,
-            ctm_stack: Vec::with_capacity(8),
+            ctm_stack: Vec::new(),
             text_matrix: Matrix::IDENTITY,
             captures: Vec::with_capacity(4),
             positions: false,
@@ -382,6 +401,8 @@ impl<'a> TextInterpreter<'a> {
             text: String::new(),
             matrix: self.text_matrix.multiply(self.ctm),
             size: self.size,
+            rise: self.rise,
+            horizontal_scale: self.horizontal_scale,
             advance: 0.0,
             advances: Vec::new(),
         });
@@ -501,15 +522,7 @@ impl<'a> TextInterpreter<'a> {
                     self.leading = -ty;
                 }
             }
-            b"T*" => {
-                self.line_y -= self.leading;
-                self.pen_x = self.line_x;
-                self.text_matrix = Matrix {
-                    e: self.text_matrix.e - self.leading * self.text_matrix.c,
-                    f: self.text_matrix.f - self.leading * self.text_matrix.d,
-                    ..self.text_matrix
-                };
-            }
+            b"T*" => self.next_line(),
             b"TL" => {
                 self.leading = number(operands.first());
             }
@@ -520,11 +533,23 @@ impl<'a> TextInterpreter<'a> {
                         limit: MAX_STATE_DEPTH,
                     });
                 }
-                self.ctm_stack.push(self.ctm);
+                self.ctm_stack.push((
+                    self.ctm,
+                    self.char_spacing,
+                    self.word_spacing,
+                    self.horizontal_scale,
+                    self.rise,
+                ));
             }
             b"Q" => {
-                if let Some(saved) = self.ctm_stack.pop() {
-                    self.ctm = saved;
+                if let Some((ctm, char_spacing, word_spacing, horizontal_scale, rise)) =
+                    self.ctm_stack.pop()
+                {
+                    self.ctm = ctm;
+                    self.char_spacing = char_spacing;
+                    self.word_spacing = word_spacing;
+                    self.horizontal_scale = horizontal_scale;
+                    self.rise = rise;
                 }
             }
             b"cm" => {
@@ -559,25 +584,26 @@ impl<'a> TextInterpreter<'a> {
                 }
                 self.pen_positioned = true;
             }
-            // Character spacing, word spacing, horizontal scaling and rise
-            // do not change which characters a text run produces.
-            b"Tc" | b"Tw" | b"Tz" | b"Ts" => {}
+            b"Tc" => self.char_spacing = number(operands.first()),
+            b"Tw" => self.word_spacing = number(operands.first()),
+            b"Tz" => self.horizontal_scale = number(operands.first()) / 100.0,
+            b"Ts" => self.rise = number(operands.first()),
             b"Tj" => {
                 if let Some(Object::String(string)) = operands.first() {
                     self.show(string.as_bytes());
                 }
             }
             b"'" => {
-                self.line_y -= self.leading;
-                self.pen_x = self.line_x;
+                self.next_line();
                 if let Some(Object::String(string)) = operands.first() {
                     self.show(string.as_bytes());
                 }
             }
             b"\"" => {
-                // Set word and character spacing, then show on the next line.
-                self.line_y -= self.leading;
-                self.pen_x = self.line_x;
+                // Set word and character spacing, then show on the next line (`9.4.3`).
+                self.word_spacing = number(operands.first());
+                self.char_spacing = number(operands.get(1));
+                self.next_line();
                 if let Some(Object::String(string)) = operands.get(2) {
                     self.show(string.as_bytes());
                 }
@@ -613,20 +639,33 @@ impl<'a> TextInterpreter<'a> {
         Ok(())
     }
 
+    /// Move to the next line: `T*`, `'` and `"` share the translation (`9.4.2`, `9.4.3`).
+    fn next_line(&mut self) {
+        self.line_y -= self.leading;
+        self.pen_x = self.line_x;
+        self.text_matrix = Matrix {
+            e: self.text_matrix.e - self.leading * self.text_matrix.c,
+            f: self.text_matrix.f - self.leading * self.text_matrix.d,
+            ..self.text_matrix
+        };
+    }
+
     fn adjust(&mut self, adjustment: f64) {
         // Positive values move the pen left, so a wide negative adjustment is
         // how writers usually encode a space inside a `TJ` array.
         if -adjustment < WORD_GAP {
             return;
         }
+        // `9.4.4`: the adjustment is scaled by `Tz`, like a glyph advance.
+        let shift = adjustment / 1000.0 * self.size * self.horizontal_scale;
         // Inside an artefact the pen still moves and nothing is written.
         if self.inside_artifact() {
             if self.pen_tracked {
-                self.pen_x -= adjustment / 1000.0 * self.size;
+                self.pen_x -= shift;
             }
             return;
         }
-        let space = (-adjustment / 1000.0 * self.size).max(0.0);
+        let space = (-shift).max(0.0);
         let line = self.line();
         if !line.text.is_empty() && !line.text.ends_with(' ') {
             line.text.push(' ');
@@ -634,25 +673,40 @@ impl<'a> TextInterpreter<'a> {
         }
         if self.pen_tracked {
             // A positive adjustment moves the pen left, so the sign is inverted.
-            self.pen_x -= adjustment / 1000.0 * self.size;
+            self.pen_x -= shift;
         }
     }
 
     fn show(&mut self, bytes: &[u8]) {
+        let (size, char_spacing, word_spacing, scale) = (
+            self.size,
+            self.char_spacing,
+            self.word_spacing,
+            self.horizontal_scale,
+        );
         // Collect first so the borrow of `font` ends before `line()` is called.
         let Some(font) = &self.font else {
             return;
         };
         let (run, advance, pieces) = if self.positions {
-            let (text, pieces) = font.pieces(bytes);
-            let advance = pieces.iter().map(|(_, em)| em).sum();
+            let (text, raw) = font.pieces(bytes);
+            let mut pieces = Vec::with_capacity(raw.len());
+            let mut advance = 0.0;
+            for (characters, em, word) in raw {
+                let step =
+                    (em * size + char_spacing + if word { word_spacing } else { 0.0 }) * scale;
+                advance += step;
+                pieces.push((characters, step));
+            }
             (text, advance, Some(pieces))
         } else {
-            let (text, advance) = font.decode(bytes);
+            let (text, em, codes, spaces) = font.decode(bytes);
+            let advance =
+                (em * size + char_spacing * codes as f64 + word_spacing * spaces as f64) * scale;
             (text, advance, None)
         };
         let tracked = self.pen_tracked;
-        let width = advance * self.size;
+        let width = advance;
         let start = if self.pen_positioned {
             self.line_x
         } else {
@@ -720,8 +774,8 @@ impl<'a> TextInterpreter<'a> {
             && advance > 0.0
             && let Some(line) = self.lines.last_mut()
         {
-            for (characters, em) in pieces {
-                let each = em * self.size / (*characters).max(1) as f64;
+            for (characters, step) in pieces {
+                let each = step / (*characters).max(1) as f64;
                 line.advances
                     .extend(core::iter::repeat_n(each, *characters));
             }
@@ -1159,7 +1213,7 @@ impl Line {
         let total = if self.advance > 0.0 {
             self.advance
         } else {
-            self.size * 0.5 * characters as f64
+            self.size * 0.5 * characters as f64 * self.horizontal_scale
         };
         let x_at = |index: usize| -> f64 {
             if self.advances.len() == characters && characters > 0 {
@@ -1173,10 +1227,11 @@ impl Line {
         let matrix = self.matrix;
         let left = x_at(start);
         let right = x_at(end);
-        let (x0, y0) = matrix.apply(left, 0.0);
-        let (x1, y1) = matrix.apply(right, 0.0);
-        let (x2, y2) = matrix.apply(left, self.size);
-        let (x3, y3) = matrix.apply(right, self.size);
+        let (bottom, top) = (self.rise, self.rise + self.size);
+        let (x0, y0) = matrix.apply(left, bottom);
+        let (x1, y1) = matrix.apply(right, bottom);
+        let (x2, y2) = matrix.apply(left, top);
+        let (x3, y3) = matrix.apply(right, top);
         Rect::new(
             x0.min(x1).min(x2).min(x3),
             y0.min(y1).min(y2).min(y3),
@@ -1187,18 +1242,19 @@ impl Line {
 
     fn bounds(&self) -> Rect {
         let matrix = self.matrix;
-        let (x0, y0) = matrix.apply(0.0, 0.0);
+        let (bottom, top) = (self.rise, self.rise + self.size);
+        let (x0, y0) = matrix.apply(0.0, bottom);
         // A font that reports no advances leaves the pen where it started; half an
         // em per character is the estimate the built-in alphabet uses, and it is
         // stated here rather than hidden in a caller.
         let advance = if self.advance > 0.0 {
             self.advance
         } else {
-            self.size * 0.5 * self.text.chars().count() as f64
+            self.size * 0.5 * self.text.chars().count() as f64 * self.horizontal_scale
         };
-        let (x1, y1) = matrix.apply(advance, 0.0);
-        let (x2, y2) = matrix.apply(0.0, self.size);
-        let (x3, y3) = matrix.apply(advance, self.size);
+        let (x1, y1) = matrix.apply(advance, bottom);
+        let (x2, y2) = matrix.apply(0.0, top);
+        let (x3, y3) = matrix.apply(advance, top);
         Rect::new(
             x0.min(x1).min(x2).min(x3),
             y0.min(y1).min(y2).min(y3),
@@ -1436,146 +1492,4 @@ mod tests {
 }
 
 #[cfg(test)]
-mod width_tests {
-    use super::{Font, SimpleWidths};
-    use crate::encoding::Encoding;
-
-    fn widths(first: i64, values: &[f64], missing: f64) -> SimpleWidths {
-        SimpleWidths {
-            first,
-            widths: values.to_vec(),
-            missing,
-        }
-    }
-
-    #[test]
-    fn a_code_takes_its_width_from_the_table_and_the_rest_from_missing_width() {
-        let table = widths(65, &[500.0, 1000.0], 250.0);
-        assert_eq!(table.advance(b'A'), Some(0.5), "the first entry is code 65");
-        assert_eq!(table.advance(b'B'), Some(1.0));
-        assert_eq!(
-            table.advance(b'C'),
-            Some(0.25),
-            "past the array: /MissingWidth"
-        );
-        assert_eq!(table.advance(b'@'), Some(0.25), "before the array too");
-        let without = widths(65, &[500.0], 0.0);
-        assert_eq!(without.advance(b'Z'), None, "no width, no guess");
-    }
-
-    #[test]
-    fn a_simple_font_reports_one_advance_per_code_it_states() {
-        let font = Font::Simple {
-            encoding: Encoding::win_ansi(),
-            widths: Some(widths(65, &[500.0, 600.0], 0.0)),
-        };
-        let (text, pieces) = font.pieces(b"AB");
-        assert_eq!(text, "AB");
-        assert_eq!(pieces.len(), 2);
-        assert_eq!(pieces[0].0, 1, "one character per code");
-        assert!((pieces[0].1 - 0.5).abs() < 1e-9);
-        assert!((pieces[1].1 - 0.6).abs() < 1e-9);
-        let (text, advance) = font.decode(b"AB");
-        assert_eq!(text, "AB");
-        assert!(
-            (advance - 1.1).abs() < 1e-9,
-            "the total is the entries' sum"
-        );
-    }
-
-    /// A one-page PDF around `(object number, body)` pairs.
-    fn document(objects: &[(u32, &str)]) -> crate::Document {
-        let mut out = b"%PDF-2.0\n".to_vec();
-        let mut offsets = Vec::new();
-        for (number, body) in objects {
-            offsets.push((*number, out.len()));
-            out.extend_from_slice(format!("{number} 0 obj\n{body}\nendobj\n").as_bytes());
-        }
-        let xref = out.len();
-        out.extend_from_slice(b"xref\n");
-        for (number, offset) in &offsets {
-            out.extend_from_slice(format!("{number} 1\n{offset:010} 00000 n \n").as_bytes());
-        }
-        let size = objects.iter().map(|(number, _)| *number).max().unwrap_or(0) + 1;
-        out.extend_from_slice(format!("trailer\n<< /Size {size} /Root 1 0 R >>\n").as_bytes());
-        out.extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
-        crate::Document::open(out).expect("the test document opens")
-    }
-
-    #[test]
-    fn a_run_keeps_one_advance_per_character_when_asked() {
-        // Two codes of 500 and 1000 units at 10 pt: the line's characters advance
-        // by 5 and 10 units, which is what a hit's rectangle is cut from.
-        let content = "BT /F1 10 Tf 10 10 Td (AB) Tj ET";
-        let document = document(&[
-            (1, "<< /Type /Catalog /Pages 2 0 R >>"),
-            (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
-            (
-                3,
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R \
-                 /Resources << /Font << /F1 5 0 R >> >> >>",
-            ),
-            (
-                4,
-                &format!(
-                    "<< /Length {} >>\nstream\n{content}\nendstream",
-                    content.len()
-                ),
-            ),
-            (
-                5,
-                "<< /Type /Font /Subtype /Type1 /BaseFont /X /Encoding /WinAnsiEncoding \
-                 /FirstChar 65 /Widths [500 1000] >>",
-            ),
-        ]);
-        let page = document.page(0).expect("page");
-        let lines = super::TextInterpreter::new(&document, page.resources.as_ref())
-            .with_positions()
-            .run("BT /F1 10 Tf 10 10 Td (AB) Tj ET".as_bytes())
-            .expect("the content runs");
-        let line = lines.first().expect("one line");
-        assert_eq!(line.text, "AB");
-        assert_eq!(line.advances.len(), 2, "one advance per character");
-        assert!((line.advances[0] - 5.0).abs() < 1e-9, "0.5 em of 10 pt");
-        assert!((line.advances[1] - 10.0).abs() < 1e-9, "1 em of 10 pt");
-        assert!((line.advance - 15.0).abs() < 1e-9, "and the line's total");
-    }
-
-    #[test]
-    fn offsets_survive_a_character_whose_lowercase_is_longer() {
-        // `İ` lowercases to two code points, so a byte offset in the folded string is
-        // not one in the original: the map is what keeps a match on the right
-        // characters. No fixture can carry such a character, so this is the
-        // function's own test.
-        let (folded, origin) = super::fold_with_origin("İstanbul");
-        assert!(folded.starts_with("i\u{307}stanbul"), "folded: {folded}");
-        let at = folded.find("stan").expect("the needle folds in");
-        let first = origin[at];
-        let last = origin[at + 3];
-        assert_eq!(
-            (first, last),
-            (1, 4),
-            "the characters 'stan' in the original"
-        );
-        let taken: String = "İstanbul"
-            .chars()
-            .skip(first)
-            .take(last + 1 - first)
-            .collect();
-        assert_eq!(
-            taken, "stan",
-            "and the offsets name exactly those characters"
-        );
-    }
-
-    #[test]
-    fn a_simple_font_without_widths_still_reads_its_text_and_no_advance() {
-        let font = Font::Simple {
-            encoding: Encoding::win_ansi(),
-            widths: None,
-        };
-        let (text, advance) = font.decode(b"Hi");
-        assert_eq!(text, "Hi");
-        assert_eq!(advance, 0.0, "the caller's estimate applies");
-    }
-}
+mod width_tests;

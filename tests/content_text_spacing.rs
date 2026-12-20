@@ -1,0 +1,163 @@
+//! Text state spacing and scaling (`Tc`, `Tw`, `Tz`, `Ts`) in extraction.
+//!
+//! The renderer applies these operators when it paints; extraction must use the
+//! same advances so spans and search rectangles agree with the painted page.
+
+use pdf2::Document;
+
+fn pdf(objects: &[(u32, &str)]) -> Vec<u8> {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets = Vec::new();
+    for (number, body) in objects {
+        offsets.push((*number, out.len()));
+        out.extend_from_slice(format!("{number} 0 obj\n{body}\nendobj\n").as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n");
+    for (number, offset) in &offsets {
+        out.extend_from_slice(format!("{number} 1\n{offset:010} 00000 n \n").as_bytes());
+    }
+    let size = objects.iter().map(|(number, _)| *number).max().unwrap_or(0) + 1;
+    out.extend_from_slice(format!("trailer\n<< /Size {size} /Root 1 0 R >>\n").as_bytes());
+    out.extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
+    out
+}
+
+/// A one-page PDF using a font whose A, space and B are 5, 2.5 and 10 units at
+/// 10 pt (`/Widths` covers A and B; `/MissingWidth` supplies the space).
+fn document_with(content: &str) -> Document {
+    let body = format!(
+        "<< /Length {} >>\nstream\n{content}\nendstream",
+        content.len()
+    );
+    Document::open(pdf(&[
+        (1, "<< /Type /Catalog /Pages 2 0 R >>"),
+        (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+        (
+            3,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Contents 4 0 R \
+             /Resources << /Font << /F1 5 0 R >> >> >>",
+        ),
+        (4, &body),
+        (
+            5,
+            "<< /Type /Font /Subtype /Type1 /BaseFont /X /Encoding /WinAnsiEncoding \
+             /FirstChar 65 /LastChar 66 /Widths [500 1000] /FontDescriptor 6 0 R >>",
+        ),
+        (
+            6,
+            "<< /Type /FontDescriptor /FontName /X /Flags 32 /MissingWidth 250 >>",
+        ),
+    ]))
+    .expect("document opens")
+}
+
+fn close(actual: f64, expected: f64, what: &str) {
+    assert!(
+        (actual - expected).abs() < 0.01,
+        "{what}: got {actual}, expected {expected}"
+    );
+}
+
+#[test]
+fn character_spacing_and_horizontal_scaling_size_spans_and_matches() {
+    // A=(5+2)*2=14, B=(10+2)*2=24: the span is 38 wide at x=100.
+    let document = document_with("BT /F1 10 Tf 100 100 Td 2 Tc 200 Tz (AB) Tj ET");
+    let page = document.page(0).expect("page");
+    assert_eq!(document.extract_text(&page).expect("text"), "AB");
+    let span = document.spans(&page).expect("spans").remove(0);
+    assert_eq!(span.text, "AB");
+    close(span.bounds.x0, 100.0, "span x0");
+    close(span.bounds.x1, 138.0, "span x1");
+    close(span.bounds.y0, 100.0, "span y0");
+    close(span.bounds.y1, 110.0, "span y1");
+
+    let matches = document.search_matches("B").expect("matches");
+    let hit = &matches[0].matches[0];
+    assert_eq!((hit.text.as_str(), hit.start, hit.end), ("B", 1, 2));
+    close(hit.bounds.x0, 114.0, "match x0");
+    close(hit.bounds.width(), 24.0, "match width");
+    close(hit.bounds.y0, 100.0, "match y0");
+    close(hit.bounds.height(), 10.0, "match height");
+}
+
+#[test]
+fn word_spacing_widens_only_the_space_code() {
+    // A=5, space=2.5+4, B=10: the span is 21.5 wide.
+    let document = document_with("BT /F1 10 Tf 100 100 Td 4 Tw (A B) Tj ET");
+    let page = document.page(0).expect("page");
+    assert_eq!(document.extract_text(&page).expect("text"), "A B");
+    let span = document.spans(&page).expect("spans").remove(0);
+    assert_eq!(span.text, "A B");
+    close(span.bounds.x1, 121.5, "span x1");
+
+    let matches = document.search_matches("B").expect("matches");
+    let hit = &matches[0].matches[0];
+    close(hit.bounds.x0, 111.5, "match x0");
+    close(hit.bounds.width(), 10.0, "match width");
+
+    // Without `Tw` the same line keeps its default 17.5-unit width.
+    let default = document_with("BT /F1 10 Tf 100 100 Td (A B) Tj ET");
+    let page = default.page(0).expect("page");
+    let span = default.spans(&page).expect("spans").remove(0);
+    close(span.bounds.x1, 117.5, "default span x1");
+}
+
+#[test]
+fn rise_shifts_span_and_match_boxes() {
+    let document = document_with("BT /F1 10 Tf 100 100 Td 6 Ts (AB) Tj ET");
+    let page = document.page(0).expect("page");
+    assert_eq!(document.extract_text(&page).expect("text"), "AB");
+    let span = document.spans(&page).expect("spans").remove(0);
+    close(span.bounds.x0, 100.0, "span x0");
+    close(span.bounds.x1, 115.0, "span x1");
+    close(span.bounds.y0, 106.0, "span y0");
+    close(span.bounds.y1, 116.0, "span y1");
+
+    let matches = document.search_matches("A").expect("matches");
+    let hit = &matches[0].matches[0];
+    close(hit.bounds.x0, 100.0, "match x0");
+    close(hit.bounds.width(), 5.0, "match width");
+    close(hit.bounds.y0, 106.0, "match y0");
+    close(hit.bounds.height(), 10.0, "match height");
+}
+
+#[test]
+fn quote_sets_spacing_and_q_restores_the_saved_state() {
+    // `"` sets Tw=4 and Tc=2 then advances a line: A=7, space=2.5+4+2=8.5,
+    // B=12, so the line is 27.5 wide and sits at y=88.
+    let document = document_with("BT /F1 10 Tf 10 100 Td 12 TL 4 2 (A B) \" ET");
+    let page = document.page(0).expect("page");
+    assert_eq!(document.extract_text(&page).expect("text"), "A B");
+    let span = document.spans(&page).expect("spans").remove(0);
+    close(span.bounds.x0, 10.0, "span x0");
+    close(span.bounds.x1, 37.5, "span x1");
+    close(span.bounds.y0, 88.0, "span y0");
+    let hit = &document.search_matches("B").expect("matches")[0].matches[0];
+    close(hit.bounds.x0, 25.5, "match x0");
+    close(hit.bounds.width(), 12.0, "match width");
+
+    // `q` saves spacing/scaling and `Q` restores the defaults.
+    let document =
+        document_with("BT /F1 10 Tf 10 100 Td 12 TL q 2 Tc 200 Tz (A) Tj Q T* (B) Tj ET");
+    let spans = document
+        .spans(&document.page(0).expect("page"))
+        .expect("spans");
+    assert_eq!(spans.len(), 2);
+    assert_eq!(spans[0].text, "A");
+    close(spans[0].bounds.width(), 14.0, "scaled line width");
+    assert_eq!(spans[1].text, "B");
+    close(spans[1].bounds.width(), 10.0, "restored line width");
+}
+
+#[test]
+fn horizontal_scaling_scales_tj_adjustments() {
+    // A advances 5*2=10; the -500 adjustment moves 0.5 em * 10 pt * 2 = 10 and
+    // becomes a space; B then advances 20. The B match starts at 100+10+10.
+    let document = document_with("BT /F1 10 Tf 100 100 Td 200 Tz [(A) -500 (B)] TJ ET");
+    let page = document.page(0).expect("page");
+    assert_eq!(document.extract_text(&page).expect("text"), "A B");
+    let hit = &document.search_matches("B").expect("matches")[0].matches[0];
+    close(hit.bounds.x0, 120.0, "match x0");
+    close(hit.bounds.width(), 20.0, "match width");
+}

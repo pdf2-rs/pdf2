@@ -84,7 +84,7 @@ round from the objective file that will deliver it.
 | 7.7.2 | Document catalog | `src/document.rs` (`catalog`, `catalog_dict`) | done |
 | 7.7.3 | Page tree, inherited `/MediaBox`/`/CropBox`/`/Rotate`/`/Resources`, `/Count` not trusted | `src/page.rs` (`Document::pages`, `collect_pages`) | done |
 | 8.2 | Graphics objects and operators | `src/content.rs` | partial — operands consumed and ignored; nothing is painted |
-| 9.3 | Text state: `Tf`, `Td`, `TD`, `T*`, `TL`, `Tm`, `Tc`, `Tw`, `Tz`, `Ts` | `src/content.rs` (`TextInterpreter::execute`) | done for extraction (spacing values recorded but unused) |
+| 9.3 | Text state: `Tf`, `Td`, `TD`, `T*`, `TL`, `Tm`, `Tc`, `Tw`, `Tz`, `Ts` | `src/content.rs` (`TextInterpreter::execute`) | done for extraction (spacing, scaling and rise shape advances and boxes) |
 | 9.4 | Text objects, `Tj`, `TJ`, `'`, `"`, text extraction | `src/content.rs` (`show`, `adjust`) | done |
 | 9.6 | Simple fonts, `/Encoding` (`StandardEncoding`, `WinAnsiEncoding`, `MacRomanEncoding`), `/Differences` | `src/encoding.rs` (`Encoding`), shared by extraction and rendering | partial — complete PDF MacRoman table; unknown glyph names are skipped |
 | 9.7 | Composite (Type0) fonts, `/ToUnicode` CMaps | — | deliberately unsupported: reported as an error |
