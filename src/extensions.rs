@@ -53,10 +53,18 @@ impl Document {
         }
         let mut out = Vec::new();
         for (key, value) in dict.entries() {
-            let Some(Object::Dictionary(entry)) = self.resolve(Some(value))? else {
-                return Err(Error::malformed(
-                    "an /Extensions entry must be a dictionary",
-                ));
+            let resolved;
+            let entry = match value {
+                Object::Dictionary(entry) => entry,
+                _ => {
+                    let Some(Object::Dictionary(entry)) = self.resolve(Some(value))? else {
+                        return Err(Error::malformed(
+                            "an /Extensions entry must be a dictionary",
+                        ));
+                    };
+                    resolved = entry;
+                    &resolved
+                }
             };
             let base_version = match entry.get(b"BaseVersion") {
                 Some(value) => match self.resolve(Some(value))? {
