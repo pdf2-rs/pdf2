@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.52.1] — 2026-12-20
+
+### Fixed
+
+- Treat a null trailer `/Encrypt` value as unencrypted instead of refusing the document (#964).
+- Treat direct or indirect null `/PieceInfo` as absent in page piece reads (#965).
+- Treat direct or indirect null `/DParts` arrays as absent in document part reads (#966).
+
+### Security
+
+- Cap `/EmbeddedFiles` name-tree keys during attachment edits at `MAX_TEXT_BYTES` (#967).
+- Cap `/Opt` export and display strings during choice appearance lookup (#968).
+- Bound `/EmbeddedFiles` `/Names` arrays before editing and borrow direct arrays (#969).
+
+### Performance
+
+- Write glyph JSON text directly with `json::write_string`, avoiding one temporary string per glyph: `pdf2 glyphs /tmp/perf-text.pdf --all --json` (141 500 glyphs), macOS arm64 M3, 15 interleaved runs, median 179.88 ms → 177.56 ms (-1.3%); output SHA-256 unchanged (#970).
+- Stream form JSON with direct string writers: `pdf2 forms /tmp/perf-forms.pdf --json`, 20 interleaved runs, median 12.70 ms → 12.31 ms (-3.1%); output SHA-256 unchanged (#971).
+- Stream annotation JSON with direct string writers: `pdf2 annotations /tmp/perf-forms.pdf --json`, 20 interleaved runs, median 11.58 ms → 11.38 ms (-1.7%); output SHA-256 unchanged (#972).
+
+Calibration tests pass and measured output is unchanged; README render-time history is updated for this release.
+
 ## [1.52.0] — 2026-12-20
 
 ### Added
