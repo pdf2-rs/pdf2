@@ -359,7 +359,7 @@ impl Document {
             }
             Object::Dictionary(_) => Ok(Some(self.link_action(Some(open))?)),
             Object::String(name) => {
-                let destination = Object::Name(name.as_bytes().to_vec());
+                let destination = Object::Name(crate::caps::text(name)?.into_bytes());
                 Ok(Some(LinkAction::GoTo(
                     self.resolve_destination(&destination)?,
                 )))
