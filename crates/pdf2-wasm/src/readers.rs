@@ -82,6 +82,12 @@ impl PdfDocument {
             .collect())
     }
 
+    /// Destination kind names for named destinations, in name order.
+    #[wasm_bindgen(js_name = namedDestinationKinds)]
+    pub fn named_destination_kinds(&self) -> Result<Vec<String>, JsError> {
+        self.document.named_destination_kinds().map_err(failure)
+    }
+
     /// Whether each outline item is italic, in depth-first order.
     #[wasm_bindgen(js_name = outlineItalicFlags)]
     pub fn outline_italic_flags(&self) -> Result<Vec<u8>, JsError> {
