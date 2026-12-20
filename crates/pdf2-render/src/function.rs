@@ -159,6 +159,8 @@ impl Op {
 const MAX_STEPS: usize = 4096;
 /// The most values the calculator stack may hold.
 const MAX_STACK: usize = 128;
+/// The most entries a function parameter array may carry.
+const MAX_FUNCTION_ARRAY: usize = 4096;
 /// The most the calculator *parser* may nest `{`. Evaluation is bounded by
 /// [`MAX_STEPS`]/[`MAX_STACK`], but the parser recurses on every brace, so a
 /// stream of nested braces would overflow the stack before evaluation runs.
@@ -902,13 +904,21 @@ pub(crate) fn integers(dict: &Dictionary, key: &[u8]) -> Result<Vec<usize>> {
 
 fn reals(dict: &Dictionary, key: &[u8]) -> Result<Vec<f64>> {
     match dict.get(key) {
-        Some(Object::Array(items)) => items
-            .iter()
-            .map(|item| {
-                item.as_real()
-                    .ok_or(Error::malformed("a /Function array of numbers"))
-            })
-            .collect(),
+        Some(Object::Array(items)) => {
+            if items.len() > MAX_FUNCTION_ARRAY {
+                return Err(Error::TooMany {
+                    what: "a /Function parameter array",
+                    limit: MAX_FUNCTION_ARRAY,
+                });
+            }
+            items
+                .iter()
+                .map(|item| {
+                    item.as_real()
+                        .ok_or(Error::malformed("a /Function array of numbers"))
+                })
+                .collect()
+        }
         _ => Ok(Vec::new()),
     }
 }
@@ -1056,6 +1066,17 @@ mod tests {
         assert!((function.eval(&[0.0])[0] - 0.0).abs() < 1e-3);
         assert!((function.eval(&[0.5])[0] - 0.5).abs() < 1e-3);
         assert!((function.eval(&[1.0])[0] - 1.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn oversized_function_arrays_are_refused() {
+        let domain = format!("[{}]", "0 ".repeat(super::MAX_FUNCTION_ARRAY + 1));
+        let body =
+            format!("<< /FunctionType 2 /Domain {domain} /Range [0 1] /C0 [0] /C1 [1] /N 1 >>");
+        let document = document(&[object(7, &body)]);
+        let error = Function::parse(&document, &Object::Reference(pdf2::ObjectId::new(7, 0)))
+            .expect_err("oversized domain");
+        assert!(matches!(error, crate::Error::TooMany { .. }), "{error:?}");
     }
 
     #[test]
