@@ -258,6 +258,12 @@ impl PdfDocument {
             .collect())
     }
 
+    /// Number of named destinations in the document.
+    #[wasm_bindgen(js_name = namedDestinationCount)]
+    pub fn named_destination_count(&self) -> Result<usize, JsError> {
+        self.document.named_destination_count().map_err(failure)
+    }
+
     /// Number of link annotations whose action is not URI or GoTo.
     #[wasm_bindgen(js_name = pageLinkOtherCount)]
     pub fn page_link_other_count(&self, index: usize) -> Result<usize, JsError> {

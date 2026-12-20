@@ -24,4 +24,9 @@ impl Document {
             .map(|destination| destination.destination.page)
             .collect())
     }
+
+    /// Number of named destinations in the document.
+    pub fn named_destination_count(&self) -> Result<usize> {
+        Ok(self.named_destinations()?.len())
+    }
 }
