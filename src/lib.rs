@@ -73,6 +73,7 @@ pub mod structure;
 pub mod transparency;
 pub mod viewer;
 pub mod writer;
+mod xref_table;
 
 pub use cmap_encoding::EncodingCMap;
 pub use content::{PageHits, PageMatches, SearchHit, SearchMatch, TextSpan};
