@@ -15,4 +15,21 @@ impl Document {
         }
         Ok(count(&self.outlines()?))
     }
+
+    /// Number of outline items that have no children.
+    pub fn outline_leaf_count(&self) -> Result<usize> {
+        fn count(items: &[OutlineItem]) -> usize {
+            items
+                .iter()
+                .map(|item| {
+                    if item.children.is_empty() {
+                        1
+                    } else {
+                        count(&item.children)
+                    }
+                })
+                .sum()
+        }
+        Ok(count(&self.outlines()?))
+    }
 }

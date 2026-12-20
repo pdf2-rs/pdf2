@@ -16,6 +16,12 @@ impl PdfDocument {
         self.document.document_outline_depth().map_err(failure)
     }
 
+    /// Number of outline items with no children.
+    #[wasm_bindgen(js_name = outlineLeafCount)]
+    pub fn outline_leaf_count(&self) -> Result<usize, JsError> {
+        self.document.outline_leaf_count().map_err(failure)
+    }
+
     /// Every outline title in depth-first document order.
     #[wasm_bindgen(js_name = outlineTitles)]
     pub fn outline_titles(&self) -> Result<Vec<String>, JsError> {
