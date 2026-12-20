@@ -45,4 +45,16 @@ impl PdfDocument {
             .map(Option::unwrap_or_default)
             .collect())
     }
+
+    /// `/Type` names for each requirement, empty when absent.
+    #[wasm_bindgen(js_name = requirementTypes)]
+    pub fn requirement_types(&self) -> Result<Vec<String>, JsError> {
+        Ok(self
+            .document
+            .requirement_types()
+            .map_err(failure)?
+            .into_iter()
+            .map(Option::unwrap_or_default)
+            .collect())
+    }
 }
