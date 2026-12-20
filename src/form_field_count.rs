@@ -56,4 +56,13 @@ impl Document {
             .map(|field| field.name)
             .collect())
     }
+
+    /// Names of signature AcroForm fields in document order.
+    pub fn form_field_signature_names(&self) -> Result<Vec<String>> {
+        Ok(crate::forms::fields(self)?
+            .into_iter()
+            .filter(|field| field.kind == crate::forms::FieldKind::Signature)
+            .map(|field| field.name)
+            .collect())
+    }
 }
