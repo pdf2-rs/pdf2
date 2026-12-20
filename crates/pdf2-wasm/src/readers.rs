@@ -204,6 +204,12 @@ impl PdfDocument {
             .map_err(failure)
     }
 
+    /// Catalog `/Version` override, or null when absent.
+    #[wasm_bindgen(js_name = documentCatalogVersion)]
+    pub fn document_catalog_version(&self) -> Result<Option<String>, JsError> {
+        self.document.document_catalog_version().map_err(failure)
+    }
+
     /// Number of URI link annotations on the page.
     #[wasm_bindgen(js_name = pageLinkUriCount)]
     pub fn page_link_uri_count(&self, index: usize) -> Result<usize, JsError> {
