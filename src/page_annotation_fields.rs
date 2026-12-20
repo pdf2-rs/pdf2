@@ -68,4 +68,21 @@ impl Document {
         }
         Ok(out)
     }
+
+    /// The `/CA` constant opacities of the page's annotations, defaulting to 1.0.
+    pub fn page_annotation_opacities(&self, index: usize) -> Result<Vec<f64>> {
+        let mut out = Vec::new();
+        for dict in self.annotation_dicts(index)? {
+            let opacity = match dict.get(b"CA") {
+                Some(value) => match self.resolve(Some(value))? {
+                    Some(Object::Integer(value)) => value as f64,
+                    Some(Object::Real(value)) => value,
+                    _ => 1.0,
+                },
+                None => 1.0,
+            };
+            out.push(opacity);
+        }
+        Ok(out)
+    }
 }
