@@ -58,7 +58,7 @@ impl Document {
                 limit: 4096,
             });
         }
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(pieces.entries().len());
         for (key, value) in pieces.entries() {
             let Some(Object::Dictionary(piece)) = self.resolve(Some(value))? else {
                 return Err(Error::malformed("a /PieceInfo entry must be a dictionary"));
@@ -94,7 +94,7 @@ impl Document {
                 private_type,
             });
         }
-        out.sort_by(|left, right| left.application.cmp(&right.application));
+        out.sort_unstable_by(|left, right| left.application.cmp(&right.application));
         Ok(out)
     }
 }
