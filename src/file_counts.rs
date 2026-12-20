@@ -8,4 +8,9 @@ impl Document {
     pub fn embedded_file_count(&self) -> Result<usize> {
         Ok(self.embedded_files()?.len())
     }
+
+    /// Number of associated files declared on the catalog and pages.
+    pub fn associated_file_count(&self) -> Result<usize> {
+        Ok(self.associated_files()?.len())
+    }
 }
