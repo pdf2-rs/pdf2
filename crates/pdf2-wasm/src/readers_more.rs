@@ -33,4 +33,16 @@ impl PdfDocument {
             .map(Option::unwrap_or_default)
             .collect())
     }
+
+    /// `/Info` strings in declaration order, empty when absent.
+    #[wasm_bindgen(js_name = outputIntentInfos)]
+    pub fn output_intent_infos(&self) -> Result<Vec<String>, JsError> {
+        Ok(self
+            .document
+            .output_intent_infos()
+            .map_err(failure)?
+            .into_iter()
+            .map(Option::unwrap_or_default)
+            .collect())
+    }
 }

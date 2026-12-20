@@ -140,6 +140,15 @@ impl Document {
             .collect())
     }
 
+    /// `/Info` strings in declaration order, `None` when absent.
+    pub fn output_intent_infos(&self) -> Result<Vec<Option<String>>> {
+        Ok(self
+            .output_intents()?
+            .into_iter()
+            .map(|intent| intent.info)
+            .collect())
+    }
+
     /// Decode an output intent's `/DestOutputProfile` stream, when it has one.
     ///
     /// Returns `None` when `intent.destination_profile` is `None`; a reference
