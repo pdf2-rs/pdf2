@@ -190,6 +190,7 @@ impl Function {
             Object::Stream(stream) => (stream.dict().clone(), Some(stream.clone())),
             _ => return Err(Error::malformed("a /Function that is not a dictionary")),
         };
+        let range = pairs(&dict, b"Range")?;
         let kind = match dict.get(b"FunctionType").and_then(Object::as_integer) {
             Some(0) => {
                 let sizes = crate::function_cap::sizes(&dict)?;
@@ -200,6 +201,19 @@ impl Function {
                 )
                 .map_err(|_| Error::malformed("a /BitsPerSample outside a byte"))?;
                 let active = sizes.iter().filter(|size| **size > 1).count();
+                let encode = reals(&dict, b"Encode")?;
+                let decode = reals(&dict, b"Decode")?;
+                let outputs = if range.is_empty() {
+                    (decode.len() / 2).max(1)
+                } else {
+                    range.len()
+                };
+                let expected = sizes
+                    .iter()
+                    .try_fold(1usize, |total, size| total.checked_mul(*size))
+                    .and_then(|total| total.checked_mul(outputs))
+                    .unwrap_or(1 << 24)
+                    .min(1 << 24);
                 Kind::Sampled {
                     samples: unpack_samples(
                         document,
@@ -207,11 +221,12 @@ impl Function {
                             .as_ref()
                             .ok_or(Error::malformed("a sampled function without a stream"))?,
                         bits,
+                        expected,
                     )?,
                     sizes,
                     bits,
-                    encode: reals(&dict, b"Encode")?,
-                    decode: reals(&dict, b"Decode")?,
+                    encode,
+                    decode,
                     active,
                 }
             }
@@ -266,7 +281,6 @@ impl Function {
             }
         };
         let domain = pairs(&dict, b"Domain")?;
-        let range = pairs(&dict, b"Range")?;
         Ok(Self {
             domain,
             range,
@@ -399,7 +413,12 @@ impl Function {
 }
 
 /// The sample values of a sampled function, packed at `bits` per sample.
-fn unpack_samples(document: &Document, stream: &Stream, bits: u8) -> Result<Vec<u32>> {
+fn unpack_samples(
+    document: &Document,
+    stream: &Stream,
+    bits: u8,
+    limit: usize,
+) -> Result<Vec<u32>> {
     let data = document.decode_stream(stream)?;
     if bits == 0 || bits > 16 {
         return Err(Error::malformed("a /BitsPerSample outside 1 to 16"));
@@ -411,6 +430,9 @@ fn unpack_samples(document: &Document, stream: &Stream, bits: u8) -> Result<Vec<
         accumulator = (accumulator << 8) | u32::from(*byte);
         held += 8;
         while held >= u32::from(bits) {
+            if samples.len() >= limit {
+                return Ok(samples);
+            }
             let shift = held - u32::from(bits);
             samples.push((accumulator >> shift) & ((1u32 << bits) - 1));
             held -= u32::from(bits);
@@ -1087,6 +1109,22 @@ mod tests {
             }
             assert!(parsed > 0, "{path} has functions");
         }
+    }
+
+    #[test]
+    fn a_sampled_function_decodes_only_its_declared_table() {
+        let (number, body) = stream(
+            7,
+            "/FunctionType 0 /Domain [0 1] /Range [0 1] /Size [1] /BitsPerSample 8 \
+             /Encode [0 1] /Decode [0 1]",
+            &[7; 4096],
+        );
+        let function = parse(&[(number, body)], number);
+        match &function.kind {
+            super::Kind::Sampled { samples, .. } => assert_eq!(samples.len(), 1),
+            _ => panic!("not sampled"),
+        }
+        assert!((function.eval(&[0.5])[0] - 7.0 / 255.0).abs() < 1e-9);
     }
 
     #[test]
