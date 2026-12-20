@@ -604,10 +604,12 @@ pub(crate) fn page_contents_of<S: ObjectSource + ?Sized>(
     source: &S,
     dict: &Dictionary,
 ) -> Result<Vec<ObjectId>> {
-    if let Some(Object::Reference(_)) = dict.get(b"Contents")
-        && let Ok(Some(Object::Array(items))) = source.resolve(dict.get(b"Contents"))
-    {
-        return content_refs(&items);
+    if let Some(contents @ Object::Reference(_)) = dict.get(b"Contents") {
+        match source.resolve(Some(contents)) {
+            Ok(Some(Object::Array(items))) => return content_refs(&items),
+            Ok(Some(Object::Null)) | Ok(None) => return Ok(Vec::new()),
+            _ => {}
+        }
     }
     page_contents(dict)
 }
