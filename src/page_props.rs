@@ -95,6 +95,13 @@ impl Document {
         Ok(self.page_transition(index)?.is_some())
     }
 
+    /// The page's `/Trans /S` transition style, when present.
+    pub fn page_transition_style(&self, index: usize) -> Result<Option<String>> {
+        Ok(self
+            .page_transition(index)?
+            .and_then(|transition| transition.style))
+    }
+
     /// Read the page's `/Trans` transition dictionary, or `None` when absent.
     pub fn page_transition(&self, index: usize) -> Result<Option<PageTransition>> {
         let Some(dict) = self.page_writer_dict(index)? else {
