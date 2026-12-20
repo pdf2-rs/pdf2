@@ -7,9 +7,13 @@
 //! interpreted — and never a panic.
 
 mod args;
+mod args_metadata;
 mod commands;
 mod json;
+mod metadata_edit;
 mod validate;
+mod validate_clauses;
+mod validate_info;
 
 use std::process::ExitCode;
 
@@ -49,6 +53,7 @@ Usage:
   pdf2 intents <file> [--password <pw>] [--json]
   pdf2 output-profile <file> [--index <n>] --out <path> [--password <pw>] [--json]
   pdf2 set-metadata <file> <xmp-file> --out <path> [--password <pw>]
+  pdf2 set-metadata-fields <file> [--title <s>] [--creator <s>] [--description <s>] [--producer <s>] [--create-date <d>] [--modify-date <d>] --out <path> [--password <pw>] [--json]
   pdf2 viewer <file> [--password <pw>] [--json]
   pdf2 set-info <file> [--title <s>] [--author <s>] [--subject <s>] [--keywords <s>] [--creator <s>] [--producer <s>] [--creation-date <d>] [--mod-date <d>] --out <path> [--password <pw>]
   pdf2 linearization <file> [--password <pw>] [--json]
@@ -114,6 +119,7 @@ Commands:
   intents  catalog /OutputIntents with subtype, identifiers and profile
   output-profile  extract an output intent /DestOutputProfile stream
   set-metadata  replace the catalog XMP packet and write an incremental copy to --out
+  set-metadata-fields  update structured XMP fields and write an incremental copy to --out
   viewer  catalog /ViewerPreferences flags and display modes
   set-info  update trailer /Info fields and write an incremental copy to --out
   linearization  first-object /Linearized dictionary fields
@@ -249,6 +255,9 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Intents(run) => commands::intents(&run),
         Command::OutputProfile { run, index, out } => commands::output_profile(&run, index, &out),
         Command::SetMetadata { run, xmp, out } => commands::set_metadata(&run, &xmp, &out),
+        Command::SetMetadataFields { run, fields, out } => {
+            metadata_edit::set_metadata_fields(&run, &fields, &out)
+        }
         Command::Viewer(run) => commands::viewer(&run),
         Command::SetInfo { run, info, out } => commands::set_info(&run, &info, &out),
         Command::Linearization(run) => commands::linearization(&run),

@@ -6,6 +6,7 @@ mod annotation_flatten;
 mod annotation_prune;
 mod catalog_edit;
 mod form_edit;
+mod metadata_edit;
 mod page_edit;
 use crate::document::ObjectSource;
 use crate::edit::MutableDocument;

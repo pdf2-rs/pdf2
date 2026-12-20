@@ -661,6 +661,10 @@ fn pdfa_profile(document: &Document, profile: PdfaProfile) -> Vec<Finding> {
     findings.extend(pdfa_identification(document, profile));
     findings.extend(pdfa2b_fonts_embedded(document));
     findings.extend(pdfa2b_no_postscript_xobject(document));
+    findings.extend(crate::validate_clauses::shared_extras(
+        document,
+        profile.part,
+    ));
     findings
 }
 
@@ -694,7 +698,6 @@ pub fn pdfa1b(document: &Document) -> Vec<Finding> {
 pub fn pdfa3b(document: &Document) -> Vec<Finding> {
     pdfa_profile(document, PDFA_3B)
 }
-
 /// §6.1.3 rule 6.1.3-1: the file trailer dictionary shall contain the `/ID`
 /// keyword whose value is a non-empty array of file identifiers (ISO 32000-1
 /// §14.4). The identifiers let a file be matched to references to it; PDF/A
@@ -1142,13 +1145,9 @@ fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 // ---------------------------------------------------------------------------
-// PDF/A-4 profile conformance (ISO 19005-4), the clauses a reader can check
-// from the object model alone. PDF/A-4 is the first part built on PDF 2.0
-// (ISO 32000-2), so its file-structure clauses are renumbered against Part 2:
-// the header is `%PDF-2.n`, the trailer rules sit under 6.1.3, and the catalog
-// carries a `/Version` key. The font-embedding, colour-space and full-metadata
-// clauses, and the veraPDF corpus agreement, are later rounds (docs/plans/
-// validation.md).
+// PDF/A-4 profile conformance (ISO 19005-4): the clauses a reader can check
+// from the object model; colour spaces and the veraPDF agreement remain later
+// rounds (docs/plans/validation.md).
 // ---------------------------------------------------------------------------
 
 /// Check a document against the structural clauses of PDF/A-4 (ISO 19005-4)
@@ -1170,9 +1169,9 @@ pub fn pdfa4(document: &Document) -> Vec<Finding> {
     findings.extend(pdfa4_info_dictionary(document));
     findings.extend(pdfa4_catalog_version(document));
     findings.extend(pdfa4_identification(document));
+    findings.extend(crate::validate_clauses::pdfa4_extras(document));
     findings
 }
-
 /// §6.1.2-1 (ISO 19005-4): the file header shall begin at byte zero and consist
 /// of `%PDF-2.n` followed by a single EOL marker, where `n` is a single digit
 /// 0–9. A `%PDF-1.n` header is not PDF/A-4 (which is PDF 2.0), and a header
