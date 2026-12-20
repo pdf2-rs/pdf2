@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.53.1] — 2026-12-20
+
+### Fixed
+
+- Treat null `/AcroForm /Fields` arrays (direct or indirect) as absent on traversal and lookup paths (#986).
+- Treat null `/Annots` arrays (direct or indirect) as absent (#987).
+- Treat an indirect reference from page `/Contents` to null as no content streams (#988).
+
+### Security
+
+- Reject PDF strings whose encoded bytes exceed twice `MAX_TEXT_BYTES` plus a UTF-16 BOM before decoding (#989).
+- Apply the same encoded-byte precheck to catalog strings and viewer preference strings (#990).
+- Cap widget `/AP /N` appearance state names at `MAX_TEXT_BYTES` (#991).
+
+### Performance
+
+- Stream `pdf2 pages --json` with direct string/box writers: 10 000 pages, macOS arm64 M3, 15 interleaved runs, median 29.30 ms → 21.77 ms (-25.7%), mean 29.54 ms → 21.81 ms; output SHA-256 unchanged (#992).
+- Stream `pdf2 page-boxes --all --json` with direct number writers: 10 000 pages, median 31.35 ms → 23.37 ms (-25.4%), mean 34.47 ms → 27.50 ms; output SHA-256 unchanged (#993).
+- Stream `pdf2 page-units --json` with direct number writers: 10 000 pages, median 21.35 ms → 20.30 ms (-4.9%), mean 21.47 ms → 20.31 ms; output SHA-256 unchanged (#994).
+
+Calibration tests pass and measured output is unchanged; README render-time history is updated for this release.
+
 ## [1.53.0] — 2026-12-20
 
 ### Added
