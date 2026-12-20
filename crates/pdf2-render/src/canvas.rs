@@ -501,7 +501,7 @@ impl ClipMask {
         Self {
             width,
             height,
-            coverage: Rc::new(vec![255; (width as usize) * (height as usize)]),
+            coverage: crate::clip_cache::full(width, height),
         }
     }
 
