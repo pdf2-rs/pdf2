@@ -24,15 +24,16 @@ use crate::{Error, Result};
 
 /// The most triangles one mesh shading may contribute to a paint.
 ///
-/// The clause bounds nothing but the stream, and a type 6/7 mesh multiplies its
-/// patch count by [`PATCH_SUBDIVISIONS`]²: a few kilobytes of bits can otherwise
-/// become millions of triangles. In the shape of `MAX_TILE_CELLS`: a named
-/// constant, a reported operator, a test.
+/// The clause bounds nothing but the stream, and type 6/7 patches multiply by
+/// [`PATCH_SUBDIVISIONS`]², so a few kilobytes can become millions of triangles.
 pub(crate) const MAX_TRIANGLES: usize = 65_536;
+/// The largest `/VerticesPerRow` a type-5 grid can still paint within
+/// [`MAX_TRIANGLES`]: two rows already give `2 * (per_row - 1)` triangles.
+const MAX_VERTICES_PER_ROW: usize = MAX_TRIANGLES / 2 + 1;
+/// The most type-5 vertices decoded and padded into a grid.
+const MAX_TYPE5_VERTICES: usize = MAX_TRIANGLES * 2;
 
-/// The subdivision each patch edge is cut into: a patch becomes
-/// `PATCH_SUBDIVISIONS²` quads, two triangles each — the plan's fixed factor,
-/// so a crafted mesh cannot turn one stream into a billion triangles.
+/// A patch becomes `PATCH_SUBDIVISIONS²` quads, two triangles each.
 const PATCH_SUBDIVISIONS: usize = 4;
 
 /// A vertex: a position in the mesh's own space and its colour components.
@@ -58,10 +59,8 @@ pub(crate) struct Mesh {
 
 /// Decode a mesh stream (8.7.4.5) into triangles.
 ///
-/// Every malformed shape — an unknown flag, a short stream, a patch without its
-/// control points, a triangle budget exceeded — is an error, which is what keeps
-/// the `sh` report honest: the page says it could not paint this shading rather
-/// than painting the part that could be read.
+/// Every malformed shape — an unknown flag, a short stream, missing control
+/// points, a budget exceeded — is an error, keeping the `sh` report honest.
 pub(crate) fn decode(dict: &Dictionary, data: &[u8], space_components: usize) -> Result<Mesh> {
     let space_components = space_components.max(1);
     let bits_per_coordinate = dict
@@ -88,11 +87,8 @@ pub(crate) fn decode(dict: &Dictionary, data: &[u8], space_components: usize) ->
         .get(b"ShadingType")
         .and_then(Object::as_integer)
         .ok_or_else(|| Error::malformed("a mesh without /ShadingType"))?;
-    // `/Decode` maps the coordinates and the colours separately (table 79): the
-    // first half of the array belongs to the coordinates, the second to the
-    // colour components. The split follows the component count, the only number
-    // the clause gives for where the halves meet; a half without a `/Decode`
-    // maps its raw range onto 0..1.
+    // `/Decode` maps coordinates then colours (table 79); missing halves map
+    // their raw range onto 0..1.
     let decode: Vec<f64> = dict
         .get(b"Decode")
         .and_then(Object::as_array)
@@ -103,8 +99,7 @@ pub(crate) fn decode(dict: &Dictionary, data: &[u8], space_components: usize) ->
                 .collect::<Vec<f64>>()
         })
         .unwrap_or_default();
-    // The `/Decode` array pairs each raw range with a mapped one; an odd
-    // trailing value is ignored, the same rule the clause's table gives.
+    // An odd trailing `/Decode` value is ignored, as the clause's table says.
     let mut pairs = Vec::with_capacity(decode.len() / 2);
     let mut values = decode.iter();
     while let (Some(low), Some(high)) = (values.next(), values.next()) {
@@ -113,8 +108,7 @@ pub(crate) fn decode(dict: &Dictionary, data: &[u8], space_components: usize) ->
     // The coordinate half is the first pair; the colour half is whatever follows.
     let coordinate_x = pairs.first().copied().unwrap_or((0.0, 1.0));
     let coordinate_y = pairs.get(1).copied().unwrap_or((0.0, 1.0));
-    // The colour half starts after the two coordinate pairs, when the array has
-    // them; a short array leaves every component on the 0..1 default.
+    // The colour half follows the two coordinate pairs.
     let components = if pairs.len() > 2 { &pairs[2..] } else { &[] };
     let component_pair = |index: usize| components.get(index).copied().unwrap_or((0.0, 1.0));
     let flag_bits = match dict.get(b"BitsPerFlag").and_then(Object::as_integer) {
@@ -147,11 +141,8 @@ pub(crate) fn decode(dict: &Dictionary, data: &[u8], space_components: usize) ->
             if flag_bits < 1 {
                 return Err(Error::malformed("a type 4 mesh without /BitsPerFlag"));
             }
-            // The previous triangle's vertices: a continuing flag forms the
-            // new triangle on one of its sides (8.7.4.5.5, Figure 25). Flag 1
-            // continues on side *vbc* — the triangle is `(vb, vc, vd)` — and
-            // flag 2 on side *vac*, `(va, vc, vd)`. Side *vab* is assumed
-            // shared with a preceding triangle, so it is never reused.
+            // A continuing flag reuses a side of the previous triangle (8.7.4.5.5,
+            // Figure 25): flag 1 takes *vbc*, flag 2 *vac*; *vab* is never reused.
             let mut previous: Option<[Vertex; 3]> = None;
             let mut triangle: Vec<Vertex> = Vec::with_capacity(3);
             let mut finished = false;
@@ -169,18 +160,10 @@ pub(crate) fn decode(dict: &Dictionary, data: &[u8], space_components: usize) ->
                 else {
                     return Err(Error::malformed("a truncated type 4 mesh"));
                 };
-                // A flag-0 vertex begins a new triangle; a flag-1 or flag-2
-                // vertex continues the *previous* triangle on one of its sides
-                // (8.7.4.5.5, Figure 25). `previous` therefore persists across
-                // the continuing vertices and is only replaced once a triangle
-                // has been completed.
+                // Flag 0 starts a triangle; flags 1 and 2 continue the previous
+                // one, so `previous` persists until this triangle completes.
                 let vertex = match flag {
-                    // A flag-0 vertex begins a new triangle. The first one of
-                    // a triangle finds `triangle` empty (the previous was taken
-                    // when it completed); a later one appends to the vertices
-                    // already read (8.7.4.5.5, Figure 25). Clearing on every
-                    // flag-0 would wipe the vertices just read, so the clear
-                    // happens only when the triangle is already empty.
+                    // Flag 0 keeps vertices already read in the current triangle.
                     0 => read,
                     1 => match &previous {
                         // `(va, vc, vd)`: the new vertex joins side vac.
@@ -242,14 +225,23 @@ pub(crate) fn decode(dict: &Dictionary, data: &[u8], space_components: usize) ->
                 .get(b"VerticesPerRow")
                 .and_then(Object::as_integer)
                 .ok_or_else(|| Error::malformed("a type 5 mesh without /VerticesPerRow"))?;
-            if per_row < 2 {
-                return Err(Error::malformed(
-                    "a type 5 mesh with /VerticesPerRow below 2",
-                ));
-            }
-            let per_row = per_row as usize;
+            let per_row = usize::try_from(per_row)
+                .ok()
+                .filter(|&n| (2..=MAX_VERTICES_PER_ROW).contains(&n))
+                .ok_or_else(|| {
+                    Error::malformed(
+                        "a type 5 mesh with /VerticesPerRow outside 2..=MAX_VERTICES_PER_ROW",
+                    )
+                })?;
             let mut row: Vec<Vertex> = Vec::new();
             let mut current: Vec<Vertex> = Vec::new();
+            let mut decoded = 0_usize;
+            let check_total = |decoded: usize, extra: usize| -> Result<usize> {
+                decoded
+                    .checked_add(extra)
+                    .filter(|total| *total <= MAX_TYPE5_VERTICES)
+                    .ok_or_else(|| Error::malformed("a type 5 mesh with too many vertices"))
+            };
             // As the type-4 loop: the vertex read running out and the stream
             // being exhausted are two exits, so it is not a plain `while let`.
             #[allow(clippy::while_let_loop)]
@@ -258,6 +250,7 @@ pub(crate) fn decode(dict: &Dictionary, data: &[u8], space_components: usize) ->
                 else {
                     break;
                 };
+                decoded = check_total(decoded, 1)?;
                 current.push(vertex);
                 if current.len() == per_row {
                     row.append(&mut current);
@@ -271,9 +264,9 @@ pub(crate) fn decode(dict: &Dictionary, data: &[u8], space_components: usize) ->
             if !current.is_empty() {
                 let last = row.last().cloned().or_else(|| current.first().cloned());
                 if let Some(last) = last {
-                    while current.len() < per_row {
-                        current.push(last.clone());
-                    }
+                    let padding = per_row - current.len();
+                    check_total(decoded, padding)?;
+                    current.resize(per_row, last);
                     row.append(&mut current);
                 }
             }
