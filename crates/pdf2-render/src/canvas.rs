@@ -80,10 +80,19 @@ impl Canvas {
     pub fn new(width: u32, height: u32, background: Color) -> Self {
         let [r, g, b] = background.to_bytes();
         let background = [r, g, b, 255];
-        let mut pixels = vec![0_u8; (width as usize) * (height as usize) * 4];
-        for pixel in pixels.as_chunks_mut::<4>().0 {
-            *pixel = background;
-        }
+        let len = (width as usize) * (height as usize) * 4;
+        let pixels = if background[0] == background[1]
+            && background[1] == background[2]
+            && background[2] == background[3]
+        {
+            vec![background[0]; len]
+        } else {
+            let mut pixels = vec![0_u8; len];
+            for pixel in pixels.as_chunks_mut::<4>().0 {
+                *pixel = background;
+            }
+            pixels
+        };
         Self {
             width,
             height,
@@ -407,7 +416,6 @@ fn separable(mode: BlendMode, backdrop: f64, source: f64) -> f64 {
         }
         BlendMode::Difference => (backdrop - source).abs(),
         BlendMode::Exclusion => backdrop + source - 2.0 * backdrop * source,
-        // Normal and the non-separable modes never reach this function.
         _ => source,
     }
 }
@@ -662,17 +670,12 @@ mod tests {
     #[test]
     fn a_group_canvas_keeps_its_own_alpha() {
         use super::BlendMode;
-        // A transparent canvas starts fully empty: compositing it shows nothing.
         let group = Canvas::transparent(2, 2);
         assert_eq!(group.pixel(0, 0), Some([0, 0, 0, 0]));
-        // Painting red at full coverage makes that pixel opaque red.
         let mut group = Canvas::transparent(2, 2);
         group.blend_with(0, 0, Color::rgb(1.0, 0.0, 0.0), 1.0, BlendMode::Normal);
         assert_eq!(group.pixel(0, 0), Some([255, 0, 0, 255]));
-        // The unpainted pixel is still transparent.
         assert_eq!(group.pixel(1, 1), Some([0, 0, 0, 0]));
-        // Pouring the group onto a white page shows red where it painted and
-        // white where it did not.
         let mut page = Canvas::new(2, 2, Color::WHITE);
         page.composite_group(&group, 1.0);
         assert_eq!(page.pixel(0, 0), Some([255, 0, 0, 255]));
@@ -682,11 +685,6 @@ mod tests {
     #[test]
     fn composite_group_scales_by_the_alpha_it_is_given() {
         use super::BlendMode;
-        // `composite_group` pours the buffer at the alpha it is passed: a fully
-        // opaque red group poured at 0.5 over white lands halfway, (255, 128,
-        // 128). The walker pours at 1.0 — a group's transparency is what its
-        // shapes painted, already in the buffer's alpha — but the parameter is
-        // what lets a caller fade a whole group when it must.
         let mut group = Canvas::transparent(1, 1);
         group.blend_with(0, 0, Color::rgb(1.0, 0.0, 0.0), 1.0, BlendMode::Normal);
         let mut page = Canvas::new(1, 1, Color::WHITE);
