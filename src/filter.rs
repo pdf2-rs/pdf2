@@ -163,22 +163,19 @@ impl FilterSpec {
 /// The most bytes one stream may decode to, unless a document sets another
 /// budget ([`crate::Document::set_decoded_limit`]).
 ///
-/// 256 MiB, chosen to match mupdf's `FZ_STORE_DEFAULT` rather than invented:
-/// real files are orders of magnitude below it, and a decompression bomb is
-/// orders of magnitude above. Without a cap a 1 MiB file expands to a gigabyte
-/// (measured: 0.43 s into 1 073 741 824 bytes), which in a browser tab is a
-/// denial of service rather than a rendering failure.
+/// 256 MiB, chosen to match mupdf's `FZ_STORE_DEFAULT` rather than invented: real
+/// files are orders of magnitude below it, and a decompression bomb is orders of
+/// magnitude above. Without a cap a 1 MiB file expands to a gigabyte (measured:
+/// 0.43 s into 1 073 741 824 bytes), a denial of service in a browser tab.
 pub const DEFAULT_DECODE_LIMIT: usize = 256 << 20;
 
-/// Most filters one stream chain may name. Real files use one or two;
-/// bounding the array stops a tiny stream from asking for an unbounded
-/// sequence of decoders.
+/// Most filters one stream chain may name. Real files use one or two; bounding the array stops a
+/// tiny stream from asking for an unbounded sequence of decoders.
 const MAX_FILTER_CHAIN: usize = 64;
 
-/// Bounds on a fax `/DecodeParms`, well above any real Group 3/4 image (T.4
-/// caps Group 3 at 1728 columns). `/Columns` and `/Rows` size per-line buffers
-/// allocated before any output is checked, so they must be bounded here rather
-/// than by [`DEFAULT_DECODE_LIMIT`], which only caps the decoded bytes.
+/// Bounds on fax `/DecodeParms`, well above any real image (T.4 caps Group 3 at
+/// 1728 columns): `/Columns` and `/Rows` size buffers allocated before output is
+/// checked, so they must be bounded here, not by [`DEFAULT_DECODE_LIMIT`].
 const MAX_FAX_COLUMNS: u32 = 100_000;
 const MAX_FAX_ROWS: u32 = 100_000;
 
@@ -215,9 +212,8 @@ pub fn decode_filter(filter: Filter, data: &[u8], parms: Option<&Dictionary>) ->
 
 /// Apply one filter under a byte budget, then its predictor under the same one.
 ///
-/// Flate is capped *while* inflating; the other filters
-/// expand by a bounded factor and are checked once they return, so the budget
-/// still refuses them before the result reaches a caller.
+/// Flate, LZW and RunLength are capped while decoding; ASCII filters expand
+/// by a bounded factor and are checked once they return.
 pub fn decode_filter_with_limit(
     filter: Filter,
     data: &[u8],
@@ -229,7 +225,7 @@ pub fn decode_filter_with_limit(
         Filter::LzwDecode => lzw_decode(data, early_change(parms)?, limit)?,
         Filter::AsciiHexDecode => ascii_hex_decode(data)?,
         Filter::Ascii85Decode => ascii85_decode(data)?,
-        Filter::RunLengthDecode => run_length_decode(data)?,
+        Filter::RunLengthDecode => run_length_decode(data, limit)?,
     };
     if decoded.len() > limit {
         return Err(Error::Limit {
@@ -437,12 +433,11 @@ fn flate_decode(data: &[u8], limit: usize) -> Result<Vec<u8>> {
 
 /// The input size below which `miniz_oxide` inflates instead of `fdeflate`.
 ///
-/// `fdeflate`'s decompressor allocates its Huffman tables — tens of kilobytes —
-/// before it decodes a byte, which is worth that state on a stream with bulk
-/// behind it and not on the few-hundred-byte content stream of a one-page
-/// document, where the state would be larger than the whole decoded output and
-/// the benchmark's allocation metric would call it a regression. Both decoders
-/// produce the same bytes; only the cost model differs.
+/// `fdeflate`'s decompressor allocates its Huffman tables — tens of kilobytes — before it decodes a
+/// byte, which is worth that state on a stream with bulk behind it and not on the few-hundred-byte
+/// content stream of a one-page document, where the state would be larger than the whole decoded
+/// output and the benchmark's allocation metric would call it a regression. Both decoders produce
+/// the same bytes; only the cost model differs.
 #[cfg(feature = "std")]
 const FDEFLATE_MIN_INPUT: usize = 16 << 10;
 
@@ -643,7 +638,8 @@ fn push_ascii85_group(out: &mut Vec<u8>, group: &[u8; 5], emit: usize) -> Result
     Ok(())
 }
 
-fn run_length_decode(data: &[u8]) -> Result<Vec<u8>> {
+fn run_length_decode(data: &[u8], limit: usize) -> Result<Vec<u8>> {
+    let what = "a RunLengthDecode stream";
     let mut out = Vec::new();
     let mut offset = 0;
     while offset < data.len() {
@@ -658,6 +654,9 @@ fn run_length_decode(data: &[u8]) -> Result<Vec<u8>> {
                 let chunk = data
                     .get(offset..offset + count)
                     .ok_or(Error::unexpected_eof("RunLengthDecode literal run"))?;
+                if out.len().checked_add(count).is_none_or(|end| end > limit) {
+                    return Err(Error::Limit { what, limit });
+                }
                 out.extend_from_slice(chunk);
                 offset += count;
             }
@@ -667,7 +666,11 @@ fn run_length_decode(data: &[u8]) -> Result<Vec<u8>> {
                     .get(offset)
                     .ok_or(Error::unexpected_eof("RunLengthDecode repeat run"))?;
                 offset += 1;
-                out.resize(out.len() + (257 - usize::from(length)), byte);
+                let count = 257 - usize::from(length);
+                if out.len().checked_add(count).is_none_or(|end| end > limit) {
+                    return Err(Error::Limit { what, limit });
+                }
+                out.resize(out.len() + count, byte);
             }
         }
     }
@@ -1477,17 +1480,14 @@ mod tests {
 
     #[test]
     fn run_length_decodes_literal_and_repeat_runs() {
+        let limit = DEFAULT_DECODE_LIMIT;
         // 2 literal bytes "AB", then 3 copies of 'x' (257-254=3), then EOD.
-        assert_eq!(
-            run_length_decode(&[1, b'A', b'B', 254, b'x', 128]).expect("runlength"),
-            b"ABxxx"
-        );
-        assert_eq!(run_length_decode(&[128]).expect("empty"), Vec::<u8>::new());
-        assert!(
-            run_length_decode(&[5, b'A']).is_err(),
-            "truncated literal run"
-        );
-        assert!(run_length_decode(&[254]).is_err(), "truncated repeat run");
+        let sample = [1, b'A', b'B', 254, b'x', 128];
+        let decoded = run_length_decode(&sample, limit).expect("runlength");
+        assert_eq!(decoded, b"ABxxx");
+        assert_eq!(run_length_decode(&[128], limit).expect("empty"), b"");
+        assert!(run_length_decode(&[5, b'A'], limit).is_err());
+        assert!(run_length_decode(&[254], limit).is_err());
     }
 
     #[test]
