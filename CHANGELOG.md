@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.51.0] — 2026-12-20
+
+### Added
+
+- `Document::outline_bold_flags()` / wasm `outlineBoldFlags()` — outline bold flags in depth-first order (#926).
+- `Document::outline_italic_flags()` / wasm `outlineItalicFlags()` — outline italic flags in depth-first order (#927).
+- `Document::outline_leaf_count()` / wasm `outlineLeafCount()` — outline items without children (#928).
+- `Document::named_destination_count()` / wasm `namedDestinationCount()` — named destination count (#929).
+- `Document::document_catalog_version()` / wasm `documentCatalogVersion()` — catalog `/Version` override (#930).
+- `Document::extension_base_versions()` / wasm `extensionBaseVersions()` — `/BaseVersion` per extension (#931).
+- `Document::output_intent_count()` / wasm `outputIntentCount()` — output intent count (#932).
+- `Document::requirement_count()` / wasm `requirementCount()` — requirements count (#933).
+- `Document::page_measurement_count(index)` / wasm `pageMeasurementCount(index)` — measurement count from page and annotations (#934).
+- `Document::document_part_leaf_flags()` / wasm `documentPartLeafFlags()` — childless document part flags (#935).
+- Render-time graphs use a high-contrast dark line palette, Mermaid data labels, per-point SVG values and finer grid ticks (#936).
+
+### Performance
+
+- Buffer `pdf2 pieces` output, preallocate piece entries and use `sort_unstable_by` (#937): 4096-entry workload on macOS arm64 M3, 15 runs after 3 warmups: median 29.44 ms → 26.88 ms (-8.7%); output SHA-256 unchanged.
+
+Calibration tests pass and measured output is unchanged; README render-time history is updated for this release.
+
 ## [1.50.1] — 2026-12-20
 
 ### Fixed
