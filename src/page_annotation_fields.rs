@@ -6,10 +6,44 @@ use alloc::vec::Vec;
 use crate::date::PdfDate;
 use crate::document::Document;
 use crate::error::Result;
-use crate::object::{Dictionary, Object};
+use crate::object::{Dictionary, Object, ObjectId};
+use crate::page::Rect;
+
+/// One annotation's complete read model (§12.5).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AnnotationDetail {
+    /// The annotation object id, when it is indirect.
+    pub id: Option<ObjectId>,
+    /// The `/Subtype` name.
+    pub subtype: String,
+    /// The annotation rectangle in page user space.
+    pub rect: Rect,
+    /// The `/Contents` string, when present.
+    pub contents: Option<String>,
+    /// The `/F` annotation flags.
+    pub flags: i64,
+    /// The `/T` title string, when present.
+    pub title: Option<String>,
+    /// The `/Subj` subject string, when present.
+    pub subject: Option<String>,
+    /// The `/CA` constant opacity, defaulting to 1.
+    pub opacity: f64,
+    /// The `/M` modification date, when valid.
+    pub modification_date: Option<PdfDate>,
+    /// The `/NM` unique name, when present.
+    pub unique_name: Option<String>,
+    /// The effective border width from `/BS` or `/Border`.
+    pub border_width: Option<f64>,
+    /// The dash pattern from `/BS /D` or `/Border`.
+    pub border_dashes: Vec<f64>,
+    /// The `/C` colour components.
+    pub colour: Vec<f64>,
+    /// The `/QuadPoints` coordinate pairs.
+    pub quad_points: Vec<(f64, f64)>,
+}
 
 impl Document {
-    fn annotation_dicts(&self, index: usize) -> Result<Vec<Dictionary>> {
+    fn annotation_dicts(&self, index: usize) -> Result<Vec<(Option<ObjectId>, Dictionary)>> {
         let page = self.page(index)?;
         let entries = self.annotation_entries(&page)?;
         let mut out = Vec::with_capacity(entries.len());
@@ -33,7 +67,7 @@ impl Document {
                 continue;
             };
             crate::navigate::rect_from_array(self, &rect_object)?;
-            out.push(dict);
+            out.push((entry.as_reference(), dict));
         }
         Ok(out)
     }
@@ -41,7 +75,7 @@ impl Document {
     /// The `/T` title strings of the page's annotations, `None` when absent.
     pub fn page_annotation_titles(&self, index: usize) -> Result<Vec<Option<String>>> {
         let mut out = Vec::new();
-        for dict in self.annotation_dicts(index)? {
+        for (_, dict) in self.annotation_dicts(index)? {
             let title = match dict.get(b"T") {
                 Some(value) => match self.resolve(Some(value))? {
                     Some(Object::String(text)) => Some(crate::caps::text(&text)?),
@@ -57,7 +91,7 @@ impl Document {
     /// The `/Subj` subject strings of the page's annotations, `None` when absent.
     pub fn page_annotation_subjects(&self, index: usize) -> Result<Vec<Option<String>>> {
         let mut out = Vec::new();
-        for dict in self.annotation_dicts(index)? {
+        for (_, dict) in self.annotation_dicts(index)? {
             let subject = match dict.get(b"Subj") {
                 Some(value) => match self.resolve(Some(value))? {
                     Some(Object::String(text)) => Some(crate::caps::text(&text)?),
@@ -73,7 +107,7 @@ impl Document {
     /// The `/CA` constant opacities of the page's annotations, defaulting to 1.0.
     pub fn page_annotation_opacities(&self, index: usize) -> Result<Vec<f64>> {
         let mut out = Vec::new();
-        for dict in self.annotation_dicts(index)? {
+        for (_, dict) in self.annotation_dicts(index)? {
             let opacity = match dict.get(b"CA") {
                 Some(value) => match self.resolve(Some(value))? {
                     Some(Object::Integer(value)) => value as f64,
@@ -90,7 +124,7 @@ impl Document {
     /// The `/M` modification dates of the page's annotations, parsed.
     pub fn page_annotation_dates(&self, index: usize) -> Result<Vec<Option<PdfDate>>> {
         let mut out = Vec::new();
-        for dict in self.annotation_dicts(index)? {
+        for (_, dict) in self.annotation_dicts(index)? {
             let date = match dict.get(b"M") {
                 Some(value) => match self.resolve(Some(value))? {
                     Some(Object::String(text)) => Some(PdfDate::parse(&crate::caps::text(&text)?)?),
@@ -101,5 +135,152 @@ impl Document {
             out.push(date);
         }
         Ok(out)
+    }
+
+    /// Complete details of the page's annotations, in `/Annots` order.
+    pub fn page_annotation_details(&self, index: usize) -> Result<Vec<AnnotationDetail>> {
+        let mut out = Vec::new();
+        for (id, dict) in self.annotation_dicts(index)? {
+            let subtype = match dict.get(b"Subtype").and_then(|_| {
+                self.resolve(dict.get(b"Subtype"))
+                    .ok()
+                    .flatten()
+                    .and_then(|value| value.as_name().map(<[u8]>::to_vec))
+            }) {
+                Some(name) => crate::caps::bytes(&name)?,
+                None => continue,
+            };
+            let rect = match dict.get(b"Rect") {
+                Some(value) => match self.resolve(Some(value))? {
+                    Some(value) => crate::navigate::rect_from_array(self, &value)?,
+                    None => continue,
+                },
+                None => continue,
+            };
+            let text = |key: &[u8]| -> Result<Option<String>> {
+                match dict.get(key) {
+                    Some(value) => match self.resolve(Some(value))? {
+                        Some(Object::String(text)) => Ok(Some(crate::caps::text(&text)?)),
+                        _ => Ok(None),
+                    },
+                    None => Ok(None),
+                }
+            };
+            let contents = text(b"Contents")?;
+            let title = text(b"T")?;
+            let subject = text(b"Subj")?;
+            let unique_name = text(b"NM")?;
+            let flags = match dict.get(b"F") {
+                Some(value) => self
+                    .resolve(Some(value))?
+                    .and_then(|value| value.as_integer())
+                    .unwrap_or(0),
+                None => 0,
+            };
+            let opacity = match dict.get(b"CA") {
+                Some(value) => match self.resolve(Some(value))? {
+                    Some(Object::Integer(value)) => value as f64,
+                    Some(Object::Real(value)) => value,
+                    _ => 1.0,
+                },
+                None => 1.0,
+            };
+            let modification_date = match dict.get(b"M") {
+                Some(value) => match self.resolve(Some(value))? {
+                    Some(Object::String(text)) => Some(PdfDate::parse(&crate::caps::text(&text)?)?),
+                    _ => None,
+                },
+                None => None,
+            };
+            let (border_width, border_dashes) = self.annotation_border(&dict)?;
+            let colour = self.annotation_numbers(&dict, b"C")?;
+            let quad_points = self.annotation_quad_points(&dict)?;
+            out.push(AnnotationDetail {
+                id,
+                subtype,
+                rect,
+                contents,
+                title,
+                subject,
+                opacity,
+                modification_date,
+                unique_name,
+                border_width,
+                border_dashes,
+                colour,
+                quad_points,
+                flags,
+            });
+        }
+        Ok(out)
+    }
+
+    fn annotation_numbers(&self, dict: &Dictionary, key: &[u8]) -> Result<Vec<f64>> {
+        let Some(value) = dict.get(key) else {
+            return Ok(Vec::new());
+        };
+        let Some(value) = self.resolve(Some(value))? else {
+            return Ok(Vec::new());
+        };
+        let Some(items) = value.as_array() else {
+            return Ok(Vec::new());
+        };
+        if items.len() > 4096 {
+            return Err(crate::Error::TooMany {
+                what: "annotation number array",
+                limit: 4096,
+            });
+        }
+        let mut out = Vec::with_capacity(items.len());
+        for item in items {
+            if let Some(value) = self.resolve(Some(item))? {
+                if let Some(value) = value.as_real() {
+                    out.push(value);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn annotation_border(&self, dict: &Dictionary) -> Result<(Option<f64>, Vec<f64>)> {
+        if let Some(bs) = dict.get(b"BS") {
+            if let Some(Object::Dictionary(bs)) = self.resolve(Some(bs))? {
+                let width = self
+                    .resolve(bs.get(b"W"))?
+                    .and_then(|value| value.as_real());
+                let dashes = match bs.get(b"D") {
+                    Some(value) => match self.resolve(Some(value))? {
+                        Some(Object::Array(items)) => {
+                            let mut out = Vec::with_capacity(items.len().min(4096));
+                            for item in items.iter().take(4096) {
+                                if let Some(Object::Real(value)) = self.resolve(Some(item))? {
+                                    out.push(value);
+                                } else if let Some(Object::Integer(value)) =
+                                    self.resolve(Some(item))?
+                                {
+                                    out.push(value as f64);
+                                }
+                            }
+                            out
+                        }
+                        _ => Vec::new(),
+                    },
+                    None => Vec::new(),
+                };
+                return Ok((width, dashes));
+            }
+        }
+        let border = self.annotation_numbers(dict, b"Border")?;
+        let width = border.get(2).copied();
+        let dashes = border.get(3..).unwrap_or(&[]).to_vec();
+        Ok((width, dashes))
+    }
+
+    fn annotation_quad_points(&self, dict: &Dictionary) -> Result<Vec<(f64, f64)>> {
+        let values = self.annotation_numbers(dict, b"QuadPoints")?;
+        Ok(values
+            .chunks_exact(2)
+            .map(|pair| (pair[0], pair[1]))
+            .collect())
     }
 }
