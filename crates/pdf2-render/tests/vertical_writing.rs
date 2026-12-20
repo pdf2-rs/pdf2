@@ -99,6 +99,11 @@ const FONT_PROGRAM: &[u8] = &[
 /// descendant carries `wmode` (0 horizontal, 1 vertical). Each glyph is 600/1000
 /// em; at 100 pt the advance is 60 pt.
 fn pdf(wmode: i64, codes: &[u16]) -> Vec<u8> {
+    pdf_with_widths(wmode, codes, "[1 [600 600]]")
+}
+
+/// The same page with an explicit `/W` array for the CID font.
+fn pdf_with_widths(wmode: i64, codes: &[u16], widths: &str) -> Vec<u8> {
     let mut out = b"%PDF-2.0\n".to_vec();
     let mut offsets: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
     let mut object = |number: usize, body: &[u8], out: &mut Vec<u8>| {
@@ -137,12 +142,11 @@ fn pdf(wmode: i64, codes: &[u16]) -> Vec<u8> {
         b"<< /Type /Font /Subtype /Type0 /BaseFont /Pdf2Fixture /Encoding /Identity-H /DescendantFonts [6 0 R] >>",
         &mut out,
     );
-    // The descendant: /WMode, /CIDToGIDMap /Identity, /DW 1000, /W [1 [600 600]].
+    // The descendant: /WMode, /CIDToGIDMap /Identity, /DW 1000, /W.
     object(
         6,
         format!(
-            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Pdf2Fixture /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /CIDToGIDMap /Identity /DW 1000 /W [1 [600 600]] /WMode {} >>",
-            wmode
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Pdf2Fixture /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /CIDToGIDMap /Identity /DW 1000 /W {widths} /WMode {wmode} >>"
         )
         .as_bytes(),
         &mut out,
@@ -205,6 +209,41 @@ fn a_horizontal_font_advances_across() {
         (b.y - a.y).abs() < 0.5,
         "horizontal: same baseline: {:?}",
         (a.y, b.y)
+    );
+}
+
+#[test]
+fn a_hostile_width_range_is_bounded_and_valid_widths_still_resolve() {
+    // `/W` names a range from CID 100 to 4294967294 (billions of CIDs). Before
+    // the range was stored compactly, this expanded to a `Vec<f64>` of ~34 GB
+    // during font loading. CIDs 1 and 2 still resolve to the 600/1000 em list
+    // widths, so the second glyph is 60 pt to the right of the first.
+    let rendered = traced(pdf_with_widths(
+        0,
+        &[1, 2],
+        "[1 [600 600] 100 4294967294 500]",
+    ));
+    assert_eq!(rendered.glyphs.len(), 2, "two glyphs drawn");
+    let (a, b) = (&rendered.glyphs[0], &rendered.glyphs[1]);
+    assert!(
+        (b.x - a.x - 60.0).abs() < 0.5,
+        "valid widths resolve despite the hostile range: {:?}",
+        (a.x, b.x)
+    );
+}
+
+#[test]
+fn a_constant_range_width_covers_reachable_cids_without_expanding() {
+    // A range over the whole two-byte CID space: only 0..=0xFFFF can ever be
+    // looked up, so the range stays one width and CIDs 1 and 2 advance by the
+    // 500/1000 em value (50 pt at 100 pt).
+    let rendered = traced(pdf_with_widths(0, &[1, 2], "[0 4294967294 500]"));
+    assert_eq!(rendered.glyphs.len(), 2, "two glyphs drawn");
+    let (a, b) = (&rendered.glyphs[0], &rendered.glyphs[1]);
+    assert!(
+        (b.x - a.x - 50.0).abs() < 0.5,
+        "the constant range covers CID 1 and 2: {:?}",
+        (a.x, b.x)
     );
 }
 

@@ -268,8 +268,7 @@ enum PatternFill {
     /// the cell's stencil is poured with (`8.7.3.3`).
     Tile(std::rc::Rc<crate::pattern::Tile>, Option<Color>),
 }
-/// A composite (Type 0) font: two-byte codes, CIDs mapped to glyph ids through
-/// `/CIDToGIDMap`, and advances from `/W` with `/DW` as the default (9.7.4).
+/// A composite (Type 0) font: two-byte codes, CIDs mapped to glyph ids, `/W`/`/DW` (9.7.4).
 #[derive(Debug, Clone)]
 struct CidFont {
     font: Font,
@@ -284,10 +283,12 @@ enum CidToGid {
     Identity,
     Table(Vec<u16>),
 }
+/// Highest CID a two-byte content code can name; larger `/W` entries are unreachable.
+const CID_MAX: u32 = 0xFFFF;
 #[derive(Debug, Clone, Default)]
 struct CidWidths {
-    /// `(first CID, widths)` runs from `/W`, in 1/1000 em.
-    ranges: Vec<(u32, Vec<f64>)>,
+    /// `/W` runs `(first, last, widths)`, in 1/1000 em; a range holds one width.
+    ranges: Vec<(u32, u32, Vec<f64>)>,
     /// `/DW`, which the standard sets to 1000 when absent.
     default: f64,
 }
@@ -299,10 +300,14 @@ impl CidFont {
         }
     }
     fn advance(&self, cid: u16) -> f64 {
-        for (start, widths) in &self.widths.ranges {
-            let index = u32::from(cid).wrapping_sub(*start);
-            if let Some(width) = widths.get(index as usize) {
-                return width / 1000.0;
+        for (first, last, widths) in &self.widths.ranges {
+            if u32::from(cid) >= *first && u32::from(cid) <= *last {
+                let offset = (u32::from(cid) - *first) as usize;
+                return if widths.len() == 1 {
+                    widths[0]
+                } else {
+                    widths[offset]
+                } / 1000.0;
             }
         }
         self.widths.default / 1000.0
@@ -2761,14 +2766,17 @@ impl Walker<'_> {
                 let Some(first) = number(items.get(index)) else {
                     break;
                 };
+                let start = first as u32;
                 match items.get(index + 1) {
                     Some(Object::Array(list)) => {
-                        let widths = list
-                            .iter()
-                            .map(Object::as_real)
-                            .map(|w| w.unwrap_or(0.0))
-                            .collect();
-                        ranges.push((first as u32, widths));
+                        if start <= CID_MAX && !list.is_empty() {
+                            let widths: Vec<f64> = list
+                                .iter()
+                                .take((CID_MAX - start + 1) as usize)
+                                .map(|w| Object::as_real(w).unwrap_or(0.0))
+                                .collect();
+                            ranges.push((start, start + widths.len() as u32 - 1, widths));
+                        }
                         index += 2;
                     }
                     second => {
@@ -2776,13 +2784,10 @@ impl Walker<'_> {
                         let Some(width) = number(items.get(index + 2)) else {
                             break;
                         };
-                        // `/W`'s `first`/`last` are attacker floats; a huge
-                        // `last` would make `count` astronomically large and
-                        // `vec![width; count]` ask for exabytes. A CID is a
-                        // `u32`, so a range can never hold more than that, and
-                        // real fonts use far less; clamp to the CID space.
-                        let count = (last - first).max(0.0).min(f64::from(u32::MAX)) as usize + 1;
-                        ranges.push((first as u32, vec![width; count]));
+                        // Store one width across the run and clamp to reachable CIDs.
+                        let span = (last - first).max(0.0).min(f64::from(CID_MAX));
+                        let end = start.saturating_add(span as u32).min(CID_MAX);
+                        ranges.push((start, end, vec![width]));
                         index += 3;
                     }
                 }
@@ -2792,9 +2797,8 @@ impl Walker<'_> {
         CidWidths { ranges, default }
     }
 
-    /// `/Widths` plus the descriptor's `/MissingWidth`, when the font states
-    /// them. A base-14 font usually does not, and then the glyph's own advance
-    /// is the best available answer.
+    /// `/Widths` plus the descriptor's `/MissingWidth` when stated; base-14
+    /// fonts usually omit them and fall back to the glyph's own advance.
     fn widths_for(&self, font: &Dictionary) -> Option<SimpleWidths> {
         let first = font.get(b"FirstChar").and_then(Object::as_integer)?;
         let Object::Array(items) = resolve(self.document, font.get(b"Widths")).ok()? else {
@@ -2821,11 +2825,9 @@ impl Walker<'_> {
         })
     }
 
-    /// A simple font's `/K` kern pairs (9.2.4, table 111 of the PDF 1.0
-    /// reference): a flat array `c1 c2 k c1 c2 k …`, each code a character code
-    /// and each `k` a kern in 1/1000 em, applied between the two glyphs as they
-    /// are shown. The rarer `/KW` two-column grid is not read: its row layout is
-    /// ambiguous across readers, and the flat form is what real fonts carry.
+    /// A simple font's `/K` kern pairs (9.2.4, table 111): a flat array
+    /// `c1 c2 k c1 c2 k …` applied between adjacent glyphs. The rarer `/KW`
+    /// two-column grid is not read: its row layout is ambiguous across readers.
     fn kern_for(&self, font: &Dictionary) -> Option<KernTable> {
         let Object::Array(items) = resolve(self.document, font.get(b"K")).ok()? else {
             return None;
