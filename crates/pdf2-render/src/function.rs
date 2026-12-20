@@ -21,6 +21,11 @@ pub(crate) struct Function {
     range: Vec<(f64, f64)>,
     kind: Kind,
 }
+#[derive(Default)]
+pub(crate) struct EvalScratch {
+    stack: Vec<Value>,
+    inputs: Vec<f64>,
+}
 #[derive(Debug, Clone)]
 enum Kind {
     /// Type 0: a table of samples, interpolated between.
@@ -273,6 +278,15 @@ impl Function {
         out
     }
     pub(crate) fn eval_into(&self, inputs: &[f64], out: &mut Vec<f64>) {
+        let mut scratch = EvalScratch::default();
+        self.eval_into_scratch(inputs, out, &mut scratch);
+    }
+    pub(crate) fn eval_into_scratch(
+        &self,
+        inputs: &[f64],
+        out: &mut Vec<f64>,
+        scratch: &mut EvalScratch,
+    ) {
         out.clear();
         match &self.kind {
             Kind::Exponential { c0, c1, exponent } => {
@@ -309,23 +323,20 @@ impl Function {
                 let (from, to) = target.unwrap_or((0.0, 1.0));
                 let span = if high > low { high - low } else { 1.0 };
                 let mapped = from + (x - low) / span * (to - from);
-                function.eval_into(&[mapped], out);
+                function.eval_into_scratch(&[mapped], out, scratch);
             }
             Kind::Calculator { program } => {
-                let mut stack = [0.0; 32];
-                if self.domain.len() <= stack.len() {
-                    for (index, (low, high)) in self.domain.iter().enumerate() {
-                        let value = inputs.get(index).copied().unwrap_or(0.0);
-                        stack[index] = value.clamp(*low, *high);
-                    }
-                    out.extend(evaluate(program, &stack[..self.domain.len()]).unwrap_or_default());
-                } else {
-                    let mut values = Vec::with_capacity(self.domain.len());
-                    for (index, (low, high)) in self.domain.iter().enumerate() {
-                        let value = inputs.get(index).copied().unwrap_or(0.0);
-                        values.push(value.clamp(*low, *high));
-                    }
-                    out.extend(evaluate(program, &values).unwrap_or_default());
+                let EvalScratch {
+                    stack,
+                    inputs: values,
+                } = scratch;
+                values.clear();
+                for (index, (low, high)) in self.domain.iter().enumerate() {
+                    let value = inputs.get(index).copied().unwrap_or(0.0);
+                    values.push(value.clamp(*low, *high));
+                }
+                if evaluate_into(program, values, out, stack).is_none() {
+                    out.clear();
                 }
             }
             Kind::Sampled {
@@ -507,24 +518,30 @@ enum Value {
 }
 
 impl Value {
-    fn number(self) -> Option<f64> {
+    fn number(&self) -> Option<f64> {
         match self {
-            Self::Number(value) => Some(value),
+            Self::Number(value) => Some(*value),
             Self::Proc(_) => None,
         }
     }
 }
 
-/// Run a calculator program over `inputs` (7.10.5).
-fn evaluate(program: &[Token], inputs: &[f64]) -> Option<Vec<f64>> {
-    let mut stack: Vec<Value> = inputs.iter().copied().map(Value::Number).collect();
+/// Run a calculator program over `inputs` (7.10.5) into reusable buffers.
+fn evaluate_into(
+    program: &[Token],
+    inputs: &[f64],
+    out: &mut Vec<f64>,
+    stack: &mut Vec<Value>,
+) -> Option<()> {
+    stack.clear();
+    stack.extend(inputs.iter().copied().map(Value::Number));
     let mut steps = 0;
-    run(program, &mut stack, &mut steps)?;
-    let mut out = Vec::with_capacity(stack.len());
-    for value in stack {
+    run(program, stack, &mut steps)?;
+    out.clear();
+    for value in stack.iter() {
         out.push(value.number()?);
     }
-    Some(out)
+    Some(())
 }
 
 fn run(tokens: &[Token], stack: &mut Vec<Value>, steps: &mut usize) -> Option<()> {
