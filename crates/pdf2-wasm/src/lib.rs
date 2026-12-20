@@ -1,11 +1,7 @@
 //! WebAssembly bindings for the `pdf2` crate.
 //!
-//! The wrapper is deliberately thin: it exposes a document object with the
-//! facts a viewer needs (page count, page size, extracted text, metadata) and
-//! two ways to rasterise a page — pixel data for a canvas you own, or straight
-//! onto an `HtmlCanvasElement`.
-//!
-//! Every error becomes a JavaScript exception; a malformed file never traps.
+//! The wrapper exposes a document object (pages, text, metadata) and two ways
+//! to rasterise a page — pixels or a canvas. Errors become JavaScript exceptions.
 
 use core::fmt::Write as _;
 use std::cell::RefCell;
@@ -22,6 +18,7 @@ use pdf2_render::{
     IMAGE_CACHE_BUDGET_BYTES, ImageCache, RenderOptions, SharedImageCache,
     render_page_number_cached, render_page_number_traced_cached,
 };
+mod annotation_details;
 mod attachment_info;
 mod editing;
 mod inspection;

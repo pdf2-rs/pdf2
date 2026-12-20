@@ -97,6 +97,7 @@ pub use navigate::{
 };
 pub use object::{Dictionary, Object, ObjectId, PdfString, Stream, StringFormat};
 pub use page::{Page, PageBoxes, Rect};
+pub use page_annotation_fields::AnnotationDetail;
 pub use parser::{IndirectObject, Parser, parse_indirect_object, parse_object};
 pub use parts::DocumentPart;
 pub use piece::PagePiece;
