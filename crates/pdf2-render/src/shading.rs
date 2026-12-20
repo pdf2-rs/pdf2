@@ -3,7 +3,7 @@
 //! Types 1–3 sample per pixel inside the clip; mesh types 4–7 are painted by
 //! [`crate::mesh`]. Colours come through `/Function` and the shading colour space.
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
-use crate::function::Function;
+use crate::function::{EvalScratch, Function};
 use crate::geom::Matrix;
 use crate::{Error, Result, mesh};
 use pdf2::{Dictionary, Document, Object};
@@ -166,19 +166,21 @@ impl Shading {
             kind,
         })
     }
-    /// The colour of the shading at `(x, y)` in the *shading's* space, if the
-    /// point is inside its region.
-    pub(crate) fn colour_at(&self, x: f64, y: f64, out: &mut Vec<f64>) -> Option<Color> {
+    /// The colour at `(x, y)` in shading space, when inside its region.
+    pub(crate) fn colour_at(
+        &self,
+        x: f64,
+        y: f64,
+        out: &mut Vec<f64>,
+        scratch: &mut EvalScratch,
+    ) -> Option<Color> {
         let t = match &self.kind {
             Kind::Function { domain, function } => {
-                // `/Matrix` maps the domain rectangle into the target space, so
-                // the inverse has already put this point *in domain space*
-                // (8.7.4.5.2). Nothing is renormalised through /BBox: that box
-                // is a clip, not part of the coordinate map.
+                // The inverse has already mapped the point into /Domain space.
                 if x < domain[0] || x > domain[1] || y < domain[2] || y > domain[3] {
                     return None;
                 }
-                function.eval_into(&[x, y], out);
+                function.eval_into_scratch(&[x, y], out, scratch);
                 return Some(self.color(out));
             }
             Kind::Axial {
@@ -238,7 +240,7 @@ impl Shading {
             Kind::Axial { function, .. } | Kind::Radial { function, .. } => function,
             Kind::Function { .. } | Kind::Mesh { .. } => return None,
         };
-        function.eval_into(&[t], out);
+        function.eval_into_scratch(&[t], out, scratch);
         Some(self.color(out))
     }
 
@@ -332,6 +334,7 @@ pub(crate) fn paint(
         return;
     };
     let mut colours = Vec::new();
+    let mut scratch = EvalScratch::default();
     for y in 0..canvas.height() {
         let row = mask.row(y);
         let Some(first) = row.iter().position(|&coverage| coverage > 0) else {
@@ -351,7 +354,8 @@ pub(crate) fn paint(
             let point = (f64::from(pixel_x) + 0.5, f64::from(y) + 0.5);
             // Device space back into shading space for the sample.
             let local = inverse.apply(crate::geom::Point::new(point.0, point.1));
-            let Some(colour) = shading.colour_at(local.x, local.y, &mut colours) else {
+            let Some(colour) = shading.colour_at(local.x, local.y, &mut colours, &mut scratch)
+            else {
                 continue;
             };
             canvas.blend_with(pixel_x, y, colour, alpha * coverage, mode);
