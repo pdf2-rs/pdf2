@@ -42,8 +42,7 @@ impl Color {
         ]
     }
 
-    /// CMYK to RGB, the naive conversion PDF's `/DeviceCMYK` implies without a
-    /// colour space.
+    /// CMYK to RGB, the naive conversion PDF's `/DeviceCMYK` implies.
     pub fn from_cmyk(c: f64, m: f64, y: f64, k: f64) -> Self {
         let c = c.clamp(0.0, 1.0);
         let m = m.clamp(0.0, 1.0);
@@ -94,9 +93,7 @@ impl Canvas {
         }
     }
 
-    /// A fully transparent canvas: every pixel's alpha is zero, so it is the
-    /// starting buffer of a transparency group, where nothing has been painted
-    /// yet and compositing it onto a backdrop shows nothing (11.6.6).
+    /// A fully transparent canvas, the starting buffer of a group (11.6.6).
     pub fn transparent(width: u32, height: u32) -> Self {
         let pixels = vec![0_u8; (width as usize) * (height as usize) * 4];
         Self {
@@ -210,13 +207,23 @@ impl Canvas {
 
     /// Paint one pixel through a blend mode (11.3.5).
     pub fn blend_with(&mut self, x: u32, y: u32, color: Color, alpha: f64, mode: BlendMode) {
+        let [r, g, b] = color.to_bytes();
+        self.blend_rgb_with(x, y, [r, g, b], alpha, mode);
+    }
+    /// [`Canvas::blend_with`] for a source already in bytes, skipping `Color` round trips.
+    pub(crate) fn blend_rgb_with(
+        &mut self,
+        x: u32,
+        y: u32,
+        [r, g, b]: [u8; 3],
+        alpha: f64,
+        mode: BlendMode,
+    ) {
         if x >= self.width || y >= self.height || alpha <= 0.0 {
             return;
         }
         let alpha = alpha.clamp(0.0, 1.0);
-        let [r, g, b] = color.to_bytes();
         let index = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
-        // Opaque normal source writes directly, avoiding f64 round trips.
         if mode == BlendMode::Normal && alpha >= 1.0 {
             self.pixels[index] = r;
             self.pixels[index + 1] = g;
@@ -245,10 +252,19 @@ impl Canvas {
                 separable(mode, backdrop[2], source[2]),
             ]
         };
-        let backdrop_alpha = f64::from(self.pixels[index + 3]) / 255.0;
         let mut out = [0_u8; 4];
+        if alpha >= 1.0 {
+            for (slot, blended) in out.iter_mut().zip(blended) {
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let value = (blended.clamp(0.0, 1.0) * 255.0).round() as u8;
+                *slot = value;
+            }
+            out[3] = 255;
+            self.pixels[index..index + 4].copy_from_slice(&out);
+            return;
+        }
+        let backdrop_alpha = f64::from(self.pixels[index + 3]) / 255.0;
         if self.group {
-            // Group pixels keep straight colour and accumulated coverage.
             let out_alpha = alpha + backdrop_alpha * (1.0 - alpha);
             for (slot, (backdrop, blended)) in out.iter_mut().zip(backdrop.iter().zip(blended)) {
                 let premultiplied = blended * alpha + backdrop * backdrop_alpha * (1.0 - alpha);
@@ -428,19 +444,21 @@ fn saturation(colour: [f64; 3]) -> f64 {
 }
 
 fn set_saturation(colour: [f64; 3], s: f64) -> [f64; 3] {
-    let mut order = [0_usize, 1, 2];
-    order.sort_by(|left, right| {
-        colour[*left]
-            .partial_cmp(&colour[*right])
-            .unwrap_or(core::cmp::Ordering::Equal)
-    });
-    let (min, mid, max) = (order[0], order[1], order[2]);
+    let (mut min, mut max) = (0, 0);
+    for index in 1..3 {
+        if colour[index] < colour[min] {
+            min = index;
+        }
+        if colour[index] > colour[max] {
+            max = index;
+        }
+    }
     let mut result = [0.0; 3];
     if colour[max] > colour[min] {
+        let mid = 3 - min - max;
         result[mid] = (colour[mid] - colour[min]) * s / (colour[max] - colour[min]);
         result[max] = s;
     }
-    result[min] = 0.0;
     result
 }
 
@@ -460,21 +478,12 @@ fn non_separable(mode: BlendMode, backdrop: [f64; 3], source: [f64; 3]) -> [f64;
     }
 }
 
-/// A per-pixel inclusion mask produced by clipping.
-///
-/// `None` means "no clip": every pixel is inside. A `Some(mask)` is row-major,
-/// one bool per pixel, and painting is restricted to the set entries.
+/// A per-pixel inclusion mask produced by clipping, one coverage byte per pixel.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClipMask {
     width: u32,
     height: u32,
-    /// Coverage per pixel, 0 (outside) to 255 (fully inside). A soft mask is the
-    /// same structure with values in between: that is what makes a luminosity
-    /// `/SMask` a multiply here rather than a second mechanism everywhere else.
-    ///
-    /// Shared copy-on-write: `q` saves the mask on the graphics-state stack and
-    /// `Q` restores it, and a clip changes it rarely. Cloning half a megabyte on
-    /// every `q` was the cost a vector-heavy page paid for its state operators.
+    /// Coverage per pixel, 0 (outside) to 255, shared copy-on-write across `q`/`Q`.
     coverage: Rc<Vec<u8>>,
 }
 
@@ -514,9 +523,6 @@ impl ClipMask {
     }
 
     /// The coverage bytes of one row, or an empty slice outside the mask.
-    ///
-    /// The paint loops run row by row: reading the row once removes a bounds
-    /// check and an index multiply per pixel.
     pub(crate) fn row(&self, y: u32) -> &[u8] {
         if y >= self.height {
             return &[];
@@ -530,10 +536,7 @@ impl ClipMask {
         Rc::make_mut(&mut self.coverage).as_mut_slice()
     }
 
-    /// Multiply this mask's coverage by a rendered group's alpha (11.6.5.2).
-    ///
-    /// `group` is the soft mask's `/G` rendered onto a transparent canvas: its
-    /// accumulated alpha is the mask, 0 hiding and 255 showing.
+    /// Multiply coverage by a rendered group's alpha (11.6.5.2).
     pub fn multiply_alpha(&mut self, group: &Canvas) {
         if group.width != self.width || group.height != self.height {
             return;
@@ -552,9 +555,6 @@ impl ClipMask {
     }
 
     /// Multiply this mask's coverage by a rendered group's luminosity (11.6.5.2).
-    ///
-    /// `group` is the soft mask's `/G` rendered onto black, so an unpainted area
-    /// has luminance 0 and hides everything, and white shows everything.
     pub fn multiply_luminosity(&mut self, group: &Canvas) {
         if group.width != self.width || group.height != self.height {
             return;

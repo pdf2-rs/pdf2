@@ -11,40 +11,19 @@ use pdf2::lexer::{is_delimiter, is_whitespace};
 use pdf2::{Dictionary, Document, Encoding, Error, Object, Page, Parser, Token};
 use std::collections::BTreeMap;
 use std::fmt;
-/// How deep form XObjects may nest before a further `/Do` is reported instead of
-/// followed.
-///
-/// PDF lets a form draw another form (8.10), and nothing in the format forbids a
-/// cycle. Eight levels is far past what real files use — a form inside a form
-/// inside a form is already unusual — and mirrors [`pdf2::Document`]'s
-/// `MAX_RESOLVE_DEPTH`: a named constant, a report, and a test that proves it
-/// fires rather than a stack overflow.
+/// How deep form XObjects may nest before a further `/Do` is reported.
 const MAX_FORM_DEPTH: usize = 8;
 /// Deepest saved graphics state (`q`) or marked-content group stack accepted.
 const MAX_SAVED_STATES: usize = 256;
 /// Deepest pending operand stack before an operator arrives.
 const MAX_CONTENT_OPERANDS: usize = 4096;
-/// How deeply soft masks may nest before a further `/SMask` is reported as
-/// `gs` instead of followed. A mask's `/G` form runs with the enclosing
-/// resources, so a stream that selects the same `/ExtGState` recursively would
-/// otherwise recurse until the stack (and every page-sized mask canvas) is
-/// exhausted.
+/// How deeply soft masks may nest before a further `/SMask` is reported as `gs`.
 const MAX_SOFT_MASK_DEPTH: usize = 8;
 /// How many pattern cells one fill may paint.
-///
-/// The clause sets no bound on the lattice ("Painting with the pattern replicates
-/// the cell at fixed horizontal and vertical intervals"), so `/XStep 0.01` over a
-/// page is millions of cells; the budget is the renderer's own, in
-/// [`MAX_FORM_DEPTH`]'s shape: a named constant, a reported operator, a test.
 const MAX_TILE_CELLS: usize = 4096;
-/// The largest each canvas dimension may be, in device pixels.
-///
-/// A `/MediaBox` or `/UserUnit` can name a page far larger than any real
-/// document, and `Canvas::new` allocates the whole raster up front. This cap
-/// keeps a crafted page from asking for gigabytes — or, past `u32`, wrapping
-/// the `width * height * 4` product. 16384² is ~1 GiB at 4 bytes a pixel, far
-/// above any real page at any sane zoom.
+/// Largest canvas dimension in device pixels; 16384² is ~1 GiB of RGBA.
 const MAX_CANVAS_DIM: u32 = 16384;
+type SmallImageKey = (pdf2::ObjectId, Option<(u32, u32)>);
 /// Clamp a page dimension computed from `/MediaBox` × scale into
 /// `1..=MAX_CANVAS_DIM`, saturating a non-finite or overflowing value rather
 /// than casting it to `u32` (which wraps) or allocating it (which would not).
@@ -427,6 +406,7 @@ fn paint_page(
         oc_visibility: default_oc_visibility(document),
         oc_stack: Vec::new(),
         image_cache: image_cache.cloned(),
+        small_images: BTreeMap::new(),
         fonts: BTreeMap::new(),
         fill: FillScratch::default(),
         trace_glyphs,
@@ -553,9 +533,10 @@ struct Walker<'a> {
     /// `true` when the innermost sequence is allowed to paint. A group whose
     /// `/OC` names a hidden OCG pushes `false` and skips its body.
     oc_stack: Vec<bool>,
-    /// The decoded images of a caller that renders the same page more than once,
-    /// shared with every nested walker so a form's `/Do` hits the same cache.
+    /// The decoded images of a caller that renders the same page more than once.
     image_cache: Option<SharedImageCache>,
+    /// Decoded small images reused within a page.
+    small_images: BTreeMap<SmallImageKey, std::rc::Rc<Image>>,
     /// Font programs loaded in this walk, keyed by object number; `None` marks an unloadable font.
     fonts: BTreeMap<pdf2::ObjectId, Option<LoadedFont>>,
     /// Buffers reused by every fill in this walk: a page of prose fills a few
@@ -641,6 +622,7 @@ impl Walker<'_> {
             oc_visibility: self.oc_visibility.clone(),
             oc_stack: self.oc_stack.clone(),
             image_cache: self.image_cache.clone(),
+            small_images: self.small_images.clone(),
             fonts: BTreeMap::new(),
             fill: FillScratch::default(),
             trace_glyphs: false,
@@ -1468,11 +1450,30 @@ impl Walker<'_> {
         {
             return self.draw_cached_image(&stream, id, &cache, (width, height));
         }
+        if let Some(id) = object_id
+            && let Some(image) = self.small_images.get(&(id, target)).cloned()
+        {
+            image.paint(
+                self.canvas,
+                &self.mask,
+                self.state.ctm,
+                self.state.fill_alpha,
+                self.state.blend,
+            );
+            return Ok(());
+        }
         // The device box the image's unit square maps into, which is the
         // resolution its samples are ever read at: capping the decode to it
         // avoids inflating a far-larger source only to sample a corner of it.
         match Image::from_stream_with_target(self.document, &stream, object_id, target, 0) {
             Ok(image) => {
+                let image = std::rc::Rc::new(image);
+                if let Some(id) = object_id
+                    && image.width().max(image.height()) <= IMAGE_CACHE_MIN_DIM
+                    && self.small_images.len() < 256
+                {
+                    self.small_images.insert((id, target), image.clone());
+                }
                 image.paint(
                     self.canvas,
                     &self.mask,
@@ -1973,6 +1974,7 @@ impl Walker<'_> {
             oc_visibility: self.oc_visibility.clone(),
             oc_stack: self.oc_stack.clone(),
             image_cache: self.image_cache.clone(),
+            small_images: self.small_images.clone(),
             fonts: BTreeMap::new(),
             fill: FillScratch::default(),
             trace_glyphs: false,
