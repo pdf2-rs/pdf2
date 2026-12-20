@@ -11,6 +11,7 @@ use crate::raster::{FillScratch, clip_covers_canvas, fill_polygons_with};
 use pdf2::{Dictionary, Document, Encoding, Error, Object, Page, Parser, Token};
 use std::collections::BTreeMap;
 use std::fmt;
+use std::rc::Rc;
 /// How deep form XObjects may nest before a further `/Do` is reported.
 const MAX_FORM_DEPTH: usize = 8;
 /// Deepest saved graphics state (`q`) or marked-content group stack accepted.
@@ -239,11 +240,11 @@ impl KernTable {
 /// not.
 #[derive(Debug, Clone, Default)]
 struct LoadedFont {
-    font: Option<Font>,
-    widths: Option<SimpleWidths>,
-    cid: Option<CidFont>,
-    type3: Option<Type3Font>,
-    kern: Option<KernTable>,
+    font: Option<Rc<Font>>,
+    widths: Option<Rc<SimpleWidths>>,
+    cid: Option<Rc<CidFont>>,
+    type3: Option<Rc<Type3Font>>,
+    kern: Option<Rc<KernTable>>,
     note: Option<&'static str>,
 }
 /// A Type 3 font: each glyph is a content stream, not an outline (9.6.5).
@@ -410,14 +411,14 @@ struct State {
     underlying: Option<crate::shading::Space>,
     /// What a `/Pattern` fill paints, when `scn` named one.
     pattern: Option<PatternFill>,
-    font: Option<Font>,
+    font: Option<Rc<Font>>,
     font_size: f64,
     miter_limit: f64,
-    widths: Option<SimpleWidths>,
-    cid: Option<CidFont>,
-    type3: Option<Type3Font>,
+    widths: Option<Rc<SimpleWidths>>,
+    cid: Option<Rc<CidFont>>,
+    type3: Option<Rc<Type3Font>>,
     /// The current simple font's `/K` kern pairs, applied between adjacent glyphs.
-    kern: Option<KernTable>,
+    kern: Option<Rc<KernTable>>,
     char_spacing: f64,
     word_spacing: f64,
     horizontal_scale: f64,
@@ -806,11 +807,11 @@ impl Walker<'_> {
             b"ET" => {}
             b"Tf" => {
                 let name = match operands.first() {
-                    Some(Object::Name(name)) => name.clone(),
+                    Some(Object::Name(name)) => name.as_slice(),
                     _ => return Err(crate::Error::malformed("/Tf needs a font name")),
                 };
                 self.state.font_size = number(operands, 1);
-                let loaded = self.load_font(&name);
+                let loaded = self.load_font(name);
                 self.state.font = loaded.as_ref().and_then(|loaded| loaded.font.clone());
                 self.state.widths = loaded.as_ref().and_then(|loaded| loaded.widths.clone());
                 self.state.cid = loaded.as_ref().and_then(|loaded| loaded.cid.clone());
@@ -857,8 +858,7 @@ impl Walker<'_> {
             }
             b"Tj" => {
                 if let Some(Object::String(string)) = operands.first() {
-                    let bytes = string.as_bytes().to_vec();
-                    self.show_text(&bytes)?;
+                    self.show_text(string.as_bytes())?;
                 }
             }
             b"'" => {
@@ -866,8 +866,7 @@ impl Walker<'_> {
                     .multiply(self.state.line_matrix);
                 self.state.text_matrix = self.state.line_matrix;
                 if let Some(Object::String(string)) = operands.first() {
-                    let bytes = string.as_bytes().to_vec();
-                    self.show_text(&bytes)?;
+                    self.show_text(string.as_bytes())?;
                 }
             }
             b"\"" => {
@@ -877,8 +876,7 @@ impl Walker<'_> {
                     .multiply(self.state.line_matrix);
                 self.state.text_matrix = self.state.line_matrix;
                 if let Some(Object::String(string)) = operands.get(2) {
-                    let bytes = string.as_bytes().to_vec();
-                    self.show_text(&bytes)?;
+                    self.show_text(string.as_bytes())?;
                 }
             }
             b"TJ" => {
@@ -886,8 +884,7 @@ impl Walker<'_> {
                     for item in items {
                         match item {
                             Object::String(string) => {
-                                let bytes = string.as_bytes().to_vec();
-                                self.show_text(&bytes)?;
+                                self.show_text(string.as_bytes())?;
                             }
                             Object::Integer(adjustment) => {
                                 self.adjust_text(*adjustment as f64);
@@ -1116,7 +1113,7 @@ impl Walker<'_> {
     }
     fn show_text(&mut self, bytes: &[u8]) -> crate::Result<()> {
         if let Some(cid) = self.state.cid.clone() {
-            if let Some(encoding) = cid.encoding.clone() {
+            if let Some(encoding) = cid.encoding.as_ref() {
                 for (code, length) in encoding.decode(bytes) {
                     let value = encoding.cid(code, length).unwrap_or(0);
                     self.paint_cid(&cid, value);
@@ -2396,7 +2393,7 @@ impl Walker<'_> {
                     && font.has_glyph_names()
                 {
                     return Some(LoadedFont {
-                        font: Some(font),
+                        font: Some(Rc::new(font)),
                         widths,
                         kern,
                         cid: None,
@@ -2417,7 +2414,7 @@ impl Walker<'_> {
                         .and_then(|program| Font::type1(encoding.clone(), program))
                 {
                     return Some(LoadedFont {
-                        font: Some(font),
+                        font: Some(Rc::new(font)),
                         widths,
                         kern,
                         cid: None,
@@ -2431,7 +2428,7 @@ impl Walker<'_> {
                 ] {
                     if descriptor.get(key).is_some() {
                         return Some(LoadedFont {
-                            font: Some(Font::builtin(encoding)),
+                            font: Some(Rc::new(Font::builtin(encoding))),
                             widths,
                             kern,
                             cid: None,
@@ -2457,7 +2454,7 @@ impl Walker<'_> {
                             Some("font:TrueType-without-cmap")
                         };
                         return Some(LoadedFont {
-                            font: Some(font),
+                            font: Some(Rc::new(font)),
                             widths,
                             kern,
                             cid: None,
@@ -2475,7 +2472,7 @@ impl Walker<'_> {
             .unwrap_or_default();
         if let Some(font) = Font::base14(encoding.clone(), &base_font) {
             return Some(LoadedFont {
-                font: Some(font),
+                font: Some(Rc::new(font)),
                 widths,
                 kern,
                 cid: None,
@@ -2489,7 +2486,7 @@ impl Walker<'_> {
             None
         };
         Some(LoadedFont {
-            font: Some(Font::builtin(encoding)),
+            font: Some(Rc::new(Font::builtin(encoding))),
             widths,
             kern,
             cid: None,
@@ -2532,12 +2529,12 @@ impl Walker<'_> {
         };
         let widths = self.widths_for(font);
         LoadedFont {
-            type3: Some(Type3Font {
+            type3: Some(Rc::new(Type3Font {
                 char_procs,
                 names,
                 font_matrix,
                 resources,
-            }),
+            })),
             widths,
             ..LoadedFont::default()
         }
@@ -2663,7 +2660,7 @@ impl Walker<'_> {
     fn cid_entry(&mut self, font: &Dictionary) -> LoadedFont {
         match crate::cid::load(self.document, font) {
             Ok(cid) => LoadedFont {
-                cid: Some(cid),
+                cid: Some(Rc::new(cid)),
                 ..LoadedFont::default()
             },
             Err(note) => LoadedFont {
@@ -2675,7 +2672,7 @@ impl Walker<'_> {
 
     /// `/Widths` plus the descriptor's `/MissingWidth` when stated; base-14
     /// fonts usually omit them and fall back to the glyph's own advance.
-    fn widths_for(&self, font: &Dictionary) -> Option<SimpleWidths> {
+    fn widths_for(&self, font: &Dictionary) -> Option<Rc<SimpleWidths>> {
         let first = font.get(b"FirstChar").and_then(Object::as_integer)?;
         let Object::Array(items) = resolve(self.document, font.get(b"Widths")).ok()? else {
             return None;
@@ -2694,17 +2691,17 @@ impl Walker<'_> {
                 _ => None,
             })
             .unwrap_or(0.0);
-        Some(SimpleWidths {
+        Some(Rc::new(SimpleWidths {
             first,
             widths,
             missing,
-        })
+        }))
     }
 
     /// A simple font's `/K` kern pairs (9.2.4, table 111): a flat array
     /// `c1 c2 k c1 c2 k …` applied between adjacent glyphs. The rarer `/KW`
     /// two-column grid is not read: its row layout is ambiguous across readers.
-    fn kern_for(&self, font: &Dictionary) -> Option<KernTable> {
+    fn kern_for(&self, font: &Dictionary) -> Option<Rc<KernTable>> {
         let Object::Array(items) = resolve(self.document, font.get(b"K")).ok()? else {
             return None;
         };
@@ -2729,7 +2726,7 @@ impl Walker<'_> {
         if pairs.is_empty() {
             return None;
         }
-        Some(KernTable { pairs })
+        Some(Rc::new(KernTable { pairs }))
     }
 
     fn encoding_for(&self, font: &Dictionary) -> Encoding {
