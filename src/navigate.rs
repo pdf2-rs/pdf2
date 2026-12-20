@@ -411,10 +411,7 @@ impl Document {
             Ok(out)
         })?
     }
-    /// The annotations on one page (§12.5), in `/Annots` order.
-    ///
-    /// Entries without a `/Subtype` or a valid `/Rect` are skipped rather than
-    /// guessed at; a malformed `/Annots` array or rectangle is refused.
+    /// The annotations on one page (§12.5), in `/Annots` order; malformed entries are skipped.
     pub fn annotations_on(&self, page: &crate::page::Page) -> Result<Vec<Annotation>> {
         let entries = self.annotation_entries(page)?;
         let mut annotations = Vec::with_capacity(entries.len());
@@ -488,6 +485,7 @@ impl Document {
                 }
                 items
             }
+            Object::Null => return Ok(Vec::new()),
             Object::Reference(annots) => match self.get_object(annots)? {
                 Object::Array(items) => {
                     if items.len() > 4096 {
@@ -498,6 +496,7 @@ impl Document {
                     }
                     items
                 }
+                Object::Null => return Ok(Vec::new()),
                 _ => return Err(Error::malformed("/Annots must be an array")),
             },
             _ => return Err(Error::malformed("/Annots must be an array")),
