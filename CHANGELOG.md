@@ -4,6 +4,26 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.54.1] — 2026-12-20
+
+### Fixed
+
+- `/DeviceN` shading spaces now retain their colourant count instead of assuming one component (#1011).
+- `/PatternType 2` shading patterns now combine their own `/Matrix` with the shading matrix and CTM (#1012).
+- Null inherited page attributes (`/MediaBox`, `/CropBox`, `/Rotate`, `/Resources`) now inherit from the parent page-tree node in both page-tree walks (#1013).
+
+### Security
+
+- PostScript calculator programs are capped at 4096 tokens during parsing (#1014).
+- Sampled `/FunctionType 0` streams decode only their declared `/Size` product times output count, capped at 2^24 samples (#1015).
+- `/Function` parameter arrays (`/Domain`, `/Range`, `/Encode`, `/Decode`, `/C0`, `/C1`) are capped at 4096 entries before copying (#1016).
+
+### Performance
+
+- Shading functions no longer build and clamp a domain-sized input array per pixel: corpus render total 668.4 ms → 496.2 ms (-25.8%), corpus group 489.2 ms → 324.1 ms (-33.8%) on macOS arm64 M3; all 26 corpus PNGs byte-identical (#1008).
+- Constant axial shadings paint one colour lookup instead of evaluating the function per pixel: `axial_shading_many_inputs.pdf` 124.0 ms → 32.2 ms (-74.0%); total 496.2 ms → 411.8 ms (-17.0%) (#1009).
+- Reusable calculator scratch buffers: `function_based_shading.pdf` 46.2 ms → 35.2 ms (-24.0%); total 411.8 ms → 403.0 ms (-2.1%) (#1010).
+
 ## [1.54.0] — 2026-12-20
 
 ### Added
