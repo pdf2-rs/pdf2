@@ -1318,39 +1318,38 @@ pub fn pages(run: &Run) -> Result<(), Failure> {
             .filter(|label| !label.is_empty())
     };
     if run.json {
-        let entries: Vec<String> = pages
-            .iter()
-            .enumerate()
-            .map(|(index, page)| {
-                let label = label_of(index)
-                    .map(json::string)
-                    .unwrap_or_else(|| "null".to_owned());
-                format!(
-                    "{{\"index\":{},\"object\":{},\"mediaBox\":{},\"cropBox\":{},\"trimBox\":{},\"bleedBox\":{},\"artBox\":{},\"rotate\":{},\"contents\":[{}],\"label\":{label}}}",
-                    index + 1,
-                    match page.id {
-                        Some(id) => json::string(&object_text(id)),
-                        None => "null".to_owned(),
-                    },
-                    json::numbers(page.media_box.map(rect_array)),
-                    json::numbers(page.crop_box.map(rect_array)),
-                    json::numbers(boxes[index].trim_box.map(rect_array)),
-                    json::numbers(boxes[index].bleed_box.map(rect_array)),
-                    json::numbers(boxes[index].art_box.map(rect_array)),
-                    page.rotate,
-                    page.contents
-                        .iter()
-                        .map(|id| json::string(&object_text(*id)))
-                        .collect::<Vec<_>>()
-                        .join(","),
-                )
-            })
-            .collect();
-        println!(
-            "{{\"file\":{},\"pages\":[{}]}}",
-            json::string(&display(run)),
-            entries.join(",")
-        );
+        let mut out = json::buffer_stdout();
+        let file = json::string(&display(run));
+        let _ = write!(out, "{{\"file\":{file},\"pages\":[");
+        for (index, page) in pages.iter().enumerate() {
+            if index > 0 {
+                let _ = write!(out, ",");
+            }
+            let _ = write!(out, "{{\"index\":{},\"object\":", index + 1);
+            let object = page.id.map(object_text);
+            json::write_string_option(&mut out, object.as_deref());
+            let _ = write!(out, ",\"mediaBox\":");
+            json::write_numbers(&mut out, page.media_box.map(rect_array));
+            let _ = write!(out, ",\"cropBox\":");
+            json::write_numbers(&mut out, page.crop_box.map(rect_array));
+            let _ = write!(out, ",\"trimBox\":");
+            json::write_numbers(&mut out, boxes[index].trim_box.map(rect_array));
+            let _ = write!(out, ",\"bleedBox\":");
+            json::write_numbers(&mut out, boxes[index].bleed_box.map(rect_array));
+            let _ = write!(out, ",\"artBox\":");
+            json::write_numbers(&mut out, boxes[index].art_box.map(rect_array));
+            let _ = write!(out, ",\"rotate\":{},\"contents\":[", page.rotate);
+            for (position, id) in page.contents.iter().enumerate() {
+                if position > 0 {
+                    let _ = write!(out, ",");
+                }
+                json::write_string(&mut out, &object_text(*id));
+            }
+            let _ = write!(out, "],\"label\":");
+            json::write_string_option(&mut out, label_of(index));
+            let _ = write!(out, "}}");
+        }
+        let _ = writeln!(out, "]}}");
     } else {
         let mut out = json::buffer_stdout();
         for (index, page) in pages.iter().enumerate() {
