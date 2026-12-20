@@ -22,4 +22,12 @@ impl Document {
             .map(|field| field.flags)
             .collect())
     }
+
+    /// AcroForm field `/FT` type names in document order.
+    pub fn form_field_kinds(&self) -> Result<Vec<String>> {
+        Ok(crate::forms::fields(self)?
+            .into_iter()
+            .map(|field| field.kind.as_name().to_owned())
+            .collect())
+    }
 }

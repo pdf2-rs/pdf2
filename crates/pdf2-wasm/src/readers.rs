@@ -118,6 +118,12 @@ impl PdfDocument {
         self.document.form_field_flags().map_err(failure)
     }
 
+    /// AcroForm field /FT type names in document order.
+    #[wasm_bindgen(js_name = formFieldKinds)]
+    pub fn form_field_kinds(&self) -> Result<Vec<String>, JsError> {
+        self.document.form_field_kinds().map_err(failure)
+    }
+
     /// Names of AcroForm fields whose ReadOnly flag is set.
     #[wasm_bindgen(js_name = formFieldReadOnlyNames)]
     pub fn form_field_read_only_names(&self) -> Result<Vec<String>, JsError> {
