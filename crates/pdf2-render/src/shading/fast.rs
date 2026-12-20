@@ -111,6 +111,58 @@ fn paint_sampled<const N: usize>(
     let opaque = mode == BlendMode::Normal && alpha >= 1.0;
     let axis_aligned = inverse.b == 0.0 && inverse.c == 0.0;
     let mut values = [0.0; 4];
+    if axis_aligned {
+        let width = usize::try_from(max_x.saturating_sub(min_x)).unwrap_or(0);
+        let mut columns = Vec::with_capacity(width);
+        for pixel_x in min_x..max_x {
+            let point_x = f64::from(pixel_x) + 0.5;
+            let local_x = inverse.a * point_x + inverse.e;
+            columns.push(if local_x < domain[0] || local_x > domain[1] {
+                None
+            } else {
+                Some(sampled.sample_x(local_x))
+            });
+        }
+        for y in min_y..max_y {
+            let row = mask.row(y);
+            let start = usize::try_from(min_x).unwrap_or(0).min(row.len());
+            let end = usize::try_from(max_x).unwrap_or(0).min(row.len());
+            if start >= end {
+                continue;
+            }
+            let local_y = inverse.d * (f64::from(y) + 0.5) + inverse.f;
+            if local_y < domain[2] || local_y > domain[3] {
+                continue;
+            }
+            let y_axis = sampled.sample_y(local_y);
+            let row = &row[start..end];
+            let Some(first) = row.iter().position(|&coverage| coverage > 0) else {
+                continue;
+            };
+            let last = row
+                .iter()
+                .rposition(|&coverage| coverage > 0)
+                .unwrap_or(first);
+            for (offset, &coverage_byte) in row.iter().enumerate().take(last + 1).skip(first) {
+                if coverage_byte == 0 {
+                    continue;
+                }
+                let Some(x_axis) = columns[offset] else {
+                    continue;
+                };
+                let pixel_x = u32::try_from(start + offset).unwrap_or(0);
+                sampled.eval_prepared::<N>(x_axis, y_axis, &mut values);
+                let bytes = space.bytes(&values);
+                if opaque && coverage_byte == 255 {
+                    canvas.write_rgb(pixel_x, y, bytes);
+                } else {
+                    let coverage = f64::from(coverage_byte) / 255.0;
+                    canvas.blend_rgb_with(pixel_x, y, bytes, alpha * coverage, mode);
+                }
+            }
+        }
+        return;
+    }
     for y in min_y..max_y {
         let row = mask.row(y);
         let start = usize::try_from(min_x).unwrap_or(0).min(row.len());
@@ -127,18 +179,13 @@ fn paint_sampled<const N: usize>(
             .rposition(|&coverage| coverage > 0)
             .unwrap_or(first);
         let point_y = f64::from(y) + 0.5;
-        let row_y = inverse.d * point_y + inverse.f;
         for (offset, &coverage_byte) in row.iter().enumerate().take(last + 1).skip(first) {
             if coverage_byte == 0 {
                 continue;
             }
             let pixel_x = u32::try_from(start + offset).unwrap_or(0);
             let point_x = f64::from(pixel_x) + 0.5;
-            let local = if axis_aligned {
-                Point::new(inverse.a * point_x + inverse.e, row_y)
-            } else {
-                inverse.apply(Point::new(point_x, point_y))
-            };
+            let local = inverse.apply(Point::new(point_x, point_y));
             if local.x < domain[0]
                 || local.x > domain[1]
                 || local.y < domain[2]

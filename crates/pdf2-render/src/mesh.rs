@@ -554,15 +554,10 @@ impl<'a> BitReader<'a> {
 
 /// Paint a decoded mesh over the canvas, inside `mask`, at `alpha` and `mode`.
 ///
-/// `to_device` maps the mesh's shading space into device pixels. Every covered
-/// pixel centre inside the mesh's bounding box is tested against the triangles
-/// in order; the first one containing it paints, which is the same rule a path
-/// fill uses for overlapping subpaths.
-///
-/// The parameter list mirrors the paint state a shading carries — the geometry,
-/// the colour source and the blend — so it runs one over clippy's seven; the
-/// alternatives (a struct, or splitting the colour source) would obscure that
-/// correspondence for a single-caller internal entry point.
+/// `to_device` maps the mesh into device pixels; every covered pixel centre in
+/// its bounding box is tested against the triangles in order, and the first
+/// containing one paints. The arguments mirror the paint state, so clippy's
+/// eight-argument limit is allowed here.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_mesh(
     mesh: &Mesh,
@@ -580,14 +575,17 @@ pub(crate) fn paint_mesh(
     // The mesh's device bounding box: only pixels inside it can be covered.
     let (mut min_x, mut min_y) = (f64::MAX, f64::MAX);
     let (mut max_x, mut max_y) = (f64::MIN, f64::MIN);
+    let mut device = Vec::with_capacity(mesh.triangles.len());
     for triangle in &mesh.triangles {
-        for vertex in [&triangle.a, &triangle.b, &triangle.c] {
-            let point = to_device.apply(vertex.position);
-            min_x = min_x.min(point.x);
-            min_y = min_y.min(point.y);
-            max_x = max_x.max(point.x);
-            max_y = max_y.max(point.y);
-        }
+        let a = to_device.apply(triangle.a.position);
+        let b = to_device.apply(triangle.b.position);
+        let c = to_device.apply(triangle.c.position);
+        min_x = min_x.min(a.x).min(b.x).min(c.x);
+        min_y = min_y.min(a.y).min(b.y).min(c.y);
+        max_x = max_x.max(a.x).max(b.x).max(c.x);
+        max_y = max_y.max(a.y).max(b.y).max(c.y);
+        let denominator = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+        device.push((a, b, c, denominator));
     }
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let first_x = (min_x.max(0.0).floor() as u32).min(canvas.width());
@@ -600,26 +598,30 @@ pub(crate) fn paint_mesh(
     if first_x >= last_x || first_y >= last_y {
         return;
     }
+    let mut mixed = Vec::new();
+    let mut evaluated = Vec::new();
+    let mut eval = crate::function::EvalScratch::default();
+    let mut colors = crate::shading::ColorScratch::default();
     for y in first_y..last_y {
+        let row = mask.row(y);
         for x in first_x..last_x {
-            let coverage = mask.alpha(x, y);
+            let coverage = f64::from(row.get(x as usize).copied().unwrap_or(0)) / 255.0;
             if coverage <= 0.0 {
                 continue;
             }
             #[allow(clippy::cast_precision_loss)]
             let centre = Point::new(f64::from(x) + 0.5, f64::from(y) + 0.5);
-            for triangle in &mesh.triangles {
-                let a = to_device.apply(triangle.a.position);
-                let b = to_device.apply(triangle.b.position);
-                let c = to_device.apply(triangle.c.position);
-                let Some(values) = barycentric_values(a, b, c, centre, triangle) else {
+            for (triangle, &(a, b, c, denominator)) in mesh.triangles.iter().zip(&device) {
+                if !barycentric_into(a, b, c, denominator, centre, triangle, &mut mixed) {
                     continue;
-                };
+                }
                 // With a `/Function`, the interpolated components are its input;
                 // otherwise they are the colour itself.
-                let colour = match function {
-                    Some(function) => crate::shading::color_in(space, &function.eval(&values)),
-                    None => crate::shading::color_in(space, &values),
+                let colour = if let Some(function) = function {
+                    function.eval_into_scratch(&mixed, &mut evaluated, &mut eval);
+                    crate::shading::color_in_scratch(space, &evaluated, &mut colors)
+                } else {
+                    crate::shading::color_in_scratch(space, &mixed, &mut colors)
                 };
                 canvas.blend_with(x, y, colour, alpha * coverage, mode);
                 break;
@@ -628,21 +630,19 @@ pub(crate) fn paint_mesh(
     }
 }
 
-/// The interpolated components at `point` inside the triangle, or `None` when
-/// the point is outside or the triangle is degenerate.
-fn barycentric_values(
+/// The components at `point` inside the triangle, or `None` when it is outside.
+fn barycentric_into(
     a: Point,
     b: Point,
     c: Point,
+    denominator: f64,
     point: Point,
     triangle: &Triangle,
-) -> Option<Vec<f64>> {
-    // The area form, signed by the triangle's own orientation: the page's y-flip
-    // makes a mesh triangle clockwise in device space, so a form that assumes
-    // counter-clockwise winding returns negative weights and paints nothing.
-    let denominator = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+    mixed: &mut Vec<f64>,
+) -> bool {
+    // Signed area form: the page's y-flip makes triangles clockwise, and the page paints both orientations.
     if denominator.abs() < 1e-12 {
-        return None;
+        return false;
     }
     let beta = ((point.x - a.x) * (c.y - a.y) - (c.x - a.x) * (point.y - a.y)) / denominator;
     let gamma = ((b.x - a.x) * (point.y - a.y) - (point.x - a.x) * (b.y - a.y)) / denominator;
@@ -651,15 +651,15 @@ fn barycentric_values(
         || !(0.0..=1.0).contains(&beta)
         || !(0.0..=1.0).contains(&gamma)
     {
-        return None;
+        return false;
     }
-    let mut mixed = Vec::with_capacity(triangle.a.components.len());
+    mixed.clear();
     for (index, value) in triangle.a.components.iter().enumerate() {
         let other = triangle.b.components.get(index).copied().unwrap_or(*value);
         let third = triangle.c.components.get(index).copied().unwrap_or(*value);
         mixed.push(alpha * value + beta * other + gamma * third);
     }
-    Some(mixed)
+    true
 }
 
 #[cfg(test)]
