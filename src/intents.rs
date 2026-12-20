@@ -113,6 +113,15 @@ impl Document {
         Ok(self.output_intents()?.len())
     }
 
+    /// `/OutputConditionIdentifier` values in declaration order.
+    pub fn output_intent_identifiers(&self) -> Result<Vec<Option<String>>> {
+        Ok(self
+            .output_intents()?
+            .into_iter()
+            .map(|intent| intent.output_condition_identifier)
+            .collect())
+    }
+
     /// Decode an output intent's `/DestOutputProfile` stream, when it has one.
     ///
     /// Returns `None` when `intent.destination_profile` is `None`; a reference
