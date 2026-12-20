@@ -4,6 +4,27 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.54.0] — 2026-12-20
+
+### Added
+
+- `Document::form_field_values()` / wasm `formFieldValues()` — AcroForm field values as text (#996).
+- `Document::form_field_default_values()` / wasm `formFieldDefaultValues()` — default values as text (#997).
+- `Document::form_field_choice_names()` / wasm `formFieldChoiceNames()` — choice AcroForm field names (#998).
+- `Document::form_field_signature_names()` / wasm `formFieldSignatureNames()` — signature AcroForm field names (#999).
+- `Document::page_transition_style(index)` / wasm `pageTransitionStyle(index)` — `/Trans /S` style (#1000).
+- `Document::page_transition_duration(index)` / wasm `pageTransitionDuration(index)` — `/Trans /D` duration (#1001).
+- `Document::page_transition_dimension(index)` / wasm `pageTransitionDimension(index)` — `/Trans /Dm` dimension (#1002).
+- `Document::page_transition_motion(index)` / wasm `pageTransitionMotion(index)` — `/Trans /M` motion (#1003).
+- `Document::page_transition_direction(index)` / wasm `pageTransitionDirection(index)` — `/Trans /Di` direction (#1004).
+- `Document::output_intent_destination_profiles()` / wasm `outputIntentDestinationProfiles()` — `/DestOutputProfile` ids (#1005).
+
+### Performance
+
+- Reserve the top-level AcroForm field count before walking the field list: `pdf2 forms /tmp/perf-forms.pdf`, macOS arm64 M3, 30 interleaved runs, median 12.15 ms → 12.04 ms (-0.9%); output unchanged (#1006).
+
+Calibration tests pass and measured output is unchanged; README render-time history is updated for this release.
+
 ## [1.53.1] — 2026-12-20
 
 ### Fixed
