@@ -4,6 +4,16 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.56.1] — 2026-12-20
+
+### Performance
+
+- **Byte-level classic xref parsing** (#1052): a direct parser for classic `xref` tables avoids 65k `Lexer`/`Parser` token and `BTreeMap` builds, with fallback to the token parser on non-conforming syntax; measured on macOS arm64 M3 (`pdf2-bench`, 5 alternating samples × 10 runs): `objects-65000.render_pages_s` 83.04 → 185.94 pages/s (+123.9%), `objects-65000.read_mb_s` 301.20 → 722.55 MB/s (+139.9%), allocations 86 764 → 10 924 (-87.4%), alloc bytes 9 154 706 → 6 427 922 (-29.8%); corpus and pages-1000 allocations fall slightly and output is unchanged.
+- **Reuse glyph advances and update text translation in place** (#1045): the simple-text loop uses the glyph already fetched for placement for its advance instead of a second encoding/cmap/glyph-cache lookup, and updates only the text matrix translation for advances/adjustments; measured on macOS arm64 M3 (`pdf2-bench`, 4 process samples × 10 runs): `stream-1mb` render 56.61 → 87.47 pages/s (17.66 → 11.43 ms, -35.3%), other groups unchanged within noise.
+- **Precompute sampled shading axes and mesh geometry** (#1053): axis-aligned function shadings precompute per-column/per-row inverse samples and evaluate through `Sampled2::eval_prepared`; `Separation`/`DeviceN` tint evaluation reuses `ColorScratch`; mesh painting precomputes device triangles/areas and reuses interpolation/function/colour buffers. Measured on macOS arm64 M3 (`pdf2-bench`, 10 runs): corpus 80.99 → 66.55 ms (-17.8%), fixtures 26.78 → 21.67 ms (-19.1%), total 231.09 → 211.60 ms (-8.4%); `function_based_shading_cmyk.pdf` 45.79 → 32.06 ms (-29.5%), `mesh-shading.pdf` 7.62 → 3.62 ms (-52.6%), `separation.pdf` 3.18 → 2.29 ms (-27.4%); all 27 corpus PNG comparisons SHA-256 identical and allocation counts unchanged.
+
+All performance entries preserve existing rendered output; `pdf2-bench --check` passes within tolerance and README corpus history is updated for this release.
+
 ## [1.56.0] — 2026-12-20
 
 ### Added
