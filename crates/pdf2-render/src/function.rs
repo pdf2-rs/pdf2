@@ -163,6 +163,8 @@ const MAX_STACK: usize = 128;
 /// [`MAX_STEPS`]/[`MAX_STACK`], but the parser recurses on every brace, so a
 /// stream of nested braces would overflow the stack before evaluation runs.
 const MAX_CALC_DEPTH: usize = 64;
+/// The most tokens a calculator program may contain.
+const MAX_CALC_TOKENS: usize = 4096;
 /// The most a `/FunctionType 3` stitching descent may nest, so a function
 /// naming its own object in `/Functions` cannot recurse forever.
 const MAX_FUNCTION_DEPTH: usize = 32;
@@ -420,7 +422,8 @@ fn unpack_samples(document: &Document, stream: &Stream, bits: u8) -> Result<Vec<
 /// Parse a calculator program into a flat token list with nested procs.
 fn parse_program(data: &[u8]) -> Result<Vec<Token>> {
     let mut position = 0;
-    let (program, _) = parse_block(data, &mut position, false, 0)?;
+    let mut token_count = 0;
+    let (program, _) = parse_block(data, &mut position, false, 0, &mut token_count)?;
     // A stream whose whole content is one braced block — `{ pop }` — is that
     // block's body: the braces are the writer's habit, not nesting.
     match program.as_slice() {
@@ -434,6 +437,7 @@ fn parse_block(
     position: &mut usize,
     nested: bool,
     depth: usize,
+    token_count: &mut usize,
 ) -> Result<(Vec<Token>, bool)> {
     // Evaluation is bounded (`MAX_STEPS`/`MAX_STACK`), but the *parser*
     // recurses on every `{`, so a stream of nested braces overflows the stack
@@ -464,8 +468,9 @@ fn parse_block(
                 return Ok((tokens, true));
             }
             b'{' => {
+                spend_token(token_count)?;
                 *position += 1;
-                let (inner, _) = parse_block(data, position, true, depth + 1)?;
+                let (inner, _) = parse_block(data, position, true, depth + 1, token_count)?;
                 tokens.push(Token::Proc(inner));
             }
             b'%' => {
@@ -486,6 +491,7 @@ fn parse_block(
                 let value: f64 = text
                     .parse()
                     .map_err(|_| Error::malformed("a calculator number"))?;
+                spend_token(token_count)?;
                 tokens.push(Token::Number(value));
             }
             _ => {
@@ -500,10 +506,22 @@ fn parse_block(
                 let operator = Op::from_name(name).ok_or(Error::Unsupported {
                     what: "a calculator operator outside Table 42",
                 })?;
+                spend_token(token_count)?;
                 tokens.push(Token::Operator(operator));
             }
         }
     }
+}
+
+fn spend_token(tokens: &mut usize) -> Result<()> {
+    *tokens += 1;
+    if *tokens > MAX_CALC_TOKENS {
+        return Err(Error::TooMany {
+            what: "calculator program tokens",
+            limit: MAX_CALC_TOKENS,
+        });
+    }
+    Ok(())
 }
 
 fn is_space(byte: u8) -> bool {
@@ -1124,6 +1142,20 @@ mod tests {
 
     /// A calculator program of nested `{` overflows the parser's stack before
     /// any step limit applies; the brace-nesting bound refuses it instead.
+    #[test]
+    fn an_oversized_calculator_program_is_refused() {
+        let program = "1 ".repeat(super::MAX_CALC_TOKENS + 1);
+        let (number, body) = stream(
+            7,
+            "/FunctionType 4 /Domain [0 1] /Range [0 1]",
+            program.as_bytes(),
+        );
+        let document = document(&[(number, body)]);
+        let error = Function::parse(&document, &Object::Reference(pdf2::ObjectId::new(7, 0)))
+            .expect_err("oversized calculator");
+        assert!(matches!(error, crate::Error::TooMany { .. }), "{error:?}");
+    }
+
     #[test]
     fn deeply_nested_braces_are_refused_not_overflowed() {
         // Far past `MAX_CALC_DEPTH`; a few megabytes of `{`, well under the
