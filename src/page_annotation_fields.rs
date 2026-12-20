@@ -52,4 +52,20 @@ impl Document {
         }
         Ok(out)
     }
+
+    /// The `/Subj` subject strings of the page's annotations, `None` when absent.
+    pub fn page_annotation_subjects(&self, index: usize) -> Result<Vec<Option<String>>> {
+        let mut out = Vec::new();
+        for dict in self.annotation_dicts(index)? {
+            let subject = match dict.get(b"Subj") {
+                Some(value) => match self.resolve(Some(value))? {
+                    Some(Object::String(text)) => Some(crate::caps::text(&text)?),
+                    _ => None,
+                },
+                None => None,
+            };
+            out.push(subject);
+        }
+        Ok(out)
+    }
 }

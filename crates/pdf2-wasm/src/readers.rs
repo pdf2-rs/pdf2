@@ -254,6 +254,18 @@ impl PdfDocument {
             .collect())
     }
 
+    /// Annotation /Subj subject strings in declaration order, empty when absent.
+    #[wasm_bindgen(js_name = pageAnnotationSubjects)]
+    pub fn page_annotation_subjects(&self, index: usize) -> Result<Vec<String>, JsError> {
+        Ok(self
+            .document
+            .page_annotation_subjects(index)
+            .map_err(failure)?
+            .into_iter()
+            .map(Option::unwrap_or_default)
+            .collect())
+    }
+
     /// Number of output intents.
     #[wasm_bindgen(js_name = outputIntentCount)]
     pub fn output_intent_count(&self) -> Result<usize, JsError> {
