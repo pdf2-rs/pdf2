@@ -263,6 +263,13 @@ npm bundle measured **825 499** gzip and the demo **966 721**, and the CI runner
 measured **832 892** npm. The budgets step to **820 KiB (839 680)** and
 **964 KiB (987 136)**, the runner's measurement plus headroom.
 
+**The npm and demo budgets moved again on 2026-12-20 for the 1.56 feature
+batch**: embedded Type 0 CMap rendering/extraction and the direct-byte shading
+fast path add parser and painter code to the wasm build; the CI runner measured
+**849 037** npm on the CMap PR and **844 151** on the shading PR against the
+previous 839 680 ceiling. The budgets step to **848 KiB (868 352)** and
+**984 KiB (1 007 616)** to clear the combined batch with runner headroom.
+
 **The npm and demo budgets step to 640 KiB and 790 KiB on 2026-12-16 for the
 1.26 wasm document-model bindings bundle** (page links, outlines, annotations,
 named destinations, attachments, identifiers, output intents, viewer
