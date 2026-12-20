@@ -7,7 +7,6 @@ use crate::image::{IMAGE_CACHE_MIN_DIM, Image, SharedImageCache, resolve};
 use crate::matrix_util::resolved_matrix;
 use crate::path::{Cap, Dash, Join, Path, dash_polyline, stroke_outline};
 use crate::raster::{FillScratch, clip_covers_canvas, fill_polygons_with};
-use pdf2::lexer::{is_delimiter, is_whitespace};
 use pdf2::{Dictionary, Document, Encoding, Error, Object, Page, Parser, Token};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -970,10 +969,7 @@ impl Walker<'_> {
                     self.paint_shading(&name)?;
                 }
             }
-            b"BI" => {
-                skip_inline_image(parser)?;
-                self.report.note(operator);
-            }
+            b"BI" => self.draw_inline_image(parser)?,
             // A transparency group (11.6.6): `BDC`/`BMC` opens marked content
             // whose body runs to the matching `EMC`. The body is drawn into an
             // offscreen buffer that keeps its own alpha, then composited, so the
@@ -1490,6 +1486,37 @@ impl Walker<'_> {
             // An image we cannot decode is reported, not fatal: the rest of the
             // page still renders.
             Err(_) => self.report.note(b"Do"),
+        }
+        Ok(())
+    }
+
+    /// Paint an inline image (`8.9.7`): parse its abridged dictionary and
+    /// payload, then run it through the same decoder and paint path as an
+    /// `/Image` XObject. Unsupported filters are reported by note, not fatal.
+    fn draw_inline_image(&mut self, parser: &mut Parser<'_>) -> crate::Result<()> {
+        let stream = match crate::inline_image::parse_inline_image(self.document, parser)? {
+            crate::inline_image::InlineOutcome::Image(stream) => stream,
+            crate::inline_image::InlineOutcome::Unsupported(note) => {
+                self.report.note(note);
+                return Ok(());
+            }
+        };
+        let image_mask = matches!(stream.dict().get(b"ImageMask"), Some(Object::Boolean(true)));
+        let target = image_device_target(self.state.ctm, self.canvas);
+        let decoded = if image_mask {
+            Image::from_image_mask(self.document, &stream, target, self.state.fill)
+        } else {
+            Image::from_stream_with_target(self.document, &stream, None, target, 0)
+        };
+        match decoded {
+            Ok(image) => image.paint(
+                self.canvas,
+                &self.mask,
+                self.state.ctm,
+                self.state.fill_alpha,
+                self.state.blend,
+            ),
+            Err(_) => self.report.note(b"BI"),
         }
         Ok(())
     }
@@ -3138,35 +3165,6 @@ fn dash_operand(operands: &[Object]) -> Dash {
     };
     let phase = number(operands, 1);
     Dash { pattern, phase }
-}
-
-/// Skip inline image data (`BI` … `EI`), which cannot be tokenised.
-fn skip_inline_image(parser: &mut Parser<'_>) -> crate::Result<()> {
-    let start = parser.raw_position();
-    let content = parser.content();
-    let found = content
-        .get(start..)
-        .and_then(|rest| find_operator(rest, b"EI"))
-        .ok_or_else(|| crate::Error::malformed("inline image without a closing EI"))?;
-    parser.seek(start + found + 2);
-    Ok(())
-}
-
-fn find_operator(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    let mut index = 0;
-    while index + needle.len() <= haystack.len() {
-        if &haystack[index..index + needle.len()] == needle {
-            let delimiter = |byte: u8| is_whitespace(byte) || is_delimiter(byte);
-            let before_ok = index == 0 || delimiter(haystack[index - 1]);
-            let after = index + needle.len();
-            let after_ok = after >= haystack.len() || delimiter(haystack[after]);
-            if before_ok && after_ok {
-                return Some(index);
-            }
-        }
-        index += 1;
-    }
-    None
 }
 
 /// Find the body of the marked content whose `BDC`/`BMC` operands have just been
