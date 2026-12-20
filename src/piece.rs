@@ -65,7 +65,7 @@ impl Document {
             };
             let last_modified = match piece.get(b"LastModified") {
                 Some(value) => match self.resolve(Some(value))? {
-                    Some(Object::String(text)) => Some(PdfDate::parse(&text.text_value())?),
+                    Some(Object::String(text)) => Some(PdfDate::parse(&crate::caps::text(&text)?)?),
                     _ => return Err(Error::malformed("/LastModified must be a date string")),
                 },
                 None => None,
