@@ -4,6 +4,22 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.56.0] — 2026-12-20
+
+### Added
+
+- **Annotation authoring and flattening** (#1038): highlight, underline and strikeout markup annotations with `/QuadPoints`; sticky-note `/Text`, `/FreeText`, square, circle and line annotations with generated `/AP /N` Form XObject appearances; `set_page_annotation_color`; `flatten_page_annotations` and `flatten_all_annotations` append visible appearances to page `/Contents` using the renderer’s placement, preserve resources, and prune flattened leaf widgets from `/AcroForm`.
+- **Embedded CMap composite fonts** (#1040): public bounded `pdf2::EncodingCMap` parsing `begincodespacerange`, `begincidrange`, `begincidchar`, `usecmap` (Identity and shipped predefined bases) and `/WMode`; text extraction splits embedded-CMap codes by code space and maps text through `/ToUnicode` or a predefined base; the renderer draws embedded-CMap Type 0 fonts with CID widths, `/CIDToGIDMap` and horizontal/vertical writing.
+- **Structured XMP editing and PDF/A checks** (#1041): `MetadataFields`, `MutableDocument::set_metadata_fields`, and CLI `set-metadata-fields` (merge-preserving, `--json`, passwords) with XML escaping and PDF/A identification carry-over; new PDF/A findings for output-intent profile `/N`/ICC consistency, PDF/A-4 embedded fonts, PDF/A-1b embedded-file prohibition, and PDF/A-1b `/Info`↔XMP synchronization.
+- **Inline images** (#1043): render `BI`/`ID`/`EI` images through the normal image path with abridged dictionary parsing, bounded `EI` detection and JPEG-EOI validation; supports DeviceGray/RGB/CMYK/Indexed, 1/2/4/8/16-bit, `/Decode`, masks, `/Interpolate`, CTM and all existing filter chains; unsupported inline filters are reported as `BI:filter`.
+
+### Performance
+
+- **Shared all-visible clip masks** (#1037): one copy-on-write all-1024 mask per canvas size instead of allocating and filling 484 KiB per page; measured on macOS arm64 M3 with `pdf2-bench` (3 process samples × 10 runs): pages-1000 12 303.56 → 13 631.38 pages/s (81.3 → 73.4 ms, -9.7%), pages-200 15.58 → 14.07 ms (-9.7%), pages-100 7.76 → 6.97 ms (-10.2%); output unchanged.
+- **Direct-byte function shading fast path** (#1039): direct Gray/RGB/CMYK byte conversion, opaque Normal pixel writes, axis-aligned inverse hoisting and fixed-buffer two-axis sampled evaluation; measured on macOS arm64 M3 with `pdf2-bench` (10 runs): tier-a report total 273.8688 → 253.3681 ms (-7.5%), corpus group 114.5170 → 82.4471 ms (-28.0%), `function_based_shading_cmyk.pdf` solo 80.1908 → 45.7070 ms (-43.0%); all 27 corpus PNG comparisons SHA-256 identical and allocation counts unchanged.
+
+Wasm budgets moved to 848 KiB npm / 984 KiB demo and 242/253 KiB smoke for the embedded-CMap parser and shading fast path, with runner measurements recorded in `docs/PERFORMANCE.md`.
+
 ## [1.55.2] — 2026-12-20
 
 ### Performance
