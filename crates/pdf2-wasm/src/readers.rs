@@ -206,6 +206,18 @@ impl PdfDocument {
             .collect())
     }
 
+    /// `/ExtensionLevel` values for each extension, empty when absent.
+    #[wasm_bindgen(js_name = extensionLevels)]
+    pub fn extension_levels(&self) -> Result<Vec<String>, JsError> {
+        Ok(self
+            .document
+            .extension_levels()
+            .map_err(failure)?
+            .into_iter()
+            .map(|level| level.map(|level| level.to_string()).unwrap_or_default())
+            .collect())
+    }
+
     /// Whether the catalog declares any /Requirements entries.
     #[wasm_bindgen(js_name = hasRequirements)]
     pub fn has_requirements(&self) -> Result<bool, JsError> {
