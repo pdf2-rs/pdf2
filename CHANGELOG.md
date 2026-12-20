@@ -4,6 +4,23 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.50.1] — 2026-12-20
+
+### Fixed
+
+- Treat null `/Requirements`, `/OutputIntents` and `/AF` catalog entries (direct or indirect) as absent instead of malformed (#923).
+
+### Security
+
+- Cap untrusted annotation subtype names, extracted XMP metadata fields and lookup-path form field names at `MAX_TEXT_BYTES` (#924).
+
+### Performance
+
+- Skip glyph box collection for untraced renders: corpus render report 668.2 ms → 646.4 ms (-3.3%); `stream-1mb` 28.0 ms → 23.7 ms (-15.4%) on macOS arm64 (#921).
+- Skip untraced character lookup and cache the last glyph lookup in text runs: `stream-1mb` 23.7 ms → 17.6 ms (-25.8%) (#922).
+
+Calibration tests pass and measured output is unchanged; README render-time history is updated for this release.
+
 ## [1.50.0] — 2026-12-20
 
 ### Added
