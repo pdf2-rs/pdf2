@@ -141,15 +141,16 @@ impl Document {
     pub fn page_annotation_details(&self, index: usize) -> Result<Vec<AnnotationDetail>> {
         let mut out = Vec::new();
         for (id, dict) in self.annotation_dicts(index)? {
-            let subtype = match dict.get(b"Subtype").and_then(|_| {
-                self.resolve(dict.get(b"Subtype"))
-                    .ok()
-                    .flatten()
-                    .and_then(|value| value.as_name().map(<[u8]>::to_vec))
-            }) {
-                Some(name) => crate::caps::bytes(&name)?,
-                None => continue,
+            let Some(subtype_value) = dict.get(b"Subtype") else {
+                continue;
             };
+            let Some(subtype_object) = self.resolve(Some(subtype_value))? else {
+                continue;
+            };
+            let Some(subtype_name) = subtype_object.as_name() else {
+                continue;
+            };
+            let subtype = crate::caps::bytes(subtype_name)?;
             let rect = match dict.get(b"Rect") {
                 Some(value) => match self.resolve(Some(value))? {
                     Some(value) => crate::navigate::rect_from_array(self, &value)?,
@@ -233,42 +234,40 @@ impl Document {
         }
         let mut out = Vec::with_capacity(items.len());
         for item in items {
-            if let Some(value) = self.resolve(Some(item))? {
-                if let Some(value) = value.as_real() {
-                    out.push(value);
-                }
+            if let Some(value) = self.resolve(Some(item))?
+                && let Some(value) = value.as_real()
+            {
+                out.push(value);
             }
         }
         Ok(out)
     }
 
     fn annotation_border(&self, dict: &Dictionary) -> Result<(Option<f64>, Vec<f64>)> {
-        if let Some(bs) = dict.get(b"BS") {
-            if let Some(Object::Dictionary(bs)) = self.resolve(Some(bs))? {
-                let width = self
-                    .resolve(bs.get(b"W"))?
-                    .and_then(|value| value.as_real());
-                let dashes = match bs.get(b"D") {
-                    Some(value) => match self.resolve(Some(value))? {
-                        Some(Object::Array(items)) => {
-                            let mut out = Vec::with_capacity(items.len().min(4096));
-                            for item in items.iter().take(4096) {
-                                if let Some(Object::Real(value)) = self.resolve(Some(item))? {
-                                    out.push(value);
-                                } else if let Some(Object::Integer(value)) =
-                                    self.resolve(Some(item))?
-                                {
-                                    out.push(value as f64);
-                                }
+        if let Some(bs) = dict.get(b"BS")
+            && let Some(Object::Dictionary(bs)) = self.resolve(Some(bs))?
+        {
+            let width = self
+                .resolve(bs.get(b"W"))?
+                .and_then(|value| value.as_real());
+            let dashes = match bs.get(b"D") {
+                Some(value) => match self.resolve(Some(value))? {
+                    Some(Object::Array(items)) => {
+                        let mut out = Vec::with_capacity(items.len().min(4096));
+                        for item in items.iter().take(4096) {
+                            if let Some(Object::Real(value)) = self.resolve(Some(item))? {
+                                out.push(value);
+                            } else if let Some(Object::Integer(value)) = self.resolve(Some(item))? {
+                                out.push(value as f64);
                             }
-                            out
                         }
-                        _ => Vec::new(),
-                    },
-                    None => Vec::new(),
-                };
-                return Ok((width, dashes));
-            }
+                        out
+                    }
+                    _ => Vec::new(),
+                },
+                None => Vec::new(),
+            };
+            return Ok((width, dashes));
         }
         let border = self.annotation_numbers(dict, b"Border")?;
         let width = border.get(2).copied();
@@ -279,7 +278,9 @@ impl Document {
     fn annotation_quad_points(&self, dict: &Dictionary) -> Result<Vec<(f64, f64)>> {
         let values = self.annotation_numbers(dict, b"QuadPoints")?;
         Ok(values
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| (pair[0], pair[1]))
             .collect())
     }

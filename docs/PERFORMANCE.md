@@ -257,6 +257,12 @@ and matrix object, measuring **618 333** gzip npm and **758 758** demo on the
 CI runner; the budgets step to 612 KiB and 748 KiB to also cover the paired
 measurement binding with runner headroom.
 
+**The npm and demo budgets moved on 2026-12-20 for the 1.55 feature batch**:
+annotation detail records and form field metadata add wasm bindings; locally the
+npm bundle measured **825 499** gzip and the demo **966 721**, and the CI runner
+measured **832 892** npm. The budgets step to **820 KiB (839 680)** and
+**964 KiB (987 136)**, the runner's measurement plus headroom.
+
 **The npm and demo budgets step to 640 KiB and 790 KiB on 2026-12-16 for the
 1.26 wasm document-model bindings bundle** (page links, outlines, annotations,
 named destinations, attachments, identifiers, output intents, viewer
