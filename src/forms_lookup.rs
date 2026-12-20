@@ -100,8 +100,8 @@ fn find_field(
     }
     *nodes += 1;
     let name_part = match document.resolve(dict.get(b"T"))? {
-        Some(Object::String(string)) => string.text_value(),
-        Some(Object::Name(name)) => String::from_utf8_lossy(&name).into_owned(),
+        Some(Object::String(string)) => crate::caps::text(&string)?,
+        Some(Object::Name(name)) => crate::caps::bytes(&name)?,
         _ => String::new(),
     };
     let mut name = prefix;
@@ -109,6 +109,7 @@ fn find_field(
         name.push('.');
     }
     name.push_str(&name_part);
+    crate::caps::check_text(&name)?;
 
     let mut inherited = inherited.clone();
     if let Some(kind) = document
