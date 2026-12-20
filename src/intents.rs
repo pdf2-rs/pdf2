@@ -131,6 +131,15 @@ impl Document {
             .collect())
     }
 
+    /// `/RegistryName` strings in declaration order, `None` when absent.
+    pub fn output_intent_registry_names(&self) -> Result<Vec<Option<String>>> {
+        Ok(self
+            .output_intents()?
+            .into_iter()
+            .map(|intent| intent.registry_name)
+            .collect())
+    }
+
     /// Decode an output intent's `/DestOutputProfile` stream, when it has one.
     ///
     /// Returns `None` when `intent.destination_profile` is `None`; a reference
