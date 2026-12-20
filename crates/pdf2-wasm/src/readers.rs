@@ -254,6 +254,18 @@ impl PdfDocument {
         self.document.output_intent_subtypes().map_err(failure)
     }
 
+    /// `/OutputConditionIdentifier` values, empty when absent, in declaration order.
+    #[wasm_bindgen(js_name = outputIntentIdentifiers)]
+    pub fn output_intent_identifiers(&self) -> Result<Vec<String>, JsError> {
+        Ok(self
+            .document
+            .output_intent_identifiers()
+            .map_err(failure)?
+            .into_iter()
+            .map(Option::unwrap_or_default)
+            .collect())
+    }
+
     /// Decoded byte length of the page's content streams.
     #[wasm_bindgen(js_name = pageContentByteCount)]
     pub fn page_content_byte_count(&self, index: usize) -> Result<usize, JsError> {
