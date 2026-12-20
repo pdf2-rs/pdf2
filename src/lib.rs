@@ -26,6 +26,7 @@ pub mod encoding;
 pub mod error;
 pub mod extensions;
 pub mod fax;
+mod file_counts;
 pub mod filter;
 mod form_field_count;
 mod form_field_names;
