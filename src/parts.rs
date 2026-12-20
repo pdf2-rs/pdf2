@@ -36,7 +36,11 @@ impl Document {
                 limit: 4096,
             });
         }
-        let Some(Object::Dictionary(root)) = self.resolve(Some(root_value))? else {
+        let resolved = self.resolve(Some(root_value))?;
+        let Some(Object::Dictionary(root)) = resolved else {
+            if matches!(resolved, Some(Object::Null)) {
+                return Ok(Vec::new());
+            }
             return Err(Error::malformed("/DPartRoot must be a dictionary"));
         };
         if root.entries().len() > 4096 {
