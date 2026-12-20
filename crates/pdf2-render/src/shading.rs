@@ -305,14 +305,7 @@ pub(crate) fn paint(
         return;
     }
     if let Some(colour) = shading.constant_axial() {
-        for y in 0..canvas.height() {
-            for (x, &coverage_byte) in mask.row(y).iter().enumerate() {
-                if coverage_byte != 0 {
-                    let coverage = f64::from(coverage_byte) / 255.0;
-                    canvas.blend_with(x as u32, y, colour, alpha * coverage, mode);
-                }
-            }
-        }
+        canvas.fill_mask_solid(mask, colour, alpha, mode);
         return;
     }
     // Every device pixel is a candidate; the clip decides where it lands.

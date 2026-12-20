@@ -72,11 +72,7 @@ pub struct Canvas {
     pixels: Vec<u8>,
     /// The pixel value a blank canvas holds, as RGBA bytes.
     background: [u8; 4],
-    /// Whether this canvas is a transparency group's buffer (11.6.6). A group
-    /// canvas accumulates each paint's alpha into the pixel instead of forcing
-    /// the pixel opaque, so the group's own transparency survives to be
-    /// composited onto the backdrop by [`Canvas::composite_group`]. A page canvas
-    /// is never a group, so its compositing is unchanged.
+    /// A transparency group buffer keeps alpha instead of forcing pixels opaque.
     group: bool,
 }
 
@@ -112,10 +108,7 @@ impl Canvas {
         }
     }
 
-    /// Pour a finished transparency group onto this backdrop (11.6.6): each pixel
-    /// whose group alpha is non-zero is composited source-over, so the group's
-    /// colour shows where it painted and the backdrop shows through where it did
-    /// not. `group_alpha` scales every pixel's coverage by the group's `/ca`.
+    /// Composite a finished transparency group onto this backdrop (11.6.6).
     pub fn composite_group(&mut self, group: &Canvas, group_alpha: f64) {
         if group.width != self.width || group.height != self.height {
             return;
@@ -172,11 +165,7 @@ impl Canvas {
         Some([slice[0], slice[1], slice[2], slice[3]])
     }
 
-    /// Whether every pixel is the background colour.
-    ///
-    /// Used to tell "this page is empty" from "this page is drawn": a page that
-    /// ran painting operators and left the canvas uniform is reported as
-    /// `drew-nothing` rather than as fully supported.
+    /// Whether every pixel is the background colour (`drew-nothing` test).
     pub fn is_blank(&self) -> bool {
         let background = self.background;
         self.pixels
@@ -191,14 +180,35 @@ impl Canvas {
         self.blend_with(x, y, color, alpha, BlendMode::Normal);
     }
 
+    pub(crate) fn fill_mask_solid(
+        &mut self,
+        mask: &ClipMask,
+        color: Color,
+        alpha: f64,
+        mode: BlendMode,
+    ) {
+        let [r, g, b] = color.to_bytes();
+        let opaque = mode == BlendMode::Normal && alpha >= 1.0;
+        for y in 0..self.height {
+            let row = mask.row(y);
+            let mut base = y as usize * self.width as usize * 4;
+            for (x, &coverage) in row.iter().enumerate() {
+                if coverage == 255 && opaque {
+                    self.pixels[base] = r;
+                    self.pixels[base + 1] = g;
+                    self.pixels[base + 2] = b;
+                    self.pixels[base + 3] = 255;
+                } else if coverage != 0 {
+                    let x = u32::try_from(x).unwrap_or(0);
+                    let alpha = alpha * (f64::from(coverage) / 255.0);
+                    self.blend_with(x, y, color, alpha, mode);
+                }
+                base += 4;
+            }
+        }
+    }
+
     /// Paint one pixel through a blend mode (11.3.5).
-    ///
-    /// The destination is opaque — this rasteriser has no alpha channel — so the
-    /// compositing formula collapses to `(1-a)·Cb + a·B(Cb, Cs)`, which is what a
-    /// reader sees when painting onto a page. On a transparency group's buffer
-    /// (`group`) the pixel's own alpha is accumulated by source-over instead, so
-    /// the group's transparency survives to be composited onto the backdrop
-    /// later (11.6.6).
     pub fn blend_with(&mut self, x: u32, y: u32, color: Color, alpha: f64, mode: BlendMode) {
         if x >= self.width || y >= self.height || alpha <= 0.0 {
             return;
@@ -206,11 +216,7 @@ impl Canvas {
         let alpha = alpha.clamp(0.0, 1.0);
         let [r, g, b] = color.to_bytes();
         let index = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
-        // An opaque normal source is the pixel itself: `(1-a)·Cb + a·Cs` with
-        // a = 1 is `Cs`, on a group canvas too (its alpha becomes 1 and its
-        // straight colour is the source). This is the interior of every image
-        // and every opaque shape, and skipping the round trip through six f64
-        // conversions is most of a full-page image repaint.
+        // Opaque normal source writes directly, avoiding f64 round trips.
         if mode == BlendMode::Normal && alpha >= 1.0 {
             self.pixels[index] = r;
             self.pixels[index + 1] = g;
@@ -242,11 +248,7 @@ impl Canvas {
         let backdrop_alpha = f64::from(self.pixels[index + 3]) / 255.0;
         let mut out = [0_u8; 4];
         if self.group {
-            // A group pixel keeps its own coverage and *straight* colour: source
-            // over in premultiplied space, then un-premultiplied by the result's
-            // alpha, so the stored RGB is the colour the group paints rather than
-            // that colour times its coverage. Pouring it onto the backdrop later
-            // must not fade it twice.
+            // Group pixels keep straight colour and accumulated coverage.
             let out_alpha = alpha + backdrop_alpha * (1.0 - alpha);
             for (slot, (backdrop, blended)) in out.iter_mut().zip(backdrop.iter().zip(blended)) {
                 let premultiplied = blended * alpha + backdrop * backdrop_alpha * (1.0 - alpha);
@@ -271,9 +273,7 @@ impl Canvas {
     }
 }
 
-/// A `/BM` blend mode (11.3.5, Table 136), following the CSS compositing
-/// formulae the standard refers to — separable ones per channel, the four
-/// non-separable ones over the colour triplet.
+/// A `/BM` blend mode (11.3.5, Table 136) following CSS compositing formulae.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BlendMode {
     /// `/Normal`: source over destination.
