@@ -267,7 +267,7 @@ fn markdown(entry: &Entry, entries: &[Entry]) -> String {
         entry.total_pages, entry.total_render_ms
     ));
     let history = series(entry, entries);
-    out.push_str("## History\n\n```mermaid\nxychart-beta\n");
+    out.push_str("## History\n\n```mermaid\n%%{init: {\"theme\":\"base\",\"xyChart\":{\"showDataLabel\":true},\"themeVariables\":{\"xyChart\":{\"plotColorPalette\":\"#1e40af\",\"dataLabelColor\":\"#111827\"}}}}%%\nxychart-beta\n");
     out.push_str("    title \"Corpus total render time (ms)\"\n");
     let dates: Vec<&str> = history.iter().map(|item| item.date.as_str()).collect();
     out.push_str(&format!("    x-axis [{}]\n", dates.join(", ")));
@@ -284,7 +284,7 @@ fn markdown(entry: &Entry, entries: &[Entry]) -> String {
         .map(|item| format!("{:.1}", item.total_render_ms))
         .collect();
     out.push_str(&format!("    line [{}]\n```\n\n", values.join(", ")));
-    out.push_str("## By group\n\n```mermaid\nxychart-beta\n");
+    out.push_str("## By group\n\n```mermaid\n%%{init: {\"theme\":\"base\",\"xyChart\":{\"showDataLabel\":true},\"themeVariables\":{\"xyChart\":{\"plotColorPalette\":\"#1e40af, #0369a1, #0f766e, #b45309, #6d28d9, #be123c, #4d7c0f, #475569\",\"dataLabelColor\":\"#111827\"}}}}%%\nxychart-beta\n");
     out.push_str("    title \"Render time by group (ms)\"\n");
     let names: Vec<&str> = entry
         .groups
@@ -355,12 +355,12 @@ fn svg(entry: &Entry, entries: &[Entry]) -> String {
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width:.0}\" height=\"{height:.0}\" viewBox=\"0 0 {width:.0} {height:.0}\" role=\"img\" aria-label=\"Corpus total render time\">\n"
     );
     out.push_str("  <title>Corpus total render time (ms)</title>\n");
-    out.push_str("  <style>text{font-family:system-ui,sans-serif;fill:#374151;font-size:12px} .axis{stroke:#6b7280;stroke-width:1} .grid{stroke:#e5e7eb;stroke-width:1} .plot{fill:none;stroke:#2563eb;stroke-width:2.5} .point{fill:#2563eb} .title{font-size:16px;font-weight:600;fill:#111827}</style>\n");
+    out.push_str("  <style>text{font-family:system-ui,sans-serif;fill:#1f2937;font-size:12px} .axis{stroke:#374151;stroke-width:1.2} .grid{stroke:#d1d5db;stroke-width:1} .plot{fill:none;stroke:#1e40af;stroke-width:3;stroke-linejoin:round;stroke-linecap:round} .point{fill:#1d4ed8;stroke:#ffffff;stroke-width:2} .value{font-size:12px;font-weight:600;fill:#111827;paint-order:stroke;stroke:#ffffff;stroke-width:3px} .title{font-size:16px;font-weight:600;fill:#111827}</style>\n");
     out.push_str(&format!(
         "  <text class=\"title\" x=\"{left:.0}\" y=\"24\">Corpus total render time (ms)</text>\n"
     ));
-    for tick in 0..=4 {
-        let value = maximum * tick as f64 / 4.0;
+    for tick in 0..=8 {
+        let value = maximum * tick as f64 / 8.0;
         let tick_y = y(value);
         out.push_str(&format!(
             "  <line class=\"grid\" x1=\"{left:.0}\" y1=\"{tick_y:.1}\" x2=\"{:.0}\" y2=\"{tick_y:.1}\"/>\n",
@@ -397,6 +397,15 @@ fn svg(entry: &Entry, entries: &[Entry]) -> String {
         out.push_str(&format!(
             "  <circle class=\"point\" cx=\"{point_x:.1}\" cy=\"{point_y:.1}\" r=\"4\"><title>{}: {:.1} ms</title></circle>\n",
             xml_escape(&item.date),
+            item.total_render_ms
+        ));
+        out.push_str(&format!(
+            "  <text class=\"value\" x=\"{point_x:.1}\" y=\"{:.1}\" text-anchor=\"middle\">{:.1}</text>\n",
+            if point_y < top + 16.0 {
+                point_y + 18.0
+            } else {
+                point_y - 9.0
+            },
             item.total_render_ms
         ));
         if index == 0 || index + 1 == data.len() || data.len() <= 8 || index % (data.len() / 8) == 0
