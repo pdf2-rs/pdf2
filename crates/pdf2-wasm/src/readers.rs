@@ -266,6 +266,14 @@ impl PdfDocument {
             .collect())
     }
 
+    /// Annotation /CA constant opacities in declaration order, defaulting to 1.
+    #[wasm_bindgen(js_name = pageAnnotationOpacities)]
+    pub fn page_annotation_opacities(&self, index: usize) -> Result<Vec<f64>, JsError> {
+        self.document
+            .page_annotation_opacities(index)
+            .map_err(failure)
+    }
+
     /// Number of output intents.
     #[wasm_bindgen(js_name = outputIntentCount)]
     pub fn output_intent_count(&self) -> Result<usize, JsError> {
