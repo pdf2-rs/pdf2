@@ -87,4 +87,10 @@ impl PdfDocument {
     pub fn form_field_password_names(&self) -> Result<Vec<String>, JsError> {
         self.document.form_field_password_names().map_err(failure)
     }
+
+    /// Number of embedded files in the document.
+    #[wasm_bindgen(js_name = embeddedFileCount)]
+    pub fn embedded_file_count(&self) -> Result<usize, JsError> {
+        self.document.embedded_file_count().map_err(failure)
+    }
 }
