@@ -1,7 +1,4 @@
-//! Shadings (`8.7.4`): function, axial, radial and mesh gradients.
-//!
-//! Types 1–3 sample per pixel inside the clip; mesh types 4–7 are painted by
-//! [`crate::mesh`]. Colours come through `/Function` and the shading colour space.
+//! Shadings (`8.7.4`): types 1–3 sample per pixel; types 4–7 are painted by [`crate::mesh`].
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
 use crate::function::{EvalScratch, Function};
 use crate::geom::Matrix;
@@ -38,6 +35,7 @@ pub(crate) enum Space {
     DeviceN {
         alternate: Box<Space>,
         tint: Function,
+        components: usize,
     },
 }
 #[derive(Debug, Clone)]
@@ -85,8 +83,6 @@ impl Shading {
         let mut shading = Self::parse(document, stream.dict())?;
         let components = shading.space_components();
         if let Kind::Mesh { mesh, .. } = &mut shading.kind {
-            // A malformed mesh keeps the `sh` report instead of painting a
-            // partial one, so the decode error is propagated, not swallowed.
             *mesh = Some(std::rc::Rc::new(mesh::decode(
                 stream.dict(),
                 &data,
@@ -102,8 +98,7 @@ impl Shading {
         };
         Self::parse(document, &dict)
     }
-    /// The colours this shading produces, as a fill would use them: `sh` paints
-    /// it whole, a shading pattern paints it where a path fills.
+    /// Paint the shading whole, or where a shading pattern's path fills.
     pub(crate) fn paint_through(
         &self,
         canvas: &mut Canvas,
@@ -121,8 +116,7 @@ impl Shading {
             None => return Err(Error::malformed("a shading without a /ColorSpace")),
         };
         let space = parse_space(document, &space_object)?;
-        // A mesh shading's `/Function` is optional and may be malformed; the
-        // other types require it.
+        // Mesh /Function is optional; the other types require it.
         let function = match dict.get(b"ShadingType").and_then(Object::as_integer) {
             Some(4..=7) => parse_function(document, dict.get(b"Function")).ok(),
             _ => Some(parse_function(document, dict.get(b"Function"))?),
@@ -150,9 +144,7 @@ impl Shading {
                 extend: flags(dict, b"Extend"),
             },
             Some(4..=7) => {
-                // The bits live in the shading's own stream, which `parse` does
-                // not see; `from_stream` fills them in. A malformed mesh keeps
-                // the report instead of painting a partial one.
+                // `from_stream` fills the mesh bits in after `parse`.
                 Kind::Mesh {
                     mesh: None,
                     function,
@@ -195,9 +187,7 @@ impl Shading {
                 if length <= 0.0 {
                     return None;
                 }
-                // The axis position is x' in 0..=1; the function's argument is
-                // that mapped into the shading's /Domain (8.7.4.5.3), which
-                // defaults to [0 1]. Extending clamps to the domain endpoints.
+                // Map the axis position into /Domain, clamping when extended.
                 let position = ((x - x0) * dx + (y - y0) * dy) / length;
                 if (position < 0.0 && !extend[0]) || (position > 1.0 && !extend[1]) {
                     return None;
@@ -206,8 +196,7 @@ impl Shading {
                 domain[0] + position * (domain[1] - domain[0])
             }
             Kind::Radial { coords, extend, .. } => {
-                // The parameter is the `t` where the point lies on the circle
-                // `(1-t) c0 + t c1` — a quadratic in `t`.
+                // Solve for t where the point lies on `(1-t) c0 + t c1`.
                 let (x0, y0, r0, x1, y1, r1) = (
                     coords[0], coords[1], coords[2], coords[3], coords[4], coords[5],
                 );
@@ -217,9 +206,7 @@ impl Shading {
                 let b = -2.0 * (px * dx + py * dy + r0 * dr);
                 let c = px * px + py * py - r0 * r0;
                 let (low, high) = solve_quadratic(a, b, c)?;
-                // The point lies on two circles' worth of `t`; the smaller root in
-                // range is the one a reader sees, and a root outside `[0, 1]` is
-                // only used when `/Extend` says the gradient may spill.
+                // Pick the smallest in-range root, or clamp when /Extend permits.
                 if (0.0..=1.0).contains(&low) {
                     low
                 } else if (0.0..=1.0).contains(&high) {
@@ -232,8 +219,7 @@ impl Shading {
                     return None;
                 }
             }
-            // A mesh shading has no parameter to evaluate: `paint` rasterises
-            // its triangles instead of sampling this function.
+            // Mesh shadings paint triangles, not this parameter.
             Kind::Mesh { .. } => return None,
         };
         let function = match &self.kind {
@@ -267,8 +253,7 @@ impl Shading {
     pub(crate) fn matrix(&self) -> Matrix {
         self.matrix
     }
-    /// The same shading with its matrix replaced by the full shading-to-device
-    /// product, which is what `paint` needs to sample through.
+    /// The shading with its matrix replaced by the full shading-to-device product.
     pub(crate) fn with_matrix(&self, matrix: Matrix) -> Self {
         Self {
             matrix,
@@ -289,7 +274,8 @@ impl Shading {
             Space::Lab { .. } => 3,
             #[cfg(feature = "icc")]
             Space::Icc(profile) => profile.components(),
-            Space::Separation { .. } | Space::DeviceN { .. } => 1,
+            Space::Separation { .. } => 1,
+            Space::DeviceN { components, .. } => *components,
         }
     }
 }
@@ -384,11 +370,7 @@ pub(crate) fn parse_space(document: &Document, object: &Object) -> Result<Space>
                 .and_then(Object::as_name)
                 .unwrap_or(b"")
                 .to_vec();
-            // The family decides the shape of the array, so it is read *before*
-            // any of the entries are interpreted: `[/ICCBased stream]` has no
-            // alternate and no function at all, and treating every array as a
-            // tint space is what made a page whose fill space is ICCBased paint
-            // black — `9721 (10.9.5)`'s array sub-forms do not share a layout.
+            // The family decides the layout before any entries are interpreted.
             match family.as_slice() {
                 b"ICCBased" => return icc_based(document, &items),
                 b"Lab" => return lab_space(document, &items),
@@ -399,9 +381,7 @@ pub(crate) fn parse_space(document: &Document, object: &Object) -> Result<Space>
                     });
                 }
             }
-            // `[/Separation /Spot /DeviceCMYK fn]` and
-            // `[/DeviceN [/A /B] /DeviceCMYK fn]`: the alternate space is the
-            // third entry in both, and the function is the last.
+            // `[/Separation /Spot /DeviceCMYK fn]` and DeviceN share this layout.
             let alternate_at = 2;
             let Some(alternate) = items.get(alternate_at) else {
                 return Err(Error::malformed(
@@ -413,9 +393,21 @@ pub(crate) fn parse_space(document: &Document, object: &Object) -> Result<Space>
                 return Err(Error::malformed("a colour space array without a function"));
             };
             let tint = Function::parse(document, tint_object)?;
+            let components = if family == b"DeviceN" {
+                let Some(names) = items.get(1).and_then(Object::as_array) else {
+                    return Err(Error::malformed("a /DeviceN space without colourants"));
+                };
+                names.len()
+            } else {
+                1
+            };
             match family.as_slice() {
                 b"Separation" => Ok(Space::Separation { alternate, tint }),
-                b"DeviceN" => Ok(Space::DeviceN { alternate, tint }),
+                b"DeviceN" => Ok(Space::DeviceN {
+                    alternate,
+                    tint,
+                    components,
+                }),
                 _ => Err(Error::Unsupported {
                     what: "an array colour space other than ICCBased, Separation or DeviceN",
                 }),
@@ -454,9 +446,7 @@ fn lab_space(document: &Document, items: &[Object]) -> Result<Space> {
     Ok(Space::Lab { white, range })
 }
 
-/// CIE L*a*b* to sRGB (8.6.5.5): L is 0–100, a and b are clamped to `/Range`;
-/// the XYZ result is adapted from the dictionary white to D65 with the Bradford
-/// matrix and then sent through the sRGB transfer function.
+/// CIE L*a*b* to sRGB (8.6.5.5), adapted from the Lab white point to D65.
 fn lab_color(values: &[f64], white: [f64; 3], range: [f64; 4]) -> Color {
     let l = values.first().copied().unwrap_or(0.0).clamp(0.0, 100.0);
     let a = values
@@ -526,16 +516,12 @@ fn lab_color(values: &[f64], white: [f64; 3], range: [f64; 4]) -> Color {
 
 /// How many components an `/ICCBased` profile declares, and the space that means.
 ///
-/// `/N` is the authority for the sample count (`8.6.5.5`), and the profile's own
-/// numbers are what a reader without colour management can honour: 1, 3 and 4 map
-/// onto Gray, RGB and CMYK. When `/N` is something else the array's `/Alternate`
-/// is the writer's fallback, and it is used instead of guessing.
+/// `/N` maps 1, 3 and 4 to Gray, RGB and CMYK; otherwise `/Alternate` is used.
 pub(crate) fn icc_components(document: &Document, items: &[Object]) -> Result<Space> {
     let Some(Object::Reference(id)) = items.get(1) else {
         return Err(Error::malformed("an /ICCBased space without a stream"));
     };
-    // The profile is a *stream*: its `/N` lives in the stream's dictionary, which
-    // `Object::as_dict` does not expose.
+    // `/N` lives in the stream's dictionary, not `Object::as_dict`.
     let profile = document.stream(*id)?;
     match profile.dict().get(b"N").and_then(Object::as_integer) {
         Some(1) => Ok(Space::Gray),
@@ -551,10 +537,7 @@ pub(crate) fn icc_components(document: &Document, items: &[Object]) -> Result<Sp
 }
 
 fn icc_based(document: &Document, items: &[Object]) -> Result<Space> {
-    // With colour management on, the profile is parsed and carried: the samples
-    // are managed through `moxcms` instead of read by component count. A stream
-    // that does not parse falls back to the count mapping, so a broken profile
-    // degrades to today's behaviour instead of failing the page.
+    // A stream that does not parse falls back to the component-count mapping.
     #[cfg(feature = "icc")]
     if let Some(profile) = crate::icc::parse(document, items, intent_of(document, items))? {
         return Ok(Space::Icc(std::rc::Rc::new(profile)));
@@ -589,7 +572,9 @@ pub(crate) fn color_in(space: &Space, values: &[f64]) -> Color {
         #[cfg(feature = "icc")]
         Space::Icc(profile) => profile.color(values),
         Space::Separation { alternate, tint } => color_in(alternate, &tint.eval(&[at(0)])),
-        Space::DeviceN { alternate, tint } => color_in(alternate, &tint.eval(values)),
+        Space::DeviceN {
+            alternate, tint, ..
+        } => color_in(alternate, &tint.eval(values)),
     }
 }
 
@@ -682,6 +667,7 @@ mod tests {
             ]),
         )
         .expect("devicen space");
+        assert!(matches!(space, super::Space::DeviceN { components: 2, .. }));
         // Object 12 is `C0 [0 0 0 0] → C1 [0.1 0.9 0.8 0.05]` over one input.
         assert_eq!(
             color_in(&space, &[1.0, 0.0]).to_bytes(),
