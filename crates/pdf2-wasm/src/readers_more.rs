@@ -123,4 +123,10 @@ impl PdfDocument {
     pub fn form_field_signature_names(&self) -> Result<Vec<String>, JsError> {
         self.document.form_field_signature_names().map_err(failure)
     }
+
+    /// Page /Trans /S transition style, or null when absent.
+    #[wasm_bindgen(js_name = pageTransitionStyle)]
+    pub fn page_transition_style(&self, index: usize) -> Result<Option<String>, JsError> {
+        self.document.page_transition_style(index).map_err(failure)
+    }
 }
