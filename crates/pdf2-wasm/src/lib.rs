@@ -1,7 +1,5 @@
-//! WebAssembly bindings for the `pdf2` crate.
-//!
-//! The wrapper exposes a document object (pages, text, metadata) and two ways
-//! to rasterise a page — pixels or a canvas. Errors become JavaScript exceptions.
+//! WebAssembly bindings for the `pdf2` crate: document facts (pages, text,
+//! metadata), pixel/canvas rendering, and JavaScript exceptions for errors.
 
 use core::fmt::Write as _;
 use std::cell::RefCell;
@@ -21,6 +19,7 @@ use pdf2_render::{
 mod annotation_details;
 mod attachment_info;
 mod editing;
+mod form_metadata;
 mod inspection;
 mod readers;
 mod readers_more;
