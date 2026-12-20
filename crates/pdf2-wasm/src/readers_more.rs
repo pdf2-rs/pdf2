@@ -1,0 +1,24 @@
+//! Additional read-only convenience bindings.
+
+use wasm_bindgen::prelude::*;
+
+use crate::PdfDocument;
+
+fn failure(error: pdf2::Error) -> JsError {
+    JsError::new(&error.to_string())
+}
+
+#[wasm_bindgen]
+impl PdfDocument {
+    /// `/OutputCondition` strings in declaration order, empty when absent.
+    #[wasm_bindgen(js_name = outputIntentConditions)]
+    pub fn output_intent_conditions(&self) -> Result<Vec<String>, JsError> {
+        Ok(self
+            .document
+            .output_intent_conditions()
+            .map_err(failure)?
+            .into_iter()
+            .map(Option::unwrap_or_default)
+            .collect())
+    }
+}

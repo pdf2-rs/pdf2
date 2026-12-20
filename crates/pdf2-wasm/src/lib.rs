@@ -5,8 +5,7 @@
 //! two ways to rasterise a page — pixel data for a canvas you own, or straight
 //! onto an `HtmlCanvasElement`.
 //!
-//! Every error becomes a JavaScript exception with the library's message; a
-//! malformed file never traps the module.
+//! Every error becomes a JavaScript exception; a malformed file never traps.
 
 use core::fmt::Write as _;
 use std::cell::RefCell;
@@ -27,6 +26,7 @@ mod attachment_info;
 mod editing;
 mod inspection;
 mod readers;
+mod readers_more;
 fn rect_value(rect: pdf2::Rect) -> JsValue {
     let array = js_sys::Array::new();
     for value in [rect.x0, rect.y0, rect.x1, rect.y1] {

@@ -122,6 +122,15 @@ impl Document {
             .collect())
     }
 
+    /// `/OutputCondition` strings in declaration order, `None` when absent.
+    pub fn output_intent_conditions(&self) -> Result<Vec<Option<String>>> {
+        Ok(self
+            .output_intents()?
+            .into_iter()
+            .map(|intent| intent.output_condition)
+            .collect())
+    }
+
     /// Decode an output intent's `/DestOutputProfile` stream, when it has one.
     ///
     /// Returns `None` when `intent.destination_profile` is `None`; a reference
