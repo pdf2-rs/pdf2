@@ -466,7 +466,7 @@ impl Document {
         Ok(annotations)
     }
     /// The raw `/Annots` entries of a page, in order.
-    fn annotation_entries(&self, page: &crate::page::Page) -> Result<Vec<Object>> {
+    pub(crate) fn annotation_entries(&self, page: &crate::page::Page) -> Result<Vec<Object>> {
         let Some(id) = page.id else {
             return Ok(Vec::new());
         };
@@ -1251,7 +1251,7 @@ fn destination_kind(name: &[u8]) -> DestinationKind {
 }
 
 /// A four-number array as a [`Rect`], matching the forms module's reader.
-fn rect_from_array(document: &Document, value: &Object) -> Result<Rect> {
+pub(crate) fn rect_from_array(document: &Document, value: &Object) -> Result<Rect> {
     let resolved;
     let value = if matches!(value, Object::Reference(_)) {
         resolved = document.resolve(Some(value))?.unwrap_or(Object::Null);
