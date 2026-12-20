@@ -9,11 +9,10 @@
 //!
 //! Limits, on purpose and documented in the README: simple fonts (Type1,
 //! TrueType, Type3 with a single-byte encoding) and composite (Type0) fonts that
-//! carry a `/ToUnicode` CMap over an Identity encoding. Codes for composite fonts
-//! are split by the CMap's code space, and their `/W`/`/DW` widths advance the
-//! pen so a gap between runs becomes a space; gaps are not guessed for simple
-//! fonts, where line breaks still come from text-positioning operators and spaces
-//! from the text itself or from wide `TJ` adjustments.
+//! carry a `/ToUnicode` CMap over an Identity encoding. Composite fonts split
+//! codes by the CMap's code space and advance the pen by `/W`/`/DW`; a simple
+//! font with `/Widths` or `/MissingWidth` does the same. Without widths, gaps
+//! are not guessed and spaces come from the text or wide `TJ` adjustments.
 //!
 //! Lines are ordered geometrically — descending `y`, then ascending `x` — rather
 //! than by the order the content stream paints them, because a writer is free to
@@ -58,8 +57,7 @@ struct Line {
     size: f64,
     /// How far the pen advanced on this line, in text space.
     advance: f64,
-    /// The advance of each character in `text`, in text space: the glyph
-    /// advances the document states, which is what lets a run be sliced by
+    /// Each character's advance in text space, which lets a run be sliced by
     /// offset. Empty when the font states none (the estimate then applies).
     advances: Vec<f64>,
 }
@@ -134,9 +132,8 @@ enum Font {
     Simple {
         /// Code → character table.
         encoding: Encoding,
-        /// `/Widths` and the descriptor's `/MissingWidth`, when the font states
-        /// them. Without them the advance is unknown, and the line's box falls
-        /// back to the documented estimate.
+        /// `/Widths` and the descriptor's `/MissingWidth`, when they state a real
+        /// advance; without them the box falls back to the documented estimate.
         widths: Option<SimpleWidths>,
     },
     /// A composite font: codes split by the CMap's code space, text from
@@ -150,14 +147,12 @@ enum Font {
     },
 }
 impl Font {
-    /// The text `bytes` stand for, and each code's advance in em, with the number
-    /// of characters that advance covers.
+    /// The text `bytes` stand for, and each code's advance in em and character count.
     ///
-    /// A simple font's advance comes from its `/Widths`; a font that states none
-    /// reports zero, and the caller falls back to the documented estimate rather
-    /// than inventing a width. The text is one `String` and the advances one
-    /// `Vec`, because a per-character `String` made a 1 MB page thirteen times
-    /// slower (measured by `pdf2-bench`'s `text_pages_s`).
+    /// A simple font's advance comes from its `/Widths`; without them it reports
+    /// zero and the caller falls back to the documented estimate. The text is one
+    /// `String` and the advances one `Vec`, because per-character strings made a
+    /// 1 MB page thirteen times slower (measured by `text_pages_s`).
     fn pieces(&self, bytes: &[u8]) -> (String, Vec<(usize, f64)>) {
         match self {
             Self::Simple { encoding, widths } => {
@@ -205,15 +200,12 @@ impl Font {
     }
     /// Whether `decode` reports advances, so the pen can be tracked.
     fn tracks_advances(&self) -> bool {
-        matches!(self, Self::Composite { .. })
+        !matches!(self, Self::Simple { widths: None, .. })
     }
 }
-/// A simple font's `/Widths`, in 1/1000 em, with the descriptor's `/MissingWidth`
-/// for codes the array does not cover (9.2.4).
-///
-/// The renderer keeps the same table (`SimpleWidths` in
-/// `crates/pdf2-render/src/walk.rs`); the extractor needs it to place a line and
-/// to slice a run, which is why a hit can have its own box.
+/// A simple font's `/Widths` (1/1000 em) and descriptor `/MissingWidth` (9.2.4).
+/// The renderer keeps the same table (`crates/pdf2-render/src/walk.rs`); the
+/// extractor uses it for line boxes and per-character hit rectangles.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct SimpleWidths {
     first: i64,
@@ -254,6 +246,8 @@ struct TextInterpreter<'a> {
     pen_x: f64,
     /// Whether `pen_x` is meaningful for the current font.
     pen_tracked: bool,
+    /// Whether a positioning operator moved the pen to the line origin.
+    pen_positioned: bool,
     /// Lines in the order they were painted; sorted for the result.
     lines: Vec<Line>,
     /// Current transform matrix, saved and restored by `q`/`Q` (`8.4.4`, `8.4.2`).
@@ -304,6 +298,7 @@ impl<'a> TextInterpreter<'a> {
             line_y: 0.0,
             pen_x: 0.0,
             pen_tracked: false,
+            pen_positioned: true,
             lines: Vec::new(),
             ctm: Matrix::IDENTITY,
             ctm_stack: Vec::with_capacity(8),
@@ -501,6 +496,7 @@ impl<'a> TextInterpreter<'a> {
                 if difference(previous_y, self.line_y) > LINE_TOLERANCE {
                     self.pen_x = self.line_x;
                 }
+                self.pen_positioned = true;
                 if operator == b"TD" {
                     self.leading = -ty;
                 }
@@ -561,6 +557,7 @@ impl<'a> TextInterpreter<'a> {
                 if difference(previous_y, self.line_y) > LINE_TOLERANCE {
                     self.pen_x = self.line_x;
                 }
+                self.pen_positioned = true;
             }
             // Character spacing, word spacing, horizontal scaling and rise
             // do not change which characters a text run produces.
@@ -654,18 +651,27 @@ impl<'a> TextInterpreter<'a> {
             let (text, advance) = font.decode(bytes);
             (text, advance, None)
         };
-        // A new run placed well to the right of where the pen stopped is a gap a
-        // reader sees as a space; only fonts whose widths are known are trusted
-        // with it, and a quarter of an em is the threshold a word space clears.
-        let gap =
-            self.pen_tracked && self.size > 0.0 && self.line_x > self.pen_x + 0.25 * self.size;
+        let tracked = self.pen_tracked;
+        let width = advance * self.size;
+        let start = if self.pen_positioned {
+            self.line_x
+        } else {
+            self.pen_x
+        };
+        // A run placed well right of where the pen stopped is a visible gap; only
+        // fonts with known widths are trusted, with a quarter em as the threshold.
+        let gap = tracked
+            && self.size > 0.0
+            && self.pen_positioned
+            && start > self.pen_x + 0.25 * self.size;
         // `/Artifact` is furniture, not content (`14.8.2.2.2`): the glyphs still
         // move the pen, so a later run on the same line lands where the paint is,
         // but no character is kept — and no line is created for a header that sits
         // above a page which would then look like it starts with a blank line.
         if self.inside_artifact() {
-            if self.pen_tracked {
-                self.pen_x = self.line_x + advance * self.size;
+            if tracked {
+                self.pen_x = start + width;
+                self.pen_positioned = false;
             }
             return;
         }
@@ -695,12 +701,13 @@ impl<'a> TextInterpreter<'a> {
                 slot.line = Some(index);
                 slot.offset = offset;
             }
-            if self.pen_tracked {
-                self.pen_x = self.line_x + advance * self.size;
+            if tracked {
+                self.pen_x = start + width;
+                self.pen_positioned = false;
             }
             return;
         }
-        let gap_width = (self.line_x - self.pen_x).max(0.0);
+        let gap_width = (start - self.pen_x).max(0.0);
         let line = self.line();
         if gap && !line.text.is_empty() && !line.text.ends_with(' ') {
             line.text.push(' ');
@@ -708,8 +715,7 @@ impl<'a> TextInterpreter<'a> {
         }
         line.text.reserve(run.len());
         line.text.push_str(&run);
-        // One entry per character: a composite code can stand for several, and the
-        // code's advance is shared between them.
+        // One entry per character; a code's advance is shared among its characters.
         if let Some(pieces) = &pieces
             && advance > 0.0
             && let Some(line) = self.lines.last_mut()
@@ -720,19 +726,15 @@ impl<'a> TextInterpreter<'a> {
                     .extend(core::iter::repeat_n(each, *characters));
             }
         }
-        let tracked = self.pen_tracked;
-        let width = advance * self.size;
         if tracked {
-            self.pen_x = self.line_x + width;
-            let start = self.line_x;
+            self.pen_x = start + width;
+            self.pen_positioned = false;
             if let Some(line) = self.lines.last_mut() {
-                line.advance = self.pen_x - start;
+                line.advance = line.advance.max(self.pen_x - line.x);
             }
         } else if width > 0.0
             && let Some(line) = self.lines.last_mut()
         {
-            // A simple font that states widths knows its own advance even when the
-            // pen is not tracked for space purposes.
             line.advance = width;
         }
     }
@@ -783,27 +785,12 @@ impl<'a> TextInterpreter<'a> {
     }
 
     /// A simple font's `/Widths` and its descriptor's `/MissingWidth` (9.2.4),
-    /// when the font states them.
+    /// when they state a real advance; a font that states neither returns `None`.
     fn simple_widths(&self, dict: &Dictionary) -> Result<Option<SimpleWidths>> {
-        let Some(entries) = dict.get(b"Widths") else {
-            return Ok(None);
-        };
-        let entries = self
-            .document
-            .resolve(Some(entries))?
-            .unwrap_or(Object::Null);
-        let Object::Array(entries) = entries else {
-            return Ok(None);
-        };
         let first = match dict.get(b"FirstChar") {
             Some(Object::Integer(first)) => *first,
             _ => 0,
         };
-        let mut widths = Vec::with_capacity(entries.len());
-        for entry in &entries {
-            let value = self.document.resolve(Some(entry))?.unwrap_or(Object::Null);
-            widths.push(value.as_real().unwrap_or(0.0));
-        }
         let missing = dict
             .get(b"FontDescriptor")
             .map(|descriptor| self.document.resolve(Some(descriptor)))
@@ -815,7 +802,20 @@ impl<'a> TextInterpreter<'a> {
             })
             .and_then(|value| value.as_real())
             .unwrap_or(0.0);
-        Ok(Some(SimpleWidths {
+        let entries = match dict.get(b"Widths") {
+            Some(entries) => self.document.resolve(Some(entries))?,
+            None => None,
+        };
+        let mut widths = Vec::new();
+        if let Some(Object::Array(entries)) = entries {
+            widths.reserve(entries.len());
+            for entry in &entries {
+                let value = self.document.resolve(Some(entry))?.unwrap_or(Object::Null);
+                widths.push(value.as_real().unwrap_or(0.0));
+            }
+        }
+        let stated = missing > 0.0 || widths.iter().any(|width| *width != 0.0);
+        Ok(stated.then_some(SimpleWidths {
             first,
             widths,
             missing,
