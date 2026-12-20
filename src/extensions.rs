@@ -90,4 +90,13 @@ impl Document {
             .map(|extension| extension.developer)
             .collect())
     }
+
+    /// `/BaseVersion` values for each extension, in developer order.
+    pub fn extension_base_versions(&self) -> Result<Vec<Option<String>>> {
+        Ok(self
+            .extensions()?
+            .into_iter()
+            .map(|extension| extension.base_version)
+            .collect())
+    }
 }
