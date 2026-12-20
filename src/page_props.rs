@@ -102,6 +102,13 @@ impl Document {
             .and_then(|transition| transition.style))
     }
 
+    /// The page's `/Trans /D` transition duration in seconds, when present.
+    pub fn page_transition_duration(&self, index: usize) -> Result<Option<f64>> {
+        Ok(self
+            .page_transition(index)?
+            .and_then(|transition| transition.duration))
+    }
+
     /// Read the page's `/Trans` transition dictionary, or `None` when absent.
     pub fn page_transition(&self, index: usize) -> Result<Option<PageTransition>> {
         let Some(dict) = self.page_writer_dict(index)? else {
