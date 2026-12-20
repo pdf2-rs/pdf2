@@ -887,8 +887,9 @@ expect(rejected, 'a wrong password throws');
 // bundle to 794 523, over the 640 KiB and 790 KiB ceilings. Both budgets step
 // to 672 KiB and 820 KiB with runner headroom. Cause in docs/PERFORMANCE.md.
 // Raised on 2026-12-20 for the 1.55 feature batch (annotation details and form metadata): local 825 499 npm / 966 721 demo, CI runner 832 892 npm; budgets 820/964 KiB (docs/PERFORMANCE.md).
-const BUDGET_GZIP = 820 * 1024;
-const DEMO_BUDGET_GZIP = 964 * 1024;
+// Raised on 2026-12-20 for the 1.56 feature batch (embedded CMaps, shading fast path, XMP/PDF-A metadata, inline images): CI runner 849 037 npm on the CMap branch and 844 151 on the shading branch; budgets 848/984 KiB.
+const BUDGET_GZIP = 848 * 1024;
+const DEMO_BUDGET_GZIP = 984 * 1024;
 
 
 /// Measure one artefact: the wasm module plus its JS glue, gzipped.
