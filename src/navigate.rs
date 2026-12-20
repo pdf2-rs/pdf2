@@ -547,9 +547,7 @@ impl Document {
         Ok(files)
     }
 
-    /// Decode an associated file's `/EF` stream bytes.
-    ///
-    /// Refuses an entry with no `/EF` stream or a non-stream reference.
+    /// Decode an associated file's `/EF` stream bytes; refuses a missing or non-stream reference.
     pub fn associated_file_data(&self, file: &AssociatedFile) -> Result<Vec<u8>> {
         let Some(id) = file.stream else {
             return Err(Error::malformed("an associated file has no /EF stream"));
@@ -676,11 +674,7 @@ impl Document {
         self.decode_stream(&stream)
     }
 
-    /// The files in the catalog's `/Names` `/EmbeddedFiles` name tree (§7.11).
-    ///
-    /// An empty `Vec` when the document carries no embedded files. The name
-    /// tree is walked through `/Names` (a flat array of key/value pairs) and
-    /// `/Kids` (nested trees); only leaf `/Filespec` dictionaries are kept.
+    /// The files in the catalog's `/Names` `/EmbeddedFiles` name tree (§7.11), empty when absent.
     pub fn embedded_files(&self) -> Result<Vec<EmbeddedFile>> {
         let catalog = self.catalog_dict()?;
         let Some(names) = catalog.get(b"Names") else {
@@ -688,6 +682,9 @@ impl Document {
         };
         let names = self.resolve(Some(names))?;
         let Some(Object::Dictionary(dict)) = names else {
+            if matches!(names, Some(Object::Null)) {
+                return Ok(Vec::new());
+            }
             return Err(Error::malformed("the catalog /Names is not a dictionary"));
         };
         let Some(embedded) = dict.get(b"EmbeddedFiles") else {
@@ -695,6 +692,9 @@ impl Document {
         };
         let embedded = self.resolve(Some(embedded))?;
         let Some(Object::Dictionary(tree)) = embedded else {
+            if matches!(embedded, Some(Object::Null)) {
+                return Ok(Vec::new());
+            }
             return Err(Error::malformed("/EmbeddedFiles is not a name tree"));
         };
         let mut files = Vec::new();
