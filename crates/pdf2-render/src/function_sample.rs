@@ -107,8 +107,18 @@ pub(crate) struct Sampled2<'a> {
     axes: [Axis; 2],
     stride: usize,
     values: &'a [f64],
-    range: &'a [(f64, f64)],
+    /// Up to four output ranges, padded with a no-op range for missing entries
+    /// so clamping is a fixed-size loop instead of a zipped slice.
+    range: [(f64, f64); 4],
     outputs: usize,
+    /// Every output is clamped to a range inside `[0, 1]`, so direct RGB/CMYK
+    /// conversion need not clamp its inputs again.
+    in_unit: bool,
+    /// Every output's range is exactly `[0, 1]` and every decoded sample is in
+    /// `[0, 1]`: a non-negative interpolation of them cannot leave `[0, 1]`
+    /// except by a few ulps, which the byte conversion's own clamp absorbs, so
+    /// the per-pixel range clamp is a no-op.
+    skip_clamp: bool,
 }
 
 impl<'a> Sampled2<'a> {
@@ -126,6 +136,23 @@ impl<'a> Sampled2<'a> {
         if values.len() < total {
             return None;
         }
+        let mut ranges = [(f64::NEG_INFINITY, f64::INFINITY); 4];
+        for (slot, &pair) in ranges.iter_mut().zip(range) {
+            *slot = pair;
+        }
+        let in_unit = range.len() >= outputs
+            && range
+                .iter()
+                .take(outputs)
+                .all(|&(low, high)| low >= 0.0 && high <= 1.0);
+        let skip_clamp = range.len() >= outputs
+            && range
+                .iter()
+                .take(outputs)
+                .all(|&(low, high)| low == 0.0 && high == 1.0)
+            && values[..total]
+                .iter()
+                .all(|&value| (0.0..=1.0).contains(&value));
         Some(Self {
             axes: [
                 Axis::new(sizes[0], domain[0]),
@@ -133,13 +160,20 @@ impl<'a> Sampled2<'a> {
             ],
             stride: sizes[0].max(1),
             values,
-            range,
+            range: ranges,
             outputs,
+            in_unit,
+            skip_clamp,
         })
     }
 
     pub(crate) fn outputs(&self) -> usize {
         self.outputs
+    }
+
+    /// Whether every evaluated output is clamped into `[0, 1]` (or NaN).
+    pub(crate) fn range_in_unit(&self) -> bool {
+        self.in_unit
     }
 
     #[inline]
@@ -162,7 +196,7 @@ impl<'a> Sampled2<'a> {
     }
 
     /// [`Sampled2::eval`] with both axis samples already taken.
-    #[inline]
+    #[inline(always)]
     pub(crate) fn eval_prepared<const N: usize>(
         &self,
         x: (usize, usize, f64),
@@ -178,21 +212,28 @@ impl<'a> Sampled2<'a> {
             (l0 + h1 * stride, (1.0 - f0) * f1),
             (h0 + h1 * stride, f0 * f1),
         ];
-        let out = &mut out[..N];
-        for slot in out.iter_mut() {
-            *slot = 0.0;
-        }
+        // Accumulate in fixed-size locals and write the caller's buffer once at
+        // the end: the corners' table slices are bounds-checked once each, and
+        // no panic path can observe a half-updated output, which lets the
+        // compiler keep every output in a register across the four corners.
+        let mut sums = [0.0_f64; N];
         for &(index, weight) in &corners {
             if weight <= 0.0 {
                 continue;
             }
             let base = index * N;
-            for (output, slot) in out.iter_mut().enumerate() {
-                *slot += weight * self.values[base + output];
+            let corner = &self.values[base..base + N];
+            for (sum, value) in sums.iter_mut().zip(corner) {
+                *sum += weight * *value;
             }
         }
-        for (value, &(low, high)) in out.iter_mut().zip(self.range) {
-            *value = value.clamp(low, high);
+        if !self.skip_clamp {
+            for (sum, &(low, high)) in sums.iter_mut().zip(&self.range) {
+                *sum = sum.clamp(low, high);
+            }
+        }
+        for (slot, sum) in out.iter_mut().zip(sums) {
+            *slot = sum;
         }
     }
 }
