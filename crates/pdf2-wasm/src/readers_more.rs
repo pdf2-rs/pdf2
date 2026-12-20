@@ -93,4 +93,10 @@ impl PdfDocument {
     pub fn embedded_file_count(&self) -> Result<usize, JsError> {
         self.document.embedded_file_count().map_err(failure)
     }
+
+    /// Number of associated files declared on the catalog and pages.
+    #[wasm_bindgen(js_name = associatedFileCount)]
+    pub fn associated_file_count(&self) -> Result<usize, JsError> {
+        self.document.associated_file_count().map_err(failure)
+    }
 }
