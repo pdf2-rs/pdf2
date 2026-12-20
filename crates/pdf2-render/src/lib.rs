@@ -39,6 +39,7 @@ mod png;
 mod raster;
 mod raster_clip;
 mod shading;
+mod text_run;
 mod type1;
 mod type1_crypt;
 mod walk;
