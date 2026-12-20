@@ -1294,7 +1294,7 @@ pub fn attachments(run: &Run, extract: Option<&str>, out: Option<&Path>) -> Resu
     Ok(())
 }
 
-fn option_json(value: Option<&str>) -> String {
+pub(crate) fn option_json(value: Option<&str>) -> String {
     match value {
         Some(value) => json::string(value),
         None => "null".to_owned(),
@@ -2588,15 +2588,15 @@ fn hex(bytes: &[u8]) -> String {
     out
 }
 
-fn at(run: &Run, error: impl std::fmt::Display) -> Failure {
+pub(crate) fn at(run: &Run, error: impl std::fmt::Display) -> Failure {
     Failure::input(format!("{}: {error}", display(run)))
 }
 
-fn display(run: &Run) -> String {
+pub(crate) fn display(run: &Run) -> String {
     path_text(&run.file)
 }
 
-fn path_text(path: &Path) -> String {
+pub(crate) fn path_text(path: &Path) -> String {
     path.display().to_string()
 }
 

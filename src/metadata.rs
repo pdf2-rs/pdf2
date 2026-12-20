@@ -2,6 +2,7 @@
 
 use alloc::borrow::ToOwned;
 use alloc::string::String;
+use alloc::vec::Vec;
 
 use crate::error::{Error, Result};
 
@@ -24,6 +25,15 @@ pub struct XmpMetadata {
     /// `xmp:ModifyDate` — the modification date string.
     pub modification_date: Option<String>,
 }
+
+/// The structured metadata fields written by
+/// [`crate::MutableDocument::set_metadata_fields`].
+///
+/// The reader ([`Document::metadata_fields`](crate::Document::metadata_fields))
+/// returns the same type, so a read packet can be edited and written back
+/// unchanged. A `None` field is omitted from the packet; an empty `Some("")`
+/// is refused so absence has one representation.
+pub type MetadataFields = XmpMetadata;
 
 /// Parse the fields this crate exposes from an XMP packet.
 pub(crate) fn parse(packet: &[u8]) -> Result<XmpMetadata> {
@@ -61,6 +71,118 @@ pub(crate) fn parse(packet: &[u8]) -> Result<XmpMetadata> {
         });
     }
     Ok(fields)
+}
+
+/// Render `fields` as an XMP packet, preserving the PDF/A identification
+/// properties when the existing packet carried them.
+pub(crate) fn render(
+    fields: &XmpMetadata,
+    pdfa_part: Option<&str>,
+    pdfa_conformance: Option<&str>,
+) -> Result<Vec<u8>> {
+    let mut out = String::new();
+    out.push_str("<?xpacket begin='\u{feff}' id='W5M0MpCehiHzreSzNTczkc9d'?>\n");
+    out.push_str("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n");
+    out.push_str(" <rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\n");
+    out.push_str("  <rdf:Description rdf:about=\"\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:pdf=\"http://ns.adobe.com/pdf/1.3/\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\"");
+    if pdfa_part.is_some() || pdfa_conformance.is_some() {
+        out.push_str(" xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\"");
+    }
+    out.push_str(">\n");
+    push_alt(&mut out, "dc:title", fields.title.as_deref())?;
+    if let Some(creator) = fields.creator.as_deref() {
+        out.push_str("   <dc:creator><rdf:Seq><rdf:li>");
+        escape(field_text(creator)?, &mut out);
+        out.push_str("</rdf:li></rdf:Seq></dc:creator>\n");
+    }
+    push_alt(&mut out, "dc:description", fields.description.as_deref())?;
+    push_simple(&mut out, "pdf:Producer", fields.producer.as_deref())?;
+    push_simple(&mut out, "xmp:CreateDate", fields.creation_date.as_deref())?;
+    push_simple(
+        &mut out,
+        "xmp:ModifyDate",
+        fields.modification_date.as_deref(),
+    )?;
+    push_simple(&mut out, "pdfaid:part", pdfa_part)?;
+    push_simple(&mut out, "pdfaid:conformance", pdfa_conformance)?;
+    out.push_str("  </rdf:Description>\n </rdf:RDF>\n</x:xmpmeta>\n<?xpacket end=\"w\"?>");
+    let packet = out.into_bytes();
+    if packet.len() > MAX_XMP_BYTES {
+        return Err(Error::TooMany {
+            what: "XMP metadata bytes",
+            limit: MAX_XMP_BYTES,
+        });
+    }
+    Ok(packet)
+}
+
+fn field_text(value: &str) -> Result<&str> {
+    if value.is_empty() {
+        return Err(Error::malformed("an XMP metadata field must not be empty"));
+    }
+    if value.len() > crate::caps::MAX_TEXT_BYTES {
+        return Err(Error::TooMany {
+            what: "an XMP metadata field",
+            limit: crate::caps::MAX_TEXT_BYTES,
+        });
+    }
+    Ok(value)
+}
+
+fn escape(value: &str, out: &mut String) {
+    for character in value.chars() {
+        match character {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            other => out.push(other),
+        }
+    }
+}
+
+fn push_simple(out: &mut String, name: &str, value: Option<&str>) -> Result<()> {
+    let Some(value) = value else {
+        return Ok(());
+    };
+    let escaped = field_text(value)?;
+    out.push_str("   <");
+    out.push_str(name);
+    out.push('>');
+    escape(escaped, out);
+    out.push_str("</");
+    out.push_str(name);
+    out.push_str(">\n");
+    Ok(())
+}
+
+fn push_alt(out: &mut String, name: &str, value: Option<&str>) -> Result<()> {
+    let Some(value) = value else {
+        return Ok(());
+    };
+    let escaped = field_text(value)?;
+    out.push_str("   <");
+    out.push_str(name);
+    out.push_str("><rdf:Alt><rdf:li xml:lang=\"x-default\">");
+    escape(escaped, out);
+    out.push_str("</rdf:li></rdf:Alt></");
+    out.push_str(name);
+    out.push_str(">\n");
+    Ok(())
+}
+
+/// The PDF/A identification properties carried by an existing packet, when
+/// present: `pdfaid:part` and `pdfaid:conformance`.
+pub(crate) fn pdfa_identification(packet: &[u8]) -> (Option<String>, Option<String>) {
+    if packet.len() > MAX_XMP_BYTES {
+        return (None, None);
+    }
+    let text = String::from_utf8_lossy(packet);
+    (
+        field(&text, b"pdfaid:part"),
+        field(&text, b"pdfaid:conformance"),
+    )
 }
 
 fn field(text: &str, name: &[u8]) -> Option<String> {

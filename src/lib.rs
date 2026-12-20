@@ -92,7 +92,7 @@ pub use intents::OutputIntent;
 pub use labels::PageLabelRange;
 pub use lexer::{Lexer, Token};
 pub use measure::Measurement;
-pub use metadata::XmpMetadata;
+pub use metadata::{MetadataFields, XmpMetadata};
 pub use navigate::{
     Annotation, AssociatedFile, Destination, DestinationKind, EmbeddedFile, Link, LinkAction,
     NamedDestination, OutlineItem,

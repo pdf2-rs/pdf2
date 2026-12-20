@@ -110,3 +110,15 @@ decoded by every other measurement.
    family is in `crates/pdf2-cli/src/validate.rs` — `pdfa-1b`, `pdfa-2b`, `pdfa-3b` and
    `pdfa-4` share the object-model clauses — and `cargo xtask verapdf-agreement` accepts
    `--profile`; the full XMP model and colour-space clauses remain the next round.
+   **Progress 2026-12-20 (1.55.2):** structured XMP writing
+   (`MutableDocument::set_metadata_fields` and `pdf2 set-metadata-fields`) and the
+   `pdfa-info-sync` (ISO 19005-1 §6.7.3, PDF/A-1b only), output-intent profile
+   `/N`/payload (`pdfa-output-intent-profile`, §6.2.2/§6.2.3), PDF/A-4 font
+   embedding (`pdfa-font`, §6.2.10.4.1) and PDF/A-1b embedded-file
+   (`pdfa-embedded-files`, §6.1.11) findings landed in
+   `crates/pdf2-cli/src/validate_clauses.rs` and `validate_info.rs`, with tests in
+   `crates/pdf2-cli/tests/pdfa_clauses.rs`. **Deferred:** device colour-space
+   use (`rg`/`RG`/`k`/`K`) and full XMP-schema validation — the former needs
+   page-level Default colour spaces and transparency blending spaces to avoid
+   false positives, the latter an XMP parser with extension schemas; all PDF/A
+   parts still owe per-profile veraPDF corpus slices beyond PDF/A-2b.

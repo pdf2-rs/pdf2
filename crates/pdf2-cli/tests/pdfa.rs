@@ -149,7 +149,7 @@ fn pdfa2b_with_prefix(
             &mut out,
             &mut offsets,
             6,
-            b"<< /N 3 /Alternate /DeviceRGB /Length 0 >>\nstream\n\nendstream",
+            b"<< /N 3 /Alternate /DeviceRGB /Length 3 >>\nstream\nICC\nendstream",
         );
     }
     if metadata {
@@ -565,7 +565,7 @@ fn font_pdf_null_file() -> Vec<u8> {
         &mut out,
         &mut offsets,
         8,
-        b"<< /N 3 /Alternate /DeviceRGB /Length 0 >>\nstream\n\nendstream",
+        b"<< /N 3 /Alternate /DeviceRGB /Length 3 >>\nstream\nICC\nendstream",
     );
     let xmp = b"<?xmp? <x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'><pdfaid:part>2</pdfaid:part><pdfaid:conformance>b</pdfaid:conformance></rdf:Description></rdf:RDF></x:xmpmeta>";
     offsets.insert(9, out.len());
@@ -655,7 +655,7 @@ fn font_pdf(embedded: bool) -> Vec<u8> {
         &mut out,
         &mut offsets,
         8,
-        b"<< /N 3 /Alternate /DeviceRGB /Length 0 >>\nstream\n\nendstream",
+        b"<< /N 3 /Alternate /DeviceRGB /Length 3 >>\nstream\nICC\nendstream",
     );
     let xmp = b"<?xmp? <x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'><pdfaid:part>2</pdfaid:part><pdfaid:conformance>b</pdfaid:conformance></rdf:Description></rdf:RDF></x:xmpmeta>";
     offsets.insert(9, out.len());
@@ -785,7 +785,7 @@ fn ps_xobject_pdf(subtype: &[u8]) -> Vec<u8> {
         &mut out,
         &mut offsets,
         6,
-        b"<< /N 3 /Alternate /DeviceRGB /Length 0 >>\nstream\n\nendstream",
+        b"<< /N 3 /Alternate /DeviceRGB /Length 3 >>\nstream\nICC\nendstream",
     );
     let xmp = b"<?xmp? <x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'><pdfaid:part>2</pdfaid:part><pdfaid:conformance>b</pdfaid:conformance></rdf:Description></rdf:RDF></x:xmpmeta>";
     offsets.insert(7, out.len());
