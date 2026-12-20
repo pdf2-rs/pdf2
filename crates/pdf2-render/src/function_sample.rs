@@ -32,14 +32,49 @@ fn axis_sample(
     (low_index, (low_index + 1).min(size - 1), fraction)
 }
 
+fn decode_pair(output: usize, decode: &[f64], range: &[(f64, f64)]) -> (f64, f64) {
+    decode
+        .get(output * 2)
+        .copied()
+        .zip(decode.get(output * 2 + 1).copied())
+        .or_else(|| range.get(output).copied())
+        .unwrap_or((0.0, 1.0))
+}
+
+/// Decode the packed samples once into output-space values, plus the value a
+/// missing sample falls back to, so the per-pixel loop does no bit unpacking.
+pub(crate) fn decode_table(
+    samples: &[u32],
+    bits: u8,
+    decode: &[f64],
+    range: &[(f64, f64)],
+    outputs: usize,
+) -> (Vec<f64>, Vec<f64>) {
+    let max_bits = (1u32 << bits.min(31)) - 1;
+    let defaults: Vec<f64> = (0..outputs)
+        .map(|output| decode_pair(output, decode, range).0)
+        .collect();
+    let mut values = Vec::with_capacity(samples.len());
+    for (index, raw) in samples.iter().enumerate() {
+        let output = index % outputs;
+        let (from, to) = decode_pair(output, decode, range);
+        #[allow(clippy::cast_precision_loss)]
+        let normalised = if max_bits == 0 {
+            0.0
+        } else {
+            f64::from(*raw) / f64::from(max_bits)
+        };
+        values.push(from + normalised * (to - from));
+    }
+    (values, defaults)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sample_into(
     sizes: &[usize],
-    bits: u8,
     encode: &[f64],
-    decode: &[f64],
-    range: &[(f64, f64)],
-    samples: &[u32],
+    values: &[f64],
+    defaults: &[f64],
     inputs: &[f64],
     domain: &[(f64, f64)],
     active_len: usize,
@@ -51,24 +86,15 @@ pub(crate) fn sample_into(
         return;
     }
     let interpolate = active_len <= 8;
-    let max_bits = (1u32 << bits.min(31)) - 1;
     out.reserve(outputs);
     if active_len == 0 {
         for output in 0..outputs {
-            let raw = samples.get(output).copied().unwrap_or(0);
-            #[allow(clippy::cast_precision_loss)]
-            let normalised = if max_bits == 0 {
-                0.0
-            } else {
-                f64::from(raw) / f64::from(max_bits)
-            };
-            let (from, to) = decode
-                .get(output * 2)
-                .copied()
-                .zip(decode.get(output * 2 + 1).copied())
-                .or_else(|| range.get(output).copied())
-                .unwrap_or((0.0, 1.0));
-            out.push(from + normalised * (to - from));
+            out.push(
+                values
+                    .get(output)
+                    .copied()
+                    .unwrap_or_else(|| defaults.get(output).copied().unwrap_or(0.0)),
+            );
         }
         return;
     }
@@ -94,8 +120,47 @@ pub(crate) fn sample_into(
             }
             stride *= size.max(1);
         }
+        if active_len == 2 {
+            let first = active[0];
+            let second = active[1];
+            let corners = [
+                (
+                    first.low * first.stride + second.low * second.stride,
+                    (1.0 - first.fraction) * (1.0 - second.fraction),
+                ),
+                (
+                    first.high * first.stride + second.low * second.stride,
+                    first.fraction * (1.0 - second.fraction),
+                ),
+                (
+                    first.low * first.stride + second.high * second.stride,
+                    (1.0 - first.fraction) * second.fraction,
+                ),
+                (
+                    first.high * first.stride + second.high * second.stride,
+                    first.fraction * second.fraction,
+                ),
+            ];
+            for output in 0..outputs {
+                let fallback = defaults.get(output).copied().unwrap_or(0.0);
+                let mut accumulator = 0.0;
+                for &(index, weight) in &corners {
+                    if weight <= 0.0 {
+                        continue;
+                    }
+                    let value = values
+                        .get(index * outputs + output)
+                        .copied()
+                        .unwrap_or(fallback);
+                    accumulator += weight * value;
+                }
+                out.push(accumulator);
+            }
+            return;
+        }
         let corners = 1usize << active_len;
         for output in 0..outputs {
+            let fallback = defaults.get(output).copied().unwrap_or(0.0);
             let mut accumulator = 0.0;
             for corner in 0..corners {
                 let mut weight = 1.0;
@@ -112,21 +177,11 @@ pub(crate) fn sample_into(
                 if weight <= 0.0 {
                     continue;
                 }
-                let sample_index = index * outputs + output;
-                let raw = samples.get(sample_index).copied().unwrap_or(0);
-                #[allow(clippy::cast_precision_loss)]
-                let normalised = if max_bits == 0 {
-                    0.0
-                } else {
-                    f64::from(raw) / f64::from(max_bits)
-                };
-                let (from, to) = decode
-                    .get(output * 2)
+                let value = values
+                    .get(index * outputs + output)
                     .copied()
-                    .zip(decode.get(output * 2 + 1).copied())
-                    .or_else(|| range.get(output).copied())
-                    .unwrap_or((0.0, 1.0));
-                accumulator += weight * (from + normalised * (to - from));
+                    .unwrap_or(fallback);
+                accumulator += weight * value;
             }
             out.push(accumulator);
         }
@@ -142,19 +197,12 @@ pub(crate) fn sample_into(
         stride *= size.max(1);
     }
     for output in 0..outputs {
-        let raw = samples.get(index * outputs + output).copied().unwrap_or(0);
-        #[allow(clippy::cast_precision_loss)]
-        let normalised = if max_bits == 0 {
-            0.0
-        } else {
-            f64::from(raw) / f64::from(max_bits)
-        };
-        let (from, to) = decode
-            .get(output * 2)
-            .copied()
-            .zip(decode.get(output * 2 + 1).copied())
-            .or_else(|| range.get(output).copied())
-            .unwrap_or((0.0, 1.0));
-        out.push(from + normalised * (to - from));
+        let fallback = defaults.get(output).copied().unwrap_or(0.0);
+        out.push(
+            values
+                .get(index * outputs + output)
+                .copied()
+                .unwrap_or(fallback),
+        );
     }
 }

@@ -1,6 +1,7 @@
-//! `/Function` objects (`7.10`): sampled, exponential, stitching and calculator
-//! functions. Type 1 is refused by name; calculator state is bounded.
+//! `/Function` objects (`7.10`), with bounded calculator evaluation.
 #![allow(dead_code)]
+#[path = "function_fast.rs"]
+mod fast;
 use crate::{Error, Result};
 use pdf2::{Dictionary, Document, Object, Stream};
 /// A parsed `/Function`.
@@ -14,18 +15,19 @@ pub(crate) struct Function {
 pub(crate) struct EvalScratch {
     stack: Vec<Value>,
     inputs: Vec<f64>,
+    numbers: Vec<f64>,
 }
 #[derive(Debug, Clone)]
 enum Kind {
     /// Type 0: a table of samples, interpolated between.
     Sampled {
         sizes: Vec<usize>,
-        bits: u8,
         encode: Vec<f64>,
-        decode: Vec<f64>,
-        samples: Vec<u32>,
+        values: Vec<f64>,
+        defaults: Vec<f64>,
         /// Number of axes whose table is larger than one.
         active: usize,
+        outputs: usize,
     },
     /// Type 2: `C0 + x^N (C1 - C0)`.
     Exponential {
@@ -40,7 +42,10 @@ enum Kind {
         encode: Vec<f64>,
     },
     /// Type 4: a PostScript calculator program.
-    Calculator { program: Vec<Token> },
+    Calculator {
+        program: Vec<Token>,
+        fast: Option<fast::Fast>,
+    },
 }
 /// One token of a calculator program.
 #[derive(Debug, Clone, PartialEq)]
@@ -202,20 +207,23 @@ impl Function {
                     .and_then(|total| total.checked_mul(outputs))
                     .unwrap_or(1 << 24)
                     .min(1 << 24);
-                Kind::Sampled {
-                    samples: unpack_samples(
-                        document,
-                        stream
-                            .as_ref()
-                            .ok_or(Error::malformed("a sampled function without a stream"))?,
-                        bits,
-                        expected,
-                    )?,
-                    sizes,
+                let samples = unpack_samples(
+                    document,
+                    stream
+                        .as_ref()
+                        .ok_or(Error::malformed("a sampled function without a stream"))?,
                     bits,
+                    expected,
+                )?;
+                let (values, defaults) =
+                    crate::function_sample::decode_table(&samples, bits, &decode, &range, outputs);
+                Kind::Sampled {
+                    sizes,
                     encode,
-                    decode,
+                    values,
+                    defaults,
                     active,
+                    outputs,
                 }
             }
             Some(2) => Kind::Exponential {
@@ -255,7 +263,8 @@ impl Function {
                 let stream =
                     stream.ok_or(Error::malformed("a calculator function without a stream"))?;
                 let program = parse_program(&document.decode_stream(&stream)?)?;
-                Kind::Calculator { program }
+                let fast = fast::Fast::compile(&program);
+                Kind::Calculator { program, fast }
             }
             Some(1) => {
                 return Err(Error::Unsupported {
@@ -329,45 +338,44 @@ impl Function {
                 let mapped = from + (x - low) / span * (to - from);
                 function.eval_into_scratch(&[mapped], out, scratch);
             }
-            Kind::Calculator { program } => {
-                let EvalScratch {
-                    stack,
-                    inputs: values,
-                } = scratch;
-                values.clear();
-                for (index, (low, high)) in self.domain.iter().enumerate() {
-                    let value = inputs.get(index).copied().unwrap_or(0.0);
-                    values.push(value.clamp(*low, *high));
-                }
-                if evaluate_into(program, values, out, stack).is_none() {
-                    out.clear();
+            Kind::Calculator { program, fast } => {
+                let evaluated = fast.as_ref().is_some_and(|fast| {
+                    let EvalScratch { numbers, .. } = scratch;
+                    fast.eval(inputs, &self.domain, out, numbers).is_some()
+                });
+                if !evaluated {
+                    let EvalScratch {
+                        stack,
+                        inputs: values,
+                        ..
+                    } = scratch;
+                    values.clear();
+                    for (index, (low, high)) in self.domain.iter().enumerate() {
+                        let value = inputs.get(index).copied().unwrap_or(0.0);
+                        values.push(value.clamp(*low, *high));
+                    }
+                    if evaluate_into(program, values, out, stack).is_none() {
+                        out.clear();
+                    }
                 }
             }
             Kind::Sampled {
                 sizes,
-                bits,
                 encode,
-                decode,
-                samples,
+                values,
+                defaults,
                 active,
+                outputs,
             } => {
-                // One pair per output; /Decode defaults to /Range (7.10.2).
-                let outputs = if self.range.is_empty() {
-                    (decode.len() / 2).max(1)
-                } else {
-                    self.range.len()
-                };
                 crate::function_sample::sample_into(
                     sizes,
-                    *bits,
                     encode,
-                    decode,
-                    &self.range,
-                    samples,
+                    values,
+                    defaults,
                     inputs,
                     &self.domain,
                     *active,
-                    outputs,
+                    *outputs,
                     out,
                 );
             }
@@ -433,8 +441,6 @@ fn parse_program(data: &[u8]) -> Result<Vec<Token>> {
     let mut position = 0;
     let mut token_count = 0;
     let (program, _) = parse_block(data, &mut position, false, 0, &mut token_count)?;
-    // A stream whose whole content is one braced block — `{ pop }` — is that
-    // block's body: the braces are the writer's habit, not nesting.
     match program.as_slice() {
         [Token::Proc(body)] => Ok(body.clone()),
         _ => Ok(program),
@@ -448,7 +454,6 @@ fn parse_block(
     depth: usize,
     token_count: &mut usize,
 ) -> Result<(Vec<Token>, bool)> {
-    // Bound brace nesting so a deeply nested stream cannot overflow the stack.
     if depth > MAX_CALC_DEPTH {
         return Err(Error::malformed("calculator program nested too deeply"));
     }
@@ -852,14 +857,12 @@ fn sqrt(value: f64) -> f64 {
     value.sqrt()
 }
 fn sin(degrees: f64) -> f64 {
-    // PostScript angles are degrees; Rust f64 methods use radians.
     degrees.to_radians().sin()
 }
 fn cos(degrees: f64) -> f64 {
     degrees.to_radians().cos()
 }
 fn atan2(y: f64, x: f64) -> f64 {
-    // `atan` returns an angle; PDF's operator yields degrees.
     y.atan2(x).to_degrees()
 }
 fn ln(value: f64) -> f64 {
@@ -1115,7 +1118,7 @@ mod tests {
         );
         let function = parse(&[(number, body)], number);
         match &function.kind {
-            super::Kind::Sampled { samples, .. } => assert_eq!(samples.len(), 1),
+            super::Kind::Sampled { values, .. } => assert_eq!(values.len(), 1),
             _ => panic!("not sampled"),
         }
         assert!((function.eval(&[0.5])[0] - 7.0 / 255.0).abs() < 1e-9);

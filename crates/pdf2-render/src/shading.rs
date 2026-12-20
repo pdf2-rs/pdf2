@@ -25,8 +25,7 @@ pub(crate) enum Space {
     /// `/ICCBased` (`8.6.5.5`), managed by `moxcms` with the `icc` feature.
     #[cfg(feature = "icc")]
     Icc(std::rc::Rc<crate::icc::Icc>),
-    /// `/Separation` (8.6.6.4): one tint value through its function into the
-    /// alternate space.
+    /// `/Separation` (8.6.6.4): one tint through its function.
     Separation {
         alternate: Box<Space>,
         tint: Function,
@@ -116,7 +115,6 @@ impl Shading {
             None => return Err(Error::malformed("a shading without a /ColorSpace")),
         };
         let space = parse_space(document, &space_object)?;
-        // Mesh /Function is optional; the other types require it.
         let function = match dict.get(b"ShadingType").and_then(Object::as_integer) {
             Some(4..=7) => parse_function(document, dict.get(b"Function")).ok(),
             _ => Some(parse_function(document, dict.get(b"Function"))?),
@@ -143,13 +141,10 @@ impl Shading {
                     .ok_or_else(|| Error::malformed("a radial shading without a /Function"))?,
                 extend: flags(dict, b"Extend"),
             },
-            Some(4..=7) => {
-                // `from_stream` fills the mesh bits in after `parse`.
-                Kind::Mesh {
-                    mesh: None,
-                    function,
-                }
-            }
+            Some(4..=7) => Kind::Mesh {
+                mesh: None,
+                function,
+            },
             _ => return Err(Error::malformed("a shading without a known /ShadingType")),
         };
         Ok(Self {
@@ -168,7 +163,6 @@ impl Shading {
     ) -> Option<Color> {
         let t = match &self.kind {
             Kind::Function { domain, function } => {
-                // The inverse has already mapped the point into /Domain space.
                 if x < domain[0] || x > domain[1] || y < domain[2] || y > domain[3] {
                     return None;
                 }
@@ -187,7 +181,6 @@ impl Shading {
                 if length <= 0.0 {
                     return None;
                 }
-                // Map the axis position into /Domain, clamping when extended.
                 let position = ((x - x0) * dx + (y - y0) * dy) / length;
                 if (position < 0.0 && !extend[0]) || (position > 1.0 && !extend[1]) {
                     return None;
@@ -196,7 +189,6 @@ impl Shading {
                 domain[0] + position * (domain[1] - domain[0])
             }
             Kind::Radial { coords, extend, .. } => {
-                // Solve for t where the point lies on `(1-t) c0 + t c1`.
                 let (x0, y0, r0, x1, y1, r1) = (
                     coords[0], coords[1], coords[2], coords[3], coords[4], coords[5],
                 );
@@ -206,7 +198,6 @@ impl Shading {
                 let b = -2.0 * (px * dx + py * dy + r0 * dr);
                 let c = px * px + py * py - r0 * r0;
                 let (low, high) = solve_quadratic(a, b, c)?;
-                // Pick the smallest in-range root, or clamp when /Extend permits.
                 if (0.0..=1.0).contains(&low) {
                     low
                 } else if (0.0..=1.0).contains(&high) {
@@ -219,7 +210,6 @@ impl Shading {
                     return None;
                 }
             }
-            // Mesh shadings paint triangles, not this parameter.
             Kind::Mesh { .. } => return None,
         };
         let function = match &self.kind {
@@ -308,14 +298,53 @@ pub(crate) fn paint(
         canvas.fill_mask_solid(mask, colour, alpha, mode);
         return;
     }
-    // Every device pixel is a candidate; the clip decides where it lands.
     let Some(inverse) = shading.matrix().invert() else {
         return;
     };
+    let bounds = match &shading.kind {
+        Kind::Function { domain, .. } => {
+            let matrix = shading.matrix();
+            let corners = [
+                matrix.apply(crate::geom::Point::new(domain[0], domain[2])),
+                matrix.apply(crate::geom::Point::new(domain[1], domain[2])),
+                matrix.apply(crate::geom::Point::new(domain[0], domain[3])),
+                matrix.apply(crate::geom::Point::new(domain[1], domain[3])),
+            ];
+            let min = |axis: fn(&crate::geom::Point) -> f64| {
+                corners.iter().map(axis).fold(f64::INFINITY, f64::min)
+            };
+            let max = |axis: fn(&crate::geom::Point) -> f64| {
+                corners.iter().map(axis).fold(f64::NEG_INFINITY, f64::max)
+            };
+            let (min_x, max_x, min_y, max_y) =
+                (min(|p| p.x), max(|p| p.x), min(|p| p.y), max(|p| p.y));
+            if [min_x, max_x, min_y, max_y]
+                .iter()
+                .all(|value| value.is_finite())
+            {
+                (
+                    min_x.floor().max(0.0) as u32,
+                    max_x.ceil().clamp(0.0, f64::from(canvas.width())) as u32,
+                    min_y.floor().max(0.0) as u32,
+                    max_y.ceil().clamp(0.0, f64::from(canvas.height())) as u32,
+                )
+            } else {
+                (0, canvas.width(), 0, canvas.height())
+            }
+        }
+        _ => (0, canvas.width(), 0, canvas.height()),
+    };
+    let (min_x, max_x, min_y, max_y) = bounds;
     let mut colours = Vec::new();
     let mut scratch = EvalScratch::default();
-    for y in 0..canvas.height() {
+    for y in min_y..max_y {
         let row = mask.row(y);
+        let start = usize::try_from(min_x).unwrap_or(0).min(row.len());
+        let end = usize::try_from(max_x).unwrap_or(0).min(row.len());
+        if start >= end {
+            continue;
+        }
+        let row = &row[start..end];
         let Some(first) = row.iter().position(|&coverage| coverage > 0) else {
             continue;
         };
@@ -323,15 +352,14 @@ pub(crate) fn paint(
             .iter()
             .rposition(|&coverage| coverage > 0)
             .unwrap_or(first);
-        for (x, &coverage_byte) in row.iter().enumerate().take(last + 1).skip(first) {
+        for (offset, &coverage_byte) in row.iter().enumerate().take(last + 1).skip(first) {
             if coverage_byte == 0 {
                 continue;
             }
             let coverage = f64::from(coverage_byte) / 255.0;
-            let pixel_x = u32::try_from(x).unwrap_or(0);
+            let pixel_x = u32::try_from(start + offset).unwrap_or(0);
             #[allow(clippy::cast_precision_loss)]
             let point = (f64::from(pixel_x) + 0.5, f64::from(y) + 0.5);
-            // Device space back into shading space for the sample.
             let local = inverse.apply(crate::geom::Point::new(point.0, point.1));
             let Some(colour) = shading.colour_at(local.x, local.y, &mut colours, &mut scratch)
             else {
@@ -363,7 +391,6 @@ pub(crate) fn parse_space(document: &Document, object: &Object) -> Result<Space>
                 .and_then(Object::as_name)
                 .unwrap_or(b"")
                 .to_vec();
-            // The family decides the layout before any entries are interpreted.
             match family.as_slice() {
                 b"ICCBased" => return icc_based(document, &items),
                 b"Lab" => return lab_space(document, &items),
@@ -374,7 +401,6 @@ pub(crate) fn parse_space(document: &Document, object: &Object) -> Result<Space>
                     });
                 }
             }
-            // `[/Separation /Spot /DeviceCMYK fn]` and DeviceN share this layout.
             let alternate_at = 2;
             let Some(alternate) = items.get(alternate_at) else {
                 return Err(Error::malformed(
@@ -464,7 +490,6 @@ fn lab_color(values: &[f64], white: [f64; 3], range: [f64; 4]) -> Color {
         }
     };
     let xyz = [inv(fx) * white[0], inv(fy) * white[1], inv(fz) * white[2]];
-    // Bradford cone-response adaptation from the Lab white point to D65.
     const BRADFORD: [[f64; 3]; 3] = [
         [0.8951, 0.2664, -0.1614],
         [-0.7502, 1.7135, 0.0367],
@@ -492,7 +517,6 @@ fn lab_color(values: &[f64], white: [f64; 3], range: [f64; 4]) -> Color {
         cone[2] * dst_cone[2] / src_cone[2],
     ];
     let adapted = apply(&BRADFORD_INV, adapted_cone);
-    // sRGB (D65) linear, then companding.
     let red = 3.240_454_2 * adapted[0] - 1.537_138_5 * adapted[1] - 0.498_531_4 * adapted[2];
     let green = -0.969_266 * adapted[0] + 1.876_010_8 * adapted[1] + 0.041_556 * adapted[2];
     let blue = 0.055_643_4 * adapted[0] - 0.204_025_9 * adapted[1] + 1.057_225_2 * adapted[2];
@@ -508,13 +532,10 @@ fn lab_color(values: &[f64], white: [f64; 3], range: [f64; 4]) -> Color {
 }
 
 /// How many components an `/ICCBased` profile declares, and the space that means.
-///
-/// `/N` maps 1, 3 and 4 to Gray, RGB and CMYK; otherwise `/Alternate` is used.
 pub(crate) fn icc_components(document: &Document, items: &[Object]) -> Result<Space> {
     let Some(Object::Reference(id)) = items.get(1) else {
         return Err(Error::malformed("an /ICCBased space without a stream"));
     };
-    // `/N` lives in the stream's dictionary, not `Object::as_dict`.
     let profile = document.stream(*id)?;
     match profile.dict().get(b"N").and_then(Object::as_integer) {
         Some(1) => Ok(Space::Gray),
@@ -530,7 +551,6 @@ pub(crate) fn icc_components(document: &Document, items: &[Object]) -> Result<Sp
 }
 
 fn icc_based(document: &Document, items: &[Object]) -> Result<Space> {
-    // A stream that does not parse falls back to the component-count mapping.
     #[cfg(feature = "icc")]
     if let Some(profile) = crate::icc::parse(document, items, intent_of(document, items))? {
         return Ok(Space::Icc(std::rc::Rc::new(profile)));
@@ -538,9 +558,7 @@ fn icc_based(document: &Document, items: &[Object]) -> Result<Space> {
     icc_components(document, items)
 }
 
-/// The `/Intent` an `/ICCBased` array states (`8.6.5.8`): the profile stream's
-/// dictionary carries it when the writer puts one there. Absent or invalid
-/// defaults to Perceptual.
+/// The `/Intent` an `/ICCBased` array states (`8.6.5.8`), defaulting to Perceptual.
 #[cfg(feature = "icc")]
 fn intent_of(document: &Document, items: &[Object]) -> i64 {
     let Some(Object::Reference(id)) = items.get(1) else {
