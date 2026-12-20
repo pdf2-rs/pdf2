@@ -28,7 +28,7 @@ fn oversized_piece_date_is_refused() {
     let document = pdf2::Document::open(pdf(&[
         "<< /Type /Catalog /Pages 2 0 R >>".into(),
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /PieceInfo << /App << /LastModified ({long}) >> >> >>".into(),
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /PieceInfo << /App << /LastModified ({long}) >> >> >>"),
     ]))
     .expect("opens");
     assert!(document.page_piece_info(0).is_err());
