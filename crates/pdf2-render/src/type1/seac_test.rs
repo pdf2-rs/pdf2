@@ -1,4 +1,4 @@
-use super::Program;
+use super::{MAX_SUBRS, Program};
 
 fn number(value: i32) -> Vec<u8> {
     if (-107..=107).contains(&value) {
@@ -88,4 +88,54 @@ fn seac_composes_a_standard_base_and_accent() {
         assert!((got.x - (want.x + 50.0)).abs() < 1e-9);
         assert!((got.y - (want.y + 100.0)).abs() < 1e-9);
     }
+}
+
+/// Encrypt `plain` (after four discarded random bytes) as a binary `eexec`
+/// section, checking the crate's decryptor round-trips it.
+fn encrypted_eexec(plain: &[u8]) -> Vec<u8> {
+    let mut key = 55665u16;
+    let mut out = Vec::new();
+    for byte in [0; 4].into_iter().chain(plain.iter().copied()) {
+        let ciphertext = byte ^ (key >> 8) as u8;
+        out.push(ciphertext);
+        key = (u16::from(ciphertext).wrapping_add(key))
+            .wrapping_mul(52845)
+            .wrapping_add(22719);
+    }
+    assert_eq!(crate::type1_crypt::eexec_decrypt(&out), plain);
+    out
+}
+
+fn parse_section(plain: &str) -> Program {
+    let mut program = b"%!PS\neexec\n".to_vec();
+    program.extend(encrypted_eexec(plain.as_bytes()));
+    Program::parse(&program).expect("program parses")
+}
+
+#[test]
+fn oversized_subrs_index_is_ignored_without_resizing() {
+    let program = parse_section("/lenIV -1 /Subrs 1 array dup 1000000000 0 RD ND\n");
+    assert!(program.subrs.is_empty());
+    assert_eq!(program.subrs.capacity(), 0);
+}
+
+#[test]
+fn subrs_are_capped_at_max_subrs() {
+    let boundary = MAX_SUBRS - 1;
+    let program = parse_section(&format!(
+        "/lenIV -1 /Subrs {MAX_SUBRS} array dup {boundary} 1 RD x ND\n"
+    ));
+    assert_eq!(program.subrs.len(), MAX_SUBRS);
+    assert_eq!(program.subrs[boundary], b"x");
+
+    let program = parse_section(&format!(
+        "/lenIV -1 /Subrs 1 array dup {MAX_SUBRS} 1 RD x ND\n"
+    ));
+    assert!(program.subrs.is_empty());
+
+    let program = parse_section(&format!(
+        "/lenIV -1 /Subrs {} array dup 0 1 RD x ND\n",
+        MAX_SUBRS + 1
+    ));
+    assert!(program.subrs.is_empty());
 }
