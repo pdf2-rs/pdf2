@@ -12,4 +12,13 @@ impl Document {
             .filter(|part| part.children.is_empty())
             .count())
     }
+
+    /// Whether each document part has no children, root first.
+    pub fn document_part_leaf_flags(&self) -> Result<Vec<bool>> {
+        Ok(self
+            .document_parts()?
+            .into_iter()
+            .map(|part| part.children.is_empty())
+            .collect())
+    }
 }

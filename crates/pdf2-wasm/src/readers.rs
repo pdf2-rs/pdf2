@@ -240,6 +240,18 @@ impl PdfDocument {
         self.document.document_part_count().map_err(failure)
     }
 
+    /// Whether each PDF 2.0 document part has no children, root first.
+    #[wasm_bindgen(js_name = documentPartLeafFlags)]
+    pub fn document_part_leaf_flags(&self) -> Result<Vec<u8>, JsError> {
+        Ok(self
+            .document
+            .document_part_leaf_flags()
+            .map_err(failure)?
+            .into_iter()
+            .map(u8::from)
+            .collect())
+    }
+
     /// Child counts for every PDF 2.0 document part, root first.
     #[wasm_bindgen(js_name = documentPartChildCounts)]
     pub fn document_part_child_counts(&self) -> Result<Vec<usize>, JsError> {
