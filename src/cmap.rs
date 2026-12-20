@@ -1,23 +1,11 @@
 //! `/ToUnicode` CMaps (`9.10.3`), enough to map character codes to text.
 //!
-//! A `/ToUnicode` CMap is a PostScript-ish program whose meaningful parts are the
-//! three delimited sections — `begincodespacerange`, `beginbfchar` and
-//! `beginbfrange` — and this module reads exactly those, in a byte-level lexer
-//! rather than a whitespace tokenizer, because the traps are in the bytes:
-//! `<0001><0070>` is two codes with no separator between them, hex strings may
-//! contain whitespace, and `%` comments run to the end of the line.
-//!
-//! The parser is bounded from its first commit: at most [`MAX_MAPPINGS`] entries
-//! and [`MAX_CODESPACE_RANGES`] code space ranges, both checked before anything is
-//! expanded, so a hostile `bfrange` cannot demand millions of entries. Anything
-//! it cannot read is an [`Error::Malformed`], never a panic and never a hang.
-//!
-//! Predefined CMaps — `/90ms-RKSJ-H` and friends — are data, not code: the one
-//! the corpus needs is generated into `src/data/japan1_90ms_rksj.bin` by
-//! `cargo xtask cmaps` from Adobe's CMap resources (BSD-3-Clause, notice in
-//! `vendor/adobe-cmaps/LICENSE.md`), and its size is recorded against the wasm
-//! budget in `docs/PERFORMANCE.md`. Adding another is a data and one-line change,
-//! which is the point of the generated table.
+//! A `/ToUnicode` CMap has `begincodespacerange`, `beginbfchar` and `beginbfrange`
+//! sections, read here by a byte-level lexer because the traps are in the bytes.
+//! The parser is bounded: [`MAX_MAPPINGS`] entries and [`MAX_CODESPACE_RANGES`]
+//! code space ranges are checked before expansion, and malformed input is an
+//! [`Error::Malformed`]. Predefined CMaps are generated into `src/data/` by
+//! `cargo xtask cmaps` from Adobe's BSD-3-Clause CMap resources.
 
 use alloc::collections::BTreeMap;
 use alloc::string::String;
@@ -89,8 +77,12 @@ const GB1_GBKP_EUC_H: &[u8] = include_bytes!("data/gb1_gbkp_euc_h.bin");
 const GB1_GBT_PC_EUC_H: &[u8] = include_bytes!("data/gb1_gbt_pc_euc_h.bin");
 #[cfg(feature = "gbk")]
 const GB1_GBT_H: &[u8] = include_bytes!("data/gb1_gbt_h.bin");
+#[cfg(feature = "gbk")]
+const GB1_UNIGB_UCS2: &[u8] = include_bytes!("data/gb1_unigb_ucs2.bin");
 #[cfg(feature = "cns")]
 const CNS1_B5PC_H: &[u8] = include_bytes!("data/cns1_b5pc_h.bin");
+#[cfg(feature = "cns")]
+const CNS1_UNICNS_UCS2: &[u8] = include_bytes!("data/cns1_unicns_ucs2.bin");
 #[cfg(feature = "cns")]
 const CNS1_CNS_EUC_H: &[u8] = include_bytes!("data/cns1_cns_euc_h.bin");
 #[cfg(feature = "cns")]
@@ -119,6 +111,8 @@ const CNS1_HKM471_B5_H: &[u8] = include_bytes!("data/cns1_hkm471_b5_h.bin");
 const CNS1_HKSCS_B5_H: &[u8] = include_bytes!("data/cns1_hkscs_b5_h.bin");
 #[cfg(feature = "korean")]
 const KOREA1_KSCMS_UHC_H: &[u8] = include_bytes!("data/korea1_kscms_uhc_h.bin");
+#[cfg(feature = "korean")]
+const KOREA1_UNIKS_UCS2: &[u8] = include_bytes!("data/korea1_uniks_ucs2.bin");
 #[cfg(feature = "korean")]
 const KOREA1_KSC_H: &[u8] = include_bytes!("data/korea1_ksc_h.bin");
 #[cfg(feature = "korean")]
@@ -182,8 +176,12 @@ impl Predefined {
             b"gbtpc-euc-h" => GB1_GBT_PC_EUC_H,
             #[cfg(feature = "gbk")]
             b"gbt-h" => GB1_GBT_H,
+            #[cfg(feature = "gbk")]
+            b"unigb-ucs2-h" => GB1_UNIGB_UCS2,
             #[cfg(feature = "cns")]
             b"b5pc-h" => CNS1_B5PC_H,
+            #[cfg(feature = "cns")]
+            b"unicns-ucs2-h" => CNS1_UNICNS_UCS2,
             #[cfg(feature = "cns")]
             b"cns-euc-h" => CNS1_CNS_EUC_H,
             #[cfg(feature = "cns")]
@@ -212,6 +210,8 @@ impl Predefined {
             b"hkscs-b5-h" => CNS1_HKSCS_B5_H,
             #[cfg(feature = "korean")]
             b"kscms-uhc-h" => KOREA1_KSCMS_UHC_H,
+            #[cfg(feature = "korean")]
+            b"uniks-ucs2-h" => KOREA1_UNIKS_UCS2,
             #[cfg(feature = "korean")]
             b"kscms-uhc-hw-h" => KOREA1_KSCMS_UHC_HW_H,
             #[cfg(feature = "korean")]
@@ -865,10 +865,8 @@ endcmap
             Some('日'),
             "the code is the character"
         );
-        // `UniJIS-UCS2-H` maps the Japanese CIDs, not the proportional Latin set
-        // `90ms-RKSJ-H` reaches at 0x20–0x7D, so ASCII is *not* covered here and the
-        // table says so rather than inventing it.
-        assert_eq!(unicode.text(0x0041, 2), None);
+        // `UniJIS-UCS2-H` covers ASCII as two-byte UCS-2 codes.
+        assert_eq!(unicode.text(0x0041, 2), Some('A'));
         assert_eq!(
             unicode.text(0x65E5, 1),
             None,
