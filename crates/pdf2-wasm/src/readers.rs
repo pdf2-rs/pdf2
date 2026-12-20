@@ -323,4 +323,10 @@ impl PdfDocument {
     pub fn document_part_leaf_count(&self) -> Result<usize, JsError> {
         self.document.document_part_leaf_count().map_err(failure)
     }
+
+    /// Number of catalog /Requirements entries.
+    #[wasm_bindgen(js_name = requirementCount)]
+    pub fn requirement_count(&self) -> Result<usize, JsError> {
+        self.document.requirement_count().map_err(failure)
+    }
 }

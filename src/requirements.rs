@@ -93,6 +93,11 @@ impl Document {
         Ok(out)
     }
 
+    /// Number of catalog `/Requirements` entries.
+    pub fn requirement_count(&self) -> Result<usize> {
+        Ok(self.requirements()?.len())
+    }
+
     /// `/Requirements` subtype names in declaration order.
     pub fn requirement_subtypes(&self) -> Result<Vec<String>> {
         Ok(self
