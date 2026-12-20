@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.56.2] — 2026-12-20
+
+### Fixed
+
+- **Curve shorthand `v` and `y`** (#1046): `v` and `y` are cubic Bézier shorthands (ISO 32000-2 8.5.2.3); they were drawn as straight lines, collapsing closed shapes to zero area. `v` now uses the current point as its first control point and `y` the endpoint as its second; regression test confirms both shapes fill.
+- **Simple-font word spaces from widths** (#1047): simple fonts with real `/Widths` or `/MissingWidth` advances now track the pen, so positioned `Tj` runs separated by a visible gap extract a space and span/search rectangles stay consistent; the documented no-widths fallback is preserved.
+- **Text spacing state in extraction geometry** (#1048): `Tc`, `Tw`, `Tz` and `Ts` are parsed and saved/restored with `q`/`Q`, and applied to simple/composite glyph advances, `TJ` adjustments, quote operators and span/search boxes, matching the renderer’s 9.3.3/9.4.4 semantics; embedded-CMap extraction uses the same advance API.
+
+### Security
+
+- **RunLengthDecode output budget** (#1049): the remaining decoded-stream limit is checked with `checked_add` before every literal/repeat append, returning `Error::Limit` before growing past budget; exact-limit streams still decode and malformed truncation behavior is unchanged.
+- **Type 5 mesh bounds** (#1050): `VerticesPerRow` and total decoded/padded vertices are capped with checked arithmetic immediately after parsing, and short-row padding is validated before resize so a tiny stream cannot clone arbitrary vertices.
+- **Recursive colour-space alternates** (#1051): `MAX_SPACE_DEPTH = 32` bounds nested `Separation`, `DeviceN`, `ICCBased` and `Indexed` alternates in both parsing and image colour-space conversion, refusing self-referential or over-deep chains before stack overflow.
+
+### Performance
+
+- **Vectorized sampled shading accumulation** (#1056): sampled function output ranges are stored inline and `eval_prepared` accumulates into a fixed register array with a single output write, marked `#[inline(always)]` so row-table constants hoist; unit-range metadata skips redundant clamping when convex combinations cannot change converted bytes. Measured on macOS arm64 M3 (`pdf2-bench --runs 10`, paired alternating runs, medians): tier-a corpus 66.37 → 49.58 ms (-25.3%), tier-a total 197.30 → 181.78 ms (-7.9%), `function_based_shading_cmyk.pdf` solo 33.30 → 17.64 ms (-47.0%); allocations unchanged.
+- **Hoist and cull long text runs** (#1057): the invariant linear part of `scale * text_matrix * ctm` is computed once per run, the last glyph `Rc` is reused without cloning, bounds work is skipped for empty glyphs, and a conservative suffix cull skips placement when every remaining glyph is provably off-canvas and the pen advances monotonically away while still updating the text matrix exactly. Measured on macOS arm64 M3 (3 paired alternating runs × 10 runs, medians): `stream-1mb` 12.286 → 2.350 ms (-80.9%), tier-a corpus 69.59 → 67.69 ms (-2.7%), fixtures 22.60 → 22.07 ms (-2.3%); allocations unchanged.
+- **Shared loaded font state** (#1055): loaded font programs, width vectors, CID/Type3/kern state are held behind `Rc`, and text strings/font names are borrowed at `/Tf`, `Tj`, `'`, `"` and `TJ`; measured on macOS arm64 M3 (4 alternating samples × 10 runs): tier-a corpus 411.21 → 415.13 pages/s (+0.95%), stream-1mb 88.00 → 88.32 pages/s (+0.36%), pages-1000 13 877 → 13 897 pages/s (+0.14%), fixtures -0.05%; allocations unchanged.
+
+All correctness, security and performance entries have regression tests or byte-identical rendered output comparisons; all 27 corpus PNGs remain SHA-256 identical and `pdf2-bench --check` passes within tolerance.
+
 ## [1.56.1] — 2026-12-20
 
 ### Performance
