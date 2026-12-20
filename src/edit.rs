@@ -1079,14 +1079,8 @@ impl MutableDocument {
         Ok(())
     }
 
-    /// Set a field's default value (`/DV`) by fully-qualified name (12.7.4).
-    ///
-    /// Writes only `/DV`, leaving the current value `/V` and the field's
-    /// appearance untouched, so a later viewer reset can restore the default.
-    /// Text and choice fields encode the string through
-    /// [`PdfString::set_text_value`]; button fields require a state carried by
-    /// a widget's `/AP /N`. Refusals name the field: unknown name, signature
-    /// field, an invalid button state, or an object without a dictionary.
+    /// Set `/DV` by name (12.7.4), leaving `/V` and appearance untouched;
+    /// refusals name the unknown, signature, or invalid-state field.
     pub fn set_default(&mut self, name: &str, value: &str) -> Result<()> {
         let fields = crate::forms::fields(&self.base)?;
         let Some(field) = fields.iter().find(|field| field.name == name) else {
@@ -1303,7 +1297,17 @@ impl MutableDocument {
                         limit: 4096,
                     });
                 }
-                Ok(Some(states.entries().to_vec()))
+                let mut out = Vec::with_capacity(states.entries().len());
+                for (key, value) in states.entries() {
+                    if key.len() > crate::caps::MAX_TEXT_BYTES {
+                        return Err(Error::TooMany {
+                            what: "a widget appearance state name",
+                            limit: crate::caps::MAX_TEXT_BYTES,
+                        });
+                    }
+                    out.push((key.clone(), value.clone()));
+                }
+                Ok(Some(out))
             }
             // A single stream has no states; there is nothing to choose.
             Some(_) => Ok(None),
