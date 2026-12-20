@@ -2267,16 +2267,7 @@ fn fixtures() -> Result<(), String> {
     run("python3", &["tests/fixtures/make_fixtures.py"])
 }
 
-/// Rebuild the generated CMap data the library ships.
-///
-/// The inputs are Adobe's CMap resources (BSD-3-Clause, notice in
-/// `vendor/adobe-cmaps/LICENSE.md`). Each pair of files composes a code → text
-/// table: an encoding CMap maps bytes to CIDs, a Unicode CMap maps code units to
-/// the same CIDs, and composing the second backwards gives each code its text.
-///
-/// Shipped pairs:
-/// - `90ms-RKSJ-H` + `UniJIS-UCS2-H` → Adobe-Japan1 (Shift-JIS)
-/// - `GBK-EUC-H` + `UniGB-UCS2-H` → Adobe-GB1 (GBK/Chinese)
+/// Rebuild the generated CMap data from Adobe's BSD-3-Clause resources.
 fn cmaps() -> Result<(), String> {
     let directory = std::path::Path::new("vendor/adobe-cmaps");
 
@@ -2305,12 +2296,6 @@ fn cmaps() -> Result<(), String> {
         pairs.len(),
         out.len()
     );
-
-    // UniJIS-UCS2-H coverage table (P2VR: code == text for covered codes)
-    let ids = build_p2vr_table(&back, &[2])?;
-    let ids_path = std::path::Path::new("src/data/japan1_unijis_ucs2.bin");
-    std::fs::write(ids_path, &ids).map_err(|error| error.to_string())?;
-    println!("{}: {} bytes", ids_path.display(), ids.len());
 
     // --- Adobe-GB1: GBK-EUC-H + UniGB-UCS2-H ---
     let gbk_encoding = std::fs::read(directory.join("GBK-EUC-H"))
@@ -2356,10 +2341,16 @@ fn cmaps() -> Result<(), String> {
         "UniKS-UCS2-H",
         "src/data/korea1_kscms_uhc_h.bin",
     )?;
+    for (unicode, output) in [
+        ("UniJIS-UCS2-H", "src/data/japan1_unijis_ucs2.bin"),
+        ("UniGB-UCS2-H", "src/data/gb1_unigb_ucs2.bin"),
+        ("UniCNS-UCS2-H", "src/data/cns1_unicns_ucs2.bin"),
+        ("UniKS-UCS2-H", "src/data/korea1_uniks_ucs2.bin"),
+    ] {
+        write_unicode_coverage(directory, unicode, output)?;
+    }
 
-    // --- Additional encoding variants, each pairing with the collection's
-    // Unicode CMap. These widen the set of `/Encoding` names a CJK page can
-    // resolve without adding a new Unicode CMap or feature. ---
+    // Additional encoding variants.
     // Adobe-Japan1 EUC-H (EUC-JP) + UniJIS-UCS2-H.
     compose_encoding(
         directory,
@@ -2389,7 +2380,6 @@ fn cmaps() -> Result<(), String> {
         "src/data/korea1_kscpc_euc_h.bin",
     )?;
 
-    // --- Second batch of encoding variants, same pairing rule. ---
     // Adobe-Japan1 RKSJ-H (base Shift-JIS) + UniJIS-UCS2-H.
     compose_encoding(
         directory,
@@ -2426,7 +2416,6 @@ fn cmaps() -> Result<(), String> {
         "src/data/korea1_ksc_euc_h.bin",
     )?;
 
-    // --- Third batch of encoding variants, same pairing rule. ---
     // Adobe-Japan1 78-EUC-H (older EUC-JP) + UniJIS-UCS2-H.
     compose_encoding(
         directory,
@@ -2443,7 +2432,6 @@ fn cmaps() -> Result<(), String> {
         "src/data/cns1_eten_b5_h.bin",
     )?;
 
-    // --- Fourth batch of encoding variants, same pairing rule. ---
     // Adobe-Japan1 83pv-RKSJ-H (Shift-JIS '83pv' variant) + UniJIS-UCS2-H.
     compose_encoding(
         directory,
@@ -2459,7 +2447,6 @@ fn cmaps() -> Result<(), String> {
         "src/data/japan1_90pv_rksj_h.bin",
     )?;
 
-    // --- Fifth batch of encoding variants, same pairing rule. ---
     // Adobe-Japan1 78-H (older EUC) + UniJIS-UCS2-H.
     compose_encoding(
         directory,
@@ -2482,7 +2469,6 @@ fn cmaps() -> Result<(), String> {
         "src/data/cns1_cns1_h.bin",
     )?;
 
-    // --- Sixth batch of encoding variants, same pairing rule. ---
     // Adobe-Korea1 KSC-H (Korean) + UniKS-UCS2-H.
     compose_encoding(
         directory,
@@ -2528,7 +2514,6 @@ fn cmaps() -> Result<(), String> {
         "src/data/gb1_gbt_euc_h.bin",
     )?;
 
-    // --- Seventh batch of encoding variants, same pairing rule. ---
     // Adobe-CNS1 HKdla-B5-H (HK default look-alike) + UniCNS-UCS2-H.
     compose_encoding(
         directory,
@@ -2646,11 +2631,26 @@ fn cmaps() -> Result<(), String> {
     Ok(())
 }
 
-/// Compose one code → text table from an encoding CMap and its Unicode CMap, the
-/// same pairing the Japan1 and GB1 tables above use: the encoding maps bytes to
-/// CIDs, the Unicode maps code units to the same CIDs, and composing the second
-/// backwards gives each code its text. The ASCII half (0x20-0x7E) maps to
-/// proportional Latin CIDs the Unicode CMap does not cover, as in the Japan1 case.
+/// Write a P2VR coverage table for a Unicode CMap (code == text for covered codes).
+fn write_unicode_coverage(
+    directory: &std::path::Path,
+    unicode_name: &str,
+    out_path: &str,
+) -> Result<(), String> {
+    let unicode = std::fs::read(directory.join(unicode_name))
+        .map_err(|error| format!("{}: {error}", directory.display()))?;
+    let back = parse_cid_cmap(&unicode);
+    if back.is_empty() {
+        return Err(format!("{unicode_name} CMap parsed to no ranges"));
+    }
+    let out = build_p2vr_table(&back, &[2, 2])?;
+    let path = std::path::Path::new(out_path);
+    std::fs::write(path, &out).map_err(|error| format!("{}: {error}", path.display()))?;
+    println!("{}: {} bytes", path.display(), out.len());
+    Ok(())
+}
+
+/// Compose one code → text table from an encoding CMap and its Unicode CMap.
 fn compose_encoding(
     directory: &std::path::Path,
     encoding_name: &str,
