@@ -1157,8 +1157,38 @@ impl Walker<'_> {
         let kern = self.state.kern.clone();
         let mut previous: Option<u8> = None;
         let mut cached_bounds: Option<(u8, [f64; 4])> = None;
-        let mut last_glyph: Option<(u8, std::rc::Rc<crate::font::Glyph>)> = None;
-        for &code in bytes {
+        let mut last_glyph: Option<(u8, Option<std::rc::Rc<crate::font::Glyph>>)> = None;
+        // Advances and kerning only move `text_matrix.e`/`.f`; its linear part,
+        // and therefore the linear part of `scale * text_matrix * ctm`, stays
+        // fixed for the whole run. Composing those terms once per glyph keeps
+        // the arithmetic order of the two full matrix multiplies.
+        let tm = self.state.text_matrix;
+        let ctm = self.state.ctm;
+        let sx = self.state.font_size * self.state.horizontal_scale;
+        let sy = self.state.font_size;
+        let st_a = sx * tm.a + 0.0 * tm.c;
+        let st_b = sx * tm.b + 0.0 * tm.d;
+        let st_c = 0.0 * tm.a + sy * tm.c;
+        let st_d = 0.0 * tm.b + sy * tm.d;
+        let linear = Matrix::new(
+            st_a * ctm.a + st_b * ctm.c,
+            st_a * ctm.b + st_b * ctm.d,
+            st_c * ctm.a + st_d * ctm.c,
+            st_c * ctm.b + st_d * ctm.d,
+            0.0,
+            0.0,
+        );
+        let st_e_base = 0.0 * tm.a + self.state.rise * tm.c;
+        let st_f_base = 0.0 * tm.b + self.state.rise * tm.d;
+        let mode = self.state.text_mode;
+        let finite_run = [
+            sx, sy, linear.a, linear.b, linear.c, linear.d, st_e_base, st_f_base, tm.a, tm.b, tm.c,
+            tm.d, ctm.a, ctm.b, ctm.c, ctm.d, ctm.e, ctm.f,
+        ]
+        .into_iter()
+        .all(f64::is_finite);
+        let mut cull_tried = false;
+        for (index, &code) in bytes.iter().enumerate() {
             // A kern pair (9.2.4) adjusts the pen movement into this glyph before placement.
             if let (Some(kern), Some(first)) = (&kern, previous)
                 && let Some(kern_em) = kern.kern(first, code)
@@ -1167,14 +1197,18 @@ impl Walker<'_> {
                 self.state.text_matrix =
                     Matrix::new(1.0, 0.0, 0.0, 1.0, shift, 0.0).multiply(self.state.text_matrix);
             }
-            let glyph = match last_glyph.as_ref() {
-                Some((last_code, glyph)) if *last_code == code => Some(glyph.clone()),
-                _ => font.glyph_shared(code),
-            };
-            if let Some(cached) = &glyph {
-                last_glyph = Some((code, cached.clone()));
+            if last_glyph
+                .as_ref()
+                .is_none_or(|(last_code, _)| *last_code != code)
+            {
+                last_glyph = Some((code, font.glyph_shared(code)));
             }
-            if let Some(glyph) = &glyph {
+            let glyph = last_glyph.as_ref().and_then(|(_, glyph)| glyph.as_deref());
+            let mut off_canvas = false;
+            if let Some(glyph) = glyph
+                && !glyph.contours.is_empty()
+                && mode != 3
+            {
                 let bounds = match cached_bounds {
                     Some((cached_code, bounds)) if cached_code == code => bounds,
                     _ => {
@@ -1183,14 +1217,25 @@ impl Walker<'_> {
                         bounds
                     }
                 };
-                self.place_glyph(glyph, Some(bounds));
+                if finite_run {
+                    let current = self.state.text_matrix;
+                    let st_e = st_e_base + current.e;
+                    let st_f = st_f_base + current.f;
+                    let transform = Matrix::new(
+                        linear.a,
+                        linear.b,
+                        linear.c,
+                        linear.d,
+                        (st_e * ctm.a + st_f * ctm.c) + ctm.e,
+                        (st_e * ctm.b + st_f * ctm.d) + ctm.f,
+                    );
+                    off_canvas = self.place_glyph_transformed(glyph, bounds, transform);
+                } else {
+                    self.place_glyph(glyph, Some(bounds));
+                }
             }
             let em = self.state.widths.as_ref().map_or_else(
-                || {
-                    glyph
-                        .as_ref()
-                        .map_or(crate::font::BUILTIN_ADVANCE, |glyph| glyph.advance)
-                },
+                || glyph.map_or(crate::font::BUILTIN_ADVANCE, |glyph| glyph.advance),
                 |widths| widths.advance(code),
             );
             let mut advance = em * self.state.font_size + self.state.char_spacing;
@@ -1203,6 +1248,58 @@ impl Walker<'_> {
             }
             self.advance_text(advance);
             previous = Some(code);
+            // A long off-page tail costs one placement check per glyph even
+            // though none can paint. Try once, after an off-canvas glyph, to
+            // prove the rest of the run moves further off the canvas.
+            let rest = &bytes[index + 1..];
+            if off_canvas
+                && !cull_tried
+                && rest.len() >= 64
+                && !self.trace_glyphs
+                && !matches!(mode, 1 | 2 | 5 | 6)
+                && kern.as_ref().is_none_or(|kern| kern.pairs.is_empty())
+            {
+                cull_tried = true;
+                let state = &self.state;
+                let params = crate::text_run::RunTransform {
+                    linear,
+                    ctm,
+                    st_e_base,
+                    st_f_base,
+                    te: state.text_matrix.e,
+                    tf: state.text_matrix.f,
+                    ta: tm.a,
+                    tb: tm.b,
+                };
+                let metrics = |mapped: u8| {
+                    let glyph = font.glyph_shared(mapped);
+                    let em = match &state.widths {
+                        Some(widths) => widths.advance(mapped),
+                        None => glyph
+                            .as_ref()
+                            .map_or(crate::font::BUILTIN_ADVANCE, |glyph| glyph.advance),
+                    };
+                    let mut advance = em * state.font_size + state.char_spacing;
+                    if mapped == b' ' {
+                        advance += state.word_spacing;
+                    }
+                    let advance = advance * state.horizontal_scale;
+                    (advance, glyph)
+                };
+                let width = f64::from(self.canvas.width());
+                let height = f64::from(self.canvas.height());
+                if let Some(steps) =
+                    crate::text_run::plan_tail(rest, width, height, &params, metrics)
+                {
+                    let mut matrix = self.state.text_matrix;
+                    for &mapped in rest {
+                        matrix.e += steps.e[usize::from(mapped)];
+                        matrix.f += steps.f[usize::from(mapped)];
+                    }
+                    self.state.text_matrix = matrix;
+                    return Ok(());
+                }
+            }
         }
         Ok(())
     }
@@ -1225,12 +1322,7 @@ impl Walker<'_> {
 
     /// Fill one glyph outline at the current text position.
     fn place_glyph(&mut self, glyph: &Glyph, cached_bounds: Option<[f64; 4]>) {
-        if glyph.contours.is_empty() {
-            return;
-        }
-        // Mode 3 paints nothing and clips nothing; modes 1/2/5/6 stroke outside the plain outline.
-        let mode = self.state.text_mode;
-        if mode == 3 {
+        if glyph.contours.is_empty() || self.state.text_mode == 3 {
             return;
         }
         let scale = Matrix::new(
@@ -1244,13 +1336,29 @@ impl Walker<'_> {
         let transform = scale
             .multiply(self.state.text_matrix)
             .multiply(self.state.ctm);
+        let bounds = cached_bounds.unwrap_or_else(|| crate::glyph_bounds::local(&glyph.contours));
+        let _ = self.place_glyph_transformed(glyph, bounds, transform);
+    }
+
+    /// Fill one glyph whose device transform is already composed. Returns
+    /// `true` when the visibility test culled it as off-canvas.
+    fn place_glyph_transformed(
+        &mut self,
+        glyph: &Glyph,
+        bounds: [f64; 4],
+        transform: Matrix,
+    ) -> bool {
+        if glyph.contours.is_empty() || self.state.text_mode == 3 {
+            return false;
+        }
+        // Mode 3 paints nothing and clips nothing; modes 1/2/5/6 stroke outside the plain outline.
+        let mode = self.state.text_mode;
         let (w, h) = (
             f64::from(self.canvas.width()),
             f64::from(self.canvas.height()),
         );
-        let bounds = cached_bounds.unwrap_or_else(|| crate::glyph_bounds::local(&glyph.contours));
         if !crate::glyph_bounds::visible(bounds, transform, w, h, mode) {
-            return;
+            return true;
         }
         let polygons: Vec<Vec<Point>> = glyph
             .contours
@@ -1276,7 +1384,7 @@ impl Walker<'_> {
         }
         // Mode 7 clipped; it paints nothing.
         if mode == 7 {
-            return;
+            return false;
         }
         let filled = matches!(mode, 0 | 2 | 4 | 6);
         if filled {
@@ -1320,6 +1428,7 @@ impl Walker<'_> {
                 );
             }
         }
+        false
     }
 
     /// Move the text position by `advance` in unscaled text space.
