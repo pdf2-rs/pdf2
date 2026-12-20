@@ -55,6 +55,12 @@ impl Document {
         };
         match self.resolve(Some(&value))? {
             Some(Object::String(text)) => {
+                if text.as_bytes().len() > MAX_CATALOG_VALUE_BYTES * 2 + 2 {
+                    return Err(Error::TooMany {
+                        what: "a catalog string",
+                        limit: MAX_CATALOG_VALUE_BYTES,
+                    });
+                }
                 let value = text.text_value();
                 if value.len() > MAX_CATALOG_VALUE_BYTES {
                     return Err(Error::TooMany {
@@ -173,6 +179,12 @@ impl Document {
                     Some(String::from_utf8_lossy(&name).into_owned())
                 }
                 Some(Object::String(string)) => {
+                    if string.as_bytes().len() > MAX_CATALOG_VALUE_BYTES * 2 + 2 {
+                        return Err(Error::TooMany {
+                            what: "a viewer preference string",
+                            limit: MAX_CATALOG_VALUE_BYTES,
+                        });
+                    }
                     let text = string.text_value();
                     if text.len() > MAX_CATALOG_VALUE_BYTES {
                         return Err(Error::TooMany {
