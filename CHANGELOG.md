@@ -4,6 +4,15 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.55.1] — 2026-12-20
+
+### Performance
+
+- Reuse decoded small images within a page and add a direct-byte blend path: `blendmode.pdf` render-only 9.35 ms → 3.41 ms (-63.5%); corpus report total 383.9 ms → 379.5 ms (-1.1%), corpus group 208.8 ms → 205.5 ms (-1.6%) on macOS arm64 M3; all 26 corpus PNGs SHA-256 identical and fixture allocations unchanged (#1024).
+- Function shadings paint only their transformed `/Domain` bounds; sampled `/FunctionType 0` tables decode once at parse time with a two-axis bilinear fast path; flat calculator programs run on a reusable `f64` stack: `function_based_shading.pdf` 14.32 ms → 9.08 ms (-36.6%), `function_based_shading_cmyk.pdf` 160.64 ms → 110.3 ms (-31.3%); corpus report total 383.9 ms → 325.7 ms (-15.2%), corpus group 208.8 ms → 149.3 ms (-28.5%); all 26 corpus page-1 PNGs SHA-256 identical and `function_based_shading_cmyk.pdf` page 2 byte-identical (#1025).
+
+Calibration tests pass and measured output is unchanged; README render-time history is updated for this release.
+
 ## [1.55.0] — 2026-12-20
 
 ### Added
