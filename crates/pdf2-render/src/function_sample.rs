@@ -99,6 +99,42 @@ pub(crate) fn sample_into(
         return;
     }
     if interpolate {
+        if active_len == 2 && sizes.len() == 2 && encode.is_empty() {
+            let sample_axis = |axis: usize, size: usize, inputs: &[f64]| {
+                let raw = inputs.get(axis).copied().unwrap_or(0.0);
+                let value = domain
+                    .get(axis)
+                    .map_or(raw, |(low, high)| raw.clamp(*low, *high));
+                let position = value.clamp(0.0, (size.max(1) - 1) as f64);
+                let low = (position.floor() as usize).min(size.saturating_sub(1));
+                let fraction = (position - position.floor()).clamp(0.0, 1.0);
+                (low, (low + 1).min(size - 1), fraction)
+            };
+            let (l0, h0, f0) = sample_axis(0, sizes[0], inputs);
+            let (l1, h1, f1) = sample_axis(1, sizes[1], inputs);
+            let stride = sizes[0].max(1);
+            let corners = [
+                (l0 + l1 * stride, (1.0 - f0) * (1.0 - f1)),
+                (h0 + l1 * stride, f0 * (1.0 - f1)),
+                (l0 + h1 * stride, (1.0 - f0) * f1),
+                (h0 + h1 * stride, f0 * f1),
+            ];
+            corners_into(&corners, outputs, values, defaults, out);
+            return;
+        }
+        if active_len == 2 && sizes.len() == 2 {
+            let (l0, h0, f0) = axis_sample(sizes[0], 0, encode, inputs, domain);
+            let (l1, h1, f1) = axis_sample(sizes[1], 1, encode, inputs, domain);
+            let stride = sizes[0].max(1);
+            let corners = [
+                (l0 + l1 * stride, (1.0 - f0) * (1.0 - f1)),
+                (h0 + l1 * stride, f0 * (1.0 - f1)),
+                (l0 + h1 * stride, (1.0 - f0) * f1),
+                (h0 + h1 * stride, f0 * f1),
+            ];
+            corners_into(&corners, outputs, values, defaults, out);
+            return;
+        }
         let mut active = [Active {
             low: 0,
             high: 0,
@@ -141,21 +177,7 @@ pub(crate) fn sample_into(
                     first.fraction * second.fraction,
                 ),
             ];
-            for output in 0..outputs {
-                let fallback = defaults.get(output).copied().unwrap_or(0.0);
-                let mut accumulator = 0.0;
-                for &(index, weight) in &corners {
-                    if weight <= 0.0 {
-                        continue;
-                    }
-                    let value = values
-                        .get(index * outputs + output)
-                        .copied()
-                        .unwrap_or(fallback);
-                    accumulator += weight * value;
-                }
-                out.push(accumulator);
-            }
+            corners_into(&corners, outputs, values, defaults, out);
             return;
         }
         let corners = 1usize << active_len;
@@ -204,5 +226,29 @@ pub(crate) fn sample_into(
                 .copied()
                 .unwrap_or(fallback),
         );
+    }
+}
+
+fn corners_into<const N: usize>(
+    corners: &[(usize, f64); N],
+    outputs: usize,
+    values: &[f64],
+    defaults: &[f64],
+    out: &mut Vec<f64>,
+) {
+    for output in 0..outputs {
+        let fallback = defaults.get(output).copied().unwrap_or(0.0);
+        let mut accumulator = 0.0;
+        for &(index, weight) in corners {
+            if weight <= 0.0 {
+                continue;
+            }
+            let value = values
+                .get(index * outputs + output)
+                .copied()
+                .unwrap_or(fallback);
+            accumulator += weight * value;
+        }
+        out.push(accumulator);
     }
 }
