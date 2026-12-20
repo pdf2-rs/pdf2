@@ -159,4 +159,16 @@ impl PdfDocument {
             .page_transition_direction(index)
             .map_err(failure)
     }
+
+    /// Indirect /DestOutputProfile object ids, empty when absent.
+    #[wasm_bindgen(js_name = outputIntentDestinationProfiles)]
+    pub fn output_intent_destination_profiles(&self) -> Result<Vec<String>, JsError> {
+        Ok(self
+            .document
+            .output_intent_destination_profiles()
+            .map_err(failure)?
+            .into_iter()
+            .map(|id| id.map_or_else(String::new, |id| format!("{} {}", id.number, id.generation)))
+            .collect())
+    }
 }

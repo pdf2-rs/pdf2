@@ -149,6 +149,15 @@ impl Document {
             .collect())
     }
 
+    /// Indirect `/DestOutputProfile` stream ids in declaration order.
+    pub fn output_intent_destination_profiles(&self) -> Result<Vec<Option<ObjectId>>> {
+        Ok(self
+            .output_intents()?
+            .into_iter()
+            .map(|intent| intent.destination_profile)
+            .collect())
+    }
+
     /// Decode an output intent's `/DestOutputProfile` stream, when it has one.
     ///
     /// Returns `None` when `intent.destination_profile` is `None`; a reference
