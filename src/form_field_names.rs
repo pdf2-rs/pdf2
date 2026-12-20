@@ -27,7 +27,7 @@ impl Document {
     pub fn form_field_kinds(&self) -> Result<Vec<String>> {
         Ok(crate::forms::fields(self)?
             .into_iter()
-            .map(|field| field.kind.as_name().to_owned())
+            .map(|field| String::from(field.kind.as_name()))
             .collect())
     }
 }
