@@ -8,9 +8,12 @@
 
 mod args;
 mod args_metadata;
+mod args_outlines;
 mod commands;
 mod json;
+mod json_parse;
 mod metadata_edit;
+mod outlines_edit;
 mod validate;
 mod validate_clauses;
 mod validate_info;
@@ -36,6 +39,7 @@ Usage:
   pdf2 links <file> [--password <pw>] [--json]
   pdf2 set-button <file> <field> <state> --out <path> [--password <pw>]
   pdf2 outlines <file> [--password <pw>] [--json]
+  pdf2 set-outlines <file> --outlines <json-file> --out <path> [--password <pw>] [--json]
   pdf2 set-default <file> <field> <value> --out <path> [--password <pw>]
   pdf2 structure <file> [--password <pw>] [--json]
   pdf2 set-field-flag <file> <field> --flag <read-only|required|no-export|multiline|comb> [--off] --out <path> [--password <pw>]
@@ -102,6 +106,7 @@ Commands:
   links   every link annotation: rectangle, action target and contents
   set-button  choose a button state and write an incremental copy to --out
   outlines  the document bookmark tree
+  set-outlines  replace the bookmark tree from a JSON file and write an incremental copy to --out
   set-default  set a field's default /DV value and write an incremental copy to --out
   structure  tagged PDF structure tree and /MarkInfo /Marked state
   set-field-flag  set or clear one field /Ff flag and write an incremental copy to --out
@@ -223,6 +228,9 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
             out,
         } => commands::set_button(&run, &field, &state, &out),
         Command::Outlines(run) => commands::outlines(&run),
+        Command::SetOutlines { run, outlines, out } => {
+            outlines_edit::set_outlines(&run, &outlines, &out)
+        }
         Command::SetDefault {
             run,
             field,

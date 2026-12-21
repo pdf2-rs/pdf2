@@ -144,6 +144,14 @@ pub enum Command {
     },
     /// `outlines`: the bookmark tree.
     Outlines(Run),
+    /// `set-outlines`: replace the bookmark tree from JSON and write an incremental copy.
+    SetOutlines {
+        run: Run,
+        /// File containing the outline tree JSON.
+        outlines: PathBuf,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
     /// `set-default`: set a field's default `/DV` value and write an incremental copy.
     SetDefault {
         run: Run,
@@ -353,6 +361,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "links" => Ok(Command::Links(run_options(rest, false)?)),
         "set-button" => parse_set_button(rest),
         "outlines" => Ok(Command::Outlines(run_options(rest, false)?)),
+        "set-outlines" => crate::args_outlines::parse_set_outlines(rest),
         "set-default" => parse_set_default(rest),
         "structure" => Ok(Command::Structure(run_options(rest, false)?)),
         "set-field-flag" => parse_set_field_flag(rest),

@@ -240,11 +240,20 @@ pdf2 info file.pdf          # version, pages, encryption, metadata
 pdf2 pages file.pdf         # object id, boxes, rotation, content ids per page
 pdf2 text file.pdf --all    # extracted text
 pdf2 check file.pdf         # decode and extract every page, report failures
+
+pdf2 fill form.pdf First "Ada" --out filled.pdf     # set a form field
+pdf2 attach file.pdf note.bin note.txt --out out.pdf # embed a file
+pdf2 set-outlines file.pdf --outlines bookmarks.json --out edited.pdf
+pdf2 set-box file.pdf --page 1 --box crop --rect 0 0 200 300 --out out.pdf
+pdf2 rotate file.pdf --page 1 --degrees 90 --out out.pdf
 ```
 
-Every command takes `--password <pw>` for encrypted files and `--json` for
-machine-readable output; exit codes are 0 (ok), 1 (bad command line) and 2
-(unreadable file).
+Every command takes `--password <pw>` for encrypted files, and reading commands
+take `--json` for machine-readable output; exit codes are 0 (ok), 1 (bad
+command line) and 2 (unreadable file or malformed input). Editing commands
+write an incremental copy to `--out`; see
+[`crates/pdf2-cli/README.md`](crates/pdf2-cli/README.md#editing-commands) for
+all of them and the `set-outlines` JSON schema.
 
 ## Usage
 
