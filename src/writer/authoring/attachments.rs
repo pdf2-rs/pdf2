@@ -245,7 +245,7 @@ impl super::DocumentBuilder {
 
     /// Embed `data` with an `/AFRelationship` name (§7.11, §14.13).
     ///
-    /// Like [`DocumentBuilder::attach_file`], and writes `relationship` to the
+    /// Like [`crate::writer::DocumentBuilder::attach_file`], and writes `relationship` to the
     /// `/Filespec`'s `/AFRelationship` entry when present.
     pub fn attach_file_with_relationship(
         &mut self,
