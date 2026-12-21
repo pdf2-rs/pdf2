@@ -22,8 +22,8 @@ mod pdf2;
 impl DocumentBuilder {
     /// Author the trailer's `/Info` dictionary (§14.3.3).
     ///
-    /// Only present fields are written, encoded as text strings;
-    /// `/CreationDate` and `/ModDate` are validated with
+    /// Only present fields are written, encoded as text strings capped at the
+    /// reader's text limit; `/CreationDate` and `/ModDate` are validated with
     /// [`PdfDate::parse`](crate::PdfDate::parse). Calling it again replaces
     /// the dictionary in place. [`DocumentBuilder::save`] carries the `/Info`
     /// reference in the cross-reference stream dictionary (the PDF 2.0

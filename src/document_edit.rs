@@ -153,7 +153,11 @@ impl MutableDocument {
     }
 
     /// Set the catalog's `/Lang` entry (§14.9.2) through the incremental overlay.
+    ///
+    /// The language string is capped at the reader's text limit; an over-long
+    /// value is refused before the catalog changes.
     pub fn set_document_language(&mut self, language: &str) -> Result<()> {
+        crate::caps::check_text(language)?;
         let root_id = match self.base().trailer().get(b"Root") {
             Some(Object::Reference(id)) => *id,
             _ => return Err(Error::malformed("/Root must be an indirect object")),

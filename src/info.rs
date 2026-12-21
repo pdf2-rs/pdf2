@@ -36,19 +36,21 @@ pub struct DocumentInfo {
 // writer both emit; only present fields are written and dates are validated.
 pub(crate) fn dictionary(info: &DocumentInfo) -> Result<Dictionary> {
     let mut dict = Dictionary::new();
-    let mut put = |key: &[u8], value: &Option<String>| {
+    let mut put = |key: &[u8], value: &Option<String>| -> Result<()> {
         if let Some(text) = value {
+            crate::caps::check_text(text)?;
             let mut string = PdfString::literal(Vec::new());
             string.set_text_value(text);
             dict.insert(key.to_vec(), Object::String(string));
         }
+        Ok(())
     };
-    put(b"Title", &info.title);
-    put(b"Author", &info.author);
-    put(b"Subject", &info.subject);
-    put(b"Keywords", &info.keywords);
-    put(b"Creator", &info.creator);
-    put(b"Producer", &info.producer);
+    put(b"Title", &info.title)?;
+    put(b"Author", &info.author)?;
+    put(b"Subject", &info.subject)?;
+    put(b"Keywords", &info.keywords)?;
+    put(b"Creator", &info.creator)?;
+    put(b"Producer", &info.producer)?;
     for (key, value) in [
         (b"CreationDate".as_slice(), &info.creation_date),
         (b"ModDate".as_slice(), &info.modification_date),

@@ -86,7 +86,13 @@ impl MutableDocument {
     }
 
     /// Set or clear a field's `/DA` default appearance string.
+    ///
+    /// A present string is capped at the reader's text limit and refused
+    /// before the field changes.
     pub fn set_field_default_appearance(&mut self, name: &str, da: Option<&str>) -> Result<()> {
+        if let Some(text) = da {
+            crate::caps::check_text(text)?;
+        }
         let fields = crate::forms::fields(self.base())?;
         let Some(field) = fields.iter().find(|field| field.name == name) else {
             return Err(Error::form(format!("no field named `{name}`")));
