@@ -18,6 +18,11 @@ pub const HEADER: &[u8] = b"%PDF-";
 const HEADER_SEARCH_LIMIT: usize = 1024;
 /// How many `/Prev` sections are followed before giving up on a loop.
 const MAX_XREF_SECTIONS: usize = 128;
+/// How many entries one cross-reference stream may declare, matching the
+/// default object ceiling: an entry costs a tree node, and a compressed stream
+/// that expands to the decode budget must not turn into a map many times that
+/// size before any object is even fetched.
+const MAX_XREF_ENTRIES: usize = DEFAULT_OBJECT_LIMIT;
 /// How many objects a document may hold before reading one is refused: a
 /// crafted cross-reference can name tens of millions, and every one that is read
 /// costs a parse and a cache slot.
@@ -1815,6 +1820,21 @@ fn parse_xref_stream(data: &[u8], offset: usize) -> Result<(BTreeMap<u32, XrefEn
     }
     let widths = xref_widths(&dict)?;
     let index = xref_index(&dict)?;
+    // Check the declared entry total before decoding the stream: a tiny
+    // compressed stream can expand to the decode budget, and every row would
+    // become a BTreeMap entry whose memory dwarfs the stream.
+    let entries_count = index.iter().try_fold(0_usize, |total, (_, count)| {
+        usize::try_from(*count)
+            .ok()
+            .and_then(|count| total.checked_add(count))
+            .filter(|total| *total <= MAX_XREF_ENTRIES)
+    });
+    if entries_count.is_none() {
+        return Err(Error::TooMany {
+            what: "cross-reference stream entries",
+            limit: MAX_XREF_ENTRIES,
+        });
+    }
     let chain = FilterSpec::from_dict(&dict)?;
     let decoded = filter::decode_chain(stream.data(), &chain)?;
     let row_bytes: usize = widths.iter().map(|width| usize::from(*width)).sum();
