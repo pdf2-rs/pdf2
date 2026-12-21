@@ -653,7 +653,7 @@ fn composite_fonts_we_cannot_read_are_refused_by_name() {
             "without a /ToUnicode map",
         ),
         (
-            "<< /Type /Font /Subtype /Type0 /BaseFont /Mincho /Encoding /90ms-RKSJ-V              /ToUnicode 5 0 R /DescendantFonts [5 0 R] >>",
+            "<< /Type /Font /Subtype /Type0 /BaseFont /Mincho /Encoding /83pv-RKSJ-V              /ToUnicode 5 0 R /DescendantFonts [5 0 R] >>",
             "CMap-encoded composite",
         ),
     ] {

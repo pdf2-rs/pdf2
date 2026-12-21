@@ -37,17 +37,16 @@ enum Base {
     },
     /// A shipped predefined CMap, whose text table can supply extraction text.
     Predefined {
-        /// The generated code-to-text table.
+        /// The generated code-to-text table, which carries its writing mode.
         map: Predefined,
-        /// Whether the base name ends in `-V`.
-        vertical: bool,
     },
 }
 
 impl Base {
     fn vertical(&self) -> bool {
         match self {
-            Self::Identity { vertical } | Self::Predefined { vertical, .. } => *vertical,
+            Self::Identity { vertical } => *vertical,
+            Self::Predefined { map } => map.vertical,
         }
     }
 }
@@ -139,7 +138,7 @@ impl EncodingCMap {
         if code_lengths.is_empty() {
             match &base {
                 Some(Base::Identity { .. }) => code_lengths.push(2),
-                Some(Base::Predefined { map, .. }) => {
+                Some(Base::Predefined { map }) => {
                     code_lengths.extend_from_slice(map.code_lengths());
                 }
                 None => return Err(Error::malformed("an encoding CMap without a codespace")),
@@ -194,7 +193,7 @@ impl EncodingCMap {
     /// `usecmap` base is a shipped predefined CMap.
     pub fn text(&self, code: u32, length: u8) -> Option<char> {
         match &self.base {
-            Some(Base::Predefined { map, .. }) => map.text(code, length),
+            Some(Base::Predefined { map }) => map.text(code, length),
             _ => None,
         }
     }
@@ -246,7 +245,7 @@ impl EncodingCMap {
                 }
                 Some((pack(&bytes[position..end]), 2, end))
             }
-            Some(Base::Predefined { map, .. }) => {
+            Some(Base::Predefined { map }) => {
                 let base_lengths = map.code_lengths();
                 let narrowest = base_lengths.first().copied()?;
                 let try_width = |width: u8| -> Option<(u32, u8, usize)> {
@@ -316,12 +315,8 @@ fn resolve_base(name: &[u8]) -> Result<Base> {
     if name == b"Identity-V" {
         return Ok(Base::Identity { vertical: true });
     }
-    let lowered = name.to_ascii_lowercase();
     if let Some(map) = Predefined::by_name(name) {
-        return Ok(Base::Predefined {
-            map,
-            vertical: lowered.ends_with(b"-v"),
-        });
+        return Ok(Base::Predefined { map });
     }
     Err(Error::Unsupported {
         what: "an encoding CMap whose usecmap base is not shipped",

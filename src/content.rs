@@ -1035,7 +1035,7 @@ impl<'a> TextInterpreter<'a> {
                 // A predefined CMap is data: when we ship it, the encoding is
                 // readable; when we do not, the name says which one is missing.
                 if let Some(predefined) = crate::cmap::Predefined::by_name(name) {
-                    let vertical = ends_with_vertical(name);
+                    let vertical = predefined.vertical;
                     return self.composite(dict, CodeMap::Predefined(predefined), vertical);
                 }
                 Err(Error::Unsupported {
@@ -1280,13 +1280,6 @@ fn number(operand: Option<&Object>) -> f64 {
         Some(Object::Real(value)) => *value,
         _ => 0.0,
     }
-}
-
-/// Whether a predefined CMap name ends in `-V` (vertical writing, `9.7.5.2`).
-fn ends_with_vertical(name: &[u8]) -> bool {
-    name.len() >= 2
-        && name[name.len() - 2] == b'-'
-        && (name[name.len() - 1] == b'V' || name[name.len() - 1] == b'v')
 }
 
 /// One line of text with the rectangle it occupies, in page space.
