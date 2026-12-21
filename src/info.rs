@@ -1,6 +1,7 @@
 //! The trailer's `/Info` dictionary (§14.3.3).
 
 use alloc::string::String;
+use alloc::vec::Vec;
 
 use crate::date::PdfDate;
 use crate::document::Document;
