@@ -86,6 +86,24 @@ pub fn run(command: &AuthoringCommand) -> Result<(), Failure> {
         AuthoringCommand::SetPageLayout { run, layout, out } => {
             authoring_document::set_page_layout(run, layout.as_deref(), out)
         }
+        AuthoringCommand::SetLanguage { run, language, out } => {
+            authoring_document::set_language(run, language, out)
+        }
+        AuthoringCommand::ClearLanguage { run, out } => {
+            authoring_document::clear_language(run, out)
+        }
+        AuthoringCommand::SetMarked { run, marked, out } => {
+            authoring_document::set_marked(run, *marked, out)
+        }
+        AuthoringCommand::SetOpenAction {
+            run,
+            uri,
+            page,
+            out,
+        } => authoring_document::set_open_action(run, uri.as_deref(), *page, out),
+        AuthoringCommand::ClearOpenAction { run, out } => {
+            authoring_document::clear_open_action(run, out)
+        }
     }
 }
 

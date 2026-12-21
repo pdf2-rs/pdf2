@@ -152,6 +152,118 @@ fn parse_clear(args: &[String], command: &str) -> Result<AuthoringCommand, Failu
     }
 }
 
+fn parse_set_language(args: &[String]) -> Result<AuthoringCommand, Failure> {
+    let mut run = Run::default();
+    let mut file = None;
+    let mut out = None;
+    let mut language = None;
+    let mut at = 0;
+    while at < args.len() {
+        if common(args, &mut at, &mut run, &mut out)? {
+            continue;
+        }
+        if args[at] == "--language" {
+            let text = value(args, at)?;
+            if text.is_empty() {
+                return Err(Failure::usage("`--language` must not be empty"));
+            }
+            language = Some(text.to_owned());
+            at += 2;
+            continue;
+        }
+        let current = args[at].as_str();
+        if current.starts_with('-') {
+            return Err(Failure::usage(format!("unknown option `{current}`")));
+        }
+        if file.is_some() {
+            return Err(Failure::usage("only one file may be given"));
+        }
+        file = Some(PathBuf::from(current));
+        at += 1;
+    }
+    let (run, out) = finish(run, file, "set-language", out)?;
+    let language =
+        language.ok_or_else(|| Failure::usage("`set-language` needs `--language <tag>`"))?;
+    Ok(AuthoringCommand::SetLanguage { run, language, out })
+}
+
+fn parse_set_marked(args: &[String]) -> Result<AuthoringCommand, Failure> {
+    let mut run = Run::default();
+    let mut file = None;
+    let mut out = None;
+    let mut marked = true;
+    let mut at = 0;
+    while at < args.len() {
+        if common(args, &mut at, &mut run, &mut out)? {
+            continue;
+        }
+        match args[at].as_str() {
+            "--off" => {
+                marked = false;
+                at += 1;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_some() {
+                    return Err(Failure::usage("only one file may be given"));
+                }
+                file = Some(PathBuf::from(value));
+                at += 1;
+            }
+        }
+    }
+    let (run, out) = finish(run, file, "set-marked", out)?;
+    Ok(AuthoringCommand::SetMarked { run, marked, out })
+}
+
+fn parse_set_open_action(args: &[String]) -> Result<AuthoringCommand, Failure> {
+    let mut run = Run::default();
+    let mut file = None;
+    let mut out = None;
+    let mut uri = None;
+    let mut page = None;
+    let mut at = 0;
+    while at < args.len() {
+        if common(args, &mut at, &mut run, &mut out)? {
+            continue;
+        }
+        match args[at].as_str() {
+            "--uri" => {
+                uri = Some(value(args, at)?.to_owned());
+                at += 2;
+            }
+            "--page" | "-n" => {
+                page = Some(page_value(args, at, "--page")?);
+                at += 2;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_some() {
+                    return Err(Failure::usage("only one file may be given"));
+                }
+                file = Some(PathBuf::from(value));
+                at += 1;
+            }
+        }
+    }
+    if uri.is_some() == page.is_some() {
+        return Err(Failure::usage(
+            "`set-open-action` needs exactly one of `--uri <uri>` or `--page <n>`",
+        ));
+    }
+    let (run, out) = finish(run, file, "set-open-action", out)?;
+    Ok(AuthoringCommand::SetOpenAction {
+        run,
+        uri,
+        page,
+        out,
+    })
+}
+
 fn parse_set_catalog_name(
     args: &[String],
     command: &str,
