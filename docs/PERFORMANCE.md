@@ -102,13 +102,14 @@ builder (`PdfBuilder`) steps them again to 988 KiB and 1132 KiB; locally the npm
 bundle measured 997 305 B gzip and the demo 1 138 731 B.
 
 **The smoke and npm/demo budgets moved on 2026-12-21 for per-stream `/Crypt`
-filters**: the new resolver adds about 7 KB gzip to the npm bundle and ~9 KB to
-the smoke binaries. Locally the smoke browser module measured **258 816** B
-gzip and the WASI binary **268 238** B; the CI runner measured **259 269** B
-browser, and the npm bundle measured **1 024 598** B (local **1 017 581** B,
-demo local **1 160 809** B). The smoke budgets step to **260 KiB (266 240)** and
-**268 KiB (274 432)**; the npm and demo budgets step to **1008 KiB (1 032 192)**
-and **1148 KiB (1 175 552)**.
+filters**: the new resolver adds about 5 KB gzip to the npm/demo bundles and
+~9 KB to the smoke binaries. Combined locally with the 1.61.2 authoring parity
+changes, the smoke browser module measured **258 338** B gzip and the WASI
+binary **268 389** B; the smoke budgets step monotonically to **260 KiB
+(266 240)** and **268 KiB (274 432)**. The combined npm bundle measured
+**1 029 771** B gzip and the demo **1 172 511** B, inside main's **1016 KiB
+(1 040 384)** and **1152 KiB (1 179 648)** budgets, so those budgets are kept
+as the minimum with no further step.
 
 ## The gate
 
