@@ -16,6 +16,15 @@ function expect(condition, message) {
     throw new Error(message);
   }
 }
+function refuses(action, message) {
+  let threw = false;
+  try {
+    action();
+  } catch {
+    threw = true;
+  }
+  expect(threw, message);
+}
 function simplePdf(objects) {
   let out = '%PDF-2.0\n', offsets = [];
   objects.forEach((body, index) => { offsets.push(out.length); out += `${index + 1} 0 obj\n${body}\nendobj\n`; });
@@ -359,3 +368,83 @@ const linked = wasm.open(original.addLinkAnnotation(0, [5, 5, 25, 25], 0), undef
 expect(linked.pageLinkCount(0) === 1 && linked.pageAnnotationCount(0) === 1, 'addLinkAnnotation adds a link annotation');
 expect(JSON.stringify(linked.pageLinkPages(0)) === JSON.stringify([1]), 'pageLinkPages reports destination pages');
 expect(Array.isArray(linked.pageLinkUris(0)) && linked.pageLinkUris(0).length === 0, 'pageLinkUris lists URI links');
+// Authoring parity: annotation authoring with generated appearances.
+const highlightDoc = wasm.open(original.addHighlightAnnotation(0, [10, 10, 100, 30], [1, 0, 0], 'mark'), undefined);
+expect(highlightDoc.annotations(0)[0].subtype === 'Highlight' && highlightDoc.annotations(0)[0].contents === 'mark', 'addHighlightAnnotation adds a Highlight annotation');
+const underlineDoc = wasm.open(original.addUnderlineAnnotation(0, [10, 40, 100, 60], [0, 0, 1]), undefined);
+expect(underlineDoc.annotations(0)[0].subtype === 'Underline' && underlineDoc.annotations(0)[0].contents == null, 'addUnderlineAnnotation adds an Underline annotation');
+const strikeDoc = wasm.open(original.addStrikeoutAnnotation(0, [10, 70, 100, 90], [0, 0.5, 0], 'strike'), undefined);
+expect(strikeDoc.annotations(0)[0].subtype === 'StrikeOut' && strikeDoc.annotations(0)[0].contents === 'strike', 'addStrikeoutAnnotation adds a StrikeOut annotation');
+const textNoteDoc = wasm.open(original.addTextAnnotation(0, [10, 100, 40, 130], 'note', [1, 0.8, 0]), undefined);
+expect(textNoteDoc.annotations(0)[0].subtype === 'Text' && textNoteDoc.annotations(0)[0].contents === 'note', 'addTextAnnotation adds a Text annotation');
+const freeTextDoc = wasm.open(original.addFreeTextAnnotation(0, [10, 150, 160, 180], 'Hello', 12, [0.1, 0.2, 0.3]), undefined);
+expect(freeTextDoc.annotations(0)[0].subtype === 'FreeText' && freeTextDoc.annotations(0)[0].contents === 'Hello', 'addFreeTextAnnotation adds a FreeText annotation');
+const squareBytes = original.addSquareAnnotation(0, [10, 190, 80, 230], [0, 0, 1], null, 2);
+const squareDoc = wasm.open(squareBytes, undefined);
+expect(squareDoc.annotations(0)[0].subtype === 'Square', 'addSquareAnnotation adds a Square annotation');
+const circleBytes = original.addCircleAnnotation(0, [10, 250, 80, 290], [0, 1, 0], [1, 1, 0], 2);
+const circleDoc = wasm.open(circleBytes, undefined);
+expect(circleDoc.annotations(0)[0].subtype === 'Circle' && new TextDecoder().decode(circleBytes).includes('/IC'), 'addCircleAnnotation adds a filled Circle annotation');
+const lineDoc = wasm.open(original.addLineAnnotation(0, [50, 300], [150, 330], [0.5, 0, 0.5], 3), undefined);
+expect(lineDoc.annotations(0)[0].subtype === 'Line', 'addLineAnnotation adds a Line annotation');
+const flattenBytes = highlightDoc.flattenPageAnnotations(0);
+const flattenedDoc = wasm.open(flattenBytes, undefined);
+expect(highlightDoc.pageAnnotationCount(0) === 1 && flattenedDoc.pageAnnotationCount(0) === 0, 'flattenPageAnnotations folds annotation appearances into page content');
+expect(new TextDecoder().decode(flattenBytes).includes('/Pdf2Flat'), 'flattenPageAnnotations registers a flattened XObject');
+// Authoring parity: page content editing accepts strings and Uint8Arrays.
+const stringAppended = wasm.open(original.appendPageContent(0, '0 0 1 rg 1 1 1 re f'), undefined);
+expect(stringAppended.pageContentCount(0) === original.pageContentCount(0) + 1 && stringAppended.text(0).includes('Hello, PDF 2.0'), 'appendPageContent accepts a string');
+const stringPrepended = wasm.open(original.prependPageContent(0, '0 0 1 rg 1 1 1 re f'), undefined);
+expect(stringPrepended.pageContentCount(0) === original.pageContentCount(0) + 1 && stringPrepended.text(0).includes('Hello, PDF 2.0'), 'prependPageContent accepts a string');
+const stringReplaced = wasm.open(original.replacePageContent(0, 'BT /F1 12 Tf 72 700 Td (Replaced) Tj ET'), undefined);
+expect(stringReplaced.text(0).includes('Replaced'), 'replacePageContent accepts a string');
+const contentPayload = new TextEncoder().encode('0 0 1 rg 2 2 2 re f');
+const contentSnapshot = Uint8Array.from(contentPayload);
+const byteAppended = wasm.open(original.appendPageContent(0, contentPayload), undefined);
+expect(byteAppended.pageContentCount(0) === original.pageContentCount(0) + 1, 'appendPageContent accepts a Uint8Array');
+expect(contentPayload.length === contentSnapshot.length && contentPayload.every((value, index) => value === contentSnapshot[index]), 'appendPageContent leaves input bytes unchanged');
+// Authoring parity: attachment associations, updates and relationships.
+const relatedBytes = original.attachFileWithRelationship('rel.txt', new Uint8Array([97]), 'Related', 'Data');
+const relatedDoc = wasm.open(relatedBytes, undefined);
+expect(relatedDoc.attachments().length === 1 && new TextDecoder().decode(relatedDoc.attachmentData('rel.txt')) === 'a', 'attachFileWithRelationship attaches the file');
+expect(new TextDecoder().decode(relatedBytes).includes('/AFRelationship /Data'), 'attachFileWithRelationship writes /AFRelationship');
+const pageAttachedBytes = original.attachFileToPage(0, 'page.txt', new Uint8Array([112]), 'Page file', 'Data');
+const pageAttached = wasm.open(pageAttachedBytes, undefined);
+const association = pageAttached.associatedFiles()[0];
+expect(association && association.page === 1 && association.filename === 'page.txt' && association.description === 'Page file' && association.relationship === 'Data', 'attachFileToPage associates the file with the page');
+expect(new TextDecoder().decode(pageAttached.associatedFileData(0)) === 'p', 'attachFileToPage writes the payload');
+const updatedDoc = wasm.open(pageAttached.updateAttachment('page.txt', new Uint8Array([113]), 'Updated', 'Source'), undefined);
+const updatedAssociation = updatedDoc.associatedFiles()[0];
+expect(updatedAssociation && updatedAssociation.description === 'Updated' && updatedAssociation.relationship === 'Source', 'updateAttachment rewrites metadata and relationship');
+expect(new TextDecoder().decode(updatedDoc.associatedFileData(0)) === 'q', 'updateAttachment replaces the payload');
+const detachedPageDoc = wasm.open(updatedDoc.removePageAttachment(0, 'page.txt'), undefined);
+expect(detachedPageDoc.associatedFiles().length === 0 && detachedPageDoc.attachments().length === 1, 'removePageAttachment keeps the embedded file but drops the page association');
+// Refusals: bad rectangles, pages, colours and states throw without mutating input bytes.
+const guardedBytes = readFileSync(join(fixtures, 'text.pdf'));
+const guardedSnapshot = Uint8Array.from(guardedBytes);
+const guarded = wasm.open(guardedBytes, undefined);
+refuses(() => guarded.addHighlightAnnotation(0, [0, 0, 0, 0], [1, 0, 0]), 'a zero-size annotation rectangle is refused');
+refuses(() => guarded.addHighlightAnnotation(0, [10, 10, 60, 40], [2, 0, 0]), 'an out-of-range annotation colour is refused');
+refuses(() => guarded.addTextAnnotation(0, [10, 10, 60, 40], 'x', [0, 0]), 'a short colour array is refused');
+refuses(() => guarded.addTextAnnotation(9, [10, 10, 60, 40], 'x', [0, 0, 0]), 'an annotation page past the end is refused');
+refuses(() => guarded.addFreeTextAnnotation(0, [10, 10, 60, 40], 'x', 0, [0, 0, 0]), 'a non-positive free-text font size is refused');
+refuses(() => guarded.addSquareAnnotation(0, [10, 10, 60, 40], [0, 0, 0], [2, 0, 0], 1), 'an out-of-range square fill is refused');
+refuses(() => guarded.addLineAnnotation(0, [10, 10], [10, 10], [0, 0, 0], 1), 'coincident line endpoints are refused');
+refuses(() => guarded.addLinkAnnotation(0, [1, 1, 10, 10], 9), 'a link target page past the end is refused');
+refuses(() => guarded.appendPageContent(0, 42), 'a non-string non-Uint8Array content value is refused');
+refuses(() => guarded.replacePageContent(0, {}), 'an object content value is refused');
+refuses(() => guarded.prependPageContent(9, '0 0 1 rg 1 1 1 re f'), 'a content page past the end is refused');
+refuses(() => guarded.clearPageContent(9), 'clearing content on a missing page is refused');
+refuses(() => guarded.setPageDuration(0, -1), 'a negative page duration is refused');
+refuses(() => guarded.setPageTransition(0, 'Nope', 1), 'an unknown transition style is refused');
+refuses(() => guarded.setPageTransition(0, null, 1), 'a transition duration without a style is refused');
+refuses(() => guarded.setPageUserUnit(0, 0), 'a non-positive user unit is refused');
+refuses(() => guarded.setPageTabOrder(0, 'X'), 'an unknown tab order is refused');
+refuses(() => guarded.setPageDuration(9, 1), 'a page metadata page past the end is refused');
+refuses(() => guarded.attachFileToPage(9, 'x.txt', new Uint8Array([120]), undefined, undefined), 'an attachment page past the end is refused');
+refuses(() => guarded.attachFileToPage(0, 'dir/x.txt', new Uint8Array([120]), undefined, undefined), 'a directory-like attachment name is refused');
+refuses(() => relatedDoc.updateAttachment('missing.txt', new Uint8Array([120]), undefined, undefined), 'updating an unknown attachment is refused');
+refuses(() => relatedDoc.removePageAttachment(0, 'rel.txt'), 'removing a missing page association is refused');
+refuses(() => pageAttached.attachFileToPage(0, 'page.txt', new Uint8Array([120]), undefined, undefined), 'a duplicate page attachment is refused');
+expect(guardedBytes.length === guardedSnapshot.length && guardedBytes.every((value, index) => value === guardedSnapshot[index]), 'refused edits leave the input bytes unchanged');
+expect(guarded.pageCount() === 1 && guarded.pageContentCount(0) === original.pageContentCount(0) && guarded.pageAnnotationCount(0) === 0, 'refused edits leave the receiver unchanged');
