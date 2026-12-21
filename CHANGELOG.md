@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.59.1] — 2026-12-21
+
+### Fixed
+
+- **Annotation authoring validation and atomicity** (#1091): `set_page_annotation_contents`/`subject`/`title` now enforce the 4096-byte reader ceiling and `set_page_annotation_rect` rejects non-finite coordinates; `add_uri_link_annotation` and `add_link_annotation_with_view` validate URI, rect, page, editable `/Annots` and the 4096-annotation cap before allocating, so refused calls leave `changes()`/`next_object()` untouched.
+- **Composite word spacing and UTF-16 ToUnicode** (#1092): horizontal composite-font extraction now applies `Tw` to single-byte code 32 (matching ISO 32000-2 §9.3.3 and vertical handling) so span/search positions reflect the advance; even-length `/ToUnicode` UTF-16BE destinations decode surrogate pairs into supplementary characters instead of replacement characters.
+- **Incremental overrides and CLI annotation indexing** (#1098): appended classic trailers no longer copy xref-stream/hybrid-only keys or stale `/XRefStm` (hybrid incremental saves reopen unrepaired); `/ObjStm` loading caches a compressed member only when the active xref still maps it to that stream, so newer uncompressed incremental objects are not overwritten; CLI `add-annotation` computes the raw `/Annots` index including malformed entries.
+
+### Security
+
+- **Geospatial array cap before resolution** (#1093): direct `/Measure` arrays (`/GPTS`, `/Bounds`, `/LPTS`, `/PCSM`, `/PDU`) check the 4096-entry ceiling before resolving entries, preventing repeated cloning of referenced objects past the cap.
+- **Embedded name-tree node budget** (#1094): `collect_embedded` now enforces a 65,536 total-node budget shared across the walk, preventing exponential work from crafted shared-reference `/EmbeddedFiles` trees during attachment editing.
+- **Bounded dash phase normalization** (#1097): non-finite dash entries/phases are filtered or treated as phase 0 and finite phase is reduced modulo the pattern total once, preventing unbounded render loops from huge or overflowing dash phases.
+
+### Performance
+
+- **Compiled slot-addressed calculator functions** (#1095): Type 4 PostScript calculator programs compile to flat slot-addressed instructions with constant folding and an interpreter fallback for dynamic/procedure programs; measured macOS arm64 (`PDF2_CORPUS=corpus/tier-a pdf2-bench --runs 10`, 5 paired alternating release builds, medians) corpus 28.29 → 27.45 ms (-2.97%), all 27 corpus PNG hashes identical, fixtures/pages/stream within noise.
+- **Lexer literal-string and name fast paths** (#1096): unescaped simple strings copy in one allocation and regular names copy directly with unchanged general fallbacks; measured (`pdf2-bench --runs 10`, 3 alternating pairs, medians) `stream-1mb` read +11.3%, text +10.9%, allocations -9.6%, alloc bytes -10.0%; fixtures read +2.8%/text +3.0%/pages +2.0%, allocations -2.9%; `pages-1000` pages/s +3.4%, allocations -1.2%; text/spans/PNG outputs byte-identical.
+- **Canvas byte-normalization table reuse** (#1099): the 256-entry byte→f64 table is reused for remaining canvas group, coverage, compositing and clip-mask conversions (bit-identical values); measured release builds of 1.59.0 vs this branch over 2 alternating `corpus` pairs: `corpus.render_pages_s` medians 971.3 → 1017.0 (+4.7%); allocations unchanged, 26/26 corpus PNGs identical, fixtures within noise.
+
+All performance entries preserve rendered output and pass `pdf2-bench --check` within tolerance.
+
 ## [1.59.0] — 2026-12-21
 
 ### Added
