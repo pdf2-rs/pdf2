@@ -88,6 +88,8 @@ round from the objective file that will deliver it.
 | 9.4 | Text objects, `Tj`, `TJ`, `'`, `"`, text extraction | `src/content.rs` (`show`, `adjust`) | done |
 | 9.6 | Simple fonts, `/Encoding` (`StandardEncoding`, `WinAnsiEncoding`, `MacRomanEncoding`), `/Differences` | `src/encoding.rs` (`Encoding`), shared by extraction and rendering | partial — complete PDF MacRoman table; unknown glyph names are skipped |
 | 9.7 | Composite (Type0) fonts, `/ToUnicode` CMaps | — | deliberately unsupported: reported as an error |
+| 12.2 | Viewer preferences | `src/viewer.rs`, `src/document_edit/catalog_edit.rs` | read + write |
+| 12.3.2, 12.3.3 | Document navigation: destinations, `/OpenAction`, outlines | `src/navigate.rs`, `src/outline_author.rs`, `src/document_edit/catalog_edit.rs` | read + write |
 | 14.3.2 | Metadata streams (XMP) | `src/page.rs` (`Document::metadata`, `has_metadata`), `src/writer.rs` (`XMP_PACKET`) | read + write (no `/Info` on either side) |
 
 ## Painting, outside the library

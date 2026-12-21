@@ -6,6 +6,8 @@ use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId, PdfString};
 use alloc::vec::Vec;
 
+const MAX_VIEWER_PREFERENCE_NAME_BYTES: usize = 4096;
+
 fn catalog_id(edit: &MutableDocument) -> Result<ObjectId> {
     match edit.base().trailer().get(b"Root") {
         Some(Object::Reference(id)) => Ok(*id),
@@ -18,6 +20,20 @@ fn catalog_dictionary(edit: &MutableDocument, id: ObjectId) -> Result<Dictionary
         .as_dict()
         .cloned()
         .ok_or_else(|| Error::malformed("the catalog is not a dictionary"))
+}
+
+fn viewer_name(value: Option<&str>) -> Result<Option<Object>> {
+    match value {
+        None => Ok(None),
+        Some("") => Err(Error::malformed(
+            "a viewer preference name must not be empty",
+        )),
+        Some(value) if value.len() > MAX_VIEWER_PREFERENCE_NAME_BYTES => Err(Error::TooMany {
+            what: "a viewer preference name",
+            limit: MAX_VIEWER_PREFERENCE_NAME_BYTES,
+        }),
+        Some(value) => Ok(Some(Object::name(value))),
+    }
 }
 
 impl MutableDocument {
@@ -198,12 +214,12 @@ impl MutableDocument {
                 dict.remove(key.as_bytes());
             }
         }
-        match preferences.non_full_screen_page_mode.as_deref() {
-            Some(value) => dict.insert("NonFullScreenPageMode", Object::name(value)),
+        match viewer_name(preferences.non_full_screen_page_mode.as_deref())? {
+            Some(value) => dict.insert("NonFullScreenPageMode", value),
             None => dict.remove(b"NonFullScreenPageMode"),
         };
-        match preferences.duplex.as_deref() {
-            Some(value) => dict.insert("Duplex", Object::name(value)),
+        match viewer_name(preferences.duplex.as_deref())? {
+            Some(value) => dict.insert("Duplex", value),
             None => dict.remove(b"Duplex"),
         };
         if preferences.direction_right_to_left {
@@ -290,6 +306,7 @@ impl MutableDocument {
 
     /// Point the catalog's `/OpenAction` at a URI action.
     pub fn set_open_action_uri(&mut self, uri: &str) -> Result<()> {
+        crate::caps::check_text(uri)?;
         let root_id = catalog_id(self)?;
         let mut catalog = catalog_dictionary(self, root_id)?;
         let mut action = Dictionary::new();
@@ -304,6 +321,7 @@ impl MutableDocument {
 
     /// Point the catalog's `/OpenAction` at an existing named destination.
     pub fn set_open_action_destination(&mut self, name: &str) -> Result<()> {
+        crate::caps::check_text(name)?;
         if self.base().named_destination(name)?.is_none() {
             return Err(Error::malformed("no named destination with that name"));
         }
@@ -330,5 +348,69 @@ impl MutableDocument {
         );
         self.set_object(root_id, Object::Dictionary(catalog));
         Ok(())
+    }
+
+    /// Point the catalog's `/OpenAction` at a [`crate::navigate::LinkAction`] (§12.3.2).
+    ///
+    /// A `GoTo` destination names its page by zero-based index; the page
+    /// reference is taken from the current page tree and the read-side
+    /// `page_ref` is ignored. `FitRectangle` uses the page's media box, and a
+    /// destination without a page or with `Unknown` kind is refused. Any action
+    /// other than `/GoTo` or `/URI` is refused as unsupported.
+    pub fn set_open_action(&mut self, action: &crate::navigate::LinkAction) -> Result<()> {
+        use crate::navigate::{DestinationKind, LinkAction};
+        match action {
+            LinkAction::Uri(uri) => self.set_open_action_uri(uri),
+            LinkAction::Other(_) => Err(Error::Unsupported {
+                what: "an /OpenAction action other than /GoTo or /URI",
+            }),
+            LinkAction::GoTo(destination) => {
+                let index = destination
+                    .page
+                    .ok_or_else(|| Error::malformed("an open action destination needs a page"))?;
+                let page = self.page(index)?;
+                let page_id = page
+                    .id
+                    .ok_or_else(|| Error::malformed("a direct page has no object to open"))?;
+                let mut items = alloc::vec![Object::Reference(page_id)];
+                match destination.kind {
+                    DestinationKind::Fit => items.push(Object::name("Fit")),
+                    DestinationKind::FitHorizontally => {
+                        items.push(Object::name("FitH"));
+                        items.push(Object::Null);
+                    }
+                    DestinationKind::FitVertically => {
+                        items.push(Object::name("FitV"));
+                        items.push(Object::Null);
+                    }
+                    DestinationKind::FitRectangle => {
+                        let rect = page.media_box.ok_or_else(|| {
+                            Error::malformed("a /FitR open action needs a page media box")
+                        })?;
+                        items.push(Object::name("FitR"));
+                        items.extend([
+                            Object::Real(rect.x0),
+                            Object::Real(rect.y0),
+                            Object::Real(rect.x1),
+                            Object::Real(rect.y1),
+                        ]);
+                    }
+                    DestinationKind::Xyz => {
+                        items.push(Object::name("XYZ"));
+                        items.extend([Object::Null, Object::Null, Object::Null]);
+                    }
+                    DestinationKind::Unknown => {
+                        return Err(Error::malformed(
+                            "an open action destination needs a known kind",
+                        ));
+                    }
+                }
+                let root_id = catalog_id(self)?;
+                let mut catalog = catalog_dictionary(self, root_id)?;
+                catalog.insert("OpenAction", Object::Array(items));
+                self.set_object(root_id, Object::Dictionary(catalog));
+                Ok(())
+            }
+        }
     }
 }

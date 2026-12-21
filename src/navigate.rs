@@ -34,11 +34,11 @@ use alloc::vec::Vec;
 /// Deepest outline tree accepted. A bookmark tree nests a handful of levels; a
 /// hostile file must produce an error rather than a stack overflow, matching
 /// the page tree's ceiling.
-const MAX_OUTLINE_DEPTH: usize = 64;
+pub(crate) const MAX_OUTLINE_DEPTH: usize = 64;
 /// How many outline items one document may produce before the walk is refused.
 /// Depth alone does not bound a tree whose siblings share a `/First` subtree:
 /// every level can double the expanded item count.
-const MAX_OUTLINE_NODES: usize = 65_536;
+pub(crate) const MAX_OUTLINE_NODES: usize = 65_536;
 /// How many nodes and entries one name tree may hold before a walk is refused.
 /// Depth alone does not bound a tree whose `/Kids` repeat a shared child.
 const MAX_NAME_TREE_NODES: usize = 65_536;
