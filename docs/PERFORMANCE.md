@@ -495,8 +495,8 @@ annotation authoring with generated appearances and flattening, page content
 editing, page metadata and attachment relationships add code to the npm and
 demo bundles. Locally the npm bundle measured **921 660** gzip and the demo
 **1 063 128**, against the 888 KiB (909 312) and 1028 KiB (1 052 672) budgets;
-both budgets step to 912 KiB (933 888) and 1052 KiB (1 077 248) with runner
-headroom.
+both budgets step to 920 KiB (942 080) and 1064 KiB (1 089 536) after the CI
+runner measured 934 197 npm, with headroom.
 
 **Both budgets moved on 2026-12-18 for the wasm editing surface**: exposing
 `MutableDocument` through `pdf2-wasm` pulls the editing overlay and incremental
