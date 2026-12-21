@@ -161,3 +161,34 @@ fn horizontal_scaling_scales_tj_adjustments() {
     close(hit.bounds.x0, 120.0, "match x0");
     close(hit.bounds.width(), 20.0, "match width");
 }
+
+#[test]
+fn small_and_positive_tj_adjustments_move_the_pen() {
+    // `A` advances 5; a -150 adjustment (below WORD_GAP, so not a space) moves
+    // the next origin 1.5 right, and `B` advances 10: the line ends at 116.5.
+    let document = document_with("BT /F1 10 Tf 100 100 Td [(A) -150 (B)] TJ ET");
+    let page = document.page(0).expect("page");
+    assert_eq!(document.extract_text(&page).expect("text"), "AB");
+    let span = document.spans(&page).expect("spans").remove(0);
+    close(span.bounds.x0, 100.0, "span x0");
+    close(span.bounds.x1, 116.5, "kerning widens the span");
+    let hit = &document.search_matches("B").expect("matches")[0].matches[0];
+    close(hit.bounds.x0, 106.5, "kerned match x0");
+    close(hit.bounds.width(), 10.0, "kerned match width");
+
+    // A positive adjustment moves the pen left: +200 at 10 pt is 2 units, so B
+    // starts at 103 and the 5-unit A overlaps it by 2.
+    let document = document_with("BT /F1 10 Tf 100 100 Td [(A) 200 (B)] TJ ET");
+    let page = document.page(0).expect("page");
+    assert_eq!(document.extract_text(&page).expect("text"), "AB");
+    let span = document.spans(&page).expect("spans").remove(0);
+    close(span.bounds.x0, 100.0, "span x0");
+    close(
+        span.bounds.x1,
+        113.0,
+        "positive adjustment tightens the span",
+    );
+    let hit = &document.search_matches("B").expect("matches")[0].matches[0];
+    close(hit.bounds.x0, 103.0, "tightened match x0");
+    close(hit.bounds.width(), 10.0, "tightened match width");
+}

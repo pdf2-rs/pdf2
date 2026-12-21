@@ -739,11 +739,6 @@ impl<'a> TextInterpreter<'a> {
             }
             return;
         }
-        // Positive values move the pen left, so a wide negative adjustment is
-        // how writers usually encode a space inside a `TJ` array.
-        if -adjustment < WORD_GAP {
-            return;
-        }
         // `9.4.4`: the adjustment is scaled by `Tz`, like a glyph advance.
         let shift = adjustment / 1000.0 * self.size * self.horizontal_scale;
         // Inside an artefact the pen still moves and nothing is written.
@@ -753,11 +748,16 @@ impl<'a> TextInterpreter<'a> {
             }
             return;
         }
-        let space = (-shift).max(0.0);
-        let line = self.line();
-        if !line.text.is_empty() && !line.text.ends_with(' ') {
-            line.text.push(' ');
-            line.advances.push(space);
+        // Positive values move the pen left, so a wide negative adjustment is
+        // how writers usually encode a space inside a `TJ` array. Every
+        // adjustment, however small or positive, still moves the pen.
+        if -adjustment >= WORD_GAP {
+            let space = (-shift).max(0.0);
+            let line = self.line();
+            if !line.text.is_empty() && !line.text.ends_with(' ') {
+                line.text.push(' ');
+                line.advances.push(space);
+            }
         }
         if self.pen_tracked {
             // A positive adjustment moves the pen left, so the sign is inverted.
@@ -891,6 +891,23 @@ impl<'a> TextInterpreter<'a> {
         if gap && !line.text.is_empty() && !line.text.ends_with(' ') {
             line.text.push(' ');
             line.advances.push(gap_width);
+        }
+        // Where this run's first character lands relative to the line origin:
+        // the difference from the previous advances is kerning (or a position
+        // move), and belongs to the last character so later origins stay right.
+        let origin = if vertical {
+            line.y - start
+        } else {
+            start - line.x
+        };
+        if self.positions
+            && !line.text.is_empty()
+            && line.advances.len() == line.text.chars().count()
+        {
+            let delta = origin - line.advances.iter().sum::<f64>();
+            if let Some(last) = line.advances.last_mut() {
+                *last += delta;
+            }
         }
         line.text.reserve(run.len());
         line.text.push_str(&run);
