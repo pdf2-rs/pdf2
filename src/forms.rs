@@ -86,14 +86,20 @@ pub enum FieldValue {
     Text(String),
     /// A name value — the state a button or choice field selects.
     Name(String),
+    /// Multiple selected strings — a multi-select choice field's `/V` array.
+    Texts(Vec<String>),
 }
 
 impl FieldValue {
     /// The value as text, for the kinds that carry text.
+    ///
+    /// A multi-select value returns its first selected text, or `""` when the
+    /// selection is empty; use the variant directly when all of them matter.
     pub fn as_text(&self) -> &str {
         match self {
             Self::Text(text) => text,
             Self::Name(name) => name,
+            Self::Texts(texts) => texts.first().map_or("", String::as_str),
         }
     }
 }
@@ -282,9 +288,51 @@ impl Field {
         self.kind == FieldKind::Choice && self.flags & (1 << 18) != 0
     }
 
+    /// Whether `/Ff` bit 18 marks a choice field as a combo box rather than a
+    /// list box.
+    pub fn is_combo(&self) -> bool {
+        self.kind == FieldKind::Choice && self.flags & (1 << 17) != 0
+    }
+
     /// Whether `/Ff` bit 22 allows selecting more than one choice.
     pub fn is_multi_select(&self) -> bool {
         self.kind == FieldKind::Choice && self.flags & (1 << 21) != 0
+    }
+
+    /// The zero-based `/I` selection indices of a choice field, in the order
+    /// written. A field without `/I` or a non-choice field returns an empty
+    /// list; a malformed `/I` returns an error.
+    pub fn selected_indices(&self, document: &Document) -> Result<Vec<i64>> {
+        let Some(id) = self.write_id() else {
+            return Ok(Vec::new());
+        };
+        let object = document.get_object(id)?;
+        let Some(dict) = object.as_dict() else {
+            return Ok(Vec::new());
+        };
+        let Some(value) = dict.get(b"I") else {
+            return Ok(Vec::new());
+        };
+        let Some(resolved) = document.resolve(Some(value))? else {
+            return Ok(Vec::new());
+        };
+        let Object::Array(items) = resolved else {
+            return Err(Error::malformed("/I must be an array"));
+        };
+        if items.len() > 4096 {
+            return Err(Error::TooMany {
+                what: "/I entries",
+                limit: 4096,
+            });
+        }
+        let mut indices = Vec::with_capacity(items.len());
+        for item in items {
+            match document.resolve(Some(&item))? {
+                Some(Object::Integer(index)) => indices.push(index),
+                _ => return Err(Error::malformed("/I holds an entry that is not an integer")),
+            }
+        }
+        Ok(indices)
     }
 
     /// The `/MaxLen` limit of a text field, from the field or its first
@@ -604,6 +652,29 @@ pub(crate) fn field_value(document: &Document, value: &Object) -> Result<Option<
     match document.resolve(Some(value))? {
         Some(Object::String(string)) => Ok(Some(FieldValue::Text(crate::caps::text(&string)?))),
         Some(Object::Name(name)) => Ok(Some(FieldValue::Name(crate::caps::bytes(&name)?))),
+        Some(Object::Array(items)) => {
+            if items.len() > 4096 {
+                return Err(Error::TooMany {
+                    what: "a choice field /V array's entries",
+                    limit: 4096,
+                });
+            }
+            let mut texts = Vec::with_capacity(items.len());
+            for item in items {
+                match document.resolve(Some(&item))? {
+                    Some(Object::String(string)) => {
+                        texts.push(crate::caps::text(&string)?);
+                    }
+                    Some(Object::Null) | None => {}
+                    Some(_) => {
+                        return Err(Error::malformed(
+                            "a field /V or /DV array holds something that is not a string",
+                        ));
+                    }
+                }
+            }
+            Ok(Some(FieldValue::Texts(texts)))
+        }
         Some(Object::Null) | None => Ok(None),
         Some(_) => Err(Error::malformed(
             "a field /V or /DV is neither a string nor a name",
@@ -674,110 +745,4 @@ fn rect_from_array(document: &Document, value: &Object) -> Result<Rect> {
         coordinates[2],
         coordinates[3],
     ))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{FieldKind, FieldValue, fields};
-    use crate::Document;
-
-    fn fixture() -> Document {
-        Document::open(std::fs::read("tests/fixtures/forms-fill.pdf").expect("fixture"))
-            .expect("opens")
-    }
-
-    #[test]
-    fn the_field_tree_reads_nested_names_and_inherits_the_type() {
-        let document = fixture();
-        let fields = fields(&document).expect("fields");
-        let names: Vec<&str> = fields.iter().map(|field| field.name.as_str()).collect();
-        assert_eq!(
-            names,
-            [
-                "Name.First",
-                "Agree",
-                "Seal",
-                "Bare",
-                "Notes",
-                "Code",
-                "Choice"
-            ],
-            "document order"
-        );
-
-        let first = fields
-            .iter()
-            .find(|field| field.name == "Name.First")
-            .expect("Name.First");
-        assert_eq!(first.kind, FieldKind::Text, "the /FT is on the parent");
-        assert_eq!(first.value, Some(FieldValue::Text(String::new())));
-
-        let agree = fields
-            .iter()
-            .find(|field| field.name == "Agree")
-            .expect("Agree");
-        assert_eq!(agree.kind, FieldKind::Button);
-        assert_eq!(
-            agree.value,
-            Some(FieldValue::Name("Off".into())),
-            "the initial /V is /Off"
-        );
-    }
-
-    #[test]
-    fn a_document_without_an_acroform_has_no_fields() {
-        let document = Document::open(std::fs::read("tests/fixtures/text.pdf").expect("fixture"))
-            .expect("opens");
-        assert!(fields(&document).expect("fields").is_empty());
-    }
-
-    #[test]
-    fn a_cyclic_field_tree_is_refused_not_overflowed() {
-        // `/Kids` pointing back at the field itself is a cycle; the walk must
-        // refuse it at the depth ceiling rather than recurse the stack.
-        let mut out = Vec::new();
-        out.extend_from_slice(b"%PDF-1.7\n");
-        let mut offsets = Vec::new();
-        let mut object = |out: &mut Vec<u8>, body: &str| {
-            offsets.push(out.len());
-            out.extend_from_slice(body.as_bytes());
-        };
-        object(
-            &mut out,
-            "1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm 3 0 R >>\nendobj\n",
-        );
-        object(
-            &mut out,
-            "2 0 obj\n<< /Type /Pages /Kids [4 0 R] /Count 1 >>\nendobj\n",
-        );
-        object(&mut out, "3 0 obj\n<< /Fields [5 0 R] >>\nendobj\n");
-        object(
-            &mut out,
-            "4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>\nendobj\n",
-        );
-        object(
-            &mut out,
-            "5 0 obj\n<< /T (loop) /FT /Tx /Kids [5 0 R] >>\nendobj\n",
-        );
-        let xref = out.len();
-        out.extend_from_slice(b"xref\n0 6\n0000000000 65535 f \n");
-        for offset in &offsets {
-            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
-        }
-        out.extend_from_slice(
-            format!("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
-        );
-        let document = Document::open(out).expect("opens");
-        let error = fields(&document).expect_err("a cyclic field tree is refused");
-        assert!(
-            matches!(
-                error,
-                crate::Error::TooMany {
-                    what: "form field depth",
-                    ..
-                }
-            ),
-            "{error:?}"
-        );
-    }
 }

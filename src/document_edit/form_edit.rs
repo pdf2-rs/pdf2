@@ -2,8 +2,10 @@
 
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
+use crate::forms::{FieldKind, FieldValue};
 use crate::object::{Object, PdfString};
 use alloc::format;
+use alloc::string::String;
 use alloc::vec::Vec;
 
 impl MutableDocument {
@@ -133,4 +135,189 @@ impl MutableDocument {
         self.set_object(acro_id, Object::Dictionary(acro));
         Ok(())
     }
+
+    /// Select one or more options of a choice field by fully-qualified name
+    /// (12.7.4.4).
+    ///
+    /// The field must be a choice carrying `/Opt`; a read-only field is
+    /// refused, more than one selection requires `/Ff` MultiSelect, and a
+    /// value matching no option is refused unless the field is an editable
+    /// combo. Selection can name an option's export value or display string.
+    ///
+    /// Writes `/V` (a string for single-select, an array of strings when
+    /// MultiSelect is set) and `/I` (the zero-based `/Opt` indices in
+    /// ascending order), regenerates the widget `/AP /N` appearances when
+    /// possible, and sets or clears `/AcroForm /NeedAppearances` accordingly.
+    pub fn set_choice(&mut self, name: &str, selected: &[&str]) -> Result<()> {
+        self.set_choice_with_need_appearances(name, selected, None)
+    }
+
+    fn set_choice_with_need_appearances(
+        &mut self,
+        name: &str,
+        selected: &[&str],
+        need_appearances: Option<bool>,
+    ) -> Result<()> {
+        let fields = crate::forms::fields(self.base())?;
+        let Some(field) = fields.iter().find(|field| field.name == name) else {
+            return Err(Error::form(format!("no field named `{name}`")));
+        };
+        match field.kind {
+            FieldKind::Choice => {}
+            FieldKind::Text => {
+                return Err(Error::form(format!(
+                    "field `{name}` is not a choice; use set_text"
+                )));
+            }
+            FieldKind::Button => {
+                return Err(Error::form(format!(
+                    "field `{name}` is a button; use set_button"
+                )));
+            }
+            FieldKind::Signature => {
+                return Err(Error::form(format!(
+                    "field `{name}` is a signature and cannot be filled"
+                )));
+            }
+        }
+        let field = self.overlay_field(field)?;
+        if field.is_read_only() {
+            return Err(Error::form(format!("field `{name}` is read-only")));
+        }
+        let Some(options) = self.choice_options_overlay(&field)? else {
+            return Err(Error::form(format!("field `{name}` has no /Opt choices")));
+        };
+        let multi = field.is_multi_select();
+        if selected.len() > 1 && !multi {
+            return Err(Error::form(format!(
+                "field `{name}` does not allow multiple selections"
+            )));
+        }
+        let mut entries: Vec<(usize, String)> = Vec::new();
+        for raw in selected {
+            let matched = options
+                .iter()
+                .enumerate()
+                .find(|(_, option)| option.export == *raw || option.display == *raw)
+                .map(|(index, option)| (index, option.export.clone()));
+            let entry = match matched {
+                Some(entry) => entry,
+                None if field.is_editable() && selected.len() <= 1 => {
+                    (usize::MAX, String::from(*raw))
+                }
+                None => {
+                    return Err(Error::form(format!("field `{name}` has no option `{raw}`")));
+                }
+            };
+            if !entries.iter().any(|(_, export)| export == &entry.1) {
+                entries.push(entry);
+            }
+        }
+        entries.sort_by_key(|(index, _)| *index);
+        let exports: Vec<String> = entries.iter().map(|(_, export)| export.clone()).collect();
+        let indices: Vec<Object> = entries
+            .iter()
+            .filter(|(index, _)| *index != usize::MAX)
+            .map(|(index, _)| Object::Integer(i64::try_from(*index).unwrap_or(i64::MAX)))
+            .collect();
+        let regenerate = need_appearances != Some(true);
+        let regenerated = if regenerate {
+            self.regenerate_choice_appearance(&field, &exports)?
+        } else {
+            false
+        };
+        if regenerate && !regenerated && need_appearances == Some(false) {
+            return Err(Error::form(format!(
+                "field `{name}` cannot regenerate its appearance"
+            )));
+        }
+        let id = field
+            .write_id()
+            .ok_or_else(|| Error::form(format!("field `{name}` has no object to write")))?;
+        let mut dict =
+            self.get_object(id)?.as_dict().cloned().ok_or_else(|| {
+                Error::form(format!("field `{name}`'s object is not a dictionary"))
+            })?;
+        let value = if multi {
+            Object::Array(exports.iter().map(|value| pdf_string(value)).collect())
+        } else {
+            pdf_string(exports.first().map_or("", String::as_str))
+        };
+        dict.insert("V", value);
+        dict.insert("I", Object::Array(indices));
+        self.set_object(id, Object::Dictionary(dict));
+        let need = match need_appearances {
+            Some(true) => true,
+            Some(false) => false,
+            None => !regenerated,
+        };
+        if need {
+            self.set_need_appearances(true)?;
+        } else if regenerated {
+            self.clear_need_appearances()?;
+        }
+        Ok(())
+    }
+
+    /// Regenerate the `/AP /N` Form XObject appearance of every text and
+    /// choice field from the field's current `/V`, `/DA`, `/Q` and widget
+    /// `/Rect`.
+    ///
+    /// A text field's `/DA` falls back to Helvetica 12 when absent, and choice
+    /// selections draw their `/Opt` display strings. Fields without widgets
+    /// are skipped. If every field with widgets regenerates, an existing
+    /// `/AcroForm /NeedAppearances true` is cleared; otherwise it is set so a
+    /// viewer still draws what could not be generated.
+    pub fn regenerate_form_appearances(&mut self) -> Result<()> {
+        let fields = crate::forms::fields(self.base())?;
+        let mut attempted = false;
+        let mut all_regenerated = true;
+        for field in fields {
+            let field = self.overlay_field(&field)?;
+            if field.widgets.is_empty() {
+                continue;
+            }
+            match field.kind {
+                FieldKind::Text => {
+                    attempted = true;
+                    let value = match &field.value {
+                        Some(FieldValue::Text(text)) => text.clone(),
+                        Some(FieldValue::Texts(texts)) => {
+                            texts.first().cloned().unwrap_or_default()
+                        }
+                        _ => String::new(),
+                    };
+                    if !self.regenerate_text_appearance(&field, &value)? {
+                        all_regenerated = false;
+                    }
+                }
+                FieldKind::Choice => {
+                    attempted = true;
+                    let selected = match &field.value {
+                        Some(FieldValue::Text(text)) if !text.is_empty() => vec![text.clone()],
+                        Some(FieldValue::Texts(texts)) => texts.clone(),
+                        _ => Vec::new(),
+                    };
+                    if !self.regenerate_choice_appearance(&field, &selected)? {
+                        all_regenerated = false;
+                    }
+                }
+                FieldKind::Button | FieldKind::Signature => {}
+            }
+        }
+        if attempted {
+            if all_regenerated {
+                self.clear_need_appearances()?;
+            } else {
+                self.set_need_appearances(true)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn pdf_string(text: &str) -> Object {
+    let mut string = PdfString::literal(Vec::new());
+    string.set_text_value(text);
+    Object::String(string)
 }

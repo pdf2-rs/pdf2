@@ -5,6 +5,8 @@ mod annotation_edit;
 mod annotation_flatten;
 mod annotation_prune;
 mod catalog_edit;
+mod form_appearance;
+mod form_choice;
 mod form_edit;
 mod metadata_edit;
 mod page_edit;
