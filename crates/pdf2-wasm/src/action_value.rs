@@ -8,7 +8,7 @@
 
 use wasm_bindgen::prelude::*;
 
-use pdf2::{DestinationKind, LinkAction};
+use pdf2::{Action, DestinationKind};
 
 fn set(object: &js_sys::Object, key: &str, value: JsValue) {
     let _ = js_sys::Reflect::set(object, &JsValue::from_str(key), &value);
@@ -38,13 +38,13 @@ fn set_page(object: &js_sys::Object, page: Option<usize>) {
 }
 
 /// Add the action kind, target and structured details to `object`.
-pub(crate) fn set_action_fields(object: &js_sys::Object, action: &LinkAction) {
+pub(crate) fn set_action_fields(object: &js_sys::Object, action: &Action) {
     match action {
-        LinkAction::Uri(uri) => {
+        Action::Uri(uri) => {
             set_optional(object, "action", Some("uri"));
             set_optional(object, "target", Some(uri));
         }
-        LinkAction::GoTo(destination) => {
+        Action::GoTo(destination) => {
             set_optional(object, "action", Some("goto"));
             set_page(object, destination.page);
             set_optional(object, "kind", Some(kind_name(destination.kind)));
@@ -56,7 +56,7 @@ pub(crate) fn set_action_fields(object: &js_sys::Object, action: &LinkAction) {
                     .map_or(JsValue::NULL, |page| JsValue::from_f64((page + 1) as f64)),
             );
         }
-        LinkAction::GoToR {
+        Action::GoToR {
             file,
             destination,
             new_window,
@@ -69,18 +69,18 @@ pub(crate) fn set_action_fields(object: &js_sys::Object, action: &LinkAction) {
             set_optional(object, "name", destination.name.as_deref());
             set(object, "newWindow", JsValue::from_bool(*new_window));
         }
-        LinkAction::Launch { file } => {
+        Action::Launch { file } => {
             set_optional(object, "action", Some("launch"));
             set_optional(object, "target", Some(file));
             set_optional(object, "file", Some(file));
         }
-        LinkAction::Thread { file, thread } => {
+        Action::Thread { file, thread } => {
             set_optional(object, "action", Some("thread"));
             set_optional(object, "target", file.as_deref());
             set_optional(object, "file", file.as_deref());
             set_optional(object, "thread", thread.as_deref());
         }
-        LinkAction::Hide { fields, hidden } => {
+        Action::Hide { fields, hidden } => {
             set_optional(object, "action", Some("hide"));
             set(object, "target", JsValue::NULL);
             let array = js_sys::Array::new();
@@ -90,19 +90,19 @@ pub(crate) fn set_action_fields(object: &js_sys::Object, action: &LinkAction) {
             set(object, "fields", array.into());
             set(object, "hidden", JsValue::from_bool(*hidden));
         }
-        LinkAction::Named(name) => {
+        Action::Named(name) => {
             set_optional(object, "action", Some("named"));
             set_optional(object, "target", Some(name));
             set_optional(object, "name", Some(name));
         }
-        LinkAction::Other(name) => {
+        Action::Other(name) => {
             set_optional(object, "action", Some("other"));
             set_optional(object, "target", Some(name));
         }
     }
 }
 
-pub(crate) fn action_object(action: &LinkAction) -> JsValue {
+pub(crate) fn action_object(action: &Action) -> JsValue {
     let object = js_sys::Object::new();
     set_action_fields(&object, action);
     object.into()

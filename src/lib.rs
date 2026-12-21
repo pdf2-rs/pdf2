@@ -108,8 +108,8 @@ pub use lexer::{Lexer, Token};
 pub use measure::Measurement;
 pub use metadata::{MetadataFields, XmpMetadata};
 pub use navigate::{
-    Annotation, AssociatedFile, Destination, DestinationKind, EmbeddedFile, Link, LinkAction,
-    NamedDestination, OutlineItem, RemoteDestination,
+    Action, Annotation, AssociatedFile, Destination, DestinationKind, EmbeddedFile, Link,
+    LinkAction, LinkDetail, NamedDestination, OutlineItem, RemoteDestination,
 };
 pub use object::{Dictionary, Object, ObjectId, PdfString, Stream, StringFormat};
 pub use optional_content::{OptionalContent, OptionalContentBaseState, OptionalContentGroup};

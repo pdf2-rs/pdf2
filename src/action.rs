@@ -3,7 +3,9 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::navigate::{Destination, DestinationKind};
+use crate::navigate::{Destination, DestinationKind, Link};
+use crate::object::ObjectId;
+use crate::page::Rect;
 
 /// A destination in another document, from a `/GoToR` action (§12.6.4.2).
 #[derive(Debug, Clone, PartialEq)]
@@ -18,8 +20,27 @@ pub struct RemoteDestination {
 }
 
 /// Where a link annotation or `/OpenAction` points (§12.6).
+///
+/// This is the three-way classification kept for compatibility: `/URI` and
+/// `/GoTo` are modelled, and every other action kind is reported by name in
+/// [`LinkAction::Other`]. Use [`Document::link_actions`](crate::Document::link_actions)
+/// and [`Document::open_action_detail`](crate::Document::open_action_detail)
+/// with [`Action`] for the structured `/GoToR`, `/Launch`, `/Thread`, `/Hide`
+/// and `/Named` fields.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LinkAction {
+    /// A `/URI` action: an external or web link.
+    Uri(String),
+    /// A `/GoTo` action: a destination resolved to a page.
+    GoTo(Destination),
+    /// A `/GoToR`, `/Launch`, `/Thread`, `/Hide`, `/Named` or unknown action,
+    /// reported by name rather than misread.
+    Other(&'static str),
+}
+
+/// A fully read link or `/OpenAction` action (§12.6).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
     /// A `/URI` action: an external or web link.
     Uri(String),
     /// A `/GoTo` action: a destination resolved to a page in this document.
@@ -60,4 +81,49 @@ pub enum LinkAction {
     /// An action this reader does not model, or a known action with a missing
     /// or malformed required entry, named rather than misread.
     Other(&'static str),
+}
+
+/// A link annotation with its full structured action (§12.4, §12.6).
+///
+/// [`Document::link_actions`](crate::Document::link_actions) returns this form,
+/// preserving the `/GoToR`, `/Launch`, `/Thread`, `/Hide` and `/Named` fields
+/// that [`Link`]'s compatibility [`LinkAction`] reduces to `Other("other")`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LinkDetail {
+    /// The annotation's object id, `None` when it sits inline in `/Annots`.
+    pub id: Option<ObjectId>,
+    /// The link rectangle in page user space.
+    pub rect: Rect,
+    /// Where the link goes, with the full action structure.
+    pub action: Action,
+    /// The `/Contents` string, when the annotation carries one.
+    pub contents: Option<String>,
+}
+impl LinkDetail {
+    /// Reduce this link to the compatibility [`Link`] holding [`LinkAction`].
+    pub fn to_link(&self) -> Link {
+        Link {
+            id: self.id,
+            rect: self.rect,
+            action: self.action.to_link_action(),
+            contents: self.contents.clone(),
+        }
+    }
+}
+impl Action {
+    /// The three-way [`LinkAction`] this action reduces to for callers of
+    /// [`Document::links`](crate::Document::links) and
+    /// [`Document::open_action`](crate::Document::open_action): `/URI` and
+    /// `/GoTo` keep their variants, malformed `/URI` or `/GoTo` keep their
+    /// reason, and every other action kind is `Other("other")`.
+    pub fn to_link_action(&self) -> LinkAction {
+        match self {
+            Self::Uri(uri) => LinkAction::Uri(uri.clone()),
+            Self::GoTo(destination) => LinkAction::GoTo(destination.clone()),
+            Self::Other(reason) if matches!(*reason, "none" | "other" | "uri" | "goto") => {
+                LinkAction::Other(reason)
+            }
+            _ => LinkAction::Other("other"),
+        }
+    }
 }

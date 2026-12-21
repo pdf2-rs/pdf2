@@ -1,9 +1,9 @@
-//! Reading `/A` action dictionaries into [`LinkAction`] (§12.6).
+//! Reading `/A` action dictionaries into [`Action`] (§12.6).
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::action::{LinkAction, RemoteDestination};
+use crate::action::{Action, RemoteDestination};
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::navigate::DestinationKind;
@@ -13,10 +13,10 @@ use crate::object::{Dictionary, Object};
 const MAX_ACTION_ENTRIES: usize = 4096;
 
 impl Document {
-    /// Read a `/A` action dictionary as a [`LinkAction`].
-    pub(crate) fn link_action(&self, action: Option<&Object>) -> Result<LinkAction> {
+    /// Read a `/A` action dictionary as a [`Action`].
+    pub(crate) fn action_detail(&self, action: Option<&Object>) -> Result<Action> {
         let Some(Object::Dictionary(dict)) = action else {
-            return Ok(LinkAction::Other("none"));
+            return Ok(Action::Other("none"));
         };
         let kind = match dict.get(b"S") {
             Some(value) => self
@@ -32,12 +32,12 @@ impl Document {
             Some(name) if name == b"Thread" => self.thread_action(dict),
             Some(name) if name == b"Hide" => self.hide_action(dict),
             Some(name) if name == b"Named" => self.named_action(dict),
-            Some(_) => Ok(LinkAction::Other("other")),
-            None => Ok(LinkAction::Other("none")),
+            Some(_) => Ok(Action::Other("other")),
+            None => Ok(Action::Other("none")),
         }
     }
 
-    fn uri_action(&self, dict: &Dictionary) -> Result<LinkAction> {
+    fn uri_action(&self, dict: &Dictionary) -> Result<Action> {
         match dict.get(b"URI") {
             Some(value) => {
                 let resolved = if matches!(value, Object::Reference(_)) {
@@ -46,57 +46,57 @@ impl Document {
                     None
                 };
                 match resolved.as_ref().unwrap_or(value) {
-                    Object::String(string) => Ok(LinkAction::Uri(crate::caps::text(string)?)),
-                    _ => Ok(LinkAction::Other("uri")),
+                    Object::String(string) => Ok(Action::Uri(crate::caps::text(string)?)),
+                    _ => Ok(Action::Other("uri")),
                 }
             }
-            None => Ok(LinkAction::Other("uri")),
+            None => Ok(Action::Other("uri")),
         }
     }
 
-    fn goto_action(&self, dict: &Dictionary) -> Result<LinkAction> {
+    fn goto_action(&self, dict: &Dictionary) -> Result<Action> {
         match dict.get(b"D") {
             Some(dest @ Object::Reference(_)) => {
                 let dest = self.resolve(Some(dest))?.unwrap_or(Object::Null);
-                Ok(LinkAction::GoTo(self.resolve_destination(&dest)?))
+                Ok(Action::GoTo(self.resolve_destination(&dest)?))
             }
-            Some(dest) => Ok(LinkAction::GoTo(self.resolve_destination(dest)?)),
-            None => Ok(LinkAction::Other("goto")),
+            Some(dest) => Ok(Action::GoTo(self.resolve_destination(dest)?)),
+            None => Ok(Action::Other("goto")),
         }
     }
 
-    fn goto_r_action(&self, dict: &Dictionary) -> Result<LinkAction> {
+    fn goto_r_action(&self, dict: &Dictionary) -> Result<Action> {
         let Some(file) = self.file_spec_name(dict.get(b"F"))? else {
-            return Ok(LinkAction::Other("gotor"));
+            return Ok(Action::Other("gotor"));
         };
         let Some(destination) = self.remote_destination(dict.get(b"D"))? else {
-            return Ok(LinkAction::Other("gotor"));
+            return Ok(Action::Other("gotor"));
         };
         let new_window = match dict.get(b"NewWindow") {
             Some(value) => match self.resolve(Some(value))? {
                 Some(Object::Boolean(value)) => value,
-                Some(_) => return Ok(LinkAction::Other("gotor")),
+                Some(_) => return Ok(Action::Other("gotor")),
                 None => false,
             },
             None => false,
         };
-        Ok(LinkAction::GoToR {
+        Ok(Action::GoToR {
             file,
             destination,
             new_window,
         })
     }
 
-    fn launch_action(&self, dict: &Dictionary) -> Result<LinkAction> {
+    fn launch_action(&self, dict: &Dictionary) -> Result<Action> {
         match self.file_spec_name(dict.get(b"F"))? {
-            Some(file) => Ok(LinkAction::Launch { file }),
-            None => Ok(LinkAction::Other("launch")),
+            Some(file) => Ok(Action::Launch { file }),
+            None => Ok(Action::Other("launch")),
         }
     }
 
-    fn thread_action(&self, dict: &Dictionary) -> Result<LinkAction> {
+    fn thread_action(&self, dict: &Dictionary) -> Result<Action> {
         let Some(thread_value) = dict.get(b"D") else {
-            return Ok(LinkAction::Other("thread"));
+            return Ok(Action::Other("thread"));
         };
         let resolved = self.resolve(Some(thread_value))?;
         let thread = match resolved.as_ref() {
@@ -105,38 +105,38 @@ impl Document {
             }
             Some(Object::String(string)) => Some(crate::caps::text(string)?),
             Some(Object::Name(name)) => Some(crate::caps::bytes(name)?),
-            Some(_) | None => return Ok(LinkAction::Other("thread")),
+            Some(_) | None => return Ok(Action::Other("thread")),
         };
         let file = self.file_spec_name(dict.get(b"F"))?;
-        Ok(LinkAction::Thread { file, thread })
+        Ok(Action::Thread { file, thread })
     }
 
-    fn hide_action(&self, dict: &Dictionary) -> Result<LinkAction> {
+    fn hide_action(&self, dict: &Dictionary) -> Result<Action> {
         let fields = match dict.get(b"T") {
             Some(value) => match self.hide_fields(value)? {
                 Some(fields) => fields,
-                None => return Ok(LinkAction::Other("hide")),
+                None => return Ok(Action::Other("hide")),
             },
             None => Vec::new(),
         };
         let hidden = match dict.get(b"H") {
             Some(value) => match self.resolve(Some(value))? {
                 Some(Object::Boolean(value)) => value,
-                Some(_) => return Ok(LinkAction::Other("hide")),
+                Some(_) => return Ok(Action::Other("hide")),
                 None => true,
             },
             None => true,
         };
-        Ok(LinkAction::Hide { fields, hidden })
+        Ok(Action::Hide { fields, hidden })
     }
 
-    fn named_action(&self, dict: &Dictionary) -> Result<LinkAction> {
+    fn named_action(&self, dict: &Dictionary) -> Result<Action> {
         match dict.get(b"N") {
             Some(value) => match self.resolve(Some(value))? {
-                Some(Object::Name(name)) => Ok(LinkAction::Named(crate::caps::bytes(&name)?)),
-                Some(_) | None => Ok(LinkAction::Other("named")),
+                Some(Object::Name(name)) => Ok(Action::Named(crate::caps::bytes(&name)?)),
+                Some(_) | None => Ok(Action::Other("named")),
             },
-            None => Ok(LinkAction::Other("named")),
+            None => Ok(Action::Other("named")),
         }
     }
 

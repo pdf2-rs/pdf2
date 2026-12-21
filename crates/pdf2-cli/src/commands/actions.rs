@@ -2,7 +2,7 @@
 
 use std::io::Write as _;
 
-use pdf2::{DestinationKind, LinkAction};
+use pdf2::{Action, DestinationKind};
 
 use super::{Failure, Run, at, display, json, object_text, open, option_json, rect_array};
 
@@ -26,19 +26,19 @@ fn strings_json(values: &[String]) -> String {
     format!("[{}]", items.join(","))
 }
 
-fn action_json_fields(action: &LinkAction) -> String {
+fn action_json_fields(action: &Action) -> String {
     match action {
-        LinkAction::Uri(uri) => {
+        Action::Uri(uri) => {
             format!("\"action\":\"uri\",\"target\":{}", json::string(uri))
         }
-        LinkAction::GoTo(destination) => {
+        Action::GoTo(destination) => {
             let page = page_number(destination.page);
             format!(
                 "\"action\":\"goto\",\"target\":{page},\"page\":{page},\"kind\":{}",
                 json::string(kind_name(destination.kind))
             )
         }
-        LinkAction::GoToR {
+        Action::GoToR {
             file,
             destination,
             new_window,
@@ -54,11 +54,11 @@ fn action_json_fields(action: &LinkAction) -> String {
                 file = json::string(file),
             )
         }
-        LinkAction::Launch { file } => {
+        Action::Launch { file } => {
             let file = json::string(file);
             format!("\"action\":\"launch\",\"target\":{file},\"file\":{file}")
         }
-        LinkAction::Thread { file, thread } => {
+        Action::Thread { file, thread } => {
             let file_json = file
                 .as_deref()
                 .map_or_else(|| "null".to_owned(), json::string);
@@ -69,28 +69,28 @@ fn action_json_fields(action: &LinkAction) -> String {
                 "\"action\":\"thread\",\"target\":{file_json},\"file\":{file_json},\"thread\":{thread_json}"
             )
         }
-        LinkAction::Hide { fields, hidden } => format!(
+        Action::Hide { fields, hidden } => format!(
             "\"action\":\"hide\",\"target\":null,\"fields\":{},\"hidden\":{hidden}",
             strings_json(fields)
         ),
-        LinkAction::Named(name) => {
+        Action::Named(name) => {
             let name = json::string(name);
             format!("\"action\":\"named\",\"target\":{name},\"name\":{name}")
         }
-        LinkAction::Other(name) => {
+        Action::Other(name) => {
             format!("\"action\":\"other\",\"target\":{}", json::string(name))
         }
     }
 }
 
-fn action_text(action: &LinkAction) -> String {
+fn action_text(action: &Action) -> String {
     match action {
-        LinkAction::Uri(uri) => format!("uri {uri}"),
-        LinkAction::GoTo(destination) => match destination.page {
+        Action::Uri(uri) => format!("uri {uri}"),
+        Action::GoTo(destination) => match destination.page {
             Some(index) => format!("goto page {} ({})", index + 1, kind_name(destination.kind)),
             None => "goto unresolved".to_owned(),
         },
-        LinkAction::GoToR {
+        Action::GoToR {
             file,
             destination,
             new_window,
@@ -112,13 +112,13 @@ fn action_text(action: &LinkAction) -> String {
             }
             out
         }
-        LinkAction::Launch { file } => format!("launch {file}"),
-        LinkAction::Thread { file, thread } => format!(
+        Action::Launch { file } => format!("launch {file}"),
+        Action::Thread { file, thread } => format!(
             "thread {} {}",
             file.as_deref().unwrap_or("-"),
             thread.as_deref().unwrap_or("-")
         ),
-        LinkAction::Hide { fields, hidden } => {
+        Action::Hide { fields, hidden } => {
             let verb = if *hidden { "hide" } else { "show" };
             if fields.is_empty() {
                 format!("{verb} all")
@@ -126,15 +126,15 @@ fn action_text(action: &LinkAction) -> String {
                 format!("{verb} {}", fields.join(","))
             }
         }
-        LinkAction::Named(name) => format!("named {name}"),
-        LinkAction::Other(name) => format!("other {name}"),
+        Action::Named(name) => format!("named {name}"),
+        Action::Other(name) => format!("other {name}"),
     }
 }
 
 /// `links`: every link annotation with its rectangle and action target.
 pub fn links(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
-    let links = document.links().map_err(|error| at(run, error))?;
+    let links = document.link_actions().map_err(|error| at(run, error))?;
     if run.json {
         let entries: Vec<String> = links
             .iter()
@@ -184,7 +184,9 @@ pub fn links(run: &Run) -> Result<(), Failure> {
 /// `open-action`: the catalog's `/OpenAction`, or absence.
 pub fn open_action(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
-    let action = document.open_action().map_err(|error| at(run, error))?;
+    let action = document
+        .open_action_detail()
+        .map_err(|error| at(run, error))?;
     if run.json {
         let value = action.as_ref().map_or_else(
             || "null".to_owned(),

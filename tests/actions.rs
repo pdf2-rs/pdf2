@@ -2,7 +2,7 @@
 //! `/Thread`, `/Hide` and `/Named` parsed with their structured fields, plus
 //! the malformed/unknown fallbacks.
 
-use pdf2::{DestinationKind, Document, Error, LinkAction, RemoteDestination};
+use pdf2::{Action, DestinationKind, Document, Error, LinkAction, RemoteDestination};
 
 const FIXTURE: &[u8] = include_bytes!("fixtures/actions.pdf");
 
@@ -39,9 +39,9 @@ fn one_link(action: &str) -> Document {
     Document::open(pdf(&objects.iter().map(String::as_str).collect::<Vec<_>>())).expect("opens")
 }
 
-fn only_action(document: &Document) -> LinkAction {
+fn only_action(document: &Document) -> Action {
     let page = document.page(0).expect("page");
-    let links = document.links_on(&page).expect("links");
+    let links = document.link_actions_on(&page).expect("links");
     assert_eq!(links.len(), 1);
     links[0].action.clone()
 }
@@ -50,15 +50,15 @@ fn only_action(document: &Document) -> LinkAction {
 fn fixture_reads_all_five_action_types_and_the_named_open_action() {
     let document = Document::open(FIXTURE).expect("opens");
     assert_eq!(
-        document.open_action().expect("open action"),
-        Some(LinkAction::Named("NextPage".to_owned()))
+        document.open_action_detail().expect("open action"),
+        Some(Action::Named("NextPage".to_owned()))
     );
     let page = document.page(0).expect("page");
-    let links = document.links_on(&page).expect("links");
+    let links = document.link_actions_on(&page).expect("links");
     assert_eq!(links.len(), 5);
     assert_eq!(
         links[0].action,
-        LinkAction::GoToR {
+        Action::GoToR {
             file: "remote.pdf".to_owned(),
             destination: RemoteDestination {
                 page: Some(2),
@@ -70,28 +70,45 @@ fn fixture_reads_all_five_action_types_and_the_named_open_action() {
     );
     assert_eq!(
         links[1].action,
-        LinkAction::Launch {
+        Action::Launch {
             file: "launch.bin".to_owned(),
         }
     );
     assert_eq!(
         links[2].action,
-        LinkAction::Thread {
+        Action::Thread {
             file: Some("article.pdf".to_owned()),
             thread: Some("thread-7".to_owned()),
         }
     );
     assert_eq!(
         links[3].action,
-        LinkAction::Hide {
+        Action::Hide {
             fields: vec!["Field.A".to_owned(), "Field.B".to_owned()],
             hidden: false,
         }
     );
-    assert_eq!(links[4].action, LinkAction::Named("LastPage".to_owned()));
+    assert_eq!(links[4].action, Action::Named("LastPage".to_owned()));
     assert_eq!(links[0].contents.as_deref(), Some("remote"));
     // Every new action type still counts as "not URI or GoTo".
     assert_eq!(document.page_link_other_count(0).expect("count"), 5);
+    // The compatibility APIs keep the original three-way classification.
+    assert_eq!(
+        document.open_action().expect("compat open action"),
+        Some(LinkAction::Other("other"))
+    );
+    let legacy: Vec<LinkAction> = document
+        .links_on(&page)
+        .expect("compat links")
+        .into_iter()
+        .map(|link| link.action)
+        .collect();
+    assert!(
+        legacy
+            .iter()
+            .all(|action| matches!(action, LinkAction::Other("other"))),
+        "structured action kinds reduce to Other(\"other\"): {legacy:?}"
+    );
 }
 
 #[test]
@@ -99,7 +116,7 @@ fn goto_r_accepts_page_integers_named_destinations_and_arrays() {
     let integer = one_link("/S /GoToR /F (other.pdf) /D 4");
     assert_eq!(
         only_action(&integer),
-        LinkAction::GoToR {
+        Action::GoToR {
             file: "other.pdf".to_owned(),
             destination: RemoteDestination {
                 page: Some(4),
@@ -112,7 +129,7 @@ fn goto_r_accepts_page_integers_named_destinations_and_arrays() {
     let named = one_link("/S /GoToR /F (other.pdf) /D (Chapter 1)");
     assert_eq!(
         only_action(&named),
-        LinkAction::GoToR {
+        Action::GoToR {
             file: "other.pdf".to_owned(),
             destination: RemoteDestination {
                 page: None,
@@ -125,7 +142,7 @@ fn goto_r_accepts_page_integers_named_destinations_and_arrays() {
     let array = one_link("/S /GoToR /F (other.pdf) /D [0 /XYZ null null 1] /NewWindow true");
     assert_eq!(
         only_action(&array),
-        LinkAction::GoToR {
+        Action::GoToR {
             file: "other.pdf".to_owned(),
             destination: RemoteDestination {
                 page: Some(0),
@@ -142,14 +159,14 @@ fn launch_and_thread_accept_optional_and_indirect_fields() {
     let launch = one_link("/S /Launch /F (app.exe)");
     assert_eq!(
         only_action(&launch),
-        LinkAction::Launch {
+        Action::Launch {
             file: "app.exe".to_owned(),
         }
     );
     let thread = one_link("/S /Thread /D << /I (only-thread) >>");
     assert_eq!(
         only_action(&thread),
-        LinkAction::Thread {
+        Action::Thread {
             file: None,
             thread: Some("only-thread".to_owned()),
         }
@@ -157,7 +174,7 @@ fn launch_and_thread_accept_optional_and_indirect_fields() {
     let direct = one_link("/S /Thread /D (plain-thread)");
     assert_eq!(
         only_action(&direct),
-        LinkAction::Thread {
+        Action::Thread {
             file: None,
             thread: Some("plain-thread".to_owned()),
         }
@@ -169,7 +186,7 @@ fn hide_defaults_to_hiding_every_field_and_accepts_one_string() {
     let all = one_link("/S /Hide");
     assert_eq!(
         only_action(&all),
-        LinkAction::Hide {
+        Action::Hide {
             fields: Vec::new(),
             hidden: true,
         }
@@ -177,7 +194,7 @@ fn hide_defaults_to_hiding_every_field_and_accepts_one_string() {
     let one = one_link("/S /Hide /T (Field.Only)");
     assert_eq!(
         only_action(&one),
-        LinkAction::Hide {
+        Action::Hide {
             fields: vec!["Field.Only".to_owned()],
             hidden: true,
         }
@@ -185,7 +202,7 @@ fn hide_defaults_to_hiding_every_field_and_accepts_one_string() {
     let show = one_link("/S /Hide /T [(A) (B)] /H false");
     assert_eq!(
         only_action(&show),
-        LinkAction::Hide {
+        Action::Hide {
             fields: vec!["A".to_owned(), "B".to_owned()],
             hidden: false,
         }
@@ -201,8 +218,8 @@ fn open_action_uses_the_same_action_parser() {
     ]))
     .expect("opens");
     assert_eq!(
-        document.open_action().expect("open action"),
-        Some(LinkAction::GoToR {
+        document.open_action_detail().expect("open action"),
+        Some(Action::GoToR {
             file: "start.pdf".to_owned(),
             destination: RemoteDestination {
                 page: Some(1),
@@ -215,46 +232,62 @@ fn open_action_uses_the_same_action_parser() {
 }
 
 #[test]
+fn compatibility_link_action_preserves_uri_goto_reasons() {
+    for (document, expected) in [
+        (one_link("/S /URI /URI 7"), LinkAction::Other("uri")),
+        (one_link("/S /GoTo"), LinkAction::Other("goto")),
+        (
+            one_link("/S /JavaScript /JS (x)"),
+            LinkAction::Other("other"),
+        ),
+        (
+            one_link("/S /GoToR /F (x.pdf) /D 0"),
+            LinkAction::Other("other"),
+        ),
+    ] {
+        let page = document.page(0).expect("page");
+        assert_eq!(document.links_on(&page).expect("links")[0].action, expected);
+    }
+}
+
+#[test]
 fn malformed_and_unknown_actions_fall_back_to_other() {
     assert_eq!(
         only_action(&one_link("/S /GoToR /D [0 /Fit]")),
-        LinkAction::Other("gotor")
+        Action::Other("gotor")
     );
     assert_eq!(
         only_action(&one_link("/S /GoToR /F (x.pdf)")),
-        LinkAction::Other("gotor")
+        Action::Other("gotor")
     );
     assert_eq!(
         only_action(&one_link("/S /GoToR /F (x.pdf) /D 0 /NewWindow (yes)")),
-        LinkAction::Other("gotor")
+        Action::Other("gotor")
     );
     assert_eq!(
         only_action(&one_link("/S /Launch")),
-        LinkAction::Other("launch")
+        Action::Other("launch")
     );
     assert_eq!(
         only_action(&one_link("/S /Thread /F (a.pdf)")),
-        LinkAction::Other("thread")
+        Action::Other("thread")
     );
     assert_eq!(
         only_action(&one_link("/S /Hide /T 7")),
-        LinkAction::Other("hide")
+        Action::Other("hide")
     );
     assert_eq!(
         only_action(&one_link("/S /Hide /T (A) /H (yes)")),
-        LinkAction::Other("hide")
+        Action::Other("hide")
     );
-    assert_eq!(
-        only_action(&one_link("/S /Named")),
-        LinkAction::Other("named")
-    );
+    assert_eq!(only_action(&one_link("/S /Named")), Action::Other("named"));
     assert_eq!(
         only_action(&one_link("/S /Named /N (NextPage)")),
-        LinkAction::Other("named")
+        Action::Other("named")
     );
     assert_eq!(
         only_action(&one_link("/S /JavaScript /JS (x)")),
-        LinkAction::Other("other")
+        Action::Other("other")
     );
 }
 

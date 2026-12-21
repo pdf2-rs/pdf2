@@ -1076,7 +1076,7 @@ impl PdfDocument {
             .map_err(|error| JsError::new(&error.to_string()))?;
         let links = self
             .document
-            .links_on(&page)
+            .link_actions_on(&page)
             .map_err(|error| JsError::new(&error.to_string()))?;
         let array = js_sys::Array::new();
         for link in links {
@@ -1156,7 +1156,7 @@ impl PdfDocument {
     pub fn open_action(&self) -> Result<JsValue, JsError> {
         let action = self
             .document
-            .open_action()
+            .open_action_detail()
             .map_err(|error| JsError::new(&error.to_string()))?;
         Ok(action
             .as_ref()
