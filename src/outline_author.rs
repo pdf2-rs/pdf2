@@ -65,9 +65,10 @@ impl OutlineEntry {
 struct Builder<'a> {
     next: u32,
     page_limit: usize,
-    pages: &'a [crate::page::Page],
+    page_ids: &'a [Option<ObjectId>],
     nodes: BTreeMap<ObjectId, Dictionary>,
     count: usize,
+    require_title: bool,
 }
 
 impl Builder<'_> {
@@ -91,13 +92,16 @@ impl Builder<'_> {
                 limit: MAX_OUTLINE_NODES,
             });
         }
+        if self.require_title && entry.title.is_empty() {
+            return Err(Error::malformed("an outline title must not be empty"));
+        }
         crate::caps::check_text(&entry.title)?;
         if let Some(destination) = &entry.destination {
-            let page = self
-                .pages
+            let page_id = self
+                .page_ids
                 .get(destination.page)
                 .ok_or_else(|| Error::malformed("an outline destination is past the last page"))?;
-            if page.id.is_none() {
+            if page_id.is_none() {
                 return Err(Error::malformed("a direct page has no object to reference"));
             }
             validate_view(&destination.view)?;
@@ -154,48 +158,48 @@ impl Builder<'_> {
             }
             dict.insert("F", Object::Integer(entry.flags()));
             if let Some(destination) = &entry.destination {
-                let page_id = self.pages[destination.page]
-                    .id
+                let page_id = self.page_ids[destination.page]
                     .ok_or_else(|| Error::malformed("a direct page has no object to reference"))?;
-                dict.insert("Dest", self.destination(page_id, &destination.view)?);
+                dict.insert("Dest", destination_object(page_id, &destination.view)?);
             }
             self.nodes.insert(id, dict);
             total += 1 + children;
         }
         Ok((Some(ids[0]), ids.last().copied(), total))
     }
-
-    fn destination(&self, page_id: ObjectId, view: &DestinationView) -> Result<Object> {
-        let mut items = Vec::new();
-        items.push(Object::Reference(page_id));
-        match view {
-            DestinationView::Fit => items.push(Object::name("Fit")),
-            DestinationView::FitHorizontally(top) => {
-                items.push(Object::name("FitH"));
-                items.push(optional_number(*top)?);
-            }
-            DestinationView::FitVertically(left) => {
-                items.push(Object::name("FitV"));
-                items.push(optional_number(*left)?);
-            }
-            DestinationView::FitRectangle(rect) => {
-                items.push(Object::name("FitR"));
-                for &value in rect {
-                    items.push(number(value)?);
-                }
-            }
-            DestinationView::Xyz { left, top, zoom } => {
-                items.push(Object::name("XYZ"));
-                items.push(optional_number(*left)?);
-                items.push(optional_number(*top)?);
-                items.push(optional_number(*zoom)?);
-            }
-        }
-        Ok(Object::Array(items))
-    }
 }
 
-fn validate_view(view: &DestinationView) -> Result<()> {
+/// Build the `/Dest` array for `view` on the page object `page_id`.
+pub(crate) fn destination_object(page_id: ObjectId, view: &DestinationView) -> Result<Object> {
+    let mut items = Vec::new();
+    items.push(Object::Reference(page_id));
+    match view {
+        DestinationView::Fit => items.push(Object::name("Fit")),
+        DestinationView::FitHorizontally(top) => {
+            items.push(Object::name("FitH"));
+            items.push(optional_number(*top)?);
+        }
+        DestinationView::FitVertically(left) => {
+            items.push(Object::name("FitV"));
+            items.push(optional_number(*left)?);
+        }
+        DestinationView::FitRectangle(rect) => {
+            items.push(Object::name("FitR"));
+            for &value in rect {
+                items.push(number(value)?);
+            }
+        }
+        DestinationView::Xyz { left, top, zoom } => {
+            items.push(Object::name("XYZ"));
+            items.push(optional_number(*left)?);
+            items.push(optional_number(*top)?);
+            items.push(optional_number(*zoom)?);
+        }
+    }
+    Ok(Object::Array(items))
+}
+
+pub(crate) fn validate_view(view: &DestinationView) -> Result<()> {
     match view {
         DestinationView::Fit => Ok(()),
         DestinationView::FitHorizontally(value) | DestinationView::FitVertically(value) => {
@@ -233,6 +237,61 @@ fn optional_number(value: Option<f64>) -> Result<Object> {
     }
 }
 
+/// An outline tree built for a fresh object-number range, before it is
+/// written into either a new document or an incremental overlay.
+pub(crate) struct OutlineTree {
+    pub(crate) root_id: ObjectId,
+    pub(crate) root: Dictionary,
+    pub(crate) nodes: BTreeMap<ObjectId, Dictionary>,
+}
+
+/// Build an outline tree whose object ids start at `base`.
+///
+/// `page_ids` gives each page's object id in document order (`None` for a
+/// direct page, which an outline destination cannot reference). Refuses
+/// out-of-range pages, non-finite view values, titles past the text cap,
+/// and (when `require_title`) empty titles, trees deeper than the reader
+/// accepts and trees past the node cap.
+pub(crate) fn build_outline_tree(
+    entries: &[OutlineEntry],
+    page_ids: &[Option<ObjectId>],
+    base: u32,
+    page_limit: usize,
+    require_title: bool,
+) -> Result<OutlineTree> {
+    let root_id = ObjectId::new(base, 0);
+    let next = base.checked_add(1).ok_or(Error::TooMany {
+        what: "objects",
+        limit: u32::MAX as usize,
+    })?;
+    let mut builder = Builder {
+        next,
+        page_limit,
+        page_ids,
+        nodes: BTreeMap::new(),
+        count: 0,
+        require_title,
+    };
+    let (first, last, count) = builder.build_level(entries, root_id, 0)?;
+    let mut root = Dictionary::new();
+    root.insert("Type", Object::name("Outlines"));
+    if let Some(first) = first {
+        root.insert("First", Object::Reference(first));
+    }
+    if let Some(last) = last {
+        root.insert("Last", Object::Reference(last));
+    }
+    root.insert("Count", Object::Integer(count as i64));
+    let nodes = builder.nodes;
+    debug_assert_eq!(builder.count, nodes.len());
+    debug_assert_eq!(builder.next, root_id.number + 1 + nodes.len() as u32);
+    Ok(OutlineTree {
+        root_id,
+        root,
+        nodes,
+    })
+}
+
 impl MutableDocument {
     /// Replace the catalog's `/Outlines` tree (§12.3.3).
     ///
@@ -259,37 +318,14 @@ impl MutableDocument {
             .cloned()
             .ok_or_else(|| Error::malformed("the catalog is not a dictionary"))?;
         let pages = self.pages()?;
+        let page_ids: Vec<Option<ObjectId>> = pages.iter().map(|page| page.id).collect();
         let base = self.next_object();
-        let root_id = ObjectId::new(base, 0);
-        let next = base.checked_add(1).ok_or(Error::TooMany {
-            what: "objects",
-            limit: u32::MAX as usize,
-        })?;
-        let mut builder = Builder {
-            next,
-            page_limit: self.base().page_limit(),
-            pages: &pages,
-            nodes: BTreeMap::new(),
-            count: 0,
-        };
-        let (first, last, count) = builder.build_level(entries, root_id, 0)?;
-        let mut root = Dictionary::new();
-        root.insert("Type", Object::name("Outlines"));
-        if let Some(first) = first {
-            root.insert("First", Object::Reference(first));
-        }
-        if let Some(last) = last {
-            root.insert("Last", Object::Reference(last));
-        }
-        root.insert("Count", Object::Integer(count as i64));
-        let nodes = builder.nodes;
-        debug_assert_eq!(builder.count, nodes.len());
-        debug_assert_eq!(builder.next, root_id.number + 1 + nodes.len() as u32);
-        for (id, dict) in nodes {
+        let tree = build_outline_tree(entries, &page_ids, base, self.base().page_limit(), false)?;
+        for (id, dict) in tree.nodes {
             self.set_object(id, Object::Dictionary(dict));
         }
-        self.set_object(root_id, Object::Dictionary(root));
-        catalog.insert("Outlines", Object::Reference(root_id));
+        self.set_object(tree.root_id, Object::Dictionary(tree.root));
+        catalog.insert("Outlines", Object::Reference(tree.root_id));
         self.set_object(root_catalog_id, Object::Dictionary(catalog));
         Ok(())
     }

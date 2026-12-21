@@ -6,7 +6,7 @@ use core::fmt::Write as _;
 use crate::document::Document;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
-use crate::object::{Dictionary, Object, PdfString};
+use crate::object::{Dictionary, Object};
 
 /// One page-label range written by [`MutableDocument::set_page_labels`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,65 +29,8 @@ impl MutableDocument {
     /// positive number. The tree is written into the overlay as one `/Nums`
     /// array sorted by start.
     pub fn set_page_labels(&mut self, ranges: &[PageLabelRange]) -> Result<()> {
-        if ranges.is_empty() {
-            return Err(Error::malformed("/PageLabels needs at least one range"));
-        }
-        if ranges.len() > 4096 {
-            return Err(Error::TooMany {
-                what: "/PageLabels ranges",
-                limit: 4096,
-            });
-        }
         let pages = self.page_count()?;
-        let mut sorted = ranges.to_vec();
-        sorted.sort_by_key(|range| range.start);
-        for (index, range) in sorted.iter().enumerate() {
-            if range.start >= pages {
-                return Err(Error::malformed(
-                    "a page label range starts past the last page",
-                ));
-            }
-            if index > 0 && sorted[index - 1].start == range.start {
-                return Err(Error::malformed("page label ranges need unique starts"));
-            }
-            if range.first < 1 {
-                return Err(Error::malformed("a page label /St must be positive"));
-            }
-            if range
-                .prefix
-                .as_deref()
-                .is_some_and(|prefix| prefix.len() > MAX_LABEL_PREFIX_BYTES)
-            {
-                return Err(Error::TooMany {
-                    what: "a page label /P prefix",
-                    limit: MAX_LABEL_PREFIX_BYTES,
-                });
-            }
-            if let Some(style) = &range.style
-                && !matches!(style.as_str(), "D" | "R" | "r" | "A" | "a")
-            {
-                return Err(Error::malformed("unknown page label style"));
-            }
-        }
-        let mut nums = Vec::with_capacity(sorted.len() * 2);
-        for range in sorted {
-            nums.push(Object::Integer(range.start as i64));
-            let mut dict = Dictionary::new();
-            if let Some(style) = range.style {
-                dict.insert("S", Object::name(style));
-            }
-            if let Some(prefix) = range.prefix {
-                let mut string = PdfString::literal(Vec::new());
-                string.set_text_value(&prefix);
-                dict.insert("P", Object::String(string));
-            }
-            if range.first != 1 {
-                dict.insert("St", Object::Integer(range.first));
-            }
-            nums.push(Object::Dictionary(dict));
-        }
-        let mut tree = Dictionary::new();
-        tree.insert("Nums", Object::Array(nums));
+        let tree = crate::page_label_write::page_labels_tree(pages, ranges)?;
         let root_id = match self.base().trailer().get(b"Root") {
             Some(Object::Reference(id)) => *id,
             _ => return Err(Error::malformed("/Root must be an indirect object")),
@@ -105,7 +48,7 @@ impl MutableDocument {
 
 const MAX_LABEL_TREE_DEPTH: usize = 64;
 const MAX_LABEL_RULES: usize = 65_536;
-const MAX_LABEL_PREFIX_BYTES: usize = 4096;
+pub(crate) const MAX_LABEL_PREFIX_BYTES: usize = 4096;
 
 struct Rule {
     start: usize,

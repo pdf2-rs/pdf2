@@ -37,6 +37,7 @@ pub(crate) fn save(
     next_number: u32,
     catalog_number: u32,
     metadata: Option<&[u8]>,
+    info: Option<u32>,
     encryption: &WriteEncryption,
 ) -> Result<Vec<u8>> {
     let mut objects = source_objects.clone();
@@ -151,6 +152,9 @@ pub(crate) fn save(
     );
     xref_dict.insert("Filter", Object::name("FlateDecode"));
     xref_dict.insert("Root", Object::reference(ObjectId::new(catalog_number, 0)));
+    if let Some(info) = info {
+        xref_dict.insert("Info", Object::reference(ObjectId::new(info, 0)));
+    }
     xref_dict.insert(
         "Encrypt",
         Object::reference(ObjectId::new(encrypt_number, 0)),
