@@ -234,7 +234,7 @@ impl Field {
             return Ok(Vec::new());
         };
         match document.resolve(Some(value))? {
-            Some(Object::String(string)) => Ok(vec![crate::caps::text(&string)?]),
+            Some(Object::String(string)) => Ok(alloc::vec![crate::caps::text(&string)?]),
             Some(Object::Array(items)) => {
                 if items.len() > 4096 {
                     return Err(Error::TooMany {
