@@ -22,17 +22,19 @@
   <text x="56" y="46.0" text-anchor="end">200</text>
   <line class="axis" x1="64" y1="266.0" x2="876" y2="266.0"/>
   <line class="axis" x1="64" y1="42" x2="64" y2="266.0"/>
-  <polyline class="plot" points="64.0,115.4 267.0,154.3 470.0,181.3 673.0,187.1 876.0,187.9"/>
+  <polyline class="plot" points="64.0,115.4 226.4,154.3 388.8,181.3 551.2,187.1 713.6,187.9 876.0,191.2"/>
   <circle class="point" cx="64.0" cy="115.4" r="4"><title>2026-12-21: 134.5 ms</title></circle>
   <text class="value" x="64.0" y="106.4" text-anchor="middle">134.5</text>
   <text x="64.0" y="284.0" text-anchor="middle">2026-12-21</text>
-  <circle class="point" cx="267.0" cy="154.3" r="4"><title>2026-12-21: 99.8 ms</title></circle>
-  <text class="value" x="267.0" y="145.3" text-anchor="middle">99.8</text>
-  <circle class="point" cx="470.0" cy="181.3" r="4"><title>2026-12-21: 75.7 ms</title></circle>
-  <text class="value" x="470.0" y="172.3" text-anchor="middle">75.7</text>
-  <circle class="point" cx="673.0" cy="187.1" r="4"><title>2026-12-21: 70.5 ms</title></circle>
-  <text class="value" x="673.0" y="178.1" text-anchor="middle">70.5</text>
-  <circle class="point" cx="876.0" cy="187.9" r="4"><title>2026-12-21: 69.8 ms</title></circle>
-  <text class="value" x="876.0" y="178.9" text-anchor="middle">69.8</text>
+  <circle class="point" cx="226.4" cy="154.3" r="4"><title>2026-12-21: 99.8 ms</title></circle>
+  <text class="value" x="226.4" y="145.3" text-anchor="middle">99.8</text>
+  <circle class="point" cx="388.8" cy="181.3" r="4"><title>2026-12-21: 75.7 ms</title></circle>
+  <text class="value" x="388.8" y="172.3" text-anchor="middle">75.7</text>
+  <circle class="point" cx="551.2" cy="187.1" r="4"><title>2026-12-21: 70.5 ms</title></circle>
+  <text class="value" x="551.2" y="178.1" text-anchor="middle">70.5</text>
+  <circle class="point" cx="713.6" cy="187.9" r="4"><title>2026-12-21: 69.8 ms</title></circle>
+  <text class="value" x="713.6" y="178.9" text-anchor="middle">69.8</text>
+  <circle class="point" cx="876.0" cy="191.2" r="4"><title>2026-12-21: 66.8 ms</title></circle>
+  <text class="value" x="876.0" y="182.2" text-anchor="middle">66.8</text>
   <text x="876.0" y="284.0" text-anchor="middle">2026-12-21</text>
 </svg>

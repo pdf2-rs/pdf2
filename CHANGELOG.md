@@ -4,6 +4,16 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.61.1] — 2026-12-21
+
+### Performance
+
+- **Axis-aligned interpolated image painting** (#1129): `Image::paint_with` now fast-paths axis-aligned, opaque, unmasked, full-coverage, Normal-blend images painted with bilinear interpolation (the cached-image path at non-1:1 tiers): per-column/row bilinear indices and weights are precomputed and RGBA rows written directly with the same arithmetic order as `sample_with`/`mix`/`to_bytes`; the existing nearest fast path is unchanged. Measured 5 alternating wasm package pairs (`bench.mjs --runs 9`, 108 pages; 3 clean pairs): total median **72.68 → 69.31 ms (−4.6%; savings 2.44/3.37/2.50 ms)**, fixtures **28.74 → 27.29 ms (−5.0%)**, corpus **43.97 → 42.26 ms (−3.9%)**; 115 rendered page hashes identical; npm gzip +594 B.
+- **Separable blend dispatch once per pixel** (#1130): moved the separable blend implementation into `canvas/blend.rs` as `separable_rgb(mode, backdrop, source)` and replaced three per-channel dispatches in `Canvas::blend_rgb_untouched` with one mode dispatch per pixel, keeping arithmetic order. 8 alternating wasm pairs (6 clean): total **69.21 → 68.92 ms (−0.4%)**, corpus **41.84 → 41.51 ms (−0.8%)**, fixtures −0.5%; wasm raw −3,345 B / gzip **−758 B**; 118 rendered page hashes identical.
+- **Exponent-one shading functions** (#1131): Type 2 exponential shading functions no longer call `powf(x, exponent)` when `exponent == 1.0`; they return `x` directly (clamped `[0,1]` output bit-identical), keeping 0 → 1 and other exponents on `powf`. 3 alternating wasm pairs: total **69.58 → 66.78 ms (−4.0%; every pair 2.0–3.5 ms faster)**; 116 rendered page hashes identical; npm gzip +921 B within budget.
+
+All performance entries preserve rendered output; `pdf2-bench --check` passes within tolerance and the wasm/corpus render histories record the release point.
+
 ## [1.61.0] — 2026-12-21
 
 ### Added
