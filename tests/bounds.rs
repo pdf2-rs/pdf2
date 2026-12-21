@@ -358,6 +358,65 @@ fn an_implausible_predictor_row_is_refused() {
     );
 }
 
+/// A one-page PDF whose page carries `measure` as its `/Measure` dictionary.
+fn geospatial_pdf(measure: &str) -> Vec<u8> {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets = Vec::new();
+    let mut object = |number: usize, body: &str, out: &mut Vec<u8>| {
+        offsets.push((number, out.len()));
+        out.extend_from_slice(format!("{number} 0 obj\n{body}\nendobj\n").as_bytes());
+    };
+    object(1, "<< /Type /Catalog /Pages 2 0 R >>", &mut out);
+    object(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", &mut out);
+    object(
+        3,
+        &format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Measure {measure} >>"),
+        &mut out,
+    );
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n");
+    for (number, offset) in &offsets {
+        out.extend_from_slice(format!("{number} 1\n{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(b"trailer\n<< /Size 4 /Root 1 0 R >>\n");
+    out.extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
+    out
+}
+
+/// An oversized `/GPTS` or `/PDU` array must be refused before its entries are
+/// resolved: resolving clones every referenced object, so a repeated reference
+/// to a large object would otherwise allocate its size thousands of times
+/// before the 4096-entry ceiling is checked.
+#[test]
+fn oversized_geospatial_arrays_are_refused_before_resolving_entries() {
+    // Every reference is missing, so resolving first fails with a different
+    // error; the ceiling must win instead, proving no entry was resolved.
+    let missing = "999 0 R ".repeat(4097);
+    let gpts =
+        format!("<< /Type /Measure /Subtype /GEO /GCS << /Type /GEOGCS >> /GPTS [ {missing}] >>");
+    let document = Document::open(geospatial_pdf(&gpts)).expect("open");
+    assert_matches!(
+        document.geospatial(0),
+        Err(Error::TooMany {
+            what: "geospatial array entries",
+            limit: 4096
+        })
+    );
+
+    let pdu = format!(
+        "<< /Type /Measure /Subtype /GEO /GCS << /Type /GEOGCS >> \
+         /GPTS [0 0] /PDU [ {missing}] >>"
+    );
+    let document = Document::open(geospatial_pdf(&pdu)).expect("open");
+    assert_matches!(
+        document.geospatial(0),
+        Err(Error::TooMany {
+            what: "geospatial /PDU entries",
+            limit: 4096
+        })
+    );
+}
+
 /// An xref-rebuild scan over a file whose leading bytes are all digits must
 /// not underflow-index the generation separator check.
 #[test]
