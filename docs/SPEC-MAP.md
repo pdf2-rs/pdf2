@@ -90,9 +90,13 @@ round from the objective file that will deliver it.
 | 9.7 | Composite (Type0) fonts, `/ToUnicode` CMaps | — | deliberately unsupported: reported as an error |
 | 12.2 | Viewer preferences | `src/viewer.rs`, `src/document_edit/catalog_edit.rs` | read + write |
 | 12.3.2, 12.3.3 | Document navigation: destinations, `/OpenAction`, outlines | `src/navigate.rs`, `src/outline_author.rs`, `src/document_edit/catalog_edit.rs` | read + write |
+| 12.9 | Measurement properties (`/Measure`, `/Subtype`, `/R`) | `src/measure.rs`, `src/document_edit/measure_edit.rs` | read + write |
+| 12.10 | Geospatial measure dictionaries (`/Measure` `/GEO`) | `src/geospatial.rs`, `src/document_edit/measure_edit.rs` | read + write |
+| 12.11 | Document requirements (`/Requirements`) | `src/requirements.rs`, `src/document_edit/requirements_edit.rs` | read + write |
 | 14.3.2 | Metadata streams (XMP) | `src/page.rs` (`Document::metadata`, `has_metadata`), `src/writer.rs` (`XMP_PACKET`) | read + write (no `/Info` on either side) |
 | 7.11 | Embedded files and file specifications (`/EmbeddedFiles`, `/Filespec`) | `src/navigate.rs` (`embedded_files`, `embedded_file_data`), `src/document_edit/attachment_edit.rs` (`attach_file`, `attach_file_with_relationship`, `update_attachment`, `remove_attachment`) | read + write |
 | 14.13 | Associated files (`/AF`, `/AFRelationship`) | `src/navigate.rs` (`associated_files`, `associated_file_data`), `src/document_edit/attachment_edit.rs` (`attach_file_to_page`, `remove_page_attachment`) | read + write |
+| 14.5 | Page-piece dictionaries (`/PieceInfo`) | `src/piece.rs`, `src/document_edit/piece_edit.rs` | read + write |
 
 ## Painting, outside the library
 
