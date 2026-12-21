@@ -108,6 +108,131 @@ fn pdf_with_image_mask(width: u32, height: u32, data: &[u8]) -> Vec<u8> {
     out
 }
 
+/// A one-page document drawing image XObject 5 at `draw`×`draw` device points.
+fn pdf_with_drawn_image(width: u32, height: u32, extra: &str, data: &[u8], draw: u32) -> Vec<u8> {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets: Vec<(usize, usize)> = Vec::new();
+    let content = format!("q {draw} 0 0 {draw} 0 0 cm /Im1 Do Q");
+    let mut object = |number: usize, body: &[u8], out: &mut Vec<u8>| {
+        offsets.push((number, out.len()));
+        out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    };
+    object(1, b"<< /Type /Catalog /Pages 2 0 R >>", &mut out);
+    object(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", &mut out);
+    object(
+        3,
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {draw} {draw}] /Contents 4 0 R \
+             /Resources << /XObject << /Im1 5 0 R >> >> >>"
+        )
+        .as_bytes(),
+        &mut out,
+    );
+    let mut content_body = format!("<< /Length {} >>\nstream\n", content.len()).into_bytes();
+    content_body.extend_from_slice(content.as_bytes());
+    content_body.extend_from_slice(b"\nendstream");
+    object(4, &content_body, &mut out);
+    let mut image_body = format!(
+        "<< /Type /XObject /Subtype /Image /Width {width} /Height {height} {extra} \
+         /Length {} >>\nstream\n",
+        data.len()
+    )
+    .into_bytes();
+    image_body.extend_from_slice(data);
+    image_body.extend_from_slice(b"\nendstream");
+    object(5, &image_body, &mut out);
+    let xref = out.len();
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes(),
+    );
+    for (_, offset) in &offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            offsets.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn a_bit_image_downscale_accumulator_is_refused_before_allocation() {
+    // 1024×1024 one-bit gray samples widen to exactly the 1 MiB budget, so the
+    // native-size check passes; the 1000×1000 target grid would add 40 bytes
+    // per cell (~40 MiB) of accumulators, which the budget refuses first.
+    let data = vec![0_u8; 1024 * 1024 / 8];
+    let bytes = pdf_with_drawn_image(
+        1024,
+        1024,
+        "/ColorSpace /DeviceGray /BitsPerComponent 1",
+        &data,
+        1000,
+    );
+    let document = Document::open(bytes).expect("open");
+    document.set_decoded_limit(1 << 20);
+    let rendered = render_page_number(&document, 0, &RenderOptions::default()).expect("render");
+    assert_eq!(
+        rendered.report.unsupported.get("Do"),
+        Some(&1),
+        "over-budget downscale accumulators reported: {}",
+        rendered.report
+    );
+    assert_eq!(rendered.canvas.pixel(500, 500), Some([255, 255, 255, 255]));
+}
+
+#[test]
+fn a_streaming_accumulator_is_refused_before_allocation() {
+    // 512×512 RGB is 786 432 decoded bytes — exactly the budget — while the
+    // 511×511 target grid needs ~3 MiB of u32 accumulators, refused first.
+    let data = vec![0_u8; 512 * 512 * 3];
+    let bytes = pdf_with_drawn_image(
+        512,
+        512,
+        "/ColorSpace /DeviceRGB /BitsPerComponent 8",
+        &data,
+        511,
+    );
+    let document = Document::open(bytes).expect("open");
+    document.set_decoded_limit(512 * 512 * 3);
+    let rendered = render_page_number(&document, 0, &RenderOptions::default()).expect("render");
+    assert_eq!(
+        rendered.report.unsupported.get("Do"),
+        Some(&1),
+        "over-budget streaming accumulators reported: {}",
+        rendered.report
+    );
+}
+
+#[test]
+fn an_image_mask_downscale_accumulator_is_refused_before_allocation() {
+    // The mask's 1024×1024 pixels are within the 1 MiB pixel budget, but its
+    // samples, painted bitmap and target grid together exceed it; the refusal
+    // precedes the multi-megabyte allocation.
+    let data = vec![0_u8; 1024 * 1024 / 8];
+    let bytes = pdf_with_drawn_image(
+        1024,
+        1024,
+        "/ImageMask true /BitsPerComponent 1",
+        &data,
+        1000,
+    );
+    let document = Document::open(bytes).expect("open");
+    document.set_decoded_limit(1 << 20);
+    let rendered = render_page_number(&document, 0, &RenderOptions::default()).expect("render");
+    assert_eq!(
+        rendered.report.unsupported.get("Do"),
+        Some(&1),
+        "over-budget image-mask accumulators reported: {}",
+        rendered.report
+    );
+    assert_eq!(rendered.canvas.pixel(500, 500), Some([255, 255, 255, 255]));
+}
+
 #[test]
 fn an_image_mask_is_measured_against_the_budget_before_decoding() {
     // 400 × 400 one-bit samples pack into 20 000 bytes, but widening makes

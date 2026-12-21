@@ -4,6 +4,27 @@ use pdf2::{Dictionary, Document, Object};
 
 use crate::{Error, Result};
 
+/// The document's decoded-bytes budget as an [`Error::Limit`] naming `what`.
+pub(crate) fn limit_error(document: &Document, what: &'static str) -> Error {
+    Error::Limit {
+        what,
+        limit: document.decoded_limit(),
+    }
+}
+
+/// Refuse a render-side allocation when its checked byte count is past the
+/// document's decoded-bytes budget, naming the allocation in [`Error::Limit`].
+pub(crate) fn check_allocation(
+    document: &Document,
+    bytes: Option<usize>,
+    what: &'static str,
+) -> Result<()> {
+    if bytes.is_none_or(|bytes| bytes > document.decoded_limit()) {
+        return Err(limit_error(document, what));
+    }
+    Ok(())
+}
+
 /// Refuse an `/ImageMask` whose declared pixel count exceeds the document's
 /// decoded-bytes budget, before its stream is decoded or widened.
 pub(crate) fn check_image_mask(document: &Document, width: u32, height: u32) -> Result<()> {
