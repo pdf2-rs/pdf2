@@ -45,6 +45,54 @@ it yourself, for example from a bundler asset or a `Uint8Array`.
 | `doc.renderPageWithLayers(index, scale, overrides?)` | `renderPage` under per-call layer overrides |
 | `doc.renderPageToCanvasWithLayers(index, scale, canvas, overrides?)` | `renderPageToCanvas` under per-call layer overrides |
 
+## Creating documents
+
+`PdfBuilder` creates a new PDF 2.0 file from scratch; `save()` returns the
+complete document as a `Uint8Array` that `open()` (or any PDF viewer) can read.
+The builder stays usable after saving, so more pages can be appended and saved
+again.
+
+```js
+import init, { PdfBuilder, open } from 'pdf2-wasm';
+
+await init();
+const builder = new PdfBuilder();
+builder.addPage(612, 792, 'BT /F1 24 Tf 72 700 Td (Hello, PDF 2.0) Tj ET');
+builder.setInfoFields({
+  title: 'Hello',
+  author: 'Ada',
+  creationDate: 'D:20261221120000Z',
+});
+const doc = open(builder.save());
+doc.text(0); // "Hello, PDF 2.0"
+doc.renderPageToCanvas(0, 1.5, canvasElement);
+```
+
+- `new PdfBuilder()` starts an empty document; `builder.addPage(width, height, content?)`
+  appends a page. `width` and `height` are in points and default to US Letter
+  (`612 × 792`); both must be finite, positive and at most `14400` points
+  (PDF 2.0's 200-inch page limit). `content` is a page content stream as a
+  UTF-8 string or `Uint8Array` and may be omitted for a blank page. Each page
+  shares a built-in `/F1` Helvetica (`WinAnsiEncoding`) font, so content can
+  draw text without its own font resources. `builder.pageCount()` reports the
+  pages appended so far.
+- Info fields: `setInfoFields({title, author, subject, keywords, creator,
+  producer, creationDate, modDate})` updates the trailer's `/Info` dictionary
+  (`modificationDate` is accepted as an alias for `modDate`), and the matching
+  `setTitle`, `setAuthor`, `setSubject`, `setKeywords`, `setCreator`,
+  `setProducer`, `setCreationDate` and `setModDate` methods set one field at a
+  time. A string sets a field, `null` clears it and an omitted key is left
+  unchanged. Dates are PDF date strings (`D:YYYYMMDDHHmmSSOHH'mm'`, with or
+  without the `D:` prefix). Unknown keys, wrong value types, non-object
+  arguments and invalid dates throw a JavaScript error and leave the builder
+  unchanged.
+- XMP metadata: `setMetadata(xmp)` replaces the catalog's packet with a string
+  or `Uint8Array` of at most 1 MiB; `null`, `undefined` or `clearMetadata()`
+  restore the default `pdf:Producer="pdf2"` packet. `save()` writes the
+  complete PDF 2.0 file, including any Info fields, as a `Uint8Array`; a failed
+  call leaves the builder intact and `PdfDocument` rendering or editing works
+  on the returned bytes.
+
 ## Layers (optional content)
 
 `layers()` lists the optional-content groups the document declares; each entry's

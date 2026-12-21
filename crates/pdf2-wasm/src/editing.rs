@@ -15,7 +15,7 @@ pub(crate) fn failure(error: pdf2::Error) -> JsError {
     JsError::new(&error.to_string())
 }
 
-fn info_field(value: &JsValue, key: &str) -> Result<Option<Option<String>>, JsError> {
+pub(crate) fn info_field(value: &JsValue, key: &str) -> Result<Option<Option<String>>, JsError> {
     let field = js_sys::Reflect::get(value, &JsValue::from_str(key))
         .map_err(|_| JsError::new(&format!("reading info field `{key}`")))?;
     if field.is_undefined() {
@@ -444,5 +444,5 @@ impl PdfDocument {
 }
 
 mod advanced;
-mod authoring;
+pub(crate) mod authoring;
 mod extras;

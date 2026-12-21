@@ -17,6 +17,7 @@ use pdf2_render::{
 };
 mod annotation_details;
 mod attachment_info;
+mod builder;
 mod editing;
 mod form_metadata;
 mod inspection;

@@ -1,0 +1,312 @@
+//! Creating new PDF 2.0 documents from the browser.
+//!
+//! [`PdfBuilder`] wraps [`pdf2::DocumentBuilder`]: pages are appended with
+//! [`PdfBuilder::add_page`], Info and XMP metadata are collected on the
+//! builder, and [`PdfBuilder::save`] returns the complete PDF 2.0 file as a
+//! `Uint8Array`. Open those bytes with [`PdfDocument`](crate::PdfDocument) to
+//! render, inspect or edit the result.
+
+use pdf2::{
+    Document as Pdf2Document, DocumentBuilder, DocumentInfo, MutableDocument, PdfDate, Rect,
+};
+use wasm_bindgen::JsCast;
+use wasm_bindgen::prelude::*;
+
+use crate::editing::{authoring::content_bytes, failure, info_field};
+
+/// Default page width in points (US Letter, 8.5 in at 72 points per inch).
+const DEFAULT_PAGE_WIDTH: f64 = 612.0;
+/// Default page height in points (US Letter, 11 in at 72 points per inch).
+const DEFAULT_PAGE_HEIGHT: f64 = 792.0;
+/// PDF 2.0's maximum page side: 14 400 units, or 200 inches.
+const MAX_PAGE_POINTS: f64 = 14_400.0;
+/// The largest XMP packet accepted, matching the reader's limit.
+const MAX_XMP_BYTES: usize = 1 << 20;
+
+/// The valid keys of [`PdfBuilder::set_info_fields`].
+const INFO_KEYS: [&str; 9] = [
+    "title",
+    "author",
+    "subject",
+    "keywords",
+    "creator",
+    "producer",
+    "creationDate",
+    "modDate",
+    "modificationDate",
+];
+
+/// Builds a new PDF 2.0 document in memory.
+///
+/// ```js
+/// import init, { PdfBuilder, open } from "./pdf2_wasm.js";
+/// await init();
+/// const builder = new PdfBuilder();
+/// builder.addPage(612, 792, "BT /F1 24 Tf 72 700 Td (Hello) Tj ET");
+/// builder.setTitle("Hello");
+/// const doc = open(builder.save());
+/// ```
+#[wasm_bindgen]
+pub struct PdfBuilder {
+    builder: DocumentBuilder,
+    info: DocumentInfo,
+    metadata: Option<Vec<u8>>,
+}
+
+fn page_dimension(value: Option<f64>, default: f64, name: &str) -> Result<f64, JsError> {
+    let value = value.unwrap_or(default);
+    if !value.is_finite() || value <= 0.0 {
+        return Err(JsError::new(&format!(
+            "page {name} must be a finite positive number of points"
+        )));
+    }
+    if value > MAX_PAGE_POINTS {
+        return Err(JsError::new(&format!(
+            "page {name} {value} exceeds the {MAX_PAGE_POINTS}-point PDF limit"
+        )));
+    }
+    Ok(value)
+}
+
+fn checked_date(slot: Option<String>, name: &str) -> Result<Option<String>, JsError> {
+    if let Some(text) = slot.as_deref() {
+        PdfDate::parse(text)
+            .map_err(|error| JsError::new(&format!("info field `{name}`: {error}")))?;
+    }
+    Ok(slot)
+}
+
+fn metadata_bytes(value: &JsValue) -> Result<Vec<u8>, JsError> {
+    let bytes = if let Some(text) = value.as_string() {
+        text.into_bytes()
+    } else if let Ok(array) = value.clone().dyn_into::<js_sys::Uint8Array>() {
+        array.to_vec()
+    } else if value.is_undefined() || value.is_null() {
+        Vec::new()
+    } else {
+        return Err(JsError::new("metadata must be a string or a Uint8Array"));
+    };
+    if bytes.len() > MAX_XMP_BYTES {
+        return Err(JsError::new(&format!(
+            "XMP metadata is {} bytes, over the {MAX_XMP_BYTES}-byte limit",
+            bytes.len()
+        )));
+    }
+    Ok(bytes)
+}
+
+#[wasm_bindgen]
+impl PdfBuilder {
+    /// Start a new, empty PDF 2.0 document.
+    ///
+    /// The catalog's XMP metadata stream carries the crate's default packet
+    /// until [`PdfBuilder::set_metadata`] replaces it.
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> PdfBuilder {
+        PdfBuilder {
+            builder: DocumentBuilder::new(),
+            info: DocumentInfo::default(),
+            metadata: None,
+        }
+    }
+
+    /// Append a page with the given size in points and optional content stream.
+    ///
+    /// `width` and `height` default to `612` and `792` (US Letter) when
+    /// omitted or `null`; both must be finite, positive and at most `14400`
+    /// points (PDF 2.0's 200-inch page limit). `content` is a page content
+    /// stream as either a UTF-8 string or a `Uint8Array`; omitted, `null` or
+    /// empty content leaves a blank page. Every page uses the shared built-in
+    /// `/F1` Helvetica font (a standard Type 1 font with `/WinAnsiEncoding`),
+    /// so content streams can draw text without declaring their own font.
+    ///
+    /// Throws a JavaScript error on an invalid dimension or content type, and
+    /// leaves the builder unchanged.
+    #[wasm_bindgen(js_name = addPage)]
+    pub fn add_page(
+        &mut self,
+        width: Option<f64>,
+        height: Option<f64>,
+        content: JsValue,
+    ) -> Result<(), JsError> {
+        let width = page_dimension(width, DEFAULT_PAGE_WIDTH, "width")?;
+        let height = page_dimension(height, DEFAULT_PAGE_HEIGHT, "height")?;
+        let bytes = if content.is_undefined() || content.is_null() {
+            Vec::new()
+        } else {
+            content_bytes(&content)?
+        };
+        self.builder
+            .add_page(Rect::new(0.0, 0.0, width, height), bytes);
+        Ok(())
+    }
+
+    /// The number of pages appended so far.
+    #[wasm_bindgen(js_name = pageCount)]
+    pub fn page_count(&self) -> usize {
+        self.builder.page_count()
+    }
+
+    /// Set or clear several `/Info` dictionary fields in one call.
+    ///
+    /// `fields` is a plain object whose keys are any of `title`, `author`,
+    /// `subject`, `keywords`, `creator`, `producer`, `creationDate` and
+    /// `modDate` (`modificationDate` is accepted as an alias). A string sets
+    /// the field, `null` clears it and an omitted key keeps its current value.
+    /// Dates must be valid PDF date strings (§7.9.4), with or without the
+    /// `D:` prefix. Unknown keys, non-string values and invalid dates throw a
+    /// JavaScript error and leave the builder unchanged.
+    ///
+    /// The fields are written to the trailer's `/Info` dictionary when
+    /// [`PdfBuilder::save`] runs. PDF 2.0 prefers XMP metadata; use
+    /// [`PdfBuilder::set_metadata`] for that.
+    #[wasm_bindgen(js_name = setInfoFields)]
+    pub fn set_info_fields(&mut self, fields: JsValue) -> Result<(), JsError> {
+        let object = fields
+            .clone()
+            .dyn_into::<js_sys::Object>()
+            .map_err(|_| JsError::new("info fields must be an object"))?;
+        for key in js_sys::Object::keys(&object).iter() {
+            let name = key.as_string().unwrap_or_default();
+            if !INFO_KEYS.contains(&name.as_str()) {
+                return Err(JsError::new(&format!("unknown info field `{name}`")));
+            }
+        }
+        let mut info = self.info.clone();
+        for (key, slot) in [
+            ("title", &mut info.title),
+            ("author", &mut info.author),
+            ("subject", &mut info.subject),
+            ("keywords", &mut info.keywords),
+            ("creator", &mut info.creator),
+            ("producer", &mut info.producer),
+        ] {
+            if let Some(value) = info_field(&fields, key)? {
+                *slot = value;
+            }
+        }
+        if let Some(value) = info_field(&fields, "creationDate")? {
+            info.creation_date = checked_date(value, "creationDate")?;
+        }
+        let mod_date = info_field(&fields, "modDate")?;
+        if mod_date.is_none() {
+            if let Some(value) = info_field(&fields, "modificationDate")? {
+                info.modification_date = checked_date(value, "modificationDate")?;
+            }
+        } else {
+            info.modification_date = checked_date(mod_date.flatten(), "modDate")?;
+        }
+        self.info = info;
+        Ok(())
+    }
+
+    /// Set or clear `/Title` in the Info dictionary.
+    #[wasm_bindgen(js_name = setTitle)]
+    pub fn set_title(&mut self, title: Option<String>) -> Result<(), JsError> {
+        self.info.title = title;
+        Ok(())
+    }
+
+    /// Set or clear `/Author` in the Info dictionary.
+    #[wasm_bindgen(js_name = setAuthor)]
+    pub fn set_author(&mut self, author: Option<String>) -> Result<(), JsError> {
+        self.info.author = author;
+        Ok(())
+    }
+
+    /// Set or clear `/Subject` in the Info dictionary.
+    #[wasm_bindgen(js_name = setSubject)]
+    pub fn set_subject(&mut self, subject: Option<String>) -> Result<(), JsError> {
+        self.info.subject = subject;
+        Ok(())
+    }
+
+    /// Set or clear `/Keywords` in the Info dictionary.
+    #[wasm_bindgen(js_name = setKeywords)]
+    pub fn set_keywords(&mut self, keywords: Option<String>) -> Result<(), JsError> {
+        self.info.keywords = keywords;
+        Ok(())
+    }
+
+    /// Set or clear `/Creator` in the Info dictionary.
+    #[wasm_bindgen(js_name = setCreator)]
+    pub fn set_creator(&mut self, creator: Option<String>) -> Result<(), JsError> {
+        self.info.creator = creator;
+        Ok(())
+    }
+
+    /// Set or clear `/Producer` in the Info dictionary.
+    #[wasm_bindgen(js_name = setProducer)]
+    pub fn set_producer(&mut self, producer: Option<String>) -> Result<(), JsError> {
+        self.info.producer = producer;
+        Ok(())
+    }
+
+    /// Set or clear `/CreationDate` from a PDF date string (`D:YYYYMMDDHHmmSSOHH'mm'`).
+    ///
+    /// Throws a JavaScript error when `date` is not a valid PDF date.
+    #[wasm_bindgen(js_name = setCreationDate)]
+    pub fn set_creation_date(&mut self, date: Option<String>) -> Result<(), JsError> {
+        self.info.creation_date = checked_date(date, "creationDate")?;
+        Ok(())
+    }
+
+    /// Set or clear `/ModDate` from a PDF date string (`D:YYYYMMDDHHmmSSOHH'mm'`).
+    ///
+    /// Throws a JavaScript error when `date` is not a valid PDF date.
+    #[wasm_bindgen(js_name = setModDate)]
+    pub fn set_mod_date(&mut self, date: Option<String>) -> Result<(), JsError> {
+        self.info.modification_date = checked_date(date, "modDate")?;
+        Ok(())
+    }
+
+    /// Replace the catalog's XMP metadata packet with `xmp`.
+    ///
+    /// `xmp` is a complete XMP packet as a string or `Uint8Array`; it must be
+    /// at most 1 MiB. Passing `null` or `undefined` clears the custom packet
+    /// so [`PdfBuilder::save`] writes the crate's default XMP packet instead.
+    /// Any other value throws a JavaScript error.
+    #[wasm_bindgen(js_name = setMetadata)]
+    pub fn set_metadata(&mut self, xmp: JsValue) -> Result<(), JsError> {
+        if xmp.is_null() || xmp.is_undefined() {
+            self.metadata = None;
+            return Ok(());
+        }
+        self.metadata = Some(metadata_bytes(&xmp)?);
+        Ok(())
+    }
+
+    /// Restore the default XMP metadata packet written into the catalog.
+    #[wasm_bindgen(js_name = clearMetadata)]
+    pub fn clear_metadata(&mut self) {
+        self.metadata = None;
+    }
+
+    /// Serialize the document as a PDF 2.0 file.
+    ///
+    /// Returns the complete file as a `Uint8Array`; the builder stays usable,
+    /// so `save()` can be called again or more pages added afterwards. Info
+    /// fields, when any are set, are written to the trailer's `/Info`
+    /// dictionary.
+    #[wasm_bindgen(js_name = save)]
+    pub fn save(&self) -> Result<js_sys::Uint8Array, JsError> {
+        let mut builder = self.builder.clone();
+        if let Some(metadata) = &self.metadata {
+            builder.set_metadata(metadata.clone());
+        }
+        let mut bytes = builder.save().map_err(failure)?;
+        if self.info != DocumentInfo::default() {
+            let document = Pdf2Document::open(bytes.as_slice()).map_err(failure)?;
+            let mut edit = MutableDocument::new(document);
+            edit.set_info_fields(&self.info).map_err(failure)?;
+            bytes = edit.save_incremental().map_err(failure)?;
+        }
+        Ok(js_sys::Uint8Array::from(bytes.as_slice()))
+    }
+}
+
+impl Default for PdfBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
+}

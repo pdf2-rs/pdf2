@@ -97,7 +97,9 @@ as an artifact (nothing gates wall-clock time across machines). The initial
 
 The npm and demo budgets step to 960 KiB and 1120 KiB for the 1.60 wasm feature
 batch (optional-content layer selection and authoring parity); the 1.59.1 CI
-runner measured 934 197 B npm gzip before those bindings.
+runner measured 934 197 B npm gzip before those bindings. The 1.61 document
+builder (`PdfBuilder`) steps them again to 988 KiB and 1132 KiB; locally the npm
+bundle measured 997 305 B gzip and the demo 1 138 731 B.
 
 ## The gate
 
@@ -521,6 +523,14 @@ demo bundles. Locally the npm bundle measured **921 660** gzip and the demo
 **1 063 128**, against the 888 KiB (909 312) and 1028 KiB (1 052 672) budgets;
 both budgets step to 920 KiB (942 080) and 1064 KiB (1 089 536) after the CI
 runner measured 934 197 npm, with headroom.
+
+**Both budgets moved on 2026-12-21 for the wasm document builder**: the new
+`PdfBuilder` bindings expose `pdf2::DocumentBuilder` and its PDF 2.0 writer
+(XMP stream, object stream, cross-reference stream and Flate encoder) plus Info
+field authoring over the incremental editor. Locally the npm bundle measured
+**997 305** gzip and the demo **1 138 731**, against the 960 KiB (983 040) and
+1120 KiB (1 146 880) budgets; both budgets step to 988 KiB (1 011 712) and
+1132 KiB (1 159 168) with runner headroom.
 
 **Both budgets moved on 2026-12-18 for the wasm editing surface**: exposing
 `MutableDocument` through `pdf2-wasm` pulls the editing overlay and incremental

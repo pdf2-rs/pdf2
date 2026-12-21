@@ -889,9 +889,9 @@ expect(rejected, 'a wrong password throws');
 // Raised on 2026-12-20 for the 1.55 feature batch (annotation details and form metadata): local 825 499 npm / 966 721 demo, CI runner 832 892 npm; budgets 820/964 KiB (docs/PERFORMANCE.md).
 // Raised on 2026-12-20 for the 1.56 feature batch (embedded CMaps, shading fast path, XMP/PDF-A metadata, inline images): CI runner 849 037 npm on the CMap branch and 844 151 on the shading branch; budgets 848/984 KiB.
 // Raised on 2026-12-21 for the 1.57 feature batch (optional content groups, choice appearances, outline authoring, builder encryption): optional content measured 871 522 npm on CI; both budgets step to 864/1000 KiB with headroom for the whole batch.
-// Raised on 2026-12-21 for the 1.57.1/1.57.2/1.58 batches: CI measured 882 615 npm / 1 024 503 demo, 892 661 / 1 035 173, then 901 502 npm for the 1.58 feature batch; budgets step to 888/1028 KiB. Raised again on 2026-12-21 for the wasm authoring-parity bindings: locally 921 660 npm / 1 063 128 demo, CI runner 934 197 npm; budgets step to 920/1064 KiB with runner headroom. Raised on 2026-12-21 for the 1.60 feature batch (layer selection and authoring parity): headroom lands at 960/1120 KiB.
-const BUDGET_GZIP = 960 * 1024;
-const DEMO_BUDGET_GZIP = 1120 * 1024;
+// Raised on 2026-12-21 for the 1.57.1/1.57.2/1.58 batches: CI measured 882 615 npm / 1 024 503 demo, 892 661 / 1 035 173, then 901 502 npm for the 1.58 feature batch; budgets step to 888/1028 KiB. Raised again on 2026-12-21 for the wasm authoring-parity bindings: locally 921 660 npm / 1 063 128 demo, CI runner 934 197 npm; budgets step to 920/1064 KiB with runner headroom. Raised on 2026-12-21 for the 1.60 feature batch (layer selection and authoring parity): headroom lands at 960/1120 KiB. Raised again on 2026-12-21 for the 1.61 document builder (PdfBuilder): local 997 305 npm / 1 138 731 demo, budgets step to 988/1132 KiB with runner headroom (docs/PERFORMANCE.md).
+const BUDGET_GZIP = 988 * 1024;
+const DEMO_BUDGET_GZIP = 1132 * 1024;
 
 /// Measure one artefact: the wasm module plus its JS glue, gzipped.
 const measure = (directory, budget, name) => {
@@ -1040,4 +1040,4 @@ expect(
   }
 }
 
-await import('./check-editing.mjs'); await import('./check-layers.mjs'); console.log('wasm package: all checks passed');
+await import('./check-editing.mjs'); await import('./check-layers.mjs'); await import('./check-builder.mjs'); console.log('wasm package: all checks passed');
