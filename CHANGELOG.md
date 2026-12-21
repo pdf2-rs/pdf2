@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.61.2] — 2026-12-21
+
+### Fixed
+
+- **TJ adjustment pen tracking** (#1135): `TJ` horizontal adjustments now move the extraction pen for every adjustment, including positive kerning and negative values below the word-gap threshold, not just wide word gaps. Span bounds and search-match rectangles now match the rendered glyph positions (`[(A) -150 (B)]` at 10 pt: width `15.0` → `16.5`; `[(A) 200 (B)]`: `15.0` → `13.0`), with spaces still synthesized only for wide negative gaps.
+- **`/Rotate 270` page transform** (#1136): the base matrix for 270° pages mapped `(x, y)` to `(y1 - y, x - x0)`, vertically mirroring the page and swapping top/bottom bands on shifted MediaBoxes. The transform now maps to `(y1 - y, x1 - x)`; generated `rotate-270.pdf` matches poppler 26.12.0 at every probe.
+- **Flatten respects annotation `/OC`** (#1137): `flatten_page_annotations` now evaluates optional-content visibility with the same default-configuration rules as rendering, skipping hidden annotations instead of baking them into page content and leaving them in `/Annots`. Regression raster is byte-identical before/after; adds the library `OcVisibility` evaluator, updates wasm budgets with measured numbers, and documents the duplication with the renderer's gating.
+
+### Security
+
+- **Wasm `setPageLabels` allocation bound** (#1134): `PdfDocument.setPageLabels` checked the raw JS array length only after allocating `Vec::with_capacity`; a sparse `new Array(2 ** 32 - 1)` trapped/OOMed before the library's 4096-range refusal. It now validates through the shared `array_len`/`MAX_ARRAY_ENTRIES` guard before allocating; `check-editing.mjs` asserts the refusal.
+- **Cross-reference stream entry bound** (#1138): a compressed `/Type /XRef` stream could expand to the decode limit and allocate a `BTreeMap` for hundreds of millions of `/Index` entries before any object was fetched. `parse_xref_stream` now refuses total `/Index` counts above `MAX_XREF_ENTRIES = 1 << 20` with `Error::TooMany` before decoding or allocating; regression in `tests/xref_streams.rs`.
+- **Form widget style array bound** (#1139): form widget `/MK` style/icon array resolution now caps array lengths before resolving entries, closing an unchecked allocation/resolution path with a dedicated `form_mk_cap` regression test; also keeps the library `no_std` clean with the `alloc::string::String` import in `form_style.rs`.
+
+### Performance
+
+- **Simple-font glyph memoisation** (#1140): `show_text` memoises resolved glyph, contour and local bounds by code in a per-font shared cache, paying encoding/cmap/bounds work once per code per page. Five alternating wasm pairs (`bench.mjs --runs 9`, 108 pages, macOS arm64 M3): total median **66.08 → 65.62 ms**, fixtures **24.79 → 24.34 ms (~1.8%)**; native `book.pdf` single page **2.50 → 2.19 ms (~12%)**; 116 rendered page hashes identical; npm gzip 981,137 B wasm / 1,002,457 B total within budget.
+- **Bilinear image paint byte table** (#1141): `paint_axis_aligned_interpolated` uses the existing `BYTE_VALUE` lookup table instead of 12 per-pixel `f64::from(byte) / 255.0` divisions, preserving operation order. Wasm focused: `big-image.pdf` warm cached paint **1.18 → 0.93 ms (~21%)**, scale 2 **4.65 → 3.65 ms (~21%)**; 116 page hashes identical; npm gzip 1,000,654 B within budget.
+- **Column-constant shading row fast path** (#1145): detects shading functions that depend only on input 0 (Type 2 exponential, Type 3 stitching, single-axis Type 0 sampled and flattened Type 4 calculator programs), precomputes column colours once and memcpys whole RGBA rows for opaque full-coverage spans; generic opaque rows also write through `Canvas::row_bytes_mut`. Wasm `function_based_shading.pdf` page **7.167 → 6.398 ms (~10.7%)**; full 108-page bench **67.15 → 66.09 ms (~1.6%; 3 alternating pairs)**; CMYK page unchanged; 116 page hashes identical; gzip within budget.
+
+All performance entries preserve rendered output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.61.1] — 2026-12-21
 
 ### Performance
