@@ -110,4 +110,45 @@ pub enum AuthoringCommand {
         /// Where to write the updated document.
         out: PathBuf,
     },
+    /// `set-viewer-preferences`: write catalog `/ViewerPreferences` from JSON.
+    SetViewerPreferences {
+        /// Shared run options.
+        run: Run,
+        /// JSON file with viewer preference flags and name modes.
+        preferences: PathBuf,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `clear-viewer-preferences`: remove catalog `/ViewerPreferences`.
+    ClearViewerPreferences {
+        /// Shared run options.
+        run: Run,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `clear-page-labels`: remove the catalog `/PageLabels` number tree.
+    ClearPageLabels {
+        /// Shared run options.
+        run: Run,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `set-page-mode`: set or clear the catalog `/PageMode`.
+    SetPageMode {
+        /// Shared run options.
+        run: Run,
+        /// `/PageMode` name, or `None` to remove the entry.
+        mode: Option<String>,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `set-page-layout`: set or clear the catalog `/PageLayout`.
+    SetPageLayout {
+        /// Shared run options.
+        run: Run,
+        /// `/PageLayout` name, or `None` to remove the entry.
+        layout: Option<String>,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
 }

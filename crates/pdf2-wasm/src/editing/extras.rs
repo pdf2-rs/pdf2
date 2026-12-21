@@ -59,25 +59,7 @@ impl PdfDocument {
         &self,
         preferences: JsValue,
     ) -> Result<js_sys::Uint8Array, JsError> {
-        let get = |key: &str| {
-            js_sys::Reflect::get(&preferences, &JsValue::from_str(key))
-                .unwrap_or(JsValue::UNDEFINED)
-        };
-        let flag = |key: &str| get(key).as_bool().unwrap_or(false);
-        let text = |key: &str| get(key).as_string().filter(|value| !value.is_empty());
-        let parsed = pdf2::viewer::ViewerPreferences {
-            hide_toolbar: flag("hideToolbar"),
-            hide_menubar: flag("hideMenubar"),
-            hide_window_ui: flag("hideWindowUI"),
-            fit_window: flag("fitWindow"),
-            center_window: flag("centerWindow"),
-            display_doc_title: flag("displayDocTitle"),
-            direction_right_to_left: flag("directionRightToLeft"),
-            print_scaling_none: flag("printScalingNone"),
-            non_full_screen_page_mode: text("nonFullScreenPageMode"),
-            duplex: text("duplex"),
-            pick_tray_by_pdf_size: flag("pickTrayByPDFSize"),
-        };
+        let parsed = super::args::viewer_preferences(&preferences)?;
         let mut edit = self.editable()?;
         edit.set_viewer_preferences(&parsed).map_err(failure)?;
         Self::saved(&edit)

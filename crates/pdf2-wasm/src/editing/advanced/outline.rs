@@ -29,7 +29,7 @@ const ENTRY_FIELDS: &[&str] = &[
 const DESTINATION_FIELDS: &[&str] = &["page", "view", "top", "left", "zoom", "rect"];
 
 /// Decode the outer array of bookmark objects.
-pub(super) fn entries_arg(value: &JsValue) -> Result<Vec<OutlineEntry>, JsError> {
+pub(crate) fn entries_arg(value: &JsValue) -> Result<Vec<OutlineEntry>, JsError> {
     let array: js_sys::Array = value
         .clone()
         .dyn_into()

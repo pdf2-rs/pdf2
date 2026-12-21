@@ -58,6 +58,11 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
  | `pdf2 clear-geospatial <file> --page <n> --out <path> [--json]` | remove a page geospatial `/Measure` |
  | `pdf2 set-piece-info <file> --page <n> --application <name> --data-file <path> [--last-modified <date>] --out <path> [--json]` | write one `/PieceInfo` application entry |
  | `pdf2 clear-piece-info <file> --page <n> [--application <name>] --out <path> [--json]` | remove one `/PieceInfo` application, or all page entries |
+| `pdf2 set-viewer-preferences <file> --preferences <json-file> --out <path> [--json]` | replace catalog `/ViewerPreferences` from JSON |
+| `pdf2 clear-viewer-preferences <file> --out <path> [--json]` | remove catalog `/ViewerPreferences` |
+| `pdf2 clear-page-labels <file> --out <path> [--json]` | remove the catalog `/PageLabels` tree |
+| `pdf2 set-page-mode <file> --mode <name\|none> --out <path> [--json]` | set or clear catalog `/PageMode` |
+| `pdf2 set-page-layout <file> --layout <name\|none> --out <path> [--json]` | set or clear catalog `/PageLayout` |
 
 #### Annotation commands
 
@@ -166,6 +171,15 @@ types and values the library refuses are input errors (exit 2) and leave
   the entry's `/Private` key and accepts `--last-modified <date>` as a PDF
   date string (`PdfDate::parse`). `clear-piece-info` with `--application`
   removes only that entry and otherwise clears the page `/PieceInfo`.
+- `--preferences <json-file>` for `set-viewer-preferences` is one object with
+  the same keys `pdf2 viewer --json` prints: boolean `hideToolbar`,
+  `hideMenubar`, `hideWindowUI`, `fitWindow`, `centerWindow`,
+  `displayDocTitle`, `directionRightToLeft`, `printScalingNone` and
+  `pickTrayByPdfSize`, plus optional string-or-null `nonFullScreenPageMode`
+  and `duplex`. Omitted flags are false; `clear-viewer-preferences` removes
+  the dictionary. `clear-page-labels` removes `/PageLabels`, and
+  `set-page-mode` / `set-page-layout` accept all PDF 2.0 names or `none` to
+  clear the catalog entry.
 
 `pdf2 --help` prints the full usage, `pdf2 --version` the CLI version.
 

@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use pdf2::{CoordinateSystem, DocumentRequirement, Geospatial, Measurement};
+use pdf2::{CoordinateSystem, DocumentRequirement, Geospatial, Measurement, ViewerPreferences};
 
 use crate::json_parse::{self, Value};
 use crate::outlines_edit::{object_fields, string_field};

@@ -86,6 +86,36 @@ doc.renderPageToCanvas(0, 1.5, canvasElement);
   without the `D:` prefix). Unknown keys, wrong value types, non-object
   arguments and invalid dates throw a JavaScript error and leave the builder
   unchanged.
+- Viewer preferences: `setViewerPreferences(object)` writes the catalog's
+  `/ViewerPreferences` using the same field names `viewerPreferences()`
+  returns (`hideToolbar`, `hideMenubar`, `hideWindowUI`, `fitWindow`,
+  `centerWindow`, `displayDocTitle`, `directionRightToLeft`,
+  `printScalingNone`, `pickTrayByPdfSize`, plus optional string modes
+  `nonFullScreenPageMode` and `duplex`); `clearViewerPreferences()` removes the
+  dictionary. Omitted flags are false, `null` clears a name mode, and unknown
+  keys, wrong types, empty or over-long names throw without changing the
+  builder.
+- Page labels: `setPageLabels([{start, style?, prefix?, first?}])` replaces
+  the catalog's `/PageLabels` number tree; `start` is zero-based, `style` is
+  `D`/`R`/`r`/`A`/`a`, `prefix` is the optional label text and `first` is the
+  positive starting number (default 1). Ranges must be non-empty, sorted
+  against the pages added so far with unique starts, and within the 4096-range
+  and 4096-byte prefix limits; `clearPageLabels()` removes the tree. Refusals
+  throw and leave earlier labels unchanged.
+- Outlines: `setOutlines(entries)` builds the catalog's `/Outlines` tree using
+  the same JSON shape as the editing `setOutlines` and the CLI `set-outlines`
+  command (one-based `page`, optional `destination` views, `open`/`bold`/
+  `italic` flags and nested `children`); an empty array or `clearOutlines()`
+  removes it. Out-of-range pages and malformed trees throw without changing the
+  builder.
+- Page geometry and catalog modes: `setPageRotation(index, degrees)` sets a
+  page's clockwise `/Rotate` (a multiple of 90, normalised into `0..360`), and
+  `setPageMediaBox`, `setPageCropBox`, `setPageTrimBox`, `setPageBleedBox` and
+  `setPageArtBox` take `[x0, y0, x1, y1]` finite coordinates for zero-based
+  page `index`. `setDocumentPageMode(mode)` and
+  `setDocumentPageLayout(layout)` set the catalog entries, with `null` clearing
+  them; unknown names, out-of-range pages and malformed rectangles throw and
+  leave the builder unchanged.
 - XMP metadata: `setMetadata(xmp)` replaces the catalog's packet with a string
   or `Uint8Array` of at most 1 MiB; `null`, `undefined` or `clearMetadata()`
   restore the default `pdf:Producer="pdf2"` packet. `save()` writes the

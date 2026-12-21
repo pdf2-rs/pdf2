@@ -9,6 +9,7 @@ use pdf2::{
 
 use crate::args::{Failure, Run};
 use crate::authoring_command::AuthoringCommand;
+use crate::authoring_document;
 use crate::authoring_json;
 use crate::commands::{at, display, open, option_json, path_text};
 use crate::json;
@@ -68,6 +69,23 @@ pub fn run(command: &AuthoringCommand) -> Result<(), Failure> {
             application,
             out,
         } => clear_piece_info(run, *page, application.as_deref(), out),
+        AuthoringCommand::SetViewerPreferences {
+            run,
+            preferences,
+            out,
+        } => authoring_document::set_viewer_preferences(run, preferences, out),
+        AuthoringCommand::ClearViewerPreferences { run, out } => {
+            authoring_document::clear_viewer_preferences(run, out)
+        }
+        AuthoringCommand::ClearPageLabels { run, out } => {
+            authoring_document::clear_page_labels(run, out)
+        }
+        AuthoringCommand::SetPageMode { run, mode, out } => {
+            authoring_document::set_page_mode(run, mode.as_deref(), out)
+        }
+        AuthoringCommand::SetPageLayout { run, layout, out } => {
+            authoring_document::set_page_layout(run, layout.as_deref(), out)
+        }
     }
 }
 
@@ -77,7 +95,10 @@ fn save_and_write(edit: &MutableDocument, run: &Run, out: &Path) -> Result<(), F
         .map_err(|error| Failure::input(format!("{}: {}: {error}", display(run), path_text(out))))
 }
 
-fn load_json<T>(path: &Path, convert: fn(&Value) -> Result<T, String>) -> Result<T, Failure> {
+pub(crate) fn load_json<T>(
+    path: &Path,
+    convert: fn(&Value) -> Result<T, String>,
+) -> Result<T, Failure> {
     let value = authoring_json::read(path)
         .map_err(|error| Failure::input(format!("{}: {error}", path_text(path))))?;
     convert(&value).map_err(|error| Failure::input(format!("{}: {error}", path_text(path))))

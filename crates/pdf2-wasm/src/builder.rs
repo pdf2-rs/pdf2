@@ -6,13 +6,13 @@
 //! `Uint8Array`. Open those bytes with [`PdfDocument`](crate::PdfDocument) to
 //! render, inspect or edit the result.
 
-use pdf2::{
-    Document as Pdf2Document, DocumentBuilder, DocumentInfo, MutableDocument, PdfDate, Rect,
-};
+use pdf2::{DocumentBuilder, DocumentInfo, PdfDate, Rect};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
 use crate::editing::{authoring::content_bytes, failure, info_field};
+
+mod authoring;
 
 /// Default page width in points (US Letter, 8.5 in at 72 points per inch).
 const DEFAULT_PAGE_WIDTH: f64 = 612.0;
@@ -294,13 +294,10 @@ impl PdfBuilder {
         if let Some(metadata) = &self.metadata {
             builder.set_metadata(metadata.clone());
         }
-        let mut bytes = builder.save().map_err(failure)?;
         if self.info != DocumentInfo::default() {
-            let document = Pdf2Document::open(bytes.as_slice()).map_err(failure)?;
-            let mut edit = MutableDocument::new(document);
-            edit.set_info_fields(&self.info).map_err(failure)?;
-            bytes = edit.save_incremental().map_err(failure)?;
+            builder.set_info_fields(&self.info).map_err(failure)?;
         }
+        let bytes = builder.save().map_err(failure)?;
         Ok(js_sys::Uint8Array::from(bytes.as_slice()))
     }
 }

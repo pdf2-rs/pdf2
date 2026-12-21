@@ -12,7 +12,7 @@ use wasm_bindgen::prelude::*;
 use super::failure;
 use crate::PdfDocument;
 
-mod outline;
+pub(crate) mod outline;
 mod piece;
 pub(crate) mod values;
 
