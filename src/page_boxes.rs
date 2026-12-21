@@ -5,56 +5,28 @@ use crate::error::{Error, Result};
 use crate::object::Object;
 use crate::page::{Page, PageBoxes, Rect};
 
-/// Resolve `/TrimBox`, `/BleedBox` and `/ArtBox` from the page and its
-/// ancestor chain, borrowing cached dictionaries and copying only the box
-/// values that still need to be resolved.
+/// Resolve `/TrimBox`, `/BleedBox` and `/ArtBox` from the page itself.
+///
+/// Only `/MediaBox`, `/CropBox`, `/Resources` and `/Rotate` are inheritable
+/// page attributes (Table 30); these three boxes are page-local and default to
+/// the effective crop box when absent.
 pub(crate) fn page_boxes(document: &Document, page: &Page) -> Result<PageBoxes> {
-    let (mut trim, mut bleed, mut art) = (None, None, None);
-    if let Some(id) = page.id {
-        let mut current = Some(id);
-        for _ in 0..64 {
-            let Some(object_id) = current else {
-                break;
-            };
-            let (trim_value, bleed_value, art_value, parent) =
-                document.with_object(object_id, |object| {
-                    let Some(dict) = object.as_dict() else {
-                        return Ok((None, None, None, None));
-                    };
-                    Ok((
-                        if trim.is_none() {
-                            dict.get(b"TrimBox").cloned()
-                        } else {
-                            None
-                        },
-                        if bleed.is_none() {
-                            dict.get(b"BleedBox").cloned()
-                        } else {
-                            None
-                        },
-                        if art.is_none() {
-                            dict.get(b"ArtBox").cloned()
-                        } else {
-                            None
-                        },
-                        dict.get(b"Parent").and_then(Object::as_reference),
-                    ))
-                })?;
-            if trim.is_none() {
-                trim = box_value(document, trim_value.as_ref())?;
-            }
-            if bleed.is_none() {
-                bleed = box_value(document, bleed_value.as_ref())?;
-            }
-            if art.is_none() {
-                art = box_value(document, art_value.as_ref())?;
-            }
-            if trim.is_some() && bleed.is_some() && art.is_some() {
-                break;
-            }
-            current = parent;
-        }
-    }
+    let (trim_value, bleed_value, art_value) = match page.id {
+        Some(id) => document.with_object(id, |object| {
+            Ok(match object.as_dict() {
+                Some(dict) => (
+                    dict.get(b"TrimBox").cloned(),
+                    dict.get(b"BleedBox").cloned(),
+                    dict.get(b"ArtBox").cloned(),
+                ),
+                None => (None, None, None),
+            })
+        })?,
+        None => (None, None, None),
+    };
+    let trim = box_value(document, trim_value.as_ref())?;
+    let bleed = box_value(document, bleed_value.as_ref())?;
+    let art = box_value(document, art_value.as_ref())?;
     Ok(PageBoxes {
         media_box: page.media_box,
         crop_box: page.crop_box,
