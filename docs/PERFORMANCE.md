@@ -106,10 +106,12 @@ filters**: the new resolver adds about 5 KB gzip to the npm/demo bundles and
 ~9 KB to the smoke binaries. Combined locally with the 1.61.2 authoring parity
 changes, the smoke browser module measured **258 338** B gzip and the WASI
 binary **268 389** B; the smoke budgets step monotonically to **260 KiB
-(266 240)** and **268 KiB (274 432)**. The combined npm bundle measured
-**1 029 771** B gzip and the demo **1 172 511** B, inside main's **1016 KiB
-(1 040 384)** and **1152 KiB (1 179 648)** budgets, so those budgets are kept
-as the minimum with no further step.
+(266 240)** and **268 KiB (274 432)**. Locally the combined npm bundle
+measured **1 029 771** B gzip and the demo **1 172 511** B. On the CI runner
+the combined npm bundle measured **1 037 527** B, inside the **1016 KiB
+(1 040 384)** budget, while the demo measured **1 180 968** B, 1 320 B over the
+1152 KiB (1 179 648) ceiling. The demo budget therefore steps to **1160 KiB
+(1 187 840)** with runner headroom; the npm budget stays at 1016 KiB.
 
 ## The gate
 
