@@ -68,6 +68,18 @@ impl Image {
             }
             return;
         }
+        if inverse.b == 0.0
+            && inverse.c == 0.0
+            && !interpolate
+            && self.masked.is_none()
+            && self.width > 0
+            && self.height > 0
+        {
+            self.paint_axis_aligned_nearest(
+                canvas, mask, inverse, alpha, mode, min_x, max_x, min_y, max_y,
+            );
+            return;
+        }
         let full_mask = mask.covers_all(canvas.width(), canvas.height());
         for y in min_y as u32..max_y as u32 {
             canvas.touch_row(y);
@@ -176,6 +188,83 @@ impl Image {
                 }
                 let [r, g, b] = self.pixels[source + column as usize];
                 *pixel = [r, g, b, 255];
+            }
+        }
+    }
+
+    /// Paint an axis-aligned, nearest-sampled image with any opacity, blend
+    /// mode, clip mask or `/SMask`, without the per-pixel inverse transform,
+    /// clamping and source index calculations.
+    ///
+    /// The guards in [`Image::paint_with`] make `b` and `c` zero and the
+    /// colour key absent, so the sampled column depends only on `x` and the row
+    /// only on `y`. The sample indices, `/SMask` indices, coverage arithmetic
+    /// and blend call match the general path exactly.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_axis_aligned_nearest(
+        &self,
+        canvas: &mut Canvas,
+        mask: &ClipMask,
+        inverse: Matrix,
+        alpha: f64,
+        mode: BlendMode,
+        min_x: f64,
+        max_x: f64,
+        min_y: f64,
+        max_y: f64,
+    ) {
+        let width = self.width as usize;
+        let sample_width = f64::from(self.width);
+        let sample_height = f64::from(self.height);
+        let alpha_mask = self.alpha.as_deref();
+        let columns: Vec<Option<(usize, usize)>> = (min_x as u32..max_x as u32)
+            .map(|x| {
+                let user_x = inverse.a * (f64::from(x) + 0.5) + inverse.e;
+                if !(0.0..=1.0).contains(&user_x) {
+                    return None;
+                }
+                let sample = (user_x.clamp(0.0, 1.0) * sample_width - 0.5)
+                    .max(0.0)
+                    .round() as u32;
+                let sample = sample.min(self.width - 1) as usize;
+                let u = user_x.clamp(0.0, 1.0);
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let mask_x = ((u * sample_width) as u32).min(self.width - 1) as usize;
+                Some((sample, mask_x))
+            })
+            .collect();
+        let full_mask = mask.covers_all(canvas.width(), canvas.height());
+        for y in min_y as u32..max_y as u32 {
+            canvas.touch_row(y);
+            let user_y = inverse.d * (f64::from(y) + 0.5) + inverse.f;
+            if !(0.0..=1.0).contains(&user_y) {
+                continue;
+            }
+            let v = 1.0 - user_y;
+            let sample_y = (v.clamp(0.0, 1.0) * sample_height - 0.5).max(0.0).round() as u32;
+            let row = sample_y.min(self.height - 1) as usize * width;
+            let vv = v.clamp(0.0, 1.0);
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let mask_y = ((vv * sample_height) as u32).min(self.height - 1) as usize;
+            let mask_row = mask_y * width;
+            for (x, &column) in (min_x as u32..max_x as u32).zip(&columns) {
+                let coverage = if full_mask { 1.0 } else { mask.alpha(x, y) };
+                if coverage <= 0.0 {
+                    continue;
+                }
+                let Some((sample_x, mask_x)) = column else {
+                    continue;
+                };
+                let mask_alpha = match alpha_mask {
+                    Some(alpha_mask) => BYTE_VALUE[usize::from(alpha_mask[mask_row + mask_x])],
+                    None => 1.0,
+                };
+                let coverage = coverage * mask_alpha;
+                if coverage <= 0.0 {
+                    continue;
+                }
+                let sample = self.pixels[row + sample_x];
+                canvas.blend_rgb_untouched(x, y, sample, alpha * coverage, mode);
             }
         }
     }
