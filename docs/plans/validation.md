@@ -117,7 +117,20 @@ decoded by every other measurement.
    embedding (`pdfa-font`, §6.2.10.4.1) and PDF/A-1b embedded-file
    (`pdfa-embedded-files`, §6.1.11) findings landed in
    `crates/pdf2-cli/src/validate_clauses.rs` and `validate_info.rs`, with tests in
-   `crates/pdf2-cli/tests/pdfa_clauses.rs`. **Deferred:** device colour-space
+   `crates/pdf2-cli/tests/pdfa_clauses.rs`. **Progress 2026-12-21:** the
+   object-model graphics, transparency, action and annotation clauses landed in
+   `crates/pdf2-cli/src/validate_objects.rs` and `validate_actions.rs`:
+   `pdfa-extgstate` (§6.2.8/§6.2.5 transfer functions and `/HTP`/`/HTO`),
+   `pdfa-transparency` and `pdfa-blend-mode` (§6.4 for PDF/A-1; §6.2.10/§6.2.9
+   blend modes), `pdfa-image` (§6.2.4/§6.2.8/§6.2.7.1 image dictionaries),
+   `pdfa-form-xobject`/`pdfa-xobject` (§6.2.5–6.2.6/§6.2.9/§6.2.8 Form and
+   reference XObject restrictions), `pdfa-action` (forbidden and named actions,
+   `/AA` dictionaries, Widget actions: §6.6.1–6.6.3/§6.5.1–6.5.2/§6.4.1) and
+   `pdfa-annotation` (permitted subtypes, `/F` flags, PDF/A-1 `/CA`:
+   §6.5.2–6.5.3/§6.3.1–6.3.2). The resource and action walks are bounded and
+   cycle-safe. Generated damaged fixtures live behind
+   `tests/fixtures/make_pdfa_damaged.py`; text and JSON CLI tests are in
+   `crates/pdf2-cli/tests/pdfa_graphics.rs`. **Deferred:** device colour-space
    use (`rg`/`RG`/`k`/`K`) and full XMP-schema validation — the former needs
    page-level Default colour spaces and transparency blending spaces to avoid
    false positives, the latter an XMP parser with extension schemas; all PDF/A
