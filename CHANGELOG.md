@@ -4,6 +4,21 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.62.0] — 2026-12-21
+
+### Added
+
+- **New-document authoring parity across Rust, wasm and CLI** (#1143): `DocumentBuilder` gains `set_document_page_mode`, `set_document_page_layout`, `clear_page_labels`, `set_page_rotation` and `set_page_media_box`/`crop`/`trim`/`bleed`/`art` with validation, normalisation and unchanged-on-refusal behavior. The wasm `PdfBuilder` gains viewer preferences, page labels, outlines, page rotation, all five page boxes and catalog page mode/layout (with clear methods and strict JS argument parsing shared with editing), and `PdfBuilder::save` now writes Info fields through `DocumentBuilder::set_info_fields`. The CLI adds `set-viewer-preferences`, `clear-viewer-preferences`, `clear-page-labels`, `set-page-mode` and `set-page-layout`; tests, README/SPEC-MAP/FEATURES docs and measured wasm budgets updated.
+- **PDF/A profile validation clauses** (#1142): `check --profile pdfa-1b|2b|3b|4` adds bounded checks for ExtGState transfer/halftone keys, transparency and blend modes, image and Form/XObject constraints, profile-specific actions and annotation subtypes/flags; includes a bounded resource/action/annotation walker and generated damaged fixtures for PDF/A-1b, -2b and -3b, plus text/JSON CLI tests and cycle/limit refusal coverage.
+- **Per-stream `/Crypt` filters** (#1144): stream decoding now supports the PDF `/Crypt` filter with `/DecodeParms /Name` resolution against `/Encrypt /CF` crypt filters (Identity/None, RC4/V2, AESV2 and AESV3), correct filter-chain ordering and refusal of unknown/invalid names or unencrypted documents; incremental edit re-encryption and `/Metadata` handling are preserved. Adds generated `crypt-r4.pdf`/`crypt-r6.pdf` fixtures and decode/edit round-trip tests.
+
+### Performance
+
+- **Shared standard-14 glyph caches** (#1146): bundled Liberation face glyph caches (outlines, cmap results, code→glyph entries and local bounds) are now shared per thread and keyed by `(face, Encoding)` with a bounded 32-entry cache instead of reparsing per page. Native release corpus (`PDF2_CORPUS=corpus/tier-a`, 5 runs, alternating pairs): `pages-1000` **26.91 → 19.66 ms (~27%)**, `pages-200` **5.00 → 3.70 ms (~26%)**, `pages-100` **2.50 → 1.82 ms (~27%)**, fixtures **12.09 → 11.72 ms (~3%)**, corpus **24.67 → 23.87 ms (~3%)**, total sum **76.32 → 67.13 ms (~12%)**; every pair improved on the page groups; focused renderer tests and output path unchanged.
+- **Streaming image downscale row-local accumulation** (#1147): large-image box-filter downscale now finalizes each target row while streaming, precomputes byte column runs, memoises inverse sample counts per distinct column count, unrolls common 1–4 pixel RGB runs and drops a redundant clamp before byte conversion, preserving arithmetic order. Wasm `big-image.pdf` scale 1 cold render **~7.49–7.74 → ~6.47–6.77 ms (~10–14% faster in every alternating pair)**; full 108-page bench median **66.52 → 65.69 ms (~1.2%)**; 117 page hashes identical; gzip within budget.
+
+All performance entries preserve rendered output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.61.2] — 2026-12-21
 
 ### Fixed
