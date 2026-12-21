@@ -231,11 +231,17 @@ mod tests {
         assert!(files.len() >= 8, "the plain fixtures: {}", files.len());
         for file in &files {
             // Every fixture is 2.0 except the revision-4 encryption ones, which
-            // say 1.7 because a 2.0 header with `/V 4 /R 4` is a contradiction.
+            // say 1.7 because a 2.0 header with `/V 4 /R 4` is a contradiction,
+            // and the damaged PDF/A fixtures, which keep the 1.4/1.7 header
+            // their profile clause tests and carry the PDF/A XMP marker.
             let modern = file.starts_with(b"%PDF-2.0");
             let legacy_r4 = file.starts_with(b"%PDF-1.7")
                 && file.array_windows::<4>().any(|window| window == b"/R 4");
-            assert!(modern || legacy_r4, "a committed fixture");
+            let damaged_pdfa = (file.starts_with(b"%PDF-1.4") || file.starts_with(b"%PDF-1.7"))
+                && file
+                    .windows(b"pdfaid:part".len())
+                    .any(|window| window == b"pdfaid:part");
+            assert!(modern || legacy_r4 || damaged_pdfa, "a committed fixture");
         }
     }
 }
