@@ -77,6 +77,8 @@ pub struct Canvas {
     /// outside that range were never written.
     dirty_first: u32,
     dirty_past: u32,
+    /// The colour every pixel currently holds, when known.
+    uniform: Option<[u8; 4]>,
 }
 
 impl PartialEq for Canvas {
@@ -105,6 +107,7 @@ impl Canvas {
             group: false,
             dirty_first: u32::MAX,
             dirty_past: 0,
+            uniform: Some(background),
         }
     }
 
@@ -120,6 +123,7 @@ impl Canvas {
             group: true,
             dirty_first: u32::MAX,
             dirty_past: 0,
+            uniform: Some([0, 0, 0, 0]),
         }
     }
 
@@ -204,13 +208,25 @@ impl Canvas {
         let opaque = mode == BlendMode::Normal && alpha >= 1.0;
         if opaque && mask.full && mask.width == self.width && mask.height == self.height {
             let pixel = [r, g, b, 255];
-            for chunk in self.pixels.as_chunks_mut::<4>().0 {
-                *chunk = pixel;
+            if self.uniform == Some(pixel) {
+                return;
             }
+            let len = self.pixels.len();
+            if len >= 4 {
+                self.pixels[..4].copy_from_slice(&pixel);
+                let mut filled = 4;
+                while filled < len {
+                    let take = filled.min(len - filled);
+                    self.pixels.copy_within(0..take, filled);
+                    filled += take;
+                }
+            }
+            self.uniform = Some(pixel);
             self.dirty_first = 0;
             self.dirty_past = self.height;
             return;
         }
+        self.uniform = None;
         for y in 0..self.height {
             let row = mask.row(y);
             let mut base = y as usize * self.width as usize * 4;
@@ -248,6 +264,7 @@ impl Canvas {
         }
     }
     pub(crate) fn row_mut(&mut self, y: u32) -> &mut [u8] {
+        self.uniform = None;
         let start = y as usize * self.width as usize * 4;
         &mut self.pixels[start..start + self.width as usize * 4]
     }
@@ -255,6 +272,7 @@ impl Canvas {
     /// The caller marks the row; pixels outside the canvas are ignored.
     pub(crate) fn write_rgb_untouched(&mut self, x: u32, y: u32, [r, g, b]: [u8; 3]) {
         if x < self.width && y < self.height {
+            self.uniform = None;
             let index = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
             self.pixels[index..index + 4].copy_from_slice(&[r, g, b, 255]);
         }
@@ -285,6 +303,7 @@ impl Canvas {
         if x >= self.width || y >= self.height || alpha <= 0.0 {
             return;
         }
+        self.uniform = None;
         let alpha = alpha.clamp(0.0, 1.0);
         let index = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
         if mode == BlendMode::Normal && alpha >= 1.0 {

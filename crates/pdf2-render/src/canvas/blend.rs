@@ -126,6 +126,7 @@ impl Canvas {
     /// Mutable row bytes for an opaque full-coverage writer that has already
     /// marked the row dirty and checked bounds.
     pub(crate) fn row_bytes_mut(&mut self, y: u32) -> &mut [u8] {
+        self.uniform = None;
         let stride = self.width as usize * 4;
         &mut self.pixels[y as usize * stride..][..stride]
     }
@@ -153,6 +154,9 @@ impl Canvas {
     ) {
         if alpha <= 0.0 {
             return;
+        }
+        if self.uniform.is_some() {
+            self.uniform = None;
         }
         let alpha = alpha.clamp(0.0, 1.0);
         if alpha >= 1.0 {
