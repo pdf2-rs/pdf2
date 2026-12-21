@@ -937,7 +937,26 @@ impl Document {
     /// hundreds of times; bound the array first, and never descend into a
     /// nested array, which neither entry accepts and which only multiplies the
     /// cloning. A placeholder array keeps the type error `FilterSpec` reports.
+    ///
+    /// Resolution fetches referenced objects, and in a legacy-encrypted document
+    /// that fetch decrypts a stream eagerly and resolves its entries in turn. A
+    /// stream naming itself (directly or through a cycle) would recurse until
+    /// the stack overflows, so the same resolution depth used for object
+    /// streams bounds this path too.
     pub(crate) fn resolve_stream_entries(&self, dict: &Dictionary) -> Result<Dictionary> {
+        let depth = self.depth.get() + 1;
+        if depth > MAX_RESOLVE_DEPTH {
+            return Err(Error::malformed(
+                "stream filter references nested too deeply",
+            ));
+        }
+        self.depth.set(depth);
+        let result = self.resolve_stream_entries_inner(dict);
+        self.depth.set(depth - 1);
+        result
+    }
+
+    fn resolve_stream_entries_inner(&self, dict: &Dictionary) -> Result<Dictionary> {
         let resolve_entry = |object: Option<&Object>, what: &'static str| {
             let Some(object) = object else {
                 return Ok(None);

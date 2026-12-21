@@ -180,6 +180,32 @@ fn plain_pdf(entries: &str, data: &[u8]) -> Vec<u8> {
 }
 
 #[test]
+fn self_referential_filter_reference_is_refused_not_stack_overflow() {
+    // In a legacy-encrypted document a stream is decrypted eagerly, and the
+    // eager path resolves its /Filter and /DecodeParms references before the
+    // object is cached. A stream pointing one of those at itself must hit the
+    // resolution depth limit rather than recursing until the stack overflows.
+    let base = r4();
+    let old = base.stream(ObjectId::new(4, 0)).expect("stream 4");
+    let mut dict = old.dict().clone();
+    dict.insert("Filter", Object::Reference(ObjectId::new(4, 0)));
+    let mut edit = MutableDocument::new(base);
+    edit.set_object(
+        ObjectId::new(4, 0),
+        Object::Stream(Stream::new(dict, old.data().to_vec())),
+    );
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open_with_password(&saved[..], USER_PASSWORD).expect("reopened");
+    let error = reopened
+        .stream_data(ObjectId::new(4, 0))
+        .expect_err("self-referential filter must be refused");
+    assert!(
+        matches!(error, Error::Malformed { .. }) && error.to_string().contains("nested too deeply"),
+        "expected the resolution depth refusal, got {error:?}"
+    );
+}
+
+#[test]
 fn unencrypted_identity_crypt_filter_passes_through_but_named_cipher_is_refused() {
     let identity = plain_pdf(
         "/Filter /Crypt /DecodeParms << /Name /Identity >>",
