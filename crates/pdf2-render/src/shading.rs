@@ -1,4 +1,5 @@
 //! Shadings (`8.7.4`): types 1–3 sample per pixel; types 4–7 are painted by [`crate::mesh`].
+mod axial;
 mod bilinear;
 mod fast;
 mod lab;
@@ -352,6 +353,9 @@ pub(crate) fn paint(
         _ => (0, canvas.width(), 0, canvas.height()),
     };
     if fast::paint(shading, canvas, mask, alpha, mode, inverse, bounds) {
+        return;
+    }
+    if axial::paint(shading, canvas, mask, alpha, mode, inverse, bounds) {
         return;
     }
     let (min_x, max_x, min_y, max_y) = bounds;

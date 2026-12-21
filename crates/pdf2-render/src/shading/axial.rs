@@ -1,0 +1,128 @@
+//! Column fast path for horizontal axial shadings in non-direct colour spaces.
+
+use super::{Kind, Shading};
+use crate::canvas::{BlendMode, Canvas, ClipMask};
+use crate::function::EvalScratch;
+use crate::geom::{Matrix, Point};
+
+/// Paint a horizontal axial shading on an axis-aligned transform when its
+/// colour space is not one of the direct RGB/CMYK spaces: its position along
+/// the axis depends only on `x`, so its colour is constant down each column.
+/// Returns `false` when the shading does not meet those conditions.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn paint(
+    shading: &Shading,
+    canvas: &mut Canvas,
+    mask: &ClipMask,
+    alpha: f64,
+    mode: BlendMode,
+    inverse: Matrix,
+    bounds: (u32, u32, u32, u32),
+) -> bool {
+    let Kind::Axial { coords, .. } = &shading.kind else {
+        return false;
+    };
+    if inverse.b != 0.0 || inverse.c != 0.0 || coords[3] != coords[1] {
+        return false;
+    }
+    let (min_x, max_x, min_y, max_y) = bounds;
+    let width = usize::try_from(max_x.saturating_sub(min_x)).unwrap_or(0);
+    let mut columns: Vec<Option<[u8; 3]>> = Vec::with_capacity(width);
+    let mut colours = Vec::new();
+    let mut scratch = EvalScratch::default();
+    let mut color_scratch = super::ColorScratch::default();
+    let sample_y = f64::from(min_y) + 0.5;
+    for pixel_x in min_x..max_x {
+        let point_x = f64::from(pixel_x) + 0.5;
+        let local = inverse.apply(Point::new(point_x, sample_y));
+        columns.push(
+            shading
+                .colour_at(
+                    local.x,
+                    local.y,
+                    &mut colours,
+                    &mut scratch,
+                    &mut color_scratch,
+                )
+                .map(|colour| colour.to_bytes()),
+        );
+    }
+    let mut valid_start = 0usize;
+    let mut valid_end = 0usize;
+    let mut started = false;
+    for (index, column) in columns.iter().enumerate() {
+        if column.is_some() {
+            if !started {
+                valid_start = index;
+                started = true;
+            }
+            valid_end = index + 1;
+        }
+    }
+    if !started {
+        return true;
+    }
+    let min_x_usize = usize::try_from(min_x).unwrap_or(0);
+    let mut row_rgba = Vec::new();
+    if columns[valid_start..valid_end].iter().all(Option::is_some) {
+        row_rgba.reserve((valid_end - valid_start) * 4);
+        for column in &columns[valid_start..valid_end] {
+            let [r, g, b] = column.unwrap_or([0; 3]);
+            row_rgba.extend_from_slice(&[r, g, b, 255]);
+        }
+    }
+    let opaque = mode == BlendMode::Normal && alpha >= 1.0;
+    let canvas_w = canvas.width() as usize;
+    let canvas_h = canvas.height();
+    for y in min_y..max_y {
+        let row = mask.row(y);
+        let start = min_x_usize.min(row.len());
+        let end = usize::try_from(max_x).unwrap_or(0).min(row.len());
+        if start >= end {
+            continue;
+        }
+        let row = &row[start..end];
+        let Some(first) = row.iter().position(|&coverage| coverage > 0) else {
+            continue;
+        };
+        let last = row
+            .iter()
+            .rposition(|&coverage| coverage > 0)
+            .unwrap_or(first);
+        let left = (start + first).max(min_x_usize + valid_start);
+        let right = (start + last + 1).min(min_x_usize + valid_end);
+        if left >= right {
+            continue;
+        }
+        canvas.touch_row(y);
+        let covered = &row[left - start..right - start];
+        if opaque
+            && !row_rgba.is_empty()
+            && super::fast::all_full(covered)
+            && right <= canvas_w
+            && y < canvas_h
+        {
+            let dst = &mut canvas.row_bytes_mut(y)[left * 4..right * 4];
+            let from = (left - min_x_usize - valid_start) * 4;
+            dst.copy_from_slice(&row_rgba[from..from + (right - left) * 4]);
+            continue;
+        }
+        for (offset, &coverage_byte) in row.iter().enumerate().take(last + 1).skip(first) {
+            if coverage_byte == 0 {
+                continue;
+            }
+            let pixel_x_usize = start + offset;
+            let Some(bytes) = columns[pixel_x_usize - min_x_usize] else {
+                continue;
+            };
+            let pixel_x = u32::try_from(pixel_x_usize).unwrap_or(0);
+            if opaque && coverage_byte == 255 {
+                canvas.write_rgb_untouched(pixel_x, y, bytes);
+            } else {
+                let coverage = f64::from(coverage_byte) / 255.0;
+                canvas.blend_rgb_untouched(pixel_x, y, bytes, alpha * coverage, mode);
+            }
+        }
+    }
+    true
+}
