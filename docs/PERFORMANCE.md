@@ -532,6 +532,17 @@ field authoring over the incremental editor. Locally the npm bundle measured
 1120 KiB (1 146 880) budgets; both budgets step to 988 KiB (1 011 712) and
 1132 KiB (1 159 168) with runner headroom.
 
+**Both budgets moved on 2026-12-21 for optional-content-aware annotation
+flattening**: `flatten_page_annotations` now evaluates annotation `/OC` under
+the document's default configuration (`src/optional_content_visibility.rs`) so
+hidden layers are not baked into page content (12.5.2). Locally the npm bundle
+measured **1 010 436** gzip (989 116 wasm + 21 320 JS) and the demo **1 152 805**
+(1 131 506 wasm + 21 299 JS). The CI runner measured **1 017 897** npm gzip
+against the 988 KiB (1 011 712) budget, 6 185 over, with the runner's larger
+binaryen/linker output as usual; both budgets step to 1000 KiB (1 024 000) and
+1139 KiB (1 166 336), about 6 KB above the runner measurement (and its expected
+demo measurement) for headroom.
+
 **Both budgets moved on 2026-12-18 for the wasm editing surface**: exposing
 `MutableDocument` through `pdf2-wasm` pulls the editing overlay and incremental
 writer into the bindings. Locally the npm bundle measured **690 896** gzip and
