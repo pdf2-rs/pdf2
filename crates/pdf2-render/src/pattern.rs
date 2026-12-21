@@ -47,7 +47,7 @@ pub(crate) struct Tile {
     /// `/TilingType` 1–3: a spacing hint for the device grid.
     pub(crate) tiling_type: i64,
     /// The cell's own resources, when it declares any.
-    pub(crate) resources: Option<Dictionary>,
+    pub(crate) resources: Option<std::rc::Rc<Dictionary>>,
     /// The decoded content stream that paints one cell.
     pub(crate) content: Vec<u8>,
 }
@@ -90,7 +90,7 @@ impl Tile {
             .unwrap_or(1);
         let matrix = crate::matrix_util::resolved_matrix(document, dict);
         let resources = match dict.get(b"Resources") {
-            Some(Object::Dictionary(resources)) => Some(resources.clone()),
+            Some(Object::Dictionary(resources)) => Some(std::rc::Rc::new(resources.clone())),
             _ => None,
         };
         let content = document.decode_stream(stream)?;

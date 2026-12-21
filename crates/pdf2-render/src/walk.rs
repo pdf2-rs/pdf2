@@ -260,7 +260,7 @@ struct Type3Font {
     /// `/FontMatrix`: glyph space to text space, default `0.001` scale.
     font_matrix: Matrix,
     /// The font's own `/Resources`, which its char procedures paint with.
-    resources: Option<pdf2::Dictionary>,
+    resources: Option<Rc<pdf2::Dictionary>>,
 }
 /// What a `/Pattern` fill paints (8.7.3): a shading, or a tiling pattern's cell.
 #[derive(Debug, Clone)]
@@ -409,7 +409,7 @@ fn paint_page(
         canvas: &mut canvas,
         report: &mut report,
         document,
-        resources: page.resources.clone(),
+        resources: page.resources.clone().map(Rc::new),
         state: State::new(base),
         stack: Vec::new(),
         path: Path::new(),
@@ -525,7 +525,7 @@ struct Walker<'a> {
     canvas: &'a mut Canvas,
     report: &'a mut Report,
     document: &'a Document,
-    resources: Option<Dictionary>,
+    resources: Option<Rc<Dictionary>>,
     state: State,
     stack: Vec<(State, ClipMask)>,
     path: Path,
@@ -1006,7 +1006,7 @@ impl Walker<'_> {
             b"BDC" | b"BMC" => {
                 let attrs = self.marked_content_group(operands);
                 let oc_visible = self.oc.as_ref().is_none_or(|oc| {
-                    oc.allows_marked_content(self.document, self.resources.as_ref(), operands)
+                    oc.allows_marked_content(self.document, self.resources.as_deref(), operands)
                 });
                 let visible = oc_visible && self.oc_stack.iter().all(|allowed| *allowed);
                 if let Some(group) = attrs {
@@ -1071,7 +1071,7 @@ impl Walker<'_> {
     /// `BDC tag props` puts the property list last; `BMC tag` has none.
     fn marked_content_group(&self, operands: &[Object]) -> Option<Dictionary> {
         let dict =
-            crate::oc::property_dictionary(self.document, self.resources.as_ref(), operands)?;
+            crate::oc::property_dictionary(self.document, self.resources.as_deref(), operands)?;
         let group = dict.get(b"Group")?;
         match group {
             Object::Dictionary(group) => Some(group.clone()),
@@ -1562,7 +1562,7 @@ impl Walker<'_> {
         match stream.dict().get(b"Subtype").and_then(Object::as_name) {
             Some(b"Image") => {
                 if let Some(oc) = self.oc.as_ref()
-                    && !oc.allows_xobject(self.document, self.resources.as_ref(), stream.dict())
+                    && !oc.allows_xobject(self.document, self.resources.as_deref(), stream.dict())
                 {
                     return Ok(());
                 }
@@ -1932,13 +1932,13 @@ impl Walker<'_> {
         let dict = stream.dict();
         let resources = match dict.get(b"Resources") {
             Some(value) => match resolve(self.document, Some(value))? {
-                Object::Dictionary(dict) => Some(dict),
+                Object::Dictionary(dict) => Some(Rc::new(dict)),
                 _ => self.resources.clone(),
             },
             None => self.resources.clone(),
         };
         if let Some(oc) = self.oc.as_ref()
-            && !oc.allows_xobject(self.document, resources.as_ref(), dict)
+            && !oc.allows_xobject(self.document, resources.as_deref(), dict)
         {
             return Ok(());
         }
@@ -2121,7 +2121,7 @@ impl Walker<'_> {
         };
         let resources = match stream.dict().get(b"Resources") {
             Some(value) => match resolve(self.document, Some(value))? {
-                Object::Dictionary(dict) => Some(dict),
+                Object::Dictionary(dict) => Some(Rc::new(dict)),
                 _ => self.resources.clone(),
             },
             None => self.resources.clone(),
@@ -2704,7 +2704,7 @@ impl Walker<'_> {
             .and_then(matrix_operand)
             .unwrap_or(Matrix::new(0.001, 0.0, 0.0, 0.001, 0.0, 0.0));
         let resources = match resolve(self.document, font.get(b"Resources")) {
-            Ok(Object::Dictionary(resources)) => Some(resources),
+            Ok(Object::Dictionary(resources)) => Some(Rc::new(resources)),
             _ => self.resources.clone(),
         };
         let widths = self.widths_for(font);

@@ -221,13 +221,16 @@ impl Document {
         let Some(id) = page.id else {
             return Ok(1.0);
         };
-        let Object::Dictionary(dictionary) = self.get_object(id)? else {
+        let value = self.with_object(id, |object| {
+            Ok(match object {
+                Object::Dictionary(dictionary) => dictionary.get(b"UserUnit").cloned(),
+                _ => None,
+            })
+        })?;
+        let Some(value) = value else {
             return Ok(1.0);
         };
-        let Some(value) = dictionary.get(b"UserUnit") else {
-            return Ok(1.0);
-        };
-        let value = self.resolve(Some(value))?.and_then(|value| match value {
+        let value = self.resolve(Some(&value))?.and_then(|value| match value {
             Object::Real(value) => Some(value),
             Object::Integer(value) => Some(value as f64),
             _ => None,
@@ -599,17 +602,15 @@ pub(crate) fn page_contents_of<S: ObjectSource + ?Sized>(
     source: &S,
     dict: &Dictionary,
 ) -> Result<Vec<ObjectId>> {
-    if let Some(contents @ Object::Reference(_)) = dict.get(b"Contents") {
-        match source.resolve(Some(contents)) {
-            Ok(Some(Object::Array(items))) => return content_refs(&items),
-            Ok(Some(Object::Null)) | Ok(None) => return Ok(Vec::new()),
-            _ => {}
-        }
+    if let Some(Object::Reference(id)) = dict.get(b"Contents")
+        && let Ok(Some(ids)) = source.contents_array(*id)
+    {
+        return Ok(ids);
     }
     page_contents(dict)
 }
 
-fn content_refs(items: &[Object]) -> Result<Vec<ObjectId>> {
+pub(crate) fn content_refs(items: &[Object]) -> Result<Vec<ObjectId>> {
     if items.len() > 4096 {
         return Err(Error::TooMany {
             what: "page content streams",
