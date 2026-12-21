@@ -318,7 +318,8 @@ impl CodeMap {
             let before = text.len();
             self.append_text(code, length, &mut text);
             let characters = text[before..].chars().count();
-            pieces.push((characters, self.advance_em(code, length, widths), false));
+            let word = length == 1 && code == 32;
+            pieces.push((characters, self.advance_em(code, length, widths), word));
             position = next;
         }
         (text, pieces)
@@ -401,7 +402,7 @@ impl CodeMap {
     pub(super) fn decode(&self, bytes: &[u8], widths: &Widths) -> (String, f64, usize, usize) {
         let narrowest = self.narrowest();
         let mut text = String::with_capacity(bytes.len());
-        let (mut advance, mut codes) = (0.0, 0);
+        let (mut advance, mut codes, mut spaces) = (0.0, 0, 0);
         let mut position = 0;
         while position < bytes.len() {
             let Some((code, length, next)) = self.next_code(bytes, position) else {
@@ -414,9 +415,12 @@ impl CodeMap {
             self.append_text(code, length, &mut text);
             advance += self.advance_em(code, length, widths);
             codes += 1;
+            if length == 1 && code == 32 {
+                spaces += 1;
+            }
             position = next;
         }
-        (text, advance, codes, 0)
+        (text, advance, codes, spaces)
     }
 }
 
