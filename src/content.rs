@@ -33,7 +33,7 @@ use alloc::vec::Vec;
 
 #[path = "content_cmap.rs"]
 mod content_cmap;
-use content_cmap::CodeMap;
+use content_cmap::{CodeMap, VerticalMetrics};
 /// A `TJ` adjustment larger than this (in thousandths of an em) is treated as
 /// a word gap. Wire values land between 200 and 400 for a real space.
 const WORD_GAP: f64 = 200.0;
@@ -58,6 +58,8 @@ struct Line {
     /// `Ts` and `Tz` in effect, which shift the baseline and scale horizontal advances.
     rise: f64,
     horizontal_scale: f64,
+    /// Whether the line runs vertically (`/WMode 1`).
+    vertical: bool,
     /// How far the pen advanced on this line, in text space.
     advance: f64,
     /// Each character's advance in text space, which lets a run be sliced by
@@ -147,6 +149,8 @@ enum Font {
         map: CodeMap,
         /// CID advances.
         widths: Widths,
+        /// `/W2`/`/DW2` vertical metrics when the CMap writes vertically.
+        vertical: Option<VerticalMetrics>,
     },
 }
 impl Font {
@@ -176,7 +180,14 @@ impl Font {
                 }
                 (text, pieces)
             }
-            Self::Composite { map, widths } => map.pieces(bytes, widths),
+            Self::Composite {
+                map,
+                widths,
+                vertical,
+            } => match vertical {
+                Some(vertical) => map.vertical_pieces(bytes, vertical),
+                None => map.pieces(bytes, widths),
+            },
         }
     }
     /// The text `bytes` stand for, the advance in em, and the code and space
@@ -205,12 +216,29 @@ impl Font {
                 }
                 (text, advance, codes, spaces)
             }
-            Self::Composite { map, widths } => map.decode(bytes, widths),
+            Self::Composite {
+                map,
+                widths,
+                vertical,
+            } => match vertical {
+                Some(vertical) => map.vertical_decode(bytes, vertical),
+                None => map.decode(bytes, widths),
+            },
         }
     }
     /// Whether `decode` reports advances, so the pen can be tracked.
     fn tracks_advances(&self) -> bool {
         !matches!(self, Self::Simple { widths: None, .. })
+    }
+    /// Whether the font writes vertically (`/WMode 1`).
+    fn is_vertical(&self) -> bool {
+        matches!(
+            self,
+            Self::Composite {
+                vertical: Some(_),
+                ..
+            }
+        )
     }
 }
 /// A simple font's `/Widths` (1/1000 em) and descriptor `/MissingWidth` (9.2.4).
@@ -259,6 +287,10 @@ struct TextInterpreter<'a> {
     line_y: f64,
     /// Where the pen is after the text shown since the line was placed.
     pen_x: f64,
+    /// Vertical pen position, down the line when the font writes vertically.
+    pen_y: f64,
+    /// Whether the current font writes vertically.
+    vertical: bool,
     /// Whether `pen_x` is meaningful for the current font.
     pen_tracked: bool,
     /// Whether a positioning operator moved the pen to the line origin.
@@ -316,6 +348,8 @@ impl<'a> TextInterpreter<'a> {
             line_x: 0.0,
             line_y: 0.0,
             pen_x: 0.0,
+            pen_y: 0.0,
+            vertical: false,
             pen_tracked: false,
             pen_positioned: true,
             lines: Vec::new(),
@@ -382,32 +416,46 @@ impl<'a> TextInterpreter<'a> {
     }
     /// The line at the current text position, created on first use.
     fn line(&mut self) -> &mut Line {
+        let index = self.line_index();
+        &mut self.lines[index]
+    }
+    /// The index of the line at the current text position, created on first use.
+    fn line_index(&mut self) -> usize {
+        let vertical = self.vertical;
+        let (line_x, line_y) = (self.line_x, self.line_y);
+        let same_line = |line: &Line, vertical: bool, x: f64, y: f64| {
+            line.vertical == vertical
+                && if vertical {
+                    difference(line.x, x) <= LINE_TOLERANCE
+                } else {
+                    difference(line.y, y) <= LINE_TOLERANCE
+                }
+        };
         if let Some(last) = self.lines.last()
-            && difference(last.y, self.line_y) <= LINE_TOLERANCE
+            && same_line(last, vertical, line_x, line_y)
         {
-            let index = self.lines.len() - 1;
-            return &mut self.lines[index];
+            return self.lines.len() - 1;
         }
         if let Some(index) = self
             .lines
             .iter()
-            .position(|line| difference(line.y, self.line_y) <= LINE_TOLERANCE)
+            .position(|line| same_line(line, vertical, line_x, line_y))
         {
-            return &mut self.lines[index];
+            return index;
         }
         self.lines.push(Line {
-            x: self.line_x,
-            y: self.line_y,
+            x: line_x,
+            y: line_y,
             text: String::new(),
             matrix: self.text_matrix.multiply(self.ctm),
             size: self.size,
             rise: self.rise,
-            horizontal_scale: self.horizontal_scale,
+            horizontal_scale: if vertical { 1.0 } else { self.horizontal_scale },
+            vertical,
             advance: 0.0,
             advances: Vec::new(),
         });
-        #[allow(clippy::unwrap_used)]
-        self.lines.last_mut().unwrap()
+        self.lines.len() - 1
     }
 
     /// `BMC`/`BDC`: the tag decides what the sequence means, the properties may say
@@ -486,7 +534,7 @@ impl<'a> TextInterpreter<'a> {
     ) -> Result<()> {
         match operator {
             b"BT" => {
-                (self.line_x, self.line_y, self.pen_x) = (0.0, 0.0, 0.0);
+                (self.line_x, self.line_y, self.pen_x, self.pen_y) = (0.0, 0.0, 0.0, 0.0);
                 self.text_matrix = Matrix::IDENTITY;
             }
             b"ET" => {}
@@ -497,12 +545,15 @@ impl<'a> TextInterpreter<'a> {
                 };
                 self.size = number(operands.get(1));
                 self.font = Some(self.load_font(&name)?);
+                self.vertical = self.font.as_ref().is_some_and(Font::is_vertical);
                 self.pen_tracked = self.font.as_ref().is_some_and(Font::tracks_advances);
                 self.pen_x = self.line_x;
+                self.pen_y = self.line_y;
             }
             b"Td" | b"TD" => {
                 let tx = number(operands.first());
                 let ty = number(operands.get(1));
+                let previous_x = self.line_x;
                 let previous_y = self.line_y;
                 self.line_x += tx;
                 self.line_y += ty;
@@ -512,9 +563,14 @@ impl<'a> TextInterpreter<'a> {
                     ..self.text_matrix
                 };
                 // A move along the line leaves the pen where the text stopped,
-                // which is what lets a gap become a space; a move down starts a
-                // new line, so the pen starts there.
-                if difference(previous_y, self.line_y) > LINE_TOLERANCE {
+                // which is what lets a gap become a space; a move down (or to
+                // another column in vertical writing) starts a new line, so the
+                // pen starts there.
+                if self.vertical {
+                    if difference(previous_x, self.line_x) > LINE_TOLERANCE {
+                        self.pen_y = self.line_y;
+                    }
+                } else if difference(previous_y, self.line_y) > LINE_TOLERANCE {
                     self.pen_x = self.line_x;
                 }
                 self.pen_positioned = true;
@@ -576,10 +632,15 @@ impl<'a> TextInterpreter<'a> {
                     e: number(operands.get(4)),
                     f: number(operands.get(5)),
                 };
+                let previous_x = self.line_x;
                 let previous_y = self.line_y;
                 self.line_x = number(operands.get(4));
                 self.line_y = number(operands.get(5));
-                if difference(previous_y, self.line_y) > LINE_TOLERANCE {
+                if self.vertical {
+                    if difference(previous_x, self.line_x) > LINE_TOLERANCE {
+                        self.pen_y = self.line_y;
+                    }
+                } else if difference(previous_y, self.line_y) > LINE_TOLERANCE {
                     self.pen_x = self.line_x;
                 }
                 self.pen_positioned = true;
@@ -642,7 +703,11 @@ impl<'a> TextInterpreter<'a> {
     /// Move to the next line: `T*`, `'` and `"` share the translation (`9.4.2`, `9.4.3`).
     fn next_line(&mut self) {
         self.line_y -= self.leading;
-        self.pen_x = self.line_x;
+        if self.vertical {
+            self.pen_y = self.line_y;
+        } else {
+            self.pen_x = self.line_x;
+        }
         self.text_matrix = Matrix {
             e: self.text_matrix.e - self.leading * self.text_matrix.c,
             f: self.text_matrix.f - self.leading * self.text_matrix.d,
@@ -651,6 +716,29 @@ impl<'a> TextInterpreter<'a> {
     }
 
     fn adjust(&mut self, adjustment: f64) {
+        if self.vertical {
+            // `9.4.4`: in vertical writing `ty = -Tj/1000 * Tfs`; a positive
+            // adjustment moves the next glyph down, and a wide one is a word gap.
+            let forward = -adjustment / 1000.0 * self.size;
+            if self.inside_artifact() {
+                if self.pen_tracked {
+                    self.pen_y += forward;
+                }
+                return;
+            }
+            if adjustment >= WORD_GAP {
+                let space = (-forward).max(0.0);
+                let line = self.line();
+                if !line.text.is_empty() && !line.text.ends_with(' ') {
+                    line.text.push(' ');
+                    line.advances.push(space);
+                }
+            }
+            if self.pen_tracked {
+                self.pen_y += forward;
+            }
+            return;
+        }
         // Positive values move the pen left, so a wide negative adjustment is
         // how writers usually encode a space inside a `TJ` array.
         if -adjustment < WORD_GAP {
@@ -688,43 +776,72 @@ impl<'a> TextInterpreter<'a> {
         let Some(font) = &self.font else {
             return;
         };
+        let vertical = self.vertical;
         let (run, advance, pieces) = if self.positions {
             let (text, raw) = font.pieces(bytes);
             let mut pieces = Vec::with_capacity(raw.len());
             let mut advance = 0.0;
             for (characters, em, word) in raw {
-                let step =
-                    (em * size + char_spacing + if word { word_spacing } else { 0.0 }) * scale;
-                advance += step;
+                let base = em * size + char_spacing + if word { word_spacing } else { 0.0 };
+                let step = if vertical {
+                    advance -= base;
+                    -base
+                } else {
+                    let step = base * scale;
+                    advance += step;
+                    step
+                };
                 pieces.push((characters, step));
             }
             (text, advance, Some(pieces))
         } else {
             let (text, em, codes, spaces) = font.decode(bytes);
-            let advance =
-                (em * size + char_spacing * codes as f64 + word_spacing * spaces as f64) * scale;
+            let advance = if vertical {
+                -(em * size + char_spacing * codes as f64 + word_spacing * spaces as f64)
+            } else {
+                (em * size + char_spacing * codes as f64 + word_spacing * spaces as f64) * scale
+            };
             (text, advance, None)
         };
         let tracked = self.pen_tracked;
         let width = advance;
-        let start = if self.pen_positioned {
-            self.line_x
+        let (start, gap) = if vertical {
+            let start = if self.pen_positioned {
+                self.line_y
+            } else {
+                self.pen_y
+            };
+            let gap = tracked
+                && self.size > 0.0
+                && self.pen_positioned
+                && start < self.pen_y - 0.25 * self.size;
+            (start, gap)
         } else {
-            self.pen_x
+            let start = if self.pen_positioned {
+                self.line_x
+            } else {
+                self.pen_x
+            };
+            let gap = tracked
+                && self.size > 0.0
+                && self.pen_positioned
+                && start > self.pen_x + 0.25 * self.size;
+            (start, gap)
         };
-        // A run placed well right of where the pen stopped is a visible gap; only
-        // fonts with known widths are trusted, with a quarter em as the threshold.
-        let gap = tracked
-            && self.size > 0.0
-            && self.pen_positioned
-            && start > self.pen_x + 0.25 * self.size;
+        // A run placed well right of (or below, in vertical writing) where the pen
+        // stopped is a visible gap; only fonts with known widths are trusted, with a
+        // quarter em as the threshold.
         // `/Artifact` is furniture, not content (`14.8.2.2.2`): the glyphs still
         // move the pen, so a later run on the same line lands where the paint is,
         // but no character is kept — and no line is created for a header that sits
         // above a page which would then look like it starts with a blank line.
         if self.inside_artifact() {
             if tracked {
-                self.pen_x = start + width;
+                if vertical {
+                    self.pen_y = start - width;
+                } else {
+                    self.pen_x = start + width;
+                }
                 self.pen_positioned = false;
             }
             return;
@@ -739,8 +856,7 @@ impl<'a> TextInterpreter<'a> {
         let inside_has_line = active.is_some_and(|capture| capture.line.is_some());
         let capturing = active.is_some();
         if capturing {
-            self.line();
-            let index = self.lines.len() - 1;
+            let index = self.line_index();
             let offset = self.lines[index].text.len();
             if !inside_has_line
                 && let Some(slot) = self
@@ -756,13 +872,22 @@ impl<'a> TextInterpreter<'a> {
                 slot.offset = offset;
             }
             if tracked {
-                self.pen_x = start + width;
+                if vertical {
+                    self.pen_y = start - width;
+                } else {
+                    self.pen_x = start + width;
+                }
                 self.pen_positioned = false;
             }
             return;
         }
-        let gap_width = (start - self.pen_x).max(0.0);
-        let line = self.line();
+        let gap_width = if vertical {
+            (self.pen_y - start).max(0.0)
+        } else {
+            (start - self.pen_x).max(0.0)
+        };
+        let index = self.line_index();
+        let line = &mut self.lines[index];
         if gap && !line.text.is_empty() && !line.text.ends_with(' ') {
             line.text.push(' ');
             line.advances.push(gap_width);
@@ -772,7 +897,7 @@ impl<'a> TextInterpreter<'a> {
         // One entry per character; a code's advance is shared among its characters.
         if let Some(pieces) = &pieces
             && advance > 0.0
-            && let Some(line) = self.lines.last_mut()
+            && let Some(line) = self.lines.get_mut(index)
         {
             for (characters, step) in pieces {
                 let each = step / (*characters).max(1) as f64;
@@ -781,13 +906,21 @@ impl<'a> TextInterpreter<'a> {
             }
         }
         if tracked {
-            self.pen_x = start + width;
-            self.pen_positioned = false;
-            if let Some(line) = self.lines.last_mut() {
-                line.advance = line.advance.max(self.pen_x - line.x);
+            if vertical {
+                self.pen_y = start - width;
+                self.pen_positioned = false;
+                if let Some(line) = self.lines.get_mut(index) {
+                    line.advance = line.advance.max(line.y - self.pen_y);
+                }
+            } else {
+                self.pen_x = start + width;
+                self.pen_positioned = false;
+                if let Some(line) = self.lines.get_mut(index) {
+                    line.advance = line.advance.max(self.pen_x - line.x);
+                }
             }
         } else if width > 0.0
-            && let Some(line) = self.lines.last_mut()
+            && let Some(line) = self.lines.get_mut(index)
         {
             line.advance = width;
         }
@@ -883,53 +1016,65 @@ impl<'a> TextInterpreter<'a> {
     /// are refused by name rather than guessed.
     fn composite_font(&self, dict: &Dictionary) -> Result<Font> {
         match dict.get(b"Encoding") {
-            Some(Object::Name(name)) if name == b"Identity-H" => {}
-            Some(Object::Name(name)) if name == b"Identity-V" => {
-                return Err(Error::Unsupported {
-                    what: "vertical composite (Type0) fonts",
-                });
+            Some(Object::Name(name)) if name == b"Identity-H" || name == b"Identity-V" => {
+                let vertical = name == b"Identity-V";
+                let Some(to_unicode) = dict.get(b"ToUnicode") else {
+                    return Err(Error::Unsupported {
+                        what: "composite (Type0) fonts without a /ToUnicode map",
+                    });
+                };
+                let Object::Reference(id) = to_unicode else {
+                    return Err(Error::Unsupported {
+                        what: "a direct /ToUnicode stream",
+                    });
+                };
+                let map = crate::cmap::ToUnicode::parse(&self.document.stream_data(*id)?)?;
+                self.composite(dict, CodeMap::ToUnicode(map), vertical)
             }
             Some(Object::Name(name)) => {
                 // A predefined CMap is data: when we ship it, the encoding is
                 // readable; when we do not, the name says which one is missing.
                 if let Some(predefined) = crate::cmap::Predefined::by_name(name) {
-                    return Ok(Font::Composite {
-                        map: CodeMap::Predefined(predefined),
-                        widths: self.widths_of(dict)?,
-                    });
+                    let vertical = ends_with_vertical(name);
+                    return self.composite(dict, CodeMap::Predefined(predefined), vertical);
                 }
-                return Err(Error::Unsupported {
+                Err(Error::Unsupported {
                     what: "CMap-encoded composite (Type0) fonts",
-                });
+                })
             }
             Some(Object::Reference(id)) => {
                 let data = self.document.stream_data(*id)?;
-                return self.embedded_font(dict, &data);
+                self.embedded_font(dict, &data)
             }
             Some(Object::Stream(stream)) => {
                 let data = self.document.decode_stream(stream)?;
-                return self.embedded_font(dict, &data);
+                self.embedded_font(dict, &data)
             }
-            _ => {
-                return Err(Error::Unsupported {
-                    what: "composite (Type0) fonts without an /Encoding",
-                });
-            }
+            _ => Err(Error::Unsupported {
+                what: "composite (Type0) fonts without an /Encoding",
+            }),
         }
-        let Some(to_unicode) = dict.get(b"ToUnicode") else {
-            return Err(Error::Unsupported {
-                what: "composite (Type0) fonts without a /ToUnicode map",
-            });
+    }
+
+    /// Assemble a composite font from its parsed code map and writing mode.
+    fn composite(&self, dict: &Dictionary, map: CodeMap, encoding_vertical: bool) -> Result<Font> {
+        let descendant = self.descendant_of(dict)?;
+        let descendant_vertical = match descendant.as_ref() {
+            Some(descendant) => VerticalMetrics::descendant_vertical(self.document, descendant)?,
+            None => false,
         };
-        let Object::Reference(id) = to_unicode else {
-            return Err(Error::Unsupported {
-                what: "a direct /ToUnicode stream",
-            });
+        let vertical = if encoding_vertical || descendant_vertical {
+            Some(match descendant.as_ref() {
+                Some(descendant) => VerticalMetrics::parse(self.document, descendant)?,
+                None => VerticalMetrics::default(),
+            })
+        } else {
+            None
         };
-        let map = crate::cmap::ToUnicode::parse(&self.document.stream_data(*id)?)?;
         Ok(Font::Composite {
-            map: CodeMap::ToUnicode(map),
+            map,
             widths: self.widths_of(dict)?,
+            vertical,
         })
     }
 
@@ -940,6 +1085,7 @@ impl<'a> TextInterpreter<'a> {
     /// table. Without either, the font is refused by name.
     fn embedded_font(&self, dict: &Dictionary, data: &[u8]) -> Result<Font> {
         let cmap = crate::cmap_encoding::EncodingCMap::parse(data)?;
+        let vertical = cmap.vertical();
         let to_unicode = match dict.get(b"ToUnicode") {
             None => None,
             Some(Object::Reference(id)) => Some(crate::cmap::ToUnicode::parse(
@@ -956,23 +1102,20 @@ impl<'a> TextInterpreter<'a> {
                 what: "embedded CMap-encoded composite (Type0) fonts",
             });
         }
-        Ok(Font::Composite {
-            map: CodeMap::Encoding {
+        self.composite(
+            dict,
+            CodeMap::Encoding {
                 cmap: alloc::boxed::Box::new(cmap),
                 to_unicode,
             },
-            widths: self.widths_of(dict)?,
-        })
+            vertical,
+        )
     }
 
-    /// `/W` and `/DW` from the first `/DescendantFonts` entry (9.7.4.3).
-    fn widths_of(&self, dict: &Dictionary) -> Result<Widths> {
-        let mut widths = Widths {
-            default: 1000.0,
-            runs: Vec::new(),
-        };
+    /// The first `/DescendantFonts` entry, when it is a dictionary.
+    fn descendant_of(&self, dict: &Dictionary) -> Result<Option<Dictionary>> {
         let Some(descendants) = dict.get(b"DescendantFonts") else {
-            return Ok(widths);
+            return Ok(None);
         };
         let descendants = self
             .document
@@ -985,10 +1128,22 @@ impl<'a> TextInterpreter<'a> {
             });
         };
         let Some(first) = descendants.first() else {
-            return Ok(widths);
+            return Ok(None);
         };
         let first = self.document.resolve(Some(first))?.unwrap_or(Object::Null);
-        let Object::Dictionary(descendant) = first else {
+        Ok(match first {
+            Object::Dictionary(descendant) => Some(descendant),
+            _ => None,
+        })
+    }
+
+    /// `/W` and `/DW` from the first `/DescendantFonts` entry (9.7.4.3).
+    fn widths_of(&self, dict: &Dictionary) -> Result<Widths> {
+        let mut widths = Widths {
+            default: 1000.0,
+            runs: Vec::new(),
+        };
+        let Some(descendant) = self.descendant_of(dict)? else {
             return Ok(widths);
         };
         if let Some(default) = descendant.get(b"DW") {
@@ -1127,6 +1282,13 @@ fn number(operand: Option<&Object>) -> f64 {
     }
 }
 
+/// Whether a predefined CMap name ends in `-V` (vertical writing, `9.7.5.2`).
+fn ends_with_vertical(name: &[u8]) -> bool {
+    name.len() >= 2
+        && name[name.len() - 2] == b'-'
+        && (name[name.len() - 1] == b'V' || name[name.len() - 1] == b'v')
+}
+
 /// One line of text with the rectangle it occupies, in page space.
 ///
 /// A *line* box, not a glyph box ([ADR 0008](../docs/adr/0008-positioned-text.md)):
@@ -1227,11 +1389,20 @@ impl Line {
         let matrix = self.matrix;
         let left = x_at(start);
         let right = x_at(end);
-        let (bottom, top) = (self.rise, self.rise + self.size);
-        let (x0, y0) = matrix.apply(left, bottom);
-        let (x1, y1) = matrix.apply(right, bottom);
-        let (x2, y2) = matrix.apply(left, top);
-        let (x3, y3) = matrix.apply(right, top);
+        let (bottom, top) = if self.vertical {
+            (self.rise - right, self.rise - left)
+        } else {
+            (self.rise, self.rise + self.size)
+        };
+        let (a, b) = if self.vertical {
+            (-self.size * 0.5, self.size * 0.5)
+        } else {
+            (left, right)
+        };
+        let (x0, y0) = matrix.apply(a, bottom);
+        let (x1, y1) = matrix.apply(b, bottom);
+        let (x2, y2) = matrix.apply(a, top);
+        let (x3, y3) = matrix.apply(b, top);
         Rect::new(
             x0.min(x1).min(x2).min(x3),
             y0.min(y1).min(y2).min(y3),
@@ -1242,8 +1413,6 @@ impl Line {
 
     fn bounds(&self) -> Rect {
         let matrix = self.matrix;
-        let (bottom, top) = (self.rise, self.rise + self.size);
-        let (x0, y0) = matrix.apply(0.0, bottom);
         // A font that reports no advances leaves the pen where it started; half an
         // em per character is the estimate the built-in alphabet uses, and it is
         // stated here rather than hidden in a caller.
@@ -1252,9 +1421,20 @@ impl Line {
         } else {
             self.size * 0.5 * self.text.chars().count() as f64 * self.horizontal_scale
         };
-        let (x1, y1) = matrix.apply(advance, bottom);
-        let (x2, y2) = matrix.apply(0.0, top);
-        let (x3, y3) = matrix.apply(advance, top);
+        let (bottom, top) = if self.vertical {
+            (self.rise - advance, self.rise)
+        } else {
+            (self.rise, self.rise + self.size)
+        };
+        let (a, b) = if self.vertical {
+            (-self.size * 0.5, self.size * 0.5)
+        } else {
+            (0.0, advance)
+        };
+        let (x0, y0) = matrix.apply(a, bottom);
+        let (x1, y1) = matrix.apply(b, bottom);
+        let (x2, y2) = matrix.apply(a, top);
+        let (x3, y3) = matrix.apply(b, top);
         Rect::new(
             x0.min(x1).min(x2).min(x3),
             y0.min(y1).min(y2).min(y3),
