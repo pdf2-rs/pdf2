@@ -112,7 +112,7 @@ fn soft_light(backdrop: f64, source: f64) -> f64 {
 /// division cannot be strength-reduced to a multiply without changing the last
 /// bit, so the table replaces three divisions per antialiased glyph pixel.
 #[allow(clippy::cast_precision_loss)]
-pub(super) const BYTE_VALUE: [f64; 256] = {
+pub(crate) const BYTE_VALUE: [f64; 256] = {
     let mut table = [0.0; 256];
     let mut index = 0;
     while index < 256 {
