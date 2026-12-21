@@ -197,6 +197,30 @@ fn damaged_cross_reference_streams_are_recovered() {
 }
 
 #[test]
+fn an_implausibly_large_xref_stream_entry_count_is_refused() {
+    // A cross-reference stream can declare a subsection far larger than the
+    // stream itself; the count must be refused before the body is decoded or a
+    // BTreeMap entry is allocated per row.
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let offset = out.len();
+    out.extend_from_slice(
+        b"1 0 obj\n<< /Type /XRef /Size 1048577 /W [1 2 1] /Index [0 1048577] /Length 0 >>\nstream\n\nendstream\nendobj\n",
+    );
+    out.extend_from_slice(format!("startxref\n{offset}\n%%EOF\n").as_bytes());
+    let error = Document::open(&out[..]).expect_err("oversized xref stream refused");
+    assert!(
+        matches!(
+            error,
+            pdf2::Error::TooMany {
+                what: "cross-reference stream entries",
+                limit
+            } if limit == 1 << 20
+        ),
+        "expected TooMany for xref entries, got {error:?}"
+    );
+}
+
+#[test]
 fn a_free_entry_generation_above_the_u16_range_is_clamped() {
     // Some writers put 65536 in the free head's generation field; it is never
     // used for a lookup, so it is clamped rather than refused — the pattern the
