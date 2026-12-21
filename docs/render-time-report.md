@@ -1,21 +1,21 @@
 # Corpus render time
 
-**Total render time: 201.2 ms** across 1410 pages.
-_2026-12-20 · macos-aarch64 · commit 1.56.1_
+**Total render time: 169.8 ms** across 1410 pages.
+_2026-12-20 · macos-aarch64 · commit 1.56.2_
 
 _Host: localhost Darwin/arm64 Apple M3_
 
 | Group | Pages | Render time (ms) |
 | --- | ---: | ---: |
-| corpus | 27 | 66.0 |
-| fixtures | 80 | 24.0 |
+| corpus | 27 | 49.5 |
+| fixtures | 80 | 21.5 |
 | objects-65000 | 1 | 5.0 |
 | pages-1 | 1 | 0.1 |
-| pages-100 | 100 | 7.6 |
-| pages-1000 | 1000 | 72.5 |
-| pages-200 | 200 | 14.6 |
-| stream-1mb | 1 | 11.4 |
-| **Total** | **1410** | **201.2** |
+| pages-100 | 100 | 6.8 |
+| pages-1000 | 1000 | 71.2 |
+| pages-200 | 200 | 13.7 |
+| stream-1mb | 1 | 2.2 |
+| **Total** | **1410** | **169.8** |
 
 ## History
 
@@ -23,9 +23,9 @@ _Host: localhost Darwin/arm64 Apple M3_
 %%{init: {"theme":"base","xyChart":{"showDataLabel":true},"themeVariables":{"xyChart":{"plotColorPalette":"#1e40af","dataLabelColor":"#111827"}}}}%%
 xychart-beta
     title "Corpus total render time (ms)"
-    x-axis [2026-12-19, 2026-12-19, 2026-12-19, 2026-12-19, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20]
+    x-axis [2026-12-19, 2026-12-19, 2026-12-19, 2026-12-19, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20, 2026-12-20]
     y-axis "Render time (ms)" 0 --> 5000
-    line [3366.1, 3444.9, 969.1, 966.8, 668.2, 638.1, 641.7, 642.1, 644.9, 639.2, 654.5, 649.5, 640.6, 403.1, 395.8, 319.0, 275.1, 234.5, 201.2]
+    line [3366.1, 3444.9, 969.1, 966.8, 668.2, 638.1, 641.7, 642.1, 644.9, 639.2, 654.5, 649.5, 640.6, 403.1, 395.8, 319.0, 275.1, 234.5, 201.2, 169.8]
 ```
 
 ## By group
@@ -36,5 +36,5 @@ xychart-beta
     title "Render time by group (ms)"
     x-axis [corpus, fixtures, objects-65000, pages-1, pages-100, pages-1000, pages-200, stream-1mb]
     y-axis "Render time (ms)" 0 --> 100
-    bar [66.0, 24.0, 5.0, 0.1, 7.6, 72.5, 14.6, 11.4]
+    bar [49.5, 21.5, 5.0, 0.1, 6.8, 71.2, 13.7, 2.2]
 ```

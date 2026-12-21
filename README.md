@@ -307,12 +307,13 @@ render-time report also runs in CI against the `render-time-report` branch.
 
 <!-- render-history:start -->
 
-**Latest corpus render wall time: 201.2 ms** across 1410 pages (1.56.1 · 2026-12-20 · macos-aarch64).
+**Latest corpus render wall time: 169.8 ms** across 1410 pages (1.56.2 · 2026-12-20 · macos-aarch64).
 
 _Measured on: localhost Darwin/arm64 Apple M3._
 
 | Release / commit | Date | Platform | Host | Pages | Render time (ms) |
 | --- | --- | --- | --- | ---: | ---: |
+| 1.56.2 | 2026-12-20 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1410 | 169.8 |
 | 1.56.1 | 2026-12-20 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1410 | 201.2 |
 | 1.56.0 | 2026-12-20 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1410 | 234.5 |
 | 1.55.2 | 2026-12-20 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1410 | 275.1 |
@@ -337,9 +338,9 @@ _Measured on: localhost Darwin/arm64 Apple M3._
 %%{init: {"theme":"base","xyChart":{"showDataLabel":true},"themeVariables":{"xyChart":{"plotColorPalette":"#1e40af","dataLabelColor":"#111827"}}}}%%
 xychart-beta
     title "Corpus total render wall time (ms)"
-    x-axis [1.48.0, 1.48.1, 1.49.0, 1.49.1, 1.50.0, 1.50.1, 1.51.0, 1.51.1, 1.52.0, 1.52.1, 1.53.0, 1.53.1, 1.54.0, 1.54.1, 1.55.0, 1.55.1, 1.55.2, 1.56.0, 1.56.1]
+    x-axis [1.48.0, 1.48.1, 1.49.0, 1.49.1, 1.50.0, 1.50.1, 1.51.0, 1.51.1, 1.52.0, 1.52.1, 1.53.0, 1.53.1, 1.54.0, 1.54.1, 1.55.0, 1.55.1, 1.55.2, 1.56.0, 1.56.1, 1.56.2]
     y-axis "Render time (ms)" 0 --> 5000
-    line [3366.1, 3444.9, 969.1, 966.8, 668.2, 638.1, 641.7, 642.1, 644.9, 639.2, 654.5, 649.5, 640.6, 403.1, 395.8, 319.0, 275.1, 234.5, 201.2]
+    line [3366.1, 3444.9, 969.1, 966.8, 668.2, 638.1, 641.7, 642.1, 644.9, 639.2, 654.5, 649.5, 640.6, 403.1, 395.8, 319.0, 275.1, 234.5, 201.2, 169.8]
 ```
 
 Full counter-aware history: [`docs/render-time-history.json`](docs/render-time-history.json) · report: [`docs/render-time-report.md`](docs/render-time-report.md) · graph: [`docs/render-time.svg`](docs/render-time.svg)
