@@ -11,6 +11,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use super::form_style::{border_width, mk_color, rgb};
 use crate::document::ObjectSource;
 use crate::document_edit::annotation_appearance::form_stream;
 use crate::edit::MutableDocument;
@@ -317,70 +318,6 @@ fn helvetica_font() -> Object {
     font.insert("BaseFont", Object::name("Helvetica"));
     font.insert("Encoding", Object::name("WinAnsiEncoding"));
     Object::Dictionary(font)
-}
-
-fn rgb(color: [f64; 3]) -> String {
-    format!("{:.4} {:.4} {:.4}", color[0], color[1], color[2])
-}
-
-fn component(source: &MutableDocument, value: &Object) -> Result<Option<f64>> {
-    Ok(match source.resolve(Some(value))? {
-        Some(Object::Real(value)) if value.is_finite() => Some(value.clamp(0.0, 1.0)),
-        Some(Object::Integer(value)) => Some((value as f64).clamp(0.0, 1.0)),
-        _ => None,
-    })
-}
-
-fn mk_color(source: &MutableDocument, dict: &Dictionary, key: &[u8]) -> Result<Option<[f64; 3]>> {
-    let Some(value) = dict.get(key) else {
-        return Ok(None);
-    };
-    let Some(Object::Array(items)) = source.resolve(Some(value))? else {
-        return Ok(None);
-    };
-    let mut components = Vec::with_capacity(items.len());
-    for item in items {
-        match component(source, &item)? {
-            Some(value) => components.push(value),
-            None => return Ok(None),
-        }
-    }
-    Ok(match components.as_slice() {
-        [gray] => Some([*gray, *gray, *gray]),
-        [red, green, blue] => Some([*red, *green, *blue]),
-        [cyan, magenta, yellow, black] => Some([
-            (1.0 - cyan) * (1.0 - black),
-            (1.0 - magenta) * (1.0 - black),
-            (1.0 - yellow) * (1.0 - black),
-        ]),
-        _ => None,
-    })
-}
-
-fn border_width(source: &MutableDocument, dict: &Dictionary) -> Result<f64> {
-    if let Some(bs) = dict.get(b"BS")
-        && let Some(Object::Dictionary(bs)) = source.resolve(Some(bs))?
-        && let Some(value) = bs.get(b"W")
-        && let Some(width) = component_width(source, value)?
-    {
-        return Ok(width);
-    }
-    if let Some(border) = dict.get(b"Border")
-        && let Some(Object::Array(items)) = source.resolve(Some(border))?
-        && items.len() >= 3
-        && let Some(width) = component_width(source, &items[2])?
-    {
-        return Ok(width);
-    }
-    Ok(0.0)
-}
-
-fn component_width(source: &MutableDocument, value: &Object) -> Result<Option<f64>> {
-    Ok(match source.resolve(Some(value))? {
-        Some(Object::Real(value)) if value.is_finite() && value >= 0.0 => Some(value),
-        Some(Object::Integer(value)) if value >= 0 => Some(value as f64),
-        _ => None,
-    })
 }
 
 fn default_appearance_parts(da: Option<&str>) -> (String, String, f64) {
