@@ -116,6 +116,24 @@ doc.renderPageToCanvas(0, 1.5, canvasElement);
   `setDocumentPageLayout(layout)` set the catalog entries, with `null` clearing
   them; unknown names, out-of-range pages and malformed rectangles throw and
   leave the builder unchanged.
+- Attachments and associated files: `attachFile(name, data, description?)`
+  embeds a file in `/Names /EmbeddedFiles`; `attachFileWithRelationship`
+  also writes `/AFRelationship`. `attachFileToPage(index, name, data,
+  description?, relationship?)` additionally associates it with a zero-based
+  page through `/AF`. Names are validated and unique, and the 4096-entry caps
+  throw without changing the builder.
+- PDF 2.0 page metadata: `setPageMeasurement(index, measurement)` /
+  `clearPageMeasurement(index)` write or remove a rectilinear `/Measure`
+  (`{subtype, scaleRatio?}`); `setPageGeospatial` / `clearPageGeospatial`
+  round-trip `/GEO` measures; `setPagePiece(index, application, data)` /
+  `clearPagePiece(index, application)` write or remove `/PieceInfo` entries
+  (`data` is `{lastModified?, private?}` or a direct `/Private` value).
+- Catalog metadata and actions: `setRequirements(requirements)` /
+  `clearRequirements()`, `setDocumentLanguage(tag)` /
+  `clearDocumentLanguage()`, `setMarked(on)`, and
+  `setOpenActionPage(index)` / `setOpenActionUri(uri)` / `clearOpenAction()`
+  author the matching catalog entries; invalid values and out-of-range pages
+  throw and leave the builder unchanged.
 - XMP metadata: `setMetadata(xmp)` replaces the catalog's packet with a string
   or `Uint8Array` of at most 1 MiB; `null`, `undefined` or `clearMetadata()`
   restore the default `pdf:Producer="pdf2"` packet. `save()` writes the

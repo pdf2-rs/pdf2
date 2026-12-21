@@ -1,0 +1,205 @@
+// Node-side tests for the PdfBuilder PDF 2.0 metadata and attachment API.
+// Imported by check.mjs at the end of the smoke run.
+
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+const wasm = require(join(here, 'pkg-node', 'pdf2_wasm.js'));
+
+function expect(condition, message) {
+  if (!condition) throw new Error(message);
+}
+function refuses(action, message) {
+  let threw = false;
+  try {
+    action();
+  } catch {
+    threw = true;
+  }
+  expect(threw, message);
+}
+const bytes = (text) => new TextEncoder().encode(text);
+
+// Attachments and page associated files.
+const attachmentBuilder = new wasm.PdfBuilder();
+attachmentBuilder.addPage();
+attachmentBuilder.addPage();
+attachmentBuilder.attachFile('notes.txt', bytes('hello'), 'A note');
+attachmentBuilder.attachFileWithRelationship('data.csv', bytes('1,2'), undefined, 'Data');
+attachmentBuilder.attachFileToPage(1, 'page.bin', bytes('page data'), 'Page file', 'Source');
+const attachmentDoc = wasm.open(attachmentBuilder.save(), undefined);
+const attachments = attachmentDoc.attachments();
+expect(
+  attachmentDoc.hasAttachments() &&
+    attachments.length === 3 &&
+    attachments.map((entry) => entry.name).join(',') === 'data.csv,notes.txt,page.bin' &&
+    new TextDecoder().decode(attachmentDoc.attachmentData('notes.txt')) === 'hello' &&
+    attachmentDoc.attachments().find((entry) => entry.name === 'notes.txt').description === 'A note',
+  `PdfBuilder attachments round-trip: ${JSON.stringify(attachments)}`,
+);
+const associations = attachmentDoc.associatedFiles();
+expect(
+  associations.length === 1 &&
+    associations[0].page === 2 &&
+    associations[0].filename === 'page.bin' &&
+    associations[0].description === 'Page file' &&
+    associations[0].relationship === 'Source' &&
+    new TextDecoder().decode(attachmentDoc.associatedFileData(0)) === 'page data',
+  `PdfBuilder page associations round-trip: ${JSON.stringify(associations)}`,
+);
+for (const [label, action] of [
+  ['empty name', () => attachmentBuilder.attachFile('', bytes('x'))],
+  ['path separator', () => attachmentBuilder.attachFile('a/b', bytes('x'))],
+  ['duplicate name', () => attachmentBuilder.attachFile('notes.txt', bytes('x'))],
+  ['empty relationship', () => attachmentBuilder.attachFileWithRelationship('rel.bin', bytes('x'), undefined, '')],
+  ['out-of-range page', () => attachmentBuilder.attachFileToPage(4, 'far.bin', bytes('x'))],
+  ['duplicate page association', () => attachmentBuilder.attachFileToPage(1, 'page.bin', bytes('x'))],
+]) {
+  refuses(action, `PdfBuilder refuses attachment ${label}`);
+}
+expect(
+  wasm.open(attachmentBuilder.save(), undefined).attachments().length === 3,
+  'refused attachment calls leave earlier attachments unchanged',
+);
+
+// Page measurements, geospatial data and piece info.
+const pageMetaBuilder = new wasm.PdfBuilder();
+pageMetaBuilder.addPage();
+pageMetaBuilder.addPage();
+pageMetaBuilder.setPageMeasurement(0, { subtype: 'RL', scaleRatio: '1 in = 1 ft' });
+const geospatial = {
+  bounds: [0, 0, 1, 0, 1, 1, 0, 1],
+  gcs: { type: 'GEOGCS', epsg: 4326, wkt: 'WGS 84' },
+  dcs: { type: 'PROJCS', epsg: 3857 },
+  pdu: ['M', 'SQM'],
+  gpts: [51.5, -0.12, 48.85, 2.35],
+  lpts: [0, 0, 1, 1],
+  pcsm: [1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0],
+};
+pageMetaBuilder.setPageGeospatial(1, geospatial);
+pageMetaBuilder.setPagePiece(0, 'Writer', {
+  lastModified: 'D:20261221120000Z',
+  private: { X: 1 },
+});
+pageMetaBuilder.setPagePiece(1, 'Binary', { private: new Uint8Array([1, 2]) });
+const pageMetaDoc = wasm.open(pageMetaBuilder.save(), undefined);
+const measures = pageMetaDoc.measurements(0);
+expect(
+  measures.length === 1 && measures[0].subtype === 'RL' && measures[0].scaleRatio === '1 in = 1 ft',
+  `PdfBuilder measurement round-trips: ${JSON.stringify(measures)}`,
+);
+const geo = pageMetaDoc.geospatial(1);
+expect(
+  geo &&
+    geo.gcs.epsg === 4326 &&
+    geo.dcs.epsg === 3857 &&
+    geo.pdu.join(' ') === 'M SQM' &&
+    geo.gpts.length === 4 &&
+    geo.pcsm.length === 12,
+  `PdfBuilder geospatial round-trips: ${JSON.stringify(geo)}`,
+);
+const pieces = pageMetaDoc.pagePieceInfo(0);
+const streamPieces = pageMetaDoc.pagePieceInfo(1);
+expect(
+  pieces.length === 1 &&
+    pieces[0].application === 'Writer' &&
+    pieces[0].lastModified === 'D:20261221120000Z' &&
+    pieces[0].privateType === 'dictionary' &&
+    streamPieces[0].privateType === 'stream',
+  `PdfBuilder piece info round-trips: ${JSON.stringify(pieces)} / ${JSON.stringify(streamPieces)}`,
+);
+const pageMetaBefore = pageMetaBuilder.save();
+refuses(() => pageMetaBuilder.setPageMeasurement(0, { subtype: '' }), 'PdfBuilder refuses an empty measurement subtype');
+refuses(() => pageMetaBuilder.setPageMeasurement(5, { subtype: 'RL' }), 'PdfBuilder refuses an out-of-range measurement page');
+refuses(
+  () => pageMetaBuilder.setPageGeospatial(1, { gcs: {}, pcsm: [1, 2] }),
+  'PdfBuilder refuses a short geospatial pcsm',
+);
+refuses(() => pageMetaBuilder.setPageGeospatial(1, { gcs: { epsg: 4.5 } }), 'PdfBuilder refuses a fractional epsg');
+refuses(() => pageMetaBuilder.setPagePiece(0, '', null), 'PdfBuilder refuses an empty piece application');
+refuses(() => pageMetaBuilder.setPagePiece(5, 'App', null), 'PdfBuilder refuses an out-of-range piece page');
+expect(
+  pageMetaBuilder.save().length === pageMetaBefore.length,
+  'refused PDF 2.0 metadata calls leave the builder unchanged',
+);
+pageMetaBuilder.clearPageMeasurement(0);
+pageMetaBuilder.clearPageGeospatial(1);
+pageMetaBuilder.clearPagePiece(0, 'Writer');
+pageMetaBuilder.clearPagePiece(1, 'Binary');
+const clearedPageMeta = wasm.open(pageMetaBuilder.save(), undefined);
+expect(
+  clearedPageMeta.measurements(0).length === 0 &&
+    clearedPageMeta.geospatial(1) === null &&
+    !clearedPageMeta.pageHasPieceInfo(0) &&
+    !clearedPageMeta.pageHasPieceInfo(1),
+  'clear methods remove authored page metadata',
+);
+
+// Catalog requirements.
+const requirementBuilder = new wasm.PdfBuilder();
+requirementBuilder.addPage();
+requirementBuilder.setRequirements([
+  { requirementType: 'Requirement', subtype: 'PDFA', version: '1', info: 'Archive' },
+  { subtype: 'Other' },
+]);
+const requirementDoc = wasm.open(requirementBuilder.save(), undefined);
+const requirements = requirementDoc.requirements();
+expect(
+  requirementDoc.hasRequirements() &&
+    requirements.length === 2 &&
+    requirements[0].subtype === 'PDFA' &&
+    requirements[0].info === 'Archive' &&
+    requirements[1].subtype === 'Other',
+  `PdfBuilder requirements round-trip: ${JSON.stringify(requirements)}`,
+);
+refuses(() => requirementBuilder.setRequirements('nope'), 'PdfBuilder refuses non-array requirements');
+refuses(() => requirementBuilder.setRequirements([{ subtype: '' }]), 'PdfBuilder refuses an empty requirement subtype');
+expect(
+  wasm.open(requirementBuilder.save(), undefined).requirements().length === 2,
+  'refused requirements leave earlier requirements unchanged',
+);
+requirementBuilder.clearRequirements();
+expect(
+  wasm.open(requirementBuilder.save(), undefined).hasRequirements() === false,
+  'clearRequirements removes the catalog array from a built document',
+);
+
+// Language, marked flag and open action.
+const catalogBuilder = new wasm.PdfBuilder();
+catalogBuilder.addPage();
+catalogBuilder.addPage();
+catalogBuilder.setDocumentLanguage('de-DE');
+catalogBuilder.setMarked(true);
+catalogBuilder.setOpenActionPage(1);
+const catalogDoc = wasm.open(catalogBuilder.save(), undefined);
+expect(
+  catalogDoc.documentLanguage() === 'de-DE' && catalogDoc.isTagged() === true,
+  'PdfBuilder language and marked flag round-trip',
+);
+const pageAction = catalogDoc.openAction();
+expect(
+  pageAction && pageAction.action === 'goto' && pageAction.page === 2,
+  `PdfBuilder open action page round-trips: ${JSON.stringify(pageAction)}`,
+);
+refuses(() => catalogBuilder.setOpenActionPage(9), 'PdfBuilder refuses an out-of-range open-action page');
+catalogBuilder.setOpenActionUri('https://example.org/');
+const uriAction = wasm.open(catalogBuilder.save(), undefined).openAction();
+expect(
+  uriAction && uriAction.action === 'uri' && uriAction.target === 'https://example.org/',
+  'PdfBuilder open action URI round-trips',
+);
+catalogBuilder.setDocumentLanguage(null);
+catalogBuilder.setMarked(false);
+catalogBuilder.clearOpenAction();
+const clearedCatalog = wasm.open(catalogBuilder.save(), undefined);
+expect(
+  clearedCatalog.documentLanguage() == null &&
+    clearedCatalog.isTagged() === false &&
+    clearedCatalog.openAction() === null,
+  'PdfBuilder clear methods remove language, marked and open action',
+);
+
+console.log('builder PDF 2.0 checks passed');

@@ -12,7 +12,7 @@ use crate::editing::failure;
 /// as the piece descriptor: `lastModified` is a PDF date string, and `private`
 /// is converted to a PDF object. Any other value is stored directly as
 /// `/Private`, with no `/LastModified`.
-pub(super) fn data_arg(value: &JsValue) -> Result<(Option<PdfDate>, Option<Object>), JsError> {
+pub(crate) fn data_arg(value: &JsValue) -> Result<(Option<PdfDate>, Option<Object>), JsError> {
     if value.is_undefined() || value.is_null() {
         return Ok((None, None));
     }
