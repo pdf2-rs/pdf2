@@ -319,3 +319,53 @@ fn geospatial_round_trips_and_clears() {
         &failed,
     );
 }
+
+#[test]
+fn geospatial_epsg_refuses_values_above_i64_range() {
+    let input = write_temp("epsg.pdf", &pdf());
+    let too_large = write_temp(
+        "epsg-too-large.json",
+        br#"{"gcs":{"type":"GEOGCS","epsg":9223372036854775808},"gpts":[1,2,3,4]}"#,
+    );
+    let failed = temp("epsg-failed.pdf");
+    refused(
+        &[
+            "set-geospatial",
+            input.0.to_str().expect("utf-8"),
+            "--page",
+            "1",
+            "--geospatial",
+            too_large.0.to_str().expect("utf-8"),
+            "--out",
+            failed.0.to_str().expect("utf-8"),
+        ],
+        2,
+        &failed,
+    );
+
+    let largest = write_temp(
+        "epsg-largest.json",
+        br#"{"gcs":{"type":"GEOGCS","epsg":9223372036854774784},"gpts":[1,2,3,4]}"#,
+    );
+    let out = temp("epsg-out.pdf");
+    let output = run(&[
+        "set-geospatial",
+        input.0.to_str().expect("utf-8"),
+        "--page",
+        "1",
+        "--geospatial",
+        largest.0.to_str().expect("utf-8"),
+        "--out",
+        out.0.to_str().expect("utf-8"),
+        "--json",
+    ]);
+    assert_ok(&output);
+    let read = assert_ok(&run(&[
+        "geospatial",
+        out.0.to_str().expect("utf-8"),
+        "--page",
+        "1",
+        "--json",
+    ]));
+    assert!(read.contains("\"epsg\":9223372036854774784"), "{read}");
+}
