@@ -34,6 +34,29 @@ pub(crate) fn bounded_dims(width: u32, height: u32) -> (u32, u32, usize) {
     (width, height, len)
 }
 
+/// Round a non-negative value to the nearest byte, half away from zero.
+///
+/// Used for luminosity coverage (0..=255). wasm32 avoids the out-of-line
+/// `f64::round` libcall with an exact floor/half-step compare; native keeps
+/// the hardware round instruction.
+#[inline]
+pub(crate) fn round_byte(value: f64) -> u8 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let whole = value.floor();
+        let rounded = whole + if value - whole >= 0.5 { 1.0 } else { 0.0 };
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let byte = rounded as u8;
+        byte
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let byte = value.round() as u8;
+        byte
+    }
+}
+
 /// Convert a clamped `[0, 1]` component to a byte.
 ///
 /// On wasm32 `f64::round()` is an out-of-line libcall, so this uses floor plus

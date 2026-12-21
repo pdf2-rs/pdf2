@@ -635,8 +635,7 @@ impl ClipMask {
                 let luminance = 0.3 * f64::from(pixel[0])
                     + 0.59 * f64::from(pixel[1])
                     + 0.11 * f64::from(pixel[2]);
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                let scaled_by = (luminance * 255.0 / 255.0).round() as u8;
+                let scaled_by = convert::round_byte(luminance * 255.0 / 255.0);
                 let index = (y as usize) * (self.width as usize) + (x as usize);
                 let scaled = u16::from(coverage[index]) * u16::from(scaled_by) / 255;
                 #[allow(clippy::cast_possible_truncation)]
