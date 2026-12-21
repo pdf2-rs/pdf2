@@ -71,17 +71,33 @@ impl Image {
             }
             col_end[tx] = (sx as usize + 1) * stride;
         }
-        let col_count: Vec<u32> = col_start
+        // The target is clamped to the source width, so a monotone mapping with
+        // step ≤ 1 covers every column; keep a `start == end` run for an empty
+        // one anyway so the row loops need no per-cell sentinel check.
+        let mut runs = col_start;
+        for (start, end) in runs.iter_mut().zip(&col_end) {
+            if *start == usize::MAX {
+                *start = *end;
+            }
+        }
+        let col_count: Vec<u32> = runs
             .iter()
             .zip(&col_end)
-            .map(|(&start, &end)| {
-                if start == usize::MAX {
-                    0
-                } else {
-                    u32::try_from((end - start) / stride).unwrap_or(u32::MAX)
-                }
-            })
+            .map(|(&start, &end)| u32::try_from((end - start) / stride).unwrap_or(u32::MAX))
             .collect();
+        // An exact integer downscale (the common case: 2x2, 3x3, 4x4 scans)
+        // maps every source row to equal contiguous runs, so the row loop can
+        // walk fixed-size chunks without indexing the run table or matching on
+        // each run's length.
+        let first_run = col_end[0].saturating_sub(runs[0]);
+        let uniform_run = (first_run > 0
+            && runs[0] == 0
+            && col_end.last().copied() == Some(row_bytes)
+            && runs
+                .iter()
+                .zip(&col_end)
+                .all(|(&start, &end)| end.saturating_sub(start) == first_run))
+        .then_some(first_run);
         // Distinct column counts are one or two for a downscale (the column
         // mapping splits width into floor/ceil width/tw runs), so their
         // reciprocals are computed once per target row instead of once per
@@ -181,26 +197,40 @@ impl Image {
             let target = &mut row_sums[..tw as usize * per_pixel];
             match per_pixel {
                 1 => {
-                    for ((&start, &end), cell) in
-                        col_start.iter().zip(&col_end).zip(target.iter_mut())
-                    {
-                        if start != usize::MAX {
-                            let run = &row[start..end];
-                            let mut sum = 0_u32;
-                            for byte in run {
-                                sum += u32::from(*byte);
-                            }
-                            *cell += sum;
+                    for ((&start, &end), cell) in runs.iter().zip(&col_end).zip(target.iter_mut()) {
+                        let mut sum = 0_u32;
+                        for byte in &row[start..end] {
+                            sum += u32::from(*byte);
                         }
+                        *cell += sum;
+                    }
+                }
+                3 if uniform_run == Some(12) => {
+                    for (run, cell) in row
+                        .as_chunks::<12>()
+                        .0
+                        .iter()
+                        .zip(target.as_chunks_mut::<3>().0)
+                    {
+                        cell[0] += u32::from(run[0])
+                            + u32::from(run[3])
+                            + u32::from(run[6])
+                            + u32::from(run[9]);
+                        cell[1] += u32::from(run[1])
+                            + u32::from(run[4])
+                            + u32::from(run[7])
+                            + u32::from(run[10]);
+                        cell[2] += u32::from(run[2])
+                            + u32::from(run[5])
+                            + u32::from(run[8])
+                            + u32::from(run[11]);
                     }
                 }
                 3 => {
-                    for ((&start, &end), cell) in col_start
-                        .iter()
-                        .zip(&col_end)
-                        .zip(target.as_chunks_mut::<3>().0)
+                    for ((&start, &end), cell) in
+                        runs.iter().zip(&col_end).zip(target.as_chunks_mut::<3>().0)
                     {
-                        if start != usize::MAX {
+                        {
                             let run = &row[start..end];
                             let (mut s0, mut s1, mut s2) = (0_u32, 0_u32, 0_u32);
                             match run.len() {
@@ -248,39 +278,32 @@ impl Image {
                     }
                 }
                 4 => {
-                    for ((&start, &end), cell) in col_start
-                        .iter()
-                        .zip(&col_end)
-                        .zip(target.as_chunks_mut::<4>().0)
+                    for ((&start, &end), cell) in
+                        runs.iter().zip(&col_end).zip(target.as_chunks_mut::<4>().0)
                     {
-                        if start != usize::MAX {
-                            let run = &row[start..end];
-                            let (mut s0, mut s1, mut s2, mut s3) = (0_u32, 0_u32, 0_u32, 0_u32);
-                            for pixel in run.as_chunks::<4>().0 {
-                                s0 += u32::from(pixel[0]);
-                                s1 += u32::from(pixel[1]);
-                                s2 += u32::from(pixel[2]);
-                                s3 += u32::from(pixel[3]);
-                            }
-                            cell[0] += s0;
-                            cell[1] += s1;
-                            cell[2] += s2;
-                            cell[3] += s3;
+                        let run = &row[start..end];
+                        let (mut s0, mut s1, mut s2, mut s3) = (0_u32, 0_u32, 0_u32, 0_u32);
+                        for pixel in run.as_chunks::<4>().0 {
+                            s0 += u32::from(pixel[0]);
+                            s1 += u32::from(pixel[1]);
+                            s2 += u32::from(pixel[2]);
+                            s3 += u32::from(pixel[3]);
                         }
+                        cell[0] += s0;
+                        cell[1] += s1;
+                        cell[2] += s2;
+                        cell[3] += s3;
                     }
                 }
                 _ => {
-                    for ((&start, &end), cell) in col_start
+                    for ((&start, &end), cell) in runs
                         .iter()
                         .zip(&col_end)
                         .zip(target.chunks_exact_mut(per_pixel))
                     {
-                        if start != usize::MAX {
-                            let run = &row[start..end];
-                            for pixel in run.chunks_exact(stride) {
-                                for slot in 0..per_pixel {
-                                    cell[slot] += u32::from(pixel[slot]);
-                                }
+                        for pixel in row[start..end].chunks_exact(stride) {
+                            for slot in 0..per_pixel {
+                                cell[slot] += u32::from(pixel[slot]);
                             }
                         }
                     }
