@@ -10,6 +10,7 @@ use pdf2::{Dictionary, Document, Object, ObjectId};
 use std::collections::BTreeSet;
 
 use crate::validate::Finding;
+use crate::validate_action_rules::{annotation_type_allowed, forbidden_action, named_action_ok};
 
 const MAX_ACTION_DEPTH: usize = 32;
 const MAX_WORK: usize = 4096;
@@ -60,68 +61,6 @@ fn action_clause(part: &[u8]) -> &'static str {
     }
 }
 
-fn forbidden_action(part: &[u8], action: &[u8]) -> bool {
-    let common: &[&[u8]] = &[
-        b"Launch",
-        b"Sound",
-        b"Movie",
-        b"ResetForm",
-        b"ImportData",
-        b"Hide",
-        b"Rendition",
-        b"Trans",
-        b"SetOCGState",
-        b"GoTo3DView",
-        b"SetState",
-        b"NOP",
-    ];
-    if common.contains(&action) {
-        return true;
-    }
-    if is_pdfa4(part) {
-        false
-    } else {
-        action == b"JavaScript"
-    }
-}
-
-fn named_action_ok(name: &[u8]) -> bool {
-    matches!(name, b"NextPage" | b"PrevPage" | b"FirstPage" | b"LastPage")
-}
-
-fn annotation_type_allowed(part: &[u8], subtype: &[u8]) -> bool {
-    const BASE: &[&[u8]] = &[
-        b"Text",
-        b"Link",
-        b"FreeText",
-        b"Line",
-        b"Square",
-        b"Circle",
-        b"Polygon",
-        b"PolyLine",
-        b"Highlight",
-        b"Underline",
-        b"Squiggly",
-        b"StrikeOut",
-        b"Stamp",
-        b"Caret",
-        b"Ink",
-        b"Popup",
-        b"Widget",
-        b"PrinterMark",
-        b"TrapNet",
-        b"Watermark",
-    ];
-    if BASE.contains(&subtype) {
-        return true;
-    }
-    match part {
-        b"1" => subtype == b"Screen",
-        b"4" => matches!(subtype, b"Redact" | b"Projection"),
-        _ => matches!(subtype, b"FileAttachment"),
-    }
-}
-
 /// Run the action and annotation clauses for the PDF/A part named by `part`.
 pub(crate) fn action_annotation_rules(document: &Document, part: &[u8]) -> Vec<Finding> {
     let mut checker = Checker {
@@ -129,6 +68,7 @@ pub(crate) fn action_annotation_rules(document: &Document, part: &[u8]) -> Vec<F
         part,
         findings: Vec::new(),
         seen_actions: BTreeSet::new(),
+        seen_fields: BTreeSet::new(),
         work: MAX_WORK,
     };
     let catalog = document.catalog_dict().ok();
@@ -187,6 +127,7 @@ struct Checker<'a> {
     part: &'a [u8],
     findings: Vec<Finding>,
     seen_actions: BTreeSet<ObjectId>,
+    seen_fields: BTreeSet<ObjectId>,
     work: usize,
 }
 
@@ -351,9 +292,18 @@ impl Checker<'_> {
             return;
         };
         for item in &items {
+            if self.work == 0 {
+                return;
+            }
+            if let Object::Reference(id) = item
+                && !self.seen_fields.insert(*id)
+            {
+                continue;
+            }
             let Some(field) = resolve_dict(self.document, item) else {
                 continue;
             };
+            self.work -= 1;
             let where_ = "AcroForm field";
             if !is_pdfa1(self.part)
                 && !is_pdfa4(self.part)

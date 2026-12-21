@@ -28,6 +28,7 @@ mod json_parse;
 mod metadata_edit;
 mod outlines_edit;
 mod validate;
+mod validate_action_rules;
 mod validate_actions;
 mod validate_clauses;
 mod validate_info;
