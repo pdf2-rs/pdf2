@@ -903,7 +903,7 @@ fn pdfa4_with(
     out.extend_from_slice(b"4 0 obj\n<< /Length 8 >>\nstream\n1 0 0 rg\nendstream\nendobj\n");
     // The XMP packet declares `pdfaid:part` 4, so a conforming file identifies
     // itself as PDF/A-4.
-    let xmp = b"<?xmp? <x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'><pdfaid:part>4</pdfaid:part></rdf:Description></rdf:RDF></x:xmpmeta>";
+    let xmp = b"<?xmp? <x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'><pdfaid:part>4</pdfaid:part><pdfaid:rev>2020</pdfaid:rev></rdf:Description></rdf:RDF></x:xmpmeta>";
     offsets.insert(5, out.len());
     out.extend_from_slice(b"5 0 obj\n");
     out.extend_from_slice(
@@ -1071,7 +1071,7 @@ fn pdfa4_with_piece_info(info: &[u8]) -> Vec<u8> {
     );
     offsets.insert(4, out.len());
     out.extend_from_slice(b"4 0 obj\n<< /Length 8 >>\nstream\n1 0 0 rg\nendstream\nendobj\n");
-    let xmp = b"<?xmp? <x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'><pdfaid:part>4</pdfaid:part></rdf:Description></rdf:RDF></x:xmpmeta>";
+    let xmp = b"<?xmp? <x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'><pdfaid:part>4</pdfaid:part><pdfaid:rev>2020</pdfaid:rev></rdf:Description></rdf:RDF></x:xmpmeta>";
     offsets.insert(5, out.len());
     out.extend_from_slice(b"5 0 obj\n");
     out.extend_from_slice(

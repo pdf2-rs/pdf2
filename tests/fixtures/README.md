@@ -49,6 +49,9 @@ Rules for every file in this directory:
 | `pdfa2b-damaged-graphics.pdf` | PDF/A-2b with ExtGState `/TR`/`/TR2`/`/HTP`, image `/Interpolate true` and `/BitsPerComponent 3`, and a Form XObject `/Subtype2 /PS` | `crates/pdf2-cli/tests/pdfa_graphics.rs` |
 | `pdfa1b-damaged-annotations.pdf` | PDF/A-1b with a `/Sound` annotation, bad/missing `/F` flags, annotation `/CA` other than 1.0, ExtGState transparency keys and a page transparency `/Group` | `crates/pdf2-cli/tests/pdfa_graphics.rs` |
 | `pdfa3b-damaged-actions.pdf` | PDF/A-3b with JavaScript and non-navigation named actions, catalog/page `/AA`, and a Widget annotation carrying an action | `crates/pdf2-cli/tests/pdfa_graphics.rs` |
+| `pdfa2b-damaged-structure.pdf` | PDF/A-2b with an external-file stream key, LZW and non-Identity Crypt filters, malformed `/OCProperties` configs, and a metadata stream missing `/Subtype` with `bytes`/`encoding` XMP header attributes | `crates/pdf2-cli/tests/pdfa_structure.rs` |
+| `pdfa4-damaged-xmp.pdf` | PDF/A-4 whose XMP packet omits `pdfaid:rev` 2020 and declares `pdfaid:conformance` | `crates/pdf2-cli/tests/pdfa_structure.rs` |
+| `pdfa3b-damaged-embedded.pdf` | PDF/A-3b embedded file whose filespec lacks `/UF` and `/AFRelationship` and whose stream lacks a MIME `/Subtype` | `crates/pdf2-cli/tests/pdfa_structure.rs` |
 
 Seven of the plain fixtures are produced by `tests/fixtures/make_fixtures.py`,
 which computes every offset (and compresses the streams with `zlib`, the same

@@ -31,8 +31,11 @@ mod validate;
 mod validate_action_rules;
 mod validate_actions;
 mod validate_clauses;
+mod validate_embedded;
 mod validate_info;
+mod validate_metadata;
 mod validate_objects;
+mod validate_structure;
 
 use std::process::ExitCode;
 

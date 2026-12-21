@@ -121,3 +121,75 @@ def make_pdfa_damaged(write):
             b"<< /Type /Annot /Subtype /Widget /Rect [0 0 10 10] /F 4 /A 9 0 R >>",
         ],
     )
+
+    # PDF/A-2b structure: an external-file stream key, LZW and non-Identity
+    # Crypt filters, OCProperties without names/with /AS and duplicate names,
+    # and a metadata stream missing /Subtype with a bytes/encoding XMP header.
+    bad_xmp = (
+        b"<?xpacket begin='\xef\xbb\xbf' id='W5M0MpCehiHzreSzNTczkc9d' bytes='123' encoding='UTF-8'?>"
+        b"<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>"
+        b"<rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'>"
+        b"<pdfaid:part>2</pdfaid:part><pdfaid:conformance>b</pdfaid:conformance>"
+        b"</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end='w'?>"
+    )
+    _pdf(
+        write,
+        "pdfa2b-damaged-structure.pdf",
+        b"%PDF-1.7",
+        [
+            b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [5 0 R] /Metadata 7 0 R "
+            b"/OCProperties << /D << /AS [<< /Event /View >>] >> "
+            b"/Configs [<< /Name (A) >> << /Name (A) >>] >> >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> >>",
+            _stream(b"/F (external.dat)", b""),
+            b"<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 6 0 R >>",
+            _profile(),
+            _stream(b"/Type /Metadata", bad_xmp),
+            _stream(b"/Filter /LZWDecode", b""),
+            _stream(b"/Filter /Crypt /DecodeParms << /Name /Foo >>", b""),
+        ],
+    )
+
+    # PDF/A-4 XMP: missing `pdfaid:rev` 2020 and a forbidden conformance marker.
+    bad_xmp4 = (
+        b"<?xpacket begin='\xef\xbb\xbf' id='W5M0MpCehiHzreSzNTczkc9d'?>"
+        b"<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>"
+        b"<rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'>"
+        b"<pdfaid:part>4</pdfaid:part><pdfaid:conformance>b</pdfaid:conformance>"
+        b"</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end='w'?>"
+    )
+    _pdf(
+        write,
+        "pdfa4-damaged-xmp.pdf",
+        b"%PDF-2.0",
+        [
+            b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [5 0 R] /Metadata 7 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> >>",
+            _stream(b"", b""),
+            b"<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 6 0 R >>",
+            _profile(),
+            _stream(b"/Type /Metadata /Subtype /XML", bad_xmp4),
+        ],
+    )
+
+    # PDF/A-3b embedded file: filespec missing /UF and /AFRelationship and an
+    # embedded file stream with no MIME /Subtype.
+    _pdf(
+        write,
+        "pdfa3b-damaged-embedded.pdf",
+        b"%PDF-1.7",
+        [
+            b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [5 0 R] /Metadata 7 0 R "
+            b"/Names << /EmbeddedFiles << /Names [(bad.txt) 8 0 R] >> >> /AF [8 0 R] >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> >>",
+            _stream(b"", b""),
+            b"<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 6 0 R >>",
+            _profile(),
+            _xmp(b"3"),
+            b"<< /Type /Filespec /F (bad.txt) /EF << /F 9 0 R >> >>",
+            _stream(b"/Type /EmbeddedFile", b"x"),
+        ],
+    )
