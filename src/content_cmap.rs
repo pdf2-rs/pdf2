@@ -7,6 +7,186 @@ use alloc::vec::Vec;
 use super::Widths;
 use crate::cmap::{Predefined, ToUnicode};
 use crate::cmap_encoding::EncodingCMap;
+use crate::document::Document;
+use crate::error::{Error, Result};
+use crate::object::{Dictionary, Object};
+
+/// A CID's vertical displacement, from `/W2` with `/DW2` as the default (9.7.4.3).
+///
+/// `/DW2` is `[v1y w1y]`; only the displacement component `w1y` moves the pen.
+/// Its spec default is `[880 -1000]`, so a glyph without an explicit metric
+/// advances one em down the page.
+#[derive(Debug, Clone)]
+pub(super) struct VerticalMetrics {
+    /// `/DW2`'s `w1y`, in thousandths of an em.
+    default: f64,
+    /// `/W2` runs: first CID, last CID, and each CID's `w1y` in thousandths.
+    runs: Vec<(u32, u32, Vec<f64>)>,
+}
+
+impl Default for VerticalMetrics {
+    fn default() -> Self {
+        Self {
+            default: -1000.0,
+            runs: Vec::new(),
+        }
+    }
+}
+
+impl VerticalMetrics {
+    /// The displacement `w1y` for `cid`, in thousandths of an em.
+    fn displacement(&self, cid: u32) -> f64 {
+        let index = self.runs.partition_point(|(first, _, _)| *first <= cid);
+        let Some((first, last, values)) = index.checked_sub(1).map(|pos| &self.runs[pos]) else {
+            return self.default;
+        };
+        if cid > *last {
+            return self.default;
+        }
+        if values.len() == 1 {
+            return values[0];
+        }
+        let offset = usize::try_from(cid - first).unwrap_or(usize::MAX);
+        values.get(offset).copied().unwrap_or(self.default)
+    }
+
+    /// Whether the descendant CIDFont carries `/WMode 1` (the renderer honours
+    /// this alongside the CMap's writing mode for writers that put it there).
+    pub(super) fn descendant_vertical(
+        document: &Document,
+        descendant: &Dictionary,
+    ) -> Result<bool> {
+        let Some(wmode) = descendant.get(b"WMode") else {
+            return Ok(false);
+        };
+        let wmode = document.resolve(Some(wmode))?.unwrap_or(Object::Null);
+        Ok(matches!(wmode, Object::Integer(1)))
+    }
+
+    /// Read `/DW2` and `/W2` from a CIDFont dictionary.
+    pub(super) fn parse(document: &Document, descendant: &Dictionary) -> Result<Self> {
+        let mut metrics = Self::default();
+        if let Some(dw2) = descendant.get(b"DW2") {
+            let dw2 = document.resolve(Some(dw2))?.unwrap_or(Object::Null);
+            let Object::Array(items) = dw2 else {
+                return Err(Error::malformed("/DW2 must be an array"));
+            };
+            if items.len() != 2 {
+                return Err(Error::malformed("/DW2 must be two numbers"));
+            }
+            let _v1y = metric_number(document, items.first(), "/DW2 must be two numbers")?;
+            metrics.default = metric_number(document, items.get(1), "/DW2 must be two numbers")?;
+        }
+        let Some(w2) = descendant.get(b"W2") else {
+            return Ok(metrics);
+        };
+        let w2 = document.resolve(Some(w2))?.unwrap_or(Object::Null);
+        let Object::Array(items) = w2 else {
+            return Err(Error::malformed("/W2 must be an array"));
+        };
+        let mut index = 0;
+        while index < items.len() {
+            let first = u32::try_from(metric_integer(
+                document,
+                items.get(index),
+                "/W2 entries start with a CID",
+            )?)
+            .map_err(|_| Error::malformed("/W2 CIDs must not be negative"))?;
+            match items.get(index + 1) {
+                Some(item) => {
+                    let next = document.resolve(Some(item))?.unwrap_or(Object::Null);
+                    match next {
+                        Object::Array(list) => {
+                            if list.len() % 3 != 0 {
+                                return Err(Error::malformed(
+                                    "/W2 array entries are groups of three",
+                                ));
+                            }
+                            let mut run = Vec::with_capacity(list.len() / 3);
+                            for group in list.as_chunks::<3>().0 {
+                                let w1y = metric_number(
+                                    document,
+                                    group.first(),
+                                    "/W2 metrics must be numbers",
+                                )?;
+                                let _v1x = metric_number(
+                                    document,
+                                    group.get(1),
+                                    "/W2 metrics must be numbers",
+                                )?;
+                                let _v1y = metric_number(
+                                    document,
+                                    group.get(2),
+                                    "/W2 metrics must be numbers",
+                                )?;
+                                run.push(w1y);
+                            }
+                            if !run.is_empty() {
+                                let last = first.saturating_add(
+                                    u32::try_from(run.len() - 1).unwrap_or(u32::MAX),
+                                );
+                                metrics.runs.push((first, last, run));
+                            }
+                            index += 2;
+                        }
+                        Object::Integer(last) => {
+                            let last = u32::try_from(last)
+                                .map_err(|_| Error::malformed("/W2 CIDs must not be negative"))?;
+                            let w1y = metric_number(
+                                document,
+                                items.get(index + 2),
+                                "/W2 range needs three metrics",
+                            )?;
+                            let _v1x = metric_number(
+                                document,
+                                items.get(index + 3),
+                                "/W2 range needs three metrics",
+                            )?;
+                            let _v1y = metric_number(
+                                document,
+                                items.get(index + 4),
+                                "/W2 range needs three metrics",
+                            )?;
+                            metrics.runs.push((first, last, alloc::vec![w1y]));
+                            index += 5;
+                        }
+                        _ => {
+                            return Err(Error::malformed(
+                                "/W2 entry is neither an array nor a range",
+                            ));
+                        }
+                    }
+                }
+                None => return Err(Error::malformed("/W2 entries start with a CID")),
+            }
+        }
+        metrics.runs.sort_by_key(|(first, ..)| *first);
+        Ok(metrics)
+    }
+}
+
+fn metric_number(document: &Document, item: Option<&Object>, what: &'static str) -> Result<f64> {
+    let Some(item) = item else {
+        return Err(Error::malformed(what));
+    };
+    let item = document.resolve(Some(item))?.unwrap_or(Object::Null);
+    match item {
+        Object::Integer(value) => Ok(value as f64),
+        Object::Real(value) => Ok(value),
+        _ => Err(Error::malformed(what)),
+    }
+}
+
+fn metric_integer(document: &Document, item: Option<&Object>, what: &'static str) -> Result<i64> {
+    let Some(item) = item else {
+        return Err(Error::malformed(what));
+    };
+    let item = document.resolve(Some(item))?.unwrap_or(Object::Null);
+    match item {
+        Object::Integer(value) => Ok(value),
+        _ => Err(Error::malformed(what)),
+    }
+}
 
 /// How a composite font's codes become text.
 #[derive(Debug, Clone)]
@@ -142,6 +322,79 @@ impl CodeMap {
             position = next;
         }
         (text, pieces)
+    }
+
+    /// The code's vertical displacement in em from `/W2`/`/DW2`, keyed by CID.
+    fn vertical_advance_em(&self, code: u32, length: u8, vertical: &VerticalMetrics) -> f64 {
+        let cid = match self {
+            Self::ToUnicode(_) | Self::Predefined(_) => code,
+            Self::Encoding { cmap, .. } => cmap.cid(code, length).unwrap_or(0),
+        };
+        vertical.displacement(cid) / 1000.0
+    }
+
+    /// The text `bytes` stand for in vertical writing, with each piece's
+    /// character count, vertical displacement in em, and word-spacing flag.
+    pub(super) fn vertical_pieces(
+        &self,
+        bytes: &[u8],
+        vertical: &VerticalMetrics,
+    ) -> (String, Vec<(usize, f64, bool)>) {
+        let narrowest = self.narrowest();
+        let estimated_codes = bytes.len() / narrowest + 1;
+        let mut text = String::with_capacity(bytes.len());
+        let mut pieces = Vec::with_capacity(estimated_codes);
+        let mut position = 0;
+        while position < bytes.len() {
+            let Some((code, length, next)) = self.next_code(bytes, position) else {
+                if position + narrowest > bytes.len() {
+                    break;
+                }
+                position += narrowest;
+                continue;
+            };
+            let before = text.len();
+            self.append_text(code, length, &mut text);
+            let characters = text[before..].chars().count();
+            let word = length == 1 && code == 32;
+            pieces.push((
+                characters,
+                self.vertical_advance_em(code, length, vertical),
+                word,
+            ));
+            position = next;
+        }
+        (text, pieces)
+    }
+
+    /// The text `bytes` stand for in vertical writing, the sum of its vertical
+    /// displacements in em, and the code/word-space counts.
+    pub(super) fn vertical_decode(
+        &self,
+        bytes: &[u8],
+        vertical: &VerticalMetrics,
+    ) -> (String, f64, usize, usize) {
+        let narrowest = self.narrowest();
+        let mut text = String::with_capacity(bytes.len());
+        let (mut advance, mut codes, mut spaces) = (0.0, 0, 0);
+        let mut position = 0;
+        while position < bytes.len() {
+            let Some((code, length, next)) = self.next_code(bytes, position) else {
+                if position + narrowest > bytes.len() {
+                    break;
+                }
+                position += narrowest;
+                continue;
+            };
+            self.append_text(code, length, &mut text);
+            advance += self.vertical_advance_em(code, length, vertical);
+            codes += 1;
+            if length == 1 && code == 32 {
+                spaces += 1;
+            }
+            position = next;
+        }
+        (text, advance, codes, spaces)
     }
 
     /// The text `bytes` stand for, the sum of its advances in em, and the code/space counts.
