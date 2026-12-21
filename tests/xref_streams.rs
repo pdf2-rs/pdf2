@@ -222,3 +222,51 @@ fn a_startxref_that_points_inside_the_table_is_repaired() {
     let document = pdf2::Document::open(bytes).expect("open");
     assert_eq!(document.pages().expect("pages").len(), 1);
 }
+
+#[test]
+fn incremental_save_of_an_xref_stream_or_hybrid_file_writes_a_clean_classic_trailer() {
+    for (name, bytes, content) in [
+        ("xref-stream.pdf", XREF_STREAM, CONTENT),
+        ("xref-stream-prev.pdf", XREF_STREAM_PREV, UPDATED_CONTENT),
+        ("hybrid-xref.pdf", HYBRID, CONTENT),
+    ] {
+        let base = open(bytes);
+        let pages = base.page_count().expect("pages");
+        let catalog = base.get_object_by_number(1).expect("catalog");
+        let mut edit = pdf2::MutableDocument::new(base);
+        edit.add_page(CONTENT.to_vec()).expect("add page");
+        let saved = edit.save_incremental().expect("save incremental");
+
+        let reopened = Document::open(&saved[..]).expect("saved file opens");
+        assert!(
+            !reopened.repaired(),
+            "{name}: the appended classic section must read without repair"
+        );
+        for key in [
+            b"Type".as_slice(),
+            b"W",
+            b"Index",
+            b"Filter",
+            b"DecodeParms",
+            b"Length",
+            b"XRefStm",
+        ] {
+            assert!(
+                reopened.trailer().get(key).is_none(),
+                "{name}: classic trailer must not carry /{}",
+                String::from_utf8_lossy(key)
+            );
+        }
+        assert_eq!(reopened.page_count().expect("pages"), pages + 1, "{name}");
+        assert_eq!(
+            reopened.get_object_by_number(1).expect("catalog"),
+            catalog,
+            "{name}: objects behind the previous chain still resolve"
+        );
+        assert_eq!(
+            reopened.stream_data(ObjectId::new(4, 0)).expect("stream 4"),
+            content,
+            "{name}: the earlier object graph is unchanged"
+        );
+    }
+}

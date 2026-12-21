@@ -1167,8 +1167,20 @@ impl Document {
             objects.push((number, object));
             numbers.push(number);
         }
+        // A newer cross-reference section can replace an object that used to
+        // live in this stream with an uncompressed copy; never let the stale
+        // compressed member overwrite it.
+        let members: Vec<_> = objects
+            .into_iter()
+            .filter(|(number, _)| {
+                matches!(
+                    self.lookup_xref().get(number),
+                    Some(XrefEntry::Compressed { stream, .. }) if *stream == stream_number
+                )
+            })
+            .collect();
         let mut cache = self.cache.borrow_mut();
-        for (number, object) in objects {
+        for (number, object) in members {
             cache.insert(ObjectId::new(number, 0), object);
         }
         drop(cache);

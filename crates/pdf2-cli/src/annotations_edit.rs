@@ -59,15 +59,7 @@ pub fn add_annotation(spec: &AddAnnotation) -> Result<(), Failure> {
             )
     };
     let annotation_index = if needs_index {
-        let page = document
-            .page(page_index)
-            .map_err(|error| at(&spec.run, error))?;
-        Some(
-            document
-                .annotations_on(&page)
-                .map_err(|error| at(&spec.run, error))?
-                .len(),
-        )
+        Some(raw_annotation_count(&document, page_index).map_err(|error| at(&spec.run, error))?)
     } else {
         None
     };
@@ -234,6 +226,32 @@ pub fn clear_annotations(spec: &ClearAnnotations) -> Result<(), Failure> {
         }
     }
     Ok(())
+}
+
+/// Count the raw `/Annots` entries on one page. The annotation setters index
+/// the page's `/Annots` array, including entries `annotations_on` skips as
+/// malformed, so the position of a newly appended annotation is this length.
+fn raw_annotation_count(document: &pdf2::Document, page_index: usize) -> pdf2::Result<usize> {
+    let Some(page_id) = document.page(page_index)?.id else {
+        return Ok(0);
+    };
+    let Some(page) = document.get_object(page_id)?.as_dict().cloned() else {
+        return Ok(0);
+    };
+    let Some(annots) = page.get(b"Annots") else {
+        return Ok(0);
+    };
+    let items = match annots {
+        pdf2::Object::Array(items) => items.clone(),
+        pdf2::Object::Reference(id) => match document.get_object(*id)? {
+            pdf2::Object::Array(items) => items,
+            pdf2::Object::Null => Vec::new(),
+            _ => return Err(pdf2::Error::malformed("/Annots must be an array")),
+        },
+        pdf2::Object::Null => Vec::new(),
+        _ => return Err(pdf2::Error::malformed("/Annots must be an array")),
+    };
+    Ok(items.len())
 }
 
 fn rect_of(values: [f64; 4]) -> Rect {
