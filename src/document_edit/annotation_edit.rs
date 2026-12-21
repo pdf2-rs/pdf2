@@ -103,10 +103,18 @@ impl MutableDocument {
             .id
             .ok_or_else(|| Error::malformed("the target page has no object to link to"))?;
         let destination = link_destination(target_id, view)?;
+        let rect = validated_link_rect(rect)?;
+        let (page_id, mut page_dict) = self.editable_page(index)?;
+        let mut items = self.page_annotations(&page_dict)?;
+        if items.len() >= 4096 {
+            return Err(Error::TooMany {
+                what: "page annotation entries",
+                limit: 4096,
+            });
+        }
         let mut annot = Dictionary::new();
         annot.insert("Type", Object::name("Annot"));
         annot.insert("Subtype", Object::name("Link"));
-        let rect = crate::Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
         annot.insert(
             "Rect",
             Object::Array(alloc::vec![
@@ -126,14 +134,6 @@ impl MutableDocument {
         );
         annot.insert("Dest", destination);
         let annot_id = self.add_object(Object::Dictionary(annot));
-        let (page_id, mut page_dict) = self.editable_page(index)?;
-        let mut items = self.page_annotations(&page_dict)?;
-        if items.len() >= 4096 {
-            return Err(Error::TooMany {
-                what: "page annotation entries",
-                limit: 4096,
-            });
-        }
         items.push(Object::Reference(annot_id));
         page_dict.insert("Annots", Object::Array(items));
         self.set_object(page_id, Object::Dictionary(page_dict));
@@ -147,10 +147,19 @@ impl MutableDocument {
         rect: crate::Rect,
         uri: &str,
     ) -> Result<ObjectId> {
+        crate::caps::check_text(uri)?;
+        let rect = validated_link_rect(rect)?;
+        let (page_id, mut page_dict) = self.editable_page(index)?;
+        let mut items = self.page_annotations(&page_dict)?;
+        if items.len() >= 4096 {
+            return Err(Error::TooMany {
+                what: "page annotation entries",
+                limit: 4096,
+            });
+        }
         let mut annot = Dictionary::new();
         annot.insert("Type", Object::name("Annot"));
         annot.insert("Subtype", Object::name("Link"));
-        let rect = crate::Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
         annot.insert(
             "Rect",
             Object::Array(alloc::vec![
@@ -175,14 +184,6 @@ impl MutableDocument {
         action.insert("URI", Object::String(text));
         annot.insert("A", Object::Dictionary(action));
         let annot_id = self.add_object(Object::Dictionary(annot));
-        let (page_id, mut page_dict) = self.editable_page(index)?;
-        let mut items = self.page_annotations(&page_dict)?;
-        if items.len() >= 4096 {
-            return Err(Error::TooMany {
-                what: "page annotation entries",
-                limit: 4096,
-            });
-        }
         items.push(Object::Reference(annot_id));
         page_dict.insert("Annots", Object::Array(items));
         self.set_object(page_id, Object::Dictionary(page_dict));
@@ -243,6 +244,9 @@ impl MutableDocument {
         annotation_index: usize,
         subject: Option<&str>,
     ) -> Result<()> {
+        if let Some(text) = subject {
+            crate::caps::check_text(text)?;
+        }
         self.update_annotation(index, annotation_index, |dict| match subject {
             Some(text) => {
                 let mut string = PdfString::literal(Vec::new());
@@ -277,6 +281,9 @@ impl MutableDocument {
         annotation_index: usize,
         title: Option<&str>,
     ) -> Result<()> {
+        if let Some(text) = title {
+            crate::caps::check_text(text)?;
+        }
         self.update_annotation(index, annotation_index, |dict| match title {
             Some(text) => {
                 let mut string = PdfString::literal(Vec::new());
@@ -311,6 +318,9 @@ impl MutableDocument {
         annotation_index: usize,
         contents: Option<&str>,
     ) -> Result<()> {
+        if let Some(text) = contents {
+            crate::caps::check_text(text)?;
+        }
         self.update_annotation(index, annotation_index, |dict| match contents {
             Some(text) => {
                 let mut string = PdfString::literal(Vec::new());
@@ -360,7 +370,7 @@ impl MutableDocument {
         annotation_index: usize,
         rect: crate::Rect,
     ) -> Result<()> {
-        let rect = crate::Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
+        let rect = validated_link_rect(rect)?;
         self.update_annotation(index, annotation_index, |dict| {
             dict.insert(
                 "Rect",
@@ -400,6 +410,18 @@ impl MutableDocument {
         self.set_object(page_id, Object::Dictionary(dict));
         Ok(())
     }
+}
+
+/// Normalise a link rectangle and refuse non-finite coordinates before an
+/// annotation object is added to the overlay.
+fn validated_link_rect(rect: crate::Rect) -> Result<crate::Rect> {
+    if ![rect.x0, rect.y0, rect.x1, rect.y1]
+        .iter()
+        .all(|value| value.is_finite())
+    {
+        return Err(Error::malformed("annotation coordinates must be finite"));
+    }
+    Ok(crate::Rect::new(rect.x0, rect.y0, rect.x1, rect.y1))
 }
 
 /// Build the `/Dest` array `[page_ref, <view>...]` for a GoTo link.

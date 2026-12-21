@@ -365,3 +365,69 @@ fn adding_past_the_annotation_cap_is_refused() {
         .expect_err("annotation cap");
     assert!(matches!(err, Error::TooMany { .. }));
 }
+
+#[test]
+fn annotation_setters_refuse_oversized_text_and_non_finite_rects() {
+    let mut edit = blank_edit();
+    edit.add_highlight_annotation(0, Rect::new(10.0, 10.0, 60.0, 40.0), [1.0, 0.0, 0.0], None)
+        .expect("highlight");
+    let before = edit.changes().len();
+    let next = edit.next_object();
+    let long = "x".repeat(4097);
+    assert!(matches!(
+        edit.set_page_annotation_contents(0, 0, Some(&long)),
+        Err(Error::TooMany { .. })
+    ));
+    assert!(matches!(
+        edit.set_page_annotation_subject(0, 0, Some(&long)),
+        Err(Error::TooMany { .. })
+    ));
+    assert!(matches!(
+        edit.set_page_annotation_title(0, 0, Some(&long)),
+        Err(Error::TooMany { .. })
+    ));
+    assert!(
+        edit.set_page_annotation_rect(
+            0,
+            0,
+            Rect {
+                x0: f64::NAN,
+                y0: 0.0,
+                x1: 10.0,
+                y1: 10.0,
+            },
+        )
+        .is_err()
+    );
+    assert_eq!(edit.changes().len(), before, "refusals change nothing");
+    assert_eq!(
+        edit.next_object(),
+        next,
+        "refusals consume no object numbers"
+    );
+}
+
+#[test]
+fn malformed_annots_refuses_a_link_without_adding_an_object() {
+    let pdf = build_pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots 42 >>".into(),
+    ]);
+    let mut edit = MutableDocument::new(Document::open(pdf).expect("pdf opens"));
+    assert!(
+        edit.add_uri_link_annotation(0, Rect::new(10.0, 10.0, 20.0, 20.0), "https://x.test/")
+            .is_err()
+    );
+    assert!(edit.changes().is_empty(), "the refusal added no annotation");
+    assert!(
+        edit.add_link_annotation_with_view(
+            0,
+            Rect::new(10.0, 10.0, 20.0, 20.0),
+            0,
+            &pdf2::DestinationView::Fit
+        )
+        .is_err()
+    );
+    assert!(edit.changes().is_empty(), "the refusal added no annotation");
+}
