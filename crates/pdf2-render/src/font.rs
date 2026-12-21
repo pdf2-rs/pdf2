@@ -28,14 +28,14 @@ use crate::geom::Point;
 #[derive(Debug, Default)]
 pub struct Cache {
     /// Character → glyph id, `None` when the `cmap` does not cover it.
-    cmap: BTreeMap<char, Option<u16>>,
+    pub(crate) cmap: BTreeMap<char, Option<u16>>,
     /// Code → glyph id through a Macintosh Roman `(1,0)` subtable, when there is one.
-    mac: BTreeMap<u8, Option<u16>>,
-    /// Glyph id → outline and advance, shared by the clones of the glyph that
-    /// ask for it: a page of prose asks for the same letter hundreds of times
-    /// and a deep clone of its contours per draw was most of the allocation a
-    /// text page made.
-    glyphs: BTreeMap<u16, Option<Rc<Glyph>>>,
+    pub(crate) mac: BTreeMap<u8, Option<u16>>,
+    /// Glyph id → outline and advance, shared by clones: a page asks for the
+    /// same letter hundreds of times and a clone per draw was most of its allocations.
+    pub(crate) glyphs: BTreeMap<u16, Option<Rc<Glyph>>>,
+    /// Code → outline and local bounds, paid once per code on a page of prose.
+    pub(crate) codes: BTreeMap<u8, (Rc<Glyph>, [f64; 4])>,
 }
 
 /// The shared cache behind a font's clones.
