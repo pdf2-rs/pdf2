@@ -1,4 +1,5 @@
 //! Shadings (`8.7.4`): types 1–3 sample per pixel; types 4–7 are painted by [`crate::mesh`].
+mod axial;
 mod bilinear;
 mod fast;
 mod lab;
@@ -313,6 +314,9 @@ pub(crate) fn paint(
     }
     if let Some(colour) = shading.constant_axial() {
         canvas.fill_mask_solid(mask, colour, alpha, mode);
+        return;
+    }
+    if axial::paint(shading, canvas, mask, alpha, mode) {
         return;
     }
     let Some(inverse) = shading.matrix().invert() else {
