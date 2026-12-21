@@ -9,8 +9,14 @@ use pdf2::{DestinationView, OutlineDestination, OutlineEntry};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
-use super::values::{field, optional_bool, present_field, require_object};
+use super::values::{array_len, field, optional_bool, present_field, require_object};
 
+/// Deepest bookmark tree accepted, matching the library's outline reader and
+/// authoring validation.
+const MAX_OUTLINE_DEPTH: usize = 64;
+/// Most bookmark entries accepted in one tree, matching the library's outline
+/// node ceiling.
+const MAX_OUTLINE_NODES: usize = 65_536;
 const ENTRY_FIELDS: &[&str] = &[
     "title",
     "destination",
@@ -28,10 +34,12 @@ pub(super) fn entries_arg(value: &JsValue) -> Result<Vec<OutlineEntry>, JsError>
         .clone()
         .dyn_into()
         .map_err(|_| JsError::new("outlines must be an array of bookmark objects"))?;
-    let mut entries = Vec::with_capacity(array.length() as usize);
-    for index in 0..array.length() {
+    let length = array_len(&array, "outlines", MAX_OUTLINE_NODES)?;
+    let mut entries = Vec::with_capacity(length);
+    let mut nodes = 0usize;
+    for index in 0..length {
         let path = format!("bookmark {}", index + 1);
-        entries.push(entry_arg(&array.get(index), &path)?);
+        entries.push(entry_arg(&array.get(index as u32), &path, 0, &mut nodes)?);
     }
     Ok(entries)
 }
@@ -51,7 +59,23 @@ fn check_keys(value: &JsValue, allowed: &[&str], path: &str) -> Result<(), JsErr
     Ok(())
 }
 
-fn entry_arg(value: &JsValue, path: &str) -> Result<OutlineEntry, JsError> {
+fn entry_arg(
+    value: &JsValue,
+    path: &str,
+    depth: usize,
+    nodes: &mut usize,
+) -> Result<OutlineEntry, JsError> {
+    if depth > MAX_OUTLINE_DEPTH {
+        return Err(JsError::new(&format!(
+            "{path}: bookmark tree is nested deeper than {MAX_OUTLINE_DEPTH} levels"
+        )));
+    }
+    *nodes += 1;
+    if *nodes > MAX_OUTLINE_NODES {
+        return Err(JsError::new(&format!(
+            "outlines exceed the {MAX_OUTLINE_NODES} bookmark limit"
+        )));
+    }
     require_object(value, path)?;
     check_keys(value, ENTRY_FIELDS, path)?;
     let title_field = field(value, "title")?;
@@ -100,11 +124,15 @@ fn entry_arg(value: &JsValue, path: &str) -> Result<OutlineEntry, JsError> {
             let array: js_sys::Array = field
                 .dyn_into()
                 .map_err(|_| JsError::new(&format!("{path}: `children` must be an array")))?;
-            let mut children = Vec::with_capacity(array.length() as usize);
-            for index in 0..array.length() {
+            let remaining = MAX_OUTLINE_NODES.saturating_sub(*nodes);
+            let length = array_len(&array, &format!("{path} > `children`"), remaining)?;
+            let mut children = Vec::with_capacity(length);
+            for index in 0..length {
                 children.push(entry_arg(
-                    &array.get(index),
+                    &array.get(index as u32),
                     &format!("{path} > children[{}]", index + 1),
+                    depth + 1,
+                    nodes,
                 )?);
             }
             children

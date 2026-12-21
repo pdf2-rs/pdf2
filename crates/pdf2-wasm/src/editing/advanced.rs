@@ -17,8 +17,8 @@ mod piece;
 mod values;
 
 use values::{
-    field, numbers_array, numbers_field, optional_text, require_object, required_text,
-    strings_field,
+    MAX_ARRAY_ENTRIES, array_len, field, numbers_array, numbers_field, optional_text,
+    require_object, required_text, strings_field,
 };
 
 /// Parse `setChoice`'s string-or-array selection.
@@ -31,9 +31,10 @@ fn choice_values(value: &JsValue) -> Result<Vec<String>, JsError> {
             .clone()
             .dyn_into()
             .map_err(|_| JsError::new("`values` must be a string or an array of strings"))?;
-        let mut values = Vec::with_capacity(array.length() as usize);
-        for index in 0..array.length() {
-            let text = array.get(index).as_string().ok_or_else(|| {
+        let length = array_len(&array, "`values`", MAX_ARRAY_ENTRIES)?;
+        let mut values = Vec::with_capacity(length);
+        for index in 0..length {
+            let text = array.get(index as u32).as_string().ok_or_else(|| {
                 JsError::new(&format!("choice value {} must be a string", index + 1))
             })?;
             values.push(text);
@@ -129,10 +130,11 @@ fn requirements_arg(value: &JsValue) -> Result<Vec<DocumentRequirement>, JsError
         .clone()
         .dyn_into()
         .map_err(|_| JsError::new("requirements must be an array of objects"))?;
-    let mut requirements = Vec::with_capacity(array.length() as usize);
-    for index in 0..array.length() {
+    let length = array_len(&array, "requirements", MAX_ARRAY_ENTRIES)?;
+    let mut requirements = Vec::with_capacity(length);
+    for index in 0..length {
         let path = format!("requirement {}", index + 1);
-        let item = array.get(index);
+        let item = array.get(index as u32);
         require_object(&item, &path)?;
         requirements.push(DocumentRequirement {
             requirement_type: optional_text(&item, "requirementType", &path)?,
