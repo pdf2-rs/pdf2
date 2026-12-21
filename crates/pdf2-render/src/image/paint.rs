@@ -1,7 +1,7 @@
 //! Image painting: sampling a decoded image across the destination canvas.
 
 use super::Image;
-use crate::canvas::{BlendMode, Canvas, ClipMask, component_to_byte};
+use crate::canvas::{BYTE_VALUE, BlendMode, Canvas, ClipMask, component_to_byte};
 use crate::geom::{Matrix, Point};
 
 impl Image {
@@ -246,10 +246,12 @@ impl Image {
                 let c11 = self.pixels[row1 + x1 as usize];
                 let mut out = [0_u8; 3];
                 for channel in 0..3 {
-                    let top = f64::from(c00[channel]) / 255.0 * wx0
-                        + f64::from(c10[channel]) / 255.0 * wx1;
-                    let bottom = f64::from(c01[channel]) / 255.0 * wx0
-                        + f64::from(c11[channel]) / 255.0 * wx1;
+                    // `BYTE_VALUE[b]` is `f64::from(b) / 255.0`, computed once;
+                    // the products and sums are unchanged, so the bytes match.
+                    let top = BYTE_VALUE[usize::from(c00[channel])] * wx0
+                        + BYTE_VALUE[usize::from(c10[channel])] * wx1;
+                    let bottom = BYTE_VALUE[usize::from(c01[channel])] * wx0
+                        + BYTE_VALUE[usize::from(c11[channel])] * wx1;
                     out[channel] = component_to_byte(top * wy0 + bottom * wy1);
                 }
                 *pixel = [out[0], out[1], out[2], 255];

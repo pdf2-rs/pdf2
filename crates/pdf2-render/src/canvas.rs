@@ -6,6 +6,7 @@ mod blend;
 mod convert;
 mod pool;
 
+pub(crate) use blend::BYTE_VALUE;
 pub(crate) use convert::{bounded_dims, component_to_byte};
 
 /// A colour with straight (non-premultiplied) components.
