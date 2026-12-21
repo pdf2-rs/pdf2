@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [1.62.1] — 2026-12-21
 
+### Fixed
+
+- **Image-level `/SMask` and stencil `/Mask` on DCT/JPX/JBIG2 images**: those codecs returned from the image decoder before the generic mask handling, so a JPEG's `/SMask` (and a stream `/Mask` stencil) was silently ignored and the image painted at full opacity. They now apply through the same mask path as other images; `tests/dct.rs#a_dct_image_soft_mask_hides_black_samples` pins a CMYK JPEG with a half-black `/SMask` (white half visible, black half hidden).
+
 ### Performance
 
 - **Mesh shading raster loop and full-mask clip rebuild** (#1150): mesh painting now takes a full-mask/opaque fast path with direct row writes (`row_bytes_mut`), no per-pixel coverage division or bounds checks, hoisted degenerate-denominator skips and direct RGB/Gray/CMYK byte conversion; clip masks whose parent is full rebuild covered spans directly instead of cloning the whole page mask. Wasm `mesh-shading.pdf` all 5 pages **~2.43–2.60 → ~2.04–2.21 ms (~15–16% faster)**, `function_based_shading_cmyk.pdf` page 1 **~7.3–7.8 → ~7.3–7.6 ms (~3–4% faster)**, full 112-page bench **64.42/64.34/64.67 → 63.25/63.76/63.47 ms (~1.5%)**; 120 page hashes identical; budgets pass.
