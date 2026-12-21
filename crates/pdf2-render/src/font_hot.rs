@@ -3,33 +3,36 @@
 use crate::font::{Cache, Font, Glyph, GlyphCache};
 use pdf2::Encoding;
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 thread_local! {
     /// Bundled standard-14 faces never change, so their parsed glyph outlines
     /// are reused across pages and renders on this thread. Keyed by face and
     /// encoding because the code → glyph map depends on the encoding.
-    static BASE14: RefCell<HashMap<(u8, Encoding), GlyphCache>> =
-        RefCell::new(HashMap::new());
+    static BASE14: RefCell<Vec<(u8, Encoding, GlyphCache)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The shared glyph cache for one bundled standard-14 face and encoding.
 ///
-/// Bounded to 32 entries so a document carrying many distinct `/Differences`
-/// encodings cannot grow the thread-local cache without limit.
+/// A linear scan avoids hashing and cloning the 256-entry encoding on every
+/// page: there are usually one or two encodings per face. Bounded to 32 entries
+/// so a document carrying many distinct `/Differences` encodings cannot grow
+/// the thread-local cache without limit.
 pub(crate) fn base14_cache(face: usize, encoding: &Encoding) -> GlyphCache {
-    let key = (face as u8, encoding.clone());
+    let face = face as u8;
     BASE14.with(|caches| {
         let mut caches = caches.borrow_mut();
-        if let Some(cache) = caches.get(&key) {
+        if let Some((_, _, cache)) = caches
+            .iter()
+            .find(|(stored_face, stored, _)| *stored_face == face && stored == encoding)
+        {
             return Rc::clone(cache);
         }
         if caches.len() >= 32 {
             caches.clear();
         }
         let cache = Rc::new(RefCell::new(Cache::default()));
-        caches.insert(key, Rc::clone(&cache));
+        caches.push((face, encoding.clone(), Rc::clone(&cache)));
         cache
     })
 }
