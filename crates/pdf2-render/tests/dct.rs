@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use pdf2::Document;
+use pdf2::{Document, MutableDocument, Object, ObjectId, Stream};
 use pdf2_render::{RenderOptions, RenderedPage, render_page_number};
 
 fn corpus(name: &str) -> Option<Vec<u8>> {
@@ -79,6 +79,77 @@ fn a_colour_key_masks_dct_samples() {
     near(24, 8, [255, 255, 255]); // cyan quadrant is masked away
     near(8, 24, [255, 0, 0]); // red remains
     near(24, 24, [0, 0, 0]); // black remains
+}
+
+#[cfg(feature = "dct")]
+#[test]
+fn a_dct_image_soft_mask_hides_black_samples() {
+    // A `/SMask` on a `/DCTDecode` image must be applied: the JPEG path used
+    // to return before the generic mask handling, so the whole image painted.
+    let unmasked = render(
+        std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/cmyk-jpeg.pdf"),
+        )
+        .expect("fixture"),
+        &RenderOptions::default(),
+    );
+    assert_eq!(
+        unmasked.canvas.pixel(24, 24),
+        Some([0, 0, 0, 255]),
+        "the black quadrant draws without a mask"
+    );
+    let base = Document::open(
+        std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/cmyk-jpeg.pdf"),
+        )
+        .expect("fixture"),
+    )
+    .expect("open");
+    let image_id = ObjectId::new(5, 0);
+    let Object::Stream(mut image) = base.get_object(image_id).expect("image") else {
+        panic!("image XObject is a stream");
+    };
+    let mut mask_dict = pdf2::Dictionary::new();
+    mask_dict.insert("Type", Object::name("XObject"));
+    mask_dict.insert("Subtype", Object::name("Image"));
+    mask_dict.insert("Width", Object::Integer(16));
+    mask_dict.insert("Height", Object::Integer(16));
+    mask_dict.insert("ColorSpace", Object::name("DeviceGray"));
+    mask_dict.insert("BitsPerComponent", Object::Integer(8));
+    let mut mask = Stream::new(mask_dict, Vec::new());
+    let mut mask_pixels = Vec::with_capacity(16 * 16);
+    for _ in 0..16 {
+        mask_pixels.extend_from_slice(&[255_u8; 8]);
+        mask_pixels.extend_from_slice(&[0_u8; 8]);
+    }
+    mask.set_data(mask_pixels);
+    let mut edit = MutableDocument::new(base);
+    let mask_id = edit.add_object(Object::Stream(mask));
+    image.dict_mut().insert("SMask", Object::Reference(mask_id));
+    edit.set_object(image_id, Object::Stream(image));
+    let saved = edit.save_incremental().expect("save");
+    let masked = render(saved, &RenderOptions::default());
+    assert_eq!(
+        masked.report.to_string(),
+        "all operators supported",
+        "the DCT image with its soft mask still draws: {}",
+        masked.report
+    );
+    assert_eq!(
+        masked.canvas.pixel(24, 24),
+        Some([255, 255, 255, 255]),
+        "the black /SMask half hides the image"
+    );
+    assert_eq!(
+        masked.canvas.pixel(24, 8),
+        Some([255, 255, 255, 255]),
+        "the cyan quadrant is hidden too"
+    );
+    assert_eq!(
+        masked.canvas.pixel(8, 24),
+        Some([255, 0, 0, 255]),
+        "the white /SMask half keeps the red quadrant"
+    );
 }
 
 #[cfg(feature = "dct")]

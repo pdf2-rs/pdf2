@@ -176,10 +176,16 @@ impl Image {
         // name there, because the alternative is a page that silently loses its
         // image.
         if is_jpx(dict) {
-            return Self::from_jpx(document, stream, id);
+            let mut image = Self::from_jpx(document, stream, id)?;
+            let native = (image.width(), image.height());
+            image.apply_image_masks(document, dict, native, None, depth)?;
+            return Ok(image);
         }
         if is_jbig2(dict) {
-            return Self::from_jbig2(document, stream, id);
+            let mut image = Self::from_jbig2(document, stream, id)?;
+            let native = (image.width(), image.height());
+            image.apply_image_masks(document, dict, native, None, depth)?;
+            return Ok(image);
         }
         let mut width = integer(dict, b"Width")?;
         let mut height = integer(dict, b"Height")?;
@@ -248,6 +254,11 @@ impl Image {
                 ));
             }
         };
+        if is_dct(dict) {
+            let mut image = Self::from_dct(document, stream, id, interpolate, target, key)?;
+            image.apply_image_masks(document, dict, (width, height), target, depth)?;
+            return Ok(image);
+        }
         let stencil = match dict.get(b"Mask") {
             Some(Object::Reference(id)) => Some(Self::from_stream_with_target(
                 document,
@@ -265,9 +276,6 @@ impl Image {
             )?),
             _ => None,
         };
-        if is_dct(dict) {
-            return Self::from_dct(document, stream, id, interpolate, target, key);
-        }
         // A far-larger 8-bit image with no colour key and no stencil is the case
         // a scan of a high-DPI page placed small is: decode it row by row and
         // average straight into the target grid, so the full raster — which for
@@ -498,6 +506,85 @@ impl Image {
             masked,
             alpha,
         })
+    }
+    /// Apply an image's `/Mask` stencil and `/SMask` after a codec that
+    /// bypasses the generic sample loop (DCT, JPX, JBIG2). The colour-key
+    /// `/Mask` array is already applied by those decoders before `/Decode`.
+    fn apply_image_masks(
+        &mut self,
+        document: &Document,
+        dict: &Dictionary,
+        native: (u32, u32),
+        target: Option<(u32, u32)>,
+        depth: usize,
+    ) -> Result<()> {
+        if let Some(mask) = dict.get(b"Mask") {
+            let stencil = match mask {
+                Object::Reference(id) => Some(Self::from_stream_with_target(
+                    document,
+                    &document.stream(*id)?,
+                    Some(*id),
+                    target,
+                    depth + 1,
+                )?),
+                Object::Stream(stream) => Some(Self::from_stream_with_target(
+                    document,
+                    stream,
+                    None,
+                    target,
+                    depth + 1,
+                )?),
+                _ => None,
+            };
+            if let Some(stencil) = stencil {
+                if stencil.width != self.width || stencil.height != self.height {
+                    return Err(Error::malformed(
+                        "a /Mask stencil whose dimensions differ from the image it masks",
+                    ));
+                }
+                let hidden: Vec<bool> = stencil.pixels.iter().map(pixel_is_black).collect();
+                self.masked = Some(match self.masked.take() {
+                    Some(mut key) => {
+                        for (slot, hide) in key.iter_mut().zip(&hidden) {
+                            *slot |= *hide;
+                        }
+                        key
+                    }
+                    None => hidden,
+                });
+            }
+        }
+        if let Some(mask) = dict.get(b"SMask") {
+            let alpha = match mask {
+                Object::Reference(id) => Self::soft_mask_alpha(
+                    document,
+                    &document.stream(*id)?,
+                    native.0,
+                    native.1,
+                    target,
+                    depth + 1,
+                )?,
+                Object::Stream(stream) => {
+                    Self::soft_mask_alpha(document, stream, native.0, native.1, target, depth + 1)?
+                }
+                _ => None,
+            };
+            if let Some(alpha) = alpha {
+                if alpha.len() != (self.width as usize) * (self.height as usize) {
+                    return Err(Error::malformed(
+                        "an /SMask decoded to a different grid than its image",
+                    ));
+                }
+                if let Some(existing) = &mut self.alpha {
+                    for (slot, value) in existing.iter_mut().zip(&alpha) {
+                        *slot = (u16::from(*slot) * u16::from(*value) / 255) as u8;
+                    }
+                } else {
+                    self.alpha = Some(alpha);
+                }
+            }
+        }
+        Ok(())
     }
     /// Decode an `/SMask` image into one luminosity (0–1) per sample of the
     /// image it masks. The mask is a grayscale image sampled at the colour
