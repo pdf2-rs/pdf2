@@ -1466,7 +1466,11 @@ impl PdfDocument {
         let rendered = self
             .render(index, scale)
             .map_err(|error| JsError::new(&error))?;
-        Ok(Uint8ClampedArray::from(rendered.canvas.pixels()))
+        let pixels = rendered.canvas.pixels();
+        let length = u32::try_from(pixels.len()).map_err(|_| JsError::new("page too large"))?;
+        let out = Uint8ClampedArray::new_with_length(length);
+        out.copy_from(pixels); // set() is a memcpy; new(view) copies element by element.
+        Ok(out)
     }
 
     /// Render a page straight onto a canvas, resizing it to the page.
