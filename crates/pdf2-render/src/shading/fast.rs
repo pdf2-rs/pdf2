@@ -193,6 +193,7 @@ fn paint_sampled<const N: usize>(
                 .iter()
                 .rposition(|&coverage| coverage > 0)
                 .unwrap_or(first);
+            canvas.touch_row(y);
             for (offset, &coverage_byte) in row.iter().enumerate().take(last + 1).skip(first) {
                 if coverage_byte == 0 {
                     continue;
@@ -208,10 +209,10 @@ fn paint_sampled<const N: usize>(
                     space.bytes(&values)
                 };
                 if opaque && coverage_byte == 255 {
-                    canvas.write_rgb(pixel_x, y, bytes);
+                    canvas.write_rgb_untouched(pixel_x, y, bytes);
                 } else {
                     let coverage = f64::from(coverage_byte) / 255.0;
-                    canvas.blend_rgb_with(pixel_x, y, bytes, alpha * coverage, mode);
+                    canvas.blend_rgb_untouched(pixel_x, y, bytes, alpha * coverage, mode);
                 }
             }
         }
@@ -233,6 +234,7 @@ fn paint_sampled<const N: usize>(
             .rposition(|&coverage| coverage > 0)
             .unwrap_or(first);
         let point_y = f64::from(y) + 0.5;
+        canvas.touch_row(y);
         for (offset, &coverage_byte) in row.iter().enumerate().take(last + 1).skip(first) {
             if coverage_byte == 0 {
                 continue;
@@ -254,10 +256,10 @@ fn paint_sampled<const N: usize>(
                 space.bytes(&values)
             };
             if opaque && coverage_byte == 255 {
-                canvas.write_rgb(pixel_x, y, bytes);
+                canvas.write_rgb_untouched(pixel_x, y, bytes);
             } else {
                 let coverage = f64::from(coverage_byte) / 255.0;
-                canvas.blend_rgb_with(pixel_x, y, bytes, alpha * coverage, mode);
+                canvas.blend_rgb_untouched(pixel_x, y, bytes, alpha * coverage, mode);
             }
         }
     }
@@ -314,6 +316,7 @@ fn paint_function_generic(
         if axis_aligned && (row_y < domain[2] || row_y > domain[3]) {
             continue;
         }
+        canvas.touch_row(y);
         for (offset, &coverage_byte) in row.iter().enumerate().take(last + 1).skip(first) {
             if coverage_byte == 0 {
                 continue;
@@ -344,10 +347,10 @@ fn paint_function_generic(
                 space.bytes(&colours)
             };
             if opaque && coverage_byte == 255 {
-                canvas.write_rgb(pixel_x, y, bytes);
+                canvas.write_rgb_untouched(pixel_x, y, bytes);
             } else {
                 let coverage = f64::from(coverage_byte) / 255.0;
-                canvas.blend_rgb_with(pixel_x, y, bytes, alpha * coverage, mode);
+                canvas.blend_rgb_untouched(pixel_x, y, bytes, alpha * coverage, mode);
             }
         }
     }
@@ -386,6 +389,7 @@ fn paint_generic(
             .unwrap_or(first);
         let point_y = f64::from(y) + 0.5;
         let row_y = inverse.d * point_y + inverse.f;
+        canvas.touch_row(y);
         for (offset, &coverage_byte) in row.iter().enumerate().take(last + 1).skip(first) {
             if coverage_byte == 0 {
                 continue;
@@ -402,10 +406,10 @@ fn paint_generic(
             }
             let bytes = space.bytes(&colours);
             if opaque && coverage_byte == 255 {
-                canvas.write_rgb(pixel_x, y, bytes);
+                canvas.write_rgb_untouched(pixel_x, y, bytes);
             } else {
                 let coverage = f64::from(coverage_byte) / 255.0;
-                canvas.blend_rgb_with(pixel_x, y, bytes, alpha * coverage, mode);
+                canvas.blend_rgb_untouched(pixel_x, y, bytes, alpha * coverage, mode);
             }
         }
     }

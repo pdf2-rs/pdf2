@@ -371,6 +371,7 @@ pub(crate) fn paint(
             .iter()
             .rposition(|&coverage| coverage > 0)
             .unwrap_or(first);
+        canvas.touch_row(y);
         for (offset, &coverage_byte) in row.iter().enumerate().take(last + 1).skip(first) {
             if coverage_byte == 0 {
                 continue;
@@ -389,7 +390,7 @@ pub(crate) fn paint(
             ) else {
                 continue;
             };
-            canvas.blend_with(pixel_x, y, colour, alpha * coverage, mode);
+            canvas.blend_rgb_untouched(pixel_x, y, colour.to_bytes(), alpha * coverage, mode);
         }
     }
 }
