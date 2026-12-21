@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.60.2] — 2026-12-21
+
+### Fixed
+
+- **CLI EPSG integer boundary** (#1114): `authoring_json::integer_or_null` accepted 2^63 because `i64::MAX as f64` rounds to 9223372036854775808.0 and then saturated to `i64::MAX`; it now requires finite/integral values below that bound while keeping `i64::MIN` accepted, matching wasm. Regression covers refusal of 9223372036854775808 and round-trip of the largest representable f64 integer.
+- **CLI flat outline page shorthand** (#1115): `set-outlines` now accepts a positive integer top-level `page` as a `/Fit` destination matching wasm `setOutlines`, and rejects non-positive/non-integer/out-of-range values or `page` combined with `destination`.
+- **Atomic mutable form authoring** (#1119): `MutableDocument::set_text`, `set_choice`/`set_choice_with_need_appearances`, `regenerate_form_appearances` and `paint_field_appearance` now run in nested overlay transactions with rollback. A late refusal (direct `/AcroForm` dictionary, NeedAppearances failure, or a failing later widget) leaves `changes()`, `next_object()` and `save_incremental()` untouched instead of persisting partial `/V`, `/I` or `/AP` writes.
+
+### Security
+
+- **Wasm JS authoring input caps** (#1117): JS-to-PDF converters now cap array/object lengths (4096), total value nodes (65536) and recursion depth (64) before `Vec::with_capacity` or traversal, matching library outline limits (depth 64/total 65536). Sparse `new Array(2**32-1)` and deep/cyclic outline inputs are refused cleanly instead of pre-allocating gigabytes or overflowing the stack.
+- **Image downscale accumulator budgets** (#1120): every image downscale allocation is checked against `Document::decoded_limit()` with checked arithmetic before allocation — whole-image accumulators (40 B/cell), streaming accumulators (columns/rows/sums/pixels), and image-mask native/target buffers (2 B/native + 4/12 B/target cell). A 1-bit 16384×16384 image that previously passed the decoded limit and allocated ~8.6 GiB now returns `Error::Limit` naming the allocation.
+- **Public Canvas dimension bounds** (#1121): `Canvas::new`/`Canvas::transparent` replace unchecked `width * height * 4` with `bounded_dims` (max 16384 px/side, 64 MiB total, proportional scaling, zero side empty), preventing debug panics and release wrap/under-allocation for `u32::MAX` dimensions.
+
+### Performance
+
+- **Wasm blend round libcalls removed** (#1116): `Canvas::blend_rgb_untouched` and `blend_normal_untouched` now use `component_to_byte`, which is target-aware (wasm32 libcall-free floor/half-step; native hardware round). Measured 5 alternating wasm package pairs (`bench.mjs --runs 9`, 108 pages): total **74.69 → 72.84 ms (−2.5%)**, corpus **44.76 → 43.61 ms (−2.6%)**, fixtures −1.0%; native paired `pdf2-bench`: fixtures **14.80 → 14.44 ms (−2.44%)**, corpus **26.08 → 25.54 ms (−2.05%)**; 118/118 rendered pages byte-identical.
+- **RGB image downscale finalize specialization** (#1118): `from_stream_downscaled` specializes unindexed 3-component DeviceRGB finalize (unrolled component loop, hoisted decode spans, reused inverse sample count, direct `component_to_byte`) while keeping generic paths. Measured 5 alternating wasm pairs: total **73.30 → 72.77 ms (−0.7%; every pair positive)**, fixtures **29.01 → 28.21 ms (−2.8%)**, `big-image.pdf` **10.27 → 9.15 ms (−10.9%)**; 115 page hashes identical.
+- **Chunked shading coverage scan** (#1122): sampled-shading opaque row paths compare coverage bytes 8 at a time via `as_chunks::<8>()` instead of per-byte `iter().all()`. Measured 5 alternating wasm pairs: total **73.18 → 72.39 ms (−1.1%)**, corpus **44.15 → 43.49 ms**, direct CMYK page **8.30–8.37 → 7.50–7.75 ms (~−10%)**; native paired `corpus.render_pages_s` **+1.65%**, focused CMYK **+5.8%**; 216 page hashes identical.
+
+All performance entries preserve rendered output; `pdf2-bench --check` passes within tolerance and the wasm render history records the release point.
+
 ## [1.60.1] — 2026-12-21
 
 ### Performance

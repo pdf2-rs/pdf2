@@ -1,18 +1,18 @@
     {
       "date": "2026-12-21",
-      "commit": "1.60.1",
+      "commit": "1.60.2",
       "platform": "macos-aarch64",
       "host": "localhost Darwin/arm64 Apple M3",
-      "total_render_ms": 80.0891150865398,
+      "total_render_ms": 77.52547008957576,
       "total_pages": 1411,
       "groups": [
-        {"name": "corpus", "pages": 27, "render_ms": 26.3625},
-        {"name": "fixtures", "pages": 81, "render_ms": 14.945521},
-        {"name": "objects-65000", "pages": 1, "render_ms": 3.7973195},
-        {"name": "pages-1", "pages": 1, "render_ms": 0.032843507751937985},
-        {"name": "pages-100", "pages": 100, "render_ms": 2.345546333333333},
-        {"name": "pages-1000", "pages": 1000, "render_ms": 25.90625},
-        {"name": "pages-200", "pages": 200, "render_ms": 4.8452332},
-        {"name": "stream-1mb", "pages": 1, "render_ms": 1.8539015454545456}
+        {"name": "corpus", "pages": 27, "render_ms": 25.049708},
+        {"name": "fixtures", "pages": 81, "render_ms": 14.110354000000001},
+        {"name": "objects-65000", "pages": 1, "render_ms": 3.737597333333333},
+        {"name": "pages-1", "pages": 1, "render_ms": 0.032915332},
+        {"name": "pages-100", "pages": 100, "render_ms": 2.3324583333333333},
+        {"name": "pages-1000", "pages": 1000, "render_ms": 25.590083999999997},
+        {"name": "pages-200", "pages": 200, "render_ms": 4.831175},
+        {"name": "stream-1mb", "pages": 1, "render_ms": 1.841178090909091}
       ]
     }
