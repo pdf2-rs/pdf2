@@ -4,6 +4,22 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.57.0] — 2026-12-21
+
+### Added
+
+- **Optional content groups (layers)** (#1061): bounded `/OCProperties` reader exposes `OptionalContent`, `OptionalContentGroup`, `OptionalContentBaseState`, `Document::optional_content()` and `optional_content_groups()` with `/OCGs`, `/D` (`/BaseState` ON/OFF/Unchanged, `/ON`, `/OFF`), `/AS`→`/Configs`, names/intents and default visibility, with cycle/depth/4096-entry bounds and malformed refusals. Rendering honors the document default configuration: marked-content `/OC` (inline dictionaries, `/Resources /Properties` names, direct OCG/OCMD dictionaries, arrays, indirect refs), nested marked content, Artifact/ActualText/`q`/`Q` balance and Form/image XObject `/OC` skip hidden layers while leaving missing references visible. New `optional-content.pdf` fixture and renderer/read tests; no per-layer override parameter.
+- **Choice fields and generated form appearances** (#1060): `MutableDocument::set_choice` fills combo/list choice fields (`/V` string or array, `/I` ascending option indices, multi-select validation, read-only refusal) and `regenerate_form_appearances` rebuilds `/AP /N` Form XObjects for text/choice fields from `/DA` (Helvetica 12 fallback), `/Rect`, `/Q`, multiline/comb wrapping, `/MK` background/border and PDF string escaping; `set_text` refreshes attributes and regenerates its appearance. New `Field::choice_values`, `Field::is_combo` and `Field::selected_indices`; `FieldValue` remains exhaustive and semver-stable.
+- **Navigation authoring** (#1059): `OutlineEntry`, `OutlineDestination`, `DestinationView`, `MutableDocument::set_outlines` / `clear_outlines` write the catalog `/Outlines` tree (`/First`/`/Last`/`/Count`/`/Next`/`/Prev`/`/Parent`/`/F`/`/Dest`) with page/view/depth bounds; generic `set_open_action(&LinkAction)` handles explicit destinations and URIs; existing viewer-preference and open-action authoring paths gain validation. Round-trip tests cover incremental save and reopen.
+- **AES-256 encryption on write** (#1062): `DocumentBuilder::encrypt(user_password, owner_password, permissions)` writes the `/V 5 /R 6` standard security handler (`/U`, `/O`, `/UE`, `/OE`, `/Perms`, `/Encrypt`), encrypts strings/streams and object-stream payloads, keeps the `/Encrypt` object and xref `/ID` clear, and fixes reading objects inside decrypted `/ObjStm`. Salts/file key/IVs are derived deterministically from the plaintext fingerprint and Algorithm 2.B because the crate has no RNG dependency and keeps `no_std`; saving the same document with the same passwords/permissions is byte-identical (documented publicly). New tests cover passwords, permissions, tamper refusal, raw no-plaintext and external `mutool`/`pdftotext` opens.
+
+### Performance
+
+- **Fast-path function shadings and full-mask fills** (#1063): `ClipMask` tracks all-255 coverage; opaque full-mask fills use a chunked whole-canvas write path and partial-mask blends reuse the converted byte colour; Type-1 functions get a dedicated shading path with precomputed axis-aligned columns and per-row/column `/Domain` checks, and `MAX_STEPS` is checked once at compile time. Measured on macOS arm64 M3 (`pdf2-bench --runs 10`, paired alternating release runs, 3 pairs, medians): corpus 52.839 → 42.494 ms (-19.6%), fixtures 23.650 → 22.362 ms (-5.5%); `axial_shading_many_inputs.pdf` 8.16 → 0.50 ms, `function_based_shading.pdf` 8.64 → 6.06 ms; allocations identical and all 27 corpus PNGs SHA-256 identical.
+- **Pooled canvas buffers and dirty-row tracking** (#1064): a bounded per-thread pool reuses canvas buffers keyed by dimensions/background, restores only dirty rows, and `is_blank` scans only dirty rows; hot raster/image/mesh/shading loops mark rows once and use untouched pixel writers. Measured on macOS arm64 M3 (`pdf2-bench --runs 10`, paired alternating release runs, 3 runs, medians): `pages-1000` 72.32 → 34.17 ms (-52.8%), fixtures 21.57 → 20.94 ms (-2.9%), stream 2.17 → 2.15 ms; corpus 39.50 → 40.18 ms (+1.7%, within run noise); allocations identical and all 26 tier-a page-1 PNGs SHA-256 identical.
+
+All performance entries preserve existing rendered output and pass `pdf2-bench --check` within tolerance. Wasm size budgets step to 864/1000 KiB with runner measurements recorded in `crates/pdf2-wasm/check.mjs` for this feature batch.
+
 ## [1.56.2] — 2026-12-20
 
 ### Fixed
