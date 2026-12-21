@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use pdf2::{CoordinateSystem, DocumentRequirement, Geospatial, Measurement};
+use pdf2::{CoordinateSystem, DocumentRequirement, Geospatial, Measurement, ViewerPreferences};
 
 use crate::json_parse::{self, Value};
 use crate::outlines_edit::{object_fields, string_field};
@@ -136,6 +136,50 @@ fn coordinate_system(value: &Value, path: &str) -> Result<CoordinateSystem, Stri
         }
     }
     Ok(CoordinateSystem { kind, epsg, wkt })
+}
+
+/// Convert a viewer preferences JSON object matching `viewer --json` to
+/// [`ViewerPreferences`]; omitted flags are false and omitted names are absent.
+pub(crate) fn viewer_preferences(value: &Value) -> Result<ViewerPreferences, String> {
+    let path = "viewerPreferences";
+    let fields = object_fields(value, path)?;
+    let mut preferences = ViewerPreferences::default();
+    for (key, value) in fields {
+        match key.as_str() {
+            "hideToolbar" => preferences.hide_toolbar = bool_field(value, path, "hideToolbar")?,
+            "hideMenubar" => preferences.hide_menubar = bool_field(value, path, "hideMenubar")?,
+            "hideWindowUI" => preferences.hide_window_ui = bool_field(value, path, "hideWindowUI")?,
+            "fitWindow" => preferences.fit_window = bool_field(value, path, "fitWindow")?,
+            "centerWindow" => preferences.center_window = bool_field(value, path, "centerWindow")?,
+            "displayDocTitle" => {
+                preferences.display_doc_title = bool_field(value, path, "displayDocTitle")?
+            }
+            "directionRightToLeft" => {
+                preferences.direction_right_to_left =
+                    bool_field(value, path, "directionRightToLeft")?
+            }
+            "printScalingNone" => {
+                preferences.print_scaling_none = bool_field(value, path, "printScalingNone")?
+            }
+            "pickTrayByPdfSize" => {
+                preferences.pick_tray_by_pdf_size = bool_field(value, path, "pickTrayByPdfSize")?
+            }
+            "nonFullScreenPageMode" => {
+                preferences.non_full_screen_page_mode =
+                    nullable_string(value, path, "nonFullScreenPageMode")?
+            }
+            "duplex" => preferences.duplex = nullable_string(value, path, "duplex")?,
+            other => return Err(format!("{path}: unknown field `{other}`")),
+        }
+    }
+    Ok(preferences)
+}
+
+fn bool_field(value: &Value, path: &str, name: &str) -> Result<bool, String> {
+    match value {
+        Value::Bool(flag) => Ok(*flag),
+        _ => Err(format!("{path}: `{name}` must be true or false")),
+    }
 }
 
 fn nullable_string(value: &Value, path: &str, name: &str) -> Result<Option<String>, String> {

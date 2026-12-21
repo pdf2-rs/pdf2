@@ -10,10 +10,12 @@ mod annotations_edit;
 mod args;
 mod args_annotations;
 mod args_authoring;
+mod args_document_authoring;
 mod args_links;
 mod args_metadata;
 mod args_outlines;
 mod authoring_command;
+mod authoring_document;
 mod authoring_edit;
 mod authoring_json;
 mod commands;
@@ -90,6 +92,11 @@ Usage:
   pdf2 clear-geospatial <file> --page <n> --out <path> [--password <pw>] [--json]
   pdf2 set-piece-info <file> --page <n> --application <name> --data-file <path> [--last-modified <date>] --out <path> [--password <pw>] [--json]
   pdf2 clear-piece-info <file> --page <n> [--application <name>] --out <path> [--password <pw>] [--json]
+  pdf2 set-viewer-preferences <file> --preferences <json-file> --out <path> [--password <pw>] [--json]
+  pdf2 clear-viewer-preferences <file> --out <path> [--password <pw>] [--json]
+  pdf2 clear-page-labels <file> --out <path> [--password <pw>] [--json]
+  pdf2 set-page-mode <file> --mode <UseNone|UseOutlines|UseThumbs|FullScreen|UseOC|UseAttachments|none> --out <path> [--password <pw>] [--json]
+  pdf2 set-page-layout <file> --layout <SinglePage|OneColumn|TwoColumnLeft|TwoColumnRight|TwoPageLeft|TwoPageRight|none> --out <path> [--password <pw>] [--json]
   pdf2 xmp <file> [--out <path>] [--password <pw>]
   pdf2 metadata-fields <file> [--password <pw>] [--json]
   pdf2 extensions <file> [--password <pw>] [--json]
@@ -173,6 +180,11 @@ Commands:
   clear-geospatial  remove a page /GEO /Measure and write an incremental copy
   set-piece-info  write one page /PieceInfo application entry with a stream /Private
   clear-piece-info  remove one page /PieceInfo application, or all page piece info
+  set-viewer-preferences  write catalog /ViewerPreferences from a JSON file and write an incremental copy
+  clear-viewer-preferences  remove catalog /ViewerPreferences and write an incremental copy
+  clear-page-labels  remove the catalog /PageLabels tree and write an incremental copy
+  set-page-mode  set or clear the catalog /PageMode and write an incremental copy
+  set-page-layout  set or clear the catalog /PageLayout and write an incremental copy
   xmp     print the raw catalog XMP packet, or write it to --out
   metadata-fields  parsed XMP metadata fields
   extensions  catalog /Extensions developer extension entries

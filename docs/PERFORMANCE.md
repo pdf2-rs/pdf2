@@ -550,6 +550,16 @@ whole rows (PR #1145) grew the demo bundle slightly; the CI runner measured
 demo budget steps to 1149 KiB (1 176 576), about 9.6 KB above the runner
 measurement; the npm budget is unchanged at 1000 KiB.
 
+**Both budgets moved again on 2026-12-21 for `PdfBuilder` authoring parity**:
+viewer preferences, page labels, outlines, page rotation and all five page
+boxes, and catalog page mode/layout were added to the builder bindings on top
+of the optional-content-aware flattening and column-constant shading changes,
+reusing the strict JavaScript argument parsers shared with document editing.
+Locally the npm bundle measured **1 025 059** gzip and the demo **1 167 406**,
+above the 1000 KiB (1 024 000) npm and 1149 KiB (1 176 576) demo budgets; both
+budgets step monotonically to 1016 KiB (1 040 384) and 1152 KiB (1 179 648)
+with runner headroom.
+
 **Both budgets moved on 2026-12-18 for the wasm editing surface**: exposing
 `MutableDocument` through `pdf2-wasm` pulls the editing overlay and incremental
 writer into the bindings. Locally the npm bundle measured **690 896** gzip and

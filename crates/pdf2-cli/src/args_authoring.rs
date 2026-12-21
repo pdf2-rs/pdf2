@@ -23,11 +23,14 @@ const NAMES: &[&str] = &[
 
 /// Whether `name` is one of the grouped authoring commands.
 pub(crate) fn is_command(name: &str) -> bool {
-    NAMES.contains(&name)
+    NAMES.contains(&name) || crate::args_document_authoring::is_command(name)
 }
 
 /// Parse the arguments following one of the grouped authoring commands.
 pub(crate) fn parse(name: &str, args: &[String]) -> Result<Command, Failure> {
+    if crate::args_document_authoring::is_command(name) {
+        return crate::args_document_authoring::parse(name, args);
+    }
     let command = match name {
         "set-choice" => parse_set_choice(args)?,
         "regenerate-form-appearances" => parse_regenerate_form_appearances(args)?,

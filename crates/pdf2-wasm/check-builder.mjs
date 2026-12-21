@@ -254,4 +254,237 @@ guarded.addPage(14400, 1);
 guarded.addPage(1, 14400);
 expect(guarded.pageCount() === 2, 'addPage accepts the 14400-point page limit');
 
+// Viewer preferences: object flags/names, clearing and refusals.
+const preferenceBuilder = new wasm.PdfBuilder();
+preferenceBuilder.addPage();
+preferenceBuilder.setViewerPreferences({
+  hideToolbar: true,
+  hideMenubar: true,
+  hideWindowUI: true,
+  fitWindow: true,
+  centerWindow: true,
+  displayDocTitle: true,
+  directionRightToLeft: true,
+  printScalingNone: true,
+  pickTrayByPdfSize: true,
+  nonFullScreenPageMode: 'UseOutlines',
+  duplex: 'DuplexFlipLongEdge',
+});
+const preferenceDoc = wasm.open(preferenceBuilder.save(), undefined);
+const preferences = preferenceDoc.viewerPreferences();
+expect(
+  preferenceDoc.hasViewerPreferences() &&
+    preferences.hideToolbar === true &&
+    preferences.hideMenubar === true &&
+    preferences.hideWindowUI === true &&
+    preferences.fitWindow === true &&
+    preferences.centerWindow === true &&
+    preferences.displayDocTitle === true &&
+    preferences.directionRightToLeft === true &&
+    preferences.printScalingNone === true &&
+    preferences.pickTrayByPdfSize === true &&
+    preferences.nonFullScreenPageMode === 'UseOutlines' &&
+    preferences.duplex === 'DuplexFlipLongEdge',
+  `setViewerPreferences round-trips every field: ${JSON.stringify(preferences)}`,
+);
+refuses(() => preferenceBuilder.setViewerPreferences(null), 'setViewerPreferences refuses null');
+refuses(() => preferenceBuilder.setViewerPreferences([]), 'setViewerPreferences refuses an array');
+refuses(() => preferenceBuilder.setViewerPreferences('prefs'), 'setViewerPreferences refuses a string');
+refuses(
+  () => preferenceBuilder.setViewerPreferences({ hideToolbar: 'yes' }),
+  'setViewerPreferences refuses a non-boolean flag',
+);
+refuses(
+  () => preferenceBuilder.setViewerPreferences({ unknown: true }),
+  'setViewerPreferences refuses an unknown field',
+);
+refuses(
+  () => preferenceBuilder.setViewerPreferences({ duplex: 42 }),
+  'setViewerPreferences refuses a non-string name mode',
+);
+refuses(
+  () => preferenceBuilder.setViewerPreferences({ duplex: '' }),
+  'setViewerPreferences refuses an empty duplex name',
+);
+refuses(
+  () => preferenceBuilder.setViewerPreferences({ nonFullScreenPageMode: 'x'.repeat(4097) }),
+  'setViewerPreferences refuses an over-long name mode',
+);
+expect(
+  wasm.open(preferenceBuilder.save(), undefined).viewerPreferences().duplex ===
+    'DuplexFlipLongEdge',
+  'refused viewer preference updates leave earlier preferences unchanged',
+);
+preferenceBuilder.clearViewerPreferences();
+expect(
+  wasm.open(preferenceBuilder.save(), undefined).hasViewerPreferences() === false,
+  'clearViewerPreferences removes preferences from a built document',
+);
+
+// Page labels: sorted ranges, replacement, clearing and refusals.
+const labelBuilder = new wasm.PdfBuilder();
+labelBuilder.addPage();
+labelBuilder.addPage();
+labelBuilder.addPage();
+labelBuilder.setPageLabels([
+  { start: 2, style: 'r', prefix: 'App-', first: 4 },
+  { start: 0, style: 'D' },
+]);
+const labelDoc = wasm.open(labelBuilder.save(), undefined);
+expect(
+  JSON.stringify(labelDoc.pageLabels()) === JSON.stringify(['1', '2', 'App-iv']),
+  `setPageLabels round-trips sorted ranges: ${JSON.stringify(labelDoc.pageLabels())}`,
+);
+const longPrefix = 'x'.repeat(4097);
+for (const [label, action] of [
+  ['non-array', () => labelBuilder.setPageLabels('labels')],
+  ['empty array', () => labelBuilder.setPageLabels([])],
+  ['out of range start', () => labelBuilder.setPageLabels([{ start: 3, style: 'D' }])],
+  ['duplicate start', () => labelBuilder.setPageLabels([{ start: 0 }, { start: 0 }])],
+  ['unknown style', () => labelBuilder.setPageLabels([{ start: 0, style: 'Q' }])],
+  ['zero first', () => labelBuilder.setPageLabels([{ start: 0, first: 0 }])],
+  ['bad start type', () => labelBuilder.setPageLabels([{ start: '0' }])],
+  ['unknown field', () => labelBuilder.setPageLabels([{ start: 0, extra: 1 }])],
+  ['long prefix', () => labelBuilder.setPageLabels([{ start: 0, prefix: longPrefix }])],
+]) {
+  refuses(action, `setPageLabels refuses ${label}`);
+}
+expect(
+  JSON.stringify(wasm.open(labelBuilder.save(), undefined).pageLabels()) ===
+    JSON.stringify(['1', '2', 'App-iv']),
+  'refused page label updates leave earlier labels unchanged',
+);
+labelBuilder.clearPageLabels();
+expect(
+  wasm.open(labelBuilder.save(), undefined).pageLabels().length === 0,
+  'clearPageLabels removes labels from a built document',
+);
+
+// Outlines: nested bookmarks, clearing and refusals.
+const outlineBuilder = new wasm.PdfBuilder();
+outlineBuilder.addPage();
+outlineBuilder.addPage();
+outlineBuilder.addPage();
+outlineBuilder.setOutlines([
+  {
+    title: 'Chapter 1',
+    page: 1,
+    open: true,
+    bold: true,
+    children: [
+      { title: 'Section 1.1', destination: { page: 3, view: 'xyz', left: 10, top: 150, zoom: 1.5 }, italic: true },
+    ],
+  },
+]);
+const outlineDoc = wasm.open(outlineBuilder.save(), undefined);
+const outlineItems = outlineDoc.outlines();
+expect(
+  outlineDoc.hasOutlines() &&
+    outlineItems.length === 1 &&
+    outlineItems[0].title === 'Chapter 1' &&
+    outlineItems[0].open &&
+    outlineItems[0].bold &&
+    outlineItems[0].page === 1 &&
+    outlineItems[0].children.length === 1 &&
+    outlineItems[0].children[0].title === 'Section 1.1' &&
+    outlineItems[0].children[0].italic &&
+    outlineItems[0].children[0].page === 3,
+  `setOutlines round-trips nested entries: ${JSON.stringify(outlineItems)}`,
+);
+refuses(() => outlineBuilder.setOutlines('outlines'), 'setOutlines refuses a non-array');
+refuses(() => outlineBuilder.setOutlines([{ open: true }]), 'setOutlines refuses a missing title');
+refuses(
+  () => outlineBuilder.setOutlines([{ title: 'Past', page: 4 }]),
+  'setOutlines refuses a destination page past the last page',
+);
+refuses(
+  () => outlineBuilder.setOutlines([{ title: 'Bad', destination: { page: 1, view: 'nope' } }]),
+  'setOutlines refuses an unknown destination view',
+);
+expect(
+  wasm.open(outlineBuilder.save(), undefined).outlines()[0].title === 'Chapter 1',
+  'refused outline updates leave earlier outlines unchanged',
+);
+outlineBuilder.clearOutlines();
+expect(
+  wasm.open(outlineBuilder.save(), undefined).hasOutlines() === false,
+  'clearOutlines removes outlines from a built document',
+);
+
+// Page rotation and boxes, catalog mode/layout, and their refusals.
+const geometryBuilder = new wasm.PdfBuilder();
+geometryBuilder.addPage(200, 300);
+geometryBuilder.addPage(200, 300);
+geometryBuilder.setPageRotation(0, -90);
+geometryBuilder.setPageMediaBox(0, [10, 20, 210, 320]);
+geometryBuilder.setPageCropBox(0, [20, 30, 190, 300]);
+geometryBuilder.setPageTrimBox(0, [30, 40, 180, 290]);
+geometryBuilder.setPageBleedBox(0, [15, 25, 195, 305]);
+geometryBuilder.setPageArtBox(0, [25, 35, 185, 295]);
+geometryBuilder.setDocumentPageMode('UseOutlines');
+geometryBuilder.setDocumentPageLayout('TwoColumnLeft');
+const geometryDoc = wasm.open(geometryBuilder.save(), undefined);
+const geometryBoxes = geometryDoc.pageBoxes(0);
+expect(Math.round(geometryDoc.pageRotation(0)) === 270, 'setPageRotation normalises the angle');
+expect(
+  geometryBoxes &&
+    Math.round(geometryBoxes.mediaBox[2]) === 210 &&
+    Math.round(geometryBoxes.mediaBox[3]) === 320 &&
+    Math.round(geometryBoxes.cropBox[2]) === 190 &&
+    Math.round(geometryBoxes.trimBox[3]) === 290 &&
+    Math.round(geometryBoxes.bleedBox[2]) === 195 &&
+    Math.round(geometryBoxes.artBox[2]) === 185,
+  `page boxes round-trip: ${JSON.stringify(geometryBoxes)}`,
+);
+expect(
+  geometryDoc.documentPageMode() === 'UseOutlines',
+  'setDocumentPageMode round-trips on a built document',
+);
+expect(
+  geometryDoc.documentPageLayout() === 'TwoColumnLeft',
+  'setDocumentPageLayout round-trips on a built document',
+);
+refuses(() => geometryBuilder.setPageRotation(0, 45), 'setPageRotation refuses a non-multiple of 90');
+refuses(() => geometryBuilder.setPageRotation(2, 90), 'setPageRotation refuses a page past the end');
+refuses(
+  () => geometryBuilder.setPageCropBox(0, [0, 0, 10]),
+  'setPageCropBox refuses a short rectangle',
+);
+refuses(
+  () => geometryBuilder.setPageTrimBox(0, [0, 0, NaN, 10]),
+  'setPageTrimBox refuses a non-finite rectangle',
+);
+refuses(
+  () => geometryBuilder.setPageBleedBox(5, [0, 0, 10, 10]),
+  'setPageBleedBox refuses a page past the end',
+);
+refuses(
+  () => geometryBuilder.setPageMediaBox(0, [0, 0, '10', 10]),
+  'setPageMediaBox refuses non-numeric coordinates',
+);
+refuses(
+  () => geometryBuilder.setDocumentPageMode('Bogus'),
+  'setDocumentPageMode refuses an unknown mode',
+);
+refuses(
+  () => geometryBuilder.setDocumentPageLayout('Bogus'),
+  'setDocumentPageLayout refuses an unknown layout',
+);
+const unchangedGeometry = wasm.open(geometryBuilder.save(), undefined);
+expect(
+  Math.round(unchangedGeometry.pageRotation(0)) === 270 &&
+    Math.round(unchangedGeometry.pageBoxes(0).cropBox[2]) === 190 &&
+    unchangedGeometry.documentPageMode() === 'UseOutlines' &&
+    unchangedGeometry.documentPageLayout() === 'TwoColumnLeft',
+  'refused geometry and catalog updates leave earlier settings unchanged',
+);
+geometryBuilder.setDocumentPageMode(null);
+geometryBuilder.setDocumentPageLayout(null);
+const clearedGeometry = wasm.open(geometryBuilder.save(), undefined);
+expect(
+  clearedGeometry.documentPageMode() == null &&
+    clearedGeometry.documentPageLayout() == null,
+  'null clears catalog page mode and layout',
+);
+
 console.log('builder checks passed');

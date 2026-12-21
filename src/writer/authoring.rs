@@ -1,6 +1,6 @@
 //! New-document authoring on [`DocumentBuilder`]: the trailer `/Info`
-//! dictionary, catalog viewer preferences, page labels and outlines
-//! (§12.2, §12.3.3, §12.4.2, §14.3.3).
+//! dictionary, catalog viewer preferences, page mode, page layout, page
+//! labels, outlines and page geometry (§12.2, §12.3.3, §12.4.2, §14.3.3).
 
 use alloc::vec::Vec;
 
@@ -11,6 +11,7 @@ use crate::info::DocumentInfo;
 use crate::labels::PageLabelRange;
 use crate::object::{Dictionary, Object, ObjectId};
 use crate::outline_author::build_outline_tree;
+use crate::page::Rect;
 use crate::viewer::ViewerPreferences;
 
 use super::DocumentBuilder;
@@ -69,6 +70,110 @@ impl DocumentBuilder {
         Ok(())
     }
 
+    /// Remove the catalog's `/PageLabels` number tree (§12.4.2), if present.
+    pub fn clear_page_labels(&mut self) -> Result<()> {
+        self.catalog_dictionary_mut()?.remove(b"PageLabels");
+        Ok(())
+    }
+
+    /// Set or clear the catalog's `/PageMode` entry (§12.2).
+    ///
+    /// `mode` is written as a name and must be one of `UseNone`, `UseOutlines`,
+    /// `UseThumbs`, `FullScreen`, `UseOC` or `UseAttachments`; `None` removes
+    /// the entry. An unknown value is refused before the catalog changes.
+    pub fn set_document_page_mode(&mut self, mode: Option<&str>) -> Result<()> {
+        if let Some(value) = mode
+            && !matches!(
+                value,
+                "UseNone" | "UseOutlines" | "UseThumbs" | "FullScreen" | "UseOC" | "UseAttachments"
+            )
+        {
+            return Err(Error::malformed("unknown /PageMode value"));
+        }
+        let catalog = self.catalog_dictionary_mut()?;
+        match mode {
+            Some(value) => catalog.insert("PageMode", Object::name(value)),
+            None => catalog.remove(b"PageMode"),
+        };
+        Ok(())
+    }
+
+    /// Set or clear the catalog's `/PageLayout` entry (§12.2).
+    ///
+    /// `layout` is written as a name and must be one of `SinglePage`,
+    /// `OneColumn`, `TwoColumnLeft`, `TwoColumnRight`, `TwoPageLeft` or
+    /// `TwoPageRight`; `None` removes the entry. An unknown value is refused
+    /// before the catalog changes.
+    pub fn set_document_page_layout(&mut self, layout: Option<&str>) -> Result<()> {
+        if let Some(value) = layout
+            && !matches!(
+                value,
+                "SinglePage"
+                    | "OneColumn"
+                    | "TwoColumnLeft"
+                    | "TwoColumnRight"
+                    | "TwoPageLeft"
+                    | "TwoPageRight"
+            )
+        {
+            return Err(Error::malformed("unknown /PageLayout value"));
+        }
+        let catalog = self.catalog_dictionary_mut()?;
+        match layout {
+            Some(value) => catalog.insert("PageLayout", Object::name(value)),
+            None => catalog.remove(b"PageLayout"),
+        };
+        Ok(())
+    }
+
+    /// Set a page's clockwise `/Rotate` value, normalised into `0..360`.
+    ///
+    /// `index` is the zero-based page index among the pages added so far and
+    /// `degrees` must be a multiple of 90; an out-of-range index or other
+    /// value is refused before the page changes.
+    pub fn set_page_rotation(&mut self, index: usize, degrees: i64) -> Result<()> {
+        if degrees % 90 != 0 {
+            return Err(Error::malformed("/Rotate must be a multiple of 90"));
+        }
+        let page = self.page_dictionary_mut(index)?;
+        page.insert("Rotate", Object::Integer(degrees.rem_euclid(360)));
+        Ok(())
+    }
+
+    /// Set a page's `/MediaBox` to `rect` (§7.7.3.3).
+    ///
+    /// `index` is the zero-based page index among the pages added so far;
+    /// coordinates are normalised through [`Rect::new`] and must be finite.
+    /// An out-of-range index or non-finite coordinate is refused before the
+    /// page changes.
+    pub fn set_page_media_box(&mut self, index: usize, rect: Rect) -> Result<()> {
+        self.write_page_box(index, "MediaBox", rect)
+    }
+
+    /// Set a page's `/CropBox` to `rect` (§7.7.3.3), validating like
+    /// [`DocumentBuilder::set_page_media_box`].
+    pub fn set_page_crop_box(&mut self, index: usize, rect: Rect) -> Result<()> {
+        self.write_page_box(index, "CropBox", rect)
+    }
+
+    /// Set a page's `/TrimBox` to `rect` (§7.7.3.3), validating like
+    /// [`DocumentBuilder::set_page_media_box`].
+    pub fn set_page_trim_box(&mut self, index: usize, rect: Rect) -> Result<()> {
+        self.write_page_box(index, "TrimBox", rect)
+    }
+
+    /// Set a page's `/BleedBox` to `rect` (§7.7.3.3), validating like
+    /// [`DocumentBuilder::set_page_media_box`].
+    pub fn set_page_bleed_box(&mut self, index: usize, rect: Rect) -> Result<()> {
+        self.write_page_box(index, "BleedBox", rect)
+    }
+
+    /// Set a page's `/ArtBox` to `rect` (§7.7.3.3), validating like
+    /// [`DocumentBuilder::set_page_media_box`].
+    pub fn set_page_art_box(&mut self, index: usize, rect: Rect) -> Result<()> {
+        self.write_page_box(index, "ArtBox", rect)
+    }
+
     /// Replace the catalog's `/Outlines` tree (§12.3.3).
     ///
     /// Each entry becomes an outline item with `/Title`, `/Parent`, `/Prev`,
@@ -112,6 +217,36 @@ impl DocumentBuilder {
             Some(Object::Dictionary(dict)) => Ok(dict),
             _ => Err(Error::malformed("the catalog object is not a dictionary")),
         }
+    }
+
+    fn page_dictionary_mut(&mut self, index: usize) -> Result<&mut Dictionary> {
+        let id = self
+            .page_object_ids()?
+            .get(index)
+            .copied()
+            .ok_or_else(|| Error::malformed("page index is past the last page"))?;
+        match self.objects.get_mut(&id.number) {
+            Some(Object::Dictionary(dict)) => Ok(dict),
+            _ => Err(Error::malformed("the page object is not a dictionary")),
+        }
+    }
+
+    fn write_page_box(&mut self, index: usize, key: &str, rect: Rect) -> Result<()> {
+        if !rect.x0.is_finite()
+            || !rect.y0.is_finite()
+            || !rect.x1.is_finite()
+            || !rect.y1.is_finite()
+        {
+            return Err(Error::malformed("a page box coordinate must be finite"));
+        }
+        let rect = Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
+        let page = self.page_dictionary_mut(index)?;
+        let values = [rect.x0, rect.y0, rect.x1, rect.y1]
+            .into_iter()
+            .map(Object::Real)
+            .collect();
+        page.insert(key, Object::Array(values));
+        Ok(())
     }
 
     fn page_object_ids(&self) -> Result<Vec<ObjectId>> {

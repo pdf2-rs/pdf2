@@ -88,9 +88,9 @@ round from the objective file that will deliver it.
 | 9.4 | Text objects, `Tj`, `TJ`, `'`, `"`, text extraction | `src/content.rs` (`show`, `adjust`) | done |
 | 9.6 | Simple fonts, `/Encoding` (`StandardEncoding`, `WinAnsiEncoding`, `MacRomanEncoding`), `/Differences` | `src/encoding.rs` (`Encoding`), shared by extraction and rendering | partial — complete PDF MacRoman table; unknown glyph names are skipped |
 | 9.7 | Composite (Type0) fonts, `/ToUnicode` CMaps | — | deliberately unsupported: reported as an error |
-| 12.2 | Viewer preferences | `src/viewer.rs`, `src/document_edit/catalog_edit.rs`, `src/writer/authoring.rs` | read + write (new documents too) |
+| 12.2 | Viewer preferences, page mode and layout | `src/viewer.rs`, `src/document_edit/catalog_edit.rs`, `src/writer/authoring.rs` | read + write (new documents too, including `/PageMode` and `/PageLayout`) |
 | 12.3.2, 12.3.3 | Document navigation: destinations, `/OpenAction`, outlines | `src/navigate.rs`, `src/outline_author.rs`, `src/document_edit/catalog_edit.rs`, `src/writer/authoring.rs` | read + write (new documents too) |
-| 12.4.2 | Page labels | `src/labels.rs`, `src/page_label_write.rs`, `src/writer/authoring.rs` | read + write (new documents too) |
+| 12.4.2 | Page labels | `src/labels.rs`, `src/page_label_write.rs`, `src/writer/authoring.rs` | read + write (new documents too, set and clear) |
 | 12.9 | Measurement properties (`/Measure`, `/Subtype`, `/R`) | `src/measure.rs`, `src/document_edit/measure_edit.rs` | read + write |
 | 12.10 | Geospatial measure dictionaries (`/Measure` `/GEO`) | `src/geospatial.rs`, `src/document_edit/measure_edit.rs` | read + write |
 | 12.11 | Document requirements (`/Requirements`) | `src/requirements.rs`, `src/document_edit/requirements_edit.rs` | read + write |
@@ -156,6 +156,7 @@ XFA, JavaScript and form filling.
 | `tests/pages.rs` | Page tree inheritance (`/MediaBox`, `/CropBox`, `/Rotate`, `/Resources`), page count, XMP metadata |
 | `tests/writer.rs` | `Document::new()` … `save()` → `Document::open()` round-trips: pages, object graph, offsets, metadata, custom objects |
 | `tests/builder_authoring.rs` | `DocumentBuilder` authoring round-trips: `/Info`, `/ViewerPreferences`, `/PageLabels`, `/Outlines`, replacements/clearing, refusals and the encrypted round trip |
+| `tests/builder_page_authoring.rs` | `DocumentBuilder` catalog page mode/layout, page rotation and all five page boxes: round trips, normalisation, refusals and the encrypted round trip |
 | `examples/write.rs` | Runable end-to-end writer example (`cargo run --example write`) |
 | `tests/encryption.rs` | AES-256 `/V 5 /R 6`: user and owner passwords, wrong-password errors, encrypted/plain text equality, `/Perms` tamper check, deprecated revisions refused |
 | `tests/encryption_write.rs` | `DocumentBuilder::encrypt`: R6 `/Encrypt` dictionary fields, user/owner passwords, wrong-password refusal, permissions, encrypted strings/streams/`/ObjStm` with no plaintext leakage, deterministic bytes, `/Perms` tamper refusal, empty document, `save_to_path`, plain builder unchanged |
