@@ -138,7 +138,10 @@ scripts/release.sh 1.12.0 --theme features --notes /path/to/notes.md
 The script:
 
 1. refuses a dirty or stale `main`, validates the version against the
-   workspace's `[workspace.package] version`, and requires a notes file;
+   workspace's `[workspace.package] version`, requires a notes file, and
+   refuses a new release while any crate still has 20 versions in the rolling
+   24-hour crates.io window (the error names the oldest version and when its
+   slot frees);
 2. bumps the one group version (`Cargo.toml` `[workspace.package]`,
    `crates/pdf2-wasm/package.json`, every path-dependency pin), inserts the
    `CHANGELOG.md` section dated today between the header and the previous
@@ -156,7 +159,16 @@ The script:
    the `docs.rs` page, and the live Pages `build.json` revision — and fails if
    any is minted late or missing.
 
-`--dry-run` validates the tree, version, tags and notes file and prints the
-plan without modifying anything. Re-running the script with the version that
-is already on `main` resumes at step 5: it skips an already-pushed tag and
-completes the remaining tags and verification.
+`--dry-run` validates the tree, version, tags, notes file and crates.io quota
+and prints the plan without modifying anything. Re-running the script with the
+version that is already on `main` resumes at step 5: it skips an already-pushed
+tag and completes the remaining tags and verification.
+
+Crates.io enforces two publish limits that matter to a group release: a crate
+gets **20 new versions per rolling 24 hours**, beyond which the API answers
+HTTP 429 ("too many versions of this crate in the last 24 hours"), and the
+account's leaky bucket allows a burst of 30 versions, then one per minute.
+Because the group publishes four crates at the same number and they age out of
+the 24-hour window at slightly different times, the release script checks all
+four before creating a release branch, refusing rather than merging a release
+commit that would leave `main` and the Pages demo ahead of the registries.

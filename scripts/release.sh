@@ -169,6 +169,31 @@ if [ "$RESUME" -eq 0 ]; then
     if [ -n "$(git branch --list "release/$VERSION")" ]; then
         die "local branch release/$VERSION already exists"
     fi
+
+    step "checking the crates.io version quota"
+    for crate in pdf2 pdf2-render pdf2-cli pdf2-wasm; do
+        if ! report="$(curl -fsS -A 'pdf2-release' \
+            "https://crates.io/api/v1/crates/$crate/versions" | python3 -c '
+import datetime, json, sys
+limit = int(sys.argv[1])
+now = datetime.datetime.now(datetime.timezone.utc)
+recent = []
+for version in json.load(sys.stdin).get("versions", []):
+    stamp = version.get("created_at")
+    if not stamp:
+        continue
+    created = datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    if (now - created).total_seconds() < 86400:
+        recent.append((created, version.get("num", "?")))
+if len(recent) >= limit:
+    recent.sort()
+    frees = recent[0][0] + datetime.timedelta(hours=24)
+    print(f"{len(recent)} versions in the last 24h (limit {limit}); oldest is {recent[0][1]}, next slot frees at {frees:%Y-%m-%dT%H:%M:%SZ}")
+    raise SystemExit(1)
+' "${CRATES_IO_DAILY_VERSION_LIMIT:-20}")"; then
+            die "crates.io blocks another $crate version now: ${report:-could not read the version list}"
+        fi
+    done
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
