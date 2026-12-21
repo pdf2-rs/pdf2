@@ -1,6 +1,6 @@
 //! Image XObjects: decode an 8-bit image, then sample it into the canvas.
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
-use crate::decode_util::{check_image_mask, resolved_decode};
+use crate::decode_util::{check_allocation, check_image_mask, limit_error, resolved_decode};
 use crate::geom::Matrix;
 use crate::{Error, Result};
 use pdf2::{Dictionary, Document, Object, Stream};
@@ -67,6 +67,30 @@ impl Image {
                 "an /ImageMask must have one bit per component",
             ));
         }
+        let (tw, th) = match target {
+            Some((tw, th)) if tw < width || th < height => {
+                (tw.clamp(1, width), th.clamp(1, height))
+            }
+            _ => (width, height),
+        };
+        let full = tw == width && th == height;
+        let what = if full {
+            "the buffers of an image mask"
+        } else {
+            "the downscale accumulators of an image mask"
+        };
+        let native = (width as usize)
+            .checked_mul(height as usize)
+            .ok_or_else(|| limit_error(document, what))?;
+        let cells = (tw as usize)
+            .checked_mul(th as usize)
+            .ok_or_else(|| limit_error(document, what))?;
+        let allocation = native.checked_mul(2).and_then(|samples| {
+            cells
+                .checked_mul(if full { 4 } else { 12 })
+                .and_then(|target| samples.checked_add(target))
+        });
+        check_allocation(document, allocation, what)?;
         let decoded = document.decode_stream(stream)?;
         let samples = widen_packed(&decoded, width, height, 1, 1)?;
         let (from, to) = decode_ranges(Some(&resolved_decode(document, dict)?), 1)[0];
@@ -78,14 +102,7 @@ impl Image {
                 mapped < 0.5
             })
             .collect();
-        let (tw, th) = match target {
-            Some((tw, th)) if tw < width || th < height => {
-                (tw.clamp(1, width), th.clamp(1, height))
-            }
-            _ => (width, height),
-        };
-        let cells = (tw as usize) * (th as usize);
-        let (pixels, alpha) = if tw == width && th == height {
+        let (pixels, alpha) = if full {
             let alpha = painted
                 .iter()
                 .map(|paint| if *paint { 255 } else { 0 })
@@ -285,6 +302,29 @@ impl Image {
                 depth,
             );
         }
+        let native_width = width;
+        let native_height = height;
+        let (tw, th, downscale) = match target {
+            Some((tw, th)) if tw < width || th < height => (tw.max(1), th.max(1), true),
+            _ => (width, height, false),
+        };
+        let cells = if downscale {
+            let what = "the downscale accumulators of an image";
+            let cells = (tw as usize)
+                .checked_mul(th as usize)
+                .ok_or_else(|| limit_error(document, what))?;
+            // `pixels` (3 B), the f64 sums (32 B), the u32 counts (4 B) and the
+            // box-filtered colour-key mask (1 B) all scale with the target grid.
+            let bytes = cells
+                .checked_mul(3 + 32 + 4 + 1)
+                .ok_or_else(|| limit_error(document, what))?;
+            check_allocation(document, Some(bytes), what)?;
+            cells
+        } else {
+            (width as usize)
+                .checked_mul(height as usize)
+                .ok_or_else(|| limit_error(document, "an image's pixels"))?
+        };
         let decoded = document.decode_stream(stream)?;
         let data = if matches!(bits, 1 | 2 | 4) {
             widen_packed(&decoded, width, height, per_pixel, bits as u32)?
@@ -370,22 +410,12 @@ impl Image {
         // remapping once per target cell is the same as remapping each sample
         // and averaging. The colour-key mask is reduced alongside, and the soft
         // mask was decoded at the target already.
-        let native_width = width;
-        let native_height = height;
-        let (tw, th, downscale) = match target {
-            Some((tw, th)) if tw < width || th < height => (tw.max(1), th.max(1), true),
-            _ => (width, height, false),
-        };
-        let mut pixels: Vec<[u8; 3]> = if downscale {
-            Vec::with_capacity((tw as usize) * (th as usize))
-        } else {
-            Vec::with_capacity((width as usize) * (height as usize))
-        };
+        let mut pixels: Vec<[u8; 3]> = Vec::with_capacity(cells);
         if downscale {
             // Each target cell sums the raw components of the source samples its
             // box covers, then remaps and converts once.
-            let mut sums = vec![[0.0_f64; 4]; (tw as usize) * (th as usize)];
-            let mut counts = vec![0_u32; (tw as usize) * (th as usize)];
+            let mut sums = vec![[0.0_f64; 4]; cells];
+            let mut counts = vec![0_u32; cells];
             // Map each source sample to the target cell its centre falls in.
             let x_scale = f64::from(tw) / f64::from(width);
             let y_scale = f64::from(th) / f64::from(height);
@@ -414,7 +444,7 @@ impl Image {
                     *count_cell += 1;
                 }
             }
-            for cell in 0..(tw as usize * th as usize) {
+            for cell in 0..cells {
                 let inv = if counts[cell] == 0 {
                     0.0
                 } else {
@@ -499,7 +529,21 @@ impl Image {
         let decode =
             decode_ranges_with_default(decode_obj, per_pixel, if indexed { 255.0 } else { 1.0 });
         let stride = per_pixel * bytes_per_component;
-        let cells = (tw as usize) * (th as usize);
+        let what = "the streaming accumulators of an image";
+        let cells = (tw as usize)
+            .checked_mul(th as usize)
+            .ok_or_else(|| limit_error(document, what))?;
+        let columns = (tw as usize).checked_mul(12).and_then(|bytes| {
+            (th as usize)
+                .checked_mul(4)
+                .and_then(|rows| bytes.checked_add(rows))
+        });
+        let allocation = per_pixel
+            .checked_mul(4)
+            .and_then(|cell| cell.checked_add(3))
+            .and_then(|cell| cells.checked_mul(cell))
+            .and_then(|grid| columns.and_then(|columns| grid.checked_add(columns)));
+        check_allocation(document, allocation, what)?;
         // One accumulator per target cell component holds the sum of the raw
         // samples its box covers, flat in target-row order. The streaming branch
         // is 8-bit only, so a sample is a byte and the sum of the bytes a cell
@@ -539,7 +583,10 @@ impl Image {
             let ty = (((f64::from(sy) + 0.5) * y_scale).floor() as u32).min(th - 1);
             row_count[ty as usize] += 1;
         }
-        let mut sums = vec![0_u32; cells * per_pixel];
+        let sums_len = cells
+            .checked_mul(per_pixel)
+            .ok_or_else(|| limit_error(document, what))?;
+        let mut sums = vec![0_u32; sums_len];
         let mut source_row = 0_u32;
         document.decode_stream_rows(stream, row_bytes, |row| -> Result<()> {
             if row.len() < row_bytes {
