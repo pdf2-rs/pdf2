@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.57.2] — 2026-12-21
+
+### Fixed
+
+- **Vertical composite-font text extraction** (#1071): `Document::extract_text`, `spans`, `search` and `search_matches` now read Type0 `/WMode 1` fonts instead of refusing them. Writing mode is detected from `/Identity-V`, shipped vertical predefined CMaps, embedded `/WMode 1` or vertical `usecmap`, and descendant CIDFont `/WMode 1`; codes split through the CMap code space and decode via `/ToUnicode`, predefined or embedded tables. Pen advances down columns using `/DW2` (default `[880 -1000]`) and `/W2` metrics, `Tc`/`Tw` per 9.4.4 without `Tz`, vertical `TJ` adjustments, gap spaces, `rise` and transforms; vertical columns, per-character vertical advances and column-width spans/search boxes follow the same geometry. Malformed `/DW2`/`/W2`/`/WMode` return named `Error::Malformed`; unshipped vertical CMaps remain refused. Horizontal extraction is unchanged and `/Identity-H` with descendant `/WMode 1` now matches the renderer.
+- **Form filling and flattening correctness** (#1072): `set_text`/`set_button` now refuse read-only fields like `set_choice`; switching a button clears stale `/AS` on sibling state-bearing widgets so radio groups have one selected widget; shared field dictionaries with `/Kids` widget arrays stay one field owning `/V`/`/DV`/`/I`/flags and are found by direct lookup too; `set_text` on a choice field updates/removes stale `/I`, and inherited `/V` arrays read back through `choice_values`; generated appearances mask password characters with `*`, preserve non-size `/DA` operators for auto-size and strip CR from CRLF multiline values; flattening prunes terminal fields whose `/Widget` points at a flattened widget and records resolved annotation ids for indirect chains.
+- **Annotation optional-content visibility** (#1076): annotation dictionary `/OC` is honoured before drawing `/Annots → /AP → /N` (ISO 32000-2 12.5.2 Table 164): hidden OCG membership, OCMD membership, arrays and dangling-reference fallback follow the document default configuration, so hidden annotations are skipped as if absent.
+
+### Security
+
+- **ToUnicode `bfrange` overflow** (#1066): inclusive domain spans are computed in `u64` and array-form tracking uses a `u64` counter, preventing the `u32` overflow/panic on `<00000000>..<FFFFFFFF>` that wrapped the mapping count and bypassed `MAX_MAPPINGS`; valid single-code ranges ending at `0xFFFFFFFF` extract normally.
+- **Filter and DecodeParms array caps** (#1074): all stream-decoding paths check `/Filter` and `/DecodeParms` array length against `MAX_FILTER_CHAIN` (64) before resolving entries, check indirectly named arrays before cloning, and do not descend into nested arrays. Crafted repeated-reference or nested arrays now fail with `Error::TooMany` before cloning large objects; unused `/DecodeParms` on filterless streams is not walked.
+- **ImageMask decoded budget** (#1073): `/ImageMask` declared width × height is checked with `checked_mul` against `Document::decoded_limit()` before reading or widening packed bits, closing a path where a tiny 1-bit payload could expand to gigabytes while bypassing the documented 256 MiB budget.
+
+### Performance
+
+- **Bilinear sampled shading rows** (#1077): `Sampled2` precomputes x-interpolated table rows once per column and combines the two rows along y per pixel for bilinear 2×2 tables; other tables keep `eval_prepared`. Measured on macOS arm64 M3 (`pdf2-bench --runs 10`, paired alternating release runs, 4 pairs, medians): corpus 33.736 → 31.552 ms (-6.5%), `function_based_shading_cmyk.pdf` solo 9.647 → 7.784 ms (-19.3%); fixtures/pages/stream within noise; allocations identical and all 106 rendered corpus+fixture PNGs SHA-256 identical.
+- **Glyph contour reuse and raster span fast paths** (#1078): a per-Walker scratch buffer reuses glyph contour storage, scanline conversion fast-paths 1/2 crossings, full-canvas clips skip per-pixel mask reads, interior span coverage accumulates vectorisably, and normal blending uses a 256-entry byte-to-float table with bit-identical values. Measured on macOS arm64 M3 (`pdf2-bench --runs 10`, paired alternating release runs, 5 pairs, medians): corpus 34.570 → 32.295 ms (-6.6%), fixtures 21.707 → 18.765 ms (-13.5%), `pages-1000` 31.663 → 30.607 ms (-3.3%), stream within noise; allocations identical and pixel hashes identical for all 82 fixture pages at 1×/2× and 27 corpus pages.
+- **Parser integer, token and page-resource fast paths** (#1079): plain decimal integers lex through a direct `i64` path (including `i64::MIN`), the parser replaces its heap `VecDeque<Token>` with an inline two-token buffer and avoids `"R".to_vec()` per indirect reference, and page `/Resources` is taken by value and resolved once. Measured on macOS arm64 M3 (`pdf2-bench --runs 10`, paired alternating release runs, 4 pairs, medians): `pages-100` 390 177 → 444 872 pages/s (+14.0%), `pages-1000` 397 339 → 445 641 (+12.2%), fixtures +9.5%, `read_mb_s` +5.5–13.9%; allocations fall 15.2–15.3% on pages groups and 13.6% on fixtures, alloc bytes -6.5%/-7.8%; all corpus PNGs and text/spans/glyphs/page-content outputs byte-identical.
+
+All performance entries preserve existing rendered output and pass `pdf2-bench --check` within tolerance. Wasm smoke budgets step to 252/260 KiB and npm/demo size budgets to 876/1016 KiB, with the runner measurements recorded in `crates/pdf2-wasm-smoke/smoke.mjs` and `crates/pdf2-wasm/check.mjs`.
+
 ## [1.57.1] — 2026-12-21
 
 ### Performance
