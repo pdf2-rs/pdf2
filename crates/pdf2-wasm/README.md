@@ -41,6 +41,38 @@ it yourself, for example from a bundler asset or a `Uint8Array`.
 | `doc.renderPage(index, scale)` | RGBA8 `Uint8ClampedArray`; `scale` is device pixels per point |
 | `doc.renderPageToCanvas(index, scale, canvas)` | the same, drawn straight onto a canvas |
 
+## Editing
+
+Every editing method leaves the `PdfDocument` untouched and returns the complete
+incrementally updated PDF as a `Uint8Array`; open the returned bytes to chain
+edits or render the result.
+
+- Annotations: `addLinkAnnotation(index, rect, targetPage)`,
+  `addUriLinkAnnotation(index, rect, uri)`,
+  `addHighlightAnnotation(index, rect, color, contents?)`,
+  `addUnderlineAnnotation(index, rect, color, contents?)`,
+  `addStrikeoutAnnotation(index, rect, color, contents?)`,
+  `addTextAnnotation(index, rect, contents, color)`,
+  `addFreeTextAnnotation(index, rect, contents, fontSize, color)`,
+  `addSquareAnnotation(index, rect, stroke, fill?, width)`,
+  `addCircleAnnotation(index, rect, stroke, fill?, width)`,
+  `addLineAnnotation(index, start, end, color, width)`,
+  `removePageAnnotation(index, annotationIndex)`,
+  `clearPageAnnotations(index)`, and `flattenPageAnnotations(index)`.
+  Rectangles are `[x0, y0, x1, y1]`, points are `[x, y]`, colours are
+  `[r, g, b]` in `0..=1`, and `fill` is `null` or a colour.
+- Page content: `appendPageContent(index, content)`,
+  `prependPageContent(index, content)`, `replacePageContent(index, content)`
+  (content is a string or `Uint8Array`), and `clearPageContent(index)`.
+- Page metadata: `setPageDuration(index, seconds)`,
+  `setPageTransition(index, style, duration)`, `setPageUserUnit(index, unit)`,
+  and `setPageTabOrder(index, order)`.
+- Attachments: `attachFile(name, data, description?)`,
+  `attachFileWithRelationship(name, data, description?, relationship?)`,
+  `attachFileToPage(index, name, data, description?, relationship?)`,
+  `updateAttachment(name, data, description?, relationship?)`,
+  `removePageAttachment(index, name)`, and `removeAttachment(name)`.
+
 Rendering covers paths and curves, fills (non-zero and even-odd), strokes with
 caps, joins, the miter limit and dash phases, clips, transforms, `/MediaBox`
 origins, `/Rotate`, text through simple-font encodings with `/Widths` (embedded

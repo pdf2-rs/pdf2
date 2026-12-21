@@ -443,4 +443,5 @@ impl PdfDocument {
     }
 }
 
+mod authoring;
 mod extras;

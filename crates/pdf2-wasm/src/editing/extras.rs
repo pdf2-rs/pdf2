@@ -1,4 +1,4 @@
-use super::{failure, rect_arg};
+use super::{authoring::content_bytes, failure, rect_arg};
 use crate::PdfDocument;
 use wasm_bindgen::prelude::*;
 
@@ -263,41 +263,41 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
-    /// Replace page `index` content and return the updated PDF bytes.
+    /// Replace page `index` content (string or `Uint8Array`) and return bytes.
     #[wasm_bindgen(js_name = replacePageContent)]
     pub fn replace_page_content(
         &self,
         index: usize,
-        content: &[u8],
+        content: JsValue,
     ) -> Result<js_sys::Uint8Array, JsError> {
         let mut edit = self.editable()?;
-        edit.replace_page_content(index, content.to_vec())
+        edit.replace_page_content(index, content_bytes(&content)?)
             .map_err(failure)?;
         Self::saved(&edit)
     }
 
-    /// Append a content stream after page `index` and return the updated bytes.
+    /// Append page `index` content (string or `Uint8Array`) and return bytes.
     #[wasm_bindgen(js_name = appendPageContent)]
     pub fn append_page_content(
         &self,
         index: usize,
-        content: &[u8],
+        content: JsValue,
     ) -> Result<js_sys::Uint8Array, JsError> {
         let mut edit = self.editable()?;
-        edit.append_page_content(index, content.to_vec())
+        edit.append_page_content(index, content_bytes(&content)?)
             .map_err(failure)?;
         Self::saved(&edit)
     }
 
-    /// Insert a content stream before page `index` and return the updated bytes.
+    /// Prepend page `index` content (string or `Uint8Array`) and return bytes.
     #[wasm_bindgen(js_name = prependPageContent)]
     pub fn prepend_page_content(
         &self,
         index: usize,
-        content: &[u8],
+        content: JsValue,
     ) -> Result<js_sys::Uint8Array, JsError> {
         let mut edit = self.editable()?;
-        edit.prepend_page_content(index, content.to_vec())
+        edit.prepend_page_content(index, content_bytes(&content)?)
             .map_err(failure)?;
         Self::saved(&edit)
     }

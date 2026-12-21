@@ -490,6 +490,14 @@ bundle **808 120**, against the 672 KiB (688 128) and 820 KiB (839 680) budgets;
 CI's main build before the swap measured **682 268** and **822 763**. No budget
 change was needed.
 
+**Both budgets moved on 2026-12-21 for the wasm authoring-parity bindings**:
+annotation authoring with generated appearances and flattening, page content
+editing, page metadata and attachment relationships add code to the npm and
+demo bundles. Locally the npm bundle measured **921 660** gzip and the demo
+**1 063 128**, against the 888 KiB (909 312) and 1028 KiB (1 052 672) budgets;
+both budgets step to 912 KiB (933 888) and 1052 KiB (1 077 248) with runner
+headroom.
+
 **Both budgets moved on 2026-12-18 for the wasm editing surface**: exposing
 `MutableDocument` through `pdf2-wasm` pulls the editing overlay and incremental
 writer into the bindings. Locally the npm bundle measured **690 896** gzip and
