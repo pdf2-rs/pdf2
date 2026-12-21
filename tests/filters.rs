@@ -360,6 +360,45 @@ fn unknown_predictors_are_errors() {
 }
 
 #[test]
+fn oversized_filter_and_decode_parms_arrays_are_refused_before_resolving_entries() {
+    // A small stream dictionary can name a missing (or large) object once per
+    // entry. The array bound must be enforced before resolving entries, or the
+    // resolver clones each referenced object before `FilterSpec` rejects it.
+    let refs = "9 0 R ".repeat(65);
+    let document = document_with_stream(&format!("/DecodeParms [{refs}]"), CONTENT);
+    assert_matches!(
+        document.stream_data(ObjectId::new(2, 0)),
+        Err(Error::TooMany {
+            what: "/DecodeParms entries",
+            limit: 64
+        })
+    );
+    let document = document_with_stream(&format!("/Filter [{refs}]"), CONTENT);
+    assert_matches!(
+        document.stream_data(ObjectId::new(2, 0)),
+        Err(Error::TooMany {
+            what: "/Filter entries",
+            limit: 64
+        })
+    );
+    // A nested array is invalid and must not be walked to resolve its entries.
+    let document = document_with_stream(
+        &format!("/Filter /FlateDecode /DecodeParms [[{refs}]]"),
+        CONTENT,
+    );
+    assert_matches!(
+        document.stream_data(ObjectId::new(2, 0)),
+        Err(Error::Malformed { what, .. })
+            if what == "/DecodeParms array entries must be dictionaries or null"
+    );
+    let document = document_with_stream(&format!("/Filter [[{refs}]]"), CONTENT);
+    assert_matches!(
+        document.stream_data(ObjectId::new(2, 0)),
+        Err(Error::Malformed { what, .. }) if what == "/Filter array entries must be names"
+    );
+}
+
+#[test]
 fn decoding_an_object_that_is_not_a_stream_is_an_error() {
     let pdf = pdf(
         &[(1, b"<< /Type /Catalog >>".to_vec()), (2, b"42".to_vec())],

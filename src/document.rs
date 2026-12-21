@@ -2,7 +2,7 @@
 //! objects fetched and cached lazily, including those inside `/ObjStm` streams.
 use crate::crypto::Encryption;
 use crate::error::{Error, Result};
-use crate::filter::{self, FilterSpec};
+use crate::filter::{self, FilterSpec, MAX_FILTER_CHAIN};
 use crate::lexer::Token;
 use crate::object::{Dictionary, Object, ObjectId, Stream};
 use crate::parser::{LengthResolver, Parser};
@@ -692,14 +692,7 @@ impl Document {
         stream: &Stream,
         limit: usize,
     ) -> Result<Vec<u8>> {
-        let dict = stream.dict();
-        let mut resolved = Dictionary::new();
-        if let Some(filter) = self.resolve(dict.get(b"Filter"))? {
-            resolved.insert(b"Filter", filter);
-        }
-        if let Some(parms) = self.resolve(dict.get(b"DecodeParms"))? {
-            resolved.insert(b"DecodeParms", parms);
-        }
+        let resolved = self.resolve_stream_entries(stream.dict())?;
         // Decryption happens before decompression (§7.6.1).
         let data = match &self.encryption {
             Some(encryption) => encryption.decrypt_stream(stream)?,
@@ -749,14 +742,7 @@ impl Document {
         plain_row_bytes: usize,
         mut visit: impl FnMut(&[u8]) -> Result<()>,
     ) -> Result<()> {
-        let dict = stream.dict();
-        let mut resolved = Dictionary::new();
-        if let Some(filter) = self.resolve(dict.get(b"Filter"))? {
-            resolved.insert(b"Filter", filter);
-        }
-        if let Some(parms) = self.resolve(dict.get(b"DecodeParms"))? {
-            resolved.insert(b"DecodeParms", parms);
-        }
+        let resolved = self.resolve_stream_entries(stream.dict())?;
         let data = match &self.encryption {
             Some(encryption) => encryption.decrypt_stream(stream)?,
             None => stream.data().to_vec(),
@@ -801,14 +787,7 @@ impl Document {
     /// first rather than the still-compressed bytes.
     pub fn image_stream_data(&self, id: ObjectId) -> Result<Vec<u8>> {
         let stream = self.stream(id)?;
-        let dict = stream.dict();
-        let mut resolved = Dictionary::new();
-        if let Some(filter) = self.resolve(dict.get(b"Filter"))? {
-            resolved.insert(b"Filter", filter);
-        }
-        if let Some(parms) = self.resolve(dict.get(b"DecodeParms"))? {
-            resolved.insert(b"DecodeParms", parms);
-        }
+        let resolved = self.resolve_stream_entries(stream.dict())?;
         let data = match &self.encryption {
             Some(encryption) => encryption.decrypt_stream(&stream)?,
             None => stream.data().to_vec(),
@@ -817,12 +796,6 @@ impl Document {
             None | Some(Object::Null) => return Ok(data),
             Some(Object::Name(name)) => vec![name.clone()],
             Some(Object::Array(items)) => {
-                if items.len() > 64 {
-                    return Err(Error::TooMany {
-                        what: "/Filter entries",
-                        limit: 64,
-                    });
-                }
                 let mut names = Vec::with_capacity(items.len());
                 for item in items {
                     let Object::Name(name) = item else {
@@ -921,19 +894,69 @@ impl Document {
     }
 
     fn decode_stream_owned(&self, stream: Stream, limit: usize) -> Result<Vec<u8>> {
-        let dict = stream.dict();
-        let mut resolved = Dictionary::new();
-        if let Some(filter) = self.resolve(dict.get(b"Filter"))? {
-            resolved.insert(b"Filter", filter);
-        }
-        if let Some(parms) = self.resolve(dict.get(b"DecodeParms"))? {
-            resolved.insert(b"DecodeParms", parms);
-        }
+        let resolved = self.resolve_stream_entries(stream.dict())?;
         let data = match &self.encryption {
             Some(encryption) => encryption.decrypt_stream(&stream)?,
             None => stream.into_data(),
         };
         self.finish_decode(&resolved, data, limit)
+    }
+
+    /// Resolve a stream's `/Filter` and `/DecodeParms` entries, enforcing the
+    /// filter-chain bound before resolving their arrays.
+    ///
+    /// Resolving a direct array clones every object its references name, and
+    /// [`FilterSpec::from_dict`] only rejects an oversized chain after that
+    /// work. A tiny dictionary can therefore reference one large object
+    /// hundreds of times; bound the array first, and never descend into a
+    /// nested array, which neither entry accepts and which only multiplies the
+    /// cloning. A placeholder array keeps the type error `FilterSpec` reports.
+    fn resolve_stream_entries(&self, dict: &Dictionary) -> Result<Dictionary> {
+        let resolve_entry = |object: Option<&Object>, what: &'static str| {
+            let Some(object) = object else {
+                return Ok(None);
+            };
+            let resolved = match object {
+                Object::Array(items) => {
+                    if items.len() > MAX_FILTER_CHAIN {
+                        return Err(Error::TooMany {
+                            what,
+                            limit: MAX_FILTER_CHAIN,
+                        });
+                    }
+                    let mut resolved = Vec::with_capacity(items.len());
+                    for item in items {
+                        match item {
+                            Object::Array(_) => resolved.push(Object::Array(Vec::new())),
+                            Object::Reference(id) => resolved.push(self.get_object(*id)?),
+                            other => resolved.push(other.clone()),
+                        }
+                    }
+                    Object::Array(resolved)
+                }
+                Object::Reference(id) => self.with_object(*id, |object| {
+                    if let Object::Array(items) = object
+                        && items.len() > MAX_FILTER_CHAIN
+                    {
+                        return Err(Error::TooMany {
+                            what,
+                            limit: MAX_FILTER_CHAIN,
+                        });
+                    }
+                    Ok(object.clone())
+                })?,
+                other => other.clone(),
+            };
+            Ok(Some(resolved))
+        };
+        let mut resolved = Dictionary::new();
+        if let Some(filter) = resolve_entry(dict.get(b"Filter"), "/Filter entries")? {
+            resolved.insert(b"Filter", filter);
+        }
+        if let Some(parms) = resolve_entry(dict.get(b"DecodeParms"), "/DecodeParms entries")? {
+            resolved.insert(b"DecodeParms", parms);
+        }
+        Ok(resolved)
     }
 
     fn finish_decode(&self, resolved: &Dictionary, data: Vec<u8>, limit: usize) -> Result<Vec<u8>> {

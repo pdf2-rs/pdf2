@@ -171,7 +171,7 @@ pub const DEFAULT_DECODE_LIMIT: usize = 256 << 20;
 
 /// Most filters one stream chain may name. Real files use one or two; bounding the array stops a
 /// tiny stream from asking for an unbounded sequence of decoders.
-const MAX_FILTER_CHAIN: usize = 64;
+pub(crate) const MAX_FILTER_CHAIN: usize = 64;
 
 /// Bounds on fax `/DecodeParms`, well above any real image (T.4 caps Group 3 at
 /// 1728 columns): `/Columns` and `/Rows` size buffers allocated before output is
