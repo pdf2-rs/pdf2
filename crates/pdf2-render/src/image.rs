@@ -330,9 +330,29 @@ impl Image {
             check_allocation(document, Some(bytes), what)?;
             cells
         } else {
-            (width as usize)
+            let cells = (width as usize)
                 .checked_mul(height as usize)
-                .ok_or_else(|| limit_error(document, "an image's pixels"))?
+                .ok_or_else(|| limit_error(document, "an image's pixels"))?;
+            let what = "an image's decoded pixels";
+            let mut bytes = count
+                .checked_add(
+                    cells
+                        .checked_mul(3)
+                        .ok_or_else(|| limit_error(document, what))?,
+                )
+                .ok_or_else(|| limit_error(document, what))?;
+            if key.is_some() || stencil.is_some() {
+                bytes = bytes
+                    .checked_add(cells.div_ceil(8))
+                    .ok_or_else(|| limit_error(document, what))?;
+            }
+            if dict.get(b"SMask").is_some() {
+                bytes = bytes
+                    .checked_add(cells)
+                    .ok_or_else(|| limit_error(document, what))?;
+            }
+            check_allocation(document, Some(bytes), what)?;
+            cells
         };
         let decoded = document.decode_stream(stream)?;
         let data = if matches!(bits, 1 | 2 | 4) {
