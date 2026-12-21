@@ -1,4 +1,38 @@
-//! Normalized component to byte conversion.
+//! Normalized component to byte conversion and bounded canvas sizing.
+
+/// Largest side of a canvas constructor, matching the render walker's cap
+/// (`16384²` of RGBA is ~1 GiB).
+pub(crate) const MAX_CANVAS_DIM: u32 = 16384;
+
+/// Largest RGBA buffer a canvas constructor allocates.
+pub(crate) const MAX_CANVAS_BYTES: usize = 64 << 20;
+
+/// Clamp requested canvas dimensions to a bounded, safely allocatable size.
+///
+/// A zero side produces a zero-sized canvas; non-zero sides are clamped to
+/// `1..=MAX_CANVAS_DIM` and, if the RGBA buffer would still exceed
+/// `MAX_CANVAS_BYTES`, both sides are scaled down proportionally (never below
+/// one pixel). The returned byte length always equals `width * height * 4`.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub(crate) fn bounded_dims(width: u32, height: u32) -> (u32, u32, usize) {
+    if width == 0 || height == 0 {
+        return (0, 0, 0);
+    }
+    let mut width = width.min(MAX_CANVAS_DIM);
+    let mut height = height.min(MAX_CANVAS_DIM);
+    let mut len = (width as usize) * (height as usize) * 4;
+    if len > MAX_CANVAS_BYTES {
+        let scale = (MAX_CANVAS_BYTES as f64 / len as f64).sqrt();
+        width = ((f64::from(width) * scale).floor() as u32).max(1);
+        height = ((f64::from(height) * scale).floor() as u32).max(1);
+        len = (width as usize) * (height as usize) * 4;
+        if len > MAX_CANVAS_BYTES {
+            height = (MAX_CANVAS_BYTES / (width as usize * 4)).max(1) as u32;
+            len = (width as usize) * (height as usize) * 4;
+        }
+    }
+    (width, height, len)
+}
 
 /// Convert a clamped `[0, 1]` component to a byte.
 ///
