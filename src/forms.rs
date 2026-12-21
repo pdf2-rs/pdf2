@@ -86,20 +86,18 @@ pub enum FieldValue {
     Text(String),
     /// A name value — the state a button or choice field selects.
     Name(String),
-    /// Multiple selected strings — a multi-select choice field's `/V` array.
-    Texts(Vec<String>),
 }
 
 impl FieldValue {
     /// The value as text, for the kinds that carry text.
     ///
-    /// A multi-select value returns its first selected text, or `""` when the
-    /// selection is empty; use the variant directly when all of them matter.
+    /// For a multi-select choice field's `/V` array this is its first selected
+    /// text, or `""` when the selection is empty; use
+    /// [`Field::choice_values`] to read every selection.
     pub fn as_text(&self) -> &str {
         match self {
             Self::Text(text) => text,
             Self::Name(name) => name,
-            Self::Texts(texts) => texts.first().map_or("", String::as_str),
         }
     }
 }
@@ -673,7 +671,9 @@ pub(crate) fn field_value(document: &Document, value: &Object) -> Result<Option<
                     }
                 }
             }
-            Ok(Some(FieldValue::Texts(texts)))
+            Ok(Some(FieldValue::Text(
+                texts.into_iter().next().unwrap_or_default(),
+            )))
         }
         Some(Object::Null) | None => Ok(None),
         Some(_) => Err(Error::malformed(

@@ -282,9 +282,6 @@ impl MutableDocument {
                     attempted = true;
                     let value = match &field.value {
                         Some(FieldValue::Text(text)) => text.clone(),
-                        Some(FieldValue::Texts(texts)) => {
-                            texts.first().cloned().unwrap_or_default()
-                        }
                         _ => String::new(),
                     };
                     if !self.regenerate_text_appearance(&field, &value)? {
@@ -293,11 +290,7 @@ impl MutableDocument {
                 }
                 FieldKind::Choice => {
                     attempted = true;
-                    let selected = match &field.value {
-                        Some(FieldValue::Text(text)) if !text.is_empty() => vec![text.clone()],
-                        Some(FieldValue::Texts(texts)) => texts.clone(),
-                        _ => Vec::new(),
-                    };
+                    let selected = self.choice_values_overlay(&field)?;
                     if !self.regenerate_choice_appearance(&field, &selected)? {
                         all_regenerated = false;
                     }

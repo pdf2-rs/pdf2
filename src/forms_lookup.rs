@@ -217,3 +217,51 @@ fn find_field(
         widgets,
     }))
 }
+
+impl Field {
+    /// All selected values of a choice field from its `/V` entry, in array
+    /// order. A single string returns one value; an absent, null or empty
+    /// value returns an empty list; malformed arrays are refused.
+    pub fn choice_values(&self, document: &Document) -> Result<Vec<String>> {
+        let Some(id) = self.write_id() else {
+            return Ok(Vec::new());
+        };
+        let object = document.get_object(id)?;
+        let Some(dict) = object.as_dict() else {
+            return Ok(Vec::new());
+        };
+        let Some(value) = dict.get(b"V") else {
+            return Ok(Vec::new());
+        };
+        match document.resolve(Some(value))? {
+            Some(Object::String(string)) => Ok(vec![crate::caps::text(&string)?]),
+            Some(Object::Array(items)) => {
+                if items.len() > 4096 {
+                    return Err(Error::TooMany {
+                        what: "a choice field /V array's entries",
+                        limit: 4096,
+                    });
+                }
+                let mut values = Vec::with_capacity(items.len());
+                for item in items {
+                    match document.resolve(Some(&item))? {
+                        Some(Object::String(string)) => {
+                            values.push(crate::caps::text(&string)?);
+                        }
+                        Some(Object::Null) | None => {}
+                        Some(_) => {
+                            return Err(Error::malformed(
+                                "a field /V array holds something that is not a string",
+                            ));
+                        }
+                    }
+                }
+                Ok(values)
+            }
+            Some(Object::Null) | None => Ok(Vec::new()),
+            Some(_) => Err(Error::malformed(
+                "a field /V is neither a string nor an array",
+            )),
+        }
+    }
+}

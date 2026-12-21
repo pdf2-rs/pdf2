@@ -165,8 +165,8 @@ fn set_choice_multi_select_writes_array_v_sorted_i_and_lines() {
         .expect("lookup")
         .expect("Pick");
     assert_eq!(
-        field.value,
-        Some(FieldValue::Texts(vec!["one".into(), "three".into()])),
+        field.choice_values(&document).expect("values"),
+        ["one", "three"],
         "multi-select /V is an array in /Opt order"
     );
     assert_eq!(field.selected_indices(&document).expect("indices"), [0, 2]);
@@ -196,7 +196,8 @@ fn set_choice_multi_select_writes_array_v_sorted_i_and_lines() {
     let field = pdf2::field(&document, "Pick")
         .expect("lookup")
         .expect("Pick");
-    assert_eq!(field.value, Some(FieldValue::Texts(vec!["two".into()])));
+    assert_eq!(field.value, Some(FieldValue::Text("two".into())));
+    assert_eq!(field.choice_values(&document).expect("values"), ["two"]);
     assert_eq!(field.selected_indices(&document).expect("indices"), [1]);
 
     // An empty selection clears the value and the appearance text.
@@ -206,7 +207,8 @@ fn set_choice_multi_select_writes_array_v_sorted_i_and_lines() {
     let field = pdf2::field(&document, "Pick")
         .expect("lookup")
         .expect("Pick");
-    assert_eq!(field.value, Some(FieldValue::Texts(Vec::new())));
+    assert_eq!(field.value, Some(FieldValue::Text(String::new())));
+    assert!(field.choice_values(&document).expect("values").is_empty());
     assert!(
         field
             .selected_indices(&document)

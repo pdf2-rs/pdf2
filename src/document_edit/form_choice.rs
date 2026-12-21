@@ -71,11 +71,56 @@ impl MutableDocument {
                         }
                     }
                 }
-                Ok(Some(FieldValue::Texts(texts)))
+                Ok(Some(FieldValue::Text(
+                    texts.into_iter().next().unwrap_or_default(),
+                )))
             }
             Some(Object::Null) | None => Ok(None),
             Some(_) => Err(Error::malformed(
                 "a field /V is neither a string, a name nor an array",
+            )),
+        }
+    }
+
+    /// The selected choice values from the overlay's `/V` entry.
+    pub(crate) fn choice_values_overlay(&self, field: &Field) -> Result<Vec<String>> {
+        let Some(id) = field.write_id() else {
+            return Ok(Vec::new());
+        };
+        let Some(dict) = self.get_object(id)?.as_dict().cloned() else {
+            return Ok(Vec::new());
+        };
+        let Some(value) = dict.get(b"V") else {
+            return Ok(Vec::new());
+        };
+        match self.resolve(Some(value))? {
+            Some(Object::String(string)) => Ok(vec![crate::caps::text(&string)?]),
+            Some(Object::Array(items)) => {
+                if items.len() > 4096 {
+                    return Err(Error::TooMany {
+                        what: "a choice field /V array's entries",
+                        limit: 4096,
+                    });
+                }
+                let mut values = Vec::with_capacity(items.len());
+                for item in items {
+                    match self.resolve(Some(&item))? {
+                        Some(Object::String(string)) => {
+                            values.push(crate::caps::text(&string)?);
+                        }
+                        Some(Object::Null) | None => {}
+                        Some(_) => {
+                            return Err(Error::malformed(
+                                "a field /V array holds something that is not a string",
+                            ));
+                        }
+                    }
+                }
+                Ok(values)
+            }
+            Some(Object::Null) | None => Ok(Vec::new()),
+            Some(_) => Err(Error::malformed(
+                "a field /V is neither a string nor an array",
             )),
         }
     }
