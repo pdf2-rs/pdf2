@@ -134,6 +134,37 @@ pub(crate) fn paint_mesh(
         }
         for y in y0..y1 {
             let base = (y - first_y) as usize * width;
+            if full_mask && opaque {
+                let row = canvas.row_bytes_mut(y);
+                for x in x0..x1 {
+                    let index = base + (x - first_x) as usize;
+                    if painted[index] {
+                        continue;
+                    }
+                    #[allow(clippy::cast_precision_loss)]
+                    let centre = Point::new(f64::from(x) + 0.5, f64::from(y) + 0.5);
+                    if !barycentric_into(a, b, c, denominator, centre, triangle, &mut mixed) {
+                        continue;
+                    }
+                    painted[index] = true;
+                    let values = if let Some(function) = function {
+                        function.eval_into_scratch(&mixed, &mut evaluated, &mut eval);
+                        &evaluated
+                    } else {
+                        &mixed
+                    };
+                    let bytes = match direct_bytes(direct, values) {
+                        Some(bytes) => bytes,
+                        None => {
+                            crate::shading::color_in_scratch(space, values, &mut colors).to_bytes()
+                        }
+                    };
+                    let offset = x as usize * 4;
+                    row[offset..offset + 4].copy_from_slice(&[bytes[0], bytes[1], bytes[2], 255]);
+                }
+                continue;
+            }
+            let mask_row = if full_mask { &[][..] } else { mask.row(y) };
             for x in x0..x1 {
                 let index = base + (x - first_x) as usize;
                 if painted[index] {
