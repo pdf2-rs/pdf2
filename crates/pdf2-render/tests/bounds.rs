@@ -7,7 +7,7 @@
 //! `/Width` becomes a memory bomb with a ten-byte stream behind it.
 
 use pdf2::{Document, Error};
-use pdf2_render::{Image, RenderOptions, render_page_number};
+use pdf2_render::{ClipMask, Image, RenderOptions, render_page_number};
 use std::assert_matches;
 
 /// A document with one image XObject (object 4) whose stream is `data`.
@@ -308,4 +308,118 @@ fn an_image_shorter_than_its_dimensions_still_says_so() {
         Image::from_stream(&document, &stream, Some(pdf2::ObjectId::new(4, 0))).expect_err("short");
     assert!(error.to_string().contains("shorter than width"), "{error}");
     assert!(!matches!(error, Error::Limit { .. }), "{error}");
+}
+
+/// A one-page document with the given `/MediaBox` and one content stream.
+fn pdf_with_page(media: &str, content: &[u8]) -> Vec<u8> {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets: Vec<(usize, usize)> = Vec::new();
+    let mut object = |number: usize, body: &[u8], out: &mut Vec<u8>| {
+        offsets.push((number, out.len()));
+        out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    };
+    object(1, b"<< /Type /Catalog /Pages 2 0 R >>", &mut out);
+    object(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", &mut out);
+    object(
+        3,
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [{media}] /Contents 4 0 R >>").as_bytes(),
+        &mut out,
+    );
+    let mut body = format!("<< /Length {} >>\nstream\n", content.len()).into_bytes();
+    body.extend_from_slice(content);
+    body.extend_from_slice(b"\nendstream");
+    object(4, &body, &mut out);
+    let xref = out.len();
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes(),
+    );
+    for (_, offset) in &offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            offsets.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn a_huge_media_box_cannot_outgrow_the_canvas_or_panic() {
+    // 16384² points demands a 1 GiB RGBA canvas; Canvas::new scales it to the
+    // 64 MiB cap. The walker's initial full clip mask must follow the same
+    // bound: at 16384² bytes it was 256 MiB and its rows did not match the
+    // canvas, so a plain fill indexed past the pixel buffer.
+    let content = b"0 g 0 0 16384 16384 re f";
+    let bytes = pdf_with_page("0 0 16384 16384", content);
+    let document = Document::open(bytes).expect("open");
+    let rendered = render_page_number(&document, 0, &RenderOptions::default()).expect("render");
+    let canvas = &rendered.canvas;
+    assert!(canvas.width() <= 16384 && canvas.height() <= 16384);
+    assert!(
+        (canvas.width() as usize) * (canvas.height() as usize) * 4 <= 64 << 20,
+        "canvas stays within the 64 MiB cap: {}x{}",
+        canvas.width(),
+        canvas.height()
+    );
+    assert_eq!(canvas.pixel(0, 0), Some([0, 0, 0, 255]));
+}
+
+#[test]
+fn a_huge_page_shading_cannot_paint_past_the_bounded_canvas() {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets: Vec<(usize, usize)> = Vec::new();
+    let mut object = |number: usize, body: &[u8], out: &mut Vec<u8>| {
+        offsets.push((number, out.len()));
+        out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    };
+    object(1, b"<< /Type /Catalog /Pages 2 0 R >>", &mut out);
+    object(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", &mut out);
+    object(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 16384 16384] /Contents 4 0 R /Resources << /Shading << /S1 5 0 R >> >> >>",
+        &mut out,
+    );
+    object(4, b"<< /Length 6 >>\nstream\n/S1 sh\nendstream", &mut out);
+    object(
+        5,
+        b"<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 1 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [1 0 0] /N 1 >> /Extend [true true] >>",
+        &mut out,
+    );
+    let xref = out.len();
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes(),
+    );
+    for (_, offset) in &offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            offsets.len() + 1
+        )
+        .as_bytes(),
+    );
+    let document = Document::open(out).expect("open");
+    let rendered = render_page_number(&document, 0, &RenderOptions::default()).expect("render");
+    assert!(rendered.canvas.width() <= 16384 && rendered.canvas.height() <= 16384);
+    assert!(
+        (rendered.canvas.width() as usize) * (rendered.canvas.height() as usize) * 4 <= 64 << 20
+    );
+}
+
+#[test]
+fn public_clip_masks_are_bounded_like_canvases() {
+    let all = ClipMask::all(u32::MAX, u32::MAX);
+    assert!(all.count() <= 64 << 20, "full mask count {}", all.count());
+    assert_eq!(all.alpha(0, 0), 1.0);
+    let none = ClipMask::none(u32::MAX, u32::MAX);
+    assert_eq!(none.count(), 0);
+    assert_eq!(none.alpha(0, 0), 0.0);
 }
