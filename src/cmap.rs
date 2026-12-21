@@ -31,18 +31,16 @@ pub(crate) struct ToUnicode {
     code_lengths: Vec<u8>,
 }
 
-/// A predefined CMap's code → text table, generated at build time.
-///
-/// The file layout is `P2CV`, one byte per allowed code width, a big-endian `u16`
-/// count, then that many varint entries of `(code delta, zig-zag text delta)` —
-/// scanning stops when the sorted codes pass the one asked for, so a lookup
-/// allocates nothing and reads a few thousand bytes at worst.
+/// A predefined CMap's code → text table (`P2CV`/`P2VR`), generated at build time:
+/// a code-width header and `u16` count precede varint entries that stop at the asked code.
 #[derive(Debug, Clone)]
 pub(crate) struct Predefined {
     /// The generated table, as it ships.
     data: &'static [u8],
     /// Allowed code widths, ascending.
     lengths: &'static [u8],
+    /// Whether the CMap writes vertically (an Adobe `-V` name).
+    pub(crate) vertical: bool,
 }
 
 const JAPAN1_90MS_RKSJ: &[u8] = include_bytes!("data/japan1_90ms_rksj.bin");
@@ -138,94 +136,98 @@ enum Kind {
 impl Predefined {
     /// The predefined CMap an `/Encoding` name asks for, when it is shipped.
     ///
-    /// Names are compared **case-insensitively**: `/90MS-RKSJ-H` is the spelling
-    /// many writers emit, and the exact-match comparison this replaced treated it
-    /// as unknown, so a CJK page lost its text to a capital letter.
+    /// Names are compared case-insensitively, including vertical `-V` aliases.
     pub(crate) fn by_name(name: &[u8]) -> Option<Self> {
         let lowered = name.to_ascii_lowercase();
-        let data = match lowered.as_slice() {
-            b"90ms-rksj-h" => JAPAN1_90MS_RKSJ,
-            b"unijis-ucs2-h" => JAPAN1_UNIJIS_UCS2,
-            b"euc-h" => JAPAN1_EUC_H,
-            b"rksj-h" => JAPAN1_RKSJ_H,
-            b"78-rksj-h" => JAPAN1_78_RKSJ_H,
-            b"78-euc-h" => JAPAN1_78_EUC_H,
-            b"83pv-rksj-h" => JAPAN1_83PV_RKSJ_H,
-            b"90pv-rksj-h" => JAPAN1_90PV_RKSJ_H,
-            b"78-h" => JAPAN1_78_H,
-            b"ext-h" => JAPAN1_EXT_H,
-            b"78ms-rksj-h" => JAPAN1_78MS_RKSJ_H,
-            b"90msp-rksj-h" => JAPAN1_90MSP_RKSJ_H,
-            b"add-rksj-h" => JAPAN1_ADD_RKSJ_H,
-            b"ext-rksj-h" => JAPAN1_EXT_RKSJ_H,
-            b"add-h" => JAPAN1_ADD_H,
-            b"nwp-h" => JAPAN1_NWP_H,
+        let vertical = lowered.ends_with(b"-v");
+        let stem = lowered.strip_suffix(if vertical { b"-v" } else { b"-h" })?;
+        let data = match stem {
+            b"90ms-rksj" => JAPAN1_90MS_RKSJ,
+            b"unijis-ucs2" => JAPAN1_UNIJIS_UCS2,
+            b"euc" => JAPAN1_EUC_H,
+            b"rksj" => JAPAN1_RKSJ_H,
+            b"78-rksj" => JAPAN1_78_RKSJ_H,
+            b"78-euc" => JAPAN1_78_EUC_H,
+            b"83pv-rksj" if !vertical => JAPAN1_83PV_RKSJ_H,
+            b"90pv-rksj" => JAPAN1_90PV_RKSJ_H,
+            b"78" => JAPAN1_78_H,
+            b"ext" => JAPAN1_EXT_H,
+            b"78ms-rksj" => JAPAN1_78MS_RKSJ_H,
+            b"90msp-rksj" => JAPAN1_90MSP_RKSJ_H,
+            b"add-rksj" => JAPAN1_ADD_RKSJ_H,
+            b"ext-rksj" => JAPAN1_EXT_RKSJ_H,
+            b"add" => JAPAN1_ADD_H,
+            b"nwp" => JAPAN1_NWP_H,
             #[cfg(feature = "gbk")]
-            b"gbk-euc-h" => GB1_GBK_EUC_H,
+            b"gbk-euc" => GB1_GBK_EUC_H,
             #[cfg(feature = "gbk")]
-            b"gbpc-euc-h" => GB1_GBPC_EUC_H,
+            b"gbpc-euc" => GB1_GBPC_EUC_H,
             #[cfg(feature = "gbk")]
-            b"gb-euc-h" => GB1_GB_EUC_H,
+            b"gb-euc" => GB1_GB_EUC_H,
             #[cfg(feature = "gbk")]
-            b"gbk2k-h" => GB1_GBK2K_H,
+            b"gbk2k" => GB1_GBK2K_H,
             #[cfg(feature = "gbk")]
-            b"gbt-euc-h" => GB1_GBT_EUC_H,
+            b"gbt-euc" => GB1_GBT_EUC_H,
             #[cfg(feature = "gbk")]
-            b"gbkp-euc-h" => GB1_GBKP_EUC_H,
+            b"gbkp-euc" => GB1_GBKP_EUC_H,
             #[cfg(feature = "gbk")]
-            b"gbtpc-euc-h" => GB1_GBT_PC_EUC_H,
+            b"gbtpc-euc" => GB1_GBT_PC_EUC_H,
             #[cfg(feature = "gbk")]
-            b"gbt-h" => GB1_GBT_H,
+            b"gbt" => GB1_GBT_H,
             #[cfg(feature = "gbk")]
-            b"unigb-ucs2-h" => GB1_UNIGB_UCS2,
+            b"unigb-ucs2" => GB1_UNIGB_UCS2,
             #[cfg(feature = "cns")]
-            b"b5pc-h" => CNS1_B5PC_H,
+            b"b5pc" => CNS1_B5PC_H,
             #[cfg(feature = "cns")]
-            b"unicns-ucs2-h" => CNS1_UNICNS_UCS2,
+            b"unicns-ucs2" => CNS1_UNICNS_UCS2,
             #[cfg(feature = "cns")]
-            b"cns-euc-h" => CNS1_CNS_EUC_H,
+            b"cns-euc" if vertical => CNS1_CNS_EUC_V,
             #[cfg(feature = "cns")]
-            b"cns-euc-v" => CNS1_CNS_EUC_V,
+            b"cns-euc" => CNS1_CNS_EUC_H,
             #[cfg(feature = "cns")]
-            b"eten-b5-h" => CNS1_ETEN_B5_H,
+            b"eten-b5" => CNS1_ETEN_B5_H,
             #[cfg(feature = "cns")]
-            b"cns1-h" => CNS1_CNS1_H,
+            b"cns1" => CNS1_CNS1_H,
             #[cfg(feature = "cns")]
-            b"b5-h" => CNS1_B5_H,
+            b"b5" => CNS1_B5_H,
             #[cfg(feature = "cns")]
-            b"cns2-h" => CNS1_CNS2_H,
+            b"cns2" => CNS1_CNS2_H,
             #[cfg(feature = "cns")]
-            b"ethk-b5-h" => CNS1_ETHK_B5_H,
+            b"ethk-b5" => CNS1_ETHK_B5_H,
             #[cfg(feature = "cns")]
-            b"hkdla-b5-h" => CNS1_HKDLA_B5_H,
+            b"hkdla-b5" => CNS1_HKDLA_B5_H,
             #[cfg(feature = "cns")]
-            b"hkdlb-b5-h" => CNS1_HKDLB_B5_H,
+            b"hkdlb-b5" => CNS1_HKDLB_B5_H,
             #[cfg(feature = "cns")]
-            b"hkgccs-b5-h" => CNS1_HKGCCS_B5_H,
+            b"hkgccs-b5" => CNS1_HKGCCS_B5_H,
             #[cfg(feature = "cns")]
-            b"hkm314-b5-h" => CNS1_HKM314_B5_H,
+            b"hkm314-b5" => CNS1_HKM314_B5_H,
             #[cfg(feature = "cns")]
-            b"hkm471-b5-h" => CNS1_HKM471_B5_H,
+            b"hkm471-b5" => CNS1_HKM471_B5_H,
             #[cfg(feature = "cns")]
-            b"hkscs-b5-h" => CNS1_HKSCS_B5_H,
+            b"hkscs-b5" => CNS1_HKSCS_B5_H,
             #[cfg(feature = "korean")]
-            b"kscms-uhc-h" => KOREA1_KSCMS_UHC_H,
+            b"kscms-uhc" => KOREA1_KSCMS_UHC_H,
             #[cfg(feature = "korean")]
-            b"uniks-ucs2-h" => KOREA1_UNIKS_UCS2,
+            b"uniks-ucs2" => KOREA1_UNIKS_UCS2,
             #[cfg(feature = "korean")]
-            b"kscms-uhc-hw-h" => KOREA1_KSCMS_UHC_HW_H,
+            b"kscms-uhc-hw" => KOREA1_KSCMS_UHC_HW_H,
             #[cfg(feature = "korean")]
-            b"kscpc-euc-h" => KOREA1_KSCPC_EUC_H,
+            b"kscpc-euc" => KOREA1_KSCPC_EUC_H,
             #[cfg(feature = "korean")]
-            b"ksc-euc-h" => KOREA1_KSC_EUC_H,
+            b"ksc-euc" => KOREA1_KSC_EUC_H,
             #[cfg(feature = "korean")]
-            b"ksc-h" => KOREA1_KSC_H,
+            b"ksc" => KOREA1_KSC_H,
             #[cfg(feature = "korean")]
-            b"ksc-johab-h" => KOREA1_KSC_JOHAB_H,
+            b"ksc-johab" => KOREA1_KSC_JOHAB_H,
             _ => return None,
         };
         let lengths = &data[4..6];
-        Some(Self { data, lengths })
+        Some(Self {
+            data,
+            lengths,
+            vertical,
+        })
     }
 
     fn kind(&self) -> Kind {
