@@ -631,27 +631,62 @@ impl Image {
         // product of its column's and its row's source counts — the mapping is
         // separable — so no per-sample counting array is needed.
         let mut pixels: Vec<[u8; 3]> = Vec::with_capacity(cells);
-        for (ty, &rows) in row_count.iter().enumerate() {
-            for (tx, &columns) in col_count.iter().enumerate() {
-                let cell = ty * tw as usize + tx;
-                let count = rows * columns;
-                let inv = if count == 0 {
-                    0.0
-                } else {
-                    1.0 / f64::from(count)
-                };
-                let mut components = [0.0_f64; 4];
-                for slot in 0..per_pixel {
-                    let (from, to) = decode[slot];
-                    let averaged = f64::from(sums[cell * per_pixel + slot]) * inv;
-                    let mapped = from + averaged / 255.0 * (to - from);
-                    components[slot] = if indexed {
-                        (mapped / 255.0).clamp(0.0, 1.0)
-                    } else {
-                        mapped.clamp(0.0, 1.0)
+        if !indexed && per_pixel == 3 && matches!(colours, ColourSpace::Rgb) {
+            // RGB is the common scan: unroll the three components, hoist the
+            // decode spans and reuse the inverse count across runs of columns
+            // that cover the same number of source samples.
+            let [(from0, to0), (from1, to1), (from2, to2)] = [decode[0], decode[1], decode[2]];
+            let (span0, span1, span2) = (to0 - from0, to1 - from1, to2 - from2);
+            for (ty, &rows) in row_count.iter().enumerate() {
+                let mut last: Option<(u32, f64)> = None;
+                for (tx, &columns) in col_count.iter().enumerate() {
+                    let inv = match last {
+                        Some((cached, inv)) if cached == columns => inv,
+                        _ => {
+                            let count = rows * columns;
+                            let inv = if count == 0 {
+                                0.0
+                            } else {
+                                1.0 / f64::from(count)
+                            };
+                            last = Some((columns, inv));
+                            inv
+                        }
                     };
+                    let cell = (ty * tw as usize + tx) * 3;
+                    let mapped = [
+                        from0 + f64::from(sums[cell]) * inv / 255.0 * span0,
+                        from1 + f64::from(sums[cell + 1]) * inv / 255.0 * span1,
+                        from2 + f64::from(sums[cell + 2]) * inv / 255.0 * span2,
+                    ];
+                    let bytes =
+                        mapped.map(|value| crate::canvas::component_to_byte(value.clamp(0.0, 1.0)));
+                    pixels.push(bytes);
                 }
-                pixels.push(colour_at(colours, &components).to_bytes());
+            }
+        } else {
+            for (ty, &rows) in row_count.iter().enumerate() {
+                for (tx, &columns) in col_count.iter().enumerate() {
+                    let cell = ty * tw as usize + tx;
+                    let count = rows * columns;
+                    let inv = if count == 0 {
+                        0.0
+                    } else {
+                        1.0 / f64::from(count)
+                    };
+                    let mut components = [0.0_f64; 4];
+                    for slot in 0..per_pixel {
+                        let (from, to) = decode[slot];
+                        let averaged = f64::from(sums[cell * per_pixel + slot]) * inv;
+                        let mapped = from + averaged / 255.0 * (to - from);
+                        components[slot] = if indexed {
+                            (mapped / 255.0).clamp(0.0, 1.0)
+                        } else {
+                            mapped.clamp(0.0, 1.0)
+                        };
+                    }
+                    pixels.push(colour_at(colours, &components).to_bytes());
+                }
             }
         }
         // The soft mask is decoded at the same target; it streams in turn.
