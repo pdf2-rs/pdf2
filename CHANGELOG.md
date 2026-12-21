@@ -4,6 +4,17 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.62.1] — 2026-12-21
+
+### Performance
+
+- **Mesh shading raster loop and full-mask clip rebuild** (#1150): mesh painting now takes a full-mask/opaque fast path with direct row writes (`row_bytes_mut`), no per-pixel coverage division or bounds checks, hoisted degenerate-denominator skips and direct RGB/Gray/CMYK byte conversion; clip masks whose parent is full rebuild covered spans directly instead of cloning the whole page mask. Wasm `mesh-shading.pdf` all 5 pages **~2.43–2.60 → ~2.04–2.21 ms (~15–16% faster)**, `function_based_shading_cmyk.pdf` page 1 **~7.3–7.8 → ~7.3–7.6 ms (~3–4% faster)**, full 112-page bench **64.42/64.34/64.67 → 63.25/63.76/63.47 ms (~1.5%)**; 120 page hashes identical; budgets pass.
+- **Linear-scan standard-14 glyph cache** (#1151): the bounded thread-local Base14 cache now scans a small `Vec` comparing `Encoding` directly instead of hashing and cloning the 256-entry `Encoding` on every page/font load, while preserving the public `Hash` implementation. Native release corpus (`PDF2_CORPUS=corpus/tier-a`, 3 alternating pairs): `pages-1000` **19.71 → 17.77 ms (−9.9%)**, `pages-200` **3.68 → 3.31 ms (−10.0%)**, `pages-100` **1.80 → 1.63 ms (−9.2%)**, fixtures **10.91 → 10.62 ms (−2.6%)**, total sum **64.82 → 62.12 ms (−4.2%)**; 120 wasm page hashes identical; npm/demo gzip within budget.
+- **Avoid page resource and content stream clones in render setup** (#1152): `/Contents` array lookup uses `with_object` without cloning page content, `page_user_unit` reads `/UserUnit` through `with_object`, and `Walker`/Type 3/pattern cells share `Rc<Dictionary>` resources instead of deep-cloning resource dictionaries per `Do`/`gs`/`cs`/`scn`/`sh`/pattern/Form/Type 3 operation. Clean 3 alternating 15-run wasm pairs: total median **71.27 → 71.09 ms**, fixtures **30.70 → 30.51 ms**, corpus **40.83 → 40.52 ms** (candidate lower in all 3 pairs); 122 page hashes identical; gzip shrinks ~410 B npm / ~1,097 B demo.
+- **Fast exact-length wasm byte-buffer returns** (#1153): added `u8_array`/`u8_clamped_array` helpers (exact-length typed array + `copy_from`/V8 `set` memcpy) and routed `renderPageWithLayers`, `renderPage`, `PdfBuilder.save`, incremental edits, `streamData`, `pageContent`, `attachmentData`, `associatedFileData` and `outputIntentProfile` through them instead of `Uint8*Array::from(&[u8])`. On the 9.5 MB `function_based_shading_cmyk.pdf` page 1, `renderPageWithLayers` drops **12.14/12.44/13.87 → 7.36/7.57/8.92 ms (1.56–1.65× faster)** in three alternating 50-render runs; layered bytes equal `renderPage(1, 1.0)` and all 122 page hashes are identical; npm/demo gzip within budget.
+
+All performance entries preserve rendered output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.62.0] — 2026-12-21
 
 ### Added
