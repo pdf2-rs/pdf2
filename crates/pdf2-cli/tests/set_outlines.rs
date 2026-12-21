@@ -147,6 +147,51 @@ fn set_outlines_writes_nested_tree_and_round_trips() {
 }
 
 #[test]
+fn set_outlines_accepts_flat_page_shorthand_as_fit() {
+    let input = input_pdf();
+    let json = write_json(
+        r#"[
+            {"title":"Flat","page":2},
+            {"title":"Nested","page":3,"children":[{"title":"Child","page":1}]}
+        ]"#,
+    );
+    let out = temp("flat-page.pdf");
+    let output = run(&[
+        "set-outlines",
+        input.0.to_str().expect("utf-8"),
+        "--outlines",
+        json.0.to_str().expect("utf-8"),
+        "--out",
+        out.0.to_str().expect("utf-8"),
+        "--json",
+    ]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("\"bookmarks\":3"));
+
+    let saved = std::fs::read(&out.0).expect("read output");
+    let document = pdf2::Document::open(&saved[..]).expect("reopen");
+    let outlines = document.outlines().expect("outlines");
+    assert_eq!(outlines.len(), 2);
+    assert_eq!(outlines[0].title, "Flat");
+    let destination = outlines[0].destination.as_ref().expect("destination");
+    assert_eq!(destination.page, Some(1));
+    assert_eq!(destination.kind, pdf2::DestinationKind::Fit);
+    assert_eq!(outlines[1].title, "Nested");
+    let destination = outlines[1].destination.as_ref().expect("destination");
+    assert_eq!(destination.page, Some(2));
+    assert_eq!(destination.kind, pdf2::DestinationKind::Fit);
+    let child = &outlines[1].children[0];
+    assert_eq!(child.title, "Child");
+    let destination = child.destination.as_ref().expect("destination");
+    assert_eq!(destination.page, Some(0));
+    assert_eq!(destination.kind, pdf2::DestinationKind::Fit);
+}
+
+#[test]
 fn set_outlines_empty_array_clears_an_existing_tree() {
     let input = input_pdf();
     let seed = write_json(r#"[{"title":"Old","destination":{"page":1}}]"#);
@@ -221,6 +266,15 @@ fn set_outlines_refuses_malformed_input_without_writing() {
         r#"[{"title":"A","destination":{"page":1,"view":"fit-r"}}]"#,
         r#"[{"title":"A","destination":{"page":1,"view":"fit","top":10}}]"#,
         r#"[{"title":"A","destination":{"page":9}}]"#,
+        r#"[{"title":"A","page":0}]"#,
+        r#"[{"title":"A","page":-1}]"#,
+        r#"[{"title":"A","page":1.5}]"#,
+        r#"[{"title":"A","page":null}]"#,
+        r#"[{"title":"A","page":"1"}]"#,
+        r#"[{"title":"A","page":9}]"#,
+        r#"[{"title":"A","page":1,"destination":{"page":2}}]"#,
+        r#"[{"title":"A","page":1,"destination":null}]"#,
+        r#"[{"title":"A","destination":{"page":2},"page":1}]"#,
         r#"[{"title":"A","children":"no"}]"#,
     ] {
         let json = write_json(bad);

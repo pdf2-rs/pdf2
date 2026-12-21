@@ -121,6 +121,8 @@ wrong types are refused with exit code 2 and no output file.
   - `fit-r` — `/FitR`, required `rect` as `[left, bottom, right, top]`;
   - `xyz` — `/XYZ`, optional `left`, `top` and `zoom` numbers.
   View coordinates and `zoom` may be `null` (the `/XYZ` default of "unchanged").
+- A flat `page` (positive integer) is shorthand for `{"page": n, "view": "fit"}`;
+  giving both `page` and `destination` is refused.
 - `open`, `bold` and `italic` (booleans, default `false`) map to the bookmark's
   `/F` flags; `children` (array, default `[]`) nests the same object shape.
 
