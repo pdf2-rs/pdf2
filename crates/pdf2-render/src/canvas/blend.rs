@@ -6,7 +6,7 @@ use super::Canvas;
 /// division cannot be strength-reduced to a multiply without changing the last
 /// bit, so the table replaces three divisions per antialiased glyph pixel.
 #[allow(clippy::cast_precision_loss)]
-const BYTE_VALUE: [f64; 256] = {
+pub(super) const BYTE_VALUE: [f64; 256] = {
     let mut table = [0.0; 256];
     let mut index = 0;
     while index < 256 {
