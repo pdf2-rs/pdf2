@@ -363,7 +363,7 @@ fn collect_pages<S: ObjectSource + ?Sized>(
             limit: source.page_limit(),
         });
     }
-    let (dict, id) = match node {
+    let (mut dict, id) = match node {
         Object::Reference(id) => {
             // A node already on the walk path is a cycle. Recovery skips it
             // rather than refusing the whole tree: the pages reachable through
@@ -399,11 +399,8 @@ fn collect_pages<S: ObjectSource + ?Sized>(
         },
         None => inherited.rotate,
     };
-    let resources = match dict.get(b"Resources") {
-        Some(resources) => match source.resolve(Some(resources))? {
-            None | Some(Object::Null) => inherited.resources.clone(),
-            Some(resolved) => Some(resources_of(source, &resolved)?),
-        },
+    let resources = match dict.remove(b"Resources") {
+        Some(resources) => resources_of(source, resources)?.or_else(|| inherited.resources.clone()),
         None => inherited.resources.clone(),
     };
     let inherited = Inherited {
@@ -533,31 +530,35 @@ pub(crate) fn box_of<S: ObjectSource + ?Sized>(
 
 pub(crate) fn resources_of<S: ObjectSource + ?Sized>(
     source: &S,
-    resources: &Object,
-) -> Result<Dictionary> {
-    if let Object::Dictionary(dict) = resources
-        && dict.entries().len() > 4096
-    {
+    resources: Object,
+) -> Result<Option<Dictionary>> {
+    let dict = match resources {
+        Object::Null => return Ok(None),
+        Object::Dictionary(dict) => dict,
+        Object::Reference(id) => match source.get_object(id)? {
+            Object::Null => return Ok(None),
+            Object::Dictionary(dict) => dict,
+            _ => {
+                return Err(Error::Malformed {
+                    what: "/Resources must be a dictionary",
+                    offset: None,
+                });
+            }
+        },
+        _ => {
+            return Err(Error::Malformed {
+                what: "/Resources must be a dictionary",
+                offset: None,
+            });
+        }
+    };
+    if dict.entries().len() > 4096 {
         return Err(Error::TooMany {
             what: "/Resources entries",
             limit: 4096,
         });
     }
-    match source.resolve(Some(resources))?.unwrap_or(Object::Null) {
-        Object::Dictionary(dict) => {
-            if dict.entries().len() > 4096 {
-                return Err(Error::TooMany {
-                    what: "/Resources entries",
-                    limit: 4096,
-                });
-            }
-            Ok(dict)
-        }
-        _ => Err(Error::Malformed {
-            what: "/Resources must be a dictionary",
-            offset: None,
-        }),
-    }
+    Ok(Some(dict))
 }
 
 pub(crate) fn normalise_rotate_value(value: &Object) -> Result<i64> {

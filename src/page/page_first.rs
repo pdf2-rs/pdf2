@@ -48,7 +48,7 @@ fn find(
     if depth > MAX_PAGE_TREE_DEPTH {
         return Err(Error::malformed("page tree is nested too deeply"));
     }
-    let (dict, id) = match node {
+    let (mut dict, id) = match node {
         Object::Reference(id) => {
             if !visited.insert(*id) {
                 return Ok(None);
@@ -72,11 +72,10 @@ fn find(
         },
         None => inherited.rotate,
     };
-    let resources = match dict.get(b"Resources") {
-        Some(resources) => match document.resolve(Some(resources))? {
-            None | Some(Object::Null) => inherited.resources.clone(),
-            Some(resolved) => Some(resources_of(document, &resolved)?),
-        },
+    let resources = match dict.remove(b"Resources") {
+        Some(resources) => {
+            resources_of(document, resources)?.or_else(|| inherited.resources.clone())
+        }
         None => inherited.resources.clone(),
     };
     let inherited = Inherited {
