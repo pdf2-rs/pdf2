@@ -308,11 +308,7 @@ impl Canvas {
         } else if mode.is_non_separable() {
             non_separable(mode, backdrop, source)
         } else {
-            [
-                separable(mode, backdrop[0], source[0]),
-                separable(mode, backdrop[1], source[1]),
-                separable(mode, backdrop[2], source[2]),
-            ]
+            blend::separable_rgb(mode, backdrop, source)
         };
         let mut out = [0_u8; 4];
         if alpha >= 1.0 {
@@ -409,57 +405,6 @@ impl BlendMode {
             self,
             Self::Hue | Self::Saturation | Self::Color | Self::Luminosity
         )
-    }
-}
-
-/// `B(Cb, Cs)` for one channel of a separable mode.
-fn separable(mode: BlendMode, backdrop: f64, source: f64) -> f64 {
-    match mode {
-        BlendMode::Multiply => backdrop * source,
-        BlendMode::Screen => backdrop + source - backdrop * source,
-        BlendMode::Overlay => separable(BlendMode::HardLight, source, backdrop),
-        BlendMode::Darken => backdrop.min(source),
-        BlendMode::Lighten => backdrop.max(source),
-        BlendMode::ColorDodge => {
-            if backdrop <= 0.0 {
-                0.0
-            } else if source >= 1.0 {
-                1.0
-            } else {
-                (backdrop / (1.0 - source)).min(1.0)
-            }
-        }
-        BlendMode::ColorBurn => {
-            if backdrop >= 1.0 {
-                1.0
-            } else if source <= 0.0 {
-                0.0
-            } else {
-                1.0 - ((1.0 - backdrop) / source).min(1.0)
-            }
-        }
-        BlendMode::HardLight => {
-            if source <= 0.5 {
-                separable(BlendMode::Multiply, backdrop, 2.0 * source)
-            } else {
-                separable(BlendMode::Screen, backdrop, 2.0 * source - 1.0)
-            }
-        }
-        BlendMode::SoftLight => {
-            if source <= 0.5 {
-                backdrop - (1.0 - 2.0 * source) * backdrop * (1.0 - backdrop)
-            } else {
-                let d = if backdrop <= 0.25 {
-                    ((16.0 * backdrop - 12.0) * backdrop + 4.0) * backdrop
-                } else {
-                    backdrop.sqrt()
-                };
-                backdrop + (2.0 * source - 1.0) * (d - backdrop)
-            }
-        }
-        BlendMode::Difference => (backdrop - source).abs(),
-        BlendMode::Exclusion => backdrop + source - 2.0 * backdrop * source,
-        _ => source,
     }
 }
 
