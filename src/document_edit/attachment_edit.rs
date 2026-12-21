@@ -10,6 +10,7 @@ use alloc::vec::Vec;
 
 pub(super) const MAX_ATTACHMENTS: usize = 4096;
 const MAX_NAME_TREE_DEPTH: usize = 64;
+const MAX_NAME_TREE_NODES: usize = 65_536;
 
 pub(super) fn validate_name(name: &str) -> Result<()> {
     caps::check_text(name)?;
@@ -114,7 +115,8 @@ pub(super) fn embedded_entries(
 ) -> Result<Vec<(String, ObjectId)>> {
     let mut entries = Vec::new();
     if let Some(tree) = names.get(b"EmbeddedFiles") {
-        collect_embedded(edit, tree, &mut entries, 0)?;
+        let mut nodes = 0;
+        collect_embedded(edit, tree, &mut entries, 0, &mut nodes)?;
     }
     Ok(entries)
 }
@@ -124,9 +126,17 @@ fn collect_embedded(
     value: &Object,
     entries: &mut Vec<(String, ObjectId)>,
     depth: usize,
+    nodes: &mut usize,
 ) -> Result<()> {
     if depth > MAX_NAME_TREE_DEPTH {
         return Err(Error::malformed("an /EmbeddedFiles name tree is too deep"));
+    }
+    *nodes += 1;
+    if *nodes > MAX_NAME_TREE_NODES {
+        return Err(Error::TooMany {
+            what: "an /EmbeddedFiles name tree's nodes",
+            limit: MAX_NAME_TREE_NODES,
+        });
     }
     let node = match value {
         Object::Reference(id) => edit.get_object(*id)?,
@@ -201,7 +211,7 @@ fn collect_embedded(
             });
         }
         for kid in kids {
-            collect_embedded(edit, &kid, entries, depth + 1)?;
+            collect_embedded(edit, &kid, entries, depth + 1, nodes)?;
         }
     }
     Ok(())
