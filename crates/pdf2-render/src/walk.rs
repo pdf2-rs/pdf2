@@ -291,6 +291,17 @@ pub fn render_page_with_override(
 ) -> crate::Result<RenderedPage> {
     Ok(paint_page(document, page, options, None, false, Some(overrides))?.0)
 }
+/// [`render_page_with_override`], reusing decoded images across calls through
+/// `cache`.
+pub fn render_page_with_override_cached(
+    document: &Document,
+    page: &Page,
+    options: &RenderOptions,
+    overrides: &OptionalContentOverride,
+    cache: &SharedImageCache,
+) -> crate::Result<RenderedPage> {
+    Ok(paint_page(document, page, options, Some(cache), false, Some(overrides))?.0)
+}
 /// [`render_page_number`](crate::render_page_number), reusing decoded images across calls through
 /// `cache`; small images stay streaming and tier-ahead/an image cache limit apply.
 pub fn render_page_number_cached(
@@ -316,6 +327,17 @@ pub fn render_page_number_with_override(
 ) -> crate::Result<RenderedPage> {
     let page = document.page(page_index)?;
     render_page_with_override(document, &page, options, overrides)
+}
+/// [`render_page_number_with_override`], reusing decoded images through `cache`.
+pub fn render_page_number_with_override_cached(
+    document: &Document,
+    page_index: usize,
+    options: &RenderOptions,
+    overrides: &OptionalContentOverride,
+    cache: &SharedImageCache,
+) -> crate::Result<RenderedPage> {
+    let page = document.page(page_index)?;
+    render_page_with_override_cached(document, &page, options, overrides, cache)
 }
 /// One glyph the walker placed, in device pixels, with the pen's two ends: the
 /// page-space conversion happens once, at [`render_page_traced`].

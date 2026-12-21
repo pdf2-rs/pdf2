@@ -2,12 +2,15 @@
 //! of the document's default `/D` configuration, threaded through marked
 //! content, membership dictionaries, XObjects and annotations.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use pdf2::{Document, ObjectId};
 use pdf2_render::{
-    OptionalContentOverride, RenderOptions, RenderedPage, render_page, render_page_number_traced,
-    render_page_number_with_override, render_page_traced,
+    IMAGE_CACHE_BUDGET_BYTES, ImageCache, OptionalContentOverride, RenderOptions, RenderedPage,
+    render_page, render_page_number_traced, render_page_number_with_override,
+    render_page_number_with_override_cached, render_page_traced,
 };
 
 const WHITE: [u8; 3] = [255, 255, 255];
@@ -216,6 +219,24 @@ fn multiple_overrides_apply_in_order_and_show_both_layers() {
     let rendered = render_fixture(Some(&later_shows));
     assert_eq!(pixel(&rendered, 130, 150), BLUE);
     assert_eq!(pixel(&rendered, 130, 60), YELLOW);
+}
+
+#[test]
+fn cached_override_render_is_byte_identical_to_the_uncached_one() {
+    let document = fixture_document();
+    let options = RenderOptions::default();
+    let overrides = OptionalContentOverride::new()
+        .hide_name("Visible Layer")
+        .show_name("Hidden Layer");
+    let uncached = render_page_number_with_override(&document, 0, &options, &overrides)
+        .expect("uncached render");
+    let cache = Rc::new(RefCell::new(ImageCache::new(IMAGE_CACHE_BUDGET_BYTES)));
+    let cached =
+        render_page_number_with_override_cached(&document, 0, &options, &overrides, &cache)
+            .expect("cached render");
+    assert_eq!(uncached.canvas.pixels(), cached.canvas.pixels());
+    assert_eq!(pixel(&cached, 130, 150), BLUE);
+    assert_eq!(pixel(&cached, 50, 150), WHITE);
 }
 
 #[test]

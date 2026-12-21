@@ -972,7 +972,7 @@ expect(
     'samples/encrypted.pdf': 'encrypted-r6.pdf',
     'samples/annotations.pdf': 'annotations.pdf',
     'samples/forms.pdf': 'forms-fill.pdf',
-    'samples/tagged.pdf': 'tagged.pdf',
+    'samples/tagged.pdf': 'tagged.pdf', 'samples/optional-content.pdf': 'optional-content.pdf',
   };
   for (const [sample, source] of Object.entries(sources)) {
     const copied = readFileSync(join(demo, sample));
@@ -1040,4 +1040,4 @@ expect(
   }
 }
 
-await import('./check-editing.mjs'); console.log('wasm package: all checks passed');
+await import('./check-editing.mjs'); await import('./check-layers.mjs'); console.log('wasm package: all checks passed');

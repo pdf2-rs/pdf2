@@ -1,13 +1,13 @@
-// The demo drives the wasm package through its public API only: open a
-// document, read its facts, render a page straight onto the canvas opaque.
+// The demo drives the wasm package through its public API only: open a document and render it.
 //
-// The module is imported with a build stamp from `build.json` so a cached filename
-// cannot pair this page with an older wasm build and show a blank page.
+// The module is imported with a build stamp from `build.json` so a cached
+// filename cannot pair this page with an older wasm build and show a blank page.
 import './selection-drag.js';
+import { layerCanvas, layerPixels, syncLayerPanel } from './layers.js';
 const stamp = await fetch('build.json', { cache: 'no-store' }).then((response) => response.json());
 const module = await import(`./pkg/pdf2_wasm.js?v=${encodeURIComponent(stamp.build)}`);
-// The page says which build it is, from the same file the import stamp came
-// from: a version alone cannot tell two builds of one release apart.
+// The page says which build it is, from the same file the import stamp came from:
+// a version alone cannot tell two builds of one release apart.
 document.querySelector('#appVersion').textContent =
   `pdf2-wasm ${stamp.version} (${stamp.rev ?? 'unknown'})`;
 const init = module.default;
@@ -17,15 +17,12 @@ const SAMPLES = [
   { file: 'samples/text.pdf', title: 'Text and accents' },
   { file: 'samples/paths.pdf', title: 'Paths, fills, dashes' },
   { file: 'samples/images.pdf', title: 'Images and text' },
-  // No page count in the title: it is a fact that goes stale when the fixture
-  // grows, and the panel already reports the real number.
+  // No page count in the title: it goes stale when the fixture grows, and the panel reports the real number.
   { file: 'samples/calibration.pdf', title: 'Calibration' },
   // Deliberately no password: the point of this sample is the password field.
   { file: 'samples/book.pdf', title: 'A page of a book, in an embedded serif' },
   { file: 'samples/encrypted.pdf', title: 'AES-256 encrypted (password: user)' },
-  // 1.2's own samples, in the order a reader would try them: a modern font
-  // program, an older encryption generation, a page whose visible box is not its
-  // media box, and a page whose text only exists through a CMap.
+  // 1.2's samples: a modern font, older encryption, a non-media visible box and a predefined CMap.
   { file: 'samples/cff.pdf', title: 'CFF outlines, CID-keyed (no TrueType)' },
   { file: 'samples/encrypted-legacy.pdf', title: 'AES-128 encrypted, revision 4 (password: user)' },
   { file: 'samples/cropbox.pdf', title: '/CropBox and /UserUnit page' },
@@ -34,27 +31,24 @@ const SAMPLES = [
   { file: 'samples/shading.pdf', title: 'Gradients: axial, radial, function-based' },
   { file: 'samples/blend-modes.pdf', title: 'The sixteen blend modes' },
   { file: 'samples/type1.pdf', title: 'A Type 1 font program, drawn' },
-  // 1.4's own samples: the three painting features, then the page that shows what
-  // happens when a clip has no outline — reported, not silently blank.
+  // 1.4's own samples: the three painting features, then a clip with no outline (reported).
   { file: 'samples/colorkeymask.pdf', title: 'A tiling pattern whose key hides its samples' },
   { file: 'samples/colour-key.pdf', title: 'An image /Mask that hides its own samples' },
   { file: 'samples/tr-clip.pdf', title: 'Clipped text: Tr modes 4 to 7' },
   { file: 'samples/tr-clip-type3.pdf', title: 'A Type 3 glyph under a text clip (reported)' },
-  // 1.5's own samples: the two image codecs, which the site's build carries and
-  // the npm package deliberately does not (ADR 0007).
+  // 1.5's own samples: the two image codecs the site carries and the npm package does not (ADR 0007).
   { file: 'samples/jpx.pdf', title: 'JPEG 2000: a /JPXDecode image' },
   { file: 'samples/jbig2-scan.pdf', title: 'JBIG2: a bi-level scan' },
-  // The inspector samples: annotations, form choices, tagged structure,
-  // metadata/links and an embedded attachment, all from the crate's fixtures.
+  // The inspector samples, plus the optional-content layers the Layers panel toggles.
   { file: 'samples/annotations.pdf', title: 'Annotations: Square marks and a widget' },
   { file: 'samples/forms.pdf', title: 'AcroForm fields and choices' },
   { file: 'samples/tagged.pdf', title: 'Tagged PDF with a structure tree' },
   { file: 'samples/alphatrans.pdf', title: 'Links, metadata and alpha transparency' },
   { file: 'samples/attachment.pdf', title: 'An encrypted file with an attachment' },
+  { file: 'samples/optional-content.pdf', title: 'Optional-content layers' },
 ];
 
-// Each entry names a sample (index into SAMPLES) and the page it starts on, so a
-// reader can jump straight to the thing that demonstrates a capability.
+// Each entry names a sample (index into SAMPLES) and the page it starts on, to jump to a capability.
 const FEATURES = [
   { label: 'Colour spaces: gray, RGB, CMYK', sample: 3, page: 0 },
   { label: 'Caps: butt, round, square', sample: 3, page: 1 },
@@ -99,6 +93,7 @@ const FEATURES = [
   { label: 'Tagged structure tree and /Lang', sample: 21, page: 0 },
   { label: 'Link annotation, metadata and transparency', sample: 22, page: 0 },
   { label: 'Encrypted document and embedded attachment', sample: 23, page: 0 },
+  { label: 'Optional-content layers shown and hidden in the panel', sample: 24, page: 0 },
 ];
 
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
@@ -225,6 +220,10 @@ const state = {
 function status(message, isError = false) {
   elements.status.textContent = message;
   elements.status.classList.toggle('error', isError);
+}
+function afterLayerChange() {
+  if (state.continuousDom) for (const entry of state.continuousDom.entries) entry.renderedKey = null;
+  render(); renderThumbnails();
 }
 
 function clampPage(index) {
@@ -736,7 +735,7 @@ function renderMinimap() {
   const [width, height] = document_.pageSize(state.page);
   const scale = MINIMAP_WIDTH / width;
   const dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
-  document_.renderPageToCanvas(state.page, scale * dpr, elements.minimap);
+  layerCanvas(document_, state.page, scale * dpr, elements.minimap);
   elements.minimap.style.width = `${Math.round(width * scale)}px`;
   elements.minimap.style.height = `${Math.round(height * scale)}px`;
   const canvas = elements.canvas;
@@ -1589,7 +1588,7 @@ function drainThumbnails() {
       const [width] = pageSizeFor(job.index);
       const dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
       const scale = Math.max(0.02, Math.min(2, (THUMBNAIL_WIDTH * dpr) / Math.max(width, 1)));
-      state.document.renderPageToCanvas(job.index, scale, job.canvas);
+      layerCanvas(job.document, job.index, scale, job.canvas);
       job.canvas.dataset.rendered = '1';
     } catch {
       job.button.dataset.failed = 'true';
@@ -1692,7 +1691,7 @@ function renderVisibleContinuous() {
     try {
       const started = performance.now();
       const report = JSON.parse(
-        state.document.renderPageToCanvas(entry.index, entry.scale * dpr, entry.canvas) || '{}',
+        layerCanvas(state.document, entry.index, entry.scale * dpr, entry.canvas) || '{}',
       );
       entry.elapsed = performance.now() - started;
       entry.report = report;
@@ -1912,7 +1911,7 @@ async function render() {
     const dpr = Math.min(globalThis.devicePixelRatio || 1, 2);
     const started = performance.now();
     const skipped = JSON.parse(
-      state.document.renderPageToCanvas(state.page, base * dpr, elements.canvas) || '{}',
+      layerCanvas(state.document, state.page, base * dpr, elements.canvas) || '{}',
     );
     const elapsed = performance.now() - started;
     if (token !== state.renderToken) {
@@ -2045,6 +2044,7 @@ async function showDocument(bytes, name, password, source) {
     document.title = `pdf2 — ${name}`;
     collectDocumentFacts();
     renderDocumentPanels();
+    syncLayerPanel(state.document, afterLayerChange);
     await render();
     fact(elements.factName, name);
     renderThumbnails();
@@ -2063,6 +2063,7 @@ async function showDocument(bytes, name, password, source) {
       return;
     }
     state.document = null;
+    syncLayerPanel(null, afterLayerChange);
     state.documentFacts = null;
     state.pageFacts.clear();
     elements.thumbnails.replaceChildren();
@@ -2176,7 +2177,7 @@ elements.exportPng.addEventListener('click', async () => {
   try {
     const [width, height] = state.document.pageSize(state.page);
     const scale = 2;
-    const pixels = state.document.renderPage(state.page, scale);
+    const pixels = layerPixels(state.document, state.page, scale);
     const pixelWidth = Math.max(1, Math.round(width * scale));
     const pixelHeight = Math.max(1, Math.round(height * scale));
     if (pixels.length !== pixelWidth * pixelHeight * 4) {

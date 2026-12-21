@@ -40,6 +40,36 @@ it yourself, for example from a bundler asset or a `Uint8Array`.
 | `doc.metadata()` | the XMP packet as text, when the document has one |
 | `doc.renderPage(index, scale)` | RGBA8 `Uint8ClampedArray`; `scale` is device pixels per point |
 | `doc.renderPageToCanvas(index, scale, canvas)` | the same, drawn straight onto a canvas |
+| `doc.layers()` | optional-content groups (layers) in `/OCGs` order as `{id, objectNumber, name, intent, visibleByDefault}` objects; empty when the document has none |
+| `doc.layerConfiguration()` | the `/D` configuration metadata as `{baseState, on, off}`, or `null` when absent |
+| `doc.renderPageWithLayers(index, scale, overrides?)` | `renderPage` under per-call layer overrides |
+| `doc.renderPageToCanvasWithLayers(index, scale, canvas, overrides?)` | `renderPageToCanvas` under per-call layer overrides |
+
+## Layers (optional content)
+
+`layers()` lists the optional-content groups the document declares; each entry's
+`visibleByDefault` is the group's visibility under the document's default `/D`
+configuration. `id` is `"<object number> <generation>"` and `objectNumber` is
+the number alone.
+
+The two `…WithLayers` render calls accept `overrides` as `null`, `undefined`, or
+an ordered array of rules. Each rule gives exactly one of `name` (a declared
+group's `/Name`) or `id` (an object number or an `id` string from `layers()`),
+plus a boolean `visible`:
+
+```js
+const hidden = doc.layers().find((layer) => layer.name === 'Hidden Layer');
+// Later rules win; groups no rule names keep the default configuration.
+const pixels = doc.renderPageWithLayers(0, 1.5, [{ name: hidden.name, visible: true }]);
+doc.renderPageToCanvasWithLayers(0, 1.5, canvasElement, [{ id: hidden.id, visible: true }]);
+```
+
+An empty array, `null` or `undefined` renders exactly like `renderPage` /
+`renderPageToCanvas`. Unknown layer names or ids, malformed rules, an
+out-of-range page and a non-positive or non-finite scale throw a JavaScript
+error before anything is drawn (and leave the document and canvas unchanged).
+Decoded images stay shared through the document's image cache, so layer toggles
+reuse decoded bitmaps just like a zoom or a re-render.
 
 ## Editing
 
@@ -106,7 +136,8 @@ faked. [`docs/RENDERING.md`][rendering] has the clause-by-clause matrix.
   `pdf2_wasm_bg.wasm`, README and the two licences, nothing else.
 - crates.io: [`pdf2-wasm`][crate] — the Rust crate it is built from.
 - Demo: <https://pdf2-rs.github.io/pdf2/> renders the crate's own fixtures, with
-  page navigation, zoom and a password field for the encrypted sample.
+  page navigation, zoom, a password field for the encrypted sample, and a Layers
+  panel that toggles optional-content groups when a document declares them.
 
 ## Building from source
 
