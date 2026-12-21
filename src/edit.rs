@@ -38,6 +38,23 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+
+/// What one overlay mutation replaced, so a failed transaction can undo it.
+#[derive(Debug)]
+struct Undo {
+    id: ObjectId,
+    previous: Option<Object>,
+    deleted: bool,
+    next_object: u32,
+    info: Option<ObjectId>,
+}
+
+/// Mutations recorded while a transaction is open.
+#[derive(Debug)]
+struct Journal {
+    undo: Vec<Undo>,
+}
+
 /// A document being edited, overlaid on the one that was opened.
 ///
 /// Changes are recorded by object id; nothing is written until a save, and the
@@ -49,6 +66,7 @@ pub struct MutableDocument {
     deleted: BTreeSet<u32>,
     next_object: u32,
     info: Option<ObjectId>,
+    journal: Option<Journal>,
 }
 impl MutableDocument {
     /// Overlay edits on an opened document.
@@ -71,6 +89,7 @@ impl MutableDocument {
             deleted: BTreeSet::new(),
             next_object: size.max(highest),
             info: None,
+            journal: None,
             base,
         }
     }
@@ -108,6 +127,7 @@ impl MutableDocument {
     /// The id keeps its number, which is what an incremental update relies on
     /// (`7.5.6` NOTE 3: the most recent copy of a number wins).
     pub fn set_object(&mut self, id: ObjectId, object: Object) {
+        self.record_change(id);
         self.deleted.remove(&id.number);
         self.next_object = self.next_object.max(id.number + 1);
         self.changes.insert(id, object);
@@ -115,9 +135,80 @@ impl MutableDocument {
     /// Add an object under a fresh number and return its id.
     pub fn add_object(&mut self, object: Object) -> ObjectId {
         let id = ObjectId::new(self.next_object, 0);
+        self.record_change(id);
         self.next_object += 1;
         self.changes.insert(id, object);
         id
+    }
+    /// Snapshot `id`'s overlay state before a transaction mutates it.
+    fn record_change(&mut self, id: ObjectId) {
+        if self.journal.is_none() {
+            return;
+        }
+        let entry = Undo {
+            id,
+            previous: self.changes.get(&id).cloned(),
+            deleted: self.deleted.contains(&id.number),
+            next_object: self.next_object,
+            info: self.info,
+        };
+        if let Some(journal) = &mut self.journal {
+            journal.undo.push(entry);
+        }
+    }
+    /// Restore one logged mutation.
+    fn rollback(&mut self, entry: Undo) {
+        self.next_object = entry.next_object;
+        self.info = entry.info;
+        match entry.previous {
+            Some(object) => {
+                self.changes.insert(entry.id, object);
+            }
+            None => {
+                self.changes.remove(&entry.id);
+            }
+        }
+        if entry.deleted {
+            self.deleted.insert(entry.id.number);
+        } else {
+            self.deleted.remove(&entry.id.number);
+        }
+    }
+    /// Run `work`, rolling back every overlay mutation if it returns an error.
+    ///
+    /// Transactions nest: an inner failure undoes only the inner mutations.
+    pub(crate) fn atomic<T>(&mut self, work: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        let outer = self.journal.is_none();
+        if outer {
+            self.journal = Some(Journal { undo: Vec::new() });
+        }
+        let mark = self
+            .journal
+            .as_ref()
+            .map_or(0, |journal| journal.undo.len());
+        match work(self) {
+            Ok(value) => {
+                if outer {
+                    self.journal = None;
+                }
+                Ok(value)
+            }
+            Err(error) => {
+                let mut undo = self
+                    .journal
+                    .take()
+                    .map_or_else(Vec::new, |journal| journal.undo);
+                while undo.len() > mark {
+                    if let Some(entry) = undo.pop() {
+                        self.rollback(entry);
+                    }
+                }
+                if !outer {
+                    self.journal = Some(Journal { undo });
+                }
+                Err(error)
+            }
+        }
     }
     /// Attach a new XMP metadata packet to the catalog (§14.3.2).
     ///
@@ -192,6 +283,7 @@ impl MutableDocument {
     /// an `f` row in the appended section, which is how a deletion is expressed
     /// without touching the original bytes.
     pub fn delete_object(&mut self, id: ObjectId) {
+        self.record_change(id);
         let was_added = self.changes.remove(&id).is_some() && !self.base.contains_object(id.number);
         if !was_added && self.base.contains_object(id.number) {
             self.deleted.insert(id.number);
@@ -598,6 +690,15 @@ impl MutableDocument {
     /// `/NeedAppearances` according to `need_appearances`. Refuses unknown,
     /// read-only, button and signature fields.
     pub fn set_text(
+        &mut self,
+        name: &str,
+        value: &str,
+        need_appearances: Option<bool>,
+    ) -> Result<()> {
+        self.atomic(|edit| edit.set_text_inner(name, value, need_appearances))
+    }
+
+    fn set_text_inner(
         &mut self,
         name: &str,
         value: &str,

@@ -62,6 +62,10 @@ impl MutableDocument {
     }
 
     fn paint_field_appearance(&mut self, field: &Field, displays: &[String]) -> Result<bool> {
+        self.atomic(|edit| edit.paint_field_appearance_inner(field, displays))
+    }
+
+    fn paint_field_appearance_inner(&mut self, field: &Field, displays: &[String]) -> Result<bool> {
         if !matches!(field.kind, FieldKind::Text | FieldKind::Choice) {
             return Ok(false);
         }
