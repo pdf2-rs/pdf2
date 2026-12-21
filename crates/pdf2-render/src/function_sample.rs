@@ -206,24 +206,39 @@ impl<'a> Sampled2<'a> {
         let (l0, h0, f0) = x;
         let (l1, h1, f1) = y;
         let stride = self.stride;
-        let corners = [
-            (l0 + l1 * stride, (1.0 - f0) * (1.0 - f1)),
-            (h0 + l1 * stride, f0 * (1.0 - f1)),
-            (l0 + h1 * stride, (1.0 - f0) * f1),
-            (h0 + h1 * stride, f0 * f1),
-        ];
         // Accumulate in fixed-size locals and write the caller's buffer once at
         // the end: the corners' table slices are bounds-checked once each, and
         // no panic path can observe a half-updated output, which lets the
         // compiler keep every output in a register across the four corners.
         let mut sums = [0.0_f64; N];
-        for &(index, weight) in &corners {
-            if weight <= 0.0 {
-                continue;
+        let low = (l1 * stride) * N;
+        let high = (h1 * stride) * N;
+        let (low_l0, low_h0) = (l0 * N, h0 * N);
+        let weight = (1.0 - f0) * (1.0 - f1);
+        if weight > 0.0 {
+            let base = low + low_l0;
+            for (sum, value) in sums.iter_mut().zip(&self.values[base..base + N]) {
+                *sum += weight * *value;
             }
-            let base = index * N;
-            let corner = &self.values[base..base + N];
-            for (sum, value) in sums.iter_mut().zip(corner) {
+        }
+        let weight = f0 * (1.0 - f1);
+        if weight > 0.0 {
+            let base = low + low_h0;
+            for (sum, value) in sums.iter_mut().zip(&self.values[base..base + N]) {
+                *sum += weight * *value;
+            }
+        }
+        let weight = (1.0 - f0) * f1;
+        if weight > 0.0 {
+            let base = high + low_l0;
+            for (sum, value) in sums.iter_mut().zip(&self.values[base..base + N]) {
+                *sum += weight * *value;
+            }
+        }
+        let weight = f0 * f1;
+        if weight > 0.0 {
+            let base = high + low_h0;
+            for (sum, value) in sums.iter_mut().zip(&self.values[base..base + N]) {
                 *sum += weight * *value;
             }
         }

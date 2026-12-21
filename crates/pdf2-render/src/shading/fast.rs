@@ -56,11 +56,8 @@ impl DirectSpace {
         }
     }
 
-    /// [`DirectSpace::bytes`] for values the shading's function already clamped
-    /// into `[0, 1]` (or NaN, which still converts to zero): the clamps in
-    /// [`clamp01`] and [`component_to_byte`] are then exact no-ops.
     #[inline]
-    fn bytes_in_unit(self, values: &[f64]) -> [u8; 3] {
+    fn bytes_in_unit_slice(self, values: &[f64]) -> [u8; 3] {
         match self {
             Self::Gray => [byte_in_unit(at(values, 0)); 3],
             Self::Rgb => [
@@ -74,6 +71,29 @@ impl DirectSpace {
                     byte_in_unit((1.0 - at(values, 0)) * one_minus_k),
                     byte_in_unit((1.0 - at(values, 1)) * one_minus_k),
                     byte_in_unit((1.0 - at(values, 2)) * one_minus_k),
+                ]
+            }
+        }
+    }
+
+    /// [`DirectSpace::bytes`] for values the shading's function already clamped
+    /// into `[0, 1]` (or NaN, which still converts to zero): the clamps in
+    /// [`clamp01`] and [`component_to_byte`] are then exact no-ops.
+    #[inline]
+    fn bytes_in_unit(self, values: &[f64; 4]) -> [u8; 3] {
+        match self {
+            Self::Gray => [byte_in_unit(values[0]); 3],
+            Self::Rgb => [
+                byte_in_unit(values[0]),
+                byte_in_unit(values[1]),
+                byte_in_unit(values[2]),
+            ],
+            Self::Cmyk => {
+                let one_minus_k = 1.0 - values[3];
+                [
+                    byte_in_unit((1.0 - values[0]) * one_minus_k),
+                    byte_in_unit((1.0 - values[1]) * one_minus_k),
+                    byte_in_unit((1.0 - values[2]) * one_minus_k),
                 ]
             }
         }
@@ -164,14 +184,26 @@ fn paint_sampled<const N: usize>(
     if axis_aligned {
         let width = usize::try_from(max_x.saturating_sub(min_x)).unwrap_or(0);
         let mut columns = Vec::with_capacity(width);
+        let mut column_start = usize::try_from(min_x).unwrap_or(0);
+        let mut column_end = column_start;
+        let mut started = false;
         for pixel_x in min_x..max_x {
-            let point_x = f64::from(pixel_x) + 0.5;
-            let local_x = inverse.a * point_x + inverse.e;
-            columns.push(if local_x < domain[0] || local_x > domain[1] {
-                None
-            } else {
-                Some(sampled.sample_x(local_x))
-            });
+            let local_x = inverse.a * (f64::from(pixel_x) + 0.5) + inverse.e;
+            if local_x < domain[0] || local_x > domain[1] {
+                if started {
+                    break;
+                }
+                continue;
+            }
+            if !started {
+                column_start = pixel_x as usize;
+                started = true;
+            }
+            columns.push(sampled.sample_x(local_x));
+            column_end = pixel_x as usize + 1;
+        }
+        if columns.is_empty() {
+            return;
         }
         for y in min_y..max_y {
             let row = mask.row(y);
@@ -193,15 +225,36 @@ fn paint_sampled<const N: usize>(
                 .iter()
                 .rposition(|&coverage| coverage > 0)
                 .unwrap_or(first);
+            let left = (start + first).max(column_start);
+            let right = (start + last + 1).min(column_end);
+            if left >= right {
+                continue;
+            }
             canvas.touch_row(y);
-            for (offset, &coverage_byte) in row.iter().enumerate().take(last + 1).skip(first) {
+            let covered = &row[left - start..right - start];
+            let cols = &columns[left - column_start..right - column_start];
+            if opaque
+                && covered.iter().all(|&coverage| coverage == 255)
+                && right <= canvas.width() as usize
+            {
+                let bytes = canvas.row_bytes_mut(y);
+                let dst = &mut bytes[left * 4..right * 4];
+                for (pixel, &x_axis) in dst.as_chunks_mut::<4>().0.iter_mut().zip(cols) {
+                    sampled.eval_prepared::<N>(x_axis, y_axis, &mut values);
+                    let [r, g, b] = if in_unit {
+                        space.bytes_in_unit(&values)
+                    } else {
+                        space.bytes(&values)
+                    };
+                    pixel.copy_from_slice(&[r, g, b, 255]);
+                }
+                continue;
+            }
+            for (offset, (&coverage_byte, &x_axis)) in covered.iter().zip(cols).enumerate() {
                 if coverage_byte == 0 {
                     continue;
                 }
-                let Some(x_axis) = columns[offset] else {
-                    continue;
-                };
-                let pixel_x = u32::try_from(start + offset).unwrap_or(0);
+                let pixel_x = u32::try_from(left + offset).unwrap_or(0);
                 sampled.eval_prepared::<N>(x_axis, y_axis, &mut values);
                 let bytes = if in_unit {
                     space.bytes_in_unit(&values)
@@ -342,7 +395,7 @@ fn paint_function_generic(
             let pixel_x = u32::try_from(start + offset).unwrap_or(0);
             function.eval_into_scratch(&[local_x, local_y], &mut colours, &mut scratch);
             let bytes = if in_unit {
-                space.bytes_in_unit(&colours)
+                space.bytes_in_unit_slice(&colours)
             } else {
                 space.bytes(&colours)
             };
