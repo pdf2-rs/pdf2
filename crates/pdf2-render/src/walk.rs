@@ -392,11 +392,13 @@ fn paint_page(
 
     // PDF user space to device space. Every case shifts the media box origin to
     // (0, 0); the y axis grows downwards in the raster, and `/Rotate` composes
-    // a clockwise quarter turn (or two) on top of that flip.
+    // a clockwise quarter turn (or two) on top of that flip. A 270° clockwise
+    // turn is the other quarter from 90°, so the opposite edge of the box
+    // anchors each axis: `(y1 - y, x1 - x)` rather than `(y - y0, x - x0)`.
     let base = match rotate {
         90 => Matrix::new(0.0, scale, scale, 0.0, -media.y0 * scale, -media.x0 * scale),
         180 => Matrix::new(-scale, 0.0, 0.0, scale, media.x1 * scale, -media.y0 * scale),
-        270 => Matrix::new(0.0, scale, -scale, 0.0, media.y1 * scale, -media.x0 * scale),
+        270 => Matrix::new(0.0, -scale, -scale, 0.0, media.y1 * scale, media.x1 * scale),
         _ => Matrix::new(scale, 0.0, 0.0, -scale, -media.x0 * scale, media.y1 * scale),
     };
 

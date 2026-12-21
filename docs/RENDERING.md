@@ -24,7 +24,7 @@ the scanline samples centres and does not antialias).
 | 2 curves | 8.5.2.2, 8.5.2.4 | a four-cubic circle covers πr² = 2827 px at 1 px/pt, within 4% |
 | 3 images | 8.9.5.2 | a 2×2 checkerboard at 4× scale keeps exact 60 px block edges; `/Decode [1 0 …]` inverts; `/Indexed` picks palette entries; a quarter-turn matrix maps image space to device space without mirroring |
 | 4 page box | 14.11.2 | a `/MediaBox` with a non-zero origin shifts content to the canvas corner |
-| 5 rotate | 7.7.3.3 | `/Rotate 90` swaps the canvas dimensions and turns the page clockwise |
+| 5 rotate | 7.7.3.3 | `/Rotate 90` swaps the canvas dimensions and turns the page clockwise; `tests/fixtures/rotate-270.pdf` pins the other quarter turn on a shifted box, `(x, y) → (y1 − y, x1 − x)`, with no mirroring |
 | 6 text | 9.3.3, 9.4.4 | `Tz 50` halves the run width; `Tw 40` on two spaces widens it by 80 units |
 
 Every page also asserts `unsupported_total() == 0`, so a fixture cannot quietly
