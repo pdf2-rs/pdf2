@@ -7,7 +7,7 @@ use wasm_bindgen::prelude::*;
 /// Most entries accepted from one JavaScript array, matching the library's
 /// authoring ceilings for `/Requirements`, choice values and geospatial
 /// arrays.
-pub(super) const MAX_ARRAY_ENTRIES: usize = 4096;
+pub(crate) const MAX_ARRAY_ENTRIES: usize = 4096;
 
 /// Most keys accepted from one JavaScript object, matching the library's
 /// dictionary ceilings.
@@ -22,7 +22,7 @@ const MAX_VALUE_DEPTH: usize = 64;
 
 /// Read a JavaScript array's length, refusing an oversized or sparse array
 /// before anything is allocated for its entries.
-pub(super) fn array_len(array: &js_sys::Array, path: &str, limit: usize) -> Result<usize, JsError> {
+pub(crate) fn array_len(array: &js_sys::Array, path: &str, limit: usize) -> Result<usize, JsError> {
     let length = array.length() as usize;
     if length > limit {
         return Err(JsError::new(&format!(

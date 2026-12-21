@@ -284,6 +284,16 @@ const art = wasm.open(original.setPageArtBox(0, [25, 35, 185, 295]), undefined);
 expect(Math.round(art.pageBoxes(0).artBox[2]) === 185, 'setPageArtBox writes the art box');
 const labeled = wasm.open(original.setPageLabels([{ start: 0, style: 'D', prefix: 'p-', first: 1 }]), undefined);
 expect(labeled.pageLabel(0) === 'p-1', 'setPageLabels writes the page label');
+let oversizedLabelError = '';
+try {
+  original.setPageLabels(new Array(2 ** 32 - 1));
+} catch (error) {
+  oversizedLabelError = String(error && error.message ? error.message : error);
+}
+expect(
+  oversizedLabelError.includes('too many entries'),
+  `setPageLabels refuses a sparse oversized array before allocating: ${oversizedLabelError}`,
+);
 const unlabeled = wasm.open(labeled.clearPageLabels(), undefined);
 expect(unlabeled.pageLabels().length === 0, 'clearPageLabels removes page labels');
 const described = attached.attachmentDescription('note.txt');
