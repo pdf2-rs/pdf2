@@ -43,6 +43,7 @@ Rules for every file in this directory:
 | `text-mode.pdf` | the same text twice, `Tr 0` and `Tr 3` (invisible) | `crates/pdf2-render/tests/golden.rs` |
 | `reading-order.pdf` | three lines painted third, first, second; one space comes from a `TJ` adjustment | `tests/content.rs` |
 | `calibration.pdf` | six pages whose right pixels follow from ISO 32000: colour conversion, caps and joins, dash phase, both fill rules, a Bézier circle of known area, image blocks and `/Decode`, a quarter-turn image, a shifted media box, `/Rotate 90`, text scaling and word spacing | `crates/pdf2-render/tests/calibration.rs` (see `docs/RENDERING.md`) |
+| `optional-content.pdf` | `/OCProperties` with two groups (`Visible Layer` `/ON`, `Hidden Layer` `/OFF`): red/blue shapes via named `/Properties` entries (property list with `/OC` and direct OCG reference) and green/yellow Form XObjects carrying `/OC` | `tests/optional_content.rs`, `crates/pdf2-render/tests/optional_content.rs` |
 | `page-tree.pdf` | three pages (5, 6, 7) under a nested tree: root `/MediaBox` + `/Resources`, node `/Rotate 90`, page overrides for `/MediaBox`, `/CropBox` and `/Rotate`, plus an XMP `/Metadata` stream | `tests/pages.rs` |
 
 Seven of the plain fixtures are produced by `tests/fixtures/make_fixtures.py`,

@@ -47,6 +47,7 @@ mod named_destination_names;
 pub mod navigate;
 pub mod object;
 mod outline_author;
+pub mod optional_content;
 mod outline_count;
 mod outline_depth;
 mod outline_titles;
@@ -105,6 +106,7 @@ pub use navigate::{
     NamedDestination, OutlineItem,
 };
 pub use object::{Dictionary, Object, ObjectId, PdfString, Stream, StringFormat};
+pub use optional_content::{OptionalContent, OptionalContentBaseState, OptionalContentGroup};
 pub use outline_author::{DestinationView, OutlineDestination, OutlineEntry};
 pub use page::{Page, PageBoxes, Rect};
 pub use page_annotation_fields::AnnotationDetail;
