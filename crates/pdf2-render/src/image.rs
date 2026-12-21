@@ -1,6 +1,6 @@
 //! Image XObjects: decode an 8-bit image, then sample it into the canvas.
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
-use crate::decode_util::resolved_decode;
+use crate::decode_util::{check_image_mask, resolved_decode};
 use crate::geom::{Matrix, Point};
 use crate::{Error, Result};
 use pdf2::{Dictionary, Document, Object, Stream};
@@ -56,6 +56,7 @@ impl Image {
         if width == 0 || height == 0 {
             return Err(Error::malformed("image mask with zero width or height"));
         }
+        check_image_mask(document, width, height)?;
         let bits = dict
             .get(b"BitsPerComponent")
             .and_then(Object::as_integer)
