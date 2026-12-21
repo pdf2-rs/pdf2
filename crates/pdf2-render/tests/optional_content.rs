@@ -201,3 +201,46 @@ fn form_xobject_oc_hides_and_direct_dict_shows() {
     assert_eq!(pixel(&rendered, 40, 10), GREEN, "direct OCG dict on form");
     assert_eq!(pixel(&rendered, 70, 10), [255, 255, 0], "missing form OCG");
 }
+
+#[test]
+fn annotation_oc_hides_under_the_default_configuration() {
+    // 12.5.2: the annotation dictionary's `/OC` is consulted before drawing,
+    // using the same default configuration as marked content (8.11). Hidden
+    // groups and hidden membership dictionaries skip the annotation; a
+    // dangling reference leaves it visible.
+    let catalog = "/OCProperties << /OCGs [5 0 R 6 0 R] \
+        /D << /BaseState /ON /ON [5 0 R] /OFF [6 0 R] >> >>";
+    let page = " /Annots [10 0 R 11 0 R 12 0 R 13 0 R]";
+    let blue = "0 0 1 rg 0 0 10 10 re f";
+    let red = "1 0 0 rg 0 0 10 10 re f";
+    let green = "0 1 0 rg 0 0 10 10 re f";
+    let blue_form = format!(
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 10 10] /Length {} >>\nstream\n{blue}\nendstream",
+        blue.len()
+    );
+    let red_form = format!(
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 10 10] /Length {} >>\nstream\n{red}\nendstream",
+        red.len()
+    );
+    let green_form = format!(
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 10 10] /Length {} >>\nstream\n{green}\nendstream",
+        green.len()
+    );
+    let extras = [
+        "<< /Type /OCG /Name (Visible Layer) >>",
+        "<< /Type /OCG /Name (Hidden Layer) >>",
+        blue_form.as_str(),
+        red_form.as_str(),
+        green_form.as_str(),
+        "<< /Type /Annot /Subtype /Square /Rect [10 10 40 40] /OC 6 0 R /AP << /N 7 0 R >> >>",
+        "<< /Type /Annot /Subtype /Square /Rect [55 10 85 40] /OC 5 0 R /AP << /N 8 0 R >> >>",
+        "<< /Type /Annot /Subtype /Square /Rect [10 55 40 85] \
+            /OC << /Type /OCMD /OCGs [5 0 R 6 0 R] /P /AllOn >> /AP << /N 9 0 R >> >>",
+        "<< /Type /Annot /Subtype /Square /Rect [55 55 85 85] /OC 99 0 R /AP << /N 7 0 R >> >>",
+    ];
+    let rendered = render(pdf(catalog, page, "", &extras));
+    assert_eq!(pixel(&rendered, 25, 75), WHITE, "hidden OCG annotation");
+    assert_eq!(pixel(&rendered, 70, 75), RED, "visible OCG annotation");
+    assert_eq!(pixel(&rendered, 25, 30), WHITE, "hidden OCMD annotation");
+    assert_eq!(pixel(&rendered, 70, 30), BLUE, "dangling OC stays visible");
+}
