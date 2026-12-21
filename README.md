@@ -333,12 +333,13 @@ artifact; rows from different hosts are not directly comparable.
 
 <!-- render-history:start -->
 
-**Latest corpus render wall time: 61.8 ms** across 1416 pages (1.62.1 · 2026-12-21 · macos-aarch64).
+**Latest corpus render wall time: 60.2 ms** across 1416 pages (1.62.2 · 2026-12-21 · macos-aarch64).
 
 _Measured on: localhost Darwin/arm64 Apple M3._
 
 | Release / commit | Date | Platform | Host | Pages | Render time (ms) |
 | --- | --- | --- | --- | ---: | ---: |
+| 1.62.2 | 2026-12-21 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1416 | 60.2 |
 | 1.62.1 | 2026-12-21 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1416 | 61.8 |
 | 1.62.0 | 2026-12-21 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1416 | 67.5 |
 | 1.61.2 | 2026-12-21 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1412 | 73.9 |
@@ -358,15 +359,14 @@ _Measured on: localhost Darwin/arm64 Apple M3._
 | 1.56.0 | 2026-12-20 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1410 | 234.5 |
 | 1.55.2 | 2026-12-20 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1410 | 275.1 |
 | 1.55.1 | 2026-12-20 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1410 | 319.0 |
-| 1.55.0 | 2026-12-20 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1410 | 395.8 |
 
 ```mermaid
 %%{init: {"theme":"base","xyChart":{"showDataLabel":true},"themeVariables":{"xyChart":{"plotColorPalette":"#1e40af","dataLabelColor":"#111827"}}}}%%
 xychart-beta
     title "Corpus total render wall time (ms)"
-    x-axis [1.48.0, 1.48.1, 1.49.0, 1.49.1, 1.50.0, 1.50.1, 1.51.0, 1.51.1, 1.52.0, 1.52.1, 1.53.0, 1.53.1, 1.54.0, 1.54.1, 1.55.0, 1.55.1, 1.55.2, 1.56.0, 1.56.1, 1.56.2, 1.57.0, 1.57.1, 1.57.2, 1.58.0, 1.59.0, 1.59.1, 1.60.0, 1.60.1, 1.60.2, 1.61.0, 1.61.1, 1.61.2, 1.62.0, 1.62.1]
+    x-axis [1.48.0, 1.48.1, 1.49.0, 1.49.1, 1.50.0, 1.50.1, 1.51.0, 1.51.1, 1.52.0, 1.52.1, 1.53.0, 1.53.1, 1.54.0, 1.54.1, 1.55.0, 1.55.1, 1.55.2, 1.56.0, 1.56.1, 1.56.2, 1.57.0, 1.57.1, 1.57.2, 1.58.0, 1.59.0, 1.59.1, 1.60.0, 1.60.1, 1.60.2, 1.61.0, 1.61.1, 1.61.2, 1.62.0, 1.62.1, 1.62.2]
     y-axis "Render time (ms)" 0 --> 5000
-    line [3366.1, 3444.9, 969.1, 966.8, 668.2, 638.1, 641.7, 642.1, 644.9, 639.2, 654.5, 649.5, 640.6, 403.1, 395.8, 319.0, 275.1, 234.5, 201.2, 169.8, 112.1, 97.7, 93.1, 91.9, 90.9, 88.3, 89.9, 80.1, 77.5, 78.0, 74.4, 73.9, 67.5, 61.8]
+    line [3366.1, 3444.9, 969.1, 966.8, 668.2, 638.1, 641.7, 642.1, 644.9, 639.2, 654.5, 649.5, 640.6, 403.1, 395.8, 319.0, 275.1, 234.5, 201.2, 169.8, 112.1, 97.7, 93.1, 91.9, 90.9, 88.3, 89.9, 80.1, 77.5, 78.0, 74.4, 73.9, 67.5, 61.8, 60.2]
 ```
 
 Full counter-aware history: [`docs/render-time-history.json`](docs/render-time-history.json) · report: [`docs/render-time-report.md`](docs/render-time-report.md) · graph: [`docs/render-time.svg`](docs/render-time.svg)
@@ -375,12 +375,13 @@ Full counter-aware history: [`docs/render-time-history.json`](docs/render-time-h
 
 <!-- wasm-render-history:start -->
 
-**Latest wasm render wall time: 74.3 ms** across 114 pages (1.62.1 · 2026-12-21 · macos-aarch64; Node v26.15.1; wasm 2721.5 KiB raw / 986.2 KiB gzip; load 3.54 ms).
+**Latest wasm render wall time: 66.2 ms** across 114 pages (1.62.2 · 2026-12-21 · macos-aarch64; Node v26.15.1; wasm 2720.2 KiB raw / 987.9 KiB gzip; load 3.22 ms).
 
-_Measured on: localhost Darwin/arm64 Apple M3._
+_Measured on: MacBook-Air.local Darwin/arm64 Apple M3._
 
 | Release / commit | Date | Platform | Host | Pages | Load (ms) | Wasm gzip (B) | Render time (ms) |
 | --- | --- | --- | --- | ---: | ---: | ---: | ---: |
+| 1.62.2 | 2026-12-21 | macos-aarch64 | MacBook-Air.local Darwin/arm64 Apple M3 | 114 | 3.2 | 1011578 | 66.2 |
 | 1.62.1 | 2026-12-21 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 114 | 3.5 | 1009826 | 74.3 |
 | 1.62.0 | 2026-12-21 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 114 | 3.6 | 1010023 | 72.6 |
 | 1.61.2 | 2026-12-21 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 109 | 3.5 | 994326 | 65.5 |
@@ -395,14 +396,15 @@ _Measured on: localhost Darwin/arm64 Apple M3._
 %%{init: {"theme":"base","xyChart":{"showDataLabel":true},"themeVariables":{"xyChart":{"plotColorPalette":"#1e40af","dataLabelColor":"#111827"}}}}%%
 xychart-beta
     title "Wasm total render wall time (ms)"
-    x-axis [1.59.1, 1.60.0, 1.60.1, 1.60.2, 1.61.0, 1.61.1, 1.61.2, 1.62.0, 1.62.1]
-    y-axis "Render time (ms)" 0 --> 200
-    line [134.5, 99.8, 75.7, 70.5, 69.8, 66.8, 65.5, 72.6, 74.3]
+    x-axis [1.62.2]
+    y-axis "Render time (ms)" 0 --> 100
+    line [66.2]
 ```
 
 Full history: [`docs/wasm-render-time-history.json`](docs/wasm-render-time-history.json) · report: [`docs/wasm-render-time-report.md`](docs/wasm-render-time-report.md) · graph: [`docs/wasm-render-time.svg`](docs/wasm-render-time.svg)
 
 <!-- wasm-render-history:end -->
+
 
 
 
