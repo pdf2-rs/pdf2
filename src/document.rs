@@ -525,18 +525,22 @@ impl Document {
             // to it is null. Keeping the lookup successful lets pages whose
             // unused form/annotation links point at a freed object still paint.
             XrefEntry::Free { .. } => Object::Null,
-            XrefEntry::InUse { offset, .. } => self.parse_at(id.number, offset)?,
+            XrefEntry::InUse { offset, .. } => {
+                let object = self.parse_at(id.number, offset)?;
+                // The `/Encrypt` dictionary holds `/U`, `/O` and `/Perms`
+                // verbatim; the object number is what revisions 2–4 derive
+                // their key from. Objects inside an `/ObjStm` are already
+                // plaintext: the stream was decrypted before it was parsed.
+                match &self.encryption {
+                    Some(encryption) if Some(id.number) != self.encrypt_number => {
+                        encryption.decrypt_object_at(&object, Some(id))?
+                    }
+                    _ => object,
+                }
+            }
             XrefEntry::Compressed { stream, index } => {
                 self.compressed_object(id.number, stream, index)?
             }
-        };
-        let object = match &self.encryption {
-            // The `/Encrypt` dictionary holds `/U`, `/O` and `/Perms` verbatim.
-            Some(encryption) if Some(id.number) != self.encrypt_number => {
-                // The object number is what revisions 2–4 derive their key from.
-                encryption.decrypt_object_at(&object, Some(id))?
-            }
-            _ => object,
         };
         {
             // The cache is what grows with what has been read, so it is what the

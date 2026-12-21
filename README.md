@@ -41,8 +41,9 @@ Working today:
   every truncation and from sampled mutations and exercises the whole read API
   on whatever still opens.
 - Writing PDF 2.0 files: `Document::new()` builds a document, `add_page` appends
-  pages, `save()` emits a `%PDF-2.0` header, a Flate-compressed `/ObjStm` for
-  non-stream objects, a compressed `/Type /XRef` cross-reference stream with
+  pages, `encrypt(user, owner, permissions)` selects `/V 5 /R 6` AES-256
+  encryption, and `save()` emits a `%PDF-2.0` header, a Flate-compressed `/ObjStm`
+  for non-stream objects, a compressed `/Type /XRef` cross-reference stream with
   recorded byte offsets, XMP `/Metadata` and no `trailer`/`Info` dictionaries.
   Files written by this crate are read back by it — the writer has no other
   proof, and `tests/writer.rs` compares the whole object graph.
@@ -118,9 +119,14 @@ Known limits inside the supported surface:
   `0.5 em` as the documented fallback.
 - Encryption is read for revisions 2–6 (RC4, AES-128 and AES-256, with
   `/V 1/2/4/5`); an incremental save re-encrypts every appended object with the
-  base's handler, while a document built with `Document::new` is written
-  unencrypted. `/ID`'s first string is frozen and the second is derived from what
-  the save appended ([ADR 0006](docs/adr/0006-editing-mutation-model.md) §5).
+  base's handler, and a new document is encrypted with `/V 5 /R 6` AES-256 when
+  built with `DocumentBuilder::encrypt(user_password, owner_password,
+  permissions)`. The library has no random source (`no_std`, no new
+  dependencies), so a new encrypted document derives its salts, file key and
+  per-payload IVs deterministically — the same document, passwords and permissions
+  save byte-identically, and each password check still costs one Algorithm 2.B.
+  `/ID`'s first string is frozen and the second is derived from what the save
+  appended ([ADR 0006](docs/adr/0006-editing-mutation-model.md) §5).
 - `/Count` in a page tree is treated as a hint and never trusted; pages are
   counted by walking.
 - The environment this was built in has no `qpdf` or `verapdf`; the `oracle` CI
@@ -218,7 +224,7 @@ The repository is a Cargo workspace: `pdf2` is the root package (the library in
 | `src/page.rs` | page tree, boxes, XMP metadata |
 | `src/content.rs` | content streams and text extraction |
 | `src/crypto.rs` | AES-256 revision 6 security handler |
-| `src/writer.rs` | `Document::new()` … `save()` |
+| `src/writer.rs` | `Document::new()` … `save()`, optional encryption via `DocumentBuilder::encrypt` (`src/write_encryption.rs`, `src/write_encryption_save.rs`) |
 | `crates/pdf2-cli/src/main.rs` | the `pdf2` command: `info`, argument parsing, exit codes |
 | `crates/pdf2-render/src/` | the rasteriser: canvas, geometry, paths, scanline fill, content walker, PNG |
 | `crates/pdf2-bench/src/` | the benchmark binary and baseline comparison |
