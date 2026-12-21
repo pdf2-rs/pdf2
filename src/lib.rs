@@ -47,6 +47,8 @@ mod named_destination_names;
 pub mod navigate;
 pub mod object;
 pub mod optional_content;
+mod optional_content_visibility;
+
 mod outline_author;
 mod outline_count;
 mod outline_depth;
