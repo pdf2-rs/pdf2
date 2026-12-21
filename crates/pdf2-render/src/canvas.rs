@@ -144,13 +144,8 @@ impl Canvas {
                 if a == 0 {
                     continue;
                 }
-                let alpha = f64::from(a) / 255.0 * group_alpha;
-                let colour = Color::rgb(
-                    f64::from(r) / 255.0,
-                    f64::from(g) / 255.0,
-                    f64::from(b) / 255.0,
-                );
-                self.blend_rgb_untouched(x, y, colour.to_bytes(), alpha, BlendMode::Normal);
+                let alpha = blend::BYTE_VALUE[usize::from(a)] * group_alpha;
+                self.blend_rgb_untouched(x, y, [r, g, b], alpha, BlendMode::Normal);
             }
         }
     }
@@ -231,7 +226,7 @@ impl Canvas {
                     self.pixels[base + 3] = 255;
                 } else if coverage != 0 {
                     let x = u32::try_from(x).unwrap_or(0);
-                    let alpha = alpha * (f64::from(coverage) / 255.0);
+                    let alpha = alpha * blend::BYTE_VALUE[usize::from(coverage)];
                     self.blend_rgb_untouched(x, y, [r, g, b], alpha, mode);
                 }
                 base += 4;
@@ -299,14 +294,14 @@ impl Canvas {
             return;
         }
         let backdrop = [
-            f64::from(self.pixels[index]) / 255.0,
-            f64::from(self.pixels[index + 1]) / 255.0,
-            f64::from(self.pixels[index + 2]) / 255.0,
+            blend::BYTE_VALUE[usize::from(self.pixels[index])],
+            blend::BYTE_VALUE[usize::from(self.pixels[index + 1])],
+            blend::BYTE_VALUE[usize::from(self.pixels[index + 2])],
         ];
         let source = [
-            f64::from(r) / 255.0,
-            f64::from(g) / 255.0,
-            f64::from(b) / 255.0,
+            blend::BYTE_VALUE[usize::from(r)],
+            blend::BYTE_VALUE[usize::from(g)],
+            blend::BYTE_VALUE[usize::from(b)],
         ];
         let blended = if mode == BlendMode::Normal {
             source
@@ -330,7 +325,7 @@ impl Canvas {
             self.pixels[index..index + 4].copy_from_slice(&out);
             return;
         }
-        let backdrop_alpha = f64::from(self.pixels[index + 3]) / 255.0;
+        let backdrop_alpha = blend::BYTE_VALUE[usize::from(self.pixels[index + 3])];
         if self.group {
             let out_alpha = alpha + backdrop_alpha * (1.0 - alpha);
             for (slot, (backdrop, blended)) in out.iter_mut().zip(backdrop.iter().zip(blended)) {
@@ -596,7 +591,8 @@ impl ClipMask {
         if x >= self.width || y >= self.height {
             return 0.0;
         }
-        f64::from(self.coverage[(y as usize) * (self.width as usize) + (x as usize)]) / 255.0
+        blend::BYTE_VALUE
+            [usize::from(self.coverage[(y as usize) * (self.width as usize) + (x as usize)])]
     }
 
     pub(crate) fn covers_all(&self, width: u32, height: u32) -> bool {
