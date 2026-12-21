@@ -299,7 +299,7 @@ impl PdfDocument {
         overrides: Option<JsValue>,
     ) -> Result<Uint8ClampedArray, JsError> {
         let rendered = self.render_with_layers(index, scale, overrides.as_ref())?;
-        Ok(Uint8ClampedArray::from(rendered.canvas.pixels()))
+        crate::u8_clamped_array(rendered.canvas.pixels())
     }
 
     /// Render a page straight onto a canvas under explicit layer overrides,

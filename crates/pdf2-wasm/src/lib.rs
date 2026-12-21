@@ -7,6 +7,25 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use js_sys::Uint8ClampedArray;
+
+/// Copy bytes into a new JS `Uint8Array` through `set()` (a memcpy).
+///
+/// `Uint8Array::from(&[u8])` constructs from a wasm memory view, which copies
+/// element by element and is an order of magnitude slower for large buffers.
+pub(crate) fn u8_array(bytes: &[u8]) -> Result<js_sys::Uint8Array, JsError> {
+    let length = u32::try_from(bytes.len()).map_err(|_| JsError::new("array too large"))?;
+    let out = js_sys::Uint8Array::new_with_length(length);
+    out.copy_from(bytes);
+    Ok(out)
+}
+
+/// [`u8_array`] for clamped RGBA pixel buffers.
+pub(crate) fn u8_clamped_array(bytes: &[u8]) -> Result<Uint8ClampedArray, JsError> {
+    let length = u32::try_from(bytes.len()).map_err(|_| JsError::new("array too large"))?;
+    let out = Uint8ClampedArray::new_with_length(length);
+    out.copy_from(bytes);
+    Ok(out)
+}
 use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
@@ -309,7 +328,7 @@ impl PdfDocument {
             .document
             .page_content(&page)
             .map_err(|error| JsError::new(&error.to_string()))?;
-        Ok(js_sys::Uint8Array::from(content.as_slice()).into())
+        Ok(u8_array(content.as_slice())?.into())
     }
 
     /// Number of content streams attached to a page, in painting order.
@@ -953,7 +972,7 @@ impl PdfDocument {
             .document
             .embedded_file_data(file)
             .map_err(|error| JsError::new(&error.to_string()))?;
-        Ok(js_sys::Uint8Array::from(data.as_slice()).into())
+        Ok(u8_array(data.as_slice())?.into())
     }
 
     /// Whether the document declares any associated files.
@@ -1005,7 +1024,7 @@ impl PdfDocument {
             .document
             .associated_file_data(file)
             .map_err(|error| JsError::new(&error.to_string()))?;
-        Ok(js_sys::Uint8Array::from(data.as_slice()).into())
+        Ok(u8_array(data.as_slice())?.into())
     }
 
     /// The document outline (bookmark tree) as an array of objects.
@@ -1284,7 +1303,7 @@ impl PdfDocument {
         else {
             return Ok(JsValue::NULL);
         };
-        Ok(js_sys::Uint8Array::from(data.as_slice()).into())
+        Ok(u8_array(data.as_slice())?.into())
     }
 
     /// Whether the catalog declares any output intents.
@@ -1467,11 +1486,7 @@ impl PdfDocument {
         let rendered = self
             .render(index, scale)
             .map_err(|error| JsError::new(&error))?;
-        let pixels = rendered.canvas.pixels();
-        let length = u32::try_from(pixels.len()).map_err(|_| JsError::new("page too large"))?;
-        let out = Uint8ClampedArray::new_with_length(length);
-        out.copy_from(pixels); // set() is a memcpy; new(view) copies element by element.
-        Ok(out)
+        u8_clamped_array(rendered.canvas.pixels())
     }
 
     /// Render a page straight onto a canvas, resizing it to the page.

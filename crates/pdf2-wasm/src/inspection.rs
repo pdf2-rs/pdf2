@@ -25,7 +25,7 @@ impl PdfDocument {
             _ => pdf2::ObjectId::new(object, 0),
         };
         let bytes = self.document.stream_data(id).map_err(failure)?;
-        Ok(js_sys::Uint8Array::from(bytes.as_slice()))
+        crate::u8_array(bytes.as_slice())
     }
 
     /// Zero-based index of the first page whose media box contains `(x, y)`,

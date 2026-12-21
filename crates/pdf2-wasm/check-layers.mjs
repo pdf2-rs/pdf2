@@ -98,7 +98,9 @@ for (const [label, overrides] of [
 ]) {
   const rendered = doc.renderPageWithLayers(0, 1.0, overrides);
   expect(
-    rendered instanceof Uint8ClampedArray && same(rendered, defaultPixels),
+    rendered instanceof Uint8ClampedArray &&
+      rendered.byteLength === defaultPixels.byteLength &&
+      Buffer.compare(Buffer.from(rendered), Buffer.from(defaultPixels)) === 0,
     `renderPageWithLayers(${label}) matches renderPage byte for byte`,
   );
 }
