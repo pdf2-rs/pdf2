@@ -73,7 +73,10 @@ mod requirements_presence;
 pub mod structure;
 pub mod transparency;
 pub mod viewer;
+mod write_encryption;
+mod write_encryption_save;
 pub mod writer;
+mod writer_support;
 mod xref_table;
 
 pub use cmap_encoding::EncodingCMap;

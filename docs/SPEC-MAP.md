@@ -110,10 +110,12 @@ each one, and for what is still unimplemented):
 
 | Clause | Name | Module | Status |
 | --- | --- | --- | --- |
-| 7.6.2 | Encryption dictionary (`/V 5`, `/R 6`, `/U`, `/O`, `/UE`, `/OE`, `/Perms`) | `src/crypto.rs` (`Encryption::new`) | done |
-| 7.6.4 | Standard security handler: file key from `/U` or `/OE`, `/EncryptMetadata`, strings and streams | `src/crypto.rs`, `src/document.rs` (`open_with_password`, `decode_stream`) | done |
+| 7.6.2 | Encryption dictionary (`/V 5`, `/R 6`, `/U`, `/O`, `/UE`, `/OE`, `/Perms`) read | `src/crypto.rs` (`Encryption::new`) | done |
+| 7.6.2 | Encryption dictionary write side: `/Filter /Standard`, `/V 5`, `/R 6`, `/Length 256`, `/CF /StdCF /CFM /AESV3 /Length 32`, `/U`, `/O`, `/UE`, `/OE`, `/Perms`, `/P`, `/EncryptMetadata true` | `src/write_encryption.rs` (`Prepared::dictionary`) | done |
+| 7.6.4 | Standard security handler read side: file key from `/U` or `/OE`, `/EncryptMetadata`, strings and streams | `src/crypto.rs`, `src/document.rs` (`open_with_password`, `decode_stream`) | done |
 | 7.6.4.3.3 | Algorithm 2.B — revision 6 password hashing (SHA-256/384/512 + AES-128-CBC) | `src/crypto.rs` (`hash_r6`) | done |
-| 7.6.1 | Exceptions: cross-reference streams never encrypted, `/Metadata` in the clear when `/EncryptMetadata false` | `src/crypto.rs` (`decrypt_stream`) | done |
+| 7.6.4 | Standard security handler write side: new-document AES-256 strings, stream dictionaries, stream payloads, `/Metadata` and `/ObjStm` payload; `/Encrypt`, xref stream and `/ID` left clear; deterministic derived key/salts/IVs | `src/write_encryption.rs`, `src/write_encryption_save.rs`, `src/writer.rs` (`DocumentBuilder::encrypt`) | done |
+| 7.6.1 | Exceptions: cross-reference streams never encrypted, `/Metadata` in the clear when `/EncryptMetadata false`; `/ObjStm` objects parsed from the decrypted stream are not decrypted a second time | `src/crypto.rs` (`decrypt_stream`), `src/document.rs` (`get_object`) | done |
 
 ## Dependencies
 
@@ -124,12 +126,14 @@ each one, and for what is still unimplemented):
 | `sha2` | SHA-256/384/512 for Algorithm 2.B | 7.6.4.3.3 |
 
 Everything else (LZW, ASCIIHex, ASCII85, RunLength, predictors, cross-reference
-parsing, encryption to come) is implemented in this crate so the file format is
-under test end to end.
+parsing) is implemented in this crate so the file format is under test end to
+end.
 
-Deliberately absent: RC4 and AES-128 (§7.6.4 revisions 2–4), the `Info`
-dictionary (§14.3.3) and everything the objective file lists as out of scope —
-rendering, PDF/A, XFA, JavaScript and form filling.
+Deliberately absent from the new-document writer: revisions 2–4 (RC4 and
+AES-128) key generation — new files are written with `/V 5 /R 6`, the PDF 2.0
+handler; the read side and incremental saves support revisions 2–6. Also absent:
+the `Info` dictionary (§14.3.3) and everything the objective file lists as out of
+scope — rendering, PDF/A, XFA, JavaScript and form filling.
 
 ## Tests and fixtures
 
@@ -142,6 +146,7 @@ rendering, PDF/A, XFA, JavaScript and form filling.
 | `tests/writer.rs` | `Document::new()` … `save()` → `Document::open()` round-trips: pages, object graph, offsets, metadata, custom objects |
 | `examples/write.rs` | Runable end-to-end writer example (`cargo run --example write`) |
 | `tests/encryption.rs` | AES-256 `/V 5 /R 6`: user and owner passwords, wrong-password errors, encrypted/plain text equality, `/Perms` tamper check, deprecated revisions refused |
+| `tests/encryption_write.rs` | `DocumentBuilder::encrypt`: R6 `/Encrypt` dictionary fields, user/owner passwords, wrong-password refusal, permissions, encrypted strings/streams/`/ObjStm` with no plaintext leakage, deterministic bytes, `/Perms` tamper refusal, empty document, `save_to_path`, plain builder unchanged |
 | `crates/pdf2-render/tests/golden.rs` | Golden images for `paths.pdf` and `images.pdf`, compared byte-for-byte, plus pixel-level assertions |
 | `tests/robustness.rs` | every fixture truncated at every length, sampled byte mutations and deletions, exercising the whole read API on anything that still opens |
 | `examples/make_encrypted_fixture.rs` | Generates `encrypted-r6.pdf` and `plain-twin.pdf` (no external tool can produce an R6 file here) |

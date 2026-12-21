@@ -12,7 +12,6 @@
 //! file back with [`crate::Document::open`].
 
 use alloc::format;
-use alloc::string::String;
 use alloc::vec::Vec;
 
 use alloc::collections::BTreeMap;
@@ -21,6 +20,9 @@ use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId, PdfString, Stream};
 use crate::page::Rect;
+use crate::writer_support::{XREF_WIDTHS, deflate, pack_object_stream, rect_object, xref_rows};
+
+pub(crate) use crate::writer_support::write_stream_object;
 
 /// A minimal XMP packet written when the caller does not supply one.
 ///
@@ -37,10 +39,6 @@ pub const XMP_PACKET: &str = concat!(
     "<?xpacket end=\"w\"?>",
 );
 
-/// The cross-reference stream field widths: type, offset or object-stream
-/// number, generation or index.
-const XREF_WIDTHS: [u8; 3] = [1, 4, 2];
-
 /// Builds a new PDF 2.0 file.
 ///
 /// Obtained from [`Document::new`] or [`DocumentBuilder::new`]; the catalog
@@ -53,6 +51,7 @@ pub struct DocumentBuilder {
     pages: u32,
     font: Option<u32>,
     metadata: Option<Vec<u8>>,
+    encryption: Option<crate::write_encryption::WriteEncryption>,
 }
 
 impl Default for DocumentBuilder {
@@ -81,6 +80,7 @@ impl DocumentBuilder {
             pages: 2,
             font: None,
             metadata: None,
+            encryption: None,
         }
     }
 
@@ -151,6 +151,52 @@ impl DocumentBuilder {
         self.metadata = Some(xmp.into());
     }
 
+    /// Encrypt the saved document with the standard security handler.
+    ///
+    /// [`DocumentBuilder::save`] then writes `/V 5 /R 6` (AES-256, PDF 2.0)
+    /// instead of a clear file: the `/Encrypt` dictionary carries `/Filter
+    /// /Standard`, `/CF /StdCF /CFM /AESV3`, `/U`, `/O`, `/UE`, `/OE` and
+    /// `/Perms`, every string and stream payload (including the XMP
+    /// `/Metadata` stream and the `/ObjStm` body) is encrypted, and `/P`
+    /// stores `permissions`. The file opens with either password through
+    /// [`Document::open_with_password`], and [`Document::permissions`] returns
+    /// the stored `/P` value.
+    ///
+    /// `permissions` must fit a signed 32-bit integer; an out-of-range value
+    /// makes [`DocumentBuilder::save`] return [`Error::Malformed`]. An empty
+    /// user password makes the file openable with [`Document::open`], as the
+    /// standard specifies; an empty owner password lets anyone recover the
+    /// file key as owner, so pass a non-empty one unless that is intended.
+    ///
+    /// The crate has no random source (`no_std`, no new dependencies), so the
+    /// salts and the file key are derived deterministically: the salts are
+    /// domain-separated SHA-256 digests of the plaintext document fingerprint,
+    /// the file key is Algorithm 2.B over the user password and a
+    /// domain-separated salt, `/UE` and `/OE` wrap it under the standard
+    /// Algorithm 2.A keys, and each payload's AES-CBC IV is SHA-256 over the
+    /// file key, object id, a per-payload sequence number and the plaintext.
+    /// Deriving the file key this way costs one Algorithm 2.B per password
+    /// guess, the same work as checking `/U`. Saving the same document with
+    /// the same passwords and permissions therefore produces byte-identical
+    /// output, as an incremental save does ([ADR 0006]).
+    ///
+    /// [ADR 0006]: ../docs/adr/0006-editing-mutation-model.md
+    /// [`Document::open_with_password`]: crate::Document::open_with_password
+    /// [`Document::permissions`]: crate::Document::permissions
+    pub fn encrypt(
+        &mut self,
+        user_password: &[u8],
+        owner_password: &[u8],
+        permissions: i64,
+    ) -> &mut Self {
+        self.encryption = Some(crate::write_encryption::WriteEncryption::new(
+            user_password,
+            owner_password,
+            permissions,
+        ));
+        self
+    }
+
     /// Iterate over the objects collected so far, in object-number order.
     pub fn objects(&self) -> impl Iterator<Item = (u32, &Object)> {
         self.objects
@@ -160,6 +206,15 @@ impl DocumentBuilder {
 
     /// Serialize the document as a PDF 2.0 file.
     pub fn save(&self) -> Result<Vec<u8>> {
+        if let Some(encryption) = &self.encryption {
+            return crate::write_encryption_save::save(
+                &self.objects,
+                self.next_number,
+                self.catalog,
+                self.metadata.as_deref(),
+                encryption,
+            );
+        }
         let mut objects = self.objects.clone();
         let mut next_number = self.next_number;
 
@@ -308,96 +363,6 @@ impl Document {
     #[allow(clippy::new_ret_no_self)]
     pub fn new() -> DocumentBuilder {
         DocumentBuilder::new()
-    }
-}
-
-/// Serialize a stream as an indirect object, keeping `/Length` in step with
-/// the payload regardless of what the dictionary said.
-pub(crate) fn write_stream_object(number: u32, stream: &Stream, out: &mut Vec<u8>) {
-    let mut dict = stream.dict().clone();
-    dict.insert("Length", Object::Integer(stream.data().len() as i64));
-    out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
-    Object::Dictionary(dict).write_to(out);
-    out.extend_from_slice(b"\nstream\n");
-    out.extend_from_slice(stream.data());
-    out.extend_from_slice(b"\nendstream\nendobj\n");
-}
-
-/// Body of an `/ObjStm`: the header pairs followed by the objects themselves.
-///
-/// Returns the uncompressed data, the length of the header (`/First`) and the
-/// object-number-to-index mapping the cross-reference stream needs.
-fn pack_object_stream(objects: &[(u32, Object)]) -> (Vec<u8>, usize, Vec<(u32, u32)>) {
-    let mut header = String::new();
-    let mut body = Vec::new();
-    let mut index = Vec::with_capacity(objects.len());
-    for (position, (number, object)) in objects.iter().enumerate() {
-        header.push_str(&format!("{number} {} ", body.len()));
-        object.write_to(&mut body);
-        body.push(b' ');
-        index.push((*number, position as u32));
-    }
-    let mut data = header.into_bytes();
-    let first = data.len();
-    data.extend_from_slice(&body);
-    (data, first, index)
-}
-
-fn xref_rows(
-    size: u32,
-    xref_number: u32,
-    offsets: &BTreeMap<u32, usize>,
-    object_stream_index: &[(u32, u32)],
-    object_stream_number: u32,
-    xref_offset: usize,
-) -> Vec<u8> {
-    let mut rows = Vec::with_capacity(size as usize * 7);
-    for number in 0..size {
-        let (kind, field_two, field_three) = if number == 0 {
-            (0_u64, 0_u64, 65_535_u64)
-        } else if number == xref_number {
-            (1, xref_offset as u64, 0)
-        } else if let Some((_, index)) = object_stream_index.iter().find(|(n, _)| *n == number) {
-            (2, u64::from(object_stream_number), u64::from(*index))
-        } else if let Some(offset) = offsets.get(&number) {
-            (1, *offset as u64, 0)
-        } else {
-            (0, 0, 65_535)
-        };
-        push_field(&mut rows, kind, XREF_WIDTHS[0]);
-        push_field(&mut rows, field_two, XREF_WIDTHS[1]);
-        push_field(&mut rows, field_three, XREF_WIDTHS[2]);
-    }
-    rows
-}
-
-fn push_field(out: &mut Vec<u8>, value: u64, width: u8) {
-    let bytes = value.to_be_bytes();
-    let width = usize::from(width);
-    out.extend_from_slice(&bytes[bytes.len() - width..]);
-}
-
-fn deflate(data: &[u8]) -> Vec<u8> {
-    miniz_oxide::deflate::compress_to_vec_zlib(data, 6)
-}
-
-/// A rectangle as the four-number array PDF expects.
-fn rect_object(rect: Rect) -> Object {
-    Object::array([
-        number_object(rect.x0),
-        number_object(rect.y0),
-        number_object(rect.x1),
-        number_object(rect.y1),
-    ])
-}
-
-fn number_object(value: f64) -> Object {
-    if value.is_finite() && value > -9.0e15 && value < 9.0e15 && value as i64 as f64 == value {
-        Object::Integer(value as i64)
-    } else if value.is_finite() {
-        Object::Real(value)
-    } else {
-        Object::Integer(0)
     }
 }
 
