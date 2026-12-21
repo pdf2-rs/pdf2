@@ -65,6 +65,16 @@ impl MutableDocument {
         if !matches!(field.kind, FieldKind::Text | FieldKind::Choice) {
             return Ok(false);
         }
+        let masked: Vec<String>;
+        let displays: &[String] = if field.kind == FieldKind::Text && field.is_password() {
+            masked = displays
+                .iter()
+                .map(|display| mask_password(display))
+                .collect();
+            &masked
+        } else {
+            displays
+        };
         let comb = field.kind == FieldKind::Text && field.flags & FF_COMB != 0;
         let multiline = field.kind == FieldKind::Text && field.flags & FF_MULTILINE != 0;
         let max_len = if comb {
@@ -111,7 +121,7 @@ impl MutableDocument {
                 parsed_size
             };
             let widget_da = if auto_size {
-                format!("/{font_name} {font_size:.2} Tf 0 g")
+                auto_size_da(field.default_appearance.as_deref(), &font_name, font_size)
             } else {
                 da.clone()
             };
@@ -387,6 +397,7 @@ fn wrap_text(text: &str, max_chars: usize) -> Vec<String> {
         return lines;
     }
     for paragraph in text.split('\n') {
+        let paragraph = paragraph.strip_suffix('\r').unwrap_or(paragraph);
         let mut current = String::new();
         for word in paragraph.split(' ') {
             let separator = usize::from(!current.is_empty());
@@ -422,16 +433,63 @@ fn parse_default_appearance(da: &str) -> Option<(String, f64)> {
     let tokens: Vec<&str> = da.split_whitespace().collect();
     for triple in tokens.windows(3) {
         if triple[2] == "Tf" {
-            let name = triple[0].strip_prefix('/')?;
+            let Some(name) = triple[0].strip_prefix('/') else {
+                continue;
+            };
             if name.is_empty() {
-                return None;
+                continue;
             }
-            let size = triple[1].parse::<f64>().ok()?;
+            let Ok(size) = triple[1].parse::<f64>() else {
+                continue;
+            };
             if !size.is_finite() {
-                return None;
+                continue;
             }
             return Some((String::from(name), size));
         }
     }
     None
+}
+
+/// Replace the size of the first `<name> <size> Tf` triple in a `/DA` so an
+/// auto-sized (`0 Tf`) appearance keeps the document's colour and operators.
+fn auto_size_da(da: Option<&str>, font_name: &str, font_size: f64) -> String {
+    if let Some(text) = da {
+        let tokens: Vec<&str> = text.split_whitespace().collect();
+        for index in 0..tokens.len().saturating_sub(2) {
+            if tokens[index + 2] != "Tf" {
+                continue;
+            }
+            let Some(name) = tokens[index].strip_prefix('/') else {
+                continue;
+            };
+            if name.is_empty() {
+                continue;
+            }
+            let mut out = String::new();
+            for (slot, token) in tokens.iter().enumerate() {
+                if slot > 0 {
+                    out.push(' ');
+                }
+                if slot == index + 1 {
+                    out.push_str(&format!("{font_size:.2}"));
+                } else {
+                    out.push_str(token);
+                }
+            }
+            return out;
+        }
+    }
+    format!("/{font_name} {font_size:.2} Tf 0 g")
+}
+
+/// Mask a password value the way 12.7.4.3 requires: every character is echoed
+/// as an asterisk, keeping line breaks for a multi-line password field.
+fn mask_password(text: &str) -> String {
+    text.chars()
+        .map(|character| match character {
+            '\n' | '\r' => character,
+            _ => '*',
+        })
+        .collect()
 }

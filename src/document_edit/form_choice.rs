@@ -82,18 +82,23 @@ impl MutableDocument {
         }
     }
 
-    /// The selected choice values from the overlay's `/V` entry.
+    /// The selected choice values from the overlay's `/V` entry, inherited from
+    /// the nearest ancestor field that carries `/V`.
     pub(crate) fn choice_values_overlay(&self, field: &Field) -> Result<Vec<String>> {
-        let Some(id) = field.write_id() else {
+        let mut value = None;
+        for id in &field.ids {
+            let object = self.get_object(*id)?;
+            if let Some(dict) = object.as_dict()
+                && let Some(entry) = dict.get(b"V")
+            {
+                value = Some(entry.clone());
+                break;
+            }
+        }
+        let Some(value) = value else {
             return Ok(Vec::new());
         };
-        let Some(dict) = self.get_object(id)?.as_dict().cloned() else {
-            return Ok(Vec::new());
-        };
-        let Some(value) = dict.get(b"V") else {
-            return Ok(Vec::new());
-        };
-        match self.resolve(Some(value))? {
+        match self.resolve(Some(&value))? {
             Some(Object::String(string)) => Ok(alloc::vec![crate::caps::text(&string)?]),
             Some(Object::Array(items)) => {
                 if items.len() > 4096 {

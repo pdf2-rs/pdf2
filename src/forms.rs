@@ -583,6 +583,7 @@ fn collect_fields(
         }
         _ => None,
     };
+    let mut kids_widgets = None;
     if let Some(items) = kids {
         if items.len() > 4096 {
             return Err(Error::TooMany {
@@ -591,35 +592,42 @@ fn collect_fields(
             });
         }
         if !items.is_empty() {
-            for kid in items {
-                let kid_dict = match document.resolve(Some(kid))? {
-                    Some(Object::Dictionary(dict)) => dict,
-                    Some(_) => return Err(Error::malformed("a /Kids entry is not a dictionary")),
-                    None => return Err(Error::malformed("a /Kids entry is null")),
-                };
-                let mut kid_ids = Vec::with_capacity(ids.len() + 1);
-                if let Some(id) = kid.as_reference() {
-                    kid_ids.push(id);
+            if let Some(widgets) = crate::forms_lookup::widget_kids(document, items)? {
+                kids_widgets = Some(widgets);
+            } else {
+                for kid in items {
+                    let kid_dict = match document.resolve(Some(kid))? {
+                        Some(Object::Dictionary(dict)) => dict,
+                        Some(_) => {
+                            return Err(Error::malformed("a /Kids entry is not a dictionary"));
+                        }
+                        None => return Err(Error::malformed("a /Kids entry is null")),
+                    };
+                    let mut kid_ids = Vec::with_capacity(ids.len() + 1);
+                    if let Some(id) = kid.as_reference() {
+                        kid_ids.push(id);
+                    }
+                    kid_ids.extend_from_slice(ids);
+                    collect_fields(
+                        document,
+                        &kid_dict,
+                        name.clone(),
+                        &inherited,
+                        &kid_ids,
+                        depth + 1,
+                        out,
+                    )?;
                 }
-                kid_ids.extend_from_slice(ids);
-                collect_fields(
-                    document,
-                    &kid_dict,
-                    name.clone(),
-                    &inherited,
-                    &kid_ids,
-                    depth + 1,
-                    out,
-                )?;
+                return Ok(());
             }
-            return Ok(());
         }
     }
 
     // A leaf: record it, and take its widgets. A field whose own dictionary
     // is a widget (the common shape for a single-widget field) is one of
-    // them; otherwise the widgets come from `/Widget`.
-    let mut widgets = Vec::new();
+    // them; otherwise the widgets come from `/Kids` widget annotations or
+    // `/Widget`.
+    let mut widgets = kids_widgets.unwrap_or_default();
     if let Some(widget) = widget_of_dict(document, dict, ids.first().copied())? {
         widgets.push(widget);
     }

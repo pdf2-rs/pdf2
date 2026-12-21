@@ -231,7 +231,7 @@ impl MutableDocument {
         let mut flattened_indices = BTreeSet::new();
         let mut flattened_ids = BTreeSet::new();
         for (item_index, item) in items.iter().enumerate() {
-            let (_, resolved) = match self.resolve_with_id(item) {
+            let (annotation_id, resolved) = match self.resolve_with_id(item) {
                 Ok(pair) => pair,
                 Err(_) => continue,
             };
@@ -305,7 +305,7 @@ impl MutableDocument {
             {
                 continue;
             }
-            if let Object::Reference(id) = item {
+            if let Some(id) = annotation_id {
                 flattened_ids.insert(id.number);
             }
             flattened_indices.insert(item_index);
