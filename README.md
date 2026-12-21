@@ -238,6 +238,8 @@ The workspace also ships a CLI, installed from
 cargo install pdf2-cli
 pdf2 info file.pdf          # version, pages, encryption, metadata
 pdf2 pages file.pdf         # object id, boxes, rotation, content ids per page
+pdf2 images file.pdf --page 1 # image XObjects and inline images on a page
+pdf2 fonts file.pdf --all   # font resources: subtype, encoding, embedding, widths
 pdf2 text file.pdf --all    # extracted text
 pdf2 check file.pdf         # decode and extract every page, report failures
 

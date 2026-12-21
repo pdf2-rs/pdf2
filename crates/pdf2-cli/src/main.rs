@@ -17,6 +17,10 @@ mod authoring_command;
 mod authoring_edit;
 mod authoring_json;
 mod commands;
+mod inspect;
+mod inspect_fonts;
+mod inspect_images;
+mod inspect_inline;
 mod json;
 mod json_parse;
 mod metadata_edit;
@@ -89,6 +93,8 @@ Usage:
   pdf2 extensions <file> [--password <pw>] [--json]
   pdf2 attachments <file> [--extract <name> [--out <path>]] [--password <pw>] [--json]
   pdf2 attach <file> <name> <payload> [--description <text>] --out <path> [--password <pw>]
+  pdf2 images <file> [--page <n> | --all] [--password <pw>] [--json]
+  pdf2 fonts <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 text <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 spans <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 glyphs <file> [--page <n> | --all] [--password <pw>] [--json]
@@ -170,6 +176,8 @@ Commands:
   extensions  catalog /Extensions developer extension entries
   attachments  list embedded files, or extract one with --extract
   attach  embed a file by name and write an incremental copy to --out
+  images  image XObjects and inline images used by selected pages
+  fonts   font resources: subtype, base font, encoding, program, widths and descendants
   text    extracted text; page 1 unless --page or --all is given
   spans   extracted text lines with page-space bounding boxes
   glyphs  painted glyphs with position, advance and font size
@@ -197,8 +205,9 @@ Commands:
 
 Options:
   --password <pw>, -p <pw>   password for an encrypted document
-  --page <n>, -n <n>         page for `text`/`render`, counting from 1
-  --all, -a                  every page for `text`
+  --page <n>, -n <n>         page for page-selecting commands and `render`,
+                             counting from 1
+  --all, -a                  every page for page-selecting commands
   --json                     machine-readable output
   --strict                   `check` only: add the structural checks
   --profile <name>           `check` only: validate a conformance profile
@@ -376,6 +385,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
             degrees,
             out,
         } => commands::rotate(&run, page, degrees, &out),
+        Command::Inspect(command) => inspect::run(&command),
         Command::Authoring(command) => authoring_edit::run(&command),
     }
 }

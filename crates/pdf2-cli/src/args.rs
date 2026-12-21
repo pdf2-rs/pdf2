@@ -346,6 +346,8 @@ pub enum Command {
     },
     /// Grouped form and PDF 2.0 metadata authoring commands.
     Authoring(crate::authoring_command::AuthoringCommand),
+    /// Grouped read-only inspection commands (`images`, `fonts`).
+    Inspect(crate::inspect::InspectCommand),
 }
 
 /// Parse the arguments following the program name.
@@ -430,6 +432,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "search" => parse_search(rest),
         "render" => parse_render(rest),
         "rotate" => parse_rotate(rest),
+        name if crate::inspect::is_command(name) => crate::inspect::parse(name, rest),
         name if crate::args_authoring::is_command(name) => crate::args_authoring::parse(name, rest),
         other => Err(Failure::usage(format!("unknown command `{other}`"))),
     }
@@ -1630,7 +1633,7 @@ fn parse_glyphs(args: &[String]) -> Result<Command, Failure> {
 /// Shared option loop. Returns the run options and, when `allow_selection` is
 /// true, the page selection the command line asked for. `allow_strict` admits
 /// `--strict`, which only `check` honours.
-fn options(
+pub(crate) fn options(
     args: &[String],
     allow_selection: bool,
     allow_strict: bool,
