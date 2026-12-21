@@ -37,6 +37,25 @@ fn temp_path(suffix: &str) -> Temp {
 }
 
 #[test]
+fn attach_refuses_a_missing_payload_without_writing() {
+    let out = temp_path("pdf");
+    let output = binary()
+        .args([
+            "attach",
+            fixture("text.pdf").to_str().expect("utf-8"),
+            "missing.bin",
+            temp_path("absent").0.to_str().expect("utf-8"),
+            "--out",
+            out.0.to_str().expect("utf-8"),
+        ])
+        .output()
+        .expect("spawn pdf2");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(!out.0.exists());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("error:"));
+}
+
+#[test]
 fn attach_embeds_a_file_and_round_trips_its_bytes() {
     let payload = temp_path("bin");
     std::fs::write(&payload.0, b"attachment bytes").expect("write payload");
