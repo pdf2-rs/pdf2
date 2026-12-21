@@ -4,6 +4,20 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.61.0] — 2026-12-21
+
+### Added
+
+- **DocumentBuilder metadata, navigation and outline authoring** (#1124): new-document creation now supports `set_info_fields(&DocumentInfo)` (written into `/Info` including encrypted saves), `set_viewer_preferences(&ViewerPreferences)`, `set_page_labels(&[PageLabelRange])` (sorted `/PageLabels` `/Nums` with validation) and `set_outlines(entries)` (nested `/Outlines` with generated page-object destinations and empty-title refusal). Shared Info/ViewerPreferences/PageLabels/outline writers keep `MutableDocument` validation and existing editor behavior unchanged; seven round-trip/refusal/encrypted tests cover the new surface.
+- **CLI page image and font inspection** (#1126): `pdf2 images <file> [--page n|--all] [--json]` lists page `/Resources /XObject` image entries and inline images (dimensions, bits, colour space, filters, mask summary, predictor, interpolate, inline flag) and `pdf2 fonts <file> [--page n|--all] [--json]` lists font resources (name, object id, subtype, base font, encoding, embedded program, ToUnicode, widths/descendants). Resolution is cycle/depth-guarded with resource-entry limits; inline image scanning handles abbreviated keys and safe `EI` scanning; fixture/corpus/refusal/JSON tests added and CLI docs updated.
+- **Wasm `PdfBuilder` document creation API** (#1125): browser code can create PDFs with `new PdfBuilder()`, `addPage(width?, height?, content?)` (default 612×792, finite positive ≤14,400 pt, string or `Uint8Array` content), `pageCount()` and `save()` returning `Uint8Array`; Info field setters/`setInfoFields`, validated dates, XMP `setMetadata`/`clearMetadata` (1 MiB cap) and reusable builder state. Added Node checks covering round-trip open/edit/render/text, metadata and refusals; wasm README documents the API and budgets stepped to 988/1132 KiB for the writer linkage (measured local npm 997,305 / demo 1,138,700 gzip).
+
+### Performance
+
+- **Wasm luminosity rounding** (#1127): `Canvas::multiply_luminosity` called `f64::round()` per group pixel (out-of-line `$round` on wasm32). Added target-aware `round_byte` (wasm32 exact floor/half-step, native hardware round) and used it for coverage scaling. Measured 5 alternating baseline/after wasm package pairs (`bench.mjs --runs 9`, 108 pages): total median **72.91 → 71.81 ms (−1.5%; 3/5 pairs faster)**, `soft-mask.pdf` page **0.77 → 0.69 ms (~−11%)**; 116 rendered page hashes identical, gzip +19 B.
+
+All performance entries preserve rendered output; `pdf2-bench --check` passes within tolerance and the wasm render history records the release point.
+
 ## [1.60.2] — 2026-12-21
 
 ### Fixed
