@@ -65,6 +65,8 @@ fn entry_from_json(value: &Value, path: &str) -> Result<OutlineEntry, String> {
     let fields = object_fields(value, path)?;
     let mut title: Option<String> = None;
     let mut destination: Option<OutlineDestination> = None;
+    let mut has_destination = false;
+    let mut has_page = false;
     let mut open = false;
     let mut bold = false;
     let mut italic = false;
@@ -73,10 +75,25 @@ fn entry_from_json(value: &Value, path: &str) -> Result<OutlineEntry, String> {
         match key.as_str() {
             "title" => title = Some(string_field(value, path, "title")?.to_owned()),
             "destination" => {
+                if has_page {
+                    return Err(format!("{path}: give `destination` or `page`, not both"));
+                }
+                has_destination = true;
                 destination = match value {
                     Value::Null => None,
                     _ => Some(destination_from_json(value, path)?),
                 };
+            }
+            "page" => {
+                if has_destination {
+                    return Err(format!("{path}: give `destination` or `page`, not both"));
+                }
+                has_page = true;
+                let page = page_number(value, &format!("{path} > page"))?;
+                destination = Some(OutlineDestination {
+                    page: page - 1,
+                    view: DestinationView::Fit,
+                });
             }
             "open" => open = bool_field(value, path, "open")?,
             "bold" => bold = bool_field(value, path, "bold")?,
