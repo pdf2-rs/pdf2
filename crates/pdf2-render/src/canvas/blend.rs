@@ -2,6 +2,20 @@
 
 use super::Canvas;
 
+/// `byte / 255.0` for every coverage byte, computed once. Floating-point
+/// division cannot be strength-reduced to a multiply without changing the last
+/// bit, so the table replaces three divisions per antialiased glyph pixel.
+#[allow(clippy::cast_precision_loss)]
+const BYTE_VALUE: [f64; 256] = {
+    let mut table = [0.0; 256];
+    let mut index = 0;
+    while index < 256 {
+        table[index] = index as f64 / 255.0;
+        index += 1;
+    }
+    table
+};
+
 impl Canvas {
     /// Mutable row bytes for an opaque full-coverage writer that has already
     /// marked the row dirty and checked bounds.
@@ -40,9 +54,9 @@ impl Canvas {
             return;
         }
         let backdrop = [
-            f64::from(self.pixels[index]) / 255.0,
-            f64::from(self.pixels[index + 1]) / 255.0,
-            f64::from(self.pixels[index + 2]) / 255.0,
+            BYTE_VALUE[usize::from(self.pixels[index])],
+            BYTE_VALUE[usize::from(self.pixels[index + 1])],
+            BYTE_VALUE[usize::from(self.pixels[index + 2])],
         ];
         for channel in 0..3 {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]

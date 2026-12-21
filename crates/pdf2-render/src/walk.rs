@@ -370,6 +370,7 @@ fn paint_page(
         small_images: BTreeMap::new(),
         fonts: BTreeMap::new(),
         fill: FillScratch::default(),
+        glyph_polygons: Vec::new(),
         trace_glyphs,
     };
     walker.run(&content)?;
@@ -502,6 +503,9 @@ struct Walker<'a> {
     /// Buffers reused by every fill in this walk: a page of prose fills a few
     /// thousand glyph outlines and the scratch is the same shape each time.
     fill: FillScratch,
+    /// Device-space contours of the glyph being painted, reused per glyph so a
+    /// page of prose does not allocate and free one vector per contour per glyph.
+    glyph_polygons: Vec<Vec<Point>>,
     trace_glyphs: bool,
 }
 impl Walker<'_> {
@@ -585,6 +589,7 @@ impl Walker<'_> {
             small_images: self.small_images.clone(),
             fonts: BTreeMap::new(),
             fill: FillScratch::default(),
+            glyph_polygons: Vec::new(),
             trace_glyphs: false,
         };
         walker.run(content)?;
@@ -1360,16 +1365,15 @@ impl Walker<'_> {
         if !crate::glyph_bounds::visible(bounds, transform, w, h, mode) {
             return true;
         }
-        let polygons: Vec<Vec<Point>> = glyph
-            .contours
-            .iter()
-            .map(|contour| {
-                contour
-                    .iter()
-                    .map(|point| transform.apply(*point))
-                    .collect()
-            })
-            .collect();
+        let count = glyph.contours.len();
+        if self.glyph_polygons.len() < count {
+            self.glyph_polygons.resize_with(count, Vec::new);
+        }
+        for (polygon, contour) in self.glyph_polygons.iter_mut().zip(glyph.contours.iter()) {
+            polygon.clear();
+            polygon.extend(contour.iter().map(|point| transform.apply(*point)));
+        }
+        let polygons = &self.glyph_polygons[..count];
         // Modes 4–7 add the outlines to the *current* clip, as if they were a path
         // filled by the non-zero winding rule (8.5.3.3). The clip accumulates and
         // belongs to the graphics state, so `q`/`Q` already restores it.
@@ -1378,7 +1382,7 @@ impl Walker<'_> {
                 &mut self.mask,
                 self.canvas.width(),
                 self.canvas.height(),
-                &polygons,
+                polygons,
                 false,
             );
         }
@@ -1391,7 +1395,7 @@ impl Walker<'_> {
             fill_polygons_with(
                 self.canvas,
                 &self.mask,
-                &polygons,
+                polygons,
                 self.state.fill,
                 false,
                 self.state.fill_alpha,
@@ -1402,7 +1406,7 @@ impl Walker<'_> {
         if matches!(mode, 1 | 2 | 5 | 6) {
             // A stroked glyph uses the text state's line width, cap and join.
             let mut outline = Vec::new();
-            for polygon in &polygons {
+            for polygon in polygons {
                 let mut closed = polygon.clone();
                 if let Some(first) = closed.first().copied() {
                     closed.push(first);
@@ -2111,6 +2115,7 @@ impl Walker<'_> {
             small_images: self.small_images.clone(),
             fonts: BTreeMap::new(),
             fill: FillScratch::default(),
+            glyph_polygons: Vec::new(),
             trace_glyphs: false,
         };
         walker.run(&content)?;

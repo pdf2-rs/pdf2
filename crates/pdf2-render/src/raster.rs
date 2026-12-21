@@ -88,7 +88,19 @@ fn spans_from_crossings(
     result: &mut Vec<(f64, f64)>,
 ) {
     let count = crossings.len();
-    if count == 0 {
+    if count <= 1 {
+        return;
+    }
+    if count == 2 {
+        let (first, second) = (crossings[0], crossings[1]);
+        let (lo, hi) = if first.0.total_cmp(&second.0).is_gt() {
+            (second, first)
+        } else {
+            (first, second)
+        };
+        if (even_odd || lo.1 != hi.1) && hi.0 > lo.0 {
+            result.push((lo.0, hi.0));
+        }
         return;
     }
     if count > 16 {
@@ -199,6 +211,45 @@ pub(crate) struct FillScratch {
     row_crossings: [Vec<(f64, i32)>; AA_SUBROWS],
     sub_spans: [Vec<(f64, f64)>; AA_SUBROWS],
     coverage: Vec<f64>,
+}
+
+/// Add one span's horizontal coverage to `coverage` (indexed from `low_x`).
+///
+/// Pixels wholly inside the span contribute exactly `1.0`; only the two end
+/// pixels need the fractional arithmetic, and the interior becomes one SIMD
+/// addition over the coverage slice.
+#[inline]
+fn accumulate_span(start: f64, end: f64, low_x: i64, high_x: i64, coverage: &mut [f64]) {
+    let (first, past) = span_pixels(start, end);
+    let first = first.max(low_x);
+    let past = past.min(high_x);
+    if first >= past {
+        return;
+    }
+    #[allow(clippy::cast_possible_truncation)]
+    let full_from = (start.ceil() as i64).max(first);
+    #[allow(clippy::cast_possible_truncation)]
+    let full_past = (end.floor() as i64).min(past);
+    let (full_lo, full_hi) = if full_from < full_past {
+        (full_from, full_past)
+    } else {
+        (first, first)
+    };
+    for x in (first..full_lo).chain(full_hi..past) {
+        #[allow(clippy::cast_precision_loss)]
+        let left = (x as f64).max(start);
+        #[allow(clippy::cast_precision_loss)]
+        let right = ((x + 1) as f64).min(end);
+        if right > left {
+            let index = usize::try_from(x - low_x).unwrap_or(0);
+            coverage[index] += (right - left).min(1.0);
+        }
+    }
+    let from = usize::try_from(full_lo - low_x).unwrap_or(0);
+    let to = usize::try_from(full_hi - low_x).unwrap_or(0);
+    for value in &mut coverage[from..to] {
+        *value += 1.0;
+    }
 }
 
 /// Fill polygons with `color`, restricted to `mask`.
@@ -319,6 +370,7 @@ pub(crate) fn fill_polygons_with(
         f64::from(b) / 255.0,
     ];
     let opaque_normal = mode == BlendMode::Normal && !canvas.is_group();
+    let full_mask = mask.covers_all(canvas.width(), canvas.height());
     for offset in 0..row_count {
         let row_edges: &[Edge] = if use_table {
             active.get(offset).map_or(&[], Vec::as_slice)
@@ -358,17 +410,7 @@ pub(crate) fn fill_polygons_with(
         coverage.resize(width, 0.0);
         for spans in sub_spans.iter() {
             for (start, end) in spans {
-                let (first, past) = span_pixels(*start, *end);
-                for x in first.max(low_x)..past.min(high_x) {
-                    #[allow(clippy::cast_precision_loss)]
-                    let left = (x as f64).max(*start);
-                    #[allow(clippy::cast_precision_loss)]
-                    let right = ((x + 1) as f64).min(*end);
-                    if right > left {
-                        let index = usize::try_from(x - low_x).unwrap_or(0);
-                        coverage[index] += (right - left).min(1.0);
-                    }
-                }
+                accumulate_span(*start, *end, low_x, high_x, coverage);
             }
         }
         let mask_row = mask.row(y);
@@ -381,13 +423,20 @@ pub(crate) fn fill_polygons_with(
                 continue;
             }
             let pixel_offset = low_x + index;
-            let mask_coverage_byte = mask_row.get(pixel_offset).copied().unwrap_or(0);
+            let mask_coverage_byte = if full_mask {
+                255
+            } else {
+                mask_row.get(pixel_offset).copied().unwrap_or(0)
+            };
             if mask_coverage_byte == 0 {
                 continue;
             }
-            let mask_coverage = f64::from(mask_coverage_byte) / 255.0;
             let fraction = (covered / AA_SUBROWS as f64).min(1.0);
-            let pixel_alpha = alpha * mask_coverage * fraction;
+            let pixel_alpha = if full_mask {
+                alpha * fraction
+            } else {
+                alpha * (f64::from(mask_coverage_byte) / 255.0) * fraction
+            };
             if opaque_normal {
                 canvas.blend_normal_untouched(
                     row_base + pixel_offset * 4,
@@ -404,79 +453,15 @@ pub(crate) fn fill_polygons_with(
     }
 }
 
-/// Whether a clip path is one axis-aligned rectangle covering every pixel
-/// centre of the canvas, so intersecting the current clip with it cannot
-/// change any pixel.
-///
-/// Word-produced PDFs wrap every text run in a full-page `re W* n` clip; the
-/// rasteriser otherwise allocates and intersects a full-page mask for each
-/// run (hundreds of times per page, and most of the render time in wasm).
-pub(crate) fn clip_covers_canvas(polygons: &[Vec<Point>], width: u32, height: u32) -> bool {
-    if polygons.len() != 1 {
-        return false;
-    }
-    let points = &polygons[0];
-    if points.len() < 4 {
-        return false;
-    }
-    let mut corners: Vec<Point> = Vec::with_capacity(4);
-    for point in points {
-        if corners.last() != Some(point) {
-            corners.push(*point);
-        }
-    }
-    if corners.len() > 1 && corners.first() == corners.last() {
-        corners.pop();
-    }
-    if corners.len() != 4 {
-        return false;
-    }
-    let (mut min_x, mut max_x) = (f64::INFINITY, f64::NEG_INFINITY);
-    let (mut min_y, mut max_y) = (f64::INFINITY, f64::NEG_INFINITY);
-    for point in &corners {
-        min_x = min_x.min(point.x);
-        max_x = max_x.max(point.x);
-        min_y = min_y.min(point.y);
-        max_y = max_y.max(point.y);
-    }
-    // Every pixel centre (x + 0.5, y + 0.5) must be inside the rectangle.
-    if !(min_x <= 0.5
-        && min_y <= 0.5
-        && max_x >= f64::from(width) - 0.5
-        && max_y >= f64::from(height) - 0.5
-        && max_x > min_x
-        && max_y > min_y)
-    {
-        return false;
-    }
-    for index in 0..4 {
-        let a = corners[index];
-        let b = corners[(index + 1) % 4];
-        if a.x != b.x && a.y != b.y {
-            return false;
-        }
-    }
-    // Every corner of the bounding box must be one of the four points.
-    for (x, y) in [
-        (min_x, min_y),
-        (min_x, max_y),
-        (max_x, min_y),
-        (max_x, max_y),
-    ] {
-        if !corners.iter().any(|point| point.x == x && point.y == y) {
-            return false;
-        }
-    }
-    true
-}
-
+pub(crate) use crate::raster_clip::clip_covers_canvas;
 pub use crate::raster_clip::clip_mask;
 
 #[cfg(test)]
 mod tests {
-    use super::{clip_covers_canvas, clip_mask, edges_of, fill_polygons, spans_of};
+    use super::{clip_mask, edges_of, fill_polygons, spans_of};
     use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
     use crate::geom::Point;
+    use crate::raster_clip::clip_covers_canvas;
 
     fn rect(x: f64, y: f64, width: f64, height: f64) -> Vec<Point> {
         vec![
