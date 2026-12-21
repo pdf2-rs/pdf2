@@ -60,9 +60,8 @@ impl Color {
 
 #[inline]
 pub(crate) fn component_to_byte(value: f64) -> u8 {
-    let scaled = (value.clamp(0.0, 1.0) * 255.0).round();
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let byte = scaled as u8;
+    let byte = (value.clamp(0.0, 1.0) * 255.0).round() as u8;
     byte
 }
 
@@ -254,6 +253,10 @@ impl Canvas {
         if past > self.dirty_past {
             self.dirty_past = past;
         }
+    }
+    pub(crate) fn row_bytes_mut(&mut self, y: u32) -> &mut [u8] {
+        let stride = self.width as usize * 4;
+        &mut self.pixels[y as usize * stride..][..stride]
     }
     /// Paint one opaque pixel on the normal blend path, skipping mode and alpha tests.
     /// The caller marks the row; pixels outside the canvas are ignored.
