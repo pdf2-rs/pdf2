@@ -28,6 +28,8 @@ use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
 use crate::page::Rect;
+
+pub use crate::action::{LinkAction, RemoteDestination};
 use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -124,17 +126,6 @@ pub struct Link {
     pub action: LinkAction,
     /// The `/Contents` string, when the annotation carries one.
     pub contents: Option<String>,
-}
-/// Where a link annotation points (§12.6).
-#[derive(Debug, Clone, PartialEq)]
-pub enum LinkAction {
-    /// A `/URI` action: an external or web link.
-    Uri(String),
-    /// A `/GoTo` action: a destination resolved to a page.
-    GoTo(Destination),
-    /// A `/GoToR`, `/Launch`, `/Thread`, `/Hide`, `/Named` or unknown action,
-    /// reported by name rather than misread.
-    Other(&'static str),
 }
 /// One associated file from a catalog or page `/AF` array (§14.13).
 #[derive(Debug, Clone, PartialEq)]
@@ -332,7 +323,8 @@ impl Document {
     ///
     /// A destination array or named destination (name or string) resolves to
     /// [`LinkAction::GoTo`]; an action dictionary is read through the same
-    /// `/GoTo` and `/URI` rules as a link, with other action kinds reported as
+    /// rules as a link (`/URI`, `/GoTo`, `/GoToR`, `/Launch`, `/Thread`,
+    /// `/Hide`, `/Named`), with unmodelled actions reported as
     /// [`LinkAction::Other`]. `None` when the catalog states no `/OpenAction`
     /// or states `null`.
     pub fn open_action(&self) -> Result<Option<LinkAction>> {
@@ -973,45 +965,6 @@ impl Document {
             action,
             contents,
         }))
-    }
-
-    /// Read a `/A` action dictionary as a [`LinkAction`].
-    fn link_action(&self, action: Option<&Object>) -> Result<LinkAction> {
-        let Some(Object::Dictionary(dict)) = action else {
-            return Ok(LinkAction::Other("none"));
-        };
-        let kind = match dict.get(b"S") {
-            Some(value) => self
-                .resolve(Some(value))?
-                .and_then(|value| value.as_name().map(<[u8]>::to_vec)),
-            None => None,
-        };
-        match kind.as_deref() {
-            Some(name) if name == b"URI" => match dict.get(b"URI") {
-                Some(value) => {
-                    let resolved = if matches!(value, Object::Reference(_)) {
-                        Some(self.resolve(Some(value))?.unwrap_or(Object::Null))
-                    } else {
-                        None
-                    };
-                    match resolved.as_ref().unwrap_or(value) {
-                        Object::String(string) => Ok(LinkAction::Uri(crate::caps::text(string)?)),
-                        _ => Ok(LinkAction::Other("uri")),
-                    }
-                }
-                None => Ok(LinkAction::Other("uri")),
-            },
-            Some(name) if name == b"GoTo" => match dict.get(b"D") {
-                Some(dest @ Object::Reference(_)) => {
-                    let dest = self.resolve(Some(dest))?.unwrap_or(Object::Null);
-                    Ok(LinkAction::GoTo(self.resolve_destination(&dest)?))
-                }
-                Some(dest) => Ok(LinkAction::GoTo(self.resolve_destination(dest)?)),
-                None => Ok(LinkAction::Other("goto")),
-            },
-            Some(_) => Ok(LinkAction::Other("other")),
-            None => Ok(LinkAction::Other("none")),
-        }
     }
 
     /// Walk a name tree, collecting leaf `/Filespec` dictionaries.

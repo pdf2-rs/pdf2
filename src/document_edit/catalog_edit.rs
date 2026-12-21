@@ -271,7 +271,12 @@ impl MutableDocument {
         use crate::navigate::{DestinationKind, LinkAction};
         match action {
             LinkAction::Uri(uri) => self.set_open_action_uri(uri),
-            LinkAction::Other(_) => Err(Error::Unsupported {
+            LinkAction::Other(_)
+            | LinkAction::GoToR { .. }
+            | LinkAction::Launch { .. }
+            | LinkAction::Thread { .. }
+            | LinkAction::Hide { .. }
+            | LinkAction::Named(_) => Err(Error::Unsupported {
                 what: "an /OpenAction action other than /GoTo or /URI",
             }),
             LinkAction::GoTo(destination) => {

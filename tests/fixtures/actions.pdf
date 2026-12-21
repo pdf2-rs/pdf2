@@ -1,0 +1,72 @@
+%PDF-2.0
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /OpenAction 10 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Annots [5 0 R 6 0 R 7 0 R 8 0 R 9 0 R] >>
+endobj
+4 0 obj
+<< /Length 0  >>
+stream
+
+endstream
+endobj
+5 0 obj
+<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /Contents (remote) /A 11 0 R >>
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /Link /Rect [10 0 20 10] /Contents (launch) /A 12 0 R >>
+endobj
+7 0 obj
+<< /Type /Annot /Subtype /Link /Rect [20 0 30 10] /Contents (thread) /A 13 0 R >>
+endobj
+8 0 obj
+<< /Type /Annot /Subtype /Link /Rect [30 0 40 10] /Contents (fields) /A 14 0 R >>
+endobj
+9 0 obj
+<< /Type /Annot /Subtype /Link /Rect [40 0 50 10] /Contents (named) /A 15 0 R >>
+endobj
+10 0 obj
+<< /S /Named /N /NextPage >>
+endobj
+11 0 obj
+<< /S /GoToR /F (remote.pdf) /D [2 /FitH 0] /NewWindow true >>
+endobj
+12 0 obj
+<< /S /Launch /F << /Type /Filespec /F (legacy.bin) /UF (launch.bin) >> >>
+endobj
+13 0 obj
+<< /S /Thread /F (article.pdf) /D << /Type /Thread /I (thread-7) >> >>
+endobj
+14 0 obj
+<< /S /Hide /T [(Field.A) (Field.B)] /H false >>
+endobj
+15 0 obj
+<< /S /Named /N /LastPage >>
+endobj
+xref
+0 16
+0000000000 65535 f 
+0000000009 00000 n 
+0000000077 00000 n 
+0000000134 00000 n 
+0000000261 00000 n 
+0000000311 00000 n 
+0000000407 00000 n 
+0000000504 00000 n 
+0000000601 00000 n 
+0000000698 00000 n 
+0000000794 00000 n 
+0000000839 00000 n 
+0000000918 00000 n 
+0000001009 00000 n 
+0000001096 00000 n 
+0000001161 00000 n 
+trailer
+<< /Size 16 /Root 1 0 R >>
+startxref
+1206
+%%EOF

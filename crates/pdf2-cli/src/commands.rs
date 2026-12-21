@@ -3,8 +3,10 @@ use std::{io::Write as _, path::Path};
 
 use crate::args::{Failure, Run, Selection};
 use crate::{json, validate};
-use pdf2::{DestinationKind, Document, LinkAction, ObjectId, OutlineItem, Rect, XrefEntry};
+use pdf2::{DestinationKind, Document, ObjectId, OutlineItem, Rect, XrefEntry};
 use pdf2_render::{RenderOptions, render_page_number_traced};
+mod actions;
+pub use actions::{links, open_action};
 pub fn open(run: &Run) -> Result<Document, Failure> {
     let bytes = std::fs::read(&run.file).map_err(|error| at(run, error))?;
     Document::open_with_password(bytes, &run.password).map_err(|error| at(run, error))
@@ -356,74 +358,6 @@ pub fn set_button(run: &Run, field: &str, state: &str, out: &Path) -> Result<(),
     );
     Ok(())
 }
-/// `links`: every link annotation with its rectangle and action target.
-pub fn links(run: &Run) -> Result<(), Failure> {
-    let document = open(run)?;
-    let links = document.links().map_err(|error| at(run, error))?;
-    if run.json {
-        let entries: Vec<String> = links
-            .iter()
-            .map(|(page, link)| {
-                let object = match link.id {
-                    Some(id) => json::string(&object_text(id)),
-                    None => "null".to_owned(),
-                };
-                let contents = option_json(link.contents.as_deref());
-                let (kind, target) = match &link.action {
-                    LinkAction::Uri(uri) => ("uri".to_owned(), json::string(uri)),
-                    LinkAction::GoTo(destination) => (
-                        "goto".to_owned(),
-                        match destination.page {
-                            Some(index) => (index + 1).to_string(),
-                            None => "null".to_owned(),
-                        },
-                    ),
-                    LinkAction::Other(name) => ("other".to_owned(), json::string(name)),
-                };
-                format!(
-                    "{{\"page\":{},\"object\":{object},\"rect\":{},\"action\":{},\"target\":{target},\"contents\":{contents}}}",
-                    page + 1,
-                    json::numbers(Some(rect_array(link.rect))),
-                    json::string(&kind),
-                )
-            })
-            .collect();
-        println!(
-            "{{\"file\":{},\"links\":[{}]}}",
-            json::string(&display(run)),
-            entries.join(",")
-        );
-    } else {
-        let mut out = json::buffer_stdout();
-        for (page, link) in &links {
-            let object = link.id.map_or_else(|| "-".to_owned(), object_text);
-            let target = match &link.action {
-                LinkAction::Uri(uri) => format!("uri {uri}"),
-                LinkAction::GoTo(destination) => match destination.page {
-                    Some(index) => format!("goto page {}", index + 1),
-                    None => "goto unresolved".to_owned(),
-                },
-                LinkAction::Other(name) => format!("other {name}"),
-            };
-            let contents = link
-                .contents
-                .as_deref()
-                .map(|text| format!(" contents: {text}"))
-                .unwrap_or_default();
-            let _ = writeln!(
-                out,
-                "page {}: {target} {object} rect [{}, {}, {}, {}]{contents}",
-                page + 1,
-                link.rect.x0,
-                link.rect.y0,
-                link.rect.x1,
-                link.rect.y1,
-            );
-        }
-    }
-    Ok(())
-}
-
 /// `destinations`: named destinations with their resolved page and kind.
 pub fn destinations(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
@@ -501,49 +435,6 @@ pub fn fragment(run: &Run, uri: &str) -> Result<(), Failure> {
                 };
                 println!("{page} ({})", destination_kind_name(destination.kind));
             }
-            None => println!("none"),
-        }
-    }
-    Ok(())
-}
-
-/// `open-action`: the catalog's `/OpenAction`, or absence.
-pub fn open_action(run: &Run) -> Result<(), Failure> {
-    let document = open(run)?;
-    let action = document.open_action().map_err(|error| at(run, error))?;
-    if run.json {
-        let value = match &action {
-            Some(LinkAction::Uri(uri)) => {
-                format!("{{\"action\":\"uri\",\"target\":{}}}", json::string(uri))
-            }
-            Some(LinkAction::GoTo(destination)) => format!(
-                "{{\"action\":\"goto\",\"page\":{},\"kind\":{}}}",
-                match destination.page {
-                    Some(index) => (index + 1).to_string(),
-                    None => "null".to_owned(),
-                },
-                json::string(destination_kind_name(destination.kind)),
-            ),
-            Some(LinkAction::Other(name)) => {
-                format!("{{\"action\":\"other\",\"target\":{}}}", json::string(name))
-            }
-            None => "null".to_owned(),
-        };
-        println!(
-            "{{\"file\":{},\"openAction\":{value}}}",
-            json::string(&display(run))
-        );
-    } else {
-        match &action {
-            Some(LinkAction::Uri(uri)) => println!("uri {uri}"),
-            Some(LinkAction::GoTo(destination)) => {
-                let page = match destination.page {
-                    Some(index) => format!("page {}", index + 1),
-                    None => "unresolved".to_owned(),
-                };
-                println!("goto {page} ({})", destination_kind_name(destination.kind));
-            }
-            Some(LinkAction::Other(name)) => println!("other {name}"),
             None => println!("none"),
         }
     }

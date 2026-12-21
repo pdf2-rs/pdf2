@@ -45,6 +45,28 @@ it yourself, for example from a bundler asset or a `Uint8Array`.
 | `doc.renderPageWithLayers(index, scale, overrides?)` | `renderPage` under per-call layer overrides |
 | `doc.renderPageToCanvasWithLayers(index, scale, canvas, overrides?)` | `renderPageToCanvas` under per-call layer overrides |
 
+## Links and actions
+
+`links(index)` lists a page's link annotations as `{rect, contents, action, target}`
+objects, and `openAction()` returns the catalog's `/OpenAction` (or `null`) in the
+same shape. Beyond `"uri"` and `"goto"` (1-based `page` plus `kind`), the
+structured action types add fields beside `action` and `target`:
+
+- `"gotor"`: `file`, 1-based `page` or `name`, `kind`, `newWindow`
+- `"launch"`: `file`
+- `"thread"`: `file` and `thread` (either may be `null`)
+- `"hide"`: `fields` (an array of field names; empty means all) and `hidden`
+- `"named"`: `name` (e.g. `"NextPage"`)
+- `"other"`: `target` names why an unknown or malformed action was not modelled
+
+```js
+const [link] = doc.links(0);
+if (link.action === 'hide') {
+  console.log(link.fields, link.hidden);
+}
+doc.openAction(); // { action: 'named', target: 'NextPage', name: 'NextPage' }
+```
+
 ## Creating documents
 
 `PdfBuilder` creates a new PDF 2.0 file from scratch; `save()` returns the

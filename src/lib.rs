@@ -10,6 +10,8 @@
 
 extern crate alloc;
 
+mod action;
+mod action_read;
 mod annotation_cap;
 mod caps;
 mod cmap;
@@ -107,7 +109,7 @@ pub use measure::Measurement;
 pub use metadata::{MetadataFields, XmpMetadata};
 pub use navigate::{
     Annotation, AssociatedFile, Destination, DestinationKind, EmbeddedFile, Link, LinkAction,
-    NamedDestination, OutlineItem,
+    NamedDestination, OutlineItem, RemoteDestination,
 };
 pub use object::{Dictionary, Object, ObjectId, PdfString, Stream, StringFormat};
 pub use optional_content::{OptionalContent, OptionalContentBaseState, OptionalContentGroup};

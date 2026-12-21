@@ -34,6 +34,7 @@ use pdf2_render::{
     IMAGE_CACHE_BUDGET_BYTES, ImageCache, RenderOptions, SharedImageCache,
     render_page_number_cached, render_page_number_traced_cached,
 };
+mod action_value;
 mod annotation_details;
 mod attachment_info;
 mod builder;
@@ -1059,7 +1060,14 @@ impl PdfDocument {
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
-    /// The link annotations on a page as an array of objects.
+    /// The link annotations on a page as objects.
+    ///
+    /// Each object has `rect`, `contents`, and an action described by
+    /// `action` plus `target`: `"uri"` (target the URI), `"goto"` (1-based
+    /// `page` and `kind`), `"gotor"` (`file`, 1-based `page` or `name`, `kind`,
+    /// `newWindow`), `"launch"` (`file`), `"thread"` (`file`, `thread`),
+    /// `"hide"` (`fields`, `hidden`), `"named"` (`name`) or `"other"` (the
+    /// reason). See the README's actions section for the exact fields.
     #[wasm_bindgen(js_name = links)]
     pub fn links(&self, index: usize) -> Result<JsValue, JsError> {
         let page = self
@@ -1078,22 +1086,7 @@ impl PdfDocument {
                 rect.push(&JsValue::from_f64(value));
             }
             let _ = js_sys::Reflect::set(&object, &JsValue::from_str("rect"), &rect);
-            let (action, target) = match &link.action {
-                pdf2::LinkAction::Uri(uri) => ("uri", JsValue::from_str(uri)),
-                pdf2::LinkAction::GoTo(destination) => (
-                    "goto",
-                    destination
-                        .page
-                        .map_or(JsValue::NULL, |page| JsValue::from_f64((page + 1) as f64)),
-                ),
-                pdf2::LinkAction::Other(name) => ("other", JsValue::from_str(name)),
-            };
-            let _ = js_sys::Reflect::set(
-                &object,
-                &JsValue::from_str("action"),
-                &JsValue::from_str(action),
-            );
-            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("target"), &target);
+            action_value::set_action_fields(&object, &link.action);
             set_optional(&object, "contents", link.contents.as_deref());
             array.push(&object);
         }
@@ -1155,43 +1148,19 @@ impl PdfDocument {
     }
 
     /// The catalog `/OpenAction` as an object, or `null` when absent.
+    ///
+    /// Uses the same `action`/`target` shape as `links(index)`, including
+    /// `"gotor"`, `"launch"`, `"thread"`, `"hide"` and `"named"` actions with
+    /// the structured fields documented on `links(index)`.
     #[wasm_bindgen(js_name = openAction)]
     pub fn open_action(&self) -> Result<JsValue, JsError> {
         let action = self
             .document
             .open_action()
             .map_err(|error| JsError::new(&error.to_string()))?;
-        let Some(action) = action else {
-            return Ok(JsValue::NULL);
-        };
-        let object = js_sys::Object::new();
-        match action {
-            pdf2::LinkAction::Uri(uri) => {
-                set_optional(&object, "action", Some("uri"));
-                set_optional(&object, "target", Some(&uri));
-            }
-            pdf2::LinkAction::GoTo(destination) => {
-                set_optional(&object, "action", Some("goto"));
-                let page = destination
-                    .page
-                    .map_or(JsValue::NULL, |index| JsValue::from_f64((index + 1) as f64));
-                let _ = js_sys::Reflect::set(&object, &JsValue::from_str("page"), &page);
-                let kind = match destination.kind {
-                    pdf2::DestinationKind::Fit => "fit",
-                    pdf2::DestinationKind::FitHorizontally => "fitHorizontally",
-                    pdf2::DestinationKind::FitVertically => "fitVertically",
-                    pdf2::DestinationKind::FitRectangle => "fitRectangle",
-                    pdf2::DestinationKind::Xyz => "xyz",
-                    pdf2::DestinationKind::Unknown => "unknown",
-                };
-                set_optional(&object, "kind", Some(kind));
-            }
-            pdf2::LinkAction::Other(name) => {
-                set_optional(&object, "action", Some("other"));
-                set_optional(&object, "target", Some(name));
-            }
-        }
-        Ok(object.into())
+        Ok(action
+            .as_ref()
+            .map_or(JsValue::NULL, action_value::action_object))
     }
 
     /// The trailer `/ID` pair as `{ permanent, changing }` hex strings, or `null`.
