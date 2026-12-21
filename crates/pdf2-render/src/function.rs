@@ -308,6 +308,8 @@ impl Function {
                 let x = self.clamped_input(inputs, 0);
                 let power = if *exponent == 0.0 {
                     1.0
+                } else if *exponent == 1.0 {
+                    x
                 } else {
                     powf(x, *exponent)
                 };
