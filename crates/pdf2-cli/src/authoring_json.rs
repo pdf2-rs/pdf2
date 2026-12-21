@@ -150,9 +150,10 @@ fn integer_or_null(value: &Value, path: &str, name: &str) -> Result<Option<i64>,
     match value {
         Value::Null => Ok(None),
         Value::Number(number)
-            if number.fract() == 0.0
+            if number.is_finite()
+                && number.fract() == 0.0
                 && *number >= i64::MIN as f64
-                && *number <= i64::MAX as f64 =>
+                && *number < i64::MAX as f64 =>
         {
             Ok(Some(*number as i64))
         }
