@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+mod blend;
 mod pool;
 
 /// A colour with straight (non-premultiplied) components.

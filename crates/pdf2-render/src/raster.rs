@@ -159,6 +159,7 @@ fn spans_row_into(
     }
     let sub_rows = [y + 0.125, y + 0.375, y + 0.625, y + 0.875];
     for edge in edges {
+        let edge = *edge;
         for (sub, row) in sub_rows.iter().enumerate() {
             let row = *row;
             if row < edge.low || row >= edge.high {
@@ -268,11 +269,6 @@ pub(crate) fn fill_polygons_with(
     let first_row = ((low - 0.5).ceil().max(0.0) as u32).min(canvas.height());
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let past_last = ((high - 0.5).ceil().max(0.0) as u32).min(canvas.height());
-    // Active-edge table: bucket each edge into the device rows its y-range
-    // covers, so a row scans only the edges that cross it. A glyph is a dozen
-    // rows tall and most of its edges live in one or two of them, so this turns
-    // the per-row "scan every edge" into "scan the few that are here" — the
-    // difference between O(rows × edges) and O(edges + rows × active).
     let row_count = usize::try_from(past_last - first_row).unwrap_or(0);
     if row_count == 0 {
         return;
@@ -317,6 +313,12 @@ pub(crate) fn fill_polygons_with(
         }
     }
     let [r, g, b] = color.to_bytes();
+    let source = [
+        f64::from(r) / 255.0,
+        f64::from(g) / 255.0,
+        f64::from(b) / 255.0,
+    ];
+    let opaque_normal = mode == BlendMode::Normal && !canvas.is_group();
     for offset in 0..row_count {
         let row_edges: &[Edge] = if use_table {
             active.get(offset).map_or(&[], Vec::as_slice)
@@ -370,31 +372,34 @@ pub(crate) fn fill_polygons_with(
             }
         }
         let mask_row = mask.row(y);
+        let row_base = y as usize * canvas.width() as usize * 4;
+        // `low_x` is clamped to the canvas and `coverage` has exactly
+        // `high_x - low_x` entries, so every pixel here is in bounds.
+        let low_x = usize::try_from(low_x).unwrap_or(0);
         for (index, covered) in coverage.iter().enumerate() {
             if *covered <= 0.0 {
                 continue;
             }
-            let Some(x) = low_x.checked_add(i64::try_from(index).unwrap_or(0)) else {
-                continue;
-            };
-            if x < 0 || x >= i64::from(canvas.width()) {
-                continue;
-            }
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let pixel_x = x as u32;
-            let mask_coverage_byte = mask_row.get(pixel_x as usize).copied().unwrap_or(0);
+            let pixel_offset = low_x + index;
+            let mask_coverage_byte = mask_row.get(pixel_offset).copied().unwrap_or(0);
             if mask_coverage_byte == 0 {
                 continue;
             }
             let mask_coverage = f64::from(mask_coverage_byte) / 255.0;
             let fraction = (covered / AA_SUBROWS as f64).min(1.0);
-            canvas.blend_rgb_untouched(
-                pixel_x,
-                y,
-                [r, g, b],
-                alpha * mask_coverage * fraction,
-                mode,
-            );
+            let pixel_alpha = alpha * mask_coverage * fraction;
+            if opaque_normal {
+                canvas.blend_normal_untouched(
+                    row_base + pixel_offset * 4,
+                    [r, g, b],
+                    source,
+                    pixel_alpha,
+                );
+            } else {
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let pixel_x = pixel_offset as u32;
+                canvas.blend_rgb_untouched(pixel_x, y, [r, g, b], pixel_alpha, mode);
+            }
         }
     }
 }
