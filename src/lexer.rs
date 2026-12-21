@@ -262,6 +262,23 @@ impl<'a> Lexer<'a> {
 
     fn literal_string(&mut self) -> Result<Token> {
         self.pos += 1; // `(`
+        // Most literal strings contain neither escapes nor nested parentheses:
+        // scan to the closing `)` and copy the run in one allocation rather
+        // than growing a `Vec` byte by byte (a 1 MB content string dominated
+        // `stream-1mb`). Anything unusual takes the general loop below.
+        let start = self.pos;
+        let mut scan = start;
+        while let Some(&byte) = self.input.get(scan) {
+            match byte {
+                b')' => {
+                    let bytes = self.input[start..scan].to_vec();
+                    self.pos = scan + 1;
+                    return Ok(Token::String(PdfString::literal(bytes)));
+                }
+                b'(' | b'\\' | b'\r' | b'\n' => break,
+                _ => scan += 1,
+            }
+        }
         let mut bytes = Vec::new();
         let mut depth = 1_usize;
         loop {
@@ -339,6 +356,20 @@ impl<'a> Lexer<'a> {
 
     fn name(&mut self) -> Result<Token> {
         self.pos += 1; // `/`
+        // Names without `#xx` escapes are the overwhelming majority; take the
+        // regular-character run directly instead of pushing it byte by byte.
+        let start = self.pos;
+        let mut scan = start;
+        loop {
+            match self.input.get(scan) {
+                Some(&byte) if is_regular(byte) && byte != b'#' => scan += 1,
+                Some(&b'#') => break,
+                _ => {
+                    self.pos = scan;
+                    return Ok(Token::Name(self.input[start..scan].to_vec()));
+                }
+            }
+        }
         let mut bytes = Vec::new();
         while let Some(&byte) = self.input.get(self.pos) {
             if !is_regular(byte) {
