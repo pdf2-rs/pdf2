@@ -599,6 +599,9 @@ impl ClipMask {
         f64::from(self.coverage[(y as usize) * (self.width as usize) + (x as usize)]) / 255.0
     }
 
+    pub(crate) fn covers_all(&self, width: u32, height: u32) -> bool {
+        self.full && self.width == width && self.height == height
+    }
     /// The coverage bytes of one row, or an empty slice outside the mask.
     pub(crate) fn row(&self, y: u32) -> &[u8] {
         if y >= self.height {
