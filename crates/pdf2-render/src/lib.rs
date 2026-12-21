@@ -52,6 +52,7 @@ pub use image::{
     CACHE_TIER_AHEAD, CACHE_TIER_HYSTERESIS, IMAGE_CACHE_BUDGET_BYTES, IMAGE_CACHE_MAX_DIM,
     IMAGE_CACHE_MIN_DIM, Image, ImageCache, SharedImageCache,
 };
+pub use oc::OptionalContentOverride;
 pub use path::{Cap, Dash, Join, Path, Segment, Subpath};
 pub use pdf2::{Error, Rect, Result};
 pub use png::encode_png;
@@ -59,5 +60,6 @@ pub use raster::{clip_mask, fill_polygons};
 pub use walk::{
     GlyphBox, RenderOptions, RenderedPage, Report, TracedPage, render_page, render_page_number,
     render_page_number_cached, render_page_number_traced, render_page_number_traced_cached,
-    render_page_traced, render_page_traced_cached,
+    render_page_number_with_override, render_page_traced, render_page_traced_cached,
+    render_page_with_override,
 };

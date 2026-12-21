@@ -1,15 +1,18 @@
 //! Optional-content gating for the content walker (§8.11).
 //!
 //! Visibility comes from the document's default configuration through
-//! [`pdf2::Document::optional_content`]. Marked-content property lists (inline
-//! or named in `/Resources /Properties`), `/OC` on Form and image XObjects,
-//! direct OCG dictionaries and optional content membership dictionaries
+//! [`pdf2::Document::optional_content`], optionally adjusted by an explicit
+//! [`OptionalContentOverride`]. Marked-content property lists (inline or named
+//! in `/Resources /Properties`), `/OC` on Form and image XObjects, annotation
+//! `/OC`, direct OCG dictionaries and optional content membership dictionaries
 //! (`/OCMD`) are all reduced to a single boolean. Missing references and
 //! malformed declarations never hide content.
 
 use std::collections::BTreeMap;
 
-use pdf2::{Dictionary, Document, Object, ObjectId, OptionalContentBaseState};
+use pdf2::{
+    Dictionary, Document, Object, ObjectId, OptionalContentBaseState, OptionalContentGroup,
+};
 
 /// Most indirect references followed while resolving one optional-content
 /// value.
@@ -17,7 +20,77 @@ const MAX_OC_DEPTH: usize = 32;
 /// How deep a `/Properties` name lookup may recurse.
 const MAX_PROPERTY_DEPTH: usize = 16;
 
-/// The document's default optional-content visibility (8.11.4).
+/// Explicit optional-content layer visibility changes, applied on top of the
+/// document's default configuration (8.11).
+///
+/// Build the selection from group object ids or display names and pass it to
+/// [`render_page_with_override`](crate::render_page_with_override) or
+/// [`render_page_number_with_override`](crate::render_page_number_with_override).
+/// Groups not named by an override keep their visibility under `/D`.
+///
+/// Object ids match the declared group with that object number. Names match
+/// every declared group carrying that `/Name` and every direct OCG dictionary
+/// in content with the same `/Name`. Overrides apply to the effective group
+/// states, so `/OC` arrays, `/OCMD` membership policies and XObject/annotation
+/// `/OC` entries all see the same answer. Rules apply in the order they were
+/// added; the last matching rule wins. References that resolve to no object
+/// remain visible regardless of the override. A document that declares no
+/// optional-content groups in `/OCProperties` is never gated, as before.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OptionalContentOverride {
+    rules: Vec<OverrideRule>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum OverrideRule {
+    Group { number: u32, visible: bool },
+    Name { name: String, visible: bool },
+}
+
+impl OptionalContentOverride {
+    /// An empty override: every group keeps the document's default state.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Show the declared group with object number `id`.
+    pub fn show_group(mut self, id: ObjectId) -> Self {
+        self.rules.push(OverrideRule::Group {
+            number: id.number,
+            visible: true,
+        });
+        self
+    }
+
+    /// Hide the declared group with object number `id`.
+    pub fn hide_group(mut self, id: ObjectId) -> Self {
+        self.rules.push(OverrideRule::Group {
+            number: id.number,
+            visible: false,
+        });
+        self
+    }
+
+    /// Show every declared group (and direct OCG dictionary) named `name`.
+    pub fn show_name(mut self, name: impl Into<String>) -> Self {
+        self.rules.push(OverrideRule::Name {
+            name: name.into(),
+            visible: true,
+        });
+        self
+    }
+
+    /// Hide every declared group (and direct OCG dictionary) named `name`.
+    pub fn hide_name(mut self, name: impl Into<String>) -> Self {
+        self.rules.push(OverrideRule::Name {
+            name: name.into(),
+            visible: false,
+        });
+        self
+    }
+}
+
+/// The document's effective optional-content visibility (8.11.4).
 #[derive(Debug, Clone)]
 pub(crate) struct OcState {
     /// Visibility of every declared OCG, by object number.
@@ -27,12 +100,19 @@ pub(crate) struct OcState {
     names: BTreeMap<String, Option<bool>>,
     /// `/BaseState`, applied to a direct OCG dictionary that matches no group.
     base_visible: bool,
+    /// The ordered override rules, for direct OCG dictionaries whose name is
+    /// not a declared group.
+    rules: Vec<OverrideRule>,
 }
 
 impl OcState {
-    /// Read the default configuration; `None` when the document declares no
-    /// optional content, in which case nothing is ever gated.
-    pub(crate) fn from_document(document: &Document) -> Option<Self> {
+    /// Read the default configuration and apply any layer overrides; `None`
+    /// when the document declares no optional content, in which case nothing
+    /// is ever gated.
+    pub(crate) fn from_document(
+        document: &Document,
+        overrides: Option<&OptionalContentOverride>,
+    ) -> Option<Self> {
         let content = document.optional_content().ok().flatten()?;
         if content.groups.is_empty() {
             return None;
@@ -41,15 +121,16 @@ impl OcState {
         let mut groups = BTreeMap::new();
         let mut names: BTreeMap<String, Option<bool>> = BTreeMap::new();
         for group in &content.groups {
-            groups.insert(group.id.number, group.visible_by_default);
+            let visible = effective_visibility(group, overrides);
+            groups.insert(group.id.number, visible);
             if let Some(name) = &group.name {
                 let slot = names.entry(name.clone());
                 match slot {
                     std::collections::btree_map::Entry::Vacant(entry) => {
-                        entry.insert(Some(group.visible_by_default));
+                        entry.insert(Some(visible));
                     }
                     std::collections::btree_map::Entry::Occupied(mut entry) => {
-                        if *entry.get() != Some(group.visible_by_default) {
+                        if *entry.get() != Some(visible) {
                             entry.insert(None);
                         }
                     }
@@ -60,10 +141,13 @@ impl OcState {
             groups,
             names,
             base_visible,
+            rules: overrides
+                .map(|value| value.rules.clone())
+                .unwrap_or_default(),
         })
     }
 
-    /// Whether a `BDC`/`BMC` sequence is visible in the default configuration.
+    /// Whether a `BDC`/`BMC` sequence is visible under the effective state.
     pub(crate) fn allows_marked_content(
         &self,
         document: &Document,
@@ -76,8 +160,7 @@ impl OcState {
         self.allows_property_dict(document, resources, &dict, 0)
     }
 
-    /// Whether an XObject carrying `/OC` is visible in the default
-    /// configuration.
+    /// Whether an XObject carrying `/OC` is visible under the effective state.
     pub(crate) fn allows_xobject(
         &self,
         document: &Document,
@@ -88,8 +171,8 @@ impl OcState {
             .is_none_or(|oc| self.allows_value(document, resources, oc, 0))
     }
 
-    /// Whether an annotation carrying `/OC` is visible in the default
-    /// configuration (12.5.2); a hidden annotation is skipped as if absent.
+    /// Whether an annotation carrying `/OC` is visible under the effective
+    /// state (12.5.2); a hidden annotation is skipped as if absent.
     pub(crate) fn allows_annotation(&self, document: &Document, dict: &Dictionary) -> bool {
         dict.get(b"OC")
             .is_none_or(|oc| self.allows_value(document, None, oc, 0))
@@ -210,12 +293,54 @@ impl OcState {
     fn direct_group_visible(&self, document: &Document, dict: &Dictionary) -> bool {
         if let Some(name) = dict.get(b"Name")
             && let Some(Object::String(name)) = resolve_chain(document, name)
-            && let Some(visibility) = self.names.get(&name.text_value())
         {
-            return visibility.unwrap_or(self.base_visible);
+            let name = name.text_value();
+            if let Some(visibility) = self.names.get(&name) {
+                return visibility.unwrap_or(self.base_visible);
+            }
+            let mut visible = self.base_visible;
+            for rule in &self.rules {
+                if let OverrideRule::Name {
+                    name: rule_name,
+                    visible: value,
+                } = rule
+                    && *rule_name == name
+                {
+                    visible = *value;
+                }
+            }
+            return visible;
         }
         self.base_visible
     }
+}
+
+/// Apply the ordered override rules to one declared group.
+fn effective_visibility(
+    group: &OptionalContentGroup,
+    overrides: Option<&OptionalContentOverride>,
+) -> bool {
+    let mut visible = group.visible_by_default;
+    if let Some(overrides) = overrides {
+        for rule in &overrides.rules {
+            match rule {
+                OverrideRule::Group {
+                    number,
+                    visible: value,
+                } if *number == group.id.number => {
+                    visible = *value;
+                }
+                OverrideRule::Name {
+                    name,
+                    visible: value,
+                } if group.name.as_deref() == Some(name.as_str()) => {
+                    visible = *value;
+                }
+                _ => {}
+            }
+        }
+    }
+    visible
 }
 
 /// The property list a `BDC` carries: `BDC tag props`, where `props` is an
