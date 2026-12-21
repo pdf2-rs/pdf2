@@ -46,6 +46,7 @@ pub mod metadata;
 mod named_destination_names;
 pub mod navigate;
 pub mod object;
+mod outline_author;
 mod outline_count;
 mod outline_depth;
 mod outline_titles;
@@ -101,6 +102,7 @@ pub use navigate::{
     NamedDestination, OutlineItem,
 };
 pub use object::{Dictionary, Object, ObjectId, PdfString, Stream, StringFormat};
+pub use outline_author::{DestinationView, OutlineDestination, OutlineEntry};
 pub use page::{Page, PageBoxes, Rect};
 pub use page_annotation_fields::AnnotationDetail;
 pub use parser::{IndirectObject, Parser, parse_indirect_object, parse_object};
