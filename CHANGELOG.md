@@ -4,6 +4,18 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.58.0] — 2026-12-21
+
+### Added
+
+- **Optional-content layer selection when rendering** (#1082): new `pdf2_render::OptionalContentOverride` (`new`, `show_group`, `hide_group`, `show_name`, `hide_name`) with ordered last-match-wins rules and unspecified groups inheriting the document default `/D`; new `render_page_with_override` and `render_page_number_with_override`. Effective visibility applies to marked-content `/OC`, `/OC` arrays and `/OCMD` membership policies (`AnyOn`, `AllOn`, `AnyOff`, `AllOff`), Form/image XObject and annotation `/OC`, and child transparency/soft-mask walkers; direct OCG dictionaries can match by name, dangling references stay visible, and every existing render entry point is byte-identical.
+- **Embedded-file authoring completion** (#1083): `MutableDocument` now exposes `attach_file_with_relationship`, `attach_file_to_page`, `update_attachment`, `remove_page_attachment` and `remove_attachment` alongside `attach_file`. A bounded `/EmbeddedFiles` name-tree writer handles `/Filespec` streams with `/UF`, `/F`, `/Desc` and `/AFRelationship`, catalog/page `/AF` associations, in-place updates preserving the Filespec id, and removals pruning empty tree/`/Names`/`/AF` entries; refusals cover invalid names, duplicates, malformed trees/arrays, bad/direct pages and 4096-entry ceilings.
+- **CLI editing commands** (#1081): new `pdf2 set-outlines <file> --outlines <json-file> --out <path> [--password] [--json]` replaces or clears `/Outlines` from nested JSON (`title`, 1-based `destination` page and view, `open`/`bold`/`italic`, `children`) with strict validation and no partial output on refusal; documents the full existing editing command suite (`fill`, `set-button`, `attach`, `set-metadata`, `set-metadata-fields`, `set-box`, `rotate`, `set-default`, `set-field-flag`, `set-page-labels`, `set-info`, `add-page`, `remove-page`).
+
+### Performance
+
+- **Specialized bilinear shading painter** (#1084): a dedicated axis-aligned 2×2 sampled shading path keeps two x-interpolated table rows per column in a plain `[[f64; 4]; 2]` and monomorphizes opaque fast row loops over output count, direct colour space and unclamped `[0,1]` range, preserving exact arithmetic order and reusing existing evaluation/conversion for coverage/blend paths. Measured on macOS arm64 M3 (`pdf2-bench --runs 10`, paired alternating release builds, 3 pairs, medians): corpus 29.597 → 28.221 ms (-4.65%), corpus render pages/s 912.3 → 956.7 (+4.88%), fixtures 18.422 → 18.294 ms (-0.69%), objects-65000 3.792 → 3.730 ms; allocations/bytes identical; `function_based_shading_cmyk.pdf` 500 renders 3.87 → 3.33 s user (-14%); renderer golden/shading tests and `pdf2-bench --check` pass.
+
 ## [1.57.2] — 2026-12-21
 
 ### Fixed
