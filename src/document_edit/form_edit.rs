@@ -166,6 +166,17 @@ impl MutableDocument {
         selected: &[&str],
         need_appearances: Option<bool>,
     ) -> Result<()> {
+        self.atomic(|edit| {
+            edit.set_choice_with_need_appearances_inner(name, selected, need_appearances)
+        })
+    }
+
+    fn set_choice_with_need_appearances_inner(
+        &mut self,
+        name: &str,
+        selected: &[&str],
+        need_appearances: Option<bool>,
+    ) -> Result<()> {
         let fields = crate::forms::fields(self.base())?;
         let Some(field) = fields.iter().find(|field| field.name == name) else {
             return Err(Error::form(format!("no field named `{name}`")));
@@ -277,6 +288,10 @@ impl MutableDocument {
     /// `/AcroForm /NeedAppearances true` is cleared; otherwise it is set so a
     /// viewer still draws what could not be generated.
     pub fn regenerate_form_appearances(&mut self) -> Result<()> {
+        self.atomic(|edit| edit.regenerate_form_appearances_inner())
+    }
+
+    fn regenerate_form_appearances_inner(&mut self) -> Result<()> {
         let fields = crate::forms::fields(self.base())?;
         let mut attempted = false;
         let mut all_regenerated = true;
