@@ -5,11 +5,14 @@
 //! same tokens serve [`crate::parser`], the content-stream reader and the
 //! cross-reference reader.
 
-use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::error::{Error, Result};
 use crate::object::PdfString;
+
+mod number;
+
+use number::parse_number;
 
 /// Whitespace: NUL, HT, LF, FF, CR and SP (§7.2.2).
 pub fn is_whitespace(byte: u8) -> bool {
@@ -386,55 +389,9 @@ impl<'a> Lexer<'a> {
     }
 }
 
-/// Classify a run of regular characters starting with a digit, sign or dot.
-///
-/// Lenient where readers are lenient (`3.` and `.5` parse as reals) and strict
-/// where laxness would hide corruption (`1.2.3` is an error).
-fn parse_number(text: &[u8]) -> Result<Token> {
-    let invalid = || Error::InvalidNumber {
-        text: String::from_utf8_lossy(text).into_owned(),
-    };
-    let text_str = core::str::from_utf8(text).map_err(|_| invalid())?;
-    let has_dot = text.contains(&b'.');
-    let mut dots = 0;
-    for (index, byte) in text.iter().enumerate() {
-        match byte {
-            b'+' | b'-' if index == 0 => {}
-            b'.' => {
-                dots += 1;
-                if dots > 1 {
-                    return Err(invalid());
-                }
-            }
-            b'0'..=b'9' => {}
-            _ => return Err(invalid()),
-        }
-    }
-    if has_dot {
-        text_str
-            .parse::<f64>()
-            .map(Token::Real)
-            .map_err(|_| invalid())
-    } else {
-        match text_str.parse::<i64>() {
-            Ok(value) => Ok(Token::Integer(value)),
-            // PDF has no exponent syntax, but writers emit oversized numeric
-            // literals (for example a float maximum written without a decimal
-            // point). A finite out-of-i64 run is still a number to every reader;
-            // keep it as a real rather than rejecting the whole document.
-            Err(_) => text_str
-                .parse::<f64>()
-                .ok()
-                .filter(|value| value.is_finite())
-                .map(Token::Real)
-                .ok_or_else(invalid),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Lexer, Token, parse_number};
+    use super::{Lexer, Token, number::parse_number};
     use crate::object::PdfString;
 
     fn tokens(input: &str) -> Vec<Token> {
@@ -470,7 +427,7 @@ mod tests {
     #[test]
     fn numbers_split_into_integers_and_reals() {
         assert_eq!(
-            tokens("0 -17 +42 2.375 -0.5 .5 3."),
+            tokens("0 -17 +42 2.375 -0.5 .5 3. -9223372036854775808"),
             vec![
                 Token::Integer(0),
                 Token::Integer(-17),
@@ -479,6 +436,7 @@ mod tests {
                 Token::Real(-0.5),
                 Token::Real(0.5),
                 Token::Real(3.0),
+                Token::Integer(i64::MIN),
             ]
         );
     }

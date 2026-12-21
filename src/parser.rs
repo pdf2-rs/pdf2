@@ -7,11 +7,15 @@
 
 use alloc::vec::Vec;
 
-use alloc::collections::VecDeque;
-
 use crate::error::{Error, Result};
 use crate::lexer::{Lexer, Token};
 use crate::object::{Dictionary, Object, ObjectId, Stream};
+
+mod stream;
+
+use stream::{
+    StreamLength, checked_end, endstream_after, scan_endstream, stream_data_start, stream_length,
+};
 
 /// Maximum container nesting. Hostile input must not recurse without bound,
 /// which M10 pins with an error rather than a stack overflow.
@@ -78,7 +82,8 @@ pub fn parse_indirect_object(input: &[u8]) -> Result<IndirectObject> {
 #[derive(Debug, Clone)]
 pub struct Parser<'a> {
     lexer: Lexer<'a>,
-    buffered: VecDeque<Token>,
+    buffered: [Option<Token>; 2],
+    buffered_len: usize,
     depth: usize,
     resolver: Option<&'a dyn LengthResolver>,
     /// Where the most recently parsed stream's payload sits in `input`, set by
@@ -93,7 +98,8 @@ impl<'a> Parser<'a> {
     pub fn new(input: &'a [u8]) -> Self {
         Self {
             lexer: Lexer::new(input),
-            buffered: VecDeque::new(),
+            buffered: [None, None],
+            buffered_len: 0,
             depth: 0,
             resolver: None,
             last_payload_offset: None,
@@ -104,7 +110,8 @@ impl<'a> Parser<'a> {
     pub fn with_resolver(input: &'a [u8], resolver: &'a dyn LengthResolver) -> Self {
         Self {
             lexer: Lexer::new(input),
-            buffered: VecDeque::new(),
+            buffered: [None, None],
+            buffered_len: 0,
             depth: 0,
             resolver: Some(resolver),
             last_payload_offset: None,
@@ -131,14 +138,15 @@ impl<'a> Parser<'a> {
     /// Content-stream interpretation uses this to skip inline image data,
     /// which cannot be tokenized.
     pub fn seek(&mut self, offset: usize) {
-        self.buffered.clear();
+        self.buffered = [None, None];
+        self.buffered_len = 0;
         self.lexer.seek(offset);
     }
 
     /// Skip trivia and return the next token without consuming it.
     pub fn peek_token(&mut self) -> Result<&Token> {
         self.fill(1)?;
-        match self.buffered.front() {
+        match self.buffered[0].as_ref() {
             Some(token) => Ok(token),
             None => Err(Error::malformed("parser buffer")),
         }
@@ -147,9 +155,14 @@ impl<'a> Parser<'a> {
     /// Consume and return the next token.
     pub fn next_token(&mut self) -> Result<Token> {
         self.fill(1)?;
-        self.buffered
-            .pop_front()
-            .ok_or_else(|| Error::malformed("parser buffer"))
+        let token = self.buffered[0]
+            .take()
+            .ok_or_else(|| Error::malformed("parser buffer"))?;
+        if self.buffered_len == 2 {
+            self.buffered[0] = self.buffered[1].take();
+        }
+        self.buffered_len -= 1;
+        Ok(token)
     }
 
     /// Consume the next token, which must be `expected`.
@@ -298,23 +311,33 @@ impl<'a> Parser<'a> {
     }
 
     fn fill(&mut self, count: usize) -> Result<()> {
-        while self.buffered.len() < count {
+        while self.buffered_len < count {
             let token = self.lexer.next_token()?;
             let eof = token == Token::Eof;
-            self.buffered.push_back(token);
+            self.push_token(token)?;
             if eof {
                 // Keep returning EOF instead of reading past the end forever.
-                while self.buffered.len() < count {
-                    self.buffered.push_back(Token::Eof);
+                while self.buffered_len < count {
+                    self.push_token(Token::Eof)?;
                 }
             }
         }
         Ok(())
     }
 
+    fn push_token(&mut self, token: Token) -> Result<()> {
+        let slot = self
+            .buffered
+            .get_mut(self.buffered_len)
+            .ok_or_else(|| Error::malformed("parser lookahead"))?;
+        *slot = Some(token);
+        self.buffered_len += 1;
+        Ok(())
+    }
+
     fn peek_at(&mut self, index: usize) -> Result<&Token> {
         self.fill(index + 1)?;
-        match self.buffered.get(index) {
+        match self.buffered.get(index).and_then(Option::as_ref) {
             Some(token) => Ok(token),
             None => Err(Error::malformed("parser buffer")),
         }
@@ -356,7 +379,7 @@ impl<'a> Parser<'a> {
             Token::Integer(generation) => generation,
             _ => return Err(Error::malformed("reference generation")),
         };
-        self.expect(&Token::Keyword(b"R".to_vec()))?;
+        self.expect_keyword(b"R")?;
         let number = u32::try_from(value).map_err(|_| Error::Malformed {
             what: "reference object number",
             offset: None,
@@ -408,115 +431,6 @@ impl<'a> Parser<'a> {
             }
         }
     }
-}
-
-/// What a stream dictionary says about the payload length.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum StreamLength {
-    /// A direct integer, usable immediately.
-    Direct(usize),
-    /// An indirect object that only [`LengthResolver`] can turn into a number.
-    Indirect(ObjectId),
-}
-
-fn stream_length(dict: &Dictionary) -> Result<StreamLength> {
-    match dict.get(b"Length") {
-        Some(Object::Integer(length)) => usize::try_from(*length)
-            .map(StreamLength::Direct)
-            .map_err(|_| Error::Malformed {
-                what: "stream length must not be negative",
-                offset: None,
-            }),
-        Some(Object::Reference(id)) => Ok(StreamLength::Indirect(*id)),
-        Some(_) => Err(Error::Malformed {
-            what: "stream length must be an integer",
-            offset: None,
-        }),
-        None => Err(Error::Malformed {
-            what: "stream without /Length",
-            offset: None,
-        }),
-    }
-}
-
-/// The offset just past the end-of-line that follows the `stream` keyword.
-fn stream_data_start(after_keyword: usize, input: &[u8]) -> Result<usize> {
-    let mut start = after_keyword;
-    match input.get(start) {
-        Some(b'\r') => {
-            start += 1;
-            if input.get(start) == Some(&b'\n') {
-                start += 1;
-            }
-        }
-        Some(b'\n') => start += 1,
-        _ => {
-            return Err(Error::Malformed {
-                what: "stream keyword without an end-of-line",
-                offset: Some(start),
-            });
-        }
-    }
-    Ok(start)
-}
-
-fn checked_end(start: usize, length: usize) -> Result<usize> {
-    start.checked_add(length).ok_or(Error::Malformed {
-        what: "stream length overflow",
-        offset: Some(start),
-    })
-}
-
-const ENDSTREAM: &[u8] = b"endstream";
-
-/// Verify that `end` is followed (after an optional end-of-line) by
-/// `endstream`, and return the offset just past that keyword.
-fn endstream_after(input: &[u8], end: usize) -> Result<usize> {
-    let mut after = end;
-    match input.get(after) {
-        Some(b'\r') => {
-            after += 1;
-            if input.get(after) == Some(&b'\n') {
-                after += 1;
-            }
-        }
-        Some(b'\n') => after += 1,
-        _ => {}
-    }
-    if input
-        .get(after..)
-        .is_some_and(|rest| rest.starts_with(ENDSTREAM))
-    {
-        Ok(after + ENDSTREAM.len())
-    } else {
-        // A wrong length shows up here: the bytes after the payload must reach
-        // `endstream`, otherwise the dictionary and the data disagree.
-        Err(Error::Malformed {
-            what: "stream length does not end at endstream",
-            offset: Some(end),
-        })
-    }
-}
-
-/// Delimit the payload by its `endstream` marker, for streams whose `/Length`
-/// cannot be resolved. Returns `(data_end, offset after endstream)`.
-fn scan_endstream(input: &[u8], start: usize) -> Result<(usize, usize)> {
-    let found = input
-        .get(start..)
-        .and_then(|rest| {
-            rest.windows(ENDSTREAM.len())
-                .position(|window| window == ENDSTREAM)
-        })
-        .map(|position| start + position)
-        .ok_or(Error::unexpected_eof("endstream"))?;
-    let mut data_end = found;
-    if data_end > start && input[data_end - 1] == b'\n' {
-        data_end -= 1;
-    }
-    if data_end > start && input[data_end - 1] == b'\r' {
-        data_end -= 1;
-    }
-    Ok((data_end, found + ENDSTREAM.len()))
 }
 
 #[cfg(test)]
