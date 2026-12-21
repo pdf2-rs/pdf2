@@ -595,8 +595,10 @@ pub(crate) fn paint_mesh(
     let mut evaluated = Vec::new();
     let mut eval = crate::function::EvalScratch::default();
     let mut colors = crate::shading::ColorScratch::default();
+    let opaque = mode == BlendMode::Normal && alpha >= 1.0;
     for y in first_y..last_y {
         let row = mask.row(y);
+        canvas.touch_row(y);
         for x in first_x..last_x {
             let coverage = f64::from(row.get(x as usize).copied().unwrap_or(0)) / 255.0;
             if coverage <= 0.0 {
@@ -616,7 +618,12 @@ pub(crate) fn paint_mesh(
                 } else {
                     crate::shading::color_in_scratch(space, &mixed, &mut colors)
                 };
-                canvas.blend_with(x, y, colour, alpha * coverage, mode);
+                let bytes = colour.to_bytes();
+                if opaque && coverage >= 1.0 {
+                    canvas.write_rgb_untouched(x, y, bytes);
+                } else {
+                    canvas.blend_rgb_untouched(x, y, bytes, alpha * coverage, mode);
+                }
                 break;
             }
         }

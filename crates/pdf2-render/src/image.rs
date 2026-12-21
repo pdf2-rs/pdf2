@@ -1247,6 +1247,7 @@ impl Image {
             .ceil()
             .min(f64::from(canvas.height()));
         for y in min_y as u32..max_y as u32 {
+            canvas.touch_row(y);
             for x in min_x as u32..max_x as u32 {
                 let coverage = mask.alpha(x, y);
                 if coverage <= 0.0 {
@@ -1289,10 +1290,10 @@ impl Image {
                 }
                 if interpolate {
                     let colour = self.sample_with(user.x, v, true);
-                    canvas.blend_with(x, y, colour, alpha * coverage, mode);
+                    canvas.blend_rgb_untouched(x, y, colour.to_bytes(), alpha * coverage, mode);
                 } else {
                     let sample = self.nearest_rgb(user.x, v);
-                    canvas.blend_rgb_with(x, y, sample, alpha * coverage, mode);
+                    canvas.blend_rgb_untouched(x, y, sample, alpha * coverage, mode);
                 }
             }
         }

@@ -316,6 +316,7 @@ pub(crate) fn fill_polygons_with(
             }
         }
     }
+    let [r, g, b] = color.to_bytes();
     for offset in 0..row_count {
         let row_edges: &[Edge] = if use_table {
             active.get(offset).map_or(&[], Vec::as_slice)
@@ -349,6 +350,7 @@ pub(crate) fn fill_polygons_with(
         if low_x >= high_x {
             continue;
         }
+        canvas.touch_row(y);
         let width = usize::try_from(high_x - low_x).unwrap_or(0);
         coverage.clear();
         coverage.resize(width, 0.0);
@@ -386,7 +388,13 @@ pub(crate) fn fill_polygons_with(
             }
             let mask_coverage = f64::from(mask_coverage_byte) / 255.0;
             let fraction = (covered / AA_SUBROWS as f64).min(1.0);
-            canvas.blend_with(pixel_x, y, color, alpha * mask_coverage * fraction, mode);
+            canvas.blend_rgb_untouched(
+                pixel_x,
+                y,
+                [r, g, b],
+                alpha * mask_coverage * fraction,
+                mode,
+            );
         }
     }
 }

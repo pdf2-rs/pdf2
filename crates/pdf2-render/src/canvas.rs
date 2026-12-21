@@ -2,6 +2,8 @@
 
 use std::rc::Rc;
 
+mod pool;
+
 /// A colour with straight (non-premultiplied) components.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Color {
@@ -65,7 +67,7 @@ pub(crate) fn component_to_byte(value: f64) -> u8 {
 }
 
 /// An RGBA8 raster.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct Canvas {
     width: u32,
     height: u32,
@@ -74,6 +76,20 @@ pub struct Canvas {
     background: [u8; 4],
     /// A transparency group buffer keeps alpha instead of forcing pixels opaque.
     group: bool,
+    /// Rows `dirty_first..dirty_past` may differ from the background; rows
+    /// outside that range were never written.
+    dirty_first: u32,
+    dirty_past: u32,
+}
+
+impl PartialEq for Canvas {
+    fn eq(&self, other: &Self) -> bool {
+        self.width == other.width
+            && self.height == other.height
+            && self.pixels == other.pixels
+            && self.background == other.background
+            && self.group == other.group
+    }
 }
 
 impl Canvas {
@@ -82,36 +98,31 @@ impl Canvas {
         let [r, g, b] = background.to_bytes();
         let background = [r, g, b, 255];
         let len = (width as usize) * (height as usize) * 4;
-        let pixels = if background[0] == background[1]
-            && background[1] == background[2]
-            && background[2] == background[3]
-        {
-            vec![background[0]; len]
-        } else {
-            let mut pixels = vec![0_u8; len];
-            for pixel in pixels.as_chunks_mut::<4>().0 {
-                *pixel = background;
-            }
-            pixels
-        };
+        let pixels =
+            pool::take(width, height, background).unwrap_or_else(|| pool::filled(len, background));
         Self {
             width,
             height,
             pixels,
             background,
             group: false,
+            dirty_first: u32::MAX,
+            dirty_past: 0,
         }
     }
 
     /// A fully transparent canvas, the starting buffer of a group (11.6.6).
     pub fn transparent(width: u32, height: u32) -> Self {
-        let pixels = vec![0_u8; (width as usize) * (height as usize) * 4];
+        let len = (width as usize) * (height as usize) * 4;
+        let pixels = pool::take(width, height, [0, 0, 0, 0]).unwrap_or_else(|| vec![0_u8; len]);
         Self {
             width,
             height,
             pixels,
             background: [0, 0, 0, 0],
             group: true,
+            dirty_first: u32::MAX,
+            dirty_past: 0,
         }
     }
 
@@ -125,6 +136,7 @@ impl Canvas {
             return;
         }
         for y in 0..self.height {
+            self.touch_row(y);
             for x in 0..self.width {
                 let Some([r, g, b, a]) = group.pixel(x, y) else {
                     continue;
@@ -133,16 +145,12 @@ impl Canvas {
                     continue;
                 }
                 let alpha = f64::from(a) / 255.0 * group_alpha;
-                self.blend(
-                    x,
-                    y,
-                    Color::rgb(
-                        f64::from(r) / 255.0,
-                        f64::from(g) / 255.0,
-                        f64::from(b) / 255.0,
-                    ),
-                    alpha,
+                let colour = Color::rgb(
+                    f64::from(r) / 255.0,
+                    f64::from(g) / 255.0,
+                    f64::from(b) / 255.0,
                 );
+                self.blend_rgb_untouched(x, y, colour.to_bytes(), alpha, BlendMode::Normal);
             }
         }
     }
@@ -174,8 +182,14 @@ impl Canvas {
 
     /// Whether every pixel is the background colour (`drew-nothing` test).
     pub fn is_blank(&self) -> bool {
+        if self.dirty_first >= self.dirty_past {
+            return true;
+        }
+        let row_bytes = self.width as usize * 4;
+        let first = self.dirty_first as usize;
+        let past = self.dirty_past.min(self.height) as usize;
         let background = self.background;
-        self.pixels
+        self.pixels[first * row_bytes..past * row_bytes]
             .as_chunks::<4>()
             .0
             .iter()
@@ -201,11 +215,14 @@ impl Canvas {
             for chunk in self.pixels.as_chunks_mut::<4>().0 {
                 *chunk = pixel;
             }
+            self.dirty_first = 0;
+            self.dirty_past = self.height;
             return;
         }
         for y in 0..self.height {
             let row = mask.row(y);
             let mut base = y as usize * self.width as usize * 4;
+            self.touch_row(y);
             for (x, &coverage) in row.iter().enumerate() {
                 if coverage == 255 && opaque {
                     self.pixels[base] = r;
@@ -215,7 +232,7 @@ impl Canvas {
                 } else if coverage != 0 {
                     let x = u32::try_from(x).unwrap_or(0);
                     let alpha = alpha * (f64::from(coverage) / 255.0);
-                    self.blend_rgb_with(x, y, [r, g, b], alpha, mode);
+                    self.blend_rgb_untouched(x, y, [r, g, b], alpha, mode);
                 }
                 base += 4;
             }
@@ -227,8 +244,20 @@ impl Canvas {
         let [r, g, b] = color.to_bytes();
         self.blend_rgb_with(x, y, [r, g, b], alpha, mode);
     }
+    /// Mark a row as possibly differing from the background.
+    #[inline]
+    pub(crate) fn touch_row(&mut self, y: u32) {
+        if y < self.dirty_first {
+            self.dirty_first = y;
+        }
+        let past = y + 1;
+        if past > self.dirty_past {
+            self.dirty_past = past;
+        }
+    }
     /// Paint one opaque pixel on the normal blend path, skipping mode and alpha tests.
-    pub(crate) fn write_rgb(&mut self, x: u32, y: u32, [r, g, b]: [u8; 3]) {
+    /// The caller marks the row; pixels outside the canvas are ignored.
+    pub(crate) fn write_rgb_untouched(&mut self, x: u32, y: u32, [r, g, b]: [u8; 3]) {
         if x < self.width && y < self.height {
             let index = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
             self.pixels[index..index + 4].copy_from_slice(&[r, g, b, 255]);
@@ -236,6 +265,20 @@ impl Canvas {
     }
     /// [`Canvas::blend_with`] for a source already in bytes, skipping `Color` round trips.
     pub(crate) fn blend_rgb_with(
+        &mut self,
+        x: u32,
+        y: u32,
+        rgb: [u8; 3],
+        alpha: f64,
+        mode: BlendMode,
+    ) {
+        if x < self.width && y < self.height && alpha > 0.0 {
+            self.touch_row(y);
+        }
+        self.blend_rgb_untouched(x, y, rgb, alpha, mode);
+    }
+    /// [`Canvas::blend_rgb_with`] for a caller that already marked the row.
+    pub(crate) fn blend_rgb_untouched(
         &mut self,
         x: u32,
         y: u32,
