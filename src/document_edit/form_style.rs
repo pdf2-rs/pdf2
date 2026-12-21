@@ -1,5 +1,6 @@
 //! Bounded `/MK` background/border reads for generated form appearances.
 
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::document::ObjectSource;
