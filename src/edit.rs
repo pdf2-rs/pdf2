@@ -715,17 +715,18 @@ impl MutableDocument {
             self.get_object(id)?.as_dict().cloned().ok_or_else(|| {
                 Error::form(format!("field `{name}`'s object is not a dictionary"))
             })?;
-        let mut string = PdfString::literal(Vec::new());
-        string.set_text_value(value);
-        dict.insert("V", Object::String(string));
+        let mut stored = alloc::string::String::from(value);
         if field.kind == crate::forms::FieldKind::Choice {
-            let index = self.choice_options_overlay(&field)?.and_then(|options| {
+            let options = self.choice_options_overlay(&field)?;
+            let matched = options.as_ref().and_then(|options| {
                 options
                     .iter()
-                    .position(|option| option.export == value || option.display == value)
+                    .enumerate()
+                    .find(|(_, option)| option.export == value || option.display == value)
             });
-            match index {
-                Some(index) => {
+            match matched {
+                Some((index, option)) => {
+                    stored = option.export.clone();
                     dict.insert(
                         "I",
                         Object::Array(vec![Object::Integer(
@@ -738,6 +739,9 @@ impl MutableDocument {
                 }
             }
         }
+        let mut string = PdfString::literal(Vec::new());
+        string.set_text_value(&stored);
+        dict.insert("V", Object::String(string));
         self.set_object(id, Object::Dictionary(dict));
         let need = match need_appearances {
             Some(true) => true,

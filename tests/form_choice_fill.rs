@@ -367,3 +367,18 @@ fn a_text_field_without_da_or_dr_falls_back_to_helvetica_and_escapes() {
         .expect("form fonts");
     assert!(fonts.get(b"Helv").is_some(), "Helvetica resource embedded");
 }
+
+#[test]
+fn set_text_on_a_choice_stores_the_export_value_for_a_display_string() {
+    // `/Opt` is `[(alpha) (Alpha display) (Beta) (Beta display)]`; /V must
+    // hold the option's export value, not the label set_text was given.
+    let mut edit = MutableDocument::new(opened());
+    edit.set_text("Choice", "Alpha display", None)
+        .expect("fill choice by display");
+    let document = Document::open(edit.save_incremental().expect("save")).expect("reopen");
+    let field = pdf2::field(&document, "Choice")
+        .expect("lookup")
+        .expect("Choice");
+    assert_eq!(field.value, Some(FieldValue::Text("alpha".into())));
+    assert_eq!(field.selected_indices(&document).expect("indices"), [0]);
+}
