@@ -64,6 +64,35 @@ fn a_group_canvas_keeps_its_own_alpha() {
 }
 
 #[test]
+fn oversized_canvas_dimensions_are_bounded_not_overflowed() {
+    use super::convert::{MAX_CANVAS_BYTES, MAX_CANVAS_DIM};
+    let check = |canvas: Canvas| {
+        assert!(canvas.width() <= MAX_CANVAS_DIM);
+        assert!(canvas.height() <= MAX_CANVAS_DIM);
+        assert_eq!(
+            canvas.pixels().len(),
+            canvas.width() as usize * canvas.height() as usize * 4
+        );
+        assert!(canvas.pixels().len() <= MAX_CANVAS_BYTES);
+    };
+    check(Canvas::new(u32::MAX, u32::MAX, Color::WHITE));
+    check(Canvas::transparent(u32::MAX, u32::MAX));
+    check(Canvas::new(u32::MAX, 10, Color::WHITE));
+    let white = Canvas::new(u32::MAX, u32::MAX, Color::WHITE);
+    assert_eq!(
+        white.pixel(0, 0),
+        Some([255, 255, 255, 255]),
+        "corner pixel stays in bounds and filled"
+    );
+    let last = Canvas::transparent(u32::MAX, u32::MAX);
+    assert_eq!(
+        last.pixel(last.width() - 1, last.height() - 1),
+        Some([0, 0, 0, 0])
+    );
+    assert_eq!(Canvas::new(0, 5, Color::WHITE).pixels().len(), 0);
+}
+
+#[test]
 fn composite_group_scales_by_the_alpha_it_is_given() {
     use super::BlendMode;
     let mut group = Canvas::transparent(1, 1);

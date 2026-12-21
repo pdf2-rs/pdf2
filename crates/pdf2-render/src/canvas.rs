@@ -6,7 +6,7 @@ mod blend;
 mod convert;
 mod pool;
 
-pub(crate) use convert::component_to_byte;
+pub(crate) use convert::{bounded_dims, component_to_byte};
 
 /// A colour with straight (non-premultiplied) components.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -89,11 +89,11 @@ impl PartialEq for Canvas {
 }
 
 impl Canvas {
-    /// A canvas filled with `background`.
+    /// A canvas filled with `background`, bounded to 16384 px/side and 64 MiB.
     pub fn new(width: u32, height: u32, background: Color) -> Self {
         let [r, g, b] = background.to_bytes();
         let background = [r, g, b, 255];
-        let len = (width as usize) * (height as usize) * 4;
+        let (width, height, len) = bounded_dims(width, height);
         let pixels =
             pool::take(width, height, background).unwrap_or_else(|| pool::filled(len, background));
         Self {
@@ -109,7 +109,7 @@ impl Canvas {
 
     /// A fully transparent canvas, the starting buffer of a group (11.6.6).
     pub fn transparent(width: u32, height: u32) -> Self {
-        let len = (width as usize) * (height as usize) * 4;
+        let (width, height, len) = bounded_dims(width, height);
         let pixels = pool::take(width, height, [0, 0, 0, 0]).unwrap_or_else(|| vec![0_u8; len]);
         Self {
             width,
