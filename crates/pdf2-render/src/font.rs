@@ -244,9 +244,9 @@ impl Font {
             }
         };
         Some(Self::Base14 {
+            cache: crate::font_hot::base14_cache(family * 4 + style, &encoding),
             encoding,
             data: BASE14_FACES[family][style],
-            cache: Rc::new(RefCell::new(Cache::default())),
         })
     }
 

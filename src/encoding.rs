@@ -13,7 +13,7 @@ use crate::error::{Error, Result};
 use crate::object::Object;
 
 /// A simple font's code → character table, one entry per byte.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Encoding {
     table: Vec<Option<char>>,
 }
