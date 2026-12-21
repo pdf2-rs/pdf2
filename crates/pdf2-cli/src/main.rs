@@ -26,8 +26,10 @@ mod json_parse;
 mod metadata_edit;
 mod outlines_edit;
 mod validate;
+mod validate_actions;
 mod validate_clauses;
 mod validate_info;
+mod validate_objects;
 
 use std::process::ExitCode;
 

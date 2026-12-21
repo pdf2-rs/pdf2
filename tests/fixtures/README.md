@@ -46,6 +46,9 @@ Rules for every file in this directory:
 | `calibration.pdf` | six pages whose right pixels follow from ISO 32000: colour conversion, caps and joins, dash phase, both fill rules, a Bézier circle of known area, image blocks and `/Decode`, a quarter-turn image, a shifted media box, `/Rotate 90`, text scaling and word spacing | `crates/pdf2-render/tests/calibration.rs` (see `docs/RENDERING.md`) |
 | `optional-content.pdf` | `/OCProperties` with two groups (`Visible Layer` `/ON`, `Hidden Layer` `/OFF`): red/blue shapes via named `/Properties` entries (property list with `/OC` and direct OCG reference) and green/yellow Form XObjects carrying `/OC` | `tests/optional_content.rs`, `crates/pdf2-render/tests/optional_content.rs` |
 | `page-tree.pdf` | three pages (5, 6, 7) under a nested tree: root `/MediaBox` + `/Resources`, node `/Rotate 90`, page overrides for `/MediaBox`, `/CropBox` and `/Rotate`, plus an XMP `/Metadata` stream | `tests/pages.rs` |
+| `pdfa2b-damaged-graphics.pdf` | PDF/A-2b with ExtGState `/TR`/`/TR2`/`/HTP`, image `/Interpolate true` and `/BitsPerComponent 3`, and a Form XObject `/Subtype2 /PS` | `crates/pdf2-cli/tests/pdfa_graphics.rs` |
+| `pdfa1b-damaged-annotations.pdf` | PDF/A-1b with a `/Sound` annotation, bad/missing `/F` flags, annotation `/CA` other than 1.0, ExtGState transparency keys and a page transparency `/Group` | `crates/pdf2-cli/tests/pdfa_graphics.rs` |
+| `pdfa3b-damaged-actions.pdf` | PDF/A-3b with JavaScript and non-navigation named actions, catalog/page `/AA`, and a Widget annotation carrying an action | `crates/pdf2-cli/tests/pdfa_graphics.rs` |
 
 Seven of the plain fixtures are produced by `tests/fixtures/make_fixtures.py`,
 which computes every offset (and compresses the streams with `zlib`, the same

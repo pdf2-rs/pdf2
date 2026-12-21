@@ -1,0 +1,123 @@
+"""Generate damaged PDF/A fixtures for the profile object-model checks.
+
+Each file is a small, otherwise conforming PDF/A document with one group of
+profile violations: graphics/XObject dictionaries, PDF/A-1 annotations and
+transparency, and PDF/A-3 actions. They are built here, not hand-edited, so
+`python3 tests/fixtures/make_fixtures.py` reproduces them byte-for-byte.
+"""
+
+
+def _stream(dict_entries, data):
+    return (
+        b"<< " + dict_entries + b" /Length %d >>\nstream\n" % len(data) + data + b"\nendstream"
+    )
+
+
+def _xmp(part):
+    packet = (
+        b"<?xpacket begin='\xef\xbb\xbf' id='W5M0MpCehiHzreSzNTczkc9d'?>"
+        b"<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>"
+        b"<rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'>"
+        b"<pdfaid:part>" + part + b"</pdfaid:part>"
+        b"<pdfaid:conformance>b</pdfaid:conformance>"
+        b"</rdf:Description></rdf:RDF></x:xmpmeta>"
+        b"<?xpacket end='w'?>"
+    )
+    return _stream(b"/Type /Metadata /Subtype /XML", packet)
+
+
+def _pdf(write, name, header, objects):
+    out = bytearray(header + b"\n%\xe2\xe3\xcf\xd3\n")
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    count = len(objects) + 1
+    xref = len(out)
+    out += b"xref\n0 %d\n" % count
+    out += b"0000000000 65535 f \n"
+    for offset in offsets:
+        out += b"%010d 00000 n \n" % offset
+    out += (
+        b"trailer\n<< /Size %d /Root 1 0 R "
+        b"/ID [<00112233445566778899AABBCCDDEEFF><00112233445566778899AABBCCDDEEFF>] >>\n"
+        % count
+    )
+    out += b"startxref\n%d\n%%%%EOF\n" % xref
+    write(name, bytes(out))
+
+
+def _profile():
+    return _stream(b"/N 3 /Alternate /DeviceRGB", b"ICC")
+
+
+def make_pdfa_damaged(write):
+    # PDF/A-2b: ExtGState TR/TR2/HTP, image Interpolate/BitsPerComponent, Form
+    # XObject Subtype2 /PS.
+    _pdf(
+        write,
+        "pdfa2b-damaged-graphics.pdf",
+        b"%PDF-1.7",
+        [
+            b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [5 0 R] /Metadata 7 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R "
+            b"/Resources << /XObject << /Im0 8 0 R /Fm0 10 0 R >> /ExtGState << /GS 9 0 R >> >> >>",
+            _stream(b"", b"q /GS gs /Im0 Do /Fm0 Do Q"),
+            b"<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 6 0 R >>",
+            _profile(),
+            _xmp(b"2"),
+            _stream(
+                b"/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB "
+                b"/BitsPerComponent 3 /Interpolate true",
+                b"abc",
+            ),
+            b"<< /Type /ExtGState /TR /Identity /TR2 /Identity /HTP /Default /BM /Normal >>",
+            _stream(b"/Type /XObject /Subtype /Form /Subtype2 /PS /BBox [0 0 10 10]", b""),
+        ],
+    )
+
+    # PDF/A-1b: forbidden Sound annotation, bad /F flags, /CA other than 1.0,
+    # ExtGState transparency keys and a page transparency Group.
+    _pdf(
+        write,
+        "pdfa1b-damaged-annotations.pdf",
+        b"%PDF-1.4",
+        [
+            b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [5 0 R] /Metadata 7 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ExtGState << /GS 10 0 R >> >> /Annots [8 0 R 9 0 R] "
+            b"/Group << /S /Transparency >> >>",
+            _stream(b"", b""),
+            b"<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 6 0 R >>",
+            _profile(),
+            _xmp(b"1"),
+            b"<< /Type /Annot /Subtype /Sound /Rect [0 0 10 10] /F 0 >>",
+            b"<< /Type /Annot /Subtype /Text /Rect [0 0 10 10] /CA 0.5 >>",
+            b"<< /Type /ExtGState /SMask << /S /Alpha >> /CA 0.5 /ca 0.5 /BM /Multiply >>",
+        ],
+    )
+
+    # PDF/A-3b: JavaScript and non-navigation named actions, catalog/page /AA,
+    # and a Widget annotation carrying an action.
+    _pdf(
+        write,
+        "pdfa3b-damaged-actions.pdf",
+        b"%PDF-1.7",
+        [
+            b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [5 0 R] /Metadata 7 0 R "
+            b"/OpenAction 9 0 R /AA << /WC 10 0 R >> >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [8 0 R 11 0 R] "
+            b"/AA << /O 9 0 R >> >>",
+            _stream(b"", b""),
+            b"<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 6 0 R >>",
+            _profile(),
+            _xmp(b"3"),
+            b"<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /F 4 /A 9 0 R >>",
+            b"<< /Type /Action /S /JavaScript /JS (app.alert) /Next 10 0 R >>",
+            b"<< /S /Named /N /Print >>",
+            b"<< /Type /Annot /Subtype /Widget /Rect [0 0 10 10] /F 4 /A 9 0 R >>",
+        ],
+    )

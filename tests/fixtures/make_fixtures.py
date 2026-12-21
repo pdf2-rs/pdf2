@@ -2760,8 +2760,8 @@ if __name__ == "__main__":
     make_cmyk_jpeg()
     make_ycck_jpeg()
     make_dct_wrapped()
-    from make_dct_mask import make_dct_colour_key; from make_optional_content import make_optional_content; from make_rotation import make_rotation_270
+    from make_dct_mask import make_dct_colour_key; from make_optional_content import make_optional_content; from make_rotation import make_rotation_270; from make_pdfa_damaged import make_pdfa_damaged
     make_dct_colour_key(Writer, CMYK_JPEG, classic_table, write)
     make_type1_font()
     make_layers(); make_optional_content(Writer, write); make_rotation_270(Writer, write)
-    make_tagged()
+    make_tagged(); make_pdfa_damaged(write)
