@@ -7,7 +7,7 @@
 //! `/Width` becomes a memory bomb with a ten-byte stream behind it.
 
 use pdf2::{Document, Error};
-use pdf2_render::Image;
+use pdf2_render::{Image, RenderOptions, render_page_number};
 use std::assert_matches;
 
 /// A document with one image XObject (object 4) whose stream is `data`.
@@ -57,6 +57,74 @@ fn pdf_with_image(width: u32, height: u32, data: &[u8], filter: Option<&str>) ->
         .as_bytes(),
     );
     out
+}
+
+/// A one-page document whose content draws a 1-bit `/ImageMask` (object 5).
+fn pdf_with_image_mask(width: u32, height: u32, data: &[u8]) -> Vec<u8> {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets: Vec<(usize, usize)> = Vec::new();
+    let content = b"q 100 0 0 100 0 0 cm /Im1 Do Q";
+    let mut object = |number: usize, body: &[u8], out: &mut Vec<u8>| {
+        offsets.push((number, out.len()));
+        out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    };
+    object(1, b"<< /Type /Catalog /Pages 2 0 R >>", &mut out);
+    object(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", &mut out);
+    object(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R \
+          /Resources << /XObject << /Im1 5 0 R >> >> >>",
+        &mut out,
+    );
+    let mut content_body = format!("<< /Length {} >>\nstream\n", content.len()).into_bytes();
+    content_body.extend_from_slice(content);
+    content_body.extend_from_slice(b"\nendstream");
+    object(4, &content_body, &mut out);
+    let mut image_body = format!(
+        "<< /Type /XObject /Subtype /Image /Width {width} /Height {height} \
+         /ImageMask true /BitsPerComponent 1 /Length {} >>\nstream\n",
+        data.len()
+    )
+    .into_bytes();
+    image_body.extend_from_slice(data);
+    image_body.extend_from_slice(b"\nendstream");
+    object(5, &image_body, &mut out);
+    let xref = out.len();
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).as_bytes(),
+    );
+    for (_, offset) in &offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            offsets.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn an_image_mask_is_measured_against_the_budget_before_decoding() {
+    // 400 × 400 one-bit samples pack into 20 000 bytes, but widening makes
+    // 160 000 samples (plus a same-sized stencil). A 64 KiB budget admits the
+    // packed stream and must still refuse the expanded mask before decoding,
+    // as the colour image path already does.
+    let data = vec![0_u8; 400 * 400 / 8];
+    let bytes = pdf_with_image_mask(400, 400, &data);
+    let document = Document::open(bytes).expect("open");
+    document.set_decoded_limit(64 << 10);
+    let rendered = render_page_number(&document, 0, &RenderOptions::default()).expect("render");
+    assert!(
+        rendered.report.unsupported.contains_key("Do"),
+        "over-budget image mask reported: {}",
+        rendered.report
+    );
+    assert_eq!(rendered.canvas.pixel(50, 50), Some([255, 255, 255, 255]));
 }
 
 fn image_stream(document: &Document) -> pdf2::Stream {
