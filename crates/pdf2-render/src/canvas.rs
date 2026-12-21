@@ -3,7 +3,10 @@
 use std::rc::Rc;
 
 mod blend;
+mod convert;
 mod pool;
+
+pub(crate) use convert::component_to_byte;
 
 /// A colour with straight (non-premultiplied) components.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -57,17 +60,6 @@ impl Color {
             (1.0 - y) * (1.0 - k),
         )
     }
-}
-
-#[inline]
-pub(crate) fn component_to_byte(value: f64) -> u8 {
-    // Match f64::round without the wasm libcall: floor plus a half-step compare.
-    let scaled = value.clamp(0.0, 1.0) * 255.0;
-    let whole = scaled.floor();
-    let rounded = whole + if scaled - whole >= 0.5 { 1.0 } else { 0.0 };
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let byte = rounded as u8;
-    byte
 }
 
 /// An RGBA8 raster.
