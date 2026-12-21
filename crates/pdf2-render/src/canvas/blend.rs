@@ -1,6 +1,6 @@
 //! Fast pixel-blend paths for the canvas.
 
-use super::Canvas;
+use super::{Canvas, component_to_byte};
 
 /// `byte / 255.0` for every coverage byte, computed once. Floating-point
 /// division cannot be strength-reduced to a multiply without changing the last
@@ -59,12 +59,8 @@ impl Canvas {
             BYTE_VALUE[usize::from(self.pixels[index + 2])],
         ];
         for channel in 0..3 {
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let value = ((source[channel] * alpha + backdrop[channel] * (1.0 - alpha))
-                .clamp(0.0, 1.0)
-                * 255.0)
-                .round() as u8;
-            self.pixels[index + channel] = value;
+            self.pixels[index + channel] =
+                component_to_byte(source[channel] * alpha + backdrop[channel] * (1.0 - alpha));
         }
         self.pixels[index + 3] = 255;
     }
