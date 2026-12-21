@@ -70,7 +70,7 @@ impl PdfDocument {
     /// Save an overlay and copy the appended bytes across the boundary.
     pub(crate) fn saved(edit: &MutableDocument) -> Result<js_sys::Uint8Array, JsError> {
         let bytes = edit.save_incremental().map_err(failure)?;
-        Ok(js_sys::Uint8Array::from(bytes.as_slice()))
+        crate::u8_array(bytes.as_slice())
     }
 }
 
