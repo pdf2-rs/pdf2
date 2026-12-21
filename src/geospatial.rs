@@ -163,6 +163,18 @@ impl Document {
         let Some(value) = value else {
             return Ok(None);
         };
+        // Check a direct array's length before `resolve` descends into it:
+        // resolving clones every referenced object, so a small crafted array
+        // repeating a reference to a large object could otherwise allocate its
+        // size thousands of times before the ceiling below is reached.
+        if let Object::Array(items) = value
+            && items.len() > MAX_ENTRIES
+        {
+            return Err(Error::TooMany {
+                what: "geospatial array entries",
+                limit: MAX_ENTRIES,
+            });
+        }
         let Some(Object::Array(items)) = self.resolve(Some(value))? else {
             return Err(Error::Malformed {
                 what: "a geospatial number array must be an array",
@@ -194,6 +206,15 @@ impl Document {
     }
 
     fn name_strings(&self, value: &Object) -> Result<Vec<String>> {
+        // Same pre-resolution ceiling as `number_array`.
+        if let Object::Array(items) = value
+            && items.len() > MAX_ENTRIES
+        {
+            return Err(Error::TooMany {
+                what: "geospatial /PDU entries",
+                limit: MAX_ENTRIES,
+            });
+        }
         let Some(Object::Array(items)) = self.resolve(Some(value))? else {
             return Err(Error::Malformed {
                 what: "geospatial /PDU must be an array of names",
