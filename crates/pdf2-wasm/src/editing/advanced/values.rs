@@ -4,6 +4,34 @@ use pdf2::{Object, PdfString};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
+/// Most entries accepted from one JavaScript array, matching the library's
+/// authoring ceilings for `/Requirements`, choice values and geospatial
+/// arrays.
+pub(super) const MAX_ARRAY_ENTRIES: usize = 4096;
+
+/// Most keys accepted from one JavaScript object, matching the library's
+/// dictionary ceilings.
+const MAX_OBJECT_ENTRIES: usize = 4096;
+
+/// Most values accepted in one converted object tree, matching the library's
+/// outline and name-tree node ceilings.
+const MAX_VALUE_NODES: usize = 65_536;
+
+/// Deepest JavaScript value tree converted to PDF objects.
+const MAX_VALUE_DEPTH: usize = 64;
+
+/// Read a JavaScript array's length, refusing an oversized or sparse array
+/// before anything is allocated for its entries.
+pub(super) fn array_len(array: &js_sys::Array, path: &str, limit: usize) -> Result<usize, JsError> {
+    let length = array.length() as usize;
+    if length > limit {
+        return Err(JsError::new(&format!(
+            "{path}: too many entries ({length}, limit {limit})"
+        )));
+    }
+    Ok(length)
+}
+
 /// Read a property without rejecting a missing one.
 pub(super) fn field(value: &JsValue, key: &str) -> Result<JsValue, JsError> {
     js_sys::Reflect::get(value, &JsValue::from_str(key))
@@ -81,10 +109,11 @@ pub(super) fn numbers_array(value: &JsValue, path: &str) -> Result<Vec<f64>, JsE
         .clone()
         .dyn_into()
         .map_err(|_| JsError::new(&format!("{path} must be an array of numbers")))?;
-    let mut out = Vec::with_capacity(array.length() as usize);
-    for index in 0..array.length() {
+    let length = array_len(&array, path, MAX_ARRAY_ENTRIES)?;
+    let mut out = Vec::with_capacity(length);
+    for index in 0..length {
         let number = array
-            .get(index)
+            .get(index as u32)
             .as_f64()
             .filter(|value| value.is_finite())
             .ok_or_else(|| JsError::new(&format!("{path}[{index}] must be a finite number")))?;
@@ -107,10 +136,11 @@ pub(super) fn strings_field(
     let array: js_sys::Array = field
         .dyn_into()
         .map_err(|_| JsError::new(&format!("{path} must be an array of strings")))?;
-    let mut out = Vec::with_capacity(array.length() as usize);
-    for index in 0..array.length() {
+    let length = array_len(&array, &path, MAX_ARRAY_ENTRIES)?;
+    let mut out = Vec::with_capacity(length);
+    for index in 0..length {
         let text = array
-            .get(index)
+            .get(index as u32)
             .as_string()
             .ok_or_else(|| JsError::new(&format!("{path}[{index}] must be a string")))?;
         out.push(text);
@@ -128,9 +158,25 @@ pub(super) fn js_to_pdf(
     depth: usize,
     path: &str,
 ) -> Result<Option<Object>, JsError> {
-    if depth > 64 {
+    let mut nodes = 0usize;
+    js_to_pdf_bounded(value, depth, path, &mut nodes)
+}
+
+fn js_to_pdf_bounded(
+    value: &JsValue,
+    depth: usize,
+    path: &str,
+    nodes: &mut usize,
+) -> Result<Option<Object>, JsError> {
+    if depth > MAX_VALUE_DEPTH {
         return Err(JsError::new(&format!(
-            "{path} is nested deeper than 64 levels"
+            "{path} is nested deeper than {MAX_VALUE_DEPTH} levels"
+        )));
+    }
+    *nodes += 1;
+    if *nodes > MAX_VALUE_NODES {
+        return Err(JsError::new(&format!(
+            "{path}: value tree exceeds {MAX_VALUE_NODES} entries"
         )));
     }
     if value.is_undefined() {
@@ -170,9 +216,15 @@ pub(super) fn js_to_pdf(
             .clone()
             .dyn_into()
             .map_err(|_| JsError::new(&format!("{path} must be an array")))?;
-        let mut items = Vec::with_capacity(array.length() as usize);
-        for index in 0..array.length() {
-            let item = js_to_pdf(&array.get(index), depth + 1, &format!("{path}[{index}]"))?;
+        let length = array_len(&array, path, MAX_ARRAY_ENTRIES)?;
+        let mut items = Vec::with_capacity(length);
+        for index in 0..length {
+            let item = js_to_pdf_bounded(
+                &array.get(index as u32),
+                depth + 1,
+                &format!("{path}[{index}]"),
+                nodes,
+            )?;
             items.push(item.unwrap_or(Object::Null));
         }
         return Ok(Some(Object::Array(items)));
@@ -183,10 +235,11 @@ pub(super) fn js_to_pdf(
             .dyn_into()
             .map_err(|_| JsError::new(&format!("{path} must be an object")))?;
         let keys = js_sys::Object::keys(&object);
+        let length = array_len(&keys, path, MAX_OBJECT_ENTRIES)?;
         let mut dict = pdf2::Dictionary::new();
-        for index in 0..keys.length() {
+        for index in 0..length {
             let key = keys
-                .get(index)
+                .get(index as u32)
                 .as_string()
                 .ok_or_else(|| JsError::new(&format!("{path}: keys must be strings")))?;
             if key.as_bytes().contains(&0) {
@@ -195,7 +248,9 @@ pub(super) fn js_to_pdf(
                 )));
             }
             let item = field(value, &key)?;
-            if let Some(converted) = js_to_pdf(&item, depth + 1, &format!("{path}.{key}"))? {
+            if let Some(converted) =
+                js_to_pdf_bounded(&item, depth + 1, &format!("{path}.{key}"), nodes)?
+            {
                 dict.insert(key.into_bytes(), converted);
             }
         }

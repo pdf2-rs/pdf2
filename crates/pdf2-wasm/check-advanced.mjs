@@ -58,6 +58,7 @@ refuses(() => form.setChoice('Name.First', ['x']), 'setChoice refuses a text fie
 refuses(() => form.setChoice('Choice', ['missing']), 'setChoice refuses an unknown option');
 refuses(() => form.setChoice('Choice', [42]), 'setChoice refuses a non-string selection');
 refuses(() => form.setChoice('Choice', {}), 'setChoice refuses a non-array selection');
+refuses(() => form.setChoice('Choice', new Array(2 ** 32 - 1)), 'setChoice refuses a sparse oversized array');
 expect(form.pageCount() === 1 && fieldValue(form, 'Choice') === '', 'refused choice edits leave the receiver unchanged');
 
 // Outlines.
@@ -100,6 +101,16 @@ refuses(() => pages.setOutlines([{ title: 'X', destination: { page: 1, view: 'no
 refuses(() => pages.setOutlines([{ title: 'X', destination: { page: 1, view: 'fit', top: 10 } }]), 'setOutlines refuses fields a view does not take');
 refuses(() => pages.setOutlines([{ title: 'X', destination: { page: 9 } }]), 'setOutlines refuses a destination page past the end');
 refuses(() => pages.setOutlines([{ title: 'X', page: 1, destination: { page: 1 } }]), 'setOutlines refuses both destination and page');
+refuses(() => pages.setOutlines(new Array(2 ** 32 - 1)), 'setOutlines refuses a sparse oversized array');
+refuses(() => pages.setOutlines([{ title: 'X', children: new Array(2 ** 32 - 1) }]), 'setOutlines refuses sparse oversized children');
+let deepOutline = { title: 'Deep' };
+for (let level = 0; level < 200; level += 1) {
+  deepOutline = { title: `Deep ${level}`, children: [deepOutline] };
+}
+refuses(() => pages.setOutlines([deepOutline]), 'setOutlines refuses a deeply nested outline tree');
+const cyclicOutline = { title: 'Cycle' };
+cyclicOutline.children = [cyclicOutline];
+refuses(() => pages.setOutlines([cyclicOutline]), 'setOutlines refuses a cyclic outline tree');
 expect(!pages.hasOutlines(), 'refused outline edits leave the receiver unchanged');
 
 // Rectilinear measurements.
@@ -141,6 +152,8 @@ refuses(() => original.setPageGeospatial(0, { gpts: [1, 2] }), 'setPageGeospatia
 refuses(() => original.setPageGeospatial(0, { gcs: {}, pcsm: [1, 2] }), 'setPageGeospatial refuses a short pcsm');
 refuses(() => original.setPageGeospatial(0, { gcs: { epsg: 4.5 } }), 'setPageGeospatial refuses a fractional epsg');
 refuses(() => original.setPageGeospatial(0, { gcs: {}, bounds: [NaN] }), 'setPageGeospatial refuses non-finite numbers');
+refuses(() => original.setPageGeospatial(0, { gcs: {}, bounds: new Array(2 ** 32 - 1) }), 'setPageGeospatial refuses a sparse oversized number array');
+refuses(() => original.setPageGeospatial(0, { gcs: {}, pdu: new Array(2 ** 32 - 1) }), 'setPageGeospatial refuses a sparse oversized string array');
 refuses(() => original.setPageGeospatial(9, geospatial), 'setPageGeospatial refuses a page past the end');
 
 // Catalog requirements.
@@ -165,6 +178,7 @@ refuses(() => original.setRequirements('nope'), 'setRequirements refuses a non-a
 refuses(() => original.setRequirements([{ version: '1' }]), 'setRequirements refuses a missing subtype');
 refuses(() => original.setRequirements([{ subtype: '' }]), 'setRequirements refuses an empty subtype');
 refuses(() => original.setRequirements([{ subtype: 42 }]), 'setRequirements refuses a non-string subtype');
+refuses(() => original.setRequirements(new Array(2 ** 32 - 1)), 'setRequirements refuses a sparse oversized array');
 
 // Page piece info.
 const pieceBytes = original.setPagePiece(0, 'Writer', {
@@ -191,6 +205,7 @@ const left = oneLeft.pagePieceInfo(0);
 expect(left.length === 1 && left[0].application === 'Other', 'clearPagePiece preserves other applications');
 refuses(() => original.setPagePiece(0, 'Writer', { lastModified: 'not a date' }), 'setPagePiece refuses an invalid date');
 refuses(() => original.setPagePiece(0, '', { lastModified: 'D:20261216120000Z' }), 'setPagePiece refuses an empty application name');
+refuses(() => original.setPagePiece(0, 'Writer', new Array(2 ** 32 - 1)), 'setPagePiece refuses a sparse oversized private value');
 refuses(() => original.setPagePiece(9, 'Writer', {}), 'setPagePiece refuses a page past the end');
 refuses(() => original.clearPagePiece(0, ''), 'clearPagePiece refuses an empty application name');
 expect(!original.pageHasPieceInfo(0) && !original.hasOutlines() && !original.hasRequirements(), 'refused metadata edits leave the receiver unchanged');
