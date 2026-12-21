@@ -76,12 +76,35 @@ pub(crate) fn clip_mask_in_place(
     even_odd: bool,
 ) {
     let edges = edges_of(polygons);
-    let coverage = mask.coverage_mut();
     if edges.is_empty() {
-        coverage.fill(0);
+        mask.coverage_mut().fill(0);
         return;
     }
     let (first_row, past_last) = rows(&edges, height);
+    if mask.covers_all(width, height) {
+        let coverage = mask.reset_coverage();
+        let row_width = width as usize;
+        let mut crossings = Vec::new();
+        let mut spans = Vec::new();
+        for y in first_row..past_last {
+            spans_into(
+                &edges,
+                f64::from(y) + 0.5,
+                even_odd,
+                &mut crossings,
+                &mut spans,
+            );
+            let base = (y as usize) * row_width;
+            for &(start, end) in &spans {
+                let (first, past) = centre_span(start, end, width);
+                if past > first {
+                    coverage[base + first..base + past].fill(255);
+                }
+            }
+        }
+        return;
+    }
+    let coverage = mask.coverage_mut();
     let row_width = width as usize;
     if first_row > 0 {
         coverage[..(first_row as usize) * row_width].fill(0);

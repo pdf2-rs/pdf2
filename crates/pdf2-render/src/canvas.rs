@@ -549,6 +549,14 @@ impl ClipMask {
         Rc::make_mut(&mut self.coverage).as_mut_slice()
     }
 
+    /// Replace the coverage with a fresh zeroed buffer and return it.
+    pub(crate) fn reset_coverage(&mut self) -> &mut [u8] {
+        self.full = false;
+        let len = self.coverage.len();
+        self.coverage = Rc::new(vec![0; len]);
+        Rc::get_mut(&mut self.coverage).map_or(&mut [], Vec::as_mut_slice)
+    }
+
     /// Multiply coverage by a rendered group's alpha (11.6.5.2).
     pub fn multiply_alpha(&mut self, group: &Canvas) {
         if group.width != self.width || group.height != self.height {
