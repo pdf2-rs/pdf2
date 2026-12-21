@@ -89,7 +89,7 @@ pub fn run(command: &AuthoringCommand) -> Result<(), Failure> {
     }
 }
 
-fn save_and_write(edit: &MutableDocument, run: &Run, out: &Path) -> Result<(), Failure> {
+pub(crate) fn save_and_write(edit: &MutableDocument, run: &Run, out: &Path) -> Result<(), Failure> {
     let saved = edit.save_incremental().map_err(|error| at(run, error))?;
     std::fs::write(out, saved)
         .map_err(|error| Failure::input(format!("{}: {}: {error}", display(run), path_text(out))))

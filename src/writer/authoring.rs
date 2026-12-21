@@ -219,6 +219,36 @@ impl DocumentBuilder {
         }
     }
 
+    fn page_dictionary_mut(&mut self, index: usize) -> Result<&mut Dictionary> {
+        let id = self
+            .page_object_ids()?
+            .get(index)
+            .copied()
+            .ok_or_else(|| Error::malformed("page index is past the last page"))?;
+        match self.objects.get_mut(&id.number) {
+            Some(Object::Dictionary(dict)) => Ok(dict),
+            _ => Err(Error::malformed("the page object is not a dictionary")),
+        }
+    }
+
+    fn write_page_box(&mut self, index: usize, key: &str, rect: Rect) -> Result<()> {
+        if !rect.x0.is_finite()
+            || !rect.y0.is_finite()
+            || !rect.x1.is_finite()
+            || !rect.y1.is_finite()
+        {
+            return Err(Error::malformed("a page box coordinate must be finite"));
+        }
+        let rect = Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
+        let page = self.page_dictionary_mut(index)?;
+        let values = [rect.x0, rect.y0, rect.x1, rect.y1]
+            .into_iter()
+            .map(Object::Real)
+            .collect();
+        page.insert(key, Object::Array(values));
+        Ok(())
+    }
+
     fn page_object_ids(&self) -> Result<Vec<ObjectId>> {
         let Some(Object::Dictionary(pages)) = self.objects.get(&self.pages) else {
             return Err(Error::malformed("the page tree root is not a dictionary"));

@@ -427,5 +427,6 @@ impl PdfDocument {
 }
 
 pub(crate) mod advanced;
+pub(crate) mod args;
 pub(crate) mod authoring;
 mod extras;
