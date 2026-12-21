@@ -2347,7 +2347,12 @@ impl Walker<'_> {
             let Object::Dictionary(dict) = annotation else {
                 continue;
             };
-            if annotation_is_hidden(self.document, &dict) {
+            if annotation_is_hidden(self.document, &dict)
+                || self
+                    .oc
+                    .as_ref()
+                    .is_some_and(|oc| !oc.allows_annotation(self.document, &dict))
+            {
                 continue;
             }
             let rect_of_resolved =

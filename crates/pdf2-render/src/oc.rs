@@ -88,6 +88,13 @@ impl OcState {
             .is_none_or(|oc| self.allows_value(document, resources, oc, 0))
     }
 
+    /// Whether an annotation carrying `/OC` is visible in the default
+    /// configuration (12.5.2); a hidden annotation is skipped as if absent.
+    pub(crate) fn allows_annotation(&self, document: &Document, dict: &Dictionary) -> bool {
+        dict.get(b"OC")
+            .is_none_or(|oc| self.allows_value(document, None, oc, 0))
+    }
+
     fn allows_property_dict(
         &self,
         document: &Document,
