@@ -473,8 +473,8 @@ fn read_one_range(
     if first > last {
         return Err(Error::malformed("bfrange bounds are reversed"));
     }
-    let count = last - first + 1;
-    if count > MAX_MAPPINGS {
+    let count = u64::from(last) - u64::from(first) + 1; // 4-byte bounds can span 2^32 codes
+    if count > u64::from(MAX_MAPPINGS) {
         return Err(Error::malformed("bfrange asks for too many mappings"));
     }
     match lexer.next_token()? {
@@ -491,24 +491,24 @@ fn read_one_range(
             }
         }
         Some(Token::ArrayOpen) => {
-            let mut index = first;
+            let mut read = 0_u64; // count entries: first + read cannot overflow a u32
             loop {
                 match lexer.next_token()? {
                     None => return Err(Error::malformed("bfrange array is not closed")),
                     Some(Token::ArrayClose) => break,
                     Some(Token::Hex(destination)) => {
-                        if index > last {
+                        if read >= count {
                             return Err(Error::malformed(
                                 "bfrange array has more entries than its domain",
                             ));
                         }
-                        insert(mappings, width, index, decode(&destination))?;
-                        index += 1;
+                        insert(mappings, width, first + read as u32, decode(&destination))?;
+                        read += 1;
                     }
                     Some(_) => return Err(Error::malformed("bfrange array needs strings")),
                 }
             }
-            if index != last + 1 {
+            if read != count {
                 return Err(Error::malformed(
                     "bfrange array has fewer entries than its domain",
                 ));
