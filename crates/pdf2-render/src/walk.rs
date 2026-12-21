@@ -364,7 +364,7 @@ fn paint_page(
         stream_starts: Vec::new(),
         uncoloured_cell: false,
         glyphs: Vec::new(),
-        oc_visibility: default_oc_visibility(document),
+        oc: crate::oc::OcState::from_document(document),
         oc_stack: Vec::new(),
         image_cache: image_cache.cloned(),
         small_images: BTreeMap::new(),
@@ -486,10 +486,9 @@ struct Walker<'a> {
     uncoloured_cell: bool,
     /// Every glyph painted so far, in device pixels: the text layer's source.
     glyphs: Vec<PlacedGlyph>,
-    /// Which optional-content groups the document's default configuration shows,
-    /// keyed by OCG object number (8.11). An absent map means the document
-    /// declares no optional content, so every group is visible.
-    oc_visibility: Option<std::collections::BTreeSet<u32>>,
+    /// The document's default optional-content visibility (8.11); `None` when
+    /// the document declares no optional content, so every group is visible.
+    oc: Option<crate::oc::OcState>,
     /// The AND of the optional-content groups each enclosing `BDC`/`BMC` named:
     /// `true` when the innermost sequence is allowed to paint. A group whose
     /// `/OC` names a hidden OCG pushes `false` and skips its body.
@@ -580,7 +579,7 @@ impl Walker<'_> {
             // A transparency group inherits the page's optional-content
             // configuration and the enclosing sequences' gating, so a group
             // drawn inside a hidden `/OC` sequence stays hidden.
-            oc_visibility: self.oc_visibility.clone(),
+            oc: self.oc.clone(),
             oc_stack: self.oc_stack.clone(),
             image_cache: self.image_cache.clone(),
             small_images: self.small_images.clone(),
@@ -945,8 +944,10 @@ impl Walker<'_> {
             // with the enclosing sequences is the `oc_stack`.
             b"BDC" | b"BMC" => {
                 let attrs = self.marked_content_group(operands);
-                let visible = optional_content_visible(&self.oc_visibility, operands)
-                    && self.oc_stack.iter().all(|allowed| *allowed);
+                let oc_visible = self.oc.as_ref().is_none_or(|oc| {
+                    oc.allows_marked_content(self.document, self.resources.as_ref(), operands)
+                });
+                let visible = oc_visible && self.oc_stack.iter().all(|allowed| *allowed);
                 if let Some(group) = attrs {
                     // A `/Group` body is drawn into an offscreen buffer and
                     // composited, so its extent has to be found before drawing.
@@ -1008,9 +1009,8 @@ impl Walker<'_> {
     /// The `/Group` dictionary a `BDC`/`BMC` operands carry, when present.
     /// `BDC tag props` puts the property list last; `BMC tag` has none.
     fn marked_content_group(&self, operands: &[Object]) -> Option<Dictionary> {
-        // The property list is the last operand when there is more than the tag.
-        let props = operands.last()?;
-        let dict = props.as_dict()?;
+        let dict =
+            crate::oc::property_dictionary(self.document, self.resources.as_ref(), operands)?;
         let group = dict.get(b"Group")?;
         match group {
             Object::Dictionary(group) => Some(group.clone()),
@@ -1506,7 +1506,13 @@ impl Walker<'_> {
             return Ok(());
         };
         match stream.dict().get(b"Subtype").and_then(Object::as_name) {
-            Some(b"Image") => {}
+            Some(b"Image") => {
+                if let Some(oc) = self.oc.as_ref()
+                    && !oc.allows_xobject(self.document, self.resources.as_ref(), stream.dict())
+                {
+                    return Ok(());
+                }
+            }
             Some(b"Form") => return self.run_form(&stream),
             _ => {
                 self.report.note(b"Do");
@@ -1870,6 +1876,18 @@ impl Walker<'_> {
             return Ok(());
         }
         let dict = stream.dict();
+        let resources = match dict.get(b"Resources") {
+            Some(value) => match resolve(self.document, Some(value))? {
+                Object::Dictionary(dict) => Some(dict),
+                _ => self.resources.clone(),
+            },
+            None => self.resources.clone(),
+        };
+        if let Some(oc) = self.oc.as_ref()
+            && !oc.allows_xobject(self.document, resources.as_ref(), dict)
+        {
+            return Ok(());
+        }
         let bbox = match dict
             .get(b"BBox")
             .and_then(|value| resolve_ref(self.document, value))
@@ -1884,13 +1902,6 @@ impl Walker<'_> {
             }
         };
         let matrix = resolved_matrix(self.document, dict);
-        let resources = match dict.get(b"Resources") {
-            Some(value) => match resolve(self.document, Some(value))? {
-                Object::Dictionary(dict) => Some(dict),
-                _ => self.resources.clone(),
-            },
-            None => self.resources.clone(),
-        };
         let content = match self.document.decode_stream(stream) {
             Ok(content) => content,
             Err(_) => {
@@ -2094,7 +2105,7 @@ impl Walker<'_> {
             glyphs: Vec::new(),
             // A mask group inherits the page's optional-content configuration
             // and the enclosing sequences' gating.
-            oc_visibility: self.oc_visibility.clone(),
+            oc: self.oc.clone(),
             oc_stack: self.oc_stack.clone(),
             image_cache: self.image_cache.clone(),
             small_images: self.small_images.clone(),
@@ -2939,118 +2950,6 @@ fn annotation_is_hidden(document: &Document, dict: &Dictionary) -> bool {
         .and_then(|value| value.as_integer())
         .unwrap_or_default();
     flags & 0b100011 != 0
-}
-
-/// The set of optional-content groups a reader shows by default (8.11), keyed by
-/// OCG object number.
-///
-/// The configuration a reader sees is the document's `/D` (default) state in the
-/// catalog's `/OCProperties`: a group named in `/OFF` is hidden, one named in
-/// `/ON` is shown, and `/AS` (the initial state) names a configuration to start
-/// from. A group the configuration does not mention is **visible** — that is the
-/// configuration a reader would show, and it is what a file with `/OCGs` but no
-/// `/D` intends. `None` means the document declares no optional content at all,
-/// so the walker skips the check entirely rather than treating every group as
-/// hidden.
-fn default_oc_visibility(document: &Document) -> Option<std::collections::BTreeSet<u32>> {
-    let catalog = document.catalog().ok()?;
-    let properties = resolve_ref(document, catalog.as_dict()?.get(b"OCProperties")?)?;
-    let properties = properties.as_dict()?;
-
-    // Every declared group starts visible; the default configuration then turns
-    // some off. `/OCGs` is the authoritative list of what may be gated.
-    let mut visible: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
-    if let Some(groups) = properties.get(b"OCGs").and_then(Object::as_array) {
-        for group in groups {
-            if let Some(id) = reference_number(group) {
-                visible.insert(id);
-            }
-        }
-    }
-    if visible.is_empty() {
-        // No `/OCGs`: nothing is modelled, so every sequence paints.
-        return None;
-    }
-
-    let default_config = resolve_ref(document, properties.get(b"D")?)?;
-    let default_config = default_config.as_dict().cloned()?;
-
-    // `/AS` names a configuration whose `/States`/`/ON`/`/OFF` the reader starts
-    // from; when absent, `/D` itself is the configuration.
-    let config = match default_config.get(b"AS") {
-        Some(Object::Name(_)) => default_config
-            .get(b"Configs")
-            .and_then(Object::as_array)
-            .and_then(|configs| configs.first())
-            .and_then(|config| resolve_ref(document, config))
-            .and_then(|object| object.as_dict().cloned())
-            .unwrap_or_else(|| default_config.clone()),
-        _ => default_config.clone(),
-    };
-
-    for object in config.get(b"OFF").and_then(Object::as_array).unwrap_or(&[]) {
-        if let Some(id) = reference_number(object) {
-            visible.remove(&id);
-        }
-    }
-    for object in config.get(b"ON").and_then(Object::as_array).unwrap_or(&[]) {
-        if let Some(id) = reference_number(object) {
-            visible.insert(id);
-        }
-    }
-    Some(visible)
-}
-
-/// The object number an `/OC`-style operand names when it is an indirect
-/// reference. Optional content is addressed by the OCG's object number, which is
-/// what `/OCGs` and `/ON`/`/OFF` carry. An inline dictionary has no number to key
-/// on, so it returns `None` and the group is treated as visible (never gated).
-fn reference_number(object: &Object) -> Option<u32> {
-    match object {
-        Object::Reference(id) => Some(id.number),
-        _ => None,
-    }
-}
-
-/// Whether the marked-content sequence `BDC`/`BMC` just opened is allowed to
-/// paint: every OCG its `/OC` property names must be visible in the document's
-/// default configuration, and every enclosing sequence must already be allowed.
-///
-/// Returns `true` when the sequence carries no `/OC` (it is not gated) or every
-/// named group is visible. A sequence inside a hidden sequence is hidden too,
-/// which is the `oc_stack`'s AND.
-fn optional_content_visible(
-    visibility: &Option<std::collections::BTreeSet<u32>>,
-    operands: &[Object],
-) -> bool {
-    // No declared optional content: nothing is ever gated.
-    let Some(visible) = visibility else {
-        return true;
-    };
-    // `BDC tag props` puts the property list last; `BMC tag` has none.
-    let Some(properties) = operands.last().and_then(Object::as_dict) else {
-        return true;
-    };
-    let Some(oc) = properties.get(b"OC") else {
-        return true;
-    };
-    // `/OC` is a reference to the OCG, or an array of them. The group is
-    // identified by the referenced object's number, so the reference is read
-    // before it is resolved to the OCG dictionary it points at.
-    let named: &[Object] = match oc {
-        Object::Array(items) => items,
-        single => core::slice::from_ref(single),
-    };
-    let mut allowed = true;
-    for object in named {
-        if let Some(id) = reference_number(object)
-            && !visible.contains(&id)
-        {
-            allowed = false;
-            break;
-        }
-    }
-    allowed
 }
 
 /// Resolve an optional-content operand to the object it names. The render crate

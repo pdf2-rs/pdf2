@@ -1,0 +1,60 @@
+%PDF-2.0
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 6 0 R] /D << /BaseState /ON /ON [5 0 R] /OFF [6 0 R] /Order [5 0 R 6 0 R] /RBGroups [] >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /Properties << /Visible 7 0 R /Hidden 6 0 R >> /XObject << /VisibleForm 8 0 R /HiddenForm 9 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 214  >>
+stream
+/Layer /Visible BDC
+1 0 0 rg q 1 0 0 1 20 20 cm 0 0 60 60 re f Q EMC
+/Layer /Hidden BDC
+0 0 1 rg q 1 0 0 1 100 20 cm 0 0 60 60 re f Q EMC
+q 1 0 0 1 20 110 cm /VisibleForm Do Q
+q 1 0 0 1 100 110 cm /HiddenForm Do Q
+
+endstream
+endobj
+5 0 obj
+<< /Type /OCG /Name (Visible Layer) /Intent /View >>
+endobj
+6 0 obj
+<< /Type /OCG /Name (Hidden Layer) /Intent [/View /Design] >>
+endobj
+7 0 obj
+<< /OC 5 0 R >>
+endobj
+8 0 obj
+<< /Length 23 /Type /XObject /Subtype /Form /BBox [0 0 60 60] /OC 5 0 R /Resources << >> >>
+stream
+0 1 0 rg 0 0 60 60 re f
+endstream
+endobj
+9 0 obj
+<< /Length 23 /Type /XObject /Subtype /Form /BBox [0 0 60 60] /OC 6 0 R /Resources << >> >>
+stream
+1 1 0 rg 0 0 60 60 re f
+endstream
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000009 00000 n 
+0000000181 00000 n 
+0000000238 00000 n 
+0000000441 00000 n 
+0000000707 00000 n 
+0000000775 00000 n 
+0000000852 00000 n 
+0000000883 00000 n 
+0000001031 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
+startxref
+1179
+%%EOF
