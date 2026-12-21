@@ -1,6 +1,112 @@
 //! Fast pixel-blend paths for the canvas.
 
-use super::{Canvas, component_to_byte};
+use super::{BlendMode, Canvas, component_to_byte};
+
+/// `B(Cb, Cs)` for all three channels of a separable mode, dispatching on the
+/// mode once per pixel instead of once per channel.
+#[inline]
+pub(super) fn separable_rgb(mode: BlendMode, backdrop: [f64; 3], source: [f64; 3]) -> [f64; 3] {
+    match mode {
+        BlendMode::Multiply => [
+            backdrop[0] * source[0],
+            backdrop[1] * source[1],
+            backdrop[2] * source[2],
+        ],
+        BlendMode::Screen => [
+            backdrop[0] + source[0] - backdrop[0] * source[0],
+            backdrop[1] + source[1] - backdrop[1] * source[1],
+            backdrop[2] + source[2] - backdrop[2] * source[2],
+        ],
+        BlendMode::Overlay => separable_rgb(BlendMode::HardLight, source, backdrop),
+        BlendMode::Darken => [
+            backdrop[0].min(source[0]),
+            backdrop[1].min(source[1]),
+            backdrop[2].min(source[2]),
+        ],
+        BlendMode::Lighten => [
+            backdrop[0].max(source[0]),
+            backdrop[1].max(source[1]),
+            backdrop[2].max(source[2]),
+        ],
+        BlendMode::ColorDodge => [
+            color_dodge(backdrop[0], source[0]),
+            color_dodge(backdrop[1], source[1]),
+            color_dodge(backdrop[2], source[2]),
+        ],
+        BlendMode::ColorBurn => [
+            color_burn(backdrop[0], source[0]),
+            color_burn(backdrop[1], source[1]),
+            color_burn(backdrop[2], source[2]),
+        ],
+        BlendMode::HardLight => [
+            hard_light(backdrop[0], source[0]),
+            hard_light(backdrop[1], source[1]),
+            hard_light(backdrop[2], source[2]),
+        ],
+        BlendMode::SoftLight => [
+            soft_light(backdrop[0], source[0]),
+            soft_light(backdrop[1], source[1]),
+            soft_light(backdrop[2], source[2]),
+        ],
+        BlendMode::Difference => [
+            (backdrop[0] - source[0]).abs(),
+            (backdrop[1] - source[1]).abs(),
+            (backdrop[2] - source[2]).abs(),
+        ],
+        BlendMode::Exclusion => [
+            backdrop[0] + source[0] - 2.0 * backdrop[0] * source[0],
+            backdrop[1] + source[1] - 2.0 * backdrop[1] * source[1],
+            backdrop[2] + source[2] - 2.0 * backdrop[2] * source[2],
+        ],
+        _ => source,
+    }
+}
+
+#[inline]
+fn color_dodge(backdrop: f64, source: f64) -> f64 {
+    if backdrop <= 0.0 {
+        0.0
+    } else if source >= 1.0 {
+        1.0
+    } else {
+        (backdrop / (1.0 - source)).min(1.0)
+    }
+}
+
+#[inline]
+fn color_burn(backdrop: f64, source: f64) -> f64 {
+    if backdrop >= 1.0 {
+        1.0
+    } else if source <= 0.0 {
+        0.0
+    } else {
+        1.0 - ((1.0 - backdrop) / source).min(1.0)
+    }
+}
+
+#[inline]
+fn hard_light(backdrop: f64, source: f64) -> f64 {
+    if source <= 0.5 {
+        backdrop * (2.0 * source)
+    } else {
+        let source = 2.0 * source - 1.0;
+        backdrop + source - backdrop * source
+    }
+}
+
+#[inline]
+fn soft_light(backdrop: f64, source: f64) -> f64 {
+    if source <= 0.5 {
+        backdrop - (1.0 - 2.0 * source) * backdrop * (1.0 - backdrop)
+    } else {
+        let d = if backdrop <= 0.25 {
+            ((16.0 * backdrop - 12.0) * backdrop + 4.0) * backdrop
+        } else {
+            backdrop.sqrt()
+        };
+        backdrop + (2.0 * source - 1.0) * (d - backdrop)
+    }
+}
 
 /// `byte / 255.0` for every coverage byte, computed once. Floating-point
 /// division cannot be strength-reduced to a multiply without changing the last
