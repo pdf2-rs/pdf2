@@ -158,6 +158,15 @@ pub(crate) trait ObjectSource {
             Some(other) => Ok(Some(other.clone())),
         }
     }
+    /// If `id` names an array of stream references, its ids; a null object
+    /// gives an empty list and any other value gives `None`.
+    fn contents_array(&self, id: ObjectId) -> Result<Option<Vec<ObjectId>>> {
+        match self.get_object(id)? {
+            Object::Array(items) => crate::page::content_refs(&items).map(Some),
+            Object::Null => Ok(Some(Vec::new())),
+            _ => Ok(None),
+        }
+    }
 }
 
 impl ObjectSource for Document {
@@ -181,6 +190,13 @@ impl ObjectSource for Document {
 
     fn resolve(&self, object: Option<&Object>) -> Result<Option<Object>> {
         Document::resolve(self, object)
+    }
+    fn contents_array(&self, id: ObjectId) -> Result<Option<Vec<ObjectId>>> {
+        self.with_object(id, |object| match object {
+            Object::Array(items) => crate::page::content_refs(items).map(Some),
+            Object::Null => Ok(Some(Vec::new())),
+            _ => Ok(None),
+        })
     }
 }
 
