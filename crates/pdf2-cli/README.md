@@ -15,6 +15,8 @@ pdf2 info document.pdf
 | --- | --- |
 | `pdf2 info <file>` | document version, page count, encryption and metadata state |
 | `pdf2 pages <file>` | every page: object id, media box, crop box, rotation, content stream ids |
+| `pdf2 images <file> [--page <n> \| --all]` | image XObjects and inline images used by the selected pages |
+| `pdf2 fonts <file> [--page <n> \| --all]` | font resources used by the selected pages |
 | `pdf2 text <file> [--page <n> \| --all]` | extracted text, page 1 unless told otherwise |
 | `pdf2 check <file>` | opens, decodes and extracts every page and reports what failed |
 
@@ -175,8 +177,8 @@ types and values the library refuses are input errors (exit 2) and leave
   commands that report a result (`set-metadata-fields`, `set-outlines`,
   `add-link`, `add-annotation`, `remove-annotation`, `clear-annotations`, and
   the grouped authoring commands).
-- `--page <n>` (`-n`) — page for `text`, counting from 1.
-- `--all` (`-a`) — every page for `text`.
+- `--page <n>` (`-n`) — page for page-selecting commands, counting from 1.
+- `--all` (`-a`) — every page for page-selecting commands.
 
 ## Exit codes
 
@@ -195,9 +197,32 @@ on a malformed file.
 {"file":"a.pdf","version":"2.0","pages":3,"encrypted":false,"metadata":true}
 {"file":"a.pdf","pages":[{"index":1,"object":"5 0","mediaBox":[0,0,200,300],"cropBox":[0,0,200,300],"rotate":90,"contents":["4 0"]}]}
 {"file":"a.pdf","pages":[{"index":1,"text":"Hello"}]}
+{"file":"a.pdf","pages":[{"page":1,"images":[{"name":"Im1","object":"5 0","inline":false,"width":8,"height":8,"bitsPerComponent":8,"colorSpace":"DeviceRGB","filters":["FlateDecode"],"mask":null,"predictor":null,"interpolate":false}]}]}
+{"file":"a.pdf","pages":[{"page":1,"fonts":[{"name":"F1","object":"5 0","subtype":"TrueType","baseFont":"CrimsonText-Regular","encoding":"WinAnsiEncoding","embedded":"TrueType","toUnicode":false,"widths":224,"defaultWidth":500,"firstChar":32,"lastChar":255,"descendants":[]}]}]}
 {"file":"a.pdf","pages":3,"ok":true,"failures":[]}
 {"file":"a.pdf","out":"b.pdf","bookmarks":5}
 ```
+
+`images` lists each page's `/Resources /XObject` entries whose `/Subtype` is
+`/Image` (including indirect `/Resources`, `/XObject` dictionaries and entries),
+followed by inline images scanned from the page content streams. `mask` is
+`null` or a `+`-joined summary of `imageMask`, `softMask`, `stencilMask` and
+`colorKey`; `predictor` is the stated `/DecodeParms` value, or `null`.
+`inline: true` entries have `name` and `object` as `null`; filter abbreviations
+are expanded to their full names.
+
+`fonts` lists each page's effective `/Resources /Font` entries (`object` is
+`null` for a font dictionary written directly in the resource dictionary).
+`encoding` summarizes a name, embedded CMap or dictionary encoding with its
+`/Differences` count; `embedded` names the program type (`Type1`, `TrueType`,
+a `/FontFile3` subtype such as `Type1C`, `CIDFontType0C` or `OpenType`, or
+`Type3`). `widths` counts the explicit `/Widths` entries or the glyph widths
+described by `/W`; `defaultWidth` is `/MissingWidth` or `/DW`. Composite
+(`Type0`) fonts also list each `/DescendantFonts` entry with its subtype, base
+font, embedded program, width count and default width, and their first
+descendant's widths/default width are repeated on the parent. Missing pages are
+input errors (exit 2) and malformed or cyclic indirect resource references are
+refused rather than followed indefinitely.
 
 A page dictionary written directly in its parent's `/Kids` array has no object
 id, so `object` is `null` in JSON and `-` in the human output.
@@ -207,6 +232,8 @@ id, so `object` is `null` in JSON and `-` in the human output.
 ```sh
 pdf2 info report.pdf
 pdf2 pages report.pdf | head -20
+pdf2 images report.pdf --page 1 --json
+pdf2 fonts report.pdf --all --json
 pdf2 text report.pdf --all > report.txt
 pdf2 check report.pdf || echo "the file has unreadable pages"
 pdf2 info secret.pdf --password user --json
