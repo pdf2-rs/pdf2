@@ -14,7 +14,7 @@ use crate::PdfDocument;
 
 mod outline;
 mod piece;
-mod values;
+pub(crate) mod values;
 
 use values::{
     MAX_ARRAY_ENTRIES, array_len, field, numbers_array, numbers_field, optional_text,

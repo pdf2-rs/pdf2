@@ -11,6 +11,8 @@ use wasm_bindgen::prelude::*;
 
 use crate::PdfDocument;
 
+use advanced::values::{MAX_ARRAY_ENTRIES, array_len};
+
 pub(crate) fn failure(error: pdf2::Error) -> JsError {
     JsError::new(&error.to_string())
 }
@@ -305,9 +307,10 @@ impl PdfDocument {
     /// Replace the page-label ranges and return the updated PDF bytes.
     #[wasm_bindgen(js_name = setPageLabels)]
     pub fn set_page_labels(&self, ranges: js_sys::Array) -> Result<js_sys::Uint8Array, JsError> {
-        let mut parsed = Vec::with_capacity(ranges.length() as usize);
-        for value in ranges.iter() {
-            parsed.push(page_label_range(&value)?);
+        let length = array_len(&ranges, "page label ranges", MAX_ARRAY_ENTRIES)?;
+        let mut parsed = Vec::with_capacity(length);
+        for index in 0..length {
+            parsed.push(page_label_range(&ranges.get(index as u32))?);
         }
         let mut edit = self.editable()?;
         edit.set_page_labels(&parsed).map_err(failure)?;
