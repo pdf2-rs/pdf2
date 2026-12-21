@@ -130,7 +130,20 @@ decoded by every other measurement.
    §6.5.2–6.5.3/§6.3.1–6.3.2). The resource and action walks are bounded and
    cycle-safe. Generated damaged fixtures live behind
    `tests/fixtures/make_pdfa_damaged.py`; text and JSON CLI tests are in
-   `crates/pdf2-cli/tests/pdfa_graphics.rs`. **Deferred:** device colour-space
+   `crates/pdf2-cli/tests/pdfa_graphics.rs`. **Progress 2026-12-21 (night):**
+   the remaining structural, metadata and embedded-file object-model clauses
+   landed in `validate_structure.rs`, `validate_metadata.rs` and
+   `validate_embedded.rs`: `pdfa-stream` (external-file stream keys, LZWDecode
+   and non-Identity Crypt filters; §6.1.7/§6.1.10, §6.1.7.1/§6.1.7.2,
+   §6.1.6.1/§6.1.6.2), `pdfa-optional-content` (PDF/A-1 `/OCProperties` ban,
+   configuration `/Name` presence/uniqueness, `/AS` ban; §6.1.13/§6.9/§6.10),
+   `pdfa-metadata-stream` (`/Type /Metadata`, `/Subtype /XML`, PDF/A-1
+   uncompressed metadata, XMP `bytes`/`encoding` header attributes; §6.7.2/
+   §6.7.5/§6.6.2.1/§6.7.2.1), `pdfa-xmp` (PDF/A-4 `pdfaid:rev` 2020 and no
+   base-4 conformance; §6.7.3) and `pdfa-embedded-file` (`/F`/`/UF`,
+   `/AFRelationship`, MIME `/Subtype`; §6.8/§6.9). All walks are bounded and
+   cycle-safe; generated damaged fixtures and text/JSON tests are in
+   `crates/pdf2-cli/tests/pdfa_structure.rs`. **Deferred:** device colour-space
    use (`rg`/`RG`/`k`/`K`) and full XMP-schema validation — the former needs
    page-level Default colour spaces and transparency blending spaces to avoid
    false positives, the latter an XMP parser with extension schemas; all PDF/A

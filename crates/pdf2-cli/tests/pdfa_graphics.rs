@@ -131,7 +131,7 @@ fn pdfa4_uses_hto_forbidden_aa_keys_and_annotation_rules() {
         b"<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 5 0 R >>".to_vec(),
         b"<< /N 3 /Length 3 >>\nstream\nICC\nendstream".to_vec(),
         {
-            let packet = b"<?xmp?><x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'><pdfaid:part>4</pdfaid:part></rdf:Description></rdf:RDF></x:xmpmeta>";
+            let packet = b"<?xmp?><x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'><pdfaid:part>4</pdfaid:part><pdfaid:rev>2020</pdfaid:rev></rdf:Description></rdf:RDF></x:xmpmeta>";
             let mut stream = format!("<< /Type /Metadata /Subtype /XML /Length {} >>\nstream\n", packet.len()).into_bytes();
             stream.extend_from_slice(packet);
             stream.extend_from_slice(b"\nendstream");

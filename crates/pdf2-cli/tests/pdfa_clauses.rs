@@ -266,7 +266,7 @@ fn pdfa_with_embedded_file(part: &str) -> Vec<u8> {
         b"<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(a) 4 0 R] >> >> /OutputIntents [5 0 R] /Metadata 7 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>".to_vec(),
-        b"<< /Type /Filespec /F (a) /UF (a) /EF << /F 8 0 R >> >>".to_vec(),
+        b"<< /Type /Filespec /F (a) /UF (a) /AFRelationship /Data /EF << /F 8 0 R >> >>".to_vec(),
         b"<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 6 0 R >>".to_vec(),
         PROFILE.to_vec(),
         xmp(part, ""),

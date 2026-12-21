@@ -1059,7 +1059,7 @@ fn pdfa_identification(document: &Document, profile: PdfaProfile) -> Vec<Finding
 /// (`pdfaid:part="2"`), so matching only the element form missed every real
 /// file. The value is compared case-insensitively, so a conformance letter may
 /// be `b` or `B`.
-fn xmp_marker(packet: &[u8], name: &[u8], value: &[u8]) -> bool {
+pub(crate) fn xmp_marker(packet: &[u8], name: &[u8], value: &[u8]) -> bool {
     xmp_element(packet, name, value) || xmp_attribute(packet, name, value)
 }
 

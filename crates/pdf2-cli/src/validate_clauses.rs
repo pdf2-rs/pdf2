@@ -155,6 +155,11 @@ pub(crate) fn shared_extras(document: &Document, part: &[u8]) -> Vec<Finding> {
     findings.extend(crate::validate_actions::action_annotation_rules(
         document, part,
     ));
+    findings.extend(crate::validate_structure::structure_rules(document, part));
+    findings.extend(crate::validate_metadata::metadata_rules(document, part));
+    findings.extend(crate::validate_embedded::embedded_file_rules(
+        document, part,
+    ));
     findings
 }
 
@@ -164,6 +169,11 @@ pub(crate) fn pdfa4_extras(document: &Document) -> Vec<Finding> {
     findings.extend(output_intent_profiles(document, "6.2.3"));
     findings.extend(crate::validate_objects::object_restrictions(document, b"4"));
     findings.extend(crate::validate_actions::action_annotation_rules(
+        document, b"4",
+    ));
+    findings.extend(crate::validate_structure::structure_rules(document, b"4"));
+    findings.extend(crate::validate_metadata::metadata_rules(document, b"4"));
+    findings.extend(crate::validate_embedded::embedded_file_rules(
         document, b"4",
     ));
     findings
