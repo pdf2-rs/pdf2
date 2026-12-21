@@ -186,6 +186,7 @@ impl Function {
             _ => return Err(Error::malformed("a /Function that is not a dictionary")),
         };
         let range = pairs(&dict, b"Range")?;
+        let domain = pairs(&dict, b"Domain")?;
         let kind = match dict.get(b"FunctionType").and_then(Object::as_integer) {
             Some(0) => {
                 let sizes = crate::function_cap::sizes(&dict)?;
@@ -265,7 +266,7 @@ impl Function {
                 let stream =
                     stream.ok_or(Error::malformed("a calculator function without a stream"))?;
                 let program = parse_program(&document.decode_stream(&stream)?)?;
-                let fast = fast::Fast::compile(&program);
+                let fast = fast::Fast::compile(&program, domain.len());
                 Kind::Calculator { program, fast }
             }
             Some(1) => {
@@ -279,7 +280,6 @@ impl Function {
                 ));
             }
         };
-        let domain = pairs(&dict, b"Domain")?;
         Ok(Self {
             domain,
             range,
