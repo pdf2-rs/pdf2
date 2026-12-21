@@ -196,6 +196,13 @@ impl Canvas {
     ) {
         let [r, g, b] = color.to_bytes();
         let opaque = mode == BlendMode::Normal && alpha >= 1.0;
+        if opaque && mask.full && mask.width == self.width && mask.height == self.height {
+            let pixel = [r, g, b, 255];
+            for chunk in self.pixels.as_chunks_mut::<4>().0 {
+                *chunk = pixel;
+            }
+            return;
+        }
         for y in 0..self.height {
             let row = mask.row(y);
             let mut base = y as usize * self.width as usize * 4;
@@ -208,7 +215,7 @@ impl Canvas {
                 } else if coverage != 0 {
                     let x = u32::try_from(x).unwrap_or(0);
                     let alpha = alpha * (f64::from(coverage) / 255.0);
-                    self.blend_with(x, y, color, alpha, mode);
+                    self.blend_rgb_with(x, y, [r, g, b], alpha, mode);
                 }
                 base += 4;
             }
@@ -495,12 +502,21 @@ fn non_separable(mode: BlendMode, backdrop: [f64; 3], source: [f64; 3]) -> [f64;
 }
 
 /// A per-pixel inclusion mask produced by clipping, one coverage byte per pixel.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct ClipMask {
     width: u32,
     height: u32,
     /// Coverage per pixel, 0 (outside) to 255, shared copy-on-write across `q`/`Q`.
     coverage: Rc<Vec<u8>>,
+    /// Whether `coverage` is known to hold only `255` bytes, so a solid fill can
+    /// write the whole canvas without reading the mask.
+    full: bool,
+}
+
+impl PartialEq for ClipMask {
+    fn eq(&self, other: &Self) -> bool {
+        self.width == other.width && self.height == other.height && self.coverage == other.coverage
+    }
 }
 
 impl ClipMask {
@@ -510,6 +526,7 @@ impl ClipMask {
             width,
             height,
             coverage: crate::clip_cache::full(width, height),
+            full: true,
         }
     }
 
@@ -519,6 +536,7 @@ impl ClipMask {
             width,
             height,
             coverage: Rc::new(vec![0; (width as usize) * (height as usize)]),
+            full: false,
         }
     }
 
@@ -549,6 +567,7 @@ impl ClipMask {
 
     /// The coverage bytes, for a caller that fills them row by row (clipping).
     pub(crate) fn coverage_mut(&mut self) -> &mut [u8] {
+        self.full = false;
         Rc::make_mut(&mut self.coverage).as_mut_slice()
     }
 
@@ -557,6 +576,7 @@ impl ClipMask {
         if group.width != self.width || group.height != self.height {
             return;
         }
+        self.full = false;
         let coverage = Rc::make_mut(&mut self.coverage);
         for y in 0..self.height {
             for x in 0..self.width {
@@ -575,6 +595,7 @@ impl ClipMask {
         if group.width != self.width || group.height != self.height {
             return;
         }
+        self.full = false;
         let coverage = Rc::make_mut(&mut self.coverage);
         for y in 0..self.height {
             for x in 0..self.width {
@@ -598,6 +619,7 @@ impl ClipMask {
         if other.width != self.width || other.height != self.height {
             return;
         }
+        self.full = false;
         let coverage = Rc::make_mut(&mut self.coverage);
         for (coverage, other) in coverage.iter_mut().zip(other.coverage.iter()) {
             let product = u16::from(*coverage) * u16::from(*other) / 255;
@@ -608,6 +630,7 @@ impl ClipMask {
     /// Set one pixel.
     pub fn set(&mut self, x: u32, y: u32, inside: bool) {
         if x < self.width && y < self.height {
+            self.full = false;
             let value = if inside { 255 } else { 0 };
             Rc::make_mut(&mut self.coverage)[(y as usize) * (self.width as usize) + (x as usize)] =
                 value;

@@ -20,6 +20,9 @@ enum Step {
 
 impl Fast {
     pub(super) fn compile(program: &[Token]) -> Option<Self> {
+        if program.len() > MAX_STEPS {
+            return None;
+        }
         let mut steps = Vec::with_capacity(program.len());
         for token in program {
             match token {
@@ -49,18 +52,10 @@ impl Fast {
             let value = inputs.get(index).copied().unwrap_or(0.0);
             stack.push(value.clamp(*low, *high))?;
         }
-        let mut steps = 0;
         for step in &self.steps {
-            steps += 1;
-            if steps > MAX_STEPS {
-                return None;
-            }
             match step {
                 Step::Number(value) => stack.push(*value)?,
                 Step::Op(operator) => apply(*operator, &mut stack)?,
-            }
-            if stack.len > MAX_STACK {
-                return None;
             }
         }
         out.clear();
