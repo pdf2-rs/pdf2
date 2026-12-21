@@ -543,6 +543,13 @@ binaryen/linker output as usual; both budgets step to 1000 KiB (1 024 000) and
 1139 KiB (1 166 336), about 6 KB above the runner measurement (and its expected
 demo measurement) for headroom.
 
+**The demo budget moved on 2026-12-21 for the column-constant shading fast
+path**: painting axis-aligned shadings whose function reads only input 0 as
+whole rows (PR #1145) grew the demo bundle slightly; the CI runner measured
+**1 166 937** gzip against the 1139 KiB (1 166 336) budget, 601 bytes over. The
+demo budget steps to 1149 KiB (1 176 576), about 9.6 KB above the runner
+measurement; the npm budget is unchanged at 1000 KiB.
+
 **Both budgets moved on 2026-12-18 for the wasm editing surface**: exposing
 `MutableDocument` through `pdf2-wasm` pulls the editing overlay and incremental
 writer into the bindings. Locally the npm bundle measured **690 896** gzip and

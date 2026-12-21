@@ -4,6 +4,9 @@ use super::{Kind, Shading, Space};
 use crate::canvas::{BlendMode, Canvas, ClipMask, component_to_byte};
 use crate::geom::{Matrix, Point};
 
+#[path = "direct.rs"]
+mod direct;
+
 /// A colour space whose components convert straight to RGB bytes.
 #[derive(Clone, Copy)]
 pub(super) enum DirectSpace {
@@ -169,7 +172,7 @@ pub(super) fn paint(
         return true;
     }
     if let Kind::Function { domain, function } = &shading.kind {
-        paint_function_generic(
+        direct::paint_function_generic(
             domain, function, space, canvas, mask, alpha, mode, inverse, bounds,
         );
     } else {
@@ -333,97 +336,6 @@ fn paint_sampled<const N: usize>(
                 space.bytes_in_unit(&values)
             } else {
                 space.bytes(&values)
-            };
-            if opaque && coverage_byte == 255 {
-                canvas.write_rgb_untouched(pixel_x, y, bytes);
-            } else {
-                let coverage = f64::from(coverage_byte) / 255.0;
-                canvas.blend_rgb_untouched(pixel_x, y, bytes, alpha * coverage, mode);
-            }
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn paint_function_generic(
-    domain: &[f64; 4],
-    function: &crate::function::Function,
-    space: DirectSpace,
-    canvas: &mut Canvas,
-    mask: &ClipMask,
-    alpha: f64,
-    mode: BlendMode,
-    inverse: Matrix,
-    bounds: (u32, u32, u32, u32),
-) {
-    let (min_x, max_x, min_y, max_y) = bounds;
-    let opaque = mode == BlendMode::Normal && alpha >= 1.0;
-    let axis_aligned = inverse.b == 0.0 && inverse.c == 0.0;
-    let in_unit = function.range_in_unit(space.components());
-    let mut colours = Vec::new();
-    let mut scratch = crate::function::EvalScratch::default();
-    let width = usize::try_from(max_x.saturating_sub(min_x)).unwrap_or(0);
-    let mut columns = Vec::with_capacity(if axis_aligned { width } else { 0 });
-    if axis_aligned {
-        for pixel_x in min_x..max_x {
-            let point_x = f64::from(pixel_x) + 0.5;
-            let local_x = inverse.a * point_x + inverse.e;
-            columns.push(if local_x < domain[0] || local_x > domain[1] {
-                None
-            } else {
-                Some(local_x)
-            });
-        }
-    }
-    for y in min_y..max_y {
-        let row = mask.row(y);
-        let start = usize::try_from(min_x).unwrap_or(0).min(row.len());
-        let end = usize::try_from(max_x).unwrap_or(0).min(row.len());
-        if start >= end {
-            continue;
-        }
-        let row = &row[start..end];
-        let Some(first) = row.iter().position(|&coverage| coverage > 0) else {
-            continue;
-        };
-        let last = row
-            .iter()
-            .rposition(|&coverage| coverage > 0)
-            .unwrap_or(first);
-        let point_y = f64::from(y) + 0.5;
-        let row_y = inverse.d * point_y + inverse.f;
-        if axis_aligned && (row_y < domain[2] || row_y > domain[3]) {
-            continue;
-        }
-        canvas.touch_row(y);
-        for (offset, &coverage_byte) in row.iter().enumerate().take(last + 1).skip(first) {
-            if coverage_byte == 0 {
-                continue;
-            }
-            let (local_x, local_y) = if axis_aligned {
-                let Some(local_x) = columns[offset] else {
-                    continue;
-                };
-                (local_x, row_y)
-            } else {
-                let pixel_x = u32::try_from(start + offset).unwrap_or(0);
-                let point_x = f64::from(pixel_x) + 0.5;
-                let local = inverse.apply(Point::new(point_x, point_y));
-                if local.x < domain[0]
-                    || local.x > domain[1]
-                    || local.y < domain[2]
-                    || local.y > domain[3]
-                {
-                    continue;
-                }
-                (local.x, local.y)
-            };
-            let pixel_x = u32::try_from(start + offset).unwrap_or(0);
-            function.eval_into_scratch(&[local_x, local_y], &mut colours, &mut scratch);
-            let bytes = if in_unit {
-                space.bytes_in_unit_slice(&colours)
-            } else {
-                space.bytes(&colours)
             };
             if opaque && coverage_byte == 255 {
                 canvas.write_rgb_untouched(pixel_x, y, bytes);

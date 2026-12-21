@@ -2,6 +2,18 @@ use super::{Function, Kind};
 use crate::function_sample::Sampled2;
 
 impl Function {
+    /// Whether every evaluation reads only the first input.
+    pub(crate) fn depends_on_first_input_only(&self) -> bool {
+        match &self.kind {
+            Kind::Exponential { .. } => true,
+            Kind::Stitching { functions, .. } => {
+                functions.iter().all(Function::depends_on_first_input_only)
+            }
+            Kind::Sampled { sizes, .. } => sizes.len() <= 1,
+            Kind::Calculator { fast, .. } => fast.as_ref().is_some_and(|fast| fast.first_only()),
+        }
+    }
+
     /// Whether the first `components` outputs are clamped into `[0, 1]`.
     pub(crate) fn range_in_unit(&self, components: usize) -> bool {
         self.range.len() >= components
