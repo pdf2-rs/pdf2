@@ -68,10 +68,11 @@ impl Image {
             }
             return;
         }
+        let full_mask = mask.covers_all(canvas.width(), canvas.height());
         for y in min_y as u32..max_y as u32 {
             canvas.touch_row(y);
             for x in min_x as u32..max_x as u32 {
-                let coverage = mask.alpha(x, y);
+                let coverage = if full_mask { 1.0 } else { mask.alpha(x, y) };
                 if coverage <= 0.0 {
                     continue;
                 }
@@ -102,7 +103,7 @@ impl Image {
                         let sy = (vv * f64::from(self.height)) as u32;
                         let sx = sx.min(self.width - 1);
                         let sy = sy.min(self.height - 1);
-                        f64::from(alpha[(sy * self.width + sx) as usize]) / 255.0
+                        BYTE_VALUE[usize::from(alpha[(sy * self.width + sx) as usize])]
                     }
                     None => 1.0,
                 };
