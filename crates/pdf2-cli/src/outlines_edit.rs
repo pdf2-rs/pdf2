@@ -176,7 +176,10 @@ fn destination_from_json(value: &Value, path: &str) -> Result<OutlineDestination
     })
 }
 
-fn object_fields<'a>(value: &'a Value, path: &str) -> Result<&'a [(String, Value)], String> {
+pub(crate) fn object_fields<'a>(
+    value: &'a Value,
+    path: &str,
+) -> Result<&'a [(String, Value)], String> {
     let Value::Object(fields) = value else {
         return Err(format!("{path}: expected a JSON object"));
     };
@@ -189,7 +192,11 @@ fn object_fields<'a>(value: &'a Value, path: &str) -> Result<&'a [(String, Value
     Ok(fields.as_slice())
 }
 
-fn string_field<'a>(value: &'a Value, path: &str, name: &str) -> Result<&'a str, String> {
+pub(crate) fn string_field<'a>(
+    value: &'a Value,
+    path: &str,
+    name: &str,
+) -> Result<&'a str, String> {
     match value {
         Value::String(text) => Ok(text),
         _ => Err(format!("{path}: `{name}` must be a string")),

@@ -9,9 +9,13 @@
 mod annotations_edit;
 mod args;
 mod args_annotations;
+mod args_authoring;
 mod args_links;
 mod args_metadata;
 mod args_outlines;
+mod authoring_command;
+mod authoring_edit;
+mod authoring_json;
 mod commands;
 mod json;
 mod json_parse;
@@ -43,6 +47,8 @@ Usage:
   pdf2 field-choices <file> <name> [--password <pw>] [--json]
   pdf2 form-field <file> <name> [--password <pw>] [--json]
   pdf2 fill <file> <field> <value> --out <path> [--need-appearances] [--password <pw>]
+  pdf2 set-choice <file> <field> (--clear | <value>...) [--need-appearances | --no-appearances] --out <path> [--password <pw>] [--json]
+  pdf2 regenerate-form-appearances <file> --out <path> [--password <pw>] [--json]
   pdf2 links <file> [--password <pw>] [--json]
   pdf2 set-button <file> <field> <state> --out <path> [--password <pw>]
   pdf2 outlines <file> [--password <pw>] [--json]
@@ -70,6 +76,14 @@ Usage:
   pdf2 linearization <file> [--password <pw>] [--json]
   pdf2 set-page-labels <file> --start <n> [--style <D|R|r|A|a>] [--prefix <text>] [--first <n>] --out <path> [--password <pw>]
   pdf2 requirements <file> [--password <pw>] [--json]
+  pdf2 set-requirements <file> --requirements <json-file> --out <path> [--password <pw>] [--json]
+  pdf2 clear-requirements <file> --out <path> [--password <pw>] [--json]
+  pdf2 set-measurement <file> --page <n> --measure <json-file> --out <path> [--password <pw>] [--json]
+  pdf2 clear-measurement <file> --page <n> --out <path> [--password <pw>] [--json]
+  pdf2 set-geospatial <file> --page <n> --geospatial <json-file> --out <path> [--password <pw>] [--json]
+  pdf2 clear-geospatial <file> --page <n> --out <path> [--password <pw>] [--json]
+  pdf2 set-piece-info <file> --page <n> --application <name> --data-file <path> [--last-modified <date>] --out <path> [--password <pw>] [--json]
+  pdf2 clear-piece-info <file> --page <n> [--application <name>] --out <path> [--password <pw>] [--json]
   pdf2 xmp <file> [--out <path>] [--password <pw>]
   pdf2 metadata-fields <file> [--password <pw>] [--json]
   pdf2 extensions <file> [--password <pw>] [--json]
@@ -114,6 +128,8 @@ Commands:
   field-choices  list /Opt options of a named choice field
   form-field  details of one named AcroForm field
   fill    set a text or choice field value and write an incremental copy to --out
+  set-choice  select one or more choice options, or clear the value, and write an incremental copy
+  regenerate-form-appearances  rebuild text and choice appearances and write an incremental copy
   links   every link annotation: rectangle, action target and contents
   set-button  choose a button state and write an incremental copy to --out
   outlines  the document bookmark tree
@@ -141,6 +157,14 @@ Commands:
   linearization  first-object /Linearized dictionary fields
   set-page-labels  write one /PageLabels range and an incremental copy to --out
   requirements  catalog /Requirements document requirement entries
+  set-requirements  replace catalog /Requirements from a JSON array and write an incremental copy
+  clear-requirements  remove catalog /Requirements and write an incremental copy
+  set-measurement  write a page rectilinear /Measure from JSON and write an incremental copy
+  clear-measurement  remove a page /Measure and write an incremental copy
+  set-geospatial  write a page geospatial /Measure from JSON and write an incremental copy
+  clear-geospatial  remove a page /GEO /Measure and write an incremental copy
+  set-piece-info  write one page /PieceInfo application entry with a stream /Private
+  clear-piece-info  remove one page /PieceInfo application, or all page piece info
   xmp     print the raw catalog XMP packet, or write it to --out
   metadata-fields  parsed XMP metadata fields
   extensions  catalog /Extensions developer extension entries
@@ -352,5 +376,6 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
             degrees,
             out,
         } => commands::rotate(&run, page, degrees, &out),
+        Command::Authoring(command) => authoring_edit::run(&command),
     }
 }

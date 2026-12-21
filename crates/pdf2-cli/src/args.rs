@@ -344,6 +344,8 @@ pub enum Command {
         /// Where to write the updated document.
         out: PathBuf,
     },
+    /// Grouped form and PDF 2.0 metadata authoring commands.
+    Authoring(crate::authoring_command::AuthoringCommand),
 }
 
 /// Parse the arguments following the program name.
@@ -428,6 +430,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "search" => parse_search(rest),
         "render" => parse_render(rest),
         "rotate" => parse_rotate(rest),
+        name if crate::args_authoring::is_command(name) => crate::args_authoring::parse(name, rest),
         other => Err(Failure::usage(format!("unknown command `{other}`"))),
     }
 }

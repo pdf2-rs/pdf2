@@ -152,7 +152,15 @@ impl MutableDocument {
         self.set_choice_with_need_appearances(name, selected, None)
     }
 
-    fn set_choice_with_need_appearances(
+    /// Select choice options with an explicit `/NeedAppearances` preference.
+    ///
+    /// `need_appearances` behaves like [`set_text`](Self::set_text): `None`
+    /// regenerates appearances when possible and only asks the viewer when
+    /// regeneration fails, `Some(true)` skips regeneration and sets
+    /// `/AcroForm /NeedAppearances true`, and `Some(false)` requires
+    /// regeneration and refuses a field whose appearance cannot be rebuilt.
+    /// Every other rule of [`set_choice`](Self::set_choice) applies.
+    pub fn set_choice_with_need_appearances(
         &mut self,
         name: &str,
         selected: &[&str],

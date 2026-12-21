@@ -76,6 +76,20 @@ fn page_piece_authoring_round_trips_and_clears() {
     assert_eq!(pieces[1].application, "OtherApp");
 
     let mut edit = MutableDocument::new(open(&saved));
+    edit.clear_page_piece(0, "OtherApp")
+        .expect("clear one application");
+    let saved = edit.save_incremental().expect("save incremental");
+    let reopened = open(&saved);
+    let pieces = reopened.page_piece_info(0).expect("piece info");
+    assert_eq!(pieces.len(), 1);
+    assert_eq!(pieces[0].application, "MyApp");
+
+    let mut edit = MutableDocument::new(open(&saved));
+    edit.clear_page_piece(0, "Missing")
+        .expect("clearing an absent application is a no-op");
+    assert!(edit.changes().is_empty());
+
+    let mut edit = MutableDocument::new(open(&saved));
     edit.clear_page_piece_info(0).expect("clear piece info");
     let saved = edit.save_incremental().expect("save incremental");
     let reopened = open(&saved);
