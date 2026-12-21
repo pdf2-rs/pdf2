@@ -320,6 +320,11 @@ on the release host and recorded by `scripts/release.sh` for every release. Rows
 are not directly comparable; the chart follows the latest host. The scheduled
 render-time report also runs in CI against the `render-time-report` branch.
 
+Wasm render wall time is measured with `node --no-warnings crates/pdf2-wasm/bench.mjs --report docs --readme README.md`
+against the packaged web build (wasm-opt output; committed fixtures and Tier A corpus, 7 runs) and
+recorded by `scripts/release.sh` beside the corpus history. The `wasm package` CI job publishes the report
+artifact; rows from different hosts are not directly comparable.
+
 <!-- render-history:start -->
 
 **Latest corpus render wall time: 88.3 ms** across 1411 pages (1.59.1 · 2026-12-21 · macos-aarch64).
@@ -361,6 +366,30 @@ xychart-beta
 Full counter-aware history: [`docs/render-time-history.json`](docs/render-time-history.json) · report: [`docs/render-time-report.md`](docs/render-time-report.md) · graph: [`docs/render-time.svg`](docs/render-time.svg)
 
 <!-- render-history:end -->
+
+<!-- wasm-render-history:start -->
+
+**Latest wasm render wall time: 134.5 ms** across 108 pages (1.59.1 · 2026-12-21 · macos-aarch64; Node v26.15.1; wasm 2432.3 KiB raw / 887.5 KiB gzip; load 6.36 ms).
+
+_Measured on: localhost Darwin/arm64 Apple M3._
+
+| Release / commit | Date | Platform | Host | Pages | Load (ms) | Wasm gzip (B) | Render time (ms) |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: |
+| 1.59.1 | 2026-12-21 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 108 | 6.4 | 908799 | 134.5 |
+
+```mermaid
+%%{init: {"theme":"base","xyChart":{"showDataLabel":true},"themeVariables":{"xyChart":{"plotColorPalette":"#1e40af","dataLabelColor":"#111827"}}}}%%
+xychart-beta
+    title "Wasm total render wall time (ms)"
+    x-axis [1.59.1]
+    y-axis "Render time (ms)" 0 --> 200
+    line [134.5]
+```
+
+Full history: [`docs/wasm-render-time-history.json`](docs/wasm-render-time-history.json) · report: [`docs/wasm-render-time-report.md`](docs/wasm-render-time-report.md) · graph: [`docs/wasm-render-time.svg`](docs/wasm-render-time.svg)
+
+<!-- wasm-render-history:end -->
+
 
 ## Tests and fixtures
 
