@@ -460,13 +460,10 @@ fn wasm_package() -> Result<(), String> {
             WASM,
         ],
     )?;
-    // `wasm-bindgen` emits the module with its own local optimisations only;
-    // `wasm-opt -O` is the extra pass a browser download deserves. Measured on
-    // 2026-12-14 it took the npm module from 2.71 MB to 2.22 MB (−18 %) with no
-    // change in output. Both published artefacts are optimised in place, and the
-    // smoke crate's artefacts are deliberately not: their budgets in
-    // `crates/pdf2-wasm-smoke/smoke.mjs` measure what cargo emits, so optimising
-    // them would hide a code-size regression behind the optimiser.
+    // `wasm-bindgen` emits the module with its own local optimisations only; `wasm-opt -O`
+    // is the extra pass a browser download deserves (measured 2026-12-14: 2.71 MB → 2.22 MB,
+    // −18 %, unchanged output). Both published artefacts are optimised in place; the smoke
+    // crate's budgets measure raw cargo output, so its artefacts are deliberately not.
     for wasm in [
         "crates/pdf2-wasm/pkg/pdf2_wasm_bg.wasm",
         "crates/pdf2-wasm/demo/pkg/pdf2_wasm_bg.wasm",
@@ -496,9 +493,8 @@ fn wasm_package() -> Result<(), String> {
         format!("{{\"version\":\"{version}\",\"build\":\"{build}\",\"rev\":\"{rev}\"}}\n"),
     )
     .map_err(|error| format!("writing build.json: {error}"))?;
-    // The demo's samples are the crate's own fixtures, copied rather than kept:
-    // a committed copy went stale the moment the fixture grew pages, and the
-    // page numbers in the feature list began to point past the end of it.
+    // The demo's samples are the crate's own fixtures, copied rather than kept: a committed
+    // copy went stale when the fixture grew pages, and feature pages pointed past its end.
     for (from, to) in [
         (
             "tests/fixtures/text.pdf",
@@ -609,6 +605,10 @@ fn wasm_package() -> Result<(), String> {
         (
             "corpus/tier-a/encrypted-attachment.pdf",
             "crates/pdf2-wasm/demo/samples/attachment.pdf",
+        ),
+        (
+            "tests/fixtures/optional-content.pdf",
+            "crates/pdf2-wasm/demo/samples/optional-content.pdf",
         ),
     ] {
         copy(from, to)?;

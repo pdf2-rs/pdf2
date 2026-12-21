@@ -1,9 +1,8 @@
-// Interaction test for the demo page over Chrome DevTools Protocol.
+// Interaction test for the demo page over Chrome DevTools Protocol: serves the
+// local build or drives DEMO_URL, checking samples, features, zoom/scroll,
+// minimap, download, password, drag/drop, selection, keyboard paging and layers.
 //   node crates/pdf2-wasm/demo-test.mjs
 //   DEMO_URL=https://pdf2-rs.github.io/pdf2/ node crates/pdf2-wasm/demo-test.mjs
-// It serves the local build or drives the deployment and checks sample choice,
-// feature jumps, zoom/scroll, minimap, download, password, drag/drop, selection
-// and keyboard paging; failures print the assertion and exit non-zero.
 
 import { createServer } from 'node:http';
 import { createReadStream, existsSync } from 'node:fs';
@@ -11,6 +10,7 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
+import { checkLayerToggle } from './demo-test-layers.mjs';
 
 const here = resolve(new URL('.', import.meta.url).pathname);
 const root = join(here, 'demo');
@@ -1719,7 +1719,6 @@ async function main() {
     );
     check(true, 'the password opens the encrypted sample');
 
-
     // --- 1.2's samples -------------------------------------------------
     //
     // Each one exists to make a claim of the release visible in a browser:
@@ -1743,6 +1742,7 @@ async function main() {
         }
         return count;
       `);
+    await checkLayerToggle({ evaluate, waitFor, check, pick });
 
     // CFF: a CID-keyed program with no TrueType table, drawn from its charstrings.
     await pick('/CFF outlines/');

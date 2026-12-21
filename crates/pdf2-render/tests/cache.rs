@@ -13,8 +13,9 @@ use std::rc::Rc;
 
 use pdf2::Document;
 use pdf2_render::{
-    IMAGE_CACHE_BUDGET_BYTES, ImageCache, RenderOptions, RenderedPage, SharedImageCache,
-    render_page_number, render_page_number_cached,
+    IMAGE_CACHE_BUDGET_BYTES, ImageCache, OptionalContentOverride, RenderOptions, RenderedPage,
+    SharedImageCache, render_page_number, render_page_number_cached,
+    render_page_number_with_override_cached,
 };
 
 /// The fixture's image is 1600 × 1200, so a render at `scale` decodes to
@@ -68,6 +69,22 @@ fn a_second_render_reuses_the_decoded_image() {
     // 400 × 300 pt at scale 2 is an 800 × 600 device box, decoded with
     // `CACHE_TIER_AHEAD` on top: one decode serves the first zoom steps.
     assert_eq!(cache.borrow().bytes(), grid(1200, 900));
+}
+
+#[test]
+fn a_cached_override_render_reuses_the_decoded_image() {
+    let document = document();
+    let cache = cache();
+    let overrides = OptionalContentOverride::new();
+    let first =
+        render_page_number_with_override_cached(&document, 0, &options(2.0), &overrides, &cache)
+            .expect("render");
+    let second =
+        render_page_number_with_override_cached(&document, 0, &options(2.0), &overrides, &cache)
+            .expect("render");
+    assert_eq!(cache.borrow().misses(), 1, "the image is decoded once");
+    assert_eq!(cache.borrow().hits(), 1, "the second render finds it");
+    assert_eq!(first.canvas.pixels(), second.canvas.pixels());
 }
 
 #[test]

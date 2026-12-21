@@ -8,8 +8,7 @@ use std::rc::Rc;
 
 use js_sys::Uint8ClampedArray;
 use wasm_bindgen::prelude::*;
-use wasm_bindgen::{Clamped, JsCast};
-use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, ImageData};
+use web_sys::HtmlCanvasElement;
 
 use pdf2::Document as Pdf2Document;
 use pdf2_render::{
@@ -21,6 +20,7 @@ mod attachment_info;
 mod editing;
 mod form_metadata;
 mod inspection;
+mod layers;
 mod readers;
 mod readers_more;
 fn rect_value(rect: pdf2::Rect) -> JsValue {
@@ -1485,27 +1485,7 @@ impl PdfDocument {
         let rendered = self
             .render(index, scale)
             .map_err(|error| JsError::new(&error))?;
-        let width = rendered.canvas.width();
-        let height = rendered.canvas.height();
-        canvas.set_width(width);
-        canvas.set_height(height);
-        let context = canvas
-            .get_context("2d")
-            .map_err(|error| JsError::new(&format!("canvas context: {error:?}")))?
-            .ok_or_else(|| JsError::new("no 2d context"))?;
-        let context = context
-            .dyn_into::<CanvasRenderingContext2d>()
-            .map_err(|error| JsError::new(&format!("2d context: {error:?}")))?;
-        let image = ImageData::new_with_u8_clamped_array_and_sh(
-            Clamped(rendered.canvas.pixels()),
-            width,
-            height,
-        )
-        .map_err(|error| JsError::new(&format!("ImageData: {error:?}")))?;
-        context
-            .put_image_data(&image, 0.0, 0.0)
-            .map_err(|error| JsError::new(&format!("putImageData: {error:?}")))?;
-        Ok(report_json(&rendered.report))
+        layers::paint_canvas(&canvas, &rendered)
     }
 
     fn render(&self, index: usize, scale: f64) -> Result<pdf2_render::RenderedPage, String> {
