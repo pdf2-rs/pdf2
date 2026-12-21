@@ -88,12 +88,14 @@ round from the objective file that will deliver it.
 | 9.4 | Text objects, `Tj`, `TJ`, `'`, `"`, text extraction | `src/content.rs` (`show`, `adjust`) | done |
 | 9.6 | Simple fonts, `/Encoding` (`StandardEncoding`, `WinAnsiEncoding`, `MacRomanEncoding`), `/Differences` | `src/encoding.rs` (`Encoding`), shared by extraction and rendering | partial — complete PDF MacRoman table; unknown glyph names are skipped |
 | 9.7 | Composite (Type0) fonts, `/ToUnicode` CMaps | — | deliberately unsupported: reported as an error |
-| 12.2 | Viewer preferences | `src/viewer.rs`, `src/document_edit/catalog_edit.rs` | read + write |
-| 12.3.2, 12.3.3 | Document navigation: destinations, `/OpenAction`, outlines | `src/navigate.rs`, `src/outline_author.rs`, `src/document_edit/catalog_edit.rs` | read + write |
+| 12.2 | Viewer preferences | `src/viewer.rs`, `src/document_edit/catalog_edit.rs`, `src/writer/authoring.rs` | read + write (new documents too) |
+| 12.3.2, 12.3.3 | Document navigation: destinations, `/OpenAction`, outlines | `src/navigate.rs`, `src/outline_author.rs`, `src/document_edit/catalog_edit.rs`, `src/writer/authoring.rs` | read + write (new documents too) |
+| 12.4.2 | Page labels | `src/labels.rs`, `src/page_label_write.rs`, `src/writer/authoring.rs` | read + write (new documents too) |
 | 12.9 | Measurement properties (`/Measure`, `/Subtype`, `/R`) | `src/measure.rs`, `src/document_edit/measure_edit.rs` | read + write |
 | 12.10 | Geospatial measure dictionaries (`/Measure` `/GEO`) | `src/geospatial.rs`, `src/document_edit/measure_edit.rs` | read + write |
 | 12.11 | Document requirements (`/Requirements`) | `src/requirements.rs`, `src/document_edit/requirements_edit.rs` | read + write |
-| 14.3.2 | Metadata streams (XMP) | `src/page.rs` (`Document::metadata`, `has_metadata`), `src/writer.rs` (`XMP_PACKET`) | read + write (no `/Info` on either side) |
+| 14.3.2 | Metadata streams (XMP) | `src/page.rs` (`Document::metadata`, `has_metadata`), `src/writer.rs` (`XMP_PACKET`) | read + write |
+| 14.3.3 | `Info` dictionary | `src/info.rs`, `src/edit.rs`, `src/writer/authoring.rs` | read + write (new documents too when `set_info_fields` is called; otherwise absent) |
 | 7.11 | Embedded files and file specifications (`/EmbeddedFiles`, `/Filespec`) | `src/navigate.rs` (`embedded_files`, `embedded_file_data`), `src/document_edit/attachment_edit.rs` (`attach_file`, `attach_file_with_relationship`, `update_attachment`, `remove_attachment`) | read + write |
 | 14.13 | Associated files (`/AF`, `/AFRelationship`) | `src/navigate.rs` (`associated_files`, `associated_file_data`), `src/document_edit/attachment_edit.rs` (`attach_file_to_page`, `remove_page_attachment`) | read + write |
 | 14.5 | Page-piece dictionaries (`/PieceInfo`) | `src/piece.rs`, `src/document_edit/piece_edit.rs` | read + write |
@@ -138,9 +140,11 @@ end.
 
 Deliberately absent from the new-document writer: revisions 2–4 (RC4 and
 AES-128) key generation — new files are written with `/V 5 /R 6`, the PDF 2.0
-handler; the read side and incremental saves support revisions 2–6. Also absent:
-the `Info` dictionary (§14.3.3) and everything the objective file lists as out of
-scope — rendering, PDF/A, XFA, JavaScript and form filling.
+handler; the read side and incremental saves support revisions 2–6. The
+new-document writer emits an `/Info` dictionary (§14.3.3) only when
+`DocumentBuilder::set_info_fields` is called, and omits it by default. Also
+absent: everything the objective file lists as out of scope — rendering, PDF/A,
+XFA, JavaScript and form filling.
 
 ## Tests and fixtures
 
@@ -151,6 +155,7 @@ scope — rendering, PDF/A, XFA, JavaScript and form filling.
 | `tests/xref_streams.rs` | Cross-reference streams, object streams, hybrid files, and the classic-twin graph comparison |
 | `tests/pages.rs` | Page tree inheritance (`/MediaBox`, `/CropBox`, `/Rotate`, `/Resources`), page count, XMP metadata |
 | `tests/writer.rs` | `Document::new()` … `save()` → `Document::open()` round-trips: pages, object graph, offsets, metadata, custom objects |
+| `tests/builder_authoring.rs` | `DocumentBuilder` authoring round-trips: `/Info`, `/ViewerPreferences`, `/PageLabels`, `/Outlines`, replacements/clearing, refusals and the encrypted round trip |
 | `examples/write.rs` | Runable end-to-end writer example (`cargo run --example write`) |
 | `tests/encryption.rs` | AES-256 `/V 5 /R 6`: user and owner passwords, wrong-password errors, encrypted/plain text equality, `/Perms` tamper check, deprecated revisions refused |
 | `tests/encryption_write.rs` | `DocumentBuilder::encrypt`: R6 `/Encrypt` dictionary fields, user/owner passwords, wrong-password refusal, permissions, encrypted strings/streams/`/ObjStm` with no plaintext leakage, deterministic bytes, `/Perms` tamper refusal, empty document, `save_to_path`, plain builder unchanged |

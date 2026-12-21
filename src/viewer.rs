@@ -4,9 +4,10 @@ use alloc::string::String;
 
 use crate::document::Document;
 use crate::error::{Error, Result};
-use crate::object::Object;
+use crate::object::{Dictionary, Object};
 
 const MAX_CATALOG_VALUE_BYTES: usize = 4096;
+const MAX_VIEWER_PREFERENCE_NAME_BYTES: usize = 4096;
 
 /// The document's viewer preferences, read from the catalog's
 /// `/ViewerPreferences` dictionary (§12.2).
@@ -38,6 +39,61 @@ pub struct ViewerPreferences {
     pub duplex: Option<String>,
     /// `/PickTrayByPDFSize`
     pub pick_tray_by_pdf_size: bool,
+}
+
+fn viewer_name(value: Option<&str>) -> Result<Option<Object>> {
+    match value {
+        None => Ok(None),
+        Some("") => Err(Error::malformed(
+            "a viewer preference name must not be empty",
+        )),
+        Some(value) if value.len() > MAX_VIEWER_PREFERENCE_NAME_BYTES => Err(Error::TooMany {
+            what: "a viewer preference name",
+            limit: MAX_VIEWER_PREFERENCE_NAME_BYTES,
+        }),
+        Some(value) => Ok(Some(Object::name(value))),
+    }
+}
+
+/// Write the modeled `/ViewerPreferences` entries into `dict`, omitting false
+/// flags and absent or empty name modes. Shared by the incremental editor and
+/// the new-document writer.
+pub(crate) fn write_into(dict: &mut Dictionary, preferences: &ViewerPreferences) -> Result<()> {
+    let flags = [
+        ("HideToolbar", preferences.hide_toolbar),
+        ("HideMenubar", preferences.hide_menubar),
+        ("HideWindowUI", preferences.hide_window_ui),
+        ("FitWindow", preferences.fit_window),
+        ("CenterWindow", preferences.center_window),
+        ("DisplayDocTitle", preferences.display_doc_title),
+        ("PickTrayByPDFSize", preferences.pick_tray_by_pdf_size),
+    ];
+    for (key, value) in flags {
+        if value {
+            dict.insert(key, Object::Boolean(true));
+        } else {
+            dict.remove(key.as_bytes());
+        }
+    }
+    match viewer_name(preferences.non_full_screen_page_mode.as_deref())? {
+        Some(value) => dict.insert("NonFullScreenPageMode", value),
+        None => dict.remove(b"NonFullScreenPageMode"),
+    };
+    match viewer_name(preferences.duplex.as_deref())? {
+        Some(value) => dict.insert("Duplex", value),
+        None => dict.remove(b"Duplex"),
+    };
+    if preferences.direction_right_to_left {
+        dict.insert("Direction", Object::name("R2L"));
+    } else {
+        dict.remove(b"Direction");
+    }
+    if preferences.print_scaling_none {
+        dict.insert("PrintScaling", Object::name("None"));
+    } else {
+        dict.remove(b"PrintScaling");
+    }
+    Ok(())
 }
 
 impl Document {

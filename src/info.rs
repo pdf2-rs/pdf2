@@ -2,9 +2,10 @@
 
 use alloc::string::String;
 
+use crate::date::PdfDate;
 use crate::document::Document;
 use crate::error::{Error, Result};
-use crate::object::Object;
+use crate::object::{Dictionary, Object, PdfString};
 
 /// The standard fields of a document's `/Info` dictionary.
 ///
@@ -28,6 +29,37 @@ pub struct DocumentInfo {
     pub creation_date: Option<String>,
     /// `/ModDate` as written.
     pub modification_date: Option<String>,
+}
+
+// Build the `/Info` dictionary the incremental editor and the new-document
+// writer both emit; only present fields are written and dates are validated.
+pub(crate) fn dictionary(info: &DocumentInfo) -> Result<Dictionary> {
+    let mut dict = Dictionary::new();
+    let mut put = |key: &[u8], value: &Option<String>| {
+        if let Some(text) = value {
+            let mut string = PdfString::literal(Vec::new());
+            string.set_text_value(text);
+            dict.insert(key.to_vec(), Object::String(string));
+        }
+    };
+    put(b"Title", &info.title);
+    put(b"Author", &info.author);
+    put(b"Subject", &info.subject);
+    put(b"Keywords", &info.keywords);
+    put(b"Creator", &info.creator);
+    put(b"Producer", &info.producer);
+    for (key, value) in [
+        (b"CreationDate".as_slice(), &info.creation_date),
+        (b"ModDate".as_slice(), &info.modification_date),
+    ] {
+        if let Some(text) = value {
+            PdfDate::parse(text)?;
+            let mut string = PdfString::literal(Vec::new());
+            string.set_text_value(text);
+            dict.insert(key.to_vec(), Object::String(string));
+        }
+    }
+    Ok(dict)
 }
 
 impl Document {

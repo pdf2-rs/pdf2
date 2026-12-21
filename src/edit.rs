@@ -27,7 +27,6 @@
 //! Reading goes through the overlay first and the base second, so every reader
 //! that takes a [`Document`] keeps working on the unedited file — the base is
 //! never modified.
-use crate::date::PdfDate;
 use crate::document::{Document, ObjectSource, XrefEntry};
 use crate::error::{Error, Result};
 use crate::info::DocumentInfo;
@@ -35,7 +34,6 @@ use crate::object::{Dictionary, Object, ObjectId, PdfString, Stream};
 use crate::page::Page;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
-use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -243,37 +241,11 @@ impl MutableDocument {
     /// Write the trailer's `/Info` dictionary (§14.3.3) through the overlay.
     ///
     /// Only present fields are written; `/CreationDate` and `/ModDate` are
-    /// validated with [`PdfDate::parse`] before being stored. The new `/Info`
-    /// reference is carried by the incremental trailer and replaces any base
-    /// `/Info` on reopen.
+    /// validated with [`crate::PdfDate::parse`] before being stored. The new
+    /// `/Info` reference is carried by the incremental trailer and replaces any
+    /// base `/Info` on reopen.
     pub fn set_info_fields(&mut self, info: &DocumentInfo) -> Result<()> {
-        let mut dict = Dictionary::new();
-        let mut put = |key: &[u8], value: &Option<String>| -> Result<()> {
-            if let Some(text) = value {
-                let mut string = PdfString::literal(Vec::new());
-                string.set_text_value(text);
-                dict.insert(key.to_vec(), Object::String(string));
-            }
-            Ok(())
-        };
-        put(b"Title", &info.title)?;
-        put(b"Author", &info.author)?;
-        put(b"Subject", &info.subject)?;
-        put(b"Keywords", &info.keywords)?;
-        put(b"Creator", &info.creator)?;
-        put(b"Producer", &info.producer)?;
-        for (key, value) in [
-            (b"CreationDate".as_slice(), &info.creation_date),
-            (b"ModDate".as_slice(), &info.modification_date),
-        ] {
-            if let Some(text) = value {
-                PdfDate::parse(text)?;
-                let mut string = PdfString::literal(Vec::new());
-                string.set_text_value(text);
-                dict.insert(key.to_vec(), Object::String(string));
-            }
-        }
-        let id = self.add_object(Object::Dictionary(dict));
+        let id = self.add_object(Object::Dictionary(crate::info::dictionary(info)?));
         self.info = Some(id);
         Ok(())
     }

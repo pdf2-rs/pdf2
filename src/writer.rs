@@ -4,8 +4,9 @@
 //! a `%PDF-2.0` header, a Flate-compressed `/ObjStm` holding every non-stream
 //! object, the stream objects as ordinary indirect objects, and a compressed
 //! `/Type /XRef` cross-reference stream that carries `/Root` and `/Size` — so
-//! the output is 2.0-clean, with no `trailer` dictionary, no `/Info`
-//! dictionary, and XMP `/Metadata` in the catalog.
+//! the output is 2.0-clean, with no `trailer` dictionary, an `/Info` dictionary
+//! only when [`DocumentBuilder::set_info_fields`] authors one, and XMP
+//! `/Metadata` in the catalog.
 //!
 //! Offsets are recorded as bytes are written, which is what makes the
 //! cross-reference stream correct; `save()` output is verified by reading the
@@ -23,6 +24,8 @@ use crate::page::Rect;
 use crate::writer_support::{XREF_WIDTHS, deflate, pack_object_stream, rect_object, xref_rows};
 
 pub(crate) use crate::writer_support::write_stream_object;
+
+mod authoring;
 
 /// A minimal XMP packet written when the caller does not supply one.
 ///
@@ -51,6 +54,8 @@ pub struct DocumentBuilder {
     pages: u32,
     font: Option<u32>,
     metadata: Option<Vec<u8>>,
+    info: Option<u32>,
+    outline_objects: Vec<u32>,
     encryption: Option<crate::write_encryption::WriteEncryption>,
 }
 
@@ -80,6 +85,8 @@ impl DocumentBuilder {
             pages: 2,
             font: None,
             metadata: None,
+            info: None,
+            outline_objects: Vec::new(),
             encryption: None,
         }
     }
@@ -212,6 +219,7 @@ impl DocumentBuilder {
                 self.next_number,
                 self.catalog,
                 self.metadata.as_deref(),
+                self.info,
                 encryption,
             );
         }
@@ -308,6 +316,9 @@ impl DocumentBuilder {
         );
         xref_dict.insert("Filter", Object::name("FlateDecode"));
         xref_dict.insert("Root", Object::reference(ObjectId::new(self.catalog, 0)));
+        if let Some(info) = self.info {
+            xref_dict.insert("Info", Object::reference(ObjectId::new(info, 0)));
+        }
         let permanent = crate::edit::fingerprint(b"pdf2-new-document");
         let changing = crate::edit::fingerprint(&out);
         xref_dict.insert(
