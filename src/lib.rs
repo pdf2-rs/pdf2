@@ -43,7 +43,7 @@ mod label_format;
 pub mod labels;
 pub mod lexer;
 mod md5;
-mod measure;
+pub mod measure;
 pub mod metadata;
 mod named_destination_names;
 pub mod navigate;

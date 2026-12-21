@@ -702,7 +702,7 @@ impl Document {
         limit: usize,
     ) -> Result<Vec<u8>> {
         let resolved = self.resolve_stream_entries(stream.dict())?;
-        let (crypt, resolved) = split_crypt(&resolved)?;
+        let (crypt, resolved) = split_crypt(resolved)?;
         // Decryption happens before decompression (§7.6.1).
         let data = decrypt_stream_data(self.encryption.as_ref(), stream, crypt.as_deref())?;
         // `/CCITTFaxDecode` is a bitmap decoder rather than a byte filter, so it
@@ -750,7 +750,7 @@ impl Document {
         mut visit: impl FnMut(&[u8]) -> Result<()>,
     ) -> Result<()> {
         let resolved = self.resolve_stream_entries(stream.dict())?;
-        let (crypt, resolved) = split_crypt(&resolved)?;
+        let (crypt, resolved) = split_crypt(resolved)?;
         let data = decrypt_stream_data(self.encryption.as_ref(), stream, crypt.as_deref())?;
         if Self::is_fax_stream(&resolved) {
             // Fax is a bitmap decoder with no row streaming; decode in full.
@@ -777,7 +777,7 @@ impl Document {
         let stream = self.stream(id)?;
         if stream.dict().get(b"Filter").is_some() || stream.dict().get(b"DecodeParms").is_some() {
             let resolved = self.resolve_stream_entries(stream.dict())?;
-            let (crypt, _) = split_crypt(&resolved)?;
+            let (crypt, _) = split_crypt(resolved)?;
             return decrypt_stream_data(self.encryption.as_ref(), &stream, crypt.as_deref());
         }
         match &self.encryption {
@@ -798,7 +798,7 @@ impl Document {
     pub fn image_stream_data(&self, id: ObjectId) -> Result<Vec<u8>> {
         let stream = self.stream(id)?;
         let resolved = self.resolve_stream_entries(stream.dict())?;
-        let (crypt, resolved) = split_crypt(&resolved)?;
+        let (crypt, resolved) = split_crypt(resolved)?;
         let data = decrypt_stream_data(self.encryption.as_ref(), &stream, crypt.as_deref())?;
         let names: Vec<Vec<u8>> = match resolved.get(b"Filter") {
             None | Some(Object::Null) => return Ok(data),
@@ -903,8 +903,12 @@ impl Document {
 
     fn decode_stream_owned(&self, stream: Stream, limit: usize) -> Result<Vec<u8>> {
         let resolved = self.resolve_stream_entries(stream.dict())?;
-        let (crypt, resolved) = split_crypt(&resolved)?;
-        let data = decrypt_stream_data(self.encryption.as_ref(), &stream, crypt.as_deref())?;
+        let (crypt, resolved) = split_crypt(resolved)?;
+        let data = if self.encryption.is_none() && crypt.is_none() {
+            stream.into_data()
+        } else {
+            decrypt_stream_data(self.encryption.as_ref(), &stream, crypt.as_deref())?
+        };
         self.finish_decode(&resolved, data, limit)
     }
 

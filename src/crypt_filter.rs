@@ -1,6 +1,4 @@
 //! `/Crypt` stream filters (§7.4.10), resolved against `/Encrypt` `/CF`.
-//! Splits the crypt entry off a stream chain, resolves `/DecodeParms /Name`,
-//! and applies the existing handler's Identity, RC4, AES-128 and AES-256 paths.
 
 use alloc::{collections::BTreeMap, vec, vec::Vec};
 
@@ -101,14 +99,20 @@ fn crypt_name(parms: Option<&Dictionary>) -> Result<Vec<u8>> {
 }
 
 /// Split a resolved stream dictionary's leading `/Crypt` entry off its chain.
-///
-/// Returns the crypt filter name (absent when no `/Crypt` filter is present)
-/// and the remaining dictionary with `/Filter` and `/DecodeParms` adjusted so
-/// the ordinary filters decode the decrypted bytes. A `/Crypt` filter after
-/// another filter, or more than one, is refused: §7.4.10 requires it first.
-pub(crate) fn split_crypt(dict: &Dictionary) -> Result<(Option<Vec<u8>>, Dictionary)> {
+/// A `/Crypt` filter after another, or more than one, is refused (§7.4.10).
+pub(crate) fn split_crypt(dict: Dictionary) -> Result<(Option<Vec<u8>>, Dictionary)> {
+    let has_crypt = match dict.get(b"Filter") {
+        Some(Object::Name(name)) => name == b"Crypt",
+        Some(Object::Array(items)) => items
+            .iter()
+            .any(|item| matches!(item, Object::Name(name) if name == b"Crypt")),
+        _ => false,
+    };
+    if !has_crypt {
+        return Ok((None, dict));
+    }
     let names: Vec<Vec<u8>> = match dict.get(b"Filter") {
-        None | Some(Object::Null) => return Ok((None, dict.clone())),
+        None | Some(Object::Null) => return Ok((None, dict)),
         Some(Object::Name(name)) => vec![name.clone()],
         Some(Object::Array(items)) => {
             if items.len() > MAX_FILTER_CHAIN {
@@ -139,7 +143,7 @@ pub(crate) fn split_crypt(dict: &Dictionary) -> Result<(Option<Vec<u8>>, Diction
         }
     };
     let Some(crypt_at) = names.iter().position(|name| name == b"Crypt") else {
-        return Ok((None, dict.clone()));
+        return Ok((None, dict));
     };
     if crypt_at != 0 || names.iter().filter(|name| *name == b"Crypt").count() > 1 {
         return Err(Error::Malformed {
@@ -180,7 +184,7 @@ pub(crate) fn split_crypt(dict: &Dictionary) -> Result<(Option<Vec<u8>>, Diction
         }
     };
     let name = crypt_name(parms.first().and_then(Option::as_ref))?;
-    let mut reduced = dict.clone();
+    let mut reduced = dict;
     if names.len() == 1 {
         reduced.remove(b"Filter");
         reduced.remove(b"DecodeParms");
@@ -218,9 +222,7 @@ pub(crate) fn split_crypt(dict: &Dictionary) -> Result<(Option<Vec<u8>>, Diction
     Ok((Some(name), reduced))
 }
 
-/// Decrypt a stream's payload for the resolved chain: explicit `/Crypt`
-/// names use that crypt filter and skip the document's `/StmF`; a chain with
-/// no `/Crypt` uses the normal stream handler.
+/// Decrypt a stream payload: explicit `/Crypt` names use that filter and skip `/StmF`.
 pub(crate) fn decrypt_stream_data(
     encryption: Option<&Encryption>,
     stream: &Stream,
@@ -238,8 +240,7 @@ pub(crate) fn decrypt_stream_data(
     }
 }
 
-/// Decrypt a legacy stream eagerly when its object is read, consuming an
-/// explicit `/Crypt` filter from the chain exactly as the lazy path does.
+/// Decrypt a legacy stream eagerly, consuming an explicit `/Crypt` filter.
 pub(crate) fn decrypt_eager_stream(
     document: &Document,
     stream: &Stream,
@@ -247,7 +248,7 @@ pub(crate) fn decrypt_eager_stream(
     encryption: &Encryption,
 ) -> Result<Object> {
     let resolved = document.resolve_stream_entries(stream.dict())?;
-    let (crypt, reduced) = split_crypt(&resolved)?;
+    let (crypt, reduced) = split_crypt(resolved)?;
     let data = match crypt.as_deref() {
         Some(name) => encryption.decrypt_named_stream_at(stream, Some(id), name)?,
         None => encryption.decrypt_stream_at(stream, Some(id))?,
@@ -269,8 +270,7 @@ pub(crate) fn decrypt_eager_stream(
     Ok(Object::Stream(Stream::new(dict, data)))
 }
 
-/// Extract a direct `/Crypt` filter name from a stream dictionary, for the
-/// write side. Indirect filter arrays are left to the default stream cipher.
+/// Extract a direct `/Crypt` name for the write side.
 pub(crate) fn direct_crypt_name(dict: &Dictionary) -> Result<Option<Vec<u8>>> {
     let names = match dict.get(b"Filter") {
         Some(Object::Name(name)) => alloc::vec![name.clone()],
