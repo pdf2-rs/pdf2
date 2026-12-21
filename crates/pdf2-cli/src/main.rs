@@ -6,7 +6,10 @@
 //! bad command line, 2 for a file that cannot be read, decrypted, parsed or
 //! interpreted — and never a panic.
 
+mod annotations_edit;
 mod args;
+mod args_annotations;
+mod args_links;
 mod args_metadata;
 mod args_outlines;
 mod commands;
@@ -32,6 +35,10 @@ Usage:
   pdf2 remove-page <file> --page <n> --out <path> [--password <pw>]
   pdf2 declared-pages <file> [--password <pw>] [--json]
   pdf2 annotations <file> [--password <pw>] [--json]
+  pdf2 add-link <file> --page <n> --rect <x0> <y0> <x1> <y1> (--uri <uri> | --dest-page <n> [--fit | --xyz <left> <top> <zoom>]) --out <path> [--password <pw>] [--json]
+  pdf2 add-annotation <file> --page <n> --kind <highlight|underline|strikeout|text|freetext|square|circle|line> --rect <x0> <y0> <x1> <y1> [--contents <text>] [--color <r> <g> <b>] [--title <text>] [--subject <text>] [--opacity <f>] --out <path> [--password <pw>] [--json]
+  pdf2 remove-annotation <file> --page <n> --index <n> --out <path> [--password <pw>] [--json]
+  pdf2 clear-annotations <file> (--page <n> | --all) --out <path> [--password <pw>] [--json]
   pdf2 forms <file> [--password <pw>] [--json]
   pdf2 field-choices <file> <name> [--password <pw>] [--json]
   pdf2 form-field <file> <name> [--password <pw>] [--json]
@@ -99,6 +106,10 @@ Commands:
   remove-page  delete one page and write an incremental copy to --out
   declared-pages  declared /Pages /Count and actual page count
   annotations  every page annotation: subtype, rectangle, contents and flags
+  add-link  add a URI or GoTo link annotation and write an incremental copy to --out
+  add-annotation  add a markup, text, shape or line annotation and write an incremental copy to --out
+  remove-annotation  remove one annotation by its one-based page index and write an incremental copy to --out
+  clear-annotations  remove every annotation from one page or all pages and write an incremental copy to --out
   forms   AcroForm fields: name, kind, value and flags
   field-choices  list /Opt options of a named choice field
   form-field  details of one named AcroForm field
@@ -210,6 +221,10 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::RemovePage { run, page, out } => commands::remove_page(&run, page, &out),
         Command::DeclaredPages(run) => commands::declared_pages(&run),
         Command::Annotations(run) => commands::annotations(&run),
+        Command::AddLink(spec) => annotations_edit::add_link(&spec),
+        Command::AddAnnotation(spec) => annotations_edit::add_annotation(&spec),
+        Command::RemoveAnnotation(spec) => annotations_edit::remove_annotation(&spec),
+        Command::ClearAnnotations(spec) => annotations_edit::clear_annotations(&spec),
         Command::Forms(run) => commands::forms(&run),
         Command::FieldChoices { run, name } => commands::field_choices(&run, &name),
         Command::FormField { run, name } => commands::form_field(&run, &name),

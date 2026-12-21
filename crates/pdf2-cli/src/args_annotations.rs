@@ -1,0 +1,446 @@
+//! Command-line parsers for the annotation-authoring commands.
+
+use std::path::PathBuf;
+
+use pdf2::DestinationView;
+
+use crate::args::{Command, Failure, Run, Selection, value};
+
+/// Annotation subtype authored by `add-annotation`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnnotationKind {
+    /// `/Highlight` markup.
+    Highlight,
+    /// `/Underline` markup.
+    Underline,
+    /// `/StrikeOut` markup.
+    StrikeOut,
+    /// Sticky-note `/Text` annotation.
+    Text,
+    /// `/FreeText` annotation.
+    FreeText,
+    /// `/Square` shape.
+    Square,
+    /// `/Circle` shape.
+    Circle,
+    /// `/Line` annotation.
+    Line,
+}
+
+impl AnnotationKind {
+    /// Parse the `--kind` value.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "highlight" => Some(Self::Highlight),
+            "underline" => Some(Self::Underline),
+            "strikeout" => Some(Self::StrikeOut),
+            "text" => Some(Self::Text),
+            "freetext" => Some(Self::FreeText),
+            "square" => Some(Self::Square),
+            "circle" => Some(Self::Circle),
+            "line" => Some(Self::Line),
+            _ => None,
+        }
+    }
+
+    /// The PDF `/Subtype` name written for this kind.
+    pub fn subtype(self) -> &'static str {
+        match self {
+            Self::Highlight => "Highlight",
+            Self::Underline => "Underline",
+            Self::StrikeOut => "StrikeOut",
+            Self::Text => "Text",
+            Self::FreeText => "FreeText",
+            Self::Square => "Square",
+            Self::Circle => "Circle",
+            Self::Line => "Line",
+        }
+    }
+}
+
+/// A parsed `add-annotation` command.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AddAnnotation {
+    /// Shared run options.
+    pub run: Run,
+    /// Page to annotate, numbered from 1.
+    pub page: usize,
+    /// Which subtype to add.
+    pub kind: AnnotationKind,
+    /// Rectangle (or line endpoints) `x0 y0 x1 y1`.
+    pub rect: [f64; 4],
+    /// Optional `/Contents` text.
+    pub contents: Option<String>,
+    /// Optional `/C` colour components in `0..=1`.
+    pub color: Option<[f64; 3]>,
+    /// Optional `/T` title.
+    pub title: Option<String>,
+    /// Optional `/Subj` subject.
+    pub subject: Option<String>,
+    /// Optional `/CA` constant opacity in `0..=1`.
+    pub opacity: Option<f64>,
+    /// Where to write the updated document.
+    pub out: PathBuf,
+}
+
+/// A parsed `remove-annotation` command.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemoveAnnotation {
+    /// Shared run options.
+    pub run: Run,
+    /// Page holding the annotation, numbered from 1.
+    pub page: usize,
+    /// One-based position of the annotation in the page's `/Annots` order.
+    pub index: usize,
+    /// Where to write the updated document.
+    pub out: PathBuf,
+}
+
+/// A parsed `clear-annotations` command.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClearAnnotations {
+    /// Shared run options.
+    pub run: Run,
+    /// One page or every page.
+    pub selection: Selection,
+    /// Where to write the updated document.
+    pub out: PathBuf,
+}
+
+/// `add-annotation` options: page, kind, rect, property flags and output.
+pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut page: Option<usize> = None;
+    let mut kind: Option<AnnotationKind> = None;
+    let mut rect: Option<[f64; 4]> = None;
+    let mut contents: Option<String> = None;
+    let mut color: Option<[f64; 3]> = None;
+    let mut title: Option<String> = None;
+    let mut subject: Option<String> = None;
+    let mut opacity: Option<f64> = None;
+    let mut out: Option<PathBuf> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--json" => {
+                run.json = true;
+                index += 1;
+            }
+            "--page" | "-n" => {
+                page = Some(page_value(args, index, "--page")?);
+                index += 2;
+            }
+            "--kind" => {
+                let text = value(args, index)?;
+                kind = Some(AnnotationKind::parse(text).ok_or_else(|| {
+                    Failure::usage(format!(
+                        "unknown annotation kind `{text}` (use highlight, underline, strikeout, \
+                         text, freetext, square, circle or line)"
+                    ))
+                })?);
+                index += 2;
+            }
+            "--rect" => {
+                rect = Some(rect_value(args, index)?);
+                index += 5;
+            }
+            "--contents" => {
+                contents = Some(value(args, index)?.to_owned());
+                index += 2;
+            }
+            "--color" => {
+                color = Some(color_value(args, index)?);
+                index += 4;
+            }
+            "--title" => {
+                title = Some(value(args, index)?.to_owned());
+                index += 2;
+            }
+            "--subject" => {
+                subject = Some(value(args, index)?.to_owned());
+                index += 2;
+            }
+            "--opacity" => {
+                opacity = Some(opacity_value(args, index)?);
+                index += 2;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(value(args, index)?));
+                index += 2;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_some() {
+                    return Err(Failure::usage("only one file may be given"));
+                }
+                file = Some(PathBuf::from(value));
+                index += 1;
+            }
+        }
+    }
+    let run = Run {
+        file: file.ok_or_else(|| Failure::usage("missing <file>"))?,
+        ..run
+    };
+    let page = page.ok_or_else(|| Failure::usage("`add-annotation` needs `--page <n>`"))?;
+    let kind = kind.ok_or_else(|| {
+        Failure::usage(
+            "`add-annotation` needs `--kind <highlight|underline|strikeout|text|freetext|square|circle|line>`",
+        )
+    })?;
+    let rect = rect.ok_or_else(|| Failure::usage("`add-annotation` needs `--rect x0 y0 x1 y1`"))?;
+    check_rect(rect, kind == AnnotationKind::Line)?;
+    let out = out.ok_or_else(|| Failure::usage("`add-annotation` needs `--out <path>`"))?;
+    Ok(Command::AddAnnotation(AddAnnotation {
+        run,
+        page,
+        kind,
+        rect,
+        contents,
+        color,
+        title,
+        subject,
+        opacity,
+        out,
+    }))
+}
+
+/// `remove-annotation` options: page, one-based annotation index and output.
+pub(crate) fn parse_remove_annotation(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut page: Option<usize> = None;
+    let mut annotation: Option<usize> = None;
+    let mut out: Option<PathBuf> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--json" => {
+                run.json = true;
+                index += 1;
+            }
+            "--page" | "-n" => {
+                page = Some(page_value(args, index, "--page")?);
+                index += 2;
+            }
+            "--index" => {
+                let text = value(args, index)?;
+                let number: usize = text.parse().map_err(|_| {
+                    Failure::usage(format!("`--index` needs a number, got `{text}`"))
+                })?;
+                if number == 0 {
+                    return Err(Failure::usage("`--index` counts from 1"));
+                }
+                annotation = Some(number);
+                index += 2;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(value(args, index)?));
+                index += 2;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_some() {
+                    return Err(Failure::usage("only one file may be given"));
+                }
+                file = Some(PathBuf::from(value));
+                index += 1;
+            }
+        }
+    }
+    let run = Run {
+        file: file.ok_or_else(|| Failure::usage("missing <file>"))?,
+        ..run
+    };
+    let page = page.ok_or_else(|| Failure::usage("`remove-annotation` needs `--page <n>`"))?;
+    let index =
+        annotation.ok_or_else(|| Failure::usage("`remove-annotation` needs `--index <n>`"))?;
+    let out = out.ok_or_else(|| Failure::usage("`remove-annotation` needs `--out <path>`"))?;
+    Ok(Command::RemoveAnnotation(RemoveAnnotation {
+        run,
+        page,
+        index,
+        out,
+    }))
+}
+
+/// `clear-annotations` options: one page or `--all`, and output.
+pub(crate) fn parse_clear_annotations(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut page: Option<usize> = None;
+    let mut all = false;
+    let mut out: Option<PathBuf> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--json" => {
+                run.json = true;
+                index += 1;
+            }
+            "--page" | "-n" => {
+                page = Some(page_value(args, index, "--page")?);
+                index += 2;
+            }
+            "--all" | "-a" => {
+                all = true;
+                index += 1;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(value(args, index)?));
+                index += 2;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_some() {
+                    return Err(Failure::usage("only one file may be given"));
+                }
+                file = Some(PathBuf::from(value));
+                index += 1;
+            }
+        }
+    }
+    let run = Run {
+        file: file.ok_or_else(|| Failure::usage("missing <file>"))?,
+        ..run
+    };
+    if all && page.is_some() {
+        return Err(Failure::usage("`--page` and `--all` cannot be combined"));
+    }
+    let selection = match (page, all) {
+        (Some(page), false) => Selection::Page(page),
+        (None, true) => Selection::All,
+        _ => {
+            return Err(Failure::usage(
+                "`clear-annotations` needs `--page <n>` or `--all`",
+            ));
+        }
+    };
+    let out = out.ok_or_else(|| Failure::usage("`clear-annotations` needs `--out <path>`"))?;
+    Ok(Command::ClearAnnotations(ClearAnnotations {
+        run,
+        selection,
+        out,
+    }))
+}
+
+pub(crate) fn page_value(args: &[String], index: usize, option: &str) -> Result<usize, Failure> {
+    let text = value(args, index)?;
+    let number: usize = text
+        .parse()
+        .map_err(|_| Failure::usage(format!("`{option}` needs a page number, got `{text}`")))?;
+    if number == 0 {
+        return Err(Failure::usage(format!("`{option}` counts from 1")));
+    }
+    Ok(number)
+}
+
+fn next_number(args: &[String], at: usize, message: &str) -> Result<f64, Failure> {
+    let text = args
+        .get(at)
+        .ok_or_else(|| Failure::usage(message.to_owned()))?;
+    let number: f64 = text
+        .parse()
+        .map_err(|_| Failure::usage(message.to_owned()))?;
+    if !number.is_finite() {
+        return Err(Failure::usage(message.to_owned()));
+    }
+    Ok(number)
+}
+
+pub(crate) fn rect_value(args: &[String], index: usize) -> Result<[f64; 4], Failure> {
+    let message = "`--rect` needs four finite numbers";
+    let mut rect = [0.0; 4];
+    for (offset, slot) in rect.iter_mut().enumerate() {
+        *slot = next_number(args, index + 1 + offset, message)?;
+    }
+    Ok(rect)
+}
+
+fn color_value(args: &[String], index: usize) -> Result<[f64; 3], Failure> {
+    let mut color = [0.0; 3];
+    for (offset, slot) in color.iter_mut().enumerate() {
+        let text = args
+            .get(index + 1 + offset)
+            .ok_or_else(|| Failure::usage("`--color` needs three numbers in 0..=1"))?;
+        let number: f64 = text
+            .parse()
+            .map_err(|_| Failure::usage(format!("`--color` needs numbers, got `{text}`")))?;
+        if !number.is_finite() || !(0.0..=1.0).contains(&number) {
+            return Err(Failure::usage("`--color` components must be in 0..=1"));
+        }
+        *slot = number;
+    }
+    Ok(color)
+}
+
+fn opacity_value(args: &[String], index: usize) -> Result<f64, Failure> {
+    let text = value(args, index)?;
+    let number: f64 = text
+        .parse()
+        .map_err(|_| Failure::usage(format!("`--opacity` needs a number, got `{text}`")))?;
+    if !number.is_finite() || !(0.0..=1.0).contains(&number) {
+        return Err(Failure::usage("`--opacity` must be in 0..=1"));
+    }
+    Ok(number)
+}
+
+pub(crate) fn xyz_value(args: &[String], index: usize) -> Result<DestinationView, Failure> {
+    let message = "`--xyz` needs three numbers or `null` (left top zoom)";
+    let mut values = [None; 3];
+    for (offset, slot) in values.iter_mut().enumerate() {
+        let text = args
+            .get(index + 1 + offset)
+            .ok_or_else(|| Failure::usage(message.to_owned()))?;
+        if text.eq_ignore_ascii_case("null") {
+            continue;
+        }
+        let number: f64 = text
+            .parse()
+            .map_err(|_| Failure::usage(message.to_owned()))?;
+        if !number.is_finite() {
+            return Err(Failure::usage(message.to_owned()));
+        }
+        *slot = Some(number);
+    }
+    Ok(DestinationView::Xyz {
+        left: values[0],
+        top: values[1],
+        zoom: values[2],
+    })
+}
+
+pub(crate) fn check_rect(rect: [f64; 4], line: bool) -> Result<(), Failure> {
+    if line {
+        if rect[0] == rect[2] && rect[1] == rect[3] {
+            return Err(Failure::usage("line endpoints must differ"));
+        }
+        return Ok(());
+    }
+    let normalized = pdf2::Rect::new(rect[0], rect[1], rect[2], rect[3]);
+    if normalized.width() <= 0.0 || normalized.height() <= 0.0 {
+        return Err(Failure::usage(
+            "`--rect` must have positive width and height",
+        ));
+    }
+    Ok(())
+}

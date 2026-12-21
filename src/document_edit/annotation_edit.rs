@@ -83,10 +83,26 @@ impl MutableDocument {
         rect: crate::Rect,
         target_page: usize,
     ) -> Result<ObjectId> {
+        self.add_link_annotation_with_view(index, rect, target_page, &crate::DestinationView::Fit)
+    }
+
+    /// Add a `/Link` annotation with an explicit destination page and view.
+    ///
+    /// The destination writes the target page reference followed by the view
+    /// from `view` (`/Fit`, `/FitH`, `/FitV`, `/FitR` or `/XYZ`); the view's
+    /// finite coordinates are checked before anything is added.
+    pub fn add_link_annotation_with_view(
+        &mut self,
+        index: usize,
+        rect: crate::Rect,
+        target_page: usize,
+        view: &crate::DestinationView,
+    ) -> Result<ObjectId> {
         let target = self.page(target_page)?;
         let target_id = target
             .id
             .ok_or_else(|| Error::malformed("the target page has no object to link to"))?;
+        let destination = link_destination(target_id, view)?;
         let mut annot = Dictionary::new();
         annot.insert("Type", Object::name("Annot"));
         annot.insert("Subtype", Object::name("Link"));
@@ -108,13 +124,7 @@ impl MutableDocument {
                 Object::Integer(0),
             ]),
         );
-        annot.insert(
-            "Dest",
-            Object::Array(alloc::vec![
-                Object::Reference(target_id),
-                Object::name("Fit"),
-            ]),
-        );
+        annot.insert("Dest", destination);
         let annot_id = self.add_object(Object::Dictionary(annot));
         let (page_id, mut page_dict) = self.editable_page(index)?;
         let mut items = self.page_annotations(&page_dict)?;
@@ -390,4 +400,48 @@ impl MutableDocument {
         self.set_object(page_id, Object::Dictionary(dict));
         Ok(())
     }
+}
+
+/// Build the `/Dest` array `[page_ref, <view>...]` for a GoTo link.
+fn link_destination(page_id: ObjectId, view: &crate::DestinationView) -> Result<Object> {
+    use crate::DestinationView;
+    let mut items = alloc::vec![Object::Reference(page_id)];
+    match view {
+        DestinationView::Fit => items.push(Object::name("Fit")),
+        DestinationView::FitHorizontally(top) => {
+            items.push(Object::name("FitH"));
+            items.push(destination_number(*top)?);
+        }
+        DestinationView::FitVertically(left) => {
+            items.push(Object::name("FitV"));
+            items.push(destination_number(*left)?);
+        }
+        DestinationView::FitRectangle(rect) => {
+            items.push(Object::name("FitR"));
+            for &value in rect {
+                items.push(required_destination_number(value)?);
+            }
+        }
+        DestinationView::Xyz { left, top, zoom } => {
+            items.push(Object::name("XYZ"));
+            items.push(destination_number(*left)?);
+            items.push(destination_number(*top)?);
+            items.push(destination_number(*zoom)?);
+        }
+    }
+    Ok(Object::Array(items))
+}
+
+fn destination_number(value: Option<f64>) -> Result<Object> {
+    match value {
+        Some(value) => required_destination_number(value),
+        None => Ok(Object::Null),
+    }
+}
+
+fn required_destination_number(value: f64) -> Result<Object> {
+    if !value.is_finite() {
+        return Err(Error::malformed("a destination coordinate must be finite"));
+    }
+    Ok(Object::Real(value))
 }

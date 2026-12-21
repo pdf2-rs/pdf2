@@ -40,8 +40,43 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
 | `pdf2 set-metadata <file> <xmp-file> --out <path>` | replace the catalog XMP packet |
 | `pdf2 set-metadata-fields <file> --title ... --out <path> [--json]` | update structured XMP fields |
 | `pdf2 set-info <file> --title ... --out <path>` | update trailer `/Info` fields |
-| `pdf2 add-page <file> [--content <stream>] --out <path>` | append a page |
-| `pdf2 remove-page <file> --page <n> --out <path>` | delete a page |
+ | `pdf2 add-page <file> [--content <stream>] --out <path>` | append a page |
+ | `pdf2 remove-page <file> --page <n> --out <path>` | delete a page |
+ | `pdf2 add-link <file> --page <n> --rect <x0> <y0> <x1> <y1> (--uri <uri> \| --dest-page <n> [--fit \| --xyz <left> <top> <zoom>]) --out <path>` | add a URI or GoTo link annotation |
+ | `pdf2 add-annotation <file> --page <n> --kind <kind> --rect <x0> <y0> <x1> <y1> [--contents <text>] [--color <r> <g> <b>] [--title <text>] [--subject <text>] [--opacity <f>] --out <path>` | add a markup, text, shape or line annotation |
+ | `pdf2 remove-annotation <file> --page <n> --index <n> --out <path>` | remove one annotation by its one-based index |
+ | `pdf2 clear-annotations <file> (--page <n> \| --all) --out <path>` | remove every annotation from one page or all pages |
+
+#### Annotation commands
+
+All page numbers count from 1. `remove-annotation --index <n>` also counts
+from 1: it selects the nth annotation in the page's `/Annots` order, the same
+order `pdf2 annotations` prints for that page.
+
+- `add-link` takes `--rect x0 y0 x1 y1` and either `--uri <uri>` or
+  `--dest-page <n>`. A destination page uses `/Fit` by default (also accepted
+  explicitly as `--fit`), or `/XYZ` when `--xyz <left> <top> <zoom>` is given;
+  each XYZ value is a number or `null` to leave that coordinate unchanged.
+  `--fit` and `--xyz` require `--dest-page` and cannot be combined.
+- `add-annotation` takes `--kind` one of `highlight`, `underline`,
+  `strikeout`, `text`, `freetext`, `square`, `circle` or `line`, and
+  `--rect x0 y0 x1 y1`. For every kind except `line` the rectangle must have
+  positive width and height after normalising (inverted corners are accepted);
+  for `line`, `(x0, y0)` and `(x1, y1)` are the endpoints and must differ.
+  `--contents`, `--title` and `--subject` set the matching annotation strings;
+  `--color r g b` sets three `0..=1` components and `--opacity f` sets `/CA`
+  in `0..=1`. Defaults: yellow for `highlight` and `text`, red for `underline`
+  and `strikeout`, black for the others; free text is drawn at 12 pt and shapes
+  and lines use a 1 pt stroke.
+- `remove-annotation` removes one entry from a page's `/Annots`; a page or
+  index that does not exist is an input error (exit 2).
+- `clear-annotations` takes either `--page <n>` or `--all` and removes the
+  `/Annots` entry of the selected page(s).
+
+Invalid rectangles, colours, opacity values, kinds, page numbers and unknown
+options are refused with exit 1 before the input is written; an unreadable or
+wrongly decrypted input, or a page/index past the end, exits 2. `--out` is
+only written after the update is built, so a refusal leaves it untouched.
 
 ### `set-outlines` JSON schema
 
@@ -91,8 +126,9 @@ pdf2 set-outlines book.pdf --outlines bookmarks.json --out book-edited.pdf
 
 - `--password <pw>` (`-p`) — password for an AES-256 encrypted document.
   Wrong or missing passwords are reported, never guessed.
-- `--json` — machine-readable output for the reading commands and the editing
-  commands that report a result (`set-metadata-fields`, `set-outlines`).
+-- `--json` — machine-readable output for the reading commands and the editing
+  commands that report a result (`set-metadata-fields`, `set-outlines`,
+  `add-link`, `add-annotation`, `remove-annotation`, `clear-annotations`).
 - `--page <n>` (`-n`) — page for `text`, counting from 1.
 - `--all` (`-a`) — every page for `text`.
 

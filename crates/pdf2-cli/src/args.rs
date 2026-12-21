@@ -112,6 +112,14 @@ pub enum Command {
     },
     /// `annotations`: one line per page annotation.
     Annotations(Run),
+    /// `add-link`: add a URI or GoTo link annotation and write an incremental copy.
+    AddLink(crate::args_links::AddLink),
+    /// `add-annotation`: add a markup, text, shape or line annotation.
+    AddAnnotation(crate::args_annotations::AddAnnotation),
+    /// `remove-annotation`: remove one annotation by its one-based index.
+    RemoveAnnotation(crate::args_annotations::RemoveAnnotation),
+    /// `clear-annotations`: clear every annotation on one page or all pages.
+    ClearAnnotations(crate::args_annotations::ClearAnnotations),
     /// `forms`: AcroForm fields.
     Forms(Run),
     /// `field-choices`: `/Opt` options of a choice field.
@@ -354,6 +362,10 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "declared-pages" => Ok(Command::DeclaredPages(run_options(rest, false)?)),
         "add-page" => parse_add_page(rest),
         "annotations" => Ok(Command::Annotations(run_options(rest, false)?)),
+        "add-link" => crate::args_links::parse_add_link(rest),
+        "add-annotation" => crate::args_annotations::parse_add_annotation(rest),
+        "remove-annotation" => crate::args_annotations::parse_remove_annotation(rest),
+        "clear-annotations" => crate::args_annotations::parse_clear_annotations(rest),
         "forms" => Ok(Command::Forms(run_options(rest, false)?)),
         "field-choices" => parse_field_choices(rest),
         "form-field" => parse_form_field(rest),
