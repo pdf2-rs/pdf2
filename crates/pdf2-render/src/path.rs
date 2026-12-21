@@ -216,7 +216,7 @@ pub fn dash_polyline(polyline: &[Point], dash: &Dash, ctm_scale: f64) -> Vec<Vec
         .pattern
         .iter()
         .map(|length| (length * ctm_scale).abs())
-        .filter(|length| *length > 1e-9)
+        .filter(|length| length.is_finite() && *length > 1e-9)
         .collect();
     if pattern.is_empty() {
         return vec![polyline.to_vec()];
@@ -226,7 +226,14 @@ pub fn dash_polyline(polyline: &[Point], dash: &Dash, ctm_scale: f64) -> Vec<Vec
     // Which pattern entry applies, and how far into it we are.
     let mut index = 0usize;
     let mut remaining = pattern[0];
+    // Reduce phase modulo the pattern length: a huge phase would spin.
+    let total: f64 = pattern.iter().sum();
     let mut phase = dash.phase * ctm_scale;
+    if !(phase > 0.0 && phase.is_finite() && total.is_finite()) {
+        phase = 0.0;
+    } else {
+        phase %= total;
+    }
     while phase > 0.0 {
         if phase >= remaining {
             phase -= remaining;
