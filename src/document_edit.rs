@@ -11,6 +11,7 @@ mod catalog_edit;
 mod form_appearance;
 mod form_choice;
 mod form_edit;
+mod form_style;
 mod measure_edit;
 mod metadata_edit;
 mod page_edit;
