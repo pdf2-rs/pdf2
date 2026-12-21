@@ -4,6 +4,19 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.60.1] — 2026-12-21
+
+### Performance
+
+- **Wasm sampled-shading round removal** (#1107): `byte_in_unit` replaced three per-pixel `f64::round()` calls (out-of-line `$round` helpers on wasm32) with a bit-identical floor formula. Measured with 5 alternating baseline/after wasm package pairs (`node crates/pdf2-wasm/bench.mjs --runs 9`, 108 pages): corpus **61.66 → 50.15 ms (−18.7%)**, total **99.00 → 87.63 ms (−11.7%)**; npm gzip −567 B; 118/118 rendered pages byte-identical.
+- **Mesh shading triangle bounding-box painter** (#1108): `paint_mesh` now walks each triangle over its own device-space bounding box with a painted-pixel bitset instead of testing every mesh pixel against every triangle; first-containing-triangle precedence, barycentrics and blending are unchanged. 10 alternating wasm pairs: total **100.35 → 95.82 ms (−4.5%)**, fixtures **37.41 → 34.01 ms (−9.1%)**; `mesh-shading.pdf` type-6 patch **4.11 → 0.96 ms**, type-7 **2.31 → 1.40 ms**; npm gzip +134 B; 115 page hashes identical.
+- **Image paint fast path** (#1109): axis-aligned, opaque, nearest-sampling image paints with a full mask now precompute source column/row indices and write directly through a canvas row slice; all other images keep the general path. 5 alternating wasm pairs: total **98.97 → 95.60 ms (−3.4%)**, fixtures −2.7%, corpus −4.1%; native paired benchmarks: `corpus.render_pages_s` **+2.6%**, `fixtures.render_pages_s` **+4.3%**, allocations unchanged; 220 rendered page hashes identical.
+- **Glyph active-edge buckets** (#1110): the rasterizer now buckets active edges for every outline with more than 4 edges (previously only >8 rows), so short `book.pdf` glyph outlines scan only edges crossing each row; bucket iteration uses direct slices. 5 alternating wasm pairs: fixtures **37.48 → 35.86 ms (−4.3%)**, total **99.58 → 97.67 ms (−1.9%)**, `book.pdf` warm render **~6.8–7.0 → ~5.6 ms (−20%)**; native paired benchmarks: fixtures **−7.0%**, corpus **−6.8%**, standalone book render **−33%**; 118 page hashes identical.
+- **Color component byte conversion** (#1111): `component_to_byte` now clamps, scales, floors and half-steps instead of calling `f64::round()` (a wasm libcall); moved to `canvas/convert.rs`. 7 alternating wasm pairs: total **88.13 → 84.76 ms (−3.8%)**, fixtures **−6.2%**, corpus −2.2%, `big-image.pdf` **12.05 → 10.91 ms (−9.5%)**; npm gzip +435 B; 115 page hashes identical.
+- **Scaled shading byte truncation** (#1112): `byte_in_unit` casts `(value * 255.0) + 0.499_999_999_999_999_94` through `u32` to `u8`, removing the `frintm` plus saturating-clamp sequence per channel. 5 alternating wasm pairs: total **98.74 → 84.92 ms (−14.0%; every pair −12.9…−14.5 ms)**, corpus **61.69 → 47.64 ms (−22.8%)**; native paired `corpus.render_pages_s` **+3.0%**, focused CMYK page **+8.1%**, page-2 **5.866 → 5.343 ms (−8.9%)**; wasm gzip **−1,776 B**; 218 page hashes identical.
+
+All performance entries preserve rendered output; `pdf2-bench --check` passes within tolerance and the wasm render history records the release point.
+
 ## [1.60.0] — 2026-12-21
 
 ### Added
