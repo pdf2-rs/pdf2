@@ -2,7 +2,7 @@
 //! each table row is interpolated along the first axis once per column, then
 //! the two rows are combined along the second axis per pixel.
 
-use super::fast::DirectSpace;
+use super::fast::{DirectSpace, all_full};
 use crate::canvas::{BlendMode, Canvas, ClipMask};
 use crate::function_sample::Sampled2;
 use crate::geom::Matrix;
@@ -94,10 +94,7 @@ pub(super) fn paint<const N: usize, const SPACE: u8>(
         canvas.touch_row(y);
         let covered = &row[left - start..right - start];
         let cols = &columns[left - column_start..right - column_start];
-        if opaque
-            && covered.iter().all(|&coverage| coverage == 255)
-            && right <= canvas.width() as usize
-        {
+        if opaque && all_full(covered) && right <= canvas.width() as usize {
             let bytes = canvas.row_bytes_mut(y);
             let dst = &mut bytes[left * 4..right * 4];
             if skip_clamp {
