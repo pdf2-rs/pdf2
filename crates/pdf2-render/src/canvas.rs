@@ -494,8 +494,10 @@ impl PartialEq for ClipMask {
 }
 
 impl ClipMask {
-    /// A mask that contains every pixel of a `width × height` canvas.
+    /// A mask that contains every pixel of a `width × height` canvas, bounded
+    /// to the same 16384 px/side and 64 MiB limits as [`Canvas::new`].
     pub fn all(width: u32, height: u32) -> Self {
+        let (width, height, _) = convert::bounded_dims(width, height);
         Self {
             width,
             height,
@@ -504,12 +506,14 @@ impl ClipMask {
         }
     }
 
-    /// An empty mask: no pixel is inside.
+    /// An empty mask: no pixel is inside. Dimensions are bounded like
+    /// [`ClipMask::all`].
     pub fn none(width: u32, height: u32) -> Self {
+        let (width, height, len) = convert::bounded_dims(width, height);
         Self {
             width,
             height,
-            coverage: Rc::new(vec![0; (width as usize) * (height as usize)]),
+            coverage: Rc::new(vec![0; len]),
             full: false,
         }
     }
