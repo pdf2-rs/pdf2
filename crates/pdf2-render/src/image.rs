@@ -1,12 +1,13 @@
 //! Image XObjects: decode an 8-bit image, then sample it into the canvas.
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
 use crate::decode_util::{check_image_mask, resolved_decode};
-use crate::geom::{Matrix, Point};
+use crate::geom::Matrix;
 use crate::{Error, Result};
 use pdf2::{Dictionary, Document, Object, Stream};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+mod paint;
 const MAX_MASK_DEPTH: usize = 8;
 /// A decoded image: width, height and one colour per pixel, top row first.
 #[derive(Debug, Clone)]
@@ -1200,104 +1201,6 @@ impl Image {
         mode: BlendMode,
     ) {
         self.paint_with(canvas, mask, ctm, alpha, mode, None);
-    }
-    /// [`Image::paint`], with the sampling rule overridden: `Some(true)` blends
-    /// however `/Interpolate` reads, `None` keeps what the stream said.
-    ///
-    /// The cache uses this because its grid is capped rather than matched to the
-    /// device box: painting a 2 048-pixel grid into 700 pixels by nearest sample
-    /// throws away every other pixel of a scan and aliases it, where blending
-    /// the neighbourhood is what the box-filtered decode used to do.
-    pub(crate) fn paint_with(
-        &self,
-        canvas: &mut Canvas,
-        mask: &ClipMask,
-        ctm: Matrix,
-        alpha: f64,
-        mode: BlendMode,
-        interpolate: Option<bool>,
-    ) {
-        let interpolate = interpolate.unwrap_or(self.interpolate);
-        let Some(inverse) = ctm.invert() else {
-            return;
-        };
-        let corners = [
-            ctm.apply(Point::new(0.0, 0.0)),
-            ctm.apply(Point::new(1.0, 0.0)),
-            ctm.apply(Point::new(0.0, 1.0)),
-            ctm.apply(Point::new(1.0, 1.0)),
-        ];
-        let min_x = corners
-            .iter()
-            .fold(f64::INFINITY, |min, point| min.min(point.x))
-            .floor()
-            .max(0.0);
-        let max_x = corners
-            .iter()
-            .fold(f64::NEG_INFINITY, |max, point| max.max(point.x))
-            .ceil()
-            .min(f64::from(canvas.width()));
-        let min_y = corners
-            .iter()
-            .fold(f64::INFINITY, |min, point| min.min(point.y))
-            .floor()
-            .max(0.0);
-        let max_y = corners
-            .iter()
-            .fold(f64::NEG_INFINITY, |max, point| max.max(point.y))
-            .ceil()
-            .min(f64::from(canvas.height()));
-        for y in min_y as u32..max_y as u32 {
-            canvas.touch_row(y);
-            for x in min_x as u32..max_x as u32 {
-                let coverage = mask.alpha(x, y);
-                if coverage <= 0.0 {
-                    continue;
-                }
-                let device = Point::new(f64::from(x) + 0.5, f64::from(y) + 0.5);
-                let user = inverse.apply(device);
-                if !(0.0..=1.0).contains(&user.x) || !(0.0..=1.0).contains(&user.y) {
-                    continue;
-                }
-                // Image space has its origin at the bottom-left, but the first
-                // sample row is the top one.
-                let v = 1.0 - user.y;
-                if self.is_masked(user.x, v) {
-                    // "Samples in the image that fall within this range shall not
-                    // be painted, allowing the existing background to show
-                    // through" (8.9.6.4): skipped, not blended.
-                    continue;
-                }
-                // An `/SMask` scales how much of the sample paints (8.9.5.3):
-                // its luminosity is the sample's alpha, so a fully transparent
-                // mask sample leaves the backdrop untouched.
-                let mask_alpha = match &self.alpha {
-                    Some(alpha) => {
-                        let u = user.x.clamp(0.0, 1.0);
-                        let vv = v.clamp(0.0, 1.0);
-                        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                        let sx = (u * f64::from(self.width)) as u32;
-                        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                        let sy = (vv * f64::from(self.height)) as u32;
-                        let sx = sx.min(self.width - 1);
-                        let sy = sy.min(self.height - 1);
-                        f64::from(alpha[(sy * self.width + sx) as usize]) / 255.0
-                    }
-                    None => 1.0,
-                };
-                let coverage = coverage * mask_alpha;
-                if coverage <= 0.0 {
-                    continue;
-                }
-                if interpolate {
-                    let colour = self.sample_with(user.x, v, true);
-                    canvas.blend_rgb_untouched(x, y, colour.to_bytes(), alpha * coverage, mode);
-                } else {
-                    let sample = self.nearest_rgb(user.x, v);
-                    canvas.blend_rgb_untouched(x, y, sample, alpha * coverage, mode);
-                }
-            }
-        }
     }
 }
 /// The long edge, in pixels, below which a decoded image is not cached.
