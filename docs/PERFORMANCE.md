@@ -555,7 +555,7 @@ viewer preferences, page labels, outlines, page rotation and all five page
 boxes, and catalog page mode/layout were added to the builder bindings on top
 of the optional-content-aware flattening and column-constant shading changes,
 reusing the strict JavaScript argument parsers shared with document editing.
-Locally the npm bundle measured **1 022 638** gzip and the demo **1 165 243**,
+Locally the npm bundle measured **1 025 059** gzip and the demo **1 167 406**,
 above the 1000 KiB (1 024 000) npm and 1149 KiB (1 176 576) demo budgets; both
 budgets step monotonically to 1016 KiB (1 040 384) and 1152 KiB (1 179 648)
 with runner headroom.
