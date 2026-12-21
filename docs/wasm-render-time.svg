@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="320" viewBox="0 0 900 320" role="img" aria-label="Wasm total render time">
+  <title>Wasm total render time (ms)</title>
+  <style>text{font-family:system-ui,sans-serif;fill:#1f2937;font-size:12px} .axis{stroke:#374151;stroke-width:1.2} .grid{stroke:#d1d5db;stroke-width:1} .plot{fill:none;stroke:#1e40af;stroke-width:3;stroke-linejoin:round;stroke-linecap:round} .point{fill:#1d4ed8;stroke:#ffffff;stroke-width:2} .value{font-size:12px;font-weight:600;fill:#111827;paint-order:stroke;stroke:#ffffff;stroke-width:3px} .title{font-size:16px;font-weight:600;fill:#111827}</style>
+  <text class="title" x="64" y="24">Wasm total render time (ms)</text>
+  <line class="grid" x1="64" y1="266.0" x2="876" y2="266.0"/>
+  <text x="56" y="270.0" text-anchor="end">0</text>
+  <line class="grid" x1="64" y1="238.0" x2="876" y2="238.0"/>
+  <text x="56" y="242.0" text-anchor="end">25</text>
+  <line class="grid" x1="64" y1="210.0" x2="876" y2="210.0"/>
+  <text x="56" y="214.0" text-anchor="end">50</text>
+  <line class="grid" x1="64" y1="182.0" x2="876" y2="182.0"/>
+  <text x="56" y="186.0" text-anchor="end">75</text>
+  <line class="grid" x1="64" y1="154.0" x2="876" y2="154.0"/>
+  <text x="56" y="158.0" text-anchor="end">100</text>
+  <line class="grid" x1="64" y1="126.0" x2="876" y2="126.0"/>
+  <text x="56" y="130.0" text-anchor="end">125</text>
+  <line class="grid" x1="64" y1="98.0" x2="876" y2="98.0"/>
+  <text x="56" y="102.0" text-anchor="end">150</text>
+  <line class="grid" x1="64" y1="70.0" x2="876" y2="70.0"/>
+  <text x="56" y="74.0" text-anchor="end">175</text>
+  <line class="grid" x1="64" y1="42.0" x2="876" y2="42.0"/>
+  <text x="56" y="46.0" text-anchor="end">200</text>
+  <line class="axis" x1="64" y1="266.0" x2="876" y2="266.0"/>
+  <line class="axis" x1="64" y1="42" x2="64" y2="266.0"/>
+  <polyline class="plot" points="470.0,115.4"/>
+  <circle class="point" cx="470.0" cy="115.4" r="4"><title>2026-12-21: 134.5 ms</title></circle>
+  <text class="value" x="470.0" y="106.4" text-anchor="middle">134.5</text>
+  <text x="470.0" y="284.0" text-anchor="middle">2026-12-21</text>
+</svg>

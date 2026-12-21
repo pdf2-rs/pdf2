@@ -221,6 +221,34 @@ jobs:
       - name: Build the package and drive the demo
         run: cargo +stable run -q -p xtask -- demo
 
+      - name: Record runner hardware
+        run: |
+          echo "PDF2_WASM_BENCH_HOST=${RUNNER_NAME} ${RUNNER_OS}/${RUNNER_ARCH} $(awk -F: '/model name/ {sub(/^ +/,"",$2); print $2; exit}' /proc/cpuinfo 2>/dev/null || uname -m)" >> "$GITHUB_ENV"
+
+      - name: Measure wasm render time
+        env:
+          PDF2_WASM_BENCH_LABEL: ${{ github.sha }}
+        run: node --no-warnings crates/pdf2-wasm/bench.mjs --runs 7 --report wasm-time-report
+
+      - name: Publish the wasm render-time report
+        if: always()
+        run: |
+          if [ -f wasm-time-report/wasm-render-time-report.md ]; then
+            cat wasm-time-report/wasm-render-time-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the wasm render-time report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: wasm-render-time-report
+          path: |
+            wasm-time-report/wasm-render-time-report.md
+            wasm-time-report/wasm-render-time-history.json
+            wasm-time-report/wasm-render-time-current.json
+            wasm-time-report/wasm-render-time.svg
+          if-no-files-found: warn
+
   oracle:
     name: Oracle comparison
     runs-on: ubuntu-latest

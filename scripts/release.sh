@@ -250,18 +250,23 @@ if [ "$RESUME" -eq 0 ]; then
     step "running cargo gate --full"
     cargo gate --full
 
+    step "recording wasm render-time history in README"
+    PDF2_WASM_BENCH_LABEL="$VERSION" \
+        PDF2_WASM_BENCH_HOST="${PDF2_WASM_BENCH_HOST:-$default_host}" \
+        node --no-warnings crates/pdf2-wasm/bench.mjs --runs 7 --report docs --readme README.md
+
     step "committing and opening the release PR"
     git add --all
     git commit -m "chore: prepare the $VERSION release" -m "Release window: $THEME.
 
 Bumps [workspace.package] version, package.json and the path-dependency pins to
 $VERSION, adds the CHANGELOG section, records the release state and updates the
-README corpus render-time history."
+README corpus and wasm render-time histories."
     git push --quiet -u origin "release/$VERSION"
 
     {
         printf 'Release window: **%s**.\n\n' "$THEME"
-        printf 'Bumps `[workspace.package] version`, `package.json` and the path-dependency pins to `%s`, adds the `CHANGELOG.md` section, records the release state in `docs/RELEASING.md` and updates the README corpus render-time history.\n\n' "$VERSION"
+        printf 'Bumps `[workspace.package] version`, `package.json` and the path-dependency pins to `%s`, adds the `CHANGELOG.md` section, records the release state in `docs/RELEASING.md` and updates the README corpus and wasm render-time histories.\n\n' "$VERSION"
         printf 'Cut with `scripts/release.sh`. After merge the script tags and pushes the five artefacts in dependency order and verifies the registries.\n'
     } > "$TMP/pr.md"
 

@@ -75,6 +75,30 @@ entry; deterministic allocation counts and bytes remain the cross-platform CI
 gate. Set the repository variable `BENCH_RUNNER` to a self-hosted runner label
 to keep both workflows on one fixed machine.
 
+## Wasm render-time report
+
+`crates/pdf2-wasm/bench.mjs` measures the shipped web artifact in Node with
+`initSync` over the packaged `pkg/` module (after `cargo xtask wasm-package` has
+run `wasm-opt`). It times one render pass per run over every page of the plain
+fixtures and the committed Tier A corpus at scale 1.0, recording the median of
+7 runs plus the module load time and raw/gzip sizes. The groups are the same
+committed inputs the native `fixtures` and `corpus` render groups measure, so
+the two histories move together when the core renderer changes.
+
+`--report <dir>` writes `wasm-render-time-current.json`,
+`wasm-render-time-history.json` (last 520 entries, same date/commit/platform/host
+replaced), `wasm-render-time-report.md` and `wasm-render-time.svg`;
+`--readme README.md` rewrites the marked wasm history block beside the corpus
+block. `scripts/release.sh` records one point per release with
+`PDF2_WASM_BENCH_LABEL=<version>` after `cargo gate --full` builds the package,
+and the `wasm package` CI job writes the same report directory and uploads it
+as an artifact (nothing gates wall-clock time across machines). The initial
+1.59.1 point was recorded on the release host.
+
+The npm and demo budgets step to 960 KiB and 1120 KiB for the 1.60 wasm feature
+batch (optional-content layer selection and authoring parity); the 1.59.1 CI
+runner measured 934 197 B npm gzip before those bindings.
+
 ## The gate
 
 ```sh
