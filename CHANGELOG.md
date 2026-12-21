@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.62.2] — 2026-12-21
+
+### Fixed
+
+- **Page box inheritance** (#1156): `page_boxes` inherited `/TrimBox`, `/BleedBox` and `/ArtBox` from ancestor `/Pages` nodes, but PDF Table 30 makes only `/MediaBox`, `/CropBox`, `/Resources` and `/Rotate` inheritable. Pages without their own trim/bleed/art box now fall back to their effective `/CropBox` instead of an ancestor box.
+- **Choice field `/V` for display labels** (#1159): `MutableDocument::set_text` on a choice field given an option display label wrote the label into `/V` while `/I` pointed at the option index. It now resolves `/Opt` by export or display and stores the matched export value, matching `set_choice`; unmatched editable values are unchanged.
+- **Image masks on DCT/JPX/JBIG2 images** (#1162): those decoders now run the shared image-mask application path, honouring image-level `/SMask` and stencil `/Mask` streams instead of silently painting the image opaque; DCT colour-key `/Mask` arrays remain pre-`/Decode` sample masks.
+
+### Security
+
+- **PDF/A field-tree traversal bound** (#1157): the AcroForm field walk in the PDF/A validator now deduplicates visited field objects and spends the work budget on every visited field, stopping a tiny cyclic field tree from expanding exponentially and hanging `check --profile pdfa-*`.
+- **Stream filter reference depth** (#1158): resolving `/Filter` references on a legacy-encrypted stream could recurse through `get_object` → decrypt → resolve until stack overflow; resolution now uses the existing `MAX_RESOLVE_DEPTH` guard and returns `Error::Malformed` ("stream filter references nested too deeply").
+- **ClipMask dimension bounds** (#1160): `ClipMask::all`/`none` now apply the same 16384 px/side and 64 MiB limits as `Canvas::new` using checked arithmetic, preventing capacity overflow on the public constructors and a huge-`/MediaBox` constant-shading panic where the walker's mask outgrew the bounded canvas.
+
+### Performance
+
+- **Image alpha paint fast path** (#1155): the general alpha/blend path hoists `mask.covers_all` instead of a per-pixel mask lookup and reads soft-mask alpha through `BYTE_VALUE` instead of dividing by 255 per pixel. Focused `blendmode.pdf` 1.2–2.8% faster and `image-soft-mask.pdf` 3.6–3.9% faster across three alternating runs; 122-page hashes identical.
+- **Idempotent full-canvas solid fills** (#1161): `Canvas` tracks a known uniform RGBA fill, returns immediately on opaque Normal full-mask fills with the same colour, and fills changed full-canvas solids via geometric-doubling `copy_within` copies. Focused `axial_shading_many_inputs.pdf` page 0 **4.36 → 0.30 ms (~14.5×)** and full 114-page wasm bench **70.2 → 66.2 ms (~5.7%)** across three alternating pairs; 122 page hashes identical; gzip within budget.
+- **Uniform-run RGB downscale path** (#1163): streaming downscale normalises empty target columns and uses a fixed 12-byte run walk for exact integer downscales with a contiguous source run. Focused native `big-image.pdf` render **1.643 → 1.511 ms (−8.0%)** across five alternating pairs (every pair faster); 122 wasm page hashes identical; npm/demo gzip within budget and wasm bench not regressed.
+
+All performance entries preserve rendered output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.62.1] — 2026-12-21
 
 ### Fixed
