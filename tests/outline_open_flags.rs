@@ -28,8 +28,8 @@ fn outline_open_flags_follow_depth_first_order() {
         "<< /Type /Catalog /Pages 2 0 R /Outlines 3 0 R >>",
         "<< /Type /Pages /Kids [] /Count 0 >>",
         "<< /Type /Outlines /First 4 0 R /Last 4 0 R /Count 2 >>",
-        "<< /Title (Chapter) /Parent 3 0 R /F 1 /First 5 0 R >>",
-        "<< /Title (Section) /Parent 4 0 R /F 0 >>",
+        "<< /Title (Chapter) /Parent 3 0 R /Count 1 /First 5 0 R >>",
+        "<< /Title (Section) /Parent 4 0 R /F 1 >>",
     ]))
     .expect("opens");
     assert_eq!(

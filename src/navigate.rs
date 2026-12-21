@@ -82,11 +82,11 @@ pub enum DestinationKind {
 pub struct OutlineItem {
     /// The `/Title` string, decoded; empty when the item states none.
     pub title: String,
-    /// Whether the item is open in a viewer's default state (`/F` flag 1).
+    /// Whether the item is open in a viewer's default state (positive `/Count`).
     pub open: bool,
-    /// Whether the item is bold (`/F` flag 2's bold bit).
+    /// Whether the item is bold (`/F` bit 2, Table 154).
     pub bold: bool,
-    /// Whether the item is italic (`/F` flag 2's italic bit).
+    /// Whether the item is italic (`/F` bit 1, Table 154).
     pub italic: bool,
     /// Where this bookmark goes, when it carries a destination or action.
     pub destination: Option<Destination>,
@@ -795,6 +795,8 @@ impl Document {
             .resolve(dict.get(b"F"))?
             .and_then(|value| value.as_integer())
             .unwrap_or(0);
+        let count = self.resolve(dict.get(b"Count"))?;
+        let open = count.as_ref().and_then(Object::as_integer).unwrap_or(0) > 0;
         let destination = self.destination_of(dict)?;
         let children = match dict.get(b"First") {
             Some(_) => self.outline_children(dict, depth + 1, nodes)?,
@@ -802,9 +804,9 @@ impl Document {
         };
         Ok(OutlineItem {
             title,
-            open: flags & 1 != 0,
+            open,
             bold: flags & 2 != 0,
-            italic: flags & 4 != 0,
+            italic: flags & 1 != 0,
             destination,
             children,
         })
