@@ -22,23 +22,31 @@ impl DirectSpace {
         }
     }
 
+    fn components(self) -> usize {
+        match self {
+            Self::Gray => 1,
+            Self::Rgb => 3,
+            Self::Cmyk => 4,
+        }
+    }
+
     #[inline]
-    fn bytes(self, values: &[f64; 4]) -> [u8; 3] {
+    fn bytes(self, values: &[f64]) -> [u8; 3] {
         match self {
             Self::Gray => {
-                let byte = component_to_byte(clamp01(values[0]));
+                let byte = component_to_byte(clamp01(at(values, 0)));
                 [byte; 3]
             }
             Self::Rgb => [
-                component_to_byte(clamp01(values[0])),
-                component_to_byte(clamp01(values[1])),
-                component_to_byte(clamp01(values[2])),
+                component_to_byte(clamp01(at(values, 0))),
+                component_to_byte(clamp01(at(values, 1))),
+                component_to_byte(clamp01(at(values, 2))),
             ],
             Self::Cmyk => {
-                let c = clamp01(values[0]);
-                let m = clamp01(values[1]);
-                let y = clamp01(values[2]);
-                let one_minus_k = 1.0 - clamp01(values[3]);
+                let c = clamp01(at(values, 0));
+                let m = clamp01(at(values, 1));
+                let y = clamp01(at(values, 2));
+                let one_minus_k = 1.0 - clamp01(at(values, 3));
                 [
                     component_to_byte((1.0 - c) * one_minus_k),
                     component_to_byte((1.0 - m) * one_minus_k),
@@ -48,28 +56,33 @@ impl DirectSpace {
         }
     }
 
-    /// [`DirectSpace::bytes`] for values the sampled table already clamped into
-    /// `[0, 1]` (or NaN, which still converts to zero): the clamps in
+    /// [`DirectSpace::bytes`] for values the shading's function already clamped
+    /// into `[0, 1]` (or NaN, which still converts to zero): the clamps in
     /// [`clamp01`] and [`component_to_byte`] are then exact no-ops.
     #[inline]
-    fn bytes_in_unit(self, values: &[f64; 4]) -> [u8; 3] {
+    fn bytes_in_unit(self, values: &[f64]) -> [u8; 3] {
         match self {
-            Self::Gray => [byte_in_unit(values[0]); 3],
+            Self::Gray => [byte_in_unit(at(values, 0)); 3],
             Self::Rgb => [
-                byte_in_unit(values[0]),
-                byte_in_unit(values[1]),
-                byte_in_unit(values[2]),
+                byte_in_unit(at(values, 0)),
+                byte_in_unit(at(values, 1)),
+                byte_in_unit(at(values, 2)),
             ],
             Self::Cmyk => {
-                let one_minus_k = 1.0 - values[3];
+                let one_minus_k = 1.0 - at(values, 3);
                 [
-                    byte_in_unit((1.0 - values[0]) * one_minus_k),
-                    byte_in_unit((1.0 - values[1]) * one_minus_k),
-                    byte_in_unit((1.0 - values[2]) * one_minus_k),
+                    byte_in_unit((1.0 - at(values, 0)) * one_minus_k),
+                    byte_in_unit((1.0 - at(values, 1)) * one_minus_k),
+                    byte_in_unit((1.0 - at(values, 2)) * one_minus_k),
                 ]
             }
         }
     }
+}
+
+#[inline]
+fn at(values: &[f64], index: usize) -> f64 {
+    values.get(index).copied().unwrap_or(0.0)
 }
 
 #[inline]
@@ -121,7 +134,13 @@ pub(super) fn paint(
         }
         return true;
     }
-    paint_generic(shading, space, canvas, mask, alpha, mode, inverse, bounds);
+    if let Kind::Function { domain, function } = &shading.kind {
+        paint_function_generic(
+            domain, function, space, canvas, mask, alpha, mode, inverse, bounds,
+        );
+    } else {
+        paint_generic(shading, space, canvas, mask, alpha, mode, inverse, bounds);
+    }
     true
 }
 
@@ -245,6 +264,96 @@ fn paint_sampled<const N: usize>(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn paint_function_generic(
+    domain: &[f64; 4],
+    function: &crate::function::Function,
+    space: DirectSpace,
+    canvas: &mut Canvas,
+    mask: &ClipMask,
+    alpha: f64,
+    mode: BlendMode,
+    inverse: Matrix,
+    bounds: (u32, u32, u32, u32),
+) {
+    let (min_x, max_x, min_y, max_y) = bounds;
+    let opaque = mode == BlendMode::Normal && alpha >= 1.0;
+    let axis_aligned = inverse.b == 0.0 && inverse.c == 0.0;
+    let in_unit = function.range_in_unit(space.components());
+    let mut colours = Vec::new();
+    let mut scratch = crate::function::EvalScratch::default();
+    let width = usize::try_from(max_x.saturating_sub(min_x)).unwrap_or(0);
+    let mut columns = Vec::with_capacity(if axis_aligned { width } else { 0 });
+    if axis_aligned {
+        for pixel_x in min_x..max_x {
+            let point_x = f64::from(pixel_x) + 0.5;
+            let local_x = inverse.a * point_x + inverse.e;
+            columns.push(if local_x < domain[0] || local_x > domain[1] {
+                None
+            } else {
+                Some(local_x)
+            });
+        }
+    }
+    for y in min_y..max_y {
+        let row = mask.row(y);
+        let start = usize::try_from(min_x).unwrap_or(0).min(row.len());
+        let end = usize::try_from(max_x).unwrap_or(0).min(row.len());
+        if start >= end {
+            continue;
+        }
+        let row = &row[start..end];
+        let Some(first) = row.iter().position(|&coverage| coverage > 0) else {
+            continue;
+        };
+        let last = row
+            .iter()
+            .rposition(|&coverage| coverage > 0)
+            .unwrap_or(first);
+        let point_y = f64::from(y) + 0.5;
+        let row_y = inverse.d * point_y + inverse.f;
+        if axis_aligned && (row_y < domain[2] || row_y > domain[3]) {
+            continue;
+        }
+        for (offset, &coverage_byte) in row.iter().enumerate().take(last + 1).skip(first) {
+            if coverage_byte == 0 {
+                continue;
+            }
+            let (local_x, local_y) = if axis_aligned {
+                let Some(local_x) = columns[offset] else {
+                    continue;
+                };
+                (local_x, row_y)
+            } else {
+                let pixel_x = u32::try_from(start + offset).unwrap_or(0);
+                let point_x = f64::from(pixel_x) + 0.5;
+                let local = inverse.apply(Point::new(point_x, point_y));
+                if local.x < domain[0]
+                    || local.x > domain[1]
+                    || local.y < domain[2]
+                    || local.y > domain[3]
+                {
+                    continue;
+                }
+                (local.x, local.y)
+            };
+            let pixel_x = u32::try_from(start + offset).unwrap_or(0);
+            function.eval_into_scratch(&[local_x, local_y], &mut colours, &mut scratch);
+            let bytes = if in_unit {
+                space.bytes_in_unit(&colours)
+            } else {
+                space.bytes(&colours)
+            };
+            if opaque && coverage_byte == 255 {
+                canvas.write_rgb(pixel_x, y, bytes);
+            } else {
+                let coverage = f64::from(coverage_byte) / 255.0;
+                canvas.blend_rgb_with(pixel_x, y, bytes, alpha * coverage, mode);
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn paint_generic(
     shading: &Shading,
     space: DirectSpace,
@@ -291,11 +400,7 @@ fn paint_generic(
             if !shading.values_at(local.x, local.y, &mut colours, &mut scratch) {
                 continue;
             }
-            let mut values = [0.0; 4];
-            for (slot, value) in values.iter_mut().zip(&colours) {
-                *slot = *value;
-            }
-            let bytes = space.bytes(&values);
+            let bytes = space.bytes(&colours);
             if opaque && coverage_byte == 255 {
                 canvas.write_rgb(pixel_x, y, bytes);
             } else {
