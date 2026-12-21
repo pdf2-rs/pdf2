@@ -331,12 +331,12 @@ pub(crate) fn fill_polygons_with(
     // difference between O(rows × edges) and O(edges + rows × active). A simple
     // shape over many rows (a page-sized rectangle is four edges over hundreds
     // of rows) is cheaper scanned directly than bucketed into a vector per row.
-    let use_table = edges.len() > 4 && row_count > 8;
+    let use_table = edges.len() > 4;
     if use_table {
         if active.len() < row_count {
             active.resize_with(row_count, Vec::new);
         }
-        for slot in active.iter_mut().take(row_count) {
+        for slot in &mut active[..row_count] {
             slot.clear();
         }
         for edge in edges.iter() {
@@ -358,7 +358,7 @@ pub(crate) fn fill_polygons_with(
             let to = ((edge_high - 0.125).ceil().max(f64::from(first_row)) as usize)
                 .saturating_sub(first_row as usize)
                 .clamp(from, row_count);
-            for slot in active.iter_mut().take(to).skip(from) {
+            for slot in &mut active[from..to] {
                 slot.push(*edge);
             }
         }
