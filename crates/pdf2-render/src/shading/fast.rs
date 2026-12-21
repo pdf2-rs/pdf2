@@ -107,8 +107,12 @@ fn at(values: &[f64], index: usize) -> f64 {
 
 #[inline]
 fn byte_in_unit(value: f64) -> u8 {
+    // On wasm32 `f64::round` is an out-of-line libcall (the instruction
+    // rounds ties to even). For the `[0, 1]` (or NaN) values this conversion
+    // receives, adding the largest `f64` below `0.5` and flooring is
+    // bit-identical to `(value * 255.0).round()` and lowers to `f64.floor`.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let byte = (value * 255.0).round() as u8;
+    let byte = ((value * 255.0) + 0.499_999_999_999_999_94).floor() as u8;
     byte
 }
 
