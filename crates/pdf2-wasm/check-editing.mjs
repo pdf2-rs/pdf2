@@ -448,3 +448,6 @@ refuses(() => relatedDoc.removePageAttachment(0, 'rel.txt'), 'removing a missing
 refuses(() => pageAttached.attachFileToPage(0, 'page.txt', new Uint8Array([120]), undefined, undefined), 'a duplicate page attachment is refused');
 expect(guardedBytes.length === guardedSnapshot.length && guardedBytes.every((value, index) => value === guardedSnapshot[index]), 'refused edits leave the input bytes unchanged');
 expect(guarded.pageCount() === 1 && guarded.pageContentCount(0) === original.pageContentCount(0) && guarded.pageAnnotationCount(0) === 0, 'refused edits leave the receiver unchanged');
+
+// Advanced authoring checks: choices, form appearances, outlines, PDF 2.0 metadata.
+await import('./check-advanced.mjs');

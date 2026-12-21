@@ -1,0 +1,256 @@
+//! Parse the outline array accepted by `setOutlines`.
+//!
+//! The object shape follows `pdf2 set-outlines`' JSON schema: nested bookmark
+//! objects with `title`, optional `destination` (`page`, `view`, `top`,
+//! `left`, `zoom`, `rect`), `open`, `bold`, `italic` and `children`. A flat
+//! one-based `page` is accepted as shorthand for `{"page": n, "view": "fit"}`.
+
+use pdf2::{DestinationView, OutlineDestination, OutlineEntry};
+use wasm_bindgen::JsCast;
+use wasm_bindgen::prelude::*;
+
+use super::values::{field, optional_bool, present_field, require_object};
+
+const ENTRY_FIELDS: &[&str] = &[
+    "title",
+    "destination",
+    "page",
+    "open",
+    "bold",
+    "italic",
+    "children",
+];
+const DESTINATION_FIELDS: &[&str] = &["page", "view", "top", "left", "zoom", "rect"];
+
+/// Decode the outer array of bookmark objects.
+pub(super) fn entries_arg(value: &JsValue) -> Result<Vec<OutlineEntry>, JsError> {
+    let array: js_sys::Array = value
+        .clone()
+        .dyn_into()
+        .map_err(|_| JsError::new("outlines must be an array of bookmark objects"))?;
+    let mut entries = Vec::with_capacity(array.length() as usize);
+    for index in 0..array.length() {
+        let path = format!("bookmark {}", index + 1);
+        entries.push(entry_arg(&array.get(index), &path)?);
+    }
+    Ok(entries)
+}
+
+fn check_keys(value: &JsValue, allowed: &[&str], path: &str) -> Result<(), JsError> {
+    let object: js_sys::Object = value
+        .clone()
+        .dyn_into()
+        .map_err(|_| JsError::new(&format!("{path}: expected an object")))?;
+    let keys = js_sys::Object::keys(&object);
+    for index in 0..keys.length() {
+        let key = keys.get(index).as_string().unwrap_or_default();
+        if !allowed.contains(&key.as_str()) {
+            return Err(JsError::new(&format!("{path}: unknown field `{key}`")));
+        }
+    }
+    Ok(())
+}
+
+fn entry_arg(value: &JsValue, path: &str) -> Result<OutlineEntry, JsError> {
+    require_object(value, path)?;
+    check_keys(value, ENTRY_FIELDS, path)?;
+    let title_field = field(value, "title")?;
+    if title_field.is_undefined() {
+        return Err(JsError::new(&format!("{path}: missing `title`")));
+    }
+    let title = title_field
+        .as_string()
+        .ok_or_else(|| JsError::new(&format!("{path}: `title` must be a string")))?;
+
+    let destination_field = present_field(value, "destination")?;
+    let page_field = present_field(value, "page")?;
+    if destination_field.is_some() && page_field.is_some() {
+        return Err(JsError::new(&format!(
+            "{path}: give `destination` or `page`, not both"
+        )));
+    }
+    let destination = if let Some(destination) = destination_field {
+        if destination.is_null() {
+            None
+        } else {
+            Some(destination_arg(
+                &destination,
+                &format!("{path} > destination"),
+            )?)
+        }
+    } else if let Some(page) = page_field {
+        if page.is_null() {
+            None
+        } else {
+            Some(OutlineDestination {
+                page: page_number(&page, &format!("{path} > page"))? - 1,
+                view: DestinationView::Fit,
+            })
+        }
+    } else {
+        None
+    };
+
+    let open = optional_bool(value, "open", path)?;
+    let bold = optional_bool(value, "bold", path)?;
+    let italic = optional_bool(value, "italic", path)?;
+    let children = match field(value, "children")? {
+        field if field.is_undefined() => Vec::new(),
+        field => {
+            let array: js_sys::Array = field
+                .dyn_into()
+                .map_err(|_| JsError::new(&format!("{path}: `children` must be an array")))?;
+            let mut children = Vec::with_capacity(array.length() as usize);
+            for index in 0..array.length() {
+                children.push(entry_arg(
+                    &array.get(index),
+                    &format!("{path} > children[{}]", index + 1),
+                )?);
+            }
+            children
+        }
+    };
+
+    Ok(OutlineEntry {
+        title,
+        destination,
+        open,
+        bold,
+        italic,
+        children,
+    })
+}
+
+fn destination_arg(value: &JsValue, path: &str) -> Result<OutlineDestination, JsError> {
+    require_object(value, path)?;
+    check_keys(value, DESTINATION_FIELDS, path)?;
+    let page = match present_field(value, "page")? {
+        Some(page) if !page.is_null() => page_number(&page, path)?,
+        _ => return Err(JsError::new(&format!("{path}: missing `page`"))),
+    };
+    let view_field = present_field(value, "view")?;
+    let view = match view_field {
+        None => String::from("fit"),
+        Some(view) if view.is_null() => {
+            return Err(JsError::new(&format!("{path}: `view` must be a string")));
+        }
+        Some(view) => view
+            .as_string()
+            .ok_or_else(|| JsError::new(&format!("{path}: `view` must be a string")))?,
+    };
+    let top = optional_number(value, "top", path)?;
+    let left = optional_number(value, "left", path)?;
+    let zoom = optional_number(value, "zoom", path)?;
+    let rect = match present_field(value, "rect")? {
+        None => None,
+        Some(rect) => Some(rect_arg(&rect, path)?),
+    };
+    let view = match view.as_str() {
+        "fit" => {
+            if top.is_some() || left.is_some() || zoom.is_some() || rect.is_some() {
+                return Err(JsError::new(&format!(
+                    "{path}: view `fit` takes no extra fields"
+                )));
+            }
+            DestinationView::Fit
+        }
+        "fit-h" => {
+            if left.is_some() || zoom.is_some() || rect.is_some() {
+                return Err(JsError::new(&format!(
+                    "{path}: view `fit-h` only takes `top`"
+                )));
+            }
+            DestinationView::FitHorizontally(top.flatten())
+        }
+        "fit-v" => {
+            if top.is_some() || zoom.is_some() || rect.is_some() {
+                return Err(JsError::new(&format!(
+                    "{path}: view `fit-v` only takes `left`"
+                )));
+            }
+            DestinationView::FitVertically(left.flatten())
+        }
+        "fit-r" => {
+            if top.is_some() || left.is_some() || zoom.is_some() {
+                return Err(JsError::new(&format!(
+                    "{path}: view `fit-r` only takes `rect`"
+                )));
+            }
+            let rect =
+                rect.ok_or_else(|| JsError::new(&format!("{path}: view `fit-r` needs `rect`")))?;
+            DestinationView::FitRectangle(rect)
+        }
+        "xyz" => {
+            if rect.is_some() {
+                return Err(JsError::new(&format!(
+                    "{path}: view `xyz` takes `left`, `top` and `zoom`"
+                )));
+            }
+            DestinationView::Xyz {
+                left: left.flatten(),
+                top: top.flatten(),
+                zoom: zoom.flatten(),
+            }
+        }
+        other => {
+            return Err(JsError::new(&format!(
+                "{path}: unknown view `{other}` (expected fit, fit-h, fit-v, fit-r or xyz)"
+            )));
+        }
+    };
+    Ok(OutlineDestination {
+        page: page - 1,
+        view,
+    })
+}
+
+fn page_number(value: &JsValue, path: &str) -> Result<usize, JsError> {
+    let number = value
+        .as_f64()
+        .ok_or_else(|| JsError::new(&format!("{path}: `page` must be a positive integer")))?;
+    if !number.is_finite() || number < 1.0 || number.fract() != 0.0 || number > usize::MAX as f64 {
+        return Err(JsError::new(&format!(
+            "{path}: `page` must be a positive integer"
+        )));
+    }
+    Ok(number as usize)
+}
+
+fn optional_number(value: &JsValue, key: &str, path: &str) -> Result<Option<Option<f64>>, JsError> {
+    match present_field(value, key)? {
+        None => Ok(None),
+        Some(field) if field.is_null() => Ok(Some(None)),
+        Some(field) => {
+            let number = field
+                .as_f64()
+                .filter(|value| value.is_finite())
+                .ok_or_else(|| {
+                    JsError::new(&format!("{path}: `{key}` must be a finite number or null"))
+                })?;
+            Ok(Some(Some(number)))
+        }
+    }
+}
+
+fn rect_arg(value: &JsValue, path: &str) -> Result<[f64; 4], JsError> {
+    let array: js_sys::Array = value
+        .clone()
+        .dyn_into()
+        .map_err(|_| JsError::new(&format!("{path}: `rect` must be an array of four numbers")))?;
+    if array.length() != 4 {
+        return Err(JsError::new(&format!(
+            "{path}: `rect` must be an array of four numbers"
+        )));
+    }
+    let mut rect = [0.0; 4];
+    for (index, slot) in rect.iter_mut().enumerate() {
+        *slot = array
+            .get(index as u32)
+            .as_f64()
+            .filter(|value| value.is_finite())
+            .ok_or_else(|| {
+                JsError::new(&format!("{path}: `rect` must be an array of four numbers"))
+            })?;
+    }
+    Ok(rect)
+}

@@ -64,6 +64,25 @@ edits or render the result.
 - Page content: `appendPageContent(index, content)`,
   `prependPageContent(index, content)`, `replacePageContent(index, content)`
   (content is a string or `Uint8Array`), and `clearPageContent(index)`.
+- Forms: `setChoice(field, values, needAppearances?)` selects one option from
+  a string or an array of export/display strings (arrays need multi-select),
+  `regenerateFormAppearances()` rebuilds every text and choice widget
+  appearance, and `setOutlines(entries)` / `clearOutlines()` replace or remove
+  the bookmark tree. `entries` follows the CLI `set-outlines` JSON schema:
+  `title`, optional `destination` (`page` is one-based; `view` is `fit`,
+  `fit-h`, `fit-v`, `fit-r` or `xyz` with `top`/`left`/`zoom`/`rect`),
+  `open`, `bold`, `italic` and nested `children`; a flat one-based `page` is
+  accepted as shorthand for a `fit` destination.
+- PDF 2.0 metadata: `setPageMeasurement(index, measurement)` /
+  `clearPageMeasurement(index)` (measurement is `{subtype, scaleRatio?}`),
+  `setPageGeospatial(index, geospatial)` / `clearPageGeospatial(index)`
+  (geospatial matches the `geospatial` getter),
+  `setRequirements(requirements)` / `clearRequirements()` (an array of
+  `{requirementType?, subtype, version?, info?}`), and
+  `setPagePiece(index, application, data)` /
+  `clearPagePiece(index, application)`. `data` is `{lastModified?, private?}`
+  or any JSON-compatible value (or `Uint8Array`) stored directly as
+  `/Private`; `clearPagePiece` removes that application entry.
 - Page metadata: `setPageDuration(index, seconds)`,
   `setPageTransition(index, style, duration)`, `setPageUserUnit(index, unit)`,
   and `setPageTabOrder(index, order)`.
