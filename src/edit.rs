@@ -542,7 +542,25 @@ impl MutableDocument {
     fn appended_trailer(&self, written: &[u8]) -> Dictionary {
         let mut trailer = Dictionary::new();
         for (key, value) in self.base.trailer().iter() {
-            if key == b"Prev" {
+            // An xref stream's dictionary doubles as its trailer, so it carries
+            // stream and row-layout keys that must not leak into a classic
+            // trailer; a hybrid section's /XRefStm points at that section and is
+            // reached again through /Prev.
+            if matches!(
+                key,
+                b"Prev"
+                    | b"XRefStm"
+                    | b"Type"
+                    | b"W"
+                    | b"Index"
+                    | b"Filter"
+                    | b"DecodeParms"
+                    | b"Length"
+                    | b"F"
+                    | b"FFilter"
+                    | b"FDecodeParms"
+                    | b"DL"
+            ) {
                 continue;
             }
             trailer.insert(key.to_vec(), value.clone());
