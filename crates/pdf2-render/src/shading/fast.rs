@@ -128,6 +128,13 @@ pub(super) fn clamped(values: &[f64], index: usize) -> f64 {
     clamp01(values.get(index).copied().unwrap_or(0.0))
 }
 
+/// Whether every coverage byte is fully opaque, compared eight at a time.
+#[inline]
+pub(super) fn all_full(coverage: &[u8]) -> bool {
+    let (chunks, tail) = coverage.as_chunks::<8>();
+    chunks.iter().all(|chunk| *chunk == [255; 8]) && tail.iter().all(|&byte| byte == 255)
+}
+
 /// Paint a shading whose space converts directly to RGB bytes; returns whether it did.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn paint(
@@ -255,10 +262,7 @@ fn paint_sampled<const N: usize>(
             canvas.touch_row(y);
             let covered = &row[left - start..right - start];
             let cols = &columns[left - column_start..right - column_start];
-            if opaque
-                && covered.iter().all(|&coverage| coverage == 255)
-                && right <= canvas.width() as usize
-            {
+            if opaque && all_full(covered) && right <= canvas.width() as usize {
                 let bytes = canvas.row_bytes_mut(y);
                 let dst = &mut bytes[left * 4..right * 4];
                 for (pixel, x_axis) in dst.as_chunks_mut::<4>().0.iter_mut().zip(cols) {
