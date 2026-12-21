@@ -89,35 +89,51 @@ fn parse_table(
                 .ok_or_else(|| malformed("cross-reference subsection count", offset))?;
             for index in 0..count {
                 pos = skip_trivia(slice, pos);
-                if !starts_digits(slice, pos) {
-                    return fallback(data, offset, slice, keyword_end);
-                }
-                let Some((entry_offset, next)) = read_digits(slice, pos) else {
-                    return fallback(data, offset, slice, keyword_end);
+                // The canonical table row is exactly 20 bytes: ten digits, a
+                // separator, five digits, a separator, `n`/`f`, and a
+                // two-character end-of-line. Large tables are almost always
+                // written this way, so reading it directly avoids the repeated
+                // helper calls and scans of the generic path.
+                let (entry_offset, generation_value, in_use) = match parse_canonical_row(slice, pos)
+                {
+                    Some((entry_offset, generation_value, in_use, next)) => {
+                        pos = next;
+                        (entry_offset, generation_value, in_use)
+                    }
+                    None => {
+                        if !starts_digits(slice, pos) {
+                            return fallback(data, offset, slice, keyword_end);
+                        }
+                        let Some((entry_offset, next)) = read_digits(slice, pos) else {
+                            return fallback(data, offset, slice, keyword_end);
+                        };
+                        pos = skip_trivia(slice, next);
+                        if !starts_digits(slice, pos) {
+                            return fallback(data, offset, slice, keyword_end);
+                        }
+                        let Some((generation_value, next)) = read_digits(slice, pos) else {
+                            return fallback(data, offset, slice, keyword_end);
+                        };
+                        pos = skip_trivia(slice, next);
+                        let kind_start = pos;
+                        while pos < slice.len() && is_regular(slice[pos]) {
+                            pos += 1;
+                        }
+                        let kind = &slice[kind_start..pos];
+                        match kind {
+                            b"n" => (entry_offset, generation_value, true),
+                            b"f" => (entry_offset, generation_value, false),
+                            _ => return fallback(data, offset, slice, keyword_end),
+                        }
+                    }
                 };
-                pos = skip_trivia(slice, next);
-                if !starts_digits(slice, pos) {
-                    return fallback(data, offset, slice, keyword_end);
-                }
-                let Some((generation_value, next)) = read_digits(slice, pos) else {
-                    return fallback(data, offset, slice, keyword_end);
-                };
-                pos = skip_trivia(slice, next);
-                let kind_start = pos;
-                while pos < slice.len() && is_regular(slice[pos]) {
-                    pos += 1;
-                }
-                let kind = &slice[kind_start..pos];
-                if kind != b"n" && kind != b"f" {
-                    return fallback(data, offset, slice, keyword_end);
-                }
                 let generation = u16::try_from(generation_value).unwrap_or(u16::MAX);
                 let index = u32::try_from(index)
                     .map_err(|_| malformed("cross-reference subsection count", offset))?;
                 let number = first
                     .checked_add(index)
                     .ok_or_else(|| malformed("cross-reference object number", offset))?;
-                let entry = if kind == b"n" {
+                let entry = if in_use {
                     let offset_value = usize::try_from(entry_offset).map_err(|_| {
                         malformed("cross-reference offset must not be negative", offset)
                     })?;
@@ -152,6 +168,45 @@ fn parse_table(
 
 fn starts_digits(slice: &[u8], pos: usize) -> bool {
     slice.get(pos).is_some_and(u8::is_ascii_digit)
+}
+
+/// Parse one canonical 20-byte cross-reference row at `pos`, returning
+/// `(offset, generation, in_use, next_pos)`.
+///
+/// Only the standard layout (`nnnnnnnnnn ggggg n eol`, where the separators
+/// are whitespace and the row ends in two whitespace bytes) is accepted;
+/// anything else returns `None` so the caller takes the generic token path.
+fn parse_canonical_row(slice: &[u8], pos: usize) -> Option<(i64, i64, bool, usize)> {
+    let row = slice.get(pos..pos + 20)?;
+    let mut entry_offset = 0_i64;
+    for &byte in &row[..10] {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        entry_offset = entry_offset * 10 + i64::from(byte - b'0');
+    }
+    if !is_whitespace(row[10]) {
+        return None;
+    }
+    let mut generation = 0_i64;
+    for &byte in &row[11..16] {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        generation = generation * 10 + i64::from(byte - b'0');
+    }
+    if !is_whitespace(row[16]) {
+        return None;
+    }
+    let in_use = match row[17] {
+        b'n' => true,
+        b'f' => false,
+        _ => return None,
+    };
+    if !is_whitespace(row[18]) || !is_whitespace(row[19]) {
+        return None;
+    }
+    Some((entry_offset, generation, in_use, pos + 20))
 }
 
 /// Read one token known to start with a digit: `Some((value, end))` when the
