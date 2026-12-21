@@ -195,6 +195,53 @@ impl<'a> Sampled2<'a> {
         self.axes[1].sample(y)
     }
 
+    /// Whether the table is 2×2: both rows can be interpolated along `x`
+    /// once per column, and then combined along `y` per pixel.
+    pub(crate) fn is_bilinear(&self) -> bool {
+        self.axes[0].last == 1 && self.axes[1].last == 1
+    }
+
+    /// Interpolate both table rows along `x` at a prepared sample, for
+    /// [`Sampled2::eval_rows`].
+    #[inline]
+    pub(crate) fn sample_x_rows<const N: usize>(&self, x: (usize, usize, f64)) -> [[f64; 4]; 2] {
+        let (l0, h0, f0) = x;
+        let (w0, w1) = (1.0 - f0, f0);
+        let mut rows = [[0.0; 4]; 2];
+        for (row, out) in rows.iter_mut().enumerate() {
+            let base = row * 2 * N;
+            let low = &self.values[base + l0 * N..base + (l0 + 1) * N];
+            let high = &self.values[base + h0 * N..base + (h0 + 1) * N];
+            for ((slot, a), b) in out.iter_mut().zip(low).zip(high) {
+                *slot = w0 * *a + w1 * *b;
+            }
+        }
+        rows
+    }
+
+    /// Evaluate a 2×2 table from its two `x`-interpolated rows at prepared `y`.
+    #[inline(always)]
+    pub(crate) fn eval_rows<const N: usize>(
+        &self,
+        rows: &[[f64; 4]; 2],
+        y: (usize, usize, f64),
+        out: &mut [f64; 4],
+    ) {
+        let (l1, h1, f1) = y;
+        let low = &rows[usize::from(l1 != 0)];
+        let high = &rows[usize::from(h1 != 0)];
+        let (w0, w1) = (1.0 - f1, f1);
+        for index in 0..N {
+            let value = w0 * low[index] + w1 * high[index];
+            out[index] = if self.skip_clamp {
+                value
+            } else {
+                let (low, high) = self.range[index];
+                value.clamp(low, high)
+            };
+        }
+    }
+
     /// [`Sampled2::eval`] with both axis samples already taken.
     #[inline(always)]
     pub(crate) fn eval_prepared<const N: usize>(
