@@ -1,7 +1,7 @@
 //! Image painting: sampling a decoded image across the destination canvas.
 
 use super::Image;
-use crate::canvas::{BlendMode, Canvas, ClipMask};
+use crate::canvas::{BlendMode, Canvas, ClipMask, component_to_byte};
 use crate::geom::{Matrix, Point};
 
 impl Image {
@@ -53,7 +53,6 @@ impl Image {
             .min(f64::from(canvas.height()));
         if inverse.b == 0.0
             && inverse.c == 0.0
-            && !interpolate
             && self.alpha.is_none()
             && self.masked.is_none()
             && self.width > 0
@@ -62,7 +61,11 @@ impl Image {
             && alpha >= 1.0
             && mask.covers_all(canvas.width(), canvas.height())
         {
-            self.paint_axis_aligned(canvas, inverse, min_x, max_x, min_y, max_y);
+            if interpolate {
+                self.paint_axis_aligned_interpolated(canvas, inverse, min_x, max_x, min_y, max_y);
+            } else {
+                self.paint_axis_aligned(canvas, inverse, min_x, max_x, min_y, max_y);
+            }
             return;
         }
         for y in min_y as u32..max_y as u32 {
@@ -172,6 +175,84 @@ impl Image {
                 }
                 let [r, g, b] = self.pixels[source + column as usize];
                 *pixel = [r, g, b, 255];
+            }
+        }
+    }
+
+    /// Paint an axis-aligned, opaque, bilinear-sampled image without the
+    /// per-pixel inverse transform, mask lookup or blend checks.
+    ///
+    /// With `b` and `c` zero each device column samples the same source
+    /// columns and each device row the same source rows, so both axis samples
+    /// (indices and weights) are prepared once. The per-pixel arithmetic is
+    /// the same as [`Image::sample_with`] and [`Color::to_bytes`] at
+    /// [`BlendMode::Normal`] with full alpha; the guards in [`Image::paint_with`]
+    /// make every covered pixel write one opaque pixel.
+    fn paint_axis_aligned_interpolated(
+        &self,
+        canvas: &mut Canvas,
+        inverse: Matrix,
+        min_x: f64,
+        max_x: f64,
+        min_y: f64,
+        max_y: f64,
+    ) {
+        let axes = |value: f64, size: u32| -> (u32, u32, f64, f64) {
+            let scaled = (value.clamp(0.0, 1.0) * f64::from(size) - 0.5).max(0.0);
+            let low = scaled.floor() as u32;
+            let high = (low + 1).min(size - 1);
+            let fraction = scaled - f64::from(low);
+            (low, high, 1.0 - fraction, fraction)
+        };
+        let columns: Vec<(u32, u32, f64, f64)> = (min_x as u32..max_x as u32)
+            .map(|x| {
+                let u = inverse.a * (f64::from(x) + 0.5) + inverse.e;
+                if (0.0..=1.0).contains(&u) {
+                    axes(u, self.width)
+                } else {
+                    (u32::MAX, u32::MAX, 0.0, 0.0)
+                }
+            })
+            .collect();
+        let rows: Vec<(u32, u32, f64, f64)> = (min_y as u32..max_y as u32)
+            .map(|y| {
+                let user_y = inverse.d * (f64::from(y) + 0.5) + inverse.f;
+                if (0.0..=1.0).contains(&user_y) {
+                    axes(1.0 - user_y, self.height)
+                } else {
+                    (u32::MAX, u32::MAX, 0.0, 0.0)
+                }
+            })
+            .collect();
+        let width = self.width as usize;
+        for (y, &(y0, y1, wy0, wy1)) in (min_y as u32..max_y as u32).zip(&rows) {
+            canvas.touch_row(y);
+            if y0 == u32::MAX || columns.is_empty() {
+                continue;
+            }
+            let row0 = y0 as usize * width;
+            let row1 = y1 as usize * width;
+            let start = min_x as u32 as usize * 4;
+            let end = start + columns.len() * 4;
+            let row = canvas.row_mut(y);
+            let destination = row[start..end].as_chunks_mut::<4>().0;
+            for (pixel, &(x0, x1, wx0, wx1)) in destination.iter_mut().zip(&columns) {
+                if x0 == u32::MAX {
+                    continue;
+                }
+                let c00 = self.pixels[row0 + x0 as usize];
+                let c10 = self.pixels[row0 + x1 as usize];
+                let c01 = self.pixels[row1 + x0 as usize];
+                let c11 = self.pixels[row1 + x1 as usize];
+                let mut out = [0_u8; 3];
+                for channel in 0..3 {
+                    let top = f64::from(c00[channel]) / 255.0 * wx0
+                        + f64::from(c10[channel]) / 255.0 * wx1;
+                    let bottom = f64::from(c01[channel]) / 255.0 * wx0
+                        + f64::from(c11[channel]) / 255.0 * wx1;
+                    out[channel] = component_to_byte(top * wy0 + bottom * wy1);
+                }
+                *pixel = [out[0], out[1], out[2], 255];
             }
         }
     }
