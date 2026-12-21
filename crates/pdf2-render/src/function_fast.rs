@@ -9,11 +9,15 @@
 
 use super::{MAX_STACK, MAX_STEPS, Op, Token};
 
+#[path = "function_fast_deps.rs"]
+mod deps;
+
 #[derive(Debug, Clone)]
 pub(super) struct Fast {
     instructions: Vec<Inst>,
     outputs: Vec<u8>,
     inputs: usize,
+    first_only: bool,
 }
 
 /// One straight-line instruction. Every instruction writes one slot from
@@ -272,11 +276,17 @@ impl Fast {
                 Token::Proc(_) => return None,
             }
         }
+        let first_only = deps::first_input_only(&builder.instructions, &builder.stack, inputs);
         Some(Self {
             instructions: builder.instructions,
             outputs: builder.stack,
             inputs,
+            first_only,
         })
+    }
+
+    pub(super) fn first_only(&self) -> bool {
+        self.first_only
     }
 
     pub(super) fn eval(
