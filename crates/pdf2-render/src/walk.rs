@@ -26,6 +26,8 @@ const MAX_TILE_CELLS: usize = 4096;
 /// Largest canvas dimension in device pixels; 16384² is ~1 GiB of RGBA.
 const MAX_CANVAS_DIM: u32 = 16384;
 type SmallImageKey = (pdf2::ObjectId, Option<(u32, u32)>);
+/// A simple font's outline for one code with its local bounds.
+type ResolvedGlyph = (std::rc::Rc<crate::font::Glyph>, [f64; 4]);
 /// Clamp a page dimension computed from `/MediaBox` × scale into
 /// `1..=MAX_CANVAS_DIM`, saturating a non-finite or overflowing value rather
 /// than casting it to `u32` (which wraps) or allocating it (which would not).
@@ -1213,8 +1215,10 @@ impl Walker<'_> {
         };
         let kern = self.state.kern.clone();
         let mut previous: Option<u8> = None;
-        let mut cached_bounds: Option<(u8, [f64; 4])> = None;
-        let mut last_glyph: Option<(u8, Option<std::rc::Rc<crate::font::Glyph>>)> = None;
+        // A page of prose asks for the same code many times in one run; the
+        // glyph outline and its local bounds depend only on the code, so both
+        // are resolved once per run (and memoised across runs by the font).
+        let mut glyphs: [Option<Option<ResolvedGlyph>>; 256] = std::array::from_fn(|_| None);
         // Advances and kerning only move `text_matrix.e`/`.f`; its linear part,
         // and therefore the linear part of `scale * text_matrix * ctm`, stays
         // fixed for the whole run. Composing those terms once per glyph keeps
@@ -1254,26 +1258,18 @@ impl Walker<'_> {
                 self.state.text_matrix =
                     Matrix::new(1.0, 0.0, 0.0, 1.0, shift, 0.0).multiply(self.state.text_matrix);
             }
-            if last_glyph
-                .as_ref()
-                .is_none_or(|(last_code, _)| *last_code != code)
-            {
-                last_glyph = Some((code, font.glyph_shared(code)));
+            let slot = usize::from(code);
+            if glyphs[slot].is_none() {
+                glyphs[slot] = Some(font.glyph_with_bounds(code));
             }
-            let glyph = last_glyph.as_ref().and_then(|(_, glyph)| glyph.as_deref());
+            let resolved = glyphs[slot].as_ref().and_then(|glyph| glyph.as_ref());
+            let glyph = resolved.map(|(glyph, _)| glyph.as_ref());
             let mut off_canvas = false;
-            if let Some(glyph) = glyph
+            if let (Some(glyph), Some((_, bounds))) = (glyph, resolved)
                 && !glyph.contours.is_empty()
                 && mode != 3
             {
-                let bounds = match cached_bounds {
-                    Some((cached_code, bounds)) if cached_code == code => bounds,
-                    _ => {
-                        let bounds = crate::glyph_bounds::local(&glyph.contours);
-                        cached_bounds = Some((code, bounds));
-                        bounds
-                    }
-                };
+                let bounds = *bounds;
                 if finite_run {
                     let current = self.state.text_matrix;
                     let st_e = st_e_base + current.e;

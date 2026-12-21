@@ -22,6 +22,7 @@ mod cid;
 mod clip_cache;
 mod decode_util;
 mod font;
+mod font_hot;
 mod function;
 mod function_cap;
 mod function_sample;
