@@ -1,6 +1,8 @@
 //! Shadings (`8.7.4`): types 1–3 sample per pixel; types 4–7 are painted by [`crate::mesh`].
+mod bilinear;
 mod fast;
 mod lab;
+
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
 use crate::function::{EvalScratch, Function};
 use crate::geom::Matrix;

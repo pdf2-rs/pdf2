@@ -4,14 +4,6 @@ use super::{Kind, Shading, Space};
 use crate::canvas::{BlendMode, Canvas, ClipMask, component_to_byte};
 use crate::geom::{Matrix, Point};
 
-/// One column's sample along the shading's first axis: a 2×2 table keeps both
-/// rows already interpolated at that column, while larger tables keep the
-/// corner sample for [`Sampled2::eval_prepared`](crate::function_sample::Sampled2::eval_prepared).
-enum Column {
-    Bilinear([[f64; 4]; 2]),
-    Sample((usize, usize, f64)),
-}
-
 /// A colour space whose components convert straight to RGB bytes.
 #[derive(Clone, Copy)]
 pub(super) enum DirectSpace {
@@ -39,7 +31,7 @@ impl DirectSpace {
     }
 
     #[inline]
-    fn bytes(self, values: &[f64]) -> [u8; 3] {
+    pub(super) fn bytes(self, values: &[f64]) -> [u8; 3] {
         match self {
             Self::Gray => {
                 let byte = component_to_byte(clamp01(at(values, 0)));
@@ -88,7 +80,7 @@ impl DirectSpace {
     /// into `[0, 1]` (or NaN, which still converts to zero): the clamps in
     /// [`clamp01`] and [`component_to_byte`] are then exact no-ops.
     #[inline]
-    fn bytes_in_unit(self, values: &[f64; 4]) -> [u8; 3] {
+    pub(super) fn bytes_in_unit(self, values: &[f64; 4]) -> [u8; 3] {
         match self {
             Self::Gray => [byte_in_unit(values[0]); 3],
             Self::Rgb => [
@@ -187,11 +179,24 @@ fn paint_sampled<const N: usize>(
     let (min_x, max_x, min_y, max_y) = bounds;
     let opaque = mode == BlendMode::Normal && alpha >= 1.0;
     let axis_aligned = inverse.b == 0.0 && inverse.c == 0.0;
+    if axis_aligned && sampled.is_bilinear() {
+        match space {
+            DirectSpace::Gray => super::bilinear::paint::<N, 0>(
+                domain, sampled, canvas, mask, alpha, mode, inverse, bounds,
+            ),
+            DirectSpace::Rgb => super::bilinear::paint::<N, 1>(
+                domain, sampled, canvas, mask, alpha, mode, inverse, bounds,
+            ),
+            DirectSpace::Cmyk => super::bilinear::paint::<N, 2>(
+                domain, sampled, canvas, mask, alpha, mode, inverse, bounds,
+            ),
+        }
+        return;
+    }
     let in_unit = sampled.range_in_unit();
     let mut values = [0.0; 4];
     if axis_aligned {
         let width = usize::try_from(max_x.saturating_sub(min_x)).unwrap_or(0);
-        let bilinear = sampled.is_bilinear();
         let mut columns = Vec::with_capacity(width);
         let mut column_start = usize::try_from(min_x).unwrap_or(0);
         let mut column_end = column_start;
@@ -209,11 +214,7 @@ fn paint_sampled<const N: usize>(
                 started = true;
             }
             let x_axis = sampled.sample_x(local_x);
-            columns.push(if bilinear {
-                Column::Bilinear(sampled.sample_x_rows::<N>(x_axis))
-            } else {
-                Column::Sample(x_axis)
-            });
+            columns.push(x_axis);
             column_end = pixel_x as usize + 1;
         }
         if columns.is_empty() {
@@ -253,15 +254,8 @@ fn paint_sampled<const N: usize>(
             {
                 let bytes = canvas.row_bytes_mut(y);
                 let dst = &mut bytes[left * 4..right * 4];
-                for (pixel, column) in dst.as_chunks_mut::<4>().0.iter_mut().zip(cols) {
-                    match column {
-                        Column::Bilinear(rows) => {
-                            sampled.eval_rows::<N>(rows, y_axis, &mut values);
-                        }
-                        Column::Sample(x_axis) => {
-                            sampled.eval_prepared::<N>(*x_axis, y_axis, &mut values);
-                        }
-                    }
+                for (pixel, x_axis) in dst.as_chunks_mut::<4>().0.iter_mut().zip(cols) {
+                    sampled.eval_prepared::<N>(*x_axis, y_axis, &mut values);
                     let [r, g, b] = if in_unit {
                         space.bytes_in_unit(&values)
                     } else {
@@ -271,19 +265,12 @@ fn paint_sampled<const N: usize>(
                 }
                 continue;
             }
-            for (offset, (&coverage_byte, column)) in covered.iter().zip(cols).enumerate() {
+            for (offset, (&coverage_byte, x_axis)) in covered.iter().zip(cols).enumerate() {
                 if coverage_byte == 0 {
                     continue;
                 }
                 let pixel_x = u32::try_from(left + offset).unwrap_or(0);
-                match column {
-                    Column::Bilinear(rows) => {
-                        sampled.eval_rows::<N>(rows, y_axis, &mut values);
-                    }
-                    Column::Sample(x_axis) => {
-                        sampled.eval_prepared::<N>(*x_axis, y_axis, &mut values);
-                    }
-                }
+                sampled.eval_prepared::<N>(*x_axis, y_axis, &mut values);
                 let bytes = if in_unit {
                     space.bytes_in_unit(&values)
                 } else {

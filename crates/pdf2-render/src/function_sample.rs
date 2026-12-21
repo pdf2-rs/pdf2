@@ -176,6 +176,12 @@ impl<'a> Sampled2<'a> {
         self.in_unit
     }
 
+    /// Whether the table samples already lie in `[0, 1]` and every range is
+    /// exactly `[0, 1]`, making the output clamp a no-op.
+    pub(crate) fn skip_clamp(&self) -> bool {
+        self.skip_clamp
+    }
+
     #[inline]
     pub(crate) fn eval<const N: usize>(&self, x: f64, y: f64, out: &mut [f64; 4]) {
         let x = self.axes[0].sample(x);
