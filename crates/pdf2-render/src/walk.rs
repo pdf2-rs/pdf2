@@ -6,6 +6,7 @@ use crate::font::{Font, Glyph};
 use crate::geom::{Matrix, Point};
 use crate::image::{IMAGE_CACHE_MIN_DIM, Image, SharedImageCache, resolve};
 use crate::matrix_util::resolved_matrix;
+use crate::oc::OptionalContentOverride;
 use crate::path::{Cap, Dash, Join, Path, dash_polyline, stroke_outline};
 use crate::raster::{FillScratch, clip_covers_canvas, fill_polygons_with};
 use pdf2::{Dictionary, Document, Encoding, Error, Object, Page, Parser, Token};
@@ -143,7 +144,7 @@ pub fn render_page_traced(
     page: &Page,
     options: &RenderOptions,
 ) -> crate::Result<TracedPage> {
-    let (page, placed, base) = paint_page(document, page, options, None, true)?;
+    let (page, placed, base) = paint_page(document, page, options, None, true, None)?;
     traced_page(page, placed, base)
 }
 /// [`render_page_traced`], reusing decoded images across calls through `cache`.
@@ -158,7 +159,7 @@ pub fn render_page_traced_cached(
     options: &RenderOptions,
     cache: &SharedImageCache,
 ) -> crate::Result<TracedPage> {
-    let (page, placed, base) = paint_page(document, page, options, Some(cache), true)?;
+    let (page, placed, base) = paint_page(document, page, options, Some(cache), true, None)?;
     traced_page(page, placed, base)
 }
 /// [`render_page_number_traced`], reusing decoded images through `cache`.
@@ -275,7 +276,20 @@ pub fn render_page(
     page: &Page,
     options: &RenderOptions,
 ) -> crate::Result<RenderedPage> {
-    Ok(paint_page(document, page, options, None, false)?.0)
+    Ok(paint_page(document, page, options, None, false, None)?.0)
+}
+/// [`render_page`] under explicit optional-content layer overrides (8.11).
+///
+/// Groups not named by `overrides` keep the document's default `/D`
+/// configuration; pass an empty [`OptionalContentOverride`] for the same
+/// output as [`render_page`].
+pub fn render_page_with_override(
+    document: &Document,
+    page: &Page,
+    options: &RenderOptions,
+    overrides: &OptionalContentOverride,
+) -> crate::Result<RenderedPage> {
+    Ok(paint_page(document, page, options, None, false, Some(overrides))?.0)
 }
 /// [`render_page_number`](crate::render_page_number), reusing decoded images across calls through
 /// `cache`; small images stay streaming and tier-ahead/an image cache limit apply.
@@ -286,7 +300,22 @@ pub fn render_page_number_cached(
     cache: &SharedImageCache,
 ) -> crate::Result<RenderedPage> {
     let page = document.page(page_index)?;
-    Ok(paint_page(document, &page, options, Some(cache), false)?.0)
+    Ok(paint_page(document, &page, options, Some(cache), false, None)?.0)
+}
+/// [`render_page_number`] under explicit optional-content layer overrides
+/// (8.11).
+///
+/// [`OptionalContentOverride`] names groups to show or hide by object id or
+/// display name; groups it does not name keep the document's default `/D`
+/// configuration.
+pub fn render_page_number_with_override(
+    document: &Document,
+    page_index: usize,
+    options: &RenderOptions,
+    overrides: &OptionalContentOverride,
+) -> crate::Result<RenderedPage> {
+    let page = document.page(page_index)?;
+    render_page_with_override(document, &page, options, overrides)
 }
 /// One glyph the walker placed, in device pixels, with the pen's two ends: the
 /// page-space conversion happens once, at [`render_page_traced`].
@@ -304,6 +333,7 @@ fn paint_page(
     options: &RenderOptions,
     image_cache: Option<&SharedImageCache>,
     trace_glyphs: bool,
+    overrides: Option<&OptionalContentOverride>,
 ) -> crate::Result<(RenderedPage, Vec<PlacedGlyph>, Matrix)> {
     let scale = if options.scale.is_finite() && options.scale > 0.0 {
         options.scale
@@ -364,7 +394,7 @@ fn paint_page(
         stream_starts: Vec::new(),
         uncoloured_cell: false,
         glyphs: Vec::new(),
-        oc: crate::oc::OcState::from_document(document),
+        oc: crate::oc::OcState::from_document(document, overrides),
         oc_stack: Vec::new(),
         image_cache: image_cache.cloned(),
         small_images: BTreeMap::new(),
