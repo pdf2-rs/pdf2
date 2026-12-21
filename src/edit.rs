@@ -727,7 +727,7 @@ impl MutableDocument {
     /// Write `/V` by name (12.7.4); text and choice fields write an appearance
     /// when their inherited `/DA` and `/DR /Font` resolve, or set
     /// `/NeedAppearances` according to `need_appearances`. Refuses unknown,
-    /// button and signature fields.
+    /// read-only, button and signature fields.
     pub fn set_text(
         &mut self,
         name: &str,
@@ -752,6 +752,9 @@ impl MutableDocument {
             }
         }
         let field = self.overlay_field(field)?;
+        if field.is_read_only() {
+            return Err(Error::form(format!("field `{name}` is read-only")));
+        }
         let regenerate = need_appearances != Some(true);
         let regenerated = if regenerate {
             self.regenerate_text_appearance(&field, value)?
@@ -773,6 +776,26 @@ impl MutableDocument {
         let mut string = PdfString::literal(Vec::new());
         string.set_text_value(value);
         dict.insert("V", Object::String(string));
+        if field.kind == crate::forms::FieldKind::Choice {
+            let index = self.choice_options_overlay(&field)?.and_then(|options| {
+                options
+                    .iter()
+                    .position(|option| option.export == value || option.display == value)
+            });
+            match index {
+                Some(index) => {
+                    dict.insert(
+                        "I",
+                        Object::Array(vec![Object::Integer(
+                            i64::try_from(index).unwrap_or(i64::MAX),
+                        )]),
+                    );
+                }
+                None => {
+                    dict.remove(b"I");
+                }
+            }
+        }
         self.set_object(id, Object::Dictionary(dict));
         let need = match need_appearances {
             Some(true) => true,
@@ -926,8 +949,10 @@ impl MutableDocument {
     /// alone — a button fill does not need it, because the appearances are
     /// already correct.
     ///
-    /// Refusals, each naming the field: an unknown name, a field that is not
-    /// a button, a state the `/AP` does not carry, and a signature field.
+    /// Refusals, each naming the field: an unknown name, a read-only field, a
+    /// field that is not a button, a state the `/AP` does not carry, and a
+    /// signature field. Other widgets of a button group that carry `/Off`
+    /// are cleared to `/Off` when a state is chosen.
     pub fn set_button(&mut self, name: &str, state: &str) -> Result<()> {
         let fields = crate::forms::fields(&self.base)?;
         let Some(field) = fields.iter().find(|field| field.name == name) else {
@@ -946,6 +971,10 @@ impl MutableDocument {
                 )));
             }
         }
+        let field = self.overlay_field(field)?;
+        if field.is_read_only() {
+            return Err(Error::form(format!("field `{name}` is read-only")));
+        }
         let mut updates = Vec::new();
         let mut carried = false;
         for widget in &field.widgets {
@@ -955,19 +984,23 @@ impl MutableDocument {
             let Some(states) = self.ap_states(widget_id)? else {
                 continue;
             };
-            if !states
+            if states
                 .iter()
                 .any(|(state_name, _)| state_name.as_slice() == state.as_bytes())
             {
-                continue;
+                carried = true;
+                if self.get_object(widget_id)?.as_dict().is_none() {
+                    return Err(Error::form(format!(
+                        "widget of `{name}` is not a dictionary"
+                    )));
+                }
+                updates.push((widget_id, state));
+            } else if states
+                .iter()
+                .any(|(state_name, _)| state_name.as_slice() == b"Off")
+            {
+                updates.push((widget_id, "Off"));
             }
-            carried = true;
-            if self.get_object(widget_id)?.as_dict().is_none() {
-                return Err(Error::form(format!(
-                    "widget of `{name}` is not a dictionary"
-                )));
-            }
-            updates.push(widget_id);
         }
         if !carried {
             return Err(Error::form(format!(
@@ -983,13 +1016,13 @@ impl MutableDocument {
             })?;
         dict.insert("V", Object::name(state));
         self.set_object(id, Object::Dictionary(dict));
-        for widget_id in updates {
+        for (widget_id, widget_state) in updates {
             let mut widget_dict = self
                 .get_object(widget_id)?
                 .as_dict()
                 .cloned()
                 .ok_or_else(|| Error::form(format!("widget of `{name}` is not a dictionary")))?;
-            widget_dict.insert("AS", Object::name(state));
+            widget_dict.insert("AS", Object::name(widget_state));
             self.set_object(widget_id, Object::Dictionary(widget_dict));
         }
         Ok(())

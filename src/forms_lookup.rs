@@ -154,6 +154,7 @@ fn find_field(
         }
         _ => None,
     };
+    let mut kids_widgets = None;
     if let Some(items) = kids {
         if items.len() > 4096 {
             return Err(Error::TooMany {
@@ -162,35 +163,41 @@ fn find_field(
             });
         }
         if !items.is_empty() {
-            for kid in items {
-                let kid_dict = match document.resolve(Some(kid))? {
-                    Some(Object::Dictionary(dict)) => dict,
-                    Some(_) => return Err(Error::malformed("a /Kids entry is not a dictionary")),
-                    None => return Err(Error::malformed("a /Kids entry is null")),
-                };
-                let mut kid_ids = Vec::with_capacity(ids.len() + 1);
-                if let Some(id) = kid.as_reference() {
-                    kid_ids.push(id);
+            if let Some(widgets) = widget_kids(document, items)? {
+                kids_widgets = Some(widgets);
+            } else {
+                for kid in items {
+                    let kid_dict = match document.resolve(Some(kid))? {
+                        Some(Object::Dictionary(dict)) => dict,
+                        Some(_) => {
+                            return Err(Error::malformed("a /Kids entry is not a dictionary"));
+                        }
+                        None => return Err(Error::malformed("a /Kids entry is null")),
+                    };
+                    let mut kid_ids = Vec::with_capacity(ids.len() + 1);
+                    if let Some(id) = kid.as_reference() {
+                        kid_ids.push(id);
+                    }
+                    kid_ids.extend_from_slice(ids);
+                    if let Some(found) = find_field(
+                        document,
+                        &kid_dict,
+                        name.clone(),
+                        &inherited,
+                        &kid_ids,
+                        depth + 1,
+                        target,
+                        nodes,
+                    )? {
+                        return Ok(Some(found));
+                    }
                 }
-                kid_ids.extend_from_slice(ids);
-                if let Some(found) = find_field(
-                    document,
-                    &kid_dict,
-                    name.clone(),
-                    &inherited,
-                    &kid_ids,
-                    depth + 1,
-                    target,
-                    nodes,
-                )? {
-                    return Ok(Some(found));
-                }
+                return Ok(None);
             }
-            return Ok(None);
         }
     }
 
-    let mut widgets = Vec::new();
+    let mut widgets = kids_widgets.unwrap_or_default();
     if let Some(widget) = widget_of_dict(document, dict, ids.first().copied())? {
         widgets.push(widget);
     }
@@ -218,22 +225,54 @@ fn find_field(
     }))
 }
 
+/// The widget annotations of a terminal field whose `/Kids` array holds only
+/// widget dictionaries (no `/T`, no nested `/Kids`). `None` keeps the normal
+/// field-tree recursion for a `/Kids` array of child fields.
+pub(crate) fn widget_kids(
+    document: &Document,
+    items: &[Object],
+) -> Result<Option<Vec<crate::forms::Widget>>> {
+    let mut widgets = Vec::with_capacity(items.len());
+    for kid in items {
+        let Some(Object::Dictionary(dict)) = document.resolve(Some(kid))? else {
+            return Ok(None);
+        };
+        let is_widget = matches!(
+            document.resolve(dict.get(b"Subtype"))?,
+            Some(Object::Name(name)) if name.as_slice() == b"Widget"
+        );
+        if !is_widget || dict.get(b"T").is_some() || dict.get(b"Kids").is_some() {
+            return Ok(None);
+        }
+        let Some(widget) = widget_of(document, kid, kid.as_reference())? else {
+            return Ok(None);
+        };
+        widgets.push(widget);
+    }
+    Ok(Some(widgets))
+}
+
 impl Field {
     /// All selected values of a choice field from its `/V` entry, in array
     /// order. A single string returns one value; an absent, null or empty
-    /// value returns an empty list; malformed arrays are refused.
+    /// value returns an empty list; malformed arrays are refused. An inherited
+    /// `/V` comes from the nearest ancestor field that carries one.
     pub fn choice_values(&self, document: &Document) -> Result<Vec<String>> {
-        let Some(id) = self.write_id() else {
+        let mut value = None;
+        for id in &self.ids {
+            let object = document.get_object(*id)?;
+            let Some(dict) = object.as_dict() else {
+                continue;
+            };
+            if let Some(entry) = dict.get(b"V") {
+                value = Some(entry.clone());
+                break;
+            }
+        }
+        let Some(value) = value else {
             return Ok(Vec::new());
         };
-        let object = document.get_object(id)?;
-        let Some(dict) = object.as_dict() else {
-            return Ok(Vec::new());
-        };
-        let Some(value) = dict.get(b"V") else {
-            return Ok(Vec::new());
-        };
-        match document.resolve(Some(value))? {
+        match document.resolve(Some(&value))? {
             Some(Object::String(string)) => Ok(alloc::vec![crate::caps::text(&string)?]),
             Some(Object::Array(items)) => {
                 if items.len() > 4096 {

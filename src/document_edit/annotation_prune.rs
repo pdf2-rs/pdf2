@@ -18,6 +18,15 @@ fn is_leaf_widget(dict: &Dictionary) -> bool {
         && dict.get(b"Kids").is_none()
 }
 
+/// A terminal field that names its widget through a separate `/Widget`
+/// reference; flattening that widget leaves the field with no widget.
+fn linked_widget_flattened(dict: &Dictionary, flattened: &BTreeSet<u32>) -> bool {
+    matches!(
+        dict.get(b"Widget"),
+        Some(Object::Reference(id)) if flattened.contains(&id.number)
+    )
+}
+
 impl MutableDocument {
     fn load_array(&self, value: &Object) -> Result<(ArrayLocation, Vec<Object>)> {
         let (id, object) = self.resolve_with_id(value)?;
@@ -53,6 +62,10 @@ impl MutableDocument {
                         changed = true;
                         continue;
                     }
+                    if dict.get(b"Kids").is_none() && linked_widget_flattened(&dict, flattened) {
+                        changed = true;
+                        continue;
+                    }
                     if let Some(kids_value) = dict.get(b"Kids").cloned() {
                         let (location, kids) = self.load_array(&kids_value)?;
                         let (new_kids, kids_changed) =
@@ -77,6 +90,10 @@ impl MutableDocument {
                     out.push(Object::Reference(id));
                 }
                 Object::Dictionary(mut dict) => {
+                    if dict.get(b"Kids").is_none() && linked_widget_flattened(&dict, flattened) {
+                        changed = true;
+                        continue;
+                    }
                     if let Some(kids_value) = dict.get(b"Kids").cloned() {
                         let (location, kids) = self.load_array(&kids_value)?;
                         let (new_kids, kids_changed) =
