@@ -255,10 +255,6 @@ impl Canvas {
             self.dirty_past = past;
         }
     }
-    pub(crate) fn row_bytes_mut(&mut self, y: u32) -> &mut [u8] {
-        let stride = self.width as usize * 4;
-        &mut self.pixels[y as usize * stride..][..stride]
-    }
     /// Paint one opaque pixel on the normal blend path, skipping mode and alpha tests.
     /// The caller marks the row; pixels outside the canvas are ignored.
     pub(crate) fn write_rgb_untouched(&mut self, x: u32, y: u32, [r, g, b]: [u8; 3]) {

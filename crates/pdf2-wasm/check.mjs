@@ -893,7 +893,6 @@ expect(rejected, 'a wrong password throws');
 const BUDGET_GZIP = 872 * 1024;
 const DEMO_BUDGET_GZIP = 1008 * 1024;
 
-
 /// Measure one artefact: the wasm module plus its JS glue, gzipped.
 const measure = (directory, budget, name) => {
   const files = [join(directory, 'pdf2_wasm_bg.wasm'), join(directory, 'pdf2_wasm.js')];

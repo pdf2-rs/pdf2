@@ -3,6 +3,13 @@
 use super::Canvas;
 
 impl Canvas {
+    /// Mutable row bytes for an opaque full-coverage writer that has already
+    /// marked the row dirty and checked bounds.
+    pub(crate) fn row_bytes_mut(&mut self, y: u32) -> &mut [u8] {
+        let stride = self.width as usize * 4;
+        &mut self.pixels[y as usize * stride..][..stride]
+    }
+
     /// Whether this canvas keeps alpha (a transparency group buffer).
     #[inline]
     pub(crate) fn is_group(&self) -> bool {
