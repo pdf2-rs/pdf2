@@ -85,9 +85,12 @@ const FILES = {
 // Raised on 2026-12-21 for the maintenance batch: vertical CMap extraction and
 // filter-array capping measured 251 482 browser / 259 368 WASI; budgets step
 // to 252/260 KiB with headroom.
+// Raised on 2026-12-21 for per-stream /Crypt filters: combined local smoke
+// measured 258 338 browser / 268 389 WASI; budgets step monotonically to
+// 260/268 KiB with headroom (docs/PERFORMANCE.md).
 const BUDGET_GZIP = {
-  browser: 252 * 1024,
-  wasi: 260 * 1024,
+  browser: 260 * 1024,
+  wasi: 268 * 1024,
 };
 
 

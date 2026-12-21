@@ -24,6 +24,7 @@
 //! `/R 5` is refused: it is the deprecated draft of revision 6 and no file in
 //! the corpus uses it.
 
+use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
 use aes::cipher::{
@@ -33,7 +34,9 @@ use aes::cipher::{
 use aes::{Aes128, Aes256};
 use sha2::{Digest, Sha256, Sha384, Sha512};
 
+use crate::crypt_filter::{CryptFilter, parse_cf, resolve_stmf};
 use crate::error::{Error, Result};
+use crate::md5::md5;
 use crate::object::{Dictionary, Object, ObjectId, Stream};
 
 /// Length of the file key, and of the AES key, for `/V 5`.
@@ -43,16 +46,18 @@ pub const KEY_LENGTH: usize = 32;
 #[derive(Debug, Clone)]
 pub struct Encryption {
     /// Which cipher and key the document uses.
-    kind: Kind,
+    pub(crate) kind: Kind,
     /// Whether the XMP `/Metadata` stream is encrypted too.
-    encrypt_metadata: bool,
+    pub(crate) encrypt_metadata: bool,
     /// The `/P` permission flags as read from the `/Encrypt` dictionary.
     permissions: i64,
+    /// Named `/CF` entries, for per-stream `/Crypt` filters.
+    pub(crate) crypt_filters: BTreeMap<Vec<u8>, CryptFilter>,
 }
 
 /// The cipher a document's strings and streams use.
 #[derive(Debug, Clone)]
-enum Kind {
+pub(crate) enum Kind {
     /// `/V 5 /R 6`: AES-256-CBC with the file key, no per-object derivation.
     Aes256 {
         /// The 32-byte file key.
@@ -105,10 +110,11 @@ impl Encryption {
             }
             None => true,
         };
+        let crypt_filters = parse_cf(dict)?;
         let mut encryption = match version {
             1 | 2 => Self::new_legacy(dict, password, id, encrypt_metadata, false),
-            4 => Self::new_version_4(dict, password, id, encrypt_metadata),
-            5 => Self::new_aes256(dict, password, encrypt_metadata),
+            4 => Self::new_version_4(dict, password, id, encrypt_metadata, &crypt_filters),
+            5 => Self::new_aes256(dict, password, encrypt_metadata, &crypt_filters),
             _ => {
                 return Err(Error::Malformed {
                     what: "encryption dictionary must be /V 1, 2, 4 or 5",
@@ -116,6 +122,7 @@ impl Encryption {
                 });
             }
         }?;
+        encryption.crypt_filters = crypt_filters;
         encryption.permissions =
             dict.get(b"P")
                 .and_then(Object::as_integer)
@@ -132,14 +139,16 @@ impl Encryption {
         password: &[u8],
         id: &[u8],
         encrypt_metadata: bool,
+        crypt_filters: &BTreeMap<Vec<u8>, CryptFilter>,
     ) -> Result<Self> {
-        let streams = crypt_filter(dict, b"StmF")?;
-        let strings = crypt_filter(dict, b"StrF")?;
+        let streams = resolve_stmf(dict, crypt_filters, b"StmF")?;
+        let strings = resolve_stmf(dict, crypt_filters, b"StrF")?;
         if streams == CryptFilter::Identity && strings == CryptFilter::Identity {
             return Ok(Self {
                 kind: Kind::Identity,
                 encrypt_metadata,
                 permissions: 0,
+                crypt_filters: BTreeMap::new(),
             });
         }
         if streams != strings {
@@ -245,17 +254,24 @@ impl Encryption {
                 },
                 encrypt_metadata,
                 permissions: 0,
+                crypt_filters: BTreeMap::new(),
             });
         }
         Ok(Self {
             kind: Kind::Legacy { file_key: key, aes },
             encrypt_metadata,
             permissions: 0,
+            crypt_filters: BTreeMap::new(),
         })
     }
 
     /// `/V 5 /R 6`: AES-256 with the file key directly.
-    fn new_aes256(dict: &Dictionary, password: &[u8], encrypt_metadata: bool) -> Result<Self> {
+    fn new_aes256(
+        dict: &Dictionary,
+        password: &[u8],
+        encrypt_metadata: bool,
+        crypt_filters: &BTreeMap<Vec<u8>, CryptFilter>,
+    ) -> Result<Self> {
         let revision = integer(dict, b"R")?;
         if revision != 6 {
             return Err(Error::Malformed {
@@ -275,13 +291,14 @@ impl Encryption {
                 });
             }
         }
-        if crypt_filter(dict, b"StmF")? == CryptFilter::Identity
-            && crypt_filter(dict, b"StrF")? == CryptFilter::Identity
+        if resolve_stmf(dict, crypt_filters, b"StmF")? == CryptFilter::Identity
+            && resolve_stmf(dict, crypt_filters, b"StrF")? == CryptFilter::Identity
         {
             return Ok(Self {
                 kind: Kind::Identity,
                 encrypt_metadata,
                 permissions: 0,
+                crypt_filters: BTreeMap::new(),
             });
         }
 
@@ -314,6 +331,7 @@ impl Encryption {
             kind: Kind::Aes256 { file_key },
             encrypt_metadata,
             permissions: 0,
+            crypt_filters: BTreeMap::new(),
         };
         if let Some(perms) = dict.get(b"Perms") {
             let perms = perms.as_string().ok_or(Error::Malformed {
@@ -413,6 +431,9 @@ impl Encryption {
                 return Ok(stream.data().to_vec());
             }
             _ => {}
+        }
+        if let Some(name) = crate::crypt_filter::direct_crypt_name(stream.dict())? {
+            return self.encrypt_named(stream.data(), Some(id), &name);
         }
         self.encrypt(stream.data(), Some(id))
     }
@@ -619,56 +640,6 @@ fn decrypt_file_key(
     Ok(key)
 }
 
-/// The crypt filter `/StmF` or `/StrF` names (7.6.5, Table 25).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CryptFilter {
-    /// No cipher at all.
-    Identity,
-    /// RC4.
-    Rc4,
-    /// AES-128-CBC.
-    Aes128,
-    /// AES-256-CBC, which only `/V 5` uses.
-    Aes256,
-}
-
-/// Resolve one of `/StmF` or `/StrF` through `/CF`.
-fn crypt_filter(dict: &Dictionary, key: &[u8]) -> Result<CryptFilter> {
-    let Some(value) = dict.get(key) else {
-        return Ok(CryptFilter::Identity);
-    };
-    let Object::Name(name) = value else {
-        return Err(Error::Malformed {
-            what: "crypt filter entries must be names",
-            offset: None,
-        });
-    };
-    if name == b"Identity" {
-        return Ok(CryptFilter::Identity);
-    }
-    let Some(Object::Dictionary(filters)) = dict.get(b"CF") else {
-        return Err(Error::Malformed {
-            what: "a named crypt filter needs a /CF dictionary",
-            offset: None,
-        });
-    };
-    let Some(Object::Dictionary(filter)) = filters.get(name.as_slice()) else {
-        return Err(Error::Malformed {
-            what: "a named crypt filter is not declared in /CF",
-            offset: None,
-        });
-    };
-    match filter.get(b"CFM").and_then(Object::as_name) {
-        Some(b"AESV2") => Ok(CryptFilter::Aes128),
-        Some(b"AESV3") => Ok(CryptFilter::Aes256),
-        Some(b"None") => Ok(CryptFilter::Identity),
-        Some(b"V2") | None => Ok(CryptFilter::Rc4),
-        Some(_) => Err(Error::Unsupported {
-            what: "a crypt filter method other than V2, AESV2 or None",
-        }),
-    }
-}
-
 /// Algorithm 2: the file key from the user password (revisions 2–4).
 fn file_key(
     password: &[u8],
@@ -757,7 +728,7 @@ fn pad_password(password: &[u8]) -> [u8; 32] {
 }
 
 /// Algorithm 1: the per-object key for revisions 2–4.
-fn object_key(file_key: &[u8], number: u32, generation: u16, aes: bool) -> Vec<u8> {
+pub(crate) fn object_key(file_key: &[u8], number: u32, generation: u16, aes: bool) -> Vec<u8> {
     let mut input = Vec::with_capacity(file_key.len() + 5 + 4);
     input.extend_from_slice(file_key);
     input.extend_from_slice(&number.to_le_bytes()[..3]);
@@ -775,7 +746,7 @@ fn xor_key(key: &[u8], value: u8) -> Vec<u8> {
 }
 
 /// RC4 (7.6.2), the stream cipher revisions 2–4 use.
-fn rc4(key: &[u8], data: &[u8]) -> Vec<u8> {
+pub(crate) fn rc4(key: &[u8], data: &[u8]) -> Vec<u8> {
     let mut state = [0_u8; 256];
     for (index, slot) in state.iter_mut().enumerate() {
         #[allow(clippy::cast_possible_truncation)]
@@ -807,7 +778,7 @@ fn rc4(key: &[u8], data: &[u8]) -> Vec<u8> {
 }
 
 /// AES-128-CBC: a 16-byte IV, the ciphertext, and PKCS#7 padding (7.6.2).
-fn aes128_cbc_decrypt(key: &[u8], data: &[u8]) -> Result<Vec<u8>> {
+pub(crate) fn aes128_cbc_decrypt(key: &[u8], data: &[u8]) -> Result<Vec<u8>> {
     if data.len() < 32 || !(data.len() - 16).is_multiple_of(16) {
         return Err(Error::Malformed {
             what: "AES-128 payload is not an IV followed by whole blocks",
@@ -826,7 +797,7 @@ fn aes128_cbc_decrypt(key: &[u8], data: &[u8]) -> Result<Vec<u8>> {
     Ok(unpad(plaintext))
 }
 
-fn aes256_cbc_decrypt(file_key: &[u8], data: &[u8]) -> Result<Vec<u8>> {
+pub(crate) fn aes256_cbc_decrypt(file_key: &[u8], data: &[u8]) -> Result<Vec<u8>> {
     if data.len() < 32 || !(data.len() - 16).is_multiple_of(16) {
         return Err(Error::Malformed {
             what: "AES-256 payload is not an IV followed by whole blocks",
@@ -846,14 +817,14 @@ fn aes256_cbc_decrypt(file_key: &[u8], data: &[u8]) -> Result<Vec<u8>> {
 }
 
 /// AES-128-CBC encryption: an IV, then PKCS#7 padding and the ciphertext.
-fn aes128_cbc_encrypt(key: &[u8], id: ObjectId, data: &[u8]) -> Result<Vec<u8>> {
+pub(crate) fn aes128_cbc_encrypt(key: &[u8], id: ObjectId, data: &[u8]) -> Result<Vec<u8>> {
     let iv = iv_for(key, &id, data);
     cbc::Encryptor::<Aes128>::new_from_slices(key, &iv)
         .map_err(|_| Error::malformed("AES-128 key or IV length"))
         .and_then(|cipher| finish_encryption(cipher, iv, data))
 }
 
-fn aes256_cbc_encrypt(file_key: &[u8], data: &[u8]) -> Result<Vec<u8>> {
+pub(crate) fn aes256_cbc_encrypt(file_key: &[u8], data: &[u8]) -> Result<Vec<u8>> {
     // Revisions 5 and 6 key with the file key itself, so the IV can only be
     // derived from it and the payload.
     let iv = iv_for(file_key, &ObjectId::new(0, 0), data);
@@ -897,69 +868,6 @@ fn iv_for(key: &[u8], id: &ObjectId, data: &[u8]) -> [u8; 16] {
     let mut iv = [0_u8; 16];
     iv.copy_from_slice(&digest[..16]);
     iv
-}
-
-/// MD5 (RFC 1321), used only by revisions 2–4 key derivation.
-fn md5(data: &[u8]) -> [u8; 16] {
-    const SHIFTS: [u32; 64] = [
-        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5,
-        9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10,
-        15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
-    ];
-    #[allow(clippy::unreadable_literal)]
-    const K: [u32; 64] = [
-        0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613,
-        0xfd469501, 0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193,
-        0xa679438e, 0x49b40821, 0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d,
-        0x02441453, 0xd8a1e681, 0xe7d3fbc8, 0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed,
-        0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a, 0xfffa3942, 0x8771f681, 0x6d9d6122,
-        0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70, 0x289b7ec6, 0xeaa127fa,
-        0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665, 0xf4292244,
-        0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
-        0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb,
-        0xeb86d391,
-    ];
-    let mut state = [0x67452301_u32, 0xefcdab89, 0x98badcfe, 0x10325476];
-    let bit_length = (data.len() as u64).wrapping_mul(8);
-    let mut message = data.to_vec();
-    message.push(0x80);
-    while message.len() % 64 != 56 {
-        message.push(0);
-    }
-    message.extend_from_slice(&bit_length.to_le_bytes());
-    for block in message.as_chunks::<64>().0 {
-        let mut words = [0_u32; 16];
-        for (index, word) in words.iter_mut().enumerate() {
-            let at = index * 4;
-            *word = u32::from_le_bytes([block[at], block[at + 1], block[at + 2], block[at + 3]]);
-        }
-        let [mut a, mut b, mut c, mut d] = state;
-        for round in 0..64 {
-            let (mixed, index) = match round / 16 {
-                0 => ((b & c) | (!b & d), round),
-                1 => ((d & b) | (!d & c), (round * 5 + 1) % 16),
-                2 => (b ^ c ^ d, (round * 3 + 5) % 16),
-                _ => (c ^ (b | !d), (round * 7) % 16),
-            };
-            let value = a
-                .wrapping_add(mixed)
-                .wrapping_add(K[round])
-                .wrapping_add(words[index]);
-            a = d;
-            d = c;
-            c = b;
-            b = b.wrapping_add(value.rotate_left(SHIFTS[round]));
-        }
-        state[0] = state[0].wrapping_add(a);
-        state[1] = state[1].wrapping_add(b);
-        state[2] = state[2].wrapping_add(c);
-        state[3] = state[3].wrapping_add(d);
-    }
-    let mut digest = [0_u8; 16];
-    for (index, word) in state.iter().enumerate() {
-        digest[index * 4..index * 4 + 4].copy_from_slice(&word.to_le_bytes());
-    }
-    digest
 }
 
 /// Algorithm 2.B: the revision 6 password hash.
@@ -1211,6 +1119,7 @@ mod tests {
             kind: super::Kind::Aes256 { file_key: [7; 32] },
             encrypt_metadata: true,
             permissions: 0,
+            crypt_filters: alloc::collections::BTreeMap::new(),
         };
         assert!(encryption.decrypt_string(b"short").is_err());
         assert!(encryption.decrypt_string(&[0; 47]).is_err());
@@ -1240,6 +1149,7 @@ mod nist {
             kind,
             encrypt_metadata: true,
             permissions: 0,
+            crypt_filters: alloc::collections::BTreeMap::new(),
         };
         let id = crate::object::ObjectId::new(42, 0);
         let rc4_handler = handler(super::Kind::Legacy {
@@ -1288,6 +1198,7 @@ mod nist {
             },
             encrypt_metadata: true,
             permissions: 0,
+            crypt_filters: alloc::collections::BTreeMap::new(),
         };
         let id = crate::object::ObjectId::new(3, 0);
         let first = handler.encrypt(b"a payload", Some(id)).expect("encrypt");

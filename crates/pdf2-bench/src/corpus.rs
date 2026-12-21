@@ -41,8 +41,9 @@ pub fn build(scratch: &Path) -> Result<Vec<Group>, String> {
     Ok(groups)
 }
 
-/// The committed fixtures, excluding the encrypted one: it needs a password,
-/// which the generic measurement loop does not have.
+/// The committed fixtures, excluding the R6-encrypted ones (`encrypted-r6.pdf`
+/// and `crypt-r6.pdf`): Algorithm 2.B password hashing dominates their
+/// allocation totals, and the encryption tests cover them.
 fn fixture_files() -> Result<Vec<Vec<u8>>, String> {
     let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
     let mut paths: Vec<PathBuf> = std::fs::read_dir(&directory)
@@ -52,7 +53,7 @@ fn fixture_files() -> Result<Vec<Vec<u8>>, String> {
         .filter(|path| {
             path.file_name()
                 .and_then(|name| name.to_str())
-                .is_some_and(|name| name != "encrypted-r6.pdf")
+                .is_some_and(|name| name != "encrypted-r6.pdf" && name != "crypt-r6.pdf")
         })
         .collect();
     paths.sort();
