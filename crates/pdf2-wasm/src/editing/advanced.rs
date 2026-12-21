@@ -13,7 +13,7 @@ use super::failure;
 use crate::PdfDocument;
 
 pub(crate) mod outline;
-mod piece;
+pub(crate) mod piece;
 pub(crate) mod values;
 
 use values::{
@@ -47,7 +47,7 @@ fn choice_values(value: &JsValue) -> Result<Vec<String>, JsError> {
 }
 
 /// Parse a rectilinear `/Measure` object (`{subtype, scaleRatio?}`).
-fn measurement_arg(value: &JsValue) -> Result<Option<Measurement>, JsError> {
+pub(crate) fn measurement_arg(value: &JsValue) -> Result<Option<Measurement>, JsError> {
     if value.is_undefined() || value.is_null() {
         return Ok(None);
     }
@@ -83,7 +83,7 @@ fn coordinate_system_arg(value: &JsValue, path: &str) -> Result<CoordinateSystem
 }
 
 /// Parse a geospatial `/GEO` object (`{bounds, gcs, dcs?, pdu, gpts, lpts, pcsm?}`).
-fn geospatial_arg(value: &JsValue) -> Result<Option<Geospatial>, JsError> {
+pub(crate) fn geospatial_arg(value: &JsValue) -> Result<Option<Geospatial>, JsError> {
     if value.is_undefined() || value.is_null() {
         return Ok(None);
     }
@@ -125,7 +125,7 @@ fn geospatial_arg(value: &JsValue) -> Result<Option<Geospatial>, JsError> {
 }
 
 /// Parse the catalog `/Requirements` array (`[{requirementType?, subtype, version?, info?}]`).
-fn requirements_arg(value: &JsValue) -> Result<Vec<DocumentRequirement>, JsError> {
+pub(crate) fn requirements_arg(value: &JsValue) -> Result<Vec<DocumentRequirement>, JsError> {
     let array: js_sys::Array = value
         .clone()
         .dyn_into()

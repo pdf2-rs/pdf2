@@ -151,4 +151,47 @@ pub enum AuthoringCommand {
         /// Where to write the updated document.
         out: PathBuf,
     },
+    /// `set-language`: set the catalog `/Lang` tag.
+    SetLanguage {
+        /// Shared run options.
+        run: Run,
+        /// BCP 47 language tag.
+        language: String,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `clear-language`: remove the catalog `/Lang` tag.
+    ClearLanguage {
+        /// Shared run options.
+        run: Run,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `set-marked`: set or clear the catalog `/MarkInfo /Marked` flag.
+    SetMarked {
+        /// Shared run options.
+        run: Run,
+        /// Whether `/Marked true` is written.
+        marked: bool,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `set-open-action`: point `/OpenAction` at a page or URI.
+    SetOpenAction {
+        /// Shared run options.
+        run: Run,
+        /// URI action target, if given.
+        uri: Option<String>,
+        /// One-based page target with a `/Fit` view, if given.
+        page: Option<usize>,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `clear-open-action`: remove the catalog `/OpenAction`.
+    ClearOpenAction {
+        /// Shared run options.
+        run: Run,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
 }

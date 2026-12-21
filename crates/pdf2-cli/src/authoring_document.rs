@@ -77,3 +77,65 @@ pub(crate) fn set_page_layout(run: &Run, layout: Option<&str>, out: &Path) -> Re
         None => written(run, out, "page layout cleared"),
     }
 }
+
+/// Set the catalog `/Lang` language tag.
+pub(crate) fn set_language(run: &Run, language: &str, out: &Path) -> Result<(), Failure> {
+    let mut edit = MutableDocument::new(open(run)?);
+    edit.set_document_language(language)
+        .map_err(|error| at(run, error))?;
+    save_and_write(&edit, run, out)?;
+    written(run, out, &format!("language set to {language}"))
+}
+
+/// Remove the catalog `/Lang` language tag.
+pub(crate) fn clear_language(run: &Run, out: &Path) -> Result<(), Failure> {
+    let mut edit = MutableDocument::new(open(run)?);
+    edit.clear_document_language()
+        .map_err(|error| at(run, error))?;
+    save_and_write(&edit, run, out)?;
+    written(run, out, "language cleared")
+}
+
+/// Set or clear the catalog `/MarkInfo /Marked` flag.
+pub(crate) fn set_marked(run: &Run, marked: bool, out: &Path) -> Result<(), Failure> {
+    let mut edit = MutableDocument::new(open(run)?);
+    edit.set_marked(marked).map_err(|error| at(run, error))?;
+    save_and_write(&edit, run, out)?;
+    match marked {
+        true => written(run, out, "marked flag set"),
+        false => written(run, out, "marked flag cleared"),
+    }
+}
+
+/// Point the catalog `/OpenAction` at a URI or page.
+pub(crate) fn set_open_action(
+    run: &Run,
+    uri: Option<&str>,
+    page: Option<usize>,
+    out: &Path,
+) -> Result<(), Failure> {
+    let mut edit = MutableDocument::new(open(run)?);
+    match (uri, page) {
+        (Some(uri), None) => edit
+            .set_open_action_uri(uri)
+            .map_err(|error| at(run, error))?,
+        (None, Some(page)) => edit
+            .set_open_action_page(page - 1)
+            .map_err(|error| at(run, error))?,
+        _ => return Err(Failure::usage("set-open-action needs one target")),
+    }
+    save_and_write(&edit, run, out)?;
+    match (uri, page) {
+        (Some(uri), _) => written(run, out, &format!("open action set to URI `{uri}`")),
+        (_, Some(page)) => written(run, out, &format!("open action set to page {page}")),
+        _ => written(run, out, "open action set"),
+    }
+}
+
+/// Remove the catalog `/OpenAction`.
+pub(crate) fn clear_open_action(run: &Run, out: &Path) -> Result<(), Failure> {
+    let mut edit = MutableDocument::new(open(run)?);
+    edit.clear_open_action().map_err(|error| at(run, error))?;
+    save_and_write(&edit, run, out)?;
+    written(run, out, "open action cleared")
+}

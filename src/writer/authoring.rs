@@ -16,6 +16,9 @@ use crate::viewer::ViewerPreferences;
 
 use super::DocumentBuilder;
 
+mod attachments;
+mod pdf2;
+
 impl DocumentBuilder {
     /// Author the trailer's `/Info` dictionary (§14.3.3).
     ///

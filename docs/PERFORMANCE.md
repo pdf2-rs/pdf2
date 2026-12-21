@@ -572,6 +572,16 @@ above the 1000 KiB (1 024 000) npm and 1149 KiB (1 176 576) demo budgets; both
 budgets step monotonically to 1016 KiB (1 040 384) and 1152 KiB (1 179 648)
 with runner headroom.
 
+**Both budgets moved on 2026-12-21 for `PdfBuilder` PDF 2.0 metadata and
+attachments**: embedded and page-associated files, page measurements and
+geospatial dictionaries, page piece info, catalog requirements plus language,
+marked flag and open action were added to the builder bindings, reusing the
+shared JavaScript argument parsers and object builders. Locally the npm bundle
+measured **1 045 613** gzip and the demo **1 187 089**, against the current
+1024 KiB (1 048 576) npm and 1164 KiB (1 191 936) demo budgets; both budgets
+step monotonically to 1040 KiB (1 064 960) and 1180 KiB (1 208 320) with
+runner headroom.
+
 **Both budgets moved on 2026-12-18 for the wasm editing surface**: exposing
 `MutableDocument` through `pdf2-wasm` pulls the editing overlay and incremental
 writer into the bindings. Locally the npm bundle measured **690 896** gzip and

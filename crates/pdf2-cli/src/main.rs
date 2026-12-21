@@ -98,6 +98,11 @@ Usage:
   pdf2 clear-page-labels <file> --out <path> [--password <pw>] [--json]
   pdf2 set-page-mode <file> --mode <UseNone|UseOutlines|UseThumbs|FullScreen|UseOC|UseAttachments|none> --out <path> [--password <pw>] [--json]
   pdf2 set-page-layout <file> --layout <SinglePage|OneColumn|TwoColumnLeft|TwoColumnRight|TwoPageLeft|TwoPageRight|none> --out <path> [--password <pw>] [--json]
+  pdf2 set-language <file> --language <tag> --out <path> [--password <pw>] [--json]
+  pdf2 clear-language <file> --out <path> [--password <pw>] [--json]
+  pdf2 set-marked <file> [--off] --out <path> [--password <pw>] [--json]
+  pdf2 set-open-action <file> (--uri <uri> | --page <n>) --out <path> [--password <pw>] [--json]
+  pdf2 clear-open-action <file> --out <path> [--password <pw>] [--json]
   pdf2 xmp <file> [--out <path>] [--password <pw>]
   pdf2 metadata-fields <file> [--password <pw>] [--json]
   pdf2 extensions <file> [--password <pw>] [--json]
@@ -186,6 +191,11 @@ Commands:
   clear-page-labels  remove the catalog /PageLabels tree and write an incremental copy
   set-page-mode  set or clear the catalog /PageMode and write an incremental copy
   set-page-layout  set or clear the catalog /PageLayout and write an incremental copy
+  set-language  set the catalog /Lang language tag and write an incremental copy
+  clear-language  remove the catalog /Lang entry and write an incremental copy
+  set-marked  set or clear the catalog /MarkInfo /Marked flag and write an incremental copy
+  set-open-action  point the catalog /OpenAction at a URI or page and write an incremental copy
+  clear-open-action  remove the catalog /OpenAction and write an incremental copy
   xmp     print the raw catalog XMP packet, or write it to --out
   metadata-fields  parsed XMP metadata fields
   extensions  catalog /Extensions developer extension entries

@@ -63,6 +63,11 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
 | `pdf2 clear-page-labels <file> --out <path> [--json]` | remove the catalog `/PageLabels` tree |
 | `pdf2 set-page-mode <file> --mode <name\|none> --out <path> [--json]` | set or clear catalog `/PageMode` |
 | `pdf2 set-page-layout <file> --layout <name\|none> --out <path> [--json]` | set or clear catalog `/PageLayout` |
+| `pdf2 set-language <file> --language <tag> --out <path> [--json]` | set catalog `/Lang` |
+| `pdf2 clear-language <file> --out <path> [--json]` | remove catalog `/Lang` |
+| `pdf2 set-marked <file> [--off] --out <path> [--json]` | set or clear `/MarkInfo /Marked` |
+| `pdf2 set-open-action <file> (--uri <uri> \| --page <n>) --out <path> [--json]` | point `/OpenAction` at a URI or page |
+| `pdf2 clear-open-action <file> --out <path> [--json]` | remove catalog `/OpenAction` |
 
 #### Annotation commands
 

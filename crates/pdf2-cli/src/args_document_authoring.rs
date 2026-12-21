@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use crate::args::{Command, Failure, Run, value};
+use crate::args_annotations::page_value;
 use crate::authoring_command::AuthoringCommand;
 
 const NAMES: &[&str] = &[
@@ -12,6 +13,11 @@ const NAMES: &[&str] = &[
     "clear-page-labels",
     "set-page-mode",
     "set-page-layout",
+    "set-language",
+    "clear-language",
+    "set-marked",
+    "set-open-action",
+    "clear-open-action",
 ];
 
 /// Whether `name` is one of the document-catalog authoring commands.
@@ -27,6 +33,11 @@ pub(crate) fn parse(name: &str, args: &[String]) -> Result<Command, Failure> {
         "clear-page-labels" => parse_clear(args, "clear-page-labels")?,
         "set-page-mode" => parse_set_catalog_name(args, "set-page-mode", "--mode")?,
         "set-page-layout" => parse_set_catalog_name(args, "set-page-layout", "--layout")?,
+        "set-language" => parse_set_language(args)?,
+        "clear-language" => parse_clear(args, "clear-language")?,
+        "set-marked" => parse_set_marked(args)?,
+        "set-open-action" => parse_set_open_action(args)?,
+        "clear-open-action" => parse_clear(args, "clear-open-action")?,
         other => return Err(Failure::usage(format!("unknown command `{other}`"))),
     };
     Ok(Command::Authoring(command))
@@ -132,10 +143,12 @@ fn parse_clear(args: &[String], command: &str) -> Result<AuthoringCommand, Failu
         }
     }
     let (run, out) = finish(run, file, command, out)?;
-    if command == "clear-viewer-preferences" {
-        Ok(AuthoringCommand::ClearViewerPreferences { run, out })
-    } else {
-        Ok(AuthoringCommand::ClearPageLabels { run, out })
+    match command {
+        "clear-viewer-preferences" => Ok(AuthoringCommand::ClearViewerPreferences { run, out }),
+        "clear-page-labels" => Ok(AuthoringCommand::ClearPageLabels { run, out }),
+        "clear-language" => Ok(AuthoringCommand::ClearLanguage { run, out }),
+        "clear-open-action" => Ok(AuthoringCommand::ClearOpenAction { run, out }),
+        other => Err(Failure::usage(format!("unknown command `{other}`"))),
     }
 }
 
