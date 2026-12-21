@@ -17,10 +17,11 @@
 
 use pdf2::{Dictionary, Object};
 
-use crate::canvas::{BlendMode, Canvas, ClipMask};
-use crate::function::Function;
-use crate::geom::{Matrix, Point};
+use crate::geom::Point;
 use crate::{Error, Result};
+
+mod paint;
+pub(crate) use paint::paint_mesh;
 
 /// The most triangles one mesh shading may contribute to a paint.
 ///
@@ -543,123 +544,6 @@ impl<'a> BitReader<'a> {
     fn exhausted(&self) -> bool {
         self.position >= self.data.len() * 8
     }
-}
-
-/// Paint a decoded mesh over the canvas, inside `mask`, at `alpha` and `mode`.
-///
-/// `to_device` maps the mesh into device pixels; every covered pixel centre in
-/// its bounding box is tested against the triangles in order, and the first
-/// containing one paints. The arguments mirror the paint state, so clippy's
-/// eight-argument limit is allowed here.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn paint_mesh(
-    mesh: &Mesh,
-    to_device: Matrix,
-    space: &crate::shading::Space,
-    function: Option<&Function>,
-    canvas: &mut Canvas,
-    mask: &ClipMask,
-    alpha: f64,
-    mode: BlendMode,
-) {
-    if mesh.triangles.is_empty() {
-        return;
-    }
-    // The mesh's device bounding box: only pixels inside it can be covered.
-    let (mut min_x, mut min_y) = (f64::MAX, f64::MAX);
-    let (mut max_x, mut max_y) = (f64::MIN, f64::MIN);
-    let mut device = Vec::with_capacity(mesh.triangles.len());
-    for triangle in &mesh.triangles {
-        let a = to_device.apply(triangle.a.position);
-        let b = to_device.apply(triangle.b.position);
-        let c = to_device.apply(triangle.c.position);
-        min_x = min_x.min(a.x).min(b.x).min(c.x);
-        min_y = min_y.min(a.y).min(b.y).min(c.y);
-        max_x = max_x.max(a.x).max(b.x).max(c.x);
-        max_y = max_y.max(a.y).max(b.y).max(c.y);
-        let denominator = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
-        device.push((a, b, c, denominator));
-    }
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let first_x = (min_x.max(0.0).floor() as u32).min(canvas.width());
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let last_x = (max_x.ceil() as u32).min(canvas.width());
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let first_y = (min_y.max(0.0).floor() as u32).min(canvas.height());
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let last_y = (max_y.ceil() as u32).min(canvas.height());
-    if first_x >= last_x || first_y >= last_y {
-        return;
-    }
-    let mut mixed = Vec::new();
-    let mut evaluated = Vec::new();
-    let mut eval = crate::function::EvalScratch::default();
-    let mut colors = crate::shading::ColorScratch::default();
-    let opaque = mode == BlendMode::Normal && alpha >= 1.0;
-    for y in first_y..last_y {
-        let row = mask.row(y);
-        canvas.touch_row(y);
-        for x in first_x..last_x {
-            let coverage = f64::from(row.get(x as usize).copied().unwrap_or(0)) / 255.0;
-            if coverage <= 0.0 {
-                continue;
-            }
-            #[allow(clippy::cast_precision_loss)]
-            let centre = Point::new(f64::from(x) + 0.5, f64::from(y) + 0.5);
-            for (triangle, &(a, b, c, denominator)) in mesh.triangles.iter().zip(&device) {
-                if !barycentric_into(a, b, c, denominator, centre, triangle, &mut mixed) {
-                    continue;
-                }
-                // With a `/Function`, the interpolated components are its input;
-                // otherwise they are the colour itself.
-                let colour = if let Some(function) = function {
-                    function.eval_into_scratch(&mixed, &mut evaluated, &mut eval);
-                    crate::shading::color_in_scratch(space, &evaluated, &mut colors)
-                } else {
-                    crate::shading::color_in_scratch(space, &mixed, &mut colors)
-                };
-                let bytes = colour.to_bytes();
-                if opaque && coverage >= 1.0 {
-                    canvas.write_rgb_untouched(x, y, bytes);
-                } else {
-                    canvas.blend_rgb_untouched(x, y, bytes, alpha * coverage, mode);
-                }
-                break;
-            }
-        }
-    }
-}
-
-/// The components at `point` inside the triangle, or `None` when it is outside.
-fn barycentric_into(
-    a: Point,
-    b: Point,
-    c: Point,
-    denominator: f64,
-    point: Point,
-    triangle: &Triangle,
-    mixed: &mut Vec<f64>,
-) -> bool {
-    // Signed area form: the page's y-flip makes triangles clockwise, and the page paints both orientations.
-    if denominator.abs() < 1e-12 {
-        return false;
-    }
-    let beta = ((point.x - a.x) * (c.y - a.y) - (c.x - a.x) * (point.y - a.y)) / denominator;
-    let gamma = ((b.x - a.x) * (point.y - a.y) - (point.x - a.x) * (b.y - a.y)) / denominator;
-    let alpha = 1.0 - beta - gamma;
-    if !(0.0..=1.0).contains(&alpha)
-        || !(0.0..=1.0).contains(&beta)
-        || !(0.0..=1.0).contains(&gamma)
-    {
-        return false;
-    }
-    mixed.clear();
-    for (index, value) in triangle.a.components.iter().enumerate() {
-        let other = triangle.b.components.get(index).copied().unwrap_or(*value);
-        let third = triangle.c.components.get(index).copied().unwrap_or(*value);
-        mixed.push(alpha * value + beta * other + gamma * third);
-    }
-    true
 }
 
 #[cfg(test)]
