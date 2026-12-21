@@ -4,6 +4,21 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.60.0] — 2026-12-21
+
+### Added
+
+- **Wasm render-time tracking** (#1101): `crates/pdf2-wasm/bench.mjs` loads the wasm-opt packaged web artifact in Node via `initSync` and records the median of 7 render passes over the 81 plain fixtures and 27 Tier A corpus pages, plus module load time and raw/gzip size. It writes `docs/wasm-render-time-history.json`, current/report JSON/Markdown/SVG files and a README history table/graph beside the corpus report; `scripts/release.sh` records one point per release and the `wasm package` CI job publishes the report artifact. The seeded 1.59.1 baseline is 134.5 ms across 108 pages (fixtures 52.3 ms, corpus 82.2 ms).
+- **Wasm optional-content layer selection and demo controls** (#1103): `PdfDocument.layers()` and `layerConfiguration()` expose declared `/OCGs` and the default `/D` configuration; `renderPageWithLayers`/`renderPageToCanvasWithLayers` accept validated ordered `{name|id, visible}` overrides and use new cached override entry points (`render_page_with_override_cached`, `render_page_number_with_override_cached`). The demo adds a Layers panel that updates page, thumbnails, continuous pages, minimap and PNG export, with a bundled optional-content sample and Chrome-driven tests.
+- **Wasm authoring parity** (#1102): `setChoice`, `regenerateFormAppearances`, `setOutlines`/`clearOutlines`, `setPageMeasurement`/`clearPageMeasurement`, `setPageGeospatial`/`clearPageGeospatial`, `setRequirements`/`clearRequirements` and `setPagePiece`/`clearPagePiece` return incrementally updated bytes with strict JS shape validation and round-trip tests.
+- **CLI authoring expansion** (#1104): new `set-choice`, `regenerate-form-appearances`, `set-measurement`/`clear-measurement`, `set-geospatial`/`clear-geospatial`, `set-requirements`/`clear-requirements` and `set-piece-info`/`clear-piece-info` commands with JSON inputs matching the reader shapes; `MutableDocument::set_choice_with_need_appearances` is public and `clear_page_piece` clears one application while preserving siblings.
+
+### Performance
+
+- **Wasm render pixel copy** (#1105): `renderPage` now allocates the exact `Uint8ClampedArray` length and copies with `copy_from` so wasm-bindgen emits `set()` (a V8 memcpy) instead of copying element-by-element from a `Uint8Array` view. Measured with `node crates/pdf2-wasm/bench.mjs --runs 9` over 108 pages (7 alternating baseline/after pairs, macOS arm64 M3): total render **139.67 → 99.12 ms (-29.0%)**, fixtures 54.33 → 37.20 ms (-31.5%), corpus 85.47 → 61.83 ms (-27.7%); every pair was 39.2–41.7 ms faster. All 115 hashed rendered RGBA pages are byte-identical, allocations/API unchanged and npm gzip grew +133 B.
+
+All performance entries preserve rendered output; `pdf2-bench --check` passes within tolerance.
+
 ## [1.59.1] — 2026-12-21
 
 ### Fixed
