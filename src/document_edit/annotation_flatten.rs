@@ -7,6 +7,7 @@ use alloc::vec::Vec;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId, Stream};
+use crate::optional_content_visibility::OcVisibility;
 use crate::page::{Page, Rect};
 
 const HIDDEN_MASK: i64 = 0b100011;
@@ -230,6 +231,7 @@ impl MutableDocument {
         let mut plan = Vec::new();
         let mut flattened_indices = BTreeSet::new();
         let mut flattened_ids = BTreeSet::new();
+        let oc = OcVisibility::from_document(self.base());
         for (item_index, item) in items.iter().enumerate() {
             let (annotation_id, resolved) = match self.resolve_with_id(item) {
                 Ok(pair) => pair,
@@ -238,7 +240,11 @@ impl MutableDocument {
             let Some(dict) = resolved.as_dict() else {
                 continue;
             };
-            if self.annotation_hidden(dict)? {
+            if self.annotation_hidden(dict)?
+                || oc
+                    .as_ref()
+                    .is_some_and(|oc| !oc.allows_annotation(self.base(), dict))
+            {
                 continue;
             }
             let Some(rect_value) = dict.get(b"Rect") else {
