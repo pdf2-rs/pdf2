@@ -1,0 +1,187 @@
+//! JSON input shapes for the grouped PDF 2.0 metadata authoring commands.
+//!
+//! The shapes mirror what `measurements`, `geospatial` and `requirements`
+//! print with `--json`, minus the read-only `page` wrapper. Unknown fields,
+//! duplicate fields and wrong types are refused with a descriptive message.
+
+use std::path::Path;
+
+use pdf2::{CoordinateSystem, DocumentRequirement, Geospatial, Measurement};
+
+use crate::json_parse::{self, Value};
+use crate::outlines_edit::{object_fields, string_field};
+
+/// Read and parse one JSON file.
+pub(crate) fn read(path: &Path) -> Result<Value, String> {
+    let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
+    json_parse::parse(&bytes)
+}
+
+/// Convert a measurement JSON object to [`Measurement`].
+pub(crate) fn measurement(value: &Value) -> Result<Measurement, String> {
+    let path = "measurement";
+    let fields = object_fields(value, path)?;
+    let mut subtype = None;
+    let mut scale_ratio = None;
+    for (key, value) in fields {
+        match key.as_str() {
+            "subtype" => subtype = Some(string_field(value, path, "subtype")?.to_owned()),
+            "scaleRatio" => scale_ratio = nullable_string(value, path, "scaleRatio")?,
+            other => return Err(format!("{path}: unknown field `{other}`")),
+        }
+    }
+    let subtype = subtype.ok_or_else(|| format!("{path}: missing `subtype`"))?;
+    Ok(Measurement {
+        subtype,
+        scale_ratio,
+    })
+}
+
+/// Convert a geospatial JSON object to [`Geospatial`].
+pub(crate) fn geospatial(value: &Value) -> Result<Geospatial, String> {
+    let path = "geospatial";
+    let fields = object_fields(value, path)?;
+    let mut bounds = Vec::new();
+    let mut gcs = None;
+    let mut dcs = None;
+    let mut pdu = Vec::new();
+    let mut gpts = Vec::new();
+    let mut lpts = Vec::new();
+    let mut pcsm = None;
+    for (key, value) in fields {
+        match key.as_str() {
+            "bounds" => bounds = number_list(value, path, "bounds")?,
+            "gcs" => {
+                gcs = Some(coordinate_system(value, &format!("{path} > gcs"))?);
+            }
+            "dcs" => {
+                dcs = match value {
+                    Value::Null => None,
+                    _ => Some(coordinate_system(value, &format!("{path} > dcs"))?),
+                };
+            }
+            "pdu" => pdu = string_list(value, path, "pdu")?,
+            "gpts" => gpts = number_list(value, path, "gpts")?,
+            "lpts" => lpts = number_list(value, path, "lpts")?,
+            "pcsm" => {
+                pcsm = match value {
+                    Value::Null => None,
+                    _ => Some(number_list(value, path, "pcsm")?),
+                };
+            }
+            other => return Err(format!("{path}: unknown field `{other}`")),
+        }
+    }
+    let gcs = gcs.ok_or_else(|| format!("{path}: missing `gcs`"))?;
+    Ok(Geospatial {
+        bounds,
+        gcs,
+        dcs,
+        pdu,
+        gpts,
+        lpts,
+        pcsm,
+    })
+}
+
+/// Convert a requirements JSON array to [`DocumentRequirement`] entries.
+pub(crate) fn requirements(value: &Value) -> Result<Vec<DocumentRequirement>, String> {
+    let Value::Array(items) = value else {
+        return Err("the requirements list must be a JSON array".to_owned());
+    };
+    items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| requirement(item, &format!("requirement {}", index + 1)))
+        .collect()
+}
+
+fn requirement(value: &Value, path: &str) -> Result<DocumentRequirement, String> {
+    let fields = object_fields(value, path)?;
+    let mut requirement_type = None;
+    let mut subtype = None;
+    let mut version = None;
+    let mut info = None;
+    for (key, value) in fields {
+        match key.as_str() {
+            "requirementType" => {
+                requirement_type = nullable_string(value, path, "requirementType")?
+            }
+            "subtype" => subtype = Some(string_field(value, path, "subtype")?.to_owned()),
+            "version" => version = nullable_string(value, path, "version")?,
+            "info" => info = nullable_string(value, path, "info")?,
+            other => return Err(format!("{path}: unknown field `{other}`")),
+        }
+    }
+    let subtype = subtype.ok_or_else(|| format!("{path}: missing `subtype`"))?;
+    Ok(DocumentRequirement {
+        requirement_type,
+        subtype,
+        version,
+        info,
+    })
+}
+
+fn coordinate_system(value: &Value, path: &str) -> Result<CoordinateSystem, String> {
+    let fields = object_fields(value, path)?;
+    let mut kind = None;
+    let mut epsg = None;
+    let mut wkt = None;
+    for (key, value) in fields {
+        match key.as_str() {
+            "type" => kind = nullable_string(value, path, "type")?,
+            "epsg" => epsg = integer_or_null(value, path, "epsg")?,
+            "wkt" => wkt = nullable_string(value, path, "wkt")?,
+            other => return Err(format!("{path}: unknown field `{other}`")),
+        }
+    }
+    Ok(CoordinateSystem { kind, epsg, wkt })
+}
+
+fn nullable_string(value: &Value, path: &str, name: &str) -> Result<Option<String>, String> {
+    match value {
+        Value::Null => Ok(None),
+        Value::String(_) => Ok(Some(string_field(value, path, name)?.to_owned())),
+        _ => Err(format!("{path}: `{name}` must be a string or null")),
+    }
+}
+
+fn integer_or_null(value: &Value, path: &str, name: &str) -> Result<Option<i64>, String> {
+    match value {
+        Value::Null => Ok(None),
+        Value::Number(number)
+            if number.fract() == 0.0
+                && *number >= i64::MIN as f64
+                && *number <= i64::MAX as f64 =>
+        {
+            Ok(Some(*number as i64))
+        }
+        _ => Err(format!("{path}: `{name}` must be an integer or null")),
+    }
+}
+
+fn number_list(value: &Value, path: &str, name: &str) -> Result<Vec<f64>, String> {
+    let Value::Array(items) = value else {
+        return Err(format!("{path}: `{name}` must be an array of numbers"));
+    };
+    items
+        .iter()
+        .map(|item| match item {
+            Value::Number(number) => Ok(*number),
+            _ => Err(format!("{path}: `{name}` must be an array of numbers")),
+        })
+        .collect()
+}
+
+fn string_list(value: &Value, path: &str, name: &str) -> Result<Vec<String>, String> {
+    let Value::Array(items) = value else {
+        return Err(format!("{path}: `{name}` must be an array of strings"));
+    };
+    items
+        .iter()
+        .map(|item| match item {
+            Value::String(text) => Ok(text.clone()),
+            _ => Err(format!("{path}: `{name}` must be an array of strings")),
+        })
+        .collect()
+}

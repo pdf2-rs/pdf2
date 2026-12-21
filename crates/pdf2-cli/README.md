@@ -29,6 +29,8 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
 | Command | Effect |
 | --- | --- |
 | `pdf2 fill <file> <field> <value> --out <path> [--need-appearances]` | set a text or choice field value |
+| `pdf2 set-choice <file> <field> (--clear \| <value>...) [--need-appearances \| --no-appearances] --out <path> [--json]` | select choice field options, or clear the value |
+| `pdf2 regenerate-form-appearances <file> --out <path> [--json]` | rebuild text and choice widget appearances |
 | `pdf2 set-button <file> <field> <state> --out <path>` | choose a button appearance state |
 | `pdf2 set-default <file> <field> <value> --out <path>` | set a field's default `/DV` value |
 | `pdf2 set-field-flag <file> <field> --flag <name> [--off] --out <path>` | set or clear one `/Ff` flag |
@@ -46,6 +48,14 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
  | `pdf2 add-annotation <file> --page <n> --kind <kind> --rect <x0> <y0> <x1> <y1> [--contents <text>] [--color <r> <g> <b>] [--title <text>] [--subject <text>] [--opacity <f>] --out <path>` | add a markup, text, shape or line annotation |
  | `pdf2 remove-annotation <file> --page <n> --index <n> --out <path>` | remove one annotation by its one-based index |
  | `pdf2 clear-annotations <file> (--page <n> \| --all) --out <path>` | remove every annotation from one page or all pages |
+ | `pdf2 set-requirements <file> --requirements <json-file> --out <path> [--json]` | replace catalog `/Requirements` from JSON |
+ | `pdf2 clear-requirements <file> --out <path> [--json]` | remove catalog `/Requirements` |
+ | `pdf2 set-measurement <file> --page <n> --measure <json-file> --out <path> [--json]` | write a page rectilinear `/Measure` |
+ | `pdf2 clear-measurement <file> --page <n> --out <path> [--json]` | remove a page `/Measure` |
+ | `pdf2 set-geospatial <file> --page <n> --geospatial <json-file> --out <path> [--json]` | write a page geospatial `/GEO` measure |
+ | `pdf2 clear-geospatial <file> --page <n> --out <path> [--json]` | remove a page geospatial `/Measure` |
+ | `pdf2 set-piece-info <file> --page <n> --application <name> --data-file <path> [--last-modified <date>] --out <path> [--json]` | write one `/PieceInfo` application entry |
+ | `pdf2 clear-piece-info <file> --page <n> [--application <name>] --out <path> [--json]` | remove one `/PieceInfo` application, or all page entries |
 
 #### Annotation commands
 
@@ -120,6 +130,39 @@ Example:
 pdf2 set-outlines book.pdf --outlines bookmarks.json --out book-edited.pdf
 ```
 
+### Authoring commands
+
+The grouped authoring commands follow the same incremental-write rules as the
+other editing commands. `set-choice` selects one or more options (export or
+display values); more than one needs `/Ff` MultiSelect, and `--clear` writes an
+empty selection. `--need-appearances` skips appearance regeneration and sets
+`/AcroForm /NeedAppearances true`, while `--no-appearances` requires a
+regenerated appearance and refuses a field that cannot rebuild one; without
+either flag the library regenerates when possible and asks the viewer
+otherwise. `regenerate-form-appearances` rebuilds every text and choice
+widget appearance from its current value.
+
+The PDF 2.0 metadata commands read UTF-8 JSON files whose shapes mirror the
+corresponding `--json` read commands. Unknown fields, duplicate fields, wrong
+types and values the library refuses are input errors (exit 2) and leave
+`--out` untouched.
+
+- `--measure <json-file>` is one object:
+  `{"subtype":"RL","scaleRatio":"1 in = 1 ft"}` (`scaleRatio` may be `null` or
+  omitted).
+- `--geospatial <json-file>` is one object with required `gcs` and optional
+  `bounds`, `dcs` (`null` or a coordinate-system object), `pdu`, `gpts`,
+  `lpts` and `pcsm` (12 numbers or `null`). A coordinate-system object carries
+  optional `type`, `epsg` and `wkt`:
+  `{"type":"GEOGCS","epsg":4326,"wkt":"WGS 84"}`.
+- `--requirements <json-file>` is an array (an empty array clears) of objects
+  with required `subtype` and optional `requirementType`, `version` and `info`:
+  `[{"requirementType":"Requirement","subtype":"PDFA","version":"1","info":"Archive"}]`.
+- `set-piece-info` embeds `--data-file` as a fresh `/EmbeddedFile` stream in
+  the entry's `/Private` key and accepts `--last-modified <date>` as a PDF
+  date string (`PdfDate::parse`). `clear-piece-info` with `--application`
+  removes only that entry and otherwise clears the page `/PieceInfo`.
+
 `pdf2 --help` prints the full usage, `pdf2 --version` the CLI version.
 
 ## Options
@@ -128,7 +171,8 @@ pdf2 set-outlines book.pdf --outlines bookmarks.json --out book-edited.pdf
   Wrong or missing passwords are reported, never guessed.
 -- `--json` — machine-readable output for the reading commands and the editing
   commands that report a result (`set-metadata-fields`, `set-outlines`,
-  `add-link`, `add-annotation`, `remove-annotation`, `clear-annotations`).
+  `add-link`, `add-annotation`, `remove-annotation`, `clear-annotations`, and
+  the grouped authoring commands).
 - `--page <n>` (`-n`) — page for `text`, counting from 1.
 - `--all` (`-a`) — every page for `text`.
 

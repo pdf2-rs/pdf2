@@ -242,8 +242,12 @@ pdf2 text file.pdf --all    # extracted text
 pdf2 check file.pdf         # decode and extract every page, report failures
 
 pdf2 fill form.pdf First "Ada" --out filled.pdf     # set a form field
+pdf2 set-choice form.pdf Choice alpha --out filled.pdf # select a choice option
+pdf2 regenerate-form-appearances form.pdf --out filled.pdf # rebuild appearances
 pdf2 attach file.pdf note.bin note.txt --out out.pdf # embed a file
 pdf2 set-outlines file.pdf --outlines bookmarks.json --out edited.pdf
+pdf2 set-measurement file.pdf --page 1 --measure measure.json --out out.pdf
+pdf2 set-requirements file.pdf --requirements requirements.json --out out.pdf
 pdf2 set-box file.pdf --page 1 --box crop --rect 0 0 200 300 --out out.pdf
 pdf2 rotate file.pdf --page 1 --degrees 90 --out out.pdf
 ```

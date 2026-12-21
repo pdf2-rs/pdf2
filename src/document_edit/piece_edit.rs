@@ -99,6 +99,31 @@ impl MutableDocument {
         Ok(())
     }
 
+    /// Remove one application entry from a page's `/PieceInfo` dictionary.
+    ///
+    /// An absent page `/PieceInfo` or application entry is left untouched; a
+    /// malformed `/PieceInfo` or entry is refused. Other application entries
+    /// and unrelated page entries are preserved, and removing the last entry
+    /// drops `/PieceInfo` from the page.
+    pub fn clear_page_piece(&mut self, index: usize, application: &str) -> Result<()> {
+        let key = name_bytes(
+            application,
+            "a /PieceInfo application name must not be empty",
+        )?;
+        let (page_id, mut page) = self.editable_page(index)?;
+        let mut pieces = page_pieces(self, &page)?;
+        if pieces.remove(&key).is_none() {
+            return Ok(());
+        }
+        if pieces.entries().is_empty() {
+            page.remove(b"PieceInfo");
+        } else {
+            page.insert("PieceInfo", Object::Dictionary(pieces));
+        }
+        self.set_object(page_id, Object::Dictionary(page));
+        Ok(())
+    }
+
     /// Remove a page's `/PieceInfo` dictionary while preserving other entries.
     pub fn clear_page_piece_info(&mut self, index: usize) -> Result<()> {
         let (page_id, mut page) = self.editable_page(index)?;
