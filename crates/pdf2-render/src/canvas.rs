@@ -317,9 +317,7 @@ impl Canvas {
         let mut out = [0_u8; 4];
         if alpha >= 1.0 {
             for (slot, blended) in out.iter_mut().zip(blended) {
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                let value = (blended.clamp(0.0, 1.0) * 255.0).round() as u8;
-                *slot = value;
+                *slot = component_to_byte(blended);
             }
             out[3] = 255;
             self.pixels[index..index + 4].copy_from_slice(&out);
@@ -330,20 +328,12 @@ impl Canvas {
             let out_alpha = alpha + backdrop_alpha * (1.0 - alpha);
             for (slot, (backdrop, blended)) in out.iter_mut().zip(backdrop.iter().zip(blended)) {
                 let premultiplied = blended * alpha + backdrop * backdrop_alpha * (1.0 - alpha);
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                let value = (premultiplied / out_alpha.max(f64::EPSILON) * 255.0).round() as u8;
-                *slot = value;
+                *slot = component_to_byte(premultiplied / out_alpha.max(f64::EPSILON));
             }
-            #[allow(clippy::cast_possible_truncation)]
-            {
-                out[3] = (out_alpha * 255.0).round() as u8;
-            }
+            out[3] = component_to_byte(out_alpha);
         } else {
             for (slot, (backdrop, blended)) in out.iter_mut().zip(backdrop.iter().zip(blended)) {
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                let value = ((blended * alpha + backdrop * (1.0 - alpha)).clamp(0.0, 1.0) * 255.0)
-                    .round() as u8;
-                *slot = value;
+                *slot = component_to_byte(blended * alpha + backdrop * (1.0 - alpha));
             }
             out[3] = 255;
         }
