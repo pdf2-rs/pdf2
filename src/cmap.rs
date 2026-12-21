@@ -539,14 +539,12 @@ fn insert(
 fn decode(bytes: &[u8]) -> String {
     let mut text = String::with_capacity(bytes.len() / 2);
     if bytes.len() % 2 == 1 {
-        for &byte in bytes {
-            text.push(char::from(byte));
-        }
-        return text;
+        return bytes.iter().map(|&byte| char::from(byte)).collect();
     }
-    for pair in bytes.as_chunks::<2>().0 {
-        let unit = u16::from_be_bytes(*pair);
-        text.push(core::char::from_u32(u32::from(unit)).unwrap_or('\u{FFFD}'));
+    let chunks = bytes.as_chunks::<2>().0;
+    let units = chunks.iter().map(|p| u16::from_be_bytes(*p));
+    for unit in core::char::decode_utf16(units) {
+        text.push(unit.unwrap_or('\u{FFFD}'));
     }
     text
 }
