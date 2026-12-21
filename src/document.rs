@@ -1,5 +1,6 @@
 //! Opening a PDF 2.0 file through its cross-reference data (§7.5), with
 //! objects fetched and cached lazily, including those inside `/ObjStm` streams.
+use crate::crypt_filter::{decrypt_eager_stream, decrypt_stream_data, split_crypt};
 use crate::crypto::Encryption;
 use crate::error::{Error, Result};
 use crate::filter::{self, FilterSpec, MAX_FILTER_CHAIN};
@@ -698,11 +699,9 @@ impl Document {
         limit: usize,
     ) -> Result<Vec<u8>> {
         let resolved = self.resolve_stream_entries(stream.dict())?;
+        let (crypt, resolved) = split_crypt(&resolved)?;
         // Decryption happens before decompression (§7.6.1).
-        let data = match &self.encryption {
-            Some(encryption) => encryption.decrypt_stream(stream)?,
-            None => stream.data().to_vec(),
-        };
+        let data = decrypt_stream_data(self.encryption.as_ref(), stream, crypt.as_deref())?;
         // `/CCITTFaxDecode` is a bitmap decoder rather than a byte filter, so it
         // is dispatched here — after decryption, before the chain is parsed —
         // instead of widening the public `Filter` enum with a variant that would
@@ -748,10 +747,8 @@ impl Document {
         mut visit: impl FnMut(&[u8]) -> Result<()>,
     ) -> Result<()> {
         let resolved = self.resolve_stream_entries(stream.dict())?;
-        let data = match &self.encryption {
-            Some(encryption) => encryption.decrypt_stream(stream)?,
-            None => stream.data().to_vec(),
-        };
+        let (crypt, resolved) = split_crypt(&resolved)?;
+        let data = decrypt_stream_data(self.encryption.as_ref(), stream, crypt.as_deref())?;
         if Self::is_fax_stream(&resolved) {
             // Fax is a bitmap decoder with no row streaming; decode in full.
             let parms = resolved.get(b"DecodeParms").and_then(Object::as_dict);
@@ -793,10 +790,8 @@ impl Document {
     pub fn image_stream_data(&self, id: ObjectId) -> Result<Vec<u8>> {
         let stream = self.stream(id)?;
         let resolved = self.resolve_stream_entries(stream.dict())?;
-        let data = match &self.encryption {
-            Some(encryption) => encryption.decrypt_stream(&stream)?,
-            None => stream.data().to_vec(),
-        };
+        let (crypt, resolved) = split_crypt(&resolved)?;
+        let data = decrypt_stream_data(self.encryption.as_ref(), &stream, crypt.as_deref())?;
         let names: Vec<Vec<u8>> = match resolved.get(b"Filter") {
             None | Some(Object::Null) => return Ok(data),
             Some(Object::Name(name)) => vec![name.clone()],
@@ -900,10 +895,8 @@ impl Document {
 
     fn decode_stream_owned(&self, stream: Stream, limit: usize) -> Result<Vec<u8>> {
         let resolved = self.resolve_stream_entries(stream.dict())?;
-        let data = match &self.encryption {
-            Some(encryption) => encryption.decrypt_stream(&stream)?,
-            None => stream.into_data(),
-        };
+        let (crypt, resolved) = split_crypt(&resolved)?;
+        let data = decrypt_stream_data(self.encryption.as_ref(), &stream, crypt.as_deref())?;
         self.finish_decode(&resolved, data, limit)
     }
 
@@ -916,7 +909,7 @@ impl Document {
     /// hundreds of times; bound the array first, and never descend into a
     /// nested array, which neither entry accepts and which only multiplies the
     /// cloning. A placeholder array keeps the type error `FilterSpec` reports.
-    fn resolve_stream_entries(&self, dict: &Dictionary) -> Result<Dictionary> {
+    pub(crate) fn resolve_stream_entries(&self, dict: &Dictionary) -> Result<Dictionary> {
         let resolve_entry = |object: Option<&Object>, what: &'static str| {
             let Some(object) = object else {
                 return Ok(None);
