@@ -30,7 +30,7 @@ recalled — and the file naming is what a plan must cite.
 | `9.3.6` | Text rendering mode | `tr-clipping.md` |
 | `10.4` | Conversions among device colour spaces | `icc.md` |
 | `12.5.5` | Appearance streams | `forms.md` |
-| `12.7.2`, `12.7.3` | Interactive form dictionary, field dictionaries | `forms.md` |
+| `12.7.2`–`12.7.4` | Interactive form dictionary, field dictionaries, field types | `forms.md` |
 
 Status values: **done** = implemented and covered by tests, **partial** = the
 happy path works and edge cases are planned, **planned** = not started, with the

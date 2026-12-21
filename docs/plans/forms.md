@@ -49,6 +49,14 @@ placement, preserving resources and pruning flattened leaf widgets. `tests/annot
 pins the authoring round trip and `crates/pdf2-render/tests/annotation_authoring.rs` pins
 the pixel-identical before/after flatten.
 
+**Choice filling and appearance fallback shipped 2026-12-21**: `MutableDocument::set_choice`
+fills combo/list fields by export or display string, writes `/V` (string, or an array for
+MultiSelect) and ascending `/I` indices, and refuses read-only fields, missing or malformed
+`/Opt`, unlisted non-editable values and multi-select on a single-select field. Generated
+appearances fall back to Helvetica 12 when `/DA` or `/DR` is absent, paint `/MK` `/BG`/`/BC`,
+and draw each selected multi-select display on its own line; `regenerate_form_appearances()`
+rebuilds every widget-bearing text/choice field and reconciles `/NeedAppearances`.
+
 ## Design
 
 1. **The field tree** (`src/forms.rs`): walk `/AcroForm /Fields`, concatenating `/T` with a
