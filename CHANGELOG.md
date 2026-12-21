@@ -4,6 +4,16 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.57.1] — 2026-12-21
+
+### Performance
+
+- **Canonical classic xref row fast path** (#1068): `parse_table` reads canonical 20-byte `xref` rows (10 offset digits, 5 generation digits, `n`/`f`, two separator bytes) directly, falling back to the generic parser for any non-canonical or malformed row. Measured on macOS arm64 M3 (`pdf2-bench --runs 10`, 3 paired alternating release runs, medians): `objects-65000` pages/s 185.53 → 256.99 (+38.5%), read 717.78 → 975.13 MB/s (+35.9%), text 199.78 → 276.82 pages/s (+38.6%), render 198.70 → 264.67 pages/s (+33.2%); `pages-1` +17.3%, `pages-1000` +10.9%; allocations and alloc bytes identical in every group, all 27 corpus PNGs and text/spans outputs byte-identical.
+- **Sampled shaded-row fast path** (#1067): axis-aligned shading precomputes only the contiguous valid column span, writes opaque full-coverage rows directly into the canvas row buffer in 4-byte chunks, converts sampled outputs through a fixed `[f64; 4]` path, and unrolls `Sampled2::eval_prepared` corners preserving exact f64 operation order. Measured on macOS arm64 M3 (`pdf2-bench --runs 10`, 6 paired alternating release runs, medians): corpus 40.312 → 34.999 ms (-13.2%), `function_based_shading_cmyk.pdf` solo 17.92 → 11.52 ms (-35.7%); fixtures/pages/stream unchanged within noise; allocations identical and all 27 corpus PNGs SHA-256 identical.
+- **Streamlined raster fill blending** (#1069): the scan converter copies each edge locally before the 4-subrow loop so field loads hoist, converts fill-colour bytes to floats once per fill, and uses a bounds-hoisted opaque normal-blend path in the new `canvas/blend.rs` preserving source-over arithmetic. Measured on macOS arm64 M3 (`pdf2-bench --runs 10`, 2 paired alternating release runs, medians): corpus 40.37 → 38.72 ms (-4.1%), fixtures 21.09 → 19.85 ms (-5.9%), `pages-1000` 34.01 → 29.95 ms (-11.9%), `stream-1mb` 2.141 → 2.101 ms (-1.9%); allocations identical and all 190 successful renders across 620 tier-a files and 47 fixtures SHA-256 identical.
+
+All performance entries preserve existing rendered output and pass `pdf2-bench --check` within tolerance. Wasm size budgets step to 872/1008 KiB with the CI runner measurement recorded in `crates/pdf2-wasm/check.mjs`.
+
 ## [1.57.0] — 2026-12-21
 
 ### Added
