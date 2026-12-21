@@ -15,6 +15,7 @@ mod caps;
 mod cmap;
 mod cmap_encoding;
 pub mod content;
+mod crypt_filter;
 pub mod crypto;
 pub mod date;
 mod destinations;

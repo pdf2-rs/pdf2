@@ -538,9 +538,12 @@ impl Document {
                 // their key from. Objects inside an `/ObjStm` are already
                 // plaintext: the stream was decrypted before it was parsed.
                 match &self.encryption {
-                    Some(encryption) if Some(id.number) != self.encrypt_number => {
-                        encryption.decrypt_object_at(&object, Some(id))?
-                    }
+                    Some(encryption) if Some(id.number) != self.encrypt_number => match &object {
+                        Object::Stream(stream) if encryption.streams_are_decrypted_eagerly() => {
+                            decrypt_eager_stream(self, stream, id, encryption)?
+                        }
+                        _ => encryption.decrypt_object_at(&object, Some(id))?,
+                    },
                     _ => object,
                 }
             }
@@ -772,6 +775,11 @@ impl Document {
     /// because [`Document::decode_stream`] would refuse an image filter.
     pub fn stream_bytes(&self, id: ObjectId) -> Result<Vec<u8>> {
         let stream = self.stream(id)?;
+        if stream.dict().get(b"Filter").is_some() || stream.dict().get(b"DecodeParms").is_some() {
+            let resolved = self.resolve_stream_entries(stream.dict())?;
+            let (crypt, _) = split_crypt(&resolved)?;
+            return decrypt_stream_data(self.encryption.as_ref(), &stream, crypt.as_deref());
+        }
         match &self.encryption {
             // Cross-reference and cleartext metadata streams pass through, as in
             // `decode_stream`; both rules live in `decrypt_stream`.

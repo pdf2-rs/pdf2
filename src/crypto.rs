@@ -640,7 +640,6 @@ fn decrypt_file_key(
     Ok(key)
 }
 
-
 /// Algorithm 2: the file key from the user password (revisions 2–4).
 fn file_key(
     password: &[u8],
