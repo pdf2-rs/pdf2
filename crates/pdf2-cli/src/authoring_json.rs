@@ -11,6 +11,7 @@ use crate::outlines_edit::{destination_from_json, object_fields, page_number, st
 use pdf2::{
     CoordinateSystem, DestinationView, DeveloperExtension, DocumentRequirement, Geospatial,
     Measurement, NamedDestinationEntry, OutlineDestination, OutputIntentEntry, ViewerPreferences,
+    ViewerPrintPreferences,
 };
 
 /// Ceiling on one authoring JSON array, matching the library's readers and
@@ -206,11 +207,15 @@ pub(crate) fn named_destinations(value: &Value) -> Result<Vec<NamedDestinationEn
 }
 
 /// Convert a viewer preferences JSON object matching `viewer --json` to
-/// [`ViewerPreferences`]; omitted flags are false and omitted names are absent.
-pub(crate) fn viewer_preferences(value: &Value) -> Result<ViewerPreferences, String> {
+/// [`ViewerPreferences`] and [`ViewerPrintPreferences`]; omitted flags are false
+/// and omitted names are absent.
+pub(crate) fn viewer_preferences(
+    value: &Value,
+) -> Result<(ViewerPreferences, ViewerPrintPreferences), String> {
     let path = "viewerPreferences";
     let fields = object_fields(value, path)?;
     let mut preferences = ViewerPreferences::default();
+    let mut print = ViewerPrintPreferences::default();
     for (key, value) in fields {
         match key.as_str() {
             "hideToolbar" => preferences.hide_toolbar = bool_field(value, path, "hideToolbar")?,
@@ -236,10 +241,58 @@ pub(crate) fn viewer_preferences(value: &Value) -> Result<ViewerPreferences, Str
                     nullable_string(value, path, "nonFullScreenPageMode")?
             }
             "duplex" => preferences.duplex = nullable_string(value, path, "duplex")?,
+            "printPageRange" => print.print_page_range = page_ranges(value, path)?,
+            "numCopies" => {
+                let copies = integer_or_null(value, path, "numCopies")?;
+                print.num_copies = match copies {
+                    None => None,
+                    Some(copies) => Some(
+                        u32::try_from(copies)
+                            .map_err(|_| format!("{path}: `numCopies` is out of range"))?,
+                    ),
+                };
+            }
+            "enforce" => print.enforce = string_list(value, path, "enforce")?,
             other => return Err(format!("{path}: unknown field `{other}`")),
         }
     }
-    Ok(preferences)
+    Ok((preferences, print))
+}
+
+fn page_ranges(value: &Value, path: &str) -> Result<Vec<(u32, u32)>, String> {
+    let Value::Array(items) = value else {
+        return Err(format!(
+            "{path}: `printPageRange` must be an array of [first, last] pairs"
+        ));
+    };
+    check_array_len(items, path, "printPageRange")?;
+    let mut ranges = Vec::with_capacity(items.len());
+    for item in items {
+        let Value::Array(pair) = item else {
+            return Err(format!(
+                "{path}: `printPageRange` must be an array of [first, last] pairs"
+            ));
+        };
+        if pair.len() != 2 {
+            return Err(format!(
+                "{path}: each printPageRange pair needs two page numbers"
+            ));
+        }
+        let number = |item: &Value| -> Result<u32, String> {
+            match item {
+                Value::Number(n)
+                    if n.is_finite() && n.fract() == 0.0 && *n >= 0.0 && *n <= u32::MAX as f64 =>
+                {
+                    Ok(*n as u32)
+                }
+                _ => Err(format!(
+                    "{path}: printPageRange page numbers must be non-negative integers"
+                )),
+            }
+        };
+        ranges.push((number(&pair[0])?, number(&pair[1])?));
+    }
+    Ok(ranges)
 }
 
 fn bool_field(value: &Value, path: &str, name: &str) -> Result<bool, String> {

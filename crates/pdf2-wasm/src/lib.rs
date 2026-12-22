@@ -39,6 +39,7 @@ mod annotation_details;
 mod attachment_info;
 mod builder;
 mod editing;
+mod extras_authoring;
 mod form_metadata;
 mod inspection;
 mod layers;
@@ -1422,6 +1423,11 @@ impl PdfDocument {
         let Some(preferences) = preferences else {
             return Ok(JsValue::NULL);
         };
+        let print = self
+            .document
+            .viewer_print_preferences()
+            .map_err(|error| JsError::new(&error.to_string()))?
+            .unwrap_or_default();
         let object = js_sys::Object::new();
         for (key, value) in [
             ("hideToolbar", preferences.hide_toolbar),
@@ -1443,6 +1449,23 @@ impl PdfDocument {
             preferences.non_full_screen_page_mode.as_deref(),
         );
         set_optional(&object, "duplex", preferences.duplex.as_deref());
+        let ranges = js_sys::Array::new();
+        for (first, last) in &print.print_page_range {
+            let pair = js_sys::Array::new();
+            pair.push(&JsValue::from_f64(*first as f64));
+            pair.push(&JsValue::from_f64(*last as f64));
+            ranges.push(&pair);
+        }
+        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("printPageRange"), &ranges);
+        let copies = print
+            .num_copies
+            .map_or(JsValue::NULL, |copies| JsValue::from_f64(copies as f64));
+        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("numCopies"), &copies);
+        let enforce = js_sys::Array::new();
+        for key in &print.enforce {
+            enforce.push(&JsValue::from_str(key));
+        }
+        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("enforce"), &enforce);
         Ok(object.into())
     }
 

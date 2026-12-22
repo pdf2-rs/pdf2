@@ -274,6 +274,44 @@ impl Document {
     }
 }
 
+impl Document {
+    /// Read the print-related viewer preferences (§12.2, Table 150):
+    /// `/PrintPageRange`, `/NumCopies` and `/Enforce`.
+    ///
+    /// Returns `None` when the catalog has no `/ViewerPreferences` entry; a
+    /// non-dictionary value or malformed entry is refused.
+    pub fn viewer_print_preferences(
+        &self,
+    ) -> Result<Option<crate::viewer_print::ViewerPrintPreferences>> {
+        let root = match self.trailer().get(b"Root") {
+            Some(Object::Reference(id)) => *id,
+            _ => return Err(Error::malformed("/Root must be an indirect object")),
+        };
+        let Some(value) = self.with_object(root, |object| {
+            Ok(object
+                .as_dict()
+                .and_then(|dict| dict.get(b"ViewerPreferences").cloned()))
+        })?
+        else {
+            return Ok(None);
+        };
+        let dict = match self.resolve(Some(&value))? {
+            Some(Object::Dictionary(dict)) => dict,
+            Some(Object::Null) | None => return Ok(None),
+            _ => return Err(Error::malformed("/ViewerPreferences must be a dictionary")),
+        };
+        if dict.entries().len() > 4096 {
+            return Err(Error::TooMany {
+                what: "/ViewerPreferences entries",
+                limit: 4096,
+            });
+        }
+        Ok(Some(crate::viewer_print::read_from(&dict, |item| {
+            self.resolve(Some(item))
+        })?))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

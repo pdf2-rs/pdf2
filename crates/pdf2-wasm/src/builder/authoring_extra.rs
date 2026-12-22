@@ -91,7 +91,7 @@ fn parse_array(value: &JsValue, path: &str) -> Result<js_sys::Array, JsError> {
     Ok(array)
 }
 
-fn extensions_arg(value: &JsValue) -> Result<Vec<DeveloperExtension>, JsError> {
+pub(crate) fn extensions_arg(value: &JsValue) -> Result<Vec<DeveloperExtension>, JsError> {
     let array = parse_array(value, "developer extensions")?;
     let mut out = Vec::with_capacity(array.length() as usize);
     for index in 0..array.length() {
@@ -112,7 +112,7 @@ fn extensions_arg(value: &JsValue) -> Result<Vec<DeveloperExtension>, JsError> {
     Ok(out)
 }
 
-fn output_intents_arg(value: &JsValue) -> Result<Vec<OutputIntentEntry>, JsError> {
+pub(crate) fn output_intents_arg(value: &JsValue) -> Result<Vec<OutputIntentEntry>, JsError> {
     let array = parse_array(value, "output intents")?;
     let mut out = Vec::with_capacity(array.length() as usize);
     for index in 0..array.length() {

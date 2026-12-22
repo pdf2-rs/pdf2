@@ -66,9 +66,12 @@ impl PdfBuilder {
     /// unchanged; an all-false object with no names removes the entry.
     #[wasm_bindgen(js_name = setViewerPreferences)]
     pub fn set_viewer_preferences(&mut self, preferences: JsValue) -> Result<(), JsError> {
-        let parsed = args::viewer_preferences(&preferences)?;
+        let (parsed, print) = args::viewer_preferences(&preferences)?;
         self.builder
             .set_viewer_preferences(&parsed)
+            .map_err(failure)?;
+        self.builder
+            .set_viewer_print_preferences(&print)
             .map_err(failure)
     }
 
@@ -77,6 +80,9 @@ impl PdfBuilder {
     pub fn clear_viewer_preferences(&mut self) -> Result<(), JsError> {
         self.builder
             .set_viewer_preferences(&ViewerPreferences::default())
+            .map_err(failure)?;
+        self.builder
+            .set_viewer_print_preferences(&pdf2::ViewerPrintPreferences::default())
             .map_err(failure)
     }
 

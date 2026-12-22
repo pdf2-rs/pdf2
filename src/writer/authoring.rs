@@ -19,7 +19,9 @@ use super::DocumentBuilder;
 mod attachments;
 mod destinations;
 mod extensions;
+mod mark_info;
 mod output_intents;
+mod page_metadata;
 mod page_presentation;
 mod pdf2;
 
@@ -53,6 +55,26 @@ impl DocumentBuilder {
     pub fn set_viewer_preferences(&mut self, preferences: &ViewerPreferences) -> Result<()> {
         let mut dict = Dictionary::new();
         crate::viewer::write_into(&mut dict, preferences)?;
+        let catalog = self.catalog_dictionary_mut()?;
+        if dict.entries().is_empty() {
+            catalog.remove(b"ViewerPreferences");
+        } else {
+            catalog.insert("ViewerPreferences", Object::Dictionary(dict));
+        }
+        Ok(())
+    }
+
+    /// Write the print-related `/ViewerPreferences` entries (§12.2), preserving
+    /// any other entries already in the dictionary.
+    pub fn set_viewer_print_preferences(
+        &mut self,
+        preferences: &crate::viewer_print::ViewerPrintPreferences,
+    ) -> Result<()> {
+        let mut dict = match self.catalog_dictionary_mut()?.get(b"ViewerPreferences") {
+            Some(Object::Dictionary(dict)) => dict.clone(),
+            _ => Dictionary::new(),
+        };
+        crate::viewer_print::write_into(&mut dict, preferences)?;
         let catalog = self.catalog_dictionary_mut()?;
         if dict.entries().is_empty() {
             catalog.remove(b"ViewerPreferences");

@@ -68,9 +68,11 @@ pub(crate) fn set_viewer_preferences(
     preferences_file: &Path,
     out: &Path,
 ) -> Result<(), Failure> {
-    let preferences = load_json(preferences_file, authoring_json::viewer_preferences)?;
+    let (preferences, print) = load_json(preferences_file, authoring_json::viewer_preferences)?;
     let mut edit = MutableDocument::new(open(run)?);
     edit.set_viewer_preferences(&preferences)
+        .map_err(|error| at(run, error))?;
+    edit.set_viewer_print_preferences(&print)
         .map_err(|error| at(run, error))?;
     save_and_write(&edit, run, out)?;
     written(run, out, "viewer preferences set")
