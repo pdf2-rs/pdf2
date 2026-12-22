@@ -448,11 +448,23 @@ pub(crate) fn fill_polygons_with(
                 accumulate_span(*start, *end, low_x, high_x, coverage);
             }
         }
-        let mask_row = mask.row(y);
-        let row_base = y as usize * canvas.width() as usize * 4;
+        let low_x = usize::try_from(low_x).unwrap_or(0);
         // `low_x` is clamped to the canvas and `coverage` has exactly
         // `high_x - low_x` entries, so every pixel here is in bounds.
-        let low_x = usize::try_from(low_x).unwrap_or(0);
+        if opaque_normal && full_mask {
+            canvas.paint_coverage_normal(
+                y,
+                low_x,
+                coverage,
+                [r, g, b],
+                source,
+                alpha,
+                AA_SUBROWS as f64,
+            );
+            continue;
+        }
+        let mask_row = mask.row(y);
+        let row_base = y as usize * canvas.width() as usize * 4;
         for (index, covered) in coverage.iter().enumerate() {
             if *covered <= 0.0 {
                 continue;

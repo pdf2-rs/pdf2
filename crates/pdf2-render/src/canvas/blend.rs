@@ -161,6 +161,45 @@ impl Canvas {
         &mut self.pixels[y as usize * stride..][..stride]
     }
 
+    /// Write an opaque pixel whose index is already in bounds and whose
+    /// uniform cache has been cleared by the caller.
+    #[inline]
+    pub(crate) fn write_opaque_untouched(&mut self, index: usize, [r, g, b]: [u8; 3]) {
+        self.pixels[index..index + 4].copy_from_slice(&[r, g, b, 255]);
+    }
+
+    /// Paint one row's coverage over a canvas the mask covers completely, in
+    /// normal mode at `alpha`. Fully opaque pixels take the direct write; the
+    /// anti-aliased edges go through the normal source-over blend.
+    #[inline]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn paint_coverage_normal(
+        &mut self,
+        y: u32,
+        low_x: usize,
+        coverage: &[f64],
+        [r, g, b]: [u8; 3],
+        source: [f64; 3],
+        alpha: f64,
+        subrows: f64,
+    ) {
+        self.uniform = None;
+        let row_base = y as usize * self.width as usize * 4;
+        for (index, covered) in coverage.iter().enumerate() {
+            if *covered <= 0.0 {
+                continue;
+            }
+            let fraction = (covered / subrows).min(1.0);
+            let pixel_alpha = alpha * fraction;
+            let offset = row_base + (low_x + index) * 4;
+            if pixel_alpha >= 1.0 {
+                self.write_opaque_untouched(offset, [r, g, b]);
+            } else {
+                self.blend_normal_untouched(offset, [r, g, b], source, pixel_alpha);
+            }
+        }
+    }
+
     /// Whether this canvas keeps alpha (a transparency group buffer).
     #[inline]
     pub(crate) fn is_group(&self) -> bool {
@@ -174,7 +213,8 @@ impl Canvas {
     /// a fill that paints a whole glyph does not repeat those divisions per
     /// covered pixel. The arithmetic and its order are the same as
     /// [`Canvas::blend_rgb_untouched`], so the output bytes are identical.
-    #[inline]
+    #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+    #[cfg_attr(target_arch = "wasm32", inline)]
     pub(crate) fn blend_normal_untouched(
         &mut self,
         index: usize,
