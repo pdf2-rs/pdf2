@@ -582,6 +582,15 @@ measured **1 045 613** gzip and the demo **1 187 089**, against the current
 step monotonically to 1040 KiB (1 064 960) and 1180 KiB (1 208 320) with
 runner headroom.
 
+**Both budgets moved on 2026-12-22 for the #1187 RGB downscale finalise
+tables**: the `Image::from_stream_downscaled` per-channel lookup tables add
+code to the default build; locally the npm bundle measured **1 058 708** gzip
+(1 034 486 wasm + 24 222 JS) and on the CI runner **1 065 772** gzip
+(1 041 530 wasm + 24 242 JS), 812 B over the 1040 KiB (1 064 960) budget. Both
+budgets step monotonically to 1048 KiB (1 073 152) npm and 1184 KiB
+(1 212 416) demo, with about 7.4 KB of runner headroom on npm and ~5 KB on the
+demo.
+
 **Both budgets moved on 2026-12-18 for the wasm editing surface**: exposing
 `MutableDocument` through `pdf2-wasm` pulls the editing overlay and incremental
 writer into the bindings. Locally the npm bundle measured **690 896** gzip and
