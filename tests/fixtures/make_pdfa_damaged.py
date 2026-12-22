@@ -26,7 +26,7 @@ def _xmp(part):
     return _stream(b"/Type /Metadata /Subtype /XML", packet)
 
 
-def _pdf(write, name, header, objects):
+def _pdf(write, name, header, objects, trailer_extra=b""):
     out = bytearray(header + b"\n%\xe2\xe3\xcf\xd3\n")
     offsets = []
     for number, body in enumerate(objects, 1):
@@ -38,10 +38,11 @@ def _pdf(write, name, header, objects):
     out += b"0000000000 65535 f \n"
     for offset in offsets:
         out += b"%010d 00000 n \n" % offset
+    extra = b" " + trailer_extra if trailer_extra else b""
     out += (
         b"trailer\n<< /Size %d /Root 1 0 R "
-        b"/ID [<00112233445566778899AABBCCDDEEFF><00112233445566778899AABBCCDDEEFF>] >>\n"
-        % count
+        b"/ID [<00112233445566778899AABBCCDDEEFF><00112233445566778899AABBCCDDEEFF>]%s >>\n"
+        % (count, extra)
     )
     out += b"startxref\n%d\n%%%%EOF\n" % xref
     write(name, bytes(out))
@@ -379,4 +380,33 @@ def make_pdfa_damaged(write):
             b"<< /Type /FontDescriptor /FontName /F1 /FontFile2 11 0 R >>",
             _stream(b"", b"0000"),
         ],
+    )
+
+    # PDF/A-1b Info/XMP synchronization: /Info Keywords and Creator are
+    # present, but the XMP packet has a different pdf:Keywords and no
+    # xmp:CreatorTool; Title matches so older checks report nothing.
+    xmp1 = (
+        b"<?xpacket begin='\xef\xbb\xbf' id='W5M0MpCehiHzreSzNTczkc9d'?>"
+        b"<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>"
+        b"<rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/' "
+        b"xmlns:dc='http://purl.org/dc/elements/1.1/' xmlns:pdf='http://ns.adobe.com/pdf/1.3/'>"
+        b"<pdfaid:part>1</pdfaid:part><pdfaid:conformance>b</pdfaid:conformance>"
+        b"<dc:title><rdf:Alt><rdf:li xml:lang='x-default'>Same</rdf:li></rdf:Alt></dc:title>"
+        b"<pdf:Keywords>XMP keys</pdf:Keywords>"
+        b"</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end='w'?>"
+    )
+    _pdf(
+        write,
+        "pdfa1b-damaged-info-sync.pdf",
+        b"%PDF-1.4",
+        [
+            b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [4 0 R] /Metadata 6 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+            b"<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 5 0 R >>",
+            _profile(),
+            _stream(b"/Type /Metadata /Subtype /XML", xmp1),
+            b"<< /Title (Same) /Keywords (Info keys) /Creator (Info creator) >>",
+        ],
+        b"/Info 7 0 R",
     )

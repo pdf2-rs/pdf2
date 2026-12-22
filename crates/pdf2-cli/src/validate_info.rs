@@ -9,7 +9,8 @@ type FieldCheck<'a> = (&'a str, &'a str, Option<&'a str>, Option<&'a str>, bool)
 
 /// §6.7.3 (PDF/A-1b): standard `/Info` fields that are present shall match
 /// their analogous XMP properties (`Title` ↔ `dc:title`, `Author` ↔
-/// `dc:creator`, `Subject` ↔ `dc:description`, `Producer` ↔ `pdf:Producer`,
+/// `dc:creator`, `Subject` ↔ `dc:description`, `Keywords` ↔ `pdf:Keywords`,
+/// `Creator` ↔ `xmp:CreatorTool`, `Producer` ↔ `pdf:Producer`,
 /// `CreationDate` ↔ `xmp:CreateDate`, `ModDate` ↔ `xmp:ModifyDate`). Absent
 /// `/Info` or absent `Info` fields produce no finding; a field present in
 /// `/Info` with no matching XMP property does (the properties are not
@@ -21,7 +22,14 @@ pub(crate) fn pdfa1b_info_sync(document: &Document) -> Vec<Finding> {
     let Ok(Some(xmp)) = document.metadata_fields() else {
         return Vec::new();
     };
-    let checks: [FieldCheck<'_>; 6] = [
+    let packet = document.metadata().ok().flatten();
+    let xmp_keywords = packet
+        .as_deref()
+        .and_then(|packet| xmp_property(packet, b"pdf:Keywords"));
+    let xmp_creator_tool = packet
+        .as_deref()
+        .and_then(|packet| xmp_property(packet, b"xmp:CreatorTool"));
+    let checks: [FieldCheck<'_>; 8] = [
         (
             "Title",
             "dc:title",
@@ -41,6 +49,20 @@ pub(crate) fn pdfa1b_info_sync(document: &Document) -> Vec<Finding> {
             "dc:description",
             info.subject.as_deref(),
             xmp.description.as_deref(),
+            false,
+        ),
+        (
+            "Keywords",
+            "pdf:Keywords",
+            info.keywords.as_deref(),
+            xmp_keywords.as_deref(),
+            false,
+        ),
+        (
+            "Creator",
+            "xmp:CreatorTool",
+            info.creator.as_deref(),
+            xmp_creator_tool.as_deref(),
             false,
         ),
         (
@@ -91,6 +113,91 @@ pub(crate) fn pdfa1b_info_sync(document: &Document) -> Vec<Finding> {
         }
     }
     findings
+}
+
+/// Read simple XMP property `name` from an element `<name>value</name>` or an
+/// attribute `name="value"` in `packet`. Values are trimmed and copied; the
+/// packet is already bounded by the library metadata reader.
+fn xmp_property(packet: &[u8], name: &[u8]) -> Option<String> {
+    let mut index = 0;
+    while index + name.len() <= packet.len() {
+        if &packet[index..index + name.len()] == name {
+            let before_ok = index == 0 || !is_name_byte(packet[index - 1]);
+            let after = index + name.len();
+            let next = packet.get(after).copied().unwrap_or(b' ');
+            if before_ok && packet.get(index.wrapping_sub(1)) == Some(&b'<') {
+                let mut end = after;
+                while end < packet.len() && packet[end] != b'>' {
+                    end += 1;
+                }
+                if end < packet.len() && !packet[after..=end].ends_with(b"/>") {
+                    let content_start = end + 1;
+                    let closing = find_subsequence(&packet[content_start..], name)?;
+                    let name_start = content_start + closing;
+                    // Ensure the match starts a `</name>` closing tag.
+                    if name_start >= content_start + 2
+                        && packet[name_start - 2..name_start] == *b"</"
+                    {
+                        let value = trim_ascii(&packet[content_start..name_start - 2]);
+                        if !value.is_empty() {
+                            return Some(String::from_utf8_lossy(value).into_owned());
+                        }
+                    }
+                }
+            } else if before_ok && (next == b'=' || next.is_ascii_whitespace()) {
+                let mut cursor = after;
+                while cursor < packet.len() && packet[cursor].is_ascii_whitespace() {
+                    cursor += 1;
+                }
+                if packet.get(cursor) == Some(&b'=') {
+                    cursor += 1;
+                    while cursor < packet.len() && packet[cursor].is_ascii_whitespace() {
+                        cursor += 1;
+                    }
+                    if let Some(quote @ (b'"' | b'\'')) = packet.get(cursor).copied() {
+                        let value_start = cursor + 1;
+                        if let Some(offset) =
+                            packet[value_start..].iter().position(|byte| *byte == quote)
+                        {
+                            let value = trim_ascii(&packet[value_start..value_start + offset]);
+                            if !value.is_empty() {
+                                return Some(String::from_utf8_lossy(value).into_owned());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        index += 1;
+    }
+    None
+}
+
+fn is_name_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'_' | b'-' | b'.')
+}
+
+fn trim_ascii(mut bytes: &[u8]) -> &[u8] {
+    while let [first, rest @ ..] = bytes
+        && first.is_ascii_whitespace()
+    {
+        bytes = rest;
+    }
+    while let [rest @ .., last] = bytes
+        && last.is_ascii_whitespace()
+    {
+        bytes = rest;
+    }
+    bytes
+}
+
+fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
 }
 
 /// A parsed XMP date in the ISO 8601 form XMP uses.

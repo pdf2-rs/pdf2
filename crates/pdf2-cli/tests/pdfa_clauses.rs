@@ -42,7 +42,7 @@ fn stream(dict: &str, data: &[u8]) -> Vec<u8> {
 
 fn xmp(part: &str, body: &str) -> Vec<u8> {
     let packet = format!(
-        "<?xmp?><x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/' xmlns:dc='http://purl.org/dc/elements/1.1/' xmlns:xmp='http://ns.adobe.com/xap/1.0/'><pdfaid:part>{part}</pdfaid:part><pdfaid:conformance>b</pdfaid:conformance>{body}</rdf:Description></rdf:RDF></x:xmpmeta>"
+        "<?xmp?><x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/' xmlns:dc='http://purl.org/dc/elements/1.1/' xmlns:xmp='http://ns.adobe.com/xap/1.0/' xmlns:pdf='http://ns.adobe.com/pdf/1.3/'><pdfaid:part>{part}</pdfaid:part><pdfaid:conformance>b</pdfaid:conformance>{body}</rdf:Description></rdf:RDF></x:xmpmeta>"
     );
     stream("/Type /Metadata /Subtype /XML", packet.as_bytes())
 }
@@ -229,9 +229,9 @@ fn pdfa1b_info_and_xmp_mismatch_trips_the_sync_clause() {
 
 #[test]
 fn pdfa1b_matching_info_and_xmp_and_absent_info_do_not_trip() {
-    let xmp_body = "<dc:title><rdf:Alt><rdf:li xml:lang='x-default'>Same</rdf:li></rdf:Alt></dc:title><dc:creator><rdf:Seq><rdf:li>Ada</rdf:li></rdf:Seq></dc:creator><xmp:CreateDate>2020-01-01T00:00:00Z</xmp:CreateDate>";
+    let xmp_body = "<dc:title><rdf:Alt><rdf:li xml:lang='x-default'>Same</rdf:li></rdf:Alt></dc:title><dc:creator><rdf:Seq><rdf:li>Ada</rdf:li></rdf:Seq></dc:creator><pdf:Keywords>keys</pdf:Keywords><xmp:CreatorTool>Tool</xmp:CreatorTool><xmp:CreateDate>2020-01-01T00:00:00Z</xmp:CreateDate>";
     let pdf = pdfa1b_with_info(
-        Some(b"<< /Title (Same) /Author (Ada) /CreationDate (D:20200101000000Z) >>"),
+        Some(b"<< /Title (Same) /Author (Ada) /Keywords (keys) /Creator (Tool) /CreationDate (D:20200101000000Z) >>"),
         xmp_body,
     );
     let (path, _guard) = temp_file("a1b-info-match.pdf", &pdf);
