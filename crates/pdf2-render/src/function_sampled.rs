@@ -5,7 +5,6 @@ use crate::function_sample::Sampled2;
 /// A compiled two-input calculator function, for direct shading evaluation.
 pub(crate) struct CalculatorFast<'a> {
     fast: &'a Fast,
-    domain: &'a [(f64, f64)],
     range: &'a [(f64, f64)],
 }
 
@@ -21,8 +20,20 @@ impl<'a> CalculatorFast<'a> {
         scratch: &mut EvalScratch,
     ) -> Option<()> {
         let EvalScratch { numbers, .. } = scratch;
-        self.fast
-            .eval_pair_fixed(x, y, self.domain, self.range, components, out, numbers)
+        match components {
+            1 => self
+                .fast
+                .eval_pair_fixed::<1>(x, y, self.range, out, numbers),
+            2 => self
+                .fast
+                .eval_pair_fixed::<2>(x, y, self.range, out, numbers),
+            3 => self
+                .fast
+                .eval_pair_fixed::<3>(x, y, self.range, out, numbers),
+            _ => self
+                .fast
+                .eval_pair_fixed::<4>(x, y, self.range, out, numbers),
+        }
     }
 }
 
@@ -35,9 +46,11 @@ impl Function {
         else {
             return None;
         };
+        if !fast.pair_ready(&self.domain) {
+            return None;
+        }
         Some(CalculatorFast {
             fast,
-            domain: &self.domain,
             range: &self.range,
         })
     }

@@ -51,7 +51,15 @@ pub(super) fn first_input_only(instructions: &[Inst], outputs: &[u8], inputs: us
             | Inst::Sin(_)
             | Inst::Cos(_)
             | Inst::Not(_)
-            | Inst::Cvi(_) => {}
+            | Inst::Cvi(_)
+            | Inst::AddConst(_, _)
+            | Inst::SubConst(_, _)
+            | Inst::MulConst(_, _)
+            | Inst::DivConst(_, _)
+            | Inst::IdivConst(_, _)
+            | Inst::ModConst(_, _)
+            | Inst::AtanConst(_, _)
+            | Inst::ExpConst(_, _) => {}
         }
     }
     outputs
