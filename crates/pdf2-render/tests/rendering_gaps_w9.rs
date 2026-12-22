@@ -100,3 +100,18 @@ fn annotation_as_naming_a_missing_state_draws_nothing() {
     assert_eq!(pixel(&rendered, 100, 160), GREEN, "/AS /On");
     assert_eq!(pixel(&rendered, 160, 160), RED, "/AS /Off");
 }
+
+#[test]
+fn annotation_blend_mode_array_uses_the_first_recognized_mode() {
+    let rendered = render("annotation-bm-array.pdf");
+    assert_eq!(
+        rendered.report.to_string(),
+        "all operators supported",
+        "{}",
+        rendered.report
+    );
+    // `/BM [/Bogus /Multiply]` cyan over yellow is Multiply -> green; treating
+    // the unknown first entry as the whole array would leave Normal -> cyan.
+    assert_eq!(pixel(&rendered, 100, 100), [0, 255, 0, 255], "Multiply");
+    assert_eq!(pixel(&rendered, 10, 10), [255, 255, 0, 255], "page yellow");
+}

@@ -15,6 +15,7 @@ def make_rendering_gaps(Writer, classic_table, write):
     _make_extgstate_bm_array(Writer, classic_table, write)
     _make_radial_domain(Writer, classic_table, write)
     _make_annotation_missing_state(Writer, classic_table, write)
+    _make_annotation_bm_array(Writer, classic_table, write)
 
 
 def _finish(writer, classic_table, name):
@@ -279,3 +280,28 @@ def _make_annotation_missing_state(Writer, classic_table, write):
     )
     _finish(writer, classic_table, "annotation-missing-state.pdf")
     write("annotation-missing-state.pdf", bytes(writer.out))
+
+
+def _make_annotation_bm_array(Writer, classic_table, write):
+    """An annotation `/BM` array uses its first recognized blend mode (11.6.3)."""
+    writer = Writer()
+    writer.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
+    writer.obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+    writer.obj(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R"
+        b" /Annots [6 0 R] >>",
+    )
+    writer.stream(4, b"", b"1 1 0 rg 0 0 200 200 re f")
+    writer.stream(
+        5,
+        b"/Type /XObject /Subtype /Form /BBox [0 0 100 50] /Resources << >>",
+        b"0 1 1 rg 0 0 100 50 re f",
+    )
+    writer.obj(
+        6,
+        b"<< /Type /Annot /Subtype /Square /Rect [50 75 150 125]"
+        b" /BM [/Bogus /Multiply] /AP << /N 5 0 R >> >>",
+    )
+    _finish(writer, classic_table, "annotation-bm-array.pdf")
+    write("annotation-bm-array.pdf", bytes(writer.out))
