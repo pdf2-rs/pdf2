@@ -659,7 +659,10 @@ fn pdfa_profile(document: &Document, profile: PdfaProfile) -> Vec<Finding> {
     findings.extend(pdfa2b_trailer_id(document));
     findings.extend(pdfa2b_output_intent(document));
     findings.extend(pdfa_identification(document, profile));
-    findings.extend(pdfa2b_fonts_embedded(document));
+    findings.extend(crate::validate_fonts::fonts_embedded(
+        document,
+        profile.part,
+    ));
     findings.extend(pdfa2b_no_postscript_xobject(document));
     findings.extend(crate::validate_clauses::shared_extras(
         document,
@@ -781,75 +784,6 @@ fn pdfa_encryption(document: &Document, profile: PdfaProfile) -> Vec<Finding> {
         )];
     }
     Vec::new()
-}
-
-/// §6.2.2: every font used shall be embedded — its descriptor carries a
-/// `/FontFile`, `/FontFile2` or `/FontFile3`. A font without one is drawn from a
-/// substitute, so the document's appearance is not preserved, which is what
-/// PDF/A exists to prevent. The base-14 fonts are the exception the standard
-/// allows when no glyph outside their encoded range is used, but a file that
-/// declares a font with no embedded program is reported rather than assumed.
-fn pdfa2b_fonts_embedded(document: &Document) -> Vec<Finding> {
-    let Ok(pages) = document.pages() else {
-        return Vec::new();
-    };
-    let mut findings = Vec::new();
-    let mut seen = std::collections::BTreeSet::new();
-    for page in &pages {
-        let Some(resources) = &page.resources else {
-            continue;
-        };
-        let Some(Object::Dictionary(fonts)) = resources.get(b"Font") else {
-            continue;
-        };
-        for (name, font) in fonts.iter() {
-            // Report each unembedded font once, by the resource name that names it.
-            if !seen.insert(name.to_vec()) {
-                continue;
-            }
-            let resolved = match font {
-                Object::Reference(id) => document.get_object(*id).ok(),
-                other => Some(other.clone()),
-            };
-            let Some(Object::Dictionary(font)) = resolved else {
-                continue;
-            };
-            if !font_has_program(document, &font) {
-                let name = String::from_utf8_lossy(name);
-                findings.push(Finding::new(
-                    "pdfa-font",
-                    "6.2.2",
-                    format!("font `/{name}` has no embedded program (/FontFile, /FontFile2 or /FontFile3)"),
-                ));
-            }
-        }
-    }
-    findings
-}
-
-/// Whether a font dictionary's descriptor carries an embedded font program: a
-/// `/FontFile`, `/FontFile2` or `/FontFile3` key that resolves to a real stream.
-/// A key naming a missing or null object is a reference to a program that is not
-/// there, so the font is not embedded (the veraPDF corpus case
-/// `6-2-11-4-1-t01-fail-a` is exactly this: `/FontFile3 19 0 R` where object 19
-/// is `null`).
-fn font_has_program(document: &Document, font: &Dictionary) -> bool {
-    let Some(descriptor) = font.get(b"FontDescriptor") else {
-        return false;
-    };
-    let resolved = match descriptor {
-        Object::Reference(id) => document.get_object(*id).ok(),
-        other => Some(other.clone()),
-    };
-    let Some(Object::Dictionary(descriptor)) = resolved else {
-        return false;
-    };
-    let keys: [&[u8]; 3] = [b"FontFile", b"FontFile2", b"FontFile3"];
-    keys.iter().any(|key| match descriptor.get(key) {
-        Some(Object::Reference(id)) => matches!(document.get_object(*id), Ok(Object::Stream(_))),
-        Some(Object::Stream(_)) => true,
-        _ => false,
-    })
 }
 
 /// §6.1.2: the file header version and position. Rule 6.1.2-1 (ISO 19005-2,
