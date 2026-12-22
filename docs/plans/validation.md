@@ -180,7 +180,16 @@ decoded by every other measurement.
    `pdfa4_catalog_version` now reads the catalog `/Version` name object
    (ISO 32000-2 defines it as a name), so `/Version /1.7` trips §6.1.12-1 the
    way real files write it; `pdfa_clauses.rs` pins the name and string forms.
-   **Deferred:** device colour-space
+   **Progress 2026-12-22 (extra 2):**
+   `validate_pdfa4.rs`, `validate_metadata.rs`, `validate_fonts.rs` and
+   `validate_info.rs` add PDF/A-4 catalog `/Perms` keys (§6.1.11),
+   `/DestOutputProfileRef` output-intent prohibition (§6.2.3), the XMP
+   Identification namespace URI (§6.7.3), embedded Type 2 CIDFont
+   `/CIDToGIDMap` (§6.2.10.3.2), and PDF/A-1b standard `/Info` keys (§6.7.3).
+   Generated clean/damaged fixtures (`pdfa4-damaged-catalog.pdf`,
+   `pdfa4-damaged-cidtogid.pdf`, `pdfa4-clean-catalog.pdf`,
+   `pdfa1b-damaged-info-keys.pdf`) and text/JSON tests in
+   `crates/pdf2-cli/tests/pdfa_extra.rs` pin them. **Deferred:** device colour-space
    use (`rg`/`RG`/`k`/`K`) and full XMP-schema validation — the former needs
    page-level Default colour spaces and transparency blending spaces to avoid
    false positives, the latter an XMP parser with extension schemas; all PDF/A

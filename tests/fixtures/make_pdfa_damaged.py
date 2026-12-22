@@ -446,3 +446,6 @@ def make_pdfa_damaged(write):
             _stream(b"/Type /EmbeddedFile /Subtype /text#2Fplain", b"x"),
         ],
     )
+    from make_pdfa_extra import make_pdfa_extra
+
+    make_pdfa_extra(write)

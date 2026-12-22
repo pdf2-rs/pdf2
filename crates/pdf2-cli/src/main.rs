@@ -42,6 +42,7 @@ mod validate_forms;
 mod validate_info;
 mod validate_metadata;
 mod validate_objects;
+mod validate_pdfa4;
 mod validate_structure;
 
 use std::process::ExitCode;

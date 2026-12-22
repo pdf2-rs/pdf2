@@ -1,8 +1,48 @@
 //! PDF/A-1b `/Info`–XMP metadata consistency (`ISO 19005-1` §6.7.3).
 
-use pdf2::Document;
+use pdf2::{Document, Object};
 
 use crate::validate::Finding;
+
+/// The standard document-information dictionary keys PDF/A-1b allows.
+const STANDARD_INFO_KEYS: &[&[u8]] = &[
+    b"Title",
+    b"Author",
+    b"Subject",
+    b"Keywords",
+    b"Creator",
+    b"Producer",
+    b"CreationDate",
+    b"ModDate",
+    b"Trapped",
+];
+
+/// §6.7.3 (PDF/A-1b): the document information dictionary may contain only
+/// the standard keys.
+pub(crate) fn pdfa1b_info_keys(document: &Document) -> Vec<Finding> {
+    let Some(entry) = document.trailer().get(b"Info").cloned() else {
+        return Vec::new();
+    };
+    let resolved = match entry {
+        Object::Reference(id) => document.get_object(id).ok(),
+        other => Some(other),
+    };
+    let Some(Object::Dictionary(info)) = resolved else {
+        return Vec::new();
+    };
+    let mut findings = Vec::new();
+    for (key, _) in info.iter() {
+        if !STANDARD_INFO_KEYS.contains(&key) {
+            let name = String::from_utf8_lossy(key);
+            findings.push(Finding {
+                check: "pdfa-info",
+                clause: "6.7.3",
+                detail: format!("/Info carries non-standard key /{name}, which PDF/A-1b forbids"),
+            });
+        }
+    }
+    findings
+}
 
 /// The five tuple components of one `/Info`–XMP comparison.
 type FieldCheck<'a> = (&'a str, &'a str, Option<&'a str>, Option<&'a str>, bool);
