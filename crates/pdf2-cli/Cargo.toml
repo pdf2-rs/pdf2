@@ -22,8 +22,8 @@ default = []
 gbk = ["pdf2/gbk"]
 
 [dependencies]
-pdf2 = { path = "../..", version = "1.63.2" }
-pdf2-render = { path = "../pdf2-render", version = "1.63.2" }
+pdf2 = { path = "../..", version = "1.64.0" }
+pdf2-render = { path = "../pdf2-render", version = "1.64.0" }
 
 [lints]
 workspace = true

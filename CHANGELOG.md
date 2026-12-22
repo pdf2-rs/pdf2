@@ -4,6 +4,20 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.64.0] — 2026-12-22
+
+### Added
+
+- **Named destination authoring across core, wasm and CLI** (#1190): adds `NamedDestinationEntry` and shared `/Names /Dests` tree building; `MutableDocument`/`DocumentBuilder` set/clear named destinations, add named-destination link annotations and set named open actions; wasm `PdfBuilder`/`PdfDocument` and CLI `set-named-destinations`, `clear-named-destinations`, `add-link --named-dest` and `set-open-action --dest` expose the same behavior, with overlay-aware lookups and atomic refusals (duplicate/empty names, direct/out-of-range pages, non-finite views, 4096 cap).
+- **PDF/A annotation appearance and interactive-form checks** (#1191): new `pdfa-appearance` and `pdfa-form` clause groups enforce required `/AP`, `/AP` keys limited to `/N`, stream vs Button state dictionary rules with bounded inherited `/FT` parent chains, and forbid `/NeedAppearances`, `/XFA` and catalog `/NeedsRendering` with generated clean/damaged fixtures and text/JSON CLI tests.
+- **Rendering completeness: colour spaces, high-bit images and annotation opacity** (#1194): adds independent nonstroking/stroking colour-space and pattern state with patterned strokes and solid clears, `/Separation`/`/DeviceN` images, calibrated `/CalGray`/`/CalRGB` through CIE XYZ in paints/images/shadings, 16-bit and 2/4-bit colour-key `/Mask` handling, and annotation `/CA` opacity with `/BM` blend mode; adds `colour-spaces.pdf` and exact-pixel tests.
+
+### Performance
+
+- **Table-based AES-128-CBC for revision-6 password hashing** (#1192): Algorithm 2.B (`hash_r6`) streams K1 through a single-table AES-128-CBC encryptor and reuses fixed buffers per round instead of the fixsliced `aes` crate's two-block batch and per-round allocations; document decryption keeps the constant-time `aes`/`cbc` path. Focused wasm `crypt-r6.pdf` open+render **7.556 → 3.213 ms (−57.5%)** over five alternating pairs; full 121-page bench **60.91 → 57.12 ms (−6.2%)**; 121 rendered-page hashes identical; gzip within budget.
+
+All performance entries preserve rendered output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.63.2] — 2026-12-22
 
 ### Fixed
