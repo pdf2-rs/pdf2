@@ -108,14 +108,17 @@ impl Walker<'_> {
             let blend = match dict.get(b"BM") {
                 Some(value) => {
                     let resolved = resolve_ref(self.document, value);
-                    let name = match resolved.as_ref() {
-                        Some(Object::Name(name)) => Some(name.clone()),
-                        Some(Object::Array(items)) => {
-                            items.first().and_then(Object::as_name).map(<[u8]>::to_vec)
-                        }
+                    // An array names its preferred modes in order: the first
+                    // one recognized is used (11.6.3), not merely the first.
+                    let mode = match resolved.as_ref() {
+                        Some(Object::Name(name)) => BlendMode::from_name(name),
+                        Some(Object::Array(items)) => items
+                            .iter()
+                            .filter_map(Object::as_name)
+                            .find_map(BlendMode::from_name),
                         _ => None,
                     };
-                    match name.as_deref().and_then(BlendMode::from_name) {
+                    match mode {
                         Some(mode) => mode,
                         None => {
                             self.report.note(b"BM");
