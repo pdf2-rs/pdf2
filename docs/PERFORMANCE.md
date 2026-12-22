@@ -112,6 +112,13 @@ annotation `/CA`/`/BM` group compositing adds code to the default build. Local
 larger measurement. The smoke artefacts are unaffected by the render-only
 additions.
 
+**The npm and demo budgets moved again on 2026-12-22 after #1226's CI
+runner measurement**: the runner measured **1 094 668** B gzip npm (1 069 967
+wasm + 24 701 JS), **1 036** B over the 1068 KiB (1 093 632) ceiling. The
+budgets step to **1084 KiB (1 110 016)** npm and **1216 KiB (1 245 184)** demo,
+keeping roughly 15 KiB npm and 35 KiB demo headroom for the runner's larger
+compiler and linker output. The smoke artefacts are unchanged.
+
 **The smoke and npm/demo budgets moved on 2026-12-21 for per-stream `/Crypt`
 filters**: the new resolver adds about 5 KB gzip to the npm/demo bundles and
 ~9 KB to the smoke binaries. Combined locally with the 1.61.2 authoring parity
