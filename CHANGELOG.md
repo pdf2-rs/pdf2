@@ -4,6 +4,16 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.64.1] — 2026-12-22
+
+### Performance
+
+- **Active-row buckets store edge indices** (#1195): raster active-row buckets keep `u32` edge indices instead of copying 48-byte `Edge` records into every touched row; `spans_row_into` resolves edges when building crossings, preserving exact crossing values/order. Focused wasm `book.pdf` **~4.14 → ~3.90 ms (~6%)** across three alternating runs; 129-page hashes identical; gzip within budget.
+- **Fast path for axis-aligned rectangle fills** (#1196): single four-line axis-aligned device rectangles fill directly, skipping edge bucketing, crossing sorts and sub-scanline span construction, while coverage uses the same `accumulate_span` arithmetic for identical partial pixels and full-mask opaque interiors use a direct row writer. Alternating 121-page wasm runs **60.45 → 58.80 ms (−2.7%)** and **60.40 → 58.75 ms (−2.7%)**; focused `ccitt_EndOfBlock_false.pdf` −67%, `blend-modes.pdf` −30%, `calibration.pdf` −60%; 121 rendered-page hashes/manifest identical; gzip within budget.
+- **Static encoding tables and borrowed font dictionaries** (#1197): base encoding tables are static constants so `Encoding` clones do not allocate except for `/Differences`; simple-font resource lookup and parsing read borrowed cached dictionaries and the unused per-page captures capacity allocation is removed. Native `pages-1000` allocations **82,141 → 67,141 (−18.3%)** and bytes **10.29 MB → 7.61 MB (−26.0%)**; `pages-1000.text_pages_s` **+16.5%**, `pages-200.text_pages_s` **+16.9%**; `objects-65000` allocations unchanged; 121 rendered pages identical; npm gzip +891 B and demo +939 B within budget.
+
+All performance entries preserve rendered output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.64.0] — 2026-12-22
 
 ### Added
