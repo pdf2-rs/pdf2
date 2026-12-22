@@ -498,6 +498,19 @@ impl Image {
             width = tw;
             height = th;
             masked = masked.map(|mask| box_filter_bool(&mask, native_width, native_height, tw, th));
+        } else if bits == 8
+            // DeviceRGB/Gray with identity `/Decode`: byte/255*255 rounds back
+            // to the same byte, so the colour round trip is the identity.
+            && !indexed
+            && decode.iter().all(|&(from, to)| from == 0.0 && to == 1.0)
+            && matches!(colours, ColourSpace::Rgb | ColourSpace::Gray)
+        {
+            let raw = &data[..count];
+            if matches!(colours, ColourSpace::Rgb) {
+                pixels.extend(raw.as_chunks::<3>().0.iter().map(|c| [c[0], c[1], c[2]]));
+            } else {
+                pixels.extend(raw.as_chunks::<1>().0.iter().map(|c| [c[0], c[0], c[0]]));
+            }
         } else {
             for index in (0..count).step_by(stride) {
                 let mut components = [0.0_f64; 4];
