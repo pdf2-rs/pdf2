@@ -1291,11 +1291,29 @@ fn pdfa4_catalog_version(document: &Document) -> Vec<Finding> {
     let Some(catalog) = catalog.as_dict() else {
         return Vec::new();
     };
-    let Some(Object::String(value)) = catalog.get(b"Version") else {
+    let Some(entry) = catalog.get(b"Version") else {
         // The key is optional; when absent the rule is satisfied.
         return Vec::new();
     };
-    let text = value.as_bytes();
+    // ISO 32000-2 makes the catalog `/Version` a name (`/2.0`), not a string;
+    // reading only strings silently accepted every real file, including a
+    // `/Version /1.7` override. Accept the string form too so the value rule
+    // still judges a writer's type slip, but reject any other shape.
+    let resolved = match entry {
+        Object::Reference(id) => document.get_object(*id).ok(),
+        other => Some(other.clone()),
+    };
+    let text = match resolved.as_ref() {
+        Some(Object::Name(name)) => name.as_slice(),
+        Some(Object::String(value)) => value.as_bytes(),
+        _ => {
+            return vec![Finding::new(
+                "pdfa4-catalog-version",
+                "6.1.12",
+                "the catalog's /Version is not a name or string; PDF/A-4 requires it to match 2.n",
+            )];
+        }
+    };
     // Exactly three characters: `2`, `.`, and one digit 0–9.
     let valid = text.len() == 3 && text[0] == b'2' && text[1] == b'.' && text[2].is_ascii_digit();
     if !valid {

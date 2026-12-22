@@ -176,7 +176,11 @@ decoded by every other measurement.
    (§6.2.2-1) and the shared indirect `/DestOutputProfile` rule for multiple
    output intents (§6.2.2-2 / §6.2.3-2); `pdfa1b-damaged-output-intents.pdf`
    and `crates/pdf2-cli/tests/pdfa_output_intents.rs` pin the findings and the
-   PDF/A-2 profile behavior. **Deferred:** device colour-space
+   PDF/A-2 profile behavior. **Progress 2026-12-22 (correction):**
+   `pdfa4_catalog_version` now reads the catalog `/Version` name object
+   (ISO 32000-2 defines it as a name), so `/Version /1.7` trips §6.1.12-1 the
+   way real files write it; `pdfa_clauses.rs` pins the name and string forms.
+   **Deferred:** device colour-space
    use (`rg`/`RG`/`k`/`K`) and full XMP-schema validation — the former needs
    page-level Default colour spaces and transparency blending spaces to avoid
    false positives, the latter an XMP parser with extension schemas; all PDF/A

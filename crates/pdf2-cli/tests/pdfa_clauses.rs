@@ -307,3 +307,51 @@ fn pdfa1b_forbids_embedded_files_while_pdfa3b_allows_them() {
         "PDF/A-3b allows embedded files: {text}"
     );
 }
+
+/// A one-page PDF/A-4 file whose catalog carries `/Version version` when
+/// `version` is given; everything else is conforming.
+fn pdfa4_with_catalog_version(version: Option<&[u8]>) -> Vec<u8> {
+    let mut catalog = b"<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R".to_vec();
+    if let Some(version) = version {
+        catalog.extend_from_slice(b" /Version ");
+        catalog.extend_from_slice(version);
+    }
+    catalog.extend_from_slice(b" >>");
+    let packet = b"<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'><pdfaid:part>4</pdfaid:part><pdfaid:rev>2020</pdfaid:rev></rdf:Description></rdf:RDF></x:xmpmeta>";
+    let objects = vec![
+        catalog,
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>".to_vec(),
+        stream("/Type /Metadata /Subtype /XML", packet),
+    ];
+    build(b"%PDF-2.0", &objects, "")
+}
+
+#[test]
+fn pdfa4_catalog_version_reads_the_name_object() {
+    // §6.1.12-1: the catalog `/Version` is a PDF name (`/2.0`). A `/1.7`
+    // override selects PDF 1.7 semantics, so it must trip the clause; the
+    // validator read only the string form before.
+    for (version, trips) in [
+        (&b"/1.7"[..], true),
+        (&b"/2.0"[..], false),
+        (&b"/2.1"[..], false),
+        (&b"/2.x"[..], true),
+        (&b"(2.0)"[..], false),
+        (&b"(1.7)"[..], true),
+    ] {
+        let pdf = pdfa4_with_catalog_version(Some(version));
+        let (path, _guard) = temp_file("a4-catalog-version.pdf", &pdf);
+        let output = binary()
+            .args(["check", &case(&path), "--profile", "pdfa-4"])
+            .output()
+            .expect("spawn");
+        let text = stdout(&output);
+        assert_eq!(
+            text.contains("pdfa4-catalog-version"),
+            trips,
+            "/Version {} trips={trips}: {text}",
+            String::from_utf8_lossy(version)
+        );
+    }
+}
