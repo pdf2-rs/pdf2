@@ -4,6 +4,30 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.66.2] — 2026-12-22
+
+### Fixed
+
+- **Choice field options inherited from ancestor fields** (#1275): `Field::choices` and the choice-fill reader now resolve `/Opt` nearest-first through the field's ancestor chain (with bounded reference resolution and null fallthrough) instead of inspecting only the leaf dictionary, so hierarchical choice fields return their inherited options and `set_choice` succeeds; a regression test failed before the fix.
+- **Malformed annotation `/M` dates no longer fail the page** (#1276): `page_annotation_dates` and `page_annotation_details` now read an invalid annotation `/M` date as absent while all valid annotations remain readable; a regression test failed before the fix.
+- **`/ExtGState /LJ 2` maps to bevel** (#1278): the `LJ` graphics-state entry now maps value 2 to `Join::Bevel`, matching the `j` operator's Table 57 mapping and Table 58; the bevel-corner pixel regression test failed before the fix.
+- **Revision 6 passwords truncated to 127 bytes** (#1281): encryption revision 6 user/owner passwords are truncated to the ISO 32000-2 §7.6.4.3.3 limit on both read and write, so a 127-byte prefix opens and saves the same document; a regression test failed with `wrong password for an encrypted document` before the fix.
+
+### Security
+
+- **Bound destination resolution chains against cycles** (#1279): recursive indirect-reference, string-name alias and named-destination walks in `navigate::resolve_destination` now enforce `MAX_DESTINATION_DEPTH = 32` and return `Error::Malformed` on cycles; crafted `<< /A (A) >>` or two-reference cycles previously overflowed the stack (`SIGABRT`). Regression tests cover both crafted cycles.
+- **Cap total mapped text of a `/ToUnicode` CMap** (#1282): `bfchar`/`bfrange` mappings now charge mapped text bytes against a cumulative 16 MiB budget (`MAX_MAPPING_TEXT_BYTES`), with a scalar lower-bound pre-check before expanding ranges; a ~2 KiB destination over `<0000>..<FFFF>` previously expanded to 32 MiB and a 1 Mi-code range could exceed 1 GiB from a few KiB. Refused with `Error::TooMany`.
+- **Bound CLI authoring JSON reads before loading** (#1284): `authoring_json::read` and `set-outlines` now use `json_parse::read_bounded` (`File::take(MAX_INPUT_BYTES + 1)`) so oversized files and endless streams/FIFOs are refused before the 16 MiB JSON parser cap; oversized-file and Unix-FIFO regression tests failed before the fix.
+- **Cap authored page content streams at 4096** (#1287): `append_page_content` and `prepend_page_content` now refuse to grow `/Contents` past the reader's 4096-stream limit with `Error::TooMany` before inserting objects, so authored documents stay readable; a regression test failed before the fix.
+
+### Performance
+
+- **Pre-rotated AES T-tables for R6 password hashing** (#1286): revision-6 AES-128-CBC password hashing now uses pre-rotated `TABLE1`/`TABLE2`/`TABLE3` alongside `TABLE0`, avoiding per-round rotates. On Apple M3 (macOS-aarch64, release, alternating pairs, median of 50 in-process runs), `crypt-r6.pdf` `Document::open_with_password` fell **2.056 → 1.845 ms (-10.3%, 7 pairs)** and `encrypted-r6.pdf` **2.079 → 1.900 ms (-8.6%, 5 pairs)**; page contents and extracted text hashes were identical and wasm budgets held.
+- **Fast-path uniform RGB downscale rows** (#1291): uniform 1/2/3-channel RGB downscale chunks use a dedicated row-summing fast path while non-uniform paths stay unchanged. On Apple M3 (macOS-aarch64, release, `big-image.pdf` at scale 2.0, 300 renders per process, 5 alternating pairs), render fell **2.3990 → 1.9140 ms (-20.2%)**, every pair improved; scale 2.5 was neutral. All 156 fixture and Tier-A pages were byte-identical at scales 2.0 and 1.0 (`6990a291…`, `75a8c461…`), and gzip budgets held (npm 1,131,977 / demo 1,275,402 within 1120/1272 KiB).
+- **Blend translucent axial shading rows at once** (#1294): horizontal axial shadings in Normal mode at alpha below 1 route full-coverage runs through `Canvas::blend_normal_run` while partial coverage, non-Normal modes and group canvases keep the per-pixel path. On Apple M3 (macOS-aarch64, release, `alphatrans.pdf` page 1 at scale 2.0, 250 renders per process, 3 alternating pairs), render fell **3.6724 → 3.0270 ms (-17.6%)**, every pair improved. All 156 fixture and Tier-A pages were byte-identical at scales 2.0 and 1.0 (`6990a291…`, `75a8c461…`), and gzip budgets held (npm 1,132,552 / demo 1,276,392 within 1120/1272 KiB).
+
+All performance entries preserve output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.66.1] — 2026-12-22
 
 ### Performance
