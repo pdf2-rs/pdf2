@@ -121,13 +121,14 @@ impl Document {
         Ok(out)
     }
 
-    /// The `/M` modification dates of the page's annotations, parsed.
+    /// The `/M` modification dates of the page's annotations, parsed; a
+    /// malformed date reads as `None` rather than failing the page.
     pub fn page_annotation_dates(&self, index: usize) -> Result<Vec<Option<PdfDate>>> {
         let mut out = Vec::new();
         for (_, dict) in self.annotation_dicts(index)? {
             let date = match dict.get(b"M") {
                 Some(value) => match self.resolve(Some(value))? {
-                    Some(Object::String(text)) => Some(PdfDate::parse(&crate::caps::text(&text)?)?),
+                    Some(Object::String(text)) => PdfDate::parse(&crate::caps::text(&text)?).ok(),
                     _ => None,
                 },
                 None => None,
@@ -188,7 +189,7 @@ impl Document {
             };
             let modification_date = match dict.get(b"M") {
                 Some(value) => match self.resolve(Some(value))? {
-                    Some(Object::String(text)) => Some(PdfDate::parse(&crate::caps::text(&text)?)?),
+                    Some(Object::String(text)) => PdfDate::parse(&crate::caps::text(&text)?).ok(),
                     _ => None,
                 },
                 None => None,
