@@ -8,8 +8,14 @@ mod chain;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use miniz_oxide::DataFormat;
+use miniz_oxide::inflate::TINFLStatus;
+use miniz_oxide::inflate::core::inflate_flags;
+use miniz_oxide::inflate::core::{DecompressorOxide, decompress};
+#[cfg(not(feature = "std"))]
 use miniz_oxide::inflate::stream::{InflateState, inflate};
-use miniz_oxide::{DataFormat, MZFlush, MZStatus};
+#[cfg(not(feature = "std"))]
+use miniz_oxide::{MZFlush, MZStatus};
 
 use crate::error::{Error, Result};
 use crate::lexer::{hex_value, is_whitespace};
@@ -448,40 +454,58 @@ const SMALL_DECODE_BYTES: usize = 64 * 1024;
 /// vector until the stream ends, so the budget would only be checked after a
 /// gigabyte had already been allocated.
 fn inflate_capped(data: &[u8], format: DataFormat, limit: usize) -> Result<Vec<u8>> {
-    let mut state = InflateState::new(format);
-    // Reserve what the input implies (zlib rarely beats 1:4 on real streams)
-    // and inflate into a stack buffer: a heap chunk per stream was 110 kB of
-    // the benchmark's allocations on a one-page document.
-    let mut out: Vec<u8> = Vec::with_capacity(limit.min(data.len().saturating_mul(4).max(64)));
-    let mut chunk = [0u8; 32 * 1024];
-    let mut consumed = 0usize;
-    loop {
-        let flush = if consumed >= data.len() {
-            MZFlush::Finish
+    let mut state = DecompressorOxide::default();
+    // Reserve what the input implies (zlib rarely beats 1:4 on real streams).
+    // A non-wrapping output buffer lets miniz address history in the Vec
+    // directly: it needs only the decompressor state, not the 32 KiB window
+    // and streaming state that cost more than the small streams it inflates.
+    let mut capacity = limit.min(data.len().saturating_mul(4).max(64)).max(1);
+    let mut out: Vec<u8> = vec![0; capacity];
+    let mut out_pos = 0usize;
+    let mut input = data;
+    let flags = inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF
+        | if matches!(format, DataFormat::Zlib) {
+            inflate_flags::TINFL_FLAG_PARSE_ZLIB_HEADER
         } else {
-            MZFlush::None
+            0
         };
-        let result = inflate(&mut state, &data[consumed..], &mut chunk, flush);
-        consumed += result.bytes_consumed;
-        if result.bytes_written > 0 {
-            if out.len().saturating_add(result.bytes_written) > limit {
-                return Err(Error::Limit {
-                    what: "a Flate stream",
-                    limit,
-                });
-            }
-            out.extend_from_slice(&chunk[..result.bytes_written]);
+    loop {
+        let (status, consumed, written) = decompress(&mut state, input, &mut out, out_pos, flags);
+        out_pos += written;
+        if out_pos > limit {
+            return Err(Error::Limit {
+                what: "a Flate stream",
+                limit,
+            });
         }
-        match result.status {
-            Ok(MZStatus::StreamEnd) => return Ok(out),
-            Ok(MZStatus::Ok) => {
-                // No progress with no input left means a truncated stream.
-                if consumed >= data.len() && result.bytes_written == 0 {
+        match status {
+            TINFLStatus::Done => {
+                out.truncate(out_pos);
+                return Ok(out);
+            }
+            TINFLStatus::HasMoreOutput => {
+                if consumed > input.len() {
                     return Err(Error::Malformed {
                         what: "FlateDecode payload",
                         offset: None,
                     });
                 }
+                input = &input[consumed..];
+                if out_pos >= limit {
+                    return Err(Error::Limit {
+                        what: "a Flate stream",
+                        limit,
+                    });
+                }
+                let new_capacity = capacity.saturating_mul(2).min(limit);
+                if new_capacity <= capacity {
+                    return Err(Error::Limit {
+                        what: "a Flate stream",
+                        limit,
+                    });
+                }
+                capacity = new_capacity;
+                out.resize(capacity, 0);
             }
             _ => {
                 return Err(Error::Malformed {
