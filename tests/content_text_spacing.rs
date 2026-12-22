@@ -282,3 +282,38 @@ fn small_and_positive_tj_adjustments_move_the_pen() {
     close(hit.bounds.x0, 103.0, "tightened match x0");
     close(hit.bounds.width(), 10.0, "tightened match width");
 }
+
+#[test]
+fn unmapped_simple_codes_still_advance_positioned_text() {
+    // WinAnsiEncoding has no glyph for 0x81: the code draws nothing, but its
+    // `/MissingWidth` (2.5 units at 10 pt) still moves the pen. Span boxes and
+    // per-character match boxes must both include that advance.
+    let document = document_with("BT /F1 10 Tf 100 100 Td <418142> Tj ET");
+    let page = document.page(0).expect("page");
+    assert_eq!(document.extract_text(&page).expect("text"), "AB");
+    let span = document.spans(&page).expect("spans").remove(0);
+    close(span.bounds.x0, 100.0, "span x0");
+    close(span.bounds.x1, 117.5, "span x1");
+    let matches = document.search_matches("B").expect("matches");
+    let hit = &matches[0].matches[0];
+    close(hit.bounds.x0, 107.5, "match x0");
+    close(hit.bounds.width(), 10.0, "match width");
+    close(hit.line.width(), 17.5, "match line width");
+}
+
+#[test]
+fn a_leading_unmapped_code_offsets_the_first_match_box() {
+    // 0x81 precedes A: A starts after the 2.5-unit missing width, not at the
+    // line origin.
+    let document = document_with("BT /F1 10 Tf 100 100 Td <814142> Tj ET");
+    let page = document.page(0).expect("page");
+    assert_eq!(document.extract_text(&page).expect("text"), "AB");
+    let span = document.spans(&page).expect("spans").remove(0);
+    close(span.bounds.x0, 100.0, "span x0");
+    close(span.bounds.x1, 117.5, "span x1");
+    let hit = &document.search_matches("A").expect("matches")[0].matches[0];
+    close(hit.bounds.x0, 102.5, "match x0");
+    close(hit.bounds.width(), 5.0, "match width");
+    let hit = &document.search_matches("B").expect("matches")[0].matches[0];
+    close(hit.bounds.x0, 107.5, "second match x0");
+}
