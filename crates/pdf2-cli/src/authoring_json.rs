@@ -13,6 +13,20 @@ use pdf2::{
     NamedDestinationEntry, OutlineDestination, ViewerPreferences,
 };
 
+/// Ceiling on one authoring JSON array, matching the library's readers and
+/// the wasm argument parsers.
+const MAX_ARRAY_ENTRIES: usize = 4096;
+
+fn check_array_len(items: &[Value], path: &str, name: &str) -> Result<(), String> {
+    if items.len() > MAX_ARRAY_ENTRIES {
+        return Err(format!(
+            "{path}: too many entries in `{name}` ({} > {MAX_ARRAY_ENTRIES})",
+            items.len()
+        ));
+    }
+    Ok(())
+}
+
 /// Read and parse one JSON file.
 pub(crate) fn read(path: &Path) -> Result<Value, String> {
     let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
@@ -91,6 +105,7 @@ pub(crate) fn requirements(value: &Value) -> Result<Vec<DocumentRequirement>, St
     let Value::Array(items) = value else {
         return Err("the requirements list must be a JSON array".to_owned());
     };
+    check_array_len(items, "requirements", "entries")?;
     items
         .iter()
         .enumerate()
@@ -147,6 +162,7 @@ pub(crate) fn named_destinations(value: &Value) -> Result<Vec<NamedDestinationEn
     let Value::Array(items) = value else {
         return Err("named destinations must be a JSON array".to_owned());
     };
+    check_array_len(items, "named destinations", "entries")?;
     items
         .iter()
         .enumerate()
@@ -260,6 +276,7 @@ fn number_list(value: &Value, path: &str, name: &str) -> Result<Vec<f64>, String
     let Value::Array(items) = value else {
         return Err(format!("{path}: `{name}` must be an array of numbers"));
     };
+    check_array_len(items, path, name)?;
     items
         .iter()
         .map(|item| match item {
@@ -273,6 +290,7 @@ fn string_list(value: &Value, path: &str, name: &str) -> Result<Vec<String>, Str
     let Value::Array(items) = value else {
         return Err(format!("{path}: `{name}` must be an array of strings"));
     };
+    check_array_len(items, path, name)?;
     items
         .iter()
         .map(|item| match item {
