@@ -17,6 +17,7 @@ use pdf2_render::{
     OptionalContentOverride, RenderOptions, RenderedPage, render_page_number_with_override_cached,
 };
 
+use crate::editing::advanced::values::{MAX_ARRAY_ENTRIES, array_len};
 use crate::{PdfDocument, report_json};
 
 fn failure(error: pdf2::Error) -> JsError {
@@ -106,8 +107,9 @@ fn parse_overrides(
             "overrides must be an array of { name | id, visible } layer rules, null, or undefined",
         )
     })?;
-    for index in 0..rules.length() {
-        let rule = rules.get(index);
+    let length = array_len(&rules, "layer overrides", MAX_ARRAY_ENTRIES)?;
+    for index in 0..length {
+        let rule = rules.get(index as u32);
         if !rule.is_object() || Array::is_array(&rule) {
             return Err(JsError::new(&format!(
                 "override rule {index} must be an object with `name` or `id` and a boolean `visible`"
