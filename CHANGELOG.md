@@ -4,6 +4,26 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.64.5] — 2026-12-22
+
+### Correctness
+
+- **Legacy `/Border` annotation dashes** (#1239): `Document::page_annotation_details` now reads the positional `/Border [x y width [dashes...]]` array and exposes `border_dashes`, sharing the bounded dash parser with `/BS /D` while preserving `/BS` precedence.
+- **PDF/A-4 catalog `/Version`** (#1241): `check --profile pdfa-4` validates catalog `/Version` as name objects per ISO 19005-4 §6.1.12-1, reporting `pdfa4-catalog-version` for `/Version /1.7`, `/2.x`, invalid strings and wrong object types while accepting `/Version /2.0` and `/2.1`.
+- **Identity-V and UTF-8 BOM strings** (#1242): the renderer recognises `/Identity-V` as vertical identity CMap, rejects other Identity-prefixed names, and `pdfdoc_decode` handles PDF 2.0 UTF-8 BOM strings per ISO 32000-2 §7.9.2.2 before falling back to PDFDocEncoding.
+
+### Security
+
+- **PDF/A validator annotation walks** (#1222): the validator now bounds annotation inspection with seen-object tracking and a work budget, preventing cycles from hanging validation.
+- **Cross-reference stream decode** (#1240): `/Type /XRef` streams are decoded with a cap derived from declared entry count and row width instead of the 256 MiB default decode budget; oversized zero-inflated xref payloads are refused with `Error::Limit`.
+- **CLI authoring JSON limits** (#1243): CLI JSON authoring rejects inputs over 16 MiB and trees over 262,144 parsed values before allocation/parsing, while remaining above the library's 65,536-bookmark outline limit.
+
+### Performance
+
+- **Cached stream borrows and in-place text decode** (#1244): `Document::stream_data` reads unfiltered cleartext payloads from the cached object without cloning the stream dictionary, and simple-font decoding appends into the destination `String` (`decode_into`/`pieces_into`) instead of allocating temporary run strings. Native `pages-1000` allocations fell 67,141 → 60,141 (-10.4%), text throughput rose +3.20% and page throughput +1.98%; 133 rendered fixture/corpus pages (pixels + extracted text) stayed byte-identical.
+- **Inline calculator shading evaluation** (#1245): `Fast::execute` and `Fast::eval_pair_fixed` are inlined. On `function_based_shading.pdf` page 1, median render fell 3.5595 → 3.3586 ms (-5.6%, 3/3 alternating pairs), with identical pixel hashes across 129 fixture and Tier-A pages.
+- **Filter chain input reuse** (#1246): `decode_chain_with_limit` passes the caller's input slice directly to the first filter instead of copying it into a new vector; intermediate stages still allocate only between filters. Native fixture allocations fell 12,436 → 12,425 and allocated bytes 1,227,771 → 1,225,214 (-0.21%), with identical hashes across 133 fixture/corpus pages.
+
 ## [1.64.4] — 2026-12-22
 
 ### Fixed
