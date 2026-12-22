@@ -133,3 +133,76 @@ pub(super) fn paint(
     }
     true
 }
+
+#[allow(clippy::too_many_arguments)]
+fn paint_vertical(
+    shading: &Shading,
+    canvas: &mut Canvas,
+    mask: &ClipMask,
+    alpha: f64,
+    mode: BlendMode,
+    inverse: Matrix,
+    bounds: (u32, u32, u32, u32),
+) {
+    let (min_x, max_x, min_y, max_y) = bounds;
+    let opaque = mode == BlendMode::Normal && alpha >= 1.0;
+    let min_x_usize = usize::try_from(min_x).unwrap_or(0);
+    let max_x_usize = usize::try_from(max_x).unwrap_or(0);
+    let sample_x = f64::from(min_x) + 0.5;
+    let mut colours = Vec::new();
+    let mut scratch = EvalScratch::default();
+    let mut color_scratch = super::ColorScratch::default();
+    let canvas_w = canvas.width() as usize;
+    let canvas_h = canvas.height();
+    for y in min_y..max_y {
+        let point_y = f64::from(y) + 0.5;
+        let local = inverse.apply(Point::new(sample_x, point_y));
+        let Some(colour) = shading.colour_at(
+            local.x,
+            local.y,
+            &mut colours,
+            &mut scratch,
+            &mut color_scratch,
+        ) else {
+            continue;
+        };
+        let bytes = colour.to_bytes();
+        let row = mask.row(y);
+        let start = min_x_usize.min(row.len());
+        let end = max_x_usize.min(row.len());
+        if start >= end {
+            continue;
+        }
+        let row = &row[start..end];
+        let Some(first) = row.iter().position(|&coverage| coverage > 0) else {
+            continue;
+        };
+        let last = row
+            .iter()
+            .rposition(|&coverage| coverage > 0)
+            .unwrap_or(first);
+        let left = start + first;
+        let right = start + last + 1;
+        canvas.touch_row(y);
+        let covered = &row[first..last + 1];
+        if opaque && super::fast::all_full(covered) && right <= canvas_w && y < canvas_h {
+            let dst = &mut canvas.row_bytes_mut(y)[left * 4..right * 4];
+            for chunk in dst.as_chunks_mut::<4>().0 {
+                *chunk = [bytes[0], bytes[1], bytes[2], 255];
+            }
+            continue;
+        }
+        for (offset, &coverage_byte) in covered.iter().enumerate() {
+            if coverage_byte == 0 {
+                continue;
+            }
+            let pixel_x = u32::try_from(left + offset).unwrap_or(0);
+            if opaque && coverage_byte == 255 {
+                canvas.write_rgb_untouched(pixel_x, y, bytes);
+            } else {
+                let coverage = f64::from(coverage_byte) / 255.0;
+                canvas.blend_rgb_untouched(pixel_x, y, bytes, alpha * coverage, mode);
+            }
+        }
+    }
+}
