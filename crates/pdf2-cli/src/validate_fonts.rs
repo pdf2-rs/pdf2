@@ -38,6 +38,14 @@ fn resolve_name(document: &Document, object: &Object) -> Option<Vec<u8>> {
     }
 }
 
+fn font_dict_clause(part: &[u8]) -> &'static str {
+    match part {
+        b"1" => "6.3.2",
+        b"2" | b"3" => "6.2.11.2",
+        _ => "6.2.10.2",
+    }
+}
+
 fn clause(part: &[u8]) -> &'static str {
     match part {
         b"1" => "6.3.4",
@@ -127,6 +135,7 @@ impl Walker<'_> {
     }
 
     fn font(&mut self, font: &Dictionary, name: &[u8]) {
+        self.font_dictionary(font, name, true);
         if font_has_embedded_program(self.document, font) {
             if self.part == b"4" {
                 self.pdfa4_font_rules(font, name);
@@ -152,6 +161,124 @@ impl Walker<'_> {
             clause: self.clause,
             detail,
         });
+    }
+
+    /// Font-dictionary structure clauses: required `/Type`, a defined
+    /// `/Subtype`, `/BaseFont` on every non-Type 3 font, and the permitted
+    /// `/FontFile3` stream subtype. Descendant CIDFonts are checked too.
+    fn font_dictionary(&mut self, font: &Dictionary, name: &[u8], top_level: bool) {
+        let clause = font_dict_clause(self.part);
+        let name_text = String::from_utf8_lossy(name);
+        let subtype = font
+            .get(b"Subtype")
+            .and_then(|value| resolve_name(self.document, value));
+        let type_entry = font.get(b"Type");
+        if top_level || type_entry.is_some() {
+            let type_name = type_entry.and_then(|value| resolve_name(self.document, value));
+            if type_name.as_deref() != Some(b"Font") {
+                let found = type_name.as_deref().map_or_else(
+                    || "missing".to_owned(),
+                    |n| format!("/{}", String::from_utf8_lossy(n)),
+                );
+                self.findings.push(Finding {
+                    check: "pdfa-font-dict",
+                    clause,
+                    detail: format!(
+                        "font `/{name_text}` has /Type {found}; PDF/A requires /Type /Font"
+                    ),
+                });
+            }
+        }
+        let valid_subtype = matches!(
+            subtype.as_deref(),
+            Some(
+                b"Type1"
+                    | b"MMType1"
+                    | b"TrueType"
+                    | b"Type3"
+                    | b"Type0"
+                    | b"CIDFontType0"
+                    | b"CIDFontType2"
+            )
+        );
+        if !valid_subtype {
+            let found = subtype.as_deref().map_or_else(
+                || "missing".to_owned(),
+                |s| format!("/{}", String::from_utf8_lossy(s)),
+            );
+            self.findings.push(Finding {
+                check: "pdfa-font-dict",
+                clause,
+                detail: format!("font `/{name_text}` has invalid or missing /Subtype {found}"),
+            });
+        }
+        if subtype.as_deref() != Some(b"Type3") {
+            let base = font
+                .get(b"BaseFont")
+                .and_then(|value| resolve_name(self.document, value));
+            if !base.as_deref().is_some_and(|value| !value.is_empty()) {
+                self.findings.push(Finding {
+                    check: "pdfa-font-dict",
+                    clause,
+                    detail: format!("font `/{name_text}` has no non-empty /BaseFont name"),
+                });
+            }
+        }
+        self.check_font_file3(font, &name_text, clause);
+        if subtype.as_deref() == Some(b"Type0")
+            && let Some(descendants) = font.get(b"DescendantFonts")
+            && let Some(Object::Array(items)) = resolve(self.document, descendants)
+        {
+            let mut seen = BTreeSet::new();
+            for item in items.iter().take(MAX_DESCENDANTS) {
+                if let Object::Reference(id) = item
+                    && !seen.insert(*id)
+                {
+                    continue;
+                }
+                let Some(descendant) = resolve_dict(self.document, item) else {
+                    continue;
+                };
+                self.font_dictionary(&descendant, name, false);
+            }
+        }
+    }
+
+    fn check_font_file3(&mut self, font: &Dictionary, name: &str, clause: &'static str) {
+        let Some(descriptor) = font
+            .get(b"FontDescriptor")
+            .and_then(|value| resolve_dict(self.document, value))
+        else {
+            return;
+        };
+        let Some(font_file3) = descriptor.get(b"FontFile3") else {
+            return;
+        };
+        let Some(Object::Stream(stream)) = resolve(self.document, font_file3) else {
+            return;
+        };
+        let Some(subtype) = stream
+            .dict()
+            .get(b"Subtype")
+            .and_then(|value| resolve_name(self.document, value))
+        else {
+            return;
+        };
+        let allowed: &[&[u8]] = if self.part == b"1" {
+            &[b"Type1C", b"CIDFontType0C"]
+        } else {
+            &[b"Type1C", b"CIDFontType0C", b"OpenType"]
+        };
+        if !allowed.contains(&subtype.as_slice()) {
+            let subtype = String::from_utf8_lossy(&subtype);
+            self.findings.push(Finding {
+                check: "pdfa-font-dict",
+                clause,
+                detail: format!(
+                    "font `/{name}` /FontFile3 stream has unsupported /Subtype /{subtype}"
+                ),
+            });
+        }
     }
 
     /// §6.2.10.3.2-1: an embedded Type 2 CIDFont shall carry

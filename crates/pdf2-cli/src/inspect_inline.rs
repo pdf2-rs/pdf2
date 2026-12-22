@@ -27,6 +27,35 @@ pub(crate) fn inline_dicts(
     Ok(dicts)
 }
 
+/// Skip an inline image whose `BI` keyword was just consumed.
+///
+/// Returns false when the dictionary or closing `EI` cannot be found; the
+/// caller abandons the scan rather than guessing at the data boundary.
+pub(crate) fn skip_inline_image(parser: &mut Parser<'_>) -> bool {
+    let mut dict = Dictionary::new();
+    loop {
+        match parser.next_token() {
+            Ok(Token::Keyword(keyword)) if keyword == b"ID" => break,
+            Ok(Token::Name(key)) => {
+                let Ok(value) = parser.parse_object() else {
+                    return false;
+                };
+                let key = inline_key(&key).to_vec();
+                let value = normalize_inline_value(&key, value);
+                dict.insert(key, value);
+            }
+            _ => return false,
+        }
+    }
+    let content = parser.content();
+    let start = data_start(content, parser.raw_position());
+    let Some((_end, after)) = inline_end(content, start, &dict) else {
+        return false;
+    };
+    parser.seek(after);
+    true
+}
+
 /// Parse one inline image's dictionary and skip its data to the closing `EI`.
 fn scan_inline(
     parser: &mut Parser<'_>,
