@@ -753,17 +753,31 @@ impl Image {
                 // it as a /Decode array, so reconstruct the sample the PDF
                 // /Decode ranges act on.
                 let invert = adobe.is_some() && !stated_decode;
-                let post = |byte: u8| if invert { byte } else { 255 - byte };
+                // The /Decode mapping of a sample byte depends only on the byte
+                // and the channel, so tabulate it once per image instead of
+                // dividing, multiplying and clamping four components per pixel.
+                let mut lut = [[0.0_f64; 256]; 4];
+                for (slot, table) in lut.iter_mut().enumerate() {
+                    let (from, to) = decode[slot.min(decode.len() - 1)];
+                    let span = to - from;
+                    for (byte, cell) in table.iter_mut().enumerate() {
+                        #[allow(clippy::cast_possible_truncation)]
+                        let sample = byte as u8;
+                        let post = if invert { sample } else { 255 - sample };
+                        let value = f64::from(post) / 255.0;
+                        *cell = (from + value * span).clamp(0.0, 1.0);
+                    }
+                }
                 pixels[..count]
                     .as_chunks::<4>()
                     .0
                     .iter()
                     .map(|pixel| {
                         Color::from_cmyk(
-                            scale(0, post(pixel[0])),
-                            scale(1, post(pixel[1])),
-                            scale(2, post(pixel[2])),
-                            scale(3, post(pixel[3])),
+                            lut[0][usize::from(pixel[0])],
+                            lut[1][usize::from(pixel[1])],
+                            lut[2][usize::from(pixel[2])],
+                            lut[3][usize::from(pixel[3])],
                         )
                         .to_bytes()
                     })
