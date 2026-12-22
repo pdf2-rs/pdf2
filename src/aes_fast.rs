@@ -81,16 +81,25 @@ pub(crate) fn aes128_cbc_encrypt_in_place(key: &[u8; 16], iv: &[u8; 16], data: &
     debug_assert!(data.len().is_multiple_of(16));
     let round_keys = expand_key(key);
     let t0 = |value: u32| TABLE0[value as usize];
-    let mut previous = *iv;
+    let mut previous = [
+        u32::from_be_bytes([iv[0], iv[1], iv[2], iv[3]]),
+        u32::from_be_bytes([iv[4], iv[5], iv[6], iv[7]]),
+        u32::from_be_bytes([iv[8], iv[9], iv[10], iv[11]]),
+        u32::from_be_bytes([iv[12], iv[13], iv[14], iv[15]]),
+    ];
     for block in data.as_chunks_mut::<16>().0 {
-        for (slot, value) in block.iter_mut().zip(&previous) {
-            *slot ^= *value;
-        }
-        let mut s0 = u32::from_be_bytes([block[0], block[1], block[2], block[3]]) ^ round_keys[0];
-        let mut s1 = u32::from_be_bytes([block[4], block[5], block[6], block[7]]) ^ round_keys[1];
-        let mut s2 = u32::from_be_bytes([block[8], block[9], block[10], block[11]]) ^ round_keys[2];
-        let mut s3 =
-            u32::from_be_bytes([block[12], block[13], block[14], block[15]]) ^ round_keys[3];
+        let mut s0 = u32::from_be_bytes([block[0], block[1], block[2], block[3]])
+            ^ previous[0]
+            ^ round_keys[0];
+        let mut s1 = u32::from_be_bytes([block[4], block[5], block[6], block[7]])
+            ^ previous[1]
+            ^ round_keys[1];
+        let mut s2 = u32::from_be_bytes([block[8], block[9], block[10], block[11]])
+            ^ previous[2]
+            ^ round_keys[2];
+        let mut s3 = u32::from_be_bytes([block[12], block[13], block[14], block[15]])
+            ^ previous[3]
+            ^ round_keys[3];
         let mut round = 4;
         while round < 40 {
             let n0 = t0(s0 >> 24)
@@ -133,7 +142,7 @@ pub(crate) fn aes128_cbc_encrypt_in_place(key: &[u8; 16], iv: &[u8; 16], data: &
         block[4..8].copy_from_slice(&out1.to_be_bytes());
         block[8..12].copy_from_slice(&out2.to_be_bytes());
         block[12..16].copy_from_slice(&out3.to_be_bytes());
-        previous.copy_from_slice(block);
+        previous = [out0, out1, out2, out3];
     }
 }
 
