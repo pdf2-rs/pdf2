@@ -33,6 +33,8 @@ use alloc::vec::Vec;
 
 #[path = "content_cmap.rs"]
 mod content_cmap;
+#[path = "content_font.rs"]
+mod content_font;
 use content_cmap::{CodeMap, VerticalMetrics};
 /// A `TJ` adjustment larger than this (in thousandths of an em) is treated as
 /// a word gap. Wire values land between 200 and 400 for a real space.
@@ -356,7 +358,7 @@ impl<'a> TextInterpreter<'a> {
             ctm: Matrix::IDENTITY,
             ctm_stack: Vec::new(),
             text_matrix: Matrix::IDENTITY,
-            captures: Vec::with_capacity(4),
+            captures: Vec::new(),
             positions: false,
         }
     }
@@ -951,22 +953,15 @@ impl<'a> TextInterpreter<'a> {
     }
 
     fn read_font(&self, name: &[u8]) -> Result<Font> {
-        let font = match self.resources.and_then(|resources| resources.get(b"Font")) {
-            Some(fonts) => {
-                let fonts = self.document.resolve(Some(fonts))?.unwrap_or(Object::Null);
-                match fonts {
-                    Object::Dictionary(fonts) => fonts.get(name).cloned(),
-                    _ => None,
-                }
-            }
-            None => None,
-        };
-        let Some(font) = font else {
+        let Some(font) = self.font_resource(name)? else {
             return Err(Error::Malformed {
                 what: "content stream selects a font the page does not declare",
                 offset: None,
             });
         };
+        if let Some(font) = self.borrowed_simple_font(&font)? {
+            return Ok(font);
+        }
         let font = self.document.resolve(Some(&font))?.unwrap_or(Object::Null);
         let Object::Dictionary(dict) = font else {
             return Err(Error::Malformed {
