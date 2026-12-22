@@ -1,14 +1,14 @@
-//! Column fast path for horizontal axial shadings in non-direct colour spaces.
+//! Row and column fast paths for horizontal and vertical axial shadings.
 
 use super::{Kind, Shading};
 use crate::canvas::{BlendMode, Canvas, ClipMask};
 use crate::function::EvalScratch;
 use crate::geom::{Matrix, Point};
 
-/// Paint a horizontal axial shading on an axis-aligned transform when its
-/// colour space is not one of the direct RGB/CMYK spaces: its position along
-/// the axis depends only on `x`, so its colour is constant down each column.
-/// Returns `false` when the shading does not meet those conditions.
+/// Paint a horizontal or vertical axial shading on an axis-aligned transform:
+/// its position along the axis depends only on `x` or `y`, so its colour is
+/// constant down each column or across each row. Returns `false` when the
+/// shading does not meet those conditions.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn paint(
     shading: &Shading,
@@ -22,7 +22,14 @@ pub(super) fn paint(
     let Kind::Axial { coords, .. } = &shading.kind else {
         return false;
     };
-    if inverse.b != 0.0 || inverse.c != 0.0 || coords[3] != coords[1] {
+    if inverse.b != 0.0 || inverse.c != 0.0 {
+        return false;
+    }
+    if coords[2] == coords[0] && coords[3] != coords[1] {
+        paint_vertical(shading, canvas, mask, alpha, mode, inverse, bounds);
+        return true;
+    }
+    if coords[3] != coords[1] {
         return false;
     }
     let (min_x, max_x, min_y, max_y) = bounds;
