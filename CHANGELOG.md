@@ -4,6 +4,31 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.63.2] — 2026-12-22
+
+### Fixed
+
+- **Explicit zero widget border width** (#1172): generated form appearances treated an explicit `/BS /W 0` or `/Border [0 0 0]` as absent and painted a default 1 pt `/MK` border; `border_width` now distinguishes `None` from `Some(0)`.
+- **Outline flags, open state and Tf pen position** (#1175): outlines now derive `open` from the sign of `/Count`, `italic` from `/F` bit 1 and `bold` from bit 2, and outline authoring writes `/F = (bold << 1) | italic` with open in signed `/Count`; `Tf` no longer rewinds the extraction pen to the line origin, preserving mid-line font-switch span and search geometry.
+- **PDF/A font embedding checks** (#1180): Type 3 fonts are no longer falsely reported unembedded; Type 0 composite fonts check their descendant CIDFont descriptor (and PDF/A-4 includes them), with corrected clause reporting for PDF/A-1, -2/3 and -4.
+- **Multi-line appearance line endings** (#1181): generated multi-line text-field appearances now split bare CR, LF and CRLF line endings instead of leaving a single line containing a CR control character.
+
+### Security
+
+- **Recovered xref /Size overflow** (#1170): rebuilding a startxref-less xref for an object numbered `4294967295` overflowed `u32` `/Size` (debug panic, release wrap to 0); `/Size` is now computed as `i64`.
+- **Authored text caps** (#1173): authored `/Info` text, `/Lang` and form `/DA` are bounded to the 4096-byte reader limit before mutation, `DocumentBuilder::save` refuses >1 MiB XMP metadata, and wasm `PdfBuilder::set_metadata` validates JS string/typed-array length before copying.
+- **Whole-image decode output budget** (#1174): the non-downscale image path now checks declared samples plus the 3 B/pixel output raster, colour-key/stencil bits and `/SMask` alpha before decoding or allocating, returning `Error::Limit` for tiny compressed images that would demand huge output.
+- **Page box bounds** (#1178): non-finite and overflowing-extent page boxes are rejected in `MutableDocument` and `DocumentBuilder`, and wasm editing rect arguments must be exactly four finite numbers.
+- **Tiling pattern work budget** (#1179): a per-render `MAX_TILING_CELLS` budget shared across transparency-group/soft-mask walkers bounds cumulative nested pattern fills, stopping a self-referential tiling pattern on a tiny page from hanging the renderer.
+
+### Performance
+
+- **Tabulated RGB downscale finalisation** (#1187): uniform RGB streaming downscales precompute one byte table per channel and distinct `(row count, column group)` pair when the summed range fits 16,384 and tables fit 512 KiB, using the identical `f64`/`component_to_byte` expression. Focused native `big-image.pdf` **1.511 → 1.391 ms (−8.0%)** across eight alternating pairs (7/8 faster); wasm 118-page bench fixtures **28.60 → 27.57 ms (−3.6%)**, total **61.89 → 60.74 ms (−1.9%)**; 126 page hashes identical; gzip within budget.
+- **Pooled raster fill scratch** (#1188): raster `FillScratch` buffers (edges, active rows, crossings, spans, coverage) are recycled in a bounded 4-entry thread-local list so multi-page renders stop reallocating them for the first glyph of each page. Native `pages-1000` **17.078 → 15.026 ms (~12% faster, 58.6k → 66.6k pages/s)** across three alternating pairs; wasm 118-page total **60.72 → 60.20 ms (~0.9%)**; 126 page hashes identical; gzip within budget.
+- **Direct-to-bytes calculator shading output** (#1189): two-input direct shading calculators write up to four range-clamped outputs straight into a fixed `[f64; 4]` buffer and convert via `DirectSpace::bytes_in_unit`, skipping the per-pixel output `Vec` clear/extend and separate clamp pass (falling back unchanged otherwise). Focused `function_based_shading.pdf` page 0 **5.66 → 5.40 ms (~5.1% faster)** across five alternating runs; 126 page hashes identical; gzip within budget.
+
+All performance entries preserve rendered output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.63.1] — 2026-12-22
 
 ### Performance
