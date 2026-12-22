@@ -156,6 +156,15 @@ fn builder_output_intents_round_trip_clear_encrypt_and_refuse() {
     let mut empty_subtype = intent();
     empty_subtype.subtype = String::new();
     assert!(builder.set_output_intents(&[empty_subtype]).is_err());
+    let mut huge_profile = intent();
+    huge_profile.profile = Some(vec![0; (16 << 20) + 1]);
+    assert!(matches!(
+        builder.set_output_intents(&[huge_profile]),
+        Err(Error::TooMany {
+            what: "an output intent profile",
+            limit,
+        }) if limit == 16 << 20
+    ));
     assert_eq!(builder.save().expect("unchanged"), before);
 
     let mut encrypted = builder_with_pages();

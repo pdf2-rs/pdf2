@@ -69,6 +69,9 @@ fn check_authoring_text(value: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// Largest `/DestOutputProfile` stream an authoring entry may embed.
+pub(crate) const MAX_OUTPUT_PROFILE_BYTES: usize = 16 << 20;
+
 /// Validate every entry before any builder or overlay mutation.
 pub(crate) fn validate_output_intents(entries: &[OutputIntentEntry]) -> Result<()> {
     if entries.len() > 4096 {
@@ -89,6 +92,12 @@ pub(crate) fn validate_output_intents(entries: &[OutputIntentEntry]) -> Result<(
                     return Err(Error::malformed(
                         "an output intent profile must not be empty",
                     ));
+                }
+                if bytes.len() > MAX_OUTPUT_PROFILE_BYTES {
+                    return Err(Error::TooMany {
+                        what: "an output intent profile",
+                        limit: MAX_OUTPUT_PROFILE_BYTES,
+                    });
                 }
                 if !matches!(components, 1 | 3 | 4) {
                     return Err(Error::malformed(

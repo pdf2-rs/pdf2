@@ -371,3 +371,39 @@ fn attach_document_associates_with_catalog_and_presentation_round_trips() {
     assert!(document.page_duration(0).expect("duration").is_none());
     assert!(document.page_tab_order(0).expect("order").is_none());
 }
+
+#[test]
+fn oversized_output_intent_profile_file_is_refused() {
+    let input = write_temp("intents.pdf", &pdf());
+    let profile = write_temp("huge.icc", &vec![b'x'; (16 << 20) + 1]);
+    let list = write_temp(
+        "huge-intents.json",
+        format!(
+            r#"[{{"subtype":"GTS_PDFA1","profileFile":"{}","profileComponents":4}}]"#,
+            profile.0.display()
+        )
+        .as_bytes(),
+    );
+    let out = temp("out.pdf");
+    let output = run(&[
+        "set-output-intents",
+        input.0.to_str().expect("utf-8"),
+        "--intents",
+        list.0.to_str().expect("utf-8"),
+        "--out",
+        out.0.to_str().expect("utf-8"),
+    ]);
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "stdout: {}, stderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("profile is over the 16777216-byte limit"),
+        "{stderr}"
+    );
+    assert!(!out.0.exists(), "refused command wrote output");
+}

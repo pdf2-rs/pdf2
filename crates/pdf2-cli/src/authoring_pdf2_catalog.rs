@@ -1,5 +1,6 @@
 //! Execution of catalog `/Extensions` and `/OutputIntents` authoring.
 
+use std::io::Read;
 use std::path::Path;
 
 use pdf2::MutableDocument;
@@ -9,6 +10,9 @@ use crate::authoring_edit::{load_json, save_and_write};
 use crate::authoring_json;
 use crate::commands::{at, display, open, path_text};
 use crate::json;
+
+/// Largest profile file read for embedding, matching the library's cap.
+const MAX_PROFILE_BYTES: usize = 16 << 20;
 
 fn written(run: &Run, out: &Path, action: &str) -> Result<(), Failure> {
     if run.json {
@@ -63,8 +67,18 @@ pub(crate) fn set_output_intents(run: &Run, file: &Path, out: &Path) -> Result<(
     let mut intents = load_json(file, authoring_json::output_intents)?;
     for intent in &mut intents {
         if let Some(path) = &intent.profile_path {
-            let bytes = std::fs::read(path)
+            let file = std::fs::File::open(path)
                 .map_err(|error| Failure::input(format!("{}: {error}", path_text(path))))?;
+            let mut bytes = Vec::new();
+            file.take(MAX_PROFILE_BYTES as u64 + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|error| Failure::input(format!("{}: {error}", path_text(path))))?;
+            if bytes.len() > MAX_PROFILE_BYTES {
+                return Err(Failure::input(format!(
+                    "{}: profile is over the {MAX_PROFILE_BYTES}-byte limit",
+                    path_text(path)
+                )));
+            }
             intent.entry.profile = Some(bytes);
         }
     }

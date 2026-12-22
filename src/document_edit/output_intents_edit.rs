@@ -26,9 +26,10 @@ impl MutableDocument {
     /// Each [`OutputIntentEntry`] becomes one `/Type /OutputIntent`
     /// dictionary in declaration order; a supplied ICC profile is embedded as
     /// an indirect `/DestOutputProfile` stream with its `/N` component count.
-    /// Empty subtypes, missing or invalid profile component counts, empty
-    /// profiles and over-long text are refused before the overlay changes. An
-    /// empty slice clears the array; unrelated catalog entries are preserved.
+    /// Empty subtypes, missing or invalid profile component counts, empty or
+    /// oversized (over 16 MiB) profiles and over-long text are refused before
+    /// the overlay changes. An empty slice clears the array; unrelated catalog
+    /// entries are preserved.
     pub fn set_output_intents(&mut self, intents: &[OutputIntentEntry]) -> Result<()> {
         if intents.is_empty() {
             return self.clear_output_intents();

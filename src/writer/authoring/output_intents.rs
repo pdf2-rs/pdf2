@@ -13,8 +13,9 @@ impl super::DocumentBuilder {
     /// dictionary in declaration order; a supplied ICC profile is embedded as
     /// an indirect `/DestOutputProfile` stream carrying `/N` (its component
     /// count). Empty subtypes, missing or invalid profile component counts,
-    /// empty profiles and over-long text are refused before the builder
-    /// changes. An empty slice clears the array and its profile streams.
+    /// empty or oversized (over 16 MiB) profiles and over-long text are refused
+    /// before the builder changes. An empty slice clears the array and its
+    /// profile streams.
     pub fn set_output_intents(&mut self, intents: &[OutputIntentEntry]) -> Result<()> {
         if intents.is_empty() {
             return self.clear_output_intents();
