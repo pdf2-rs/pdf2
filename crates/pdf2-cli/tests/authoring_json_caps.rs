@@ -143,3 +143,43 @@ fn oversized_geospatial_number_array_is_refused_before_conversion() {
         &out,
     );
 }
+
+#[test]
+fn oversized_outline_json_tree_is_refused_before_conversion() {
+    let input = pdf();
+    let json = temp("outlines.json");
+    let mut body = String::from("[");
+    for index in 0..300_000 {
+        if index > 0 {
+            body.push(',');
+        }
+        body.push('0');
+    }
+    body.push(']');
+    std::fs::write(&json.0, body).expect("write json");
+    let out = temp("out.pdf");
+    let output = binary()
+        .args([
+            "set-outlines",
+            input.0.to_str().expect("utf-8"),
+            "--outlines",
+            json.0.to_str().expect("utf-8"),
+            "--out",
+            out.0.to_str().expect("utf-8"),
+        ])
+        .output()
+        .expect("spawn pdf2");
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "stdout: {}, stderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("too many values"),
+        "expected the CLI value cap to refuse first: {stderr}"
+    );
+    assert!(!out.0.exists(), "refusal wrote no output");
+}
