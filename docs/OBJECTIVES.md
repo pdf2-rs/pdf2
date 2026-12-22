@@ -8,7 +8,7 @@ that produced them so a later round can diff them instead of re-reading the whol
 Regenerate and verify the sources with:
 
 ```sh
-cargo run -q -p xtask -- ledger      # 116 rows, 21 roadmap items, 26 citations, every count
+cargo run -q -p xtask -- ledger      # 122 rows, 21 roadmap items, 26 citations, every count
 cargo run -q -p xtask -- objective   # the counts block below, recomputed
 grep -c '^|' docs/FEATURES.md        # 162 table lines (118 status rows once headers and separators are out)
 ls docs/plans/*.md                   # 11 files: 10 plans + README
@@ -55,7 +55,7 @@ line; and **10 plans** in `docs/plans/`.
 `cargo run -q -p xtask -- ledger` adds its own line:
 
 ```text
-ledger: 116 rows, 21 roadmap items, 26 citations, every item owned, every shipped row evidenced, every citation resolvable and every count matching
+ledger: 122 rows, 21 roadmap items, 26 citations, every item owned, every shipped row evidenced, every citation resolvable and every count matching
 ```
 
 The three rows that used to read as deferred although the code shipped them (tiling patterns, colour-key

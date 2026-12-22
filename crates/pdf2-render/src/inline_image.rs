@@ -307,12 +307,13 @@ fn components_of(object: Option<&Object>) -> Option<usize> {
             b"CalRGB" | b"DeviceRGB" | b"RGB" => Some(3),
             b"CalGray" | b"DeviceGray" | b"G" => Some(1),
             b"DeviceCMYK" | b"CMYK" => Some(4),
+            b"Separation" => Some(1),
+            b"DeviceN" => items.get(1).and_then(Object::as_array).map(<[Object]>::len),
             _ => None,
         },
         _ => None,
     }
 }
-
 fn skip_id_delimiter(content: &[u8], after_id: usize) -> usize {
     let Some(&byte) = content.get(after_id) else {
         return after_id;

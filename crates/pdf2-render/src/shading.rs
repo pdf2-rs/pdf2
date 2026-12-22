@@ -24,6 +24,10 @@ pub(crate) enum Space {
     Gray,
     Rgb,
     Cmyk,
+    /// `/CalGray` (`8.6.5.3`): one gamma curve against a white point.
+    CalGray(crate::cie::CalGray),
+    /// `/CalRGB` (`8.6.5.4`): gamma-decoded components and a XYZ matrix.
+    CalRgb(crate::cie::CalRgb),
     /// `/Lab` (`8.6.5.5`): CIE L*a*b* against the dictionary's white point.
     Lab {
         white: [f64; 3],
@@ -275,16 +279,7 @@ impl Shading {
 
     /// The number of colour components the shading's space carries.
     fn space_components(&self) -> usize {
-        match &self.space {
-            Space::Gray => 1,
-            Space::Rgb => 3,
-            Space::Cmyk => 4,
-            Space::Lab { .. } => 3,
-            #[cfg(feature = "icc")]
-            Space::Icc(profile) => profile.components(),
-            Space::Separation { .. } => 1,
-            Space::DeviceN { components, .. } => *components,
-        }
+        self.space.components()
     }
 }
 
@@ -401,6 +396,19 @@ pub(crate) fn paint(
     }
 }
 
+impl Space {
+    /// The number of components a colour in this space carries.
+    pub(crate) fn components(&self) -> usize {
+        match self {
+            Self::Gray | Self::CalGray(_) | Self::Separation { .. } => 1,
+            Self::Rgb | Self::CalRgb(_) | Self::Lab { .. } => 3,
+            Self::Cmyk => 4,
+            #[cfg(feature = "icc")]
+            Self::Icc(profile) => profile.components(),
+            Self::DeviceN { components, .. } => *components,
+        }
+    }
+}
 /// Maximum nesting of `/Separation`, `/DeviceN` and `/ICCBased` alternates.
 pub(crate) const MAX_SPACE_DEPTH: usize = 32;
 
@@ -439,7 +447,16 @@ fn parse_space_at(document: &Document, object: &Object, depth: usize) -> Result<
                 .to_vec();
             match family.as_slice() {
                 b"ICCBased" => return icc_based(document, &items, depth),
-                b"Lab" => return lab_space(document, &items),
+                b"Lab" => {
+                    let (white, range) = crate::cie::lab_space(document, &items)?;
+                    return Ok(Space::Lab { white, range });
+                }
+                b"CalGray" => {
+                    return crate::cie::CalGray::from_array(document, &items).map(Space::CalGray);
+                }
+                b"CalRGB" => {
+                    return crate::cie::CalRgb::from_array(document, &items).map(Space::CalRgb);
+                }
                 b"Separation" | b"DeviceN" => {}
                 _ => {
                     return Err(Error::Unsupported {
@@ -482,33 +499,6 @@ fn parse_space_at(document: &Document, object: &Object, depth: usize) -> Result<
             "a colour space that is neither a name nor an array",
         )),
     }
-}
-
-/// Parse `[ /Lab << /WhitePoint [...] /Range [...] >> ]` (8.6.5.5).
-fn lab_space(document: &Document, items: &[Object]) -> Result<Space> {
-    let Some(Object::Dictionary(dict)) = items.get(1) else {
-        return Err(Error::malformed("a /Lab space without its dictionary"));
-    };
-    let array = |key: &[u8]| -> Option<Vec<f64>> {
-        let value = match dict.get(key) {
-            Some(Object::Reference(id)) => document.get_object(*id).ok()?,
-            Some(other) => other.clone(),
-            None => return None,
-        };
-        let Object::Array(items) = value else {
-            return None;
-        };
-        Some(items.iter().filter_map(Object::as_real).collect())
-    };
-    let white = match array(b"WhitePoint") {
-        Some(values) if values.len() >= 3 => [values[0], values[1], values[2]],
-        _ => [0.9642, 1.0, 0.8249],
-    };
-    let range = match array(b"Range") {
-        Some(values) if values.len() >= 4 => [values[0], values[1], values[2], values[3]],
-        _ => [-100.0, 100.0, -100.0, 100.0],
-    };
-    Ok(Space::Lab { white, range })
 }
 
 /// How many components an `/ICCBased` profile declares, and the space that means.
@@ -609,6 +599,8 @@ fn color_in_direct(space: &Space, values: &[f64]) -> Color {
         Space::Gray => Color::rgb(at(0), at(0), at(0)),
         Space::Rgb => Color::rgb(at(0), at(1), at(2)),
         Space::Cmyk => Color::from_cmyk(at(0), at(1), at(2), at(3)),
+        Space::CalGray(cal) => cal.color(values),
+        Space::CalRgb(cal) => cal.color(values),
         Space::Lab { white, range } => lab_color(values, *white, *range),
         #[cfg(feature = "icc")]
         Space::Icc(profile) => profile.color(values),

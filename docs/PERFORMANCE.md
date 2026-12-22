@@ -101,6 +101,17 @@ runner measured 934 197 B npm gzip before those bindings. The 1.61 document
 builder (`PdfBuilder`) steps them again to 988 KiB and 1132 KiB; locally the npm
 bundle measured 997 305 B gzip and the demo 1 138 731 B.
 
+**The npm and demo budgets moved on 2026-12-22 for the rendering colour
+batch**: supporting `/CalGray`/`/CalRGB` (CIE XYZ conversion), `/Separation`
+and `/DeviceN` images, independent nonstroking/stroking colour and pattern
+state with patterned strokes, 16-bit colour-key `/Mask` comparison and
+annotation `/CA`/`/BM` group compositing adds code to the default build. Local
+`wasm-opt -O` builds combined with #1187 measured **1 068 173** B gzip npm and
+**1 209 435** B demo, so the budgets step from 1 048/1184 KiB to **1056 KiB
+(1 081 344)** and **1200 KiB (1 228 800)** with headroom for the CI runner's
+larger measurement. The smoke artefacts are unaffected by the render-only
+additions.
+
 **The smoke and npm/demo budgets moved on 2026-12-21 for per-stream `/Crypt`
 filters**: the new resolver adds about 5 KB gzip to the npm/demo bundles and
 ~9 KB to the smoke binaries. Combined locally with the 1.61.2 authoring parity

@@ -235,17 +235,11 @@ impl Image {
         }
         // A colour key is tested on the samples *before* `/Decode` (8.9.6.4); a
         // `/Mask` that is a stream is a stencil image (8.9.6.3), a different
-        // mechanism decoded below. A colour key compares whole samples, which
-        // the key below holds as one byte each; a 16-bit image's samples are two
-        // bytes, so a key on one is refused rather than compared against the
-        // wrong half of a sample.
+        // mechanism decoded below. The key stores the sample range values
+        // widened to bytes for 1/2/4-bit images and as 16-bit integers for
+        // 16-bit images, so it compares whole samples at every depth.
         let key = match dict.get(b"Mask") {
             None => None,
-            Some(Object::Array(items)) if bits == 16 => {
-                return Err(Error::malformed(
-                    "a colour /Mask on a 16-bits-per-component image",
-                ));
-            }
             Some(Object::Array(items)) => Some(ColourKey::parse(items, per_pixel, bits)?),
             Some(Object::Reference(_)) | Some(Object::Stream(_)) => None,
             Some(_) => {
@@ -369,9 +363,16 @@ impl Image {
         // `/Decode` remaps every sample before the colour space sees it; the
         // default is the identity, and `[1 0]` per component is an inversion
         // (8.9.5.2).
+        let stride = per_pixel * bytes_per_component;
         let mut masked = key.map(|key| {
-            data.chunks_exact(per_pixel)
-                .map(|sample| key.masks(sample))
+            data.chunks_exact(stride)
+                .map(|sample| {
+                    if bits == 16 {
+                        key.masks_16(sample)
+                    } else {
+                        key.masks(sample)
+                    }
+                })
                 .collect::<Vec<bool>>()
         });
         // A stencil paints where its sample is 1 and hides where it is 0
@@ -431,7 +432,7 @@ impl Image {
         // A sample is one byte at 8 bits and two bytes, big-endian, at 16 (8.9.5.2,
         // table 105); the normaliser is 255 or 65535 to match.
         let normalise = if bits == 16 { 65535.0 } else { 255.0 };
-        let stride = per_pixel * bytes_per_component;
+        let mut tint_scratch = crate::shading::ColorScratch::default();
         // Cap the decode to the device box the image is drawn in. A far-larger
         // source is averaged straight into the target grid as its samples are
         // read, so neither the full-size colour buffer nor a second filtering
@@ -490,7 +491,7 @@ impl Image {
                         mapped.clamp(0.0, 1.0)
                     };
                 }
-                pixels.push(colour_at(&colours, &components).to_bytes());
+                pixels.push(colour_at(&colours, &components, &mut tint_scratch).to_bytes());
             }
             width = tw;
             height = th;
@@ -515,7 +516,7 @@ impl Image {
                         mapped.clamp(0.0, 1.0)
                     };
                 }
-                pixels.push(colour_at(&colours, &components).to_bytes());
+                pixels.push(colour_at(&colours, &components, &mut tint_scratch).to_bytes());
             }
         }
         Ok(Self {
@@ -1337,32 +1338,38 @@ impl ImageCache {
 /// the red it wants hidden, which an exclusive reading would never mask.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ColourKey {
-    min: [u8; 4],
-    max: [u8; 4],
+    min: [u16; 4],
+    max: [u16; 4],
     components: usize,
 }
 
 impl ColourKey {
-    /// Read a `/Mask` array: `2 × n` integers in `0 … 2^bits − 1`, mapped onto the
-    /// byte values the samples are widened to (1-bit samples become 0/255).
+    /// Read a `/Mask` array: `2 × n` integers in `0 … 2^bits − 1`, mapped onto
+    /// the byte values 1/2/4-bit samples are widened to or kept as 16-bit
+    /// integers for 16-bit samples.
     fn parse(items: &[Object], components: usize, bits: i64) -> Result<Self> {
         if items.len() != components * 2 {
             return Err(Error::malformed(
                 "a /Mask whose length is not twice the image's component count",
             ));
         }
-        let scale = if bits == 1 { 255.0 } else { 1.0 };
-        let limit = if bits == 1 { 1.0 } else { 255.0 };
-        let mut min = [0_u8; 4];
-        let mut max = [0_u8; 4];
+        let max_sample = if bits == 16 {
+            65535_u32
+        } else {
+            (1_u32 << bits) - 1
+        };
+        let limit = f64::from(max_sample);
+        let scale = if bits == 16 { 1.0 } else { 255.0 / limit };
+        let mut min = [0_u16; 4];
+        let mut max = [0_u16; 4];
         for slot in 0..components {
             let low = items[slot * 2].as_real().unwrap_or(-1.0);
             let high = items[slot * 2 + 1].as_real().unwrap_or(-1.0);
             if !(0.0..=limit).contains(&low) || !(0.0..=limit).contains(&high) {
                 return Err(Error::malformed("a /Mask value outside the sample range"));
             }
-            min[slot] = (low * scale).round() as u8;
-            max[slot] = (high * scale).round() as u8;
+            min[slot] = (low * scale).round() as u16;
+            max[slot] = (high * scale).round() as u16;
         }
         Ok(Self {
             min,
@@ -1371,13 +1378,21 @@ impl ColourKey {
         })
     }
 
-    /// Whether a sample falls inside the key on every component.
+    /// Whether an 8-bit sample falls inside the key on every component.
     fn masks(&self, sample: &[u8]) -> bool {
         sample
             .iter()
             .take(self.components)
             .enumerate()
-            .all(|(slot, byte)| (self.min[slot]..=self.max[slot]).contains(byte))
+            .all(|(slot, byte)| (self.min[slot]..=self.max[slot]).contains(&u16::from(*byte)))
+    }
+
+    /// Whether a big-endian 16-bit sample falls inside the key on every component.
+    fn masks_16(&self, sample: &[u8]) -> bool {
+        (0..self.components).all(|slot| {
+            let value = u16::from_be_bytes([sample[slot * 2], sample[slot * 2 + 1]]);
+            (self.min[slot]..=self.max[slot]).contains(&value)
+        })
     }
 }
 
@@ -1416,13 +1431,20 @@ fn pixel_is_black(pixel: &[u8; 3]) -> bool {
 }
 
 /// Turn decoded components (0–1 each) into a colour through `colours`.
-fn colour_at(colours: &ColourSpace, components: &[f64; 4]) -> Color {
+fn colour_at(
+    colours: &ColourSpace,
+    components: &[f64; 4],
+    scratch: &mut crate::shading::ColorScratch,
+) -> Color {
     match colours {
         ColourSpace::Gray => Color::rgb(components[0], components[0], components[0]),
         ColourSpace::Rgb => Color::rgb(components[0], components[1], components[2]),
         ColourSpace::Cmyk => {
             Color::from_cmyk(components[0], components[1], components[2], components[3])
         }
+        ColourSpace::CalGray(cal) => cal.color(components),
+        ColourSpace::CalRgb(cal) => cal.color(components),
+        ColourSpace::Tint(space) => crate::shading::color_in_scratch(space, components, scratch),
         #[cfg(feature = "icc")]
         ColourSpace::Icc { profile, .. } => profile.color(components),
         ColourSpace::Indexed { base, lookup } => {
@@ -1439,7 +1461,7 @@ fn colour_at(colours: &ColourSpace, components: &[f64; 4]) -> Color {
             for (slot, byte) in slice.iter().enumerate().take(4) {
                 table[slot] = f64::from(*byte) / 255.0;
             }
-            colour_at(base, &table)
+            colour_at(base, &table, scratch)
         }
     }
 }
@@ -1482,11 +1504,18 @@ fn box_filter_bool(mask: &[bool], sw: u32, sh: u32, tw: u32, th: u32) -> Vec<boo
 }
 
 /// The colour space of an image, resolved to what the sampler needs.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 enum ColourSpace {
     Gray,
     Rgb,
     Cmyk,
+    /// `/CalGray` (`8.6.5.3`), converted through CIE XYZ to sRGB.
+    CalGray(crate::cie::CalGray),
+    /// `/CalRGB` (`8.6.5.4`), converted through CIE XYZ to sRGB.
+    CalRgb(crate::cie::CalRgb),
+    /// `/Separation` or `/DeviceN` (`8.6.6.4`–`8.6.6.5`): a tint evaluated
+    /// through its function into the alternate space.
+    Tint(crate::shading::Space),
     /// `/ICCBased` with a parsed profile (`8.6.5.5`): the samples are managed
     /// through `moxcms`, and `intent` is the `/Intent` `8.6.5.8` names.
     #[cfg(feature = "icc")]
@@ -1564,17 +1593,18 @@ impl ColourSpace {
                             }),
                         }
                     }
-                    // A `/CalRGB`, `/CalGray`, `/DeviceRGB`, `/DeviceGray` or
-                    // `/DeviceCMYK` space may arrive as an array `[ /CalRGB <<…>> ]`
-                    // whose second element carries the white point, gamma and
-                    // matrix (8.6.5.5). The samples are still one component per
-                    // channel, so the space is the device space of that family;
-                    // the parameters refine the colour, which the faithful
-                    // transform needs the colour-management path, and reading the
-                    // channel count from the family is what keeps the image
-                    // drawable rather than reported.
-                    b"CalRGB" | b"DeviceRGB" | b"RGB" => Ok(Self::Rgb),
-                    b"CalGray" | b"DeviceGray" | b"G" => Ok(Self::Gray),
+                    b"CalGray" => Ok(Self::CalGray(crate::cie::CalGray::from_array(
+                        document, &items,
+                    )?)),
+                    b"CalRGB" => Ok(Self::CalRgb(crate::cie::CalRgb::from_array(
+                        document, &items,
+                    )?)),
+                    b"Separation" | b"DeviceN" => Ok(Self::Tint(crate::shading::parse_space(
+                        document,
+                        &Object::Array(items.clone()),
+                    )?)),
+                    b"DeviceRGB" | b"RGB" => Ok(Self::Rgb),
+                    b"DeviceGray" | b"G" => Ok(Self::Gray),
                     b"DeviceCMYK" | b"CMYK" => Ok(Self::Cmyk),
                     _ => Err(Error::malformed("unsupported image /ColorSpace array")),
                 }
@@ -1585,9 +1615,10 @@ impl ColourSpace {
 
     fn components(&self) -> usize {
         match self {
-            Self::Gray => 1,
-            Self::Rgb => 3,
+            Self::Gray | Self::CalGray(_) => 1,
+            Self::Rgb | Self::CalRgb(_) => 3,
             Self::Cmyk => 4,
+            Self::Tint(space) => space.components(),
             #[cfg(feature = "icc")]
             Self::Icc { profile, .. } => profile.components(),
             Self::Indexed { .. } => 1,

@@ -105,22 +105,22 @@ fn a_sixteen_bit_image_without_a_colour_key_decodes() {
 }
 
 #[test]
-fn a_colour_key_on_a_sixteen_bit_image_is_refused() {
-    // A colour key compares whole samples held as one byte each; a 16-bit image's
-    // samples are two bytes, so a key on one is refused rather than compared
-    // against the wrong half of a sample.
-    let pixels = [0xFF; 24];
-    let pdf_with_key = pdf_with_key(&pixels);
-    let document = Document::open(pdf_with_key).expect("open");
-    let Object::Stream(stream) = document.get_object_by_number(5).expect("image") else {
-        panic!("not a stream");
-    };
-    let error = Image::from_stream(&document, &stream, Some(ObjectId::new(5, 0)))
-        .expect_err("a 16-bit colour key is refused");
-    assert!(
-        error.to_string().contains("16-bits-per-component"),
-        "refused by name: {error:?}"
+fn a_colour_key_on_a_sixteen_bit_image_compares_full_samples() {
+    // The key compares the whole big-endian 16-bit sample: pure red (65535, 0,
+    // 0) is hidden, while green paints. Before the key held 16-bit values this
+    // image was refused instead of decoded.
+    let mut pixels = [0_u8; 24];
+    pixels[..6].copy_from_slice(&[0xFF, 0xFF, 0, 0, 0, 0]); // red: keyed
+    pixels[6..12].copy_from_slice(&[0, 0, 0xFF, 0xFF, 0, 0]); // green: paints
+    let rendered = render(pdf_with_key(&pixels));
+    assert_eq!(
+        rendered.report.to_string(),
+        "all operators supported",
+        "the 16-bit keyed image decodes: {}",
+        rendered.report
     );
+    assert_eq!(pixel(&rendered, 5, 5), [255, 255, 255, 255], "red hidden");
+    assert_eq!(pixel(&rendered, 15, 5), [0, 255, 0, 255], "green paints");
 }
 
 /// A 2×2 16-bpc image carrying a colour /Mask array.
@@ -149,7 +149,7 @@ fn pdf_with_key(pixels: &[u8]) -> Vec<u8> {
     out.extend_from_slice(b"5 0 obj\n");
     out.extend_from_slice(
         format!(
-            "<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 16 /Length {} /Mask [0 65535 0 65535 0 65535] >>\nstream\n",
+            "<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 16 /Length {} /Mask [65535 65535 0 0 0 0] >>\nstream\n",
             pixels.len()
         )
         .as_bytes(),
