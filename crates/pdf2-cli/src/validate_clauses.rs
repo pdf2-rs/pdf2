@@ -7,7 +7,6 @@
 //! per page, and the XMP packet was already bounded by the library reader.
 
 use pdf2::{Dictionary, Document, Object};
-use std::collections::BTreeSet;
 
 use crate::validate::Finding;
 
@@ -165,7 +164,7 @@ pub(crate) fn shared_extras(document: &Document, part: &[u8]) -> Vec<Finding> {
 
 /// The extra PDF/A-4 clauses: font embedding and output-intent profile sanity.
 pub(crate) fn pdfa4_extras(document: &Document) -> Vec<Finding> {
-    let mut findings = pdfa4_fonts(document);
+    let mut findings = crate::validate_fonts::fonts_embedded(document, b"4");
     findings.extend(output_intent_profiles(document, "6.2.3"));
     findings.extend(crate::validate_objects::object_restrictions(document, b"4"));
     findings.extend(crate::validate_actions::action_annotation_rules(
@@ -203,66 +202,4 @@ pub(crate) fn pdfa1b_no_embedded_files(document: &Document) -> Vec<Finding> {
         detail: "the catalog /Names dictionary has an /EmbeddedFiles entry, which PDF/A-1b forbids"
             .into(),
     }]
-}
-
-/// §6.2.10.4.1 (PDF/A-4): the font programs for all fonts used for rendering
-/// shall be embedded (rule 6.2.10.4.1-1). Type 3 and Type 0 fonts are exempt
-/// from this test condition (composite fonts have their own clauses), and a
-/// simple font whose descriptor carries `/FontFile`, `/FontFile2` or
-/// `/FontFile3` resolving to a stream is embedded.
-pub(crate) fn pdfa4_fonts(document: &Document) -> Vec<Finding> {
-    let Ok(pages) = document.pages() else {
-        return Vec::new();
-    };
-    let mut findings = Vec::new();
-    let mut seen = BTreeSet::new();
-    for page in &pages {
-        let Some(resources) = &page.resources else {
-            continue;
-        };
-        let Some(Object::Dictionary(fonts)) = resources.get(b"Font") else {
-            continue;
-        };
-        for (name, font) in fonts.iter() {
-            if !seen.insert(name.to_vec()) {
-                continue;
-            }
-            let Some(font) = resolve(document, font).and_then(|object| object.as_dict().cloned())
-            else {
-                continue;
-            };
-            let subtype = font.get(b"Subtype").and_then(Object::as_name);
-            if matches!(subtype, Some(b"Type3") | Some(b"Type0")) {
-                continue;
-            }
-            if !font_has_program(document, &font) {
-                let name = String::from_utf8_lossy(name);
-                findings.push(Finding {
-                    check: "pdfa-font",
-                    clause: "6.2.10.4.1",
-                    detail: format!(
-                        "font `/{name}` has no embedded program (/FontFile, /FontFile2 or /FontFile3)"
-                    ),
-                });
-            }
-        }
-    }
-    findings
-}
-
-fn font_has_program(document: &Document, font: &Dictionary) -> bool {
-    let Some(descriptor) = font.get(b"FontDescriptor") else {
-        return false;
-    };
-    let Some(descriptor) =
-        resolve(document, descriptor).and_then(|object| object.as_dict().cloned())
-    else {
-        return false;
-    };
-    let keys: [&[u8]; 3] = [b"FontFile", b"FontFile2", b"FontFile3"];
-    keys.iter().any(|key| match descriptor.get(key) {
-        Some(Object::Reference(id)) => matches!(document.get_object(*id), Ok(Object::Stream(_))),
-        Some(Object::Stream(_)) => true,
-        _ => false,
-    })
 }

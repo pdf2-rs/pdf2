@@ -468,13 +468,13 @@ fn an_attribute_form_wrong_part_still_trips_the_clause() {
 
 #[test]
 fn an_unembedded_font_trips_the_font_clause() {
-    // §6.2.2: a font whose descriptor carries no `/FontFile*` is not embedded, so
-    // it is drawn from a substitute and the appearance is not preserved.
+    // §6.2.11.4.1: a font whose descriptor carries no `/FontFile*` is not
+    // embedded, so it is drawn from a substitute.
     let pdf = font_pdf(false);
     let (path, _guard) = temp_file("pdfa-no-embed.pdf", &pdf);
     let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
     assert!(
-        stdout(&output).contains("pdfa-font") && stdout(&output).contains("6.2.2"),
+        stdout(&output).contains("pdfa-font") && stdout(&output).contains("6.2.11.4.1"),
         "an unembedded font trips its clause: {}",
         stdout(&output)
     );
@@ -483,28 +483,28 @@ fn an_unembedded_font_trips_the_font_clause() {
 #[test]
 fn an_embedded_font_does_not_trip_the_font_clause() {
     // The control: the same page with an embedded program in the descriptor does
-    // not trip §6.2.2.
+    // not trip §6.2.11.4.1.
     let pdf = font_pdf(true);
     let (path, _guard) = temp_file("pdfa-embedded.pdf", &pdf);
     let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
     assert!(
         !stdout(&output).contains("pdfa-font"),
-        "an embedded font does not trip §6.2.2: {}",
+        "an embedded font does not trip §6.2.11.4.1: {}",
         stdout(&output)
     );
 }
 
 #[test]
 fn a_font_file_referencing_a_null_object_trips_the_clause() {
-    // §6.2.2: a `/FontFile2` key naming a null object is a reference to a
+    // §6.2.11.4.1: a `/FontFile2` key naming a null object is a reference to a
     // program that is not there, so the font is not embedded. The veraPDF corpus
     // case 6-2-11-4-1-t01-fail-a is exactly this.
     let pdf = font_pdf_null_file();
     let (path, _guard) = temp_file("pdfa-null-fontfile.pdf", &pdf);
     let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
     assert!(
-        stdout(&output).contains("pdfa-font") && stdout(&output).contains("6.2.2"),
-        "a /FontFile2 naming a null object trips §6.2.2: {}",
+        stdout(&output).contains("pdfa-font") && stdout(&output).contains("6.2.11.4.1"),
+        "a /FontFile2 naming a null object trips §6.2.11.4.1: {}",
         stdout(&output)
     );
 }

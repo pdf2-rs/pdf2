@@ -53,6 +53,9 @@ Rules for every file in this directory:
 | `pdfa4-damaged-xmp.pdf` | PDF/A-4 whose XMP packet omits `pdfaid:rev` 2020 and declares `pdfaid:conformance` | `crates/pdf2-cli/tests/pdfa_structure.rs` |
 | `pdfa3b-damaged-embedded.pdf` | PDF/A-3b embedded file whose filespec lacks `/UF` and `/AFRelationship` and whose stream lacks a MIME `/Subtype` | `crates/pdf2-cli/tests/pdfa_structure.rs` |
 | `actions.pdf` | one link annotation per action type (`/GoToR`, `/Launch`, `/Thread`, `/Hide`, `/Named`) plus a catalog `/OpenAction` `/Named /NextPage` | `tests/actions.rs`, `crates/pdf2-cli/tests/actions.rs`, `crates/pdf2-wasm/check-actions.mjs` |
+| `pdfa2b-type3-font.pdf` | clean PDF/A-2b with a self-contained Type 3 font (no `/FontDescriptor`) | `crates/pdf2-cli/tests/pdfa_fonts.rs` |
+| `pdfa2b-type0-embedded.pdf` | clean PDF/A-2b with an embedded Type 0 font whose descriptor lives on the `/DescendantFonts` CIDFont | `crates/pdf2-cli/tests/pdfa_fonts.rs` |
+| `pdfa4-type0-unembedded.pdf` | damaged PDF/A-4 with a Type 0 font whose descendant CIDFont has no embedded program | `crates/pdf2-cli/tests/pdfa_fonts.rs` |
 
 Seven of the plain fixtures are produced by `tests/fixtures/make_fixtures.py`,
 which computes every offset (and compresses the streams with `zlib`, the same

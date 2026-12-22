@@ -143,7 +143,13 @@ decoded by every other measurement.
    base-4 conformance; §6.7.3) and `pdfa-embedded-file` (`/F`/`/UF`,
    `/AFRelationship`, MIME `/Subtype`; §6.8/§6.9). All walks are bounded and
    cycle-safe; generated damaged fixtures and text/JSON tests are in
-   `crates/pdf2-cli/tests/pdfa_structure.rs`. **Deferred:** device colour-space
+   `crates/pdf2-cli/tests/pdfa_structure.rs`. **Progress 2026-12-22:** the
+   shared font-embedding check moved to `validate_fonts.rs` and now exempts
+   Type 3 fonts and resolves Type 0 composite font programs through
+   `/DescendantFonts` instead of treating every composite font as unembedded;
+   it reports §6.3.4 (PDF/A-1), §6.2.11.4.1 (PDF/A-2/3) and §6.2.10.4.1
+   (PDF/A-4). Clean/damaged generated fixtures and text/JSON tests live in
+   `crates/pdf2-cli/tests/pdfa_fonts.rs`. **Deferred:** device colour-space
    use (`rg`/`RG`/`k`/`K`) and full XMP-schema validation — the former needs
    page-level Default colour spaces and transparency blending spaces to avoid
    false positives, the latter an XMP parser with extension schemas; all PDF/A

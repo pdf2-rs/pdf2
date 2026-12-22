@@ -193,3 +193,76 @@ def make_pdfa_damaged(write):
             _stream(b"/Type /EmbeddedFile", b"x"),
         ],
     )
+
+    # Clean PDF/A-2b with a self-contained Type 3 font (no /FontDescriptor).
+    _pdf(
+        write,
+        "pdfa2b-type3-font.pdf",
+        b"%PDF-1.7",
+        [
+            b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [5 0 R] /Metadata 7 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R "
+            b"/Resources << /Font << /F1 8 0 R >> >> >>",
+            _stream(b"", b"q Q"),
+            b"<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 6 0 R >>",
+            _profile(),
+            _xmp(b"2"),
+            b"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1 1] /FontMatrix [1 0 0 1 0 0] "
+            b"/CharProcs << >> /Encoding << /Type /Encoding /Differences [] >> "
+            b"/FirstChar 0 /LastChar 0 /Widths [0] >>",
+        ],
+    )
+
+    # Clean PDF/A-2b with an embedded Type 0 composite font: the descriptor
+    # lives on the descendant CIDFont in /DescendantFonts.
+    _pdf(
+        write,
+        "pdfa2b-type0-embedded.pdf",
+        b"%PDF-1.7",
+        [
+            b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [5 0 R] /Metadata 7 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R "
+            b"/Resources << /Font << /F1 8 0 R >> >> >>",
+            _stream(b"", b"q Q"),
+            b"<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 6 0 R >>",
+            _profile(),
+            _xmp(b"2"),
+            b"<< /Type /Font /Subtype /Type0 /BaseFont /Test /Encoding /Identity-H "
+            b"/DescendantFonts [9 0 R] >>",
+            b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Test "
+            b"/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> "
+            b"/FontDescriptor 10 0 R >>",
+            b"<< /Type /FontDescriptor /FontName /Test /FontFile2 11 0 R >>",
+            _stream(b"", b"0000"),
+        ],
+    )
+
+    # Damaged PDF/A-4 with a Type 0 font whose descendant CIDFont has no
+    # embedded font program.
+    xmp4 = (
+        b"<?xpacket begin='\xef\xbb\xbf' id='W5M0MpCehiHzreSzNTczkc9d'?>"
+        b"<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>"
+        b"<rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'>"
+        b"<pdfaid:part>4</pdfaid:part><pdfaid:rev>2020</pdfaid:rev>"
+        b"</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end='w'?>"
+    )
+    _pdf(
+        write,
+        "pdfa4-type0-unembedded.pdf",
+        b"%PDF-2.0",
+        [
+            b"<< /Type /Catalog /Pages 2 0 R /Metadata 6 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /Font << /F1 4 0 R >> >> >>",
+            b"<< /Type /Font /Subtype /Type0 /BaseFont /Test /Encoding /Identity-H "
+            b"/DescendantFonts [5 0 R] >>",
+            b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Test "
+            b"/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> "
+            b"/FontDescriptor 7 0 R >>",
+            _stream(b"/Type /Metadata /Subtype /XML", xmp4),
+            b"<< /Type /FontDescriptor /FontName /Test >>",
+        ],
+    )
