@@ -36,6 +36,8 @@ mod content_cmap;
 #[path = "content_font.rs"]
 mod content_font;
 use content_cmap::{CodeMap, VerticalMetrics};
+#[path = "content_state.rs"]
+mod state;
 /// A `TJ` adjustment larger than this (in thousandths of an em) is treated as
 /// a word gap. Wire values land between 200 and 400 for a real space.
 const WORD_GAP: f64 = 200.0;
@@ -302,7 +304,7 @@ struct TextInterpreter<'a> {
     /// Current transform matrix, saved and restored by `q`/`Q` (`8.4.4`, `8.4.2`).
     ctm: Matrix,
     /// The `q` stack: CTM plus the text state parameters `q`/`Q` save (`8.4.1`).
-    ctm_stack: Vec<(Matrix, f64, f64, f64, f64)>,
+    ctm_stack: Vec<state::Saved>,
     /// The text matrix, which `BT` resets and `Tm`/`Td`/`TD`/`T*` move (`9.4.2`).
     text_matrix: Matrix,
     /// The open marked-content sequences — a stack, because `BDC` nests.
@@ -480,20 +482,16 @@ impl<'a> TextInterpreter<'a> {
             return Ok(());
         }
         let mut capture = None;
-        if let Some(properties) = properties {
-            let resolved = self
-                .document
-                .resolve(Some(properties))?
-                .unwrap_or(Object::Null);
-            if let Object::Dictionary(dict) = resolved
-                && let Some(Object::String(text)) = dict.get(b"ActualText")
-            {
-                capture = Some(Capture {
-                    line: None,
-                    offset: 0,
-                    text: text.text_value(),
-                });
-            }
+        if let Some(properties) = properties
+            && let Some(dict) = self.marked_properties(properties)?
+            && let Some(value) = dict.get(b"ActualText")
+            && let Some(Object::String(text)) = self.document.resolve(Some(value))?
+        {
+            capture = Some(Capture {
+                line: None,
+                offset: 0,
+                text: text.text_value(),
+            });
         }
         self.captures.push(match capture {
             Some(capture) => Marked::Text(capture),
@@ -589,25 +587,9 @@ impl<'a> TextInterpreter<'a> {
                         limit: MAX_STATE_DEPTH,
                     });
                 }
-                self.ctm_stack.push((
-                    self.ctm,
-                    self.char_spacing,
-                    self.word_spacing,
-                    self.horizontal_scale,
-                    self.rise,
-                ));
+                self.save_state();
             }
-            b"Q" => {
-                if let Some((ctm, char_spacing, word_spacing, horizontal_scale, rise)) =
-                    self.ctm_stack.pop()
-                {
-                    self.ctm = ctm;
-                    self.char_spacing = char_spacing;
-                    self.word_spacing = word_spacing;
-                    self.horizontal_scale = horizontal_scale;
-                    self.rise = rise;
-                }
-            }
+            b"Q" => self.restore_state(),
             b"cm" => {
                 let matrix = Matrix {
                     a: number(operands.first()),
