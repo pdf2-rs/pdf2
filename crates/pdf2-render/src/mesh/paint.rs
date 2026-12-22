@@ -93,6 +93,17 @@ fn direct_bytes(
     }
 }
 
+/// Build the full mixed component vector for a `/Function` or a non-direct
+/// colour space.
+fn interpolate(triangle: &Triangle, alpha: f64, beta: f64, gamma: f64, mixed: &mut Vec<f64>) {
+    mixed.clear();
+    for (index, value) in triangle.a.components.iter().enumerate() {
+        let other = triangle.b.components.get(index).copied().unwrap_or(*value);
+        let third = triangle.c.components.get(index).copied().unwrap_or(*value);
+        mixed.push(alpha * value + beta * other + gamma * third);
+    }
+}
+
 /// Paint a decoded mesh over the canvas, inside `mask`, at `alpha` and `mode`.
 ///
 /// `to_device` maps the mesh into device pixels; triangles are walked in order
@@ -209,7 +220,13 @@ pub(crate) fn paint_mesh(
                     let bytes = if let Some(function) = function {
                         interpolate(triangle, alpha_w, beta, gamma, &mut mixed);
                         function.eval_into_scratch(&mixed, &mut evaluated, &mut eval);
-                        &evaluated
+                        match values_bytes(direct, &evaluated) {
+                            Some(bytes) => bytes,
+                            None => {
+                                crate::shading::color_in_scratch(space, &evaluated, &mut colors)
+                                    .to_bytes()
+                            }
+                        }
                     } else {
                         match direct_bytes(direct, triangle, alpha_w, beta, gamma) {
                             Some(bytes) => bytes,
