@@ -251,3 +251,75 @@ fn a_ca_zero_fill_is_hidden_inside_plain_marked_content() {
     let direct = render_bytes(ca_zero_marked_pdf(false));
     assert_eq!(pixel(&direct, 50, 50), WHITE, "`/ca 0` hides a direct fill");
 }
+
+/// A page with two identical right-angle strokes: the left uses the inline
+/// `2 j` bevel join, the right asks for the same bevel through `/ExtGState
+/// /LJ`. A miter join fills the outer corner square, a bevel cuts it away.
+fn ext_gstate_join_pdf() -> Vec<u8> {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+    let mut object = |number: usize, body: &[u8], out: &mut Vec<u8>| {
+        offsets.insert(number, out.len());
+        out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    };
+    object(1, b"<< /Type /Catalog /Pages 2 0 R >>", &mut out);
+    object(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", &mut out);
+    object(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /ExtGState << /GS 5 0 R >> >> /Contents 4 0 R >>",
+        &mut out,
+    );
+    let content =
+        "q 12 w 2 j 20 120 m 80 120 l 80 60 l S Q\nq /GS gs 120 120 m 180 120 l 180 60 l S Q\n";
+    object(
+        4,
+        format!(
+            "<< /Length {} >>\nstream\n{}\nendstream",
+            content.len(),
+            content
+        )
+        .as_bytes(),
+        &mut out,
+    );
+    object(5, b"<< /Type /ExtGState /LW 12 /LJ 2 >>", &mut out);
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n0 6\n0000000000 65535 f \n");
+    for number in 1..6_usize {
+        let offset = offsets.get(&number).copied().unwrap_or(0);
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn ext_gstate_lj_two_bevels_like_the_operator() {
+    let rendered = render_bytes(ext_gstate_join_pdf());
+    assert_eq!(
+        pixel(&rendered, 83, 175),
+        WHITE,
+        "the inline `2 j` bevel cuts the left corner: {}",
+        rendered.report
+    );
+    assert_eq!(
+        pixel(&rendered, 183, 175),
+        WHITE,
+        "`/LJ 2` bevels the right corner instead of mitering it: {}",
+        rendered.report
+    );
+    assert_eq!(
+        pixel(&rendered, 175, 177),
+        BLACK,
+        "both corner strokes still paint"
+    );
+    assert_eq!(
+        rendered.report.to_string(),
+        "all operators supported",
+        "the join state is honoured: {}",
+        rendered.report
+    );
+}
