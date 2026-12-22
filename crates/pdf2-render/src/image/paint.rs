@@ -234,6 +234,69 @@ impl Image {
             })
             .collect();
         let full_mask = mask.covers_all(canvas.width(), canvas.height());
+        // An opaque normal SMask image over a full canvas clip is the common
+        // scanned-page case: write each row directly instead of calling the
+        // per-pixel blend helper with its bounds, mode and group checks. The
+        // arithmetic is the helper's own Normal path.
+        if full_mask
+            && mode == BlendMode::Normal
+            && !canvas.is_group()
+            && let Some(alpha_mask) = alpha_mask
+        {
+            let x0 = min_x as u32;
+            let x1 = max_x as u32;
+            for y in min_y as u32..max_y as u32 {
+                canvas.touch_row(y);
+                let user_y = inverse.d * (f64::from(y) + 0.5) + inverse.f;
+                if !(0.0..=1.0).contains(&user_y) {
+                    continue;
+                }
+                let v = 1.0 - user_y;
+                let sample_y = (v.clamp(0.0, 1.0) * sample_height - 0.5).max(0.0).round() as u32;
+                let row = sample_y.min(self.height - 1) as usize * width;
+                let vv = v.clamp(0.0, 1.0);
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let mask_y = ((vv * sample_height) as u32).min(self.height - 1) as usize;
+                let mask_row = mask_y * width;
+                let destination = canvas.row_mut(y);
+                for (x, &column) in (x0..x1).zip(&columns) {
+                    let Some((sample_x, mask_x)) = column else {
+                        continue;
+                    };
+                    let coverage = (alpha * BYTE_VALUE[usize::from(alpha_mask[mask_row + mask_x])])
+                        .clamp(0.0, 1.0);
+                    if coverage <= 0.0 {
+                        continue;
+                    }
+                    let [r, g, b] = self.pixels[row + sample_x];
+                    let offset = x as usize * 4;
+                    if coverage >= 1.0 {
+                        destination[offset] = r;
+                        destination[offset + 1] = g;
+                        destination[offset + 2] = b;
+                        destination[offset + 3] = 255;
+                    } else {
+                        let backdrop = [
+                            BYTE_VALUE[usize::from(destination[offset])],
+                            BYTE_VALUE[usize::from(destination[offset + 1])],
+                            BYTE_VALUE[usize::from(destination[offset + 2])],
+                        ];
+                        let source = [
+                            BYTE_VALUE[usize::from(r)],
+                            BYTE_VALUE[usize::from(g)],
+                            BYTE_VALUE[usize::from(b)],
+                        ];
+                        for channel in 0..3 {
+                            destination[offset + channel] = component_to_byte(
+                                source[channel] * coverage + backdrop[channel] * (1.0 - coverage),
+                            );
+                        }
+                        destination[offset + 3] = 255;
+                    }
+                }
+            }
+            return;
+        }
         for y in min_y as u32..max_y as u32 {
             canvas.touch_row(y);
             let user_y = inverse.d * (f64::from(y) + 0.5) + inverse.f;
