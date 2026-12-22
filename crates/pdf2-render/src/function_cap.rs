@@ -17,28 +17,34 @@ pub(crate) fn unpack_samples(
     outputs: usize,
 ) -> Result<Vec<u32>> {
     let data = document.decode_stream(stream)?;
-    if bits == 0 || bits > 16 {
-        return Err(Error::malformed("a /BitsPerSample outside 1 to 16"));
+    if bits == 0 || bits > 32 {
+        return Err(Error::malformed("a /BitsPerSample outside 1 to 32"));
     }
-    let count = limit.min(data.len().saturating_mul(8) / usize::from(bits));
+    let bits = u32::from(bits);
+    let count = limit.min(data.len().saturating_mul(8) / usize::try_from(bits).unwrap_or(1));
     let table_bytes = count
         .checked_mul(4 + 8)
         .and_then(|bytes| bytes.checked_add(outputs.saturating_mul(8)))
         .ok_or_else(|| crate::decode_util::limit_error(document, "a sampled function table"))?;
     crate::decode_util::check_allocation(document, Some(table_bytes), "a sampled function table")?;
     let mut samples = Vec::with_capacity(count);
-    let mut accumulator: u32 = 0;
+    let mut accumulator: u64 = 0;
     let mut held = 0u32;
+    let mask = if bits == 32 {
+        u64::from(u32::MAX)
+    } else {
+        (1u64 << bits) - 1
+    };
     for byte in &data {
-        accumulator = (accumulator << 8) | u32::from(*byte);
+        accumulator = (accumulator << 8) | u64::from(*byte);
         held += 8;
-        while held >= u32::from(bits) {
+        while held >= bits {
             if samples.len() >= limit {
                 return Ok(samples);
             }
-            let shift = held - u32::from(bits);
-            samples.push((accumulator >> shift) & ((1u32 << bits) - 1));
-            held -= u32::from(bits);
+            let shift = held - bits;
+            samples.push(((accumulator >> shift) & mask) as u32);
+            held -= bits;
         }
     }
     Ok(samples)

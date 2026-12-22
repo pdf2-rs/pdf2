@@ -1,6 +1,8 @@
 //! Shadings (`8.7.4`): types 1–3 sample per pixel; types 4–7 are painted by [`crate::mesh`].
 mod axial;
 mod bilinear;
+#[path = "shading_bounds.rs"]
+mod bounds;
 mod fast;
 mod lab;
 
@@ -18,6 +20,10 @@ pub(crate) struct Shading {
     /// `/Matrix` maps shading space into the default space (type 1).
     matrix: Matrix,
     kind: Kind,
+    /// `/BBox` in shading space, clipping the painted region (Table 78).
+    bbox: Option<[f64; 4]>,
+    /// `/Background` colour, painted only for shading patterns (Table 78).
+    background: Option<Color>,
 }
 #[derive(Debug, Clone)]
 pub(crate) enum Space {
@@ -158,10 +164,14 @@ impl Shading {
             },
             _ => return Err(Error::malformed("a shading without a known /ShadingType")),
         };
+        let bbox = bounds::parse_bbox(document, dict)?;
+        let background = bounds::parse_background(document, dict, &space)?;
         Ok(Self {
             space,
             matrix,
             kind,
+            bbox,
+            background,
         })
     }
     /// The colour at `(x, y)` in shading space, when inside its region.
@@ -265,6 +275,10 @@ impl Shading {
     pub(crate) fn matrix(&self) -> Matrix {
         self.matrix
     }
+    /// The shading's `/Background` colour, for shading patterns (Table 78).
+    pub(crate) fn background(&self) -> Option<Color> {
+        self.background
+    }
     /// The shading with its matrix replaced by the full shading-to-device product.
     pub(crate) fn with_matrix(&self, matrix: Matrix) -> Self {
         Self {
@@ -291,6 +305,8 @@ pub(crate) fn paint(
     alpha: f64,
     mode: BlendMode,
 ) {
+    let clipped = bounds::clip_to_bbox(shading, canvas, mask);
+    let mask = clipped.as_ref().unwrap_or(mask);
     if let Kind::Mesh { mesh, function } = &shading.kind {
         let Some(mesh) = mesh else {
             return;
