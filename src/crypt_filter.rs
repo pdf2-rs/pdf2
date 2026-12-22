@@ -11,6 +11,10 @@ use crate::error::{Error, Result};
 use crate::filter::MAX_FILTER_CHAIN;
 use crate::object::{Dictionary, Object, ObjectId, Stream};
 
+mod stream;
+
+pub(crate) use stream::decrypt_stream_data_cow;
+
 /// The crypt filter method a `/CF` entry declares or `/StmF`/`/StrF` names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CryptFilter {
@@ -220,24 +224,6 @@ pub(crate) fn split_crypt(dict: Dictionary) -> Result<(Option<Vec<u8>>, Dictiona
         );
     }
     Ok((Some(name), reduced))
-}
-
-/// Decrypt a stream payload: explicit `/Crypt` names use that filter and skip `/StmF`.
-pub(crate) fn decrypt_stream_data(
-    encryption: Option<&Encryption>,
-    stream: &Stream,
-    crypt: Option<&[u8]>,
-) -> Result<Vec<u8>> {
-    match (encryption, crypt) {
-        (Some(encryption), Some(name)) => encryption.decrypt_named_stream_at(stream, None, name),
-        (Some(encryption), None) => encryption.decrypt_stream(stream),
-        (None, Some(name)) if name == b"Identity" => Ok(stream.data().to_vec()),
-        (None, Some(_)) => Err(Error::Malformed {
-            what: "a /Crypt filter requires an encrypted document",
-            offset: None,
-        }),
-        (None, None) => Ok(stream.data().to_vec()),
-    }
 }
 
 /// Decrypt a legacy stream eagerly, consuming an explicit `/Crypt` filter.

@@ -1,6 +1,6 @@
 //! Opening a PDF 2.0 file through its cross-reference data (§7.5), with
 //! objects fetched and cached lazily, including those inside `/ObjStm` streams.
-use crate::crypt_filter::{decrypt_eager_stream, decrypt_stream_data, split_crypt};
+use crate::crypt_filter::{decrypt_eager_stream, decrypt_stream_data_cow, split_crypt};
 use crate::crypto::Encryption;
 use crate::error::{Error, Result};
 use crate::filter::{self, FilterSpec, MAX_FILTER_CHAIN};
@@ -713,10 +713,28 @@ impl Document {
         stream: &Stream,
         limit: usize,
     ) -> Result<Vec<u8>> {
+        if self.encryption.is_none() && Self::direct_stream_chain(stream.dict()) {
+            if Self::is_fax_stream(stream.dict()) {
+                let parms = stream.dict().get(b"DecodeParms").and_then(Object::as_dict);
+                return filter::fax_decode(stream.data(), parms, limit);
+            }
+            let chain = FilterSpec::from_dict(stream.dict())?;
+            if chain.is_empty() {
+                let data = stream.data();
+                if data.len() > limit {
+                    return Err(Error::Limit {
+                        what: "the unfiltered stream",
+                        limit,
+                    });
+                }
+                return Ok(data.to_vec());
+            }
+            return filter::decode_chain_with_limit(stream.data(), &chain, limit);
+        }
         let resolved = self.resolve_stream_entries(stream.dict())?;
         let (crypt, resolved) = split_crypt(resolved)?;
         // Decryption happens before decompression (§7.6.1).
-        let data = decrypt_stream_data(self.encryption.as_ref(), stream, crypt.as_deref())?;
+        let data = decrypt_stream_data_cow(self.encryption.as_ref(), stream, crypt.as_deref())?;
         // `/CCITTFaxDecode` is a bitmap decoder rather than a byte filter, so it
         // is dispatched here — after decryption, before the chain is parsed —
         // instead of widening the public `Filter` enum with a variant that would
@@ -733,7 +751,7 @@ impl Document {
                     limit,
                 });
             }
-            return Ok(data);
+            return Ok(data.into_owned());
         }
         filter::decode_chain_with_limit(&data, &chain, limit)
     }
@@ -761,9 +779,25 @@ impl Document {
         plain_row_bytes: usize,
         mut visit: impl FnMut(&[u8]) -> Result<()>,
     ) -> Result<()> {
+        if self.encryption.is_none() && Self::direct_stream_chain(stream.dict()) {
+            let limit = self.decode_limit.get();
+            let parms = stream.dict().get(b"DecodeParms").and_then(Object::as_dict);
+            if Self::is_fax_stream(stream.dict()) {
+                let decoded = filter::fax_decode(stream.data(), parms, limit)?;
+                return visit(&decoded);
+            }
+            let chain = FilterSpec::from_dict(stream.dict())?;
+            return filter::decode_rows_with_limit(
+                &chain,
+                stream.data(),
+                limit,
+                plain_row_bytes,
+                &mut visit,
+            );
+        }
         let resolved = self.resolve_stream_entries(stream.dict())?;
         let (crypt, resolved) = split_crypt(resolved)?;
-        let data = decrypt_stream_data(self.encryption.as_ref(), stream, crypt.as_deref())?;
+        let data = decrypt_stream_data_cow(self.encryption.as_ref(), stream, crypt.as_deref())?;
         if Self::is_fax_stream(&resolved) {
             // Fax is a bitmap decoder with no row streaming; decode in full.
             let parms = resolved.get(b"DecodeParms").and_then(Object::as_dict);
@@ -790,7 +824,12 @@ impl Document {
         if stream.dict().get(b"Filter").is_some() || stream.dict().get(b"DecodeParms").is_some() {
             let resolved = self.resolve_stream_entries(stream.dict())?;
             let (crypt, _) = split_crypt(resolved)?;
-            return decrypt_stream_data(self.encryption.as_ref(), &stream, crypt.as_deref());
+            return Ok(decrypt_stream_data_cow(
+                self.encryption.as_ref(),
+                &stream,
+                crypt.as_deref(),
+            )?
+            .into_owned());
         }
         match &self.encryption {
             // Cross-reference and cleartext metadata streams pass through, as in
@@ -811,9 +850,9 @@ impl Document {
         let stream = self.stream(id)?;
         let resolved = self.resolve_stream_entries(stream.dict())?;
         let (crypt, resolved) = split_crypt(resolved)?;
-        let data = decrypt_stream_data(self.encryption.as_ref(), &stream, crypt.as_deref())?;
+        let data = decrypt_stream_data_cow(self.encryption.as_ref(), &stream, crypt.as_deref())?;
         let names: Vec<Vec<u8>> = match resolved.get(b"Filter") {
-            None | Some(Object::Null) => return Ok(data),
+            None | Some(Object::Null) => return Ok(data.into_owned()),
             Some(Object::Name(name)) => vec![name.clone()],
             Some(Object::Array(items)) => {
                 let mut names = Vec::with_capacity(items.len());
@@ -842,13 +881,13 @@ impl Document {
             )
         };
         let Some((terminal, prefix)) = names.split_last() else {
-            return Ok(data);
+            return Ok(data.into_owned());
         };
         if !is_image(terminal) {
-            return self.finish_decode(&resolved, data, self.decode_limit.get());
+            return self.finish_decode(&resolved, data.into_owned(), self.decode_limit.get());
         }
         if prefix.is_empty() {
-            return Ok(data);
+            return Ok(data.into_owned());
         }
         let mut specs = Vec::with_capacity(prefix.len());
         let parms_object = resolved.get(b"DecodeParms");
@@ -896,7 +935,8 @@ impl Document {
         let data = if self.encryption.is_none() && crypt.is_none() {
             stream.into_data()
         } else {
-            decrypt_stream_data(self.encryption.as_ref(), &stream, crypt.as_deref())?
+            decrypt_stream_data_cow(self.encryption.as_ref(), &stream, crypt.as_deref())?
+                .into_owned()
         };
         self.finish_decode(&resolved, data, limit)
     }
@@ -993,6 +1033,34 @@ impl Document {
             return Ok(data);
         }
         filter::decode_chain_with_limit(&data, &chain, limit)
+    }
+
+    /// Whether `/Filter` and `/DecodeParms` are direct values an unencrypted
+    /// stream can hand to [`FilterSpec::from_dict`] without resolving a copy of
+    /// the dictionary through the object cache. A `/Crypt` name falls back to
+    /// [`split_crypt`], which owns the encrypted-document rules.
+    fn direct_stream_chain(dict: &Dictionary) -> bool {
+        let filter_ok = match dict.get(b"Filter") {
+            Some(Object::Name(name)) => name != b"Crypt",
+            Some(Object::Array(items)) => {
+                items.len() <= MAX_FILTER_CHAIN
+                    && items
+                        .iter()
+                        .all(|item| matches!(item, Object::Name(name) if name != b"Crypt"))
+            }
+            _ => false,
+        };
+        let parms_ok = match dict.get(b"DecodeParms") {
+            None | Some(Object::Null) | Some(Object::Dictionary(_)) => true,
+            Some(Object::Array(items)) => {
+                items.len() <= MAX_FILTER_CHAIN
+                    && items
+                        .iter()
+                        .all(|item| matches!(item, Object::Null | Object::Dictionary(_)))
+            }
+            _ => false,
+        };
+        filter_ok && parms_ok
     }
 
     /// Whether a resolved stream dictionary names `/CCITTFaxDecode`.
