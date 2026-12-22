@@ -620,7 +620,7 @@ fn insert(
     text_bytes: &mut usize,
 ) -> Result<()> {
     *text_bytes = (*text_bytes)
-        .checked_add(text.as_str().len())
+        .checked_add(text.len())
         .filter(|total| *total <= MAX_MAPPING_TEXT_BYTES)
         .ok_or(Error::TooMany {
             what: "a /ToUnicode map's text",
