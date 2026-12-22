@@ -172,15 +172,27 @@ fn win_ansi_bytes(text: &str) -> Vec<u8> {
     out
 }
 
-/// Wrap text to `max_chars` characters, preserving explicit newlines and
-/// splitting a word only when it cannot fit on a line of its own.
+/// Wrap text to `max_chars` characters, preserving explicit newlines (`\r`,
+/// `\n` and `\r\n`) and splitting a word only when it cannot fit on a line of
+/// its own.
 fn wrap_lines(text: &str, max_chars: usize) -> Vec<String> {
     let mut lines = Vec::new();
     if max_chars == 0 {
         return lines;
     }
-    for paragraph in text.split('\n') {
-        let paragraph = paragraph.strip_suffix('\r').unwrap_or(paragraph);
+    let mut rest = text;
+    loop {
+        let (paragraph, next) = match rest.find(['\r', '\n']) {
+            Some(index) => {
+                let next = if rest[index..].starts_with("\r\n") {
+                    &rest[index + 2..]
+                } else {
+                    &rest[index + 1..]
+                };
+                (&rest[..index], Some(next))
+            }
+            None => (rest, None),
+        };
         let mut current = String::new();
         for word in paragraph.split(' ') {
             let separator = usize::from(!current.is_empty());
@@ -206,6 +218,10 @@ fn wrap_lines(text: &str, max_chars: usize) -> Vec<String> {
             }
         }
         lines.push(current);
+        match next {
+            Some(next) => rest = next,
+            None => break,
+        }
     }
     lines
 }
