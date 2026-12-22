@@ -190,10 +190,26 @@ impl Image {
                 }
             }
         }
-        let mut pixels: Vec<[u8; 3]> = Vec::with_capacity(cells);
+        let cols = tw as usize;
+        let mut pixels: Vec<[u8; 3]> = vec![[0; 3]; cells];
         let mut tint_scratch = crate::shading::ColorScratch::default();
-        let mut emit_row = |ty: usize, sums_row: &[u32], pixels: &mut Vec<[u8; 3]>| {
+        let mut emit_row = |ty: usize, sums_row: &[u32], out: &mut [[u8; 3]]| {
             let rows = row_count[ty];
+            if fast_rgb
+                && fast_rgb_luts.len() == 1
+                && unique_columns.len() == 1
+                && unique_rows.first() == Some(&rows)
+            {
+                let [table0, table1, table2] = &fast_rgb_luts[0];
+                for (cell, destination) in sums_row.as_chunks::<3>().0.iter().zip(out.iter_mut()) {
+                    *destination = [
+                        table0[cell[0] as usize],
+                        table1[cell[1] as usize],
+                        table2[cell[2] as usize],
+                    ];
+                }
+                return;
+            }
             for (inv, &columns) in invs.iter_mut().zip(&unique_columns) {
                 let count = rows * columns;
                 *inv = if count == 0 {
@@ -212,20 +228,20 @@ impl Image {
                         .map(|index| index * unique_columns.len())
                 };
                 if let Some(base) = row_lut {
-                    for (tx, &group) in col_group.iter().enumerate() {
+                    for (tx, (destination, &group)) in out.iter_mut().zip(&col_group).enumerate() {
                         let cell = tx * 3;
                         let [table0, table1, table2] = &fast_rgb_luts[base + group];
-                        pixels.push([
+                        *destination = [
                             table0[sums_row[cell] as usize],
                             table1[sums_row[cell + 1] as usize],
                             table2[sums_row[cell + 2] as usize],
-                        ]);
+                        ];
                     }
                 } else {
                     let [(from0, to0), (from1, to1), (from2, to2)] =
                         [decode[0], decode[1], decode[2]];
                     let (span0, span1, span2) = (to0 - from0, to1 - from1, to2 - from2);
-                    for (tx, &group) in col_group.iter().enumerate() {
+                    for (tx, (destination, &group)) in out.iter_mut().zip(&col_group).enumerate() {
                         let inv = invs[group];
                         let cell = tx * 3;
                         let mapped = [
@@ -233,12 +249,11 @@ impl Image {
                             from1 + f64::from(sums_row[cell + 1]) * inv / 255.0 * span1,
                             from2 + f64::from(sums_row[cell + 2]) * inv / 255.0 * span2,
                         ];
-                        let bytes = mapped.map(crate::canvas::component_to_byte);
-                        pixels.push(bytes);
+                        *destination = mapped.map(crate::canvas::component_to_byte);
                     }
                 }
             } else {
-                for (tx, &group) in col_group.iter().enumerate() {
+                for (tx, (destination, &group)) in out.iter_mut().zip(&col_group).enumerate() {
                     let inv = invs[group];
                     let mut components = [0.0_f64; 4];
                     for slot in 0..per_pixel {
@@ -251,7 +266,7 @@ impl Image {
                             mapped.clamp(0.0, 1.0)
                         };
                     }
-                    pixels.push(colour_at(colours, &components, &mut tint_scratch).to_bytes());
+                    *destination = colour_at(colours, &components, &mut tint_scratch).to_bytes();
                 }
             }
         };
@@ -269,12 +284,16 @@ impl Image {
             let previous = current_ty;
             if previous != Some(ty) {
                 if let Some(prev) = previous {
-                    emit_row(prev, &row_sums, &mut pixels);
+                    emit_row(prev, &row_sums, &mut pixels[prev * cols..(prev + 1) * cols]);
                     row_sums.fill(0);
                 }
                 let from = previous.map_or(0, |prev| prev + 1);
                 for skipped in from..ty {
-                    emit_row(skipped, &row_sums, &mut pixels);
+                    emit_row(
+                        skipped,
+                        &row_sums,
+                        &mut pixels[skipped * cols..(skipped + 1) * cols],
+                    );
                 }
                 current_ty = Some(ty);
             }
@@ -396,14 +415,22 @@ impl Image {
             Ok(())
         })?;
         if let Some(prev) = current_ty {
-            emit_row(prev, &row_sums, &mut pixels);
+            emit_row(prev, &row_sums, &mut pixels[prev * cols..(prev + 1) * cols]);
             row_sums.fill(0);
             for trailing in (prev + 1)..th as usize {
-                emit_row(trailing, &row_sums, &mut pixels);
+                emit_row(
+                    trailing,
+                    &row_sums,
+                    &mut pixels[trailing * cols..(trailing + 1) * cols],
+                );
             }
         } else {
             for trailing in 0..th as usize {
-                emit_row(trailing, &row_sums, &mut pixels);
+                emit_row(
+                    trailing,
+                    &row_sums,
+                    &mut pixels[trailing * cols..(trailing + 1) * cols],
+                );
             }
         }
         // The soft mask is decoded at the same target; it streams in turn.
