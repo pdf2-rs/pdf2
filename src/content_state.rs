@@ -3,6 +3,7 @@
 use super::{Font, Matrix, TextInterpreter};
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
+use alloc::string::String;
 
 /// Ceiling on an array where a marked-content property dictionary or text
 /// string is expected: resolving a direct array follows every reference, so an
