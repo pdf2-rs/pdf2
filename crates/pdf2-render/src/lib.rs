@@ -19,6 +19,7 @@
 
 mod canvas;
 mod cid;
+mod cie;
 mod clip_cache;
 mod decode_util;
 mod font;

@@ -9,6 +9,9 @@ use crate::matrix_util::resolved_matrix;
 use crate::oc::OptionalContentOverride;
 use crate::path::{Cap, Dash, Join, Path, dash_polyline, stroke_outline};
 use crate::raster::{FillScratch, clip_covers_canvas, fill_polygons_with};
+use crate::shading::Space;
+#[path = "walk_annotations.rs"]
+mod annotations;
 use pdf2::{Dictionary, Document, Encoding, Error, Object, Page, Parser, Token};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -464,13 +467,19 @@ struct State {
     stroke_alpha: f64,
     /// `/BM`: how a painted colour combines with what is already there.
     blend: BlendMode,
-    /// The colour space `cs`/`CS` selected, when it is one this renderer can tint.
-    space: Option<crate::shading::Space>,
-    /// For a `/Pattern` colour space, the underlying space an uncoloured
+    /// The nonstroking colour space `cs` selected, when it is one this renderer can tint.
+    space: Option<Space>,
+    /// The stroking colour space `CS` selected, independently of `space`.
+    stroke_space: Option<Space>,
+    /// For a `/Pattern` nonstroking space, the underlying space an uncoloured
     /// pattern's colour is given in (`8.7.3.3`).
-    underlying: Option<crate::shading::Space>,
+    underlying: Option<Space>,
+    /// The underlying space for a `/Pattern` stroking space.
+    stroke_underlying: Option<Space>,
     /// What a `/Pattern` fill paints, when `scn` named one.
     pattern: Option<PatternFill>,
+    /// What a `/Pattern` stroke paints, when `SCN` named one.
+    stroke_pattern: Option<PatternFill>,
     font: Option<Rc<Font>>,
     font_size: f64,
     miter_limit: f64,
@@ -504,8 +513,11 @@ impl State {
             stroke_alpha: 1.0,
             blend: BlendMode::Normal,
             space: None,
+            stroke_space: None,
             underlying: None,
+            stroke_underlying: None,
             pattern: None,
+            stroke_pattern: None,
             font: None,
             font_size: 0.0,
             miter_limit: 10.0,
@@ -817,49 +829,30 @@ impl Walker<'_> {
             {
                 self.report.note(operator);
             }
-            b"g" => {
-                self.state.fill = Color::rgb(
-                    number(operands, 0),
-                    number(operands, 0),
-                    number(operands, 0),
-                )
+            b"g" | b"G" => {
+                let value = number(operands, 0);
+                self.set_device_colour(
+                    operator == b"G",
+                    Space::Gray,
+                    Color::rgb(value, value, value),
+                );
             }
-            b"G" => {
-                self.state.stroke = Color::rgb(
-                    number(operands, 0),
-                    number(operands, 0),
-                    number(operands, 0),
-                )
-            }
-            b"rg" => {
-                self.state.fill = Color::rgb(
+            b"rg" | b"RG" => {
+                let colour = Color::rgb(
                     number(operands, 0),
                     number(operands, 1),
                     number(operands, 2),
                 );
+                self.set_device_colour(operator == b"RG", Space::Rgb, colour);
             }
-            b"RG" => {
-                self.state.stroke = Color::rgb(
-                    number(operands, 0),
-                    number(operands, 1),
-                    number(operands, 2),
-                );
-            }
-            b"k" => {
-                self.state.fill = Color::from_cmyk(
+            b"k" | b"K" => {
+                let colour = Color::from_cmyk(
                     number(operands, 0),
                     number(operands, 1),
                     number(operands, 2),
                     number(operands, 3),
                 );
-            }
-            b"K" => {
-                self.state.stroke = Color::from_cmyk(
-                    number(operands, 0),
-                    number(operands, 1),
-                    number(operands, 2),
-                    number(operands, 3),
-                );
+                self.set_device_colour(operator == b"K", Space::Cmyk, colour);
             }
             // `d0`/`d1` declare a Type 3 glyph's width (and, for `d1`, its bbox)
             // in glyph space, which is what a Type 1 charstring's `setcachedevice`
@@ -970,7 +963,7 @@ impl Walker<'_> {
             b"cs" | b"CS" => {
                 if let Some(Object::Name(name)) = operands.first() {
                     let name = name.clone();
-                    self.select_colour_space(&name)?;
+                    self.select_colour_space(&name, operator == b"CS")?;
                 }
             }
             b"sc" | b"SC" | b"scn" | b"SCN" => {
@@ -982,13 +975,19 @@ impl Walker<'_> {
                     _ => None,
                 }) {
                     let values: Vec<f64> = operands.iter().filter_map(Object::as_real).collect();
-                    self.select_pattern(&name, &values)?;
-                } else if let Some(space) = self.state.space.clone() {
+                    self.select_pattern(&name, &values, stroke)?;
+                } else if let Some(space) = if stroke {
+                    self.state.stroke_space.clone()
+                } else {
+                    self.state.space.clone()
+                } {
                     let values: Vec<f64> = operands.iter().filter_map(Object::as_real).collect();
                     let colour = crate::shading::color_in(&space, &values);
                     if stroke {
+                        self.state.stroke_pattern = None;
                         self.state.stroke = colour;
                     } else {
+                        self.state.pattern = None;
                         self.state.fill = colour;
                     }
                 }
@@ -1094,11 +1093,7 @@ impl Walker<'_> {
         let ctm = self.state.ctm;
         let scale = determinant_scale(ctm);
         let polylines = self.path.flatten(ctm);
-        let painted = match what {
-            Paint::Fill | Paint::Both => true,
-            Paint::Stroke => false,
-        };
-        if painted && !polylines.is_empty() {
+        if matches!(what, Paint::Fill | Paint::Both) && !polylines.is_empty() {
             if let Some(pattern) = self.state.pattern.clone() {
                 // A pattern paints where the path fills: the path becomes the
                 // clip and the pattern the paint (8.7.3).
@@ -1111,38 +1106,28 @@ impl Walker<'_> {
                     even_odd,
                     &mut mask,
                 );
-                if painted == 0 {
-                    self.path = Path::new();
-                    return Ok(());
+                if painted != 0 {
+                    self.paint_pattern(
+                        &pattern,
+                        &polylines,
+                        &mask,
+                        ctm,
+                        self.state.fill_alpha,
+                        self.state.blend,
+                    )?;
                 }
-                match &pattern {
-                    PatternFill::Shading(shading, pattern_matrix) => {
-                        let to_device = shading.matrix().multiply(*pattern_matrix).multiply(ctm);
-                        shading.with_matrix(to_device).paint_through(
-                            self.canvas,
-                            &mask,
-                            self.state.fill_alpha,
-                            self.state.blend,
-                        );
-                    }
-                    PatternFill::Tile(tile, colour) => {
-                        let (tile, colour) = (tile.clone(), *colour);
-                        self.paint_tile(&tile, colour, &polylines, &mask, ctm)?;
-                    }
-                }
-                self.path = Path::new();
-                return Ok(());
+            } else {
+                fill_polygons_with(
+                    self.canvas,
+                    &self.mask,
+                    &polylines,
+                    self.state.fill,
+                    even_odd,
+                    self.state.fill_alpha,
+                    self.state.blend,
+                    &mut self.fill,
+                );
             }
-            fill_polygons_with(
-                self.canvas,
-                &self.mask,
-                &polylines,
-                self.state.fill,
-                even_odd,
-                self.state.fill_alpha,
-                self.state.blend,
-                &mut self.fill,
-            );
         }
         if matches!(what, Paint::Stroke | Paint::Both) {
             let mut stroked: Vec<Vec<Point>> = Vec::new();
@@ -1157,20 +1142,81 @@ impl Walker<'_> {
                 self.state.miter_limit,
             );
             if !outline.is_empty() {
-                fill_polygons_with(
-                    self.canvas,
-                    &self.mask,
-                    &outline,
-                    self.state.stroke,
-                    false,
-                    self.state.stroke_alpha,
-                    self.state.blend,
-                    &mut self.fill,
-                );
+                if let Some(pattern) = self.state.stroke_pattern.clone() {
+                    let mut mask = ClipMask::none(self.canvas.width(), self.canvas.height());
+                    let painted = crate::raster_clip::clip_mask_into(
+                        &self.mask,
+                        self.canvas.width(),
+                        self.canvas.height(),
+                        &outline,
+                        false,
+                        &mut mask,
+                    );
+                    if painted != 0 {
+                        self.paint_pattern(
+                            &pattern,
+                            &outline,
+                            &mask,
+                            ctm,
+                            self.state.stroke_alpha,
+                            self.state.blend,
+                        )?;
+                    }
+                } else {
+                    fill_polygons_with(
+                        self.canvas,
+                        &self.mask,
+                        &outline,
+                        self.state.stroke,
+                        false,
+                        self.state.stroke_alpha,
+                        self.state.blend,
+                        &mut self.fill,
+                    );
+                }
             }
         }
         self.path = Path::new();
         Ok(())
+    }
+
+    /// Paint a shading or tiling pattern through `mask`, with the path
+    /// polylines it fills for a tiling pattern's lattice bound.
+    fn paint_pattern(
+        &mut self,
+        pattern: &PatternFill,
+        polylines: &[Vec<Point>],
+        mask: &ClipMask,
+        ctm: Matrix,
+        alpha: f64,
+        blend: BlendMode,
+    ) -> crate::Result<()> {
+        match pattern {
+            PatternFill::Shading(shading, pattern_matrix) => {
+                let to_device = shading.matrix().multiply(*pattern_matrix).multiply(ctm);
+                shading
+                    .with_matrix(to_device)
+                    .paint_through(self.canvas, mask, alpha, blend);
+            }
+            PatternFill::Tile(tile, colour) => {
+                self.paint_tile(tile, *colour, polylines, mask, ctm)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Select a device colour: `g`/`rg`/`k` (or their stroking forms) both set
+    /// the colour and select the matching device space, discarding any pattern.
+    fn set_device_colour(&mut self, stroke: bool, space: Space, colour: Color) {
+        if stroke {
+            self.state.stroke_space = Some(space);
+            self.state.stroke_pattern = None;
+            self.state.stroke = colour;
+        } else {
+            self.state.space = Some(space);
+            self.state.pattern = None;
+            self.state.fill = colour;
+        }
     }
     fn adjust_text(&mut self, adjustment: f64) {
         let tx = -adjustment / 1000.0 * self.state.font_size * self.state.horizontal_scale;
@@ -2198,8 +2244,12 @@ impl Walker<'_> {
     /// Only the spaces this renderer can tint are kept — a tint space
     /// (`/Separation`, `/DeviceN`) or a named device space; a `/Pattern` space is
     /// remembered as "no tint", because the next `scn` names the pattern instead.
-    fn select_colour_space(&mut self, name: &[u8]) -> crate::Result<()> {
-        self.state.pattern = None;
+    fn select_colour_space(&mut self, name: &[u8], stroke: bool) -> crate::Result<()> {
+        if stroke {
+            self.state.stroke_pattern = None;
+        } else {
+            self.state.pattern = None;
+        }
         let Some(resources) = self.resources.clone() else {
             return Ok(());
         };
@@ -2220,18 +2270,23 @@ impl Walker<'_> {
         // A `/Pattern` colour space may be an array `[/Pattern /DeviceRGB]` whose
         // second element is the underlying space an uncoloured pattern's colour is
         // given in (8.7.3.3); anything else here is a tint space `scn` converts.
-        self.state.underlying = match &value {
+        let underlying = match &value {
             Object::Array(items) => items
                 .get(1)
                 .and_then(|item| crate::shading::parse_space(self.document, item).ok()),
             _ => None,
         };
+        if stroke {
+            self.state.stroke_underlying = underlying;
+        } else {
+            self.state.underlying = underlying;
+        }
         // A space that cannot be resolved used to leave `None` behind in silence,
         // and `sc` with no space keeps the previous colour: the CV's page painted
         // black because `/Cs1` was an `/ICCBased` array and the failure was
         // invisible. `/Pattern` is the exception — its colour arrives through
         // `scn`, and the underlying space is already installed above.
-        self.state.space = match crate::shading::parse_space(self.document, &value) {
+        let parsed = match crate::shading::parse_space(self.document, &value) {
             Ok(space) => Some(space),
             Err(_) => {
                 let is_pattern = matches!(&value, Object::Array(items)
@@ -2243,13 +2298,23 @@ impl Walker<'_> {
                 None
             }
         };
+        if stroke {
+            self.state.stroke_space = parsed;
+        } else {
+            self.state.space = parsed;
+        }
         Ok(())
     }
 
-    /// `scn` naming a pattern: a shading becomes the fill's paint, and a tiling
+    /// `scn` naming a pattern: a shading becomes the paint, and a tiling
     /// pattern becomes a cell — with the colour `values` pours through it when it
     /// is uncoloured (`8.7.3.3`).
-    fn select_pattern(&mut self, name: &[u8], values: &[f64]) -> crate::Result<()> {
+    fn select_pattern(&mut self, name: &[u8], values: &[f64], stroke: bool) -> crate::Result<()> {
+        if stroke {
+            self.state.stroke_pattern = None;
+        } else {
+            self.state.pattern = None;
+        }
         let Some(resources) = self.resources.clone() else {
             return Ok(());
         };
@@ -2273,7 +2338,7 @@ impl Walker<'_> {
                 return Ok(());
             }
         };
-        match dict.get(b"PatternType").and_then(Object::as_integer) {
+        let fill = match dict.get(b"PatternType").and_then(Object::as_integer) {
             Some(2) => {
                 let Some(shading) = dict.get(b"Shading") else {
                     self.report.note(b"pattern");
@@ -2281,10 +2346,10 @@ impl Walker<'_> {
                 };
                 if let Ok(shading) = crate::shading::Shading::from_object(self.document, shading) {
                     let matrix = crate::matrix_util::resolved_matrix(self.document, &dict);
-                    self.state.pattern =
-                        Some(PatternFill::Shading(std::rc::Rc::new(shading), matrix));
+                    Some(PatternFill::Shading(std::rc::Rc::new(shading), matrix))
                 } else {
                     self.report.note(b"pattern");
+                    None
                 }
             }
             // A tiling pattern (`8.7.3`): a coloured cell paints its own content,
@@ -2306,7 +2371,12 @@ impl Walker<'_> {
                                     None
                                 }
                                 crate::pattern::PaintType::Uncoloured => {
-                                    let Some(space) = self.state.underlying.clone() else {
+                                    let space = if stroke {
+                                        self.state.stroke_underlying.clone()
+                                    } else {
+                                        self.state.underlying.clone()
+                                    };
+                                    let Some(space) = space else {
                                         // Without `[/Pattern /Device]` there is no space
                                         // to read the colour in.
                                         self.report.note(b"pattern");
@@ -2315,15 +2385,30 @@ impl Walker<'_> {
                                     Some(crate::shading::color_in(&space, values))
                                 }
                             };
-                            self.state.pattern =
-                                Some(PatternFill::Tile(std::rc::Rc::new(tile), colour));
+                            Some(PatternFill::Tile(std::rc::Rc::new(tile), colour))
                         }
-                        Err(_) => self.report.note(b"pattern"),
+                        Err(_) => {
+                            self.report.note(b"pattern");
+                            None
+                        }
                     }
                 }
-                _ => self.report.note(b"pattern"),
+                _ => {
+                    self.report.note(b"pattern");
+                    None
+                }
             },
-            _ => self.report.note(b"pattern"),
+            _ => {
+                self.report.note(b"pattern");
+                None
+            }
+        };
+        if let Some(fill) = fill {
+            if stroke {
+                self.state.stroke_pattern = Some(fill);
+            } else {
+                self.state.pattern = Some(fill);
+            }
         }
         Ok(())
     }
@@ -2378,135 +2463,6 @@ impl Walker<'_> {
             self.state.blend,
         );
         Ok(())
-    }
-
-    /// Draw every annotation that has an appearance stream (12.5.5).
-    ///
-    /// `/Rect` is the area the annotation occupies in page user space;
-    /// `/AP /N` is the normal appearance, either a form stream or a dictionary
-    /// of them keyed by `/AS`. Annotations flagged invisible, hidden or
-    /// no-view are skipped, which is what a viewer does with them.
-    fn draw_annotations(&mut self, page: &Page) -> crate::Result<()> {
-        let Some(id) = page.id else {
-            return Ok(());
-        };
-        let annotations = match self.document.get_object(id)? {
-            Object::Dictionary(dict) => match dict.get(b"Annots") {
-                Some(value) => resolve(self.document, Some(value))?,
-                None => return Ok(()),
-            },
-            _ => return Ok(()),
-        };
-        let Object::Array(annotations) = annotations else {
-            return Ok(());
-        };
-        if annotations.len() > 4096 {
-            return Err(Error::TooMany {
-                what: "page annotation entries",
-                limit: 4096,
-            });
-        }
-        for annotation in annotations {
-            let annotation = resolve(self.document, Some(&annotation))?;
-            let Object::Dictionary(dict) = annotation else {
-                continue;
-            };
-            if annotation_is_hidden(self.document, &dict)
-                || self
-                    .oc
-                    .as_ref()
-                    .is_some_and(|oc| !oc.allows_annotation(self.document, &dict))
-            {
-                continue;
-            }
-            let rect_of_resolved =
-                |value: &Object| resolve_ref(self.document, value).as_ref().and_then(rect_of);
-            let Some(rect) = dict.get(b"Rect").and_then(rect_of_resolved) else {
-                continue;
-            };
-            if rect.width() <= 0.0 || rect.height() <= 0.0 {
-                continue;
-            }
-            let Some(appearance) = self.normal_appearance(&dict)? else {
-                continue;
-            };
-            let Some(bbox) = appearance.dict().get(b"BBox").and_then(rect_of_resolved) else {
-                continue;
-            };
-            let matrix = resolved_matrix(self.document, appearance.dict());
-            // The appearance's box, after its own matrix, is what gets mapped
-            // onto `/Rect`.
-            let corners = [
-                Point::new(bbox.x0, bbox.y0),
-                Point::new(bbox.x1, bbox.y0),
-                Point::new(bbox.x1, bbox.y1),
-                Point::new(bbox.x0, bbox.y1),
-            ]
-            .map(|point| matrix.apply(point));
-            let (min_x, max_x) = corners
-                .iter()
-                .fold((f64::MAX, f64::MIN), |(low, high), point| {
-                    (low.min(point.x), high.max(point.x))
-                });
-            let (min_y, max_y) = corners
-                .iter()
-                .fold((f64::MAX, f64::MIN), |(low, high), point| {
-                    (low.min(point.y), high.max(point.y))
-                });
-            let width = max_x - min_x;
-            let height = max_y - min_y;
-            if width <= 0.0 || height <= 0.0 {
-                continue;
-            }
-            let scale_x = rect.width() / width;
-            let scale_y = rect.height() / height;
-            let place = Matrix::new(
-                scale_x,
-                0.0,
-                0.0,
-                scale_y,
-                rect.x0 - min_x * scale_x,
-                rect.y0 - min_y * scale_y,
-            );
-            self.run_form_nested(&appearance, place)?;
-        }
-        Ok(())
-    }
-
-    /// The annotation's normal appearance: a form stream, or the `/AS` entry of
-    /// a dictionary of them. `None` when there is nothing to draw.
-    fn normal_appearance(&self, dict: &Dictionary) -> crate::Result<Option<pdf2::Stream>> {
-        let Some(ap) = dict.get(b"AP") else {
-            return Ok(None);
-        };
-        let Object::Dictionary(ap) = resolve(self.document, Some(ap))? else {
-            return Ok(None);
-        };
-        let Some(normal) = ap.get(b"N") else {
-            return Ok(None);
-        };
-        let normal = resolve(self.document, Some(normal))?;
-        match normal {
-            Object::Stream(stream) => Ok(Some(stream)),
-            Object::Dictionary(states) => {
-                // `/AS` names the state a viewer shows; without it the first
-                // entry is the only thing to go on.
-                let state = dict
-                    .get(b"AS")
-                    .and_then(|value| resolve_ref(self.document, value))
-                    .and_then(|value| value.as_name().map(<[u8]>::to_vec))
-                    .and_then(|name| states.get(name.as_slice()).cloned())
-                    .or_else(|| states.iter().next().map(|(_, value)| value.clone()));
-                match state {
-                    Some(value) => match resolve(self.document, Some(&value))? {
-                        Object::Stream(stream) => Ok(Some(stream)),
-                        _ => Ok(None),
-                    },
-                    None => Ok(None),
-                }
-            }
-            _ => Ok(None),
-        }
     }
 
     fn load_font(&mut self, name: &[u8]) -> Option<LoadedFont> {

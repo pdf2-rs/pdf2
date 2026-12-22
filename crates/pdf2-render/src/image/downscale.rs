@@ -191,6 +191,7 @@ impl Image {
             }
         }
         let mut pixels: Vec<[u8; 3]> = Vec::with_capacity(cells);
+        let mut tint_scratch = crate::shading::ColorScratch::default();
         let mut emit_row = |ty: usize, sums_row: &[u32], pixels: &mut Vec<[u8; 3]>| {
             let rows = row_count[ty];
             for (inv, &columns) in invs.iter_mut().zip(&unique_columns) {
@@ -250,7 +251,7 @@ impl Image {
                             mapped.clamp(0.0, 1.0)
                         };
                     }
-                    pixels.push(colour_at(colours, &components).to_bytes());
+                    pixels.push(colour_at(colours, &components, &mut tint_scratch).to_bytes());
                 }
             }
         };
