@@ -3,7 +3,8 @@
 
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
 use crate::geom::Point;
-use std::cell::RefCell;
+
+mod scratch;
 
 /// One polygon edge, with the winding direction it contributes.
 ///
@@ -159,8 +160,23 @@ fn spans_from_crossings(
 /// whose y it crosses. On a page of prose this replaces four edge scans per
 /// row with one while keeping every crossing value bit-for-bit the same.
 #[inline]
+fn push_row_crossings(
+    edge: Edge,
+    sub_rows: &[f64; AA_SUBROWS],
+    crossings: &mut [Vec<(f64, i32)>; AA_SUBROWS],
+) {
+    for (sub, row) in sub_rows.iter().enumerate() {
+        let row = *row;
+        if row < edge.low || row >= edge.high {
+            continue;
+        }
+        crossings[sub].push((edge.x0 + (row - edge.y0) * edge.dx_dy, edge.winding));
+    }
+}
+#[inline]
 fn spans_row_into(
     edges: &[Edge],
+    row_indices: Option<&[u32]>,
     y: f64,
     even_odd: bool,
     crossings: &mut [Vec<(f64, i32)>; AA_SUBROWS],
@@ -171,14 +187,17 @@ fn spans_row_into(
         result.clear();
     }
     let sub_rows = [y + 0.125, y + 0.375, y + 0.625, y + 0.875];
-    for edge in edges {
-        let edge = *edge;
-        for (sub, row) in sub_rows.iter().enumerate() {
-            let row = *row;
-            if row < edge.low || row >= edge.high {
-                continue;
-            }
-            crossings[sub].push((edge.x0 + (row - edge.y0) * edge.dx_dy, edge.winding));
+    if let Some(indices) = row_indices {
+        for &index in indices {
+            push_row_crossings(
+                edges[usize::try_from(index).unwrap_or(0)],
+                &sub_rows,
+                crossings,
+            );
+        }
+    } else {
+        for edge in edges {
+            push_row_crossings(*edge, &sub_rows, crossings);
         }
     }
     for (crossings, result) in crossings.iter_mut().zip(results.iter_mut()) {
@@ -207,57 +226,11 @@ const AA_SUBROWS: usize = 4;
 /// nothing once the buffers have grown.
 pub(crate) struct FillScratch {
     edges: Vec<Edge>,
-    active: Vec<Vec<Edge>>,
+    active: Vec<Vec<u32>>,
     row_crossings: [Vec<(f64, i32)>; AA_SUBROWS],
     sub_spans: [Vec<(f64, f64)>; AA_SUBROWS],
     coverage: Vec<f64>,
 }
-thread_local! {
-    /// Reusable fill scratch: a multi-page render otherwise allocates every
-    /// per-row bucket and scratch vector on the first glyph of each page.
-    /// `ManuallyDrop` keeps the TLS destructor from re-entering `Drop`.
-    static SCRATCH: RefCell<Vec<std::mem::ManuallyDrop<FillScratch>>> =
-        const { RefCell::new(Vec::new()) };
-}
-const MAX_SCRATCH: usize = 4;
-impl FillScratch {
-    fn empty() -> Self {
-        Self {
-            edges: Vec::new(),
-            active: Vec::new(),
-            row_crossings: std::array::from_fn(|_| Vec::new()),
-            sub_spans: std::array::from_fn(|_| Vec::new()),
-            coverage: Vec::new(),
-        }
-    }
-}
-impl Default for FillScratch {
-    fn default() -> Self {
-        SCRATCH
-            .try_with(|pool| {
-                pool.borrow_mut()
-                    .pop()
-                    .map(std::mem::ManuallyDrop::into_inner)
-            })
-            .ok()
-            .flatten()
-            .unwrap_or_else(Self::empty)
-    }
-}
-impl Drop for FillScratch {
-    fn drop(&mut self) {
-        let _ = SCRATCH.try_with(|pool| {
-            let mut pool = pool.borrow_mut();
-            if pool.len() < MAX_SCRATCH {
-                pool.push(std::mem::ManuallyDrop::new(std::mem::replace(
-                    self,
-                    Self::empty(),
-                )));
-            }
-        });
-    }
-}
-
 /// Add one span's horizontal coverage to `coverage` (indexed from `low_x`).
 ///
 /// Pixels wholly inside the span contribute exactly `1.0`; only the two end
@@ -384,7 +357,7 @@ pub(crate) fn fill_polygons_with(
         for slot in &mut active[..row_count] {
             slot.clear();
         }
-        for edge in edges.iter() {
+        for (index, edge) in edges.iter().enumerate() {
             let edge_low = edge.low;
             let edge_high = edge.high;
             // A row's four sub-scanlines are `y + 1/8, 3/8, 5/8, 7/8`, and
@@ -403,8 +376,9 @@ pub(crate) fn fill_polygons_with(
             let to = ((edge_high - 0.125).ceil().max(f64::from(first_row)) as usize)
                 .saturating_sub(first_row as usize)
                 .clamp(from, row_count);
+            let edge_index = u32::try_from(index).unwrap_or(u32::MAX);
             for slot in &mut active[from..to] {
-                slot.push(*edge);
+                slot.push(edge_index);
             }
         }
     }
@@ -417,10 +391,10 @@ pub(crate) fn fill_polygons_with(
     let opaque_normal = mode == BlendMode::Normal && !canvas.is_group();
     let full_mask = mask.covers_all(canvas.width(), canvas.height());
     for offset in 0..row_count {
-        let row_edges: &[Edge] = if use_table {
-            active.get(offset).map_or(&[], Vec::as_slice)
+        let row_indices: Option<&[u32]> = if use_table {
+            active.get(offset).map(Vec::as_slice)
         } else {
-            edges.as_slice()
+            None
         };
         #[allow(clippy::cast_precision_loss)]
         let y = first_row + offset as u32;
@@ -430,7 +404,14 @@ pub(crate) fn fill_polygons_with(
         // `1-(1-a/4)^4`, about 68 % instead of 100 %.
         let mut low_x = i64::MAX;
         let mut high_x = i64::MIN;
-        spans_row_into(row_edges, f64::from(y), even_odd, row_crossings, sub_spans);
+        spans_row_into(
+            edges.as_slice(),
+            row_indices,
+            f64::from(y),
+            even_odd,
+            row_crossings,
+            sub_spans,
+        );
         for spans in sub_spans.iter() {
             for (start, end) in spans.iter() {
                 let (first, past) = span_pixels(*start, *end);
