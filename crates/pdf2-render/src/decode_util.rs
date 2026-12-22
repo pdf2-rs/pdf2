@@ -25,6 +25,23 @@ pub(crate) fn check_allocation(
     Ok(())
 }
 
+/// Refuse a decoded image's sample buffer plus its RGB output raster, and any
+/// auxiliary mask storage, when their checked total exceeds the budget.
+pub(crate) fn check_image_raster(
+    document: &Document,
+    samples: usize,
+    cells: usize,
+    extra: usize,
+    what: &'static str,
+) -> Result<()> {
+    let bytes = cells
+        .checked_mul(3)
+        .and_then(|raster| samples.checked_add(raster))
+        .and_then(|bytes| bytes.checked_add(extra))
+        .ok_or_else(|| limit_error(document, what))?;
+    check_allocation(document, Some(bytes), what)
+}
+
 /// Refuse an `/ImageMask` whose declared pixel count exceeds the document's
 /// decoded-bytes budget, before its stream is decoded or widened.
 pub(crate) fn check_image_mask(document: &Document, width: u32, height: u32) -> Result<()> {
