@@ -61,6 +61,7 @@ Rules for every file in this directory:
 | `pdfa2b-damaged-nested.pdf` | PDF/A-2b whose page only names a Form XObject and whose Form `/Resources` holds an unembedded font and a PostScript XObject | `crates/pdf2-cli/tests/pdfa_nested_resources.rs` |
 | `pdfa2b-clean-nested.pdf` | clean PDF/A-2b Form XObject whose nested resource font has an embedded `/FontFile2` program | `crates/pdf2-cli/tests/pdfa_nested_resources.rs` |
 | `pdfa1b-damaged-info-sync.pdf` | PDF/A-1b whose `/Info` has `/Keywords` and `/Creator` while XMP has a different `pdf:Keywords` and no `xmp:CreatorTool` (Title matches) | `crates/pdf2-cli/tests/pdfa_info_sync.rs` |
+| `pdfa1b-damaged-embedded-af.pdf` | PDF/A-1b catalog `/AF` file specification carrying an `/EF` embedded-file dictionary, with no `/Names /EmbeddedFiles` entry | `crates/pdf2-cli/tests/pdfa_embedded_ban.rs` |
 
 Seven of the plain fixtures are produced by `tests/fixtures/make_fixtures.py`,
 which computes every offset (and compresses the streams with `zlib`, the same

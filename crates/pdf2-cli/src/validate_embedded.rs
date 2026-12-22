@@ -1,8 +1,7 @@
-//! PDF/A-2/3/4 embedded-file metadata clauses (`pdfa-embedded-file`): every
-//! `/Filespec` reached from `/Names /EmbeddedFiles`, catalog/page `/AF` or an
-//! annotation `/FS` must carry `/F` and `/UF`; PDF/A-3/4 also require
-//! `/AFRelationship`, and PDF/A-3/4 embedded file streams need a valid MIME
-//! `/Subtype`.
+//! PDF/A embedded-file clauses: PDF/A-1's `/Names` and `/EF` ban
+//! (`pdfa-embedded-files`), and PDF/A-2/3/4 file specification metadata
+//! (`pdfa-embedded-file`) for every `/Filespec` reached from
+//! `/Names /EmbeddedFiles`, catalog/page `/AF` or an annotation `/FS`.
 
 use pdf2::{Dictionary, Document, Object, ObjectId};
 use std::collections::BTreeSet;
@@ -40,17 +39,15 @@ fn clause(part: &[u8]) -> &'static str {
 
 fn label(part: &[u8]) -> &'static str {
     match part {
+        b"1" => "PDF/A-1",
         b"2" => "PDF/A-2",
         b"3" => "PDF/A-3",
         _ => "PDF/A-4",
     }
 }
 
-/// Run the embedded-file metadata clauses for the PDF/A part named by `part`.
+/// Run the embedded-file clauses for the PDF/A part named by `part`.
 pub(crate) fn embedded_file_rules(document: &Document, part: &[u8]) -> Vec<Finding> {
-    if part == b"1" {
-        return Vec::new(); // PDF/A-1's embedded-file ban owns that part
-    }
     let mut walker = Walker {
         document,
         part,
@@ -64,6 +61,15 @@ pub(crate) fn embedded_file_rules(document: &Document, part: &[u8]) -> Vec<Findi
             && let Some(names) = resolve_dict(document, names)
             && let Some(tree) = names.get(b"EmbeddedFiles")
         {
+            if part == b"1" {
+                walker.findings.push(Finding {
+                    check: "pdfa-embedded-files",
+                    clause: "6.1.11",
+                    detail:
+                        "the catalog /Names dictionary has an /EmbeddedFiles entry, which PDF/A-1b forbids"
+                            .into(),
+                });
+            }
             walker.name_tree(tree, "catalog /Names /EmbeddedFiles", 0);
         }
         if let Some(af) = catalog.get(b"AF") {
@@ -170,6 +176,18 @@ impl Walker<'_> {
     }
 
     fn check_spec(&mut self, spec: &Dictionary, where_: &str) {
+        if self.part == b"1" {
+            if spec.contains_key(b"EF") {
+                self.findings.push(Finding {
+                    check: "pdfa-embedded-files",
+                    clause: "6.1.11",
+                    detail: format!(
+                        "{where_}: file specification carries an /EF embedded-file dictionary, which PDF/A-1 forbids"
+                    ),
+                });
+            }
+            return;
+        }
         let clause = clause(self.part);
         let has_f = spec
             .get(b"F")

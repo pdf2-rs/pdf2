@@ -410,3 +410,21 @@ def make_pdfa_damaged(write):
         ],
         b"/Info 7 0 R",
     )
+
+    # PDF/A-1b embedded file via catalog /AF (no /Names /EmbeddedFiles):
+    # the file specification carries an /EF dictionary, which §6.1.11 forbids.
+    _pdf(
+        write,
+        "pdfa1b-damaged-embedded-af.pdf",
+        b"%PDF-1.4",
+        [
+            b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [4 0 R] /Metadata 6 0 R /AF [7 0 R] >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+            b"<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 5 0 R >>",
+            _profile(),
+            _xmp(b"1"),
+            b"<< /Type /Filespec /F (a.txt) /UF (a.txt) /EF << /F 8 0 R >> >>",
+            _stream(b"/Type /EmbeddedFile /Subtype /text#2Fplain", b"x"),
+        ],
+    )
