@@ -77,23 +77,30 @@ fn checked_date(slot: Option<String>, name: &str) -> Result<Option<String>, JsEr
     Ok(slot)
 }
 
+fn metadata_error(bytes: usize) -> JsError {
+    JsError::new(&format!(
+        "XMP metadata is {bytes} bytes, over the {MAX_XMP_BYTES}-byte limit"
+    ))
+}
+
 fn metadata_bytes(value: &JsValue) -> Result<Vec<u8>, JsError> {
-    let bytes = if let Some(text) = value.as_string() {
-        text.into_bytes()
-    } else if let Ok(array) = value.clone().dyn_into::<js_sys::Uint8Array>() {
-        array.to_vec()
-    } else if value.is_undefined() || value.is_null() {
-        Vec::new()
-    } else {
-        return Err(JsError::new("metadata must be a string or a Uint8Array"));
-    };
-    if bytes.len() > MAX_XMP_BYTES {
-        return Err(JsError::new(&format!(
-            "XMP metadata is {} bytes, over the {MAX_XMP_BYTES}-byte limit",
-            bytes.len()
-        )));
+    if let Some(text) = value.as_string() {
+        if text.len() > MAX_XMP_BYTES {
+            return Err(metadata_error(text.len()));
+        }
+        return Ok(text.into_bytes());
     }
-    Ok(bytes)
+    if let Ok(array) = value.clone().dyn_into::<js_sys::Uint8Array>() {
+        let length = usize::try_from(array.length()).unwrap_or(usize::MAX);
+        if length > MAX_XMP_BYTES {
+            return Err(metadata_error(length));
+        }
+        return Ok(array.to_vec());
+    }
+    if value.is_undefined() || value.is_null() {
+        return Ok(Vec::new());
+    }
+    Err(JsError::new("metadata must be a string or a Uint8Array"))
 }
 
 #[wasm_bindgen]

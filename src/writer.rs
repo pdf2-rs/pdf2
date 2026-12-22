@@ -154,6 +154,9 @@ impl DocumentBuilder {
     }
 
     /// Replace the XMP metadata packet written into the catalog.
+    ///
+    /// A packet larger than the reader's XMP limit is refused by
+    /// [`DocumentBuilder::save`].
     pub fn set_metadata(&mut self, xmp: impl Into<Vec<u8>>) {
         self.metadata = Some(xmp.into());
     }
@@ -213,6 +216,14 @@ impl DocumentBuilder {
 
     /// Serialize the document as a PDF 2.0 file.
     pub fn save(&self) -> Result<Vec<u8>> {
+        if let Some(metadata) = &self.metadata
+            && metadata.len() > crate::metadata::MAX_XMP_BYTES
+        {
+            return Err(Error::TooMany {
+                what: "XMP metadata bytes",
+                limit: crate::metadata::MAX_XMP_BYTES,
+            });
+        }
         if let Some(encryption) = &self.encryption {
             return crate::write_encryption_save::save(
                 &self.objects,
