@@ -166,7 +166,12 @@ decoded by every other measurement.
    profile clauses §6.2.7 (PDF/A-1) and §6.2.9 (PDF/A-2/3) instead of the
    wrong page-only §6.1.3 check. Generated `pdfa2b-clean-nested.pdf` and
    `pdfa2b-damaged-nested.pdf` fixtures and `crates/pdf2-cli/tests/pdfa_nested_resources.rs`
-   pin both. **Deferred:** device colour-space
+   pin both. **Progress 2026-12-22 (extra):** `validate_info.rs` now checks
+   `/Info /Keywords` against `pdf:Keywords` and `/Info /Creator` against
+   `xmp:CreatorTool` for PDF/A-1b (`§6.7.3-5/-6`), closing the two remaining
+   standard-field gaps; `pdfa1b-damaged-info-sync.pdf` and
+   `crates/pdf2-cli/tests/pdfa_info_sync.rs` pin the text/JSON findings and the
+   PDF/A-2 profile exclusion. **Deferred:** device colour-space
    use (`rg`/`RG`/`k`/`K`) and full XMP-schema validation — the former needs
    page-level Default colour spaces and transparency blending spaces to avoid
    false positives, the latter an XMP parser with extension schemas; all PDF/A
