@@ -437,7 +437,20 @@ fn paint_page(
         trace_glyphs,
     };
     walker.run(&content)?;
-    // Annotation appearance streams follow page content (12.5.5) and can draw on empty pages.
+    // Annotation appearance streams follow page content (12.5.5) and can draw on
+    // empty pages, but they are separate streams: an unbalanced clip, transform
+    // or text/graphics state left by page content must not leak into them.
+    walker.resources = page.resources.clone().map(Rc::new);
+    walker.state = State::new(base);
+    walker.stack.clear();
+    walker.path = Path::new();
+    walker.pending_clip = None;
+    walker.mask = ClipMask::all(width, height);
+    walker.form_depth = 0;
+    walker.soft_mask_depth = 0;
+    walker.stream_starts.clear();
+    walker.uncoloured_cell = false;
+    walker.oc_stack.clear();
     walker.draw_annotations(page)?;
     // Take the glyphs and release the walker's borrows before the report is
     // read again below.

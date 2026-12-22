@@ -31,6 +31,7 @@ fn pixel(rendered: &RenderedPage, x: u32, y: u32) -> [u8; 4] {
 const WHITE: [u8; 4] = [255, 255, 255, 255];
 const RED: [u8; 4] = [255, 0, 0, 255];
 const GREEN: [u8; 4] = [0, 255, 0, 255];
+const BLUE: [u8; 4] = [0, 0, 255, 255];
 
 #[test]
 fn a_page_whose_content_is_one_appearance_stream_is_not_blank() {
@@ -97,4 +98,57 @@ fn a_hidden_annotation_draws_nothing() {
     // `/F 2` is the hidden flag (12.5.3): its blue square must never appear.
     let rendered = render("annotations.pdf");
     assert_eq!(pixel(&rendered, 75, 55), WHITE);
+}
+
+#[test]
+fn an_annotation_is_not_clipped_by_page_content_graphics_state() {
+    let content = "0 0 100 200 re W n 0 0 1 rg 0 0 100 200 re f";
+    let objects = [
+        String::from("<< /Type /Catalog /Pages 2 0 R >>"),
+        String::from("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+        String::from(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R \
+             /Annots [5 0 R] >>",
+        ),
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ),
+        String::from(
+            "<< /Type /Annot /Subtype /Square /Rect [120 60 180 140] /F 4 \
+             /AP << /N 6 0 R >> >>",
+        ),
+        String::from(
+            "<< /Type /XObject /Subtype /Form /BBox [0 0 10 10] /Length 23 >>\n\
+             stream\n1 0 0 rg 0 0 10 10 re f\nendstream",
+        ),
+    ];
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    let document = Document::open(out).expect("open");
+    let rendered = render_page_number(&document, 0, &RenderOptions::default()).expect("render");
+    assert_eq!(pixel(&rendered, 50, 100), BLUE, "page content is clipped");
+    assert_eq!(
+        pixel(&rendered, 150, 100),
+        RED,
+        "the annotation is outside the page content clip and still draws"
+    );
 }
