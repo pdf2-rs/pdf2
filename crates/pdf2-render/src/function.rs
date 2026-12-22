@@ -5,7 +5,7 @@ mod fast;
 #[path = "function_sampled.rs"]
 mod sampled;
 use crate::{Error, Result};
-use pdf2::{Dictionary, Document, Object, Stream};
+use pdf2::{Dictionary, Document, Object};
 /// A parsed `/Function`.
 #[derive(Debug, Clone)]
 pub(crate) struct Function {
@@ -209,13 +209,14 @@ impl Function {
                     .and_then(|total| total.checked_mul(outputs))
                     .unwrap_or(1 << 24)
                     .min(1 << 24);
-                let samples = unpack_samples(
+                let samples = crate::function_cap::unpack_samples(
                     document,
                     stream
                         .as_ref()
                         .ok_or(Error::malformed("a sampled function without a stream"))?,
                     bits,
                     expected,
+                    outputs,
                 )?;
                 let (values, defaults) =
                     crate::function_sample::decode_table(&samples, bits, &decode, &range, outputs);
@@ -403,35 +404,6 @@ impl Function {
             Kind::Stitching { .. } | Kind::Calculator { .. } => false,
         }
     }
-}
-
-/// The sample values of a sampled function, packed at `bits` per sample.
-fn unpack_samples(
-    document: &Document,
-    stream: &Stream,
-    bits: u8,
-    limit: usize,
-) -> Result<Vec<u32>> {
-    let data = document.decode_stream(stream)?;
-    if bits == 0 || bits > 16 {
-        return Err(Error::malformed("a /BitsPerSample outside 1 to 16"));
-    }
-    let mut samples = Vec::new();
-    let mut accumulator: u32 = 0;
-    let mut held = 0u32;
-    for byte in &data {
-        accumulator = (accumulator << 8) | u32::from(*byte);
-        held += 8;
-        while held >= u32::from(bits) {
-            if samples.len() >= limit {
-                return Ok(samples);
-            }
-            let shift = held - u32::from(bits);
-            samples.push((accumulator >> shift) & ((1u32 << bits) - 1));
-            held -= u32::from(bits);
-        }
-    }
-    Ok(samples)
 }
 
 /// Parse a calculator program into a flat token list with nested procs.
@@ -1212,5 +1184,28 @@ mod tests {
         let error = Function::parse(&document, &Object::Reference(pdf2::ObjectId::new(7, 0)))
             .expect_err("self-referencing stitching");
         assert!(error.to_string().contains("nested too deeply"), "{error}");
+    }
+
+    #[test]
+    fn a_sampled_function_table_is_budgeted_against_the_decode_limit() {
+        let body = vec![0_u8; 1024 * 1024];
+        let (number, body) = stream(
+            7,
+            "/FunctionType 0 /Domain [0 1] /Range [0 1] /Size [1024 1024] \
+             /BitsPerSample 8 /Encode [0 1] /Decode [0 1]",
+            &body,
+        );
+        let document = document(&[(number, body)]);
+        document.set_decoded_limit(1 << 20);
+        let error = Function::parse(&document, &Object::Reference(pdf2::ObjectId::new(7, 0)))
+            .expect_err("over-budget sampled table");
+        assert!(
+            matches!(error, crate::Error::Limit { limit, .. } if limit == 1 << 20),
+            "{error}"
+        );
+        assert!(
+            error.to_string().contains("sampled function table"),
+            "{error}"
+        );
     }
 }
