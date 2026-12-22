@@ -822,22 +822,26 @@ pub fn viewer(run: &Run) -> Result<(), Failure> {
     let preferences = document
         .viewer_preferences()
         .map_err(|error| at(run, error))?;
+    let print = document
+        .viewer_print_preferences()
+        .map_err(|error| at(run, error))?;
     if run.json {
         let value = match &preferences {
             Some(preferences) => {
-                let ranges = preferences
+                let print = print.clone().unwrap_or_default();
+                let ranges = print
                     .print_page_range
                     .iter()
                     .map(|(first, last)| format!("[{first},{last}]"))
                     .collect::<Vec<_>>()
                     .join(",");
-                let enforce = preferences
+                let enforce = print
                     .enforce
                     .iter()
                     .map(|key| json::string(key))
                     .collect::<Vec<_>>()
                     .join(",");
-                let copies = preferences
+                let copies = print
                     .num_copies
                     .map_or_else(|| "null".to_owned(), |copies| copies.to_string());
                 format!(
@@ -888,14 +892,15 @@ pub fn viewer(run: &Run) -> Result<(), Failure> {
         if let Some(duplex) = &preferences.duplex {
             println!("duplex: {duplex}");
         }
-        if let Some(copies) = preferences.num_copies {
+        let print = print.unwrap_or_default();
+        if let Some(copies) = print.num_copies {
             println!("num copies: {copies}");
         }
-        for (first, last) in &preferences.print_page_range {
+        for (first, last) in &print.print_page_range {
             println!("print page range: {} {}", first + 1, last + 1);
         }
-        if !preferences.enforce.is_empty() {
-            println!("enforce: {}", preferences.enforce.join(", "));
+        if !print.enforce.is_empty() {
+            println!("enforce: {}", print.enforce.join(", "));
         }
     }
     Ok(())

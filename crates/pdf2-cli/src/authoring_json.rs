@@ -11,6 +11,7 @@ use crate::outlines_edit::{destination_from_json, object_fields, page_number, st
 use pdf2::{
     CoordinateSystem, DestinationView, DeveloperExtension, DocumentRequirement, Geospatial,
     Measurement, NamedDestinationEntry, OutlineDestination, OutputIntentEntry, ViewerPreferences,
+    ViewerPrintPreferences,
 };
 
 /// Ceiling on one authoring JSON array, matching the library's readers and
@@ -206,11 +207,15 @@ pub(crate) fn named_destinations(value: &Value) -> Result<Vec<NamedDestinationEn
 }
 
 /// Convert a viewer preferences JSON object matching `viewer --json` to
-/// [`ViewerPreferences`]; omitted flags are false and omitted names are absent.
-pub(crate) fn viewer_preferences(value: &Value) -> Result<ViewerPreferences, String> {
+/// [`ViewerPreferences`] and [`ViewerPrintPreferences`]; omitted flags are false
+/// and omitted names are absent.
+pub(crate) fn viewer_preferences(
+    value: &Value,
+) -> Result<(ViewerPreferences, ViewerPrintPreferences), String> {
     let path = "viewerPreferences";
     let fields = object_fields(value, path)?;
     let mut preferences = ViewerPreferences::default();
+    let mut print = ViewerPrintPreferences::default();
     for (key, value) in fields {
         match key.as_str() {
             "hideToolbar" => preferences.hide_toolbar = bool_field(value, path, "hideToolbar")?,
@@ -236,10 +241,10 @@ pub(crate) fn viewer_preferences(value: &Value) -> Result<ViewerPreferences, Str
                     nullable_string(value, path, "nonFullScreenPageMode")?
             }
             "duplex" => preferences.duplex = nullable_string(value, path, "duplex")?,
-            "printPageRange" => preferences.print_page_range = page_ranges(value, path)?,
+            "printPageRange" => print.print_page_range = page_ranges(value, path)?,
             "numCopies" => {
                 let copies = integer_or_null(value, path, "numCopies")?;
-                preferences.num_copies = match copies {
+                print.num_copies = match copies {
                     None => None,
                     Some(copies) => Some(
                         u32::try_from(copies)
@@ -247,11 +252,11 @@ pub(crate) fn viewer_preferences(value: &Value) -> Result<ViewerPreferences, Str
                     ),
                 };
             }
-            "enforce" => preferences.enforce = string_list(value, path, "enforce")?,
+            "enforce" => print.enforce = string_list(value, path, "enforce")?,
             other => return Err(format!("{path}: unknown field `{other}`")),
         }
     }
-    Ok(preferences)
+    Ok((preferences, print))
 }
 
 fn page_ranges(value: &Value, path: &str) -> Result<Vec<(u32, u32)>, String> {

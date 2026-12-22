@@ -64,6 +64,26 @@ impl DocumentBuilder {
         Ok(())
     }
 
+    /// Write the print-related `/ViewerPreferences` entries (§12.2), preserving
+    /// any other entries already in the dictionary.
+    pub fn set_viewer_print_preferences(
+        &mut self,
+        preferences: &crate::viewer_print::ViewerPrintPreferences,
+    ) -> Result<()> {
+        let mut dict = match self.catalog_dictionary_mut()?.get(b"ViewerPreferences") {
+            Some(Object::Dictionary(dict)) => dict.clone(),
+            _ => Dictionary::new(),
+        };
+        crate::viewer_print::write_into(&mut dict, preferences)?;
+        let catalog = self.catalog_dictionary_mut()?;
+        if dict.entries().is_empty() {
+            catalog.remove(b"ViewerPreferences");
+        } else {
+            catalog.insert("ViewerPreferences", Object::Dictionary(dict));
+        }
+        Ok(())
+    }
+
     /// Replace the catalog's `/PageLabels` number tree (§12.4.2).
     ///
     /// Ranges must be non-empty, start within the pages added so far with

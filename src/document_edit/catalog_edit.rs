@@ -186,6 +186,31 @@ impl MutableDocument {
         Ok(())
     }
 
+    /// Write the print-related `/ViewerPreferences` entries (§12.2),
+    /// preserving other entries and removing an empty dictionary.
+    pub fn set_viewer_print_preferences(
+        &mut self,
+        preferences: &crate::viewer_print::ViewerPrintPreferences,
+    ) -> Result<()> {
+        let root_id = catalog_id(self)?;
+        let mut catalog = catalog_dictionary(self, root_id)?;
+        let mut dict = match catalog.get(b"ViewerPreferences") {
+            Some(value) => match self.resolve(Some(value))? {
+                Some(Object::Dictionary(dict)) => dict,
+                _ => Dictionary::new(),
+            },
+            None => Dictionary::new(),
+        };
+        crate::viewer_print::write_into(&mut dict, preferences)?;
+        if dict.entries().is_empty() {
+            catalog.remove(b"ViewerPreferences");
+        } else {
+            catalog.insert("ViewerPreferences", Object::Dictionary(dict));
+        }
+        self.set_object(root_id, Object::Dictionary(catalog));
+        Ok(())
+    }
+
     /// Set or clear the catalog's `/PageLayout` entry (12.2).
     pub fn set_document_page_layout(&mut self, layout: Option<&str>) -> Result<()> {
         if let Some(value) = layout

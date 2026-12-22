@@ -1,7 +1,7 @@
 //! Strict JavaScript argument parsers shared by document editing and the
 //! new-document builder: viewer preferences and page label ranges.
 
-use pdf2::{PageLabelRange, ViewerPreferences};
+use pdf2::{PageLabelRange, ViewerPreferences, ViewerPrintPreferences};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
@@ -63,7 +63,9 @@ fn name(value: &JsValue, key: &str, path: &str) -> Result<Option<String>, JsErro
 }
 
 /// Parse a `ViewerPreferences` object matching the `viewerPreferences` getter.
-pub(crate) fn viewer_preferences(value: &JsValue) -> Result<ViewerPreferences, JsError> {
+pub(crate) fn viewer_preferences(
+    value: &JsValue,
+) -> Result<(ViewerPreferences, ViewerPrintPreferences), JsError> {
     let path = "viewer preferences";
     check_object(
         value,
@@ -88,10 +90,12 @@ pub(crate) fn viewer_preferences(value: &JsValue) -> Result<ViewerPreferences, J
     let mut parsed = ViewerPreferences {
         non_full_screen_page_mode: name(value, "nonFullScreenPageMode", path)?,
         duplex: name(value, "duplex", path)?,
+        ..ViewerPreferences::default()
+    };
+    let print = ViewerPrintPreferences {
         print_page_range: page_ranges(value, path)?,
         num_copies: optional_u32(value, "numCopies", path)?,
         enforce: string_array(value, "enforce", path)?,
-        ..ViewerPreferences::default()
     };
     for key in VIEWER_FLAGS {
         let flag = flag(value, key, path)?;
@@ -109,7 +113,7 @@ pub(crate) fn viewer_preferences(value: &JsValue) -> Result<ViewerPreferences, J
         }
     }
     debug_assert_eq!(VIEWER_FLAGS.len() + VIEWER_NAMES.len(), 11);
-    Ok(parsed)
+    Ok((parsed, print))
 }
 
 fn page_ranges(value: &JsValue, path: &str) -> Result<Vec<(u32, u32)>, JsError> {

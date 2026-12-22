@@ -1,5 +1,6 @@
 use pdf2::{
     Document, DocumentBuilder, MarkInfo, MutableDocument, PageLabelRange, Rect, ViewerPreferences,
+    ViewerPrintPreferences,
 };
 
 fn pdf(objects: &[&str]) -> Vec<u8> {
@@ -34,48 +35,63 @@ fn built_document() -> DocumentBuilder {
 
 #[test]
 fn viewer_preferences_print_fields_round_trip_and_refuse_invalid() {
-    let mut prefs = ViewerPreferences {
+    let prefs = ViewerPreferences {
         hide_toolbar: true,
+        ..ViewerPreferences::default()
+    };
+    let mut print = ViewerPrintPreferences {
         print_page_range: vec![(0, 1), (3, 3)],
         num_copies: Some(2),
         enforce: vec!["HideToolbar".into(), "NumCopies".into()],
-        ..ViewerPreferences::default()
     };
     let mut builder = built_document();
     builder.set_viewer_preferences(&prefs).expect("writes");
+    builder
+        .set_viewer_print_preferences(&print)
+        .expect("writes");
     let bytes = builder.save().expect("saves");
     let doc = Document::open(bytes.clone()).expect("opens");
-    let read = doc.viewer_preferences().expect("reads").expect("present");
-    assert_eq!(read, prefs);
+    assert_eq!(
+        doc.viewer_preferences().expect("reads"),
+        Some(prefs.clone())
+    );
+    assert_eq!(
+        doc.viewer_print_preferences().expect("reads"),
+        Some(print.clone())
+    );
 
     let mut edit = MutableDocument::new(doc);
-    prefs.print_page_range = vec![(0, 0)];
-    prefs.num_copies = None;
-    prefs.enforce = vec!["DisplayDocTitle".into()];
-    edit.set_viewer_preferences(&prefs).expect("updates");
+    print.print_page_range = vec![(0, 0)];
+    print.num_copies = None;
+    print.enforce = vec!["DisplayDocTitle".into()];
+    edit.set_viewer_print_preferences(&print).expect("updates");
     let updated = Document::open(edit.save_incremental().expect("saves")).expect("opens");
     assert_eq!(updated.viewer_preferences().expect("reads"), Some(prefs));
+    assert_eq!(
+        updated.viewer_print_preferences().expect("reads"),
+        Some(print.clone())
+    );
 
-    let mut bad = ViewerPreferences {
+    let mut bad = ViewerPrintPreferences {
         print_page_range: vec![(0, 1), (1, 2)],
-        ..ViewerPreferences::default()
+        ..ViewerPrintPreferences::default()
     };
     let mut builder = built_document();
     builder.add_page(Rect::new(0.0, 0.0, 100.0, 100.0), "");
     let before = builder.save().expect("saves");
-    assert!(builder.set_viewer_preferences(&bad).is_err());
+    assert!(builder.set_viewer_print_preferences(&bad).is_err());
     assert_eq!(builder.save().expect("saves"), before);
 
     bad.print_page_range = vec![(2, 1)];
-    assert!(builder.set_viewer_preferences(&bad).is_err());
+    assert!(builder.set_viewer_print_preferences(&bad).is_err());
     bad.print_page_range = vec![(0, 0)];
     bad.num_copies = Some(0);
-    assert!(builder.set_viewer_preferences(&bad).is_err());
+    assert!(builder.set_viewer_print_preferences(&bad).is_err());
     bad.num_copies = Some(1);
     bad.enforce = vec!["NotAKey".into()];
-    assert!(builder.set_viewer_preferences(&bad).is_err());
+    assert!(builder.set_viewer_print_preferences(&bad).is_err());
     bad.enforce = vec!["HideToolbar".into(), "HideToolbar".into()];
-    assert!(builder.set_viewer_preferences(&bad).is_err());
+    assert!(builder.set_viewer_print_preferences(&bad).is_err());
     assert_eq!(builder.save().expect("saves"), before);
 
     let malformed = pdf(&[
@@ -83,7 +99,7 @@ fn viewer_preferences_print_fields_round_trip_and_refuse_invalid() {
         "<< /Type /Pages /Kids [] /Count 0 >>",
     ]);
     let doc = Document::open(malformed).expect("opens");
-    assert!(doc.viewer_preferences().is_err());
+    assert!(doc.viewer_print_preferences().is_err());
 }
 
 #[test]
@@ -240,12 +256,17 @@ fn encrypted_builder_round_trips_new_catalog_and_page_fields() {
     let mut builder = built_document();
     let prefs = ViewerPreferences {
         hide_toolbar: true,
+        ..ViewerPreferences::default()
+    };
+    let print = ViewerPrintPreferences {
         print_page_range: vec![(0, 0)],
         num_copies: Some(3),
         enforce: vec!["NumCopies".into()],
-        ..ViewerPreferences::default()
     };
     builder.set_viewer_preferences(&prefs).expect("writes");
+    builder
+        .set_viewer_print_preferences(&print)
+        .expect("writes");
     builder
         .set_mark_info(&MarkInfo {
             marked: true,
@@ -264,6 +285,7 @@ fn encrypted_builder_round_trips_new_catalog_and_page_fields() {
     assert!(!bytes.windows(19).any(|w| w == b"encrypted-page-meta"));
     let doc = Document::open_with_password(bytes, b"user").expect("opens");
     assert_eq!(doc.viewer_preferences().expect("reads"), Some(prefs));
+    assert_eq!(doc.viewer_print_preferences().expect("reads"), Some(print));
     assert_eq!(
         doc.mark_info().expect("reads"),
         Some(MarkInfo {

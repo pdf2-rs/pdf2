@@ -2,6 +2,7 @@
 
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId, Stream};
+use alloc::vec::Vec;
 
 use super::DocumentBuilder;
 
