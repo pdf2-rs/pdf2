@@ -337,3 +337,22 @@ fn a_multiline_appearance_splits_on_bare_carriage_return() {
     assert!(content.contains("(Line two) Tj"), "{content}");
     assert!(!content.contains('\r'), "{content:?}");
 }
+
+#[test]
+fn a_short_multiline_appearance_still_places_its_first_line() {
+    let bytes = text_field_pdf(
+        "<< /Type /Annot /Subtype /Widget /T (Note) /FT /Tx /Ff 4096 \
+         /V () /Rect [20 100 180 110] /DA (/Helv 12 Tf 0 g) >>",
+    );
+    let mut edit = MutableDocument::new(Document::open(bytes).expect("opens"));
+    edit.set_text("Note", "Ada", None).expect("fill multiline");
+    let document = Document::open(edit.save_incremental().expect("save")).expect("reopen");
+    let field = pdf2::field(&document, "Note")
+        .expect("lookup")
+        .expect("Note");
+    let content = appearance_content(&document, &field);
+    assert!(
+        content.contains("(Ada) Tj"),
+        "a widget shorter than its font still emits the first line: {content}"
+    );
+}

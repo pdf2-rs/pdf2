@@ -187,7 +187,13 @@ impl MutableDocument {
                 let mut line_index = 0usize;
                 for display in displays {
                     for line in wrap_text(display, max_chars) {
-                        let y = height - 2.0 - font_size - line_index as f64 * leading;
+                        let mut y = height - 2.0 - font_size - line_index as f64 * leading;
+                        if line_index == 0 {
+                            // Match the single-line path when the widget is
+                            // shorter than the font: place the first baseline
+                            // and let the appearance /BBox clip it.
+                            y = y.max(2.0);
+                        }
                         if y < 0.0 {
                             break;
                         }
