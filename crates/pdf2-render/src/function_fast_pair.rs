@@ -6,6 +6,7 @@ impl Fast {
     /// Evaluate at `(x, y)` and write up to `components` range-clamped outputs
     /// into `out`, matching `eval` followed by the range clamp for the first
     /// four outputs. Returns `None` when the program cannot run on this path.
+    #[inline]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn eval_pair_fixed(
         &self,

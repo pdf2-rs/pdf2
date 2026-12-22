@@ -322,6 +322,7 @@ impl Fast {
         Some(())
     }
 
+    #[inline]
     pub(super) fn execute(&self, stack: &mut [f64; 256]) -> Option<()> {
         for instruction in &self.instructions {
             match *instruction {
