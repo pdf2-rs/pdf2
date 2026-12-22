@@ -191,6 +191,56 @@ fn switching_fonts_mid_line_keeps_the_pen_position() {
 }
 
 #[test]
+fn q_restores_font_size_and_leading() {
+    // `q` saves the text state (font, size, leading, rise) and `Q` restores
+    // it; A stays 10 pt and 5 wide, and T* uses the 12-unit leading.
+    let document =
+        document_with("BT /F1 10 Tf 10 100 Td 12 TL q /F1 20 Tf 30 TL 20 Ts Q (A) Tj T* (B) Tj ET");
+    let page = document.page(0).expect("page");
+    assert_eq!(document.extract_text(&page).expect("text"), "A\nB");
+    let spans = document.spans(&page).expect("spans");
+    assert_eq!(spans.len(), 2);
+    close(spans[0].bounds.width(), 5.0, "restored font size");
+    close(spans[0].bounds.height(), 10.0, "restored em height");
+    close(spans[1].bounds.y0, 88.0, "restored leading");
+
+    // The font itself is text state: after Q the first font's encoding and
+    // width apply again, not the second font's.
+    let content = "BT /F1 10 Tf 100 100 Td q /F2 20 Tf Q (A) Tj ET";
+    let body = format!(
+        "<< /Length {} >>\nstream\n{content}\nendstream",
+        content.len()
+    );
+    let document = Document::open(pdf(&[
+        (1, "<< /Type /Catalog /Pages 2 0 R >>"),
+        (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+        (
+            3,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Contents 4 0 R \
+             /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>",
+        ),
+        (4, &body),
+        (
+            5,
+            "<< /Type /Font /Subtype /Type1 /BaseFont /One /Encoding /WinAnsiEncoding \
+             /FirstChar 65 /LastChar 65 /Widths [500] >>",
+        ),
+        (
+            6,
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Two \
+             /Encoding << /Type /Encoding /Differences [65 /B] >> \
+             /FirstChar 65 /LastChar 65 /Widths [2000] >>",
+        ),
+    ]))
+    .expect("document opens");
+    let page = document.page(0).expect("page");
+    assert_eq!(document.extract_text(&page).expect("text"), "A");
+    let span = document.spans(&page).expect("spans").remove(0);
+    close(span.bounds.width(), 5.0, "restored font width");
+    close(span.bounds.height(), 10.0, "restored font size");
+}
+
+#[test]
 fn horizontal_scaling_scales_tj_adjustments() {
     // A advances 5*2=10; the -500 adjustment moves 0.5 em * 10 pt * 2 = 10 and
     // becomes a space; B then advances 20. The B match starts at 100+10+10.
