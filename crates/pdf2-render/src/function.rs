@@ -13,11 +13,10 @@ pub(crate) struct Function {
     range: Vec<(f64, f64)>,
     kind: Kind,
 }
-#[derive(Default)]
 pub(crate) struct EvalScratch {
     stack: Vec<Value>,
     inputs: Vec<f64>,
-    numbers: Vec<f64>,
+    numbers: [f64; 256],
 }
 #[derive(Debug, Clone)]
 enum Kind {
