@@ -35,8 +35,11 @@ mod content_cmap;
 #[path = "content_font.rs"]
 mod content_font;
 use content_cmap::{CodeMap, VerticalMetrics};
+mod operands;
 #[path = "content_state.rs"]
 mod state;
+
+use operands::Operands;
 /// A `TJ` adjustment larger than this (in thousandths of an em) is treated as
 /// a word gap. Wire values land between 200 and 400 for a real space.
 const WORD_GAP: f64 = 200.0;
@@ -302,7 +305,7 @@ impl<'a> TextInterpreter<'a> {
     }
     fn run(mut self, content: &[u8]) -> Result<Vec<Line>> {
         let mut parser = Parser::new(content);
-        let mut operands: Vec<Object> = Vec::with_capacity(8);
+        let mut operands = Operands::new();
         loop {
             match parser.peek_token()? {
                 Token::Eof => break,
@@ -311,7 +314,7 @@ impl<'a> TextInterpreter<'a> {
                         Token::Keyword(keyword) => keyword,
                         _ => return Err(Error::malformed("content-stream operator")),
                     };
-                    self.execute(&keyword, &mut operands, &mut parser)?;
+                    self.execute(&keyword, operands.as_mut_slice(), &mut parser)?;
                     operands.clear();
                 }
                 _ => {
