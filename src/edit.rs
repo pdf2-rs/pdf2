@@ -827,7 +827,23 @@ impl MutableDocument {
                 }
                 dict.insert("DV", Object::name(value));
             }
-            crate::forms::FieldKind::Text | crate::forms::FieldKind::Choice => {
+            crate::forms::FieldKind::Choice => {
+                let overlaid = self.overlay_field(field)?;
+                let stored = match self.choice_options_overlay(&overlaid)? {
+                    Some(options) => options
+                        .into_iter()
+                        .find(|option| option.export == value || option.display == value)
+                        .map_or_else(
+                            || alloc::string::String::from(value),
+                            |option| option.export,
+                        ),
+                    None => alloc::string::String::from(value),
+                };
+                let mut string = PdfString::literal(Vec::new());
+                string.set_text_value(&stored);
+                dict.insert("DV", Object::String(string));
+            }
+            crate::forms::FieldKind::Text => {
                 let mut string = PdfString::literal(Vec::new());
                 string.set_text_value(value);
                 dict.insert("DV", Object::String(string));

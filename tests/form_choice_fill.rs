@@ -407,3 +407,15 @@ fn set_text_on_a_choice_stores_the_export_value_for_a_display_string() {
     assert_eq!(field.value, Some(FieldValue::Text("alpha".into())));
     assert_eq!(field.selected_indices(&document).expect("indices"), [0]);
 }
+
+#[test]
+fn set_default_on_a_choice_stores_the_export_value_for_a_display_string() {
+    let mut edit = MutableDocument::new(opened());
+    edit.set_default("Choice", "Alpha display")
+        .expect("choice default by display");
+    let document = Document::open(edit.save_incremental().expect("save")).expect("reopen");
+    let field = pdf2::field(&document, "Choice")
+        .expect("lookup")
+        .expect("Choice");
+    assert_eq!(field.default, Some(FieldValue::Text("alpha".into())));
+}
