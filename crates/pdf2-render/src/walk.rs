@@ -12,6 +12,8 @@ use crate::raster::{FillScratch, clip_covers_canvas, fill_polygons_with};
 use crate::shading::Space;
 #[path = "walk_annotations.rs"]
 mod annotations;
+#[path = "walk_groups.rs"]
+mod groups;
 #[path = "walk_gstate.rs"]
 mod gstate;
 use pdf2::{Dictionary, Document, Encoding, Error, Object, Page, Parser, Token};
@@ -681,86 +683,6 @@ impl Walker<'_> {
             }
         }
         self.stream_starts.pop();
-        Ok(())
-    }
-    /// Render a transparency group (11.6.6): the content between `BDC`/`BMC` and
-    /// its matching `EMC` is drawn into an offscreen buffer that keeps its own
-    /// per-pixel alpha, then poured onto the page by source-over. The group's
-    /// `/ca` scales the whole group; isolation (`/I`) and knockout (`/K`) are not
-    /// yet modelled, so a group that needs them is reported rather than faked.
-    ///
-    /// `content` is the bytes between the two operators; `attrs` is the `/Group`
-    /// dictionary, when the marked content carried one.
-    fn render_transparency_group(
-        &mut self,
-        content: &[u8],
-        _attrs: Option<&Dictionary>,
-    ) -> crate::Result<()> {
-        // A group that knocks out (`/K true`) would have its shapes erase one
-        // another inside the group, but poppler renders it source-over anyway —
-        // `/K true` and `/K false` paint identically on every page tested, even
-        // with a translucent shape — so the group is drawn like any other rather
-        // than dropped. Dropping it would blank content the oracle paints.
-        let Some(_offscreen) = reserve_offscreen(
-            &self.offscreen_budget,
-            self.canvas.width(),
-            self.canvas.height(),
-        ) else {
-            self.report.note(b"BDC");
-            return Ok(());
-        };
-        let mut buffer = Canvas::transparent(self.canvas.width(), self.canvas.height());
-        let mut group_report = Report::default();
-        let resources = self.resources.clone();
-        let state = State {
-            ctm: self.state.ctm,
-            // The group starts from the current graphics state's colour and
-            // alpha, but a clean clip and path.
-            ..State::new(self.state.ctm)
-        };
-        let mut walker = Walker {
-            canvas: &mut buffer,
-            report: &mut group_report,
-            document: self.document,
-            resources,
-            state,
-            stack: Vec::new(),
-            path: Path::new(),
-            pending_clip: None,
-            mask: ClipMask::all(self.canvas.width(), self.canvas.height()),
-            form_depth: self.form_depth,
-            tile_budget: Rc::clone(&self.tile_budget),
-            offscreen_budget: Rc::clone(&self.offscreen_budget),
-            soft_mask_depth: self.soft_mask_depth,
-            stream_starts: Vec::new(),
-            uncoloured_cell: false,
-            glyphs: Vec::new(),
-            // A transparency group inherits the page's optional-content
-            // configuration and the enclosing sequences' gating, so a group
-            // drawn inside a hidden `/OC` sequence stays hidden.
-            oc: self.oc.clone(),
-            oc_stack: self.oc_stack.clone(),
-            image_cache: self.image_cache.clone(),
-            small_images: self.small_images.clone(),
-            fonts: BTreeMap::new(),
-            fill: FillScratch::default(),
-            glyph_polygons: Vec::new(),
-            rect_coverage: Vec::new(),
-            trace_glyphs: false,
-        };
-        walker.run(content)?;
-        for (name, count) in &group_report.unsupported {
-            for _ in 0..*count {
-                self.report.note(name.as_bytes());
-            }
-        }
-        // The group composites onto the backdrop at its own accumulated alpha:
-        // the content's paint alpha is already in the buffer, so the pour is at
-        // full opacity. A `/Group` dictionary's `/ca`/`/CA` is *not* the group's
-        // opacity onto the page — verified against poppler, which renders a
-        // `/ca 0.5` group identically to one with no `/ca` — so it is not read
-        // here; the group's transparency is what its shapes painted.
-        self.canvas.composite_group(&buffer, 1.0);
         Ok(())
     }
     fn execute(
@@ -2161,6 +2083,18 @@ impl Walker<'_> {
             }
         };
 
+        let group = dict
+            .get(b"Group")
+            .and_then(|value| resolve_ref(self.document, value))
+            .and_then(|value| value.as_dict().cloned());
+        let isolated = group.as_ref().is_some_and(|group| {
+            group.get(b"S").and_then(Object::as_name) == Some(b"Transparency")
+                && matches!(group.get(b"I"), Some(Object::Boolean(true)))
+        });
+        if isolated {
+            return self.run_isolated_form(&content, resources, bbox, matrix, outer);
+        }
+
         let saved_state = self.state.clone();
         let saved_mask = self.mask.clone();
         let saved_resources = self.resources.clone();
@@ -2328,6 +2262,13 @@ impl Walker<'_> {
             },
             None => self.resources.clone(),
         };
+        let (group_ctm, group_mask) = groups::soft_mask_placement(
+            self.document,
+            &stream,
+            self.state.ctm,
+            self.canvas.width(),
+            self.canvas.height(),
+        );
         let Some(backdrop_colour) =
             gstate::soft_mask_backdrop(self.document, mask, kind == b"Alpha")
         else {
@@ -2355,14 +2296,14 @@ impl Walker<'_> {
             document: self.document,
             resources,
             state: State {
-                ctm: self.state.ctm,
+                ctm: group_ctm,
                 // The mask group starts from a clean graphics state.
-                ..State::new(self.state.ctm)
+                ..State::new(group_ctm)
             },
             stack: Vec::new(),
             path: Path::new(),
             pending_clip: None,
-            mask: ClipMask::all(self.canvas.width(), self.canvas.height()),
+            mask: group_mask,
             form_depth: self.form_depth,
             tile_budget: Rc::clone(&self.tile_budget),
             offscreen_budget: Rc::clone(&self.offscreen_budget),

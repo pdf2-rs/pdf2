@@ -350,13 +350,19 @@ impl Canvas {
             blend::BYTE_VALUE[usize::from(g)],
             blend::BYTE_VALUE[usize::from(b)],
         ];
-        let blended = if mode == BlendMode::Normal {
+        let combined = if mode == BlendMode::Normal {
             source
         } else if mode.is_non_separable() {
             non_separable(mode, backdrop, source)
         } else {
             blend::separable_rgb(mode, backdrop, source)
         };
+        let backdrop_alpha = if self.group {
+            blend::BYTE_VALUE[usize::from(self.pixels[index + 3])]
+        } else {
+            1.0
+        };
+        let blended = blend::weight_backdrop(source, combined, backdrop_alpha);
         let mut out = [0_u8; 4];
         if alpha >= 1.0 {
             for (slot, blended) in out.iter_mut().zip(blended) {
@@ -367,7 +373,6 @@ impl Canvas {
             return;
         }
         if self.group {
-            let backdrop_alpha = blend::BYTE_VALUE[usize::from(self.pixels[index + 3])];
             let out_alpha = alpha + backdrop_alpha * (1.0 - alpha);
             for (slot, (backdrop, blended)) in out.iter_mut().zip(backdrop.iter().zip(blended)) {
                 let premultiplied = blended * alpha + backdrop * backdrop_alpha * (1.0 - alpha);

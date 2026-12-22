@@ -1,0 +1,50 @@
+%PDF-2.0
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 6 0 R] /D << /BaseState /ON /ON [5 0 R] /OFF [6 0 R] >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 200] /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 660  >>
+stream
+/P << /OC << /Type /OCMD /VE [/And 5 0 R [/Not 6 0 R]] >> >> BDC
+1 0 0 rg 5 80 25 40 re f EMC
+/P << /OC << /Type /OCMD /VE [/And 5 0 R 6 0 R] >> >> BDC
+1 0 0 rg 38 80 25 40 re f EMC
+/P << /OC << /Type /OCMD /VE [/Not 6 0 R] >> >> BDC
+1 0 0 rg 71 80 25 40 re f EMC
+/P << /OC << /Type /OCMD /OCGs 5 0 R /P /AllOn >> >> BDC
+1 0 0 rg 104 80 25 40 re f EMC
+/P << /OC << /Type /OCMD /OCGs 6 0 R /P /AllOn >> >> BDC
+1 0 0 rg 137 80 25 40 re f EMC
+/P << /OC << /Type /OCMD /OCGs [6 0 R] /P /AllOn /VE [/Or 5 0 R 6 0 R] >> >> BDC
+1 0 0 rg 170 80 25 40 re f EMC
+/P << /OC << /Type /OCMD /VE [/Or [/And 5 0 R 6 0 R] [/Not 6 0 R]] >> >> BDC
+1 0 0 rg 203 80 25 40 re f EMC
+
+endstream
+endobj
+5 0 obj
+<< /Type /OCG /Name (On) >>
+endobj
+6 0 obj
+<< /Type /OCG /Name (Off) >>
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000147 00000 n 
+0000000204 00000 n 
+0000000291 00000 n 
+0000001003 00000 n 
+0000001046 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+1090
+%%EOF

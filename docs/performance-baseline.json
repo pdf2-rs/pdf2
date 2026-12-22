@@ -3,8 +3,8 @@
   "entries": [
     {
       "platform": "macos-aarch64",
-      "fixtures.alloc_bytes": 1265880,
-      "fixtures.allocations": 12831,
+      "fixtures.alloc_bytes": 1426213,
+      "fixtures.allocations": 14640,
       "fixtures.pages_s": 226688.85737933658,
       "fixtures.read_mb_s": 258.9323601025921,
       "fixtures.render_pages_s": 11705.876430513139,
