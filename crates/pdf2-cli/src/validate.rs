@@ -657,7 +657,7 @@ fn pdfa_profile(document: &Document, profile: PdfaProfile) -> Vec<Finding> {
     findings.extend(pdfa_version(document, profile));
     findings.extend(pdfa_encryption(document, profile));
     findings.extend(pdfa2b_trailer_id(document));
-    findings.extend(pdfa2b_output_intent(document));
+    findings.extend(pdfa2b_output_intent(document, profile.part));
     findings.extend(pdfa_identification(document, profile));
     findings.extend(crate::validate_fonts::fonts_embedded(
         document,
@@ -840,12 +840,15 @@ fn has_binary_comment(data: &[u8]) -> bool {
             .is_some_and(|bytes| bytes.iter().all(|b| *b > 127))
 }
 
-/// §6.1.3 and §6.2.2: the document catalog shall carry an `/OutputIntents` array
-/// naming a colour output condition, and each intent shall reference a
-/// `/DestOutputProfile`. A PDF/A file without one cannot be interpreted
-/// consistently, so its absence is a finding. The catalog key is the plural
-/// `/OutputIntents` (ISO 19005-2 Table 3), not the singular.
-fn pdfa2b_output_intent(document: &Document) -> Vec<Finding> {
+/// §6.1.3, §6.2.2 and §6.2.3: the document catalog shall carry an
+/// `/OutputIntents` array naming a colour output condition, and each intent
+/// shall reference a `/DestOutputProfile`. PDF/A-1 requires the intent's `/S`
+/// to be `/GTS_PDFA1`, and whenever more than one intent carries a
+/// `/DestOutputProfile` all of them shall use the same indirect profile
+/// object. Absence of the array is reported under the trailer clause the
+/// existing tests name; intent-specific failures use the part's graphics
+/// clause (§6.2.2 for PDF/A-1, §6.2.3 for PDF/A-2/3).
+fn pdfa2b_output_intent(document: &Document, part: &[u8]) -> Vec<Finding> {
     let Ok(catalog) = document.catalog() else {
         return vec![Finding::new(
             "pdfa-output-intent",
@@ -863,7 +866,10 @@ fn pdfa2b_output_intent(document: &Document) -> Vec<Finding> {
             "the catalog has no /OutputIntents array; PDF/A requires one",
         )];
     };
+    let clause = if part == b"1" { "6.2.2" } else { "6.2.3" };
     let mut findings = Vec::new();
+    let mut profiles: Vec<ObjectId> = Vec::new();
+    let mut direct_profile = false;
     for (index, intent) in intents.iter().enumerate() {
         // An entry is usually an indirect reference to the intent dictionary;
         // resolve it before reading its `/DestOutputProfile`.
@@ -874,18 +880,47 @@ fn pdfa2b_output_intent(document: &Document) -> Vec<Finding> {
         let Some(intent) = resolved.and_then(|object| object.as_dict().cloned()) else {
             findings.push(Finding::new(
                 "pdfa-output-intent",
-                "6.2.2",
+                clause,
                 format!("output intent {index} is not a dictionary"),
             ));
             continue;
         };
-        if intent.get(b"DestOutputProfile").is_none() {
-            findings.push(Finding::new(
-                "pdfa-output-intent",
-                "6.2.2",
-                format!("output intent {index} has no /DestOutputProfile"),
-            ));
+        if part == b"1" {
+            let subtype = match intent.get(b"S") {
+                Some(Object::Reference(id)) => document.get_object(*id).ok(),
+                Some(other) => Some(other.clone()),
+                None => None,
+            };
+            if !matches!(subtype, Some(Object::Name(name)) if name == b"GTS_PDFA1") {
+                findings.push(Finding::new(
+                    "pdfa-output-intent",
+                    "6.2.2",
+                    format!(
+                        "output intent {index} has /S other than /GTS_PDFA1; PDF/A-1 requires a PDF/A output intent"
+                    ),
+                ));
+            }
         }
+        match intent.get(b"DestOutputProfile") {
+            None => findings.push(Finding::new(
+                "pdfa-output-intent",
+                clause,
+                format!("output intent {index} has no /DestOutputProfile"),
+            )),
+            Some(Object::Reference(id)) => {
+                if !profiles.contains(id) {
+                    profiles.push(*id);
+                }
+            }
+            Some(_) => direct_profile = true,
+        }
+    }
+    if intents.len() > 1 && (direct_profile || profiles.len() > 1) {
+        findings.push(Finding::new(
+            "pdfa-output-intent",
+            clause,
+            "multiple output intents must share the same indirect /DestOutputProfile object",
+        ));
     }
     findings
 }
