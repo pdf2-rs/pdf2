@@ -217,10 +217,10 @@ fn collect_embedded(
     Ok(())
 }
 
-pub(super) fn new_stream(edit: &mut MutableDocument, data: &[u8]) -> ObjectId {
+pub(super) fn new_stream(edit: &mut MutableDocument, data: &[u8]) -> Result<ObjectId> {
     let mut dict = Dictionary::new();
     dict.insert("Type", Object::name("EmbeddedFile"));
-    edit.add_object(Object::Stream(Stream::new(dict, data.to_vec())))
+    edit.try_add_object(Object::Stream(Stream::new(dict, data.to_vec())))
 }
 
 pub(super) fn write_filespec(
@@ -369,9 +369,9 @@ pub(super) fn attach_entry(
             "an attachment with that name already exists",
         ));
     }
-    let stream_id = new_stream(edit, data);
+    let stream_id = new_stream(edit, data)?;
     let spec = write_filespec(name, stream_id, description, relationship);
-    let spec_id = edit.add_object(spec);
+    let spec_id = edit.try_add_object(spec)?;
     entries.push((String::from(name), spec_id));
     names.insert("EmbeddedFiles", written_tree(&entries));
     write_names(edit, root_id, &mut catalog, &names);

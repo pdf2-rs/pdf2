@@ -42,7 +42,8 @@ impl MutableDocument {
                 Some(bytes) => {
                     let mut dict = Dictionary::new();
                     dict.insert("N", Object::Integer(entry.profile_components.unwrap_or(3)));
-                    let id = self.add_object(Object::Stream(Stream::new(dict, bytes.clone())));
+                    let id =
+                        self.try_add_object(Object::Stream(Stream::new(dict, bytes.clone())))?;
                     Some(id)
                 }
                 None => None,

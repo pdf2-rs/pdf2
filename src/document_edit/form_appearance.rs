@@ -233,7 +233,7 @@ impl MutableDocument {
             }
             content.extend_from_slice(b"ET\nQ\nEMC\n");
             let stream = form_stream(width, height, content, font_resources.clone())?;
-            let stream_id = self.add_object(Object::Stream(stream));
+            let stream_id = self.try_add_object(Object::Stream(stream))?;
             let mut ap = match widget_dict.get(b"AP") {
                 Some(Object::Dictionary(dict)) => dict.clone(),
                 Some(reference) => match self.resolve(Some(reference))? {

@@ -142,7 +142,7 @@ impl MutableDocument {
                 self.set_object(id, Object::Stream(Stream::new(dict, data.to_vec())));
                 id
             }
-            _ => new_stream(self, data),
+            _ => new_stream(self, data)?,
         };
         ef.insert("F", Object::Reference(stream_id));
         if ef.get(b"UF").is_some() {

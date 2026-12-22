@@ -57,7 +57,7 @@ impl MutableDocument {
             ]),
         );
         annot.insert("Dest", Object::String(destination));
-        let annot_id = self.add_object(Object::Dictionary(annot));
+        let annot_id = self.try_add_object(Object::Dictionary(annot))?;
         items.push(Object::Reference(annot_id));
         page_dict.insert("Annots", Object::Array(items));
         self.set_object(page_id, Object::Dictionary(page_dict));

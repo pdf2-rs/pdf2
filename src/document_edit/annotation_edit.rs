@@ -133,7 +133,7 @@ impl MutableDocument {
             ]),
         );
         annot.insert("Dest", destination);
-        let annot_id = self.add_object(Object::Dictionary(annot));
+        let annot_id = self.try_add_object(Object::Dictionary(annot))?;
         items.push(Object::Reference(annot_id));
         page_dict.insert("Annots", Object::Array(items));
         self.set_object(page_id, Object::Dictionary(page_dict));
@@ -183,7 +183,7 @@ impl MutableDocument {
         text.set_text_value(uri);
         action.insert("URI", Object::String(text));
         annot.insert("A", Object::Dictionary(action));
-        let annot_id = self.add_object(Object::Dictionary(annot));
+        let annot_id = self.try_add_object(Object::Dictionary(annot))?;
         items.push(Object::Reference(annot_id));
         page_dict.insert("Annots", Object::Array(items));
         self.set_object(page_id, Object::Dictionary(page_dict));

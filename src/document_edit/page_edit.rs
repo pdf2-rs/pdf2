@@ -57,7 +57,7 @@ impl MutableDocument {
         let content = content.into();
         let mut content_dict = Dictionary::new();
         content_dict.insert("Length", Object::Integer(content.len() as i64));
-        let content_id = self.add_object(Object::Stream(Stream::new(content_dict, content)));
+        let content_id = self.try_add_object(Object::Stream(Stream::new(content_dict, content)))?;
         dict.insert("Contents", Object::Reference(content_id));
         self.set_object(id, Object::Dictionary(dict));
         Ok(())
@@ -92,7 +92,7 @@ impl MutableDocument {
         let content = content.into();
         let mut content_dict = Dictionary::new();
         content_dict.insert("Length", Object::Integer(content.len() as i64));
-        let content_id = self.add_object(Object::Stream(Stream::new(content_dict, content)));
+        let content_id = self.try_add_object(Object::Stream(Stream::new(content_dict, content)))?;
         items.push(Object::Reference(content_id));
         dict.insert("Contents", Object::Array(items));
         self.set_object(id, Object::Dictionary(dict));
@@ -132,7 +132,7 @@ impl MutableDocument {
         let content = content.into();
         let mut content_dict = Dictionary::new();
         content_dict.insert("Length", Object::Integer(content.len() as i64));
-        let content_id = self.add_object(Object::Stream(Stream::new(content_dict, content)));
+        let content_id = self.try_add_object(Object::Stream(Stream::new(content_dict, content)))?;
         items.insert(0, Object::Reference(content_id));
         dict.insert("Contents", Object::Array(items));
         self.set_object(id, Object::Dictionary(dict));

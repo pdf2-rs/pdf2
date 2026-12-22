@@ -69,7 +69,7 @@ impl MutableDocument {
         let content = content.into();
         let mut content_dict = Dictionary::new();
         content_dict.insert("Length", Object::Integer(content.len() as i64));
-        let content_id = self.add_object(Object::Stream(Stream::new(content_dict, content)));
+        let content_id = self.try_add_object(Object::Stream(Stream::new(content_dict, content)))?;
         let mut page = Dictionary::new();
         page.insert("Type", Object::Name(b"Page".to_vec()));
         page.insert("Parent", Object::Reference(*parent_id));
@@ -88,7 +88,7 @@ impl MutableDocument {
         if let Some(resources) = target.resources.clone() {
             page.insert("Resources", Object::Dictionary(resources));
         }
-        let page_id = self.add_object(Object::Dictionary(page));
+        let page_id = self.try_add_object(Object::Dictionary(page))?;
         let mut node_id = *parent_id;
         for depth in 0..64 {
             let mut node = self
@@ -299,7 +299,7 @@ impl MutableDocument {
         let Some(Object::Reference(parent_id)) = dict.get(b"Parent").cloned() else {
             return Err(Error::malformed("the page has no indirect /Parent"));
         };
-        let page_id = self.add_object(Object::Dictionary(dict));
+        let page_id = self.try_add_object(Object::Dictionary(dict))?;
         let mut node_id = parent_id;
         for depth in 0..64 {
             let mut node = self
