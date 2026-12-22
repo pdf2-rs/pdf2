@@ -71,14 +71,18 @@ pub(super) fn paint(
     }
     let min_x_usize = usize::try_from(min_x).unwrap_or(0);
     let mut row_rgba = Vec::new();
+    let mut row_cols = Vec::new();
     if columns[valid_start..valid_end].iter().all(Option::is_some) {
         row_rgba.reserve((valid_end - valid_start) * 4);
+        row_cols.reserve(valid_end - valid_start);
         for column in &columns[valid_start..valid_end] {
-            let [r, g, b] = column.unwrap_or([0; 3]);
-            row_rgba.extend_from_slice(&[r, g, b, 255]);
+            let rgb = column.unwrap_or([0; 3]);
+            row_rgba.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+            row_cols.push(rgb);
         }
     }
     let opaque = mode == BlendMode::Normal && alpha >= 1.0;
+    let normal_plain = mode == BlendMode::Normal && !canvas.is_group();
     let canvas_w = canvas.width() as usize;
     let canvas_h = canvas.height();
     for y in min_y..max_y {
@@ -112,6 +116,41 @@ pub(super) fn paint(
             let dst = &mut canvas.row_bytes_mut(y)[left * 4..right * 4];
             let from = (left - min_x_usize - valid_start) * 4;
             dst.copy_from_slice(&row_rgba[from..from + (right - left) * 4]);
+            continue;
+        }
+        if normal_plain && !row_cols.is_empty() && right <= canvas_w && y < canvas_h {
+            let base = left - min_x_usize - valid_start;
+            let mut index = 0;
+            while index < covered.len() {
+                if covered[index] == 0 {
+                    index += 1;
+                    continue;
+                }
+                if covered[index] != 255 {
+                    let pixel_x = u32::try_from(left + index).unwrap_or(0);
+                    let coverage = f64::from(covered[index]) / 255.0;
+                    canvas.blend_rgb_untouched(
+                        pixel_x,
+                        y,
+                        row_cols[base + index],
+                        alpha * coverage,
+                        mode,
+                    );
+                    index += 1;
+                    continue;
+                }
+                let start = index;
+                index += 1;
+                while index < covered.len() && covered[index] == 255 {
+                    index += 1;
+                }
+                canvas.blend_normal_run(
+                    y,
+                    left + start,
+                    &row_cols[base + start..base + index],
+                    alpha,
+                );
+            }
             continue;
         }
         for (offset, &coverage_byte) in row.iter().enumerate().take(last + 1).skip(first) {
