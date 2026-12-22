@@ -4,9 +4,9 @@ use super::Mesh;
 use super::Triangle;
 use crate::canvas::{BlendMode, Canvas, ClipMask, component_to_byte};
 use crate::function::Function;
-use crate::geom::{Matrix, Point};
+use crate::geom::Matrix;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Direct {
     Gray,
     Rgb,
@@ -15,27 +15,28 @@ enum Direct {
 }
 
 #[inline]
-fn component(values: &[f64], index: usize) -> f64 {
-    values.get(index).copied().unwrap_or(0.0).clamp(0.0, 1.0)
+fn clamp01(value: f64) -> f64 {
+    value.clamp(0.0, 1.0)
 }
 
 #[inline]
-fn direct_bytes(direct: Direct, values: &[f64]) -> Option<[u8; 3]> {
+fn values_bytes(direct: Direct, values: &[f64]) -> Option<[u8; 3]> {
+    let at = |index: usize| values.get(index).copied().unwrap_or(0.0);
     match direct {
         Direct::Gray => {
-            let byte = component_to_byte(component(values, 0));
+            let byte = component_to_byte(at(0));
             Some([byte, byte, byte])
         }
         Direct::Rgb => Some([
-            component_to_byte(component(values, 0)),
-            component_to_byte(component(values, 1)),
-            component_to_byte(component(values, 2)),
+            component_to_byte(at(0)),
+            component_to_byte(at(1)),
+            component_to_byte(at(2)),
         ]),
         Direct::Cmyk => {
-            let c = component(values, 0);
-            let m = component(values, 1);
-            let y = component(values, 2);
-            let one_minus_k = 1.0 - component(values, 3);
+            let c = clamp01(at(0));
+            let m = clamp01(at(1));
+            let y = clamp01(at(2));
+            let one_minus_k = 1.0 - clamp01(at(3));
             Some([
                 component_to_byte((1.0 - c) * one_minus_k),
                 component_to_byte((1.0 - m) * one_minus_k),
@@ -43,6 +44,63 @@ fn direct_bytes(direct: Direct, values: &[f64]) -> Option<[u8; 3]> {
             ])
         }
         Direct::Other => None,
+    }
+}
+
+/// One interpolated component of a triangle, or the `0.0` an absent component
+/// would read from a short mixed buffer.
+#[inline]
+fn interpolated(triangle: &Triangle, index: usize, alpha: f64, beta: f64, gamma: f64) -> f64 {
+    let Some(&value) = triangle.a.components.get(index) else {
+        return 0.0;
+    };
+    let other = triangle.b.components.get(index).copied().unwrap_or(value);
+    let third = triangle.c.components.get(index).copied().unwrap_or(value);
+    alpha * value + beta * other + gamma * third
+}
+
+#[inline]
+fn direct_bytes(
+    direct: Direct,
+    triangle: &Triangle,
+    alpha: f64,
+    beta: f64,
+    gamma: f64,
+) -> Option<[u8; 3]> {
+    match direct {
+        Direct::Gray => {
+            let value = interpolated(triangle, 0, alpha, beta, gamma);
+            let byte = component_to_byte(value);
+            Some([byte, byte, byte])
+        }
+        Direct::Rgb => Some([
+            component_to_byte(interpolated(triangle, 0, alpha, beta, gamma)),
+            component_to_byte(interpolated(triangle, 1, alpha, beta, gamma)),
+            component_to_byte(interpolated(triangle, 2, alpha, beta, gamma)),
+        ]),
+        Direct::Cmyk => {
+            let c = clamp01(interpolated(triangle, 0, alpha, beta, gamma));
+            let m = clamp01(interpolated(triangle, 1, alpha, beta, gamma));
+            let y = clamp01(interpolated(triangle, 2, alpha, beta, gamma));
+            let one_minus_k = 1.0 - clamp01(interpolated(triangle, 3, alpha, beta, gamma));
+            Some([
+                component_to_byte((1.0 - c) * one_minus_k),
+                component_to_byte((1.0 - m) * one_minus_k),
+                component_to_byte((1.0 - y) * one_minus_k),
+            ])
+        }
+        Direct::Other => None,
+    }
+}
+
+/// Build the full mixed component vector for a `/Function` or a non-direct
+/// colour space.
+fn interpolate(triangle: &Triangle, alpha: f64, beta: f64, gamma: f64, mixed: &mut Vec<f64>) {
+    mixed.clear();
+    for (index, value) in triangle.a.components.iter().enumerate() {
+        let other = triangle.b.components.get(index).copied().unwrap_or(*value);
+        let third = triangle.c.components.get(index).copied().unwrap_or(*value);
+        mixed.push(alpha * value + beta * other + gamma * third);
     }
 }
 
@@ -112,7 +170,7 @@ pub(crate) fn paint_mesh(
     // painted keeps that rule while testing orders of magnitude fewer pairs
     // than scanning every triangle for every pixel in the mesh's box.
     let width = usize::try_from(last_x - first_x).unwrap_or(0);
-    let mut painted = vec![false; width * usize::try_from(last_y - first_y).unwrap_or(0)];
+    let mut painted = vec![0_u8; width * usize::try_from(last_y - first_y).unwrap_or(0)];
     for (triangle, &(a, b, c, denominator)) in mesh.triangles.iter().zip(&device) {
         if denominator.abs() < 1e-12 {
             continue;
@@ -132,31 +190,51 @@ pub(crate) fn paint_mesh(
         if x0 >= x1 || y0 >= y1 {
             continue;
         }
+        let dx_b = b.x - a.x;
+        let dy_b = b.y - a.y;
+        let dx_c = c.x - a.x;
+        let dy_c = c.y - a.y;
         for y in y0..y1 {
             let base = (y - first_y) as usize * width;
+            #[allow(clippy::cast_precision_loss)]
+            let py_ay = (f64::from(y) + 0.5) - a.y;
             if full_mask && opaque {
                 let row = canvas.row_bytes_mut(y);
                 for x in x0..x1 {
                     let index = base + (x - first_x) as usize;
-                    if painted[index] {
+                    if painted[index] != 0 {
                         continue;
                     }
                     #[allow(clippy::cast_precision_loss)]
-                    let centre = Point::new(f64::from(x) + 0.5, f64::from(y) + 0.5);
-                    if !barycentric_into(a, b, c, denominator, centre, triangle, &mut mixed) {
+                    let px_ax = (f64::from(x) + 0.5) - a.x;
+                    let beta = (px_ax * dy_c - dx_c * py_ay) / denominator;
+                    let gamma = (dx_b * py_ay - px_ax * dy_b) / denominator;
+                    let alpha_w = 1.0 - beta - gamma;
+                    if !(0.0..=1.0).contains(&alpha_w)
+                        || !(0.0..=1.0).contains(&beta)
+                        || !(0.0..=1.0).contains(&gamma)
+                    {
                         continue;
                     }
-                    painted[index] = true;
-                    let values = if let Some(function) = function {
+                    painted[index] = 1;
+                    let bytes = if let Some(function) = function {
+                        interpolate(triangle, alpha_w, beta, gamma, &mut mixed);
                         function.eval_into_scratch(&mixed, &mut evaluated, &mut eval);
-                        &evaluated
+                        match values_bytes(direct, &evaluated) {
+                            Some(bytes) => bytes,
+                            None => {
+                                crate::shading::color_in_scratch(space, &evaluated, &mut colors)
+                                    .to_bytes()
+                            }
+                        }
                     } else {
-                        &mixed
-                    };
-                    let bytes = match direct_bytes(direct, values) {
-                        Some(bytes) => bytes,
-                        None => {
-                            crate::shading::color_in_scratch(space, values, &mut colors).to_bytes()
+                        match direct_bytes(direct, triangle, alpha_w, beta, gamma) {
+                            Some(bytes) => bytes,
+                            None => {
+                                interpolate(triangle, alpha_w, beta, gamma, &mut mixed);
+                                crate::shading::color_in_scratch(space, &mixed, &mut colors)
+                                    .to_bytes()
+                            }
                         }
                     };
                     let offset = x as usize * 4;
@@ -167,7 +245,7 @@ pub(crate) fn paint_mesh(
             let mask_row = if full_mask { &[][..] } else { mask.row(y) };
             for x in x0..x1 {
                 let index = base + (x - first_x) as usize;
-                if painted[index] {
+                if painted[index] != 0 {
                     continue;
                 }
                 let coverage_byte = if full_mask {
@@ -179,20 +257,33 @@ pub(crate) fn paint_mesh(
                     continue;
                 }
                 #[allow(clippy::cast_precision_loss)]
-                let centre = Point::new(f64::from(x) + 0.5, f64::from(y) + 0.5);
-                if !barycentric_into(a, b, c, denominator, centre, triangle, &mut mixed) {
+                let px_ax = (f64::from(x) + 0.5) - a.x;
+                let beta = (px_ax * dy_c - dx_c * py_ay) / denominator;
+                let gamma = (dx_b * py_ay - px_ax * dy_b) / denominator;
+                let alpha_w = 1.0 - beta - gamma;
+                if !(0.0..=1.0).contains(&alpha_w)
+                    || !(0.0..=1.0).contains(&beta)
+                    || !(0.0..=1.0).contains(&gamma)
+                {
                     continue;
                 }
-                painted[index] = true;
-                let values = if let Some(function) = function {
+                painted[index] = 1;
+                let bytes = if let Some(function) = function {
+                    interpolate(triangle, alpha_w, beta, gamma, &mut mixed);
                     function.eval_into_scratch(&mixed, &mut evaluated, &mut eval);
-                    &evaluated
+                    match values_bytes(direct, &evaluated) {
+                        Some(bytes) => bytes,
+                        None => crate::shading::color_in_scratch(space, &evaluated, &mut colors)
+                            .to_bytes(),
+                    }
                 } else {
-                    &mixed
-                };
-                let bytes = match direct_bytes(direct, values) {
-                    Some(bytes) => bytes,
-                    None => crate::shading::color_in_scratch(space, values, &mut colors).to_bytes(),
+                    match direct_bytes(direct, triangle, alpha_w, beta, gamma) {
+                        Some(bytes) => bytes,
+                        None => {
+                            interpolate(triangle, alpha_w, beta, gamma, &mut mixed);
+                            crate::shading::color_in_scratch(space, &mixed, &mut colors).to_bytes()
+                        }
+                    }
                 };
                 if opaque && coverage_byte == 255 {
                     canvas.write_rgb_untouched(x, y, bytes);
@@ -205,33 +296,4 @@ pub(crate) fn paint_mesh(
             }
         }
     }
-}
-
-/// The components at `point` inside the triangle, or `None` when it is outside.
-fn barycentric_into(
-    a: Point,
-    b: Point,
-    c: Point,
-    denominator: f64,
-    point: Point,
-    triangle: &Triangle,
-    mixed: &mut Vec<f64>,
-) -> bool {
-    // Signed area form: the page's y-flip makes triangles clockwise, and the page paints both orientations.
-    let beta = ((point.x - a.x) * (c.y - a.y) - (c.x - a.x) * (point.y - a.y)) / denominator;
-    let gamma = ((b.x - a.x) * (point.y - a.y) - (point.x - a.x) * (b.y - a.y)) / denominator;
-    let alpha = 1.0 - beta - gamma;
-    if !(0.0..=1.0).contains(&alpha)
-        || !(0.0..=1.0).contains(&beta)
-        || !(0.0..=1.0).contains(&gamma)
-    {
-        return false;
-    }
-    mixed.clear();
-    for (index, value) in triangle.a.components.iter().enumerate() {
-        let other = triangle.b.components.get(index).copied().unwrap_or(*value);
-        let third = triangle.c.components.get(index).copied().unwrap_or(*value);
-        mixed.push(alpha * value + beta * other + gamma * third);
-    }
-    true
 }
