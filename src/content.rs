@@ -27,7 +27,6 @@ use crate::object::{Dictionary, Object};
 use crate::page::Page;
 use crate::page::Rect;
 use crate::parser::Parser;
-use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -208,7 +207,7 @@ fn pack(bytes: &[u8]) -> u32 {
 struct TextInterpreter<'a> {
     document: &'a Document,
     resources: Option<&'a Dictionary>,
-    fonts: BTreeMap<Vec<u8>, Font>,
+    fonts: Vec<(Vec<u8>, Font)>,
     font: Option<Font>,
     leading: f64,
     /// Font size from `Tf`, needed to turn a pen position into an em.
@@ -273,7 +272,7 @@ impl<'a> TextInterpreter<'a> {
         Self {
             document,
             resources,
-            fonts: BTreeMap::new(),
+            fonts: Vec::new(),
             font: None,
             leading: 0.0,
             size: 0.0,
@@ -486,8 +485,8 @@ impl<'a> TextInterpreter<'a> {
             b"ET" => {}
             b"Tf" => {
                 let size = number(operands.get(1));
-                let name = match operands.first() {
-                    Some(Object::Name(name)) => name,
+                let name = match operands.first_mut() {
+                    Some(Object::Name(name)) => core::mem::take(name),
                     _ => return Err(Error::malformed("/Tf needs a font name")),
                 };
                 self.size = size;
@@ -914,12 +913,16 @@ impl<'a> TextInterpreter<'a> {
         Ok(())
     }
 
-    fn load_font(&mut self, name: &[u8]) -> Result<Font> {
-        if let Some(font) = self.fonts.get(name) {
+    fn load_font(&mut self, name: Vec<u8>) -> Result<Font> {
+        if let Some((_, font)) = self
+            .fonts
+            .iter()
+            .find(|(key, _)| key.as_slice() == name.as_slice())
+        {
             return Ok(font.clone());
         }
-        let font = self.read_font(name)?;
-        self.fonts.insert(name.to_vec(), font.clone());
+        let font = self.read_font(&name)?;
+        self.fonts.push((name, font.clone()));
         Ok(font)
     }
 

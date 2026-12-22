@@ -166,6 +166,24 @@ cargo run --release -p pdf2-bench -- --check
 - `--tolerance <fraction>` overrides the tolerance for an experiment;
   `--runs <n>` changes the sample count.
 
+**Text interpreter font cache** (2026-12-22): `TextInterpreter` now keeps its
+per-page font cache as a small `Vec` instead of a `BTreeMap` and moves the
+`Tf` operand name into the cache key instead of cloning it, removing one
+`Vec<u8>` and one map node allocation per page that selects a font. Three
+alternating base/candidate pairs on macOS arm64 (Apple M3, release,
+`cargo run --release -p pdf2-bench -- --runs 5 --json`, medians) moved the
+deterministic metrics: `pages-1000` allocations **60 141 → 59 141** (−1.66 %)
+and alloc bytes **7 429 515 → 6 403 515** (−13.81 %); `pages-100`
+**6 133 → 6 033** and **744 899 → 642 299**; `pages-200` **12 135 → 11 935**
+and **1 482 360 → 1 277 160**; `pages-1` **184 → 183** and **17 244 → 16 218**;
+`fixtures` **12 837 → 12 805** and **1 297 578 → 1 267 818** (−2.29 %);
+`stream-1mb` **184 → 183** and **7 357 030 → 7 356 004**. Wall-clock medians
+were within host noise. The exact pixel-plus-supported-text SHA-256 over all
+146 fixture and `corpus/tier-a` pages was identical before and after:
+`47ef2207d66f4fbfecd9b517669e20e9a94b79fc85e86e1650f49a047e651876`.
+`wasm-package` (`wasm-opt -O`) passed `check.mjs` at **1 103 376** B gzip npm
+and **1 243 491** B demo, inside the unchanged 1092/1228 KiB budgets.
+
 ## Reference numbers
 
 Measured 2026-11-17 with the committed baseline, release profile,
