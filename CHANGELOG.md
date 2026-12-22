@@ -4,6 +4,31 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.64.2] — 2026-12-22
+
+### Fixed
+
+- **Flatten preserves annotation opacity and blend mode** (#1200): `flatten_page_annotations` now emits a generated page `/ExtGState` carrying `/ca`, `/CA` and `/BM` around the flattened appearance `Do`, preserving translucent and multiply-blended annotations instead of baking them opaque; generalized resource insertion keeps indirect entries.
+- **ActualText and q/Q text state** (#1201): `/ActualText` resolves named `/Resources /Properties` entries and indirect strings instead of falling back to raw glyph codes; `q`/`Q` now save and restore font, size, leading, vertical mode and tracking so text extraction, spans and `T*` placement do not leak past a restored graphics state.
+- **Annotation clipping after page content** (#1205): `draw_annotations` now resets to page default graphics state/resources, full clip, empty stacks, default form/soft-mask depth and empty optional-content stack before painting annotations, so unbalanced page-content clip or transform state no longer alters annotations.
+- **Nested-resource PDF/A validation** (#1209): PDF/A font checks recurse from page `/Resources` into Form XObject `/Resources` (visited objects, depth 16, budget 1024) and deduplicate fonts by object id, reporting unembedded fonts used only inside forms; PostScript XObject detection moved to the shared resource walker, follows nested forms and reports the correct clause (§6.2.7/§6.2.9) instead of §6.1.3.
+- **XMP attribute parsing** (#1210): the XMP attribute metadata reader now rejects prefix mismatches (`xdc:title` no longer satisfies `dc:title`), accepts XML whitespace around `=`, and ignores attribute-looking text inside element bodies.
+
+### Security
+
+- **CLI authoring JSON array caps** (#1203): CLI authoring JSON arrays for named destinations, requirements and geospatial number/string lists are capped at 4096 entries before conversion, avoiding unbounded allocation/validation work.
+- **Wasm layer override array cap** (#1204): `renderPageWithLayers`/`renderPageToCanvasWithLayers` validate the JS rule array length (4096 limit) before iterating, closing an unbounded sparse-array loop.
+- **Annotation rectangle bounds** (#1206): annotation and link rectangles with finite endpoints but overflowing/infinite width or height are rejected across core markup/text/shape annotations, named-destination links, `set_page_annotation_rect` and CLI `--rect`.
+- **Codec image output budgets** (#1207): `/DCTDecode`, `/JPXDecode` and `/JBIG2Decode` now charge the full decoded output (sample bytes, 3 B/pixel RGB raster, colour-key/packed rows) against the document decode limit before decoding, using shared checked arithmetic and per-codec limit errors.
+
+### Performance
+
+- **Mesh triangle row spans** (#1208): mesh shading restricts each triangle row to the conservative intersection of its edges (padded, clamped to the bounding box) while keeping the exact per-pixel barycentric test and paint order; unbounded coordinates fall back to the bounding box. Focused `mesh-shading.pdf` all 5 pages **~1.505 → ~1.277 ms (~15% faster)** across six alternating runs; full 128-page bench **54.42 → 54.21 ms (~0.4%)**; 136 page hashes identical; gzip within budget.
+- **Larger streaming fdeflate window** (#1211): streaming image decode uses a 512 KiB transient output window instead of 64 KiB, amortising the 32 KiB back-reference history copy across refills and reducing `Decompressor::read` calls while keeping decoded bytes/limits/errors unchanged. Focused wasm `big-image.pdf` scale 1.0 cold **~4.825 → ~4.776 ms (~1% faster)** across three alternating runs; full 128-page bench median **57.49 → 57.22 ms**; 136 page hashes identical; gzip within budget.
+- **Faster revision-6 K1 expansion and CBC chaining** (#1212): `hash_r6` reuses a max-sized K1 buffer filled by `copy_within` doubling instead of per-round zero-fill and 64 slice copies; the single-table AES-128-CBC path keeps the previous ciphertext in four words instead of copying/XORing bytes every block. Focused wasm `crypt-r6.pdf` open+render **2.9915 → 2.8096 ms (−6.08%)** across five alternating pairs (reproduced twice); full 93-document bench **57.06 → 56.69 ms (−0.65%)**; 129 rendered/text hashes identical; gzip within budget.
+
+All performance entries preserve rendered output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.64.1] — 2026-12-22
 
 ### Performance
