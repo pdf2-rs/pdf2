@@ -116,14 +116,15 @@ each one, and for what is still unimplemented):
 | 8.4.5 | `/ExtGState`: alpha, blend, line state, soft masks, `/Font` | `crates/pdf2-render/src/walk.rs`, `walk_gstate.rs`, `canvas.rs` | done except transfer/halftone entries (see `10.5`, `10.6`) |
 | 7.10.2 | Sampled `/Function` tables (`1`–`32`-bit `/BitsPerSample`) | `crates/pdf2-render/src/function.rs`, `function_cap.rs`, `function_sample.rs` | done |
 | 8.7.4 | Shadings: `/BBox` clip and `/Background` for pattern fills | `crates/pdf2-render/src/shading.rs`, `shading_bounds.rs`, `walk.rs` | done |
-| 11.6.5.2 | Soft masks: `/Luminosity`/`/Alpha`, `/BC` backdrop, `/TR` transfer | `crates/pdf2-render/src/walk.rs`, `walk_gstate.rs`, `canvas.rs` | done |
+| 11.6.5.2 | Soft masks: `/Luminosity`/`/Alpha`, `/BC` backdrop, `/TR` transfer, `/G` `/Matrix`/`/BBox`, image `/Matte` | `crates/pdf2-render/src/walk.rs`, `walk_gstate.rs`, `image.rs`, `canvas.rs` | done |
 | 8.5 | Fill and stroke: non-zero and even-odd rules, caps, joins, dashing | `crates/pdf2-render/src/raster.rs`, `path.rs` | done, round joins only |
 | 8.6.5.3, 8.6.5.4 | `/CalGray`, `/CalRGB` colour spaces | `crates/pdf2-render/src/cie.rs`, `shading.rs`, `image.rs` | done (dictionaries, white point, gamma, matrix) |
 | 8.6.6.4, 8.6.6.5 | `/Separation`, `/DeviceN` colour spaces | `crates/pdf2-render/src/shading.rs`, `image.rs`, `walk.rs` | done for content streams, images and shadings; print separation device deferred |
 | 8.6.8 | `cs`/`CS`, `sc`/`SC`, `scn`/`SCN`, `/Pattern` colour spaces | `crates/pdf2-render/src/walk.rs`, `pattern.rs` | done, independent nonstroking/stroking spaces and patterns |
-| 8.9 | Images: `/Image` XObjects, sampling, colour-key `/Mask` | `crates/pdf2-render/src/image.rs` | 1–16 bits, Gray/RGB/CMYK/Indexed/ICCBased/CalGray/CalRGB/Separation/DeviceN; `/SMask` and 16-bit colour keys supported |
-| 8.11 | Optional content groups and default configuration | `src/optional_content.rs` (`Document::optional_content`, `OptionalContent`), `crates/pdf2-render/src/oc.rs`, `walk.rs` | default configuration read and rendered; explicit overrides via `OptionalContentOverride` |
+| 8.9 | Images: `/Image` XObjects, sampling, colour-key `/Mask` | `crates/pdf2-render/src/image.rs` | 1–16 bits, Gray/RGB/CMYK/Indexed/ICCBased/CalGray/CalRGB/Separation/DeviceN; `/SMask` (including image `/Matte`) and 16-bit colour keys supported |
+| 8.11 | Optional content groups and default configuration | `src/optional_content.rs` (`Document::optional_content`, `OptionalContent`), `crates/pdf2-render/src/oc.rs`, `walk.rs` | default configuration read and rendered; `/OCMD` `/VE` and single-group `/OCGs`; explicit overrides via `OptionalContentOverride` |
 | 12.5.5 | Annotation appearances, `/CA` opacity and `/BM` blend mode | `crates/pdf2-render/src/walk_annotations.rs` | done |
+| 8.10.3, 11.6.6 | Form XObject transparency groups (`/Group /S /Transparency /I true`) | `crates/pdf2-render/src/walk.rs` | isolated groups rendered through a transparent buffer |
 | 9.3, 9.4 | Text state and text objects, glyph outlines | `crates/pdf2-render/src/font.rs`, `walk.rs` | simple fonts; embedded TrueType via `ttf-parser`, bundled OFL standard-14 faces, bitmap fallback |
 | 14.11.2 | Clipping paths | `crates/pdf2-render/src/raster.rs` (`clip_mask`) | rectangular and path clips as a pixel mask |
 

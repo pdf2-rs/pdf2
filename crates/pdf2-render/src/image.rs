@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 mod downscale;
 mod fast;
+mod matte;
 mod paint;
 const MAX_MASK_DEPTH: usize = 8;
 /// A decoded image: width, height and one colour per pixel, top row first.
@@ -224,6 +225,27 @@ impl Image {
         }
         let per_pixel = colours.components();
         let bytes_per_component = if bits == 16 { 2 } else { 1 };
+        let smask_stream = match dict.get(b"SMask") {
+            Some(Object::Reference(id)) => Some(document.stream(*id)?),
+            Some(Object::Stream(stream)) => Some(stream.clone()),
+            _ => None,
+        };
+        let matte = match &smask_stream {
+            Some(mask) if mask.dict().get(b"Matte").is_some() => {
+                if indexed {
+                    return Err(Error::Unsupported {
+                        what: "a /Matte on an Indexed image",
+                    });
+                }
+                if is_dct(dict) {
+                    return Err(Error::Unsupported {
+                        what: "a /Matte on a /DCTDecode image",
+                    });
+                }
+                matte::soft_mask_matte(document, mask, per_pixel)?
+            }
+            _ => None,
+        };
         let count = (width as usize)
             .checked_mul(height as usize)
             .and_then(|pixels| pixels.checked_mul(per_pixel))
@@ -286,7 +308,8 @@ impl Image {
                 if (tw < width || th < height)
                     && bits == 8
                     && key.is_none()
-                    && stencil.is_none() =>
+                    && stencil.is_none()
+                    && matte.is_none() =>
             {
                 Some((tw.max(1), th.max(1)))
             }
@@ -494,12 +517,18 @@ impl Image {
                         mapped.clamp(0.0, 1.0)
                     };
                 }
+                if let (Some(matte), Some(alpha_values)) = (&matte, &alpha) {
+                    let a = f64::from(alpha_values.get(cell).copied().unwrap_or(0)) / 255.0;
+                    for (slot, value) in components.iter_mut().enumerate().take(per_pixel) {
+                        *value = matte::unmatte(*value, matte[slot], a);
+                    }
+                }
                 pixels.push(colour_at(&colours, &components, &mut tint_scratch).to_bytes());
             }
             width = tw;
             height = th;
             masked = masked.map(|mask| box_filter_bool(&mask, native_width, native_height, tw, th));
-        } else if bits == 8 {
+        } else if bits == 8 && matte.is_none() {
             fast::full_image_pixels(
                 &colours,
                 &data[..count],
@@ -528,6 +557,13 @@ impl Image {
                     } else {
                         mapped.clamp(0.0, 1.0)
                     };
+                }
+                if let (Some(matte), Some(alpha_values)) = (&matte, &alpha) {
+                    let pixel_index = index / stride;
+                    let a = f64::from(alpha_values.get(pixel_index).copied().unwrap_or(0)) / 255.0;
+                    for (slot, value) in components.iter_mut().enumerate().take(per_pixel) {
+                        *value = matte::unmatte(*value, matte[slot], a);
+                    }
                 }
                 pixels.push(colour_at(&colours, &components, &mut tint_scratch).to_bytes());
             }

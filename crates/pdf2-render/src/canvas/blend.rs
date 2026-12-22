@@ -62,6 +62,25 @@ pub(super) fn separable_rgb(mode: BlendMode, backdrop: [f64; 3], source: [f64; 3
     }
 }
 
+/// `(1 - ab)·Cs + ab·B(Cb, Cs)`: a transparent backdrop contributes no colour
+/// to the blend, so the source shows straight through where `ab` is 0.
+#[inline]
+pub(super) fn weight_backdrop(
+    source: [f64; 3],
+    combined: [f64; 3],
+    backdrop_alpha: f64,
+) -> [f64; 3] {
+    if backdrop_alpha >= 1.0 {
+        return combined;
+    }
+    let keep = 1.0 - backdrop_alpha;
+    [
+        source[0] * keep + combined[0] * backdrop_alpha,
+        source[1] * keep + combined[1] * backdrop_alpha,
+        source[2] * keep + combined[2] * backdrop_alpha,
+    ]
+}
+
 #[inline]
 fn color_dodge(backdrop: f64, source: f64) -> f64 {
     if backdrop <= 0.0 {

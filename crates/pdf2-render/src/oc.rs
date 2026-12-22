@@ -251,7 +251,7 @@ impl OcState {
         if let Some(oc) = dict.get(b"OC") {
             return self.allows_value(document, resources, oc, depth + 1);
         }
-        if dict.get(b"OCGs").is_some() {
+        if dict.get(b"OCGs").is_some() || dict.get(b"VE").is_some() {
             return self.allows_membership(document, dict, depth);
         }
         if let Some(id) = id {
@@ -263,13 +263,20 @@ impl OcState {
         true
     }
 
-    /// `/Type /OCMD`: `/OCGs` members combined by the `/P` policy.
+    /// `/Type /OCMD`: `/VE` visibility expression when present (it takes
+    /// precedence over `/OCGs` and `/P`, 8.11.2.2), else `/OCGs` (an array or a
+    /// single group dictionary) combined by the `/P` policy.
     fn allows_membership(&self, document: &Document, dict: &Dictionary, depth: usize) -> bool {
+        if let Some(expression) = dict.get(b"VE") {
+            return self.allows_visibility_expression(document, expression, depth + 1);
+        }
         let Some(value) = dict.get(b"OCGs") else {
             return true;
         };
-        let Some(Object::Array(items)) = resolve_chain(document, value) else {
-            return true;
+        let items: Vec<Object> = match resolve_chain(document, value) {
+            Some(Object::Array(items)) => items,
+            Some(Object::Dictionary(_)) => vec![value.clone()],
+            _ => return true,
         };
         let states: Vec<bool> = items
             .iter()
@@ -285,6 +292,43 @@ impl OcState {
             Some(b"AnyOff") => states.iter().any(|visible| !*visible),
             // `/AnyOn` is the standard's default policy.
             _ => states.iter().any(|visible| *visible),
+        }
+    }
+
+    /// A `/VE` visibility expression (8.11.2.2): `[/And ...]`, `[/Or ...]` or
+    /// `[/Not expr]`, whose operands are optional content groups or nested
+    /// expressions. Malformed and over-deep expressions stay visible rather
+    /// than hiding content, matching the rest of the optional-content reader.
+    fn allows_visibility_expression(
+        &self,
+        document: &Document,
+        value: &Object,
+        depth: usize,
+    ) -> bool {
+        if depth > MAX_PROPERTY_DEPTH {
+            return true;
+        }
+        let Some(Object::Array(items)) = resolve_chain(document, value) else {
+            return true;
+        };
+        let Some(operator) = items.first().and_then(Object::as_name) else {
+            return true;
+        };
+        let operands = &items[1..];
+        let evaluate = |item: &Object| -> bool {
+            let resolved = resolve_chain(document, item);
+            match resolved {
+                Some(Object::Array(_)) => {
+                    self.allows_visibility_expression(document, item, depth + 1)
+                }
+                _ => self.allows_value(document, None, item, depth + 1),
+            }
+        };
+        match operator {
+            b"And" if !operands.is_empty() => operands.iter().all(evaluate),
+            b"Or" if !operands.is_empty() => operands.iter().any(evaluate),
+            b"Not" if operands.len() == 1 => !evaluate(&operands[0]),
+            _ => true,
         }
     }
 
