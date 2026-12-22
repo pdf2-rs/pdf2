@@ -173,6 +173,7 @@ impl Walker<'_> {
             fonts: BTreeMap::new(),
             fill: FillScratch::default(),
             glyph_polygons: Vec::new(),
+            rect_coverage: Vec::new(),
             trace_glyphs: self.trace_glyphs,
         };
         walker.run_form_nested(appearance, place)?;
