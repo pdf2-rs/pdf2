@@ -173,6 +173,16 @@ fn pdfa4_xmp_rules(document: &Document) -> Vec<Finding> {
             detail: "base PDF/A-4 must not declare `pdfaid:conformance` (only 4e and 4f do)".into(),
         });
     }
+    if !packet
+        .windows(b"http://www.aiim.org/pdfa/ns/id/".len())
+        .any(|window| window == b"http://www.aiim.org/pdfa/ns/id/")
+    {
+        findings.push(Finding {
+            check: "pdfa-xmp",
+            clause: "6.7.3",
+            detail: "the PDF/A-4 XMP packet does not declare the PDF/A Identification namespace http://www.aiim.org/pdfa/ns/id/".into(),
+        });
+    }
     findings
 }
 

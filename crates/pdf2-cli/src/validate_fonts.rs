@@ -54,6 +54,7 @@ pub(crate) fn fonts_embedded(document: &Document, part: &[u8]) -> Vec<Finding> {
     };
     let mut walker = Walker {
         document,
+        part,
         clause: clause(part),
         findings: Vec::new(),
         seen_fonts: BTreeSet::new(),
@@ -70,6 +71,7 @@ pub(crate) fn fonts_embedded(document: &Document, part: &[u8]) -> Vec<Finding> {
 
 struct Walker<'a> {
     document: &'a Document,
+    part: &'a [u8],
     clause: &'static str,
     findings: Vec<Finding>,
     seen_fonts: BTreeSet<ObjectId>,
@@ -126,7 +128,13 @@ impl Walker<'_> {
 
     fn font(&mut self, font: &Dictionary, name: &[u8]) {
         if font_has_embedded_program(self.document, font) {
+            if self.part == b"4" {
+                self.pdfa4_font_rules(font, name);
+            }
             return;
+        }
+        if self.part == b"4" {
+            self.pdfa4_font_rules(font, name);
         }
         let name = String::from_utf8_lossy(name);
         let subtype = font
@@ -144,6 +152,54 @@ impl Walker<'_> {
             clause: self.clause,
             detail,
         });
+    }
+
+    /// §6.2.10.3.2-1: an embedded Type 2 CIDFont shall carry
+    /// `/CIDToGIDMap` as a stream or the name `/Identity`.
+    fn pdfa4_font_rules(&mut self, font: &Dictionary, name: &[u8]) {
+        let subtype = font
+            .get(b"Subtype")
+            .and_then(|value| resolve_name(self.document, value));
+        if subtype.as_deref() != Some(b"Type0") {
+            return;
+        }
+        let Some(descendants) = font.get(b"DescendantFonts") else {
+            return;
+        };
+        let Some(Object::Array(items)) = resolve(self.document, descendants) else {
+            return;
+        };
+        for item in items.iter().take(MAX_DESCENDANTS) {
+            let Some(descendant) = resolve_dict(self.document, item) else {
+                continue;
+            };
+            let subtype = descendant
+                .get(b"Subtype")
+                .and_then(|value| resolve_name(self.document, value));
+            if subtype.as_deref() != Some(b"CIDFontType2")
+                || !descriptor_has_program(self.document, &descendant)
+            {
+                continue;
+            }
+            let valid = match descendant.get(b"CIDToGIDMap") {
+                None => false,
+                Some(value) => match resolve(self.document, value) {
+                    Some(Object::Stream(_)) => true,
+                    Some(Object::Name(name)) => name == b"Identity",
+                    _ => false,
+                },
+            };
+            if !valid {
+                let name = String::from_utf8_lossy(name);
+                self.findings.push(Finding {
+                    check: "pdfa-cidmap",
+                    clause: "6.2.10.3.2",
+                    detail: format!(
+                        "composite font `/{name}` has an embedded CIDFontType2 without a /CIDToGIDMap stream or /Identity"
+                    ),
+                });
+            }
+        }
     }
 }
 
