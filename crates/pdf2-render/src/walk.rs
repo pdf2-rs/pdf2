@@ -634,7 +634,7 @@ struct Walker<'a> {
     /// The decoded images of a caller that renders the same page more than once.
     image_cache: Option<SharedImageCache>,
     /// Decoded small images reused within a page.
-    small_images: BTreeMap<SmallImageKey, std::rc::Rc<Image>>,
+    small_images: BTreeMap<SmallImageKey, (Rc<Image>, Rc<Dictionary>)>,
     /// Font programs loaded in this walk, keyed by object number; `None` marks an unloadable font.
     fonts: BTreeMap<pdf2::ObjectId, Option<LoadedFont>>,
     /// Buffers reused by every fill in this walk: a page of prose fills a few
@@ -1694,9 +1694,20 @@ impl Walker<'_> {
             self.report.note(b"Do");
             return Ok(());
         };
-        let xobjects = match resolve(self.document, resources.get(b"XObject")) {
-            Ok(Object::Dictionary(xobjects)) => xobjects,
-            _ => {
+        let resolved_xobjects;
+        let xobjects = match resources.get(b"XObject") {
+            Some(Object::Dictionary(dict)) => dict,
+            Some(value) => {
+                resolved_xobjects = resolve(self.document, Some(value))?;
+                match &resolved_xobjects {
+                    Object::Dictionary(dict) => dict,
+                    _ => {
+                        self.report.note(b"Do");
+                        return Ok(());
+                    }
+                }
+            }
+            None => {
                 self.report.note(b"Do");
                 return Ok(());
             }
@@ -1712,6 +1723,24 @@ impl Walker<'_> {
             Object::Reference(id) => Some(*id),
             _ => None,
         };
+        let target = image_device_target(self.state.ctm, self.canvas);
+        if let Some(id) = object_id
+            && let Some((image, dict)) = self.small_images.get(&(id, target)).cloned()
+        {
+            if let Some(oc) = self.oc.as_ref()
+                && !oc.allows_xobject(self.document, self.resources.as_deref(), &dict)
+            {
+                return Ok(());
+            }
+            image.paint(
+                self.canvas,
+                &self.mask,
+                self.state.ctm,
+                self.state.fill_alpha,
+                self.state.blend,
+            );
+            return Ok(());
+        }
         let object = resolve(self.document, Some(&entry))?;
         let Object::Stream(stream) = object else {
             self.report.note(b"Do");
@@ -1735,7 +1764,6 @@ impl Walker<'_> {
             resolve(self.document, stream.dict().get(b"ImageMask"))?,
             Object::Boolean(true)
         );
-        let target = image_device_target(self.state.ctm, self.canvas);
         if image_mask {
             match Image::from_image_mask(self.document, &stream, target, self.state.fill) {
                 Ok(image) => image.paint(
@@ -1760,18 +1788,6 @@ impl Walker<'_> {
         {
             return self.draw_cached_image(&stream, id, &cache, (width, height));
         }
-        if let Some(id) = object_id
-            && let Some(image) = self.small_images.get(&(id, target)).cloned()
-        {
-            image.paint(
-                self.canvas,
-                &self.mask,
-                self.state.ctm,
-                self.state.fill_alpha,
-                self.state.blend,
-            );
-            return Ok(());
-        }
         // The device box the image's unit square maps into, which is the
         // resolution its samples are ever read at: capping the decode to it
         // avoids inflating a far-larger source only to sample a corner of it.
@@ -1782,7 +1798,10 @@ impl Walker<'_> {
                     && image.width().max(image.height()) <= IMAGE_CACHE_MIN_DIM
                     && self.small_images.len() < 256
                 {
-                    self.small_images.insert((id, target), image.clone());
+                    self.small_images.insert(
+                        (id, target),
+                        (image.clone(), Rc::new(stream.dict().clone())),
+                    );
                 }
                 image.paint(
                     self.canvas,
