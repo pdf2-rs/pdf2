@@ -1,7 +1,7 @@
 //! Scanline rasterisation: filling polygons into the canvas through a clip mask,
 //! and turning polygons into a clip mask.
 
-use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
+use crate::canvas::{BlendMode, Canvas, ClipMask, Color, NormalByteLut};
 use crate::geom::Point;
 
 mod scratch;
@@ -238,6 +238,7 @@ pub(crate) struct FillScratch {
     row_crossings: [Vec<(f64, i32)>; AA_SUBROWS],
     sub_spans: [Vec<(f64, f64)>; AA_SUBROWS],
     coverage: Vec<f64>,
+    normal_lut: Option<NormalByteLut>,
 }
 /// Add one span's horizontal coverage to `coverage` (indexed from `low_x`).
 ///
@@ -327,6 +328,7 @@ pub(crate) fn fill_polygons_with(
         row_crossings,
         sub_spans,
         coverage,
+        normal_lut,
     } = scratch;
     edges_of_into(polygons, edges);
     if edges.is_empty() {
@@ -460,6 +462,7 @@ pub(crate) fn fill_polygons_with(
                 source,
                 alpha,
                 AA_SUBROWS as f64,
+                normal_lut,
             );
             continue;
         }

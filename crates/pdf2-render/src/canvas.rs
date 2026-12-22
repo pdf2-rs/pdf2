@@ -13,7 +13,7 @@ mod blend;
 mod convert;
 mod pool;
 
-pub(crate) use blend::{BYTE_VALUE, blend_opaque_pixel};
+pub(crate) use blend::{BYTE_VALUE, NormalByteLut, blend_opaque_pixel};
 pub(crate) use convert::{bounded_dims, component_to_byte};
 
 /// A colour with straight (non-premultiplied) components.

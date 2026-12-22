@@ -19,6 +19,7 @@ impl FillScratch {
             row_crossings: std::array::from_fn(|_| Vec::new()),
             sub_spans: std::array::from_fn(|_| Vec::new()),
             coverage: Vec::new(),
+            normal_lut: None,
         }
     }
 }
