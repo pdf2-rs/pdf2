@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.64.4] — 2026-12-22
+
+### Fixed
+
+- **Short multi-line appearances keep their first line** (#1229): generated multi-line text-field appearances dropped all text when widget height was below the font size because the first baseline was negative; it now clamps to 2 like the single-line path while later lines still stop at the bounding box.
+- **XMP whitespace in closing tags** (#1230): XMP element and `rdf:li` parsing now accepts XML whitespace before `>` on closing tags (e.g. `<dc:title>Spaced</dc:title >`) and requires proper name boundaries on opening `rdf:li` tags.
+- **Output-intent validation clauses** (#1234): PDF/A-1 now requires `/S /GTS_PDFA1` output intents, and PDF/A-1/2/3 require multiple `/OutputIntents` entries with `/DestOutputProfile` to share the same indirect profile object, with part-appropriate clause reporting and generated damaged/control fixtures.
+
+### Security
+
+- **Extracted text line cap** (#1231): content extraction caps distinct lines at 4096 and returns `Error::TooMany` ("text lines on a page"), stopping an O(n²) `line_index` scan and unbounded line storage from a small content stream.
+- **Authored form value caps** (#1232): `set_text`, `set_default`, `set_button` and editable `set_choice` validate values against the 4096-byte reader text limit before any overlay mutation, so authored documents remain readable on reopen and the 4096-byte boundary round-trips.
+- **Cumulative output-intent profile budget** (#1236): PDF/A validation caps the `/OutputIntents` walk at 4096 entries and charges decoded `/DestOutputProfile` bytes cumulatively against the document decode limit, avoiding repeated decompression of a reused Flate profile.
+
+### Performance
+
+- **Cached full clip masks on wasm** (#1233): the thread-local all-visible `ClipMask` cache is enabled on wasm with multiple page shapes under an 8 MiB recency budget, avoiding fresh full-page mask allocation/fill per page and annotation reset. Full 132-page wasm bench median **50.98 → 50.78 ms** (every pair faster, ~0.4%); `function_based_shading_cmyk.pdf` ~0.5–0.7% faster; 140 page hashes identical; gzip within budget.
+- **Opaque-canvas Normal alpha blend branch** (#1235): `Canvas::blend_rgb_untouched` fast-paths Normal-mode alpha blending on non-group opaque canvases before the generic backdrop/blend path, moving the backdrop-alpha lookup into the group branch with identical arithmetic/order. Focused wasm `alphatrans.pdf` **~2.28 → ~2.23 ms (~2% faster)** across four alternating runs; 140 page hashes identical; gzip within budget.
+- **Direct row writes for opaque SMask nearest paint** (#1237): axis-aligned nearest `/SMask` image painting borrows the destination row once and writes the same Normal blend formula directly for full-canvas clips on opaque canvases, avoiding per-pixel bounds/mode/group/index work. Focused native `image-soft-mask.pdf` **~0.074 → ~0.063 ms (~15% faster)** across three alternating pairs (every pair improved); 141 page hashes identical; gzip within budget.
+
+All performance entries preserve rendered output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.64.3] — 2026-12-22
 
 ### Fixed
