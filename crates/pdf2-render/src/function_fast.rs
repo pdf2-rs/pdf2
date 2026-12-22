@@ -9,6 +9,16 @@
 
 use super::{MAX_STACK, MAX_STEPS, Op, Token};
 
+impl Default for super::EvalScratch {
+    fn default() -> Self {
+        Self {
+            stack: Vec::new(),
+            inputs: Vec::new(),
+            numbers: [0.0; 256],
+        }
+    }
+}
+
 #[path = "function_fast_deps.rs"]
 mod deps;
 
@@ -294,15 +304,11 @@ impl Fast {
         inputs: &[f64],
         domain: &[(f64, f64)],
         out: &mut Vec<f64>,
-        values: &mut Vec<f64>,
+        stack: &mut [f64; 256],
     ) -> Option<()> {
         if self.inputs > MAX_STACK || domain.len() < self.inputs {
             return None;
         }
-        if values.len() < MAX_STACK {
-            values.resize(MAX_STACK, 0.0);
-        }
-        let stack = &mut values[..MAX_STACK];
         for (index, (low, high)) in domain.iter().take(self.inputs).enumerate() {
             let value = inputs.get(index).copied().unwrap_or(0.0);
             stack[index] = value.clamp(*low, *high);
