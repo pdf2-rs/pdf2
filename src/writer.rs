@@ -56,6 +56,7 @@ pub struct DocumentBuilder {
     metadata: Option<Vec<u8>>,
     info: Option<u32>,
     outline_objects: Vec<u32>,
+    output_intent_streams: Vec<u32>,
     encryption: Option<crate::write_encryption::WriteEncryption>,
 }
 
@@ -87,6 +88,7 @@ impl DocumentBuilder {
             metadata: None,
             info: None,
             outline_objects: Vec::new(),
+            output_intent_streams: Vec::new(),
             encryption: None,
         }
     }

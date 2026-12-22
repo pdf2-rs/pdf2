@@ -3,9 +3,69 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::caps;
 use crate::document::Document;
 use crate::error::{Error, Result};
-use crate::object::Object;
+use crate::object::{Dictionary, Object};
+
+/// Build the catalog `/Extensions` dictionary from validated entries.
+pub(crate) fn extensions_dictionary(extensions: &[DeveloperExtension]) -> Result<Dictionary> {
+    if extensions.len() > 4096 {
+        return Err(Error::TooMany {
+            what: "/Extensions entries",
+            limit: 4096,
+        });
+    }
+    let mut dict = Dictionary::new();
+    for extension in extensions {
+        if extension.developer.is_empty() || extension.developer.as_bytes().contains(&0) {
+            return Err(Error::malformed(
+                "a developer extension prefix must not be empty",
+            ));
+        }
+        if extension.developer.len() > caps::MAX_TEXT_BYTES {
+            return Err(Error::TooMany {
+                what: "a developer extension prefix",
+                limit: caps::MAX_TEXT_BYTES,
+            });
+        }
+        if dict.get(extension.developer.as_bytes()).is_some() {
+            return Err(Error::malformed(
+                "a duplicate developer extension prefix was given",
+            ));
+        }
+        let mut entry = Dictionary::new();
+        if let Some(version) = &extension.base_version {
+            if version.is_empty() || version.as_bytes().contains(&0) {
+                return Err(Error::malformed(
+                    "a developer extension /BaseVersion must not be empty",
+                ));
+            }
+            if version.len() > caps::MAX_TEXT_BYTES {
+                return Err(Error::TooMany {
+                    what: "a developer extension /BaseVersion",
+                    limit: caps::MAX_TEXT_BYTES,
+                });
+            }
+            entry.insert("BaseVersion", Object::name(version.as_str()));
+        }
+        if let Some(level) = extension.extension_level {
+            if level < 0 {
+                return Err(Error::malformed(
+                    "a developer extension /ExtensionLevel must be non-negative",
+                ));
+            }
+            entry.insert("ExtensionLevel", Object::Integer(level));
+        }
+        if entry.entries().is_empty() {
+            return Err(Error::malformed(
+                "a developer extension needs /BaseVersion or /ExtensionLevel",
+            ));
+        }
+        dict.insert(extension.developer.clone(), Object::Dictionary(entry));
+    }
+    Ok(dict)
+}
 
 /// One entry in the catalog's `/Extensions` dictionary (§7.12).
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -206,6 +206,10 @@ impl super::DocumentBuilder {
     }
 
     fn check_page_af_name(&self, items: &[Object], name: &str) -> Result<()> {
+        self.check_af_name(items, name, "the page")
+    }
+
+    fn check_af_name(&self, items: &[Object], name: &str, location: &str) -> Result<()> {
         for item in items {
             let Object::Reference(id) = item else {
                 return Err(Error::malformed(
@@ -218,12 +222,32 @@ impl super::DocumentBuilder {
                 ));
             };
             if filespec_name(spec).as_deref() == Some(name) {
-                return Err(Error::malformed(
-                    "an associated file with that name already exists on the page",
-                ));
+                return Err(Error::malformed(if location == "the catalog" {
+                    "an associated file with that name already exists on the catalog"
+                } else {
+                    "an associated file with that name already exists on the page"
+                }));
             }
         }
         Ok(())
+    }
+
+    fn catalog_af_items(&self) -> Result<Vec<Object>> {
+        let Some(Object::Dictionary(catalog)) = self.objects.get(&self.catalog) else {
+            return Err(Error::malformed("the catalog object is not a dictionary"));
+        };
+        let items = match catalog.get(b"AF") {
+            None | Some(Object::Null) => Vec::new(),
+            Some(Object::Array(items)) => items.clone(),
+            Some(_) => return Err(Error::malformed("/AF must be an array")),
+        };
+        if items.len() > MAX_ATTACHMENTS {
+            return Err(Error::TooMany {
+                what: "/AF entries",
+                limit: MAX_ATTACHMENTS,
+            });
+        }
+        Ok(items)
     }
 
     /// Embed `data` in the catalog's `/Names /EmbeddedFiles` tree (§7.11).
@@ -292,6 +316,41 @@ impl super::DocumentBuilder {
             return Err(Error::malformed("the page object is not a dictionary"));
         };
         page.insert("AF", Object::Array(items));
+        Ok(())
+    }
+
+    /// Embed `data` and associate it with the document catalog through `/AF`
+    /// (§14.13).
+    ///
+    /// The file is also added to `/Names /EmbeddedFiles`, so both
+    /// `embedded_files` and `associated_files` see it with a `None` page
+    /// index. A duplicate name in the tree or on the catalog, a malformed
+    /// `/AF` and the 4096-entry caps are refused before the builder changes.
+    pub fn attach_file_to_document(
+        &mut self,
+        name: &str,
+        data: &[u8],
+        description: Option<&str>,
+        relationship: Option<&str>,
+    ) -> Result<()> {
+        validate_name(name)?;
+        validate_description(description)?;
+        validate_relationship(relationship)?;
+        let items = self.catalog_af_items()?;
+        if items.len() >= MAX_ATTACHMENTS {
+            return Err(Error::TooMany {
+                what: "/AF entries",
+                limit: MAX_ATTACHMENTS,
+            });
+        }
+        self.check_af_name(&items, name, "the catalog")?;
+        let spec_id = self.add_attachment_spec(name, data, description, relationship)?;
+        let mut items = self.catalog_af_items()?;
+        items.push(Object::reference(spec_id));
+        let Some(Object::Dictionary(catalog)) = self.objects.get_mut(&self.catalog) else {
+            return Err(Error::malformed("the catalog object is not a dictionary"));
+        };
+        catalog.insert("AF", Object::Array(items));
         Ok(())
     }
 }

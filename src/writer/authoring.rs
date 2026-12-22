@@ -18,6 +18,9 @@ use super::DocumentBuilder;
 
 mod attachments;
 mod destinations;
+mod extensions;
+mod output_intents;
+mod page_presentation;
 mod pdf2;
 
 impl DocumentBuilder {

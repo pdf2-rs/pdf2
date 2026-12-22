@@ -119,6 +119,48 @@ pub fn run(command: &AuthoringCommand) -> Result<(), Failure> {
         AuthoringCommand::ClearOpenAction { run, out } => {
             authoring_document::clear_open_action(run, out)
         }
+        AuthoringCommand::SetExtensions {
+            run,
+            extensions,
+            out,
+        } => crate::authoring_pdf2_catalog::set_extensions(run, extensions, out),
+        AuthoringCommand::ClearExtensions { run, out } => {
+            crate::authoring_pdf2_catalog::clear_extensions(run, out)
+        }
+        AuthoringCommand::SetOutputIntents { run, intents, out } => {
+            crate::authoring_pdf2_catalog::set_output_intents(run, intents, out)
+        }
+        AuthoringCommand::ClearOutputIntents { run, out } => {
+            crate::authoring_pdf2_catalog::clear_output_intents(run, out)
+        }
+        AuthoringCommand::SetTransition {
+            run,
+            page,
+            style,
+            duration,
+            out,
+        } => crate::authoring_presentation::set_transition(run, *page, style, *duration, out),
+        AuthoringCommand::ClearTransition { run, page, out } => {
+            crate::authoring_presentation::clear_transition(run, *page, out)
+        }
+        AuthoringCommand::SetDuration {
+            run,
+            page,
+            seconds,
+            out,
+        } => crate::authoring_presentation::set_duration(run, *page, *seconds, out),
+        AuthoringCommand::ClearDuration { run, page, out } => {
+            crate::authoring_presentation::clear_duration(run, *page, out)
+        }
+        AuthoringCommand::SetTabOrder {
+            run,
+            page,
+            order,
+            out,
+        } => crate::authoring_presentation::set_tab_order(run, *page, order, out),
+        AuthoringCommand::ClearTabOrder { run, page, out } => {
+            crate::authoring_presentation::clear_tab_order(run, *page, out)
+        }
     }
 }
 

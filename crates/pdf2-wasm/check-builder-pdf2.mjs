@@ -261,4 +261,112 @@ expect(
   'PdfBuilder clearNamedDestinations and clearOpenAction remove both entries',
 );
 
+// Developer extensions, output intents, catalog AF and page presentation.
+const extraBuilder = new wasm.PdfBuilder();
+extraBuilder.addPage();
+extraBuilder.addPage();
+extraBuilder.setDeveloperExtensions([
+  { developer: 'X', baseVersion: '2.0' },
+  { developer: 'ADBE', baseVersion: '1.7', extensionLevel: 3 },
+]);
+const profileBytes = new Uint8Array([1, 2, 3, 4]);
+extraBuilder.setOutputIntents([
+  {
+    subtype: 'GTS_PDFA1',
+    outputConditionIdentifier: 'FOGRA39',
+    outputCondition: 'Coated FOGRA39',
+    registryName: 'http://www.color.org',
+    info: 'Press profile',
+    profile: profileBytes,
+    profileComponents: 4,
+  },
+]);
+extraBuilder.attachFileToDocument('policy.xml', bytes('<policy/>'), 'Policy', 'Data');
+extraBuilder.setPageTransition(0, 'Split', 1.5);
+extraBuilder.setPageDuration(1, 4);
+extraBuilder.setPageTabOrder(0, 'S');
+const extraBuilt = wasm.open(extraBuilder.save(), undefined);
+const extraExtensions = extraBuilt.extensions();
+expect(
+  extraBuilt.hasExtensions() &&
+    extraExtensions.length === 2 &&
+    extraExtensions[0].developer === 'ADBE' &&
+    extraExtensions[0].baseVersion === '1.7' &&
+    extraExtensions[0].extensionLevel === 3 &&
+    extraExtensions[1].developer === 'X',
+  `PdfBuilder extensions round-trip: ${JSON.stringify(extraExtensions)}`,
+);
+const extraIntents = extraBuilt.outputIntents();
+const extraProfile = extraBuilt.outputIntentProfile(0);
+expect(
+  extraBuilt.hasOutputIntents() &&
+    extraIntents.length === 1 &&
+    extraIntents[0].subtype === 'GTS_PDFA1' &&
+    extraIntents[0].outputConditionIdentifier === 'FOGRA39' &&
+    extraProfile instanceof Uint8Array &&
+    extraProfile.join(',') === '1,2,3,4',
+  `PdfBuilder output intents round-trip: ${JSON.stringify(extraIntents)}`,
+);
+const extraAssociations = extraBuilt.associatedFiles();
+expect(
+  extraAssociations.length === 1 &&
+    extraAssociations[0].page === null &&
+    extraAssociations[0].filename === 'policy.xml' &&
+    extraAssociations[0].description === 'Policy' &&
+    extraAssociations[0].relationship === 'Data' &&
+    new TextDecoder().decode(extraBuilt.associatedFileData(0)) === '<policy/>',
+  `PdfBuilder catalog associated file round-trip: ${JSON.stringify(extraAssociations)}`,
+);
+for (const [label, action] of [
+  ['duplicate extension', () => extraBuilder.setDeveloperExtensions([
+    { developer: 'ADBE', baseVersion: '1.7' },
+    { developer: 'ADBE', extensionLevel: 1 },
+  ])],
+  ['negative extension level', () => extraBuilder.setDeveloperExtensions([
+    { developer: 'X', extensionLevel: -1 },
+  ])],
+  ['missing profile components', () => extraBuilder.setOutputIntents([
+    { subtype: 'GTS_PDFA1', profile: profileBytes },
+  ])],
+  ['bad profile components', () => extraBuilder.setOutputIntents([
+    { subtype: 'GTS_PDFA1', profile: profileBytes, profileComponents: 2 },
+  ])],
+  ['duplicate catalog association', () => extraBuilder.attachFileToDocument(
+    'policy.xml', bytes('x'), undefined, undefined,
+  )],
+  ['bad transition style', () => extraBuilder.setPageTransition(0, 'Bogus', undefined)],
+  ['negative duration', () => extraBuilder.setPageDuration(0, -1)],
+  ['bad tab order', () => extraBuilder.setPageTabOrder(0, 'X')],
+  ['out-of-range page', () => extraBuilder.setPageTransition(5, 'Fade', undefined)],
+]) {
+  refuses(action, `PdfBuilder refuses ${label}`);
+}
+expect(
+  wasm.open(extraBuilder.save(), undefined).outputIntents().length === 1,
+  'refused extra authoring calls leave the builder unchanged',
+);
+extraBuilder.setDeveloperExtensions([]);
+extraBuilder.setOutputIntents([]);
+extraBuilder.clearPageTransition(0);
+extraBuilder.clearPageDuration(1);
+extraBuilder.clearPageTabOrder(0);
+const extraCleared = wasm.open(extraBuilder.save(), undefined);
+expect(
+  !extraCleared.hasExtensions() &&
+    !extraCleared.hasOutputIntents() &&
+    extraCleared.outputIntents().length === 0,
+  'PdfBuilder clears remove extensions and output intents',
+);
+extraBuilder.setDeveloperExtensions([{ developer: 'TMP', baseVersion: '2.0' }]);
+extraBuilder.clearDeveloperExtensions();
+extraBuilder.setOutputIntents([
+  { subtype: 'GTS_PDFA1', profile: profileBytes, profileComponents: 3 },
+]);
+extraBuilder.clearOutputIntents();
+const extraClearedAgain = wasm.open(extraBuilder.save(), undefined);
+expect(
+  !extraClearedAgain.hasExtensions() && !extraClearedAgain.hasOutputIntents(),
+  'PdfBuilder clearDeveloperExtensions and clearOutputIntents remove both entries',
+);
+
 console.log('builder PDF 2.0 checks passed');

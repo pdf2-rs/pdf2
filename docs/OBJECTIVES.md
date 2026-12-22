@@ -31,8 +31,8 @@ The numbers below come from one command, and `cargo gate` fails when this block 
 disagree — `cargo run -q -p xtask -- objective` prints exactly this:
 
 ```text
-status rows: 123
-  shipped              88
+status rows: 124
+  shipped              89
   shipped (partial)    16
   not applicable       5
   deferred             1
@@ -45,7 +45,7 @@ deferred open: 2, refusals: 5
 plans: 10
 ```
 
-Read it as: **123 status rows** in `docs/FEATURES.md` (88 `shipped`, 16 `shipped (partial)`, 5
+Read it as: **124 status rows** in `docs/FEATURES.md` (89 `shipped`, 16 `shipped (partial)`, 5
 `not applicable`, 1 `deferred`, 7 `refused`, 1 `scheduled`, 5 `unplanned`), of which the
 **6 open** ones are listed below; **21 roadmap ranks, 3 open** (`5, 10b, 13` — image decoders (9),
 painting (10) and annotations/forms (12) shipped); **2 deferred rows still open** in
@@ -298,6 +298,15 @@ named `/OpenAction`, and the matching wasm `PdfBuilder`/`PdfDocument` and CLI
 commands, pinned by `tests/named_destination_authoring.rs` and
 `crates/pdf2-cli/tests/named_destinations.rs` (see
 `docs/FEATURES.md#Document-level navigation`).
+
+**Catalog and page authoring (2026-12-22)**: developer extensions (`/Extensions`),
+output intents (`/OutputIntents` with embedded `/DestOutputProfile` streams),
+catalog associated files (`/AF`) and page presentation (`/Trans`, `/Dur`,
+`/Tabs`) now author on `DocumentBuilder` and `MutableDocument`, with wasm
+`PdfBuilder` bindings and CLI `set-extensions`/`clear-extensions`,
+`set-output-intents`/`clear-output-intents`, `attach --document` and
+`set-transition`/`set-duration`/`set-tab-order` (plus clears), pinned by
+`tests/authoring_catalog_extra.rs` and `crates/pdf2-cli/tests/authoring_catalog_extra.rs`.
 
 **The four candidates with no corpus evidence**, ranked rather than guessed: tagged PDF (#9) and forms (#8)
 are justified above by `veraPDF-corpus` and by competitor demand; **>8-bit images** (`/BitsPerComponent 16`

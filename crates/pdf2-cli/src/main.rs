@@ -15,10 +15,14 @@ mod args_links;
 mod args_metadata;
 mod args_named_destinations;
 mod args_outlines;
+mod args_page_presentation;
+mod args_pdf2_catalog;
 mod authoring_command;
 mod authoring_document;
 mod authoring_edit;
 mod authoring_json;
+mod authoring_pdf2_catalog;
+mod authoring_presentation;
 mod commands;
 mod inspect;
 mod inspect_fonts;
@@ -379,8 +383,18 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
             name,
             payload,
             description,
+            relationship,
+            document,
             out,
-        } => commands::attach(&run, &name, &payload, description.as_deref(), &out),
+        } => commands::attach(
+            &run,
+            &name,
+            &payload,
+            description.as_deref(),
+            relationship.as_deref(),
+            document,
+            &out,
+        ),
         Command::Text { run, selection } => commands::text(&run, selection),
         Command::Spans { run, selection } => commands::spans(&run, selection),
         Command::Glyphs { run, selection } => commands::glyphs(&run, selection),

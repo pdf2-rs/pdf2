@@ -119,6 +119,15 @@ budgets step to **1084 KiB (1 110 016)** npm and **1216 KiB (1 245 184)** demo,
 keeping roughly 15 KiB npm and 35 KiB demo headroom for the runner's larger
 compiler and linker output. The smoke artefacts are unchanged.
 
+**The npm and demo budgets moved on 2026-12-22 for PR #1247's wave 5
+authoring-parity batch** (developer extensions, output intents, catalog
+associated files and page presentation on `PdfBuilder`): the CI runner measured
+**1 108 339** B gzip npm and **1 251 537** B gzip demo, **6 353** B over the
+1216 KiB (1 245 184) demo ceiling. The budgets step to **1092 KiB (1 118 208)**
+npm and **1228 KiB (1 257 472)** demo, keeping roughly 10 KiB npm and 6 KiB demo
+headroom for the runner's larger compiler and linker output. The smoke
+artefacts are unchanged.
+
 **The smoke and npm/demo budgets moved on 2026-12-21 for per-stream `/Crypt`
 filters**: the new resolver adds about 5 KB gzip to the npm/demo bundles and
 ~9 KB to the smoke binaries. Combined locally with the 1.61.2 authoring parity
