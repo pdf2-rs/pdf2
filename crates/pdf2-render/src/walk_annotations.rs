@@ -185,6 +185,14 @@ impl Walker<'_> {
         walker.run_form_nested(appearance, place)?;
         let annotation_glyphs = core::mem::take(&mut walker.glyphs);
         drop(walker);
+        if self.trace_glyphs
+            && self.glyphs.len().saturating_add(annotation_glyphs.len()) > super::MAX_TRACED_GLYPHS
+        {
+            return Err(Error::TooMany {
+                what: "traced glyphs",
+                limit: super::MAX_TRACED_GLYPHS,
+            });
+        }
         self.glyphs.extend(annotation_glyphs);
         for (name, count) in &group_report.unsupported {
             for _ in 0..*count {
