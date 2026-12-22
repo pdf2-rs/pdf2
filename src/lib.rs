@@ -12,6 +12,7 @@ extern crate alloc;
 
 mod action;
 mod action_read;
+mod aes_fast;
 mod annotation_cap;
 mod caps;
 mod cmap;
