@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.67.2] — 2026-12-22
+
+### Fixed
+
+- **Resolve indirect `/BaseEncoding` in extraction and rendering** (#1299): a font with `/BaseEncoding 8 0 R` resolving to `/WinAnsiEncoding` was ignored and fell back to `StandardEncoding`; byte `0xE9` extracted as empty and traced glyph text was wrong. Both text extraction and the renderer now resolve the base encoding through the document, with the borrowed fast path declining non-direct bases; regression tests cover both lookup paths.
+- **First recognized annotation `/BM` array mode** (#1301): annotation `/BM [/Bogus /Multiply]` inspected only the first array item, reported `BM` and fell back to Normal; the annotation painter now scans for the first recognized blend mode (matching the ExtGState path), pinned by generated `annotation-bm-array.pdf` exact-pixel test.
+- **Zero-width or zero-height annotation `/Rect` is zero area** (#1303): the PDF/A appearance check exempted a missing `/AP` only when both rectangle dimensions were zero, false-flagging zero-width or zero-height annotations with `pdfa-appearance (6.3.3)`; `zero_area_rect` now accepts either zero dimension, with a PDF/A-2b regression.
+
+### Security
+
+- **Cap qualified form field names** (#1309): `/AcroForm /Fields` now applies the text-size cap to the joined ancestor `/T` qualified name, so nested fields cannot multiply ancestor limits through a shared subtree; regression test covers the joined-name limit.
+- **Bound object-number arithmetic in `MutableDocument`** (#1310): `/Size` is parsed with `u32::try_from`, an exhausted object-number state and fallible `try_add_object` return `Error::TooMany` across authoring helpers, and xref/trailer `/Size` arithmetic is checked; regression tests cover exhaustion and atomic refusals.
+- **Bound PDF/A Type 0 `/DescendantFonts` recursion** (#1311): a crafted `/DescendantFonts` self-cycle or 4→5→4 cycle stack-overflowed (`SIGABRT`) `check --profile pdfa-2b`; indirect descendant font ids now share the walker's visited set and `MAX_RESOURCE_DEPTH` bound. Regression tests cover both cycles.
+
+### Performance
+
+- **Build classic cross-reference maps in bulk** (#1302): classic xref rows are collected in a reserved `Vec` and inserted into the `BTreeMap` in bulk with stable sort/dedup preserving first-wins duplicates. On Apple M3 (macOS 26.6.2 arm64, release, 3 alternating pairs), the `objects65000` probe fell **3.6200 → 1.2535 ms (-65.4%, 2.89×)**; `pdf2-bench` `objects-65000.read_mb_s` rose **1 057.2 → 2 894.1 (+173.8%)**, `allocations` fell **10 907 → 5 989 (-45.1%)**, and `alloc_bytes` rose deliberately to 8 304 183 from the transient bulk buffer (baseline updated). All fixture/tier-a/objects65000/pages1000/stream1mb output hashes were identical; WASI smoke budget stepped to 284 KiB with a dated note (browser 268 KiB, package budgets 1140/1276 KiB preserved).
+- **Scan contiguous CMap hex tokens directly** (#1306): CMap parsing scans contiguous hex tokens and decodes `TightUnits` directly without UTF-8 revalidation on insert. On Apple M3 (release, 3 alternating pairs), `cidfont_cmap_overflow.pdf` extraction (2 000 extractions) fell **900.4 → 812.1 ms (-9.8%)** and whole Tier-A read+text (500 passes) **518.4 → 494.9 ms (-4.5%)**, with identical fixture/Tier-A hashes (`bfab3405…`, `0c9ade08…`) and budgets held.
+- **Scan recovery objects once without stream payloads** (#1308): internal `Parser::without_stream_payloads` validates stream extents without copying payloads, and recovery reads each in-use object once while finding `/ObjStm`, catalog and `/XRef` trailer root together. On Apple M3 (release, 3 alternating pairs, all 472 corpus/tier-a PDFs), recovery fell **16.5321 → 14.5878 ms (-11.7%)** with identical fixture/Tier-A hashes (`7e415e8e…`, `7670c603…`) and unchanged budgets.
+
+All performance entries preserve output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.67.1] — 2026-12-22
 
 ### Performance

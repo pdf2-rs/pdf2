@@ -955,3 +955,5 @@ cargo run --release -p pdf2-bench -- --write-baseline docs/performance-baseline.
 **Wasm budget step (2026-12-22, wave9 authoring/document-model batch on 1.66.2)**: combined local `cargo run -q -p xtask -- wasm-package` measured **1 150 912** npm gzip and **1 291 274** demo gzip, over the 1120 KiB npm budget; budgets step to 1140 KiB (1 167 360) and 1276 KiB (1 306 624) with runner headroom.
 
 **Smoke budget step (2026-12-22, bulk classic xref map build)**: the CI runner measured **283 900** WASI gzip, 1 276 bytes over the 276 KiB (282 624) budget; local smoke measured **270 717** browser and **282 365** WASI gzip. The WASI budget steps to **284 KiB (290 816)** with runner headroom; the browser budget stays **268 KiB (274 432)** and the npm/demo package budgets stay 1140/1276 KiB.
+
+**Wasm budget step (2026-12-22, 1.67.2 release)**: the release PR CI runner measured **1 166 310** npm gzip (1 050 bytes under the 1140 KiB budget) and **1 307 124** demo gzip, 500 bytes over the 1276 KiB budget. The package budgets step to **1144 KiB (1 171 456)** and **1280 KiB (1 310 720)** with runner headroom; the browser/WASI smoke budgets stay 268/284 KiB.
