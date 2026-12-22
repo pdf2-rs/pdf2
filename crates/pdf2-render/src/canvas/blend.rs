@@ -2,6 +2,9 @@
 
 use super::{BlendMode, Canvas, component_to_byte};
 
+#[path = "blend_run.rs"]
+mod blend_run;
+
 /// `B(Cb, Cs)` for all three channels of a separable mode, dispatching on the
 /// mode once per pixel instead of once per channel.
 #[inline]
@@ -345,6 +348,29 @@ impl Canvas {
                 }
             }
         }
+    }
+
+    /// Blend a full-coverage run of pixels in row `y` with `rgb` at `alpha`
+    /// and `mode` on this opaque, non-group canvas. The row is marked and the
+    /// run checked to be inside it by the caller.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn blend_opaque_run(
+        &mut self,
+        y: u32,
+        low_x: usize,
+        count: usize,
+        rgb: [u8; 3],
+        alpha: f64,
+        mode: BlendMode,
+    ) {
+        if count == 0 || alpha <= 0.0 {
+            return;
+        }
+        self.uniform = None;
+        let alpha = alpha.clamp(0.0, 1.0);
+        let row_base = y as usize * self.width as usize * 4;
+        let start = row_base + low_x * 4;
+        blend_run::blend_run(&mut self.pixels[start..start + count * 4], rgb, alpha, mode);
     }
 
     /// Whether this canvas keeps alpha (a transparency group buffer).
