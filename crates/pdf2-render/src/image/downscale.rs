@@ -128,6 +128,68 @@ impl Image {
         // multi-megabyte accumulator grid and the finalise pass reads hot data.
         let mut row_sums = vec![0_u32; tw as usize * per_pixel];
         let fast_rgb = !indexed && per_pixel == 3 && matches!(colours, ColourSpace::Rgb);
+        // For an RGB downscale every target cell finalises the same way for a
+        // given row count and column group, and its sum is an integer in
+        // 0..=rows*columns*255. Precompute the exact mapped byte per component
+        // and sum once per distinct (row count, column group) where the table
+        // stays small, replacing three f64 conversions with three lookups.
+        let mut fast_rgb_luts: Vec<[Vec<u8>; 3]> = Vec::new();
+        let mut unique_rows: Vec<u32> = Vec::new();
+        if fast_rgb {
+            for &rows in &row_count {
+                if !unique_rows.contains(&rows) {
+                    unique_rows.push(rows);
+                }
+            }
+            let mut fits = unique_rows.len() <= 4
+                && unique_rows.len().saturating_mul(unique_columns.len()) <= 8;
+            if fits {
+                let [(from0, to0), (from1, to1), (from2, to2)] = [decode[0], decode[1], decode[2]];
+                let channels = [
+                    (from0, to0 - from0),
+                    (from1, to1 - from1),
+                    (from2, to2 - from2),
+                ];
+                let mut total = 0_usize;
+                for &rows in &unique_rows {
+                    for &columns in &unique_columns {
+                        let Some(max_sum) = rows
+                            .checked_mul(columns)
+                            .and_then(|samples| samples.checked_mul(255))
+                        else {
+                            fits = false;
+                            break;
+                        };
+                        if max_sum > 16_384 || total + (max_sum as usize + 1) * 3 > 512 * 1024 {
+                            fits = false;
+                            break;
+                        }
+                        total += (max_sum as usize + 1) * 3;
+                        let count = rows * columns;
+                        let inv = if count == 0 {
+                            0.0
+                        } else {
+                            1.0 / f64::from(count)
+                        };
+                        let mut luts: [Vec<u8>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+                        for (table, &(from, span)) in luts.iter_mut().zip(&channels) {
+                            table.reserve(max_sum as usize + 1);
+                            for sum in 0..=max_sum {
+                                let mapped = from + f64::from(sum) * inv / 255.0 * span;
+                                table.push(crate::canvas::component_to_byte(mapped));
+                            }
+                        }
+                        fast_rgb_luts.push(luts);
+                    }
+                    if !fits {
+                        break;
+                    }
+                }
+                if !fits {
+                    fast_rgb_luts.clear();
+                }
+            }
+        }
         let mut pixels: Vec<[u8; 3]> = Vec::with_capacity(cells);
         let mut emit_row = |ty: usize, sums_row: &[u32], pixels: &mut Vec<[u8; 3]>| {
             let rows = row_count[ty];
@@ -140,18 +202,39 @@ impl Image {
                 };
             }
             if fast_rgb {
-                let [(from0, to0), (from1, to1), (from2, to2)] = [decode[0], decode[1], decode[2]];
-                let (span0, span1, span2) = (to0 - from0, to1 - from1, to2 - from2);
-                for (tx, &group) in col_group.iter().enumerate() {
-                    let inv = invs[group];
-                    let cell = tx * 3;
-                    let mapped = [
-                        from0 + f64::from(sums_row[cell]) * inv / 255.0 * span0,
-                        from1 + f64::from(sums_row[cell + 1]) * inv / 255.0 * span1,
-                        from2 + f64::from(sums_row[cell + 2]) * inv / 255.0 * span2,
-                    ];
-                    let bytes = mapped.map(crate::canvas::component_to_byte);
-                    pixels.push(bytes);
+                let row_lut = if fast_rgb_luts.is_empty() {
+                    None
+                } else {
+                    unique_rows
+                        .iter()
+                        .position(|&value| value == rows)
+                        .map(|index| index * unique_columns.len())
+                };
+                if let Some(base) = row_lut {
+                    for (tx, &group) in col_group.iter().enumerate() {
+                        let cell = tx * 3;
+                        let [table0, table1, table2] = &fast_rgb_luts[base + group];
+                        pixels.push([
+                            table0[sums_row[cell] as usize],
+                            table1[sums_row[cell + 1] as usize],
+                            table2[sums_row[cell + 2] as usize],
+                        ]);
+                    }
+                } else {
+                    let [(from0, to0), (from1, to1), (from2, to2)] =
+                        [decode[0], decode[1], decode[2]];
+                    let (span0, span1, span2) = (to0 - from0, to1 - from1, to2 - from2);
+                    for (tx, &group) in col_group.iter().enumerate() {
+                        let inv = invs[group];
+                        let cell = tx * 3;
+                        let mapped = [
+                            from0 + f64::from(sums_row[cell]) * inv / 255.0 * span0,
+                            from1 + f64::from(sums_row[cell + 1]) * inv / 255.0 * span1,
+                            from2 + f64::from(sums_row[cell + 2]) * inv / 255.0 * span2,
+                        ];
+                        let bytes = mapped.map(crate::canvas::component_to_byte);
+                        pixels.push(bytes);
+                    }
                 }
             } else {
                 for (tx, &group) in col_group.iter().enumerate() {
