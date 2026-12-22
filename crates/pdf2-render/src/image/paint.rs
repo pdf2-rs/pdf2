@@ -68,12 +68,7 @@ impl Image {
             }
             return;
         }
-        if inverse.b == 0.0
-            && inverse.c == 0.0
-            && !interpolate
-            && self.masked.is_none()
-            && self.width > 0
-            && self.height > 0
+        if inverse.b == 0.0 && inverse.c == 0.0 && !interpolate && self.width > 0 && self.height > 0
         {
             self.paint_axis_aligned_nearest(
                 canvas, mask, inverse, alpha, mode, min_x, max_x, min_y, max_y,
@@ -196,10 +191,10 @@ impl Image {
     /// mode, clip mask or `/SMask`, without the per-pixel inverse transform,
     /// clamping and source index calculations.
     ///
-    /// The guards in [`Image::paint_with`] make `b` and `c` zero and the
-    /// colour key absent, so the sampled column depends only on `x` and the row
-    /// only on `y`. The sample indices, `/SMask` indices, coverage arithmetic
-    /// and blend call match the general path exactly.
+    /// The guards in [`Image::paint_with`] make `b` and `c` zero, so the
+    /// sampled column depends only on `x` and the row only on `y`. The sample
+    /// indices, colour-key and `/SMask` indices, coverage arithmetic and blend
+    /// call match the general path exactly.
     #[allow(clippy::too_many_arguments)]
     fn paint_axis_aligned_nearest(
         &self,
@@ -217,6 +212,7 @@ impl Image {
         let sample_width = f64::from(self.width);
         let sample_height = f64::from(self.height);
         let alpha_mask = self.alpha.as_deref();
+        let masked = self.masked.as_deref();
         let columns: Vec<Option<(usize, usize)>> = (min_x as u32..max_x as u32)
             .map(|x| {
                 let user_x = inverse.a * (f64::from(x) + 0.5) + inverse.e;
@@ -263,6 +259,9 @@ impl Image {
                     let Some((sample_x, mask_x)) = column else {
                         continue;
                     };
+                    if masked.is_some_and(|m| m.get(mask_row + mask_x).copied().unwrap_or(false)) {
+                        continue;
+                    }
                     let coverage = (alpha * BYTE_VALUE[usize::from(alpha_mask[mask_row + mask_x])])
                         .clamp(0.0, 1.0);
                     if coverage <= 0.0 {
@@ -324,6 +323,9 @@ impl Image {
                     let Some((sample_x, mask_x)) = column else {
                         continue;
                     };
+                    if masked.is_some_and(|m| m.get(mask_row + mask_x).copied().unwrap_or(false)) {
+                        continue;
+                    }
                     let coverage = alpha * BYTE_VALUE[usize::from(alpha_mask[mask_row + mask_x])];
                     if coverage <= 0.0 {
                         continue;
@@ -360,6 +362,9 @@ impl Image {
                 let Some((sample_x, mask_x)) = column else {
                     continue;
                 };
+                if masked.is_some_and(|m| m.get(mask_row + mask_x).copied().unwrap_or(false)) {
+                    continue;
+                }
                 let mask_alpha = match alpha_mask {
                     Some(alpha_mask) => BYTE_VALUE[usize::from(alpha_mask[mask_row + mask_x])],
                     None => 1.0,
