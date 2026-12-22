@@ -8,7 +8,6 @@
 //! CMaps are generated into `src/data/` by
 //! `cargo xtask cmaps` from Adobe's BSD-3-Clause CMap resources.
 
-use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
 use crate::error::{Error, Result};
@@ -37,8 +36,8 @@ const MAX_CODE_BYTES: usize = 4;
 /// Character codes mapped to the text they stand for.
 #[derive(Debug, Clone)]
 pub(crate) struct ToUnicode {
-    /// Mappings, keyed by code width and code value (big-endian).
-    mappings: BTreeMap<(u8, u32), Text>,
+    /// Mappings, sorted by code width and code value (big-endian).
+    mappings: Vec<((u8, u32), Text)>,
     /// Code widths the code space allows, ascending, without duplicates.
     code_lengths: Vec<u8>,
 }
@@ -355,7 +354,7 @@ impl ToUnicode {
     /// bounds are reversed or its array destination does not match its domain,
     /// or a bound in this module is exceeded.
     pub(crate) fn parse(data: &[u8]) -> Result<Self> {
-        let mut mappings = BTreeMap::new();
+        let mut mappings: Vec<((u8, u32), Text)> = Vec::new();
         let mut lengths: Vec<u8> = Vec::new();
         let mut ranges: u32 = 0;
         let mut text_bytes = 0_usize;
@@ -379,6 +378,7 @@ impl ToUnicode {
         }
         lengths.sort_unstable();
         lengths.dedup();
+        compact(&mut mappings);
         Ok(Self {
             mappings,
             code_lengths: lengths,
@@ -389,7 +389,11 @@ impl ToUnicode {
     ///
     /// `length` is the code's width in bytes, as the code space dictates.
     pub(crate) fn text(&self, code: u32, length: u8) -> Option<&str> {
-        self.mappings.get(&(length, code)).map(Text::as_str)
+        let key = (length, code);
+        self.mappings
+            .binary_search_by_key(&key, |entry| entry.0)
+            .ok()
+            .map(|index| self.mappings[index].1.as_str())
     }
 
     /// The code widths the CMap's code space allows, ascending.
@@ -438,7 +442,7 @@ fn read_codespace(lexer: &mut Lexer<'_>, mut ranges: u32, lengths: &mut Vec<u8>)
 
 fn read_bfchar(
     lexer: &mut Lexer<'_>,
-    mappings: &mut BTreeMap<(u8, u32), Text>,
+    mappings: &mut Vec<((u8, u32), Text)>,
     text_bytes: &mut usize,
 ) -> Result<()> {
     loop {
@@ -476,7 +480,7 @@ fn read_bfchar(
 
 fn read_bfrange(
     lexer: &mut Lexer<'_>,
-    mappings: &mut BTreeMap<(u8, u32), Text>,
+    mappings: &mut Vec<((u8, u32), Text)>,
     text_bytes: &mut usize,
 ) -> Result<()> {
     loop {
@@ -493,7 +497,7 @@ fn read_bfrange(
 
 fn read_one_range(
     lexer: &mut Lexer<'_>,
-    mappings: &mut BTreeMap<(u8, u32), Text>,
+    mappings: &mut Vec<((u8, u32), Text)>,
     low: &[u8],
     low_len: usize,
     text_bytes: &mut usize,
@@ -587,8 +591,29 @@ fn read_one_range(
     Ok(())
 }
 
+/// Sort mappings by `(width, code)` and keep the last value for each key.
+fn compact(mappings: &mut Vec<((u8, u32), Text)>) {
+    mappings.sort_by_key(|entry| entry.0);
+    let mut write = 0;
+    let mut read = 0;
+    while read < mappings.len() {
+        let key = mappings[read].0;
+        let mut last = read;
+        read += 1;
+        while read < mappings.len() && mappings[read].0 == key {
+            last = read;
+            read += 1;
+        }
+        if write != last {
+            mappings.swap(write, last);
+        }
+        write += 1;
+    }
+    mappings.truncate(write);
+}
+
 fn insert(
-    mappings: &mut BTreeMap<(u8, u32), Text>,
+    mappings: &mut Vec<((u8, u32), Text)>,
     width: u8,
     code: u32,
     text: Text,
@@ -601,10 +626,21 @@ fn insert(
             what: "a /ToUnicode map's text",
             limit: MAX_MAPPING_TEXT_BYTES,
         })?;
-    if mappings.len() >= MAX_MAPPINGS as usize && !mappings.contains_key(&(width, code)) {
-        return Err(Error::malformed("too many mappings"));
+    let key = (width, code);
+    if mappings.len() >= MAX_MAPPINGS as usize {
+        compact(mappings);
+        match mappings.binary_search_by_key(&key, |entry| entry.0) {
+            Ok(index) => {
+                mappings[index].1 = text;
+                return Ok(());
+            }
+            Err(_) if mappings.len() >= MAX_MAPPINGS as usize => {
+                return Err(Error::malformed("too many mappings"));
+            }
+            Err(_) => {}
+        }
     }
-    mappings.insert((width, code), text);
+    mappings.push((key, text));
     Ok(())
 }
 
