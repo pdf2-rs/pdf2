@@ -33,12 +33,16 @@ pub(crate) fn info_field(value: &JsValue, key: &str) -> Result<Option<Option<Str
 }
 
 fn rect_arg(rect: &js_sys::Array) -> Result<Rect, JsError> {
+    if rect.length() != 4 {
+        return Err(JsError::new("rect needs exactly four numbers"));
+    }
     let mut values = [0.0; 4];
     for (index, slot) in values.iter_mut().enumerate() {
         *slot = rect
             .get(index as u32)
             .as_f64()
-            .ok_or_else(|| JsError::new("rect needs four numbers"))?;
+            .filter(|value| value.is_finite())
+            .ok_or_else(|| JsError::new("rect needs four finite numbers"))?;
     }
     Ok(Rect::new(values[0], values[1], values[2], values[3]))
 }

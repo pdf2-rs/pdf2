@@ -279,23 +279,24 @@ impl MutableDocument {
     /// Set a page's `/MediaBox` to `rect` (7.7.3.3).
     ///
     /// The box is written as four numbers on the page object, overriding an
-    /// inherited box. A page whose dictionary is direct or an index past the
-    /// last page is refused.
+    /// inherited box. Non-finite coordinates, overflowing extents, a page whose
+    /// dictionary is direct or an index past the last page are refused.
     pub fn set_page_media_box(&mut self, index: usize, rect: crate::Rect) -> Result<()> {
         self.write_page_box(index, b"MediaBox", rect)
     }
     /// Set a page's `/CropBox` to `rect` (7.7.3.3).
     ///
     /// The box is written as four numbers on the page object, overriding an
-    /// inherited box. A page whose dictionary is direct or an index past the
-    /// last page is refused.
+    /// inherited box. Non-finite coordinates, overflowing extents, a page whose
+    /// dictionary is direct or an index past the last page are refused.
     pub fn set_page_crop_box(&mut self, index: usize, rect: crate::Rect) -> Result<()> {
         self.write_page_box(index, b"CropBox", rect)
     }
     /// Set a page's `/TrimBox` to `rect` (7.7.3.3).
     ///
     /// Written as four numbers on the page object, overriding any inherited
-    /// value; a direct page or out-of-range index is refused.
+    /// value; non-finite coordinates, overflowing extents, a direct page or an
+    /// out-of-range index are refused.
     pub fn set_page_trim_box(&mut self, index: usize, rect: crate::Rect) -> Result<()> {
         self.write_page_box(index, b"TrimBox", rect)
     }
@@ -309,6 +310,17 @@ impl MutableDocument {
     }
     fn write_page_box(&mut self, index: usize, key: &[u8], rect: crate::Rect) -> Result<()> {
         let rect = crate::Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
+        if !rect.x0.is_finite()
+            || !rect.y0.is_finite()
+            || !rect.x1.is_finite()
+            || !rect.y1.is_finite()
+            || !rect.width().is_finite()
+            || !rect.height().is_finite()
+        {
+            return Err(Error::malformed(
+                "a page box must have finite coordinates and extents",
+            ));
+        }
         let page = self.page(index)?;
         let page_id = page
             .id
