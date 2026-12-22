@@ -4,6 +4,18 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.65.0] — 2026-12-22
+
+### Features
+
+- **Author catalog extensions, output intents, associated files and page presentation** (#1247): `DocumentBuilder`, `MutableDocument`, wasm `PdfBuilder` and the CLI now write developer extensions (`/Extensions`), output intents (`/OutputIntents` with embedded `/DestOutputProfile` and `/N`), catalog associated files (`/AF` via document attachment relationships), and page presentation (`/Trans`, `/Dur`, `/Tabs`). Each addition has atomic validation/refusal tests, encrypted builder round-trip coverage, CLI and Node checks, and updated feature/spec documentation.
+- **PDF/A-4 catalog, XMP, CIDFont and PDF/A-1 Info clauses** (#1250): validation now checks PDF/A-4 catalog `/Perms` (only `/UR3`/`/DocMDP`), rejects `/DestOutputProfileRef`, requires the XMP PDF/A Identification namespace URI, validates embedded Type 2 CIDFont `/CIDToGIDMap`, and restricts PDF/A-1b `/Info` to standard keys. Includes four generated damaged fixtures plus text/JSON CLI tests and a refreshed fixture benchmark baseline.
+- **Rendering and PDF 2.0 completeness** (#1252): soft masks honour `/BC` backdrop colour and `/TR` transfer functions; shadings clip to `/BBox` and shading patterns paint `/Background`; `/ExtGState /Font` selects font and size with `q`/`Q` state; sampled `/Function` doors support 1/2/4/8/12/16/24/32-bit `/BitsPerSample` while refusing invalid widths. Covered by generated fixture `rendering-completeness.pdf` and seven exact-pixel/equivalence tests.
+
+### Performance
+
+- **Masked nearest image blending** (#1249): `paint_axis_aligned_nearest` borrows the destination row once for full-mask non-Normal `/SMask` image draws and shares an opaque non-group blend helper, preserving arithmetic and order. `blendmode.pdf` render fell 1.7064 → 1.6187 ms (-5.1%, 3/3 alternating pairs); all 129 fixture and Tier-A page pixel hashes stayed identical, with unchanged wasm budgets.
+
 ## [1.64.5] — 2026-12-22
 
 ### Correctness
