@@ -385,15 +385,6 @@ fn dates_equivalent(pdf_text: &str, xmp_text: &str) -> bool {
     let Some(xmp_date) = parse_xmp_date(xmp_text) else {
         return false;
     };
-    if pdf_date.year != xmp_date.year
-        || pdf_date.month != xmp_date.month
-        || pdf_date.day != xmp_date.day
-        || pdf_date.hour != xmp_date.hour
-        || pdf_date.minute != xmp_date.minute
-        || pdf_date.second != xmp_date.second
-    {
-        return false;
-    }
     match (pdf_date.offset_minutes, xmp_date.offset_minutes) {
         (Some(pdf_offset), Some(xmp_offset)) => {
             instant_seconds(
@@ -414,6 +405,15 @@ fn dates_equivalent(pdf_text: &str, xmp_text: &str) -> bool {
                 xmp_offset,
             )
         }
-        _ => true,
+        // Without both offsets the same instant cannot be computed, so the
+        // local fields are the only comparison available.
+        _ => {
+            pdf_date.year == xmp_date.year
+                && pdf_date.month == xmp_date.month
+                && pdf_date.day == xmp_date.day
+                && pdf_date.hour == xmp_date.hour
+                && pdf_date.minute == xmp_date.minute
+                && pdf_date.second == xmp_date.second
+        }
     }
 }

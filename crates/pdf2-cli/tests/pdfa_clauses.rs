@@ -355,3 +355,43 @@ fn pdfa4_catalog_version_reads_the_name_object() {
         );
     }
 }
+
+#[test]
+fn pdfa1b_info_and_xmp_dates_compare_instants_across_timezones() {
+    // §6.7.3: /Info CreationDate and xmp:CreateDate name the same instant.
+    // `2020-01-01T00:00:00+01:00` and `2019-12-31T23:00:00Z` are the same
+    // moment, but their local fields differ; comparing local fields first
+    // reported a false pdfa-info-sync finding.
+    let matching = "<xmp:CreateDate>2019-12-31T23:00:00Z</xmp:CreateDate>";
+    let pdf = pdfa1b_with_info(
+        Some(b"<< /CreationDate (D:20200101000000+01'00') >>"),
+        matching,
+    );
+    let (path, _guard) = temp_file("a1b-date-zones-match.pdf", &pdf);
+    let output = binary()
+        .args(["check", &case(&path), "--profile", "pdfa-1b"])
+        .output()
+        .expect("spawn");
+    let text = stdout(&output);
+    assert!(
+        !text.contains("pdfa-info-sync"),
+        "same instant in different zones must not trip the sync clause: {text}"
+    );
+
+    // The same local fields in different zones are different instants.
+    let mismatching = "<xmp:CreateDate>2020-01-01T00:00:00Z</xmp:CreateDate>";
+    let pdf = pdfa1b_with_info(
+        Some(b"<< /CreationDate (D:20200101000000+01'00') >>"),
+        mismatching,
+    );
+    let (path, _guard) = temp_file("a1b-date-zones-differ.pdf", &pdf);
+    let output = binary()
+        .args(["check", &case(&path), "--profile", "pdfa-1b"])
+        .output()
+        .expect("spawn");
+    let text = stdout(&output);
+    assert!(
+        text.contains("pdfa-info-sync"),
+        "different instants with matching local fields must trip the sync clause: {text}"
+    );
+}
