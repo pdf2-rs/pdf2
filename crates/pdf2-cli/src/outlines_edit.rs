@@ -14,7 +14,7 @@ use crate::json_parse::{self, Value};
 /// write the incremental update to `out`. The input file is read and parsed
 /// before anything is written, so `out` may name the input file.
 pub fn set_outlines(run: &Run, outlines: &Path, out: &Path) -> Result<(), Failure> {
-    let bytes = std::fs::read(outlines)
+    let bytes = json_parse::read_bounded(outlines)
         .map_err(|error| Failure::input(format!("{}: {error}", path_text(outlines))))?;
     let value = json_parse::parse(&bytes)
         .map_err(|error| Failure::input(format!("{}: {error}", path_text(outlines))))?;

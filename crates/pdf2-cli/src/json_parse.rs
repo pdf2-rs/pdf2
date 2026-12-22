@@ -28,7 +28,24 @@ const MAX_DEPTH: usize = 128;
 
 /// Inputs larger than this are refused before parsing, so an authoring file
 /// cannot force an unbounded read and token scan.
-const MAX_INPUT_BYTES: usize = 16 << 20;
+pub(crate) const MAX_INPUT_BYTES: usize = 16 << 20;
+
+/// Read one authoring JSON file, stopping after [`MAX_INPUT_BYTES`] plus one
+/// byte instead of loading an unbounded file first. Both a regular file larger
+/// than the cap and an endless stream (a pipe or device) are refused without
+/// reading past the limit.
+pub(crate) fn read_bounded(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut bytes = Vec::new();
+    file.take(MAX_INPUT_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    if bytes.len() > MAX_INPUT_BYTES {
+        return Err(format!("input exceeds {MAX_INPUT_BYTES} bytes"));
+    }
+    Ok(bytes)
+}
 
 /// Most values one input may contain, including containers. The ceiling is
 /// above the library's 65,536-bookmark outline limit (bookmarks contribute
