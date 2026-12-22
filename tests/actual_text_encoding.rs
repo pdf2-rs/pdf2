@@ -117,6 +117,19 @@ fn search_maps_folded_offsets_back_to_original_text() {
 }
 
 #[test]
+fn actual_text_does_not_keep_spaces_from_tj_adjustments() {
+    // A wide TJ gap inside the marked sequence is replaced along with its
+    // glyphs; it must not append a synthetic space to the line.
+    let bytes = page_with(
+        "BT /F1 12 Tf 10 50 Td (A) Tj \
+         /Span << /ActualText (X) >> BDC [(B) -300 (C)] TJ EMC ET",
+    );
+    let document = Document::open(&bytes[..]).expect("document opens");
+    let page = document.page(0).expect("page");
+    assert_eq!(document.extract_text(&page).expect("text"), "AX");
+}
+
+#[test]
 fn actual_text_decodes_utf16be_and_pdfdoc_encoding() {
     // UTF-16BE "fi" behind the BOM: a PDF text string, not UTF-8 bytes.
     let bytes = page_with(
