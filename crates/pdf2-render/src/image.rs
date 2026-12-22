@@ -13,6 +13,7 @@ mod downscale;
 mod fast;
 mod matte;
 mod paint;
+mod smask;
 const MAX_MASK_DEPTH: usize = 8;
 /// A decoded image: width, height and one colour per pixel, top row first.
 #[derive(Debug, Clone)]
@@ -655,47 +656,6 @@ impl Image {
             }
         }
         Ok(())
-    }
-    /// Decode an `/SMask` image into one luminosity (0–1) per sample of the
-    /// image it masks. The mask is a grayscale image sampled at the colour
-    /// image's resolution; a mask whose dimensions differ is rejected, and a
-    /// transparency group (`/G`) is not honoured by this rasteriser.
-    fn soft_mask_alpha(
-        document: &Document,
-        mask: &Stream,
-        width: u32,
-        height: u32,
-        target: Option<(u32, u32)>,
-        depth: usize,
-    ) -> Result<Option<Vec<u8>>> {
-        if depth > MAX_MASK_DEPTH {
-            return Err(Error::malformed("image mask nesting"));
-        }
-        // A transparency group carries its mask under `/G`; the group itself is
-        // content, not a luminosity image, and is not decoded here.
-        if mask.dict().get(b"G").is_some() {
-            return Ok(None);
-        }
-        // The mask must have the colour image's native dimensions; that is read
-        // from its dictionary before the decode, because the decode itself may
-        // cap the resolution and the comparison is about the source, not the
-        // box it is filtered into.
-        let mask_width = integer(mask.dict(), b"Width")?;
-        let mask_height = integer(mask.dict(), b"Height")?;
-        if mask_width != width || mask_height != height {
-            return Err(Error::malformed(
-                "an /SMask whose dimensions differ from the image it masks",
-            ));
-        }
-        // The mask is decoded at the same capped resolution as the colour image,
-        // so a mask far larger than the page is not inflated sample by sample
-        // only to be box filtered down afterwards.
-        let mask_image = Self::from_stream_with_target(document, mask, None, target, depth)?;
-        // A grayscale mask stores its luminosity in every component; take the
-        // red channel, which is the gray value for a `/DeviceGray` mask. It is
-        // already a byte, so the luminosity is kept as one.
-        let alpha = mask_image.pixels.iter().map(|[r, _, _]| *r).collect();
-        Ok(Some(alpha))
     }
     /// Decode a `/DCTDecode` image through `jpeg-decoder`, at the requested
     /// device grid when the image is drawn smaller than its native resolution.

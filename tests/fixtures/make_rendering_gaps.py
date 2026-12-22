@@ -11,6 +11,10 @@ def make_rendering_gaps(Writer, classic_table, write):
     _make_soft_mask_transform(Writer, classic_table, write)
     _make_form_group(Writer, classic_table, write)
     _make_group_blend(Writer, classic_table, write)
+    _make_smask_independent(Writer, classic_table, write)
+    _make_extgstate_bm_array(Writer, classic_table, write)
+    _make_radial_domain(Writer, classic_table, write)
+    _make_annotation_missing_state(Writer, classic_table, write)
 
 
 def _finish(writer, classic_table, name):
@@ -164,3 +168,114 @@ def _make_group_blend(Writer, classic_table, write):
     writer.obj(5, b"<< /Type /ExtGState /BM /Multiply >>")
     _finish(writer, classic_table, "group-blend.pdf")
     write("group-blend.pdf", bytes(writer.out))
+
+
+def _make_smask_independent(Writer, classic_table, write):
+    """An 8x8 image with a 2x2 `/SMask` mapped across the unit square."""
+    writer = Writer()
+    writer.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
+    writer.obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+    writer.obj(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R"
+        b" /Resources << /XObject << /Im 5 0 R >> >> >>",
+    )
+    writer.stream(4, b"", b"q 200 0 0 200 0 0 cm /Im Do Q")
+    colour = b"/Type /XObject /Subtype /Image /Width 8 /Height 8"
+    colour += b" /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask 6 0 R"
+    writer.stream(5, colour, bytes([255, 0, 0] * 64))
+    mask = b"/Type /XObject /Subtype /Image /Width 2 /Height 2"
+    mask += b" /ColorSpace /DeviceGray /BitsPerComponent 8"
+    writer.stream(6, mask, bytes([255, 0, 255, 0]))
+    _finish(writer, classic_table, "smask-independent.pdf")
+    write("smask-independent.pdf", bytes(writer.out))
+
+
+def _make_extgstate_bm_array(Writer, classic_table, write):
+    """`/BM` array uses the first blend mode it recognizes (11.6.3)."""
+    writer = Writer()
+    writer.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
+    writer.obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+    writer.obj(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R"
+        b" /Resources << /ExtGState << /GS 5 0 R >> >> >>",
+    )
+    writer.stream(
+        4,
+        b"",
+        b"1 0 0 rg 0 0 200 200 re f\n"
+        b"q /GS gs 0 0 1 rg 50 50 100 100 re f Q\n",
+    )
+    writer.obj(5, b"<< /Type /ExtGState /BM [/Bogus /Multiply] >>")
+    _finish(writer, classic_table, "extgstate-bm-array.pdf")
+    write("extgstate-bm-array.pdf", bytes(writer.out))
+
+
+def _make_radial_domain(Writer, classic_table, write):
+    """A radial shading with `/Domain [0 0.5]` and an off-centre axis."""
+    writer = Writer()
+    writer.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
+    writer.obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+    writer.obj(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R"
+        b" /Resources << /Shading << /Sh 5 0 R >> >> >>",
+    )
+    writer.stream(4, b"", b"q /Sh sh Q")
+    writer.obj(
+        5,
+        b"<< /ShadingType 3 /ColorSpace /DeviceRGB"
+        b" /Coords [50.5 99.5 0 50.5 99.5 100] /Domain [0 0.5]"
+        b" /Function 6 0 R /Extend [true true] >>",
+    )
+    writer.obj(
+        6,
+        b"<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>",
+    )
+    _finish(writer, classic_table, "radial-domain.pdf")
+    write("radial-domain.pdf", bytes(writer.out))
+
+
+def _make_annotation_missing_state(Writer, classic_table, write):
+    """An annotation `/AS` naming an absent appearance state draws nothing."""
+    writer = Writer()
+    writer.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
+    writer.obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+    writer.obj(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R"
+        b" /Annots [7 0 R 8 0 R 9 0 R] >>",
+    )
+    writer.stream(4, b"", b"")
+    writer.stream(
+        5,
+        b"/Type /XObject /Subtype /Form /BBox [0 0 40 40] /Resources << >>",
+        b"0 1 0 rg 0 0 40 40 re f",
+    )
+    writer.stream(
+        6,
+        b"/Type /XObject /Subtype /Form /BBox [0 0 40 40] /Resources << >>",
+        b"1 0 0 rg 0 0 40 40 re f",
+    )
+    states = b"/AP << /N << /On 5 0 R /Off 6 0 R >> >>"
+    writer.obj(
+        7,
+        b"<< /Type /Annot /Subtype /Square /Rect [20 20 60 60] /AS /Missing "
+        + states
+        + b" >>",
+    )
+    writer.obj(
+        8,
+        b"<< /Type /Annot /Subtype /Square /Rect [80 20 120 60] /AS /On "
+        + states
+        + b" >>",
+    )
+    writer.obj(
+        9,
+        b"<< /Type /Annot /Subtype /Square /Rect [140 20 180 60] /AS /Off "
+        + states
+        + b" >>",
+    )
+    _finish(writer, classic_table, "annotation-missing-state.pdf")
+    write("annotation-missing-state.pdf", bytes(writer.out))

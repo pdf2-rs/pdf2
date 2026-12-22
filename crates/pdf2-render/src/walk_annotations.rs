@@ -233,13 +233,16 @@ impl Walker<'_> {
             Object::Stream(stream) => Ok(Some(stream)),
             Object::Dictionary(states) => {
                 // `/AS` names the state a viewer shows; without it the first
-                // entry is the only thing to go on.
-                let state = dict
+                // entry is the only thing to go on. If `/AS` names a state the
+                // dictionary does not define, nothing is drawn (12.5.5).
+                let state_name = dict
                     .get(b"AS")
                     .and_then(|value| resolve_ref(self.document, value))
-                    .and_then(|value| value.as_name().map(<[u8]>::to_vec))
-                    .and_then(|name| states.get(name.as_slice()).cloned())
-                    .or_else(|| states.iter().next().map(|(_, value)| value.clone()));
+                    .and_then(|value| value.as_name().map(<[u8]>::to_vec));
+                let state = match state_name {
+                    Some(name) => states.get(name.as_slice()).cloned(),
+                    None => states.iter().next().map(|(_, value)| value.clone()),
+                };
                 match state {
                     Some(value) => match resolve(self.document, Some(&value))? {
                         Object::Stream(stream) => Ok(Some(stream)),

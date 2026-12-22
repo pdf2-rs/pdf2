@@ -72,6 +72,8 @@ enum Kind {
     /// Type 3: `f(t)` outwards from two circles.
     Radial {
         coords: [f64; 6],
+        /// `[t0 t1]`: the function argument at the starting and ending circles.
+        domain: [f64; 2],
         function: Function,
         extend: [bool; 2],
     },
@@ -154,6 +156,7 @@ impl Shading {
             Some(3) => Kind::Radial {
                 coords: numbers(dict, b"Coords", 6)
                     .ok_or(Error::malformed("a radial shading without /Coords"))?,
+                domain: numbers(dict, b"Domain", 2).unwrap_or([0.0, 1.0]),
                 function: function
                     .ok_or_else(|| Error::malformed("a radial shading without a /Function"))?,
                 extend: flags(dict, b"Extend"),
@@ -218,10 +221,18 @@ impl Shading {
                 let position = position.clamp(0.0, 1.0);
                 domain[0] + position * (domain[1] - domain[0])
             }
-            Kind::Radial { coords, extend, .. } => {
+            Kind::Radial {
+                coords,
+                domain,
+                extend,
+                ..
+            } => {
                 let (x0, y0, r0, x1, y1, r1) = (
                     coords[0], coords[1], coords[2], coords[3], coords[4], coords[5],
                 );
+                if r0 <= 0.0 && r1 <= 0.0 {
+                    return false;
+                }
                 let (dx, dy, dr) = (x1 - x0, y1 - y0, r1 - r0);
                 let (px, py) = (x - x0, y - y0);
                 let a = dx * dx + dy * dy - dr * dr;
@@ -230,7 +241,7 @@ impl Shading {
                 let Some((low, high)) = solve_quadratic(a, b, c) else {
                     return false;
                 };
-                if (0.0..=1.0).contains(&low) {
+                let s = if (0.0..=1.0).contains(&low) {
                     low
                 } else if (0.0..=1.0).contains(&high) {
                     high
@@ -240,7 +251,8 @@ impl Shading {
                     1.0
                 } else {
                     return false;
-                }
+                };
+                domain[0] + s * (domain[1] - domain[0])
             }
             Kind::Mesh { .. } => return false,
         };
