@@ -266,7 +266,7 @@ fn outlines_round_trip_nested_flags_counts_and_destinations() {
         Some(&Object::Reference(ObjectId::new(11, 0)))
     );
     assert_eq!(chapter_one.get(b"Count"), Some(&Object::Integer(3)));
-    assert_eq!(chapter_one.get(b"F"), Some(&Object::Integer(3)));
+    assert_eq!(chapter_one.get(b"F"), Some(&Object::Integer(2)));
     let section_dict = dict(10);
     assert_eq!(section_dict.get(b"Prev"), None);
     assert_eq!(
@@ -274,7 +274,7 @@ fn outlines_round_trip_nested_flags_counts_and_destinations() {
         Some(&Object::Reference(ObjectId::new(11, 0)))
     );
     assert_eq!(section_dict.get(b"Count"), Some(&Object::Integer(-1)));
-    assert_eq!(section_dict.get(b"F"), Some(&Object::Integer(4)));
+    assert_eq!(section_dict.get(b"F"), Some(&Object::Integer(1)));
     let chapter_two = dict(8);
     assert_eq!(
         chapter_two.get(b"Prev"),
@@ -284,7 +284,7 @@ fn outlines_round_trip_nested_flags_counts_and_destinations() {
         chapter_two.get(b"Next"),
         Some(&Object::Reference(ObjectId::new(9, 0)))
     );
-    assert_eq!(chapter_two.get(b"F"), Some(&Object::Integer(6)));
+    assert_eq!(chapter_two.get(b"F"), Some(&Object::Integer(3)));
     assert_eq!(
         dict(12).get(b"Dest"),
         Some(&Object::Array(vec![

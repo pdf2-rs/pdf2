@@ -40,7 +40,7 @@ fn outline_title_flags_and_goto_type_resolve_indirect_values() {
     let outlines = document.outlines().expect("outlines");
     assert_eq!(outlines.len(), 1);
     assert_eq!(outlines[0].title, "Indirect title");
-    assert!(outlines[0].open && outlines[0].bold);
+    assert!(outlines[0].bold && outlines[0].italic && !outlines[0].open);
     let destination = outlines[0].destination.as_ref().expect("destination");
     assert_eq!(destination.page, Some(0));
     assert_eq!(destination.kind, DestinationKind::Fit);

@@ -46,11 +46,11 @@ pub struct OutlineEntry {
     pub title: String,
     /// Where the bookmark goes; `None` writes no destination.
     pub destination: Option<OutlineDestination>,
-    /// Whether the bookmark starts open (`/F` bit 1).
+    /// Whether the bookmark starts open (the sign of `/Count` when it has children).
     pub open: bool,
-    /// Whether the title is bold (`/F` bit 2).
+    /// Whether the title is bold (`/F` bit 2, value 2).
     pub bold: bool,
-    /// Whether the title is italic (`/F` bit 4).
+    /// Whether the title is italic (`/F` bit 1, value 1).
     pub italic: bool,
     /// Child bookmarks, in document order.
     pub children: Vec<OutlineEntry>,
@@ -58,7 +58,7 @@ pub struct OutlineEntry {
 
 impl OutlineEntry {
     fn flags(&self) -> i64 {
-        i64::from(self.open) | (i64::from(self.bold) << 1) | (i64::from(self.italic) << 2)
+        (i64::from(self.bold) << 1) | i64::from(self.italic)
     }
 }
 

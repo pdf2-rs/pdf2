@@ -82,11 +82,11 @@ pub enum DestinationKind {
 pub struct OutlineItem {
     /// The `/Title` string, decoded; empty when the item states none.
     pub title: String,
-    /// Whether the item is open in a viewer's default state (`/F` flag 1).
+    /// Whether the item is open in a viewer's default state (`/Count` positive).
     pub open: bool,
-    /// Whether the item is bold (`/F` flag 2's bold bit).
+    /// Whether the title is bold (`/F` bit 2, value 2).
     pub bold: bool,
-    /// Whether the item is italic (`/F` flag 2's italic bit).
+    /// Whether the title is italic (`/F` bit 1, value 1).
     pub italic: bool,
     /// Where this bookmark goes, when it carries a destination or action.
     pub destination: Option<Destination>,
@@ -795,6 +795,13 @@ impl Document {
             .resolve(dict.get(b"F"))?
             .and_then(|value| value.as_integer())
             .unwrap_or(0);
+        // A positive /Count opens the item's descendants in a viewer's
+        // default state; a negative /Count collapses them; an absent /Count
+        // leaves a leaf closed.
+        let open = self
+            .resolve(dict.get(b"Count"))?
+            .and_then(|value| value.as_integer())
+            .is_some_and(|count| count > 0);
         let destination = self.destination_of(dict)?;
         let children = match dict.get(b"First") {
             Some(_) => self.outline_children(dict, depth + 1, nodes)?,
@@ -802,9 +809,9 @@ impl Document {
         };
         Ok(OutlineItem {
             title,
-            open: flags & 1 != 0,
+            open,
             bold: flags & 2 != 0,
-            italic: flags & 4 != 0,
+            italic: flags & 1 != 0,
             destination,
             children,
         })
