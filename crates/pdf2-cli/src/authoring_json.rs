@@ -4,13 +4,13 @@
 //! print with `--json`, minus the read-only `page` wrapper. Unknown fields,
 //! duplicate fields and wrong types are refused with a descriptive message.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::json_parse::{self, Value};
 use crate::outlines_edit::{destination_from_json, object_fields, page_number, string_field};
 use pdf2::{
-    CoordinateSystem, DestinationView, DocumentRequirement, Geospatial, Measurement,
-    NamedDestinationEntry, OutlineDestination, ViewerPreferences,
+    CoordinateSystem, DestinationView, DeveloperExtension, DocumentRequirement, Geospatial,
+    Measurement, NamedDestinationEntry, OutlineDestination, OutputIntentEntry, ViewerPreferences,
 };
 
 /// Ceiling on one authoring JSON array, matching the library's readers and
@@ -296,6 +296,106 @@ fn string_list(value: &Value, path: &str, name: &str) -> Result<Vec<String>, Str
         .map(|item| match item {
             Value::String(text) => Ok(text.clone()),
             _ => Err(format!("{path}: `{name}` must be an array of strings")),
+        })
+        .collect()
+}
+
+/// Convert an `/Extensions` JSON array to developer extension entries.
+pub(crate) fn extensions(value: &Value) -> Result<Vec<DeveloperExtension>, String> {
+    let Value::Array(items) = value else {
+        return Err("extensions must be a JSON array".to_owned());
+    };
+    check_array_len(items, "extensions", "entries")?;
+    items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let path = format!("extension {}", index + 1);
+            let fields = object_fields(item, &path)?;
+            let mut developer = None;
+            let mut base_version = None;
+            let mut extension_level = None;
+            for (key, value) in fields {
+                match key.as_str() {
+                    "developer" => {
+                        developer = Some(string_field(value, &path, "developer")?.to_owned())
+                    }
+                    "baseVersion" => base_version = nullable_string(value, &path, "baseVersion")?,
+                    "extensionLevel" => {
+                        extension_level = integer_or_null(value, &path, "extensionLevel")?
+                    }
+                    other => return Err(format!("{path}: unknown field `{other}`")),
+                }
+            }
+            let developer = developer.ok_or_else(|| format!("{path}: missing `developer`"))?;
+            Ok(DeveloperExtension {
+                developer,
+                base_version,
+                extension_level,
+            })
+        })
+        .collect()
+}
+
+/// One output intent parsed from JSON, with its profile file path if any.
+pub(crate) struct OutputIntentJson {
+    pub(crate) entry: OutputIntentEntry,
+    pub(crate) profile_path: Option<PathBuf>,
+}
+
+/// Convert an `/OutputIntents` JSON array to authoring entries.
+pub(crate) fn output_intents(value: &Value) -> Result<Vec<OutputIntentJson>, String> {
+    let Value::Array(items) = value else {
+        return Err("output intents must be a JSON array".to_owned());
+    };
+    check_array_len(items, "output intents", "entries")?;
+    items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let path = format!("output intent {}", index + 1);
+            let fields = object_fields(item, &path)?;
+            let mut subtype = None;
+            let mut identifier = None;
+            let mut condition = None;
+            let mut registry = None;
+            let mut info = None;
+            let mut profile_path = None;
+            let mut components = None;
+            for (key, value) in fields {
+                match key.as_str() {
+                    "subtype" => subtype = Some(string_field(value, &path, "subtype")?.to_owned()),
+                    "outputConditionIdentifier" => {
+                        identifier = nullable_string(value, &path, "outputConditionIdentifier")?
+                    }
+                    "outputCondition" => {
+                        condition = nullable_string(value, &path, "outputCondition")?
+                    }
+                    "registryName" => registry = nullable_string(value, &path, "registryName")?,
+                    "info" => info = nullable_string(value, &path, "info")?,
+                    "profileFile" => {
+                        profile_path =
+                            Some(PathBuf::from(string_field(value, &path, "profileFile")?))
+                    }
+                    "profileComponents" => {
+                        components = integer_or_null(value, &path, "profileComponents")?
+                    }
+                    other => return Err(format!("{path}: unknown field `{other}`")),
+                }
+            }
+            let subtype = subtype.ok_or_else(|| format!("{path}: missing `subtype`"))?;
+            Ok(OutputIntentJson {
+                entry: OutputIntentEntry {
+                    subtype,
+                    output_condition_identifier: identifier,
+                    output_condition: condition,
+                    registry_name: registry,
+                    info,
+                    profile: None,
+                    profile_components: components,
+                },
+                profile_path,
+            })
         })
         .collect()
 }

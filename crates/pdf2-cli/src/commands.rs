@@ -1102,13 +1102,23 @@ pub fn attach(
     name: &str,
     payload: &Path,
     description: Option<&str>,
+    relationship: Option<&str>,
+    document: bool,
     out: &Path,
 ) -> Result<(), Failure> {
     let data = std::fs::read(payload)
         .map_err(|error| Failure::input(format!("{}: {error}", path_text(payload))))?;
     let mut edit = pdf2::MutableDocument::new(open(run)?);
-    edit.attach_file(name, &data, description)
-        .map_err(|error| at(run, error))?;
+    if document {
+        edit.attach_file_to_document(name, &data, description, relationship)
+            .map_err(|error| at(run, error))?;
+    } else if relationship.is_some() {
+        edit.attach_file_with_relationship(name, &data, description, relationship)
+            .map_err(|error| at(run, error))?;
+    } else {
+        edit.attach_file(name, &data, description)
+            .map_err(|error| at(run, error))?;
+    }
     let saved = edit.save_incremental().map_err(|error| at(run, error))?;
     std::fs::write(out, saved).map_err(|error| {
         Failure::input(format!("{}: {}: {error}", display(run), path_text(out)))

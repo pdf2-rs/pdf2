@@ -212,4 +212,98 @@ pub enum AuthoringCommand {
         /// Where to write the updated document.
         out: PathBuf,
     },
+    /// `set-extensions`: replace catalog `/Extensions` from JSON.
+    SetExtensions {
+        /// Shared run options.
+        run: Run,
+        /// JSON file containing the developer extension array.
+        extensions: PathBuf,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `clear-extensions`: remove catalog `/Extensions`.
+    ClearExtensions {
+        /// Shared run options.
+        run: Run,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `set-output-intents`: replace catalog `/OutputIntents` from JSON.
+    SetOutputIntents {
+        /// Shared run options.
+        run: Run,
+        /// JSON file containing the output intent array.
+        intents: PathBuf,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `clear-output-intents`: remove catalog `/OutputIntents`.
+    ClearOutputIntents {
+        /// Shared run options.
+        run: Run,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `set-transition`: set a page `/Trans` transition.
+    SetTransition {
+        /// Shared run options.
+        run: Run,
+        /// Page to update, numbered from 1.
+        page: usize,
+        /// Transition style name.
+        style: String,
+        /// Optional `/D` duration in seconds.
+        duration: Option<f64>,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `clear-transition`: remove a page `/Trans` dictionary.
+    ClearTransition {
+        /// Shared run options.
+        run: Run,
+        /// Page to update, numbered from 1.
+        page: usize,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `set-duration`: set a page `/Dur` duration in seconds.
+    SetDuration {
+        /// Shared run options.
+        run: Run,
+        /// Page to update, numbered from 1.
+        page: usize,
+        /// `/Dur` seconds.
+        seconds: f64,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `clear-duration`: remove a page `/Dur`.
+    ClearDuration {
+        /// Shared run options.
+        run: Run,
+        /// Page to update, numbered from 1.
+        page: usize,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `set-tab-order`: set a page `/Tabs` order name.
+    SetTabOrder {
+        /// Shared run options.
+        run: Run,
+        /// Page to update, numbered from 1.
+        page: usize,
+        /// `/Tabs` order name (`R`, `C`, `S` or `A`).
+        order: String,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `clear-tab-order`: remove a page `/Tabs` order name.
+    ClearTabOrder {
+        /// Shared run options.
+        run: Run,
+        /// Page to update, numbered from 1.
+        page: usize,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
 }

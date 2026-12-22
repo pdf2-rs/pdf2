@@ -3,9 +3,10 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::caps;
 use crate::document::Document;
 use crate::error::{Error, Result};
-use crate::object::{Object, ObjectId};
+use crate::object::{Dictionary, Object, ObjectId, PdfString};
 
 /// One output intent dictionary from the catalog's `/OutputIntents` array
 /// (§14.11.2).
@@ -23,6 +24,124 @@ pub struct OutputIntent {
     pub info: Option<String>,
     /// The indirect `/DestOutputProfile` stream id, when present.
     pub destination_profile: Option<ObjectId>,
+}
+
+/// One output intent to author in the catalog's `/OutputIntents` array
+/// (§14.11.2).
+///
+/// Mirrors [`OutputIntent`] plus an optional ICC profile to embed as the
+/// indirect `/DestOutputProfile` stream and its `/N` component count.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OutputIntentEntry {
+    /// `/S`, e.g. `GTS_PDFA1`, `GTS_PDFX`, `ISO_PDFE1`.
+    pub subtype: String,
+    /// `/OutputConditionIdentifier`
+    pub output_condition_identifier: Option<String>,
+    /// `/OutputCondition`
+    pub output_condition: Option<String>,
+    /// `/RegistryName`
+    pub registry_name: Option<String>,
+    /// `/Info`
+    pub info: Option<String>,
+    /// ICC profile bytes embedded as `/DestOutputProfile` when present.
+    pub profile: Option<Vec<u8>>,
+    /// `/N` for the profile stream: 1 (GRAY), 3 (RGB) or 4 (CMYK).
+    pub profile_components: Option<i64>,
+}
+
+fn check_authoring_name(value: &str, what: &'static str) -> Result<()> {
+    if value.is_empty() || value.as_bytes().contains(&0) {
+        return Err(Error::malformed(what));
+    }
+    if value.len() > caps::MAX_TEXT_BYTES {
+        return Err(Error::TooMany {
+            what,
+            limit: caps::MAX_TEXT_BYTES,
+        });
+    }
+    Ok(())
+}
+
+fn check_authoring_text(value: Option<&str>) -> Result<()> {
+    if let Some(text) = value {
+        caps::check_text(text)?;
+    }
+    Ok(())
+}
+
+/// Validate every entry before any builder or overlay mutation.
+pub(crate) fn validate_output_intents(entries: &[OutputIntentEntry]) -> Result<()> {
+    if entries.len() > 4096 {
+        return Err(Error::TooMany {
+            what: "/OutputIntents entries",
+            limit: 4096,
+        });
+    }
+    for entry in entries {
+        check_authoring_name(&entry.subtype, "an output intent /S must not be empty")?;
+        check_authoring_text(entry.output_condition_identifier.as_deref())?;
+        check_authoring_text(entry.output_condition.as_deref())?;
+        check_authoring_text(entry.registry_name.as_deref())?;
+        check_authoring_text(entry.info.as_deref())?;
+        match (&entry.profile, entry.profile_components) {
+            (Some(bytes), Some(components)) => {
+                if bytes.is_empty() {
+                    return Err(Error::malformed(
+                        "an output intent profile must not be empty",
+                    ));
+                }
+                if !matches!(components, 1 | 3 | 4) {
+                    return Err(Error::malformed(
+                        "an output intent profile /N must be 1, 3 or 4",
+                    ));
+                }
+            }
+            (Some(_), None) => {
+                return Err(Error::malformed(
+                    "an output intent profile needs a component count",
+                ));
+            }
+            (None, Some(_)) => {
+                return Err(Error::malformed(
+                    "a profile component count needs a profile",
+                ));
+            }
+            (None, None) => {}
+        }
+    }
+    Ok(())
+}
+
+fn text_object(value: &str) -> Object {
+    let mut string = PdfString::literal(Vec::new());
+    string.set_text_value(value);
+    Object::String(string)
+}
+
+/// Build one `/OutputIntent` dictionary with an optional profile reference.
+pub(crate) fn output_intent_dictionary(
+    entry: &OutputIntentEntry,
+    profile: Option<ObjectId>,
+) -> Object {
+    let mut dict = Dictionary::new();
+    dict.insert("Type", Object::name("OutputIntent"));
+    dict.insert("S", Object::name(entry.subtype.as_str()));
+    if let Some(value) = &entry.output_condition_identifier {
+        dict.insert("OutputConditionIdentifier", text_object(value));
+    }
+    if let Some(value) = &entry.output_condition {
+        dict.insert("OutputCondition", text_object(value));
+    }
+    if let Some(value) = &entry.registry_name {
+        dict.insert("RegistryName", text_object(value));
+    }
+    if let Some(value) = &entry.info {
+        dict.insert("Info", text_object(value));
+    }
+    if let Some(id) = profile {
+        dict.insert("DestOutputProfile", Object::reference(id));
+    }
+    Object::Dictionary(dict)
 }
 
 impl Document {

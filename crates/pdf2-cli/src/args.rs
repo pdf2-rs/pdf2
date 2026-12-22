@@ -273,6 +273,10 @@ pub enum Command {
         payload: PathBuf,
         /// Optional /Desc text.
         description: Option<String>,
+        /// Optional /AFRelationship name.
+        relationship: Option<String>,
+        /// Associate the file with the catalog `/AF` array.
+        document: bool,
         /// Where to write the updated document.
         out: PathBuf,
     },
@@ -774,6 +778,8 @@ fn parse_attach(args: &[String]) -> Result<Command, Failure> {
     let mut run = Run::default();
     let mut positional: Vec<String> = Vec::new();
     let mut description: Option<String> = None;
+    let mut relationship: Option<String> = None;
+    let mut document = false;
     let mut out: Option<PathBuf> = None;
     let mut index = 0;
     while index < args.len() {
@@ -785,6 +791,14 @@ fn parse_attach(args: &[String]) -> Result<Command, Failure> {
             "--description" => {
                 description = Some(value(args, index)?.to_owned());
                 index += 2;
+            }
+            "--relationship" => {
+                relationship = Some(value(args, index)?.to_owned());
+                index += 2;
+            }
+            "--document" => {
+                document = true;
+                index += 1;
             }
             "--out" => {
                 out = Some(PathBuf::from(value(args, index)?));
@@ -809,6 +823,8 @@ fn parse_attach(args: &[String]) -> Result<Command, Failure> {
         name: positional[1].clone(),
         payload: PathBuf::from(&positional[2]),
         description,
+        relationship,
+        document,
         out,
     })
 }

@@ -241,6 +241,47 @@ impl MutableDocument {
         Ok(())
     }
 
+    /// Attach a new embedded file and associate it with the document catalog
+    /// through the catalog's `/AF` array (§14.13).
+    ///
+    /// The file is added to the catalog `/Names /EmbeddedFiles` tree as well,
+    /// so `embedded_files` and `associated_files` both see it with a `None`
+    /// page index. Refuses a duplicate name in the tree or on the catalog, a
+    /// malformed `/AF` or name tree, and the 4096-entry caps before the
+    /// overlay changes.
+    pub fn attach_file_to_document(
+        &mut self,
+        name: &str,
+        data: &[u8],
+        description: Option<&str>,
+        relationship: Option<&str>,
+    ) -> Result<()> {
+        validate_name(name)?;
+        validate_description(description)?;
+        validate_relationship(relationship)?;
+        let (_root_id, catalog, _names) = catalog_state(self)?;
+        let items = af_array(self, &catalog)?;
+        if items.len() >= MAX_ATTACHMENTS {
+            return Err(Error::TooMany {
+                what: "/AF entries",
+                limit: MAX_ATTACHMENTS,
+            });
+        }
+        for item in &items {
+            if af_entry_name(self, item)?.as_deref() == Some(name) {
+                return Err(Error::malformed(
+                    "an associated file with that name already exists on the catalog",
+                ));
+            }
+        }
+        let spec_id = attach_entry(self, name, data, description, relationship)?;
+        let (root_id, catalog, _names) = catalog_state(self)?;
+        let mut items = af_array(self, &catalog)?;
+        items.push(Object::Reference(spec_id));
+        write_af(self, root_id, catalog, items);
+        Ok(())
+    }
+
     /// Remove the association between page `page_index` and the file named
     /// `name` from the page's `/AF` array (§14.13).
     ///

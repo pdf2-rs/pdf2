@@ -13,6 +13,7 @@ use wasm_bindgen::prelude::*;
 use crate::editing::{authoring::content_bytes, failure, info_field};
 
 mod authoring;
+mod authoring_extra;
 mod authoring_pdf2;
 
 /// Default page width in points (US Letter, 8.5 in at 72 points per inch).

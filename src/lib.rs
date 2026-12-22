@@ -108,7 +108,7 @@ pub use form_metadata::FormFieldMetadata;
 pub use forms::{ChoiceOption, Field, FieldKind, FieldValue, Widget, field, fields};
 pub use geospatial::{CoordinateSystem, Geospatial};
 pub use info::DocumentInfo;
-pub use intents::OutputIntent;
+pub use intents::{OutputIntent, OutputIntentEntry};
 pub use labels::PageLabelRange;
 pub use lexer::{Lexer, Token};
 pub use measure::Measurement;
