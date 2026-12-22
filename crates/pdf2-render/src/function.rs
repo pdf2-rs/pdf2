@@ -987,7 +987,6 @@ mod tests {
         );
     }
 
-
     #[test]
     fn a_calculator_program_runs_its_operators() {
         let (number, body) = stream(
