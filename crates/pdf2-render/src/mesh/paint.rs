@@ -4,7 +4,7 @@ use super::Mesh;
 use super::Triangle;
 use crate::canvas::{BlendMode, Canvas, ClipMask, component_to_byte};
 use crate::function::Function;
-use crate::geom::Matrix;
+use crate::geom::{Matrix, Point};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Direct {
@@ -104,6 +104,36 @@ fn interpolate(triangle: &Triangle, alpha: f64, beta: f64, gamma: f64, mixed: &m
     }
 }
 
+/// The horizontal extent of a triangle at row centre `py`, including vertices
+/// within one pixel so boundary and horizontal edges stay covered.
+#[inline]
+fn row_span(a: Point, b: Point, c: Point, py: f64) -> Option<(f64, f64)> {
+    let mut min = f64::INFINITY;
+    let mut max = f64::NEG_INFINITY;
+    for (p, q) in [(a, b), (b, c), (c, a)] {
+        for v in [p, q] {
+            if (py - v.y).abs() <= 1.0 {
+                min = min.min(v.x);
+                max = max.max(v.x);
+            }
+        }
+        let dy = q.y - p.y;
+        if dy != 0.0 {
+            let t = (py - p.y) / dy;
+            if (0.0..=1.0).contains(&t) {
+                let x = p.x + t * (q.x - p.x);
+                min = min.min(x);
+                max = max.max(x);
+            }
+        }
+    }
+    if min <= max && min.is_finite() && max.is_finite() {
+        Some((min, max))
+    } else {
+        None
+    }
+}
+
 /// Paint a decoded mesh over the canvas, inside `mask`, at `alpha` and `mode`.
 ///
 /// `to_device` maps the mesh into device pixels; triangles are walked in order
@@ -194,13 +224,34 @@ pub(crate) fn paint_mesh(
         let dy_b = b.y - a.y;
         let dx_c = c.x - a.x;
         let dy_c = c.y - a.y;
+        let bounded = [a.x, a.y, b.x, b.y, c.x, c.y]
+            .iter()
+            .all(|value| value.is_finite() && value.abs() <= 1_000_000.0);
         for y in y0..y1 {
             let base = (y - first_y) as usize * width;
             #[allow(clippy::cast_precision_loss)]
-            let py_ay = (f64::from(y) + 0.5) - a.y;
+            let py = f64::from(y) + 0.5;
+            let py_ay = py - a.y;
+            let (row_x0, row_x1) = if bounded {
+                match row_span(a, b, c, py) {
+                    Some((min, max)) => {
+                        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                        let lo = (min - 2.5).floor().clamp(f64::from(x0), f64::from(x1)) as u32;
+                        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                        let hi = (max + 3.5).ceil().clamp(f64::from(x0), f64::from(x1)) as u32;
+                        if lo < hi { (lo, hi) } else { (x0, x1) }
+                    }
+                    None => (x0, x1),
+                }
+            } else {
+                (x0, x1)
+            };
+            if row_x0 >= row_x1 {
+                continue;
+            }
             if full_mask && opaque {
                 let row = canvas.row_bytes_mut(y);
-                for x in x0..x1 {
+                for x in row_x0..row_x1 {
                     let index = base + (x - first_x) as usize;
                     if painted[index] != 0 {
                         continue;
@@ -243,7 +294,7 @@ pub(crate) fn paint_mesh(
                 continue;
             }
             let mask_row = if full_mask { &[][..] } else { mask.row(y) };
-            for x in x0..x1 {
+            for x in row_x0..row_x1 {
                 let index = base + (x - first_x) as usize;
                 if painted[index] != 0 {
                     continue;
