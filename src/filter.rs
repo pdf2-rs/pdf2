@@ -173,12 +173,6 @@ pub const DEFAULT_DECODE_LIMIT: usize = 256 << 20;
 /// tiny stream from asking for an unbounded sequence of decoders.
 pub(crate) const MAX_FILTER_CHAIN: usize = 64;
 
-/// Bounds on fax `/DecodeParms`, well above any real image (T.4 caps Group 3 at
-/// 1728 columns): `/Columns` and `/Rows` size buffers allocated before output is
-/// checked, so they must be bounded here, not by [`DEFAULT_DECODE_LIMIT`].
-const MAX_FAX_COLUMNS: u32 = 100_000;
-const MAX_FAX_ROWS: u32 = 100_000;
-
 /// Apply a filter chain in order: the first `/Filter` is the outermost.
 pub fn decode_chain(data: &[u8], chain: &[FilterSpec]) -> Result<Vec<u8>> {
     decode_chain_with_limit(data, chain, DEFAULT_DECODE_LIMIT)
@@ -240,33 +234,16 @@ pub(crate) fn fax_decode(data: &[u8], parms: Option<&Dictionary>, limit: usize) 
         if let Some(k) = dict.get(b"K").and_then(Object::as_integer) {
             params.k = k;
         }
-        // `/Columns` and `/Rows` size the per-line buffers in `fax::decode`,
-        // which are allocated before any decoded output is checked. A real fax
-        // is at most a few thousand across (T.4 caps Group 3 at 1728, Group 4
-        // higher); a crafted `/Columns` in the billions would otherwise ask for
-        // gigabytes of zeroed rows from a tiny input, bypassing the decode
-        // budget. Bound them well above any real image.
+        // `/Columns` and `/Rows` size the per-line buffers in `fax::decode`
+        // before any decoded output is checked; `fax_params::validate` bounds
+        // them there for every caller, not just the dictionary path.
         if let Some(columns) = dict.get(b"Columns").and_then(Object::as_integer) {
-            let columns = u32::try_from(columns)
+            params.columns = u32::try_from(columns)
                 .map_err(|_| Error::malformed("fax /Columns must not be negative"))?;
-            if columns > MAX_FAX_COLUMNS {
-                return Err(Error::Malformed {
-                    what: "fax /Columns is implausibly large",
-                    offset: None,
-                });
-            }
-            params.columns = columns;
         }
         if let Some(rows) = dict.get(b"Rows").and_then(Object::as_integer) {
-            let rows = u32::try_from(rows)
+            params.rows = u32::try_from(rows)
                 .map_err(|_| Error::malformed("fax /Rows must not be negative"))?;
-            if rows > MAX_FAX_ROWS {
-                return Err(Error::Malformed {
-                    what: "fax /Rows is implausibly large",
-                    offset: None,
-                });
-            }
-            params.rows = rows;
         }
         params.end_of_line = flag(dict, b"EndOfLine");
         params.encoded_byte_align = flag(dict, b"EncodedByteAlign");
