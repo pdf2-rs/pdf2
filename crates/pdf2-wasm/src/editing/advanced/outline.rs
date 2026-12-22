@@ -5,7 +5,7 @@
 //! `left`, `zoom`, `rect`), `open`, `bold`, `italic` and `children`. A flat
 //! one-based `page` is accepted as shorthand for `{"page": n, "view": "fit"}`.
 
-use pdf2::{DestinationView, OutlineDestination, OutlineEntry};
+use pdf2::{DestinationView, NamedDestinationEntry, OutlineDestination, OutlineEntry};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
@@ -149,7 +149,7 @@ fn entry_arg(
     })
 }
 
-fn destination_arg(value: &JsValue, path: &str) -> Result<OutlineDestination, JsError> {
+pub(crate) fn destination_arg(value: &JsValue, path: &str) -> Result<OutlineDestination, JsError> {
     require_object(value, path)?;
     check_keys(value, DESTINATION_FIELDS, path)?;
     let page = match present_field(value, "page")? {
@@ -232,7 +232,7 @@ fn destination_arg(value: &JsValue, path: &str) -> Result<OutlineDestination, Js
     })
 }
 
-fn page_number(value: &JsValue, path: &str) -> Result<usize, JsError> {
+pub(crate) fn page_number(value: &JsValue, path: &str) -> Result<usize, JsError> {
     let number = value
         .as_f64()
         .ok_or_else(|| JsError::new(&format!("{path}: `page` must be a positive integer")))?;
@@ -258,6 +258,58 @@ fn optional_number(value: &JsValue, key: &str, path: &str) -> Result<Option<Opti
             Ok(Some(Some(number)))
         }
     }
+}
+
+/// Decode the named destinations array accepted by `setNamedDestinations`.
+///
+/// Each entry has a `name` and either a `destination` object shaped like the
+/// outline destination (`page`, optional `view` with its coordinates or
+/// `rect`) or a flat one-based `page` shorthand for a `/Fit` destination.
+pub(crate) fn named_destinations_arg(
+    value: &JsValue,
+) -> Result<Vec<NamedDestinationEntry>, JsError> {
+    let array: js_sys::Array = value
+        .clone()
+        .dyn_into()
+        .map_err(|_| JsError::new("named destinations must be an array of objects"))?;
+    let length = array_len(&array, "named destinations", 4096)?;
+    let mut entries = Vec::with_capacity(length);
+    for index in 0..length {
+        let path = format!("named destination {}", index + 1);
+        let item = array.get(index as u32);
+        require_object(&item, &path)?;
+        check_keys(&item, &["name", "destination", "page"], &path)?;
+        let name = field(&item, "name")?
+            .as_string()
+            .ok_or_else(|| JsError::new(&format!("{path}: `name` must be a string")))?;
+        let destination_field = present_field(&item, "destination")?;
+        let page_field = present_field(&item, "page")?;
+        if destination_field.is_some() && page_field.is_some() {
+            return Err(JsError::new(&format!(
+                "{path}: give `destination` or `page`, not both"
+            )));
+        }
+        let destination = if let Some(destination) = destination_field {
+            if destination.is_null() {
+                return Err(JsError::new(&format!("{path}: missing `destination`")));
+            }
+            destination_arg(&destination, &format!("{path} > destination"))?
+        } else if let Some(page) = page_field {
+            if page.is_null() {
+                return Err(JsError::new(&format!("{path}: missing `page`")));
+            }
+            OutlineDestination {
+                page: page_number(&page, &format!("{path} > page"))? - 1,
+                view: DestinationView::Fit,
+            }
+        } else {
+            return Err(JsError::new(&format!(
+                "{path}: missing `destination` or `page`"
+            )));
+        };
+        entries.push(NamedDestinationEntry { name, destination });
+    }
+    Ok(entries)
 }
 
 fn rect_arg(value: &JsValue, path: &str) -> Result<[f64; 4], JsError> {

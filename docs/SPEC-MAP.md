@@ -89,7 +89,7 @@ round from the objective file that will deliver it.
 | 9.6 | Simple fonts, `/Encoding` (`StandardEncoding`, `WinAnsiEncoding`, `MacRomanEncoding`), `/Differences` | `src/encoding.rs` (`Encoding`), shared by extraction and rendering | partial — complete PDF MacRoman table; unknown glyph names are skipped |
 | 9.7 | Composite (Type0) fonts, `/ToUnicode` CMaps | — | deliberately unsupported: reported as an error |
 | 12.2 | Viewer preferences, page mode and layout | `src/viewer.rs`, `src/document_edit/catalog_edit.rs`, `src/writer/authoring.rs` | read + write (new documents too, including `/PageMode` and `/PageLayout`) |
-| 12.3.2, 12.3.3 | Document navigation: destinations, `/OpenAction`, outlines | `src/navigate.rs`, `src/action.rs`, `src/action_read.rs`, `src/outline_author.rs`, `src/document_edit/catalog_edit.rs`, `src/writer/authoring.rs`, `src/writer/authoring/pdf2.rs` | read + write (new documents too including `/OpenAction` page/URI, `/Lang` and `/MarkInfo`) |
+| 12.3.2, 12.3.3 | Document navigation: destinations, `/OpenAction`, outlines | `src/navigate.rs`, `src/action.rs`, `src/action_read.rs`, `src/named_destination_write.rs`, `src/outline_author.rs`, `src/document_edit/catalog_edit.rs`, `src/document_edit/named_link.rs`, `src/writer/authoring.rs`, `src/writer/authoring/destinations.rs`, `src/writer/authoring/pdf2.rs` | read + write (new documents too including named destinations, `/OpenAction` page/URI/named destination, `/Lang` and `/MarkInfo`) |
 | 12.4.2 | Page labels | `src/labels.rs`, `src/page_label_write.rs`, `src/writer/authoring.rs` | read + write (new documents too, set and clear) |
 | 12.9 | Measurement properties (`/Measure`, `/Subtype`, `/R`) | `src/measure.rs`, `src/document_edit/measure_edit.rs`, `src/writer/authoring/pdf2.rs` | read + write (new documents too) |
 | 12.10 | Geospatial measure dictionaries (`/Measure` `/GEO`) | `src/geospatial.rs`, `src/document_edit/measure_edit.rs`, `src/writer/authoring/pdf2.rs` | read + write (new documents too) |
@@ -161,6 +161,8 @@ XFA, JavaScript and form filling.
 | `tests/writer.rs` | `Document::new()` … `save()` → `Document::open()` round-trips: pages, object graph, offsets, metadata, custom objects |
 | `tests/builder_authoring.rs` | `DocumentBuilder` authoring round-trips: `/Info`, `/ViewerPreferences`, `/PageLabels`, `/Outlines`, replacements/clearing, refusals and the encrypted round trip |
 | `tests/builder_page_authoring.rs` | `DocumentBuilder` catalog page mode/layout, page rotation and all five page boxes: round trips, normalisation, refusals and the encrypted round trip |
+| `tests/named_destination_authoring.rs` | Named destination authoring on `MutableDocument` and `DocumentBuilder`, named-destination link annotations and named open actions: round trips, replacement, clearing, encryption and refusals |
+| `crates/pdf2-cli/tests/named_destinations.rs` | CLI `set-named-destinations`/`clear-named-destinations`, `add-link --named-dest` and `set-open-action --dest` round trips and refusals |
 | `tests/builder_pdf2_authoring.rs` | `DocumentBuilder` embedded and associated files, page measurements/geospatial/piece info, requirements, language, marked flag and open action: round trips, refusals and the encrypted round trip |
 | `examples/write.rs` | Runable end-to-end writer example (`cargo run --example write`) |
 | `tests/encryption.rs` | AES-256 `/V 5 /R 6`: user and owner passwords, wrong-password errors, encrypted/plain text equality, `/Perms` tamper check, deprecated revisions refused |

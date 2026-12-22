@@ -110,6 +110,22 @@ pub enum AuthoringCommand {
         /// Where to write the updated document.
         out: PathBuf,
     },
+    /// `set-named-destinations`: replace catalog named destinations from JSON.
+    SetNamedDestinations {
+        /// Shared run options.
+        run: Run,
+        /// JSON file containing the named destination array.
+        destinations: PathBuf,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `clear-named-destinations`: remove catalog named destinations.
+    ClearNamedDestinations {
+        /// Shared run options.
+        run: Run,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
     /// `set-viewer-preferences`: write catalog `/ViewerPreferences` from JSON.
     SetViewerPreferences {
         /// Shared run options.
@@ -184,6 +200,8 @@ pub enum AuthoringCommand {
         uri: Option<String>,
         /// One-based page target with a `/Fit` view, if given.
         page: Option<usize>,
+        /// Existing named destination target, if given.
+        destination: Option<String>,
         /// Where to write the updated document.
         out: PathBuf,
     },

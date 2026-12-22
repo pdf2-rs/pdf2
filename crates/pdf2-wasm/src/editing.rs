@@ -126,6 +126,23 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Add a link annotation to a named destination and return the bytes.
+    ///
+    /// `name` is written as the link's `/Dest` string and must be non-empty;
+    /// the destination may be authored before or after the link.
+    #[wasm_bindgen(js_name = addNamedDestinationLinkAnnotation)]
+    pub fn add_named_destination_link_annotation(
+        &self,
+        index: usize,
+        rect: js_sys::Array,
+        name: String,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.add_named_destination_link_annotation(index, rect_arg(&rect)?, &name)
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Append a page whose content stream is the UTF-8 `content`, and return
     /// the incrementally updated PDF bytes.
     ///

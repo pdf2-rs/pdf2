@@ -46,7 +46,7 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
 | `pdf2 set-info <file> --title ... --out <path>` | update trailer `/Info` fields |
  | `pdf2 add-page <file> [--content <stream>] --out <path>` | append a page |
  | `pdf2 remove-page <file> --page <n> --out <path>` | delete a page |
- | `pdf2 add-link <file> --page <n> --rect <x0> <y0> <x1> <y1> (--uri <uri> \| --dest-page <n> [--fit \| --xyz <left> <top> <zoom>]) --out <path>` | add a URI or GoTo link annotation |
+ | `pdf2 add-link <file> --page <n> --rect <x0> <y0> <x1> <y1> (--uri <uri> \| --dest-page <n> [--fit \| --xyz <left> <top> <zoom>] \| --named-dest <name>) --out <path>` | add a URI, GoTo or named-destination link annotation |
  | `pdf2 add-annotation <file> --page <n> --kind <kind> --rect <x0> <y0> <x1> <y1> [--contents <text>] [--color <r> <g> <b>] [--title <text>] [--subject <text>] [--opacity <f>] --out <path>` | add a markup, text, shape or line annotation |
  | `pdf2 remove-annotation <file> --page <n> --index <n> --out <path>` | remove one annotation by its one-based index |
  | `pdf2 clear-annotations <file> (--page <n> \| --all) --out <path>` | remove every annotation from one page or all pages |
@@ -66,7 +66,9 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
 | `pdf2 set-language <file> --language <tag> --out <path> [--json]` | set catalog `/Lang` |
 | `pdf2 clear-language <file> --out <path> [--json]` | remove catalog `/Lang` |
 | `pdf2 set-marked <file> [--off] --out <path> [--json]` | set or clear `/MarkInfo /Marked` |
-| `pdf2 set-open-action <file> (--uri <uri> \| --page <n>) --out <path> [--json]` | point `/OpenAction` at a URI or page |
+| `pdf2 set-named-destinations <file> --destinations <json-file> --out <path> [--json]` | replace catalog named destinations from JSON |
+| `pdf2 clear-named-destinations <file> --out <path> [--json]` | remove catalog named destinations |
+| `pdf2 set-open-action <file> (--uri <uri> \| --page <n> \| --dest <name>) --out <path> [--json]` | point `/OpenAction` at a URI, page or named destination |
 | `pdf2 clear-open-action <file> --out <path> [--json]` | remove catalog `/OpenAction` |
 
 #### Annotation commands
@@ -75,11 +77,13 @@ All page numbers count from 1. `remove-annotation --index <n>` also counts
 from 1: it selects the nth annotation in the page's `/Annots` order, the same
 order `pdf2 annotations` prints for that page.
 
-- `add-link` takes `--rect x0 y0 x1 y1` and either `--uri <uri>` or
-  `--dest-page <n>`. A destination page uses `/Fit` by default (also accepted
-  explicitly as `--fit`), or `/XYZ` when `--xyz <left> <top> <zoom>` is given;
-  each XYZ value is a number or `null` to leave that coordinate unchanged.
-  `--fit` and `--xyz` require `--dest-page` and cannot be combined.
+- `add-link` takes `--rect x0 y0 x1 y1` and one of `--uri <uri>`,
+  `--dest-page <n>` or `--named-dest <name>`. A destination page uses `/Fit`
+  by default (also accepted explicitly as `--fit`), or `/XYZ` when
+  `--xyz <left> <top> <zoom>` is given; each XYZ value is a number or `null`
+  to leave that coordinate unchanged. `--fit` and `--xyz` require
+  `--dest-page` and cannot be combined. `--named-dest` writes the name as the
+  link's `/Dest` string and needs no view options.
 - `add-annotation` takes `--kind` one of `highlight`, `underline`,
   `strikeout`, `text`, `freetext`, `square`, `circle` or `line`, and
   `--rect x0 y0 x1 y1`. For every kind except `line` the rectangle must have
@@ -99,6 +103,30 @@ Invalid rectangles, colours, opacity values, kinds, page numbers and unknown
 options are refused with exit 1 before the input is written; an unreadable or
 wrongly decrypted input, or a page/index past the end, exits 2. `--out` is
 only written after the update is built, so a refusal leaves it untouched.
+
+### Named destinations
+
+`set-named-destinations` takes a UTF-8 JSON file containing an array of
+destination objects (an empty array, or `clear-named-destinations`, removes
+named destinations). Unknown fields, duplicate fields, wrong types and values
+the library refuses are input errors (exit 2) and leave `--out` untouched. The
+tree is written as `/Names /Dests` and replaces any legacy `/Dests`
+dictionary while preserving unrelated `/Names` trees.
+
+```json
+[
+  {"name": "start", "destination": {"page": 1, "view": "fit"}},
+  {"name": "end", "page": 2},
+  {"name": "zoom", "destination": {"page": 2, "view": "xyz", "left": 10, "top": 20, "zoom": 1.5}}
+]
+```
+
+Each object carries a unique non-empty `name` and either a `destination`
+object using the same `page`/`view` schema as `set-outlines`, or a flat
+one-based `page` shorthand for `/Fit`. Names must be unique within the call,
+pages must exist, and at most 4096 destinations may be written.
+`set-open-action --dest <name>` accepts an existing named destination, and
+`add-link --named-dest <name>` adds a link annotation targeting one.
 
 ### `set-outlines` JSON schema
 

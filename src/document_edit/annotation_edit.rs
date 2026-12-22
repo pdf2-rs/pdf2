@@ -414,7 +414,7 @@ impl MutableDocument {
 
 /// Normalise a link rectangle and refuse non-finite coordinates before an
 /// annotation object is added to the overlay.
-fn validated_link_rect(rect: crate::Rect) -> Result<crate::Rect> {
+pub(super) fn validated_link_rect(rect: crate::Rect) -> Result<crate::Rect> {
     if ![rect.x0, rect.y0, rect.x1, rect.y1]
         .iter()
         .all(|value| value.is_finite())

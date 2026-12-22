@@ -150,12 +150,20 @@ doc.renderPageToCanvas(0, 1.5, canvasElement);
   round-trip `/GEO` measures; `setPagePiece(index, application, data)` /
   `clearPagePiece(index, application)` write or remove `/PieceInfo` entries
   (`data` is `{lastModified?, private?}` or a direct `/Private` value).
+- Named destinations: `setNamedDestinations([{name, destination} | {name, page}])`
+  writes the catalog's `/Names /Dests` name tree, using the same one-based
+  destination shape as `setOutlines` (flat `page` means `/Fit`);
+  `clearNamedDestinations()` removes it. Empty or duplicate names,
+  out-of-range pages and malformed destinations throw and leave the builder
+  unchanged.
 - Catalog metadata and actions: `setRequirements(requirements)` /
   `clearRequirements()`, `setDocumentLanguage(tag)` /
   `clearDocumentLanguage()`, `setMarked(on)`, and
-  `setOpenActionPage(index)` / `setOpenActionUri(uri)` / `clearOpenAction()`
-  author the matching catalog entries; invalid values and out-of-range pages
-  throw and leave the builder unchanged.
+  `setOpenActionPage(index)` / `setOpenActionUri(uri)` /
+  `setOpenActionDestination(name)` / `clearOpenAction()` author the matching
+  catalog entries; an open-action destination must name a destination the
+  builder authored. Invalid values and out-of-range pages throw and leave the
+  builder unchanged.
 - XMP metadata: `setMetadata(xmp)` replaces the catalog's packet with a string
   or `Uint8Array` of at most 1 MiB; `null`, `undefined` or `clearMetadata()`
   restore the default `pdf:Producer="pdf2"` packet. `save()` writes the
@@ -197,6 +205,7 @@ edits or render the result.
 
 - Annotations: `addLinkAnnotation(index, rect, targetPage)`,
   `addUriLinkAnnotation(index, rect, uri)`,
+  `addNamedDestinationLinkAnnotation(index, rect, name)`,
   `addHighlightAnnotation(index, rect, color, contents?)`,
   `addUnderlineAnnotation(index, rect, color, contents?)`,
   `addStrikeoutAnnotation(index, rect, color, contents?)`,
@@ -234,6 +243,11 @@ edits or render the result.
 - Page metadata: `setPageDuration(index, seconds)`,
   `setPageTransition(index, style, duration)`, `setPageUserUnit(index, unit)`,
   and `setPageTabOrder(index, order)`.
+- Named destinations: `setNamedDestinations(entries)` replaces the catalog's
+  named destinations using the same `{name, destination}` / `{name, page}`
+  shape as `PdfBuilder.setNamedDestinations` (an empty array clears), and
+  `setOpenActionDestination(name)` points `/OpenAction` at an existing named
+  destination.
 - Attachments: `attachFile(name, data, description?)`,
   `attachFileWithRelationship(name, data, description?, relationship?)`,
   `attachFileToPage(index, name, data, description?, relationship?)`,

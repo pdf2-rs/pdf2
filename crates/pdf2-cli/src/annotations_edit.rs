@@ -25,6 +25,9 @@ pub fn add_link(spec: &AddLink) -> Result<(), Failure> {
         LinkTarget::Destination { page, view } => {
             edit.add_link_annotation_with_view(page_index, rect, page - 1, view)
         }
+        LinkTarget::NamedDestination(name) => {
+            edit.add_named_destination_link_annotation(page_index, rect, name)
+        }
     };
     let id = result.map_err(|error| at(&spec.run, error))?;
     save_and_write(&edit, &spec.run, &spec.out)?;

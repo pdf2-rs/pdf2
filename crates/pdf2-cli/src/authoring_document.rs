@@ -23,6 +23,45 @@ fn written(run: &Run, out: &Path, action: &str) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Replace catalog named destinations from a JSON array.
+pub(crate) fn set_named_destinations(
+    run: &Run,
+    destinations_file: &Path,
+    out: &Path,
+) -> Result<(), Failure> {
+    let destinations = load_json(destinations_file, authoring_json::named_destinations)?;
+    let mut edit = MutableDocument::new(open(run)?);
+    edit.set_named_destinations(&destinations)
+        .map_err(|error| at(run, error))?;
+    save_and_write(&edit, run, out)?;
+    if run.json {
+        println!(
+            "{{\"file\":{},\"out\":{},\"destinations\":{}}}",
+            json::string(&display(run)),
+            json::string(&path_text(out)),
+            destinations.len(),
+        );
+    } else if destinations.is_empty() {
+        println!("wrote {}: named destinations cleared", path_text(out));
+    } else {
+        println!(
+            "wrote {}: {} named destination(s)",
+            path_text(out),
+            destinations.len()
+        );
+    }
+    Ok(())
+}
+
+/// Remove catalog named destinations.
+pub(crate) fn clear_named_destinations(run: &Run, out: &Path) -> Result<(), Failure> {
+    let mut edit = MutableDocument::new(open(run)?);
+    edit.clear_named_destinations()
+        .map_err(|error| at(run, error))?;
+    save_and_write(&edit, run, out)?;
+    written(run, out, "named destinations cleared")
+}
+
 /// Write catalog `/ViewerPreferences` from a JSON file.
 pub(crate) fn set_viewer_preferences(
     run: &Run,
@@ -112,22 +151,31 @@ pub(crate) fn set_open_action(
     run: &Run,
     uri: Option<&str>,
     page: Option<usize>,
+    destination: Option<&str>,
     out: &Path,
 ) -> Result<(), Failure> {
     let mut edit = MutableDocument::new(open(run)?);
-    match (uri, page) {
-        (Some(uri), None) => edit
+    match (uri, page, destination) {
+        (Some(uri), None, None) => edit
             .set_open_action_uri(uri)
             .map_err(|error| at(run, error))?,
-        (None, Some(page)) => edit
+        (None, Some(page), None) => edit
             .set_open_action_page(page - 1)
+            .map_err(|error| at(run, error))?,
+        (None, None, Some(name)) => edit
+            .set_open_action_destination(name)
             .map_err(|error| at(run, error))?,
         _ => return Err(Failure::usage("set-open-action needs one target")),
     }
     save_and_write(&edit, run, out)?;
-    match (uri, page) {
-        (Some(uri), _) => written(run, out, &format!("open action set to URI `{uri}`")),
-        (_, Some(page)) => written(run, out, &format!("open action set to page {page}")),
+    match (uri, page, destination) {
+        (Some(uri), _, _) => written(run, out, &format!("open action set to URI `{uri}`")),
+        (_, Some(page), _) => written(run, out, &format!("open action set to page {page}")),
+        (_, _, Some(name)) => written(
+            run,
+            out,
+            &format!("open action set to named destination `{name}`"),
+        ),
         _ => written(run, out, "open action set"),
     }
 }

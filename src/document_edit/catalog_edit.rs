@@ -61,6 +61,41 @@ impl MutableDocument {
         Ok(())
     }
 
+    /// Replace the catalog's named destinations (§12.3.2).
+    ///
+    /// Writes a sorted `/Names /Dests` name tree with one flat `/Names` array
+    /// and removes any legacy `/Dests` dictionary so old and new entries
+    /// cannot mix. Each entry names a page by zero-based index and a view;
+    /// an empty slice clears named destinations. Empty or duplicate names,
+    /// out-of-range pages, direct pages, non-finite view values and more than
+    /// 4096 entries are refused before the overlay changes.
+    pub fn set_named_destinations(
+        &mut self,
+        entries: &[crate::NamedDestinationEntry],
+    ) -> Result<()> {
+        if entries.is_empty() {
+            return self.clear_named_destinations();
+        }
+        let pages = self.pages()?;
+        let page_ids: Vec<Option<ObjectId>> = pages.iter().map(|page| page.id).collect();
+        let tree = crate::named_destination_write::named_destinations_tree(entries, &page_ids)?;
+        let root_id = catalog_id(self)?;
+        let mut catalog = catalog_dictionary(self, root_id)?;
+        catalog.remove(b"Dests");
+        let mut names = match catalog.get(b"Names") {
+            None | Some(Object::Null) => Dictionary::new(),
+            Some(value) => match self.resolve(Some(value))? {
+                Some(Object::Dictionary(dict)) => dict,
+                Some(Object::Null) | None => Dictionary::new(),
+                _ => return Err(Error::malformed("the catalog /Names is not a dictionary")),
+            },
+        };
+        names.insert("Dests", Object::Dictionary(tree));
+        catalog.insert("Names", Object::Dictionary(names));
+        self.set_object(root_id, Object::Dictionary(catalog));
+        Ok(())
+    }
+
     /// Clear named destinations while preserving unrelated `/Names` trees.
     pub fn clear_named_destinations(&mut self) -> Result<()> {
         let root_id = catalog_id(self)?;
@@ -232,7 +267,7 @@ impl MutableDocument {
     /// Point the catalog's `/OpenAction` at an existing named destination.
     pub fn set_open_action_destination(&mut self, name: &str) -> Result<()> {
         crate::caps::check_text(name)?;
-        if self.base().named_destination(name)?.is_none() {
+        if !crate::named_destination_write::overlay_has_named_destination(self, name)? {
             return Err(Error::malformed("no named destination with that name"));
         }
         let root_id = catalog_id(self)?;
