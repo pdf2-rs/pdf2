@@ -663,7 +663,6 @@ fn pdfa_profile(document: &Document, profile: PdfaProfile) -> Vec<Finding> {
         document,
         profile.part,
     ));
-    findings.extend(pdfa2b_no_postscript_xobject(document));
     findings.extend(crate::validate_clauses::shared_extras(
         document,
         profile.part,
@@ -726,47 +725,6 @@ fn pdfa2b_trailer_id(document: &Document) -> Vec<Finding> {
         "6.1.3",
         "the trailer has no non-empty /ID file identifier; PDF/A requires one",
     )]
-}
-
-/// §6.1.3: the file shall not contain a PostScript XObject (`/Subtype /PS`).
-/// A PostScript XObject runs arbitrary PostScript on the viewer, which no
-/// preservation guarantee can allow, so PDF/A forbids it outright. The check
-/// walks each page's `/Resources` `/XObject` dictionary.
-fn pdfa2b_no_postscript_xobject(document: &Document) -> Vec<Finding> {
-    let Ok(pages) = document.pages() else {
-        return Vec::new();
-    };
-    let mut findings = Vec::new();
-    let mut seen = std::collections::BTreeSet::new();
-    for (index, page) in pages.iter().enumerate() {
-        let Some(resources) = &page.resources else {
-            continue;
-        };
-        let Some(Object::Dictionary(xobjects)) = resources.get(b"XObject") else {
-            continue;
-        };
-        for (name, xobject) in xobjects.iter() {
-            if !seen.insert((index, name.to_vec())) {
-                continue;
-            }
-            let resolved = match xobject {
-                Object::Reference(id) => document.get_object(*id).ok(),
-                other => Some(other.clone()),
-            };
-            let Some(Object::Stream(stream)) = resolved else {
-                continue;
-            };
-            if stream.dict().get(b"Subtype").and_then(Object::as_name) == Some(b"PS") {
-                let name = String::from_utf8_lossy(name);
-                findings.push(Finding::new(
-                    "pdfa-postscript-xobject",
-                    "6.1.3",
-                    format!("page {index} has a PostScript XObject `/{name}` (/Subtype /PS), which PDF/A forbids"),
-                ));
-            }
-        }
-    }
-    findings
 }
 
 /// §6.1.2: the file shall not be encrypted. An encrypted PDF/A document cannot

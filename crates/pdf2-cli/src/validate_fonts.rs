@@ -5,14 +5,17 @@
 //! descendant CIDFont in `/DescendantFonts`, so checking the Type 0 dictionary
 //! itself reports an embedded composite font as unembedded. Type 3 fonts are
 //! defined by their embedded `/CharProcs` and are exempt from the descriptor
-//! test.
+//! test. Fonts in Form XObject resources are checked too, with a visited-object
+//! set and a resource budget so a cyclic resource graph terminates.
 
-use pdf2::{Dictionary, Document, Object};
+use pdf2::{Dictionary, Document, Object, ObjectId};
 use std::collections::BTreeSet;
 
 use crate::validate::Finding;
 
 const MAX_DESCENDANTS: usize = 64;
+const MAX_RESOURCE_DEPTH: usize = 16;
+const MAX_RESOURCE_DICTIONARIES: usize = 1024;
 
 fn resolve(document: &Document, object: &Object) -> Option<Object> {
     match object {
@@ -43,56 +46,105 @@ fn clause(part: &[u8]) -> &'static str {
     }
 }
 
-/// Check that every font used on a page has its program embedded, using the
-/// clause numbering of `part` (`b"1"`..`b"4"`).
+/// Check that every font used on a page or inside a Form XObject has its
+/// program embedded, using the clause numbering of `part` (`b"1"`..`b"4"`).
 pub(crate) fn fonts_embedded(document: &Document, part: &[u8]) -> Vec<Finding> {
     let Ok(pages) = document.pages() else {
         return Vec::new();
     };
-    let clause = clause(part);
-    let mut findings = Vec::new();
-    let mut seen = BTreeSet::new();
+    let mut walker = Walker {
+        document,
+        clause: clause(part),
+        findings: Vec::new(),
+        seen_fonts: BTreeSet::new(),
+        seen_xobjects: BTreeSet::new(),
+        budget: MAX_RESOURCE_DICTIONARIES,
+    };
     for page in &pages {
-        let Some(resources) = &page.resources else {
-            continue;
-        };
-        let Some(fonts) = resources.get(b"Font") else {
-            continue;
-        };
-        let Some(fonts) = resolve_dict(document, fonts) else {
-            continue;
-        };
-        for (name, font) in fonts.iter() {
-            if !seen.insert(name.to_vec()) {
-                continue;
-            }
-            let Some(font) = resolve_dict(document, font) else {
-                continue;
-            };
-            if font_has_embedded_program(document, &font) {
-                continue;
-            }
-            let name = String::from_utf8_lossy(name);
-            let subtype = font
-                .get(b"Subtype")
-                .and_then(|value| resolve_name(document, value));
-            let detail = if subtype.as_deref() == Some(b"Type0") {
-                format!(
-                    "composite font `/{name}` has no embedded program in its descendant CIDFont (/FontFile, /FontFile2 or /FontFile3)"
-                )
-            } else {
-                format!(
-                    "font `/{name}` has no embedded program (/FontFile, /FontFile2 or /FontFile3)"
-                )
-            };
-            findings.push(Finding {
-                check: "pdfa-font",
-                clause,
-                detail,
-            });
+        if let Some(resources) = &page.resources {
+            walker.resources(resources, 0);
         }
     }
-    findings
+    walker.findings
+}
+
+struct Walker<'a> {
+    document: &'a Document,
+    clause: &'static str,
+    findings: Vec<Finding>,
+    seen_fonts: BTreeSet<ObjectId>,
+    seen_xobjects: BTreeSet<ObjectId>,
+    budget: usize,
+}
+
+impl Walker<'_> {
+    fn resources(&mut self, resources: &Dictionary, depth: usize) {
+        if depth > MAX_RESOURCE_DEPTH || self.budget == 0 {
+            return;
+        }
+        self.budget -= 1;
+        if let Some(fonts) = resources.get(b"Font")
+            && let Some(fonts) = resolve_dict(self.document, fonts)
+        {
+            for (name, font) in fonts.iter() {
+                if let Object::Reference(id) = font
+                    && !self.seen_fonts.insert(*id)
+                {
+                    continue;
+                }
+                let Some(font) = resolve_dict(self.document, font) else {
+                    continue;
+                };
+                self.font(&font, name);
+            }
+        }
+        if let Some(xobjects) = resources.get(b"XObject")
+            && let Some(xobjects) = resolve_dict(self.document, xobjects)
+        {
+            for (_, value) in xobjects.iter() {
+                if let Object::Reference(id) = value
+                    && !self.seen_xobjects.insert(*id)
+                {
+                    continue;
+                }
+                let Some(Object::Stream(stream)) = resolve(self.document, value) else {
+                    continue;
+                };
+                let subtype = stream
+                    .dict()
+                    .get(b"Subtype")
+                    .and_then(|value| resolve_name(self.document, value));
+                if subtype.as_deref() == Some(b"Form")
+                    && let Some(child) = stream.dict().get(b"Resources")
+                    && let Some(child) = resolve_dict(self.document, child)
+                {
+                    self.resources(&child, depth + 1);
+                }
+            }
+        }
+    }
+
+    fn font(&mut self, font: &Dictionary, name: &[u8]) {
+        if font_has_embedded_program(self.document, font) {
+            return;
+        }
+        let name = String::from_utf8_lossy(name);
+        let subtype = font
+            .get(b"Subtype")
+            .and_then(|value| resolve_name(self.document, value));
+        let detail = if subtype.as_deref() == Some(b"Type0") {
+            format!(
+                "composite font `/{name}` has no embedded program in its descendant CIDFont (/FontFile, /FontFile2 or /FontFile3)"
+            )
+        } else {
+            format!("font `/{name}` has no embedded program (/FontFile, /FontFile2 or /FontFile3)")
+        };
+        self.findings.push(Finding {
+            check: "pdfa-font",
+            clause: self.clause,
+            detail,
+        });
+    }
 }
 
 fn font_has_embedded_program(document: &Document, font: &Dictionary) -> bool {

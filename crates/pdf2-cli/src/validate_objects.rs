@@ -48,6 +48,10 @@ fn is_pdfa4(part: &[u8]) -> bool {
     part == b"4"
 }
 
+fn postscript_clause(part: &[u8]) -> &'static str {
+    if is_pdfa1(part) { "6.2.7" } else { "6.2.9" }
+}
+
 fn label(part: &[u8]) -> &'static str {
     match part {
         b"1" => "PDF/A-1",
@@ -174,6 +178,16 @@ impl Walker<'_> {
                         }
                     }
                     Some(b"Ref") => self.reference_xobject(&name),
+                    Some(b"PS") if !is_pdfa4(self.part) => {
+                        self.push(
+                            "pdfa-postscript-xobject",
+                            postscript_clause(self.part),
+                            format!(
+                                "XObject `/{name}` is a PostScript XObject (/Subtype /PS), which {} forbids",
+                                label(self.part)
+                            ),
+                        );
+                    }
                     _ => {}
                 }
             }

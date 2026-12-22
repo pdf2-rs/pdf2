@@ -712,13 +712,13 @@ fn an_encrypted_file_trips_the_encryption_clause() {
 
 #[test]
 fn a_postscript_xobject_trips_its_clause() {
-    // §6.1.3: a PostScript XObject (/Subtype /PS) runs arbitrary PostScript on
+    // §6.2.9: a PostScript XObject (/Subtype /PS) runs arbitrary PostScript on
     // the viewer, which PDF/A forbids.
     let pdf = ps_xobject_pdf(b"PS");
     let (path, _guard) = temp_file("pdfa-ps-xobject.pdf", &pdf);
     let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
     assert!(
-        stdout(&output).contains("pdfa-postscript-xobject") && stdout(&output).contains("6.1.3"),
+        stdout(&output).contains("pdfa-postscript-xobject") && stdout(&output).contains("6.2.9"),
         "a PostScript XObject trips its clause: {}",
         stdout(&output)
     );
