@@ -433,6 +433,7 @@ fn paint_page(
         fonts: BTreeMap::new(),
         fill: FillScratch::default(),
         glyph_polygons: Vec::new(),
+        rect_coverage: Vec::new(),
         trace_glyphs,
     };
     walker.run(&content)?;
@@ -579,6 +580,8 @@ struct Walker<'a> {
     /// Device-space contours of the glyph being painted, reused per glyph so a
     /// page of prose does not allocate and free one vector per contour per glyph.
     glyph_polygons: Vec<Vec<Point>>,
+    /// Row coverage scratch for the axis-aligned rectangle fill fast path.
+    rect_coverage: Vec<f64>,
     trace_glyphs: bool,
 }
 impl Walker<'_> {
@@ -664,6 +667,7 @@ impl Walker<'_> {
             fonts: BTreeMap::new(),
             fill: FillScratch::default(),
             glyph_polygons: Vec::new(),
+            rect_coverage: Vec::new(),
             trace_glyphs: false,
         };
         walker.run(content)?;
@@ -1091,6 +1095,22 @@ impl Walker<'_> {
     fn paint(&mut self, what: Paint, even_odd: bool) -> crate::Result<()> {
         self.apply_pending_clip();
         let ctm = self.state.ctm;
+        if matches!(what, Paint::Fill)
+            && self.state.pattern.is_none()
+            && let Some(rect) = crate::raster_rect::axis_aligned_rect(&self.path, ctm)
+        {
+            crate::raster_rect::fill_rect(
+                self.canvas,
+                &self.mask,
+                rect,
+                self.state.fill,
+                self.state.fill_alpha,
+                self.state.blend,
+                &mut self.rect_coverage,
+            );
+            self.path = Path::new();
+            return Ok(());
+        }
         let scale = determinant_scale(ctm);
         let polylines = self.path.flatten(ctm);
         if matches!(what, Paint::Fill | Paint::Both) && !polylines.is_empty() {
@@ -2221,6 +2241,7 @@ impl Walker<'_> {
             fonts: BTreeMap::new(),
             fill: FillScratch::default(),
             glyph_polygons: Vec::new(),
+            rect_coverage: Vec::new(),
             trace_glyphs: false,
         };
         walker.run(&content)?;

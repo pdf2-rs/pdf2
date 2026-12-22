@@ -41,6 +41,7 @@ mod pattern;
 mod png;
 mod raster;
 mod raster_clip;
+mod raster_rect;
 mod shading;
 mod text_run;
 mod type1;
