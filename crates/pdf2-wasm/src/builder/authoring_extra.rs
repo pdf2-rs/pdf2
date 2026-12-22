@@ -11,6 +11,9 @@ use crate::editing::failure;
 
 const MAX_ARRAY_ENTRIES: usize = 4096;
 
+/// Largest ICC profile copied from JavaScript, matching the library's cap.
+const MAX_PROFILE_BYTES: usize = 16 << 20;
+
 fn field(value: &JsValue, key: &str) -> Result<JsValue, JsError> {
     js_sys::Reflect::get(value, &JsValue::from_str(key))
         .map_err(|_| JsError::new(&format!("reading `{key}`")))
@@ -136,6 +139,12 @@ fn output_intents_arg(value: &JsValue) -> Result<Vec<OutputIntentEntry>, JsError
             let bytes: js_sys::Uint8Array = profile_field.clone().dyn_into().map_err(|_| {
                 JsError::new(&format!("{path}: `profile` must be a Uint8Array or null"))
             })?;
+            let length = usize::try_from(bytes.length()).unwrap_or(usize::MAX);
+            if length > MAX_PROFILE_BYTES {
+                return Err(JsError::new(&format!(
+                    "{path}: `profile` is {length} bytes, over the {MAX_PROFILE_BYTES}-byte limit"
+                )));
+            }
             Some(bytes.to_vec())
         };
         out.push(OutputIntentEntry {
