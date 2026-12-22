@@ -165,15 +165,34 @@ const MAX_CALC_TOKENS: usize = 4096;
 /// The most a `/FunctionType 3` stitching descent may nest, so a function
 /// naming its own object in `/Functions` cannot recurse forever.
 const MAX_FUNCTION_DEPTH: usize = 32;
+/// The most function objects one parse may visit across the whole
+/// `/FunctionType 3` tree. Depth alone does not bound a DAG of shared small
+/// objects: each stitching level can name the next one twice, so 14 tiny
+/// dictionaries would otherwise expand into 32 767 parses before hitting the
+/// depth limit.
+const MAX_FUNCTION_NODES: usize = 4096;
 impl Function {
     /// Read a `/Function` (a dictionary or a stream) and its `/FunctionType`.
     pub(crate) fn parse(document: &Document, object: &Object) -> Result<Self> {
-        Self::parse_at_depth(document, object, 0)
+        let mut nodes = 0;
+        Self::parse_at_depth(document, object, 0, &mut nodes)
     }
     /// `depth` bounds `/FunctionType 3` self-reference through the object cache.
-    fn parse_at_depth(document: &Document, object: &Object, depth: usize) -> Result<Self> {
+    fn parse_at_depth(
+        document: &Document,
+        object: &Object,
+        depth: usize,
+        nodes: &mut usize,
+    ) -> Result<Self> {
         if depth > MAX_FUNCTION_DEPTH {
             return Err(Error::malformed("a stitching function nested too deeply"));
+        }
+        *nodes += 1;
+        if *nodes > MAX_FUNCTION_NODES {
+            return Err(Error::TooMany {
+                what: "a stitching function's /Functions",
+                limit: MAX_FUNCTION_NODES,
+            });
         }
         let object = match object {
             Object::Reference(id) => document.get_object(*id)?,
@@ -252,7 +271,7 @@ impl Function {
                 }) {
                     Some(Ok(Object::Array(items))) => items
                         .iter()
-                        .map(|item| Self::parse_at_depth(document, item, depth + 1))
+                        .map(|item| Self::parse_at_depth(document, item, depth + 1, nodes))
                         .collect::<Result<Vec<_>>>()?,
                     _ => return Err(Error::malformed("a stitching function without /Functions")),
                 };
@@ -888,43 +907,14 @@ fn pairs(dict: &Dictionary, key: &[u8]) -> Result<Vec<(f64, f64)>> {
 }
 
 #[cfg(test)]
+mod function_dag_test;
+#[cfg(test)]
+mod test_support;
+#[cfg(test)]
 mod tests {
     use super::Function;
+    use super::test_support::{document, object, parse, stream};
     use pdf2::{Document, Object};
-
-    /// A PDF holding the given objects (number, body bytes).
-    fn document(objects: &[(u32, Vec<u8>)]) -> Document {
-        let mut out = b"%PDF-2.0\n".to_vec();
-        let mut offsets: Vec<(u32, usize)> = Vec::new();
-        for (number, body) in objects {
-            offsets.push((*number, out.len()));
-            out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
-            out.extend_from_slice(body);
-            out.extend_from_slice(b"\nendobj\n");
-        }
-        let xref = out.len();
-        out.extend_from_slice(b"xref\n0 1\n0000000000 65535 f \n");
-        for (number, offset) in &offsets {
-            out.extend_from_slice(format!("{number} 1\n{offset:010} 00000 n \n").as_bytes());
-        }
-        out.extend_from_slice(
-            format!(
-                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
-                offsets.len() + 1
-            )
-            .as_bytes(),
-        );
-        Document::open(out).expect("document")
-    }
-
-    fn parse(objects: &[(u32, Vec<u8>)], number: u32) -> Function {
-        let document = document(objects);
-        Function::parse(
-            &document,
-            &Object::Reference(pdf2::ObjectId::new(number, 0)),
-        )
-        .expect("parse")
-    }
 
     #[test]
     fn an_exponential_function_follows_its_formula() {
@@ -967,17 +957,6 @@ mod tests {
             "second half: {}",
             function.eval(&[0.75])[0]
         );
-    }
-
-    fn stream(number: u32, dict: &str, body: &[u8]) -> (u32, Vec<u8>) {
-        let mut out = format!("<< {dict} /Length {} >>\nstream\n", body.len()).into_bytes();
-        out.extend_from_slice(body);
-        out.extend_from_slice(b"\nendstream");
-        (number, out)
-    }
-
-    fn object(number: u32, body: &str) -> (u32, Vec<u8>) {
-        (number, body.as_bytes().to_vec())
     }
 
     #[test]
