@@ -336,8 +336,19 @@ fn wrap_text(text: &str, max_chars: usize) -> Vec<String> {
     if max_chars == 0 {
         return lines;
     }
-    for paragraph in text.split('\n') {
-        let paragraph = paragraph.strip_suffix('\r').unwrap_or(paragraph);
+    let mut rest = text;
+    loop {
+        let (paragraph, next) = match rest.find(['\r', '\n']) {
+            Some(index) => {
+                let next = if rest[index..].starts_with("\r\n") {
+                    &rest[index + 2..]
+                } else {
+                    &rest[index + 1..]
+                };
+                (&rest[..index], Some(next))
+            }
+            None => (rest, None),
+        };
         let mut current = String::new();
         for word in paragraph.split(' ') {
             let separator = usize::from(!current.is_empty());
@@ -363,6 +374,10 @@ fn wrap_text(text: &str, max_chars: usize) -> Vec<String> {
             }
         }
         lines.push(current);
+        match next {
+            Some(next) => rest = next,
+            None => break,
+        }
     }
     lines
 }
