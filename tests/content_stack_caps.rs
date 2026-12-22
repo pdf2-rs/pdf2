@@ -17,6 +17,22 @@ fn deep_content_operand_stacks_are_refused() {
 }
 
 #[test]
+fn unbounded_distinct_text_lines_are_refused() {
+    // Each new Tm position creates a line; the interpreter scans existing lines
+    // on every insertion, so 4097 distinct lines is both quadratic work and
+    // unbounded line storage. The 4096-line cap refuses it before it grows.
+    let mut content = String::new();
+    for y in 0..=4096 {
+        content.push_str(&format!("1 0 0 1 0 {y} Tm [-300] TJ\n"));
+    }
+    let err = extraction_error(content.as_bytes());
+    assert!(
+        matches!(err, Error::TooMany { what, limit } if what.contains("text lines") && limit == 4096),
+        "{err:?}"
+    );
+}
+
+#[test]
 fn deep_ctm_and_marked_content_stacks_are_refused() {
     let q = extraction_error("q ".repeat(257).as_bytes());
     assert!(

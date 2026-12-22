@@ -45,6 +45,10 @@ const WORD_GAP: f64 = 200.0;
 const MAX_STATE_DEPTH: usize = 256;
 /// Deepest pending operand stack before an operator arrives.
 const MAX_OPERANDS: usize = 4096;
+/// Most distinct lines one page's content may create. Each new line scans the
+/// existing lines to find its position, so an unbounded count turns a small
+/// content stream into quadratic work and unbounded line allocations.
+const MAX_LINES: usize = 4096;
 /// Movement in text space smaller than this is the same line.
 const LINE_TOLERANCE: f64 = 0.01;
 /// A run of text at one position, before the lines are put in reading order.
@@ -419,12 +423,12 @@ impl<'a> TextInterpreter<'a> {
         self.lines
     }
     /// The line at the current text position, created on first use.
-    fn line(&mut self) -> &mut Line {
-        let index = self.line_index();
-        &mut self.lines[index]
+    fn line(&mut self) -> Result<&mut Line> {
+        let index = self.line_index()?;
+        Ok(&mut self.lines[index])
     }
     /// The index of the line at the current text position, created on first use.
-    fn line_index(&mut self) -> usize {
+    fn line_index(&mut self) -> Result<usize> {
         let vertical = self.vertical;
         let (line_x, line_y) = (self.line_x, self.line_y);
         let same_line = |line: &Line, vertical: bool, x: f64, y: f64| {
@@ -438,14 +442,20 @@ impl<'a> TextInterpreter<'a> {
         if let Some(last) = self.lines.last()
             && same_line(last, vertical, line_x, line_y)
         {
-            return self.lines.len() - 1;
+            return Ok(self.lines.len() - 1);
         }
         if let Some(index) = self
             .lines
             .iter()
             .position(|line| same_line(line, vertical, line_x, line_y))
         {
-            return index;
+            return Ok(index);
+        }
+        if self.lines.len() >= MAX_LINES {
+            return Err(Error::TooMany {
+                what: "text lines on a page",
+                limit: MAX_LINES,
+            });
         }
         self.lines.push(Line {
             x: line_x,
@@ -459,7 +469,7 @@ impl<'a> TextInterpreter<'a> {
             advance: 0.0,
             advances: Vec::new(),
         });
-        self.lines.len() - 1
+        Ok(self.lines.len() - 1)
     }
 
     /// `BMC`/`BDC`: the tag decides what the sequence means, the properties may say
@@ -641,13 +651,13 @@ impl<'a> TextInterpreter<'a> {
             b"Ts" => self.rise = number(operands.first()),
             b"Tj" => {
                 if let Some(Object::String(string)) = operands.first() {
-                    self.show(string.as_bytes());
+                    self.show(string.as_bytes())?;
                 }
             }
             b"'" => {
                 self.next_line();
                 if let Some(Object::String(string)) = operands.first() {
-                    self.show(string.as_bytes());
+                    self.show(string.as_bytes())?;
                 }
             }
             b"\"" => {
@@ -656,16 +666,16 @@ impl<'a> TextInterpreter<'a> {
                 self.char_spacing = number(operands.get(1));
                 self.next_line();
                 if let Some(Object::String(string)) = operands.get(2) {
-                    self.show(string.as_bytes());
+                    self.show(string.as_bytes())?;
                 }
             }
             b"TJ" => {
                 if let Some(Object::Array(items)) = operands.first() {
                     for item in items {
                         match item {
-                            Object::String(string) => self.show(string.as_bytes()),
-                            Object::Integer(adjustment) => self.adjust(*adjustment as f64),
-                            Object::Real(adjustment) => self.adjust(*adjustment),
+                            Object::String(string) => self.show(string.as_bytes())?,
+                            Object::Integer(adjustment) => self.adjust(*adjustment as f64)?,
+                            Object::Real(adjustment) => self.adjust(*adjustment)?,
                             _ => return Err(Error::malformed("unsupported /TJ array entry")),
                         }
                     }
@@ -705,7 +715,7 @@ impl<'a> TextInterpreter<'a> {
         };
     }
 
-    fn adjust(&mut self, adjustment: f64) {
+    fn adjust(&mut self, adjustment: f64) -> Result<()> {
         if self.vertical {
             // `9.4.4`: in vertical writing `ty = -Tj/1000 * Tfs`; a positive
             // adjustment moves the next glyph down, and a wide one is a word gap.
@@ -714,11 +724,11 @@ impl<'a> TextInterpreter<'a> {
                 if self.pen_tracked {
                     self.pen_y += forward;
                 }
-                return;
+                return Ok(());
             }
             if adjustment >= WORD_GAP {
                 let space = (-forward).max(0.0);
-                let line = self.line();
+                let line = self.line()?;
                 if !line.text.is_empty() && !line.text.ends_with(' ') {
                     line.text.push(' ');
                     line.advances.push(space);
@@ -727,7 +737,7 @@ impl<'a> TextInterpreter<'a> {
             if self.pen_tracked {
                 self.pen_y += forward;
             }
-            return;
+            return Ok(());
         }
         // `9.4.4`: the adjustment is scaled by `Tz`, like a glyph advance.
         let shift = adjustment / 1000.0 * self.size * self.horizontal_scale;
@@ -737,14 +747,14 @@ impl<'a> TextInterpreter<'a> {
             if self.pen_tracked {
                 self.pen_x -= shift;
             }
-            return;
+            return Ok(());
         }
         // Positive values move the pen left, so a wide negative adjustment is
         // how writers usually encode a space inside a `TJ` array. Every
         // adjustment, however small or positive, still moves the pen.
         if -adjustment >= WORD_GAP {
             let space = (-shift).max(0.0);
-            let line = self.line();
+            let line = self.line()?;
             if !line.text.is_empty() && !line.text.ends_with(' ') {
                 line.text.push(' ');
                 line.advances.push(space);
@@ -754,9 +764,10 @@ impl<'a> TextInterpreter<'a> {
             // A positive adjustment moves the pen left, so the sign is inverted.
             self.pen_x -= shift;
         }
+        Ok(())
     }
 
-    fn show(&mut self, bytes: &[u8]) {
+    fn show(&mut self, bytes: &[u8]) -> Result<()> {
         let (size, char_spacing, word_spacing, scale) = (
             self.size,
             self.char_spacing,
@@ -765,7 +776,7 @@ impl<'a> TextInterpreter<'a> {
         );
         // Collect first so the borrow of `font` ends before `line()` is called.
         let Some(font) = &self.font else {
-            return;
+            return Ok(());
         };
         let vertical = self.vertical;
         let (run, advance, pieces) = if self.positions {
@@ -835,7 +846,7 @@ impl<'a> TextInterpreter<'a> {
                 }
                 self.pen_positioned = false;
             }
-            return;
+            return Ok(());
         }
         // `/ActualText` replaces what the codes say: the glyphtext still places the
         // line and moves the pen, but the characters are dropped here and the
@@ -847,7 +858,7 @@ impl<'a> TextInterpreter<'a> {
         let inside_has_line = active.is_some_and(|capture| capture.line.is_some());
         let capturing = active.is_some();
         if capturing {
-            let index = self.line_index();
+            let index = self.line_index()?;
             let offset = self.lines[index].text.chars().count();
             if !inside_has_line
                 && let Some(slot) = self
@@ -870,14 +881,14 @@ impl<'a> TextInterpreter<'a> {
                 }
                 self.pen_positioned = false;
             }
-            return;
+            return Ok(());
         }
         let gap_width = if vertical {
             (self.pen_y - start).max(0.0)
         } else {
             (start - self.pen_x).max(0.0)
         };
-        let index = self.line_index();
+        let index = self.line_index()?;
         let line = &mut self.lines[index];
         if gap && !line.text.is_empty() && !line.text.ends_with(' ') {
             line.text.push(' ');
@@ -932,6 +943,7 @@ impl<'a> TextInterpreter<'a> {
         {
             line.advance = width;
         }
+        Ok(())
     }
 
     fn load_font(&mut self, name: &[u8]) -> Result<Font> {
