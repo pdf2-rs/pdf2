@@ -64,3 +64,27 @@ fn annotation_details_read_metadata_border_colour_and_quads() {
     assert!(second.colour.is_empty());
     assert!(second.quad_points.is_empty());
 }
+
+#[test]
+fn a_border_style_without_width_uses_the_specification_default() {
+    let document = Document::open(pdf(&[
+        ("1", "<< /Type /Catalog /Pages 2 0 R >>"),
+        ("2", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+        (
+            "3",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>",
+        ),
+        (
+            "4",
+            "<< /Type /Annot /Subtype /Square /Rect [0 0 10 10] \
+             /BS << /S /S /D [2 1] >> /Border [0 0 7 [9]] >>",
+        ),
+    ]))
+    .expect("open");
+    let details = document.page_annotation_details(0).expect("details");
+    assert_eq!(details.len(), 1);
+    // Table 166: BorderStyle /W defaults to 1; a present /BS takes
+    // precedence over /Border, whose width of 7 is therefore ignored.
+    assert_eq!(details[0].border_width, Some(1.0));
+    assert_eq!(details[0].border_dashes, vec![2.0, 1.0]);
+}
