@@ -50,7 +50,7 @@ impl Fast {
         Some(())
     }
 
-    #[inline]
+    #[inline(always)]
     pub(crate) fn execute(&self, stack: &mut [f64; 256]) -> Option<()> {
         for instruction in &self.instructions {
             match *instruction {
