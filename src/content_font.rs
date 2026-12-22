@@ -159,7 +159,8 @@ impl TextInterpreter<'_> {
             Object::Dictionary(encoding) => {
                 let mut table = match encoding.get(b"BaseEncoding") {
                     Some(Object::Name(base)) => Encoding::from_name(base),
-                    _ => Encoding::standard(),
+                    None | Some(Object::Null) => Encoding::standard(),
+                    Some(_) => return None,
                 };
                 match encoding.get(b"Differences") {
                     None => {}
