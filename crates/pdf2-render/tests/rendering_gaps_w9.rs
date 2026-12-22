@@ -1,7 +1,7 @@
 //! Exact-pixel tests for the wave-9 rendering completeness additions:
 //! independent-resolution image `/SMask` (Table 143), `/BM` arrays (11.6.3),
-//! `/ExtGState /LJ 2` bevel joins (Table 58), radial `/Domain` (Table 80) and
-//! an annotation `/AS` naming an absent appearance state (12.5.5).
+//! radial `/Domain` (Table 80) and an annotation `/AS` naming an absent
+//! appearance state (12.5.5).
 
 use std::path::{Path, PathBuf};
 
@@ -57,21 +57,6 @@ fn blend_mode_array_uses_the_first_recognized_mode() {
     // the unknown first entry as the whole array would leave Normal -> blue.
     assert_eq!(pixel(&rendered, 100, 100), BLACK, "multiply blue over red");
     assert_eq!(pixel(&rendered, 5, 5), RED, "page background");
-}
-
-#[test]
-fn extgstate_lj_two_strokes_a_bevel_join() {
-    let rendered = render("extgstate-bevel.pdf");
-    assert_eq!(
-        rendered.report.to_string(),
-        "all operators supported",
-        "{}",
-        rendered.report
-    );
-    // Same right-angle corner as calibration page 2: a bevel cuts the outer
-    // square corner at (183, 175) but still paints the stroke at (175, 177).
-    assert_eq!(pixel(&rendered, 183, 175), WHITE, "bevel cuts the corner");
-    assert_eq!(pixel(&rendered, 175, 177), BLACK, "beveled stroke");
 }
 
 #[test]

@@ -117,7 +117,7 @@ each one, and for what is still unimplemented):
 | Clause | Name | Module | Status |
 | --- | --- | --- | --- |
 | 8.2 | Graphics objects, operators, path construction | `crates/pdf2-render/src/walk.rs`, `path.rs` | done for the operators in the crate README |
-| 8.4.5 | `/ExtGState`: alpha, blend, line state, soft masks, `/Font` | `crates/pdf2-render/src/walk.rs`, `walk_gstate.rs`, `canvas.rs` | done except transfer/halftone entries (see `10.5`, `10.6`); `/BM` arrays and `/LJ 2` bevel joins |
+| 8.4.5 | `/ExtGState`: alpha, blend, line state, soft masks, `/Font` | `crates/pdf2-render/src/walk.rs`, `walk_gstate.rs`, `canvas.rs` | done except transfer/halftone entries (see `10.5`, `10.6`); `/BM` arrays use the first recognized mode |
 | 7.10.2 | Sampled `/Function` tables (`1`–`32`-bit `/BitsPerSample`) | `crates/pdf2-render/src/function.rs`, `function_cap.rs`, `function_sample.rs` | done |
 | 8.7.4 | Shadings: `/BBox` clip and `/Background` for pattern fills | `crates/pdf2-render/src/shading.rs`, `shading_bounds.rs`, `walk.rs` | done; radial `/Domain` and zero-radius rule |
 | 11.6.5.2 | Soft masks: `/Luminosity`/`/Alpha`, `/BC` backdrop, `/TR` transfer, `/G` `/Matrix`/`/BBox`, image `/Matte` | `crates/pdf2-render/src/walk.rs`, `walk_gstate.rs`, `image.rs`, `image/smask.rs`, `canvas.rs` | done; image `/SMask` own resolution |

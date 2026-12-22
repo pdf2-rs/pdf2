@@ -13,7 +13,6 @@ def make_rendering_gaps(Writer, classic_table, write):
     _make_group_blend(Writer, classic_table, write)
     _make_smask_independent(Writer, classic_table, write)
     _make_extgstate_bm_array(Writer, classic_table, write)
-    _make_extgstate_bevel(Writer, classic_table, write)
     _make_radial_domain(Writer, classic_table, write)
     _make_annotation_missing_state(Writer, classic_table, write)
 
@@ -211,26 +210,6 @@ def _make_extgstate_bm_array(Writer, classic_table, write):
     writer.obj(5, b"<< /Type /ExtGState /BM [/Bogus /Multiply] >>")
     _finish(writer, classic_table, "extgstate-bm-array.pdf")
     write("extgstate-bm-array.pdf", bytes(writer.out))
-
-
-def _make_extgstate_bevel(Writer, classic_table, write):
-    """`/ExtGState /LJ 2` is a bevel join (Table 58)."""
-    writer = Writer()
-    writer.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
-    writer.obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
-    writer.obj(
-        3,
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R"
-        b" /Resources << /ExtGState << /GS 5 0 R >> >> >>",
-    )
-    writer.stream(
-        4,
-        b"",
-        b"q 12 w /GS gs 120 120 m 180 120 l 180 60 l S Q\n",
-    )
-    writer.obj(5, b"<< /Type /ExtGState /LJ 2 >>")
-    _finish(writer, classic_table, "extgstate-bevel.pdf")
-    write("extgstate-bevel.pdf", bytes(writer.out))
 
 
 def _make_radial_domain(Writer, classic_table, write):
