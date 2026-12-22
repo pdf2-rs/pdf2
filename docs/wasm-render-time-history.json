@@ -431,6 +431,30 @@
           "render_ms": 29.30687499999999
         }
       ]
+    },
+    {
+      "date": "2026-12-22",
+      "commit": "1.64.5",
+      "platform": "macos-aarch64",
+      "host": "MacBook-Air.local Darwin/arm64 Apple M3",
+      "node": "v26.15.1",
+      "total_render_ms": 51.86512499999998,
+      "total_pages": 133,
+      "load_ms": 3.3605420000000095,
+      "wasm_bytes": 2932845,
+      "wasm_gzip_bytes": 1067321,
+      "groups": [
+        {
+          "name": "fixtures",
+          "pages": 106,
+          "render_ms": 22.591165999999987
+        },
+        {
+          "name": "corpus",
+          "pages": 27,
+          "render_ms": 29.27395899999999
+        }
+      ]
     }
   ]
 }
