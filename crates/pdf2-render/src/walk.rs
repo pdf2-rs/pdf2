@@ -23,6 +23,8 @@ const MAX_CONTENT_OPERANDS: usize = 4096;
 const MAX_SOFT_MASK_DEPTH: usize = 8;
 /// How many pattern cells one fill may paint.
 const MAX_TILE_CELLS: usize = 4096;
+/// How many pattern cells one page render may run in total, across nested fills.
+const MAX_TILING_CELLS: usize = 1 << 16;
 /// Largest canvas dimension in device pixels; 16384² is ~1 GiB of RGBA.
 const MAX_CANVAS_DIM: u32 = 16384;
 type SmallImageKey = (pdf2::ObjectId, Option<(u32, u32)>);
@@ -416,6 +418,7 @@ fn paint_page(
         pending_clip: None,
         mask: ClipMask::all(width, height),
         form_depth: 0,
+        tile_budget: Rc::new(std::cell::Cell::new(MAX_TILING_CELLS)),
         soft_mask_depth: 0,
         stream_starts: Vec::new(),
         uncoloured_cell: false,
@@ -533,6 +536,8 @@ struct Walker<'a> {
     mask: ClipMask,
     /// Form XObjects currently being drawn, for [`MAX_FORM_DEPTH`].
     form_depth: usize,
+    /// Pattern cells remaining for this render across every nested fill.
+    tile_budget: Rc<std::cell::Cell<usize>>,
     /// Soft masks currently being rendered, for [`MAX_SOFT_MASK_DEPTH`].
     soft_mask_depth: usize,
     /// The state each enclosing content stream started with, innermost last: a
@@ -632,6 +637,7 @@ impl Walker<'_> {
             pending_clip: None,
             mask: ClipMask::all(self.canvas.width(), self.canvas.height()),
             form_depth: self.form_depth,
+            tile_budget: Rc::clone(&self.tile_budget),
             soft_mask_depth: self.soft_mask_depth,
             stream_starts: Vec::new(),
             uncoloured_cell: false,
@@ -1800,11 +1806,13 @@ impl Walker<'_> {
         let last_j = (p_max_y / tile.y_step).ceil() as i64;
         let columns = last_i.saturating_sub(first_i).saturating_add(1);
         let rows = last_j.saturating_sub(first_j).saturating_add(1);
-        let cells = columns.saturating_mul(rows);
-        if cells <= 0 || usize::try_from(cells).unwrap_or(usize::MAX) > MAX_TILE_CELLS {
+        let cells = usize::try_from(columns.saturating_mul(rows)).unwrap_or(usize::MAX);
+        let budget = self.tile_budget.get();
+        if cells == 0 || cells > MAX_TILE_CELLS || cells > budget {
             self.report.note(b"pattern");
             return Ok(());
         }
+        self.tile_budget.set(budget - cells);
         // `/TilingType` 1 and 3 ask for constant spacing on the **device** grid, which
         // is a whole-pixel lattice: type 1 may distort a cell by up to a pixel to keep
         // it and type 3 allows more distortion for speed. Snapping each cell's device
@@ -2151,6 +2159,7 @@ impl Walker<'_> {
             pending_clip: None,
             mask: ClipMask::all(self.canvas.width(), self.canvas.height()),
             form_depth: self.form_depth,
+            tile_budget: Rc::clone(&self.tile_budget),
             soft_mask_depth: self.soft_mask_depth + 1,
             stream_starts: Vec::new(),
             uncoloured_cell: false,
