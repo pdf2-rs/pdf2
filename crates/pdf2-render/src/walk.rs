@@ -34,6 +34,12 @@ const MAX_TILING_CELLS: usize = 1 << 16;
 const MAX_OFFSCREEN_BYTES: usize = 64 << 20;
 /// Largest canvas dimension in device pixels; 16384² is ~1 GiB of RGBA.
 const MAX_CANVAS_DIM: u32 = 16384;
+/// Most painted glyphs `render_page_traced` will retain for one page.
+///
+/// A crafted content stream can repeat a form or a text run until the traced
+/// glyph list (and the wasm accessors that copy it) grows without bound; the
+/// untraced render path keeps no such list and is unaffected.
+const MAX_TRACED_GLYPHS: usize = 65_536;
 type SmallImageKey = (pdf2::ObjectId, Option<(u32, u32)>);
 /// A simple font's outline for one code with its local bounds.
 type ResolvedGlyph = (std::rc::Rc<crate::font::Glyph>, [f64; 4]);
@@ -1323,13 +1329,13 @@ impl Walker<'_> {
             if let Some(encoding) = cid.encoding.as_ref() {
                 for (code, length) in encoding.decode(bytes) {
                     let value = encoding.cid(code, length).unwrap_or(0);
-                    self.paint_cid(&cid, value);
+                    self.paint_cid(&cid, value)?;
                 }
             } else {
                 // Identity-H: two-byte codes; `/WMode 1` places the glyph then advances down (9.7.4.2).
                 for pair in bytes.as_chunks::<2>().0 {
                     let code = u16::from_be_bytes(*pair);
-                    self.paint_cid(&cid, u32::from(code));
+                    self.paint_cid(&cid, u32::from(code))?;
                 }
             }
             return Ok(());
@@ -1353,7 +1359,7 @@ impl Walker<'_> {
                     .get(usize::from(code))
                     .and_then(|name| name.as_deref())
                     .and_then(pdf2::encoding::glyph_name_character);
-                self.note_glyph(text, advance);
+                self.note_glyph(text, advance)?;
                 self.advance_text(advance);
             }
             return Ok(());
@@ -1454,8 +1460,11 @@ impl Walker<'_> {
                 advance += self.state.word_spacing;
             }
             let advance = advance * self.state.horizontal_scale;
-            if self.trace_glyphs {
-                self.note_glyph(font.character(code), advance);
+            if self.trace_glyphs
+                && let Err(error) = self.note_glyph(font.character(code), advance)
+            {
+                restore_glyph_run(glyphs);
+                return Err(error);
             }
             self.advance_text(advance);
             previous = Some(code);
@@ -1518,19 +1527,20 @@ impl Walker<'_> {
     }
 
     /// Paint one CID glyph and advance the pen by its `/W` width (9.7.4.2).
-    fn paint_cid(&mut self, cid: &CidFont, value: u32) {
+    fn paint_cid(&mut self, cid: &CidFont, value: u32) -> crate::Result<()> {
         if let Some(glyph) = cid.font.glyph_by_id_shared(cid.glyph_id(value)) {
             self.place_glyph(&glyph, None);
         }
         let advance = cid.advance(value) * self.state.font_size + self.state.char_spacing;
         let advance = advance * self.state.horizontal_scale;
         // A composite code has no encoding character; `/ToUnicode` supplies its text.
-        self.note_glyph(None, advance);
+        self.note_glyph(None, advance)?;
         if cid.vertical {
             self.advance_text_vertical(advance);
         } else {
             self.advance_text(advance);
         }
+        Ok(())
     }
 
     /// Fill one glyph outline at the current text position.
@@ -1661,9 +1671,15 @@ impl Walker<'_> {
     }
 
     /// Record one painted glyph for the text layer, before the pen moves.
-    fn note_glyph(&mut self, text: Option<char>, advance: f64) {
+    fn note_glyph(&mut self, text: Option<char>, advance: f64) -> crate::Result<()> {
         if !self.trace_glyphs {
-            return;
+            return Ok(());
+        }
+        if self.glyphs.len() >= MAX_TRACED_GLYPHS {
+            return Err(Error::TooMany {
+                what: "traced glyphs",
+                limit: MAX_TRACED_GLYPHS,
+            });
         }
         let start = self.text_origin();
         let end = self.text_origin_after(advance);
@@ -1673,6 +1689,7 @@ impl Walker<'_> {
             text,
             size: self.state.font_size,
         });
+        Ok(())
     }
 
     fn advance_text(&mut self, advance: f64) {

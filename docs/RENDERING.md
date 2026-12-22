@@ -186,6 +186,15 @@ of a first render is the same picture as the uncached one, not the same bytes;
 cache is bounded by `IMAGE_CACHE_BUDGET_BYTES` (48 MiB), evicting the least
 recently used image when a page pushes it over.
 
+## Traced glyph output
+
+`render_page_traced` and the wasm `glyphs`/`glyph_texts` accessors retain at
+most `MAX_TRACED_GLYPHS` (65 536) painted glyphs per page and return
+`Error::TooMany` past it, including when annotation appearances are merged into
+the page list. The bound keeps a crafted repeated text run from growing the
+output allocation without limit; the plain raster render keeps no glyph list and
+is unaffected (`crates/pdf2-render/tests/glyph_trace_cap.rs`).
+
 ## Still unproven
 
 These are the gaps that remain, and content using them is reported rather than
