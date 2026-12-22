@@ -1040,4 +1040,4 @@ expect(
   }
 }
 
-await import('./check-editing.mjs'); await import('./check-layers.mjs'); await import('./check-builder.mjs'); await import('./check-builder-pdf2.mjs'); await import('./check-actions.mjs'); await import('./check-authoring-extra.mjs'); console.log('wasm package: all checks passed');
+await import('./check-editing.mjs'); await import('./check-layers.mjs'); await import('./check-builder.mjs'); await import('./check-builder-pdf2.mjs'); await import('./check-actions.mjs'); await import('./check-authoring-extra.mjs'); await import('./check-wave9.mjs'); console.log('wasm package: all checks passed');

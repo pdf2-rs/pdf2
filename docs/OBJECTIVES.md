@@ -380,3 +380,5 @@ page-count render time landed 2026-12-12, see below):
 Until then the CMap objective is ranked on the absence, which is itself measured.
 
 **Authoring completeness (2026-12-22)**: viewer preferences now cover `/PrintPageRange`, `/NumCopies` and `/Enforce`; `/MarkInfo` models `/Marked`, `/Suspects` and `/UserProperties`; page-level XMP `/Metadata` streams read and write; structured `/PageLabels` ranges read; and wasm editing covers metadata fields, flattening, extensions, output intents and piece clearing. Pinned by `tests/authoring_extra_features.rs`, `crates/pdf2-cli/tests/extra_features.rs` and `crates/pdf2-wasm/check-authoring-extra.mjs`.
+
+**Authoring/document-model wave9 (2026-12-22)**: form field metadata authoring (`/TU`, `/TM`, `/RV`, `/DS`), page transition effect authoring (`/Dm`, `/M`, `/Di`), page transparency group `/Group` read+write, catalog/page `/AA` additional-actions read model and catalog `/Collection` read model. Pinned by `tests/authoring_wave9_features.rs`, `crates/pdf2-cli/tests/wave9_features.rs` and `crates/pdf2-wasm/check-wave9.mjs`.

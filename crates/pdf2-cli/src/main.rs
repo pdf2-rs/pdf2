@@ -18,6 +18,7 @@ mod args_named_destinations;
 mod args_outlines;
 mod args_page_presentation;
 mod args_pdf2_catalog;
+mod args_wave9;
 mod authoring_command;
 mod authoring_document;
 mod authoring_edit;
@@ -117,6 +118,13 @@ Usage:
   pdf2 page-metadata <file> --page <n> [--out <path>] [--password <pw>] [--json]
   pdf2 set-page-metadata <file> --page <n> <xmp-file> --out <path> [--password <pw>] [--json]
   pdf2 clear-page-metadata <file> --page <n> --out <path> [--password <pw>] [--json]
+  pdf2 additional-actions <file> [--page <n>] [--password <pw>] [--json]
+  pdf2 collection <file> [--password <pw>] [--json]
+  pdf2 page-group <file> --page <n> [--password <pw>] [--json]
+  pdf2 set-page-group <file> --page <n> [--color-space <name>] [--isolated] [--knockout] --out <path> [--password <pw>] [--json]
+  pdf2 clear-page-group <file> --page <n> --out <path> [--password <pw>] [--json]
+  pdf2 set-transition-effect <file> --page <n> [--dimension H|V] [--motion I|O] [--direction <degrees>] --out <path> [--password <pw>] [--json]
+  pdf2 set-field-metadata <file> <field> [--tooltip <text>] [--mapping-name <text>] [--rich-text <text>] [--default-style <text>] [--clear-tooltip|--clear-mapping-name|--clear-rich-text|--clear-default-style] --out <path> [--password <pw>] [--json]
   pdf2 set-viewer-preferences <file> --preferences <json-file> --out <path> [--password <pw>] [--json]
   pdf2 clear-viewer-preferences <file> --out <path> [--password <pw>] [--json]
   pdf2 clear-page-labels <file> --out <path> [--password <pw>] [--json]
@@ -219,6 +227,13 @@ Commands:
   page-metadata  print or extract one page's XMP metadata stream
   set-page-metadata  attach an XMP metadata stream to one page and write an incremental copy
   clear-page-metadata  remove one page's XMP metadata stream and write an incremental copy
+  additional-actions  catalog or page /AA additional actions
+  collection  catalog /Collection portfolio view, sort and schema fields
+  page-group  page /Group transparency group attributes
+  set-page-group  set a page /Group dictionary and write an incremental copy
+  clear-page-group  remove a page /Group dictionary and write an incremental copy
+  set-transition-effect  set /Dm, /M and /Di on a page transition and write an incremental copy
+  set-field-metadata  set or clear a form field /TU, /TM, /RV or /DS and write an incremental copy
   set-viewer-preferences  write catalog /ViewerPreferences from a JSON file and write an incremental copy
   clear-viewer-preferences  remove catalog /ViewerPreferences and write an incremental copy
   clear-page-labels  remove the catalog /PageLabels tree and write an incremental copy
@@ -374,6 +389,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         }
         Command::Viewer(run) => commands::viewer(&run),
         Command::Extra(extra) => args_extra::run(&extra),
+        Command::Extra9(extra) => args_wave9::run(&extra),
         Command::SetInfo { run, info, out } => commands::set_info(&run, &info, &out),
         Command::Linearization(run) => commands::linearization(&run),
         Command::SetPageLabels {

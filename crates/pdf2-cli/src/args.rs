@@ -3,9 +3,7 @@
 //! Parsing is hand-written so that the CLI pulls in no third-party crates, and
 //! every rejection carries the exit code it stands for: a bad command line is
 //! a usage error (1), anything about the file is an input error (2).
-
 use std::path::PathBuf;
-
 /// Why a command could not run, together with its exit code.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
@@ -16,23 +14,19 @@ pub enum Failure {
     /// `check --strict` found structural violations: exit code 1.
     Findings(String),
 }
-
 impl Failure {
     /// A bad command line.
     pub fn usage(message: impl Into<String>) -> Self {
         Self::Usage(message.into())
     }
-
     /// A problem with the file, its password or its contents.
     pub fn input(message: impl Into<String>) -> Self {
         Self::Input(message.into())
     }
-
     /// Structural findings from `check --strict`.
     pub fn findings(message: impl Into<String>) -> Self {
         Self::Findings(message.into())
     }
-
     /// The process exit code for this failure.
     pub fn exit_code(&self) -> u8 {
         match self {
@@ -40,7 +34,6 @@ impl Failure {
             Self::Input(_) => 2,
         }
     }
-
     /// The message printed after `error: `.
     pub fn message(&self) -> &str {
         match self {
@@ -48,7 +41,6 @@ impl Failure {
         }
     }
 }
-
 /// Options shared by every command that opens a file.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Run {
@@ -66,7 +58,6 @@ pub struct Run {
     /// without it is unchanged.
     pub profile: Option<String>,
 }
-
 /// Which pages `text` should print.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Selection {
@@ -75,7 +66,6 @@ pub enum Selection {
     /// Every page, in order.
     All,
 }
-
 /// A parsed command line.
 // `PartialEq` but not `Eq`: the `render` command carries an `f64` scale, and
 // `f64` is `PartialEq` but not `Eq`. The tests compare parsed commands with
@@ -123,9 +113,15 @@ pub enum Command {
     /// `forms`: AcroForm fields.
     Forms(Run),
     /// `field-choices`: `/Opt` options of a choice field.
-    FieldChoices { run: Run, name: String },
+    FieldChoices {
+        run: Run,
+        name: String,
+    },
     /// `form-field`: details of one named AcroForm field.
-    FormField { run: Run, name: String },
+    FormField {
+        run: Run,
+        name: String,
+    },
     /// `fill`: set a text or choice field value and write an incremental copy.
     Fill {
         run: Run,
@@ -184,19 +180,31 @@ pub enum Command {
     /// `destinations`: named destinations.
     Destinations(Run),
     /// `fragment`: resolve a URI fragment destination.
-    Fragment { run: Run, uri: String },
+    Fragment {
+        run: Run,
+        uri: String,
+    },
     /// `open-action`: the catalog's OpenAction.
     OpenAction(Run),
     /// `parts`: PDF 2.0 document parts.
     Parts(Run),
     /// `stream-data`: decoded bytes of one object stream.
-    StreamData { run: Run, number: u32 },
+    StreamData {
+        run: Run,
+        number: u32,
+    },
     /// `pieces`: page `/PieceInfo` application entries.
-    Pieces { run: Run, selection: Selection },
+    Pieces {
+        run: Run,
+        selection: Selection,
+    },
     /// `page-units`: effective `/UserUnit` and media-box dimensions per page.
     PageUnits(Run),
     /// `page-boxes`: effective page boxes.
-    PageBoxes { run: Run, selection: Selection },
+    PageBoxes {
+        run: Run,
+        selection: Selection,
+    },
     /// `associated-files`: catalog and page `/AF` file specifications.
     AssociatedFiles(Run),
     /// `associated-file-data`: extract one associated file's stream.
@@ -233,6 +241,7 @@ pub enum Command {
     Viewer(Run),
     /// `mark-info`, page metadata and page-label range commands.
     Extra(crate::args_extra::Extra),
+    Extra9(crate::args_wave9::Extra9),
     /// `set-info`: update trailer `/Info` fields and write an incremental copy.
     SetInfo {
         run: Run,
@@ -255,7 +264,10 @@ pub enum Command {
     /// `requirements`: catalog `/Requirements`.
     Requirements(Run),
     /// `xmp`: print or write the raw catalog XMP packet.
-    Xmp { run: Run, out: Option<PathBuf> },
+    Xmp {
+        run: Run,
+        out: Option<PathBuf>,
+    },
     /// `metadata-fields`: parsed XMP metadata fields.
     MetadataFields(Run),
     /// `extensions`: catalog `/Extensions`.
@@ -283,17 +295,32 @@ pub enum Command {
         out: PathBuf,
     },
     /// `measurements`: page and annotation measurement dictionaries.
-    Measurements { run: Run, selection: Selection },
+    Measurements {
+        run: Run,
+        selection: Selection,
+    },
     /// `transparency`: whether pages request transparency.
-    Transparency { run: Run, selection: Selection },
+    Transparency {
+        run: Run,
+        selection: Selection,
+    },
     /// `page-labels`: the page labels of every page.
     PageLabels(Run),
     /// `page-content`: decoded content streams of selected pages.
-    PageContent { run: Run, selection: Selection },
+    PageContent {
+        run: Run,
+        selection: Selection,
+    },
     /// `page-content-count`: number of content streams per page.
-    PageContentCount { run: Run, selection: Selection },
+    PageContentCount {
+        run: Run,
+        selection: Selection,
+    },
     /// `geospatial`: a page's geospatial measure dictionary.
-    Geospatial { run: Run, selection: Selection },
+    Geospatial {
+        run: Run,
+        selection: Selection,
+    },
     /// `set-box`: set one page box and write an incremental copy.
     SetBox {
         run: Run,
@@ -311,25 +338,53 @@ pub enum Command {
     /// `limits`: decoder and reader resource limits.
     Limits(Run),
     /// `contains-object`: whether an object number exists in the xref.
-    ContainsObject { run: Run, number: u32 },
+    ContainsObject {
+        run: Run,
+        number: u32,
+    },
     /// `xref-summary`: counts of xref entries by kind.
     XrefSummary(Run),
     /// `stream-offset`: file offset of a stream object's payload.
-    StreamOffset { run: Run, number: u32 },
+    StreamOffset {
+        run: Run,
+        number: u32,
+    },
     /// `page-at`: pages whose media box contains a point.
-    PageAt { run: Run, x: f64, y: f64 },
+    PageAt {
+        run: Run,
+        x: f64,
+        y: f64,
+    },
     /// `page-rotation`: each page's effective `/Rotate` in degrees.
-    PageRotation { run: Run, selection: Selection },
+    PageRotation {
+        run: Run,
+        selection: Selection,
+    },
     /// `text`: extracted text.
-    Text { run: Run, selection: Selection },
+    Text {
+        run: Run,
+        selection: Selection,
+    },
     /// `spans`: extracted text lines with their page-space bounds.
-    Spans { run: Run, selection: Selection },
+    Spans {
+        run: Run,
+        selection: Selection,
+    },
     /// `glyphs`: painted glyphs with page-space position, advance and size.
-    Glyphs { run: Run, selection: Selection },
+    Glyphs {
+        run: Run,
+        selection: Selection,
+    },
     /// `search`: find text occurrences.
-    Search { run: Run, needle: String },
+    Search {
+        run: Run,
+        needle: String,
+    },
     /// `check`: read every page and report failures.
-    Check { run: Run, strict: bool },
+    Check {
+        run: Run,
+        strict: bool,
+    },
     /// `render`: rasterise one page to a PNG.
     Render {
         run: Run,
@@ -439,6 +494,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "render" => parse_render(rest),
         "rotate" => parse_rotate(rest),
         name if crate::args_extra::is_command(name) => crate::args_extra::parse(name, rest),
+        name if crate::args_wave9::is_command(name) => crate::args_wave9::parse(name, rest),
         name if crate::inspect::is_command(name) => crate::inspect::parse(name, rest),
         name if crate::args_authoring::is_command(name) => crate::args_authoring::parse(name, rest),
         other => Err(Failure::usage(format!("unknown command `{other}`"))),
