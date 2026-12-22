@@ -297,6 +297,48 @@ impl Image {
             }
             return;
         }
+        // The same row-wise path for every other blend mode: the destination
+        // row is borrowed once and the per-pixel blend writes straight into it,
+        // with the helper's own non-group arithmetic and operation order.
+        if full_mask
+            && !canvas.is_group()
+            && let Some(alpha_mask) = alpha_mask
+        {
+            let x0 = min_x as u32;
+            let x1 = max_x as u32;
+            for y in min_y as u32..max_y as u32 {
+                canvas.touch_row(y);
+                let user_y = inverse.d * (f64::from(y) + 0.5) + inverse.f;
+                if !(0.0..=1.0).contains(&user_y) {
+                    continue;
+                }
+                let v = 1.0 - user_y;
+                let sample_y = (v.clamp(0.0, 1.0) * sample_height - 0.5).max(0.0).round() as u32;
+                let row = sample_y.min(self.height - 1) as usize * width;
+                let vv = v.clamp(0.0, 1.0);
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let mask_y = ((vv * sample_height) as u32).min(self.height - 1) as usize;
+                let mask_row = mask_y * width;
+                let destination = canvas.row_mut(y);
+                for (x, &column) in (x0..x1).zip(&columns) {
+                    let Some((sample_x, mask_x)) = column else {
+                        continue;
+                    };
+                    let coverage = alpha * BYTE_VALUE[usize::from(alpha_mask[mask_row + mask_x])];
+                    if coverage <= 0.0 {
+                        continue;
+                    }
+                    let sample = self.pixels[row + sample_x];
+                    let offset = x as usize * 4;
+                    if let Ok(pixel) =
+                        <&mut [u8; 4]>::try_from(&mut destination[offset..offset + 4])
+                    {
+                        crate::canvas::blend_opaque_pixel(pixel, sample, coverage, mode);
+                    }
+                }
+            }
+            return;
+        }
         for y in min_y as u32..max_y as u32 {
             canvas.touch_row(y);
             let user_y = inverse.d * (f64::from(y) + 0.5) + inverse.f;
