@@ -1230,8 +1230,8 @@ fn inflate_rows_fdeflate(
 ) -> Result<()> {
     /// The furthest a deflate back reference can reach.
     const HISTORY: usize = 32 * 1024;
-    /// How much output one `Decompressor::read` call is given at most.
-    const CHUNK: usize = 64 * 1024;
+    /// Output per `Decompressor::read`; larger chunks amortise the history copy.
+    const CHUNK: usize = 512 * 1024;
     let mut decoder = RowDecoder::new(predictor, row_bytes, encoded_row, visit);
     let mut window = vec![0_u8; encoded_row.max(HISTORY) + CHUNK];
     let mut filled = 0usize;
