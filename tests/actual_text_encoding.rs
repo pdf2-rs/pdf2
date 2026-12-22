@@ -98,6 +98,25 @@ fn actual_text_resolves_named_properties_and_indirect_strings() {
 }
 
 #[test]
+fn search_maps_folded_offsets_back_to_original_text() {
+    // UTF-16BE "İstanbul": U+0130 lowercases to two code points (i + U+0307),
+    // so folded byte offsets are not original byte offsets.
+    let bytes = page_with(
+        "BT /F1 12 Tf 10 50 Td /Span \
+         << /ActualText <FEFF0130007300740061006E00620075006C> >> BDC (X) Tj EMC ET",
+    );
+    let document = Document::open(&bytes[..]).expect("document opens");
+    let page = document.page(0).expect("page");
+    assert_eq!(document.extract_text(&page).expect("text"), "İstanbul");
+    let hits = document.search("stan").expect("search");
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].hits.len(), 1);
+    assert_eq!(hits[0].hits[0].text, "stan");
+    let hits = document.search("İSTANBUL").expect("search");
+    assert_eq!(hits[0].hits[0].text, "İstanbul");
+}
+
+#[test]
 fn actual_text_decodes_utf16be_and_pdfdoc_encoding() {
     // UTF-16BE "fi" behind the BOM: a PDF text string, not UTF-8 bytes.
     let bytes = page_with(
