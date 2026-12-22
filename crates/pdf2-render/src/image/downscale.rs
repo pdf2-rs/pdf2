@@ -1,6 +1,6 @@
 //! Streaming decode and box-filter downscale of large 8-bit images.
 
-use super::{ColourSpace, Image, colour_at, decode_ranges_with_default};
+use super::{ColourSpace, Image, colour_at, decode_ranges_with_defaults};
 use crate::decode_util::{check_allocation, limit_error};
 use crate::{Error, Result};
 use pdf2::{Document, Object, Stream};
@@ -37,8 +37,7 @@ impl Image {
         depth: usize,
     ) -> Result<Self> {
         let indexed = matches!(colours, ColourSpace::Indexed { .. });
-        let decode =
-            decode_ranges_with_default(decode_obj, per_pixel, if indexed { 255.0 } else { 1.0 });
+        let decode = decode_ranges_with_defaults(decode_obj, &colours.decode_defaults(255.0));
         let stride = per_pixel * bytes_per_component;
         let what = "the streaming accumulators of an image";
         let cells = (tw as usize)
@@ -266,7 +265,7 @@ impl Image {
                         components[slot] = if indexed {
                             (mapped / 255.0).clamp(0.0, 1.0)
                         } else {
-                            mapped.clamp(0.0, 1.0)
+                            colours.clamp_component(slot, mapped)
                         };
                     }
                     *destination = colour_at(colours, &components, &mut tint_scratch).to_bytes();

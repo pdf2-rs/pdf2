@@ -204,26 +204,26 @@ fn cubic_at(p0: Point, c1: Point, c2: Point, p3: Point, t: f64) -> Point {
 }
 
 /// Split a device-space polyline into the "on" runs of a dash pattern.
-///
-/// Dash lengths are user-space values; they are scaled by the square root of
-/// the CTM determinant, which matches a uniform scale exactly and is the usual
-/// approximation under shear.
+/// Dash lengths are scaled by the square root of the CTM determinant, matching
+/// a uniform scale exactly and approximating shear.
 pub fn dash_polyline(polyline: &[Point], dash: &Dash, ctm_scale: f64) -> Vec<Vec<Point>> {
     if dash.is_solid() || polyline.len() < 2 {
         return vec![polyline.to_vec()];
     }
-    let pattern: Vec<f64> = dash
-        .pattern
-        .iter()
-        .map(|length| (length * ctm_scale).abs())
-        .filter(|length| length.is_finite() && *length > 1e-9)
+    // 8.4.3.6: an odd array is extended by repeating the array a second time.
+    let mut lengths: Vec<f64> = dash.pattern.iter().map(|l| (l * ctm_scale).abs()).collect();
+    if lengths.len() % 2 == 1 {
+        lengths.extend(lengths.clone());
+    }
+    let pattern: Vec<f64> = lengths
+        .into_iter()
+        .filter(|l| l.is_finite() && *l > 1e-9)
         .collect();
     if pattern.is_empty() {
         return vec![polyline.to_vec()];
     }
     let mut runs = Vec::new();
     let mut current_run: Vec<Point> = Vec::new();
-    // Which pattern entry applies, and how far into it we are.
     let mut index = 0usize;
     let mut remaining = pattern[0];
     // Reduce phase modulo the pattern length: a huge phase would spin.

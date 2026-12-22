@@ -14,6 +14,8 @@ pub(crate) struct CidFont {
     pub(crate) font: Font,
     to_gid: CidToGid,
     widths: CidWidths,
+    /// `/W2`/`/DW2` vertical displacements (`9.7.4.3`), in thousandths of an em.
+    vertical_widths: VerticalWidths,
     /// `/WMode 1`: the font writes vertically, so the pen advances down the page
     /// by each glyph's advance rather than across it (9.7.4.2).
     pub(crate) vertical: bool,
@@ -46,6 +48,11 @@ impl CidFont {
                 .copied()
                 .unwrap_or(0),
         }
+    }
+
+    /// The CID's vertical displacement in em (positive down) from `/W2`/`/DW2`.
+    pub(crate) fn vertical_advance(&self, cid: u32) -> f64 {
+        -self.vertical_widths.displacement(cid) / 1000.0
     }
 
     /// The CID's advance in em from `/W`, falling back to `/DW`.
@@ -180,9 +187,107 @@ pub(crate) fn load(document: &Document, font: &Dictionary) -> Result<CidFont, &'
         font: program,
         to_gid,
         widths: cid_widths(document, &descendant),
+        vertical_widths: vertical_widths(document, &descendant),
         vertical,
         encoding,
     })
+}
+
+/// `/W2` runs and `/DW2` from a CID font dictionary (`9.7.4.3`). `/DW2` is
+/// `[v1y w1y]` with the spec default `[880 -1000]`, and `/W2` entries carry
+/// `(w1y, v1x, v1y)`; only `w1y` moves the pen.
+#[derive(Debug, Clone)]
+struct VerticalWidths {
+    default: f64,
+    ranges: Vec<(u32, u32, Vec<f64>)>,
+}
+
+impl Default for VerticalWidths {
+    fn default() -> Self {
+        Self {
+            default: -1000.0,
+            ranges: Vec::new(),
+        }
+    }
+}
+
+impl VerticalWidths {
+    fn displacement(&self, cid: u32) -> f64 {
+        for (first, last, widths) in &self.ranges {
+            if cid >= *first && cid <= *last {
+                let offset = usize::try_from(cid - *first).unwrap_or(usize::MAX);
+                return if widths.len() == 1 {
+                    widths[0]
+                } else {
+                    widths.get(offset).copied().unwrap_or(self.default)
+                };
+            }
+        }
+        self.default
+    }
+}
+
+fn vertical_widths(document: &Document, descendant: &Dictionary) -> VerticalWidths {
+    let mut metrics = VerticalWidths::default();
+    let number = |item: Option<&Object>| {
+        item.and_then(|item| resolve(document, Some(item)).ok())
+            .and_then(|item| item.as_real())
+    };
+    if let Ok(Object::Array(items)) = resolve(document, descendant.get(b"DW2"))
+        && let Some(w1y) = number(items.get(1))
+        && w1y.is_finite()
+    {
+        metrics.default = w1y;
+    }
+    let Ok(Object::Array(items)) = resolve(document, descendant.get(b"W2")) else {
+        return metrics;
+    };
+    let mut index = 0;
+    while index < items.len() {
+        let Some(first) =
+            number(items.get(index)).filter(|value| value.is_finite() && *value >= 0.0)
+        else {
+            break;
+        };
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let start = first as u32;
+        match resolve(document, items.get(index + 1)) {
+            Ok(Object::Array(list)) => {
+                if list.len() % 3 == 0 {
+                    let run: Vec<f64> = list
+                        .as_chunks::<3>()
+                        .0
+                        .iter()
+                        .filter_map(|group| number(group.first()))
+                        .filter(|value| value.is_finite())
+                        .collect();
+                    if !run.is_empty() && run.len() * 3 == list.len() {
+                        let end = start.saturating_add(run.len() as u32 - 1);
+                        metrics.ranges.push((start, end, run));
+                    }
+                }
+                index += 2;
+            }
+            Ok(_) => {
+                let (Some(last), Some(w1y)) =
+                    (number(items.get(index + 1)), number(items.get(index + 2)))
+                else {
+                    break;
+                };
+                if last < 0.0 || !last.is_finite() || !w1y.is_finite() {
+                    break;
+                }
+                let span = (last - first).max(0.0);
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let end = start.saturating_add(span as u32);
+                metrics.ranges.push((start, end, vec![w1y]));
+                index += 5;
+            }
+            Err(_) => break,
+        }
+    }
+    metrics.ranges.sort_by_key(|(first, ..)| *first);
+    metrics
 }
 
 /// `/W` runs and `/DW` from a CID font dictionary (9.7.4.3).

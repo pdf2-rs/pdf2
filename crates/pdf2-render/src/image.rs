@@ -451,11 +451,9 @@ impl Image {
         } else {
             f64::from((1_u32 << (bits as u32)) - 1)
         };
-        let decode = decode_ranges_with_default(
-            Some(&resolved_decode(document, dict)?),
-            per_pixel,
-            if indexed { maxval } else { 1.0 },
-        );
+        let defaults = colours.decode_defaults(if indexed { maxval } else { 1.0 });
+        let decode =
+            decode_ranges_with_defaults(Some(&resolved_decode(document, dict)?), &defaults);
         // A sample is one byte at 8 bits and two bytes, big-endian, at 16 (8.9.5.2,
         // table 105); the normaliser is 255 or 65535 to match.
         let normalise = if bits == 16 { 65535.0 } else { 255.0 };
@@ -515,7 +513,7 @@ impl Image {
                     components[slot] = if indexed {
                         (mapped / 255.0).clamp(0.0, 1.0)
                     } else {
-                        mapped.clamp(0.0, 1.0)
+                        colours.clamp_component(slot, mapped)
                     };
                 }
                 if let (Some(matte), Some(alpha_values)) = (&matte, &alpha) {
@@ -556,7 +554,7 @@ impl Image {
                     components[slot] = if indexed {
                         (mapped / 255.0).clamp(0.0, 1.0)
                     } else {
-                        mapped.clamp(0.0, 1.0)
+                        colours.clamp_component(slot, mapped)
                     };
                 }
                 if let (Some(matte), Some(alpha_values)) = (&matte, &alpha) {
@@ -1473,22 +1471,27 @@ impl ColourKey {
 
 /// The `/Decode` range for each component, defaulting to the identity.
 fn decode_ranges(decode: Option<&Object>, components: usize) -> Vec<(f64, f64)> {
-    decode_ranges_with_default(decode, components, 1.0)
+    decode_ranges_with_defaults(decode, &vec![(0.0, 1.0); components])
 }
 
-fn decode_ranges_with_default(
+fn decode_ranges_with_defaults(
     decode: Option<&Object>,
-    components: usize,
-    default_max: f64,
+    defaults: &[(f64, f64)],
 ) -> Vec<(f64, f64)> {
-    let mut ranges = vec![(0.0, default_max); components];
+    let mut ranges = defaults.to_vec();
     let Some(Object::Array(items)) = decode else {
         return ranges;
     };
-    if items.len() < components * 2 {
+    if items.len() < ranges.len() * 2 {
         return ranges;
     }
-    for (slot, pair) in items.as_chunks::<2>().0.iter().enumerate().take(components) {
+    for (slot, pair) in items
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .enumerate()
+        .take(ranges.len())
+    {
         let (Some(from), Some(to)) = (pair[0].as_real(), pair[1].as_real()) else {
             continue;
         };
@@ -1519,6 +1522,13 @@ fn colour_at(
         }
         ColourSpace::CalGray(cal) => cal.color(components),
         ColourSpace::CalRgb(cal) => cal.color(components),
+        ColourSpace::Lab { white, range } => crate::shading::color_in(
+            &crate::shading::Space::Lab {
+                white: *white,
+                range: *range,
+            },
+            components,
+        ),
         ColourSpace::Tint(space) => crate::shading::color_in_scratch(space, components, scratch),
         #[cfg(feature = "icc")]
         ColourSpace::Icc { profile, .. } => profile.color(components),
@@ -1588,6 +1598,11 @@ enum ColourSpace {
     CalGray(crate::cie::CalGray),
     /// `/CalRGB` (`8.6.5.4`), converted through CIE XYZ to sRGB.
     CalRgb(crate::cie::CalRgb),
+    /// `/Lab` (`8.6.5.5`): CIE L*a*b* against the dictionary's white point.
+    Lab {
+        white: [f64; 3],
+        range: [f64; 4],
+    },
     /// `/Separation` or `/DeviceN` (`8.6.6.4`–`8.6.6.5`): a tint evaluated
     /// through its function into the alternate space.
     Tint(crate::shading::Space),
@@ -1674,6 +1689,10 @@ impl ColourSpace {
                     b"CalRGB" => Ok(Self::CalRgb(crate::cie::CalRgb::from_array(
                         document, &items,
                     )?)),
+                    b"Lab" => {
+                        let (white, range) = crate::cie::lab_space(document, &items)?;
+                        Ok(Self::Lab { white, range })
+                    }
                     b"Separation" | b"DeviceN" => Ok(Self::Tint(crate::shading::parse_space(
                         document,
                         &Object::Array(items.clone()),
@@ -1691,12 +1710,37 @@ impl ColourSpace {
     fn components(&self) -> usize {
         match self {
             Self::Gray | Self::CalGray(_) => 1,
-            Self::Rgb | Self::CalRgb(_) => 3,
+            Self::Rgb | Self::CalRgb(_) | Self::Lab { .. } => 3,
             Self::Cmyk => 4,
             Self::Tint(space) => space.components(),
             #[cfg(feature = "icc")]
             Self::Icc { profile, .. } => profile.components(),
             Self::Indexed { .. } => 1,
+        }
+    }
+
+    /// Clamp a decoded component to its colour space's range.
+    fn clamp_component(&self, slot: usize, value: f64) -> f64 {
+        match self {
+            Self::Lab { range, .. } => match slot {
+                0 => value.clamp(0.0, 100.0),
+                1 => value.clamp(range[0].min(range[1]), range[0].max(range[1])),
+                _ => value.clamp(range[2].min(range[3]), range[2].max(range[3])),
+            },
+            _ => value.clamp(0.0, 1.0),
+        }
+    }
+
+    /// The `/Decode` defaults for this space (Table 90): `[0 1]` per
+    /// component, but `[0 100 amin amax bmin bmax]` for `/Lab` and
+    /// `[0 2^bits-1]` for `/Indexed`.
+    fn decode_defaults(&self, max_index: f64) -> Vec<(f64, f64)> {
+        match self {
+            Self::Indexed { .. } => vec![(0.0, max_index)],
+            Self::Lab { range, .. } => {
+                vec![(0.0, 100.0), (range[0], range[1]), (range[2], range[3])]
+            }
+            _ => vec![(0.0, 1.0); self.components()],
         }
     }
 }

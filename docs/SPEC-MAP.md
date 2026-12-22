@@ -121,16 +121,20 @@ each one, and for what is still unimplemented):
 | 7.10.2 | Sampled `/Function` tables (`1`–`32`-bit `/BitsPerSample`) | `crates/pdf2-render/src/function.rs`, `function_cap.rs`, `function_sample.rs` | done |
 | 8.7.4 | Shadings: `/BBox` clip and `/Background` for pattern fills | `crates/pdf2-render/src/shading.rs`, `shading_bounds.rs`, `walk.rs` | done; radial `/Domain` and zero-radius rule |
 | 11.6.5.2 | Soft masks: `/Luminosity`/`/Alpha`, `/BC` backdrop, `/TR` transfer, `/G` `/Matrix`/`/BBox`, image `/Matte` | `crates/pdf2-render/src/walk.rs`, `walk_gstate.rs`, `image.rs`, `image/smask.rs`, `canvas.rs` | done; image `/SMask` own resolution |
+| 8.4.3.6 | Line dash pattern (`d`); an odd array repeats once to an even length | `crates/pdf2-render/src/path.rs` (`dash_polyline`) | done |
 | 8.5 | Fill and stroke: non-zero and even-odd rules, caps, joins, dashing | `crates/pdf2-render/src/raster.rs`, `path.rs` | done, round joins only |
 | 8.6.5.3, 8.6.5.4 | `/CalGray`, `/CalRGB` colour spaces | `crates/pdf2-render/src/cie.rs`, `shading.rs`, `image.rs` | done (dictionaries, white point, gamma, matrix) |
+| 8.6.5.5 | `/Lab` colour space in images, with Table 90 `/Decode` defaults | `crates/pdf2-render/src/image.rs`, `cie.rs` | done (`tests/fixtures/lab-image.pdf`) |
+| 8.7.3 | Tiling patterns (`/PatternType 1`), including negative steps | `crates/pdf2-render/src/pattern.rs`, `walk.rs` | done (`tests/fixtures/tiling-negative.pdf`) |
 | 8.6.6.4, 8.6.6.5 | `/Separation`, `/DeviceN` colour spaces | `crates/pdf2-render/src/shading.rs`, `image.rs`, `walk.rs` | done for content streams, images and shadings; print separation device deferred |
 | 8.6.8 | `cs`/`CS`, `sc`/`SC`, `scn`/`SCN`, `/Pattern` colour spaces | `crates/pdf2-render/src/walk.rs`, `pattern.rs` | done, independent nonstroking/stroking spaces and patterns |
-| 8.9 | Images: `/Image` XObjects, sampling, colour-key `/Mask` | `crates/pdf2-render/src/image.rs` | 1–16 bits, Gray/RGB/CMYK/Indexed/ICCBased/CalGray/CalRGB/Separation/DeviceN; `/SMask` (including image `/Matte` and independent-resolution masks) and 16-bit colour keys supported |
+| 8.9 | Images: `/Image` XObjects, sampling, colour-key `/Mask` | `crates/pdf2-render/src/image.rs`, `image/fast.rs`, `image/downscale.rs` | 1–16 bits, Gray/RGB/CMYK/Indexed/ICCBased/CalGray/CalRGB/Lab/Separation/DeviceN; `/SMask` (including image `/Matte` and independent-resolution masks) and 16-bit colour keys supported; `/Lab` uses Table 90 `/Decode` defaults |
 | 8.11 | Optional content groups and default configuration | `src/optional_content.rs` (`Document::optional_content`, `OptionalContent`), `crates/pdf2-render/src/oc.rs`, `walk.rs` | default configuration read and rendered; `/OCMD` `/VE` and single-group `/OCGs`; explicit overrides via `OptionalContentOverride` |
 | 12.5.5 | Annotation appearances, `/CA` opacity and `/BM` blend mode | `crates/pdf2-render/src/walk_annotations.rs` | done; `/AS` naming no state draws nothing |
 | 12.5.2, 12.5.3 | Annotation `/BM` blend mode, `/IC` interior colour, `/BS` border style, `/M` modification date and `/NM` unique name authoring | `src/annotation_style.rs`, `src/document_edit/annotation_style_edit.rs`, `src/document_edit/annotation_metadata_edit.rs`, `src/page_annotation_fields.rs` | read + write (validated, atomic) |
 | 8.10.3, 11.6.6 | Form XObject transparency groups (`/Group /S /Transparency /I true`) | `crates/pdf2-render/src/walk.rs` | isolated groups rendered through a transparent buffer |
-| 9.3, 9.4 | Text state and text objects, glyph outlines | `crates/pdf2-render/src/font.rs`, `walk.rs` | simple fonts; embedded TrueType via `ttf-parser`, bundled OFL standard-14 faces, bitmap fallback |
+| 9.3, 9.4 | Text state and text objects, glyph outlines | `crates/pdf2-render/src/font.rs`, `walk.rs` | simple fonts; embedded TrueType via `ttf-parser`, bundled OFL standard-14 faces, bitmap fallback; single-byte code-32 word spacing in a composite font's embedded CMap |
+| 9.7.4.3 | Composite-font vertical metrics `/W2`/`/DW2` | `crates/pdf2-render/src/cid.rs`, `walk.rs` | done for rendering (`tests/fixtures/vertical-w2.pdf`) |
 | 14.11.2 | Clipping paths | `crates/pdf2-render/src/raster.rs` (`clip_mask`) | rectangular and path clips as a pixel mask |
 
 ## Encryption (§7.6)
@@ -193,6 +197,7 @@ XFA, JavaScript and form filling.
 | `crates/pdf2-render/tests/golden.rs` | Golden images for `paths.pdf` and `images.pdf`, compared byte-for-byte, plus pixel-level assertions |
 | `tests/robustness.rs` | every fixture truncated at every length, sampled byte mutations and deletions, exercising the whole read API on anything that still opens |
 | `crates/pdf2-render/tests/rendering_completeness.rs` | Soft-mask `/BC`/`/TR`, shading `/BBox`/`/Background`, `/ExtGState /Font` and 32-bit sampled functions (`tests/fixtures/rendering-completeness.pdf`) |
+| `crates/pdf2-render/tests/rendering_w10.rs` | `/Lab` images and `/Decode` defaults, negative tiling steps, odd dash arrays, `/W2`/`/DW2` vertical advances and composite word spacing (`tests/fixtures/lab-image.pdf`, `tiling-negative.pdf`, `odd-dash.pdf`, `vertical-w2.pdf`, `composite-word-spacing.pdf`) |
 | `examples/make_encrypted_fixture.rs` | Generates `encrypted-r6.pdf` and `plain-twin.pdf` (no external tool can produce an R6 file here) |
 | `tests/fixtures/*.pdf` | Hand-built PDF files, committed, each paired with the assertions it must satisfy; the compressed ones are rebuilt by `tests/fixtures/make_fixtures.py` |
 

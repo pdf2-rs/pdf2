@@ -15,7 +15,7 @@ use common::FONT_PROGRAM;
 
 /// A one-page PDF drawing the two-byte string `codes` with a Type 0 font whose
 /// descendant carries `wmode` (0 horizontal, 1 vertical). Each glyph is 600/1000
-/// em; at 100 pt the advance is 60 pt.
+/// em horizontally; vertically the default `/DW2 [880 -1000]` advances one em.
 fn pdf(wmode: i64, codes: &[u16]) -> Vec<u8> {
     pdf_with_widths(wmode, codes, "[1 [600 600]]")
 }
@@ -178,8 +178,8 @@ fn a_constant_range_width_covers_reachable_cids_without_expanding() {
 
 #[test]
 fn a_vertical_font_advances_down() {
-    // The same codes with /WMode 1: the second glyph is one advance (60 pt)
-    // *below* the first, at the same x.
+    // The same codes with /WMode 1: the second glyph is the `/DW2` default
+    // `[880 -1000]` advance (100 pt) *below* the first, not `/W`'s 600.
     let rendered = traced(pdf(1, &[1, 2]));
     assert_eq!(rendered.glyphs.len(), 2, "two glyphs drawn");
     let (a, b) = (&rendered.glyphs[0], &rendered.glyphs[1]);
@@ -189,8 +189,8 @@ fn a_vertical_font_advances_down() {
         (a.x, b.x)
     );
     assert!(
-        (a.y - b.y - 60.0).abs() < 0.5,
-        "vertical: B is 60 pt below A (y grows upward, so a.y > b.y): {:?}",
+        (a.y - b.y - 100.0).abs() < 0.5,
+        "vertical: B is one /DW2 em (100 pt) below A: {:?}",
         (a.y, b.y)
     );
 }
@@ -213,8 +213,8 @@ fn identity_v_encoding_advances_down_without_descendant_wmode() {
         (a.x, b.x)
     );
     assert!(
-        (a.y - b.y - 60.0).abs() < 0.5,
-        "Identity-V: B is 60 pt below A: {:?}",
+        (a.y - b.y - 100.0).abs() < 0.5,
+        "Identity-V: B is the /DW2 em (100 pt) below A: {:?}",
         (a.y, b.y)
     );
 }
