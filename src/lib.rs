@@ -49,6 +49,7 @@ pub mod lexer;
 mod md5;
 pub mod measure;
 pub mod metadata;
+mod metadata_attr;
 mod named_destination_names;
 mod named_destination_write;
 pub mod navigate;

@@ -5,6 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::error::{Error, Result};
+use crate::metadata_attr::attribute;
 
 /// How large an XMP packet this reader will scan.
 pub(crate) const MAX_XMP_BYTES: usize = 1 << 20;
@@ -249,26 +250,7 @@ fn first_li(inner: &str) -> Option<String> {
     Some(inner[start..start + end].to_owned())
 }
 
-fn attribute(text: &str, name: &str) -> Option<String> {
-    for quote in ['"', '\''] {
-        let mut search = 0;
-        while let Some(offset) = text[search..].find(name) {
-            let at = search + offset;
-            let after = at + name.len();
-            if text.as_bytes().get(after) == Some(&b'=')
-                && text.as_bytes().get(after + 1) == Some(&(quote as u8))
-            {
-                let start = after + 2;
-                let end = start + text[start..].find(quote)?;
-                return clean(&text[start..end]);
-            }
-            search = after;
-        }
-    }
-    None
-}
-
-fn clean(raw: &str) -> Option<String> {
+pub(crate) fn clean(raw: &str) -> Option<String> {
     // CDATA is literal text: do not decode entities or scan for tags inside it.
     let trimmed = raw.trim();
     if let Some(inner) = trimmed.strip_prefix("<![CDATA[") {
