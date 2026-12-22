@@ -8,14 +8,64 @@
 
 use alloc::vec;
 use alloc::vec::Vec;
+use core::hash::{Hash, Hasher};
 
+use crate::encoding_tables;
 use crate::error::{Error, Result};
 use crate::object::Object;
 
+#[derive(Debug, Clone)]
+enum EncodingTable {
+    Static(&'static [Option<char>; 256]),
+    Owned(Vec<Option<char>>),
+}
+
+impl EncodingTable {
+    fn as_slice(&self) -> &[Option<char>] {
+        match self {
+            Self::Static(table) => table.as_slice(),
+            Self::Owned(table) => table,
+        }
+    }
+
+    fn make_owned(&mut self) -> &mut Vec<Option<char>> {
+        if let Self::Static(table) = self {
+            *self = Self::Owned(table.to_vec());
+        }
+        match self {
+            Self::Owned(table) => table,
+            Self::Static(_) => unreachable!(),
+        }
+    }
+}
+
 /// A simple font's code → character table, one entry per byte.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Clone)]
 pub struct Encoding {
-    table: Vec<Option<char>>,
+    table: EncodingTable,
+}
+
+impl core::fmt::Debug for Encoding {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("Encoding")
+            .field("table", &self.table.as_slice())
+            .finish()
+    }
+}
+
+impl PartialEq for Encoding {
+    fn eq(&self, other: &Self) -> bool {
+        self.table.as_slice() == other.table.as_slice()
+    }
+}
+
+impl Eq for Encoding {}
+
+impl Hash for Encoding {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.table.as_slice().hash(state);
+    }
 }
 
 impl Default for Encoding {
@@ -25,25 +75,33 @@ impl Default for Encoding {
 }
 
 impl Encoding {
-    fn from_table(table: Vec<Option<char>>) -> Self {
-        Self { table }
-    }
-
     /// `StandardEncoding`: ASCII with the two quote glyphs in their Adobe
     /// positions (§D.2).
     pub fn standard() -> Self {
-        Self::from_table(standard_encoding())
+        Self {
+            table: EncodingTable::Static(&encoding_tables::STANDARD),
+        }
     }
 
     /// `WinAnsiEncoding`: Latin-1 with the Windows-1252 punctuation block.
     pub fn win_ansi() -> Self {
-        Self::from_table(win_ansi_encoding())
+        Self {
+            table: EncodingTable::Static(&encoding_tables::WIN_ANSI),
+        }
     }
 
     /// A base encoding by its `/Encoding` name; unknown names fall back to
     /// `StandardEncoding`.
     pub fn from_name(name: &[u8]) -> Self {
-        Self::from_table(base_encoding(name))
+        let table = match name {
+            b"WinAnsiEncoding" => &encoding_tables::WIN_ANSI,
+            b"MacRomanEncoding" => &encoding_tables::MAC_ROMAN,
+            b"PDFDocEncoding" => &encoding_tables::PDFDOC,
+            _ => &encoding_tables::STANDARD,
+        };
+        Self {
+            table: EncodingTable::Static(table),
+        }
     }
 
     /// Build the encoding of a font dictionary's `/Encoding` entry.
@@ -82,6 +140,7 @@ impl Encoding {
             });
         }
         let mut code = 0_usize;
+        let table = self.table.make_owned();
         for item in items {
             match item {
                 Object::Integer(value) => {
@@ -91,8 +150,8 @@ impl Encoding {
                     })?;
                 }
                 Object::Name(glyph) => {
-                    if code < self.table.len() {
-                        self.table[code] = glyph_name_character(glyph);
+                    if code < table.len() {
+                        table[code] = glyph_name_character(glyph);
                     }
                     code += 1;
                 }
@@ -109,12 +168,17 @@ impl Encoding {
 
     /// The character for `code`, when the encoding maps it.
     pub fn character(&self, code: u8) -> Option<char> {
-        self.table.get(usize::from(code)).copied().flatten()
+        self.table
+            .as_slice()
+            .get(usize::from(code))
+            .copied()
+            .flatten()
     }
 
     /// How many codes the encoding maps, for tests and diagnostics.
     pub fn len(&self) -> usize {
         self.table
+            .as_slice()
             .iter()
             .filter(|character| character.is_some())
             .count()
@@ -141,12 +205,12 @@ pub fn glyph_name_character(name: &[u8]) -> Option<char> {
 /// values, metadata, annotation content. The table is byte-level: unlike the
 /// font encodings above it is not a reading of glyph codes but a mapping of
 /// the string's own bytes.
-pub fn pdfdoc_character(byte: u8) -> Option<char> {
+pub const fn pdfdoc_character(byte: u8) -> Option<char> {
     match byte {
         // The control range 0x09–0x0D and 0x20–0x7E, and 0xA1–0xFF outside
         // the soft hyphen, are the characters with those code points.
-        0x09 | 0x0a | 0x0d | 0x20..=0x7e => Some(char::from(byte)),
-        0xa1..=0xff if byte != 0xad => Some(char::from(byte)),
+        0x09 | 0x0a | 0x0d | 0x20..=0x7e => Some(byte as char),
+        0xa1..=0xff if byte != 0xad => Some(byte as char),
         // The eight accent marks the table places in the control range.
         0x18 => Some('\u{02D8}'),
         0x19 => Some('\u{02C7}'),
@@ -259,215 +323,6 @@ pub fn pdfdoc_encode(text: &str) -> alloc::vec::Vec<u8> {
         out.extend_from_slice(&unit.to_be_bytes());
     }
     out
-}
-
-/// The ASCII part of `StandardEncoding` (§D.2), which is what almost every
-/// simple font uses for its codes 32–126.
-fn standard_encoding() -> Vec<Option<char>> {
-    let mut encoding = vec![None; 256];
-    for code in 32_u8..=126 {
-        encoding[usize::from(code)] = Some(char::from(code));
-    }
-    encoding[0x27] = Some('\u{2019}'); // quoteright
-    encoding[0x60] = Some('\u{2018}'); // quoteleft
-    encoding
-}
-
-/// `WinAnsiEncoding` is Latin-1 with the `0x80..=0x9F` range replaced by the
-/// Windows-1252 punctuation block (§D.2).
-fn win_ansi_encoding() -> Vec<Option<char>> {
-    let mut encoding = vec![None; 256];
-    for code in 0_u8..=255 {
-        encoding[usize::from(code)] = match code {
-            0x80 => Some('\u{20AC}'),
-            0x82 => Some('\u{201A}'),
-            0x83 => Some('\u{0192}'),
-            0x84 => Some('\u{201E}'),
-            0x85 => Some('\u{2026}'),
-            0x86 => Some('\u{2020}'),
-            0x87 => Some('\u{2021}'),
-            0x88 => Some('\u{02C6}'),
-            0x89 => Some('\u{2030}'),
-            0x8A => Some('\u{0160}'),
-            0x8B => Some('\u{2039}'),
-            0x8C => Some('\u{0152}'),
-            0x8E => Some('\u{017D}'),
-            0x91 => Some('\u{2018}'),
-            0x92 => Some('\u{2019}'),
-            0x93 => Some('\u{201C}'),
-            0x94 => Some('\u{201D}'),
-            0x95 => Some('\u{2022}'),
-            0x96 => Some('\u{2013}'),
-            0x97 => Some('\u{2014}'),
-            0x98 => Some('\u{02DC}'),
-            0x99 => Some('\u{2122}'),
-            0x9A => Some('\u{0161}'),
-            0x9B => Some('\u{203A}'),
-            0x9C => Some('\u{0153}'),
-            0x9E => Some('\u{017E}'),
-            0x9F => Some('\u{0178}'),
-            0x81 | 0x8D | 0x8F | 0x90 | 0x9D => None,
-            _ => Some(char::from(code)),
-        };
-    }
-    encoding
-}
-
-/// `MacRomanEncoding` (Annex D.2): ASCII keeps its characters (including the
-/// straight apostrophe, unlike StandardEncoding's quoteright), and the upper
-/// half is the PDF Mac Roman table, which differs from Mac OS Roman in two
-/// documented places: 0xCA is `space` and 0xDB is `currency` (U+00A4).
-fn mac_roman_encoding() -> Vec<Option<char>> {
-    const HIGH: [Option<char>; 128] = [
-        Some('\u{00C4}'),
-        Some('\u{00C5}'),
-        Some('\u{00C7}'),
-        Some('\u{00C9}'),
-        Some('\u{00D1}'),
-        Some('\u{00D6}'),
-        Some('\u{00DC}'),
-        Some('\u{00E1}'),
-        Some('\u{00E0}'),
-        Some('\u{00E2}'),
-        Some('\u{00E4}'),
-        Some('\u{00E3}'),
-        Some('\u{00E5}'),
-        Some('\u{00E7}'),
-        Some('\u{00E9}'),
-        Some('\u{00E8}'),
-        Some('\u{00EA}'),
-        Some('\u{00EB}'),
-        Some('\u{00ED}'),
-        Some('\u{00EC}'),
-        Some('\u{00EE}'),
-        Some('\u{00EF}'),
-        Some('\u{00F1}'),
-        Some('\u{00F3}'),
-        Some('\u{00F2}'),
-        Some('\u{00F4}'),
-        Some('\u{00F6}'),
-        Some('\u{00F5}'),
-        Some('\u{00FA}'),
-        Some('\u{00F9}'),
-        Some('\u{00FB}'),
-        Some('\u{00FC}'),
-        Some('\u{2020}'),
-        Some('\u{00B0}'),
-        Some('\u{00A2}'),
-        Some('\u{00A3}'),
-        Some('\u{00A7}'),
-        Some('\u{2022}'),
-        Some('\u{00B6}'),
-        Some('\u{00DF}'),
-        Some('\u{00AE}'),
-        Some('\u{00A9}'),
-        Some('\u{2122}'),
-        Some('\u{00B4}'),
-        Some('\u{00A8}'),
-        Some('\u{2260}'),
-        Some('\u{00C6}'),
-        Some('\u{00D8}'),
-        Some('\u{221E}'),
-        Some('\u{00B1}'),
-        Some('\u{2264}'),
-        Some('\u{2265}'),
-        Some('\u{00A5}'),
-        Some('\u{00B5}'),
-        Some('\u{2202}'),
-        Some('\u{2211}'),
-        Some('\u{220F}'),
-        Some('\u{03C0}'),
-        Some('\u{222B}'),
-        Some('\u{00AA}'),
-        Some('\u{00BA}'),
-        Some('\u{2126}'),
-        Some('\u{00E6}'),
-        Some('\u{00F8}'),
-        Some('\u{00BF}'),
-        Some('\u{00A1}'),
-        Some('\u{00AC}'),
-        Some('\u{221A}'),
-        Some('\u{0192}'),
-        Some('\u{2248}'),
-        Some('\u{2206}'),
-        Some('\u{00AB}'),
-        Some('\u{00BB}'),
-        Some('\u{2026}'),
-        Some('\u{0020}'),
-        Some('\u{00C0}'),
-        Some('\u{00C3}'),
-        Some('\u{00D5}'),
-        Some('\u{0152}'),
-        Some('\u{0153}'),
-        Some('\u{2013}'),
-        Some('\u{2014}'),
-        Some('\u{201C}'),
-        Some('\u{201D}'),
-        Some('\u{2018}'),
-        Some('\u{2019}'),
-        Some('\u{00F7}'),
-        Some('\u{25CA}'),
-        Some('\u{00FF}'),
-        Some('\u{0178}'),
-        Some('\u{2044}'),
-        Some('\u{00A4}'),
-        Some('\u{2039}'),
-        Some('\u{203A}'),
-        Some('\u{FB01}'),
-        Some('\u{FB02}'),
-        Some('\u{2021}'),
-        Some('\u{00B7}'),
-        Some('\u{201A}'),
-        Some('\u{201E}'),
-        Some('\u{2030}'),
-        Some('\u{00C2}'),
-        Some('\u{00CA}'),
-        Some('\u{00C1}'),
-        Some('\u{00CB}'),
-        Some('\u{00C8}'),
-        Some('\u{00CD}'),
-        Some('\u{00CE}'),
-        Some('\u{00CF}'),
-        Some('\u{00CC}'),
-        Some('\u{00D3}'),
-        Some('\u{00D4}'),
-        Some('\u{F8FF}'),
-        Some('\u{00D2}'),
-        Some('\u{00DA}'),
-        Some('\u{00DB}'),
-        Some('\u{00D9}'),
-        Some('\u{0131}'),
-        Some('\u{02C6}'),
-        Some('\u{02DC}'),
-        Some('\u{00AF}'),
-        Some('\u{02D8}'),
-        Some('\u{02D9}'),
-        Some('\u{02DA}'),
-        Some('\u{00B8}'),
-        Some('\u{02DD}'),
-        Some('\u{02DB}'),
-        Some('\u{02C7}'),
-    ];
-    let mut encoding = vec![None; 256];
-    for code in 32_u8..=126 {
-        encoding[usize::from(code)] = Some(char::from(code));
-    }
-    for (offset, character) in HIGH.iter().enumerate() {
-        encoding[0x80 + offset] = *character;
-    }
-    encoding
-}
-
-fn base_encoding(name: &[u8]) -> Vec<Option<char>> {
-    match name {
-        b"WinAnsiEncoding" => win_ansi_encoding(),
-        b"MacRomanEncoding" => mac_roman_encoding(),
-        b"PDFDocEncoding" => (0_u16..=255)
-            .map(|byte| pdfdoc_character(byte as u8))
-            .collect(),
-        b"StandardEncoding" => standard_encoding(),
-        _ => standard_encoding(),
-    }
 }
 
 /// Glyph names to characters, for `/Differences` arrays.

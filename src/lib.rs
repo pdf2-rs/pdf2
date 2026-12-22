@@ -28,6 +28,7 @@ mod document_part_count;
 mod document_part_leaf_count;
 pub mod edit;
 pub mod encoding;
+mod encoding_tables;
 pub mod error;
 pub mod extensions;
 pub mod fax;
