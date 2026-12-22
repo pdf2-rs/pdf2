@@ -247,9 +247,11 @@ impl Document {
         if let Some(bs) = dict.get(b"BS")
             && let Some(Object::Dictionary(bs)) = self.resolve(Some(bs))?
         {
-            let width = self
-                .resolve(bs.get(b"W"))?
-                .and_then(|value| value.as_real());
+            let width = match bs.get(b"W") {
+                Some(value) => self.resolve(Some(value))?.and_then(|value| value.as_real()),
+                // Table 166: BorderStyle /W defaults to 1 when omitted.
+                None => Some(1.0),
+            };
             let dashes = match bs.get(b"D") {
                 Some(value) => match self.resolve(Some(value))? {
                     Some(Object::Array(items)) => {
