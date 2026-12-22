@@ -30,6 +30,28 @@ pub(super) fn paint_function_generic(
     }
     let mut colours = Vec::new();
     let mut scratch = EvalScratch::default();
+    let components = space.components();
+    let calc = if in_unit {
+        function.calculator_fast()
+    } else {
+        None
+    };
+    let mut fixed = [0.0; 4];
+    let mut eval_bytes = |local_x: f64, local_y: f64| -> [u8; 3] {
+        if let Some(calc) = &calc
+            && calc
+                .eval_pair(local_x, local_y, components, &mut fixed, &mut scratch)
+                .is_some()
+        {
+            return space.bytes_in_unit(&fixed);
+        }
+        function.eval_into_scratch(&[local_x, local_y], &mut colours, &mut scratch);
+        if in_unit {
+            space.bytes_in_unit_slice(&colours)
+        } else {
+            space.bytes(&colours)
+        }
+    };
     let width = usize::try_from(max_x.saturating_sub(min_x)).unwrap_or(0);
     let mut columns = Vec::with_capacity(if axis_aligned { width } else { 0 });
     if axis_aligned {
@@ -89,12 +111,7 @@ pub(super) fn paint_function_generic(
                     }
                     (local.x, local.y)
                 };
-                function.eval_into_scratch(&[local_x, local_y], &mut colours, &mut scratch);
-                let [r, g, b] = if in_unit {
-                    space.bytes_in_unit_slice(&colours)
-                } else {
-                    space.bytes(&colours)
-                };
+                let [r, g, b] = eval_bytes(local_x, local_y);
                 *chunk = [r, g, b, 255];
             }
             continue;
@@ -122,12 +139,7 @@ pub(super) fn paint_function_generic(
                 (local.x, local.y)
             };
             let pixel_x = u32::try_from(start + offset).unwrap_or(0);
-            function.eval_into_scratch(&[local_x, local_y], &mut colours, &mut scratch);
-            let bytes = if in_unit {
-                space.bytes_in_unit_slice(&colours)
-            } else {
-                space.bytes(&colours)
-            };
+            let bytes = eval_bytes(local_x, local_y);
             if opaque && coverage_byte == 255 {
                 canvas.write_rgb_untouched(pixel_x, y, bytes);
             } else {
