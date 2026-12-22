@@ -10,6 +10,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 mod downscale;
+mod fast;
 mod paint;
 const MAX_MASK_DEPTH: usize = 8;
 /// A decoded image: width, height and one colour per pixel, top row first.
@@ -498,6 +499,16 @@ impl Image {
             width = tw;
             height = th;
             masked = masked.map(|mask| box_filter_bool(&mask, native_width, native_height, tw, th));
+        } else if bits == 8 {
+            fast::full_image_pixels(
+                &colours,
+                &data[..count],
+                per_pixel,
+                &decode,
+                indexed,
+                &mut pixels,
+                &mut tint_scratch,
+            );
         } else {
             for index in (0..count).step_by(stride) {
                 let mut components = [0.0_f64; 4];
