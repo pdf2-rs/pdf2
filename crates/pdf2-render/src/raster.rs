@@ -65,7 +65,13 @@ fn spans_of(edges: &[Edge], row: f64, even_odd: bool) -> Vec<(f64, f64)> {
 /// page of prose, so the sort is a hand-written insertion sort over the two to
 /// six crossings that fit (the generic sort's setup costs more than the
 /// comparisons) and the function is inlined into the row loop.
-#[inline]
+///
+/// Native builds left these small row-loop helpers out of line, paying a call
+/// per glyph row and active edge; forcing them inline is ~16% faster on
+/// `book.pdf`. On wasm32 the forced inlining regressed the same page ~4.5%,
+/// so wasm keeps the plain hint.
+#[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+#[cfg_attr(target_arch = "wasm32", inline)]
 pub(super) fn spans_into(
     edges: &[Edge],
     row: f64,
@@ -159,7 +165,8 @@ fn spans_from_crossings(
 /// each edge is tested once for the row and then pushed into only the subrows
 /// whose y it crosses. On a page of prose this replaces four edge scans per
 /// row with one while keeping every crossing value bit-for-bit the same.
-#[inline]
+#[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+#[cfg_attr(target_arch = "wasm32", inline)]
 fn push_row_crossings(
     edge: Edge,
     sub_rows: &[f64; AA_SUBROWS],
@@ -173,7 +180,8 @@ fn push_row_crossings(
         crossings[sub].push((edge.x0 + (row - edge.y0) * edge.dx_dy, edge.winding));
     }
 }
-#[inline]
+#[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+#[cfg_attr(target_arch = "wasm32", inline)]
 fn spans_row_into(
     edges: &[Edge],
     row_indices: Option<&[u32]>,
@@ -236,7 +244,8 @@ pub(crate) struct FillScratch {
 /// Pixels wholly inside the span contribute exactly `1.0`; only the two end
 /// pixels need the fractional arithmetic, and the interior becomes one SIMD
 /// addition over the coverage slice.
-#[inline]
+#[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+#[cfg_attr(target_arch = "wasm32", inline)]
 fn accumulate_span(start: f64, end: f64, low_x: i64, high_x: i64, coverage: &mut [f64]) {
     let (first, past) = span_pixels(start, end);
     let first = first.max(low_x);
