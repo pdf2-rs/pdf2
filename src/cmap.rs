@@ -8,10 +8,15 @@
 //! `cargo xtask cmaps` from Adobe's BSD-3-Clause CMap resources.
 
 use alloc::collections::BTreeMap;
-use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::error::{Error, Result};
+
+#[path = "cmap_decode.rs"]
+mod decode_support;
+use self::decode_support::{
+    HexBytes, Lexer, Text, Token, decode, decode_bytes, increment_be, pack,
+};
 
 /// The most entries a CMap may map, across `bfchar` and `bfrange`.
 pub(crate) const MAX_MAPPINGS: u32 = 1 << 20;
@@ -26,7 +31,7 @@ const MAX_CODE_BYTES: usize = 4;
 #[derive(Debug, Clone)]
 pub(crate) struct ToUnicode {
     /// Mappings, keyed by code width and code value (big-endian).
-    mappings: BTreeMap<(u8, u32), String>,
+    mappings: BTreeMap<(u8, u32), Text>,
     /// Code widths the code space allows, ascending, without duplicates.
     code_lengths: Vec<u8>,
 }
@@ -376,7 +381,7 @@ impl ToUnicode {
     ///
     /// `length` is the code's width in bytes, as the code space dictates.
     pub(crate) fn text(&self, code: u32, length: u8) -> Option<&str> {
-        self.mappings.get(&(length, code)).map(String::as_str)
+        self.mappings.get(&(length, code)).map(Text::as_str)
     }
 
     /// The code widths the CMap's code space allows, ascending.
@@ -401,11 +406,11 @@ fn read_codespace(lexer: &mut Lexer<'_>, mut ranges: u32, lengths: &mut Vec<u8>)
         match lexer.next_token()? {
             None => return Err(Error::malformed("codespacerange without its end")),
             Some(Token::Keyword(keyword)) if keyword == b"endcodespacerange" => return Ok(ranges),
-            Some(Token::Hex(low)) => {
-                let Some(Token::Hex(high)) = lexer.next_token()? else {
+            Some(Token::Hex { len: low, .. }) => {
+                let Some(Token::Hex { len: high, .. }) = lexer.next_token()? else {
                     return Err(Error::malformed("codespacerange needs a second bound"));
                 };
-                if low.len() != high.len() || low.is_empty() || low.len() > MAX_CODE_BYTES {
+                if low != high || low == 0 || low > MAX_CODE_BYTES {
                     return Err(Error::malformed(
                         "codespacerange bounds need one width of 1 to 4 bytes",
                     ));
@@ -414,7 +419,7 @@ fn read_codespace(lexer: &mut Lexer<'_>, mut ranges: u32, lengths: &mut Vec<u8>)
                     .checked_add(1)
                     .filter(|ranges| *ranges <= MAX_CODESPACE_RANGES)
                     .ok_or_else(|| Error::malformed("too many codespace ranges"))?;
-                lengths.push(u8::try_from(low.len()).map_err(|_| {
+                lengths.push(u8::try_from(low).map_err(|_| {
                     Error::malformed("codespacerange bounds need one width of 1 to 4 bytes")
                 })?);
             }
@@ -423,33 +428,45 @@ fn read_codespace(lexer: &mut Lexer<'_>, mut ranges: u32, lengths: &mut Vec<u8>)
     }
 }
 
-fn read_bfchar(lexer: &mut Lexer<'_>, mappings: &mut BTreeMap<(u8, u32), String>) -> Result<()> {
+fn read_bfchar(lexer: &mut Lexer<'_>, mappings: &mut BTreeMap<(u8, u32), Text>) -> Result<()> {
     loop {
         match lexer.next_token()? {
             None => return Err(Error::malformed("bfchar without its end")),
             Some(Token::Keyword(keyword)) if keyword == b"endbfchar" => return Ok(()),
-            Some(Token::Hex(source)) => {
-                let Some(Token::Hex(destination)) = lexer.next_token()? else {
+            Some(Token::Hex {
+                digits: source,
+                len,
+            }) => {
+                let Some(Token::Hex {
+                    digits: destination,
+                    len: destination_len,
+                }) = lexer.next_token()?
+                else {
                     return Err(Error::malformed("bfchar needs a destination"));
                 };
-                if source.is_empty() || source.len() > MAX_CODE_BYTES {
+                if len == 0 || len > MAX_CODE_BYTES {
                     return Err(Error::malformed("bfchar source must be 1 to 4 bytes"));
                 }
-                let width = u8::try_from(source.len())
+                let width = u8::try_from(len)
                     .map_err(|_| Error::malformed("bfchar source must be 1 to 4 bytes"))?;
-                insert(mappings, width, pack(&source), decode(&destination))?;
+                insert(
+                    mappings,
+                    width,
+                    pack(source),
+                    decode(destination, destination_len),
+                )?;
             }
             Some(_) => return Err(Error::malformed("bfchar needs a source")),
         }
     }
 }
 
-fn read_bfrange(lexer: &mut Lexer<'_>, mappings: &mut BTreeMap<(u8, u32), String>) -> Result<()> {
+fn read_bfrange(lexer: &mut Lexer<'_>, mappings: &mut BTreeMap<(u8, u32), Text>) -> Result<()> {
     loop {
         match lexer.next_token()? {
             None => return Err(Error::malformed("bfrange without its end")),
             Some(Token::Keyword(keyword)) if keyword == b"endbfrange" => return Ok(()),
-            Some(Token::Hex(low)) => read_one_range(lexer, mappings, &low)?,
+            Some(Token::Hex { digits, len }) => read_one_range(lexer, mappings, digits, len)?,
             Some(_) => return Err(Error::malformed("bfrange needs a lower bound")),
         }
     }
@@ -457,21 +474,26 @@ fn read_bfrange(lexer: &mut Lexer<'_>, mappings: &mut BTreeMap<(u8, u32), String
 
 fn read_one_range(
     lexer: &mut Lexer<'_>,
-    mappings: &mut BTreeMap<(u8, u32), String>,
+    mappings: &mut BTreeMap<(u8, u32), Text>,
     low: &[u8],
+    low_len: usize,
 ) -> Result<()> {
-    let Some(Token::Hex(high)) = lexer.next_token()? else {
+    let Some(Token::Hex {
+        digits: high,
+        len: high_len,
+    }) = lexer.next_token()?
+    else {
         return Err(Error::malformed("bfrange needs an upper bound"));
     };
-    if low.len() != high.len() || low.is_empty() || low.len() > MAX_CODE_BYTES {
+    if low_len != high_len || low_len == 0 || low_len > MAX_CODE_BYTES {
         return Err(Error::malformed(
             "bfrange bounds need one width of 1 to 4 bytes",
         ));
     }
-    let width = u8::try_from(low.len())
+    let width = u8::try_from(low_len)
         .map_err(|_| Error::malformed("bfrange bounds need one width of 1 to 4 bytes"))?;
     let first = pack(low);
-    let last = pack(&high);
+    let last = pack(high);
     if first > last {
         return Err(Error::malformed("bfrange bounds are reversed"));
     }
@@ -480,10 +502,10 @@ fn read_one_range(
         return Err(Error::malformed("bfrange asks for too many mappings"));
     }
     match lexer.next_token()? {
-        Some(Token::Hex(destination)) => {
-            let mut value = destination;
+        Some(Token::Hex { digits, len }) => {
+            let mut value: Vec<u8> = HexBytes::new(digits).take(len).collect();
             for code in first..=last {
-                insert(mappings, width, code, decode(&value))?;
+                insert(mappings, width, code, decode_bytes(&value))?;
                 // The destination's last byte is incremented per `9.10.3`; the
                 // carry keeps a two-byte destination sane past 0xFF, which the
                 // standard leaves undefined but writers still rely on.
@@ -498,13 +520,13 @@ fn read_one_range(
                 match lexer.next_token()? {
                     None => return Err(Error::malformed("bfrange array is not closed")),
                     Some(Token::ArrayClose) => break,
-                    Some(Token::Hex(destination)) => {
+                    Some(Token::Hex { digits, len }) => {
                         if read >= count {
                             return Err(Error::malformed(
                                 "bfrange array has more entries than its domain",
                             ));
                         }
-                        insert(mappings, width, first + read as u32, decode(&destination))?;
+                        insert(mappings, width, first + read as u32, decode(digits, len))?;
                         read += 1;
                     }
                     Some(_) => return Err(Error::malformed("bfrange array needs strings")),
@@ -522,160 +544,16 @@ fn read_one_range(
 }
 
 fn insert(
-    mappings: &mut BTreeMap<(u8, u32), String>,
+    mappings: &mut BTreeMap<(u8, u32), Text>,
     width: u8,
     code: u32,
-    text: String,
+    text: Text,
 ) -> Result<()> {
     if mappings.len() >= MAX_MAPPINGS as usize && !mappings.contains_key(&(width, code)) {
         return Err(Error::malformed("too many mappings"));
     }
     mappings.insert((width, code), text);
     Ok(())
-}
-
-/// Turn a destination string into text: UTF-16BE when even, bytes as Latin-1 when
-/// odd (some writers emit one byte where the standard asks for two).
-fn decode(bytes: &[u8]) -> String {
-    let mut text = String::with_capacity(bytes.len() / 2);
-    if bytes.len() % 2 == 1 {
-        return bytes.iter().map(|&byte| char::from(byte)).collect();
-    }
-    let chunks = bytes.as_chunks::<2>().0;
-    let units = chunks.iter().map(|p| u16::from_be_bytes(*p));
-    for unit in core::char::decode_utf16(units) {
-        text.push(unit.unwrap_or('\u{FFFD}'));
-    }
-    text
-}
-
-fn pack(bytes: &[u8]) -> u32 {
-    bytes
-        .iter()
-        .fold(0_u32, |value, &byte| (value << 8) | u32::from(byte))
-}
-
-/// Increment a big-endian byte string in place; `false` when it wrapped.
-fn increment_be(bytes: &mut [u8]) -> bool {
-    for byte in bytes.iter_mut().rev() {
-        let (next, carry) = byte.overflowing_add(1);
-        *byte = next;
-        if !carry {
-            return true;
-        }
-    }
-    false
-}
-
-enum Token {
-    Hex(Vec<u8>),
-    Keyword(Vec<u8>),
-    ArrayOpen,
-    ArrayClose,
-}
-
-/// A byte-level lexer for the parts of a CMap this module reads.
-struct Lexer<'a> {
-    data: &'a [u8],
-    position: usize,
-}
-
-impl Lexer<'_> {
-    fn new(data: &[u8]) -> Lexer<'_> {
-        Lexer { data, position: 0 }
-    }
-
-    fn next_token(&mut self) -> Result<Option<Token>> {
-        loop {
-            let Some(&byte) = self.data.get(self.position) else {
-                return Ok(None);
-            };
-            match byte {
-                b'%' => {
-                    while self
-                        .data
-                        .get(self.position)
-                        .is_some_and(|&byte| byte != b'\n')
-                    {
-                        self.position += 1;
-                    }
-                }
-                b'<' => {
-                    // `<<` opens a PostScript dictionary; only a single `<`
-                    // starts a hex string this module needs.
-                    if self.data.get(self.position + 1) == Some(&b'<') {
-                        self.position += 2;
-                        continue;
-                    }
-                    self.position += 1;
-                    let mut digits: Vec<u8> = Vec::new();
-                    loop {
-                        let Some(&byte) = self.data.get(self.position) else {
-                            return Err(Error::malformed("unterminated hex string"));
-                        };
-                        self.position += 1;
-                        match byte {
-                            b'>' => break,
-                            b'0'..=b'9' => digits.push(byte - b'0'),
-                            b'a'..=b'f' => digits.push(byte - b'a' + 10),
-                            b'A'..=b'F' => digits.push(byte - b'A' + 10),
-                            byte if is_space(byte) => {}
-                            _ => return Err(Error::malformed("a hex string with a stray byte")),
-                        }
-                    }
-                    if !digits.len().is_multiple_of(2) {
-                        return Err(Error::malformed("a hex string with an odd digit count"));
-                    }
-                    let mut bytes = Vec::with_capacity(digits.len() / 2);
-                    for pair in digits.as_chunks::<2>().0 {
-                        bytes.push((pair[0] << 4) | pair[1]);
-                    }
-                    return Ok(Some(Token::Hex(bytes)));
-                }
-                b'[' => {
-                    self.position += 1;
-                    return Ok(Some(Token::ArrayOpen));
-                }
-                b']' => {
-                    self.position += 1;
-                    return Ok(Some(Token::ArrayClose));
-                }
-                b'{' | b'}' | b')' | b'(' | b'>' => {
-                    // Braces, literal strings and stray closers carry nothing this
-                    // module reads; `<<` and `>>` are consumed a byte at a time.
-                    self.position += 1;
-                }
-                byte if is_space(byte) => self.position += 1,
-                _ => {
-                    let start = self.position;
-                    while self
-                        .data
-                        .get(self.position)
-                        .is_some_and(|&byte| !is_space(byte) && !is_special(byte))
-                    {
-                        self.position += 1;
-                    }
-                    if start == self.position {
-                        return Err(Error::malformed("stray byte in a /ToUnicode CMap"));
-                    }
-                    return Ok(Some(Token::Keyword(
-                        self.data[start..self.position].to_vec(),
-                    )));
-                }
-            }
-        }
-    }
-}
-
-fn is_space(byte: u8) -> bool {
-    crate::lexer::is_whitespace(byte)
-}
-
-fn is_special(byte: u8) -> bool {
-    matches!(
-        byte,
-        b'<' | b'>' | b'[' | b']' | b'{' | b'}' | b'%' | b'(' | b')'
-    )
 }
 
 #[cfg(test)]
