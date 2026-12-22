@@ -151,6 +151,46 @@ fn quote_sets_spacing_and_q_restores_the_saved_state() {
 }
 
 #[test]
+fn switching_fonts_mid_line_keeps_the_pen_position() {
+    // `Tf` selects the font and size only (9.3.2); it must not rewind the
+    // text position to the line origin. A advances 5 and B advances 10.
+    let content = "BT /F1 10 Tf 100 100 Td (A) Tj /F2 10 Tf (B) Tj ET";
+    let body = format!(
+        "<< /Length {} >>\nstream\n{content}\nendstream",
+        content.len()
+    );
+    let document = Document::open(pdf(&[
+        (1, "<< /Type /Catalog /Pages 2 0 R >>"),
+        (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+        (
+            3,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Contents 4 0 R \
+             /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>",
+        ),
+        (4, &body),
+        (
+            5,
+            "<< /Type /Font /Subtype /Type1 /BaseFont /One /Encoding /WinAnsiEncoding \
+             /FirstChar 65 /LastChar 65 /Widths [500] >>",
+        ),
+        (
+            6,
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Two /Encoding /WinAnsiEncoding \
+             /FirstChar 66 /LastChar 66 /Widths [1000] >>",
+        ),
+    ]))
+    .expect("document opens");
+    let page = document.page(0).expect("page");
+    assert_eq!(document.extract_text(&page).expect("text"), "AB");
+    let span = document.spans(&page).expect("spans").remove(0);
+    close(span.bounds.x0, 100.0, "span x0");
+    close(span.bounds.x1, 115.0, "font switch keeps the advance");
+    let hit = &document.search_matches("B").expect("matches")[0].matches[0];
+    close(hit.bounds.x0, 105.0, "second font starts after the first");
+    close(hit.bounds.width(), 10.0, "second font advance");
+}
+
+#[test]
 fn horizontal_scaling_scales_tj_adjustments() {
     // A advances 5*2=10; the -500 adjustment moves 0.5 em * 10 pt * 2 = 10 and
     // becomes a space; B then advances 20. The B match starts at 100+10+10.

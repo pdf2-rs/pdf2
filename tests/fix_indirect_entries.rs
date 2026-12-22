@@ -30,17 +30,18 @@ fn outline_title_flags_and_goto_type_resolve_indirect_values() {
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
         "<< /Type /Outlines /First 5 0 R /Count 1 >>",
-        "<< /Title 6 0 R /F 7 0 R /A 8 0 R >>",
+        "<< /Title 6 0 R /F 7 0 R /A 8 0 R /Count 10 0 R >>",
         "(Indirect title)",
         "3",
         "<< /S 9 0 R /D [3 0 R /Fit] >>",
         "/GoTo",
+        "1",
     ]))
     .expect("opens");
     let outlines = document.outlines().expect("outlines");
     assert_eq!(outlines.len(), 1);
     assert_eq!(outlines[0].title, "Indirect title");
-    assert!(outlines[0].open && outlines[0].bold);
+    assert!(outlines[0].open && outlines[0].bold && outlines[0].italic);
     let destination = outlines[0].destination.as_ref().expect("destination");
     assert_eq!(destination.page, Some(0));
     assert_eq!(destination.kind, DestinationKind::Fit);

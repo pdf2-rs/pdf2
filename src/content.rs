@@ -547,8 +547,6 @@ impl<'a> TextInterpreter<'a> {
                 self.font = Some(self.load_font(&name)?);
                 self.vertical = self.font.as_ref().is_some_and(Font::is_vertical);
                 self.pen_tracked = self.font.as_ref().is_some_and(Font::tracks_advances);
-                self.pen_x = self.line_x;
-                self.pen_y = self.line_y;
             }
             b"Td" | b"TD" => {
                 let tx = number(operands.first());
