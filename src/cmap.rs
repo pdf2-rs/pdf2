@@ -2,9 +2,10 @@
 //!
 //! A `/ToUnicode` CMap has `begincodespacerange`, `beginbfchar` and `beginbfrange`
 //! sections, read here by a byte-level lexer because the traps are in the bytes.
-//! The parser is bounded: [`MAX_MAPPINGS`] entries and [`MAX_CODESPACE_RANGES`]
-//! code space ranges are checked before expansion, and malformed input is an
-//! [`Error::Malformed`]. Predefined CMaps are generated into `src/data/` by
+//! The parser is bounded: [`MAX_MAPPINGS`] entries, [`MAX_MAPPING_TEXT_BYTES`]
+//! of mapped text and [`MAX_CODESPACE_RANGES`] code space ranges are checked
+//! before expansion, and malformed input is an [`Error::Malformed`]. Predefined
+//! CMaps are generated into `src/data/` by
 //! `cargo xtask cmaps` from Adobe's BSD-3-Clause CMap resources.
 
 use alloc::collections::BTreeMap;
@@ -23,6 +24,12 @@ pub(crate) const MAX_MAPPINGS: u32 = 1 << 20;
 
 /// The most `codespacerange` pairs a CMap may declare.
 pub(crate) const MAX_CODESPACE_RANGES: u32 = 1 << 16;
+
+/// The most bytes of mapped text a CMap may produce, across `bfchar` and
+/// `bfrange`. A single `bfrange` destination is repeated for every code in its
+/// domain, so a few-kilobyte stream could otherwise expand to gigabytes of
+/// strings even while the mapping count stays under [`MAX_MAPPINGS`].
+const MAX_MAPPING_TEXT_BYTES: usize = 16 << 20;
 
 /// A code's widest allowed width in bytes: `1..=4` per `9.10.3`.
 const MAX_CODE_BYTES: usize = 4;
@@ -351,6 +358,7 @@ impl ToUnicode {
         let mut mappings = BTreeMap::new();
         let mut lengths: Vec<u8> = Vec::new();
         let mut ranges: u32 = 0;
+        let mut text_bytes = 0_usize;
         let mut lexer = Lexer::new(data);
         while let Some(token) = lexer.next_token()? {
             match token {
@@ -358,10 +366,10 @@ impl ToUnicode {
                     ranges = read_codespace(&mut lexer, ranges, &mut lengths)?;
                 }
                 Token::Keyword(keyword) if keyword == b"beginbfchar" => {
-                    read_bfchar(&mut lexer, &mut mappings)?;
+                    read_bfchar(&mut lexer, &mut mappings, &mut text_bytes)?;
                 }
                 Token::Keyword(keyword) if keyword == b"beginbfrange" => {
-                    read_bfrange(&mut lexer, &mut mappings)?;
+                    read_bfrange(&mut lexer, &mut mappings, &mut text_bytes)?;
                 }
                 _ => {}
             }
@@ -428,7 +436,11 @@ fn read_codespace(lexer: &mut Lexer<'_>, mut ranges: u32, lengths: &mut Vec<u8>)
     }
 }
 
-fn read_bfchar(lexer: &mut Lexer<'_>, mappings: &mut BTreeMap<(u8, u32), Text>) -> Result<()> {
+fn read_bfchar(
+    lexer: &mut Lexer<'_>,
+    mappings: &mut BTreeMap<(u8, u32), Text>,
+    text_bytes: &mut usize,
+) -> Result<()> {
     loop {
         match lexer.next_token()? {
             None => return Err(Error::malformed("bfchar without its end")),
@@ -454,6 +466,7 @@ fn read_bfchar(lexer: &mut Lexer<'_>, mappings: &mut BTreeMap<(u8, u32), Text>) 
                     width,
                     pack(source),
                     decode(destination, destination_len),
+                    text_bytes,
                 )?;
             }
             Some(_) => return Err(Error::malformed("bfchar needs a source")),
@@ -461,12 +474,18 @@ fn read_bfchar(lexer: &mut Lexer<'_>, mappings: &mut BTreeMap<(u8, u32), Text>) 
     }
 }
 
-fn read_bfrange(lexer: &mut Lexer<'_>, mappings: &mut BTreeMap<(u8, u32), Text>) -> Result<()> {
+fn read_bfrange(
+    lexer: &mut Lexer<'_>,
+    mappings: &mut BTreeMap<(u8, u32), Text>,
+    text_bytes: &mut usize,
+) -> Result<()> {
     loop {
         match lexer.next_token()? {
             None => return Err(Error::malformed("bfrange without its end")),
             Some(Token::Keyword(keyword)) if keyword == b"endbfrange" => return Ok(()),
-            Some(Token::Hex { digits, len }) => read_one_range(lexer, mappings, digits, len)?,
+            Some(Token::Hex { digits, len }) => {
+                read_one_range(lexer, mappings, digits, len, text_bytes)?;
+            }
             Some(_) => return Err(Error::malformed("bfrange needs a lower bound")),
         }
     }
@@ -477,6 +496,7 @@ fn read_one_range(
     mappings: &mut BTreeMap<(u8, u32), Text>,
     low: &[u8],
     low_len: usize,
+    text_bytes: &mut usize,
 ) -> Result<()> {
     let Some(Token::Hex {
         digits: high,
@@ -504,8 +524,26 @@ fn read_one_range(
     match lexer.next_token()? {
         Some(Token::Hex { digits, len }) => {
             let mut value: Vec<u8> = HexBytes::new(digits).take(len).collect();
+            // One destination is emitted for every code in the range, and
+            // each byte yields at least half a text byte (UTF-16BE) or one
+            // (odd-length Latin-1). Refuse an obviously over-budget range
+            // before the loop rather than after allocating up to the budget.
+            let min_text = if value.len().is_multiple_of(2) {
+                value.len() / 2
+            } else {
+                value.len()
+            };
+            if min_text
+                .checked_mul(usize::try_from(count).unwrap_or(usize::MAX))
+                .is_none_or(|total| total > MAX_MAPPING_TEXT_BYTES)
+            {
+                return Err(Error::TooMany {
+                    what: "a /ToUnicode map's text",
+                    limit: MAX_MAPPING_TEXT_BYTES,
+                });
+            }
             for code in first..=last {
-                insert(mappings, width, code, decode_bytes(&value))?;
+                insert(mappings, width, code, decode_bytes(&value), text_bytes)?;
                 // The destination's last byte is incremented per `9.10.3`; the
                 // carry keeps a two-byte destination sane past 0xFF, which the
                 // standard leaves undefined but writers still rely on.
@@ -526,7 +564,13 @@ fn read_one_range(
                                 "bfrange array has more entries than its domain",
                             ));
                         }
-                        insert(mappings, width, first + read as u32, decode(digits, len))?;
+                        insert(
+                            mappings,
+                            width,
+                            first + read as u32,
+                            decode(digits, len),
+                            text_bytes,
+                        )?;
                         read += 1;
                     }
                     Some(_) => return Err(Error::malformed("bfrange array needs strings")),
@@ -548,7 +592,15 @@ fn insert(
     width: u8,
     code: u32,
     text: Text,
+    text_bytes: &mut usize,
 ) -> Result<()> {
+    *text_bytes = (*text_bytes)
+        .checked_add(text.as_str().len())
+        .filter(|total| *total <= MAX_MAPPING_TEXT_BYTES)
+        .ok_or(Error::TooMany {
+            what: "a /ToUnicode map's text",
+            limit: MAX_MAPPING_TEXT_BYTES,
+        })?;
     if mappings.len() >= MAX_MAPPINGS as usize && !mappings.contains_key(&(width, code)) {
         return Err(Error::malformed("too many mappings"));
     }
