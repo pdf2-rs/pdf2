@@ -141,6 +141,54 @@ pub(crate) const BYTE_VALUE: [f64; 256] = {
     table
 };
 
+/// Per-channel byte table for normal source-over blending at one source and
+/// alpha, built from the exact arithmetic of [`Canvas::blend_normal_untouched`].
+///
+/// A translucent fill that covers a whole row interior would otherwise repeat
+/// the three lookup-table loads, multiplies and roundings per pixel; the table
+/// turns each channel into one indexed byte load with bit-identical output.
+/// The cached table remembers the source and alpha it was built for, so a
+/// caller can reuse it across rows and fills.
+pub(crate) struct NormalByteLut {
+    source: [u64; 3],
+    alpha: u64,
+    channels: [[u8; 256]; 3],
+}
+
+impl NormalByteLut {
+    /// Build the table for `source` (components already divided by 255) at the
+    /// clamped `alpha`.
+    fn build(source: [f64; 3], alpha: f64) -> Self {
+        let inverse = 1.0 - alpha;
+        let channels = [0, 1, 2].map(|channel| {
+            let mut table = [0_u8; 256];
+            for (backdrop, slot) in table.iter_mut().enumerate() {
+                *slot = component_to_byte(source[channel] * alpha + BYTE_VALUE[backdrop] * inverse);
+            }
+            table
+        });
+        Self {
+            source: source.map(f64::to_bits),
+            alpha: alpha.to_bits(),
+            channels,
+        }
+    }
+
+    fn matches(&self, source: [f64; 3], alpha: f64) -> bool {
+        self.source == source.map(f64::to_bits) && self.alpha == alpha.to_bits()
+    }
+
+    /// Rewrite a run of RGBA pixels (four bytes each) in place.
+    fn apply(&self, pixels: &mut [u8]) {
+        for pixel in pixels.as_chunks_mut::<4>().0 {
+            pixel[0] = self.channels[0][usize::from(pixel[0])];
+            pixel[1] = self.channels[1][usize::from(pixel[1])];
+            pixel[2] = self.channels[2][usize::from(pixel[2])];
+            pixel[3] = 255;
+        }
+    }
+}
+
 impl Canvas {
     /// Write `pixels` consecutive opaque pixels starting at byte offset
     /// `byte_start`, filling the run by doubling a copied pixel.
@@ -188,8 +236,10 @@ impl Canvas {
     }
 
     /// Paint one row's coverage over a canvas the mask covers completely, in
-    /// normal mode at `alpha`. Fully opaque pixels take the direct write; the
-    /// anti-aliased edges go through the normal source-over blend.
+    /// normal mode at `alpha`. Fully opaque pixels take the direct write; a
+    /// translucent full-coverage run converts each channel through a 256-entry
+    /// table of the same arithmetic instead of per-pixel math, and anti-aliased
+    /// edges go through the normal source-over blend.
     #[inline]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn paint_coverage_normal(
@@ -201,11 +251,15 @@ impl Canvas {
         source: [f64; 3],
         alpha: f64,
         subrows: f64,
+        lut: &mut Option<NormalByteLut>,
     ) {
         self.uniform = None;
         let row_base = y as usize * self.width as usize * 4;
-        for (index, covered) in coverage.iter().enumerate() {
-            if *covered <= 0.0 {
+        let mut index = 0;
+        while index < coverage.len() {
+            let covered = coverage[index];
+            if covered <= 0.0 {
+                index += 1;
                 continue;
             }
             let fraction = (covered / subrows).min(1.0);
@@ -213,8 +267,39 @@ impl Canvas {
             let offset = row_base + (low_x + index) * 4;
             if pixel_alpha >= 1.0 {
                 self.write_opaque_untouched(offset, [r, g, b]);
+                index += 1;
+                continue;
+            }
+            if fraction < 1.0 || pixel_alpha <= 0.0 {
+                if pixel_alpha > 0.0 {
+                    self.blend_normal_untouched(offset, [r, g, b], source, pixel_alpha);
+                }
+                index += 1;
+                continue;
+            }
+            let start = index;
+            index += 1;
+            while index < coverage.len() && coverage[index] >= subrows {
+                index += 1;
+            }
+            let count = index - start;
+            let ready = lut
+                .as_ref()
+                .is_some_and(|table| table.matches(source, pixel_alpha));
+            if ready || count >= 64 {
+                let table = if ready {
+                    lut.as_ref().expect("checked above")
+                } else {
+                    lut.insert(NormalByteLut::build(source, pixel_alpha))
+                };
+                let run_base = row_base + (low_x + start) * 4;
+                let run = &mut self.pixels[run_base..run_base + count * 4];
+                table.apply(run);
             } else {
-                self.blend_normal_untouched(offset, [r, g, b], source, pixel_alpha);
+                for slot in start..index {
+                    let offset = row_base + (low_x + slot) * 4;
+                    self.blend_normal_untouched(offset, [r, g, b], source, pixel_alpha);
+                }
             }
         }
     }
