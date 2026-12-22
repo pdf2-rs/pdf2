@@ -7,6 +7,7 @@
 //! owned path unchanged.
 
 use super::{Font, SimpleWidths, TextInterpreter};
+use alloc::vec::Vec;
 use crate::encoding::Encoding;
 use crate::error::Result;
 use crate::object::{Dictionary, Object};
