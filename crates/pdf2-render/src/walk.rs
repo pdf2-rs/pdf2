@@ -2173,13 +2173,17 @@ impl Walker<'_> {
             }
         }
         if let Some(blend) = dict.get(b"BM") {
-            // `/BM` may be a name or an array whose first entry is used.
-            let name = match blend {
-                Object::Name(name) => Some(name.clone()),
-                Object::Array(items) => items.first().and_then(Object::as_name).map(<[u8]>::to_vec),
+            // An array uses the first blend mode this renderer recognizes
+            // (11.6.3), not merely the first entry.
+            let mode = match blend {
+                Object::Name(name) => BlendMode::from_name(name.as_slice()),
+                Object::Array(items) => items
+                    .iter()
+                    .filter_map(Object::as_name)
+                    .find_map(BlendMode::from_name),
                 _ => None,
             };
-            match name.as_deref().and_then(BlendMode::from_name) {
+            match mode {
                 Some(mode) => self.state.blend = mode,
                 None => {
                     self.report.note(b"gs");
