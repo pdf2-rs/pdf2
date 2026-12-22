@@ -208,6 +208,21 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Replace the catalog's named destinations and return the updated bytes.
+    ///
+    /// `entries` is an array of `{name, destination}` or `{name, page}`
+    /// objects following the same one-based destination schema as
+    /// `setOutlines`; an empty array clears named destinations. Empty or
+    /// duplicate names, out-of-range pages and malformed destinations throw
+    /// and leave the receiver unchanged.
+    #[wasm_bindgen(js_name = setNamedDestinations)]
+    pub fn set_named_destinations(&self, entries: JsValue) -> Result<js_sys::Uint8Array, JsError> {
+        let parsed = outline::named_destinations_arg(&entries)?;
+        let mut edit = self.editable()?;
+        edit.set_named_destinations(&parsed).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Set a page's rectilinear `/Measure` dictionary and return the updated
     /// PDF bytes.
     ///

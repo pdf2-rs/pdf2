@@ -19,6 +19,8 @@ const NAMES: &[&str] = &[
     "clear-requirements",
     "set-piece-info",
     "clear-piece-info",
+    "set-named-destinations",
+    "clear-named-destinations",
 ];
 
 /// Whether `name` is one of the grouped authoring commands.
@@ -42,6 +44,8 @@ pub(crate) fn parse(name: &str, args: &[String]) -> Result<Command, Failure> {
         "clear-requirements" => parse_clear_requirements(args)?,
         "set-piece-info" => parse_set_piece_info(args)?,
         "clear-piece-info" => parse_clear_page_command(args, "clear-piece-info", true)?,
+        "set-named-destinations" => crate::args_named_destinations::parse_set(args)?,
+        "clear-named-destinations" => crate::args_named_destinations::parse_clear(args)?,
         other => return Err(Failure::usage(format!("unknown command `{other}`"))),
     };
     Ok(Command::Authoring(command))

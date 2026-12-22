@@ -13,6 +13,7 @@ mod args_authoring;
 mod args_document_authoring;
 mod args_links;
 mod args_metadata;
+mod args_named_destinations;
 mod args_outlines;
 mod authoring_command;
 mod authoring_document;
@@ -53,7 +54,7 @@ Usage:
   pdf2 remove-page <file> --page <n> --out <path> [--password <pw>]
   pdf2 declared-pages <file> [--password <pw>] [--json]
   pdf2 annotations <file> [--password <pw>] [--json]
-  pdf2 add-link <file> --page <n> --rect <x0> <y0> <x1> <y1> (--uri <uri> | --dest-page <n> [--fit | --xyz <left> <top> <zoom>]) --out <path> [--password <pw>] [--json]
+  pdf2 add-link <file> --page <n> --rect <x0> <y0> <x1> <y1> (--uri <uri> | --dest-page <n> [--fit | --xyz <left> <top> <zoom>] | --named-dest <name>) --out <path> [--password <pw>] [--json]
   pdf2 add-annotation <file> --page <n> --kind <highlight|underline|strikeout|text|freetext|square|circle|line> --rect <x0> <y0> <x1> <y1> [--contents <text>] [--color <r> <g> <b>] [--title <text>] [--subject <text>] [--opacity <f>] --out <path> [--password <pw>] [--json]
   pdf2 remove-annotation <file> --page <n> --index <n> --out <path> [--password <pw>] [--json]
   pdf2 clear-annotations <file> (--page <n> | --all) --out <path> [--password <pw>] [--json]
@@ -67,6 +68,8 @@ Usage:
   pdf2 set-button <file> <field> <state> --out <path> [--password <pw>]
   pdf2 outlines <file> [--password <pw>] [--json]
   pdf2 set-outlines <file> --outlines <json-file> --out <path> [--password <pw>] [--json]
+  pdf2 set-named-destinations <file> --destinations <json-file> --out <path> [--password <pw>] [--json]
+  pdf2 clear-named-destinations <file> --out <path> [--password <pw>] [--json]
   pdf2 set-default <file> <field> <value> --out <path> [--password <pw>]
   pdf2 structure <file> [--password <pw>] [--json]
   pdf2 set-field-flag <file> <field> --flag <read-only|required|no-export|multiline|comb> [--off] --out <path> [--password <pw>]
@@ -106,7 +109,7 @@ Usage:
   pdf2 set-language <file> --language <tag> --out <path> [--password <pw>] [--json]
   pdf2 clear-language <file> --out <path> [--password <pw>] [--json]
   pdf2 set-marked <file> [--off] --out <path> [--password <pw>] [--json]
-  pdf2 set-open-action <file> (--uri <uri> | --page <n>) --out <path> [--password <pw>] [--json]
+  pdf2 set-open-action <file> (--uri <uri> | --page <n> | --dest <name>) --out <path> [--password <pw>] [--json]
   pdf2 clear-open-action <file> --out <path> [--password <pw>] [--json]
   pdf2 xmp <file> [--out <path>] [--password <pw>]
   pdf2 metadata-fields <file> [--password <pw>] [--json]
@@ -146,7 +149,7 @@ Commands:
   remove-page  delete one page and write an incremental copy to --out
   declared-pages  declared /Pages /Count and actual page count
   annotations  every page annotation: subtype, rectangle, contents and flags
-  add-link  add a URI or GoTo link annotation and write an incremental copy to --out
+  add-link  add a URI, GoTo or named-destination link annotation and write an incremental copy to --out
   add-annotation  add a markup, text, shape or line annotation and write an incremental copy to --out
   remove-annotation  remove one annotation by its one-based page index and write an incremental copy to --out
   clear-annotations  remove every annotation from one page or all pages and write an incremental copy to --out
@@ -160,6 +163,8 @@ Commands:
   set-button  choose a button state and write an incremental copy to --out
   outlines  the document bookmark tree
   set-outlines  replace the bookmark tree from a JSON file and write an incremental copy to --out
+  set-named-destinations  replace catalog named destinations from a JSON array and write an incremental copy
+  clear-named-destinations  remove catalog named destinations and write an incremental copy
   set-default  set a field's default /DV value and write an incremental copy to --out
   structure  tagged PDF structure tree and /MarkInfo /Marked state
   set-field-flag  set or clear one field /Ff flag and write an incremental copy to --out
@@ -199,7 +204,7 @@ Commands:
   set-language  set the catalog /Lang language tag and write an incremental copy
   clear-language  remove the catalog /Lang entry and write an incremental copy
   set-marked  set or clear the catalog /MarkInfo /Marked flag and write an incremental copy
-  set-open-action  point the catalog /OpenAction at a URI or page and write an incremental copy
+  set-open-action  point the catalog /OpenAction at a URI, page or named destination and write an incremental copy
   clear-open-action  remove the catalog /OpenAction and write an incremental copy
   xmp     print the raw catalog XMP packet, or write it to --out
   metadata-fields  parsed XMP metadata fields

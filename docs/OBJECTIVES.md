@@ -291,6 +291,14 @@ Every criterion above **passes today** — that is what makes it runnable — an
 passes *with the cases that objective adds*: the command is the container, the new assertion is the work. The
 runs are below, so a later round can tell "the container still works" from "the work landed".
 
+**Navigation authoring (2026-12-22)**: the write-side counterpart to objective 4
+shipped in the grouped authoring package — named destinations on
+`DocumentBuilder` and `MutableDocument`, named-destination link annotations,
+named `/OpenAction`, and the matching wasm `PdfBuilder`/`PdfDocument` and CLI
+commands, pinned by `tests/named_destination_authoring.rs` and
+`crates/pdf2-cli/tests/named_destinations.rs` (see
+`docs/FEATURES.md#Document-level navigation`).
+
 **The four candidates with no corpus evidence**, ranked rather than guessed: tagged PDF (#9) and forms (#8)
 are justified above by `veraPDF-corpus` and by competitor demand; **>8-bit images** (`/BitsPerComponent 16`
 0 of 64) and **vertical writing** (`/WMode 1` 0 of 64) are below the line until a generated fixture proves

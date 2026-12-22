@@ -17,6 +17,7 @@ use crate::viewer::ViewerPreferences;
 use super::DocumentBuilder;
 
 mod attachments;
+mod destinations;
 mod pdf2;
 
 impl DocumentBuilder {

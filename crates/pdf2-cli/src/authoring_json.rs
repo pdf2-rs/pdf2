@@ -6,10 +6,12 @@
 
 use std::path::Path;
 
-use pdf2::{CoordinateSystem, DocumentRequirement, Geospatial, Measurement, ViewerPreferences};
-
 use crate::json_parse::{self, Value};
-use crate::outlines_edit::{object_fields, string_field};
+use crate::outlines_edit::{destination_from_json, object_fields, page_number, string_field};
+use pdf2::{
+    CoordinateSystem, DestinationView, DocumentRequirement, Geospatial, Measurement,
+    NamedDestinationEntry, OutlineDestination, ViewerPreferences,
+};
 
 /// Read and parse one JSON file.
 pub(crate) fn read(path: &Path) -> Result<Value, String> {
@@ -136,6 +138,55 @@ fn coordinate_system(value: &Value, path: &str) -> Result<CoordinateSystem, Stri
         }
     }
     Ok(CoordinateSystem { kind, epsg, wkt })
+}
+
+/// Convert a named destinations JSON array to library entries. Each object
+/// has a `name` and either a outline-shaped `destination` or a flat one-based
+/// `page` shorthand for `/Fit`.
+pub(crate) fn named_destinations(value: &Value) -> Result<Vec<NamedDestinationEntry>, String> {
+    let Value::Array(items) = value else {
+        return Err("named destinations must be a JSON array".to_owned());
+    };
+    items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let path = format!("destination {}", index + 1);
+            let fields = object_fields(item, &path)?;
+            let mut name: Option<String> = None;
+            let mut destination: Option<OutlineDestination> = None;
+            let mut has_destination = false;
+            let mut has_page = false;
+            for (key, value) in fields {
+                match key.as_str() {
+                    "name" => name = Some(string_field(value, &path, "name")?.to_owned()),
+                    "destination" => {
+                        if has_page {
+                            return Err(format!("{path}: give `destination` or `page`, not both"));
+                        }
+                        has_destination = true;
+                        destination = Some(destination_from_json(value, &path)?);
+                    }
+                    "page" => {
+                        if has_destination {
+                            return Err(format!("{path}: give `destination` or `page`, not both"));
+                        }
+                        has_page = true;
+                        let page = page_number(value, &format!("{path} > page"))?;
+                        destination = Some(OutlineDestination {
+                            page: page - 1,
+                            view: DestinationView::Fit,
+                        });
+                    }
+                    other => return Err(format!("{path}: unknown field `{other}`")),
+                }
+            }
+            let name = name.ok_or_else(|| format!("{path}: missing `name`"))?;
+            let destination =
+                destination.ok_or_else(|| format!("{path}: missing `destination` or `page`"))?;
+            Ok(NamedDestinationEntry { name, destination })
+        })
+        .collect()
 }
 
 /// Convert a viewer preferences JSON object matching `viewer --json` to

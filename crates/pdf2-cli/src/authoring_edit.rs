@@ -69,6 +69,14 @@ pub fn run(command: &AuthoringCommand) -> Result<(), Failure> {
             application,
             out,
         } => clear_piece_info(run, *page, application.as_deref(), out),
+        AuthoringCommand::SetNamedDestinations {
+            run,
+            destinations,
+            out,
+        } => authoring_document::set_named_destinations(run, destinations, out),
+        AuthoringCommand::ClearNamedDestinations { run, out } => {
+            authoring_document::clear_named_destinations(run, out)
+        }
         AuthoringCommand::SetViewerPreferences {
             run,
             preferences,
@@ -99,8 +107,15 @@ pub fn run(command: &AuthoringCommand) -> Result<(), Failure> {
             run,
             uri,
             page,
+            destination,
             out,
-        } => authoring_document::set_open_action(run, uri.as_deref(), *page, out),
+        } => authoring_document::set_open_action(
+            run,
+            uri.as_deref(),
+            *page,
+            destination.as_deref(),
+            out,
+        ),
         AuthoringCommand::ClearOpenAction { run, out } => {
             authoring_document::clear_open_action(run, out)
         }

@@ -459,5 +459,37 @@ refuses(() => pageAttached.attachFileToPage(0, 'page.txt', new Uint8Array([120])
 expect(guardedBytes.length === guardedSnapshot.length && guardedBytes.every((value, index) => value === guardedSnapshot[index]), 'refused edits leave the input bytes unchanged');
 expect(guarded.pageCount() === 1 && guarded.pageContentCount(0) === original.pageContentCount(0) && guarded.pageAnnotationCount(0) === 0, 'refused edits leave the receiver unchanged');
 
+// Named destinations and named-destination link annotations.
+const namedDoc = wasm.open(original.setNamedDestinations([
+  { name: 'end', destination: { page: 1, view: 'xyz', left: 10, top: 20, zoom: 1.5 } },
+  { name: 'start', page: 1 },
+]), undefined);
+expect(
+  namedDoc.hasNamedDestinations() &&
+    namedDoc.namedDestinationNames().join(',') === 'end,start' &&
+    namedDoc.hasNamedDestination('start'),
+  'setNamedDestinations writes named destinations',
+);
+const endDestination = namedDoc.namedDestination('end');
+expect(
+  endDestination && endDestination.page === 1 && endDestination.kind === 'xyz',
+  `named destination view round-trips: ${JSON.stringify(endDestination)}`,
+);
+const namedLinkDoc = wasm.open(namedDoc.addNamedDestinationLinkAnnotation(0, [5, 5, 25, 25], 'start'), undefined);
+expect(
+  namedLinkDoc.pageLinkCount(0) === 1 &&
+    JSON.stringify(namedLinkDoc.pageLinkPages(0)) === JSON.stringify([1]),
+  'addNamedDestinationLinkAnnotation resolves a named destination',
+);
+const clearedNamed = wasm.open(namedDoc.setNamedDestinations([]), undefined);
+expect(!clearedNamed.hasNamedDestinations(), 'setNamedDestinations with an empty array clears');
+refuses(() => original.setNamedDestinations([{ name: '', page: 1 }]), 'setNamedDestinations refuses an empty name');
+refuses(() => original.setNamedDestinations([{ name: 'x', page: 9 }]), 'setNamedDestinations refuses a page past the end');
+refuses(() => original.setNamedDestinations([{ name: 'x', page: 1 }, { name: 'x', page: 1 }]), 'setNamedDestinations refuses duplicate names');
+refuses(() => original.setNamedDestinations([{ name: 'x' }]), 'setNamedDestinations refuses a missing destination');
+refuses(() => original.setNamedDestinations([{ name: 'x', page: 1, destination: { page: 1 } }]), 'setNamedDestinations refuses both page forms');
+refuses(() => original.setNamedDestinations('nope'), 'setNamedDestinations refuses a non-array');
+refuses(() => original.addNamedDestinationLinkAnnotation(0, [5, 5, 25, 25], ''), 'addNamedDestinationLinkAnnotation refuses an empty name');
+
 // Advanced authoring checks: choices, form appearances, outlines, PDF 2.0 metadata.
 await import('./check-advanced.mjs');

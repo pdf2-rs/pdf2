@@ -202,4 +202,63 @@ expect(
   'PdfBuilder clear methods remove language, marked and open action',
 );
 
+// Named destinations and a named-destination catalog open action.
+const namedBuilder = new wasm.PdfBuilder();
+namedBuilder.addPage();
+namedBuilder.addPage();
+namedBuilder.setNamedDestinations([
+  { name: 'chapter', destination: { page: 2, view: 'fit-h', top: 100 } },
+  { name: 'cover', page: 1 },
+]);
+namedBuilder.setOpenActionDestination('chapter');
+const namedBuilt = wasm.open(namedBuilder.save(), undefined);
+expect(
+  namedBuilt.hasNamedDestinations() &&
+    namedBuilt.namedDestinationNames().join(',') === 'chapter,cover',
+  `PdfBuilder named destinations round-trip: ${JSON.stringify(namedBuilt.namedDestinationNames())}`,
+);
+const chapter = namedBuilt.namedDestination('chapter');
+expect(
+  chapter && chapter.page === 2 && chapter.kind === 'fitHorizontally',
+  `PdfBuilder named destination view round-trips: ${JSON.stringify(chapter)}`,
+);
+const builtAction = namedBuilt.openAction();
+expect(
+  builtAction && builtAction.action === 'goto' && builtAction.page === 2 &&
+    builtAction.kind === 'fitHorizontally',
+  `PdfBuilder open action destination round-trips: ${JSON.stringify(builtAction)}`,
+);
+refuses(
+  () => namedBuilder.setNamedDestinations([{ name: 'x', page: 3 }]),
+  'PdfBuilder refuses a named destination page past the end',
+);
+refuses(
+  () => namedBuilder.setNamedDestinations([{ name: 'dup', page: 1 }, { name: 'dup', page: 2 }]),
+  'PdfBuilder refuses duplicate named destinations',
+);
+refuses(
+  () => namedBuilder.setNamedDestinations([{ name: 'x' }]),
+  'PdfBuilder refuses a named destination without a page',
+);
+refuses(
+  () => namedBuilder.setOpenActionDestination('missing'),
+  'PdfBuilder refuses an unknown open action destination',
+);
+const namedUnchanged = wasm.open(namedBuilder.save(), undefined);
+expect(
+  namedUnchanged.namedDestinationNames().join(',') === 'chapter,cover',
+  'refused named destination calls leave earlier destinations unchanged',
+);
+namedBuilder.setNamedDestinations([]);
+const emptyNamed = wasm.open(namedBuilder.save(), undefined);
+expect(!emptyNamed.hasNamedDestinations(), 'PdfBuilder setNamedDestinations with an empty array clears');
+namedBuilder.setNamedDestinations([{ name: 'again', page: 1 }]);
+namedBuilder.clearNamedDestinations();
+namedBuilder.clearOpenAction();
+const clearedNamed = wasm.open(namedBuilder.save(), undefined);
+expect(
+  !clearedNamed.hasNamedDestinations() && clearedNamed.openAction() === null,
+  'PdfBuilder clearNamedDestinations and clearOpenAction remove both entries',
+);
+
 console.log('builder PDF 2.0 checks passed');

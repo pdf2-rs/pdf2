@@ -224,6 +224,7 @@ fn parse_set_open_action(args: &[String]) -> Result<AuthoringCommand, Failure> {
     let mut out = None;
     let mut uri = None;
     let mut page = None;
+    let mut destination = None;
     let mut at = 0;
     while at < args.len() {
         if common(args, &mut at, &mut run, &mut out)? {
@@ -232,6 +233,10 @@ fn parse_set_open_action(args: &[String]) -> Result<AuthoringCommand, Failure> {
         match args[at].as_str() {
             "--uri" => {
                 uri = Some(value(args, at)?.to_owned());
+                at += 2;
+            }
+            "--dest" => {
+                destination = Some(value(args, at)?.to_owned());
                 at += 2;
             }
             "--page" | "-n" => {
@@ -250,9 +255,12 @@ fn parse_set_open_action(args: &[String]) -> Result<AuthoringCommand, Failure> {
             }
         }
     }
-    if uri.is_some() == page.is_some() {
+    let targets = usize::from(uri.is_some())
+        + usize::from(page.is_some())
+        + usize::from(destination.is_some());
+    if targets != 1 {
         return Err(Failure::usage(
-            "`set-open-action` needs exactly one of `--uri <uri>` or `--page <n>`",
+            "`set-open-action` needs exactly one of `--uri <uri>`, `--page <n>` or `--dest <name>`",
         ));
     }
     let (run, out) = finish(run, file, "set-open-action", out)?;
@@ -260,6 +268,7 @@ fn parse_set_open_action(args: &[String]) -> Result<AuthoringCommand, Failure> {
         run,
         uri,
         page,
+        destination,
         out,
     })
 }

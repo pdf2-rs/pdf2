@@ -12,6 +12,8 @@ use crate::args_annotations::{check_rect, page_value, rect_value, xyz_value};
 pub enum LinkTarget {
     /// A `/URI` action with the given URI.
     Uri(String),
+    /// A named destination, written as a `/Dest` string.
+    NamedDestination(String),
     /// A `/GoTo` destination on `page` (numbered from 1) with a view.
     Destination {
         /// Target page, numbered from 1.
@@ -43,6 +45,7 @@ pub(crate) fn parse_add_link(args: &[String]) -> Result<Command, Failure> {
     let mut page: Option<usize> = None;
     let mut rect: Option<[f64; 4]> = None;
     let mut uri: Option<String> = None;
+    let mut named_dest: Option<String> = None;
     let mut dest_page: Option<usize> = None;
     let mut fit = false;
     let mut xyz: Option<DestinationView> = None;
@@ -68,6 +71,10 @@ pub(crate) fn parse_add_link(args: &[String]) -> Result<Command, Failure> {
             }
             "--uri" => {
                 uri = Some(value(args, index)?.to_owned());
+                index += 2;
+            }
+            "--named-dest" => {
+                named_dest = Some(value(args, index)?.to_owned());
                 index += 2;
             }
             "--dest-page" => {
@@ -106,39 +113,50 @@ pub(crate) fn parse_add_link(args: &[String]) -> Result<Command, Failure> {
     let rect = rect.ok_or_else(|| Failure::usage("`add-link` needs `--rect x0 y0 x1 y1`"))?;
     check_rect(rect, false)?;
     let has_view = fit || xyz.is_some();
-    let target = match (uri, dest_page) {
-        (Some(_), Some(_)) => {
+    let targets = usize::from(uri.is_some())
+        + usize::from(named_dest.is_some())
+        + usize::from(dest_page.is_some());
+    if targets == 0 {
+        return Err(Failure::usage(
+            "`add-link` needs `--uri <uri>`, `--dest-page <n>` or `--named-dest <name>`",
+        ));
+    }
+    if targets > 1 {
+        return Err(Failure::usage(
+            "`--uri`, `--dest-page` and `--named-dest` cannot be combined",
+        ));
+    }
+    let target = if let Some(uri) = uri {
+        if has_view {
             return Err(Failure::usage(
-                "`--uri` and `--dest-page` cannot be combined",
+                "`--fit` and `--xyz` need `--dest-page`, not `--uri`",
             ));
         }
-        (None, None) => {
+        LinkTarget::Uri(uri)
+    } else if let Some(name) = named_dest {
+        if has_view {
             return Err(Failure::usage(
-                "`add-link` needs `--uri <uri>` or `--dest-page <n>`",
+                "`--fit` and `--xyz` need `--dest-page`, not `--named-dest`",
             ));
         }
-        (Some(uri), None) => {
-            if has_view {
-                return Err(Failure::usage(
-                    "`--fit` and `--xyz` need `--dest-page`, not `--uri`",
-                ));
+        LinkTarget::NamedDestination(name)
+    } else if let Some(target_page) = dest_page {
+        let view = if let Some(view) = xyz {
+            if fit {
+                return Err(Failure::usage("`--fit` and `--xyz` cannot be combined"));
             }
-            LinkTarget::Uri(uri)
+            view
+        } else {
+            DestinationView::Fit
+        };
+        LinkTarget::Destination {
+            page: target_page,
+            view,
         }
-        (None, Some(target_page)) => {
-            let view = if let Some(view) = xyz {
-                if fit {
-                    return Err(Failure::usage("`--fit` and `--xyz` cannot be combined"));
-                }
-                view
-            } else {
-                DestinationView::Fit
-            };
-            LinkTarget::Destination {
-                page: target_page,
-                view,
-            }
-        }
+    } else {
+        return Err(Failure::usage(
+            "`add-link` needs `--uri <uri>`, `--dest-page <n>` or `--named-dest <name>`",
+        ));
     };
     let out = out.ok_or_else(|| Failure::usage("`add-link` needs `--out <path>`"))?;
     Ok(Command::AddLink(AddLink {

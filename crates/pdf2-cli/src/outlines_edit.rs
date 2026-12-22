@@ -124,7 +124,10 @@ fn entry_from_json(value: &Value, path: &str) -> Result<OutlineEntry, String> {
     })
 }
 
-fn destination_from_json(value: &Value, path: &str) -> Result<OutlineDestination, String> {
+pub(crate) fn destination_from_json(
+    value: &Value,
+    path: &str,
+) -> Result<OutlineDestination, String> {
     let path = format!("{path} > destination");
     let fields = object_fields(value, &path)?;
     let mut page: Option<usize> = None;
@@ -235,7 +238,7 @@ fn number_or_null(value: &Value, path: &str, name: &str) -> Result<Option<f64>, 
     }
 }
 
-fn page_number(value: &Value, path: &str) -> Result<usize, String> {
+pub(crate) fn page_number(value: &Value, path: &str) -> Result<usize, String> {
     let Value::Number(number) = value else {
         return Err(format!("{path}: `page` must be a positive integer"));
     };

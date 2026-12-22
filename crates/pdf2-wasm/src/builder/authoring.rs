@@ -206,4 +206,36 @@ impl PdfBuilder {
             .set_document_page_layout(layout.as_deref())
             .map_err(failure)
     }
+
+    /// Replace the catalog's named destinations with `entries`.
+    ///
+    /// `entries` is an array of `{name, destination}` or `{name, page}`
+    /// objects matching the editing `setNamedDestinations` schema; an empty
+    /// array removes named destinations. Empty or duplicate names,
+    /// out-of-range pages and malformed destinations throw and leave the
+    /// builder unchanged.
+    #[wasm_bindgen(js_name = setNamedDestinations)]
+    pub fn set_named_destinations(&mut self, entries: JsValue) -> Result<(), JsError> {
+        let parsed = outline::named_destinations_arg(&entries)?;
+        self.builder
+            .set_named_destinations(&parsed)
+            .map_err(failure)
+    }
+
+    /// Remove the catalog's named destinations, if present.
+    #[wasm_bindgen(js_name = clearNamedDestinations)]
+    pub fn clear_named_destinations(&mut self) -> Result<(), JsError> {
+        self.builder.clear_named_destinations().map_err(failure)
+    }
+
+    /// Point the catalog's `/OpenAction` at an authored named destination.
+    ///
+    /// The name must exist in the builder's named destinations; an unknown or
+    /// malformed name throws and leaves the builder unchanged.
+    #[wasm_bindgen(js_name = setOpenActionDestination)]
+    pub fn set_open_action_destination(&mut self, name: &str) -> Result<(), JsError> {
+        self.builder
+            .set_open_action_destination(name)
+            .map_err(failure)
+    }
 }

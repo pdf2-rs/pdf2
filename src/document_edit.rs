@@ -14,6 +14,7 @@ mod form_edit;
 mod form_style;
 mod measure_edit;
 mod metadata_edit;
+mod named_link;
 mod page_edit;
 mod piece_edit;
 mod requirements_edit;
