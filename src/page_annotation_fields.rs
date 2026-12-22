@@ -253,28 +253,42 @@ impl Document {
                 None => Some(1.0),
             };
             let dashes = match bs.get(b"D") {
-                Some(value) => match self.resolve(Some(value))? {
-                    Some(Object::Array(items)) => {
-                        let mut out = Vec::with_capacity(items.len().min(4096));
-                        for item in items.iter().take(4096) {
-                            if let Some(Object::Real(value)) = self.resolve(Some(item))? {
-                                out.push(value);
-                            } else if let Some(Object::Integer(value)) = self.resolve(Some(item))? {
-                                out.push(value as f64);
-                            }
-                        }
-                        out
-                    }
-                    _ => Vec::new(),
-                },
+                Some(value) => self.annotation_dashes(value)?,
                 None => Vec::new(),
             };
             return Ok((width, dashes));
         }
-        let border = self.annotation_numbers(dict, b"Border")?;
-        let width = border.get(2).copied();
-        let dashes = border.get(3..).unwrap_or(&[]).to_vec();
+        let Some(border) = dict.get(b"Border") else {
+            return Ok((None, Vec::new()));
+        };
+        let Some(Object::Array(items)) = self.resolve(Some(border))? else {
+            return Ok((None, Vec::new()));
+        };
+        let width = match items.get(2) {
+            Some(value) => self.resolve(Some(value))?.and_then(|value| value.as_real()),
+            None => None,
+        };
+        // Table 166: /Border is [corner-radius-x corner-radius-y width dash-array].
+        let dashes = match items.get(3) {
+            Some(value) => self.annotation_dashes(value)?,
+            None => Vec::new(),
+        };
         Ok((width, dashes))
+    }
+
+    /// Resolve a dash-pattern array (either `/BS /D` or `/Border`'s fourth
+    /// entry) into its numeric values, bounded at 4096 entries.
+    fn annotation_dashes(&self, value: &Object) -> Result<Vec<f64>> {
+        let Some(Object::Array(items)) = self.resolve(Some(value))? else {
+            return Ok(Vec::new());
+        };
+        let mut out = Vec::with_capacity(items.len().min(4096));
+        for item in items.iter().take(4096) {
+            if let Some(number) = self.resolve(Some(item))?.and_then(|item| item.as_real()) {
+                out.push(number);
+            }
+        }
+        Ok(out)
     }
 
     fn annotation_quad_points(&self, dict: &Dictionary) -> Result<Vec<(f64, f64)>> {

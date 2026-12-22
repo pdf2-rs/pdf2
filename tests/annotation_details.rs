@@ -66,6 +66,34 @@ fn annotation_details_read_metadata_border_colour_and_quads() {
 }
 
 #[test]
+fn a_legacy_border_array_exposes_its_dash_pattern() {
+    let document = Document::open(pdf(&[
+        ("1", "<< /Type /Catalog /Pages 2 0 R >>"),
+        ("2", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+        (
+            "3",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R 5 0 R] >>",
+        ),
+        (
+            "4",
+            "<< /Type /Annot /Subtype /Square /Rect [0 0 10 10] \
+             /Border [0 0 2 [3 1.5]] >>",
+        ),
+        (
+            "5",
+            "<< /Type /Annot /Subtype /Square /Rect [10 10 20 20] \
+             /Border [1 1 0 null] >>",
+        ),
+    ]))
+    .expect("open");
+    let details = document.page_annotation_details(0).expect("details");
+    assert_eq!(details[0].border_width, Some(2.0));
+    assert_eq!(details[0].border_dashes, vec![3.0, 1.5]);
+    assert_eq!(details[1].border_width, Some(0.0));
+    assert!(details[1].border_dashes.is_empty());
+}
+
+#[test]
 fn a_border_style_without_width_uses_the_specification_default() {
     let document = Document::open(pdf(&[
         ("1", "<< /Type /Catalog /Pages 2 0 R >>"),
