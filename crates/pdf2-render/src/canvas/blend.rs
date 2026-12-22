@@ -235,6 +235,49 @@ impl Canvas {
         self.pixels[index..index + 4].copy_from_slice(&[r, g, b, 255]);
     }
 
+    /// Normal-mode source-over on an opaque canvas for a run of consecutive
+    /// pixels at one `alpha`, matching [`Canvas::blend_rgb_untouched`]'s
+    /// non-group Normal arithmetic exactly. The row must already be marked
+    /// dirty and the run checked to be inside the canvas row.
+    pub(crate) fn blend_normal_run(
+        &mut self,
+        y: u32,
+        left: usize,
+        colours: &[[u8; 3]],
+        alpha: f64,
+    ) {
+        if colours.is_empty() || alpha <= 0.0 {
+            return;
+        }
+        self.uniform = None;
+        let alpha = alpha.clamp(0.0, 1.0);
+        let row_base = y as usize * self.width as usize * 4;
+        let pixels = &mut self.pixels[row_base + left * 4..][..colours.len() * 4];
+        if alpha >= 1.0 {
+            for (pixel, &[r, g, b]) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(colours) {
+                *pixel = [r, g, b, 255];
+            }
+            return;
+        }
+        let inverse = 1.0 - alpha;
+        for (pixel, &[r, g, b]) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(colours) {
+            let backdrop = [
+                BYTE_VALUE[usize::from(pixel[0])],
+                BYTE_VALUE[usize::from(pixel[1])],
+                BYTE_VALUE[usize::from(pixel[2])],
+            ];
+            let source = [
+                BYTE_VALUE[usize::from(r)],
+                BYTE_VALUE[usize::from(g)],
+                BYTE_VALUE[usize::from(b)],
+            ];
+            pixel[0] = component_to_byte(source[0] * alpha + backdrop[0] * inverse);
+            pixel[1] = component_to_byte(source[1] * alpha + backdrop[1] * inverse);
+            pixel[2] = component_to_byte(source[2] * alpha + backdrop[2] * inverse);
+            pixel[3] = 255;
+        }
+    }
+
     /// Paint one row's coverage over a canvas the mask covers completely, in
     /// normal mode at `alpha`. Fully opaque pixels take the direct write; a
     /// translucent full-coverage run converts each channel through a 256-entry
