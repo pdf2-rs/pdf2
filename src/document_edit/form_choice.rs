@@ -136,19 +136,10 @@ impl MutableDocument {
         &self,
         field: &Field,
     ) -> Result<Option<Vec<ChoiceOption>>> {
-        let Some(id) = field.write_id() else {
+        let Some(opt) = crate::forms::inherited_entry(self, &field.ids, b"Opt")? else {
             return Ok(None);
         };
-        let Some(dict) = self.get_object(id)?.as_dict().cloned() else {
-            return Err(Error::malformed("the field's object is not a dictionary"));
-        };
-        let Some(opt) = dict.get(b"Opt") else {
-            return Ok(None);
-        };
-        let Some(resolved) = self.resolve(Some(opt))? else {
-            return Err(Error::malformed("/Opt must be an array"));
-        };
-        let Object::Array(items) = resolved else {
+        let Object::Array(items) = opt else {
             return Err(Error::malformed("/Opt must be an array"));
         };
         if items.len() > 4096 {
