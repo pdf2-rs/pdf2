@@ -69,6 +69,19 @@ impl Image {
             return;
         }
         let full_mask = mask.covers_all(canvas.width(), canvas.height());
+        if inverse.b == 0.0
+            && inverse.c == 0.0
+            && self.masked.is_none()
+            && self.width > 0
+            && self.height > 0
+            && !interpolate
+            && full_mask
+        {
+            self.paint_axis_aligned_nearest_masked(
+                canvas, inverse, alpha, mode, min_x, max_x, min_y, max_y,
+            );
+            return;
+        }
         for y in min_y as u32..max_y as u32 {
             canvas.touch_row(y);
             for x in min_x as u32..max_x as u32 {
@@ -176,6 +189,99 @@ impl Image {
                 }
                 let [r, g, b] = self.pixels[source + column as usize];
                 *pixel = [r, g, b, 255];
+            }
+        }
+    }
+
+    /// Paint an axis-aligned nearest image with an `/SMask`, constant alpha or
+    /// blend mode over a full mask.
+    ///
+    /// Every column samples the same source column and `/SMask` column, and
+    /// every row the same source row and `/SMask` row, so the per-pixel
+    /// inverse transform, range check, rounding and mask index are prepared
+    /// once per axis. The per-pixel arithmetic matches the general path:
+    /// nearest selection, `BYTE_VALUE` mask coverage, and the untouched
+    /// blend call.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_axis_aligned_nearest_masked(
+        &self,
+        canvas: &mut Canvas,
+        inverse: Matrix,
+        alpha: f64,
+        mode: BlendMode,
+        min_x: f64,
+        max_x: f64,
+        min_y: f64,
+        max_y: f64,
+    ) {
+        let min_x_u = min_x as u32;
+        let min_y_u = min_y as u32;
+        // `inverse.apply(Point::new(px, py))` computes `(a*px + c*py) + e`.
+        // With `c == 0` the product is a constant signed zero across the
+        // positive device coordinates, kept verbatim so the floating-point
+        // result matches the general path.
+        let zero_x = inverse.c * (f64::from(min_y_u) + 0.5);
+        let zero_y = inverse.b * (f64::from(min_x_u) + 0.5);
+        let has_mask = self.alpha.is_some();
+        let columns: Vec<(u32, u32)> = (min_x_u..max_x as u32)
+            .map(|x| {
+                let point_x = f64::from(x) + 0.5;
+                let user_x = (inverse.a * point_x + zero_x) + inverse.e;
+                if !(0.0..=1.0).contains(&user_x) {
+                    return (u32::MAX, u32::MAX);
+                }
+                let sample_x = nearest_index(user_x, self.width);
+                let mask_x = if has_mask {
+                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                    let mask_x = (user_x.clamp(0.0, 1.0) * f64::from(self.width)) as u32;
+                    mask_x.min(self.width - 1)
+                } else {
+                    0
+                };
+                (sample_x, mask_x)
+            })
+            .collect();
+        let rows: Vec<(u32, u32)> = (min_y_u..max_y as u32)
+            .map(|y| {
+                let point_y = f64::from(y) + 0.5;
+                let user_y = (zero_y + inverse.d * point_y) + inverse.f;
+                if !(0.0..=1.0).contains(&user_y) {
+                    return (u32::MAX, u32::MAX);
+                }
+                let v = 1.0 - user_y;
+                let sample_y = nearest_index(v, self.height);
+                let mask_y = if has_mask {
+                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                    let mask_y = (v.clamp(0.0, 1.0) * f64::from(self.height)) as u32;
+                    mask_y.min(self.height - 1)
+                } else {
+                    0
+                };
+                (sample_y, mask_y)
+            })
+            .collect();
+        let width = self.width as usize;
+        for (y, &(sample_y, mask_y)) in (min_y_u..max_y as u32).zip(&rows) {
+            canvas.touch_row(y);
+            if sample_y == u32::MAX || columns.is_empty() {
+                continue;
+            }
+            let source_row = sample_y as usize * width;
+            let mask_row = mask_y as usize * width;
+            for (offset, &(sample_x, mask_x)) in columns.iter().enumerate() {
+                if sample_x == u32::MAX {
+                    continue;
+                }
+                let x = min_x_u + u32::try_from(offset).unwrap_or(0);
+                let [r, g, b] = self.pixels[source_row + sample_x as usize];
+                let coverage = match &self.alpha {
+                    Some(mask) => BYTE_VALUE[usize::from(mask[mask_row + mask_x as usize])],
+                    None => 1.0,
+                };
+                if coverage <= 0.0 {
+                    continue;
+                }
+                canvas.blend_rgb_untouched(x, y, [r, g, b], alpha * coverage, mode);
             }
         }
     }
