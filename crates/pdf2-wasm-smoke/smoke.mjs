@@ -88,9 +88,13 @@ const FILES = {
 // Raised on 2026-12-21 for per-stream /Crypt filters: combined local smoke
 // measured 258 338 browser / 268 389 WASI; budgets step monotonically to
 // 260/268 KiB with headroom (docs/PERFORMANCE.md).
+// Raised on 2026-12-22 for the revision-6 pre-rotated AES T-tables: the CI
+// runner measured 267 564 browser gzip (over the 260 KiB budget); local smoke
+// measured 265 278 browser / 275 619 WASI. Budgets step to 268/276 KiB with
+// headroom for the runner's larger compiler output (docs/PERFORMANCE.md).
 const BUDGET_GZIP = {
-  browser: 260 * 1024,
-  wasi: 268 * 1024,
+  browser: 268 * 1024,
+  wasi: 276 * 1024,
 };
 
 
