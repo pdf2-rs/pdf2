@@ -209,6 +209,21 @@ decoded by every other measurement.
    (configuration `/Order` lists every OCG; §6.9 for PDF/A-2/3, §6.10 for
    PDF/A-4) in `validate_oc.rs`. Generated clean/damaged fixture pairs behind
    `tests/fixtures/make_pdfa_validation.py` and text/JSON tests in
-   `crates/pdf2-cli/tests/pdfa_validation_completeness.rs` pin them. **Deferred:**
+   `crates/pdf2-cli/tests/pdfa_validation_completeness.rs` pin them.
+   **Progress 2026-12-22 (wave 9):** five further clause groups with bounded,
+   cycle-safe walks: `pdfa-prohibited` (catalog `/Names /AlternatePresentations`,
+   page `/PresSteps`, catalog `/Requirements`; §6.10–§6.11 for PDF/A-2/3,
+   §6.11–§6.12 for PDF/A-4) in `validate_prohibited.rs`;
+   `pdfa-rendering-intent` (`ri`, image `/Intent`, ExtGState `/RI`; §6.2.9 for
+   PDF/A-1, §6.2.6 for PDF/A-2/3) in `validate_intent.rs`;
+   `pdfa-xmp-encoding` (every metadata stream must be UTF-8; §6.6.2.1 for
+   PDF/A-2/3, §6.7.2.1 for PDF/A-4) in `validate_xmp_encoding.rs`;
+   `pdfa-embedded-compliance` (PDF/A-2 §6.8 requires embedded files to be
+   PDF/A-1/2; PDF/A-4 §6.9 requires PDF/A-1/2/4) in
+   `validate_embedded_pdfa.rs`; and `pdfa-limits` (`q`/`Q` nesting ≤ 28;
+   §6.1.12 for PDF/A-1, §6.1.13 for PDF/A-2/3, plus page boundaries 3–14400
+   units) in `validate_limits.rs`. Generated clean/damaged pairs behind
+   `tests/fixtures/make_pdfa_validation2.py` and text/JSON tests in
+   `crates/pdf2-cli/tests/pdfa_validation_wave9.rs` pin them. **Deferred:**
    full XMP-schema validation — it needs an XMP parser with extension schemas;
    all PDF/A parts still owe per-profile veraPDF corpus slices beyond PDF/A-2b.

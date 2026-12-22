@@ -39,15 +39,20 @@ mod validate_actions;
 mod validate_clauses;
 mod validate_colour;
 mod validate_embedded;
+mod validate_embedded_pdfa;
 mod validate_fonts;
 mod validate_forms;
 mod validate_halftone;
 mod validate_info;
+mod validate_intent;
+mod validate_limits;
 mod validate_metadata;
 mod validate_objects;
 mod validate_oc;
 mod validate_pdfa4;
+mod validate_prohibited;
 mod validate_structure;
+mod validate_xmp_encoding;
 
 use std::process::ExitCode;
 
