@@ -47,49 +47,77 @@ fn values_bytes(direct: Direct, values: &[f64]) -> Option<[u8; 3]> {
     }
 }
 
-/// One interpolated component of a triangle, or the `0.0` an absent component
-/// would read from a short mixed buffer.
-#[inline]
-fn interpolated(triangle: &Triangle, index: usize, alpha: f64, beta: f64, gamma: f64) -> f64 {
+/// One component of a triangle's three vertices, resolved once per triangle.
+///
+/// A missing component on vertex `a` reads as `0.0`; a short `b`/`c` buffer
+/// repeats `a`'s value. Hoisting those `Vec` lookups out of the per-pixel loop
+/// keeps the barycentric arithmetic and its order exactly as before.
+fn vertex_component(triangle: &Triangle, index: usize) -> [f64; 3] {
     let Some(&value) = triangle.a.components.get(index) else {
-        return 0.0;
+        return [0.0; 3];
     };
-    let other = triangle.b.components.get(index).copied().unwrap_or(value);
-    let third = triangle.c.components.get(index).copied().unwrap_or(value);
-    alpha * value + beta * other + gamma * third
+    [
+        value,
+        triangle.b.components.get(index).copied().unwrap_or(value),
+        triangle.c.components.get(index).copied().unwrap_or(value),
+    ]
 }
 
-#[inline]
-fn direct_bytes(
-    direct: Direct,
-    triangle: &Triangle,
-    alpha: f64,
-    beta: f64,
-    gamma: f64,
-) -> Option<[u8; 3]> {
-    match direct {
-        Direct::Gray => {
-            let value = interpolated(triangle, 0, alpha, beta, gamma);
-            let byte = component_to_byte(value);
-            Some([byte, byte, byte])
+/// The three vertices' components for a direct colour space, prepared once
+/// per triangle so the per-pixel path does no `Vec` indexing.
+#[derive(Clone, Copy)]
+enum DirectSamples {
+    Gray([f64; 3]),
+    Rgb([[f64; 3]; 3]),
+    Cmyk([[f64; 3]; 4]),
+    Other,
+}
+
+impl DirectSamples {
+    fn new(direct: Direct, triangle: &Triangle) -> Self {
+        match direct {
+            Direct::Gray => Self::Gray(vertex_component(triangle, 0)),
+            Direct::Rgb => Self::Rgb([
+                vertex_component(triangle, 0),
+                vertex_component(triangle, 1),
+                vertex_component(triangle, 2),
+            ]),
+            Direct::Cmyk => Self::Cmyk([
+                vertex_component(triangle, 0),
+                vertex_component(triangle, 1),
+                vertex_component(triangle, 2),
+                vertex_component(triangle, 3),
+            ]),
+            Direct::Other => Self::Other,
         }
-        Direct::Rgb => Some([
-            component_to_byte(interpolated(triangle, 0, alpha, beta, gamma)),
-            component_to_byte(interpolated(triangle, 1, alpha, beta, gamma)),
-            component_to_byte(interpolated(triangle, 2, alpha, beta, gamma)),
-        ]),
-        Direct::Cmyk => {
-            let c = clamp01(interpolated(triangle, 0, alpha, beta, gamma));
-            let m = clamp01(interpolated(triangle, 1, alpha, beta, gamma));
-            let y = clamp01(interpolated(triangle, 2, alpha, beta, gamma));
-            let one_minus_k = 1.0 - clamp01(interpolated(triangle, 3, alpha, beta, gamma));
-            Some([
-                component_to_byte((1.0 - c) * one_minus_k),
-                component_to_byte((1.0 - m) * one_minus_k),
-                component_to_byte((1.0 - y) * one_minus_k),
-            ])
+    }
+
+    #[inline(always)]
+    fn bytes(self, alpha: f64, beta: f64, gamma: f64) -> Option<[u8; 3]> {
+        let interpolate = |[a, b, c]: [f64; 3]| alpha * a + beta * b + gamma * c;
+        match self {
+            Self::Gray(component) => {
+                let byte = component_to_byte(interpolate(component));
+                Some([byte, byte, byte])
+            }
+            Self::Rgb([r, g, b]) => Some([
+                component_to_byte(interpolate(r)),
+                component_to_byte(interpolate(g)),
+                component_to_byte(interpolate(b)),
+            ]),
+            Self::Cmyk([c, m, y, k]) => {
+                let c = clamp01(interpolate(c));
+                let m = clamp01(interpolate(m));
+                let y = clamp01(interpolate(y));
+                let one_minus_k = 1.0 - clamp01(interpolate(k));
+                Some([
+                    component_to_byte((1.0 - c) * one_minus_k),
+                    component_to_byte((1.0 - m) * one_minus_k),
+                    component_to_byte((1.0 - y) * one_minus_k),
+                ])
+            }
+            Self::Other => None,
         }
-        Direct::Other => None,
     }
 }
 
@@ -224,6 +252,7 @@ pub(crate) fn paint_mesh(
         let dy_b = b.y - a.y;
         let dx_c = c.x - a.x;
         let dy_c = c.y - a.y;
+        let direct_samples = DirectSamples::new(direct, triangle);
         let bounded = [a.x, a.y, b.x, b.y, c.x, c.y]
             .iter()
             .all(|value| value.is_finite() && value.abs() <= 1_000_000.0);
@@ -279,7 +308,7 @@ pub(crate) fn paint_mesh(
                             }
                         }
                     } else {
-                        match direct_bytes(direct, triangle, alpha_w, beta, gamma) {
+                        match direct_samples.bytes(alpha_w, beta, gamma) {
                             Some(bytes) => bytes,
                             None => {
                                 interpolate(triangle, alpha_w, beta, gamma, &mut mixed);
@@ -328,7 +357,7 @@ pub(crate) fn paint_mesh(
                             .to_bytes(),
                     }
                 } else {
-                    match direct_bytes(direct, triangle, alpha_w, beta, gamma) {
+                    match direct_samples.bytes(alpha_w, beta, gamma) {
                         Some(bytes) => bytes,
                         None => {
                             interpolate(triangle, alpha_w, beta, gamma, &mut mixed);
