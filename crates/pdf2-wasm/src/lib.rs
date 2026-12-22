@@ -40,6 +40,7 @@ mod attachment_info;
 mod builder;
 mod editing;
 mod extras_authoring;
+mod extras_wave9;
 mod form_metadata;
 mod inspection;
 mod layers;

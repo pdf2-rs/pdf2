@@ -21,9 +21,11 @@ mod destinations;
 mod extensions;
 mod mark_info;
 mod output_intents;
+mod page_group;
 mod page_metadata;
 mod page_presentation;
 mod pdf2;
+mod transition_effect;
 
 impl DocumentBuilder {
     /// Author the trailer's `/Info` dictionary (§14.3.3).
