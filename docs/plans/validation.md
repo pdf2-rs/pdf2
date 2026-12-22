@@ -149,7 +149,17 @@ decoded by every other measurement.
    `/DescendantFonts` instead of treating every composite font as unembedded;
    it reports §6.3.4 (PDF/A-1), §6.2.11.4.1 (PDF/A-2/3) and §6.2.10.4.1
    (PDF/A-4). Clean/damaged generated fixtures and text/JSON tests live in
-   `crates/pdf2-cli/tests/pdfa_fonts.rs`. **Deferred:** device colour-space
+   `crates/pdf2-cli/tests/pdfa_fonts.rs`. **Progress 2026-12-22 (night):**
+   the annotation-appearance and interactive-form clauses landed in
+   `validate_forms.rs`: `pdfa-appearance` (required `/AP`, `/AP` key set only
+   `/N`, and `/N` appearance stream versus Button state dictionary;
+   §6.9-2/§6.5.3-4–6 for PDF/A-1, §6.3.3-1–4 for PDF/A-2/3/4) and
+   `pdfa-form` (AcroForm `/NeedAppearances true`, `/XFA`, catalog
+   `/NeedsRendering`; §6.9-1 for PDF/A-1, §6.4.1-3/§6.4.2-1/-2 for PDF/A-2/3,
+   §6.4.1-2/§6.4.2-1/-2 for PDF/A-4). All walks are bounded and cycle-safe;
+   generated clean and damaged fixtures (`pdfa2b-clean-forms.pdf`,
+   `pdfa2b-damaged-forms.pdf`) and text/JSON tests are in
+   `crates/pdf2-cli/tests/pdfa_forms.rs`. **Deferred:** device colour-space
    use (`rg`/`RG`/`k`/`K`) and full XMP-schema validation — the former needs
    page-level Default colour spaces and transparency blending spaces to avoid
    false positives, the latter an XMP parser with extension schemas; all PDF/A

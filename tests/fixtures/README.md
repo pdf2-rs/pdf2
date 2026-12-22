@@ -56,6 +56,8 @@ Rules for every file in this directory:
 | `pdfa2b-type3-font.pdf` | clean PDF/A-2b with a self-contained Type 3 font (no `/FontDescriptor`) | `crates/pdf2-cli/tests/pdfa_fonts.rs` |
 | `pdfa2b-type0-embedded.pdf` | clean PDF/A-2b with an embedded Type 0 font whose descriptor lives on the `/DescendantFonts` CIDFont | `crates/pdf2-cli/tests/pdfa_fonts.rs` |
 | `pdfa4-type0-unembedded.pdf` | damaged PDF/A-4 with a Type 0 font whose descendant CIDFont has no embedded program | `crates/pdf2-cli/tests/pdfa_fonts.rs` |
+| `pdfa2b-clean-forms.pdf` | PDF/A-2b with a text Widget stream appearance, a button Widget whose `/AP /N` state dictionary inherits `/FT /Btn` from its parent field, and exempt Link and zero-area Text annotations | `crates/pdf2-cli/tests/pdfa_forms.rs` |
+| `pdfa2b-damaged-forms.pdf` | PDF/A-2b form/annotation damage: missing `/AP` (Text and Widget), `/AP` with an extra `/R` key, non-button `/N` dictionary and button `/N` stream, `/NeedAppearances true`, `/XFA`, and catalog `/NeedsRendering` | `crates/pdf2-cli/tests/pdfa_forms.rs` |
 
 Seven of the plain fixtures are produced by `tests/fixtures/make_fixtures.py`,
 which computes every offset (and compresses the streams with `zlib`, the same
