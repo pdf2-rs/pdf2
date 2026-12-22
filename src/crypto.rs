@@ -883,44 +883,45 @@ pub fn hash_r6(password: &[u8], salt: &[u8], udata: &[u8]) -> Result<[u8; KEY_LE
     let mut key = [0_u8; 64];
     key[..32].copy_from_slice(&digest);
     let mut key_len = 32_usize;
-    // Reuse one K1 buffer across rounds instead of allocating and cloning it
-    // every round; the AES loop only has one block in flight because CBC
-    // chains each block to the previous ciphertext.
-    let mut block = Vec::with_capacity((password.len() + 64 + udata.len()) * 64);
+    // One max-sized K1 buffer is reused across rounds: the first unit is
+    // copied once and the remaining 63 repeat by doubling with copy_within,
+    // avoiding a full zero-fill and 64 per-unit slice copies each round.
+    let mut block = alloc::vec![0_u8; (password.len() + 64 + udata.len()) * 64];
 
     let mut round: u32 = 0;
     loop {
         let unit_len = password.len() + key_len + udata.len();
         let block_len = unit_len * 64;
-        block.clear();
-        block.resize(block_len, 0);
-        for unit in block.chunks_exact_mut(unit_len) {
-            let (password_slot, rest) = unit.split_at_mut(password.len());
-            password_slot.copy_from_slice(password);
-            let (key_slot, udata_slot) = rest.split_at_mut(key_len);
-            key_slot.copy_from_slice(&key[..key_len]);
-            udata_slot.copy_from_slice(udata);
+        block[..password.len()].copy_from_slice(password);
+        block[password.len()..password.len() + key_len].copy_from_slice(&key[..key_len]);
+        block[password.len() + key_len..unit_len].copy_from_slice(udata);
+        let mut filled = unit_len;
+        while filled < block_len {
+            let take = filled.min(block_len - filled);
+            block.copy_within(0..take, filled);
+            filled += take;
         }
+        let block_slice = &mut block[..block_len];
         let mut cipher_key = [0_u8; 16];
         cipher_key.copy_from_slice(&key[..16]);
         let mut iv = [0_u8; 16];
         iv.copy_from_slice(&key[16..32]);
-        crate::aes_fast::aes128_cbc_encrypt_in_place(&cipher_key, &iv, &mut block);
-        let last = block[block_len - 1];
-        let checksum: u32 = block[..16].iter().map(|byte| u32::from(*byte)).sum();
+        crate::aes_fast::aes128_cbc_encrypt_in_place(&cipher_key, &iv, block_slice);
+        let last = block_slice[block_len - 1];
+        let checksum: u32 = block_slice[..16].iter().map(|byte| u32::from(*byte)).sum();
         match checksum % 3 {
             0 => {
-                let digest = Sha256::digest(&block);
+                let digest = Sha256::digest(&*block_slice);
                 key[..32].copy_from_slice(&digest);
                 key_len = 32;
             }
             1 => {
-                let digest = Sha384::digest(&block);
+                let digest = Sha384::digest(&*block_slice);
                 key[..48].copy_from_slice(&digest);
                 key_len = 48;
             }
             _ => {
-                let digest = Sha512::digest(&block);
+                let digest = Sha512::digest(&*block_slice);
                 key[..64].copy_from_slice(&digest);
                 key_len = 64;
             }
