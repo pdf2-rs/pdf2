@@ -5,6 +5,8 @@
 //! quoted values skipped so attribute-looking text inside a value cannot be
 //! mistaken for a property.
 
+use alloc::string::String;
+
 /// Read attribute `name` from the first start tag of `text` carrying it.
 pub(crate) fn attribute(text: &str, name: &str) -> Option<String> {
     let bytes = text.as_bytes();
