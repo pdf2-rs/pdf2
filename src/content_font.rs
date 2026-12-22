@@ -66,20 +66,56 @@ impl Font {
         match self {
             Self::Simple { encoding, widths } => {
                 text.reserve(bytes.len());
+                let table = encoding.table();
+                let ascii_identity = encoding.ascii_printable_identity();
                 let (mut advance, mut codes, mut spaces) = (0.0, 0, 0);
-                for code in bytes {
-                    if let Some(character) = encoding.character(*code) {
+                let mut index = 0;
+                while index < bytes.len() {
+                    let code = bytes[index];
+                    // A contiguous run of printable ASCII codes the encoding
+                    // maps to themselves is appended as one string slice
+                    // instead of a `String::push` per byte: a large content
+                    // string is otherwise dominated by per-character UTF-8
+                    // encoding. StandardEncoding's two quote substitutions,
+                    // `/Differences` tables and mapped high bytes still take
+                    // the per-code path below.
+                    if ascii_identity && (0x20..=0x7e).contains(&code) {
+                        let start = index;
+                        let mut run_spaces = usize::from(code == b' ');
+                        index += 1;
+                        while index < bytes.len() && (0x20..=0x7e).contains(&bytes[index]) {
+                            run_spaces += usize::from(bytes[index] == b' ');
+                            index += 1;
+                        }
+                        let run = &bytes[start..index];
+                        // Only printable ASCII bytes reached here, so the
+                        // slice is valid UTF-8.
+                        let run = core::str::from_utf8(run).unwrap_or("");
+                        text.push_str(run);
+                        codes += run.len();
+                        spaces += run_spaces;
+                        if let Some(widths) = widths {
+                            for &byte in run.as_bytes() {
+                                if let Some(width) = widths.advance(byte) {
+                                    advance += width;
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    if let Some(character) = table[usize::from(code)] {
                         text.push(character);
                     }
                     codes += 1;
-                    if *code == b' ' {
+                    if code == b' ' {
                         spaces += 1;
                     }
                     if let Some(widths) = widths
-                        && let Some(width) = widths.advance(*code)
+                        && let Some(width) = widths.advance(code)
                     {
                         advance += width;
                     }
+                    index += 1;
                 }
                 (advance, codes, spaces)
             }

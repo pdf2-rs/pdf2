@@ -43,6 +43,11 @@ impl EncodingTable {
 #[derive(Clone)]
 pub struct Encoding {
     table: EncodingTable,
+    /// Whether every printable ASCII code `0x20..=0x7E` maps to itself.
+    /// The common Latin-1 encodings do; `StandardEncoding` swaps the two
+    /// quote codes, and an owned table from `/Differences` is not trusted
+    /// without rechecking, so both report `false`.
+    ascii_printable_identity: bool,
 }
 
 impl core::fmt::Debug for Encoding {
@@ -80,6 +85,7 @@ impl Encoding {
     pub fn standard() -> Self {
         Self {
             table: EncodingTable::Static(&encoding_tables::STANDARD),
+            ascii_printable_identity: false,
         }
     }
 
@@ -87,20 +93,22 @@ impl Encoding {
     pub fn win_ansi() -> Self {
         Self {
             table: EncodingTable::Static(&encoding_tables::WIN_ANSI),
+            ascii_printable_identity: true,
         }
     }
 
     /// A base encoding by its `/Encoding` name; unknown names fall back to
     /// `StandardEncoding`.
     pub fn from_name(name: &[u8]) -> Self {
-        let table = match name {
-            b"WinAnsiEncoding" => &encoding_tables::WIN_ANSI,
-            b"MacRomanEncoding" => &encoding_tables::MAC_ROMAN,
-            b"PDFDocEncoding" => &encoding_tables::PDFDOC,
-            _ => &encoding_tables::STANDARD,
+        let (table, ascii_printable_identity) = match name {
+            b"WinAnsiEncoding" => (&encoding_tables::WIN_ANSI, true),
+            b"MacRomanEncoding" => (&encoding_tables::MAC_ROMAN, true),
+            b"PDFDocEncoding" => (&encoding_tables::PDFDOC, true),
+            _ => (&encoding_tables::STANDARD, false),
         };
         Self {
             table: EncodingTable::Static(table),
+            ascii_printable_identity,
         }
     }
 
@@ -140,6 +148,7 @@ impl Encoding {
             });
         }
         let mut code = 0_usize;
+        self.ascii_printable_identity = false;
         let table = self.table.make_owned();
         for item in items {
             match item {
@@ -173,6 +182,20 @@ impl Encoding {
             .get(usize::from(code))
             .copied()
             .flatten()
+    }
+
+    /// The full code → character table, indexed by the code byte.
+    ///
+    /// The table always has 256 entries, so a caller holding a `u8` code can
+    /// index it directly instead of going through [`Encoding::character`] per
+    /// byte of a shown string.
+    pub(crate) fn table(&self) -> &[Option<char>] {
+        self.table.as_slice()
+    }
+
+    /// Whether printable ASCII codes `0x20..=0x7E` all map to themselves.
+    pub(crate) fn ascii_printable_identity(&self) -> bool {
+        self.ascii_printable_identity
     }
 
     /// How many codes the encoding maps, for tests and diagnostics.
