@@ -4,6 +4,16 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.63.1] — 2026-12-22
+
+### Performance
+
+- **Tabulated CMYK DCT sample decode** (#1182): the CMYK32 JPEG path computes its byte `/Decode` mapping through a per-image 4×256 `f64` table instead of repeating divide/remap/clamp/invert per channel per pixel, passing the same values to `Color::from_cmyk` in the same order. Focused native `cmykjpeg.pdf` **0.391 → 0.352 ms (−10.0%)** across three alternating pairs (every pair faster); 126 wasm page hashes identical; gzip within budget.
+- **Fixed calculator scratch slots** (#1183): `EvalScratch::numbers` is a fixed `[f64; 256]` array passed directly to compiled calculator evaluation instead of a resized `Vec`, removing capacity/bounds checks and slice construction while preserving instruction order/arithmetic. Full 118-page wasm runs: base `61.75/61.83/61.93/62.16` → `61.35/61.52/61.89/61.75 ms` (3 of 4 faster, median ~0.4%); `function_based_shading.pdf` 5 of 6 pairs faster by 0.3–1.6%; 126 page hashes identical; gzip within budget.
+- **Mesh shading barycentric and colour loop** (#1184): hoists per-triangle barycentric edge deltas and per-row y offset (same arithmetic/order), writes direct Gray/RGB/CMYK triangle components straight to bytes without a mixed `Vec`, removes double RGB/Gray clamps, and stores the painted mask as bytes instead of `Vec<bool>`. Focused `mesh-shading.pdf` all 5 pages **~2.055 → ~1.575 ms (~24% faster)** across four alternating runs; 125 page hashes identical; gzip within budget.
+
+All performance entries preserve rendered output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.63.0] — 2026-12-22
 
 ### Added
