@@ -30,7 +30,7 @@ fn check_array_len(items: &[Value], path: &str, name: &str) -> Result<(), String
 
 /// Read and parse one JSON file.
 pub(crate) fn read(path: &Path) -> Result<Value, String> {
-    let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
+    let bytes = json_parse::read_bounded(path)?;
     json_parse::parse(&bytes)
 }
 
