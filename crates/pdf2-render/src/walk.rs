@@ -747,13 +747,7 @@ impl Walker<'_> {
                     _ => Cap::Butt,
                 }
             }
-            b"j" => {
-                self.state.join = match integer(operands, 0) {
-                    1 => Join::Round,
-                    2 => Join::Bevel,
-                    _ => Join::Miter,
-                }
-            }
+            b"j" => self.state.join = join_from_code(integer(operands, 0)),
             b"M" => self.state.miter_limit = number(operands, 0).max(1.0),
             b"d" => self.state.dash = dash_operand(operands),
             b"m" => {
@@ -2214,7 +2208,7 @@ impl Walker<'_> {
             };
         }
         if let Some(join) = dict.get(b"LJ").and_then(Object::as_integer) {
-            self.state.join = if join == 1 { Join::Round } else { Join::Miter };
+            self.state.join = join_from_code(join);
         }
         if let Some(limit) = dict.get(b"ML").and_then(Object::as_real) {
             self.state.miter_limit = limit;
@@ -3164,6 +3158,15 @@ fn scan_marked_content_body(parser: &mut Parser<'_>, start: usize) -> Option<usi
             }
         }
     }
+}
+
+/// Map a `j`/`LJ` join code (Table 57) to a join style.
+fn join_from_code(code: i64) -> Join {
+    let index = usize::try_from(code)
+        .ok()
+        .filter(|code| *code < 3)
+        .unwrap_or(0);
+    [Join::Miter, Join::Round, Join::Bevel][index]
 }
 
 #[cfg(test)]
