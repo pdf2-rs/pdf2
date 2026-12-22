@@ -352,3 +352,49 @@ fn a_widget_appearance_is_flattened_and_its_form_entry_pruned() {
     let after = render(&flattened);
     assert_eq!(before.canvas.pixels(), after.canvas.pixels());
 }
+
+#[test]
+fn flatten_preserves_annotation_opacity_and_blend_mode() {
+    let red = "1 0 0 rg 0 0 10 10 re f";
+    let cyan = "0 1 1 rg 0 0 10 10 re f";
+    let mut pdf = Pdf::default();
+    pdf.obj("<< /Type /Catalog /Pages 2 0 R >>");
+    pdf.obj("<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    pdf.obj(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R \
+         /Annots [5 0 R 6 0 R] >>",
+    );
+    pdf.stream("", "1 1 0 rg 0 0 100 200 re f");
+    pdf.obj(
+        "<< /Type /Annot /Subtype /Square /Rect [120 60 180 140] /CA 0.5 \
+         /AP << /N 7 0 R >> >>",
+    );
+    pdf.obj(
+        "<< /Type /Annot /Subtype /Square /Rect [20 60 80 140] /BM /Multiply \
+         /AP << /N 8 0 R >> >>",
+    );
+    pdf.stream("/Type /XObject /Subtype /Form /BBox [0 0 10 10]", red);
+    pdf.stream("/Type /XObject /Subtype /Form /BBox [0 0 10 10]", cyan);
+    let source = pdf.finish();
+    let before = render(&source);
+    assert_eq!(
+        before.canvas.pixel(150, 100),
+        Some([255, 128, 128, 255]),
+        "the /CA 0.5 red appearance is half transparent"
+    );
+    assert_eq!(
+        before.canvas.pixel(50, 100),
+        Some([0, 255, 0, 255]),
+        "the /BM /Multiply cyan appearance blends with the yellow page"
+    );
+
+    let mut edit = MutableDocument::new(Document::open(source).expect("open"));
+    assert_eq!(edit.flatten_page_annotations(0).expect("flatten"), 2);
+    let flattened = edit.save_incremental().expect("save");
+    let after = render(&flattened);
+    assert_eq!(
+        after.canvas.pixels(),
+        before.canvas.pixels(),
+        "flattening preserves annotation opacity and blend mode"
+    );
+}

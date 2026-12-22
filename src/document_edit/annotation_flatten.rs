@@ -16,11 +16,33 @@ struct PlanEntry {
     stream: Stream,
     stream_id: Option<ObjectId>,
     matrix: [f64; 6],
+    gs: Option<Dictionary>,
 }
 
 struct Appearance {
     stream: Stream,
     stream_id: Option<ObjectId>,
+}
+
+fn is_blend_mode(name: &[u8]) -> bool {
+    matches!(
+        name,
+        b"Multiply"
+            | b"Screen"
+            | b"Overlay"
+            | b"Darken"
+            | b"Lighten"
+            | b"ColorDodge"
+            | b"ColorBurn"
+            | b"HardLight"
+            | b"SoftLight"
+            | b"Difference"
+            | b"Exclusion"
+            | b"Hue"
+            | b"Saturation"
+            | b"Color"
+            | b"Luminosity"
+    )
 }
 
 fn rect_from_object(object: &Object) -> Option<Rect> {
@@ -58,6 +80,36 @@ impl MutableDocument {
         let (_, object) = self.resolve_with_id(value)?;
         let flags = object.as_integer().unwrap_or_default();
         Ok(flags & HIDDEN_MASK != 0)
+    }
+
+    fn annotation_opacity(&self, dict: &Dictionary) -> Result<f64> {
+        let Some(value) = dict.get(b"CA") else {
+            return Ok(1.0);
+        };
+        let (_, object) = self.resolve_with_id(value)?;
+        Ok(object
+            .as_real()
+            .filter(|value| value.is_finite())
+            .map_or(1.0, |value| value.clamp(0.0, 1.0)))
+    }
+
+    fn annotation_blend(&self, dict: &Dictionary) -> Result<Option<Vec<u8>>> {
+        let Some(value) = dict.get(b"BM") else {
+            return Ok(None);
+        };
+        let (_, object) = self.resolve_with_id(value)?;
+        let name = match object {
+            Object::Name(name) => Some(name),
+            Object::Array(items) => items.first().and_then(Object::as_name).map(<[u8]>::to_vec),
+            _ => None,
+        };
+        let Some(name) = name else {
+            return Ok(None);
+        };
+        if matches!(name.as_slice(), b"Normal" | b"Compatible") || !is_blend_mode(&name) {
+            return Ok(None);
+        }
+        Ok(Some(name))
     }
 
     fn flatten_normal_appearance(&self, dict: &Dictionary) -> Result<Option<Appearance>> {
@@ -123,15 +175,15 @@ impl MutableDocument {
         Ok([value(0), value(1), value(2), value(3), value(4), value(5)])
     }
 
-    fn xobject_names(&self, page: &Page) -> Result<BTreeSet<Vec<u8>>> {
+    fn resource_names(&self, page: &Page, key: &[u8]) -> Result<BTreeSet<Vec<u8>>> {
         let mut names = BTreeSet::new();
         let Some(resources) = page.resources.as_ref() else {
             return Ok(names);
         };
-        let Some(xobjects) = resources.get(b"XObject") else {
+        let Some(entry) = resources.get(key) else {
             return Ok(names);
         };
-        let (_, object) = self.resolve_with_id(xobjects)?;
+        let (_, object) = self.resolve_with_id(entry)?;
         if let Object::Dictionary(map) = object {
             for (name, _) in map.iter() {
                 names.insert(Vec::from(name));
@@ -140,44 +192,46 @@ impl MutableDocument {
         Ok(names)
     }
 
-    fn insert_page_xobjects(
+    fn insert_resource_entries(
         &mut self,
         resources: &mut Dictionary,
-        entries: &[(Vec<u8>, ObjectId)],
+        key: &str,
+        entries: &[(Vec<u8>, Object)],
     ) -> Result<()> {
-        let existing = resources.get(b"XObject").cloned();
+        let existing = resources.get(key.as_bytes()).cloned();
         let mut map = match existing.clone() {
             Some(Object::Dictionary(map)) => map,
             Some(Object::Reference(id)) => {
                 let (_, object) = self.resolve_with_id(&Object::Reference(id))?;
                 object.as_dict().cloned().ok_or_else(|| {
-                    Error::malformed("page /Resources /XObject must be a dictionary")
+                    Error::malformed("page /Resources entry map must be a dictionary")
                 })?
             }
             Some(Object::Null) | None => Dictionary::new(),
             Some(_) => {
                 return Err(Error::malformed(
-                    "page /Resources /XObject must be a dictionary",
+                    "page /Resources entry map must be a dictionary",
                 ));
             }
         };
-        for (name, id) in entries {
-            map.insert(name.clone(), Object::Reference(*id));
+        for (name, value) in entries {
+            map.insert(name.clone(), value.clone());
         }
         if let Some(Object::Reference(original)) = existing {
             let (target, _) = self.resolve_with_id(&Object::Reference(original))?;
             self.set_object(target.unwrap_or(original), Object::Dictionary(map));
         } else {
-            resources.insert("XObject", Object::Dictionary(map));
+            resources.insert(key.as_bytes().to_vec(), Object::Dictionary(map));
         }
         Ok(())
     }
 
-    fn add_page_xobjects(
+    fn add_page_resource_entries(
         &mut self,
         page: &Page,
         page_dict: &mut Dictionary,
-        entries: &[(Vec<u8>, ObjectId)],
+        key: &str,
+        entries: &[(Vec<u8>, Object)],
     ) -> Result<()> {
         match page_dict.get(b"Resources").cloned() {
             Some(Object::Reference(original)) => {
@@ -186,16 +240,16 @@ impl MutableDocument {
                     .as_dict()
                     .cloned()
                     .ok_or_else(|| Error::malformed("page /Resources must be a dictionary"))?;
-                self.insert_page_xobjects(&mut resources, entries)?;
+                self.insert_resource_entries(&mut resources, key, entries)?;
                 self.set_object(target.unwrap_or(original), Object::Dictionary(resources));
             }
             Some(Object::Dictionary(mut resources)) => {
-                self.insert_page_xobjects(&mut resources, entries)?;
+                self.insert_resource_entries(&mut resources, key, entries)?;
                 page_dict.insert("Resources", Object::Dictionary(resources));
             }
             Some(Object::Null) | None => {
                 let mut resources = page.resources.clone().unwrap_or_default();
-                self.insert_page_xobjects(&mut resources, entries)?;
+                self.insert_resource_entries(&mut resources, key, entries)?;
                 page_dict.insert("Resources", Object::Dictionary(resources));
             }
             Some(_) => {
@@ -311,6 +365,16 @@ impl MutableDocument {
             {
                 continue;
             }
+            let mut gs = Dictionary::new();
+            let opacity = self.annotation_opacity(dict)?;
+            if opacity < 1.0 {
+                gs.insert("ca", Object::Real(opacity));
+                gs.insert("CA", Object::Real(opacity));
+            }
+            if let Some(blend) = self.annotation_blend(dict)? {
+                gs.insert("BM", Object::name(blend));
+            }
+            let gs = (!gs.entries().is_empty()).then_some(gs);
             if let Some(id) = annotation_id {
                 flattened_ids.insert(id.number);
             }
@@ -319,16 +383,20 @@ impl MutableDocument {
                 stream: appearance.stream,
                 stream_id: appearance.stream_id,
                 matrix: [scale_x, 0.0, 0.0, scale_y, translate_x, translate_y],
+                gs,
             });
         }
         if plan.is_empty() {
             return Ok(0);
         }
 
-        let mut existing = self.xobject_names(&page)?;
-        let mut entries = Vec::with_capacity(plan.len());
+        let mut existing = self.resource_names(&page, b"XObject")?;
+        let mut existing_gs = self.resource_names(&page, b"ExtGState")?;
+        let mut entries: Vec<(Vec<u8>, Object)> = Vec::with_capacity(plan.len());
+        let mut gs_entries: Vec<(Vec<u8>, Object)> = Vec::new();
         let mut content = Vec::new();
         let mut counter = 0_u32;
+        let mut gs_counter = 0_u32;
         for entry in plan {
             let stream_id = match entry.stream_id {
                 Some(id) => id,
@@ -342,6 +410,19 @@ impl MutableDocument {
                 }
             };
             content.extend_from_slice(b"q\n");
+            if let Some(gs) = entry.gs {
+                let gs_name = loop {
+                    let candidate = format!("Pdf2FlatGS{gs_counter}").into_bytes();
+                    gs_counter += 1;
+                    if existing_gs.insert(candidate.clone()) {
+                        break candidate;
+                    }
+                };
+                content.extend_from_slice(b"/");
+                content.extend_from_slice(&gs_name);
+                content.extend_from_slice(b" gs\n");
+                gs_entries.push((gs_name, Object::Dictionary(gs)));
+            }
             for value in entry.matrix {
                 Object::Real(value).write_to(&mut content);
                 content.push(b' ');
@@ -349,11 +430,14 @@ impl MutableDocument {
             content.extend_from_slice(b"cm\n/");
             content.extend_from_slice(&name);
             content.extend_from_slice(b" Do\nQ\n");
-            entries.push((name, stream_id));
+            entries.push((name, Object::Reference(stream_id)));
         }
 
         let flattened_count = flattened_indices.len();
-        self.add_page_xobjects(&page, &mut page_dict, &entries)?;
+        self.add_page_resource_entries(&page, &mut page_dict, "XObject", &entries)?;
+        if !gs_entries.is_empty() {
+            self.add_page_resource_entries(&page, &mut page_dict, "ExtGState", &gs_entries)?;
+        }
         let remaining: Vec<Object> = items
             .into_iter()
             .enumerate()
