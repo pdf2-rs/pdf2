@@ -27,6 +27,7 @@ use crate::object::{Dictionary, Object};
 use crate::page::Page;
 use crate::page::Rect;
 use crate::parser::Parser;
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -212,8 +213,8 @@ fn pack(bytes: &[u8]) -> u32 {
 struct TextInterpreter<'a> {
     document: &'a Document,
     resources: Option<&'a Dictionary>,
-    fonts: Vec<(Vec<u8>, Font)>,
-    font: Option<Font>,
+    fonts: Vec<(Vec<u8>, Rc<Font>)>,
+    font: Option<Rc<Font>>,
     leading: f64,
     /// Font size from `Tf`, needed to turn a pen position into an em.
     size: f64,
@@ -496,8 +497,11 @@ impl<'a> TextInterpreter<'a> {
                 };
                 self.size = size;
                 self.font = Some(self.load_font(name)?);
-                self.vertical = self.font.as_ref().is_some_and(Font::is_vertical);
-                self.pen_tracked = self.font.as_ref().is_some_and(Font::tracks_advances);
+                self.vertical = self.font.as_ref().is_some_and(|font| font.is_vertical());
+                self.pen_tracked = self
+                    .font
+                    .as_ref()
+                    .is_some_and(|font| font.tracks_advances());
             }
             b"Td" | b"TD" => {
                 let tx = number(operands.first());
@@ -918,16 +922,16 @@ impl<'a> TextInterpreter<'a> {
         Ok(())
     }
 
-    fn load_font(&mut self, name: Vec<u8>) -> Result<Font> {
+    fn load_font(&mut self, name: Vec<u8>) -> Result<Rc<Font>> {
         if let Some((_, font)) = self
             .fonts
             .iter()
             .find(|(key, _)| key.as_slice() == name.as_slice())
         {
-            return Ok(font.clone());
+            return Ok(Rc::clone(font));
         }
-        let font = self.read_font(&name)?;
-        self.fonts.push((name, font.clone()));
+        let font = Rc::new(self.read_font(&name)?);
+        self.fonts.push((name, Rc::clone(&font)));
         Ok(font)
     }
 
@@ -1062,7 +1066,7 @@ impl<'a> TextInterpreter<'a> {
         };
         Ok(Font::Composite {
             map,
-            widths: self.widths_of(dict)?,
+            widths: self.widths_of(descendant.as_ref())?,
             vertical,
         })
     }
@@ -1126,13 +1130,13 @@ impl<'a> TextInterpreter<'a> {
         })
     }
 
-    /// `/W` and `/DW` from the first `/DescendantFonts` entry (9.7.4.3).
-    fn widths_of(&self, dict: &Dictionary) -> Result<Widths> {
+    /// `/W` and `/DW` from the already-resolved descendant CIDFont dictionary (9.7.4.3).
+    fn widths_of(&self, descendant: Option<&Dictionary>) -> Result<Widths> {
         let mut widths = Widths {
             default: 1000.0,
             runs: Vec::new(),
         };
-        let Some(descendant) = self.descendant_of(dict)? else {
+        let Some(descendant) = descendant else {
             return Ok(widths);
         };
         if let Some(default) = descendant.get(b"DW") {

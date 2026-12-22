@@ -3,6 +3,7 @@
 use super::{Font, Matrix, TextInterpreter};
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
+use alloc::rc::Rc;
 use alloc::string::String;
 
 /// Ceiling on an array where a marked-content property dictionary or text
@@ -26,7 +27,7 @@ pub(super) struct Saved {
     rise: f64,
     leading: f64,
     size: f64,
-    font: Option<Font>,
+    font: Option<Rc<Font>>,
     vertical: bool,
     pen_tracked: bool,
 }
