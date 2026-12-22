@@ -400,7 +400,7 @@ impl MutableDocument {
         for entry in plan {
             let stream_id = match entry.stream_id {
                 Some(id) => id,
-                None => self.add_object(Object::Stream(entry.stream)),
+                None => self.try_add_object(Object::Stream(entry.stream))?,
             };
             let name = loop {
                 let candidate = format!("Pdf2Flat{counter}").into_bytes();

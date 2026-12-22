@@ -29,7 +29,7 @@ impl MutableDocument {
         let mut stream = Dictionary::new();
         stream.insert("Type", Object::name("Metadata"));
         stream.insert("Subtype", Object::name("XML"));
-        let id = self.add_object(Object::Stream(Stream::new(stream, xmp.to_vec())));
+        let id = self.try_add_object(Object::Stream(Stream::new(stream, xmp.to_vec())))?;
         dict.insert("Metadata", Object::Reference(id));
         self.set_object(page_id, Object::Dictionary(dict));
         Ok(())

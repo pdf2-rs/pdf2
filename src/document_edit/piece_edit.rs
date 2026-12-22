@@ -83,7 +83,7 @@ impl MutableDocument {
         }
         match private {
             Some(Object::Stream(stream)) => {
-                let id = self.add_object(Object::Stream(stream));
+                let id = self.try_add_object(Object::Stream(stream))?;
                 piece.insert("Private", Object::Reference(id));
             }
             Some(value) => {

@@ -37,6 +37,9 @@ use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
 
+/// The highest object number an incremental update can address.
+const MAX_OBJECT_NUMBER: u32 = u32::MAX;
+
 /// What one overlay mutation replaced, so a failed transaction can undo it.
 #[derive(Debug)]
 struct Undo {
@@ -44,6 +47,7 @@ struct Undo {
     previous: Option<Object>,
     deleted: bool,
     next_object: u32,
+    exhausted: bool,
     info: Option<ObjectId>,
 }
 
@@ -63,6 +67,10 @@ pub struct MutableDocument {
     changes: BTreeMap<ObjectId, Object>,
     deleted: BTreeSet<u32>,
     next_object: u32,
+    /// Set once the highest object number is used (or the base declares more
+    /// numbers than `u32` can address), so adding another object fails instead
+    /// of reusing or wrapping a number.
+    exhausted: bool,
     info: Option<ObjectId>,
     journal: Option<Journal>,
 }
@@ -73,19 +81,36 @@ impl MutableDocument {
     /// highest number the file used, and never reuse one: a saved file grows
     /// monotonically (§7.5.6).
     pub fn new(base: Document) -> Self {
-        let size = match base.trailer().get(b"Size") {
-            Some(Object::Integer(size)) if *size > 0 => *size as u32,
-            _ => 1,
-        };
-        let highest = base
-            .base_xref()
-            .keys()
-            .next_back()
-            .map_or(0, |number| number + 1);
+        let mut next_object = 1_u32;
+        let mut exhausted = false;
+        if let Some(Object::Integer(size)) = base.trailer().get(b"Size")
+            && *size > 0
+        {
+            match u32::try_from(*size) {
+                Ok(size) => next_object = size,
+                // /Size is one past the highest number; a value past u32::MAX
+                // means the next number cannot be represented (a recovered
+                // trailer for an object at u32::MAX has /Size 4294967296).
+                Err(_) => {
+                    next_object = MAX_OBJECT_NUMBER;
+                    exhausted = true;
+                }
+            }
+        }
+        match base.base_xref().keys().next_back().copied() {
+            // The highest addressable number is already in use.
+            Some(number) if number == MAX_OBJECT_NUMBER => {
+                next_object = MAX_OBJECT_NUMBER;
+                exhausted = true;
+            }
+            Some(number) => next_object = next_object.max(number + 1),
+            None => {}
+        }
         Self {
             changes: BTreeMap::new(),
             deleted: BTreeSet::new(),
-            next_object: size.max(highest),
+            next_object,
+            exhausted,
             info: None,
             journal: None,
             base,
@@ -127,16 +152,42 @@ impl MutableDocument {
     pub fn set_object(&mut self, id: ObjectId, object: Object) {
         self.record_change(id);
         self.deleted.remove(&id.number);
-        self.next_object = self.next_object.max(id.number + 1);
+        if id.number == MAX_OBJECT_NUMBER {
+            self.next_object = MAX_OBJECT_NUMBER;
+            self.exhausted = true;
+        } else {
+            self.next_object = self.next_object.max(id.number + 1);
+        }
         self.changes.insert(id, object);
     }
     /// Add an object under a fresh number and return its id.
+    ///
+    /// This is the infallible legacy form; use [`Self::try_add_object`] when
+    /// the base document may already use the highest addressable object number
+    /// (or declare `/Size 4294967296`), where no fresh number exists. In that
+    /// exhausted state this returns `u32::MAX` without storing anything.
     pub fn add_object(&mut self, object: Object) -> ObjectId {
+        self.try_add_object(object)
+            .unwrap_or(ObjectId::new(MAX_OBJECT_NUMBER, 0))
+    }
+    /// Add an object under a fresh number, refusing when the base document has
+    /// already consumed every representable object number.
+    pub fn try_add_object(&mut self, object: Object) -> Result<ObjectId> {
+        if self.exhausted {
+            return Err(Error::TooMany {
+                what: "object numbers",
+                limit: MAX_OBJECT_NUMBER as usize,
+            });
+        }
         let id = ObjectId::new(self.next_object, 0);
         self.record_change(id);
-        self.next_object += 1;
+        if self.next_object == MAX_OBJECT_NUMBER {
+            self.exhausted = true;
+        } else {
+            self.next_object += 1;
+        }
         self.changes.insert(id, object);
-        id
+        Ok(id)
     }
     /// Snapshot `id`'s overlay state before a transaction mutates it.
     fn record_change(&mut self, id: ObjectId) {
@@ -148,6 +199,7 @@ impl MutableDocument {
             previous: self.changes.get(&id).cloned(),
             deleted: self.deleted.contains(&id.number),
             next_object: self.next_object,
+            exhausted: self.exhausted,
             info: self.info,
         };
         if let Some(journal) = &mut self.journal {
@@ -157,6 +209,7 @@ impl MutableDocument {
     /// Restore one logged mutation.
     fn rollback(&mut self, entry: Undo) {
         self.next_object = entry.next_object;
+        self.exhausted = entry.exhausted;
         self.info = entry.info;
         match entry.previous {
             Some(object) => {
@@ -233,7 +286,8 @@ impl MutableDocument {
         let mut stream_dict = Dictionary::new();
         stream_dict.insert("Type", Object::Name(b"Metadata".to_vec()));
         stream_dict.insert("Subtype", Object::Name(b"XML".to_vec()));
-        let stream_id = self.add_object(Object::Stream(Stream::new(stream_dict, xmp.to_vec())));
+        let stream_id =
+            self.try_add_object(Object::Stream(Stream::new(stream_dict, xmp.to_vec())))?;
         catalog.insert("Metadata", Object::Reference(stream_id));
         self.set_object(root_id, Object::Dictionary(catalog));
         Ok(())
@@ -245,7 +299,7 @@ impl MutableDocument {
     /// `/Info` reference is carried by the incremental trailer and replaces any
     /// base `/Info` on reopen.
     pub fn set_info_fields(&mut self, info: &DocumentInfo) -> Result<()> {
-        let id = self.add_object(Object::Dictionary(crate::info::dictionary(info)?));
+        let id = self.try_add_object(Object::Dictionary(crate::info::dictionary(info)?))?;
         self.info = Some(id);
         Ok(())
     }
@@ -408,7 +462,7 @@ impl MutableDocument {
         let content = content.into();
         let mut content_dict = Dictionary::new();
         content_dict.insert("Length", Object::Integer(content.len() as i64));
-        let content_id = self.add_object(Object::Stream(Stream::new(content_dict, content)));
+        let content_id = self.try_add_object(Object::Stream(Stream::new(content_dict, content)))?;
         let mut page = Dictionary::new();
         page.insert("Type", Object::Name(b"Page".to_vec()));
         page.insert("Parent", Object::Reference(pages_id));
@@ -419,7 +473,7 @@ impl MutableDocument {
         if let Some(resources) = resources {
             page.insert("Resources", resources);
         }
-        let page_id = self.add_object(Object::Dictionary(page));
+        let page_id = self.try_add_object(Object::Dictionary(page))?;
         let mut kids = match pages.get(b"Kids") {
             Some(Object::Array(items)) => items.clone(),
             Some(kids) => match self.resolve(Some(kids))?.unwrap_or(Object::Null) {
@@ -591,7 +645,7 @@ impl MutableDocument {
         let mut index = 0;
         while index < numbers.len() {
             let mut end = index;
-            while end + 1 < numbers.len() && numbers[end + 1] == numbers[end] + 1 {
+            while end + 1 < numbers.len() && numbers[end].checked_add(1) == Some(numbers[end + 1]) {
                 end += 1;
             }
             out.extend_from_slice(format!("{} {}\n", numbers[index], end - index + 1).as_bytes());
@@ -644,15 +698,27 @@ impl MutableDocument {
         let highest = self
             .changes
             .keys()
-            .map(|id| id.number + 1)
+            .map(|id| u64::from(id.number) + 1)
             .max()
             .unwrap_or(0);
+        let base_highest = self
+            .base
+            .base_xref()
+            .keys()
+            .next_back()
+            .map_or(0, |number| u64::from(*number) + 1);
         let size = match self.base.trailer().get(b"Size") {
-            Some(Object::Integer(size)) => (*size as u32).max(self.next_object),
-            _ => self.next_object,
+            Some(Object::Integer(size)) if *size > 0 => {
+                (*size as u64).max(u64::from(self.next_object))
+            }
+            _ => u64::from(self.next_object),
         }
-        .max(highest);
-        trailer.insert("Size", Object::Integer(size as i64));
+        .max(highest)
+        .max(base_highest);
+        trailer.insert(
+            "Size",
+            Object::Integer(i64::try_from(size).unwrap_or(i64::MAX)),
+        );
         if let Ok(previous) = self.base.base_startxref() {
             trailer.insert("Prev", Object::Integer(previous as i64));
         }
