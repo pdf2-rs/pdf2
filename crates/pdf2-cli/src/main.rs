@@ -11,6 +11,7 @@ mod args;
 mod args_annotations;
 mod args_authoring;
 mod args_document_authoring;
+mod args_extra;
 mod args_links;
 mod args_metadata;
 mod args_named_destinations;
@@ -106,6 +107,13 @@ Usage:
   pdf2 clear-geospatial <file> --page <n> --out <path> [--password <pw>] [--json]
   pdf2 set-piece-info <file> --page <n> --application <name> --data-file <path> [--last-modified <date>] --out <path> [--password <pw>] [--json]
   pdf2 clear-piece-info <file> --page <n> [--application <name>] --out <path> [--password <pw>] [--json]
+  pdf2 mark-info <file> [--password <pw>] [--json]
+  pdf2 set-mark-info <file> [--marked <true|false>] [--suspects <true|false>] [--user-properties <true|false>] --out <path> [--password <pw>] [--json]
+  pdf2 clear-mark-info <file> --out <path> [--password <pw>] [--json]
+  pdf2 page-label-ranges <file> [--password <pw>] [--json]
+  pdf2 page-metadata <file> --page <n> [--out <path>] [--password <pw>] [--json]
+  pdf2 set-page-metadata <file> --page <n> <xmp-file> --out <path> [--password <pw>] [--json]
+  pdf2 clear-page-metadata <file> --page <n> --out <path> [--password <pw>] [--json]
   pdf2 set-viewer-preferences <file> --preferences <json-file> --out <path> [--password <pw>] [--json]
   pdf2 clear-viewer-preferences <file> --out <path> [--password <pw>] [--json]
   pdf2 clear-page-labels <file> --out <path> [--password <pw>] [--json]
@@ -201,6 +209,13 @@ Commands:
   clear-geospatial  remove a page /GEO /Measure and write an incremental copy
   set-piece-info  write one page /PieceInfo application entry with a stream /Private
   clear-piece-info  remove one page /PieceInfo application, or all page piece info
+  mark-info  catalog /MarkInfo flags: marked, suspects and user properties
+  set-mark-info  write catalog /MarkInfo flags and write an incremental copy
+  clear-mark-info  remove catalog /MarkInfo and write an incremental copy
+  page-label-ranges  structured catalog /PageLabels rules (start, style, prefix, first)
+  page-metadata  print or extract one page's XMP metadata stream
+  set-page-metadata  attach an XMP metadata stream to one page and write an incremental copy
+  clear-page-metadata  remove one page's XMP metadata stream and write an incremental copy
   set-viewer-preferences  write catalog /ViewerPreferences from a JSON file and write an incremental copy
   clear-viewer-preferences  remove catalog /ViewerPreferences and write an incremental copy
   clear-page-labels  remove the catalog /PageLabels tree and write an incremental copy
@@ -355,6 +370,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
             metadata_edit::set_metadata_fields(&run, &fields, &out)
         }
         Command::Viewer(run) => commands::viewer(&run),
+        Command::Extra(extra) => args_extra::run(&extra),
         Command::SetInfo { run, info, out } => commands::set_info(&run, &info, &out),
         Command::Linearization(run) => commands::linearization(&run),
         Command::SetPageLabels {

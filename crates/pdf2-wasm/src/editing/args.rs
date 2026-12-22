@@ -80,11 +80,17 @@ pub(crate) fn viewer_preferences(value: &JsValue) -> Result<ViewerPreferences, J
             "pickTrayByPdfSize",
             "nonFullScreenPageMode",
             "duplex",
+            "printPageRange",
+            "numCopies",
+            "enforce",
         ],
     )?;
     let mut parsed = ViewerPreferences {
         non_full_screen_page_mode: name(value, "nonFullScreenPageMode", path)?,
         duplex: name(value, "duplex", path)?,
+        print_page_range: page_ranges(value, path)?,
+        num_copies: optional_u32(value, "numCopies", path)?,
+        enforce: string_array(value, "enforce", path)?,
         ..ViewerPreferences::default()
     };
     for key in VIEWER_FLAGS {
@@ -104,6 +110,95 @@ pub(crate) fn viewer_preferences(value: &JsValue) -> Result<ViewerPreferences, J
     }
     debug_assert_eq!(VIEWER_FLAGS.len() + VIEWER_NAMES.len(), 11);
     Ok(parsed)
+}
+
+fn page_ranges(value: &JsValue, path: &str) -> Result<Vec<(u32, u32)>, JsError> {
+    let field = field(value, "printPageRange")?;
+    if field.is_undefined() || field.is_null() {
+        return Ok(Vec::new());
+    }
+    let array: js_sys::Array = field.dyn_into().map_err(|_| {
+        JsError::new(&format!(
+            "{path}: `printPageRange` must be an array of [first, last] pairs"
+        ))
+    })?;
+    if array.length() as usize > 4096 {
+        return Err(JsError::new("page range pairs exceed 4096"));
+    }
+    let mut out = Vec::with_capacity(array.length() as usize);
+    for index in 0..array.length() {
+        let pair: js_sys::Array = array.get(index).dyn_into().map_err(|_| {
+            JsError::new(&format!(
+                "{path}: `printPageRange` must be an array of [first, last] pairs"
+            ))
+        })?;
+        if pair.length() != 2 {
+            return Err(JsError::new(
+                "each printPageRange pair needs exactly two page numbers",
+            ));
+        }
+        let number = |item: JsValue| -> Result<u32, JsError> {
+            item.as_f64()
+                .filter(|n| n.is_finite() && n.fract() == 0.0 && *n >= 0.0 && *n <= u32::MAX as f64)
+                .map(|n| n as u32)
+                .ok_or_else(|| {
+                    JsError::new("printPageRange page numbers must be non-negative integers")
+                })
+        };
+        out.push((number(pair.get(0))?, number(pair.get(1))?));
+    }
+    Ok(out)
+}
+
+fn optional_u32(value: &JsValue, key: &str, path: &str) -> Result<Option<u32>, JsError> {
+    let field = field(value, key)?;
+    if field.is_undefined() || field.is_null() {
+        return Ok(None);
+    }
+    let number = field
+        .as_f64()
+        .filter(|n| n.is_finite() && n.fract() == 0.0 && *n >= 0.0 && *n <= u32::MAX as f64)
+        .ok_or_else(|| {
+            JsError::new(&format!(
+                "{path}: `{key}` must be a non-negative integer or null"
+            ))
+        })?;
+    Ok(Some(number as u32))
+}
+
+fn string_array(value: &JsValue, key: &str, path: &str) -> Result<Vec<String>, JsError> {
+    let field = field(value, key)?;
+    if field.is_undefined() || field.is_null() {
+        return Ok(Vec::new());
+    }
+    let array: js_sys::Array = field
+        .dyn_into()
+        .map_err(|_| JsError::new(&format!("{path}: `{key}` must be an array of strings")))?;
+    if array.length() as usize > 4096 {
+        return Err(JsError::new(&format!(
+            "{path}: `{key}` exceeds 4096 entries"
+        )));
+    }
+    let mut out = Vec::with_capacity(array.length() as usize);
+    for index in 0..array.length() {
+        let text = array
+            .get(index)
+            .as_string()
+            .ok_or_else(|| JsError::new(&format!("{path}: `{key}` must contain strings")))?;
+        out.push(text);
+    }
+    Ok(out)
+}
+
+/// Parse a `/MarkInfo` object: `{marked?, suspects?, userProperties?}`.
+pub(crate) fn mark_info(value: &JsValue) -> Result<pdf2::MarkInfo, JsError> {
+    let path = "mark info";
+    check_object(value, path, &["marked", "suspects", "userProperties"])?;
+    Ok(pdf2::MarkInfo {
+        marked: flag(value, "marked", path)?,
+        suspects: flag(value, "suspects", path)?,
+        user_properties: flag(value, "userProperties", path)?,
+    })
 }
 
 /// Parse one page label range object matching the editing `setPageLabels` API.

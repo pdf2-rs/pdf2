@@ -943,3 +943,5 @@ intentional, and say which metric moved and why in the commit message.
 # on the machine whose measurements should be recorded:
 cargo run --release -p pdf2-bench -- --write-baseline docs/performance-baseline.json
 ```
+
+**Wasm budget step (2026-12-22, authoring completeness batch)**: local `cargo run -q -p xtask -- wasm-package` measured **1 124 052** npm gzip and **1 266 208** demo gzip; budgets step to 1108 KiB (1 134 592) and 1244 KiB (1 273 856) with runner headroom.

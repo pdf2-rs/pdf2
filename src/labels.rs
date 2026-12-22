@@ -112,6 +112,44 @@ impl Document {
         Ok(out)
     }
 
+    /// The structured page-label ranges of the document (§12.4.2).
+    ///
+    /// One entry per number-tree rule sorted by start, with the `/S` style
+    /// name, `/P` prefix and `/St` first number (default 1); an absent tree
+    /// returns an empty vector.
+    pub fn page_label_ranges(&self) -> Result<Vec<PageLabelRange>> {
+        let catalog = self.catalog_dict()?;
+        let Some(labels) = catalog.get(b"PageLabels") else {
+            return Ok(Vec::new());
+        };
+        let resolved = self.resolve(Some(labels))?.unwrap_or(Object::Null);
+        let Object::Dictionary(tree) = resolved else {
+            if matches!(resolved, Object::Null) {
+                return Ok(Vec::new());
+            }
+            return Err(Error::malformed("/PageLabels is not a dictionary"));
+        };
+        let mut rules = Vec::new();
+        let mut nodes = 0;
+        self.label_rules(&tree, &mut rules, &mut nodes, 0)?;
+        rules.sort_by_key(|rule| rule.start);
+        Ok(rules
+            .into_iter()
+            .map(|rule| PageLabelRange {
+                start: rule.start,
+                style: rule
+                    .style
+                    .map(|style| String::from_utf8_lossy(&style).into_owned()),
+                prefix: if rule.prefix.is_empty() {
+                    None
+                } else {
+                    Some(rule.prefix)
+                },
+                first: rule.first,
+            })
+            .collect())
+    }
+
     fn label_rules(
         &self,
         node: &Dictionary,

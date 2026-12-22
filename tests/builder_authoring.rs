@@ -108,6 +108,7 @@ fn viewer_preferences_round_trip_clear_and_refuse_bad_names() {
         non_full_screen_page_mode: Some("UseOutlines".to_owned()),
         duplex: Some("DuplexFlipShortEdge".to_owned()),
         pick_tray_by_pdf_size: true,
+        ..ViewerPreferences::default()
     };
     let (mut builder, _) = builder_with_three_pages();
     builder

@@ -19,7 +19,9 @@ use super::DocumentBuilder;
 mod attachments;
 mod destinations;
 mod extensions;
+mod mark_info;
 mod output_intents;
+mod page_metadata;
 mod page_presentation;
 mod pdf2;
 

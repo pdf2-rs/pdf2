@@ -63,6 +63,7 @@ fn viewer_preferences_authoring_round_trips_and_clears() {
         non_full_screen_page_mode: Some("UseOutlines".to_owned()),
         duplex: Some("DuplexFlipShortEdge".to_owned()),
         pick_tray_by_pdf_size: true,
+        ..ViewerPreferences::default()
     };
     let mut edit = MutableDocument::new(open(&three_pages()));
     edit.set_viewer_preferences(&preferences)

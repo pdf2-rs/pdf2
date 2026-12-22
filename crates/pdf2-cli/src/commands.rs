@@ -824,20 +824,37 @@ pub fn viewer(run: &Run) -> Result<(), Failure> {
         .map_err(|error| at(run, error))?;
     if run.json {
         let value = match &preferences {
-            Some(preferences) => format!(
-                "{{\"hideToolbar\":{},\"hideMenubar\":{},\"hideWindowUI\":{},\"fitWindow\":{},\"centerWindow\":{},\"displayDocTitle\":{},\"directionRightToLeft\":{},\"printScalingNone\":{},\"pickTrayByPdfSize\":{},\"nonFullScreenPageMode\":{},\"duplex\":{}}}",
-                preferences.hide_toolbar,
-                preferences.hide_menubar,
-                preferences.hide_window_ui,
-                preferences.fit_window,
-                preferences.center_window,
-                preferences.display_doc_title,
-                preferences.direction_right_to_left,
-                preferences.print_scaling_none,
-                preferences.pick_tray_by_pdf_size,
-                option_json(preferences.non_full_screen_page_mode.as_deref()),
-                option_json(preferences.duplex.as_deref()),
-            ),
+            Some(preferences) => {
+                let ranges = preferences
+                    .print_page_range
+                    .iter()
+                    .map(|(first, last)| format!("[{first},{last}]"))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let enforce = preferences
+                    .enforce
+                    .iter()
+                    .map(|key| json::string(key))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let copies = preferences
+                    .num_copies
+                    .map_or_else(|| "null".to_owned(), |copies| copies.to_string());
+                format!(
+                    "{{\"hideToolbar\":{},\"hideMenubar\":{},\"hideWindowUI\":{},\"fitWindow\":{},\"centerWindow\":{},\"displayDocTitle\":{},\"directionRightToLeft\":{},\"printScalingNone\":{},\"pickTrayByPdfSize\":{},\"nonFullScreenPageMode\":{},\"duplex\":{},\"printPageRange\":[{ranges}],\"numCopies\":{copies},\"enforce\":[{enforce}]}}",
+                    preferences.hide_toolbar,
+                    preferences.hide_menubar,
+                    preferences.hide_window_ui,
+                    preferences.fit_window,
+                    preferences.center_window,
+                    preferences.display_doc_title,
+                    preferences.direction_right_to_left,
+                    preferences.print_scaling_none,
+                    preferences.pick_tray_by_pdf_size,
+                    option_json(preferences.non_full_screen_page_mode.as_deref()),
+                    option_json(preferences.duplex.as_deref()),
+                )
+            }
             None => "null".to_owned(),
         };
         println!(
@@ -870,6 +887,15 @@ pub fn viewer(run: &Run) -> Result<(), Failure> {
         }
         if let Some(duplex) = &preferences.duplex {
             println!("duplex: {duplex}");
+        }
+        if let Some(copies) = preferences.num_copies {
+            println!("num copies: {copies}");
+        }
+        for (first, last) in &preferences.print_page_range {
+            println!("print page range: {} {}", first + 1, last + 1);
+        }
+        if !preferences.enforce.is_empty() {
+            println!("enforce: {}", preferences.enforce.join(", "));
         }
     }
     Ok(())

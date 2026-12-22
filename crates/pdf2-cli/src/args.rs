@@ -231,6 +231,8 @@ pub enum Command {
     },
     /// `viewer`: catalog `/ViewerPreferences`.
     Viewer(Run),
+    /// `mark-info`, page metadata and page-label range commands.
+    Extra(crate::args_extra::Extra),
     /// `set-info`: update trailer `/Info` fields and write an incremental copy.
     SetInfo {
         run: Run,
@@ -436,6 +438,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "search" => parse_search(rest),
         "render" => parse_render(rest),
         "rotate" => parse_rotate(rest),
+        name if crate::args_extra::is_command(name) => crate::args_extra::parse(name, rest),
         name if crate::inspect::is_command(name) => crate::inspect::parse(name, rest),
         name if crate::args_authoring::is_command(name) => crate::args_authoring::parse(name, rest),
         other => Err(Failure::usage(format!("unknown command `{other}`"))),
