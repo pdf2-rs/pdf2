@@ -91,6 +91,9 @@ pub struct Parser<'a> {
     /// to fill [`IndirectObject::payload_offset`]. Slice-relative, and reset
     /// before every indirect object so a non-stream object reports `None`.
     last_payload_offset: Option<usize>,
+    /// Whether a stream's payload is copied into the returned [`Stream`]. Off
+    /// for recovery scans that only read every object's dictionary.
+    stream_payloads: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -103,7 +106,14 @@ impl<'a> Parser<'a> {
             depth: 0,
             resolver: None,
             last_payload_offset: None,
+            stream_payloads: true,
         }
+    }
+
+    /// A parser that validates a stream's extent but does not copy its payload.
+    pub(crate) fn without_stream_payloads(mut self) -> Self {
+        self.stream_payloads = false;
+        self
     }
 
     /// A parser that can resolve an indirect `/Length`.
@@ -115,6 +125,7 @@ impl<'a> Parser<'a> {
             depth: 0,
             resolver: Some(resolver),
             last_payload_offset: None,
+            stream_payloads: true,
         }
     }
 
@@ -289,7 +300,11 @@ impl<'a> Parser<'a> {
             Some(after) => after,
             None => endstream_after(input, data_end)?,
         };
-        let data = input[start..data_end].to_vec();
+        let data = if self.stream_payloads {
+            input[start..data_end].to_vec()
+        } else {
+            Vec::new()
+        };
         self.lexer.seek(after);
         // The payload's slice-relative offset is stashed for
         // `parse_indirect_object` to report, not carried on the stream: a

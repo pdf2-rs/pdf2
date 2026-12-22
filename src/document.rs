@@ -1519,39 +1519,71 @@ fn rebuild_xref(data: &[u8]) -> Option<(BTreeMap<u32, XrefEntry>, Dictionary)> {
         return None;
     }
     // An `/ObjStm` holds the compressed objects, which the byte scan cannot
-    // see. Decode each one found and register its objects as compressed
-    // entries, so a file whose catalog lives in an object stream still opens.
-    register_object_stream_contents(data, &mut xref);
-    // A trailer is needed for `/Root`; synthesise one from the first catalog.
-    let trailer = find_catalog(data, &xref)?;
+    // see. Decode each one found, register its objects as compressed entries,
+    // and synthesise the trailer in the same object pass.
+    let trailer = register_object_stream_contents(data, &mut xref)?;
     Some((xref, trailer))
 }
 
-/// Decode every `/Type /ObjStm` stream in `xref` and register the objects it
-/// holds as [`XrefEntry::Compressed`], so a rebuilt cross-reference reaches
-/// objects that were stored compressed.
+/// Decode every `/Type /ObjStm` stream in `xref`, register the objects it
+/// holds as [`XrefEntry::Compressed`], and build a trailer whose `/Root`
+/// names the catalog.
+///
+/// Each recorded object is read once with [`Parser::parse_indirect_object`],
+/// without copying stream payloads, which consumes the `n g obj … endobj`
+/// wrapper so a body or nested dictionary is never mistaken for a catalog.
+/// Two trailer sources are accepted, in this order:
+///
+/// - a `/Type /Catalog` dictionary, whose own object number becomes `/Root`;
+/// - a `/Type /XRef` stream, whose `/Root` entry is taken verbatim — this is
+///   the case where `startxref` is gone but the cross-reference stream that
+///   names the catalog is still in the file.
 ///
 /// A stream that cannot be decoded or whose header is malformed is skipped
 /// rather than aborting the rebuild: recovery keeps whatever it can read.
-fn register_object_stream_contents(data: &[u8], xref: &mut BTreeMap<u32, XrefEntry>) {
-    // Collect the object-stream numbers first: borrowing `xref` immutably to
+fn register_object_stream_contents(
+    data: &[u8],
+    xref: &mut BTreeMap<u32, XrefEntry>,
+) -> Option<Dictionary> {
+    // Collect the object-stream numbers, the first catalog, and the first
+    // cross-reference stream's `/Root` first: borrowing `xref` immutably to
     // read and mutably to write in one loop is not allowed.
-    let streams: Vec<u32> = xref
-        .iter()
-        .filter_map(|(number, entry)| {
-            let XrefEntry::InUse { offset, .. } = entry else {
-                return None;
-            };
-            let slice = data.get(*offset..)?;
-            let mut parser = Parser::new(slice);
-            let indirect = parser.parse_indirect_object().ok()?;
-            let Object::Stream(stream) = indirect.object else {
-                return None;
-            };
-            (stream.dict().get(b"Type").and_then(Object::as_name) == Some(b"ObjStm"))
-                .then_some(*number)
-        })
-        .collect();
+    let mut streams = Vec::new();
+    let mut catalog = None;
+    let mut xref_root = None;
+    for (number, entry) in xref.iter() {
+        let XrefEntry::InUse { offset, .. } = entry else {
+            continue;
+        };
+        let Some(slice) = data.get(*offset..) else {
+            continue;
+        };
+        let mut parser = Parser::new(slice).without_stream_payloads();
+        let Ok(indirect) = parser.parse_indirect_object() else {
+            continue;
+        };
+        match indirect.object {
+            Object::Dictionary(dict) => {
+                if catalog.is_none()
+                    && dict.get(b"Type").and_then(Object::as_name) == Some(b"Catalog")
+                {
+                    catalog = Some(*number);
+                }
+            }
+            Object::Stream(stream) => {
+                let kind = stream.dict().get(b"Type").and_then(Object::as_name);
+                if kind == Some(b"ObjStm") {
+                    streams.push(*number);
+                } else if xref_root.is_none()
+                    && kind == Some(b"XRef")
+                    && let Some(root) = stream.dict().get(b"Root")
+                {
+                    xref_root = Some(root.clone());
+                }
+            }
+            _ => {}
+        }
+    }
     for stream_number in streams {
         let Some(XrefEntry::InUse { offset, .. }) = xref.get(&stream_number) else {
             continue;
@@ -1640,6 +1672,26 @@ fn register_object_stream_contents(data: &[u8], xref: &mut BTreeMap<u32, XrefEnt
             }
         }
     }
+    // `/Size` is one past the highest object number the rebuilt cross-reference
+    // holds, so a structural check over the recovered trailer sees a coherent
+    // value rather than a missing one.
+    let size = xref
+        .keys()
+        .max()
+        .copied()
+        .map_or(0_i64, |highest| i64::from(highest) + 1);
+    if let Some(number) = catalog {
+        let mut trailer = Dictionary::new();
+        trailer.insert(b"Root", Object::Reference(ObjectId::new(number, 0)));
+        trailer.insert(b"Size", Object::Integer(size));
+        return Some(trailer);
+    }
+    xref_root.map(|root| {
+        let mut trailer = Dictionary::new();
+        trailer.insert(b"Root", root);
+        trailer.insert(b"Size", Object::Integer(size));
+        trailer
+    })
 }
 
 /// The byte offset of the start of the `n g obj` header whose ` obj` is at
@@ -1695,68 +1747,6 @@ fn parse_object_header(header: &[u8]) -> Option<(u32, u16)> {
     let generation: u32 = parts.next()?.parse().ok()?;
     let generation = u16::try_from(generation).ok()?;
     Some((number, generation))
-}
-
-/// Build a trailer dictionary whose `/Root` names the catalog.
-///
-/// Each recorded object is re-read from its header with
-/// [`Parser::parse_indirect_object`], which consumes the `n g obj … endobj`
-/// wrapper, so a stream body or a nested dictionary is never mistaken for the
-/// catalog. Two sources are accepted, in this order:
-///
-/// - a `/Type /Catalog` dictionary, whose own object number becomes `/Root`;
-/// - a `/Type /XRef` stream, whose `/Root` entry is taken verbatim — this is
-///   the case where `startxref` is gone but the cross-reference stream that
-///   names the catalog is still in the file.
-fn find_catalog(data: &[u8], xref: &BTreeMap<u32, XrefEntry>) -> Option<Dictionary> {
-    // `/Size` is one past the highest object number the rebuilt cross-reference
-    // holds, so a structural check over the recovered trailer sees a coherent
-    // value rather than a missing one.
-    let size = xref
-        .keys()
-        .max()
-        .copied()
-        .map_or(0_i64, |highest| i64::from(highest) + 1);
-    // First pass: a direct catalog dictionary.
-    for (number, entry) in xref {
-        let XrefEntry::InUse { offset, .. } = entry else {
-            continue;
-        };
-        let slice = data.get(*offset..)?;
-        let mut parser = Parser::new(slice);
-        let Ok(indirect) = parser.parse_indirect_object() else {
-            continue;
-        };
-        if let Object::Dictionary(dict) = indirect.object
-            && dict.get(b"Type").and_then(Object::as_name) == Some(b"Catalog")
-        {
-            let mut trailer = Dictionary::new();
-            trailer.insert(b"Root", Object::Reference(ObjectId::new(*number, 0)));
-            trailer.insert(b"Size", Object::Integer(size));
-            return Some(trailer);
-        }
-    }
-    // Second pass: a cross-reference stream that names `/Root`.
-    for entry in xref.values() {
-        let XrefEntry::InUse { offset, .. } = entry else {
-            continue;
-        };
-        let slice = data.get(*offset..)?;
-        let mut parser = Parser::new(slice);
-        let Ok(indirect) = parser.parse_indirect_object() else {
-            continue;
-        };
-        if let Object::Stream(stream) = indirect.object
-            && stream.dict().get(b"Type").and_then(Object::as_name) == Some(b"XRef")
-            && let Some(root) = stream.dict().get(b"Root").cloned()
-        {
-            let mut trailer = Dictionary::new();
-            trailer.insert(b"Root", root);
-            trailer.insert(b"Size", Object::Integer(size));
-            return Some(trailer);
-        }
-    }
-    None
 }
 
 /// One `xref` table and the trailer that follows it.
