@@ -32,6 +32,7 @@ mod encoding_tables;
 pub mod error;
 pub mod extensions;
 pub mod fax;
+mod fax_params;
 mod file_counts;
 pub mod filter;
 mod form_field_count;

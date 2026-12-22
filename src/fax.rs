@@ -58,12 +58,10 @@ impl Default for Params {
 ///
 /// Rows are padded to whole bytes, which is what the image reader expects.
 pub fn decode(data: &[u8], params: &Params, limit: usize) -> Result<Vec<u8>> {
+    crate::fax_params::validate(params)?;
     let mut reader = BitReader::new(data);
     let stride = usize::try_from(params.columns.div_ceil(8))
         .map_err(|_| Error::malformed("a fax image wider than the platform can address"))?;
-    if stride == 0 {
-        return Err(Error::malformed("a fax image with zero columns"));
-    }
     let mut out: Vec<u8> = Vec::new();
     let mut row: Vec<u8> = vec![0; stride];
     // Lines are decoded as per-pixel colours and packed afterwards, so that
