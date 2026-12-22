@@ -86,6 +86,9 @@ pub struct Parser<'a> {
     buffered_len: usize,
     depth: usize,
     resolver: Option<&'a dyn LengthResolver>,
+    /// Content streams have no indirect references, so their parser skips the
+    /// two-token `n g R` lookahead after every integer.
+    references: bool,
     /// Where the most recently parsed stream's payload sits in `input`, set by
     /// [`Parser::parse_stream`] and read once by [`Parser::parse_indirect_object`]
     /// to fill [`IndirectObject::payload_offset`]. Slice-relative, and reset
@@ -102,6 +105,21 @@ impl<'a> Parser<'a> {
             buffered_len: 0,
             depth: 0,
             resolver: None,
+            references: true,
+            last_payload_offset: None,
+        }
+    }
+
+    /// A parser for content-stream operands, where `n g R` is never a
+    /// reference and the two-token lookahead after every integer is wasted.
+    pub(crate) fn content_operands(input: &'a [u8]) -> Self {
+        Self {
+            lexer: Lexer::new(input),
+            buffered: [None, None],
+            buffered_len: 0,
+            depth: 0,
+            resolver: None,
+            references: false,
             last_payload_offset: None,
         }
     }
@@ -114,6 +132,7 @@ impl<'a> Parser<'a> {
             buffered_len: 0,
             depth: 0,
             resolver: Some(resolver),
+            references: true,
             last_payload_offset: None,
         }
     }
@@ -345,7 +364,8 @@ impl<'a> Parser<'a> {
 
     fn parse_object_inner(&mut self) -> Result<Object> {
         match self.next_token()? {
-            Token::Integer(value) => self.parse_integer_or_reference(value),
+            Token::Integer(value) if self.references => self.parse_integer_or_reference(value),
+            Token::Integer(value) => Ok(Object::Integer(value)),
             Token::Real(value) => Ok(Object::Real(value)),
             Token::String(string) => Ok(Object::String(string)),
             Token::Name(name) => Ok(Object::Name(name)),

@@ -149,6 +149,7 @@ impl<'a> Lexer<'a> {
             self.pos = peeked.end;
             return Ok(peeked.token);
         }
+        self.skip_trivia();
         self.read_token()
     }
 
@@ -185,7 +186,6 @@ impl<'a> Lexer<'a> {
     }
 
     fn read_token(&mut self) -> Result<Token> {
-        self.skip_trivia();
         let Some(&byte) = self.input.get(self.pos) else {
             return Ok(Token::Eof);
         };

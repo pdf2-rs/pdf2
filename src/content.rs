@@ -306,7 +306,7 @@ impl<'a> TextInterpreter<'a> {
         self
     }
     fn run(mut self, content: &[u8]) -> Result<Vec<Line>> {
-        let mut parser = Parser::new(content);
+        let mut parser = Parser::content_operands(content);
         let mut operands: Vec<Object> = Vec::with_capacity(8);
         loop {
             match parser.peek_token()? {
