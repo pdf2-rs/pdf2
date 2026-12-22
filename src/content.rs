@@ -162,78 +162,6 @@ enum Font {
     },
 }
 impl Font {
-    /// The text `bytes` stand for, and each code's advance in em, with the number
-    /// of characters that advance covers and whether word spacing applies.
-    ///
-    /// A simple font's advance comes from its `/Widths`; a font that states none
-    /// reports zero, and the caller falls back to the documented estimate rather
-    /// than inventing a width. The text is one `String` and the advances one
-    /// `Vec`, because a per-character `String` made a 1 MB page thirteen times
-    /// slower (measured by `pdf2-bench`'s `text_pages_s`).
-    fn pieces(&self, bytes: &[u8]) -> (String, Vec<(usize, f64, bool)>) {
-        match self {
-            Self::Simple { encoding, widths } => {
-                let mut text = String::with_capacity(bytes.len());
-                let mut pieces = Vec::with_capacity(bytes.len());
-                for code in bytes {
-                    let Some(character) = encoding.character(*code) else {
-                        continue;
-                    };
-                    text.push(character);
-                    let em = widths
-                        .as_ref()
-                        .and_then(|widths| widths.advance(*code))
-                        .unwrap_or(0.0);
-                    pieces.push((1, em, *code == b' '));
-                }
-                (text, pieces)
-            }
-            Self::Composite {
-                map,
-                widths,
-                vertical,
-            } => match vertical {
-                Some(vertical) => map.vertical_pieces(bytes, vertical),
-                None => map.pieces(bytes, widths),
-            },
-        }
-    }
-    /// The text `bytes` stand for, the advance in em, and the code and space
-    /// counts character and word spacing apply to.
-    ///
-    /// This is the path extraction takes: one `String` and one sum, no per-code
-    /// vector, because a 1 MB page pays for every allocation it makes.
-    fn decode(&self, bytes: &[u8]) -> (String, f64, usize, usize) {
-        match self {
-            Self::Simple { encoding, widths } => {
-                let mut text = String::with_capacity(bytes.len());
-                let (mut advance, mut codes, mut spaces) = (0.0, 0, 0);
-                for code in bytes {
-                    if let Some(character) = encoding.character(*code) {
-                        text.push(character);
-                    }
-                    codes += 1;
-                    if *code == b' ' {
-                        spaces += 1;
-                    }
-                    if let Some(widths) = widths
-                        && let Some(width) = widths.advance(*code)
-                    {
-                        advance += width;
-                    }
-                }
-                (text, advance, codes, spaces)
-            }
-            Self::Composite {
-                map,
-                widths,
-                vertical,
-            } => match vertical {
-                Some(vertical) => map.vertical_decode(bytes, vertical),
-                None => map.decode(bytes, widths),
-            },
-        }
-    }
     /// Whether `decode` reports advances, so the pen can be tracked.
     fn tracks_advances(&self) -> bool {
         !matches!(self, Self::Simple { widths: None, .. })
@@ -557,12 +485,13 @@ impl<'a> TextInterpreter<'a> {
             }
             b"ET" => {}
             b"Tf" => {
+                let size = number(operands.get(1));
                 let name = match operands.first() {
-                    Some(Object::Name(name)) => name.clone(),
+                    Some(Object::Name(name)) => name,
                     _ => return Err(Error::malformed("/Tf needs a font name")),
                 };
-                self.size = number(operands.get(1));
-                self.font = Some(self.load_font(&name)?);
+                self.size = size;
+                self.font = Some(self.load_font(name)?);
                 self.vertical = self.font.as_ref().is_some_and(Font::is_vertical);
                 self.pen_tracked = self.font.as_ref().is_some_and(Font::tracks_advances);
             }
@@ -767,46 +696,53 @@ impl<'a> TextInterpreter<'a> {
         Ok(())
     }
 
-    fn show(&mut self, bytes: &[u8]) -> Result<()> {
+    /// The pen advance of `bytes` in `show`, without creating a line's text.
+    fn run_width(&self, bytes: &[u8]) -> f64 {
+        let Some(font) = self.font.as_ref() else {
+            return 0.0;
+        };
         let (size, char_spacing, word_spacing, scale) = (
             self.size,
             self.char_spacing,
             self.word_spacing,
             self.horizontal_scale,
         );
-        // Collect first so the borrow of `font` ends before `line()` is called.
-        let Some(font) = &self.font else {
-            return Ok(());
-        };
         let vertical = self.vertical;
-        let (run, advance, pieces) = if self.positions {
-            let (text, raw) = font.pieces(bytes);
-            let mut pieces = Vec::with_capacity(raw.len());
+        if self.positions {
+            let (_, raw) = font.pieces(bytes);
             let mut advance = 0.0;
-            for (characters, em, word) in raw {
+            for (_, em, word) in raw {
                 let base = em * size + char_spacing + if word { word_spacing } else { 0.0 };
-                let step = if vertical {
+                if vertical {
                     advance -= base;
-                    -base
                 } else {
-                    let step = base * scale;
-                    advance += step;
-                    step
-                };
-                pieces.push((characters, step));
+                    advance += base * scale;
+                }
             }
-            (text, advance, Some(pieces))
+            advance
         } else {
-            let (text, em, codes, spaces) = font.decode(bytes);
-            let advance = if vertical {
+            let (_, em, codes, spaces) = font.decode(bytes);
+            if vertical {
                 -(em * size + char_spacing * codes as f64 + word_spacing * spaces as f64)
             } else {
                 (em * size + char_spacing * codes as f64 + word_spacing * spaces as f64) * scale
-            };
-            (text, advance, None)
-        };
+            }
+        }
+    }
+
+    fn show(&mut self, bytes: &[u8]) -> Result<()> {
+        if self.font.is_none() {
+            return Ok(());
+        }
+        let (size, char_spacing, word_spacing, scale) = (
+            self.size,
+            self.char_spacing,
+            self.word_spacing,
+            self.horizontal_scale,
+        );
+        let vertical = self.vertical;
         let tracked = self.pen_tracked;
-        let width = advance;
+        let positions = self.positions;
         let (start, gap) = if vertical {
             let start = if self.pen_positioned {
                 self.line_y
@@ -838,6 +774,7 @@ impl<'a> TextInterpreter<'a> {
         // but no character is kept — and no line is created for a header that sits
         // above a page which would then look like it starts with a blank line.
         if self.inside_artifact() {
+            let width = self.run_width(bytes);
             if tracked {
                 if vertical {
                     self.pen_y = start - width;
@@ -858,6 +795,7 @@ impl<'a> TextInterpreter<'a> {
         let inside_has_line = active.is_some_and(|capture| capture.line.is_some());
         let capturing = active.is_some();
         if capturing {
+            let width = self.run_width(bytes);
             let index = self.line_index()?;
             let offset = self.lines[index].text.chars().count();
             if !inside_has_line
@@ -889,30 +827,60 @@ impl<'a> TextInterpreter<'a> {
             (start - self.pen_x).max(0.0)
         };
         let index = self.line_index()?;
-        let line = &mut self.lines[index];
-        if gap && !line.text.is_empty() && !line.text.ends_with(' ') {
-            line.text.push(' ');
-            line.advances.push(gap_width);
-        }
-        // Where this run's first character lands relative to the line origin:
-        // the difference from the previous advances is kerning (or a position
-        // move), and belongs to the last character so later origins stay right.
-        let origin = if vertical {
-            line.y - start
-        } else {
-            start - line.x
-        };
-        if self.positions
-            && !line.text.is_empty()
-            && line.advances.len() == line.text.chars().count()
-        {
-            let delta = origin - line.advances.iter().sum::<f64>();
-            if let Some(last) = line.advances.last_mut() {
-                *last += delta;
+        let (advance, pieces) = {
+            let Some(font) = self.font.as_ref() else {
+                return Ok(());
+            };
+            let line = &mut self.lines[index];
+            if gap && !line.text.is_empty() && !line.text.ends_with(' ') {
+                line.text.push(' ');
+                line.advances.push(gap_width);
             }
-        }
-        line.text.reserve(run.len());
-        line.text.push_str(&run);
+            // Where this run's first character lands relative to the line origin:
+            // the difference from the previous advances is kerning (or a position
+            // move), and belongs to the last character so later origins stay right.
+            let origin = if vertical {
+                line.y - start
+            } else {
+                start - line.x
+            };
+            if positions
+                && !line.text.is_empty()
+                && line.advances.len() == line.text.chars().count()
+            {
+                let delta = origin - line.advances.iter().sum::<f64>();
+                if let Some(last) = line.advances.last_mut() {
+                    *last += delta;
+                }
+            }
+            if positions {
+                let raw = font.pieces_into(bytes, &mut line.text);
+                let mut pieces = Vec::with_capacity(raw.len());
+                let mut advance = 0.0;
+                for (characters, em, word) in raw {
+                    let base = em * size + char_spacing + if word { word_spacing } else { 0.0 };
+                    let step = if vertical {
+                        advance -= base;
+                        -base
+                    } else {
+                        let step = base * scale;
+                        advance += step;
+                        step
+                    };
+                    pieces.push((characters, step));
+                }
+                (advance, Some(pieces))
+            } else {
+                let (em, codes, spaces) = font.decode_into(bytes, &mut line.text);
+                let advance = if vertical {
+                    -(em * size + char_spacing * codes as f64 + word_spacing * spaces as f64)
+                } else {
+                    (em * size + char_spacing * codes as f64 + word_spacing * spaces as f64) * scale
+                };
+                (advance, None)
+            }
+        };
+        let width = advance;
         // One entry per character; a code's advance is shared among its characters.
         if let Some(pieces) = &pieces
             && advance > 0.0
@@ -1463,7 +1431,10 @@ impl Document {
         content: &[u8],
         resources: Option<&Dictionary>,
     ) -> Result<String> {
-        let lines = TextInterpreter::new(self, resources).run(content)?;
+        let mut lines = TextInterpreter::new(self, resources).run(content)?;
+        if lines.len() == 1 {
+            return Ok(lines.remove(0).text);
+        }
         let capacity = lines
             .iter()
             .map(|line| line.text.len())

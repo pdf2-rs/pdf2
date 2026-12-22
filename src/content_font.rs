@@ -11,7 +11,93 @@ use crate::encoding::Encoding;
 use crate::error::Result;
 use crate::object::{Dictionary, Object};
 
+use alloc::string::String;
 use alloc::vec::Vec;
+
+/// Append the text `bytes` stand for to `text`, returning each code's advance
+/// in em, the number of characters it covers and whether word spacing applies.
+impl Font {
+    pub(super) fn pieces(&self, bytes: &[u8]) -> (String, Vec<(usize, f64, bool)>) {
+        let mut text = String::with_capacity(bytes.len());
+        let pieces = self.pieces_into(bytes, &mut text);
+        (text, pieces)
+    }
+
+    pub(super) fn pieces_into(&self, bytes: &[u8], text: &mut String) -> Vec<(usize, f64, bool)> {
+        match self {
+            Self::Simple { encoding, widths } => {
+                text.reserve(bytes.len());
+                let mut pieces = Vec::with_capacity(bytes.len());
+                for code in bytes {
+                    let Some(character) = encoding.character(*code) else {
+                        continue;
+                    };
+                    text.push(character);
+                    let em = widths
+                        .as_ref()
+                        .and_then(|widths| widths.advance(*code))
+                        .unwrap_or(0.0);
+                    pieces.push((1, em, *code == b' '));
+                }
+                pieces
+            }
+            Self::Composite {
+                map,
+                widths,
+                vertical,
+            } => {
+                let (run, pieces) = match vertical {
+                    Some(vertical) => map.vertical_pieces(bytes, vertical),
+                    None => map.pieces(bytes, widths),
+                };
+                text.push_str(&run);
+                pieces
+            }
+        }
+    }
+
+    pub(super) fn decode(&self, bytes: &[u8]) -> (String, f64, usize, usize) {
+        let mut text = String::with_capacity(bytes.len());
+        let (advance, codes, spaces) = self.decode_into(bytes, &mut text);
+        (text, advance, codes, spaces)
+    }
+
+    pub(super) fn decode_into(&self, bytes: &[u8], text: &mut String) -> (f64, usize, usize) {
+        match self {
+            Self::Simple { encoding, widths } => {
+                text.reserve(bytes.len());
+                let (mut advance, mut codes, mut spaces) = (0.0, 0, 0);
+                for code in bytes {
+                    if let Some(character) = encoding.character(*code) {
+                        text.push(character);
+                    }
+                    codes += 1;
+                    if *code == b' ' {
+                        spaces += 1;
+                    }
+                    if let Some(widths) = widths
+                        && let Some(width) = widths.advance(*code)
+                    {
+                        advance += width;
+                    }
+                }
+                (advance, codes, spaces)
+            }
+            Self::Composite {
+                map,
+                widths,
+                vertical,
+            } => {
+                let (run, advance, codes, spaces) = match vertical {
+                    Some(vertical) => map.vertical_decode(bytes, vertical),
+                    None => map.decode(bytes, widths),
+                };
+                text.push_str(&run);
+                (advance, codes, spaces)
+            }
+        }
+    }
+}
 
 impl TextInterpreter<'_> {
     /// The page's `/Font` resource named `name`, without cloning the resource

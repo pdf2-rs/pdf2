@@ -890,30 +890,7 @@ impl Document {
         filter::decode_chain_with_limit(&data, &specs, limit)
     }
 
-    /// Fetch a stream by id and decode its payload in one step.
-    pub fn stream_data(&self, id: ObjectId) -> Result<Vec<u8>> {
-        let stream = self.stream(id)?;
-        if self.encryption.is_none()
-            && stream.dict().get(b"Filter").is_none()
-            && stream.dict().get(b"DecodeParms").is_none()
-        {
-            let data = stream.into_data();
-            let limit = self.decode_limit.get();
-            if data.len() > limit {
-                return Err(Error::Limit {
-                    what: "the unfiltered stream",
-                    limit,
-                });
-            }
-            return Ok(data);
-        }
-        if stream.dict().get(b"Filter").is_some() || self.encryption.is_some() {
-            return self.decode_stream_owned(stream, self.decode_limit.get());
-        }
-        self.decode_stream(&stream)
-    }
-
-    fn decode_stream_owned(&self, stream: Stream, limit: usize) -> Result<Vec<u8>> {
+    pub(crate) fn decode_stream_owned(&self, stream: Stream, limit: usize) -> Result<Vec<u8>> {
         let resolved = self.resolve_stream_entries(stream.dict())?;
         let (crypt, resolved) = split_crypt(resolved)?;
         let data = if self.encryption.is_none() && crypt.is_none() {

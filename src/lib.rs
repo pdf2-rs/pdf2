@@ -75,6 +75,7 @@ mod page_piece_count;
 mod page_piece_presence;
 mod page_props;
 mod page_transition_fields;
+mod stream_data;
 pub use page_props::PageTransition;
 pub mod parser;
 pub mod parts;
