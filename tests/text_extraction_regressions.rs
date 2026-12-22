@@ -85,6 +85,33 @@ endcmap\nend\nend\n";
 }
 
 #[test]
+fn indirect_w_widths_resolve_to_their_numbers() {
+    let font = "<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /Identity-H \
+                /DescendantFonts [6 0 R] /ToUnicode 7 0 R >>";
+    let descendant =
+        "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /X /DW 1000 /W [1 2 8 0 R] >>";
+    let to_unicode = "\
+/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n\
+1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n\
+2 beginbfchar\n<0001> <0041>\n<0002> <0042>\nendbfchar\n\
+endcmap\nend\nend\n";
+    let document = document(
+        font,
+        descendant,
+        "BT /F1 10 Tf 100 100 Td <00010002> Tj ET",
+        vec![(7, stream(to_unicode)), (8, b"600".to_vec())],
+    );
+    let page = document.page(0).expect("page");
+    assert_eq!(document.extract_text(&page).expect("text"), "AB");
+    let span = document.spans(&page).expect("spans").remove(0);
+    close(span.bounds.x0, 100.0, "span x0");
+    close(span.bounds.x1, 112.0, "span x1");
+    let hit = &document.search_matches("B").expect("matches")[0].matches[0];
+    close(hit.bounds.x0, 106.0, "match x0");
+    close(hit.bounds.width(), 6.0, "match width");
+}
+
+#[test]
 fn to_unicode_decodes_a_utf16_surrogate_pair() {
     let font = "<< /Type /Font /Subtype /Type0 /BaseFont /X /Encoding /Identity-H \
                 /DescendantFonts [6 0 R] /ToUnicode 7 0 R >>";

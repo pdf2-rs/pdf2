@@ -133,6 +133,11 @@ impl Widths {
         if cid > *last {
             return self.default;
         }
+        // A range form (`c_first c_last w`) stores one width for every CID in
+        // the span; an array form lists one width per CID.
+        if widths.len() == 1 {
+            return widths[0];
+        }
         let offset = usize::try_from(cid - first).unwrap_or(usize::MAX);
         widths.get(offset).copied().unwrap_or(self.default)
     }
@@ -1131,7 +1136,7 @@ impl<'a> TextInterpreter<'a> {
             return Ok(widths);
         };
         if let Some(default) = descendant.get(b"DW") {
-            widths.default = number(Some(default));
+            widths.default = resolved_number(self.document, Some(default))?;
         }
         let Some(w_array) = descendant.get(b"W") else {
             return Ok(widths);
@@ -1148,28 +1153,35 @@ impl<'a> TextInterpreter<'a> {
         };
         let mut index = 0;
         while index < items.len() {
-            let Some(Object::Integer(first)) = items.get(index) else {
+            let Some(first) = resolved_integer(self.document, items.get(index))? else {
                 return Err(Error::Malformed {
                     what: "/W entries start with a CID",
                     offset: None,
                 });
             };
-            let first = u32::try_from(*first).map_err(|_| Error::Malformed {
+            let first = u32::try_from(first).map_err(|_| Error::Malformed {
                 what: "/W CIDs must not be negative",
                 offset: None,
             })?;
-            match items.get(index + 1) {
-                Some(Object::Array(list)) => {
-                    let run: Vec<f64> = list.iter().map(|item| number(Some(item))).collect();
+            let next = match items.get(index + 1) {
+                Some(item) => self.document.resolve(Some(item))?.unwrap_or(Object::Null),
+                None => Object::Null,
+            };
+            match next {
+                Object::Array(list) => {
+                    let mut run = Vec::with_capacity(list.len());
+                    for item in &list {
+                        run.push(resolved_number(self.document, Some(item))?);
+                    }
                     let last = first.saturating_add(
                         u32::try_from(run.len().saturating_sub(1)).unwrap_or(u32::MAX),
                     );
                     widths.runs.push((first, last, run));
                     index += 2;
                 }
-                Some(Object::Integer(last)) => {
-                    let width = number(items.get(index + 2));
-                    let last = u32::try_from(*last).map_err(|_| Error::Malformed {
+                Object::Integer(last) => {
+                    let width = resolved_number(self.document, items.get(index + 2))?;
+                    let last = u32::try_from(last).map_err(|_| Error::Malformed {
                         what: "/W CIDs must not be negative",
                         offset: None,
                     })?;
@@ -1264,6 +1276,22 @@ fn number(operand: Option<&Object>) -> f64 {
         Some(Object::Real(value)) => *value,
         _ => 0.0,
     }
+}
+
+fn resolved_number(document: &Document, operand: Option<&Object>) -> Result<f64> {
+    let Some(operand) = operand else {
+        return Ok(0.0);
+    };
+    let operand = document.resolve(Some(operand))?.unwrap_or(Object::Null);
+    Ok(number(Some(&operand)))
+}
+
+fn resolved_integer(document: &Document, operand: Option<&Object>) -> Result<Option<i64>> {
+    let Some(operand) = operand else {
+        return Ok(None);
+    };
+    let operand = document.resolve(Some(operand))?.unwrap_or(Object::Null);
+    Ok(operand.as_integer())
 }
 
 /// One line of text with the rectangle it occupies, in page space.
