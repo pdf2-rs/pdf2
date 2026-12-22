@@ -35,6 +35,15 @@ const MAX_CANVAS_DIM: u32 = 16384;
 type SmallImageKey = (pdf2::ObjectId, Option<(u32, u32)>);
 /// A simple font's outline for one code with its local bounds.
 type ResolvedGlyph = (std::rc::Rc<crate::font::Glyph>, [f64; 4]);
+thread_local! {
+    /// Reused per-run glyph resolution list, so a short text run does not
+    /// zero a 256-entry array of resolved glyphs on every `Tj`.
+    static GLYPH_RUN: std::cell::RefCell<Vec<Option<ResolvedGlyph>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+fn restore_glyph_run(glyphs: Vec<Option<ResolvedGlyph>>) {
+    let _ = GLYPH_RUN.try_with(|slot| *slot.borrow_mut() = glyphs);
+}
 /// Clamp a page dimension computed from `/MediaBox` × scale into
 /// `1..=MAX_CANVAS_DIM`, saturating a non-finite or overflowing value rather
 /// than casting it to `u32` (which wraps) or allocating it (which would not).
@@ -1353,7 +1362,11 @@ impl Walker<'_> {
         // A page of prose asks for the same code many times in one run; the
         // glyph outline and its local bounds depend only on the code, so both
         // are resolved once per run (and memoised across runs by the font).
-        let mut glyphs: [Option<Option<ResolvedGlyph>>; 256] = std::array::from_fn(|_| None);
+        let mut glyphs = GLYPH_RUN
+            .try_with(|slot| core::mem::take(&mut *slot.borrow_mut()))
+            .unwrap_or_default();
+        glyphs.clear();
+        let mut glyph_slots = [u16::MAX; 256];
         // Advances and kerning only move `text_matrix.e`/`.f`; its linear part,
         // and therefore the linear part of `scale * text_matrix * ctm`, stays
         // fixed for the whole run. Composing those terms once per glyph keeps
@@ -1394,10 +1407,16 @@ impl Walker<'_> {
                     Matrix::new(1.0, 0.0, 0.0, 1.0, shift, 0.0).multiply(self.state.text_matrix);
             }
             let slot = usize::from(code);
-            if glyphs[slot].is_none() {
-                glyphs[slot] = Some(font.glyph_with_bounds(code));
-            }
-            let resolved = glyphs[slot].as_ref().and_then(|glyph| glyph.as_ref());
+            let slot_index = glyph_slots[slot];
+            let resolved = if slot_index == u16::MAX {
+                let entry = font.glyph_with_bounds(code);
+                let entry_index = u16::try_from(glyphs.len()).unwrap_or(u16::MAX);
+                glyph_slots[slot] = entry_index;
+                glyphs.push(entry);
+                glyphs.last().and_then(|entry| entry.as_ref())
+            } else {
+                glyphs[usize::from(slot_index)].as_ref()
+            };
             let glyph = resolved.map(|(glyph, _)| glyph.as_ref());
             let mut off_canvas = false;
             if let (Some(glyph), Some((_, bounds))) = (glyph, resolved)
@@ -1485,10 +1504,12 @@ impl Walker<'_> {
                         matrix.f += steps.f[usize::from(mapped)];
                     }
                     self.state.text_matrix = matrix;
+                    restore_glyph_run(glyphs);
                     return Ok(());
                 }
             }
         }
+        restore_glyph_run(glyphs);
         Ok(())
     }
 
