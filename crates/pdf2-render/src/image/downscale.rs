@@ -101,6 +101,29 @@ impl Image {
                 .zip(&col_end)
                 .all(|(&start, &end)| end.saturating_sub(start) == first_run))
         .then_some(first_run);
+        // A 4:3 downscale maps target cells to runs of 1, 2 and 1 source
+        // pixels (3, 6 and 3 bytes) repeating every three cells. Walk those
+        // groups as fixed chunks instead of consulting the run tables and
+        // matching each run length per cell, exactly as the uniform path does.
+        let period_121 = uniform_run.is_none()
+            && runs[0] == 0
+            && col_end.last().copied() == Some(row_bytes)
+            && tw.is_multiple_of(3)
+            && runs
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .zip(col_end.as_chunks::<3>().0.iter())
+                .enumerate()
+                .all(|(group, (starts, ends))| {
+                    let base = group * 12;
+                    starts[0] == base
+                        && ends[0] == base + 3
+                        && starts[1] == base + 3
+                        && ends[1] == base + 9
+                        && starts[2] == base + 9
+                        && ends[2] == base + 12
+                });
         // Distinct column counts are one or two for a downscale (the column
         // mapping splits width into floor/ceil width/tw runs), so their
         // reciprocals are computed once per target row instead of once per
@@ -311,7 +334,7 @@ impl Image {
                         *cell += sum;
                     }
                 }
-                3 => reduce::accumulate_rgb(row, target, &runs, &col_end, uniform_run),
+                3 => reduce::accumulate_rgb(row, target, &runs, &col_end, uniform_run, period_121),
                 4 => {
                     for ((&start, &end), cell) in
                         runs.iter().zip(&col_end).zip(target.as_chunks_mut::<4>().0)

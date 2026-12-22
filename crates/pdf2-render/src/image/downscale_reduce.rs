@@ -12,6 +12,7 @@ pub(super) fn accumulate_rgb(
     runs: &[usize],
     col_end: &[usize],
     uniform_run: Option<usize>,
+    period_121: bool,
 ) {
     let cells = target.as_chunks_mut::<3>().0;
     if let Some(bytes) = uniform_run {
@@ -59,6 +60,25 @@ pub(super) fn accumulate_rgb(
             }
             _ => {}
         }
+    }
+    if period_121 {
+        for (group, run) in cells
+            .as_chunks_mut::<3>()
+            .0
+            .iter_mut()
+            .zip(row.as_chunks::<12>().0.iter())
+        {
+            group[0][0] += u32::from(run[0]);
+            group[0][1] += u32::from(run[1]);
+            group[0][2] += u32::from(run[2]);
+            group[1][0] += u32::from(run[3]) + u32::from(run[6]);
+            group[1][1] += u32::from(run[4]) + u32::from(run[7]);
+            group[1][2] += u32::from(run[5]) + u32::from(run[8]);
+            group[2][0] += u32::from(run[9]);
+            group[2][1] += u32::from(run[10]);
+            group[2][2] += u32::from(run[11]);
+        }
+        return;
     }
     for ((&start, &end), cell) in runs.iter().zip(col_end).zip(cells) {
         sum_cell(cell, &row[start..end]);
