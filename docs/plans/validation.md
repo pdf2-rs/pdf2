@@ -189,7 +189,12 @@ decoded by every other measurement.
    Generated clean/damaged fixtures (`pdfa4-damaged-catalog.pdf`,
    `pdfa4-damaged-cidtogid.pdf`, `pdfa4-clean-catalog.pdf`,
    `pdfa1b-damaged-info-keys.pdf`) and text/JSON tests in
-   `crates/pdf2-cli/tests/pdfa_extra.rs` pin them. **Deferred:** device colour-space
+   `crates/pdf2-cli/tests/pdfa_extra.rs` pin them. **Progress 2026-12-22
+   (correction):** `dates_equivalent` in `validate_info.rs` now compares UTC
+   instants when both `/Info` and XMP dates carry timezone offsets, so
+   `2020-01-01T00:00:00+01:00` and `2019-12-31T23:00:00Z` no longer produce a
+   false `pdfa-info-sync` finding (§6.7.3); `pdfa_clauses.rs` pins both the
+   equal-instant and differing-instant cases. **Deferred:** device colour-space
    use (`rg`/`RG`/`k`/`K`) and full XMP-schema validation — the former needs
    page-level Default colour spaces and transparency blending spaces to avoid
    false positives, the latter an XMP parser with extension schemas; all PDF/A
