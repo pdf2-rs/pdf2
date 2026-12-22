@@ -70,7 +70,17 @@ fn mutable_named_destinations_round_trip_replace_and_clear() {
         entry("gamma", 2, DestinationView::FitHorizontally(Some(300.0))),
     ])
     .expect("set destinations");
+    edit.set_open_action_destination("beta")
+        .expect("overlay authored destination is visible");
+    assert!(
+        edit.set_open_action_destination("Old").is_err(),
+        "a destination replaced by the overlay is no longer visible"
+    );
     let reopened = open(&edit.save_incremental().expect("save"));
+    assert!(matches!(
+        reopened.open_action().expect("open action"),
+        Some(LinkAction::GoTo(destination)) if destination.page == Some(1)
+    ));
     let named = reopened.named_destinations().expect("named");
     let names: Vec<&str> = named.iter().map(|entry| entry.name.as_str()).collect();
     assert_eq!(names, ["alpha", "beta", "gamma"]);

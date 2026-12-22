@@ -90,22 +90,36 @@ pub(crate) fn named_destinations_tree(
     Ok(tree)
 }
 
-/// Whether the overlay's `/Names /Dests` tree (or the base document) defines
-/// `name`. Used by open-action authoring so a destination written earlier in
-/// the same overlay is visible before the save.
+/// Whether the overlay's named destinations (or the untouched base document)
+/// define `name`. Used by open-action authoring so a destination written or
+/// cleared earlier in the same overlay is authoritative before the save.
 pub(crate) fn overlay_has_named_destination(edit: &MutableDocument, name: &str) -> Result<bool> {
     caps::check_text(name)?;
-    if edit.base().has_named_destination(name)? {
-        return Ok(true);
-    }
     let root_id = match edit.base().trailer().get(b"Root") {
         Some(Object::Reference(id)) => *id,
         _ => return Err(Error::malformed("/Root must be an indirect object")),
     };
+    if !edit.changes().contains_key(&root_id) {
+        return edit.base().has_named_destination(name);
+    }
     let catalog = edit.get_object(root_id)?;
     let Some(catalog) = catalog.as_dict() else {
         return Ok(false);
     };
+    if let Some(dests) = catalog.get(b"Dests") {
+        let resolved = match dests {
+            Object::Reference(id) => edit.get_object(*id)?,
+            other => other.clone(),
+        };
+        if let Object::Dictionary(dict) = resolved
+            && dict
+                .entries()
+                .iter()
+                .any(|(key, _)| key.as_slice() == name.as_bytes())
+        {
+            return Ok(true);
+        }
+    }
     let Some(names) = catalog.get(b"Names") else {
         return Ok(false);
     };
@@ -127,7 +141,7 @@ pub(crate) fn overlay_has_named_destination(edit: &MutableDocument, name: &str) 
         return Ok(false);
     };
     let Some(Object::Array(items)) = tree.get(b"Names") else {
-        return Ok(false);
+        return edit.base().has_named_destination(name);
     };
     let key = text_string(name)?;
     let Object::String(key) = key else {
