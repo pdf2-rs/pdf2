@@ -1,8 +1,21 @@
 //! Saved graphics state (`q`/`Q`) and marked-content property lookup.
 
 use super::{Font, Matrix, TextInterpreter};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
+use alloc::string::String;
+
+/// Ceiling on an array where a marked-content property dictionary or text
+/// string is expected: resolving a direct array follows every reference, so an
+/// oversized crafted array must be refused before expansion.
+const MAX_PROPERTY_ARRAY_ENTRIES: usize = 4096;
+
+fn property_array_limit() -> Error {
+    Error::TooMany {
+        what: "a marked-content property array",
+        limit: MAX_PROPERTY_ARRAY_ENTRIES,
+    }
+}
 
 /// The graphics state `q` saves and `Q` restores for text extraction.
 pub(super) struct Saved {
@@ -50,6 +63,40 @@ impl TextInterpreter<'_> {
         self.pen_tracked = saved.pen_tracked;
     }
 
+    fn resolve_property_dict(&self, value: &Object) -> Result<Option<Dictionary>> {
+        match value {
+            Object::Dictionary(dict) => Ok(Some(dict.clone())),
+            Object::Reference(id) => match self.document.get_object(*id)? {
+                Object::Dictionary(dict) => Ok(Some(dict)),
+                Object::Array(items) if items.len() > MAX_PROPERTY_ARRAY_ENTRIES => {
+                    Err(property_array_limit())
+                }
+                _ => Ok(None),
+            },
+            Object::Array(items) if items.len() > MAX_PROPERTY_ARRAY_ENTRIES => {
+                Err(property_array_limit())
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Resolve a `/BDC` `/ActualText` value to its text, without resolving a
+    /// direct array (which must be treated as malformed rather than expanded).
+    pub(super) fn resolve_actual_text(&self, value: &Object) -> Result<Option<String>> {
+        let string = match value {
+            Object::String(string) => Some(string.clone()),
+            Object::Reference(id) => match self.document.get_object(*id)? {
+                Object::String(string) => Some(string),
+                _ => None,
+            },
+            Object::Array(items) if items.len() > MAX_PROPERTY_ARRAY_ENTRIES => {
+                return Err(property_array_limit());
+            }
+            _ => None,
+        };
+        Ok(string.map(|text| text.text_value()))
+    }
+
     /// Resolve a `BDC` property operand: a dictionary/reference directly, or a
     /// name in the resource dictionary's `/Properties` subdictionary (§14.6.1).
     pub(super) fn marked_properties(&self, properties: &Object) -> Result<Option<Dictionary>> {
@@ -60,11 +107,7 @@ impl TextInterpreter<'_> {
             let Some(properties) = resources.get(b"Properties") else {
                 return Ok(None);
             };
-            let resolved = self
-                .document
-                .resolve(Some(properties))?
-                .unwrap_or(Object::Null);
-            let Object::Dictionary(list) = resolved else {
+            let Some(list) = self.resolve_property_dict(properties)? else {
                 return Ok(None);
             };
             let Some(entry) = list.get(name) else {
@@ -74,10 +117,6 @@ impl TextInterpreter<'_> {
         } else {
             properties.clone()
         };
-        let resolved = self.document.resolve(Some(&value))?.unwrap_or(Object::Null);
-        Ok(match resolved {
-            Object::Dictionary(dict) => Some(dict),
-            _ => None,
-        })
+        self.resolve_property_dict(&value)
     }
 }

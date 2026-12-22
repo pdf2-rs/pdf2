@@ -485,12 +485,12 @@ impl<'a> TextInterpreter<'a> {
         if let Some(properties) = properties
             && let Some(dict) = self.marked_properties(properties)?
             && let Some(value) = dict.get(b"ActualText")
-            && let Some(Object::String(text)) = self.document.resolve(Some(value))?
+            && let Some(text) = self.resolve_actual_text(value)?
         {
             capture = Some(Capture {
                 line: None,
                 offset: 0,
-                text: text.text_value(),
+                text,
             });
         }
         self.captures.push(match capture {
