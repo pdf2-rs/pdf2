@@ -4,6 +4,22 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.67.0] — 2026-12-22
+
+### Features
+
+- **Authoring/document-model wave 9** (#1289): five user-visible additions across core, wasm and CLI — form field metadata authoring (`/TU`, `/TM`, `/RV`, `/DS`, §12.7.3); page transition effect authoring (`/Dm`, `/M`, `/Di`, §12.4.4 Table 164); page transparency group `/Group` read/write (§11.4 Table 57); catalog/page `/AA` additional-actions read model (§12.6.3); and catalog `/Collection` portfolio read model (§12.3.5). Atomic refusal and round-trip tests cover the new fields, including wasm authoring parity and semver-clean public additions.
+- **PDF/A validation wave 9** (#1290): five new bounded, clean/damaged-fixture-tested profile clause groups — `pdfa-prohibited` (catalog prohibited keys/alternate presentations/requirements, PDF/A-2/3/4 §6.10–§6.12), `pdfa-rendering-intent` (content `ri`, image `/Intent`, ExtGState `/RI` domains, §6.2.9/§6.2.6), `pdfa-xmp-encoding` (UTF-8 XMP packet enforcement, §6.6.2.1/§6.7.2.1), `pdfa-embedded-compliance` (embedded PDF/A identification checked under a capped decode budget, §6.8/§6.9), and `pdfa-limits` (content `q`/`Q` nesting and page boundary §6.1.12/§6.1.13). Text/JSON CLI tests and the strict corpus control pass.
+- **Rendering/PDF 2.0 wave 9** (#1292): four rendering additions with generated fixtures and exact-pixel tests — resampling independent-resolution image soft masks (`/SMask`, Table 143); `/ExtGState /BM` array uses the first recognized blend mode (§11.6.3); radial shading `/Domain` mapping and the zero-radius rule (Table 80); and annotation `/AS` naming an undefined appearance state now draws nothing (§12.5.5). The duplicate `/LJ 2` bevel fix already shipped in 1.66.2 is preserved from main, existing fixture pixels are unchanged, and the fixture allocation baseline reflects the new fixtures.
+
+### Performance
+
+- **Build `/ToUnicode` mappings in a sorted vector** (#1293): CMap parsing collects mappings into a sorted `Vec` with last-wins deduplication and binary-search lookup instead of per-entry `BTreeMap::insert`, while preserving the 16 MiB mapped-text cap and all mapping/error semantics. On Apple M3 (macOS 26.6.2 arm64, release, 342 Tier-A PDFs opened once and `extract_text` on every page, 5 runs per invocation, 3 alternating pairs), extraction fell **3.591 → 2.556 ms (-28.8%)**; all corpus fixture text hashes were identical (corpus FNV `df290d61…`, fixtures `b611834f…`), spans matched (`cbf29ce4…`), and wasm gzip stayed within the combined budgets.
+
+### Tests
+
+Every feature group carries its own generated fixtures and exact/contract tests; the release gate runs `cargo gate --full`, the release PR CI and `main` CI/Pages deploy, and the published artefacts are verified from crates.io, npm, GitHub releases, docs.rs and the live Pages `build.json` by `scripts/release.sh`. All performance entries preserve rendered output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.66.2] — 2026-12-22
 
 ### Fixed
