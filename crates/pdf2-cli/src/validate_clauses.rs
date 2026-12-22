@@ -147,7 +147,6 @@ pub(crate) fn shared_extras(document: &Document, part: &[u8]) -> Vec<Finding> {
     let clause = if part == b"1" { "6.2.2" } else { "6.2.3" };
     let mut findings = output_intent_profiles(document, clause);
     if part == b"1" {
-        findings.extend(pdfa1b_no_embedded_files(document));
         findings.extend(crate::validate_info::pdfa1b_info_sync(document));
     }
     findings.extend(crate::validate_objects::object_restrictions(document, part));
@@ -178,30 +177,4 @@ pub(crate) fn pdfa4_extras(document: &Document) -> Vec<Finding> {
         document, b"4",
     ));
     findings
-}
-
-/// §6.1.11 (PDF/A-1b): the catalog `/Names` dictionary shall not contain
-/// `/EmbeddedFiles`; PDF/A-1 forbids embedded files outright.
-pub(crate) fn pdfa1b_no_embedded_files(document: &Document) -> Vec<Finding> {
-    let Ok(catalog) = document.catalog() else {
-        return Vec::new();
-    };
-    let Some(catalog) = catalog.as_dict() else {
-        return Vec::new();
-    };
-    let Some(names) = catalog.get(b"Names") else {
-        return Vec::new();
-    };
-    let Some(Object::Dictionary(names)) = resolve(document, names) else {
-        return Vec::new();
-    };
-    if names.get(b"EmbeddedFiles").is_none() {
-        return Vec::new();
-    }
-    vec![Finding {
-        check: "pdfa-embedded-files",
-        clause: "6.1.11",
-        detail: "the catalog /Names dictionary has an /EmbeddedFiles entry, which PDF/A-1b forbids"
-            .into(),
-    }]
 }
