@@ -4,6 +4,16 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.66.1] — 2026-12-22
+
+### Performance
+
+- **Fold calculator shading constants and specialize pair outputs** (#1283): `/FunctionType 4` programs fuse a right-hand constant into immediate instructions (`AddConst`/`MulConst`/…), fold unary constant operations and specialize the two-input shading output count at compile time while preserving arithmetic order, error cases and interpreter fallback. On Apple M3 (macOS arm64, release, `function_based_shading.pdf` page 1 at scale 1.0, alternating 7 pairs, each median of 50 in-process renders), render fell **3.017 → 2.807 ms (-7.0%, 1.075×)**. All 26 Tier-A and committed fixture page hashes were identical (`6df8eb3c…` on the target page), with unchanged wasm budgets.
+- **Table translucent normal fills** (#1280): full-mask Normal-mode coverage rows at alpha below 1 use a cached 256-entry LUT built with the exact `blend_normal_untouched` arithmetic, while partial edge pixels and other paths stay unchanged. On Apple M3 (macOS arm64, release, `alphatrans.pdf` page 1 at scale 2.0, 300 renders per process, 5 alternating pairs), render fell **3.9460 → 3.5679 ms (-9.6%)**; 156 fixture and Tier-A pages at scale 2.0 and scale 1.0 had identical pixel SHA-256 (`6990a291…`, `75a8c461…`). Wasm budgets stepped to 1120/1272 KiB with the dated CI measurement note (npm 1,140,193 measured; local 1,132,298/1,273,721 within).
+- **Hoist mesh direct-colour samples** (#1285): mesh shading resolves each triangle's direct Gray/RGB/CMYK component samples once before row/pixel loops and inlines per-pixel byte evaluation, preserving barycentric/component arithmetic and function/other colour-space paths. On Apple M3 (macOS 26.6.2 arm64, release, `mesh-shading.pdf` 5 pages, 7 runs × 5 inner renders): scale 4 **10.825 → 9.221 ms (-14.8%, 5 pairs)** and scale 2 **2.778 → 2.386 ms (-14.1%, 3 pairs)**; wasm scale 4 (Node, 3 alternating pairs) **22.30 → 20.36 ms (-8.7%)**. All 129 fixture pages and 226 Tier-A pages were byte-identical (mesh scale-4 SHA-256 `75e17b5a…`); gzip budgets unchanged (npm 1,131,823, demo 1,274,135).
+
+All performance entries preserve rendered output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.66.0] — 2026-12-22
 
 ### Features
