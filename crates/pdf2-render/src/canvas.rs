@@ -313,6 +313,26 @@ impl Canvas {
             self.pixels[index + 3] = 255;
             return;
         }
+        if mode == BlendMode::Normal && !self.group {
+            let inverse = 1.0 - alpha;
+            let backdrop = [
+                blend::BYTE_VALUE[usize::from(self.pixels[index])],
+                blend::BYTE_VALUE[usize::from(self.pixels[index + 1])],
+                blend::BYTE_VALUE[usize::from(self.pixels[index + 2])],
+            ];
+            let source = [
+                blend::BYTE_VALUE[usize::from(r)],
+                blend::BYTE_VALUE[usize::from(g)],
+                blend::BYTE_VALUE[usize::from(b)],
+            ];
+            let out = [
+                component_to_byte(source[0] * alpha + backdrop[0] * inverse),
+                component_to_byte(source[1] * alpha + backdrop[1] * inverse),
+                component_to_byte(source[2] * alpha + backdrop[2] * inverse),
+            ];
+            self.pixels[index..index + 4].copy_from_slice(&[out[0], out[1], out[2], 255]);
+            return;
+        }
         let backdrop = [
             blend::BYTE_VALUE[usize::from(self.pixels[index])],
             blend::BYTE_VALUE[usize::from(self.pixels[index + 1])],
@@ -339,8 +359,8 @@ impl Canvas {
             self.pixels[index..index + 4].copy_from_slice(&out);
             return;
         }
-        let backdrop_alpha = blend::BYTE_VALUE[usize::from(self.pixels[index + 3])];
         if self.group {
+            let backdrop_alpha = blend::BYTE_VALUE[usize::from(self.pixels[index + 3])];
             let out_alpha = alpha + backdrop_alpha * (1.0 - alpha);
             for (slot, (backdrop, blended)) in out.iter_mut().zip(backdrop.iter().zip(blended)) {
                 let premultiplied = blended * alpha + backdrop * backdrop_alpha * (1.0 - alpha);
