@@ -67,6 +67,7 @@ fn annotation_appearance_rules(document: &Document, part: &[u8]) -> Vec<Finding>
         return Vec::new();
     };
     let mut findings = Vec::new();
+    let mut seen_annots = BTreeSet::new();
     for (page_index, page) in pages.iter().enumerate() {
         let Some(id) = page.id else {
             continue;
@@ -81,6 +82,11 @@ fn annotation_appearance_rules(document: &Document, part: &[u8]) -> Vec<Finding>
             continue;
         };
         for (annot_index, item) in items.iter().take(MAX_ANNOTATIONS).enumerate() {
+            if let Object::Reference(id) = item
+                && !seen_annots.insert(*id)
+            {
+                continue;
+            }
             let Some(annot) = resolve_dict(document, item) else {
                 continue;
             };

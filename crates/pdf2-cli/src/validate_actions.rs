@@ -14,6 +14,7 @@ use crate::validate_action_rules::{annotation_type_allowed, forbidden_action, na
 
 const MAX_ACTION_DEPTH: usize = 32;
 const MAX_WORK: usize = 4096;
+const MAX_ANNOTATIONS: usize = 4096;
 
 fn resolve(document: &Document, object: &Object) -> Option<Object> {
     match object {
@@ -69,6 +70,7 @@ pub(crate) fn action_annotation_rules(document: &Document, part: &[u8]) -> Vec<F
         findings: Vec::new(),
         seen_actions: BTreeSet::new(),
         seen_fields: BTreeSet::new(),
+        seen_annotations: BTreeSet::new(),
         work: MAX_WORK,
     };
     let catalog = document.catalog_dict().ok();
@@ -111,7 +113,12 @@ pub(crate) fn action_annotation_rules(document: &Document, part: &[u8]) -> Vec<F
         let Some(Object::Array(annots)) = resolve(document, annots) else {
             continue;
         };
-        for (annot_index, entry) in annots.iter().enumerate() {
+        for (annot_index, entry) in annots.iter().take(MAX_ANNOTATIONS).enumerate() {
+            if let Object::Reference(id) = entry
+                && !checker.seen_annotations.insert(*id)
+            {
+                continue;
+            }
             let Some(annot) = resolve_dict(document, entry) else {
                 continue;
             };
@@ -128,6 +135,7 @@ struct Checker<'a> {
     findings: Vec<Finding>,
     seen_actions: BTreeSet<ObjectId>,
     seen_fields: BTreeSet<ObjectId>,
+    seen_annotations: BTreeSet<ObjectId>,
     work: usize,
 }
 
