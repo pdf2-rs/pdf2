@@ -35,21 +35,25 @@ const fn gf_mul2(value: u8) -> u8 {
     }
 }
 
-const fn table0() -> [u32; 256] {
+const fn table(rotation: u32) -> [u32; 256] {
     let mut t = [0_u32; 256];
     let mut index = 0;
     while index < 256 {
         let s = SBOX[index] as u32;
-        t[index] = (gf_mul2(SBOX[index]) as u32) << 24
+        let value = (gf_mul2(SBOX[index]) as u32) << 24
             | s << 16
             | s << 8
             | (s ^ gf_mul2(SBOX[index]) as u32);
+        t[index] = value.rotate_right(rotation);
         index += 1;
     }
     t
 }
 
-static TABLE0: [u32; 256] = table0();
+static TABLE0: [u32; 256] = table(0);
+static TABLE1: [u32; 256] = table(8);
+static TABLE2: [u32; 256] = table(16);
+static TABLE3: [u32; 256] = table(24);
 
 fn expand_key(key: &[u8; 16]) -> [u32; 44] {
     const RCON: [u8; 10] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
@@ -80,7 +84,6 @@ fn expand_key(key: &[u8; 16]) -> [u32; 44] {
 pub(crate) fn aes128_cbc_encrypt_in_place(key: &[u8; 16], iv: &[u8; 16], data: &mut [u8]) {
     debug_assert!(data.len().is_multiple_of(16));
     let round_keys = expand_key(key);
-    let t0 = |value: u32| TABLE0[value as usize];
     let mut previous = [
         u32::from_be_bytes([iv[0], iv[1], iv[2], iv[3]]),
         u32::from_be_bytes([iv[4], iv[5], iv[6], iv[7]]),
@@ -102,25 +105,25 @@ pub(crate) fn aes128_cbc_encrypt_in_place(key: &[u8; 16], iv: &[u8; 16], data: &
             ^ round_keys[3];
         let mut round = 4;
         while round < 40 {
-            let n0 = t0(s0 >> 24)
-                ^ t0((s1 >> 16) & 0xff).rotate_right(8)
-                ^ t0((s2 >> 8) & 0xff).rotate_right(16)
-                ^ t0(s3 & 0xff).rotate_right(24)
+            let n0 = TABLE0[(s0 >> 24) as usize]
+                ^ TABLE1[((s1 >> 16) & 0xff) as usize]
+                ^ TABLE2[((s2 >> 8) & 0xff) as usize]
+                ^ TABLE3[(s3 & 0xff) as usize]
                 ^ round_keys[round];
-            let n1 = t0(s1 >> 24)
-                ^ t0((s2 >> 16) & 0xff).rotate_right(8)
-                ^ t0((s3 >> 8) & 0xff).rotate_right(16)
-                ^ t0(s0 & 0xff).rotate_right(24)
+            let n1 = TABLE0[(s1 >> 24) as usize]
+                ^ TABLE1[((s2 >> 16) & 0xff) as usize]
+                ^ TABLE2[((s3 >> 8) & 0xff) as usize]
+                ^ TABLE3[(s0 & 0xff) as usize]
                 ^ round_keys[round + 1];
-            let n2 = t0(s2 >> 24)
-                ^ t0((s3 >> 16) & 0xff).rotate_right(8)
-                ^ t0((s0 >> 8) & 0xff).rotate_right(16)
-                ^ t0(s1 & 0xff).rotate_right(24)
+            let n2 = TABLE0[(s2 >> 24) as usize]
+                ^ TABLE1[((s3 >> 16) & 0xff) as usize]
+                ^ TABLE2[((s0 >> 8) & 0xff) as usize]
+                ^ TABLE3[(s1 & 0xff) as usize]
                 ^ round_keys[round + 2];
-            let n3 = t0(s3 >> 24)
-                ^ t0((s0 >> 16) & 0xff).rotate_right(8)
-                ^ t0((s1 >> 8) & 0xff).rotate_right(16)
-                ^ t0(s2 & 0xff).rotate_right(24)
+            let n3 = TABLE0[(s3 >> 24) as usize]
+                ^ TABLE1[((s0 >> 16) & 0xff) as usize]
+                ^ TABLE2[((s1 >> 8) & 0xff) as usize]
+                ^ TABLE3[(s2 & 0xff) as usize]
                 ^ round_keys[round + 3];
             s0 = n0;
             s1 = n1;
