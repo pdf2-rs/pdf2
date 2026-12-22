@@ -191,10 +191,36 @@ fn field(text: &str, name: &[u8]) -> Option<String> {
     element(text, name).or_else(|| attribute(text, name))
 }
 
-fn element(text: &str, name: &str) -> Option<String> {
-    let mut search = 0;
+/// Byte offset of the next `<` that opens markup, skipping comments, CDATA
+/// sections, processing instructions and declarations: markup inside them is
+/// text, not a property or an attribute.
+pub(crate) fn next_markup(text: &str, from: usize) -> Option<usize> {
+    let mut search = from;
     while let Some(offset) = text[search..].find('<') {
         let start = search + offset;
+        let rest = &text[start..];
+        let (body, close) = if let Some(body) = rest.strip_prefix("<!--") {
+            (body, "-->")
+        } else if let Some(body) = rest.strip_prefix("<![CDATA[") {
+            (body, "]]>")
+        } else if let Some(body) = rest.strip_prefix("<?") {
+            (body, "?>")
+        } else if let Some(body) = rest.strip_prefix("<!") {
+            (body, ">")
+        } else {
+            return Some(start);
+        };
+        let open = rest.len() - body.len();
+        search = body
+            .find(close)
+            .map_or(text.len(), |end| start + open + end + close.len());
+    }
+    None
+}
+
+fn element(text: &str, name: &str) -> Option<String> {
+    let mut search = 0;
+    while let Some(start) = next_markup(text, search) {
         let after_name = start + 1 + name.len();
         if text.get(start + 1..after_name) != Some(name) {
             search = start + 1;
