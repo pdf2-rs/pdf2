@@ -159,6 +159,15 @@ refuses(
   /override rule 0 must be an object/,
   'a null rule is refused',
 );
+const tooManyRules = Array.from({ length: 4097 }, () => ({
+  name: 'Visible Layer',
+  visible: true,
+}));
+refuses(
+  () => doc.renderPageWithLayers(0, 1.0, tooManyRules),
+  /too many entries \(4097, limit 4096\)/,
+  'layer override arrays are capped at 4096 entries',
+);
 refuses(
   () => doc.renderPageWithLayers(0, 1.0, [{ name: 'Visible Layer' }]),
   /boolean `visible`/,
