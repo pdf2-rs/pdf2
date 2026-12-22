@@ -220,6 +220,7 @@ impl MutableDocument {
         }
         let mut entries: Vec<(usize, String)> = Vec::new();
         for raw in selected {
+            crate::caps::check_text(raw)?;
             let matched = options
                 .iter()
                 .enumerate()

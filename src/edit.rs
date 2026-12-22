@@ -688,6 +688,7 @@ impl MutableDocument {
         value: &str,
         need_appearances: Option<bool>,
     ) -> Result<()> {
+        crate::caps::check_text(value)?;
         let fields = crate::forms::fields(&self.base)?;
         let Some(field) = fields.iter().find(|field| field.name == name) else {
             return Err(Error::form(format!("no field named `{name}`")));
@@ -786,8 +787,10 @@ impl MutableDocument {
     }
 
     /// Set `/DV` by name (12.7.4), leaving `/V` and appearance untouched;
-    /// refusals name the unknown, signature, or invalid-state field.
+    /// refusals name the unknown, signature, or invalid-state field. The
+    /// value is capped at the reader's text limit.
     pub fn set_default(&mut self, name: &str, value: &str) -> Result<()> {
+        crate::caps::check_text(value)?;
         let fields = crate::forms::fields(&self.base)?;
         let Some(field) = fields.iter().find(|field| field.name == name) else {
             return Err(Error::form(format!("no field named `{name}`")));
@@ -928,6 +931,7 @@ impl MutableDocument {
     /// signature field. Other widgets of a button group that carry `/Off`
     /// are cleared to `/Off` when a state is chosen.
     pub fn set_button(&mut self, name: &str, state: &str) -> Result<()> {
+        crate::caps::check_text(state)?;
         let fields = crate::forms::fields(&self.base)?;
         let Some(field) = fields.iter().find(|field| field.name == name) else {
             return Err(Error::form(format!("no field named `{name}`")));
