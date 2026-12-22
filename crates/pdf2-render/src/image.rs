@@ -1,6 +1,8 @@
 //! Image XObjects: decode an 8-bit image, then sample it into the canvas.
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
-use crate::decode_util::{check_allocation, check_image_mask, limit_error, resolved_decode};
+use crate::decode_util::{
+    check_allocation, check_image_mask, check_image_raster, limit_error, resolved_decode,
+};
 use crate::geom::Matrix;
 use crate::{Error, Result};
 use pdf2::{Dictionary, Document, Object, Stream};
@@ -711,6 +713,22 @@ impl Image {
                 limit,
             });
         }
+        let cells = usize::from(out_width)
+            .checked_mul(usize::from(out_height))
+            .ok_or_else(|| Error::malformed("image dimensions overflow"))?;
+        let mut extra = if key.is_some() { cells.div_ceil(8) } else { 0 };
+        if stream.dict().get(b"SMask").is_some() || stream.dict().get(b"Mask").is_some() {
+            extra = extra
+                .checked_add(cells)
+                .ok_or_else(|| Error::malformed("image dimensions overflow"))?;
+        }
+        check_image_raster(
+            document,
+            count,
+            cells,
+            extra,
+            "a /DCTDecode image's decoded pixels",
+        )?;
         let pixels = decoder
             .decode()
             .map_err(|_| Error::malformed("/DCTDecode payload"))?;
@@ -894,6 +912,22 @@ impl Image {
                 limit,
             });
         }
+        let cells = (width as usize)
+            .checked_mul(height as usize)
+            .ok_or_else(|| Error::malformed("/JPXDecode image dimensions overflow"))?;
+        let extra = if stream.dict().get(b"SMask").is_some() || stream.dict().get(b"Mask").is_some()
+        {
+            cells
+        } else {
+            0
+        };
+        check_image_raster(
+            document,
+            count,
+            cells,
+            extra,
+            "a /JPXDecode image's decoded pixels",
+        )?;
         // `/Decode` is not part of the JPX model — the codestream carries its own
         // sample range — so the samples are used as they come.
         let mut context = hayro_jpeg2000::DecoderContext::default();
@@ -990,6 +1024,19 @@ impl Image {
                 limit,
             });
         }
+        let extra = if stream.dict().get(b"SMask").is_some() || stream.dict().get(b"Mask").is_some()
+        {
+            count
+        } else {
+            0
+        };
+        check_image_raster(
+            document,
+            count,
+            count,
+            extra,
+            "a /JBIG2Decode image's decoded pixels",
+        )?;
         let mut rows = Rows::new(width as usize, height as usize);
         page.decode(&mut rows)
             .map_err(|_| Error::malformed("/JBIG2Decode payload"))?;
