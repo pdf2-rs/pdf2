@@ -44,6 +44,8 @@ pub(crate) const MAX_OUTLINE_NODES: usize = 65_536;
 /// How many nodes and entries one name tree may hold before a walk is refused.
 /// Depth alone does not bound a tree whose `/Kids` repeat a shared child.
 const MAX_NAME_TREE_NODES: usize = 65_536;
+/// How many reference, string and name links one destination may follow.
+const MAX_DESTINATION_DEPTH: usize = 32;
 /// How many associated-file entries one document may declare across the
 /// catalog and every page. The per-array cap alone lets a page tree multiply
 /// it by the page count.
@@ -834,6 +836,13 @@ impl Document {
 
     /// Resolve a destination — an explicit array or a `/D` name — to a page.
     pub(crate) fn resolve_destination(&self, dest: &Object) -> Result<Destination> {
+        self.resolve_destination_depth(dest, 0)
+    }
+
+    fn resolve_destination_depth(&self, dest: &Object, depth: usize) -> Result<Destination> {
+        if depth > MAX_DESTINATION_DEPTH {
+            return Err(Error::malformed("a destination chain is nested too deeply"));
+        }
         match dest {
             // A destination may sit in its own indirect object: `/Dest 6 0 R`
             // or a `/GoTo` action's `/D 6 0 R`, and a named destination value
@@ -841,7 +850,7 @@ impl Document {
             // reference so a page reference inside an array stays intact.
             Object::Reference(_) => {
                 let resolved = self.resolve(Some(dest))?.unwrap_or(Object::Null);
-                self.resolve_destination(&resolved)
+                self.resolve_destination_depth(&resolved, depth + 1)
             }
             Object::Array(items) => {
                 let page_ref = items.first().and_then(|item| match item {
@@ -865,7 +874,7 @@ impl Document {
             }
             Object::String(name) => {
                 let named = Object::Name(name.as_bytes().to_vec());
-                self.resolve_destination(&named)
+                self.resolve_destination_depth(&named, depth + 1)
             }
             Object::Name(name) => {
                 // A named destination: look it up in /Dests or the catalog's
@@ -889,7 +898,7 @@ impl Document {
                         })
                     }
                     Some(Object::Dictionary(dict)) => match dict.get(b"D") {
-                        Some(destination) => self.resolve_destination(destination),
+                        Some(destination) => self.resolve_destination_depth(destination, depth + 1),
                         None => Ok(Destination {
                             page: None,
                             page_ref: None,
@@ -897,7 +906,7 @@ impl Document {
                         }),
                     },
                     Some(value @ (Object::Reference(_) | Object::String(_))) => {
-                        self.resolve_destination(&value)
+                        self.resolve_destination_depth(&value, depth + 1)
                     }
                     Some(_) => Ok(Destination {
                         page: None,
