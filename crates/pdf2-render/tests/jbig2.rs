@@ -48,6 +48,39 @@ fn ink(rendered: &RenderedPage) -> (usize, usize) {
 }
 
 #[test]
+fn the_output_raster_is_budgeted_before_decoding() {
+    // The 399×400 page is 159 600 samples: that alone fits a 200 KiB budget,
+    // but the packed rows, widened samples and 3-byte RGB raster together need
+    // well over 600 KiB. Refusal must be Limit before the page is decoded.
+    use pdf2::ObjectId;
+    use pdf2_render::Image;
+    let document = Document::open(corpus("bitmap-composite-and-xnor.pdf")).expect("open");
+    document.set_decoded_limit(200 << 10);
+    let number = (1..=512u32)
+        .find(|number| {
+            document.get_object_by_number(*number).is_ok_and(|object| {
+                object.as_stream().is_some_and(|stream| {
+                    stream
+                        .dict()
+                        .get(b"Filter")
+                        .and_then(pdf2::Object::as_name)
+                        .is_some_and(|name| name == b"JBIG2Decode")
+                })
+            })
+        })
+        .expect("the page carries a /JBIG2Decode image");
+    let object = document.get_object_by_number(number).expect("the image");
+    let stream = object.as_stream().expect("a stream");
+    let error = Image::from_stream(&document, stream, Some(ObjectId::new(number, 0)))
+        .expect_err("over-budget JBIG2 raster");
+    assert!(
+        matches!(error, pdf2_render::Error::Limit { limit, .. } if limit == 200 << 10),
+        "{error}"
+    );
+    assert!(error.to_string().contains("decoded pixels"), "{error}");
+}
+
+#[test]
 fn the_inline_page_paints_ink_on_white() {
     let rendered = render("bitmap-composite-and-xnor.pdf");
     assert_eq!(

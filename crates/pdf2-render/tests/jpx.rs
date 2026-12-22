@@ -78,6 +78,25 @@ fn the_corpus_page_draws_its_codestream() {
 }
 
 #[test]
+fn the_output_raster_is_budgeted_before_any_decoding() {
+    // The corpus codestream declares 8192 gray samples, which fit a 16 KiB
+    // budget; its RGB output raster is another 3 bytes per sample, so the total
+    // is 32 KiB. The refusal must be Limit before the tile data is decoded.
+    let document = Document::open(corpus()).expect("open");
+    document.set_decoded_limit(16 << 10);
+    let number = image_number(&document);
+    let object = document.get_object_by_number(number).expect("the image");
+    let stream = object.as_stream().expect("a stream");
+    let error = Image::from_stream(&document, stream, Some(ObjectId::new(number, 0)))
+        .expect_err("over-budget JPX raster");
+    assert!(
+        matches!(error, pdf2_render::Error::Limit { limit, .. } if limit == 16 << 10),
+        "{error}"
+    );
+    assert!(error.to_string().contains("decoded pixels"), "{error}");
+}
+
+#[test]
 fn the_header_size_is_refused_before_any_decoding() {
     // The check reads `/Width × /Height × components` from the codestream header,
     // so a budget of 100 bytes refuses an 8192-sample image without touching the

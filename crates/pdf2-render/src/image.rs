@@ -700,17 +700,26 @@ impl Image {
             });
         }
         let components = format.pixel_bytes();
-        let count = usize::from(out_width)
+        let cells = usize::from(out_width)
             .checked_mul(usize::from(out_height))
-            .and_then(|pixels| pixels.checked_mul(components))
             .ok_or_else(|| Error::malformed("image dimensions overflow"))?;
-        let limit = document.decoded_limit();
-        if count > limit {
-            return Err(Error::Limit {
-                what: "a /DCTDecode image of the size its header declares",
-                limit,
-            });
+        let count = cells
+            .checked_mul(components)
+            .ok_or_else(|| Error::malformed("image dimensions overflow"))?;
+        let what = "a /DCTDecode image's decoded pixels";
+        let mut bytes = count
+            .checked_add(
+                cells
+                    .checked_mul(3)
+                    .ok_or_else(|| limit_error(document, what))?,
+            )
+            .ok_or_else(|| limit_error(document, what))?;
+        if key.is_some() {
+            bytes = bytes
+                .checked_add(cells)
+                .ok_or_else(|| limit_error(document, what))?;
         }
+        check_allocation(document, Some(bytes), what)?;
         let pixels = decoder
             .decode()
             .map_err(|_| Error::malformed("/DCTDecode payload"))?;
@@ -883,17 +892,21 @@ impl Image {
         let components = jpx_components(image.color_space())?;
         let width = image.width();
         let height = image.height();
-        let count = (width as usize)
+        let cells = (width as usize)
             .checked_mul(height as usize)
-            .and_then(|pixels| pixels.checked_mul(components))
             .ok_or_else(|| Error::malformed("/JPXDecode image dimensions overflow"))?;
-        let limit = document.decoded_limit();
-        if count > limit {
-            return Err(Error::Limit {
-                what: "a /JPXDecode image of the size its codestream declares",
-                limit,
-            });
-        }
+        let count = cells
+            .checked_mul(components)
+            .ok_or_else(|| Error::malformed("/JPXDecode image dimensions overflow"))?;
+        let what = "a /JPXDecode image's decoded pixels";
+        let bytes = count
+            .checked_add(
+                cells
+                    .checked_mul(3)
+                    .ok_or_else(|| limit_error(document, what))?,
+            )
+            .ok_or_else(|| limit_error(document, what))?;
+        check_allocation(document, Some(bytes), what)?;
         // `/Decode` is not part of the JPX model — the codestream carries its own
         // sample range — so the samples are used as they come.
         let mut context = hayro_jpeg2000::DecoderContext::default();
@@ -980,16 +993,25 @@ impl Image {
             .map_err(|_| Error::malformed("/JBIG2Decode page"))?;
         let width = page.width();
         let height = page.height();
-        let count = (width as usize)
+        let cells = (width as usize)
             .checked_mul(height as usize)
             .ok_or_else(|| Error::malformed("/JBIG2Decode image dimensions overflow"))?;
-        let limit = document.decoded_limit();
-        if count > limit {
-            return Err(Error::Limit {
-                what: "a /JBIG2Decode image of the size its page information declares",
-                limit,
-            });
-        }
+        let what = "a /JBIG2Decode image's decoded pixels";
+        let packed = (width as usize)
+            .div_ceil(8)
+            .checked_mul(height as usize)
+            .ok_or_else(|| limit_error(document, what))?;
+        // The packed row buffer, the widened samples and the RGB raster all
+        // live at once; refuse before any of them is allocated.
+        let bytes = cells
+            .checked_add(packed)
+            .and_then(|samples| {
+                cells
+                    .checked_mul(3)
+                    .and_then(|rgb| samples.checked_add(rgb))
+            })
+            .ok_or_else(|| limit_error(document, what))?;
+        check_allocation(document, Some(bytes), what)?;
         let mut rows = Rows::new(width as usize, height as usize);
         page.decode(&mut rows)
             .map_err(|_| Error::malformed("/JBIG2Decode payload"))?;

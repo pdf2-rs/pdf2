@@ -4,6 +4,7 @@
 use pdf2::{Document, Error, ObjectId};
 use pdf2_render::{Image, RenderOptions, render_page_number};
 use std::assert_matches;
+use std::path::Path;
 
 fn pdf_with_image(width: u32, height: u32, extra: &str, data: &[u8]) -> Vec<u8> {
     let mut out = b"%PDF-2.0\n".to_vec();
@@ -64,6 +65,26 @@ fn a_whole_image_output_raster_is_budgeted_before_decoding() {
     let error = Image::from_stream(&document, &stream, Some(ObjectId::new(4, 0)))
         .expect_err("over-budget output raster");
     assert_matches!(error, Error::Limit { limit, .. } if limit == 1 << 20, "{error}");
+    assert!(error.to_string().contains("decoded pixels"), "{error}");
+}
+
+#[cfg(feature = "dct")]
+#[test]
+fn a_dct_output_raster_is_budgeted_before_decoding() {
+    // The 16×16 CMYK JPEG declares 1024 sample bytes and produces 1024 sample
+    // bytes plus a 768-byte RGB raster. A 1536-byte budget admits the declared
+    // samples alone, so the refusal must come from the output-raster budget
+    // before the decoder runs.
+    let bytes = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/cmyk-jpeg.pdf"),
+    )
+    .expect("fixture");
+    let document = Document::open(bytes).expect("open");
+    document.set_decoded_limit(1536);
+    let stream = document.stream(ObjectId::new(5, 0)).expect("stream");
+    let error = Image::from_stream(&document, &stream, Some(ObjectId::new(5, 0)))
+        .expect_err("over-budget DCT raster");
+    assert_matches!(error, Error::Limit { limit, .. } if limit == 1536, "{error}");
     assert!(error.to_string().contains("decoded pixels"), "{error}");
 }
 
