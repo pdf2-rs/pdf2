@@ -3,6 +3,7 @@
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, PdfString};
+use alloc::format;
 use alloc::vec::Vec;
 
 impl MutableDocument {
