@@ -52,6 +52,7 @@ Rules for every file in this directory:
 | `pdfa2b-damaged-structure.pdf` | PDF/A-2b with an external-file stream key, LZW and non-Identity Crypt filters, malformed `/OCProperties` configs, and a metadata stream missing `/Subtype` with `bytes`/`encoding` XMP header attributes | `crates/pdf2-cli/tests/pdfa_structure.rs` |
 | `pdfa4-damaged-xmp.pdf` | PDF/A-4 whose XMP packet omits `pdfaid:rev` 2020 and declares `pdfaid:conformance` | `crates/pdf2-cli/tests/pdfa_structure.rs` |
 | `pdfa3b-damaged-embedded.pdf` | PDF/A-3b embedded file whose filespec lacks `/UF` and `/AFRelationship` and whose stream lacks a MIME `/Subtype` | `crates/pdf2-cli/tests/pdfa_structure.rs` |
+| `actions.pdf` | one link annotation per action type (`/GoToR`, `/Launch`, `/Thread`, `/Hide`, `/Named`) plus a catalog `/OpenAction` `/Named /NextPage` | `tests/actions.rs`, `crates/pdf2-cli/tests/actions.rs`, `crates/pdf2-wasm/check-actions.mjs` |
 
 Seven of the plain fixtures are produced by `tests/fixtures/make_fixtures.py`,
 which computes every offset (and compresses the streams with `zlib`, the same

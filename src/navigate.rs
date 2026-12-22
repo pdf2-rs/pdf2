@@ -28,6 +28,8 @@ use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
 use crate::page::Rect;
+
+pub use crate::action::{Action, LinkAction, LinkDetail, RemoteDestination};
 use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -124,17 +126,6 @@ pub struct Link {
     pub action: LinkAction,
     /// The `/Contents` string, when the annotation carries one.
     pub contents: Option<String>,
-}
-/// Where a link annotation points (§12.6).
-#[derive(Debug, Clone, PartialEq)]
-pub enum LinkAction {
-    /// A `/URI` action: an external or web link.
-    Uri(String),
-    /// A `/GoTo` action: a destination resolved to a page.
-    GoTo(Destination),
-    /// A `/GoToR`, `/Launch`, `/Thread`, `/Hide`, `/Named` or unknown action,
-    /// reported by name rather than misread.
-    Other(&'static str),
 }
 /// One associated file from a catalog or page `/AF` array (§14.13).
 #[derive(Debug, Clone, PartialEq)]
@@ -334,8 +325,18 @@ impl Document {
     /// [`LinkAction::GoTo`]; an action dictionary is read through the same
     /// `/GoTo` and `/URI` rules as a link, with other action kinds reported as
     /// [`LinkAction::Other`]. `None` when the catalog states no `/OpenAction`
-    /// or states `null`.
+    /// or states `null`. For the full structured action, use
+    /// [`Document::open_action_detail`].
     pub fn open_action(&self) -> Result<Option<LinkAction>> {
+        Ok(self
+            .open_action_detail()?
+            .map(|action| action.to_link_action()))
+    }
+    /// The catalog's `/OpenAction` (§12.3.2), with every modelled action type.
+    ///
+    /// Like [`Document::open_action`], but returns the full [`Action`] with
+    /// `/GoToR`, `/Launch`, `/Thread`, `/Hide` and `/Named` fields preserved.
+    pub fn open_action_detail(&self) -> Result<Option<Action>> {
         let catalog = self.catalog_dict()?;
         let Some(open) = catalog.get(b"OpenAction") else {
             return Ok(None);
@@ -351,18 +352,16 @@ impl Document {
         }
         self.open_action_value(open)
     }
-    fn open_action_value(&self, open: &Object) -> Result<Option<LinkAction>> {
+    fn open_action_value(&self, open: &Object) -> Result<Option<Action>> {
         match open {
             Object::Null => Ok(None),
             Object::Array(_) | Object::Name(_) => {
-                Ok(Some(LinkAction::GoTo(self.resolve_destination(open)?)))
+                Ok(Some(Action::GoTo(self.resolve_destination(open)?)))
             }
-            Object::Dictionary(_) => Ok(Some(self.link_action(Some(open))?)),
+            Object::Dictionary(_) => Ok(Some(self.action_detail(Some(open))?)),
             Object::String(name) => {
                 let destination = Object::Name(crate::caps::text(name)?.into_bytes());
-                Ok(Some(LinkAction::GoTo(
-                    self.resolve_destination(&destination)?,
-                )))
+                Ok(Some(Action::GoTo(self.resolve_destination(&destination)?)))
             }
             _ => Err(Error::malformed("/OpenAction is not a destination")),
         }
@@ -392,10 +391,25 @@ impl Document {
     /// The links painted on every page, in document order, each carrying the
     /// page it sits on.
     pub fn links(&self) -> Result<Vec<(usize, Link)>> {
+        Ok(self
+            .link_actions()?
+            .into_iter()
+            .map(|(page, detail)| (page, detail.to_link()))
+            .collect())
+    }
+    /// The links painted on every page, with their full structured actions.
+    ///
+    /// In the same page order as [`Document::links`], but with [`Action`]
+    /// preserving `/GoToR`, `/Launch`, `/Thread`, `/Hide` and `/Named` fields.
+    pub fn link_actions(&self) -> Result<Vec<(usize, LinkDetail)>> {
         self.with_pages(|pages| {
             let mut links = Vec::with_capacity(pages.len());
             for (index, page) in pages.iter().enumerate() {
-                crate::annotation_cap::extend_indexed(&mut links, index, self.links_on(page)?)?;
+                crate::annotation_cap::extend_indexed(
+                    &mut links,
+                    index,
+                    self.link_actions_on(page)?,
+                )?;
             }
             Ok(links)
         })?
@@ -512,16 +526,24 @@ impl Document {
     /// cannot be fetched, so its annotations are not read; the common case is
     /// an indirect page.
     pub fn links_on(&self, page: &crate::page::Page) -> Result<Vec<Link>> {
+        Ok(self
+            .link_actions_on(page)?
+            .into_iter()
+            .map(|detail| detail.to_link())
+            .collect())
+    }
+    /// The link annotations on one page with their full structured actions.
+    pub fn link_actions_on(&self, page: &crate::page::Page) -> Result<Vec<LinkDetail>> {
         let entries = self.annotation_entries(page)?;
         let mut links = Vec::with_capacity(entries.len());
         for entry in &entries {
             // Each /Annots entry is an indirect reference (the common case) or
-            // an inline dictionary; link_of resolves and filters to /Link.
+            // an inline dictionary; link_detail_of resolves and filters to /Link.
             let entry_id = match entry {
                 Object::Reference(id) => Some(*id),
                 _ => None,
             };
-            if let Some(link) = self.link_of(entry, entry_id)? {
+            if let Some(link) = self.link_detail_of(entry, entry_id)? {
                 links.push(link);
             }
         }
@@ -924,8 +946,8 @@ impl Document {
         }
         Ok(None)
     }
-    /// Read one annotation as a [`Link`], when it is a `/Link`.
-    fn link_of(&self, value: &Object, id: Option<ObjectId>) -> Result<Option<Link>> {
+    /// Read one annotation as a [`LinkDetail`], when it is a `/Link`.
+    fn link_detail_of(&self, value: &Object, id: Option<ObjectId>) -> Result<Option<LinkDetail>> {
         let resolved = self.resolve(Some(value))?;
         let Some(Object::Dictionary(dict)) = resolved else {
             return Ok(None);
@@ -949,16 +971,16 @@ impl Document {
             } else {
                 None
             };
-            self.link_action(Some(resolved.as_ref().unwrap_or(object)))?
+            self.action_detail(Some(resolved.as_ref().unwrap_or(object)))?
         } else if let Some(dest) = dict.get(b"Dest") {
             let resolved = if matches!(dest, Object::Reference(_)) {
                 Some(self.resolve(Some(dest))?.unwrap_or(Object::Null))
             } else {
                 None
             };
-            LinkAction::GoTo(self.resolve_destination(resolved.as_ref().unwrap_or(dest))?)
+            Action::GoTo(self.resolve_destination(resolved.as_ref().unwrap_or(dest))?)
         } else {
-            LinkAction::Other("none")
+            Action::Other("none")
         };
         let contents = match dict.get(b"Contents") {
             Some(value) => match self.resolve(Some(value))? {
@@ -967,51 +989,12 @@ impl Document {
             },
             None => None,
         };
-        Ok(Some(Link {
+        Ok(Some(LinkDetail {
             id,
             rect,
             action,
             contents,
         }))
-    }
-
-    /// Read a `/A` action dictionary as a [`LinkAction`].
-    fn link_action(&self, action: Option<&Object>) -> Result<LinkAction> {
-        let Some(Object::Dictionary(dict)) = action else {
-            return Ok(LinkAction::Other("none"));
-        };
-        let kind = match dict.get(b"S") {
-            Some(value) => self
-                .resolve(Some(value))?
-                .and_then(|value| value.as_name().map(<[u8]>::to_vec)),
-            None => None,
-        };
-        match kind.as_deref() {
-            Some(name) if name == b"URI" => match dict.get(b"URI") {
-                Some(value) => {
-                    let resolved = if matches!(value, Object::Reference(_)) {
-                        Some(self.resolve(Some(value))?.unwrap_or(Object::Null))
-                    } else {
-                        None
-                    };
-                    match resolved.as_ref().unwrap_or(value) {
-                        Object::String(string) => Ok(LinkAction::Uri(crate::caps::text(string)?)),
-                        _ => Ok(LinkAction::Other("uri")),
-                    }
-                }
-                None => Ok(LinkAction::Other("uri")),
-            },
-            Some(name) if name == b"GoTo" => match dict.get(b"D") {
-                Some(dest @ Object::Reference(_)) => {
-                    let dest = self.resolve(Some(dest))?.unwrap_or(Object::Null);
-                    Ok(LinkAction::GoTo(self.resolve_destination(&dest)?))
-                }
-                Some(dest) => Ok(LinkAction::GoTo(self.resolve_destination(dest)?)),
-                None => Ok(LinkAction::Other("goto")),
-            },
-            Some(_) => Ok(LinkAction::Other("other")),
-            None => Ok(LinkAction::Other("none")),
-        }
     }
 
     /// Walk a name tree, collecting leaf `/Filespec` dictionaries.

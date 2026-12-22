@@ -222,6 +222,15 @@ on a malformed file.
 {"file":"a.pdf","out":"b.pdf","bookmarks":5}
 ```
 
+`links` and `open-action` report `action` (`uri`, `goto`, `gotor`, `launch`,
+`thread`, `hide`, `named` or `other`) and `target`; structured fields follow
+the action: `page` (1-based) and `kind` for destinations, `file`/`name`/
+`newWindow` for `gotor`, `file` for `launch`, `file`/`thread` for `thread`,
+`fields`/`hidden` for `hide`, and `name` for `named`. Human output spells the
+same values (`gotor remote.pdf page 3 (fitHorizontally) new-window`,
+`launch app.exe`, `thread article.pdf thread-7`, `show Field.A,Field.B`,
+`named NextPage`).
+
 `images` lists each page's `/Resources /XObject` entries whose `/Subtype` is
 `/Image` (including indirect `/Resources`, `/XObject` dictionaries and entries),
 followed by inline images scanned from the page content streams. `mask` is

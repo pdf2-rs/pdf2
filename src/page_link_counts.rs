@@ -33,7 +33,7 @@ impl Document {
         Ok(self
             .links_on(&page)?
             .iter()
-            .filter(|link| matches!(link.action, LinkAction::Other(_)))
+            .filter(|link| !matches!(link.action, LinkAction::Uri(_) | LinkAction::GoTo(_)))
             .count())
     }
 
