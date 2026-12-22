@@ -205,3 +205,64 @@ impl Canvas {
         self.pixels[index + 3] = 255;
     }
 }
+
+/// Blend one opaque, non-group pixel in place with `rgb` at `alpha` and `mode`.
+///
+/// This is the non-group branch of [`Canvas::blend_rgb_untouched`] with the
+/// bounds, index and group work already done by a row-wise caller. The
+/// arithmetic and operation order are the helper's own, so bytes are identical.
+#[inline]
+pub(crate) fn blend_opaque_pixel(
+    pixel: &mut [u8; 4],
+    [r, g, b]: [u8; 3],
+    alpha: f64,
+    mode: BlendMode,
+) {
+    if alpha <= 0.0 {
+        return;
+    }
+    let alpha = alpha.clamp(0.0, 1.0);
+    if mode == BlendMode::Normal && alpha >= 1.0 {
+        *pixel = [r, g, b, 255];
+        return;
+    }
+    let backdrop = [
+        BYTE_VALUE[usize::from(pixel[0])],
+        BYTE_VALUE[usize::from(pixel[1])],
+        BYTE_VALUE[usize::from(pixel[2])],
+    ];
+    let source = [
+        BYTE_VALUE[usize::from(r)],
+        BYTE_VALUE[usize::from(g)],
+        BYTE_VALUE[usize::from(b)],
+    ];
+    if mode == BlendMode::Normal {
+        let inverse = 1.0 - alpha;
+        for channel in 0..3 {
+            pixel[channel] =
+                component_to_byte(source[channel] * alpha + backdrop[channel] * inverse);
+        }
+        pixel[3] = 255;
+        return;
+    }
+    let blended = if matches!(
+        mode,
+        BlendMode::Hue | BlendMode::Saturation | BlendMode::Color | BlendMode::Luminosity
+    ) {
+        super::non_separable(mode, backdrop, source)
+    } else {
+        separable_rgb(mode, backdrop, source)
+    };
+    if alpha >= 1.0 {
+        for channel in 0..3 {
+            pixel[channel] = component_to_byte(blended[channel]);
+        }
+        pixel[3] = 255;
+        return;
+    }
+    for channel in 0..3 {
+        pixel[channel] =
+            component_to_byte(blended[channel] * alpha + backdrop[channel] * (1.0 - alpha));
+    }
+    pixel[3] = 255;
+}
