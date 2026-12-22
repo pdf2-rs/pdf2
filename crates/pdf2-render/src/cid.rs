@@ -199,20 +199,23 @@ fn cid_widths(document: &Document, descendant: &Dictionary) -> CidWidths {
                 break;
             };
             let start = first as u32;
-            match items.get(index + 1) {
-                Some(Object::Array(list)) => {
+            let next = resolve(document, items.get(index + 1));
+            match next {
+                Ok(Object::Array(list)) => {
                     if !list.is_empty() {
                         let widths: Vec<f64> = list
                             .iter()
-                            .map(|w| Object::as_real(w).unwrap_or(0.0))
+                            .map(|w| number(Some(w)).unwrap_or(0.0))
                             .collect();
                         let end = start.saturating_add(widths.len() as u32 - 1);
                         ranges.push((start, end, widths));
                     }
                     index += 2;
                 }
-                second => {
-                    let Some(last) = number(second) else { break };
+                Ok(_) => {
+                    let Some(last) = number(items.get(index + 1)) else {
+                        break;
+                    };
                     let Some(width) = number(items.get(index + 2)) else {
                         break;
                     };
@@ -222,6 +225,7 @@ fn cid_widths(document: &Document, descendant: &Dictionary) -> CidWidths {
                     ranges.push((start, end, vec![width]));
                     index += 3;
                 }
+                Err(_) => break,
             }
         }
     }

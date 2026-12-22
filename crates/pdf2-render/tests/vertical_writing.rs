@@ -96,16 +96,19 @@ fn pdf_with_encoding(encoding: &str, wmode: i64, codes: &[u16], widths: &str) ->
     );
     out.extend_from_slice(FONT_PROGRAM);
     out.extend_from_slice(b"\nendstream\nendobj\n");
+    // A numeric object 9 that a /W array can reference indirectly.
+    offsets.insert(9, out.len());
+    out.extend_from_slice(b"9 0 obj\n600\nendobj\n");
     let xref = out.len();
-    out.extend_from_slice(b"xref\n0 9\n0000000000 65535 f \n");
-    for number in 1..9_usize {
+    out.extend_from_slice(b"xref\n0 10\n0000000000 65535 f \n");
+    for number in 1..10_usize {
         match offsets.get(&number) {
             Some(offset) => out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes()),
             None => out.extend_from_slice(b"0000000000 00000 f \n"),
         }
     }
     out.extend_from_slice(
-        format!("trailer\n<< /Size 9 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
+        format!("trailer\n<< /Size 10 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
     );
     out
 }
@@ -213,6 +216,25 @@ fn identity_v_encoding_advances_down_without_descendant_wmode() {
         (a.y - b.y - 60.0).abs() < 0.5,
         "Identity-V: B is 60 pt below A: {:?}",
         (a.y, b.y)
+    );
+}
+
+#[test]
+fn indirect_w_widths_in_an_array_advance_the_pen() {
+    // /W [1 [9 0 R 9 0 R]] names each width indirectly; both entries resolve
+    // to 600/1000 em, so B sits one 60 pt advance right of A.
+    let rendered = traced(pdf_with_encoding(
+        "/Identity-H",
+        0,
+        &[1, 2],
+        "[1 [9 0 R 9 0 R]]",
+    ));
+    assert_eq!(rendered.glyphs.len(), 2, "two glyphs drawn");
+    let (a, b) = (&rendered.glyphs[0], &rendered.glyphs[1]);
+    assert!(
+        (b.x - a.x - 60.0).abs() < 0.5,
+        "indirect /W entries: B is 60 pt right of A: {:?}",
+        (a.x, b.x)
     );
 }
 
