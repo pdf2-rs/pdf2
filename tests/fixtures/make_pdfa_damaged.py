@@ -266,3 +266,67 @@ def make_pdfa_damaged(write):
             b"<< /Type /FontDescriptor /FontName /Test >>",
         ],
     )
+
+    # PDF/A-2b clean forms: a text Widget with a stream /AP, a button Widget
+    # whose /AP /N is an appearance state dictionary inherited from its parent
+    # field's /FT /Btn, and exempt Link and zero-area Text annotations.
+    _pdf(
+        write,
+        "pdfa2b-clean-forms.pdf",
+        b"%PDF-1.7",
+        [
+            b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [5 0 R] /Metadata 7 0 R "
+            b"/AcroForm 8 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R "
+            b"/Resources << >> /Annots [9 0 R 10 0 R 11 0 R 12 0 R] >>",
+            _stream(b"", b""),
+            b"<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 6 0 R >>",
+            _profile(),
+            _xmp(b"2"),
+            b"<< /Fields [11 0 R 13 0 R] /NeedAppearances false >>",
+            b"<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /F 4 >>",
+            b"<< /Type /Annot /Subtype /Text /Rect [10 10 10 10] /F 4 >>",
+            b"<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /Rect [20 20 60 40] "
+            b"/F 4 /AP << /N 14 0 R >> >>",
+            b"<< /Type /Annot /Subtype /Widget /Parent 13 0 R /Rect [60 20 80 40] "
+            b"/F 4 /AP << /N << /On 15 0 R /Off 16 0 R >> >> >>",
+            b"<< /FT /Btn /T (check) /Kids [12 0 R] >>",
+            _stream(b"/Type /XObject /Subtype /Form /BBox [0 0 40 20]", b""),
+            _stream(b"/Type /XObject /Subtype /Form /BBox [0 0 20 20]", b""),
+            _stream(b"/Type /XObject /Subtype /Form /BBox [0 0 20 20]", b""),
+        ],
+    )
+
+    # PDF/A-2b damaged forms: missing /AP (Text and Widget), an /AP dictionary
+    # with an extra /R key, a non-button /N holding a dictionary, a button /N
+    # holding a stream, AcroForm /NeedAppearances true and /XFA, and catalog
+    # /NeedsRendering.
+    _pdf(
+        write,
+        "pdfa2b-damaged-forms.pdf",
+        b"%PDF-1.4",
+        [
+            b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [5 0 R] /Metadata 7 0 R "
+            b"/AcroForm 8 0 R /NeedsRendering true >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R "
+            b"/Resources << >> /Annots [9 0 R 10 0 R 11 0 R 12 0 R 13 0 R] >>",
+            _stream(b"", b""),
+            b"<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 6 0 R >>",
+            _profile(),
+            _xmp(b"2"),
+            b"<< /Fields [10 0 R 11 0 R 13 0 R] /NeedAppearances true /XFA 15 0 R >>",
+            b"<< /Type /Annot /Subtype /Text /Rect [0 0 10 10] /F 4 >>",
+            b"<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /Rect [20 20 60 40] "
+            b"/F 4 /AP << /N << /Off 14 0 R >> >> >>",
+            b"<< /Type /Annot /Subtype /Widget /FT /Btn /T (button) /Rect [60 20 80 40] "
+            b"/F 4 /AP << /N 14 0 R >> >>",
+            b"<< /Type /Annot /Subtype /Text /Rect [10 10 20 20] /F 4 "
+            b"/AP << /N 14 0 R /R 14 0 R >> >>",
+            b"<< /Type /Annot /Subtype /Widget /FT /Tx /T (empty) /Rect [70 20 90 40] "
+            b"/F 4 >>",
+            _stream(b"/Type /XObject /Subtype /Form /BBox [0 0 10 10]", b""),
+            _stream(b"/Type /XFA", b"<xdp:xdp/>"),
+        ],
+    )
