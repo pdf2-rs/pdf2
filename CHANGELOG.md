@@ -4,6 +4,14 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.65.1] — 2026-12-22
+
+### Performance
+
+- **Tabulate 8-bit full-image colour conversion** (#1251): full-image 8-bit `/Decode` mappings are tabulated once per component and Device Gray/RGB/CMYK/simple Indexed conversion runs through byte/f64 table lookups with identical arithmetic; masked, downscaled, indexed, tint, ICC and 16-bit paths unchanged. `colorkeymask.pdf` page 0 render fell 0.9606 → 0.5660 ms (~41% faster, 3/3 alternating pairs), with identical pixel hashes across 129 fixture and Tier-A pages and unchanged wasm budgets.
+- **Reduce text-interpreter allocations** (#1255): the per-page font cache changed from `BTreeMap` to a small `Vec` and `/Tf` moves its operand name into the key instead of cloning it. Native `pages-1000` allocations fell 60,141 → 59,141 (-1.66%) and allocated bytes 7,429,515 → 6,403,515 (-13.81%), with identical pixel+text hashes over 146 fixture and Tier-A pages; wall-clock stayed within host noise.
+- **Write downscaled image rows into slices** (#1256): the streaming downscale path preallocates the target grid and writes emitted rows into slices, adding a single-LUT fast path for uniform integer downscales while preserving arithmetic and row order. `big-image.pdf` streaming downscale was ~5.5% faster natively (6 alternating pairs) and ~2.0% faster in wasm (21 alternating samples), with an identical 145-page render hash and gzip within budget.
+
 ## [1.65.0] — 2026-12-22
 
 ### Features
