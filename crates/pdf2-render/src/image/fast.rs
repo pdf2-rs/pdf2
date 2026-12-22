@@ -32,7 +32,7 @@ pub(super) fn full_image_pixels(
             *cell = if indexed {
                 (mapped_sample / 255.0).clamp(0.0, 1.0)
             } else {
-                mapped_sample.clamp(0.0, 1.0)
+                colours.clamp_component(slot, mapped_sample)
             };
         }
     }

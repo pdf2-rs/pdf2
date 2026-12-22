@@ -1245,13 +1245,15 @@ impl Walker<'_> {
             if let Some(encoding) = cid.encoding.as_ref() {
                 for (code, length) in encoding.decode(bytes) {
                     let value = encoding.cid(code, length).unwrap_or(0);
-                    self.paint_cid(&cid, value)?;
+                    // Word spacing applies to a single-byte code 32 in a
+                    // composite font, never to 32 inside a multi-byte code (9.3.3).
+                    self.paint_cid(&cid, value, length == 1 && code == 32)?;
                 }
             } else {
                 // Identity-H: two-byte codes; `/WMode 1` places the glyph then advances down (9.7.4.2).
                 for pair in bytes.as_chunks::<2>().0 {
                     let code = u16::from_be_bytes(*pair);
-                    self.paint_cid(&cid, u32::from(code))?;
+                    self.paint_cid(&cid, u32::from(code), false)?;
                 }
             }
             return Ok(());
@@ -1442,12 +1444,21 @@ impl Walker<'_> {
         Ok(())
     }
 
-    /// Paint one CID glyph and advance the pen by its `/W` width (9.7.4.2).
-    fn paint_cid(&mut self, cid: &CidFont, value: u32) -> crate::Result<()> {
+    /// Paint one CID glyph and advance the pen by its `/W` width, or by its
+    /// `/W2`/`/DW2` displacement when the font writes vertically (9.7.4.2).
+    fn paint_cid(&mut self, cid: &CidFont, value: u32, word_spacing: bool) -> crate::Result<()> {
         if let Some(glyph) = cid.font.glyph_by_id_shared(cid.glyph_id(value)) {
             self.place_glyph(&glyph, None);
         }
-        let advance = cid.advance(value) * self.state.font_size + self.state.char_spacing;
+        let em = if cid.vertical {
+            cid.vertical_advance(value)
+        } else {
+            cid.advance(value)
+        };
+        let mut advance = em * self.state.font_size + self.state.char_spacing;
+        if word_spacing {
+            advance += self.state.word_spacing;
+        }
         let advance = advance * self.state.horizontal_scale;
         // A composite code has no encoding character; `/ToUnicode` supplies its text.
         self.note_glyph(None, advance)?;
@@ -1900,14 +1911,18 @@ impl Walker<'_> {
             p_max_y = p_max_y.max(pattern.y);
         }
         // Cells sit at multiples of the step, with the key cell at the origin.
+        // A negative step is a legal lattice with the same origins (Table 73), so
+        // its magnitude indexes and places the cells.
+        let step_x = tile.x_step.abs();
+        let step_y = tile.y_step.abs();
         #[allow(clippy::cast_possible_truncation)]
-        let first_i = (p_min_x / tile.x_step).floor() as i64;
+        let first_i = (p_min_x / step_x).floor() as i64;
         #[allow(clippy::cast_possible_truncation)]
-        let last_i = (p_max_x / tile.x_step).ceil() as i64;
+        let last_i = (p_max_x / step_x).ceil() as i64;
         #[allow(clippy::cast_possible_truncation)]
-        let first_j = (p_min_y / tile.y_step).floor() as i64;
+        let first_j = (p_min_y / step_y).floor() as i64;
         #[allow(clippy::cast_possible_truncation)]
-        let last_j = (p_max_y / tile.y_step).ceil() as i64;
+        let last_j = (p_max_y / step_y).ceil() as i64;
         let columns = last_i.saturating_sub(first_i).saturating_add(1);
         let rows = last_j.saturating_sub(first_j).saturating_add(1);
         let cells = usize::try_from(columns.saturating_mul(rows)).unwrap_or(usize::MAX);
@@ -1940,8 +1955,8 @@ impl Walker<'_> {
                     0.0,
                     0.0,
                     1.0,
-                    column as f64 * tile.x_step,
-                    row as f64 * tile.y_step,
+                    column as f64 * step_x,
+                    row as f64 * step_y,
                 );
                 let cell = offset.multiply(to_device);
                 let cell = if snap {

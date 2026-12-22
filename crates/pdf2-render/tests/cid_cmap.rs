@@ -191,8 +191,8 @@ fn wmode_from_the_cmap_or_the_descendant_advances_down() {
             (a.x, b.x)
         );
         assert!(
-            (a.y - b.y - 70.0).abs() < 0.5,
-            "the pen moves 70 pt down: {:?}",
+            (a.y - b.y - 100.0).abs() < 0.5,
+            "the pen moves one /DW2 em (100 pt) down: {:?}",
             (a.y, b.y)
         );
     }
