@@ -8,6 +8,7 @@
 //! semantic reference for errors and unusual input.
 
 use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 
 use crate::document::XrefEntry;
 use crate::error::{Error, Result};
@@ -53,6 +54,52 @@ fn malformed(what: &'static str, offset: usize) -> Error {
     }
 }
 
+/// A classic table's entries collected in reading order before the map is
+/// built in one bulk pass.
+///
+/// A table is written with increasing object numbers, so a `BTreeMap` built
+/// from the finished vector takes the sorted bulk-build path instead of one
+/// tree search and node split per row — on a 65 000-object table that is most
+/// of the open time. A repeated or out-of-order number falls back to a stable
+/// sort plus dedup that keeps the first entry, the same `entry().or_insert()`
+/// semantics the per-row insert had.
+struct XrefBuilder {
+    entries: Vec<(u32, XrefEntry)>,
+    sorted: bool,
+}
+
+impl XrefBuilder {
+    fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+            sorted: true,
+        }
+    }
+
+    fn reserve(&mut self, additional: usize) {
+        self.entries.reserve(additional);
+    }
+
+    fn insert(&mut self, number: u32, entry: XrefEntry) {
+        if let Some(&(last, _)) = self.entries.last()
+            && number <= last
+        {
+            self.sorted = false;
+        }
+        self.entries.push((number, entry));
+    }
+
+    fn finish(mut self) -> BTreeMap<u32, XrefEntry> {
+        if !self.sorted {
+            // Stable sort keeps equal numbers in reading order, so dedup drops
+            // the later duplicates and the first stays, as `or_insert` did.
+            self.entries.sort_by_key(|(number, _)| *number);
+            self.entries.dedup_by_key(|(number, _)| *number);
+        }
+        self.entries.into_iter().collect()
+    }
+}
+
 /// Read the `xref` table at `slice[..]`, starting just past the keyword at
 /// `keyword_end`.
 fn parse_table(
@@ -61,7 +108,7 @@ fn parse_table(
     slice: &[u8],
     keyword_end: usize,
 ) -> Result<(BTreeMap<u32, XrefEntry>, Dictionary)> {
-    let mut entries = BTreeMap::new();
+    let mut entries = XrefBuilder::new();
     let mut pos = keyword_end;
     loop {
         pos = skip_trivia(slice, pos);
@@ -87,6 +134,7 @@ fn parse_table(
                 .ok()
                 .filter(|count| *count <= data.len())
                 .ok_or_else(|| malformed("cross-reference subsection count", offset))?;
+            entries.reserve(count);
             for index in 0..count {
                 pos = skip_trivia(slice, pos);
                 // The canonical table row is exactly 20 bytes: ten digits, a
@@ -144,7 +192,7 @@ fn parse_table(
                 } else {
                     XrefEntry::Free { generation }
                 };
-                entries.entry(number).or_insert(entry);
+                entries.insert(number, entry);
             }
         } else if byte == b't' {
             let start = pos;
@@ -157,7 +205,7 @@ fn parse_table(
             let mut parser = Parser::new(slice);
             parser.seek(pos);
             return match parser.parse_object()? {
-                Object::Dictionary(trailer) => Ok((entries, trailer)),
+                Object::Dictionary(trailer) => Ok((entries.finish(), trailer)),
                 _ => Err(malformed("trailer is not a dictionary", offset)),
             };
         } else {
@@ -261,7 +309,7 @@ fn parse_generic(
     offset: usize,
     mut parser: Parser<'_>,
 ) -> Result<(BTreeMap<u32, XrefEntry>, Dictionary)> {
-    let mut entries = BTreeMap::new();
+    let mut entries = XrefBuilder::new();
     loop {
         match parser.peek_token()? {
             Token::Keyword(keyword) if keyword == b"trailer" => {
@@ -279,6 +327,7 @@ fn parse_generic(
                     .ok()
                     .filter(|count| *count <= data.len())
                     .ok_or_else(|| malformed("cross-reference subsection count", offset))?;
+                entries.reserve(count);
                 for index in 0..count {
                     let entry_offset = as_integer(parser.next_token()?)?;
                     let generation = as_integer(parser.next_token()?)?;
@@ -315,7 +364,7 @@ fn parse_generic(
                             ));
                         }
                     };
-                    entries.entry(number).or_insert(entry);
+                    entries.insert(number, entry);
                 }
             }
             Token::Eof => {
@@ -328,7 +377,7 @@ fn parse_generic(
         Object::Dictionary(trailer) => trailer,
         _ => return Err(malformed("trailer is not a dictionary", offset)),
     };
-    Ok((entries, trailer))
+    Ok((entries.finish(), trailer))
 }
 
 fn as_integer(token: Token) -> Result<i64> {
@@ -338,5 +387,72 @@ fn as_integer(token: Token) -> Result<i64> {
             what: "cross-reference entries must be integers",
             offset: None,
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::XrefBuilder;
+    use crate::document::XrefEntry;
+
+    #[test]
+    fn xref_builder_keeps_first_entry_for_duplicates_and_out_of_order_numbers() {
+        let mut builder = XrefBuilder::new();
+        builder.insert(
+            5,
+            XrefEntry::InUse {
+                offset: 100,
+                generation: 0,
+            },
+        );
+        builder.insert(
+            5,
+            XrefEntry::InUse {
+                offset: 200,
+                generation: 0,
+            },
+        );
+        builder.insert(3, XrefEntry::Free { generation: 1 });
+        builder.insert(
+            3,
+            XrefEntry::InUse {
+                offset: 300,
+                generation: 0,
+            },
+        );
+        let entries = builder.finish();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(
+            entries.get(&5),
+            Some(&XrefEntry::InUse {
+                offset: 100,
+                generation: 0,
+            })
+        );
+        assert_eq!(entries.get(&3), Some(&XrefEntry::Free { generation: 1 }));
+    }
+
+    #[test]
+    fn xref_builder_builds_sorted_tables_in_order() {
+        let mut builder = XrefBuilder::new();
+        for number in 0..4 {
+            builder.insert(
+                number,
+                XrefEntry::InUse {
+                    offset: number as usize * 10,
+                    generation: 0,
+                },
+            );
+        }
+        let entries = builder.finish();
+        let numbers: Vec<u32> = entries.keys().copied().collect();
+        assert_eq!(numbers, vec![0, 1, 2, 3]);
+        assert_eq!(
+            entries.get(&2),
+            Some(&XrefEntry::InUse {
+                offset: 20,
+                generation: 0,
+            })
+        );
     }
 }

@@ -92,9 +92,13 @@ const FILES = {
 // runner measured 267 564 browser gzip (over the 260 KiB budget); local smoke
 // measured 265 278 browser / 275 619 WASI. Budgets step to 268/276 KiB with
 // headroom for the runner's larger compiler output (docs/PERFORMANCE.md).
+// Raised on 2026-12-22 for bulk classic xref map construction: the CI runner
+// measured 283 900 WASI gzip (over the 276 KiB budget by 1 276 B); local smoke
+// measured 270 717 browser / 282 365 WASI. The WASI budget steps to 284 KiB
+// with headroom; the browser budget stays 268 KiB (docs/PERFORMANCE.md).
 const BUDGET_GZIP = {
   browser: 268 * 1024,
-  wasi: 276 * 1024,
+  wasi: 284 * 1024,
 };
 
 
