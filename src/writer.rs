@@ -172,7 +172,8 @@ impl DocumentBuilder {
     /// `/Metadata` stream and the `/ObjStm` body) is encrypted, and `/P`
     /// stores `permissions`. The file opens with either password through
     /// [`Document::open_with_password`], and [`Document::permissions`] returns
-    /// the stored `/P` value.
+    /// the stored `/P` value. As revision 6 specifies, passwords longer than
+    /// 127 bytes are truncated to their first 127 bytes.
     ///
     /// `permissions` must fit a signed 32-bit integer; an out-of-range value
     /// makes [`DocumentBuilder::save`] return [`Error::Malformed`]. An empty

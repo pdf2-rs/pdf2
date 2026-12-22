@@ -42,6 +42,14 @@ use crate::object::{Dictionary, Object, ObjectId, Stream};
 /// Length of the file key, and of the AES key, for `/V 5`.
 pub const KEY_LENGTH: usize = 32;
 
+/// Revision 6 uses the UTF-8 password truncated to this many bytes (§7.6.4.3.3).
+pub(crate) const R6_PASSWORD_MAX: usize = 127;
+
+/// The bytes of a revision 6 password that enter Algorithms 2.A and 2.B.
+pub(crate) fn r6_password(password: &[u8]) -> &[u8] {
+    &password[..password.len().min(R6_PASSWORD_MAX)]
+}
+
 /// The standard security handler for one document.
 #[derive(Debug, Clone)]
 pub struct Encryption {
@@ -302,6 +310,7 @@ impl Encryption {
             });
         }
 
+        let password = r6_password(password);
         let owner = bytes(dict, b"O", 48)?;
         let user = bytes(dict, b"U", 48)?;
 
@@ -883,6 +892,7 @@ fn iv_for(key: &[u8], id: &ObjectId, data: &[u8]) -> [u8; 16] {
 
 /// Algorithm 2.B: the revision 6 password hash.
 ///
+/// `password` is the UTF-8 password truncated to 127 bytes (§7.6.4.3.3);
 /// `udata` is empty for the user password and the 48-byte `/U` value for the
 /// owner password. Returns the first 32 bytes of the final digest.
 pub fn hash_r6(password: &[u8], salt: &[u8], udata: &[u8]) -> Result<[u8; KEY_LENGTH]> {
