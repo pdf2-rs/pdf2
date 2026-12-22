@@ -165,3 +165,49 @@ fn a_cyclic_widget_parent_chain_terminates_without_an_appearance_finding() {
         "a cyclic parent chain with a valid appearance stream does not trip: {text}"
     );
 }
+
+#[test]
+fn an_annotation_with_a_zero_width_or_height_rect_is_exempt_from_ap() {
+    // A zero-area Rect has zero width *or* zero height: [10 10 10 30] is
+    // zero-width and exempt from the /AP requirement (ISO 19005-2 6.3.3).
+    let objects: [&[u8]; 5] = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [4 0 R 5 0 R] >>",
+        b"<< /Type /Annot /Subtype /Text /Rect [10 10 10 30] /F 4 >>",
+        b"<< /Type /Annot /Subtype /Text /Rect [10 10 30 10] /F 4 >>",
+    ];
+    let mut out = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    }
+    let count = objects.len() + 1;
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {count}\n0000000000 65535 f \n").as_bytes());
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {count} /Root 1 0 R /ID [<00112233445566778899AABBCCDDEEFF><00112233445566778899AABBCCDDEEFF>] >>\nstartxref\n{xref}\n%%EOF\n"
+        )
+        .as_bytes(),
+    );
+    let mut path = std::env::temp_dir();
+    path.push(format!(
+        "pdf2-pdfa-zero-area-rect-{}.pdf",
+        std::process::id()
+    ));
+    std::fs::write(&path, &out).expect("write temp fixture");
+    let output = check(&path, "pdfa-2b", false);
+    let _ = std::fs::remove_file(&path);
+    let text = stdout(&output);
+    assert!(
+        !text.contains("pdfa-appearance"),
+        "a zero-width or zero-height Rect is zero-area and exempt from /AP: {text}"
+    );
+}

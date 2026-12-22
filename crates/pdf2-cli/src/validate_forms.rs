@@ -228,7 +228,7 @@ fn zero_area_rect(document: &Document, annot: &Dictionary) -> bool {
             coordinate(3)
         ),
         (Some(x0), Some(y0), Some(x1), Some(y1))
-            if (x0 - x1).abs() < 1e-9 && (y0 - y1).abs() < 1e-9
+            if (x0 - x1).abs() < 1e-9 || (y0 - y1).abs() < 1e-9
     )
 }
 
