@@ -24,43 +24,51 @@ pub(crate) fn md5(data: &[u8]) -> [u8; 16] {
     ];
     let mut state = [0x67452301_u32, 0xefcdab89, 0x98badcfe, 0x10325476];
     let bit_length = (data.len() as u64).wrapping_mul(8);
-    let mut message = data.to_vec();
-    message.push(0x80);
-    while message.len() % 64 != 56 {
-        message.push(0);
+    let (blocks, remainder) = data.as_chunks::<64>();
+    for block in blocks {
+        compress(&mut state, block, &K, &SHIFTS);
     }
-    message.extend_from_slice(&bit_length.to_le_bytes());
-    for block in message.as_chunks::<64>().0 {
-        let mut words = [0_u32; 16];
-        for (index, word) in words.iter_mut().enumerate() {
-            let at = index * 4;
-            *word = u32::from_le_bytes([block[at], block[at + 1], block[at + 2], block[at + 3]]);
-        }
-        let [mut a, mut b, mut c, mut d] = state;
-        for round in 0..64 {
-            let (mixed, index) = match round / 16 {
-                0 => ((b & c) | (!b & d), round),
-                1 => ((d & b) | (!d & c), (round * 5 + 1) % 16),
-                2 => (b ^ c ^ d, (round * 3 + 5) % 16),
-                _ => (c ^ (b | !d), (round * 7) % 16),
-            };
-            let value = a
-                .wrapping_add(mixed)
-                .wrapping_add(K[round])
-                .wrapping_add(words[index]);
-            a = d;
-            d = c;
-            c = b;
-            b = b.wrapping_add(value.rotate_left(SHIFTS[round]));
-        }
-        state[0] = state[0].wrapping_add(a);
-        state[1] = state[1].wrapping_add(b);
-        state[2] = state[2].wrapping_add(c);
-        state[3] = state[3].wrapping_add(d);
+    let mut tail = [0_u8; 128];
+    tail[..remainder.len()].copy_from_slice(remainder);
+    tail[remainder.len()] = 0x80;
+    let tail_len = if remainder.len() < 56 { 64 } else { 128 };
+    tail[tail_len - 8..tail_len].copy_from_slice(&bit_length.to_le_bytes());
+    for block in tail[..tail_len].as_chunks::<64>().0 {
+        compress(&mut state, block, &K, &SHIFTS);
     }
     let mut digest = [0_u8; 16];
     for (index, word) in state.iter().enumerate() {
         digest[index * 4..index * 4 + 4].copy_from_slice(&word.to_le_bytes());
     }
     digest
+}
+
+/// Compress one 64-byte MD5 block into `state`.
+fn compress(state: &mut [u32; 4], block: &[u8; 64], k: &[u32; 64], shifts: &[u32; 64]) {
+    let mut words = [0_u32; 16];
+    for (index, word) in words.iter_mut().enumerate() {
+        let at = index * 4;
+        *word = u32::from_le_bytes([block[at], block[at + 1], block[at + 2], block[at + 3]]);
+    }
+    let [mut a, mut b, mut c, mut d] = *state;
+    for round in 0..64 {
+        let (mixed, index) = match round / 16 {
+            0 => ((b & c) | (!b & d), round),
+            1 => ((d & b) | (!d & c), (round * 5 + 1) % 16),
+            2 => (b ^ c ^ d, (round * 3 + 5) % 16),
+            _ => (c ^ (b | !d), (round * 7) % 16),
+        };
+        let value = a
+            .wrapping_add(mixed)
+            .wrapping_add(k[round])
+            .wrapping_add(words[index]);
+        a = d;
+        d = c;
+        c = b;
+        b = b.wrapping_add(value.rotate_left(shifts[round]));
+    }
+    state[0] = state[0].wrapping_add(a);
+    state[1] = state[1].wrapping_add(b);
+    state[2] = state[2].wrapping_add(c);
+    state[3] = state[3].wrapping_add(d);
 }

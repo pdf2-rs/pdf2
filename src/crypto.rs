@@ -679,11 +679,13 @@ fn check_user_password(key: &[u8], user: &[u8], id: &[u8], revision: i64) -> boo
     input.extend_from_slice(&pad_password(b""));
     input.extend_from_slice(id);
     let mut value = md5(&input);
-    let mut encrypted = rc4(key, &value);
-    value.copy_from_slice(&encrypted);
+    rc4_in_place(key, &mut value);
+    let mut round_key = alloc::vec![0_u8; key.len()];
     for round in 1..=19u8 {
-        encrypted = rc4(&xor_key(key, round), &value);
-        value.copy_from_slice(&encrypted);
+        for (slot, key_byte) in round_key.iter_mut().zip(key) {
+            *slot = key_byte ^ round;
+        }
+        rc4_in_place(&round_key, &mut value);
     }
     value[..16] == user[..16]
 }
@@ -705,9 +707,14 @@ fn user_password_from_owner(
     if revision == 2 {
         return rc4(key, &owner[..32]);
     }
-    let mut value = rc4(key, &owner[..32]);
+    let mut value = owner[..32].to_vec();
+    rc4_in_place(key, &mut value);
+    let mut round_key = alloc::vec![0_u8; key.len()];
     for round in 1..=19u8 {
-        value = rc4(&xor_key(key, round), &value);
+        for (slot, key_byte) in round_key.iter_mut().zip(key) {
+            *slot = key_byte ^ round;
+        }
+        rc4_in_place(&round_key, &mut value);
     }
     value
 }
@@ -741,40 +748,44 @@ pub(crate) fn object_key(file_key: &[u8], number: u32, generation: u16, aes: boo
     digest[..(file_key.len() + 5).min(16)].to_vec()
 }
 
-fn xor_key(key: &[u8], value: u8) -> Vec<u8> {
-    key.iter().map(|byte| byte ^ value).collect()
-}
-
 /// RC4 (7.6.2), the stream cipher revisions 2–4 use.
 pub(crate) fn rc4(key: &[u8], data: &[u8]) -> Vec<u8> {
+    let mut output = data.to_vec();
+    rc4_in_place(key, &mut output);
+    output
+}
+
+/// RC4 applied to `data` in place, so key-derivation loops reuse one buffer.
+fn rc4_in_place(key: &[u8], data: &mut [u8]) {
+    if key.is_empty() {
+        return;
+    }
     let mut state = [0_u8; 256];
     for (index, slot) in state.iter_mut().enumerate() {
         #[allow(clippy::cast_possible_truncation)]
         let index = index as u8;
         *slot = index;
     }
-    if key.is_empty() {
-        return data.to_vec();
-    }
     let mut j = 0_u8;
+    let mut key_at = 0_usize;
     for i in 0..256_u16 {
         let index = usize::from(i);
-        j = j
-            .wrapping_add(state[index])
-            .wrapping_add(key[index % key.len()]);
+        j = j.wrapping_add(state[index]).wrapping_add(key[key_at]);
         state.swap(index, usize::from(j));
+        key_at += 1;
+        if key_at == key.len() {
+            key_at = 0;
+        }
     }
     let mut i = 0_u8;
     let mut j = 0_u8;
-    let mut output = Vec::with_capacity(data.len());
-    for &byte in data {
+    for byte in data {
         i = i.wrapping_add(1);
         j = j.wrapping_add(state[usize::from(i)]);
         state.swap(usize::from(i), usize::from(j));
         let index = state[usize::from(i)].wrapping_add(state[usize::from(j)]);
-        output.push(byte ^ state[usize::from(index)]);
+        *byte ^= state[usize::from(index)];
     }
-    output
 }
 
 /// AES-128-CBC: a 16-byte IV, the ciphertext, and PKCS#7 padding (7.6.2).
@@ -1013,6 +1024,14 @@ mod tests {
             (
                 "abcdefghijklmnopqrstuvwxyz",
                 "c3fcd3d76192e4007dfb496cca67e13b",
+            ),
+            (
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+                "d174ab98d277d9f5a5611c2c9f419d9f",
+            ),
+            (
+                "12345678901234567890123456789012345678901234567890123456789012345678901234567890",
+                "57edf4a22be3c955ac49da2e2107b67a",
             ),
         ] {
             let digest = super::md5(input.as_bytes());
