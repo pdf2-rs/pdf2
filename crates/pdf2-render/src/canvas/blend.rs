@@ -123,6 +123,36 @@ pub(crate) const BYTE_VALUE: [f64; 256] = {
 };
 
 impl Canvas {
+    /// Write `pixels` consecutive opaque pixels starting at byte offset
+    /// `byte_start`, filling the run by doubling a copied pixel.
+    ///
+    /// The caller has already marked the row dirty and checked bounds. Every
+    /// pixel becomes exactly `[r, g, b, 255]`, matching the alpha-one normal
+    /// blend path for a fully covered run.
+    #[inline]
+    pub(crate) fn write_opaque_pixels(
+        &mut self,
+        byte_start: usize,
+        pixels: usize,
+        [r, g, b]: [u8; 3],
+    ) {
+        if pixels == 0 {
+            return;
+        }
+        if self.uniform.is_some() {
+            self.uniform = None;
+        }
+        let length = pixels * 4;
+        let slice = &mut self.pixels[byte_start..byte_start + length];
+        slice[..4].copy_from_slice(&[r, g, b, 255]);
+        let mut filled = 4;
+        while filled < length {
+            let take = filled.min(length - filled);
+            slice.copy_within(0..take, filled);
+            filled += take;
+        }
+    }
+
     /// Mutable row bytes for an opaque full-coverage writer that has already
     /// marked the row dirty and checked bounds.
     pub(crate) fn row_bytes_mut(&mut self, y: u32) -> &mut [u8] {
