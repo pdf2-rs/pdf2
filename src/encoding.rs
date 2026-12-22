@@ -267,15 +267,19 @@ pub fn pdfdoc_code_point(character: char) -> Option<u8> {
 }
 
 /// Decode PDF string bytes as text: PDFDocEncoding unless the bytes are
-/// UTF-16BE behind a byte order mark (7.9.2).
+/// UTF-16BE behind a byte order mark (7.9.2), or UTF-8 behind its BOM (PDF 2.0).
 ///
 /// The BOM rule is symmetric with [`crate::PdfString::text_value`] on the
 /// write side: a string that starts with `FE FF` is read as UTF-16BE code
-/// units, and anything else is read byte by byte through Table D.2. A unit
-/// this Rust build cannot represent becomes U+FFFD, the replacement
-/// character, rather than failing the read.
+/// units, `EF BB BF` is read as UTF-8 (ISO 32000-2, 7.9.2.2), and anything
+/// else is read byte by byte through Table D.2. A unit this Rust build cannot
+/// represent becomes U+FFFD, the replacement character, rather than failing
+/// the read.
 pub fn pdfdoc_decode(bytes: &[u8]) -> alloc::string::String {
     let mut text = alloc::string::String::with_capacity(bytes.len());
+    if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        return alloc::string::String::from_utf8_lossy(&bytes[3..]).into_owned();
+    }
     if bytes.starts_with(&[0xFE, 0xFF]) {
         let units = bytes[2..]
             .as_chunks::<2>()
