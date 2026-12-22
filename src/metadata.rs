@@ -228,7 +228,10 @@ fn find_closing(text: &str, name: &str, from: usize) -> Option<usize> {
         let start = search + offset;
         let after_name = start + 2 + name.len();
         if text.get(start + 2..after_name) == Some(name)
-            && text.as_bytes().get(after_name) == Some(&b'>')
+            && let Some(tail) = text.get(after_name..)
+            && let Some(boundary) = tail.as_bytes().first()
+            && (*boundary == b'>' || boundary.is_ascii_whitespace())
+            && tail.contains('>')
         {
             return Some(start);
         }
@@ -238,16 +241,32 @@ fn find_closing(text: &str, name: &str, from: usize) -> Option<usize> {
 }
 
 fn first_li(inner: &str) -> Option<String> {
-    let open = inner.find("<rdf:li").or_else(|| inner.find("<li"))?;
-    let tag_end = open + inner[open..].find('>')?;
-    if inner[..=tag_end].ends_with("/>") {
-        return None;
+    let mut search = 0;
+    while let Some(offset) = inner[search..].find('<') {
+        let start = search + offset;
+        let rest = inner.get(start + 1..)?;
+        let name = if rest.starts_with("rdf:li") {
+            "rdf:li"
+        } else if rest.starts_with("li") {
+            "li"
+        } else {
+            search = start + 1;
+            continue;
+        };
+        let after = start + 1 + name.len();
+        let boundary = inner.as_bytes().get(after).copied()?;
+        if boundary == b'>' || boundary == b'/' || boundary.is_ascii_whitespace() {
+            let tag_end = after + inner[after..].find('>')?;
+            if inner[..=tag_end].ends_with("/>") {
+                return None;
+            }
+            let content_start = tag_end + 1;
+            let end = find_closing(inner, name, content_start)?;
+            return Some(inner[content_start..end].to_owned());
+        }
+        search = start + 1;
     }
-    let start = tag_end + 1;
-    let end = inner[start..]
-        .find("</rdf:li>")
-        .or_else(|| inner[start..].find("</li>"))?;
-    Some(inner[start..start + end].to_owned())
+    None
 }
 
 pub(crate) fn clean(raw: &str) -> Option<String> {
@@ -417,6 +436,20 @@ mod tests {
         assert_eq!(fields.description.as_deref(), Some("Short"));
         let too_big = alloc::vec![b' '; (1 << 20) + 1];
         assert!(parse(&too_big).is_err());
+    }
+
+    #[test]
+    fn element_and_li_end_tags_accept_xml_whitespace() {
+        let packet = br#"<rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/"
+            xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+            <dc:title>Spaced</dc:title >
+            <dc:description >Desc</dc:description >
+            <dc:creator><rdf:Seq><rdf:li>Ada</rdf:li ></rdf:Seq></dc:creator>
+        </rdf:Description>"#;
+        let fields = parse(packet).expect("parses");
+        assert_eq!(fields.title.as_deref(), Some("Spaced"));
+        assert_eq!(fields.description.as_deref(), Some("Desc"));
+        assert_eq!(fields.creator.as_deref(), Some("Ada"));
     }
 
     #[test]
