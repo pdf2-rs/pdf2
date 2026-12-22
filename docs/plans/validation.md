@@ -159,7 +159,14 @@ decoded by every other measurement.
    §6.4.1-2/§6.4.2-1/-2 for PDF/A-4). All walks are bounded and cycle-safe;
    generated clean and damaged fixtures (`pdfa2b-clean-forms.pdf`,
    `pdfa2b-damaged-forms.pdf`) and text/JSON tests are in
-   `crates/pdf2-cli/tests/pdfa_forms.rs`. **Deferred:** device colour-space
+   `crates/pdf2-cli/tests/pdfa_forms.rs`. **Progress 2026-12-22 (late):**
+   `validate_fonts.rs` now recurses through Form XObject `/Resources` (visited
+   objects, depth and dictionary budgets), and PostScript XObject detection
+   moved into the shared `validate_objects.rs` resource walker with the
+   profile clauses §6.2.7 (PDF/A-1) and §6.2.9 (PDF/A-2/3) instead of the
+   wrong page-only §6.1.3 check. Generated `pdfa2b-clean-nested.pdf` and
+   `pdfa2b-damaged-nested.pdf` fixtures and `crates/pdf2-cli/tests/pdfa_nested_resources.rs`
+   pin both. **Deferred:** device colour-space
    use (`rg`/`RG`/`k`/`K`) and full XMP-schema validation — the former needs
    page-level Default colour spaces and transparency blending spaces to avoid
    false positives, the latter an XMP parser with extension schemas; all PDF/A

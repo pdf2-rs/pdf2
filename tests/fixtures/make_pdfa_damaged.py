@@ -330,3 +330,53 @@ def make_pdfa_damaged(write):
             _stream(b"/Type /XFA", b"<xdp:xdp/>"),
         ],
     )
+
+    # PDF/A-2b damaged nested resources: the page only names a Form XObject
+    # whose own /Resources holds an unembedded font and a PostScript XObject.
+    _pdf(
+        write,
+        "pdfa2b-damaged-nested.pdf",
+        b"%PDF-1.7",
+        [
+            b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [5 0 R] /Metadata 7 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R "
+            b"/Resources << /XObject << /Fm 8 0 R >> >> >>",
+            _stream(b"", b"q /Fm Do Q"),
+            b"<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 6 0 R >>",
+            _profile(),
+            _xmp(b"2"),
+            _stream(
+                b"/Type /XObject /Subtype /Form /BBox [0 0 10 10] "
+                b"/Resources << /Font << /F1 9 0 R >> /XObject << /PS0 10 0 R >> >>",
+                b"",
+            ),
+            b"<< /Type /Font /Subtype /TrueType /BaseFont /F1 >>",
+            _stream(b"/Type /XObject /Subtype /PS", b""),
+        ],
+    )
+
+    # PDF/A-2b clean nested resources: a Form XObject whose font is embedded.
+    _pdf(
+        write,
+        "pdfa2b-clean-nested.pdf",
+        b"%PDF-1.7",
+        [
+            b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [5 0 R] /Metadata 7 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R "
+            b"/Resources << /XObject << /Fm 8 0 R >> >> >>",
+            _stream(b"", b"q /Fm Do Q"),
+            b"<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 6 0 R >>",
+            _profile(),
+            _xmp(b"2"),
+            _stream(
+                b"/Type /XObject /Subtype /Form /BBox [0 0 10 10] "
+                b"/Resources << /Font << /F1 9 0 R >> >>",
+                b"",
+            ),
+            b"<< /Type /Font /Subtype /TrueType /BaseFont /F1 /FontDescriptor 10 0 R >>",
+            b"<< /Type /FontDescriptor /FontName /F1 /FontFile2 11 0 R >>",
+            _stream(b"", b"0000"),
+        ],
+    )
