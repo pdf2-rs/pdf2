@@ -553,6 +553,11 @@ fn collect_fields(
         name.push('.');
     }
     name.push_str(&name_part);
+    // The qualified name is what callers store, compare and copy; each
+    // ancestor's /T is capped on its own, but 64 levels of 4096-byte parts
+    // multiply through a shared field subtree unless the joined name is
+    // checked too, as the single-field lookup already does.
+    crate::caps::check_text(&name)?;
 
     let mut inherited = inherited.clone();
     if let Some(kind) = document
