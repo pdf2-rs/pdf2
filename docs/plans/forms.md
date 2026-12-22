@@ -45,10 +45,12 @@ standard's own mechanism for exactly this hand-off, not a shortcut.
 writes markup, note, free-text and shape annotations with generated `/AP /N` Form
 XObjects, and `flatten_page_annotations`/`flatten_all_annotations` merge visible
 appearances into the page's `/Contents` using the renderer's `/BBox`-to-`/Rect`
-placement, preserving resources, pruning flattened leaf widgets and skipping annotations hidden
-by optional content (12.5.2). `tests/annotation_authoring.rs` pins the authoring round trip and
-`crates/pdf2-render/tests/annotation_authoring.rs` pins the pixel-identical before/after flatten;
-`crates/pdf2-render/tests/annotation_flatten_oc.rs` pins the optional-content skip.
+placement, preserving resources, pruning flattened leaf widgets, skipping annotations hidden
+by optional content (12.5.2) and carrying annotation `/CA` opacity and `/BM` blend mode into
+generated page `/ExtGState` resources. `tests/annotation_authoring.rs` pins the authoring round
+trip and `crates/pdf2-render/tests/annotation_authoring.rs` pins the pixel-identical before/after
+flatten, including the opacity/blend case; `crates/pdf2-render/tests/annotation_flatten_oc.rs`
+pins the optional-content skip.
 
 **Choice filling and appearance fallback shipped 2026-12-21**: `MutableDocument::set_choice`
 fills combo/list fields by export or display string, writes `/V` (string, or an array for
