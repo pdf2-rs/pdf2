@@ -1212,7 +1212,16 @@ impl<'a> TextInterpreter<'a> {
             .document
             .resolve(Some(encoding_object))?
             .unwrap_or(Object::Null);
-        let mut encoding = Encoding::from_object(Some(&encoding_object))?;
+        let mut encoding = match &encoding_object {
+            Object::Dictionary(dict) => match dict.get(b"BaseEncoding") {
+                Some(base) => match self.document.resolve(Some(base))?.unwrap_or(Object::Null) {
+                    Object::Name(name) => Encoding::from_name(&name),
+                    _ => Encoding::standard(),
+                },
+                None => Encoding::standard(),
+            },
+            _ => Encoding::from_object(Some(&encoding_object))?,
+        };
         if let Object::Dictionary(differences) = &encoding_object
             && let Some(differences) = differences.get(b"Differences")
         {

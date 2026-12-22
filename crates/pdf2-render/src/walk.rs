@@ -2955,9 +2955,17 @@ impl Walker<'_> {
         let Ok(encoding_object) = resolve(self.document, Some(encoding_object)) else {
             return Encoding::standard();
         };
-        let mut encoding = Encoding::from_object(Some(&encoding_object)).unwrap_or_default();
-        if let Object::Dictionary(dict) = &encoding_object
-            && let Some(differences) = dict.get(b"Differences")
+        let Object::Dictionary(dict) = &encoding_object else {
+            return Encoding::from_object(Some(&encoding_object)).unwrap_or_default();
+        };
+        let mut encoding = match dict.get(b"BaseEncoding") {
+            Some(base) => match resolve(self.document, Some(base)) {
+                Ok(Object::Name(name)) => Encoding::from_name(&name),
+                _ => Encoding::standard(),
+            },
+            None => Encoding::standard(),
+        };
+        if let Some(differences) = dict.get(b"Differences")
             && let Ok(Object::Array(items)) = resolve(self.document, Some(differences))
         {
             let _ = encoding.apply_differences(&items);
