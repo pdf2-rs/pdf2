@@ -59,10 +59,12 @@ impl PdfDocument {
         &self,
         preferences: JsValue,
     ) -> Result<js_sys::Uint8Array, JsError> {
-        let (parsed, print) = super::args::viewer_preferences(&preferences)?;
+        let (parsed, print, boundaries) = super::args::viewer_preferences(&preferences)?;
         let mut edit = self.editable()?;
         edit.set_viewer_preferences(&parsed).map_err(failure)?;
         edit.set_viewer_print_preferences(&print).map_err(failure)?;
+        edit.set_viewer_boundary_preferences(&boundaries)
+            .map_err(failure)?;
         Self::saved(&edit)
     }
 

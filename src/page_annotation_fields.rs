@@ -43,7 +43,10 @@ pub struct AnnotationDetail {
 }
 
 impl Document {
-    fn annotation_dicts(&self, index: usize) -> Result<Vec<(Option<ObjectId>, Dictionary)>> {
+    pub(crate) fn annotation_dicts(
+        &self,
+        index: usize,
+    ) -> Result<Vec<(Option<ObjectId>, Dictionary)>> {
         let page = self.page(index)?;
         let entries = self.annotation_entries(&page)?;
         let mut out = Vec::with_capacity(entries.len());
@@ -84,6 +87,22 @@ impl Document {
                 None => None,
             };
             out.push(title);
+        }
+        Ok(out)
+    }
+
+    /// The `/NM` unique names of the page's annotations, `None` when absent.
+    pub fn page_annotation_unique_names(&self, index: usize) -> Result<Vec<Option<String>>> {
+        let mut out = Vec::new();
+        for (_, dict) in self.annotation_dicts(index)? {
+            let name = match dict.get(b"NM") {
+                Some(value) => match self.resolve(Some(value))? {
+                    Some(Object::String(text)) => Some(crate::caps::text(&text)?),
+                    _ => None,
+                },
+                None => None,
+            };
+            out.push(name);
         }
         Ok(out)
     }
@@ -217,7 +236,7 @@ impl Document {
         Ok(out)
     }
 
-    fn annotation_numbers(&self, dict: &Dictionary, key: &[u8]) -> Result<Vec<f64>> {
+    pub(crate) fn annotation_numbers(&self, dict: &Dictionary, key: &[u8]) -> Result<Vec<f64>> {
         let Some(value) = dict.get(key) else {
             return Ok(Vec::new());
         };
@@ -279,7 +298,7 @@ impl Document {
 
     /// Resolve a dash-pattern array (either `/BS /D` or `/Border`'s fourth
     /// entry) into its numeric values, bounded at 4096 entries.
-    fn annotation_dashes(&self, value: &Object) -> Result<Vec<f64>> {
+    pub(crate) fn annotation_dashes(&self, value: &Object) -> Result<Vec<f64>> {
         let Some(Object::Array(items)) = self.resolve(Some(value))? else {
             return Ok(Vec::new());
         };

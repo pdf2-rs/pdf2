@@ -218,4 +218,32 @@ impl PdfBuilder {
     pub fn clear_open_action(&mut self) -> Result<(), JsError> {
         self.builder.clear_open_action().map_err(failure)
     }
+
+    /// Set or clear page `index`'s `/LastModified` date (§7.7.3.3 Table 30).
+    ///
+    /// `date` is a PDF date string; `null` or `undefined` removes the entry.
+    #[wasm_bindgen(js_name = setPageLastModified)]
+    pub fn set_page_last_modified(
+        &mut self,
+        index: usize,
+        date: Option<String>,
+    ) -> Result<(), JsError> {
+        self.builder
+            .set_page_last_modified(index, date.as_deref())
+            .map_err(failure)
+    }
+
+    /// Set page `index`'s `/UserUnit` (§7.7.3.4); must be finite and positive.
+    #[wasm_bindgen(js_name = setPageUserUnit)]
+    pub fn set_page_user_unit(&mut self, index: usize, unit: f64) -> Result<(), JsError> {
+        self.builder
+            .set_page_user_unit(index, unit)
+            .map_err(failure)
+    }
+
+    /// Remove page `index`'s `/UserUnit`, restoring the default 1.0.
+    #[wasm_bindgen(js_name = clearPageUserUnit)]
+    pub fn clear_page_user_unit(&mut self, index: usize) -> Result<(), JsError> {
+        self.builder.clear_page_user_unit(index).map_err(failure)
+    }
 }

@@ -470,3 +470,13 @@ impl PdfDocument {
         self.document.requirement_count().map_err(failure)
     }
 }
+
+#[wasm_bindgen]
+impl PdfDocument {
+    /// The page's `/LastModified` date as a PDF date string, or `null`.
+    #[wasm_bindgen(js_name = pageLastModified)]
+    pub fn page_last_modified(&self, index: usize) -> Result<Option<String>, JsError> {
+        let date = self.document.page_last_modified(index).map_err(failure)?;
+        Ok(date.map(|date| date.format()))
+    }
+}

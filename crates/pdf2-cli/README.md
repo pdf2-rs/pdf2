@@ -47,7 +47,7 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
  | `pdf2 add-page <file> [--content <stream>] --out <path>` | append a page |
  | `pdf2 remove-page <file> --page <n> --out <path>` | delete a page |
  | `pdf2 add-link <file> --page <n> --rect <x0> <y0> <x1> <y1> (--uri <uri> \| --dest-page <n> [--fit \| --xyz <left> <top> <zoom>] \| --named-dest <name>) --out <path>` | add a URI, GoTo or named-destination link annotation |
- | `pdf2 add-annotation <file> --page <n> --kind <kind> --rect <x0> <y0> <x1> <y1> [--contents <text>] [--color <r> <g> <b>] [--title <text>] [--subject <text>] [--opacity <f>] --out <path>` | add a markup, text, shape or line annotation |
+ | `pdf2 add-annotation <file> --page <n> --kind <kind> --rect <x0> <y0> <x1> <y1> [--contents <text>] [--color <r> <g> <b>] [--title <text>] [--subject <text>] [--opacity <f>] [--unique-name <text>] [--modified <date>] [--blend-mode <name>] [--interior-color <r> <g> <b>] [--border-style <S\|D\|B\|I>] [--border-width <f>] --out <path>` | add a markup, text, shape or line annotation |
  | `pdf2 remove-annotation <file> --page <n> --index <n> --out <path>` | remove one annotation by its one-based index |
  | `pdf2 clear-annotations <file> (--page <n> \| --all) --out <path>` | remove every annotation from one page or all pages |
  | `pdf2 set-requirements <file> --requirements <json-file> --out <path> [--json]` | replace catalog `/Requirements` from JSON |
@@ -93,7 +93,10 @@ order `pdf2 annotations` prints for that page.
   `--color r g b` sets three `0..=1` components and `--opacity f` sets `/CA`
   in `0..=1`. Defaults: yellow for `highlight` and `text`, red for `underline`
   and `strikeout`, black for the others; free text is drawn at 12 pt and shapes
-  and lines use a 1 pt stroke.
+  and lines use a 1 pt stroke. `--unique-name` sets `/NM`, `--modified` sets
+  `/M` (a valid PDF date), `--blend-mode` sets `/BM` (one of the 16 standard
+  blend mode names), `--interior-color r g b` sets `/IC`, and
+  `--border-style S|D|B|I` / `--border-width f` set `/BS /S` and `/BS /W`.
 - `remove-annotation` removes one entry from a page's `/Annots`; a page or
   index that does not exist is an input error (exit 2).
 - `clear-annotations` takes either `--page <n>` or `--all` and removes the
@@ -208,11 +211,12 @@ types and values the library refuses are input errors (exit 2) and leave
   the same keys `pdf2 viewer --json` prints: boolean `hideToolbar`,
   `hideMenubar`, `hideWindowUI`, `fitWindow`, `centerWindow`,
   `displayDocTitle`, `directionRightToLeft`, `printScalingNone` and
-  `pickTrayByPdfSize`, plus optional string-or-null `nonFullScreenPageMode`
-  and `duplex`. Omitted flags are false; `clear-viewer-preferences` removes
-  the dictionary. `clear-page-labels` removes `/PageLabels`, and
-  `set-page-mode` / `set-page-layout` accept all PDF 2.0 names or `none` to
-  clear the catalog entry.
+  `pickTrayByPdfSize`, plus optional string-or-null `nonFullScreenPageMode`,
+  `duplex`, `viewArea`, `viewClip`, `printArea` and `printClip` (`MediaBox`,
+  `CropBox`, `BleedBox`, `TrimBox` or `ArtBox`). Omitted flags are false;
+  `clear-viewer-preferences` removes the dictionary. `clear-page-labels`
+  removes `/PageLabels`, and `set-page-mode` / `set-page-layout` accept all
+  PDF 2.0 names or `none` to clear the catalog entry.
 
 `pdf2 --help` prints the full usage, `pdf2 --version` the CLI version.
 

@@ -825,6 +825,10 @@ pub fn viewer(run: &Run) -> Result<(), Failure> {
     let print = document
         .viewer_print_preferences()
         .map_err(|error| at(run, error))?;
+    let boundaries = document
+        .viewer_boundary_preferences()
+        .map_err(|error| at(run, error))?
+        .unwrap_or_default();
     if run.json {
         let value = match &preferences {
             Some(preferences) => {
@@ -845,7 +849,7 @@ pub fn viewer(run: &Run) -> Result<(), Failure> {
                     .num_copies
                     .map_or_else(|| "null".to_owned(), |copies| copies.to_string());
                 format!(
-                    "{{\"hideToolbar\":{},\"hideMenubar\":{},\"hideWindowUI\":{},\"fitWindow\":{},\"centerWindow\":{},\"displayDocTitle\":{},\"directionRightToLeft\":{},\"printScalingNone\":{},\"pickTrayByPdfSize\":{},\"nonFullScreenPageMode\":{},\"duplex\":{},\"printPageRange\":[{ranges}],\"numCopies\":{copies},\"enforce\":[{enforce}]}}",
+                    "{{\"hideToolbar\":{},\"hideMenubar\":{},\"hideWindowUI\":{},\"fitWindow\":{},\"centerWindow\":{},\"displayDocTitle\":{},\"directionRightToLeft\":{},\"printScalingNone\":{},\"pickTrayByPdfSize\":{},\"nonFullScreenPageMode\":{},\"duplex\":{},\"printPageRange\":[{ranges}],\"numCopies\":{copies},\"enforce\":[{enforce}],\"viewArea\":{},\"viewClip\":{},\"printArea\":{},\"printClip\":{}}}",
                     preferences.hide_toolbar,
                     preferences.hide_menubar,
                     preferences.hide_window_ui,
@@ -857,6 +861,10 @@ pub fn viewer(run: &Run) -> Result<(), Failure> {
                     preferences.pick_tray_by_pdf_size,
                     option_json(preferences.non_full_screen_page_mode.as_deref()),
                     option_json(preferences.duplex.as_deref()),
+                    option_json(boundaries.view_area.as_deref()),
+                    option_json(boundaries.view_clip.as_deref()),
+                    option_json(boundaries.print_area.as_deref()),
+                    option_json(boundaries.print_clip.as_deref()),
                 )
             }
             None => "null".to_owned(),
@@ -891,6 +899,16 @@ pub fn viewer(run: &Run) -> Result<(), Failure> {
         }
         if let Some(duplex) = &preferences.duplex {
             println!("duplex: {duplex}");
+        }
+        for (label, value) in [
+            ("view area", boundaries.view_area.as_deref()),
+            ("view clip", boundaries.view_clip.as_deref()),
+            ("print area", boundaries.print_area.as_deref()),
+            ("print clip", boundaries.print_clip.as_deref()),
+        ] {
+            if let Some(value) = value {
+                println!("{label}: {value}");
+            }
         }
         let print = print.unwrap_or_default();
         if let Some(copies) = print.num_copies {
