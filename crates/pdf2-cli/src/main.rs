@@ -36,12 +36,15 @@ mod validate;
 mod validate_action_rules;
 mod validate_actions;
 mod validate_clauses;
+mod validate_colour;
 mod validate_embedded;
 mod validate_fonts;
 mod validate_forms;
+mod validate_halftone;
 mod validate_info;
 mod validate_metadata;
 mod validate_objects;
+mod validate_oc;
 mod validate_pdfa4;
 mod validate_structure;
 

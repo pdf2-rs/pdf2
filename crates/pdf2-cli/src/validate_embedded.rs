@@ -3,7 +3,7 @@
 //! (`pdfa-embedded-file`) for every `/Filespec` reached from
 //! `/Names /EmbeddedFiles`, catalog/page `/AF` or an annotation `/FS`.
 
-use pdf2::{Dictionary, Document, Object, ObjectId};
+use pdf2::{Dictionary, Document, Object, ObjectId, XrefEntry};
 use std::collections::BTreeSet;
 
 use crate::validate::Finding;
@@ -11,6 +11,7 @@ use crate::validate::Finding;
 const MAX_TREE_DEPTH: usize = 32;
 const MAX_TREE_NODES: usize = 1024;
 const MAX_ENTRIES: usize = 4096;
+const MAX_ASSOCIATION_OBJECTS: usize = 65_536;
 
 fn resolve(document: &Document, object: &Object) -> Option<Object> {
     match object {
@@ -102,7 +103,78 @@ pub(crate) fn embedded_file_rules(document: &Document, part: &[u8]) -> Vec<Findi
             }
         }
     }
+    if part == b"3" {
+        let mut findings = walker.findings;
+        findings.extend(association_rules(document));
+        return findings;
+    }
     walker.findings
+}
+
+/// ISO 19005-3 §6.8 rule 6.8-4: every embedded file (a file specification with
+/// `/EF`) shall be associated with the document or one of its parts via an
+/// `/AF` array on the catalog, a page, a structure element, an XObject or a
+/// marked-content property dictionary.
+///
+/// The scan is bounded by [`MAX_ASSOCIATION_OBJECTS`] and the document's own
+/// object limit; association targets are collected from every `/AF` array in
+/// the live object table so a conforming association location is not rejected
+/// merely because this reader does not walk that particular object graph.
+fn association_rules(document: &Document) -> Vec<Finding> {
+    let limit = document.object_limit().min(MAX_ASSOCIATION_OBJECTS);
+    let mut scanned = 0_usize;
+    let mut associated = BTreeSet::new();
+    let mut specs = Vec::new();
+    for (number, entry) in document.xref() {
+        if *number == 0 || matches!(entry, XrefEntry::Free { .. }) {
+            continue;
+        }
+        if scanned >= limit {
+            break;
+        }
+        scanned += 1;
+        let Ok(object) = document.get_object_by_number(*number) else {
+            continue;
+        };
+        let dict = match &object {
+            Object::Dictionary(dict) => Some(dict),
+            Object::Stream(stream) => Some(stream.dict()),
+            _ => None,
+        };
+        let Some(dict) = dict else {
+            continue;
+        };
+        if let Some(af) = dict.get(b"AF")
+            && let Some(Object::Array(items)) = resolve(document, af)
+        {
+            for item in items.iter().take(MAX_ENTRIES) {
+                if let Object::Reference(id) = item {
+                    associated.insert(*id);
+                }
+            }
+        }
+        if dict.contains_key(b"EF") {
+            let generation = match entry {
+                XrefEntry::InUse { generation, .. } => *generation,
+                _ => 0,
+            };
+            specs.push((ObjectId::new(*number, generation), *number));
+        }
+    }
+    let mut findings = Vec::new();
+    for (id, number) in specs {
+        if associated.contains(&id) {
+            continue;
+        }
+        findings.push(Finding {
+            check: "pdfa-embedded-association",
+            clause: "6.8",
+            detail: format!(
+                "file specification object {number} carries /EF but is not associated from any /AF array; PDF/A-3 requires every embedded file to be associated with the document or a part of it"
+            ),
+        });
+    }
+    findings
 }
 
 struct Walker<'a> {

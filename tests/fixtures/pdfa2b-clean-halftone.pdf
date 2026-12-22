@@ -1,0 +1,51 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /OutputIntents [5 0 R] /Metadata 7 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources << /ExtGState << /GS 8 0 R >> >> >>
+endobj
+4 0 obj
+<<  /Length 6 >>
+stream
+/GS gs
+endstream
+endobj
+5 0 obj
+<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 6 0 R >>
+endobj
+6 0 obj
+<< /N 3 /Alternate /DeviceRGB /Length 3 >>
+stream
+ICC
+endstream
+endobj
+7 0 obj
+<< /Type /Metadata /Subtype /XML /Length 360 >>
+stream
+<?xpacket begin='Ôªø' id='W5M0MpCehiHzreSzNTczkc9d'?><x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'><rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'><pdfaid:part>2</pdfaid:part><pdfaid:conformance>b</pdfaid:conformance></rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end='w'?>
+endstream
+endobj
+8 0 obj
+<< /Type /ExtGState /HT << /HalftoneType 1 /Frequency 60 /Angle 45 /SpotFunction /Round >> >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000103 00000 n 
+0000000160 00000 n 
+0000000291 00000 n 
+0000000347 00000 n 
+0000000427 00000 n 
+0000000506 00000 n 
+0000000947 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R /ID [<00112233445566778899AABBCCDDEEFF><00112233445566778899AABBCCDDEEFF>] >>
+startxref
+1056
+%%EOF

@@ -194,8 +194,21 @@ decoded by every other measurement.
    instants when both `/Info` and XMP dates carry timezone offsets, so
    `2020-01-01T00:00:00+01:00` and `2019-12-31T23:00:00Z` no longer produce a
    false `pdfa-info-sync` finding (§6.7.3); `pdfa_clauses.rs` pins both the
-   equal-instant and differing-instant cases. **Deferred:** device colour-space
-   use (`rg`/`RG`/`k`/`K`) and full XMP-schema validation — the former needs
-   page-level Default colour spaces and transparency blending spaces to avoid
-   false positives, the latter an XMP parser with extension schemas; all PDF/A
-   parts still owe per-profile veraPDF corpus slices beyond PDF/A-2b.
+   equal-instant and differing-instant cases. **Progress 2026-12-22
+   (completeness):** five more clause groups landed with bounded, cycle-safe
+   walks: `pdfa-device-colour` (content-stream `rg`/`RG`/`k`/`K`/`g`/`G` and
+   `cs`/`CS` device space use with Default colour-space, RGB/CMYK output-intent
+   and PDF/A-4 transparency blending-space handling; §6.2.3.3 for PDF/A-1,
+   §6.2.4.3 for PDF/A-2/3/4) in `validate_colour.rs`; `pdfa-halftone`
+   (`/HalftoneType` 1/5, no `/HalftoneName`, no primary/default
+   `/TransferFunction`; §6.2.5 for PDF/A-2/3/4) in `validate_halftone.rs`;
+   `pdfa-font-dict` (`/Type /Font`, valid `/Subtype`, `/BaseFont` and
+   `/FontFile3` subtype; §6.3.2/§6.2.11.2/§6.2.10.2) in `validate_fonts.rs`;
+   `pdfa-embedded-association` (every `/EF` filespec associated from an `/AF`
+   array; §6.8 for PDF/A-3) in `validate_embedded.rs`; and `pdfa-oc-order`
+   (configuration `/Order` lists every OCG; §6.9 for PDF/A-2/3, §6.10 for
+   PDF/A-4) in `validate_oc.rs`. Generated clean/damaged fixture pairs behind
+   `tests/fixtures/make_pdfa_validation.py` and text/JSON tests in
+   `crates/pdf2-cli/tests/pdfa_validation_completeness.rs` pin them. **Deferred:**
+   full XMP-schema validation — it needs an XMP parser with extension schemas;
+   all PDF/A parts still owe per-profile veraPDF corpus slices beyond PDF/A-2b.

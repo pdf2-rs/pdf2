@@ -206,6 +206,9 @@ pub(crate) fn shared_extras(document: &Document, part: &[u8]) -> Vec<Finding> {
     findings.extend(crate::validate_embedded::embedded_file_rules(
         document, part,
     ));
+    findings.extend(crate::validate_colour::device_colour_rules(document, part));
+    findings.extend(crate::validate_halftone::halftone_rules(document, part));
+    findings.extend(crate::validate_oc::oc_order_rules(document, part));
     findings
 }
 
@@ -223,6 +226,9 @@ pub(crate) fn pdfa4_extras(document: &Document) -> Vec<Finding> {
     findings.extend(crate::validate_embedded::embedded_file_rules(
         document, b"4",
     ));
+    findings.extend(crate::validate_colour::device_colour_rules(document, b"4"));
+    findings.extend(crate::validate_halftone::halftone_rules(document, b"4"));
+    findings.extend(crate::validate_oc::oc_order_rules(document, b"4"));
     findings.extend(crate::validate_pdfa4::pdfa4_catalog_rules(document));
     findings
 }
