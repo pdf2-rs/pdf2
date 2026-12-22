@@ -50,7 +50,11 @@ pub(crate) fn decode_table(
     range: &[(f64, f64)],
     outputs: usize,
 ) -> (Vec<f64>, Vec<f64>) {
-    let max_bits = (1u32 << bits.min(31)) - 1;
+    let max_bits = if bits >= 32 {
+        u32::MAX
+    } else {
+        (1u32 << bits) - 1
+    };
     let defaults: Vec<f64> = (0..outputs)
         .map(|output| decode_pair(output, decode, range).0)
         .collect();

@@ -2,6 +2,13 @@
 
 use std::rc::Rc;
 
+/// Device-gray luminosity of a pixel as a rounded byte (11.5.3).
+fn luminosity_byte(pixel: [u8; 4]) -> u8 {
+    let luminance =
+        0.3 * f64::from(pixel[0]) + 0.59 * f64::from(pixel[1]) + 0.11 * f64::from(pixel[2]);
+    convert::round_byte(luminance * 255.0 / 255.0)
+}
+
 mod blend;
 mod convert;
 mod pool;
@@ -602,25 +609,31 @@ impl ClipMask {
 
     /// Multiply coverage by a rendered group's alpha (11.6.5.2).
     pub fn multiply_alpha(&mut self, group: &Canvas) {
-        if group.width != self.width || group.height != self.height {
-            return;
-        }
-        self.full = false;
-        let coverage = Rc::make_mut(&mut self.coverage);
-        for y in 0..self.height {
-            for x in 0..self.width {
-                let pixel = group.pixel(x, y).unwrap_or([0, 0, 0, 0]);
-                let index = (y as usize) * (self.width as usize) + (x as usize);
-                let scaled = u16::from(coverage[index]) * u16::from(pixel[3]) / 255;
-                #[allow(clippy::cast_possible_truncation)]
-                let scaled = scaled as u8;
-                coverage[index] = scaled;
-            }
-        }
+        self.multiply_mapped(group, |pixel| pixel[3]);
+    }
+
+    /// [`multiply_alpha`](Self::multiply_alpha) with a transfer function
+    /// applied to each alpha byte (`/SMask /TR`, 11.6.5.2).
+    pub(crate) fn multiply_alpha_mapped(&mut self, group: &Canvas, mut map: impl FnMut(u8) -> u8) {
+        self.multiply_mapped(group, move |pixel| map(pixel[3]));
     }
 
     /// Multiply this mask's coverage by a rendered group's luminosity (11.6.5.2).
     pub fn multiply_luminosity(&mut self, group: &Canvas) {
+        self.multiply_mapped(group, luminosity_byte);
+    }
+
+    /// [`multiply_luminosity`](Self::multiply_luminosity) with a transfer
+    /// function applied to each luminance byte (`/SMask /TR`, 11.6.5.2).
+    pub(crate) fn multiply_luminosity_mapped(
+        &mut self,
+        group: &Canvas,
+        mut map: impl FnMut(u8) -> u8,
+    ) {
+        self.multiply_mapped(group, move |pixel| map(luminosity_byte(pixel)));
+    }
+
+    fn multiply_mapped(&mut self, group: &Canvas, mut scale: impl FnMut([u8; 4]) -> u8) {
         if group.width != self.width || group.height != self.height {
             return;
         }
@@ -629,10 +642,7 @@ impl ClipMask {
         for y in 0..self.height {
             for x in 0..self.width {
                 let pixel = group.pixel(x, y).unwrap_or([0, 0, 0, 255]);
-                let luminance = 0.3 * f64::from(pixel[0])
-                    + 0.59 * f64::from(pixel[1])
-                    + 0.11 * f64::from(pixel[2]);
-                let scaled_by = convert::round_byte(luminance * 255.0 / 255.0);
+                let scaled_by = scale(pixel);
                 let index = (y as usize) * (self.width as usize) + (x as usize);
                 let scaled = u16::from(coverage[index]) * u16::from(scaled_by) / 255;
                 #[allow(clippy::cast_possible_truncation)]

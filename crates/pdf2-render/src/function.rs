@@ -208,12 +208,16 @@ impl Function {
         let kind = match dict.get(b"FunctionType").and_then(Object::as_integer) {
             Some(0) => {
                 let sizes = crate::function_cap::sizes(&dict)?;
-                let bits = u8::try_from(
-                    dict.get(b"BitsPerSample")
-                        .and_then(Object::as_integer)
-                        .unwrap_or(8),
-                )
-                .map_err(|_| Error::malformed("a /BitsPerSample outside a byte"))?;
+                let bits = dict
+                    .get(b"BitsPerSample")
+                    .and_then(Object::as_integer)
+                    .unwrap_or(8);
+                let bits = u8::try_from(bits)
+                    .ok()
+                    .filter(|bits| matches!(bits, 1 | 2 | 4 | 8 | 12 | 16 | 24 | 32))
+                    .ok_or(Error::malformed(
+                        "a /BitsPerSample other than 1, 2, 4, 8, 12, 16, 24 or 32",
+                    ))?;
                 let active = sizes.iter().filter(|size| **size > 1).count();
                 let encode = reals(&dict, b"Encode")?;
                 let decode = reals(&dict, b"Decode")?;
@@ -1163,6 +1167,27 @@ mod tests {
         let error = Function::parse(&document, &Object::Reference(pdf2::ObjectId::new(7, 0)))
             .expect_err("self-referencing stitching");
         assert!(error.to_string().contains("nested too deeply"), "{error}");
+    }
+
+    #[test]
+    fn a_twenty_four_bit_sample_table_interpolates_and_bad_widths_are_refused() {
+        let (number, body) = stream(
+            7,
+            "/FunctionType 0 /Domain [0 1] /Range [0 1] /Size [2] /BitsPerSample 24 \
+             /Encode [0 1] /Decode [0 1]",
+            &[0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF],
+        );
+        let function = parse(&[(number, body)], number);
+        assert!((function.eval(&[0.25])[0] - 0.25).abs() < 1e-6);
+        assert!((function.eval(&[1.0])[0] - 1.0).abs() < 1e-6);
+        let (number, body) = stream(
+            7,
+            "/FunctionType 0 /Domain [0 1] /Range [0 1] /Size [2] /BitsPerSample 20 \
+             /Encode [0 1] /Decode [0 1]",
+            &[0; 16],
+        );
+        let document = document(&[(number, body)]);
+        assert!(Function::parse(&document, &Object::Reference(pdf2::ObjectId::new(7, 0))).is_err());
     }
 
     #[test]

@@ -112,6 +112,10 @@ each one, and for what is still unimplemented):
 | Clause | Name | Module | Status |
 | --- | --- | --- | --- |
 | 8.2 | Graphics objects, operators, path construction | `crates/pdf2-render/src/walk.rs`, `path.rs` | done for the operators in the crate README |
+| 8.4.5 | `/ExtGState`: alpha, blend, line state, soft masks, `/Font` | `crates/pdf2-render/src/walk.rs`, `walk_gstate.rs`, `canvas.rs` | done except transfer/halftone entries (see `10.5`, `10.6`) |
+| 7.10.2 | Sampled `/Function` tables (`1`–`32`-bit `/BitsPerSample`) | `crates/pdf2-render/src/function.rs`, `function_cap.rs`, `function_sample.rs` | done |
+| 8.7.4 | Shadings: `/BBox` clip and `/Background` for pattern fills | `crates/pdf2-render/src/shading.rs`, `shading_bounds.rs`, `walk.rs` | done |
+| 11.6.5.2 | Soft masks: `/Luminosity`/`/Alpha`, `/BC` backdrop, `/TR` transfer | `crates/pdf2-render/src/walk.rs`, `walk_gstate.rs`, `canvas.rs` | done |
 | 8.5 | Fill and stroke: non-zero and even-odd rules, caps, joins, dashing | `crates/pdf2-render/src/raster.rs`, `path.rs` | done, round joins only |
 | 8.6.5.3, 8.6.5.4 | `/CalGray`, `/CalRGB` colour spaces | `crates/pdf2-render/src/cie.rs`, `shading.rs`, `image.rs` | done (dictionaries, white point, gamma, matrix) |
 | 8.6.6.4, 8.6.6.5 | `/Separation`, `/DeviceN` colour spaces | `crates/pdf2-render/src/shading.rs`, `image.rs`, `walk.rs` | done for content streams, images and shadings; print separation device deferred |
@@ -174,6 +178,7 @@ XFA, JavaScript and form filling.
 | `tests/encryption_write.rs` | `DocumentBuilder::encrypt`: R6 `/Encrypt` dictionary fields, user/owner passwords, wrong-password refusal, permissions, encrypted strings/streams/`/ObjStm` with no plaintext leakage, deterministic bytes, `/Perms` tamper refusal, empty document, `save_to_path`, plain builder unchanged |
 | `crates/pdf2-render/tests/golden.rs` | Golden images for `paths.pdf` and `images.pdf`, compared byte-for-byte, plus pixel-level assertions |
 | `tests/robustness.rs` | every fixture truncated at every length, sampled byte mutations and deletions, exercising the whole read API on anything that still opens |
+| `crates/pdf2-render/tests/rendering_completeness.rs` | Soft-mask `/BC`/`/TR`, shading `/BBox`/`/Background`, `/ExtGState /Font` and 32-bit sampled functions (`tests/fixtures/rendering-completeness.pdf`) |
 | `examples/make_encrypted_fixture.rs` | Generates `encrypted-r6.pdf` and `plain-twin.pdf` (no external tool can produce an R6 file here) |
 | `tests/fixtures/*.pdf` | Hand-built PDF files, committed, each paired with the assertions it must satisfy; the compressed ones are rebuilt by `tests/fixtures/make_fixtures.py` |
 

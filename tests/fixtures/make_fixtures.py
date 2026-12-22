@@ -2764,4 +2764,4 @@ if __name__ == "__main__":
     make_dct_colour_key(Writer, CMYK_JPEG, classic_table, write)
     make_type1_font()
     make_layers(); make_optional_content(Writer, write); make_rotation_270(Writer, write); make_actions(Writer, classic_table, write)
-    make_tagged(); make_pdfa_damaged(write); from make_colour_spaces import make_colour_spaces; make_colour_spaces(Writer, classic_table, write)
+    make_tagged(); make_pdfa_damaged(write); from make_colour_spaces import make_colour_spaces; make_colour_spaces(Writer, classic_table, write); from make_rendering_completeness import make_rendering_completeness; make_rendering_completeness(Writer, classic_table, write)

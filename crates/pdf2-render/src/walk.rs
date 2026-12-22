@@ -12,6 +12,8 @@ use crate::raster::{FillScratch, clip_covers_canvas, fill_polygons_with};
 use crate::shading::Space;
 #[path = "walk_annotations.rs"]
 mod annotations;
+#[path = "walk_gstate.rs"]
+mod gstate;
 use pdf2::{Dictionary, Document, Encoding, Error, Object, Page, Parser, Token};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -1284,9 +1286,11 @@ impl Walker<'_> {
         match pattern {
             PatternFill::Shading(shading, pattern_matrix) => {
                 let to_device = shading.matrix().multiply(*pattern_matrix).multiply(ctm);
-                shading
-                    .with_matrix(to_device)
-                    .paint_through(self.canvas, mask, alpha, blend);
+                let shading = shading.with_matrix(to_device);
+                if let Some(colour) = shading.background() {
+                    self.canvas.fill_mask_solid(mask, colour, alpha, blend);
+                }
+                shading.paint_through(self.canvas, mask, alpha, blend);
             }
             PatternFill::Tile(tile, colour) => {
                 self.paint_tile(tile, *colour, polylines, mask, ctm)?;
@@ -2179,6 +2183,12 @@ impl Walker<'_> {
             self.report.note(b"gs");
             return Ok(());
         };
+        if let Some(font) = dict.get(b"Font")
+            && !self.apply_gstate_font(font)?
+        {
+            self.report.note(b"gs");
+            return Ok(());
+        }
         // A soft mask or a blend mode this renderer cannot honour keeps the note:
         // the state is only "supported" when everything it asks for is applied.
         // `/SMask /None` is how a writer says "no mask" — `cmykjpeg.pdf` carries
@@ -2282,6 +2292,14 @@ impl Walker<'_> {
             },
             None => self.resources.clone(),
         };
+        let Some(backdrop_colour) =
+            gstate::soft_mask_backdrop(self.document, mask, kind == b"Alpha")
+        else {
+            return Ok(false);
+        };
+        let Some(transfer) = gstate::soft_mask_transfer(self.document, mask) else {
+            return Ok(false);
+        };
         let Some(_offscreen) = reserve_offscreen(
             &self.offscreen_budget,
             self.canvas.width(),
@@ -2292,11 +2310,7 @@ impl Walker<'_> {
         let mut backdrop = if kind == b"Alpha" {
             Canvas::transparent(self.canvas.width(), self.canvas.height())
         } else {
-            Canvas::new(
-                self.canvas.width(),
-                self.canvas.height(),
-                Color::rgb(0.0, 0.0, 0.0),
-            )
+            Canvas::new(self.canvas.width(), self.canvas.height(), backdrop_colour)
         };
         let mut group_report = Report::default();
         let mut walker = Walker {
@@ -2342,11 +2356,12 @@ impl Walker<'_> {
                 self.report.note(name.as_bytes());
             }
         }
-        if kind == b"Alpha" {
-            self.mask.multiply_alpha(&backdrop);
-        } else {
-            self.mask.multiply_luminosity(&backdrop);
-        }
+        gstate::multiply_soft_mask(
+            &mut self.mask,
+            kind == b"Alpha",
+            &backdrop,
+            transfer.as_ref(),
+        );
         Ok(true)
     }
 
@@ -2577,46 +2592,19 @@ impl Walker<'_> {
     }
 
     fn load_font(&mut self, name: &[u8]) -> Option<LoadedFont> {
-        let key = self.font_reference(name);
-        if let Some(id) = key
-            && let Some(cached) = self.fonts.get(&id)
-        {
-            return cached.clone();
-        }
-        let loaded = self.font_entry(name);
-        if let Some(note) = loaded.as_ref().and_then(|loaded| loaded.note) {
-            self.report.note(note.as_bytes());
-        }
-        if let Some(id) = key {
-            self.fonts.insert(id, loaded.clone());
-        }
-        loaded
-    }
-
-    /// The object number a `/Font` resource entry names, when it is an indirect
-    /// reference — the key [`Walker::fonts`] caches under.
-    fn font_reference(&self, name: &[u8]) -> Option<pdf2::ObjectId> {
-        let resources = self.resources.as_ref()?;
-        let fonts = match resolve(self.document, resources.get(b"Font")) {
-            Ok(Object::Dictionary(fonts)) => fonts,
-            _ => return None,
-        };
-        match fonts.get(name) {
-            Some(Object::Reference(id)) => Some(*id),
-            _ => None,
-        }
-    }
-
-    /// Everything the walker needs from a font resource, with a note when the
-    /// family is one this renderer cannot draw.
-    fn font_entry(&mut self, name: &[u8]) -> Option<LoadedFont> {
         let resources = self.resources.clone()?;
         let fonts = match resolve(self.document, resources.get(b"Font")) {
             Ok(Object::Dictionary(fonts)) => fonts,
             _ => return None,
         };
         let entry = fonts.get(name)?.clone();
-        let font_object = resolve(self.document, Some(&entry)).ok()?;
+        gstate::load_font_object(self, &entry)
+    }
+
+    /// Everything the walker needs from a font entry, with a note when the
+    /// family is one this renderer cannot draw.
+    fn font_entry_object(&mut self, entry: &Object) -> Option<LoadedFont> {
+        let font_object = resolve(self.document, Some(entry)).ok()?;
         let Object::Dictionary(font) = font_object else {
             return None;
         };

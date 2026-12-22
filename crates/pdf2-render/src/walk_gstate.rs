@@ -1,0 +1,132 @@
+//! `/ExtGState` font selection (Table 58) and soft-mask options (11.6.5.2).
+//!
+//! Kept beside the walker so the main content loop stays under the line gate.
+
+use super::*;
+
+/// Load and cache a font entry, reporting any family note once.
+pub(super) fn load_font_object(walker: &mut Walker<'_>, entry: &Object) -> Option<LoadedFont> {
+    let key = match entry {
+        Object::Reference(id) => Some(*id),
+        _ => None,
+    };
+    if let Some(id) = key
+        && let Some(cached) = walker.fonts.get(&id)
+    {
+        return cached.clone();
+    }
+    let loaded = walker.font_entry_object(entry);
+    if let Some(note) = loaded.as_ref().and_then(|loaded| loaded.note) {
+        walker.report.note(note.as_bytes());
+    }
+    if let Some(id) = key {
+        walker.fonts.insert(id, loaded.clone());
+    }
+    loaded
+}
+
+impl Walker<'_> {
+    /// Apply `/ExtGState /Font` (`[font size]`, Table 58). Returns `false` for a
+    /// malformed entry so the caller keeps the `gs` report.
+    pub(super) fn apply_gstate_font(&mut self, value: &Object) -> crate::Result<bool> {
+        let Object::Array(items) = resolve(self.document, Some(value))? else {
+            return Ok(false);
+        };
+        let Some(size) = items.get(1).and_then(Object::as_real) else {
+            return Ok(false);
+        };
+        if !size.is_finite() {
+            return Ok(false);
+        }
+        let entry = items.first().cloned().unwrap_or(Object::Null);
+        let loaded = load_font_object(self, &entry);
+        self.state.font_size = size;
+        self.state.font = loaded.as_ref().and_then(|loaded| loaded.font.clone());
+        self.state.widths = loaded.as_ref().and_then(|loaded| loaded.widths.clone());
+        self.state.cid = loaded.as_ref().and_then(|loaded| loaded.cid.clone());
+        self.state.type3 = loaded.as_ref().and_then(|loaded| loaded.type3.clone());
+        self.state.kern = loaded.as_ref().and_then(|loaded| loaded.kern.clone());
+        Ok(true)
+    }
+}
+
+/// The `/SMask /BC` backdrop colour, black when absent. `None` marks a
+/// malformed array so the state keeps its `gs` report.
+pub(super) fn soft_mask_backdrop(
+    document: &Document,
+    mask: &Dictionary,
+    alpha: bool,
+) -> Option<Color> {
+    if alpha {
+        return Some(Color::BLACK);
+    }
+    let Some(bc) = mask.get(b"BC") else {
+        return Some(Color::BLACK);
+    };
+    let Ok(Object::Array(items)) = resolve(document, Some(bc)) else {
+        return None;
+    };
+    let values: Vec<f64> = items.iter().filter_map(Object::as_real).collect();
+    if values.len() != items.len() {
+        return None;
+    }
+    match values.as_slice() {
+        [gray] => Some(Color::rgb(*gray, *gray, *gray)),
+        [r, g, b] => Some(Color::rgb(*r, *g, *b)),
+        [c, m, y, k] => Some(Color::from_cmyk(*c, *m, *y, *k)),
+        _ => None,
+    }
+}
+
+/// `/SMask /TR`: `Some(None)` is identity, `Some(Some(f))` a transfer
+/// function, `None` a malformed or non-single-output function.
+pub(super) fn soft_mask_transfer(
+    document: &Document,
+    mask: &Dictionary,
+) -> Option<Option<crate::function::Function>> {
+    let Some(value) = mask.get(b"TR") else {
+        return Some(None);
+    };
+    let object = match value {
+        Object::Reference(id) => document.get_object(*id).ok()?,
+        other => other.clone(),
+    };
+    if let Object::Name(name) = &object {
+        return (*name == b"Identity").then_some(None);
+    }
+    let function = crate::function::Function::parse(document, &object).ok()?;
+    if function.eval(&[0.0]).len() != 1 {
+        return None;
+    }
+    Some(Some(function))
+}
+
+/// Multiply a soft mask's coverage by the group's alpha or luminosity,
+/// applying `/TR` to each byte value.
+pub(super) fn multiply_soft_mask(
+    mask: &mut ClipMask,
+    alpha: bool,
+    group: &Canvas,
+    transfer: Option<&crate::function::Function>,
+) {
+    let Some(function) = transfer else {
+        if alpha {
+            mask.multiply_alpha(group);
+        } else {
+            mask.multiply_luminosity(group);
+        }
+        return;
+    };
+    let mut scratch = crate::function::EvalScratch::default();
+    let mut out = Vec::new();
+    let map = |byte: u8| -> u8 {
+        #[allow(clippy::cast_precision_loss)]
+        function.eval_into_scratch(&[f64::from(byte) / 255.0], &mut out, &mut scratch);
+        crate::canvas::component_to_byte(out.first().copied().unwrap_or(0.0))
+    };
+    if alpha {
+        mask.multiply_alpha_mapped(group, map);
+    } else {
+        mask.multiply_luminosity_mapped(group, map);
+    }
+}
