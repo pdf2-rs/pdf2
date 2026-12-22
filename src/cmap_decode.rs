@@ -13,6 +13,13 @@ pub(super) enum Text {
 }
 
 impl Text {
+    pub(super) fn len(&self) -> usize {
+        match self {
+            Self::Inline { len, .. } => usize::from(*len),
+            Self::Heap(text) => text.len(),
+        }
+    }
+
     pub(super) fn as_str(&self) -> &str {
         match self {
             Self::Inline { len, bytes } => {
@@ -77,6 +84,13 @@ pub(super) fn decode(digits: &[u8], byte_count: usize) -> Text {
         }
         return builder.finish();
     }
+    if digits.len() == byte_count * 2 {
+        let units = TightUnits { digits, index: 0 };
+        for unit in core::char::decode_utf16(units) {
+            builder.push(unit.unwrap_or('\u{FFFD}'));
+        }
+        return builder.finish();
+    }
     let units = HexUnits {
         bytes: HexBytes::new(digits),
         remaining: byte_count / 2,
@@ -106,6 +120,15 @@ pub(super) fn decode_bytes(bytes: &[u8]) -> Text {
         builder.push(unit.unwrap_or('\u{FFFD}'));
     }
     builder.finish()
+}
+
+#[inline]
+fn nibble(byte: u8) -> u8 {
+    match byte {
+        b'0'..=b'9' => byte - b'0',
+        b'a'..=b'f' => byte - b'a' + 10,
+        _ => byte - b'A' + 10,
+    }
 }
 
 pub(super) fn pack(digits: &[u8]) -> u32 {
@@ -172,6 +195,27 @@ impl Iterator for HexUnits<'_> {
     }
 }
 
+/// UTF-16 code units from a hex token that has no embedded whitespace.
+struct TightUnits<'a> {
+    digits: &'a [u8],
+    index: usize,
+}
+
+impl Iterator for TightUnits<'_> {
+    type Item = u16;
+
+    fn next(&mut self) -> Option<u16> {
+        if self.index >= self.digits.len() {
+            return None;
+        }
+        let first = (nibble(self.digits[self.index]) << 4) | nibble(self.digits[self.index + 1]);
+        let second =
+            (nibble(self.digits[self.index + 2]) << 4) | nibble(self.digits[self.index + 3]);
+        self.index += 4;
+        Some(u16::from_be_bytes([first, second]))
+    }
+}
+
 /// Increment a big-endian byte string in place; `false` when it wrapped.
 pub(super) fn increment_be(bytes: &mut [u8]) -> bool {
     for byte in bytes.iter_mut().rev() {
@@ -227,16 +271,33 @@ impl<'a> Lexer<'a> {
                     self.position += 1;
                     let start = self.position;
                     let mut digits = 0_usize;
-                    loop {
-                        let Some(&byte) = self.data.get(self.position) else {
-                            return Err(Error::malformed("unterminated hex string"));
-                        };
-                        self.position += 1;
-                        match byte {
-                            b'>' => break,
-                            b'0'..=b'9' | b'a'..=b'f' | b'A'..=b'F' => digits += 1,
-                            byte if is_space(byte) => {}
-                            _ => return Err(Error::malformed("a hex string with a stray byte")),
+                    // Most tokens are one run of hex digits ending in `>`: scan
+                    // that run without entering the general whitespace loop.
+                    let mut scan = start;
+                    while let Some(&byte) = self.data.get(scan) {
+                        if byte.is_ascii_hexdigit() {
+                            scan += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    if self.data.get(scan) == Some(&b'>') {
+                        digits = scan - start;
+                        self.position = scan + 1;
+                    } else {
+                        loop {
+                            let Some(&byte) = self.data.get(self.position) else {
+                                return Err(Error::malformed("unterminated hex string"));
+                            };
+                            self.position += 1;
+                            match byte {
+                                b'>' => break,
+                                byte if byte.is_ascii_hexdigit() => digits += 1,
+                                byte if is_space(byte) => {}
+                                _ => {
+                                    return Err(Error::malformed("a hex string with a stray byte"));
+                                }
+                            }
                         }
                     }
                     if !digits.is_multiple_of(2) {
