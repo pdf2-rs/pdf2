@@ -644,15 +644,16 @@ impl ClipMask {
         }
         self.full = false;
         let coverage = Rc::make_mut(&mut self.coverage);
-        for y in 0..self.height {
-            for x in 0..self.width {
-                let pixel = group.pixel(x, y).unwrap_or([0, 0, 0, 255]);
-                let scaled_by = scale(pixel);
-                let index = (y as usize) * (self.width as usize) + (x as usize);
-                let scaled = u16::from(coverage[index]) * u16::from(scaled_by) / 255;
+        let width = self.width as usize;
+        for y in 0..self.height as usize {
+            let start = y * width;
+            let coverage_row = &mut coverage[start..start + width];
+            let pixels = &group.pixels[start * 4..(start + width) * 4];
+            for (coverage, pixel) in coverage_row.iter_mut().zip(pixels.as_chunks::<4>().0) {
+                let scaled = u16::from(*coverage) * u16::from(scale(*pixel)) / 255;
                 #[allow(clippy::cast_possible_truncation)]
                 let scaled = scaled as u8;
-                coverage[index] = scaled;
+                *coverage = scaled;
             }
         }
     }
