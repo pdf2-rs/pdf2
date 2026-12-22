@@ -4,6 +4,21 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.63.0] — 2026-12-22
+
+### Added
+
+- **Authoring parity: PDF 2.0 metadata, attachments and catalog controls** (#1166): new-document authoring gains embedded and page-associated files (`DocumentBuilder::attach_file`, `attach_file_with_relationship`, `attach_file_to_page` and matching wasm `PdfBuilder::attachFile*`), page `/Measure` and `/VP` geospatial dictionaries with clear methods, page `/PieceInfo` authoring, catalog `/Requirements`, and catalog `/Lang`, `/MarkInfo /Marked` and `/OpenAction` setters across core, wasm and CLI (`set-language`, `clear-language`, `set-marked`, `set-open-action`, `clear-open-action`). Includes round-trip/refusal tests, wasm/CLI checks and updated README/FEATURES/SPEC-MAP/ledger.
+- **PDF/A validation completion** (#1167): `check --profile pdfa-1b|2b|3b|4` adds five clause groups: stream external-file/unknown/LZW/non-Identity-Crypt checks, optional-content restrictions/uniqueness, metadata stream structure and XMP header attributes, PDF/A-4 XMP schema rules, and embedded-file `/F`/`/UF`/`/AFRelationship`/MIME subtype checks. Adds generated damaged fixtures, text/JSON CLI tests and clean/cyclic controls.
+- **Complete link and open-action parsing** (#1165): structured parsing of `/GoToR`, `/Launch`, `/Thread`, `/Hide` and `/Named` actions (remote pages/destinations, file specs, thread references, field lists and names) through a new public `Action`/`LinkDetail` API and `Document::link_actions*`/`open_action_detail`, CLI `links`/`open-action` text+JSON and wasm `links()`/`openAction()`; unmodelled actions remain reported as other without misreading. Existing public `LinkAction` (`Uri`/`GoTo`/`Other`) and its methods are unchanged for semver compatibility.
+
+### Performance
+
+- **Axis-aligned nearest fast path for masked/blend images** (#1168): `Image::paint_with` precomputes source and `/SMask` indices per column/row for axis-aligned nearest images with masks, blend modes, fill alpha or non-full clips, removing per-pixel inverse/clamp/round work while keeping identical coverage arithmetic. `blendmode.pdf` ~35% faster, `image-soft-mask.pdf` ~59% faster, `alphatrans.pdf` ~5% faster across three alternating runs; 122-page hashes identical; gzip within budget.
+- **Horizontal axial shading column precomputation** (#1169): non-direct colour-space horizontal axial shadings on axis-aligned transforms evaluate `colour_at` once per column and reuse the RGBA row for opaque full-coverage spans, preserving generic arithmetic/blend behaviour. Focused `separation.pdf` page 0 **1.37 → 0.064 ms (~22×)** and full 114-page wasm bench median **67.61 → 66.13 ms (~2.2%)**; 122-page hashes identical; gzip within budget.
+
+All performance entries preserve rendered output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.62.2] — 2026-12-21
 
 ### Fixed
