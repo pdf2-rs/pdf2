@@ -1,10 +1,10 @@
 //! Stream filters (§7.4): Flate, LZW, ASCIIHex, ASCII85, RunLength and the
 //! predictor functions that Flate/LZW payloads may be wrapped in.
 //!
-//! Decoding is pure: [`decode_chain`] takes bytes and returns bytes, so a
-//! filter can be tested without a document. Resolving indirect `/Filter`,
-//! `/DecodeParms` or `/Length` entries is [`crate::Document`]'s job.
+//! Decoding is pure: [`decode_chain`] takes bytes and returns bytes; indirect
+//! `/Filter`, `/DecodeParms` and `/Length` entries are resolved by [`crate::Document`].
 
+mod chain;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -186,23 +186,7 @@ pub fn decode_chain(data: &[u8], chain: &[FilterSpec]) -> Result<Vec<u8>> {
 
 /// Apply a filter chain with an explicit byte budget on its output.
 pub fn decode_chain_with_limit(data: &[u8], chain: &[FilterSpec], limit: usize) -> Result<Vec<u8>> {
-    if chain.len() > MAX_FILTER_CHAIN {
-        return Err(Error::TooMany {
-            what: "filter chain",
-            limit: MAX_FILTER_CHAIN,
-        });
-    }
-    if data.len() > limit {
-        return Err(Error::Limit {
-            what: "the unfiltered stream",
-            limit,
-        });
-    }
-    let mut current = data.to_vec();
-    for spec in chain {
-        current = decode_filter_with_limit(spec.filter, &current, spec.parms.as_ref(), limit)?;
-    }
-    Ok(current)
+    chain::with_limit(data, chain, limit)
 }
 
 /// Apply one filter, then its predictor when the filter has one.
