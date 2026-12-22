@@ -1739,7 +1739,11 @@ fn find_catalog(data: &[u8], xref: &BTreeMap<u32, XrefEntry>) -> Option<Dictiona
     // `/Size` is one past the highest object number the rebuilt cross-reference
     // holds, so a structural check over the recovered trailer sees a coherent
     // value rather than a missing one.
-    let size = xref.keys().max().copied().unwrap_or(0) + 1;
+    let size = xref
+        .keys()
+        .max()
+        .copied()
+        .map_or(0_i64, |highest| i64::from(highest) + 1);
     // First pass: a direct catalog dictionary.
     for (number, entry) in xref {
         let XrefEntry::InUse { offset, .. } = entry else {
@@ -1755,7 +1759,7 @@ fn find_catalog(data: &[u8], xref: &BTreeMap<u32, XrefEntry>) -> Option<Dictiona
         {
             let mut trailer = Dictionary::new();
             trailer.insert(b"Root", Object::Reference(ObjectId::new(*number, 0)));
-            trailer.insert(b"Size", Object::Integer(i64::from(size)));
+            trailer.insert(b"Size", Object::Integer(size));
             return Some(trailer);
         }
     }
@@ -1775,7 +1779,7 @@ fn find_catalog(data: &[u8], xref: &BTreeMap<u32, XrefEntry>) -> Option<Dictiona
         {
             let mut trailer = Dictionary::new();
             trailer.insert(b"Root", root);
-            trailer.insert(b"Size", Object::Integer(i64::from(size)));
+            trailer.insert(b"Size", Object::Integer(size));
             return Some(trailer);
         }
     }
