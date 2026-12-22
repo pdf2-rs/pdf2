@@ -130,9 +130,9 @@ artefacts are unchanged.
 
 **The rendering-completeness batch on 2026-12-22** (soft-mask `/BC`/`/TR`,
 shading `/BBox`/`/Background`, `/ExtGState /Font` and 24/32-bit sampled
-functions) measured locally with `wasm-opt -O` after the 1.64.5 rebase at
-**1 094 912** B gzip npm and **1 235 000** B demo (3 293 388 and 3 464 094
-raw), inside the unchanged **1092 KiB (1 118 208)** and **1228 KiB (1 257 472)**
+functions) measured locally with `wasm-opt -O` after rebasing onto 8e3fe862 at
+**1 105 617** B gzip npm and **1 246 243** B demo (2 964 428 and 3 488 740 raw
+wasm), inside the unchanged **1092 KiB (1 118 208)** and **1228 KiB (1 257 472)**
 budgets; the smoke artefacts were not rebuilt.
 
 **The smoke and npm/demo budgets moved on 2026-12-21 for per-stream `/Crypt`
