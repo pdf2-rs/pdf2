@@ -26,12 +26,27 @@ pub enum Value {
 /// stack.
 const MAX_DEPTH: usize = 128;
 
+/// Inputs larger than this are refused before parsing, so an authoring file
+/// cannot force an unbounded read and token scan.
+const MAX_INPUT_BYTES: usize = 16 << 20;
+
+/// Most values one input may contain, including containers. The ceiling is
+/// above the library's 65,536-bookmark outline limit (bookmarks contribute
+/// several JSON values each) while still bounding allocation from tiny tokens.
+const MAX_NODES: usize = 262_144;
+
 /// Parse one complete JSON value from `bytes`.
 pub fn parse(bytes: &[u8]) -> Result<Value, String> {
+    if bytes.len() > MAX_INPUT_BYTES {
+        return Err(format!(
+            "valid JSON expected: input exceeds {MAX_INPUT_BYTES} bytes"
+        ));
+    }
     let text = std::str::from_utf8(bytes).map_err(|_| "not valid UTF-8".to_owned())?;
     let mut parser = Parser {
         bytes: text.as_bytes(),
         at: 0,
+        nodes: 0,
     };
     parser.skip_space();
     let value = parser.value(0)?;
@@ -45,6 +60,7 @@ pub fn parse(bytes: &[u8]) -> Result<Value, String> {
 struct Parser<'a> {
     bytes: &'a [u8],
     at: usize,
+    nodes: usize,
 }
 
 impl Parser<'_> {
@@ -75,6 +91,10 @@ impl Parser<'_> {
         if depth > MAX_DEPTH {
             return Err(self.error("nesting is too deep"));
         }
+        if self.nodes >= MAX_NODES {
+            return Err(self.error("too many values"));
+        }
+        self.nodes += 1;
         match self.peek() {
             Some(b'n') => self.literal(b"null", Value::Null),
             Some(b't') => self.literal(b"true", Value::Bool(true)),
@@ -287,7 +307,7 @@ impl Parser<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Value, parse};
+    use super::{MAX_DEPTH, MAX_INPUT_BYTES, MAX_NODES, Value, parse};
 
     #[test]
     fn parses_nested_values_escapes_and_surrogates() {
@@ -322,5 +342,31 @@ mod tests {
             let error = parse(input).expect_err("must fail");
             assert!(error.contains("byte"), "{error}");
         }
+    }
+
+    #[test]
+    fn rejects_oversized_value_trees_and_inputs() {
+        let mut many = String::from("[");
+        for index in 0..MAX_NODES {
+            if index > 0 {
+                many.push(',');
+            }
+            many.push('0');
+        }
+        many.push(']');
+        let error = parse(many.as_bytes()).expect_err("oversized tree must fail");
+        assert!(error.contains("too many values"), "{error}");
+
+        let deep = format!(
+            "{}0{}",
+            "[".repeat(MAX_DEPTH + 1),
+            "]".repeat(MAX_DEPTH + 1)
+        );
+        let error = parse(deep.as_bytes()).expect_err("deep tree must fail");
+        assert!(error.contains("nesting is too deep"), "{error}");
+
+        let oversized = vec![b' '; MAX_INPUT_BYTES + 1];
+        let error = parse(&oversized).expect_err("oversized input must fail");
+        assert!(error.contains("exceeds"), "{error}");
     }
 }
