@@ -369,6 +369,31 @@ fn a_text_field_without_da_or_dr_falls_back_to_helvetica_and_escapes() {
 }
 
 #[test]
+fn a_zero_border_width_does_not_paint_the_mk_border() {
+    let bytes = field_pdf(
+        "<< /Type /Annot /Subtype /Widget /T (Name) /FT /Tx \
+         /Rect [20 100 180 140] /DA (/Helv 12 Tf 0 g) \
+         /MK << /BG [0.9 0.9 0.9] /BC [0 0 0] >> /BS << /W 0 >> >>",
+        "<< /Fields [5 0 R] /DR << /Font << /Helv 6 0 R >> >> >>",
+    );
+    let mut edit = MutableDocument::new(Document::open(bytes).expect("opens"));
+    edit.set_text("Name", "Ada", None).expect("fill text");
+    let document = Document::open(edit.save_incremental().expect("save")).expect("reopen");
+    let field = pdf2::field(&document, "Name")
+        .expect("lookup")
+        .expect("Name");
+    let content = appearance_content(&document, &field);
+    assert!(
+        content.contains(" rg\n"),
+        "the background still paints: {content}"
+    );
+    assert!(
+        !content.contains(" RG\n"),
+        "an explicit zero border width draws no border: {content}"
+    );
+}
+
+#[test]
 fn set_text_on_a_choice_stores_the_export_value_for_a_display_string() {
     // `/Opt` is `[(alpha) (Alpha display) (Beta) (Beta display)]`; /V must
     // hold the option's export value, not the label set_text was given.

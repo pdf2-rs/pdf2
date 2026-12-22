@@ -151,10 +151,9 @@ impl MutableDocument {
                     );
                 }
                 if let Some(border_color) = mk_color(self, mk, b"BC")? {
-                    let stroke = border_width(self, &widget_dict)?;
-                    let stroke = if stroke <= 0.0 { 1.0 } else { stroke };
+                    let stroke = border_width(self, &widget_dict)?.unwrap_or(1.0);
                     let inset = stroke / 2.0;
-                    if inset * 2.0 < width.min(height) {
+                    if stroke > 0.0 && inset * 2.0 < width.min(height) {
                         content.extend_from_slice(
                             format!(
                                 "q\n{} RG\n{:.4} w\n{:.4} {:.4} {:.4} {:.4} re\nS\nQ\n",

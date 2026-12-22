@@ -83,7 +83,10 @@ pub(super) fn mk_color(
     })
 }
 
-pub(super) fn border_width(source: &MutableDocument, dict: &Dictionary) -> Result<f64> {
+/// The explicit `/BS /W` or `/Border` width, or `None` when neither states
+/// one. A `Some(0.0)` means the annotation asks for no border, distinct from
+/// the specification's default width of 1.
+pub(super) fn border_width(source: &MutableDocument, dict: &Dictionary) -> Result<Option<f64>> {
     if let Some(bs) = dict.get(b"BS") {
         if let Object::Dictionary(bs) = bs
             && bs.entries().len() > MAX_ENTRIES
@@ -97,7 +100,7 @@ pub(super) fn border_width(source: &MutableDocument, dict: &Dictionary) -> Resul
             if let Some(value) = bs.get(b"W")
                 && let Some(width) = component_width(source, value)?
             {
-                return Ok(width);
+                return Ok(Some(width));
             }
         }
     }
@@ -106,9 +109,9 @@ pub(super) fn border_width(source: &MutableDocument, dict: &Dictionary) -> Resul
         && items.len() >= 3
         && let Some(width) = component_width(source, &items[2])?
     {
-        return Ok(width);
+        return Ok(Some(width));
     }
-    Ok(0.0)
+    Ok(None)
 }
 
 fn component_width(source: &MutableDocument, value: &Object) -> Result<Option<f64>> {
