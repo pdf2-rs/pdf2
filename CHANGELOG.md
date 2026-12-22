@@ -4,6 +4,16 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.67.1] — 2026-12-22
+
+### Performance
+
+- **Slice-walk soft-mask coverage rows** (#1300): `ClipMask::multiply_mapped` now walks each row as a coverage slice zipped with the group canvas RGBA chunks instead of per-pixel `Canvas::pixel` and coverage indexing, covering `/S /Luminosity`, mapped luminosity with `/TR` and `/S /Alpha` with unchanged `u16` arithmetic. On Apple M3 (macOS arm64, release, `soft-mask.pdf` page 1 at scale 2.0, 500 renders per process, 5 alternating pairs), render fell **0.5830 → 0.4843 ms (-16.9%)**, every pair improved; all 174 fixture and Tier-A pages were byte-identical at scales 2.0 and 1.0 (`83c67b2e…`, `a50c338c…`), and gzip budgets held.
+- **Share parsed fonts across `Tf` and `q`/`Q`** (#1304): `TextInterpreter` stores fonts behind `Rc` and `widths_of` reuses the resolved descendant CIDFont dictionary instead of cloning font data per `Tf`. On Apple M3 (macOS arm64, release, 3 alternating pairs), `ArabicCIDTrueType.pdf` extraction (12 000 extractions) fell **842.92 → 721.52 ms (-14.4%)**, `90ms_rksj_h_sample.pdf` fell **339.94 → 332.38 ms (-2.2%)**, and whole Tier-A read+text (80 passes) fell **107.1 → 95.3 ms (-11.1%)**; fixture and Tier-A extracted-text hashes were identical (`bfab3405…`, `0c9ade08…`), with unchanged wasm budgets.
+- **Row-wise solid rectangle interior blends** (#1305): full-coverage, full-mask, non-group rectangle interiors now use `Canvas::blend_opaque_run`/row-wise `blend_run` for Normal translucent, separable and non-separable modes, keeping fractional edge columns on the per-pixel path and preserving arithmetic/order. On Apple M3 (macOS arm64, release, `blend-modes.pdf` page 0 at scale 2.0, 500 renders per process, 5 alternating pairs), render fell **0.7107 → 0.4425 ms (-37.7%)**, every pair improved; `alpha.pdf` at scale 2.0 (3 pairs) fell **0.0696 → 0.0495 ms (-28.9%)**. All 174 fixture and Tier-A pages were byte-identical at scales 2.0 and 1.0 (`83c67b2e…`, `a50c338c…`), and gzip budgets held.
+
+All performance entries preserve output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.67.0] — 2026-12-22
 
 ### Features
