@@ -36,9 +36,13 @@ fn validate_rect(rect: Rect) -> Result<Rect> {
         return Err(Error::malformed("annotation coordinates must be finite"));
     }
     let rect = Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
-    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+    if !rect.width().is_finite()
+        || !rect.height().is_finite()
+        || rect.width() <= 0.0
+        || rect.height() <= 0.0
+    {
         return Err(Error::malformed(
-            "annotation rectangle must have positive width and height",
+            "annotation rectangle must have finite dimensions and positive width and height",
         ));
     }
     Ok(rect)

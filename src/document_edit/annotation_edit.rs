@@ -412,8 +412,8 @@ impl MutableDocument {
     }
 }
 
-/// Normalise a link rectangle and refuse non-finite coordinates before an
-/// annotation object is added to the overlay.
+/// Normalise a link rectangle and refuse non-finite coordinates or extents
+/// before an annotation object is added to the overlay.
 pub(super) fn validated_link_rect(rect: crate::Rect) -> Result<crate::Rect> {
     if ![rect.x0, rect.y0, rect.x1, rect.y1]
         .iter()
@@ -421,7 +421,13 @@ pub(super) fn validated_link_rect(rect: crate::Rect) -> Result<crate::Rect> {
     {
         return Err(Error::malformed("annotation coordinates must be finite"));
     }
-    Ok(crate::Rect::new(rect.x0, rect.y0, rect.x1, rect.y1))
+    let rect = crate::Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
+    if !rect.width().is_finite() || !rect.height().is_finite() {
+        return Err(Error::malformed(
+            "annotation rectangle dimensions must be finite",
+        ));
+    }
+    Ok(rect)
 }
 
 /// Build the `/Dest` array `[page_ref, <view>...]` for a GoTo link.

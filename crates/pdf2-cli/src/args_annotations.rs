@@ -437,6 +437,9 @@ pub(crate) fn check_rect(rect: [f64; 4], line: bool) -> Result<(), Failure> {
         return Ok(());
     }
     let normalized = pdf2::Rect::new(rect[0], rect[1], rect[2], rect[3]);
+    if !normalized.width().is_finite() || !normalized.height().is_finite() {
+        return Err(Failure::usage("`--rect` must have finite dimensions"));
+    }
     if normalized.width() <= 0.0 || normalized.height() <= 0.0 {
         return Err(Failure::usage(
             "`--rect` must have positive width and height",
