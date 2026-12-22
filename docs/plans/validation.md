@@ -171,7 +171,12 @@ decoded by every other measurement.
    `xmp:CreatorTool` for PDF/A-1b (`§6.7.3-5/-6`), closing the two remaining
    standard-field gaps; `pdfa1b-damaged-info-sync.pdf` and
    `crates/pdf2-cli/tests/pdfa_info_sync.rs` pin the text/JSON findings and the
-   PDF/A-2 profile exclusion. **Deferred:** device colour-space
+   PDF/A-2 profile exclusion. **Progress 2026-12-22 (last):**
+   `pdfa2b_output_intent` now checks PDF/A-1's `/S /GTS_PDFA1` requirement
+   (§6.2.2-1) and the shared indirect `/DestOutputProfile` rule for multiple
+   output intents (§6.2.2-2 / §6.2.3-2); `pdfa1b-damaged-output-intents.pdf`
+   and `crates/pdf2-cli/tests/pdfa_output_intents.rs` pin the findings and the
+   PDF/A-2 profile behavior. **Deferred:** device colour-space
    use (`rg`/`RG`/`k`/`K`) and full XMP-schema validation — the former needs
    page-level Default colour spaces and transparency blending spaces to avoid
    false positives, the latter an XMP parser with extension schemas; all PDF/A

@@ -382,6 +382,24 @@ def make_pdfa_damaged(write):
         ],
     )
 
+    # PDF/A-1b output intents: the first intent has /S /GTS_PDFX instead of
+    # /GTS_PDFA1, and the two intents name different indirect profiles.
+    _pdf(
+        write,
+        "pdfa1b-damaged-output-intents.pdf",
+        b"%PDF-1.4",
+        [
+            b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [4 0 R 7 0 R] /Metadata 6 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+            b"<< /Type /OutputIntent /S /GTS_PDFX /DestOutputProfile 5 0 R >>",
+            _profile(),
+            _xmp(b"1"),
+            b"<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 8 0 R >>",
+            _profile(),
+        ],
+    )
+
     # PDF/A-1b Info/XMP synchronization: /Info Keywords and Creator are
     # present, but the XMP packet has a different pdf:Keywords and no
     # xmp:CreatorTool; Title matches so older checks report nothing.

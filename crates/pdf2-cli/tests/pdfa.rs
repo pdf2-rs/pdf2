@@ -143,7 +143,7 @@ fn pdfa2b_with_prefix(
             &mut out,
             &mut offsets,
             5,
-            b"<< /Type /OutputIntent /S /GTS_PDFX /DestOutputProfile 6 0 R >>",
+            b"<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfile 6 0 R >>",
         );
         object(
             &mut out,
