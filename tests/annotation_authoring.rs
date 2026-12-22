@@ -431,3 +431,37 @@ fn malformed_annots_refuses_a_link_without_adding_an_object() {
     );
     assert!(edit.changes().is_empty(), "the refusal added no annotation");
 }
+
+#[test]
+fn free_text_appearance_splits_on_all_line_endings() {
+    for (ending, label) in [("\r", "CR"), ("\r\n", "CRLF"), ("\n", "LF")] {
+        let mut edit = blank_edit();
+        let id = edit
+            .add_free_text_annotation(
+                0,
+                Rect::new(20.0, 20.0, 300.0, 180.0),
+                &format!("Line one{ending}Line two"),
+                12.0,
+                [0.0, 0.0, 0.0],
+            )
+            .expect("free text");
+        let saved = edit.save_incremental().expect("save");
+        let reopened = Document::open(&saved[..]).expect("reopen");
+        let dict = dict_of(&reopened, id);
+        let ap = dict
+            .get(b"AP")
+            .and_then(Object::as_dict)
+            .expect("/AP dictionary");
+        let normal = ap.get(b"N").and_then(Object::as_reference).expect("/AP /N");
+        let stream = reopened
+            .get_object(normal)
+            .expect("appearance object")
+            .as_stream()
+            .cloned()
+            .expect("appearance stream");
+        let content = String::from_utf8_lossy(stream.data());
+        assert!(content.contains("(Line one) Tj"), "{label}: {content:?}");
+        assert!(content.contains("(Line two) Tj"), "{label}: {content:?}");
+        assert!(!content.contains('\r'), "{label}: {content:?}");
+    }
+}
