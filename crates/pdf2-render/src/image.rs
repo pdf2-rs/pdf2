@@ -752,11 +752,6 @@ impl Image {
         });
         let adobe = adobe_transform(&data);
         let decode = decode_ranges(Some(&resolved_decode(document, stream.dict())?), components);
-        let scale = |index: usize, byte: u8| -> f64 {
-            let value = f64::from(byte) / 255.0;
-            let (from, to) = decode[index.min(decode.len() - 1)];
-            (from + value * (to - from)).clamp(0.0, 1.0)
-        };
         let pixels: Vec<[u8; 3]> = if format == jpeg_decoder::PixelFormat::CMYK32 {
             let stated_decode = stream.dict().get(b"Decode").is_some();
             if adobe == Some(2) {
@@ -823,19 +818,45 @@ impl Image {
                     .collect()
             }
         } else if components == 1 {
+            let (from, to) = decode[0];
+            let span = to - from;
+            let mut table = [0_u8; 256];
+            for (word, cell) in table.iter_mut().enumerate() {
+                #[allow(clippy::cast_possible_truncation)]
+                let byte = word as u8;
+                let value = f64::from(byte) / 255.0;
+                *cell = crate::canvas::component_to_byte((from + value * span).clamp(0.0, 1.0));
+            }
             pixels[..count]
                 .iter()
                 .map(|pixel| {
-                    let grey = scale(0, *pixel);
-                    Color::rgb(grey, grey, grey).to_bytes()
+                    let grey = table[usize::from(*pixel)];
+                    [grey, grey, grey]
                 })
                 .collect()
         } else {
+            // A sample's /Decode byte mapping depends only on the byte and
+            // channel, so tabulate it once per image instead of dividing,
+            // multiplying and clamping three components per pixel.
+            let mut tables = [[0_u8; 256]; 3];
+            for (slot, table) in tables.iter_mut().enumerate() {
+                let (from, to) = decode[slot.min(decode.len() - 1)];
+                let span = to - from;
+                for (word, cell) in table.iter_mut().enumerate() {
+                    #[allow(clippy::cast_possible_truncation)]
+                    let byte = word as u8;
+                    let value = f64::from(byte) / 255.0;
+                    *cell = crate::canvas::component_to_byte((from + value * span).clamp(0.0, 1.0));
+                }
+            }
             pixels[..count]
                 .chunks_exact(components)
                 .map(|pixel| {
-                    Color::rgb(scale(0, pixel[0]), scale(1, pixel[1]), scale(2, pixel[2]))
-                        .to_bytes()
+                    [
+                        tables[0][usize::from(pixel[0])],
+                        tables[1][usize::from(pixel[1])],
+                        tables[2][usize::from(pixel[2])],
+                    ]
                 })
                 .collect()
         };
