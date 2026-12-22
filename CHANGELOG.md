@@ -4,6 +4,23 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.66.0] — 2026-12-22
+
+### Features
+
+- **Authoring completeness** (#1270): five user-visible document capabilities across the core API, wasm and CLI — viewer print preferences (`/PrintPageRange`, `/NumCopies`, `/Enforce`) exposed through additive `ViewerPrintPreferences` and builder/mutable setters; full `MarkInfo` (`/Marked`, `/Suspects`, `/UserProperties`) read/write/clear; page-level XMP `/Metadata` streams with a 1 MiB cap and encrypted round-trip; structured `/PageLabels` number-tree ranges (`Document::page_label_ranges`, wasm `pageLabelRanges`, CLI `page-label-ranges`); and wasm authoring parity for metadata fields, flatten-all-annotations, page-piece cleanup and developer-extension/output-intent editing.
+- **PDF/A validation clause groups** (#1272): five new bounded, clean/damaged-fixture-tested profile checks — device colour-space use (`rg`/`RG`/`k`/`K`, Default colour spaces, output-intent ICC and PDF/A-4 blending spaces), halftone names/transfer functions, font dictionary/`FontFile3`/Type 0 descendant checks, PDF/A-3 embedded-file `/AF` association, and optional-content `/Order` coverage — with text/JSON CLI tests and a zero-finding control run over the corpus.
+- **Rendering and PDF 2.0 completeness** (#1273): five rendering additions with exact-pixel fixtures — optional-content `/OCMD /VE` visibility expressions and single-group `/OCGs`; image soft-mask `/Matte` unblending before colour conversion; soft-mask group `/Matrix` and `/BBox`; isolated Form XObject transparency groups; and blend modes over a transparent group backdrop. Existing fixture pixels are unchanged.
+
+### Performance
+
+- **Full-mask normal coverage row painting** (#1271): `fill_polygons_with` hoists the common full-mask Normal-mode coverage row into `Canvas::paint_coverage_normal`, avoiding per-pixel mode/alpha/mask checks and using direct opaque writes for fully covered pixels; `blend_normal_untouched` is force-inlined natively only. On Apple M3 (macOS 26.6.2 arm64, release, alternating baseline/candidate, 7 runs × 30 inner renders), `tests/fixtures/book.pdf` at scale 4 fell **5.287 → 4.955 ms (-6.3%, 5 pairs)** and `paths.pdf` at scale 4 **0.532 → 0.424 ms (-20%, 3 pairs)**; all 114 pages over 72 committed fixtures and all 226 pages over 342 Tier-A corpus files were byte-identical (concatenated SHA-256 `c560b0ee…` and `58f98cbe…`), wasm pixels matched, and gzip budgets held.
+- **Allocation-free ToUnicode CMap parity** (#1274): `/ToUnicode` CMap parsing borrows hex digits/keywords from the input stream, decodes hex through a borrowing iterator and stores mapped text up to 15 UTF-8 bytes inline instead of allocating `Vec`/`String` per token, while preserving mapping bounds, errors, bfrange carry and overwrite semantics. On Apple M3 (macOS arm64, release, alternating 5 pairs, each median of 30 in-process repetitions), `cidfont_cmap_overflow.pdf` text extraction fell **1.685 → 0.895 ms (-46.9%, 1.88×)**; per-file text SHA-256 matched for all 26 Tier-A corpus files and wasm gzip stayed under budget (npm 1,101,939 / demo 1,245,116).
+
+### Tests
+
+Every feature group carries its own generated fixture and exact/contract tests; the release gate runs `cargo gate --full`, the release PR CI and `main` CI/Pages deploy, and the published artefacts are verified from crates.io, npm, GitHub releases, docs.rs and the live Pages `build.json` by `scripts/release.sh`. All performance entries preserve rendered output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.65.2] — 2026-12-22
 
 ### Correctness
