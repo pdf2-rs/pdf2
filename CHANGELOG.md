@@ -4,6 +4,26 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.65.2] — 2026-12-22
+
+### Correctness
+
+- **PDF/A-1b Info/XMP dates compared by UTC instant** (#1264): `validate_info::dates_equivalent` now compares instants whenever both date strings carry timezone offsets instead of comparing local fields first, so equal instants in different zones no longer produce a false `pdfa-info-sync (6.7.3)` finding; regression cases cover equal and differing instants.
+- **Authored FreeText appearance lines on bare CR** (#1265): `wrap_lines` splits authored multiline FreeText values on `\r`, `\n` and `\r\n`, so bare-CR lines render as separate lines instead of an escaped carriage return; regression tests cover all three terminators.
+- **CID `/W` range widths and indirect width entries** (#1267): extraction now applies a `/W` range width (`c_first c_last w`) to every CID in the range instead of only the first, and extraction plus renderer resolve indirect `/DW`, `/W` entry arrays and nested width numbers through the document; regression tests cover range widths and indirect widths in text extraction and vertical rendering.
+
+### Security
+
+- **Output-intent ICC profile cap** (#1259): authored `/OutputIntents` ICC profiles are capped at 16 MiB in `validate_output_intents` (covering `DocumentBuilder` and `MutableDocument`), checked before the wasm `Uint8Array` copy, and read through `take(MAX+1)` in the CLI; refusal tests cover library, wasm and CLI paths.
+- **Traced glyph output cap** (#1262): `render_page_traced` caps painted glyphs at 65,536 per page (`Error::TooMany { what: "traced glyphs" }`) across Type 3, simple and CID paths and checks annotation appearance glyphs before merging, preventing unbounded `glyphs()`/`glyph_texts()` output for crafted text runs; untraced raster rendering is unaffected.
+- **Public fax decoder parameter bounds** (#1261): `pdf2::fax::decode` now validates `/Columns` and `/Rows` (100,000 limit) before stride and buffer allocation, so direct callers cannot trigger gigabyte allocations with crafted `Params`; crafted billion-column/row refusal regression added.
+
+### Performance
+
+- **Force-inline raster scan helpers on native** (#1260): `spans_into`, `push_row_crossings`, `spans_row_into` and `accumulate_span` use `#[inline(always)]` on non-wasm targets only (plain `#[inline]` on wasm32, where unconditional force-inlining measured 4.5% slower). Native `book.pdf` fell 2.49 → 2.10 ms/page (~16%, 5 alternating pairs); wasm stayed neutral, 145-page output hash was identical, and gzip budgets held.
+- **Axis-aligned colour-key masked images row-wise** (#1263): `Image::paint_axis_aligned_nearest` now handles `/Mask` colour-key images by reusing the per-column/row sample and mask indices already computed for `/SMask`, with the same coverage/blend arithmetic. `colorkeymask.pdf` page 0 fell 0.5598 → 0.4539 ms (~18.9%, 5 alternating pairs); 145 wasm page hashes and native 146-page hash stayed identical, with +23 B npm gzip.
+- **Reuse cached small image dictionaries across draws** (#1266): the renderer's small-image cache stores the stream dictionary alongside the decoded image, so repeated image draws recheck optional-content visibility and paint without re-resolving/cloning the encoded image stream; direct `/XObject` dictionaries are borrowed instead of cloned. `blendmode.pdf` fell 1.6172 → 1.5956 ms (~1.3%, 4 alternating pairs) with 141 page hashes identical and budgets unchanged.
+
 ## [1.65.1] — 2026-12-22
 
 ### Performance
