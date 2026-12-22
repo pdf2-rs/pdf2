@@ -318,3 +318,22 @@ fn flatten_prunes_a_field_linked_to_a_flattened_widget() {
         "fields whose only widget was flattened are pruned: {fields:?}"
     );
 }
+
+#[test]
+fn a_multiline_appearance_splits_on_bare_carriage_return() {
+    let bytes = text_field_pdf(
+        "<< /Type /Annot /Subtype /Widget /T (Address) /FT /Tx /Ff 4096 \
+         /V () /Rect [20 100 180 200] /DA (/Helv 12 Tf 0 g) >>",
+    );
+    let mut edit = MutableDocument::new(Document::open(bytes).expect("opens"));
+    edit.set_text("Address", "Line one\rLine two", None)
+        .expect("fill multiline");
+    let document = Document::open(edit.save_incremental().expect("save")).expect("reopen");
+    let field = pdf2::field(&document, "Address")
+        .expect("lookup")
+        .expect("Address");
+    let content = appearance_content(&document, &field);
+    assert!(content.contains("(Line one) Tj"), "{content}");
+    assert!(content.contains("(Line two) Tj"), "{content}");
+    assert!(!content.contains('\r'), "{content:?}");
+}
