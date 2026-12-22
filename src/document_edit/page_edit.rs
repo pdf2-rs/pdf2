@@ -6,6 +6,10 @@ use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, Stream};
 use alloc::vec::Vec;
 
+/// Most content streams one page may hold, matching the reader's
+/// `/Contents` array cap.
+const MAX_CONTENT_STREAMS: usize = 4096;
+
 impl MutableDocument {
     /// Set or clear a page's `/Tabs` order (`R`, `C`, `S` or `A`).
     pub fn set_page_tab_order(&mut self, index: usize, order: Option<&str>) -> Result<()> {
@@ -79,6 +83,12 @@ impl MutableDocument {
             Some(Object::Null) | None => Vec::new(),
             Some(value) => alloc::vec![value.clone()],
         };
+        if items.len() >= MAX_CONTENT_STREAMS {
+            return Err(Error::TooMany {
+                what: "page content streams",
+                limit: MAX_CONTENT_STREAMS,
+            });
+        }
         let content = content.into();
         let mut content_dict = Dictionary::new();
         content_dict.insert("Length", Object::Integer(content.len() as i64));
@@ -113,6 +123,12 @@ impl MutableDocument {
             Some(Object::Null) | None => Vec::new(),
             Some(value) => alloc::vec![value.clone()],
         };
+        if items.len() >= MAX_CONTENT_STREAMS {
+            return Err(Error::TooMany {
+                what: "page content streams",
+                limit: MAX_CONTENT_STREAMS,
+            });
+        }
         let content = content.into();
         let mut content_dict = Dictionary::new();
         content_dict.insert("Length", Object::Integer(content.len() as i64));
