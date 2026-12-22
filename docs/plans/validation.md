@@ -224,6 +224,26 @@ decoded by every other measurement.
    §6.1.12 for PDF/A-1, §6.1.13 for PDF/A-2/3, plus page boundaries 3–14400
    units) in `validate_limits.rs`. Generated clean/damaged pairs behind
    `tests/fixtures/make_pdfa_validation2.py` and text/JSON tests in
-   `crates/pdf2-cli/tests/pdfa_validation_wave9.rs` pin them. **Deferred:**
-   full XMP-schema validation — it needs an XMP parser with extension schemas;
-   all PDF/A parts still owe per-profile veraPDF corpus slices beyond PDF/A-2b.
+   `crates/pdf2-cli/tests/pdfa_validation_wave9.rs` pin them.
+   **Progress 2026-12-22 (wave 10):** five further clause groups with bounded,
+   cycle-safe walks: `pdfa-icc-based` (ICCBased colour spaces must embed an ICC
+   profile stream with a valid device class, colour space, version and `/N`;
+   §6.2.3.2 for PDF/A-1, §6.2.4.2 for PDF/A-2/3/4) in `validate_icc.rs`;
+   `pdfa-separation` (DeviceN/NChannel spot colorants defined in `/Colorants`,
+   same-name Separation alternate/tint consistency; §6.2.4.4 for PDF/A-2/3/4)
+   in `validate_separation.rs`; `pdfa-font-encoding` (TrueType symbolic
+   `/Encoding` prohibition and non-symbolic `/WinAnsiEncoding` or
+   `/MacRomanEncoding` base encoding; §6.3.7 for PDF/A-1, §6.2.11.6 for
+   PDF/A-2/3, §6.2.10.6 for PDF/A-4) in `validate_font_encoding.rs`;
+   `pdfa-composite-font` (embedded CMap requirement, `/WMode` agreement,
+   permitted `/UseCMap`, CIDSystemInfo consistency and Type 2 CIDFont
+   `/CIDToGIDMap`; §6.3.3.1–§6.3.3.3, §6.2.11.3.1–§6.2.11.3.3 and
+   §6.2.10.3.1–§6.2.10.3.3) in `validate_composite.rs`; and
+   `pdfa-inline-image` (inline image filter subset and PDF/A-4 `/L` length;
+   §6.1.10 for PDF/A-2/3, §6.1.9 for PDF/A-4) in `validate_inline.rs`.
+   Generated clean/damaged pairs behind `tests/fixtures/make_pdfa_validation3.py`
+   and text/JSON tests in `crates/pdf2-cli/tests/pdfa_validation_wave10.rs`
+   pin them. **Deferred:** full XMP-schema validation — it needs an XMP parser
+   with extension schemas; embedded TrueType cmap-table sub-rules and the
+   PDF/A-4 ICCBased profile-identity sub-rule also remain open, and all PDF/A
+   parts still owe per-profile veraPDF corpus slices beyond PDF/A-2b.

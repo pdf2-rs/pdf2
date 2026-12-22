@@ -220,6 +220,15 @@ pub(crate) fn shared_extras(document: &Document, part: &[u8]) -> Vec<Finding> {
         document, part,
     ));
     findings.extend(crate::validate_limits::limits_rules(document, part));
+    findings.extend(crate::validate_icc::icc_based_rules(document, part));
+    findings.extend(crate::validate_separation::separation_rules(document, part));
+    findings.extend(crate::validate_font_encoding::font_encoding_rules(
+        document, part,
+    ));
+    findings.extend(crate::validate_composite::composite_font_rules(
+        document, part,
+    ));
+    findings.extend(crate::validate_inline::inline_image_rules(document, part));
     findings
 }
 
@@ -252,6 +261,15 @@ pub(crate) fn pdfa4_extras(document: &Document) -> Vec<Finding> {
     ));
     findings.extend(crate::validate_limits::limits_rules(document, b"4"));
     findings.extend(crate::validate_pdfa4::pdfa4_catalog_rules(document));
+    findings.extend(crate::validate_icc::icc_based_rules(document, b"4"));
+    findings.extend(crate::validate_separation::separation_rules(document, b"4"));
+    findings.extend(crate::validate_font_encoding::font_encoding_rules(
+        document, b"4",
+    ));
+    findings.extend(crate::validate_composite::composite_font_rules(
+        document, b"4",
+    ));
+    findings.extend(crate::validate_inline::inline_image_rules(document, b"4"));
     findings
 }
 
