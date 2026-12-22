@@ -54,13 +54,22 @@ pub fn add_link(spec: &AddLink) -> Result<(), Failure> {
 pub fn add_annotation(spec: &AddAnnotation) -> Result<(), Failure> {
     let page_index = spec.page - 1;
     let document = open(&spec.run)?;
-    let needs_index = spec.title.is_some() || spec.subject.is_some() || spec.opacity.is_some() || {
-        spec.contents.is_some()
-            && matches!(
-                spec.kind,
-                AnnotationKind::Square | AnnotationKind::Circle | AnnotationKind::Line
-            )
-    };
+    let needs_index = spec.title.is_some()
+        || spec.subject.is_some()
+        || spec.opacity.is_some()
+        || spec.unique_name.is_some()
+        || spec.modified.is_some()
+        || spec.blend_mode.is_some()
+        || spec.interior_color.is_some()
+        || spec.border_style.is_some()
+        || spec.border_width.is_some()
+        || {
+            spec.contents.is_some()
+                && matches!(
+                    spec.kind,
+                    AnnotationKind::Square | AnnotationKind::Circle | AnnotationKind::Line
+                )
+        };
     let annotation_index = if needs_index {
         Some(raw_annotation_count(&document, page_index).map_err(|error| at(&spec.run, error))?)
     } else {
@@ -124,6 +133,31 @@ pub fn add_annotation(spec: &AddAnnotation) -> Result<(), Failure> {
         }
         if let Some(opacity) = spec.opacity {
             edit.set_page_annotation_opacity(page_index, index, opacity)
+                .map_err(|error| at(&spec.run, error))?;
+        }
+        if let Some(name) = spec.unique_name.as_deref() {
+            edit.set_page_annotation_unique_name(page_index, index, Some(name))
+                .map_err(|error| at(&spec.run, error))?;
+        }
+        if let Some(date) = spec.modified.as_deref() {
+            edit.set_page_annotation_modification_date(page_index, index, Some(date))
+                .map_err(|error| at(&spec.run, error))?;
+        }
+        if let Some(mode) = spec.blend_mode.as_deref() {
+            edit.set_page_annotation_blend_mode(page_index, index, Some(mode))
+                .map_err(|error| at(&spec.run, error))?;
+        }
+        if let Some(color) = spec.interior_color {
+            edit.set_page_annotation_interior_color(page_index, index, Some(color))
+                .map_err(|error| at(&spec.run, error))?;
+        }
+        if spec.border_style.is_some() || spec.border_width.is_some() {
+            let style = pdf2::AnnotationBorderStyle {
+                width: spec.border_width.unwrap_or(1.0),
+                style: spec.border_style.clone().unwrap_or_else(|| "S".to_owned()),
+                dashes: Vec::new(),
+            };
+            edit.set_page_annotation_border_style(page_index, index, Some(&style))
                 .map_err(|error| at(&spec.run, error))?;
         }
         if let Some(contents) = spec.contents.as_deref()

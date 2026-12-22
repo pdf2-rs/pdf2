@@ -70,7 +70,7 @@ Usage:
   pdf2 declared-pages <file> [--password <pw>] [--json]
   pdf2 annotations <file> [--password <pw>] [--json]
   pdf2 add-link <file> --page <n> --rect <x0> <y0> <x1> <y1> (--uri <uri> | --dest-page <n> [--fit | --xyz <left> <top> <zoom>] | --named-dest <name>) --out <path> [--password <pw>] [--json]
-  pdf2 add-annotation <file> --page <n> --kind <highlight|underline|strikeout|text|freetext|square|circle|line> --rect <x0> <y0> <x1> <y1> [--contents <text>] [--color <r> <g> <b>] [--title <text>] [--subject <text>] [--opacity <f>] --out <path> [--password <pw>] [--json]
+  pdf2 add-annotation <file> --page <n> --kind <highlight|underline|strikeout|text|freetext|square|circle|line> --rect <x0> <y0> <x1> <y1> [--contents <text>] [--color <r> <g> <b>] [--title <text>] [--subject <text>] [--opacity <f>] [--unique-name <text>] [--modified <date>] [--blend-mode <name>] [--interior-color <r> <g> <b>] [--border-style <S|D|B|I>] [--border-width <f>] --out <path> [--password <pw>] [--json]
   pdf2 remove-annotation <file> --page <n> --index <n> --out <path> [--password <pw>] [--json]
   pdf2 clear-annotations <file> (--page <n> | --all) --out <path> [--password <pw>] [--json]
   pdf2 forms <file> [--password <pw>] [--json]

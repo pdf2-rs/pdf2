@@ -396,6 +396,27 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Set or clear a page's `/LastModified` date and return the updated bytes.
+    #[wasm_bindgen(js_name = setPageLastModified)]
+    pub fn set_page_last_modified(
+        &self,
+        index: usize,
+        date: Option<String>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_page_last_modified(index, date.as_deref())
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
+    /// Remove a page's `/UserUnit`, restoring the default 1.0.
+    #[wasm_bindgen(js_name = clearPageUserUnit)]
+    pub fn clear_page_user_unit(&self, index: usize) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.clear_page_user_unit(index).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Update any supplied `/Info` fields in one incremental save and return the
     /// updated PDF bytes. Missing keys keep their current values; null clears.
     #[wasm_bindgen(js_name = setInfoFields)]
@@ -448,6 +469,7 @@ impl PdfDocument {
 }
 
 pub(crate) mod advanced;
+mod annotation_props;
 pub(crate) mod args;
 pub(crate) mod authoring;
 mod extras;

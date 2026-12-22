@@ -65,7 +65,14 @@ fn name(value: &JsValue, key: &str, path: &str) -> Result<Option<String>, JsErro
 /// Parse a `ViewerPreferences` object matching the `viewerPreferences` getter.
 pub(crate) fn viewer_preferences(
     value: &JsValue,
-) -> Result<(ViewerPreferences, ViewerPrintPreferences), JsError> {
+) -> Result<
+    (
+        ViewerPreferences,
+        ViewerPrintPreferences,
+        pdf2::ViewerBoundaryPreferences,
+    ),
+    JsError,
+> {
     let path = "viewer preferences";
     check_object(
         value,
@@ -85,6 +92,10 @@ pub(crate) fn viewer_preferences(
             "printPageRange",
             "numCopies",
             "enforce",
+            "viewArea",
+            "viewClip",
+            "printArea",
+            "printClip",
         ],
     )?;
     let mut parsed = ViewerPreferences {
@@ -96,6 +107,12 @@ pub(crate) fn viewer_preferences(
         print_page_range: page_ranges(value, path)?,
         num_copies: optional_u32(value, "numCopies", path)?,
         enforce: string_array(value, "enforce", path)?,
+    };
+    let boundaries = pdf2::ViewerBoundaryPreferences {
+        view_area: name(value, "viewArea", path)?,
+        view_clip: name(value, "viewClip", path)?,
+        print_area: name(value, "printArea", path)?,
+        print_clip: name(value, "printClip", path)?,
     };
     for key in VIEWER_FLAGS {
         let flag = flag(value, key, path)?;
@@ -112,8 +129,22 @@ pub(crate) fn viewer_preferences(
             _ => {}
         }
     }
+    for (key, value) in [
+        ("viewArea", boundaries.view_area.as_deref()),
+        ("viewClip", boundaries.view_clip.as_deref()),
+        ("printArea", boundaries.print_area.as_deref()),
+        ("printClip", boundaries.print_clip.as_deref()),
+    ] {
+        if let Some(name) = value
+            && !pdf2::PAGE_BOUNDARY_NAMES.contains(&name)
+        {
+            return Err(JsError::new(&format!(
+                "{path}: `{key}` must be MediaBox, CropBox, BleedBox, TrimBox or ArtBox"
+            )));
+        }
+    }
     debug_assert_eq!(VIEWER_FLAGS.len() + VIEWER_NAMES.len(), 11);
-    Ok((parsed, print))
+    Ok((parsed, print, boundaries))
 }
 
 fn page_ranges(value: &JsValue, path: &str) -> Result<Vec<(u32, u32)>, JsError> {

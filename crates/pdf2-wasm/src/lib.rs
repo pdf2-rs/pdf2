@@ -1467,6 +1467,15 @@ impl PdfDocument {
             enforce.push(&JsValue::from_str(key));
         }
         let _ = js_sys::Reflect::set(&object, &JsValue::from_str("enforce"), &enforce);
+        let boundaries = self
+            .document
+            .viewer_boundary_preferences()
+            .map_err(|error| JsError::new(&error.to_string()))?
+            .unwrap_or_default();
+        set_optional(&object, "viewArea", boundaries.view_area.as_deref());
+        set_optional(&object, "viewClip", boundaries.view_clip.as_deref());
+        set_optional(&object, "printArea", boundaries.print_area.as_deref());
+        set_optional(&object, "printClip", boundaries.print_clip.as_deref());
         Ok(object.into())
     }
 

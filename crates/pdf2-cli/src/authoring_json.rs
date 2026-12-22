@@ -211,11 +211,19 @@ pub(crate) fn named_destinations(value: &Value) -> Result<Vec<NamedDestinationEn
 /// and omitted names are absent.
 pub(crate) fn viewer_preferences(
     value: &Value,
-) -> Result<(ViewerPreferences, ViewerPrintPreferences), String> {
+) -> Result<
+    (
+        ViewerPreferences,
+        ViewerPrintPreferences,
+        pdf2::ViewerBoundaryPreferences,
+    ),
+    String,
+> {
     let path = "viewerPreferences";
     let fields = object_fields(value, path)?;
     let mut preferences = ViewerPreferences::default();
     let mut print = ViewerPrintPreferences::default();
+    let mut boundaries = pdf2::ViewerBoundaryPreferences::default();
     for (key, value) in fields {
         match key.as_str() {
             "hideToolbar" => preferences.hide_toolbar = bool_field(value, path, "hideToolbar")?,
@@ -253,10 +261,28 @@ pub(crate) fn viewer_preferences(
                 };
             }
             "enforce" => print.enforce = string_list(value, path, "enforce")?,
+            "viewArea" => boundaries.view_area = nullable_string(value, path, "viewArea")?,
+            "viewClip" => boundaries.view_clip = nullable_string(value, path, "viewClip")?,
+            "printArea" => boundaries.print_area = nullable_string(value, path, "printArea")?,
+            "printClip" => boundaries.print_clip = nullable_string(value, path, "printClip")?,
             other => return Err(format!("{path}: unknown field `{other}`")),
         }
     }
-    Ok((preferences, print))
+    for (key, value) in [
+        ("viewArea", boundaries.view_area.as_deref()),
+        ("viewClip", boundaries.view_clip.as_deref()),
+        ("printArea", boundaries.print_area.as_deref()),
+        ("printClip", boundaries.print_clip.as_deref()),
+    ] {
+        if let Some(name) = value
+            && !pdf2::PAGE_BOUNDARY_NAMES.contains(&name)
+        {
+            return Err(format!(
+                "{path}: `{key}` must be MediaBox, CropBox, BleedBox, TrimBox or ArtBox"
+            ));
+        }
+    }
+    Ok((preferences, print, boundaries))
 }
 
 fn page_ranges(value: &Value, path: &str) -> Result<Vec<(u32, u32)>, String> {

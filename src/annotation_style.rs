@@ -1,0 +1,164 @@
+//! Annotation blend modes, interior colours and border styles (§12.5.2
+//! Table 164, §12.5.3 Table 166, §11.3.4).
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use crate::document::Document;
+use crate::error::{Error, Result};
+use crate::object::Object;
+
+/// Standard blend modes accepted by an annotation's `/BM` entry (§11.3.4).
+pub const BLEND_MODES: [&str; 16] = [
+    "Normal",
+    "Multiply",
+    "Screen",
+    "Overlay",
+    "Darken",
+    "Lighten",
+    "ColorDodge",
+    "ColorBurn",
+    "HardLight",
+    "SoftLight",
+    "Difference",
+    "Exclusion",
+    "Hue",
+    "Saturation",
+    "Color",
+    "Luminosity",
+];
+
+/// Border style names accepted by `/BS /S` (§12.5.3 Table 166).
+pub const BORDER_STYLES: [&str; 4] = ["S", "D", "B", "I"];
+
+/// An annotation's `/BS` border style dictionary (§12.5.3, Table 166).
+///
+/// `/W` defaults to `1.0`, `/S` defaults to `S` (solid) and `/D` defaults to
+/// an empty dash array when omitted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AnnotationBorderStyle {
+    /// `/W`, the border width in points.
+    pub width: f64,
+    /// `/S`, one of `S` (solid), `D` (dashed), `B` (beveled) or `I` (inset).
+    pub style: String,
+    /// `/D`, the dash pattern; empty for a solid line.
+    pub dashes: Vec<f64>,
+}
+
+impl Default for AnnotationBorderStyle {
+    fn default() -> Self {
+        Self {
+            width: 1.0,
+            style: String::from("S"),
+            dashes: Vec::new(),
+        }
+    }
+}
+
+impl Document {
+    /// The `/BM` blend modes of the page's annotations, `None` when absent.
+    ///
+    /// A `/BM` array reads as its first recognized standard blend mode name;
+    /// an unknown name reads as `None`.
+    pub fn page_annotation_blend_modes(&self, index: usize) -> Result<Vec<Option<String>>> {
+        let mut out = Vec::new();
+        for (_, dict) in self.annotation_dicts(index)? {
+            let mode = match dict.get(b"BM") {
+                None => None,
+                Some(value) => match self.resolve(Some(value))? {
+                    Some(Object::Name(name)) => self.blend_name(&name),
+                    Some(Object::Array(items)) => {
+                        let mut found = None;
+                        for item in items.iter().take(4096) {
+                            if let Some(Object::Name(name)) = self.resolve(Some(item))?
+                                && let Some(mode) = self.blend_name(&name)
+                            {
+                                found = Some(mode);
+                                break;
+                            }
+                        }
+                        found
+                    }
+                    Some(Object::Null) | None => None,
+                    _ => return Err(Error::malformed("annotation /BM must be a name or array")),
+                },
+            };
+            out.push(mode);
+        }
+        Ok(out)
+    }
+
+    fn blend_name(&self, name: &[u8]) -> Option<String> {
+        let name = String::from_utf8_lossy(name);
+        BLEND_MODES
+            .contains(&name.as_ref())
+            .then(|| String::from(name.as_ref()))
+    }
+
+    /// The `/IC` interior colour arrays of the page's annotations.
+    ///
+    /// An annotation without `/IC` contributes an empty vector.
+    pub fn page_annotation_interior_colours(&self, index: usize) -> Result<Vec<Vec<f64>>> {
+        let mut out = Vec::new();
+        for (_, dict) in self.annotation_dicts(index)? {
+            out.push(self.annotation_numbers(&dict, b"IC")?);
+        }
+        Ok(out)
+    }
+
+    /// The `/BS` border styles of the page's annotations, `None` when absent.
+    ///
+    /// Missing `/W`, `/S` or `/D` take the Table 166 defaults; a malformed
+    /// `/BS` value is refused.
+    pub fn page_annotation_border_styles(
+        &self,
+        index: usize,
+    ) -> Result<Vec<Option<AnnotationBorderStyle>>> {
+        let mut out = Vec::new();
+        for (_, dict) in self.annotation_dicts(index)? {
+            let Some(value) = dict.get(b"BS") else {
+                out.push(None);
+                continue;
+            };
+            let Some(Object::Dictionary(bs)) = self.resolve(Some(value))? else {
+                return Err(Error::malformed("annotation /BS must be a dictionary"));
+            };
+            let width = match bs.get(b"W") {
+                Some(value) => match self.resolve(Some(value))? {
+                    Some(value) => value
+                        .as_real()
+                        .filter(|width| width.is_finite() && *width >= 0.0)
+                        .ok_or_else(|| {
+                            Error::malformed("annotation /BS /W must be non-negative")
+                        })?,
+                    None => 1.0,
+                },
+                None => 1.0,
+            };
+            let style = match bs.get(b"S") {
+                Some(value) => match self.resolve(Some(value))? {
+                    Some(Object::Name(name)) => {
+                        let style = String::from_utf8_lossy(&name).into_owned();
+                        if !BORDER_STYLES.contains(&style.as_str()) {
+                            return Err(Error::malformed("unknown annotation /BS /S style"));
+                        }
+                        style
+                    }
+                    Some(Object::Null) | None => String::from("S"),
+                    _ => return Err(Error::malformed("annotation /BS /S must be a name")),
+                },
+                None => String::from("S"),
+            };
+            let dashes = match bs.get(b"D") {
+                Some(value) => self.annotation_dashes(value)?,
+                None => Vec::new(),
+            };
+            out.push(Some(AnnotationBorderStyle {
+                width,
+                style,
+                dashes,
+            }));
+        }
+        Ok(out)
+    }
+}

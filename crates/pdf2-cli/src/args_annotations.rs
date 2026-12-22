@@ -6,6 +6,9 @@ use pdf2::DestinationView;
 
 use crate::args::{Command, Failure, Run, Selection, value};
 
+mod values;
+use values::{color_value, opacity_value};
+
 /// Annotation subtype authored by `add-annotation`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnnotationKind {
@@ -79,6 +82,18 @@ pub struct AddAnnotation {
     pub subject: Option<String>,
     /// Optional `/CA` constant opacity in `0..=1`.
     pub opacity: Option<f64>,
+    /// Optional `/NM` unique name.
+    pub unique_name: Option<String>,
+    /// Optional `/M` modification date (PDF date string).
+    pub modified: Option<String>,
+    /// Optional `/BM` blend mode name.
+    pub blend_mode: Option<String>,
+    /// Optional `/IC` interior colour components in `0..=1`.
+    pub interior_color: Option<[f64; 3]>,
+    /// Optional `/BS /S` border style (`S`, `D`, `B` or `I`).
+    pub border_style: Option<String>,
+    /// Optional `/BS /W` border width.
+    pub border_width: Option<f64>,
     /// Where to write the updated document.
     pub out: PathBuf,
 }
@@ -119,6 +134,12 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
     let mut title: Option<String> = None;
     let mut subject: Option<String> = None;
     let mut opacity: Option<f64> = None;
+    let mut unique_name: Option<String> = None;
+    let mut modified: Option<String> = None;
+    let mut blend_mode: Option<String> = None;
+    let mut interior_color: Option<[f64; 3]> = None;
+    let mut border_style: Option<String> = None;
+    let mut border_width: Option<f64> = None;
     let mut out: Option<PathBuf> = None;
     let mut index = 0;
     while index < args.len() {
@@ -169,6 +190,41 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
                 opacity = Some(opacity_value(args, index)?);
                 index += 2;
             }
+            "--unique-name" => {
+                unique_name = Some(value(args, index)?.to_owned());
+                index += 2;
+            }
+            "--modified" => {
+                modified = Some(value(args, index)?.to_owned());
+                index += 2;
+            }
+            "--blend-mode" => {
+                blend_mode = Some(value(args, index)?.to_owned());
+                index += 2;
+            }
+            "--interior-color" => {
+                interior_color = Some(color_value(args, index)?);
+                index += 4;
+            }
+            "--border-style" => {
+                let text = value(args, index)?;
+                if !matches!(text, "S" | "D" | "B" | "I") {
+                    return Err(Failure::usage("`--border-style` must be S, D, B or I"));
+                }
+                border_style = Some(text.to_owned());
+                index += 2;
+            }
+            "--border-width" => {
+                let text = value(args, index)?;
+                let number: f64 = text.parse().map_err(|_| {
+                    Failure::usage(format!("`--border-width` needs a number, got `{text}`"))
+                })?;
+                if !number.is_finite() || number < 0.0 {
+                    return Err(Failure::usage("`--border-width` must be non-negative"));
+                }
+                border_width = Some(number);
+                index += 2;
+            }
             "--out" => {
                 out = Some(PathBuf::from(value(args, index)?));
                 index += 2;
@@ -208,6 +264,12 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
         title,
         subject,
         opacity,
+        unique_name,
+        modified,
+        blend_mode,
+        interior_color,
+        border_style,
+        border_width,
         out,
     }))
 }
@@ -374,34 +436,6 @@ pub(crate) fn rect_value(args: &[String], index: usize) -> Result<[f64; 4], Fail
         *slot = next_number(args, index + 1 + offset, message)?;
     }
     Ok(rect)
-}
-
-fn color_value(args: &[String], index: usize) -> Result<[f64; 3], Failure> {
-    let mut color = [0.0; 3];
-    for (offset, slot) in color.iter_mut().enumerate() {
-        let text = args
-            .get(index + 1 + offset)
-            .ok_or_else(|| Failure::usage("`--color` needs three numbers in 0..=1"))?;
-        let number: f64 = text
-            .parse()
-            .map_err(|_| Failure::usage(format!("`--color` needs numbers, got `{text}`")))?;
-        if !number.is_finite() || !(0.0..=1.0).contains(&number) {
-            return Err(Failure::usage("`--color` components must be in 0..=1"));
-        }
-        *slot = number;
-    }
-    Ok(color)
-}
-
-fn opacity_value(args: &[String], index: usize) -> Result<f64, Failure> {
-    let text = value(args, index)?;
-    let number: f64 = text
-        .parse()
-        .map_err(|_| Failure::usage(format!("`--opacity` needs a number, got `{text}`")))?;
-    if !number.is_finite() || !(0.0..=1.0).contains(&number) {
-        return Err(Failure::usage("`--opacity` must be in 0..=1"));
-    }
-    Ok(number)
 }
 
 pub(crate) fn xyz_value(args: &[String], index: usize) -> Result<DestinationView, Failure> {
