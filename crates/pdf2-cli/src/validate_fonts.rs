@@ -135,7 +135,7 @@ impl Walker<'_> {
     }
 
     fn font(&mut self, font: &Dictionary, name: &[u8]) {
-        self.font_dictionary(font, name, true);
+        self.font_dictionary(font, name, true, 0);
         if font_has_embedded_program(self.document, font) {
             if self.part == b"4" {
                 self.pdfa4_font_rules(font, name);
@@ -166,7 +166,10 @@ impl Walker<'_> {
     /// Font-dictionary structure clauses: required `/Type`, a defined
     /// `/Subtype`, `/BaseFont` on every non-Type 3 font, and the permitted
     /// `/FontFile3` stream subtype. Descendant CIDFonts are checked too.
-    fn font_dictionary(&mut self, font: &Dictionary, name: &[u8], top_level: bool) {
+    fn font_dictionary(&mut self, font: &Dictionary, name: &[u8], top_level: bool, depth: usize) {
+        if depth > MAX_RESOURCE_DEPTH {
+            return;
+        }
         let clause = font_dict_clause(self.part);
         let name_text = String::from_utf8_lossy(name);
         let subtype = font
@@ -229,17 +232,20 @@ impl Walker<'_> {
             && let Some(descendants) = font.get(b"DescendantFonts")
             && let Some(Object::Array(items)) = resolve(self.document, descendants)
         {
-            let mut seen = BTreeSet::new();
             for item in items.iter().take(MAX_DESCENDANTS) {
+                // A Type 0 font's /DescendantFonts are CIDFonts, not further
+                // Type 0 fonts. A crafted self-reference or reference cycle
+                // would recurse forever, so indirect descendants share the
+                // walker's visited font set and the chain has a depth cap.
                 if let Object::Reference(id) = item
-                    && !seen.insert(*id)
+                    && !self.seen_fonts.insert(*id)
                 {
                     continue;
                 }
                 let Some(descendant) = resolve_dict(self.document, item) else {
                     continue;
                 };
-                self.font_dictionary(&descendant, name, false);
+                self.font_dictionary(&descendant, name, false, depth + 1);
             }
         }
     }
