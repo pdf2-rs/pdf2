@@ -5,6 +5,9 @@ use crate::decode_util::{check_allocation, limit_error};
 use crate::{Error, Result};
 use pdf2::{Document, Object, Stream};
 
+#[path = "downscale_reduce.rs"]
+mod reduce;
+
 impl Image {
     /// Decode a far-larger 8-bit image straight into its `tw × th` target grid,
     /// one reconstructed row at a time, so the full raster is never built.
@@ -308,78 +311,7 @@ impl Image {
                         *cell += sum;
                     }
                 }
-                3 if uniform_run == Some(12) => {
-                    for (run, cell) in row
-                        .as_chunks::<12>()
-                        .0
-                        .iter()
-                        .zip(target.as_chunks_mut::<3>().0)
-                    {
-                        cell[0] += u32::from(run[0])
-                            + u32::from(run[3])
-                            + u32::from(run[6])
-                            + u32::from(run[9]);
-                        cell[1] += u32::from(run[1])
-                            + u32::from(run[4])
-                            + u32::from(run[7])
-                            + u32::from(run[10]);
-                        cell[2] += u32::from(run[2])
-                            + u32::from(run[5])
-                            + u32::from(run[8])
-                            + u32::from(run[11]);
-                    }
-                }
-                3 => {
-                    for ((&start, &end), cell) in
-                        runs.iter().zip(&col_end).zip(target.as_chunks_mut::<3>().0)
-                    {
-                        {
-                            let run = &row[start..end];
-                            let (mut s0, mut s1, mut s2) = (0_u32, 0_u32, 0_u32);
-                            match run.len() {
-                                3 => {
-                                    s0 = u32::from(run[0]);
-                                    s1 = u32::from(run[1]);
-                                    s2 = u32::from(run[2]);
-                                }
-                                6 => {
-                                    s0 = u32::from(run[0]) + u32::from(run[3]);
-                                    s1 = u32::from(run[1]) + u32::from(run[4]);
-                                    s2 = u32::from(run[2]) + u32::from(run[5]);
-                                }
-                                9 => {
-                                    s0 = u32::from(run[0]) + u32::from(run[3]) + u32::from(run[6]);
-                                    s1 = u32::from(run[1]) + u32::from(run[4]) + u32::from(run[7]);
-                                    s2 = u32::from(run[2]) + u32::from(run[5]) + u32::from(run[8]);
-                                }
-                                12 => {
-                                    s0 = u32::from(run[0])
-                                        + u32::from(run[3])
-                                        + u32::from(run[6])
-                                        + u32::from(run[9]);
-                                    s1 = u32::from(run[1])
-                                        + u32::from(run[4])
-                                        + u32::from(run[7])
-                                        + u32::from(run[10]);
-                                    s2 = u32::from(run[2])
-                                        + u32::from(run[5])
-                                        + u32::from(run[8])
-                                        + u32::from(run[11]);
-                                }
-                                _ => {
-                                    for pixel in run.as_chunks::<3>().0 {
-                                        s0 += u32::from(pixel[0]);
-                                        s1 += u32::from(pixel[1]);
-                                        s2 += u32::from(pixel[2]);
-                                    }
-                                }
-                            }
-                            cell[0] += s0;
-                            cell[1] += s1;
-                            cell[2] += s2;
-                        }
-                    }
-                }
+                3 => reduce::accumulate_rgb(row, target, &runs, &col_end, uniform_run),
                 4 => {
                     for ((&start, &end), cell) in
                         runs.iter().zip(&col_end).zip(target.as_chunks_mut::<4>().0)
