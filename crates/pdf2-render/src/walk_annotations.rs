@@ -148,6 +148,11 @@ impl Walker<'_> {
         }
         let width = self.canvas.width();
         let height = self.canvas.height();
+        let Some(_offscreen) = super::reserve_offscreen(&self.offscreen_budget, width, height)
+        else {
+            self.report.note(b"AP");
+            return Ok(());
+        };
         let mut buffer = Canvas::transparent(width, height);
         let mut group_report = Report::default();
         let mut walker = Walker {
@@ -162,6 +167,7 @@ impl Walker<'_> {
             mask: ClipMask::all(width, height),
             form_depth: self.form_depth,
             tile_budget: Rc::clone(&self.tile_budget),
+            offscreen_budget: Rc::clone(&self.offscreen_budget),
             soft_mask_depth: self.soft_mask_depth,
             stream_starts: Vec::new(),
             uncoloured_cell: false,

@@ -28,6 +28,8 @@ const MAX_SOFT_MASK_DEPTH: usize = 8;
 const MAX_TILE_CELLS: usize = 4096;
 /// How many pattern cells one page render may run in total, across nested fills.
 const MAX_TILING_CELLS: usize = 1 << 16;
+/// Total RGBA bytes of off-screen canvases one render may hold at once.
+const MAX_OFFSCREEN_BYTES: usize = 64 << 20;
 /// Largest canvas dimension in device pixels; 16384² is ~1 GiB of RGBA.
 const MAX_CANVAS_DIM: u32 = 16384;
 type SmallImageKey = (pdf2::ObjectId, Option<(u32, u32)>);
@@ -41,6 +43,40 @@ fn clamp_canvas_dim(points: f64) -> u32 {
         return 1;
     }
     (points.round() as u32).clamp(1, MAX_CANVAS_DIM)
+}
+
+/// Releases an off-screen canvas reservation when its buffer is dropped.
+struct OffscreenGuard {
+    budget: Rc<std::cell::Cell<usize>>,
+    bytes: usize,
+}
+
+impl Drop for OffscreenGuard {
+    fn drop(&mut self) {
+        self.budget
+            .set(self.budget.get().saturating_add(self.bytes));
+    }
+}
+
+/// Reserve one `width × height` RGBA off-screen buffer from the shared budget.
+fn reserve_offscreen(
+    budget: &Rc<std::cell::Cell<usize>>,
+    width: u32,
+    height: u32,
+) -> Option<OffscreenGuard> {
+    let bytes = usize::try_from(width)
+        .ok()?
+        .checked_mul(usize::try_from(height).ok()?)?
+        .checked_mul(4)?;
+    let left = budget.get();
+    if bytes > left {
+        return None;
+    }
+    budget.set(left - bytes);
+    Some(OffscreenGuard {
+        budget: Rc::clone(budget),
+        bytes,
+    })
 }
 /// What a page render should look like.
 #[derive(Debug, Clone, PartialEq)]
@@ -422,6 +458,7 @@ fn paint_page(
         mask: ClipMask::all(width, height),
         form_depth: 0,
         tile_budget: Rc::new(std::cell::Cell::new(MAX_TILING_CELLS)),
+        offscreen_budget: Rc::new(std::cell::Cell::new(MAX_OFFSCREEN_BYTES)),
         soft_mask_depth: 0,
         stream_starts: Vec::new(),
         uncoloured_cell: false,
@@ -564,6 +601,8 @@ struct Walker<'a> {
     form_depth: usize,
     /// Pattern cells remaining for this render across every nested fill.
     tile_budget: Rc<std::cell::Cell<usize>>,
+    /// Off-screen canvas bytes remaining for groups, masks and appearances.
+    offscreen_budget: Rc<std::cell::Cell<usize>>,
     /// Soft masks currently being rendered, for [`MAX_SOFT_MASK_DEPTH`].
     soft_mask_depth: usize,
     /// The state each enclosing content stream started with, innermost last: a
@@ -645,6 +684,14 @@ impl Walker<'_> {
         // `/K true` and `/K false` paint identically on every page tested, even
         // with a translucent shape — so the group is drawn like any other rather
         // than dropped. Dropping it would blank content the oracle paints.
+        let Some(_offscreen) = reserve_offscreen(
+            &self.offscreen_budget,
+            self.canvas.width(),
+            self.canvas.height(),
+        ) else {
+            self.report.note(b"BDC");
+            return Ok(());
+        };
         let mut buffer = Canvas::transparent(self.canvas.width(), self.canvas.height());
         let mut group_report = Report::default();
         let resources = self.resources.clone();
@@ -666,6 +713,7 @@ impl Walker<'_> {
             mask: ClipMask::all(self.canvas.width(), self.canvas.height()),
             form_depth: self.form_depth,
             tile_budget: Rc::clone(&self.tile_budget),
+            offscreen_budget: Rc::clone(&self.offscreen_budget),
             soft_mask_depth: self.soft_mask_depth,
             stream_starts: Vec::new(),
             uncoloured_cell: false,
@@ -2213,6 +2261,13 @@ impl Walker<'_> {
             },
             None => self.resources.clone(),
         };
+        let Some(_offscreen) = reserve_offscreen(
+            &self.offscreen_budget,
+            self.canvas.width(),
+            self.canvas.height(),
+        ) else {
+            return Ok(false);
+        };
         let mut backdrop = if kind == b"Alpha" {
             Canvas::transparent(self.canvas.width(), self.canvas.height())
         } else {
@@ -2239,6 +2294,7 @@ impl Walker<'_> {
             mask: ClipMask::all(self.canvas.width(), self.canvas.height()),
             form_depth: self.form_depth,
             tile_budget: Rc::clone(&self.tile_budget),
+            offscreen_budget: Rc::clone(&self.offscreen_budget),
             soft_mask_depth: self.soft_mask_depth + 1,
             stream_starts: Vec::new(),
             uncoloured_cell: false,
