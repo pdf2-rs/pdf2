@@ -234,7 +234,7 @@ def make_pdfa_damaged(write):
             b"/DescendantFonts [9 0 R] >>",
             b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Test "
             b"/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> "
-            b"/FontDescriptor 10 0 R >>",
+            b"/CIDToGIDMap /Identity /FontDescriptor 10 0 R >>",
             b"<< /Type /FontDescriptor /FontName /Test /FontFile2 11 0 R >>",
             _stream(b"", b"0000"),
         ],
@@ -455,3 +455,6 @@ def make_pdfa_damaged(write):
     from make_pdfa_validation2 import make_pdfa_validation2
 
     make_pdfa_validation2(write)
+    from make_pdfa_validation3 import make_pdfa_validation3
+
+    make_pdfa_validation3(write)

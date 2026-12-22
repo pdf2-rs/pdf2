@@ -32,28 +32,35 @@ pub(crate) fn inline_dicts(
 /// Returns false when the dictionary or closing `EI` cannot be found; the
 /// caller abandons the scan rather than guessing at the data boundary.
 pub(crate) fn skip_inline_image(parser: &mut Parser<'_>) -> bool {
+    read_inline_image(parser).is_some()
+}
+
+/// Parse an inline image dictionary whose `BI` keyword was just consumed, skip
+/// its data to the closing `EI`, and return the normalized dictionary with the
+/// number of data bytes between `ID` and the whitespace before `EI`.
+pub(crate) fn read_inline_image(parser: &mut Parser<'_>) -> Option<(Dictionary, usize)> {
     let mut dict = Dictionary::new();
     loop {
         match parser.next_token() {
             Ok(Token::Keyword(keyword)) if keyword == b"ID" => break,
             Ok(Token::Name(key)) => {
-                let Ok(value) = parser.parse_object() else {
-                    return false;
-                };
+                let value = parser.parse_object().ok()?;
                 let key = inline_key(&key).to_vec();
                 let value = normalize_inline_value(&key, value);
                 dict.insert(key, value);
             }
-            _ => return false,
+            _ => return None,
         }
     }
     let content = parser.content();
     let start = data_start(content, parser.raw_position());
-    let Some((_end, after)) = inline_end(content, start, &dict) else {
-        return false;
-    };
+    let (end, after) = inline_end(content, start, &dict)?;
     parser.seek(after);
-    true
+    let mut data_end = end;
+    while data_end > start && pdf2::lexer::is_whitespace(content[data_end - 1]) {
+        data_end -= 1;
+    }
+    Some((dict, data_end - start))
 }
 
 /// Parse one inline image's dictionary and skip its data to the closing `EI`.
