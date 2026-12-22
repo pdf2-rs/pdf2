@@ -22,6 +22,9 @@ impl Default for super::EvalScratch {
 #[path = "function_fast_deps.rs"]
 mod deps;
 
+#[path = "function_fast_pair.rs"]
+mod pair;
+
 #[derive(Debug, Clone)]
 pub(super) struct Fast {
     instructions: Vec<Inst>,
@@ -313,6 +316,13 @@ impl Fast {
             let value = inputs.get(index).copied().unwrap_or(0.0);
             stack[index] = value.clamp(*low, *high);
         }
+        self.execute(stack)?;
+        out.clear();
+        out.extend(self.outputs.iter().map(|&slot| stack[usize::from(slot)]));
+        Some(())
+    }
+
+    pub(super) fn execute(&self, stack: &mut [f64; 256]) -> Option<()> {
         for instruction in &self.instructions {
             match *instruction {
                 Inst::Set(slot, value) => stack[usize::from(slot)] = value,
@@ -464,8 +474,6 @@ impl Fast {
                 }
             }
         }
-        out.clear();
-        out.extend(self.outputs.iter().map(|&slot| stack[usize::from(slot)]));
         Some(())
     }
 }

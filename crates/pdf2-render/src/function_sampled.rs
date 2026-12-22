@@ -1,5 +1,47 @@
-use super::{Function, Kind};
+use super::fast::Fast;
+use super::{EvalScratch, Function, Kind};
 use crate::function_sample::Sampled2;
+
+/// A compiled two-input calculator function, for direct shading evaluation.
+pub(crate) struct CalculatorFast<'a> {
+    fast: &'a Fast,
+    domain: &'a [(f64, f64)],
+    range: &'a [(f64, f64)],
+}
+
+impl<'a> CalculatorFast<'a> {
+    /// Evaluate and write up to `components` clamped outputs into `out`.
+    #[inline]
+    pub(crate) fn eval_pair(
+        &self,
+        x: f64,
+        y: f64,
+        components: usize,
+        out: &mut [f64; 4],
+        scratch: &mut EvalScratch,
+    ) -> Option<()> {
+        let EvalScratch { numbers, .. } = scratch;
+        self.fast
+            .eval_pair_fixed(x, y, self.domain, self.range, components, out, numbers)
+    }
+}
+
+impl Function {
+    /// The compiled calculator evaluator, when this is a fast-path calculator.
+    pub(crate) fn calculator_fast(&self) -> Option<CalculatorFast<'_>> {
+        let Kind::Calculator {
+            fast: Some(fast), ..
+        } = &self.kind
+        else {
+            return None;
+        };
+        Some(CalculatorFast {
+            fast,
+            domain: &self.domain,
+            range: &self.range,
+        })
+    }
+}
 
 impl Function {
     /// Whether every evaluation reads only the first input.
