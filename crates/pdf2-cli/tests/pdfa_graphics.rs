@@ -180,6 +180,58 @@ fn pdfa4_uses_hto_forbidden_aa_keys_and_annotation_rules() {
 }
 
 #[test]
+fn pdfa2_annotation_flags_allow_read_only_and_forbid_toggle_no_view() {
+    // PDF/A-2 §6.3.2 requires Print and forbids Invisible, Hidden, NoView and
+    // ToggleNoView (flag bit 9 = 256). ReadOnly (bit 7 = 64) is allowed.
+    let mut out = Vec::new();
+    out.extend_from_slice(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n");
+    let objects: Vec<&[u8]> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [4 0 R 5 0 R] >>",
+        b"<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /F 68 >>",
+        b"<< /Type /Annot /Subtype /Link /Rect [0 0 20 10] /F 260 >>",
+    ];
+    let mut offsets = Vec::new();
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    }
+    let count = objects.len() + 1;
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {count}\n0000000000 65535 f \n").as_bytes());
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {count} /Root 1 0 R /ID [<00112233445566778899AABBCCDDEEFF><00112233445566778899AABBCCDDEEFF>] >>\nstartxref\n{xref}\n%%EOF\n"
+        )
+        .as_bytes(),
+    );
+    let mut path = std::env::temp_dir();
+    path.push(format!(
+        "pdf2-pdfa2-annotation-flags-{}.pdf",
+        std::process::id()
+    ));
+    std::fs::write(&path, &out).expect("write temp fixture");
+    let text = stdout(&check(&path, "pdfa-2b", false));
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        text.contains(
+            "page 0 annotation 1: /F=260 must set Print (bit 3) and clear Hidden, Invisible, ToggleNoView and NoView"
+        ),
+        "ToggleNoView must be reported: {text}"
+    );
+    assert!(
+        !text.contains("/F=68"),
+        "ReadOnly (64) is allowed in PDF/A-2: {text}"
+    );
+}
+
+#[test]
 fn self_referential_resources_and_action_cycles_terminate() {
     // A Form XObject whose /Resources points back at itself and an action
     // whose /Next points back at itself must not loop.
