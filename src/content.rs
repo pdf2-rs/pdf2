@@ -28,7 +28,7 @@ use crate::page::Page;
 use crate::page::Rect;
 use crate::parser::Parser;
 use alloc::collections::BTreeMap;
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use alloc::vec::Vec;
 
 #[path = "content_cmap.rs"]
@@ -512,6 +512,14 @@ impl<'a> TextInterpreter<'a> {
             .any(|marked| matches!(marked, Marked::Artifact))
     }
 
+    /// Whether an `/ActualText` sequence is open; its codes are replaced, so
+    /// no synthetic space from a `TJ` adjustment inside it may reach the line.
+    fn inside_text_capture(&self) -> bool {
+        self.captures
+            .iter()
+            .any(|marked| matches!(marked, Marked::Text(_)))
+    }
+
     fn leave_marked(&mut self) {
         let Some(Marked::Text(capture)) = self.captures.pop() else {
             return;
@@ -702,7 +710,7 @@ impl<'a> TextInterpreter<'a> {
             // `9.4.4`: in vertical writing `ty = -Tj/1000 * Tfs`; a positive
             // adjustment moves the next glyph down, and a wide one is a word gap.
             let forward = -adjustment / 1000.0 * self.size;
-            if self.inside_artifact() {
+            if self.inside_artifact() || self.inside_text_capture() {
                 if self.pen_tracked {
                     self.pen_y += forward;
                 }
@@ -723,8 +731,9 @@ impl<'a> TextInterpreter<'a> {
         }
         // `9.4.4`: the adjustment is scaled by `Tz`, like a glyph advance.
         let shift = adjustment / 1000.0 * self.size * self.horizontal_scale;
-        // Inside an artefact the pen still moves and nothing is written.
-        if self.inside_artifact() {
+        // Inside an artefact or `/ActualText` the pen still moves and nothing
+        // is written to the line.
+        if self.inside_artifact() || self.inside_text_capture() {
             if self.pen_tracked {
                 self.pen_x -= shift;
             }
@@ -839,7 +848,7 @@ impl<'a> TextInterpreter<'a> {
         let capturing = active.is_some();
         if capturing {
             let index = self.line_index();
-            let offset = self.lines[index].text.len();
+            let offset = self.lines[index].text.chars().count();
             if !inside_has_line
                 && let Some(slot) = self
                     .captures
@@ -1485,19 +1494,15 @@ impl Document {
                 // A hit needs its own rectangle, which is cut from the characters'
                 // advances -- so this path asks the interpreter to keep them.
                 for span in self.spans_with_positions(&content, page.resources.as_ref())? {
-                    let haystack = span.text.to_lowercase();
+                    let (haystack, origin) = fold_with_origin(&span.text);
                     let mut from = 0;
                     while let Some(at) = haystack[from..].find(&folded) {
                         let start = from + at;
                         let end = start + folded.len();
                         // The matched slice of the *original* text, which keeps its case.
-                        let first = char_boundary(&span.text, start);
-                        let last = char_boundary(&span.text, end);
-                        let text = span
-                            .text
-                            .get(first..last)
-                            .unwrap_or(span.text.as_str())
-                            .to_string();
+                        let first = origin[start];
+                        let last = origin[end - 1] + 1;
+                        let text = span.text.chars().skip(first).take(last - first).collect();
                         hits.push(SearchHit {
                             text,
                             bounds: span.bounds,
@@ -1624,19 +1629,6 @@ fn char_to_byte(text: &str, characters: usize) -> usize {
     text.char_indices()
         .nth(characters)
         .map_or(text.len(), |(at, _)| at)
-}
-
-/// The nearest character boundary at or below a byte offset.
-///
-/// `str::to_lowercase` can change a string's length (`İ` becomes two bytes), so a
-/// match offset in the folded text is *not* necessarily a boundary in the original;
-/// the slice is widened to one rather than panicking on it.
-fn char_boundary(text: &str, offset: usize) -> usize {
-    let mut at = offset.min(text.len());
-    while at > 0 && !text.is_char_boundary(at) {
-        at -= 1;
-    }
-    at
 }
 
 #[cfg(test)]
