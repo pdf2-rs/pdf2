@@ -40,3 +40,26 @@ fn annotation_dates_parse_modification_dates() {
         ]
     );
 }
+
+#[test]
+fn a_malformed_modification_date_is_none_not_a_page_error() {
+    let document = pdf2::Document::open(pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [4 0 R 5 0 R] >>",
+        "<< /Type /Annot /Subtype /Text /Rect [0 0 10 10] /M (D:20260102030405Z) >>",
+        "<< /Type /Annot /Subtype /Square /Rect [10 10 20 20] /M (not-a-date) >>",
+    ]))
+    .expect("opens");
+    assert_eq!(
+        document.page_annotation_dates(0).expect("dates"),
+        vec![
+            Some(pdf2::PdfDate::parse("D:20260102030405Z").unwrap()),
+            None
+        ]
+    );
+    let details = document.page_annotation_details(0).expect("details");
+    assert_eq!(details.len(), 2);
+    assert!(details[0].modification_date.is_some());
+    assert_eq!(details[1].modification_date, None);
+}
