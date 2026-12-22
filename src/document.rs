@@ -7,6 +7,7 @@ use crate::filter::{self, FilterSpec, MAX_FILTER_CHAIN};
 use crate::lexer::Token;
 use crate::object::{Dictionary, Object, ObjectId, Stream};
 use crate::parser::{LengthResolver, Parser};
+use crate::xref_stream::parse_xref_stream;
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
@@ -19,11 +20,6 @@ pub const HEADER: &[u8] = b"%PDF-";
 const HEADER_SEARCH_LIMIT: usize = 1024;
 /// How many `/Prev` sections are followed before giving up on a loop.
 const MAX_XREF_SECTIONS: usize = 128;
-/// How many entries one cross-reference stream may declare, matching the
-/// default object ceiling: an entry costs a tree node, and a compressed stream
-/// that expands to the decode budget must not turn into a map many times that
-/// size before any object is even fetched.
-const MAX_XREF_ENTRIES: usize = DEFAULT_OBJECT_LIMIT;
 /// How many objects a document may hold before reading one is refused: a
 /// crafted cross-reference can name tens of millions, and every one that is read
 /// costs a parse and a cache slot.
@@ -1839,201 +1835,6 @@ fn parse_xref_section_at(
     }
 }
 
-/// Read a `/Type /XRef` cross-reference stream at `offset` (§7.5.8).
-fn parse_xref_stream(data: &[u8], offset: usize) -> Result<(BTreeMap<u32, XrefEntry>, Dictionary)> {
-    let slice = data.get(offset..).ok_or(Error::Malformed {
-        what: "cross-reference stream offset is past the end of the file",
-        offset: Some(offset),
-    })?;
-    let mut parser = Parser::new(slice);
-    let stream = match parser.parse_indirect_object()?.object {
-        Object::Stream(stream) => stream,
-        _ => {
-            return Err(Error::Malformed {
-                what: "startxref points at an object that is not a cross-reference stream",
-                offset: Some(offset),
-            });
-        }
-    };
-    let dict = stream.dict().clone();
-    if dict.get(b"Type") != Some(&Object::name("XRef")) {
-        return Err(Error::Malformed {
-            what: "cross-reference stream without /Type /XRef",
-            offset: Some(offset),
-        });
-    }
-    let widths = xref_widths(&dict)?;
-    let index = xref_index(&dict)?;
-    // Check the declared entry total before decoding the stream: a tiny
-    // compressed stream can expand to the decode budget, and every row would
-    // become a BTreeMap entry whose memory dwarfs the stream.
-    let entries_count = index.iter().try_fold(0_usize, |total, (_, count)| {
-        usize::try_from(*count)
-            .ok()
-            .and_then(|count| total.checked_add(count))
-            .filter(|total| *total <= MAX_XREF_ENTRIES)
-    });
-    if entries_count.is_none() {
-        return Err(Error::TooMany {
-            what: "cross-reference stream entries",
-            limit: MAX_XREF_ENTRIES,
-        });
-    }
-    let chain = FilterSpec::from_dict(&dict)?;
-    let decoded = filter::decode_chain(stream.data(), &chain)?;
-    let row_bytes: usize = widths.iter().map(|width| usize::from(*width)).sum();
-    if row_bytes == 0 {
-        return Err(Error::Malformed {
-            what: "/W of a cross-reference stream must not be all zero",
-            offset: Some(offset),
-        });
-    }
-    let mut entries = BTreeMap::new();
-    let mut position = 0;
-    for (first, count) in index {
-        if usize::try_from(count).map_or(true, |count| count > decoded.len()) {
-            return Err(Error::Malformed {
-                what: "cross-reference stream /Index count is implausible",
-                offset: Some(offset),
-            });
-        }
-        for index in 0..count {
-            let row = decoded
-                .get(position..position + row_bytes)
-                .ok_or(Error::unexpected_eof("cross-reference stream entry"))?;
-            position += row_bytes;
-            let mut cursor = 0;
-            let kind = read_xref_field(row, &mut cursor, widths[0], 1)?;
-            let field_two = read_xref_field(row, &mut cursor, widths[1], 0)?;
-            let field_three = read_xref_field(row, &mut cursor, widths[2], 0)?;
-            let number = first.checked_add(index).ok_or(Error::Malformed {
-                what: "cross-reference stream object number overflows",
-                offset: Some(offset),
-            })?;
-            let entry = match kind {
-                0 => XrefEntry::Free {
-                    generation: u16::try_from(field_three).unwrap_or(u16::MAX),
-                },
-                1 => XrefEntry::InUse {
-                    offset: usize::try_from(field_two).map_err(|_| Error::Malformed {
-                        what: "cross-reference stream offset is out of range",
-                        offset: Some(offset),
-                    })?,
-                    generation: u16::try_from(field_three).unwrap_or(u16::MAX),
-                },
-                2 => XrefEntry::Compressed {
-                    stream: u32::try_from(field_two).map_err(|_| Error::Malformed {
-                        what: "object stream number is out of range",
-                        offset: Some(offset),
-                    })?,
-                    index: u32::try_from(field_three).map_err(|_| Error::Malformed {
-                        what: "object stream index is out of range",
-                        offset: Some(offset),
-                    })?,
-                },
-                other => {
-                    return Err(Error::Malformed {
-                        what: match other {
-                            3.. => "unknown cross-reference stream entry type",
-                            _ => "cross-reference stream entry type",
-                        },
-                        offset: Some(offset),
-                    });
-                }
-            };
-            entries.entry(number).or_insert(entry);
-        }
-    }
-    Ok((entries, dict))
-}
-
-/// The three field widths from `/W`.
-fn xref_widths(dict: &Dictionary) -> Result<[u8; 3]> {
-    let Some(Object::Array(items)) = dict.get(b"W") else {
-        return Err(Error::Malformed {
-            what: "cross-reference stream needs a /W array",
-            offset: None,
-        });
-    };
-    if items.len() != 3 {
-        return Err(Error::Malformed {
-            what: "/W must hold exactly three integers",
-            offset: None,
-        });
-    }
-    let mut widths = [0_u8; 3];
-    for (slot, item) in widths.iter_mut().zip(items) {
-        let width = item
-            .as_integer()
-            .and_then(|value| u8::try_from(value).ok())
-            .filter(|width| *width <= 8)
-            .ok_or(Error::Malformed {
-                what: "/W entries must be integers from 0 to 8",
-                offset: None,
-            })?;
-        *slot = width;
-    }
-    Ok(widths)
-}
-
-/// The `(first, count)` subsections from `/Index`, defaulting to `0 … /Size`.
-fn xref_index(dict: &Dictionary) -> Result<Vec<(u32, u32)>> {
-    let Some(index) = dict.get(b"Index") else {
-        let size = dict
-            .get(b"Size")
-            .and_then(Object::as_integer)
-            .and_then(|size| u32::try_from(size).ok())
-            .ok_or(Error::Malformed {
-                what: "cross-reference stream needs a positive /Size",
-                offset: None,
-            })?;
-        return Ok(vec![(0, size)]);
-    };
-    let Object::Array(items) = index else {
-        return Err(Error::Malformed {
-            what: "/Index must be an array of integer pairs",
-            offset: None,
-        });
-    };
-    if items.len() % 2 != 0 {
-        return Err(Error::Malformed {
-            what: "/Index must hold an even number of integers",
-            offset: None,
-        });
-    }
-    let mut subsections = Vec::with_capacity(items.len() / 2);
-    for pair in items.chunks(2) {
-        let first = pair[0].as_integer().and_then(|v| u32::try_from(v).ok());
-        let count = pair[1].as_integer().and_then(|v| u32::try_from(v).ok());
-        match (first, count) {
-            (Some(first), Some(count)) => subsections.push((first, count)),
-            _ => {
-                return Err(Error::Malformed {
-                    what: "/Index pairs must be non-negative integers",
-                    offset: None,
-                });
-            }
-        }
-    }
-    Ok(subsections)
-}
-
-/// One big-endian field of a cross-reference stream entry.
-fn read_xref_field(row: &[u8], cursor: &mut usize, width: u8, default: u64) -> Result<u64> {
-    let width = usize::from(width);
-    if width == 0 {
-        return Ok(default);
-    }
-    let field = row.get(*cursor..*cursor + width).ok_or(Error::Malformed {
-        what: "cross-reference stream entry is shorter than /W says",
-        offset: None,
-    })?;
-    *cursor += width;
-    Ok(field
-        .iter()
-        .fold(0_u64, |value, byte| (value << 8) | u64::from(*byte)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::{find_last, header_version, parse_xref_section, read_xref_chain, startxref_offset};
@@ -2116,9 +1917,12 @@ mod tests {
                 ]),
             ),
         ]);
-        assert_eq!(super::xref_widths(&dict).expect("widths"), [1, 4, 2]);
         assert_eq!(
-            super::xref_index(&dict).expect("default index"),
+            crate::xref_stream::xref_widths(&dict).expect("widths"),
+            [1, 4, 2]
+        );
+        assert_eq!(
+            crate::xref_stream::xref_index(&dict).expect("default index"),
             vec![(0, 7)],
             "/Index defaults to one subsection covering 0..Size"
         );
@@ -2143,22 +1947,31 @@ mod tests {
             ),
         ]);
         assert_eq!(
-            super::xref_index(&dict).expect("explicit index"),
+            crate::xref_stream::xref_index(&dict).expect("explicit index"),
             vec![(4, 1), (7, 1)]
         );
 
         let bad = dict_of(&[("Size", crate::Object::Integer(1))]);
-        assert!(super::xref_widths(&bad).is_err(), "/W is required");
+        assert!(
+            crate::xref_stream::xref_widths(&bad).is_err(),
+            "/W is required"
+        );
         let bad = dict_of(&[
             ("Size", crate::Object::Integer(1)),
             ("W", crate::Object::array([crate::Object::Integer(9)])),
         ]);
-        assert!(super::xref_widths(&bad).is_err(), "/W larger than 8 bytes");
+        assert!(
+            crate::xref_stream::xref_widths(&bad).is_err(),
+            "/W larger than 8 bytes"
+        );
         let bad = dict_of(&[
             ("Size", crate::Object::Integer(1)),
             ("W", crate::Object::array([crate::Object::Integer(0)])),
         ]);
-        assert!(super::xref_widths(&bad).is_err(), "/W must not be all zero");
+        assert!(
+            crate::xref_stream::xref_widths(&bad).is_err(),
+            "/W must not be all zero"
+        );
     }
 
     #[test]
@@ -2167,21 +1980,21 @@ mod tests {
         let row = [0x00, 0x00, 0x01];
         let mut cursor = 0;
         assert_eq!(
-            super::read_xref_field(&row, &mut cursor, 0, 1).expect("default"),
+            crate::xref_stream::read_xref_field(&row, &mut cursor, 0, 1).expect("default"),
             1
         );
         assert_eq!(cursor, 0, "a zero-width field consumes nothing");
         assert_eq!(
-            super::read_xref_field(&row, &mut cursor, 2, 0).expect("value"),
+            crate::xref_stream::read_xref_field(&row, &mut cursor, 2, 0).expect("value"),
             0x0000
         );
         assert_eq!(
-            super::read_xref_field(&row, &mut cursor, 1, 0).expect("value"),
+            crate::xref_stream::read_xref_field(&row, &mut cursor, 1, 0).expect("value"),
             1
         );
         assert_eq!(cursor, 3);
         // Reading past the row is an error, not a panic.
-        assert!(super::read_xref_field(&row, &mut cursor, 2, 0).is_err());
+        assert!(crate::xref_stream::read_xref_field(&row, &mut cursor, 2, 0).is_err());
     }
 
     #[test]
@@ -2195,7 +2008,8 @@ mod tests {
         data.extend_from_slice(&[1, 0x03, 0xE7, 5]);
         data.extend_from_slice(&[2, 0x00, 0x07, 3]);
         data.extend_from_slice(b"\nendstream\nendobj\n");
-        let (entries, dict) = super::parse_xref_stream(&data, offset).expect("section");
+        let (entries, dict) =
+            crate::xref_stream::parse_xref_stream(&data, offset).expect("section");
         assert_eq!(dict.get(b"Size"), Some(&crate::Object::Integer(3)));
         assert_eq!(
             entries.get(&0),
@@ -2223,7 +2037,7 @@ mod tests {
         let offset = 9;
         data.extend_from_slice(&[0, 0, 0, 0]);
         data.extend_from_slice(b"\nendstream\nendobj\n");
-        assert!(super::parse_xref_stream(&data, offset).is_err());
+        assert!(crate::xref_stream::parse_xref_stream(&data, offset).is_err());
     }
 
     #[test]
