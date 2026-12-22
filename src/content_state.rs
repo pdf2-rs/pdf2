@@ -3,8 +3,8 @@
 use super::{Font, Matrix, TextInterpreter};
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
-use alloc::rc::Rc;
 use alloc::string::String;
+use alloc::sync::Arc;
 
 /// Ceiling on an array where a marked-content property dictionary or text
 /// string is expected: resolving a direct array follows every reference, so an
@@ -27,7 +27,7 @@ pub(super) struct Saved {
     rise: f64,
     leading: f64,
     size: f64,
-    font: Option<Rc<Font>>,
+    font: Option<Arc<Font>>,
     vertical: bool,
     pen_tracked: bool,
 }
