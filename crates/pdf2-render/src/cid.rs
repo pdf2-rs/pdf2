@@ -67,15 +67,31 @@ impl CidFont {
 /// Load a Type 0 font: Identity encoding or an embedded CMap stream, its
 /// descendant CIDFontType2/CIDFontType0 program, `/W` widths and writing mode.
 pub(crate) fn load(document: &Document, font: &Dictionary) -> Result<CidFont, &'static str> {
-    let encoding = match font.get(b"Encoding") {
-        Some(Object::Name(name)) if name.starts_with(b"Identity") => None,
-        Some(Object::Name(_)) => return Err("font:Type0-cmap"),
+    // Identity-H and Identity-V are the two predefined identity CMaps; only
+    // /Identity-V selects vertical writing, and any other name is an unshipped
+    // CMap (9.7.5.2, Table 116).
+    let (encoding, identity_vertical) = match font.get(b"Encoding") {
+        Some(Object::Name(name)) => {
+            let vertical = match name.as_slice() {
+                b"Identity-H" => false,
+                b"Identity-V" => true,
+                _ => return Err("font:Type0-cmap"),
+            };
+            (None, vertical)
+        }
         Some(Object::Reference(id)) => match document.get_object(*id) {
-            Ok(Object::Name(name)) if name.starts_with(b"Identity") => None,
+            Ok(Object::Name(name)) => {
+                let vertical = match name.as_slice() {
+                    b"Identity-H" => false,
+                    b"Identity-V" => true,
+                    _ => return Err("font:Type0-cmap"),
+                };
+                (None, vertical)
+            }
             Ok(Object::Stream(_)) => {
                 let data = document.stream_data(*id).map_err(|_| "font:Type0-cmap")?;
                 let cmap = EncodingCMap::parse(&data).map_err(|_| "font:Type0-cmap")?;
-                Some(Rc::new(cmap))
+                (Some(Rc::new(cmap)), false)
             }
             _ => return Err("font:Type0-cmap"),
         },
@@ -84,7 +100,7 @@ pub(crate) fn load(document: &Document, font: &Dictionary) -> Result<CidFont, &'
                 .decode_stream(stream)
                 .map_err(|_| "font:Type0-cmap")?;
             let cmap = EncodingCMap::parse(&data).map_err(|_| "font:Type0-cmap")?;
-            Some(Rc::new(cmap))
+            (Some(Rc::new(cmap)), false)
         }
         _ => return Err("font:Type0-cmap"),
     };
@@ -157,7 +173,9 @@ pub(crate) fn load(document: &Document, font: &Dictionary) -> Result<CidFont, &'
         .and_then(Object::as_integer)
         .unwrap_or(0)
         == 1;
-    let vertical = descendant_wmode || encoding.as_ref().is_some_and(|cmap| cmap.vertical());
+    let vertical = descendant_wmode
+        || identity_vertical
+        || encoding.as_ref().is_some_and(|cmap| cmap.vertical());
     Ok(CidFont {
         font: program,
         to_gid,

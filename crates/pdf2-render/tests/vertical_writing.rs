@@ -22,6 +22,11 @@ fn pdf(wmode: i64, codes: &[u16]) -> Vec<u8> {
 
 /// The same page with an explicit `/W` array for the CID font.
 fn pdf_with_widths(wmode: i64, codes: &[u16], widths: &str) -> Vec<u8> {
+    pdf_with_encoding("/Identity-H", wmode, codes, widths)
+}
+
+/// The same page with a chosen `/Encoding` name.
+fn pdf_with_encoding(encoding: &str, wmode: i64, codes: &[u16], widths: &str) -> Vec<u8> {
     let mut out = b"%PDF-2.0\n".to_vec();
     let mut offsets: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
     let mut object = |number: usize, body: &[u8], out: &mut Vec<u8>| {
@@ -57,7 +62,10 @@ fn pdf_with_widths(wmode: i64, codes: &[u16], widths: &str) -> Vec<u8> {
     // The Type 0 font over a CIDFontType2 descendant carrying /WMode.
     object(
         5,
-        b"<< /Type /Font /Subtype /Type0 /BaseFont /Pdf2Fixture /Encoding /Identity-H /DescendantFonts [6 0 R] >>",
+        format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /Pdf2Fixture /Encoding {encoding} /DescendantFonts [6 0 R] >>"
+        )
+        .as_bytes(),
         &mut out,
     );
     // The descendant: /WMode, /CIDToGIDMap /Identity, /DW 1000, /W.
@@ -181,5 +189,49 @@ fn a_vertical_font_advances_down() {
         (a.y - b.y - 60.0).abs() < 0.5,
         "vertical: B is 60 pt below A (y grows upward, so a.y > b.y): {:?}",
         (a.y, b.y)
+    );
+}
+
+#[test]
+fn identity_v_encoding_advances_down_without_descendant_wmode() {
+    // /Identity-V is itself the vertical CMap (9.7.5.2, Table 116), so a font
+    // whose descendant omits /WMode 1 still writes down the column.
+    let rendered = traced(pdf_with_encoding(
+        "/Identity-V",
+        0,
+        &[1, 2],
+        "[1 [600 600]]",
+    ));
+    assert_eq!(rendered.glyphs.len(), 2, "two glyphs drawn");
+    let (a, b) = (&rendered.glyphs[0], &rendered.glyphs[1]);
+    assert!(
+        (b.x - a.x).abs() < 0.5,
+        "Identity-V: same x: {:?}",
+        (a.x, b.x)
+    );
+    assert!(
+        (a.y - b.y - 60.0).abs() < 0.5,
+        "Identity-V: B is 60 pt below A: {:?}",
+        (a.y, b.y)
+    );
+}
+
+#[test]
+fn a_non_identity_cmap_name_is_reported_not_drawn_as_identity() {
+    // Only /Identity-H and /Identity-V are the identity CMaps; another name
+    // must not silently decode as two-byte identity.
+    let document = Document::open(pdf_with_encoding(
+        "/Identity-X",
+        0,
+        &[1, 2],
+        "[1 [600 600]]",
+    ))
+    .expect("open");
+    let page =
+        pdf2_render::render_page_number(&document, 0, &RenderOptions::default()).expect("render");
+    assert!(
+        page.report.to_string().contains("font:Type0-cmap"),
+        "unknown CMap name is reported: {}",
+        page.report
     );
 }

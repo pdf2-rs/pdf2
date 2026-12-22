@@ -146,3 +146,14 @@ fn actual_text_decodes_utf16be_and_pdfdoc_encoding() {
     let page = document.page(0).expect("page");
     assert_eq!(document.extract_text(&page).expect("text"), "\u{2022}");
 }
+
+#[test]
+fn actual_text_decodes_a_pdf2_utf8_bom_string() {
+    // ISO 32000-2 7.9.2.2 allows a text string in UTF-8 behind an EF BB BF BOM.
+    let bytes = page_with(
+        "BT /F1 12 Tf 10 50 Td /Span << /ActualText <EFBBBF636166C3A9> >> BDC (X) Tj EMC ET",
+    );
+    let document = Document::open(&bytes[..]).expect("document opens");
+    let page = document.page(0).expect("page");
+    assert_eq!(document.extract_text(&page).expect("text"), "caf\u{e9}");
+}
