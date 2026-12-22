@@ -52,25 +52,91 @@ pub(super) fn paint_function_generic(
             space.bytes(&colours)
         }
     };
-    let width = usize::try_from(max_x.saturating_sub(min_x)).unwrap_or(0);
-    let mut columns = Vec::with_capacity(if axis_aligned { width } else { 0 });
+    let canvas_w = canvas.width() as usize;
+    let canvas_h = canvas.height();
+    let min_x_usize = usize::try_from(min_x).unwrap_or(0);
+    let max_x_usize = usize::try_from(max_x).unwrap_or(0);
     if axis_aligned {
+        let width = usize::try_from(max_x.saturating_sub(min_x)).unwrap_or(0);
+        let mut columns: Vec<f64> = Vec::with_capacity(width);
+        let mut valid_start = 0usize;
+        let mut valid_end = 0usize;
+        let mut started = false;
         for pixel_x in min_x..max_x {
             let point_x = f64::from(pixel_x) + 0.5;
             let local_x = inverse.a * point_x + inverse.e;
-            columns.push(if local_x < domain[0] || local_x > domain[1] {
-                None
-            } else {
-                Some(local_x)
-            });
+            if local_x < domain[0] || local_x > domain[1] {
+                if started {
+                    break;
+                }
+                continue;
+            }
+            if !started {
+                valid_start = pixel_x as usize;
+                started = true;
+            }
+            columns.push(local_x);
+            valid_end = pixel_x as usize + 1;
         }
+        if columns.is_empty() {
+            return;
+        }
+        for y in min_y..max_y {
+            let row = mask.row(y);
+            let start = min_x_usize.min(row.len());
+            let end = max_x_usize.min(row.len());
+            if start >= end {
+                continue;
+            }
+            let row = &row[start..end];
+            let Some(first) = row.iter().position(|&coverage| coverage > 0) else {
+                continue;
+            };
+            let last = row
+                .iter()
+                .rposition(|&coverage| coverage > 0)
+                .unwrap_or(first);
+            let point_y = f64::from(y) + 0.5;
+            let row_y = inverse.d * point_y + inverse.f;
+            if row_y < domain[2] || row_y > domain[3] {
+                continue;
+            }
+            let left = (start + first).max(valid_start);
+            let right = (start + last + 1).min(valid_end);
+            if left >= right {
+                continue;
+            }
+            canvas.touch_row(y);
+            let covered = &row[left - start..right - start];
+            let cols = &columns[left - valid_start..right - valid_start];
+            if opaque && all_full(covered) && right <= canvas_w && y < canvas_h {
+                let dst = &mut canvas.row_bytes_mut(y)[left * 4..right * 4];
+                for (chunk, &local_x) in dst.as_chunks_mut::<4>().0.iter_mut().zip(cols) {
+                    let [r, g, b] = eval_bytes(local_x, row_y);
+                    *chunk = [r, g, b, 255];
+                }
+                continue;
+            }
+            for (offset, (&coverage_byte, &local_x)) in covered.iter().zip(cols).enumerate() {
+                if coverage_byte == 0 {
+                    continue;
+                }
+                let pixel_x = u32::try_from(left + offset).unwrap_or(0);
+                let bytes = eval_bytes(local_x, row_y);
+                if opaque && coverage_byte == 255 {
+                    canvas.write_rgb_untouched(pixel_x, y, bytes);
+                } else {
+                    let coverage = f64::from(coverage_byte) / 255.0;
+                    canvas.blend_rgb_untouched(pixel_x, y, bytes, alpha * coverage, mode);
+                }
+            }
+        }
+        return;
     }
-    let canvas_w = canvas.width() as usize;
-    let canvas_h = canvas.height();
     for y in min_y..max_y {
         let row = mask.row(y);
-        let start = usize::try_from(min_x).unwrap_or(0).min(row.len());
-        let end = usize::try_from(max_x).unwrap_or(0).min(row.len());
+        let start = min_x_usize.min(row.len());
+        let end = max_x_usize.min(row.len());
         if start >= end {
             continue;
         }
@@ -83,10 +149,6 @@ pub(super) fn paint_function_generic(
             .rposition(|&coverage| coverage > 0)
             .unwrap_or(first);
         let point_y = f64::from(y) + 0.5;
-        let row_y = inverse.d * point_y + inverse.f;
-        if axis_aligned && (row_y < domain[2] || row_y > domain[3]) {
-            continue;
-        }
         canvas.touch_row(y);
         let left = start + first;
         let right = start + last + 1;
@@ -94,40 +156,7 @@ pub(super) fn paint_function_generic(
         if opaque && all_full(covered) && right <= canvas_w && y < canvas_h {
             let dst = &mut canvas.row_bytes_mut(y)[left * 4..right * 4];
             for (chunk, offset) in dst.as_chunks_mut::<4>().0.iter_mut().zip(first..last + 1) {
-                let (local_x, local_y) = if axis_aligned {
-                    let Some(local_x) = columns[offset] else {
-                        continue;
-                    };
-                    (local_x, row_y)
-                } else {
-                    let point_x = f64::from(u32::try_from(start + offset).unwrap_or(0)) + 0.5;
-                    let local = inverse.apply(Point::new(point_x, point_y));
-                    if local.x < domain[0]
-                        || local.x > domain[1]
-                        || local.y < domain[2]
-                        || local.y > domain[3]
-                    {
-                        continue;
-                    }
-                    (local.x, local.y)
-                };
-                let [r, g, b] = eval_bytes(local_x, local_y);
-                *chunk = [r, g, b, 255];
-            }
-            continue;
-        }
-        for (offset, &coverage_byte) in row.iter().enumerate().take(last + 1).skip(first) {
-            if coverage_byte == 0 {
-                continue;
-            }
-            let (local_x, local_y) = if axis_aligned {
-                let Some(local_x) = columns[offset] else {
-                    continue;
-                };
-                (local_x, row_y)
-            } else {
-                let pixel_x = u32::try_from(start + offset).unwrap_or(0);
-                let point_x = f64::from(pixel_x) + 0.5;
+                let point_x = f64::from(u32::try_from(start + offset).unwrap_or(0)) + 0.5;
                 let local = inverse.apply(Point::new(point_x, point_y));
                 if local.x < domain[0]
                     || local.x > domain[1]
@@ -136,10 +165,26 @@ pub(super) fn paint_function_generic(
                 {
                     continue;
                 }
-                (local.x, local.y)
-            };
+                let [r, g, b] = eval_bytes(local.x, local.y);
+                *chunk = [r, g, b, 255];
+            }
+            continue;
+        }
+        for (offset, &coverage_byte) in row.iter().enumerate().take(last + 1).skip(first) {
+            if coverage_byte == 0 {
+                continue;
+            }
             let pixel_x = u32::try_from(start + offset).unwrap_or(0);
-            let bytes = eval_bytes(local_x, local_y);
+            let point_x = f64::from(pixel_x) + 0.5;
+            let local = inverse.apply(Point::new(point_x, point_y));
+            if local.x < domain[0]
+                || local.x > domain[1]
+                || local.y < domain[2]
+                || local.y > domain[3]
+            {
+                continue;
+            }
+            let bytes = eval_bytes(local.x, local.y);
             if opaque && coverage_byte == 255 {
                 canvas.write_rgb_untouched(pixel_x, y, bytes);
             } else {
