@@ -4,6 +4,32 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.64.3] — 2026-12-22
+
+### Fixed
+
+- **Annotation border default width** (#1215): annotation details now default an omitted `/BorderStyle` width to 1 rather than reporting no border, matching PDF viewer rendering; regression/focused tests and docs updated.
+- **Folded search offsets and ActualText spacing** (#1214): search result offsets from case-folded text (e.g. `İ` lowercasing) now map back to original character indices instead of returning shifted slices, and `TJ` spacing inside an `/ActualText` span no longer leaks into the extracted line or capture offset.
+- **Choice field `/DV` export value** (#1220): `MutableDocument::set_default` on a choice field now resolves `/Opt` by export or display and writes the export value to `/DV`, matching the `/V` fix in #1159.
+- **PDF/A-1b Info–XMP synchronization** (#1221): `pdf2 check --profile pdfa-1b` now also compares `/Info /Keywords` with `pdf:Keywords` and `/Info /Creator` with `xmp:CreatorTool` per §6.7.3, reporting mismatches in text/JSON and adding a damaged fixture plus matching control.
+- **PDF/A-1 embedded-file ban via `/AF` and `/FS`** (#1224): PDF/A-1 §6.1.11 now reports `/EF` file specifications reached through catalog/page `/AF` and annotation `/FS`, not only `/Names /EmbeddedFiles`; the `/Names` ban moved into the bounded embedded-file walker with a generated damaged fixture and PDF/A-2 control.
+
+### Security
+
+- **Marked-content property resolution cap** (#1217): marked-content property dictionaries and `/ActualText` resolve only dictionary/reference/string values instead of recursively expanding direct arrays; property arrays over 4096 entries are refused with `Error::TooMany` before resolution.
+- **Sampled function table budget** (#1218): `/FunctionType 0` sampled tables now charge their unpacked `u32` sample and `f64` value arrays against the document decode limit before allocation, refusing tables that would allocate many times the budget.
+- **FunctionType 3 node budget** (#1219): stitching function trees track total visited function objects and return `Error::TooMany` past 4096, stopping a tiny shared DAG from expanding exponentially during parsing.
+- **Shared off-screen canvas budget** (#1223): transparency groups, soft masks and annotation appearance groups now reserve against a shared 64 MiB per-render off-screen byte budget with RAII release, gracefully reporting skipped groups/masks instead of allocating over 1 GiB on nested 2048² soft masks.
+
+### Performance
+
+- **Tabulated RGB and gray DCT decode mappings** (#1216): `/DCTDecode` RGB and grayscale channels tabulate their byte `/Decode` mapping once per image (extending the CMYK tabulation) and emit bytes through those tables with identical arithmetic; wasm `alphatrans.pdf` **~3.81 → ~3.64 ms (~4.5% faster)** across ten alternating runs, 138 page hashes identical; gzip within budget.
+- **Direct and vertical axial shading fast paths** (#1225): horizontal axial column precomputation now runs before the direct-colour shading path, so direct Gray/RGB/CMYK axial shadings use it, and a matching vertical-axial row fast path is added; non-axis-aligned shadings fall through unchanged. Focused `shading.pdf` page 0 **~1.08 → ~0.11 ms (~10–20×)** and `alphatrans.pdf` page 0 ~37% lower; clean full-bench pairs ~4.5% faster; 139 page hashes identical; gzip within budget.
+- **Allocation-free legacy MD5/RC4 password checks** (#1226): MD5 streams full 64-byte blocks directly and pads into a stack tail block instead of allocating per-call padding; legacy R2–R4 password checks reuse a round-key buffer with in-place RC4 and advance the key index without per-byte division. Focused wasm `crypt-r4.pdf`/`encrypted-r4-aes.pdf`/`encrypted-r4-rc4.pdf` opens **~10.8–12.2% faster**; native bench allocations **12,814 → 12,220 (−4.64%)**, bytes −1.69%; 131 page/text hashes identical; gzip within budget.
+- **Compact per-run glyph slot map** (#1227): `show_text` replaces its per-run 256-entry `Option<Option<ResolvedGlyph>>` array (~10 KB zeroed each run) with a compact 256-entry `u16` slot map and a reused thread-local glyph list, safe for nested Type 3 text. Native `pages-1000` render **16.27 → 15.71 ms (~3.4% faster)** across three alternating pairs (allocations/bytes unchanged); wasm neutral; 139 page hashes identical; gzip within budget.
+
+All performance entries preserve rendered output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.64.2] — 2026-12-22
 
 ### Fixed
