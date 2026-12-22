@@ -30,7 +30,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::document::Document;
+use crate::document::{Document, ObjectSource};
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
 use crate::page::Rect;
@@ -137,6 +137,42 @@ pub struct Field {
     pub widgets: Vec<Widget>,
 }
 
+/// Read an inheritable entry from the field or its nearest ancestor that states
+/// one (12.7.3). A null value is absent and falls through to the ancestor.
+pub(crate) fn inherited_entry(
+    source: &dyn ObjectSource,
+    ids: &[ObjectId],
+    key: &[u8],
+) -> Result<Option<Object>> {
+    for id in ids {
+        let object = source.get_object(*id)?;
+        let Some(dict) = object.as_dict() else {
+            continue;
+        };
+        let Some(value) = dict.get(key) else {
+            continue;
+        };
+        let mut current = value.clone();
+        for _ in 0..32 {
+            match current {
+                Object::Reference(next) => current = source.get_object(next)?,
+                other => {
+                    current = other;
+                    break;
+                }
+            }
+        }
+        if matches!(current, Object::Reference(_)) {
+            return Err(Error::malformed("an indirect reference chain is too deep"));
+        }
+        if matches!(current, Object::Null) {
+            continue;
+        }
+        return Ok(Some(current));
+    }
+    Ok(None)
+}
+
 impl Field {
     /// The `/Opt` choices of a choice field, in declaration order.
     ///
@@ -145,18 +181,10 @@ impl Field {
     /// is present it is used for both). A non-choice field or a field without
     /// `/Opt` returns an empty list; a malformed `/Opt` returns an error.
     pub fn choices(&self, document: &Document) -> Result<Vec<ChoiceOption>> {
-        let Some(id) = self.write_id() else {
+        let Some(opt) = inherited_entry(document, &self.ids, b"Opt")? else {
             return Ok(Vec::new());
         };
-        let object = document.get_object(id)?;
-        let Some(dict) = object.as_dict() else {
-            return Err(Error::malformed("the field's object is not a dictionary"));
-        };
-        let Some(opt) = dict.get(b"Opt") else {
-            return Ok(Vec::new());
-        };
-        let owned;
-        let items: &[Object] = match opt {
+        let items: &[Object] = match &opt {
             Object::Array(items) => {
                 if items.len() > 4096 {
                     return Err(Error::TooMany {
@@ -166,19 +194,6 @@ impl Field {
                 }
                 items.as_slice()
             }
-            Object::Reference(_) => match crate::indirect::resolve_chain(document, opt)? {
-                Object::Array(items) => {
-                    if items.len() > 4096 {
-                        return Err(Error::TooMany {
-                            what: "/Opt entries",
-                            limit: 4096,
-                        });
-                    }
-                    owned = items;
-                    owned.as_slice()
-                }
-                _ => return Err(Error::malformed("/Opt must be an array")),
-            },
             _ => return Err(Error::malformed("/Opt must be an array")),
         };
         let mut options = Vec::with_capacity(items.len());
