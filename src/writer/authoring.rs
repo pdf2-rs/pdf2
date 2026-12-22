@@ -235,14 +235,18 @@ impl DocumentBuilder {
     }
 
     fn write_page_box(&mut self, index: usize, key: &str, rect: Rect) -> Result<()> {
+        let rect = Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
         if !rect.x0.is_finite()
             || !rect.y0.is_finite()
             || !rect.x1.is_finite()
             || !rect.y1.is_finite()
+            || !rect.width().is_finite()
+            || !rect.height().is_finite()
         {
-            return Err(Error::malformed("a page box coordinate must be finite"));
+            return Err(Error::malformed(
+                "a page box must have finite coordinates and extents",
+            ));
         }
-        let rect = Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
         let page = self.page_dictionary_mut(index)?;
         let values = [rect.x0, rect.y0, rect.x1, rect.y1]
             .into_iter()
