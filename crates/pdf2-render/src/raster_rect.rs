@@ -213,6 +213,36 @@ pub(crate) fn fill_rect(
             }
             continue;
         }
+        // A solid rectangle in any other blend mode has the same full-coverage
+        // interior: blend its pixels as one row run and leave only the two
+        // fractional edge columns to the per-pixel path.
+        if full_mask && !canvas.is_group() && active == 4 {
+            if full_hi > full_lo {
+                let low = usize::try_from(full_lo).unwrap_or(0);
+                let count = usize::try_from(full_hi - full_lo).unwrap_or(0);
+                canvas.blend_opaque_run(y, low, count, [r, g, b], alpha, mode);
+            }
+            for x in (low_x..full_lo).chain(full_hi..high_x) {
+                let fraction = edge_fraction(x, 4);
+                if fraction > 0.0 {
+                    let pixel_offset = usize::try_from(x).unwrap_or(0);
+                    let pixel_alpha = alpha * fraction;
+                    if opaque_normal {
+                        canvas.blend_normal_untouched(
+                            row_base + pixel_offset * 4,
+                            [r, g, b],
+                            source,
+                            pixel_alpha,
+                        );
+                    } else {
+                        #[allow(clippy::cast_possible_truncation)]
+                        let pixel_x = pixel_offset as u32;
+                        canvas.blend_rgb_untouched(pixel_x, y, [r, g, b], pixel_alpha, mode);
+                    }
+                }
+            }
+            continue;
+        }
         coverage.clear();
         coverage.resize(width, 0.0);
         for _ in 0..active {
