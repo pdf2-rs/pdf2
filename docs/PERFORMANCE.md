@@ -606,10 +606,12 @@ demo.
 batch**: the `DocumentBuilder`/`MutableDocument` named destination tree
 builder, named destination link annotation, named open-action authoring, and
 the wasm and CLI bindings add code to both bundles. After rebasing onto 1.63.2
-with #1194 measured locally at **1 079 489** gzip npm (1 054 804 wasm + 24 685
-JS) and **1 220 600** demo (1 195 937 wasm + 24 663 JS), within the #1194
-budgets of 1056 KiB (1 081 344) npm and 1200 KiB (1 228 800) demo, so no
-further budget step is needed.
+with #1194 the local bundle measured **1 079 489** gzip npm (1 054 804 wasm +
+24 685 JS) and **1 220 600** demo (1 195 937 wasm + 24 663 JS), within the
+#1194 budgets of 1056 KiB (1 081 344) npm and 1200 KiB (1 228 800) demo. The
+CI runner then measured **1 085 601** npm gzip (1 060 900 wasm + 24 701 JS),
+4 257 B over 1056 KiB; the npm budget steps to 1068 KiB (1 093 632) and the
+demo budget to 1212 KiB (1 241 088) with runner headroom.
 
 **Both budgets moved on 2026-12-18 for the wasm editing surface**: exposing
 `MutableDocument` through `pdf2-wasm` pulls the editing overlay and incremental
