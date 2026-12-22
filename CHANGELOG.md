@@ -4,6 +4,20 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.68.0] — 2026-12-22
+
+### Features
+
+- **Authoring/document-model wave 10** (#1312): four additive user-visible features across core, wasm and CLI — viewer page-boundary preferences (`/ViewArea`, `/ViewClip`, `/PrintArea`, `/PrintClip`, §12.2 Table 150) with validated setters and Table 150 defaults; annotation visual property authoring (`/BM`, `/IC`, `/BS`, §12.5.2 Table 164, §12.5.3 Table 166, §11.3.4) with read helpers, validated setters, CLI flags and wasm bindings; annotation identity/timestamp authoring (`/M`, `/NM`, §12.5.2/§7.9.4) with date/text caps; and page identity parity (`/LastModified`, `/UserUnit`, §7.7.3.3/§7.7.3.4) across builder, mutable document, wasm and CLI. Atomic refusal and round-trip tests cover every addition.
+- **PDF/A validation wave 10** (#1315): five new bounded, clean/damaged-fixture-tested profile clause groups — `pdfa-icc-based` (ICC profile stream rules, §6.2.3.2/§6.2.4.2), `pdfa-separation` (§6.2.4.4), `pdfa-font-encoding` (§6.3.7/§6.2.11.6/§6.2.10.6), `pdfa-composite-font` (Type 0 descendant font rules, §6.3.3.1–3/§6.2.11.3.1–3/§6.2.10.3.1–3) and `pdfa-inline-image` (§6.1.10/§6.1.9), with generated clean/damaged pairs, text/JSON CLI tests and a zero-structural-finding corpus control.
+- **Rendering/PDF 2.0 wave 10** (#1316): five rendering additions with generated fixtures and exact tests — `/Lab` image conversion with default/explicit `/Decode` (§8.6.5.5/§8.9.5.2 Table 90); negative tiling-pattern `/XStep`/`/YStep` lattice handling (§8.7.3 Table 73); odd dash arrays repeated to pair length (§8.4.3.6); vertical writing `/W2`/`/DW2` advances with compact hostile-range parsing (§9.7.4.3); and composite-font word spacing applying `Tw` only to single-byte code 32 (§9.4.4/§9.3.3). Existing fixture pixels are unchanged.
+
+### Performance
+
+- **Inflate small Flate streams directly into a bounded Vec** (#1314): small content and `/ToUnicode` streams below the 16 KiB `fdeflate` threshold now decode through a non-wrapping bounded `Vec` and stack `DecompressorOxide` instead of allocating a full streaming `InflateState` and copying from a 32 KiB stack chunk, preserving `Limit`/malformed error mappings and the `no_std` streaming implementation. On Apple M3 (macOS arm64, release, 3 alternating pairs), `ArabicCIDTrueType.pdf` (12 000 page extractions) fell **695.2 → 660.9 ms (-4.9%)**, every candidate run below every baseline run; Tier-A read+text (26 PDFs, 500 passes) fell **479.3 → 466.8 ms (-2.6%)**. Extracted-text hashes were identical over all 149 fixture pages (`e7c9bf1e…`) and 27 Tier-A pages (`0c9ade08…`), with wasm gzip inside the combined budgets.
+
+All performance entries preserve output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point. The release gate verifies `cargo gate --full`, release PR CI, `main` CI/Pages, and the five published artefacts.
+
 ## [1.67.2] — 2026-12-22
 
 ### Fixed
