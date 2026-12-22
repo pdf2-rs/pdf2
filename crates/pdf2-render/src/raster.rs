@@ -3,6 +3,7 @@
 
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
 use crate::geom::Point;
+use std::cell::RefCell;
 
 /// One polygon edge, with the winding direction it contributes.
 ///
@@ -204,13 +205,57 @@ const AA_SUBROWS: usize = 4;
 /// coverage row. Allocating those per glyph was tens of thousands of
 /// allocations a page; keeping one set beside the walker makes a fill allocate
 /// nothing once the buffers have grown.
-#[derive(Default)]
 pub(crate) struct FillScratch {
     edges: Vec<Edge>,
     active: Vec<Vec<Edge>>,
     row_crossings: [Vec<(f64, i32)>; AA_SUBROWS],
     sub_spans: [Vec<(f64, f64)>; AA_SUBROWS],
     coverage: Vec<f64>,
+}
+thread_local! {
+    /// Reusable fill scratch: a multi-page render otherwise allocates every
+    /// per-row bucket and scratch vector on the first glyph of each page.
+    /// `ManuallyDrop` keeps the TLS destructor from re-entering `Drop`.
+    static SCRATCH: RefCell<Vec<std::mem::ManuallyDrop<FillScratch>>> =
+        const { RefCell::new(Vec::new()) };
+}
+const MAX_SCRATCH: usize = 4;
+impl FillScratch {
+    fn empty() -> Self {
+        Self {
+            edges: Vec::new(),
+            active: Vec::new(),
+            row_crossings: std::array::from_fn(|_| Vec::new()),
+            sub_spans: std::array::from_fn(|_| Vec::new()),
+            coverage: Vec::new(),
+        }
+    }
+}
+impl Default for FillScratch {
+    fn default() -> Self {
+        SCRATCH
+            .try_with(|pool| {
+                pool.borrow_mut()
+                    .pop()
+                    .map(std::mem::ManuallyDrop::into_inner)
+            })
+            .ok()
+            .flatten()
+            .unwrap_or_else(Self::empty)
+    }
+}
+impl Drop for FillScratch {
+    fn drop(&mut self) {
+        let _ = SCRATCH.try_with(|pool| {
+            let mut pool = pool.borrow_mut();
+            if pool.len() < MAX_SCRATCH {
+                pool.push(std::mem::ManuallyDrop::new(std::mem::replace(
+                    self,
+                    Self::empty(),
+                )));
+            }
+        });
+    }
 }
 
 /// Add one span's horizontal coverage to `coverage` (indexed from `low_x`).
