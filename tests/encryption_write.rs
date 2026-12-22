@@ -242,6 +242,30 @@ fn out_of_range_permissions_are_refused_by_save() {
     }
 }
 
+#[test]
+fn revision_6_truncates_passwords_to_127_bytes() {
+    let user = vec![b'u'; 160];
+    let owner = vec![b'o'; 160];
+    let mut builder = Document::new();
+    builder.add_page(Rect::new(0.0, 0.0, 100.0, 100.0), "BT ET");
+    builder.encrypt(&user, &owner, -4);
+    let bytes = builder.save().expect("save");
+    for password in [&user[..], &user[..127]] {
+        let document = Document::open_with_password(&bytes[..], password)
+            .expect("the user password and its 127-byte prefix name the same key");
+        assert_eq!(document.permissions(), Some(-4));
+    }
+    for password in [&owner[..], &owner[..127]] {
+        let document = Document::open_with_password(&bytes[..], password)
+            .expect("the owner password and its 127-byte prefix name the same key");
+        assert_eq!(document.permissions(), Some(-4));
+    }
+    let mut beyond_cut = user.clone();
+    beyond_cut[127] = b'x';
+    Document::open_with_password(&bytes[..], &beyond_cut)
+        .expect("bytes past the 127-byte cut do not change a revision 6 password");
+}
+
 #[cfg(feature = "std")]
 #[test]
 fn save_to_path_writes_an_encrypted_file_that_opens_with_a_password() {

@@ -51,7 +51,7 @@ use aes::cipher::{
 use alloc::vec::Vec;
 use sha2::{Digest, Sha256};
 
-use crate::crypto::{KEY_LENGTH, hash_r6};
+use crate::crypto::{KEY_LENGTH, hash_r6, r6_password};
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId, PdfString, Stream};
 
@@ -76,8 +76,8 @@ impl fmt::Debug for WriteEncryption {
 impl WriteEncryption {
     pub(crate) fn new(user_password: &[u8], owner_password: &[u8], permissions: i64) -> Self {
         Self {
-            user_password: user_password.to_vec(),
-            owner_password: owner_password.to_vec(),
+            user_password: r6_password(user_password).to_vec(),
+            owner_password: r6_password(owner_password).to_vec(),
             permissions,
         }
     }
