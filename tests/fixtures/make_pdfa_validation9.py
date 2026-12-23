@@ -47,12 +47,14 @@ def make_pdfa_validation9(write):
     # program formats.
     clean_programs = [
         b"<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+CleanType1 "
-        b"/Encoding /WinAnsiEncoding /FontDescriptor 9 0 R >>",
+        b"/Encoding /WinAnsiEncoding /FirstChar 0 /LastChar 0 /Widths [500] "
+        b"/FontDescriptor 9 0 R >>",
         b"<< /Type /FontDescriptor /FontName /ABCDEF+CleanType1 /Flags 32 "
         b"/FontFile3 10 0 R >>",
         _stream(b"/Subtype /Type1C", b""),
         b"<< /Type /Font /Subtype /TrueType /BaseFont /GHIJKL+CleanTrue "
-        b"/Encoding /WinAnsiEncoding /FontDescriptor 12 0 R >>",
+        b"/Encoding /WinAnsiEncoding /FirstChar 0 /LastChar 0 /Widths [500] "
+        b"/FontDescriptor 12 0 R >>",
         b"<< /Type /FontDescriptor /FontName /GHIJKL+CleanTrue /Flags 32 "
         b"/FontFile2 13 0 R >>",
         _stream(b"/Length1 4", b"0000"),
@@ -65,12 +67,14 @@ def make_pdfa_validation9(write):
     _pdf(write, "pdfa2b-clean-font-program.pdf", header, objects)
     bad_programs = [
         b"<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+BadType1 "
-        b"/Encoding /WinAnsiEncoding /FontDescriptor 9 0 R >>",
+        b"/Encoding /WinAnsiEncoding /FirstChar 0 /LastChar 0 /Widths [500] "
+        b"/FontDescriptor 9 0 R >>",
         b"<< /Type /FontDescriptor /FontName /ABCDEF+BadType1 /Flags 32 "
         b"/FontFile2 10 0 R >>",
         _stream(b"/Length1 4", b"0000"),
         b"<< /Type /Font /Subtype /TrueType /BaseFont /GHIJKL+BadTrue "
-        b"/Encoding /WinAnsiEncoding /FontDescriptor 12 0 R >>",
+        b"/Encoding /WinAnsiEncoding /FirstChar 0 /LastChar 0 /Widths [500] "
+        b"/FontDescriptor 12 0 R >>",
         b"<< /Type /FontDescriptor /FontName /GHIJKL+BadTrue /Flags 32 "
         b"/FontFile 13 0 R >>",
         _stream(b"/Length1 4", b"0000"),
