@@ -4,6 +4,20 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.72.1] — 2026-12-23
+
+### Performance
+
+- **Decode LZW streams with fixed prefix/suffix tables** (#1415): `LZWDecode` uses fixed-size prefix and suffix tables instead of per-code dynamic maps. Crafted 8 MiB LZW stream, median of 7 runs on macOS arm64 release: **70.18 → 33.52 ms (2.09×)**, output SHA-256 `0eb6fb4d…` unchanged.
+- **Index `/ToUnicode` one-byte mappings directly** (#1417): simple-font one-byte ToUnicode maps use a direct lookup table. Crafted 4 MiB `Tj` extraction: **85.99 → 28.53 ms (3.01×)**, output SHA-256 `9fca719d…` unchanged.
+- **Bulk-build cross-reference stream maps** (#1418): cross-reference streams share the classic `XrefBuilder` and decode `[1 4 2]`/`[1 3 1]`/`[1 2 1]` rows in bulk. Crafted 65k-object xref-stream PDF: **7.46 → 4.67 ms (1.60×)**, output SHA-256 `92998b3c…` unchanged; filter/xref-stream and lib tests pass, local wasm smoke measured WASI 299,981 B (budget stepped to 300 KiB with dated note).
+
+- **Composite transparency groups row-wise** (#1426): `Canvas::composite_group` performs exact Normal compositing over two row slices instead of per-pixel `blend_rgb_untouched`. macOS arm64 release, 6000 renders/process, 3 alternating pairs (medians): `group-blend.pdf` **0.0703 → 0.0544 ms (-22.6%)**; all 472 fixture renders (182 fixtures, scales 1.0/2.0) have identical FNV hashes (hash-list SHA-256 `1b2d2671…`).
+- **Write opaque fill runs directly and cache rectangle coverage** (#1428): `fill_rect` caches row coverage across unchanged active sub-scanline counts and writes fully covered opaque masked runs through `write_opaque_pixels`. `soft-mask.pdf` **0.0814 → 0.0557 ms (-31.6%)**, `soft-mask-transform.pdf` **0.1404 → 0.0870 ms (-38.0%)**, `group-blend.pdf` **0.0721 → 0.0667 ms (-7.5%)**; all 472 fixture hashes unchanged.
+- **Decode ASCII85 groups in one pass** (#1429): ASCII85 decoding processes groups in one pass with a table. Crafted 10.49 MB PDF with one 10,485,760-digit stream → 8 MiB: **31.15 → 18.09 ms (1.72×)**, output SHA-256 `85222fb3…` unchanged; filter tests and no_std build pass.
+
+Individual PRs are green with unchanged exact-output hashes; the combined release gate and render histories are pending the 1.72.1 cut (quota slot 19:33 CET).
+
 ## [1.72.0] — 2026-12-23
 
 ### Added
