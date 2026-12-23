@@ -882,20 +882,9 @@ impl Document {
                 let dest_obj = self.named_destination_object(name)?;
                 match dest_obj {
                     Some(Object::Array(items)) => {
-                        let page_ref = items.first().and_then(|item| match item {
-                            Object::Reference(id) => Some(*id),
-                            _ => None,
-                        });
-                        let kind = items
-                            .get(1)
-                            .and_then(Object::as_name)
-                            .map(destination_kind)
-                            .unwrap_or(DestinationKind::Unknown);
-                        Ok(Destination {
-                            page: self.page_index_of(page_ref)?,
-                            page_ref,
-                            kind,
-                        })
+                        // Reuse the explicit-array reader so an indirect view
+                        // name (the second element) is resolved the same way.
+                        self.resolve_destination_depth(&Object::Array(items), depth + 1)
                     }
                     Some(Object::Dictionary(dict)) => match dict.get(b"D") {
                         Some(destination) => self.resolve_destination_depth(destination, depth + 1),
