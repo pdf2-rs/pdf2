@@ -276,6 +276,24 @@ decoded by every other measurement.
    §6.2.4.2-2 for PDF/A-2/3/4) in `validate_overprint.rs`. Generated
    clean/damaged pairs behind `tests/fixtures/make_pdfa_validation5.py` and
    text/JSON tests in `crates/pdf2-cli/tests/pdfa_validation_wave12.rs` pin
+   them. **Progress 2026-12-23 (wave 13):** five further clause groups with
+   bounded walks: `pdfa-identification-schema` (the PDF/A Identification
+   namespace must be bound to the `pdfaid` prefix; §6.7.11 for PDF/A-1,
+   §6.6.4 for PDF/A-2/3, §6.7.3 for PDF/A-4) in
+   `validate_identification_schema.rs`; `pdfa-hex-string` (hexadecimal strings
+   need an even count of digits in `0`–`9`/`A`–`F`/`a`–`f`; §6.1.6 for
+   PDF/A-1/2/3, §6.1.5 for PDF/A-4) in `validate_hex_strings.rs`;
+   `pdfa-font-subset` (six-uppercase-letter subset tags and descriptor
+   `/FontName` matching `/BaseFont`; §6.3.5 for PDF/A-1, §6.2.11.4.2 for
+   PDF/A-2/3, §6.2.10.4.2 for PDF/A-4) in `validate_font_subset.rs`;
+   `pdfa-cid-system-info` (CIDFont Supplement at least the embedded CMap's and
+   predefined CMap Registry/Ordering family; §6.3.3.x, §6.2.11.3.x,
+   §6.2.10.3.x) in `validate_cid_system_info.rs`; and `pdfa-indexed-base`
+   (an Indexed base cannot be Indexed or Pattern, and a device base requires
+   the matching output intent or Default colour space; §6.2.3.3 for PDF/A-1,
+   §6.2.4.5 for PDF/A-2/3/4) in `validate_indexed_base.rs`. Generated
+   clean/damaged pairs behind `tests/fixtures/make_pdfa_validation6.py` and
+   text/JSON tests in `crates/pdf2-cli/tests/pdfa_validation_wave13.rs` pin
    them. **Deferred:**
    full XMP-schema validation — it needs an XMP parser with extension schemas;
    embedded TrueType cmap-table sub-rules also remain open, and all PDF/A parts

@@ -244,6 +244,19 @@ pub(crate) fn shared_extras(document: &Document, part: &[u8]) -> Vec<Finding> {
     findings.extend(crate::validate_wave12::validate_overprint::overprint_rules(
         document, part,
     ));
+    findings.extend(
+        crate::validate_wave13::validate_identification_schema::identification_schema_rules(
+            document, part,
+        ),
+    );
+    findings.extend(crate::validate_wave13::validate_hex_strings::hex_string_rules(document, part));
+    findings
+        .extend(crate::validate_wave13::validate_font_subset::font_subset_rules(document, part));
+    findings.extend(
+        crate::validate_wave13::validate_cid_system_info::cid_system_info_rules(document, part),
+    );
+    findings
+        .extend(crate::validate_wave13::validate_indexed_base::indexed_base_rules(document, part));
     findings
 }
 
@@ -296,6 +309,19 @@ pub(crate) fn pdfa4_extras(document: &Document) -> Vec<Finding> {
     findings.extend(crate::validate_wave12::validate_overprint::overprint_rules(
         document, b"4",
     ));
+    findings.extend(
+        crate::validate_wave13::validate_identification_schema::identification_schema_rules(
+            document, b"4",
+        ),
+    );
+    findings.extend(crate::validate_wave13::validate_hex_strings::hex_string_rules(document, b"4"));
+    findings
+        .extend(crate::validate_wave13::validate_font_subset::font_subset_rules(document, b"4"));
+    findings.extend(
+        crate::validate_wave13::validate_cid_system_info::cid_system_info_rules(document, b"4"),
+    );
+    findings
+        .extend(crate::validate_wave13::validate_indexed_base::indexed_base_rules(document, b"4"));
     findings
 }
 

@@ -239,9 +239,12 @@ mod tests {
             let legacy_r4 = file.starts_with(b"%PDF-1.7")
                 && file.array_windows::<4>().any(|window| window == b"/R 4");
             let damaged_pdfa = (file.starts_with(b"%PDF-1.4") || file.starts_with(b"%PDF-1.7"))
-                && file
+                && (file
                     .windows(b"pdfaid:part".len())
-                    .any(|window| window == b"pdfaid:part");
+                    .any(|window| window == b"pdfaid:part")
+                    || file
+                        .windows(b"http://www.aiim.org/pdfa/ns/id/".len())
+                        .any(|window| window == b"http://www.aiim.org/pdfa/ns/id/"));
             assert!(modern || legacy_r4 || damaged_pdfa, "a committed fixture");
         }
     }
