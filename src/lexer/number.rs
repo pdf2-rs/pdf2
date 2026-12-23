@@ -61,7 +61,7 @@ pub(super) fn parse_number(text: &[u8]) -> Result<Token> {
 ///
 /// Returns `None` for anything else — a real, an invalid literal or a value
 /// outside `i64` — so the generic path keeps its exact results and errors.
-fn parse_plain_integer(text: &[u8]) -> Option<i64> {
+pub(super) fn parse_plain_integer(text: &[u8]) -> Option<i64> {
     let (negative, digits) = match text.first() {
         Some(b'-') => (true, &text[1..]),
         Some(b'+') => (false, &text[1..]),

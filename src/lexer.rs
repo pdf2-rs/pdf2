@@ -11,6 +11,7 @@ use crate::error::{Error, Result};
 use crate::object::PdfString;
 
 mod number;
+mod reference;
 
 use number::parse_number;
 
@@ -167,21 +168,8 @@ impl<'a> Lexer<'a> {
 
     /// Skip whitespace and comments, returning the offset of the next token.
     fn skip_trivia(&mut self) -> usize {
-        loop {
-            while self.input.get(self.pos).is_some_and(|b| is_whitespace(*b)) {
-                self.pos += 1;
-            }
-            if self.input.get(self.pos) != Some(&b'%') {
-                return self.pos;
-            }
-            while self
-                .input
-                .get(self.pos)
-                .is_some_and(|b| *b != b'\n' && *b != b'\r')
-            {
-                self.pos += 1;
-            }
-        }
+        self.pos = reference::skip_trivia_at(self.input, self.pos);
+        self.pos
     }
 
     fn read_token(&mut self) -> Result<Token> {

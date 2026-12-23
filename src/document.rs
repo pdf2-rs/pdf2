@@ -1172,21 +1172,30 @@ impl Document {
         let used = self.cache.borrow().len();
         check_object_stream_count(count, first, used, limit)?;
         // The header is `count` pairs of object number and relative offset.
-        let mut parser = Parser::new(&data);
-        let mut entries = Vec::with_capacity(count.min(1024));
-        for _ in 0..count {
-            let number = parser
-                .parse_object()?
-                .as_integer()
-                .and_then(|value| u32::try_from(value).ok())
-                .ok_or_else(|| Error::malformed("object stream header object number"))?;
-            let offset = parser
-                .parse_object()?
-                .as_integer()
-                .and_then(|value| usize::try_from(value).ok())
-                .ok_or_else(|| Error::malformed("object stream header offset"))?;
-            entries.push((number, offset));
-        }
+        // Most writers emit plain decimal pairs separated by whitespace; those
+        // are read directly, and anything else takes the token parser below,
+        // which stays the reference for syntax and errors.
+        let entries = match parse_object_stream_header(&data, first, count) {
+            Some(entries) => entries,
+            None => {
+                let mut parser = Parser::new(&data);
+                let mut entries = Vec::with_capacity(count.min(1024));
+                for _ in 0..count {
+                    let number = parser
+                        .parse_object()?
+                        .as_integer()
+                        .and_then(|value| u32::try_from(value).ok())
+                        .ok_or_else(|| Error::malformed("object stream header object number"))?;
+                    let offset = parser
+                        .parse_object()?
+                        .as_integer()
+                        .and_then(|value| usize::try_from(value).ok())
+                        .ok_or_else(|| Error::malformed("object stream header offset"))?;
+                    entries.push((number, offset));
+                }
+                entries
+            }
+        };
         // Each entry must own a distinct byte range of the body. Before this,
         // every entry parsed from its offset to the end of the stream, so
         // `/N` entries sharing one offset parsed and copied the same bytes
@@ -1257,6 +1266,69 @@ impl Document {
             .insert(stream_number, numbers);
         Ok(())
     }
+}
+
+/// Parse `count` plain decimal `number offset` header pairs before `/First`.
+///
+/// Returns `None` for any syntax the token parser would read differently
+/// (signs, comments, oversized values) or when the body does not start with a
+/// delimiter whose first token is safe to lex, so the caller's general path
+/// reports the same values and errors.
+fn parse_object_stream_header(
+    data: &[u8],
+    first: usize,
+    count: usize,
+) -> Option<Vec<(u32, usize)>> {
+    let header = data.get(..first)?;
+    // The header parser's last token peeks at the first body token; `<<` and
+    // `[` always lex as a delimiter token without touching the body.
+    let safe_body =
+        data.get(first..first + 2) == Some(b"<<".as_slice()) || data.get(first) == Some(&b'[');
+    if !safe_body {
+        return None;
+    }
+    let mut entries = Vec::with_capacity(count.min(1024));
+    let mut position = 0;
+    for _ in 0..count {
+        let (number, next) = read_header_number(header, position)?;
+        let (offset, next) = read_header_number(header, next)?;
+        entries.push((u32::try_from(number).ok()?, usize::try_from(offset).ok()?));
+        position = next;
+    }
+    if !header[position..]
+        .iter()
+        .all(|byte| crate::lexer::is_whitespace(*byte))
+    {
+        return None;
+    }
+    Some(entries)
+}
+
+/// One plain decimal non-negative integer from an object-stream header,
+/// returning its value and the offset just past it.
+fn read_header_number(input: &[u8], mut position: usize) -> Option<(i64, usize)> {
+    while input
+        .get(position)
+        .is_some_and(|byte| crate::lexer::is_whitespace(*byte))
+    {
+        position += 1;
+    }
+    let start = position;
+    while input.get(position).is_some_and(u8::is_ascii_digit) {
+        position += 1;
+    }
+    if position == start
+        || input
+            .get(position)
+            .is_some_and(|byte| crate::lexer::is_regular(*byte))
+    {
+        return None;
+    }
+    let mut value = 0_i64;
+    for &byte in &input[start..position] {
+        value = value.checked_mul(10)?.checked_add(i64::from(byte - b'0'))?;
+    }
+    Some((value, position))
 }
 
 /// The least bytes an `/ObjStm` header pair (`0 0`) can occupy.
@@ -2055,6 +2127,35 @@ mod tests {
         data.extend_from_slice(&[0, 0, 0, 0]);
         data.extend_from_slice(b"\nendstream\nendobj\n");
         assert!(crate::xref_stream::parse_xref_stream(&data, offset).is_err());
+    }
+
+    #[test]
+    fn object_stream_headers_parse_directly_only_when_canonical() {
+        let mut data = b"3 0 5 10 ".to_vec();
+        let first = data.len();
+        data.extend_from_slice(b"<< /A 1 >> << /B 2 >>");
+        assert_eq!(
+            super::parse_object_stream_header(&data, first, 2),
+            Some(vec![(3, 0), (5, 10)])
+        );
+
+        let mut commented = b"3 0 5 10 % note\n".to_vec();
+        let first = commented.len();
+        commented.extend_from_slice(b"<< >>");
+        assert_eq!(
+            super::parse_object_stream_header(&commented, first, 2),
+            None,
+            "a comment takes the token parser, which skips it"
+        );
+
+        let mut numeric = b"3 0 ".to_vec();
+        let first = numeric.len();
+        numeric.extend_from_slice(b"5 10 ");
+        assert_eq!(
+            super::parse_object_stream_header(&numeric, first, 1),
+            None,
+            "a numeric body token could continue the last header integer"
+        );
     }
 
     #[test]

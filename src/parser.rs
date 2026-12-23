@@ -397,6 +397,22 @@ impl<'a> Parser<'a> {
 
     /// `12` alone is an integer, `12 0 R` is a reference.
     fn parse_integer_or_reference(&mut self, value: i64) -> Result<Object> {
+        // The common `n g R` tail is two plain tokens; consuming it without
+        // allocating a keyword buffer for `R` keeps large page trees and
+        // object streams from paying a heap allocation per reference.
+        if self.buffered_len == 0
+            && let Some(generation) = self.lexer.try_reference_tail()
+        {
+            let number = u32::try_from(value).map_err(|_| Error::Malformed {
+                what: "reference object number",
+                offset: None,
+            })?;
+            let generation = u16::try_from(generation).map_err(|_| Error::Malformed {
+                what: "reference generation number",
+                offset: None,
+            })?;
+            return Ok(Object::Reference(ObjectId::new(number, generation)));
+        }
         let is_reference = matches!(self.peek_at(0)?, Token::Integer(_))
             && matches!(self.peek_at(1)?, Token::Keyword(keyword) if keyword == b"R");
         if !is_reference {
