@@ -125,11 +125,14 @@ each one, and for what is still unimplemented):
 | 8.4.3.6 | Line dash pattern (`d`); an odd array repeats once to an even length | `crates/pdf2-render/src/path.rs` (`dash_polyline`) | done |
 | 8.5 | Fill and stroke: non-zero and even-odd rules, caps, joins, dashing | `crates/pdf2-render/src/raster.rs`, `path.rs` | done, round joins only |
 | 8.6.5.3, 8.6.5.4 | `/CalGray`, `/CalRGB` colour spaces | `crates/pdf2-render/src/cie.rs`, `shading.rs`, `image.rs` | done (dictionaries, white point, gamma, matrix) |
+| 8.4.3.2 | Line width zero draws a one-device-pixel hairline | `crates/pdf2-render/src/walk.rs` | done (`tests/fixtures/stroke-hairline.pdf`) |
+| 9.6.5 | Type 3 fonts, including a named base encoding | `crates/pdf2-render/src/walk_colour.rs` | done (`tests/fixtures/type3-base-encoding.pdf`) |
 | 8.6.5.5 | `/Lab` colour space in images, with Table 90 `/Decode` defaults | `crates/pdf2-render/src/image.rs`, `cie.rs` | done (`tests/fixtures/lab-image.pdf`) |
 | 8.7.3 | Tiling patterns (`/PatternType 1`), including negative steps | `crates/pdf2-render/src/pattern.rs`, `walk.rs` | done (`tests/fixtures/tiling-negative.pdf`) |
 | 8.6.6.3 | `/Indexed` colour spaces in content streams and shadings | `crates/pdf2-render/src/shading.rs`, `walk.rs` | done (`tests/fixtures/indexed-colour.pdf`) |
 | 8.6.6.4, 8.6.6.5 | `/Separation`, `/DeviceN` colour spaces | `crates/pdf2-render/src/shading.rs`, `image.rs`, `walk.rs` | done for content streams, images and shadings; print separation device deferred |
-| 8.6.8 | `cs`/`CS`, `sc`/`SC`, `scn`/`SCN`, `/Pattern` colour spaces | `crates/pdf2-render/src/walk.rs`, `pattern.rs` | done, initial DeviceGray spaces, independent nonstroking/stroking spaces and patterns |
+| 8.6.8 | `cs`/`CS`, `sc`/`SC`, `scn`/`SCN`, `/Pattern` colour spaces | `crates/pdf2-render/src/walk.rs`, `walk_colour.rs`, `pattern.rs` | done, initial DeviceGray spaces, direct device/Pattern names and Table 74 initial colours, independent nonstroking/stroking spaces and patterns |
+| 8.6.5.6 | Default colour spaces (`/DefaultGray`, `/DefaultRGB`, `/DefaultCMYK`) | `crates/pdf2-render/src/shading/space_defaults.rs`, `walk_colour.rs` | done (`tests/fixtures/default-device-spaces.pdf`) |
 | 7.8.2 | Compatibility sections (`BX`/`EX`) ignore unknown operators | `crates/pdf2-render/src/walk.rs` | done (`tests/fixtures/compat-section.pdf`) |
 | 8.9.7 | Inline images: dictionary, filters and `/Resources /ColorSpace` lookup | `crates/pdf2-render/src/inline_image.rs`, `walk.rs` | done (`tests/fixtures/inline-resource-colour.pdf`) |
 | 8.9 | Images: `/Image` XObjects, sampling, colour-key `/Mask` | `crates/pdf2-render/src/image.rs`, `image/fast.rs`, `image/downscale.rs` | 1–16 bits, Gray/RGB/CMYK/Indexed/ICCBased/CalGray/CalRGB/Lab/Separation/DeviceN (up to 32 colourants); `/SMask` (including image `/Matte` and independent-resolution masks) and 16-bit colour keys supported; `/Lab` uses Table 90 `/Decode` defaults |
@@ -212,6 +215,7 @@ XFA, JavaScript and form filling.
 | `crates/pdf2-render/tests/rendering_completeness.rs` | Soft-mask `/BC`/`/TR`, shading `/BBox`/`/Background`, `/ExtGState /Font` and 32-bit sampled functions (`tests/fixtures/rendering-completeness.pdf`) |
 | `crates/pdf2-render/tests/rendering_w10.rs` | `/Lab` images and `/Decode` defaults, negative tiling steps, odd dash arrays, `/W2`/`/DW2` vertical advances and composite word spacing (`tests/fixtures/lab-image.pdf`, `tiling-negative.pdf`, `odd-dash.pdf`, `vertical-w2.pdf`, `composite-word-spacing.pdf`) |
 | `crates/pdf2-render/tests/rendering_w11.rs` | `BX`/`EX` compatibility sections, initial DeviceGray colour spaces, `/Indexed` content and shading colours and inline `/Resources /ColorSpace` resolution (`tests/fixtures/compat-section.pdf`, `default-colour-space.pdf`, `indexed-colour.pdf`, `inline-resource-colour.pdf`) |
+| `crates/pdf2-render/tests/rendering_w12.rs` | Direct device/`Pattern` colour space names and Table 74 initial colours, `/DefaultGray`/`/DefaultRGB` remapping, zero-width hairline strokes and Type 3 named base encodings (`tests/fixtures/colour-operator-space.pdf`, `default-device-spaces.pdf`, `stroke-hairline.pdf`, `type3-base-encoding.pdf`) |
 | `examples/make_encrypted_fixture.rs` | Generates `encrypted-r6.pdf` and `plain-twin.pdf` (no external tool can produce an R6 file here) |
 | `tests/fixtures/*.pdf` | Hand-built PDF files, committed, each paired with the assertions it must satisfy; the compressed ones are rebuilt by `tests/fixtures/make_fixtures.py` |
 

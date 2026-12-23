@@ -12,6 +12,8 @@ use crate::raster::{FillScratch, clip_covers_canvas, fill_polygons_with};
 use crate::shading::Space;
 #[path = "walk_annotations.rs"]
 mod annotations;
+#[path = "walk_colour.rs"]
+mod colour;
 #[path = "walk_groups.rs"]
 mod groups;
 #[path = "walk_gstate.rs"]
@@ -838,28 +840,30 @@ impl Walker<'_> {
             }
             b"g" | b"G" => {
                 let value = number(operands, 0);
-                self.set_device_colour(
-                    operator == b"G",
-                    Space::Gray,
-                    Color::rgb(value, value, value),
-                );
+                let space = self.device_space(crate::shading::DeviceKind::Gray);
+                let colour = crate::shading::color_in(&space, &[value]);
+                self.set_device_colour(operator == b"G", space, colour);
             }
             b"rg" | b"RG" => {
-                let colour = Color::rgb(
+                let values = [
                     number(operands, 0),
                     number(operands, 1),
                     number(operands, 2),
-                );
-                self.set_device_colour(operator == b"RG", Space::Rgb, colour);
+                ];
+                let space = self.device_space(crate::shading::DeviceKind::Rgb);
+                let colour = crate::shading::color_in(&space, &values);
+                self.set_device_colour(operator == b"RG", space, colour);
             }
             b"k" | b"K" => {
-                let colour = Color::from_cmyk(
+                let values = [
                     number(operands, 0),
                     number(operands, 1),
                     number(operands, 2),
                     number(operands, 3),
-                );
-                self.set_device_colour(operator == b"K", Space::Cmyk, colour);
+                ];
+                let space = self.device_space(crate::shading::DeviceKind::Cmyk);
+                let colour = crate::shading::color_in(&space, &values);
+                self.set_device_colour(operator == b"K", space, colour);
             }
             // `d0`/`d1` declare a Type 3 glyph's width (and, for `d1`, its bbox)
             // in glyph space, which is what a Type 1 charstring's `setcachedevice`
@@ -1104,7 +1108,10 @@ impl Walker<'_> {
     fn paint(&mut self, what: Paint, even_odd: bool) -> crate::Result<()> {
         self.apply_pending_clip();
         let ctm = self.state.ctm;
+        let fill_paints =
+            !(matches!(self.state.space, Some(Space::Pattern)) && self.state.pattern.is_none());
         if matches!(what, Paint::Fill)
+            && fill_paints
             && self.state.pattern.is_none()
             && let Some(rect) = crate::raster_rect::axis_aligned_rect(&self.path, ctm)
         {
@@ -1122,7 +1129,7 @@ impl Walker<'_> {
         }
         let scale = determinant_scale(ctm);
         let polylines = self.path.flatten(ctm);
-        if matches!(what, Paint::Fill | Paint::Both) && !polylines.is_empty() {
+        if matches!(what, Paint::Fill | Paint::Both) && fill_paints && !polylines.is_empty() {
             if let Some(pattern) = self.state.pattern.clone() {
                 // A pattern paints where the path fills: the path becomes the
                 // clip and the pattern the paint (8.7.3).
@@ -1158,14 +1165,23 @@ impl Walker<'_> {
                 );
             }
         }
-        if matches!(what, Paint::Stroke | Paint::Both) {
+        let stroke_paints = !(matches!(self.state.stroke_space, Some(Space::Pattern))
+            && self.state.stroke_pattern.is_none());
+        if matches!(what, Paint::Stroke | Paint::Both) && stroke_paints {
             let mut stroked: Vec<Vec<Point>> = Vec::new();
             for polyline in &polylines {
                 stroked.extend(dash_polyline(polyline, &self.state.dash, scale));
             }
+            // 8.4.3.2: a line width of zero denotes the thinnest line the device
+            // can draw — one device pixel.
+            let width = if self.state.line_width == 0.0 {
+                1.0
+            } else {
+                self.state.line_width * scale
+            };
             let outline = stroke_outline(
                 &stroked,
-                self.state.line_width * scale,
+                width,
                 self.state.cap,
                 self.state.join,
                 self.state.miter_limit,
@@ -1564,7 +1580,14 @@ impl Walker<'_> {
             );
         }
         if matches!(mode, 1 | 2 | 5 | 6) {
-            // A stroked glyph uses the text state's line width, cap and join.
+            // A stroked glyph uses the text state's line width, cap and join;
+            // the width is in user space, so it follows the CTM, and zero is
+            // the one-device-pixel hairline (8.4.3.2, 9.3.6).
+            let width = if self.state.line_width == 0.0 {
+                1.0
+            } else {
+                self.state.line_width * determinant_scale(self.state.ctm)
+            };
             let mut outline = Vec::new();
             for polygon in polygons {
                 let mut closed = polygon.clone();
@@ -1573,7 +1596,7 @@ impl Walker<'_> {
                 }
                 outline.extend(stroke_outline(
                     &[closed],
-                    self.state.line_width,
+                    width,
                     self.state.cap,
                     self.state.join,
                     self.state.miter_limit,
@@ -1719,12 +1742,17 @@ impl Walker<'_> {
                 return Ok(());
             }
         }
+        let remapped = self.remapped_image_stream(&stream)?;
+        let stream = match &remapped {
+            Some(stream) => stream,
+            None => &stream,
+        };
         let image_mask = matches!(
             resolve(self.document, stream.dict().get(b"ImageMask"))?,
             Object::Boolean(true)
         );
         if image_mask {
-            match Image::from_image_mask(self.document, &stream, target, self.state.fill) {
+            match Image::from_image_mask(self.document, stream, target, self.state.fill) {
                 Ok(image) => image.paint(
                     self.canvas,
                     &self.mask,
@@ -1742,15 +1770,15 @@ impl Walker<'_> {
         // samples it instead of inflating it again; below that the streaming
         // path stays, because decode-and-discard is cheaper than the memory.
         if let (Some(cache), Some(id)) = (self.image_cache.clone(), object_id)
-            && let Some((width, height)) = Image::native_size(&stream)
+            && let Some((width, height)) = Image::native_size(stream)
             && width.max(height) > IMAGE_CACHE_MIN_DIM
         {
-            return self.draw_cached_image(&stream, id, &cache, (width, height));
+            return self.draw_cached_image(stream, id, &cache, (width, height));
         }
         // The device box the image's unit square maps into, which is the
         // resolution its samples are ever read at: capping the decode to it
         // avoids inflating a far-larger source only to sample a corner of it.
-        match Image::from_stream_with_target(self.document, &stream, object_id, target, 0) {
+        match Image::from_stream_with_target(self.document, stream, object_id, target, 0) {
             Ok(image) => {
                 let image = std::rc::Rc::new(image);
                 if let Some(id) = object_id
@@ -1781,7 +1809,7 @@ impl Walker<'_> {
     /// payload, then run it through the same decoder and paint path as an
     /// `/Image` XObject. Unsupported filters are reported by note, not fatal.
     fn draw_inline_image(&mut self, parser: &mut Parser<'_>) -> crate::Result<()> {
-        let stream = match crate::inline_image::parse_inline_image(
+        let mut stream = match crate::inline_image::parse_inline_image(
             self.document,
             parser,
             self.resources.as_deref(),
@@ -1792,6 +1820,15 @@ impl Walker<'_> {
                 return Ok(());
             }
         };
+        if let (Some(resources), Some(colour_space)) = (
+            self.resources.as_deref(),
+            stream.dict().get(b"ColorSpace").cloned(),
+        ) && crate::shading::has_default_colour_spaces(self.document, resources)
+        {
+            let remapped =
+                crate::shading::remap_device_space(self.document, Some(resources), &colour_space)?;
+            stream.dict_mut().insert(b"ColorSpace".to_vec(), remapped);
+        }
         let image_mask = matches!(stream.dict().get(b"ImageMask"), Some(Object::Boolean(true)));
         let target = image_device_target(self.state.ctm, self.canvas);
         let decoded = if image_mask {
@@ -2375,73 +2412,6 @@ impl Walker<'_> {
         Ok(true)
     }
 
-    /// `cs`/`CS`: select a colour space from the page's `/ColorSpace` resources.
-    ///
-    /// Only the spaces this renderer can tint are kept — a tint space
-    /// (`/Separation`, `/DeviceN`) or a named device space; a `/Pattern` space is
-    /// remembered as "no tint", because the next `scn` names the pattern instead.
-    fn select_colour_space(&mut self, name: &[u8], stroke: bool) -> crate::Result<()> {
-        if stroke {
-            self.state.stroke_pattern = None;
-        } else {
-            self.state.pattern = None;
-        }
-        let Some(resources) = self.resources.clone() else {
-            return Ok(());
-        };
-        let Some(entry) = resources.get(b"ColorSpace").cloned() else {
-            return Ok(());
-        };
-        let Object::Dictionary(spaces) = resolve(self.document, Some(&entry))? else {
-            return Ok(());
-        };
-        let Some(entry) = spaces.get(name).cloned() else {
-            return Ok(());
-        };
-        // The dictionary's entry is usually a *reference* (`/Cs1 5 0 R`, `/R8 8 0 R`),
-        // so it is resolved once here: the array checks below were reading a reference
-        // and concluding "not an array", which is how a legal `[/Pattern]` space got
-        // reported as unresolvable.
-        let value = resolve(self.document, Some(&entry))?;
-        // A `/Pattern` colour space may be an array `[/Pattern /DeviceRGB]` whose
-        // second element is the underlying space an uncoloured pattern's colour is
-        // given in (8.7.3.3); anything else here is a tint space `scn` converts.
-        let underlying = match &value {
-            Object::Array(items) => items
-                .get(1)
-                .and_then(|item| crate::shading::parse_space(self.document, item).ok()),
-            _ => None,
-        };
-        if stroke {
-            self.state.stroke_underlying = underlying;
-        } else {
-            self.state.underlying = underlying;
-        }
-        // A space that cannot be resolved used to leave `None` behind in silence,
-        // and `sc` with no space keeps the previous colour: the CV's page painted
-        // black because `/Cs1` was an `/ICCBased` array and the failure was
-        // invisible. `/Pattern` is the exception — its colour arrives through
-        // `scn`, and the underlying space is already installed above.
-        let parsed = match crate::shading::parse_space(self.document, &value) {
-            Ok(space) => Some(space),
-            Err(_) => {
-                let is_pattern = matches!(&value, Object::Array(items)
-                    if items.first().and_then(Object::as_name) == Some(b"Pattern"));
-                if !is_pattern {
-                    self.report
-                        .note(format!("cs:{}", String::from_utf8_lossy(name)).as_bytes());
-                }
-                None
-            }
-        };
-        if stroke {
-            self.state.stroke_space = parsed;
-        } else {
-            self.state.space = parsed;
-        }
-        Ok(())
-    }
-
     /// `scn` naming a pattern: a shading becomes the paint, and a tiling
     /// pattern becomes a cell — with the colour `values` pours through it when it
     /// is uncoloured (`8.7.3.3`).
@@ -2480,7 +2450,11 @@ impl Walker<'_> {
                     self.report.note(b"pattern");
                     return Ok(());
                 };
-                if let Ok(shading) = crate::shading::Shading::from_object(self.document, shading) {
+                if let Ok(shading) = crate::shading::Shading::from_object(
+                    self.document,
+                    shading,
+                    Some(resources.as_ref()),
+                ) {
                     let matrix = crate::matrix_util::resolved_matrix(self.document, &dict);
                     Some(PatternFill::Shading(std::rc::Rc::new(shading), matrix))
                 } else {
@@ -2573,10 +2547,14 @@ impl Walker<'_> {
         // through `from_object`, which keeps the stream's payload; the other
         // types are dictionaries and go through `parse`.
         let shading = match &entry {
-            Object::Reference(_) | Object::Stream(_) => {
-                crate::shading::Shading::from_object(self.document, &entry)
+            Object::Reference(_) | Object::Stream(_) => crate::shading::Shading::from_object(
+                self.document,
+                &entry,
+                Some(resources.as_ref()),
+            ),
+            Object::Dictionary(dict) => {
+                crate::shading::Shading::parse(self.document, dict, Some(resources.as_ref()))
             }
-            Object::Dictionary(dict) => crate::shading::Shading::parse(self.document, dict),
             _ => Err(pdf2::Error::malformed(
                 "a /Shading that is not a dictionary",
             )),
@@ -2766,7 +2744,7 @@ impl Walker<'_> {
                 };
             }
         };
-        let Some(names) = self.type3_names(font) else {
+        let Some(names) = self.type3_names(font, &char_procs) else {
             return LoadedFont {
                 note: Some("font:Type3"),
                 ..LoadedFont::default()
@@ -2792,38 +2770,6 @@ impl Walker<'_> {
             widths,
             ..LoadedFont::default()
         }
-    }
-
-    /// Code → glyph name from `/Encoding`'s `/Differences`, 256 entries.
-    fn type3_names(&mut self, font: &Dictionary) -> Option<Vec<Option<Vec<u8>>>> {
-        let Ok(encoding) = resolve(self.document, font.get(b"Encoding")) else {
-            return None;
-        };
-        let Object::Dictionary(encoding) = encoding else {
-            // A named base encoding alone gives no glyph names this renderer has.
-            return None;
-        };
-        let Ok(Object::Array(differences)) = resolve(self.document, encoding.get(b"Differences"))
-        else {
-            return None;
-        };
-        let mut names = vec![None; 256];
-        let mut code: Option<usize> = None;
-        for entry in &differences {
-            match entry {
-                Object::Integer(value) => {
-                    code = usize::try_from(*value).ok().filter(|value| *value < 256);
-                }
-                Object::Name(name) => {
-                    if let Some(slot) = code.and_then(|at| names.get_mut(at)) {
-                        *slot = Some(name.clone());
-                    }
-                    code = code.and_then(|at| at.checked_add(1)).filter(|at| *at < 256);
-                }
-                _ => {}
-            }
-        }
-        Some(names)
     }
 
     /// Run one Type 3 glyph's content stream in glyph space (9.6.5).
