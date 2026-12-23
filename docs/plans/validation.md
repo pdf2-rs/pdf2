@@ -243,7 +243,23 @@ decoded by every other measurement.
    §6.1.10 for PDF/A-2/3, §6.1.9 for PDF/A-4) in `validate_inline.rs`.
    Generated clean/damaged pairs behind `tests/fixtures/make_pdfa_validation3.py`
    and text/JSON tests in `crates/pdf2-cli/tests/pdfa_validation_wave10.rs`
-   pin them. **Deferred:** full XMP-schema validation — it needs an XMP parser
-   with extension schemas; embedded TrueType cmap-table sub-rules and the
-   PDF/A-4 ICCBased profile-identity sub-rule also remain open, and all PDF/A
-   parts still owe per-profile veraPDF corpus slices beyond PDF/A-2b.
+   pin them. **Progress 2026-12-23 (wave 11):** five further clause groups with
+   bounded, cycle-safe walks: `pdfa-content-operator` (undefined content-stream
+   operators even inside `BX`/`EX`; §6.2.10 for PDF/A-1, §6.2.2 for
+   PDF/A-2/3/4) and `pdfa-content-resource` (resource-referencing operators
+   require a Resources dictionary and its named entry; §6.2.2 for
+   PDF/A-2/3/4) in `validate_content.rs`; `pdfa-utf8-names` (font,
+   Separation/DeviceN colorant and structure type names valid UTF-8 after
+   `#xx` expansion; §6.1.8 for PDF/A-2/3, §6.1.7 for PDF/A-4) in
+   `validate_utf8_names.rs`; `pdfa-value-limits` (integer and real ranges,
+   string and name lengths, PDF/A-1 array/dictionary capacity, the
+   indirect-object ceiling and DeviceN component counts; §6.1.12 for PDF/A-1,
+   §6.1.13 for PDF/A-2/3) in `validate_value_limits.rs`; and
+   `pdfa-icc-identity` (a CMYK destination ICCBased profile shall not be
+   identical to the output-intent or current transparency blending profile;
+   §6.2.4.2 for PDF/A-4) in `validate_icc_identity.rs`. Generated clean/damaged
+   pairs behind `tests/fixtures/make_pdfa_validation4.py` and text/JSON tests
+   in `crates/pdf2-cli/tests/pdfa_validation_wave11.rs` pin them. **Deferred:**
+   full XMP-schema validation — it needs an XMP parser with extension schemas;
+   embedded TrueType cmap-table sub-rules also remain open, and all PDF/A parts
+   still owe per-profile veraPDF corpus slices beyond PDF/A-2b.
