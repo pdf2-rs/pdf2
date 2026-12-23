@@ -29,6 +29,7 @@ mod function_cap;
 mod function_sample;
 mod geom;
 mod glyph_bounds;
+mod glyph_edges;
 #[cfg(feature = "icc")]
 mod icc;
 mod image;
@@ -42,6 +43,7 @@ mod png;
 mod raster;
 mod raster_clip;
 mod raster_rect;
+mod raster_spans;
 mod shading;
 mod text_run;
 mod type1;

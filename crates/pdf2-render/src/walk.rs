@@ -421,6 +421,7 @@ fn paint_page(
     trace_glyphs: bool,
     overrides: Option<&OptionalContentOverride>,
 ) -> crate::Result<(RenderedPage, Vec<PlacedGlyph>, Matrix)> {
+    crate::glyph_edges::reset();
     let scale = if options.scale.is_finite() && options.scale > 0.0 {
         options.scale
     } else {
@@ -1376,7 +1377,7 @@ impl Walker<'_> {
             } else {
                 glyphs[usize::from(slot_index)].as_ref()
             };
-            let glyph = resolved.map(|(glyph, _)| glyph.as_ref());
+            let glyph = resolved.map(|(glyph, _)| glyph);
             let mut off_canvas = false;
             if let (Some(glyph), Some((_, bounds))) = (glyph, resolved)
                 && !glyph.contours.is_empty()
@@ -1502,7 +1503,7 @@ impl Walker<'_> {
     }
 
     /// Fill one glyph outline at the current text position.
-    fn place_glyph(&mut self, glyph: &Glyph, cached_bounds: Option<[f64; 4]>) {
+    fn place_glyph(&mut self, glyph: &Rc<Glyph>, cached_bounds: Option<[f64; 4]>) {
         if glyph.contours.is_empty() || self.state.text_mode == 3 {
             return;
         }
@@ -1520,12 +1521,11 @@ impl Walker<'_> {
         let bounds = cached_bounds.unwrap_or_else(|| crate::glyph_bounds::local(&glyph.contours));
         let _ = self.place_glyph_transformed(glyph, bounds, transform);
     }
-
     /// Fill one glyph whose device transform is already composed. Returns
     /// `true` when the visibility test culled it as off-canvas.
     fn place_glyph_transformed(
         &mut self,
-        glyph: &Glyph,
+        glyph: &Rc<Glyph>,
         bounds: [f64; 4],
         transform: Matrix,
     ) -> bool {
@@ -1540,6 +1540,19 @@ impl Walker<'_> {
         );
         if !crate::glyph_bounds::visible(bounds, transform, w, h, mode) {
             return true;
+        }
+        if mode == 0 {
+            crate::glyph_edges::fill_glyph(
+                self.canvas,
+                &self.mask,
+                glyph,
+                transform,
+                self.state.fill,
+                self.state.fill_alpha,
+                self.state.blend,
+                &mut self.fill,
+            );
+            return false;
         }
         let count = glyph.contours.len();
         if self.glyph_polygons.len() < count {

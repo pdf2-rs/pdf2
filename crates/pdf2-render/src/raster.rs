@@ -3,6 +3,7 @@
 
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color, NormalByteLut};
 use crate::geom::Point;
+use crate::raster_spans::spans_from_crossings;
 
 mod scratch;
 
@@ -12,13 +13,13 @@ mod scratch;
 /// active edge's x by one multiplication instead of recomputing the line
 /// equation (and its division) for every sub-row of every glyph.
 #[derive(Clone, Copy)]
-pub(super) struct Edge {
-    pub(super) x0: f64,
-    pub(super) y0: f64,
-    pub(super) low: f64,
-    pub(super) high: f64,
-    pub(super) dx_dy: f64,
-    pub(super) winding: i32,
+pub(crate) struct Edge {
+    pub(crate) x0: f64,
+    pub(crate) y0: f64,
+    pub(crate) low: f64,
+    pub(crate) high: f64,
+    pub(crate) dx_dy: f64,
+    pub(crate) winding: i32,
 }
 pub(super) fn edges_of(polygons: &[Vec<Point>]) -> Vec<Edge> {
     let mut edges = Vec::new();
@@ -88,78 +89,6 @@ pub(super) fn spans_into(
         crossings.push((edge.x0 + (row - edge.y0) * edge.dx_dy, edge.winding));
     }
     spans_from_crossings(crossings, even_odd, result);
-}
-/// Sort one sub-scanline's crossings and turn them into spans.
-fn spans_from_crossings(
-    crossings: &mut [(f64, i32)],
-    even_odd: bool,
-    result: &mut Vec<(f64, f64)>,
-) {
-    let count = crossings.len();
-    if count <= 1 {
-        return;
-    }
-    if count == 2 {
-        let (first, second) = (crossings[0], crossings[1]);
-        let (lo, hi) = if first.0.total_cmp(&second.0).is_gt() {
-            (second, first)
-        } else {
-            (first, second)
-        };
-        if (even_odd || lo.1 != hi.1) && hi.0 > lo.0 {
-            result.push((lo.0, hi.0));
-        }
-        return;
-    }
-    if count > 16 {
-        // A dense self-overlapping outline (handwriting strokes, mesh edges)
-        // can put hundreds of crossings on one scanline; insertion sort is
-        // quadratic there, while the small fixed-cost path stays for glyphs.
-        crossings.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-    } else {
-        for index in 1..count {
-            let crossing = crossings[index];
-            let mut slot = index;
-            while slot > 0 && crossings[slot - 1].0.total_cmp(&crossing.0).is_gt() {
-                crossings[slot] = crossings[slot - 1];
-                slot -= 1;
-            }
-            crossings[slot] = crossing;
-        }
-    }
-    let mut winding = 0;
-    let mut start_x: Option<f64> = None;
-    for &(x, direction) in crossings.iter() {
-        let was_inside = if even_odd {
-            winding & 1 != 0
-        } else {
-            winding != 0
-        };
-        if even_odd {
-            winding += 1;
-        } else {
-            winding += direction;
-        }
-        let is_inside = if even_odd {
-            winding & 1 != 0
-        } else {
-            winding != 0
-        };
-        match (was_inside, is_inside) {
-            (false, true) => start_x = Some(x),
-            (true, false) => {
-                if let Some(start) = start_x.take()
-                    && x > start
-                {
-                    result.push((start, x));
-                }
-            }
-            _ => {}
-        }
-    }
-    if let Some(start) = start_x {
-        result.push((start, start));
-    }
 }
 /// The four sub-scanlines of one device row, built in one pass over the edges:
 /// each edge is tested once for the row and then pushed into only the subrows
@@ -233,7 +162,7 @@ const AA_SUBROWS: usize = 4;
 /// allocations a page; keeping one set beside the walker makes a fill allocate
 /// nothing once the buffers have grown.
 pub(crate) struct FillScratch {
-    edges: Vec<Edge>,
+    pub(crate) edges: Vec<Edge>,
     active: Vec<Vec<u32>>,
     row_crossings: [Vec<(f64, i32)>; AA_SUBROWS],
     sub_spans: [Vec<(f64, f64)>; AA_SUBROWS],
@@ -322,6 +251,21 @@ pub(crate) fn fill_polygons_with(
     if polygons.is_empty() {
         return;
     }
+    edges_of_into(polygons, &mut scratch.edges);
+    fill_edges_scratch(canvas, mask, color, even_odd, alpha, mode, scratch);
+}
+
+/// Fill the edges already in `scratch.edges`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fill_edges_scratch(
+    canvas: &mut Canvas,
+    mask: &ClipMask,
+    color: Color,
+    even_odd: bool,
+    alpha: f64,
+    mode: BlendMode,
+    scratch: &mut FillScratch,
+) {
     let FillScratch {
         edges,
         active,
@@ -330,7 +274,6 @@ pub(crate) fn fill_polygons_with(
         coverage,
         normal_lut,
     } = scratch;
-    edges_of_into(polygons, edges);
     if edges.is_empty() {
         return;
     }
@@ -387,9 +330,16 @@ pub(crate) fn fill_polygons_with(
             let to = ((edge_high - 0.125).ceil().max(f64::from(first_row)) as usize)
                 .saturating_sub(first_row as usize)
                 .clamp(from, row_count);
+            if from == to {
+                continue;
+            }
             let edge_index = u32::try_from(index).unwrap_or(u32::MAX);
-            for slot in &mut active[from..to] {
-                slot.push(edge_index);
+            if to == from + 1 {
+                active[from].push(edge_index);
+            } else {
+                for slot in &mut active[from..to] {
+                    slot.push(edge_index);
+                }
             }
         }
     }
