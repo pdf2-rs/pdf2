@@ -42,6 +42,7 @@ mod fax_params;
 mod file_counts;
 pub mod filter;
 pub mod form_authoring;
+pub mod form_create;
 mod form_field_count;
 mod form_field_names;
 mod form_metadata;
@@ -123,6 +124,9 @@ pub use error::{Error, Result};
 pub use extensions::DeveloperExtension;
 pub use filter::{Filter, FilterSpec, Predictor};
 pub use form_authoring::{FieldAdditionalActions, FormFieldAppearances, WidgetAppearance};
+pub use form_create::{
+    CheckboxFieldSpec, ChoiceFieldSpec, RadioGroupSpec, RadioOption, TextFieldSpec,
+};
 pub use form_metadata::FormFieldMetadata;
 pub use forms::{ChoiceOption, Field, FieldKind, FieldValue, Widget, field, fields};
 pub use geospatial::{CoordinateSystem, Geospatial};

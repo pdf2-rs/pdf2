@@ -976,3 +976,5 @@ cargo run --release -p pdf2-bench -- --write-baseline docs/performance-baseline.
 **Smoke budget step (2026-12-23, wave-13 rendering PR #1391)**: the CI runner measured **291 488** browser gzip, 672 bytes over the 284 KiB (290 816) budget; the browser smoke budget steps to **288 KiB (294 912)** with runner headroom. The WASI budget stays 296 KiB (303 104).
 
 **Wasm budget step (2026-12-23, wave-13 rendering PR #1391)**: the CI runner measured **1 260 757** npm gzip, 3 285 bytes over the 1228 KiB (1 257 472) budget for the combined wave-13 rendering batch; the npm budget steps to **1240 KiB (1 269 760)** with ~9 KB headroom, and the demo budget stays 1380 KiB (1 413 120).
+
+**Wasm budget step (2026-12-23, wave13 form field authoring)**: combined with the wave-13 rendering changes from PR #1391, the text/checkbox/radio/choice creation and removal bindings measured locally at **1 280 140** npm gzip and **1 421 751** demo gzip after `wasm-opt -O` (the #1391 CI runner measured **1 260 757** npm gzip). Package budgets step from the #1391 step to **1260 KiB (1 290 240)** and **1412 KiB (1 445 888)** with headroom; browser/WASI smoke budgets stay as stepped by #1391.

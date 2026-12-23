@@ -457,4 +457,38 @@ pub enum AuthoringCommand {
         /// Where to write the updated document.
         out: PathBuf,
     },
+    /// `add-text-field`: create a text field widget from JSON.
+    AddTextField {
+        run: Run,
+        page: usize,
+        spec: PathBuf,
+        out: PathBuf,
+    },
+    /// `add-checkbox-field`: create a checkbox field widget from JSON.
+    AddCheckboxField {
+        run: Run,
+        page: usize,
+        spec: PathBuf,
+        out: PathBuf,
+    },
+    /// `add-choice-field`: create a choice field widget from JSON.
+    AddChoiceField {
+        run: Run,
+        page: usize,
+        spec: PathBuf,
+        out: PathBuf,
+    },
+    /// `add-radio-group`: create a radio button group from JSON.
+    AddRadioGroup {
+        run: Run,
+        page: usize,
+        spec: PathBuf,
+        out: PathBuf,
+    },
+    /// `remove-form-field`: remove a form field and its widgets.
+    RemoveFormField {
+        run: Run,
+        field: String,
+        out: PathBuf,
+    },
 }

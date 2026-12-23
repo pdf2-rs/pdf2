@@ -62,7 +62,11 @@ impl MutableDocument {
         self.paint_field_appearance(field, &displays)
     }
 
-    fn paint_field_appearance(&mut self, field: &Field, displays: &[String]) -> Result<bool> {
+    pub(crate) fn paint_field_appearance(
+        &mut self,
+        field: &Field,
+        displays: &[String],
+    ) -> Result<bool> {
         self.atomic(|edit| edit.paint_field_appearance_inner(field, displays))
     }
 
