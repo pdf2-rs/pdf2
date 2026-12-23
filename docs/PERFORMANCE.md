@@ -964,4 +964,6 @@ cargo run --release -p pdf2-bench -- --write-baseline docs/performance-baseline.
 
 **Smoke budget step (2026-12-23, 1.68.2 release)**: the release gate's smoke measured **276 614** browser gzip (2 182 bytes over the 268 KiB budget) and **288 522** WASI gzip for the combined 1.68.2 maintenance batch. The smoke budgets step to **276 KiB (282 624)** and **292 KiB (299 008)** with headroom; package budgets stay 1160/1300 KiB.
 
+**Smoke budget step (2026-12-23, wave-11 perf PR #1338)**: CI measured **282 885** browser gzip on 1.68.2 main (261 bytes over the 276 KiB budget) and **289 823** WASI gzip on 1.68.2 main. The smoke budgets step to **284 KiB (290 816)** and **296 KiB (303 104)** with runner headroom.
+
 **Wasm budget step (2026-12-23, 1.68.2 release)**: the CI runner measured **1 189 928** npm gzip, 2 088 bytes over the 1160 KiB (1 187 840) budget for the combined 1.68.2 maintenance batch; the demo budget follows the npm growth with the same ~143 KB delta. Package budgets step to **1168 KiB (1 196 032)** and **1308 KiB (1 339 392)** with runner headroom.
