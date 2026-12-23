@@ -5,6 +5,7 @@ use crate::canvas::{BYTE_VALUE, BlendMode, Canvas, ClipMask, component_to_byte};
 use crate::geom::{Matrix, Point};
 
 mod interpolate;
+mod masked;
 
 impl Image {
     /// [`Image::paint`], with the sampling rule overridden: `Some(true)` blends
@@ -347,6 +348,12 @@ impl Image {
                     crate::canvas::blend_opaque_pixel(pixel, sample, coverage, mode);
                 }
             }
+            return;
+        }
+        if !canvas.is_group() && mode == BlendMode::Normal {
+            masked::paint(
+                self, canvas, mask, inverse, alpha, min_x, max_x, min_y, max_y, &columns,
+            );
             return;
         }
         for y in min_y as u32..max_y as u32 {
