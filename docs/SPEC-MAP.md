@@ -126,8 +126,11 @@ each one, and for what is still unimplemented):
 | 8.6.5.3, 8.6.5.4 | `/CalGray`, `/CalRGB` colour spaces | `crates/pdf2-render/src/cie.rs`, `shading.rs`, `image.rs` | done (dictionaries, white point, gamma, matrix) |
 | 8.6.5.5 | `/Lab` colour space in images, with Table 90 `/Decode` defaults | `crates/pdf2-render/src/image.rs`, `cie.rs` | done (`tests/fixtures/lab-image.pdf`) |
 | 8.7.3 | Tiling patterns (`/PatternType 1`), including negative steps | `crates/pdf2-render/src/pattern.rs`, `walk.rs` | done (`tests/fixtures/tiling-negative.pdf`) |
+| 8.6.6.3 | `/Indexed` colour spaces in content streams and shadings | `crates/pdf2-render/src/shading.rs`, `walk.rs` | done (`tests/fixtures/indexed-colour.pdf`) |
 | 8.6.6.4, 8.6.6.5 | `/Separation`, `/DeviceN` colour spaces | `crates/pdf2-render/src/shading.rs`, `image.rs`, `walk.rs` | done for content streams, images and shadings; print separation device deferred |
-| 8.6.8 | `cs`/`CS`, `sc`/`SC`, `scn`/`SCN`, `/Pattern` colour spaces | `crates/pdf2-render/src/walk.rs`, `pattern.rs` | done, independent nonstroking/stroking spaces and patterns |
+| 8.6.8 | `cs`/`CS`, `sc`/`SC`, `scn`/`SCN`, `/Pattern` colour spaces | `crates/pdf2-render/src/walk.rs`, `pattern.rs` | done, initial DeviceGray spaces, independent nonstroking/stroking spaces and patterns |
+| 7.8.2 | Compatibility sections (`BX`/`EX`) ignore unknown operators | `crates/pdf2-render/src/walk.rs` | done (`tests/fixtures/compat-section.pdf`) |
+| 8.9.7 | Inline images: dictionary, filters and `/Resources /ColorSpace` lookup | `crates/pdf2-render/src/inline_image.rs`, `walk.rs` | done (`tests/fixtures/inline-resource-colour.pdf`) |
 | 8.9 | Images: `/Image` XObjects, sampling, colour-key `/Mask` | `crates/pdf2-render/src/image.rs`, `image/fast.rs`, `image/downscale.rs` | 1–16 bits, Gray/RGB/CMYK/Indexed/ICCBased/CalGray/CalRGB/Lab/Separation/DeviceN; `/SMask` (including image `/Matte` and independent-resolution masks) and 16-bit colour keys supported; `/Lab` uses Table 90 `/Decode` defaults |
 | 8.11 | Optional content groups and default configuration | `src/optional_content.rs` (`Document::optional_content`, `OptionalContent`), `crates/pdf2-render/src/oc.rs`, `walk.rs` | default configuration read and rendered; `/OCMD` `/VE` and single-group `/OCGs`; explicit overrides via `OptionalContentOverride` |
 | 12.5.5 | Annotation appearances, `/CA` opacity and `/BM` blend mode | `crates/pdf2-render/src/walk_annotations.rs` | done; `/AS` naming no state draws nothing |
@@ -198,6 +201,7 @@ XFA, JavaScript and form filling.
 | `tests/robustness.rs` | every fixture truncated at every length, sampled byte mutations and deletions, exercising the whole read API on anything that still opens |
 | `crates/pdf2-render/tests/rendering_completeness.rs` | Soft-mask `/BC`/`/TR`, shading `/BBox`/`/Background`, `/ExtGState /Font` and 32-bit sampled functions (`tests/fixtures/rendering-completeness.pdf`) |
 | `crates/pdf2-render/tests/rendering_w10.rs` | `/Lab` images and `/Decode` defaults, negative tiling steps, odd dash arrays, `/W2`/`/DW2` vertical advances and composite word spacing (`tests/fixtures/lab-image.pdf`, `tiling-negative.pdf`, `odd-dash.pdf`, `vertical-w2.pdf`, `composite-word-spacing.pdf`) |
+| `crates/pdf2-render/tests/rendering_w11.rs` | `BX`/`EX` compatibility sections, initial DeviceGray colour spaces, `/Indexed` content and shading colours and inline `/Resources /ColorSpace` resolution (`tests/fixtures/compat-section.pdf`, `default-colour-space.pdf`, `indexed-colour.pdf`, `inline-resource-colour.pdf`) |
 | `examples/make_encrypted_fixture.rs` | Generates `encrypted-r6.pdf` and `plain-twin.pdf` (no external tool can produce an R6 file here) |
 | `tests/fixtures/*.pdf` | Hand-built PDF files, committed, each paired with the assertions it must satisfy; the compressed ones are rebuilt by `tests/fixtures/make_fixtures.py` |
 
