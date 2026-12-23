@@ -129,9 +129,11 @@ fn base_state_and_selected_configuration_control_visibility() {
     assert!(content.groups[0].visible_by_default);
     assert!(!content.groups[1].visible_by_default);
 
+    // `/Configs` sits beside `/D` in `/OCProperties` (ISO 32000 Table 99);
+    // `/D`'s `/AS` selects one of its entries by `/Name`.
     let selected = catalog_oc(
-        "<< /OCGs [4 0 R 5 0 R] /D << /BaseState /ON /ON [4 0 R] \
-         /AS /HideFirst /Configs [6 0 R] >> >>",
+        "<< /OCGs [4 0 R 5 0 R] /D << /BaseState /ON /ON [4 0 R] /AS /HideFirst >> \
+         /Configs [6 0 R] >>",
     );
     let document = oc_document(
         &selected,
@@ -145,6 +147,26 @@ fn base_state_and_selected_configuration_control_visibility() {
     assert_eq!(content.base_state, OptionalContentBaseState::Off);
     assert!(!content.groups[0].visible_by_default);
     assert!(content.groups[1].visible_by_default);
+}
+
+#[test]
+fn as_without_a_matching_config_keeps_the_default() {
+    let objects = catalog_oc(
+        "<< /OCGs [4 0 R 5 0 R] /D << /BaseState /ON /OFF [5 0 R] /AS /Missing >> \
+         /Configs [6 0 R] >>",
+    );
+    let document = oc_document(
+        &objects,
+        &[
+            "<< /Type /OCG /Name (First) >>",
+            "<< /Type /OCG /Name (Second) >>",
+            "<< /Name (HideFirst) /BaseState /OFF /ON [5 0 R] >>",
+        ],
+    );
+    let content = document.optional_content().expect("read").expect("present");
+    assert_eq!(content.base_state, OptionalContentBaseState::On);
+    assert!(content.groups[0].visible_by_default);
+    assert!(!content.groups[1].visible_by_default);
 }
 
 #[test]

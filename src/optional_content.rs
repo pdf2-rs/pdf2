@@ -303,17 +303,17 @@ impl Document {
         let Object::Name(as_name) = self.resolve_oc(as_value)? else {
             return Err(Error::malformed("/OCProperties /D /AS must be a name"));
         };
-        let Some(configs) = default.get(b"Configs") else {
+        // `/Configs` is a sibling of `/D` in `/OCProperties` (Table 99), not
+        // an entry of the configuration dictionary itself.
+        let Some(configs) = properties.get(b"Configs") else {
             return Ok(Some(default));
         };
         let Object::Array(configs) = self.resolve_oc(configs)? else {
-            return Err(Error::malformed(
-                "/OCProperties /D /Configs must be an array",
-            ));
+            return Err(Error::malformed("/OCProperties /Configs must be an array"));
         };
         if configs.len() > MAX_OC_ENTRIES {
             return Err(Error::TooMany {
-                what: "/OCProperties /D /Configs entries",
+                what: "/OCProperties /Configs entries",
                 limit: MAX_OC_ENTRIES,
             });
         }
