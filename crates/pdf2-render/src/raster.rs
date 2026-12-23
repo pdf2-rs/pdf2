@@ -163,6 +163,9 @@ const AA_SUBROWS: usize = 4;
 /// nothing once the buffers have grown.
 pub(crate) struct FillScratch {
     pub(crate) edges: Vec<Edge>,
+    /// Row extent to scan when the caller has already computed it over a
+    /// wider edge set than `edges` (a glyph whose inactive edges were dropped).
+    pub(crate) row_bounds: Option<(f64, f64)>,
     active: Vec<Vec<u32>>,
     row_crossings: [Vec<(f64, i32)>; AA_SUBROWS],
     sub_spans: [Vec<(f64, f64)>; AA_SUBROWS],
@@ -268,6 +271,7 @@ pub(crate) fn fill_edges_scratch(
 ) {
     let FillScratch {
         edges,
+        row_bounds,
         active,
         row_crossings,
         sub_spans,
@@ -280,11 +284,13 @@ pub(crate) fn fill_edges_scratch(
     // Only the rows the outline touches: a glyph is a dozen rows tall, and
     // scanning the whole canvas for each of the two thousand glyphs on a page of
     // prose was most of that page's render time.
-    let (low, high) = edges
-        .iter()
-        .fold((f64::MAX, f64::MIN), |(low, high), edge| {
-            (low.min(edge.low), high.max(edge.high))
-        });
+    let (low, high) = row_bounds.take().unwrap_or_else(|| {
+        edges
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(low, high), edge| {
+                (low.min(edge.low), high.max(edge.high))
+            })
+    });
     if high <= low {
         return;
     }
