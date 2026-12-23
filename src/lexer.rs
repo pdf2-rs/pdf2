@@ -222,6 +222,20 @@ impl<'a> Lexer<'a> {
         let mut bytes = Vec::new();
         let mut high: Option<u8> = None;
         loop {
+            // A hex string is two digits per byte almost everywhere: decode
+            // each adjacent pair directly and leave `>`, whitespace, odd
+            // nibbles and bad bytes to the general path, keeping errors exact.
+            if high.is_none()
+                && self.pos + 1 < self.input.len()
+                && let (Some(high_digit), Some(low_digit)) = (
+                    hex_value(self.input[self.pos]),
+                    hex_value(self.input[self.pos + 1]),
+                )
+            {
+                bytes.push((high_digit << 4) | low_digit);
+                self.pos += 2;
+                continue;
+            }
             let Some(&byte) = self.input.get(self.pos) else {
                 return Err(Error::unexpected_eof("hex string"));
             };
