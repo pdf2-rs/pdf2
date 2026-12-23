@@ -4,6 +4,17 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.70.3] — 2026-12-23
+
+### Security
+
+- **Cap PDF/A output-intent validation entries** (#1383): `pdfa2b_output_intent` walked the catalog's direct `/OutputIntents` array without a ceiling (unlike the library reader and sibling checks), resolving and dictionary-cloning every entry, pushing one finding per non-dictionary entry and scanning a `Vec<ObjectId>` per entry (O(n²)). The walk now caps at `MAX_OUTPUT_INTENTS = 4096`, emits the same truncation finding as `output_intent_profiles`, stops before resolving entries past the cap, and tracks shared profile identity in O(1); a crafted 4097-entry PDF regression fails before and passes after.
+- **Read composite-font `/W` and `/DescendantFonts` on demand** (#1384): composite Type 0 font parsing passed direct `/W` to `Document::resolve` before validation, recursively cloning every referenced object, and resolved the whole `/DescendantFonts` array although only the first entry is used. `/W` is now read in place with a 4096-entry cap checked before resolution, scalar referenced objects are borrowed through `with_object`, and only the first descendant is resolved; three crafted inline-PDF regressions fail before and pass after.
+- **Bound simple-font `/Widths` resolution before eager clones** (#1385): simple-font `/Widths` arrays were passed to `Document::resolve` before entries were read, recursively cloning every referenced object with no ceiling (and the borrowed scalar fast path was uncapped). `content_font::read_simple_widths` now checks the 4096-entry cap before resolution, borrows direct arrays in place and resolves indirect width entries through `with_object`, while the borrowed fast path defers oversized arrays; four crafted inline-PDF regressions fail before and pass after.
+- **Read annotation arrays on demand with caps checked first** (#1386): annotation readers resolved direct `/C`, `/IC`, `/QuadPoints`, `/BS /D`, `/Border`, `/BM` and `/Rect` arrays before validating their length/shape, recursively cloning every referenced entry (a crafted annotation repeating a reference could expand quadratically before a cap or shape check). Added `Document::resolve_shallow` for annotation scalar fields; direct numeric arrays are length-checked before resolution, direct dash/border/blend arrays are borrowed in place with entries read on demand, and shape checks run before `/Rect` entry resolution in annotation and widget readers; six crafted-PDF regressions fail before and pass after.
+
+All fixes preserve valid-document behaviour; `cargo gate --full` passes and crafted-input regressions cover each issue.
+
 ## [1.70.2] — 2026-12-23
 
 ### Fixed
