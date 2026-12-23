@@ -1,7 +1,46 @@
 //! Stream payload delimiters for the object parser.
 
 use crate::error::{Error, Result};
+use crate::lexer::Token;
+use crate::lexer::reference::{ContentItem, Leading};
 use crate::object::{Dictionary, Object, ObjectId};
+
+use super::Parser;
+
+impl<'a> Parser<'a> {
+    /// Consume the next token when it is exactly `expected`, without
+    /// allocating a keyword buffer.
+    pub(crate) fn take_expected_keyword(&mut self, expected: &[u8]) -> bool {
+        self.buffered_len == 0 && self.lexer.take_keyword(expected)
+    }
+
+    /// Consume the next token, which must be `expected`.
+    pub(crate) fn expect_keyword(&mut self, keyword: &[u8]) -> Result<()> {
+        if self.take_expected_keyword(keyword) {
+            return Ok(());
+        }
+        match self.next_token()? {
+            Token::Keyword(found) if found == keyword => Ok(()),
+            _ => Err(Error::Malformed {
+                what: "expected keyword",
+                offset: Some(self.lexer.raw_position()),
+            }),
+        }
+    }
+
+    /// The next content-stream item: a borrowed operator, EOF, or an operand
+    /// left for [`Parser::parse_object`].
+    pub(crate) fn next_content_item(&mut self) -> Result<ContentItem<'a>> {
+        if self.buffered_len > 0 {
+            return Ok(ContentItem::Buffered);
+        }
+        Ok(match self.lexer.leading()? {
+            Leading::Keyword(word) => ContentItem::Operator(word),
+            Leading::Eof => ContentItem::Eof,
+            Leading::Other => ContentItem::Operand,
+        })
+    }
+}
 
 /// What a stream dictionary says about the payload length.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
