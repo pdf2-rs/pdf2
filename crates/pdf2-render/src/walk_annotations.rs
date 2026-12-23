@@ -174,6 +174,7 @@ impl Walker<'_> {
             soft_mask_depth: self.soft_mask_depth,
             stream_starts: Vec::new(),
             uncoloured_cell: false,
+            compat: false,
             glyphs: Vec::new(),
             oc: self.oc.clone(),
             oc_stack: self.oc_stack.clone(),

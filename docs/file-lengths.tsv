@@ -17,7 +17,6 @@ crates/pdf2-render/src/image.rs	2178
 crates/pdf2-render/src/mesh.rs	702
 crates/pdf2-render/src/path.rs	604
 crates/pdf2-render/src/raster.rs	738
-crates/pdf2-render/src/shading.rs	691
 crates/pdf2-render/src/type1.rs	858
 crates/pdf2-render/src/walk.rs	3268
 crates/pdf2-wasm/check.mjs	1043

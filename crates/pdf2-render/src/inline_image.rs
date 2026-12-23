@@ -3,6 +3,9 @@
 use pdf2::lexer::{is_delimiter, is_whitespace};
 use pdf2::{Dictionary, Document, Error, Object, Parser, Stream, Token};
 
+mod support;
+use support::{canonicalize_filter, filter_names, resolve_resource_colour_space};
+
 /// What [`parse_inline_image`] found between `BI` and `EI`.
 pub(crate) enum InlineOutcome {
     /// A synthetic image stream ready for the ordinary image decoder.
@@ -15,12 +18,17 @@ const MAX_INLINE_ENTRIES: usize = 128;
 const MAX_EI_CANDIDATES: usize = 64;
 
 /// Parse the inline image dictionary and payload, leaving `parser` just past
-/// its closing `EI`.
+/// its closing `EI`. A `/ColorSpace` name that is not one of the device
+/// abbreviations is looked up in the current resources' `/ColorSpace`
+/// dictionary (8.9.7), because an inline image cannot hold an indirect
+/// reference to one.
 pub(crate) fn parse_inline_image(
     document: &Document,
     parser: &mut Parser<'_>,
+    resources: Option<&Dictionary>,
 ) -> crate::Result<InlineOutcome> {
-    let dict = parse_dictionary(parser)?;
+    let mut dict = parse_dictionary(parser)?;
+    resolve_resource_colour_space(document, resources, &mut dict)?;
     let content = parser.content();
     let data_start = skip_id_delimiter(content, parser.raw_position());
     let filters = match filter_names(&dict) {
@@ -145,60 +153,6 @@ fn canonical_key(key: &[u8]) -> &[u8] {
         b"I" => b"Interpolate",
         b"W" => b"Width",
         other => other,
-    }
-}
-
-const FILTER_NAMES: &[(&[u8], &[u8])] = &[
-    (b"AHx", b"ASCIIHexDecode"),
-    (b"A85", b"ASCII85Decode"),
-    (b"LZW", b"LZWDecode"),
-    (b"Fl", b"FlateDecode"),
-    (b"RL", b"RunLengthDecode"),
-    (b"CCF", b"CCITTFaxDecode"),
-    (b"DCT", b"DCTDecode"),
-];
-
-fn canonical_filter_name(name: &[u8]) -> Option<&'static [u8]> {
-    FILTER_NAMES
-        .iter()
-        .find(|(short, _)| *short == name)
-        .map(|(_, full)| *full)
-}
-
-fn canonicalize_filter(value: &mut Object) {
-    match value {
-        Object::Name(name) => {
-            if let Some(canonical) = canonical_filter_name(name) {
-                *name = canonical.to_vec();
-            }
-        }
-        Object::Array(items) => {
-            for item in items {
-                if let Object::Name(name) = item
-                    && let Some(canonical) = canonical_filter_name(name)
-                {
-                    *name = canonical.to_vec();
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-fn filter_names(dict: &Dictionary) -> crate::Result<Vec<Vec<u8>>> {
-    match dict.get(b"Filter") {
-        None | Some(Object::Null) => Ok(Vec::new()),
-        Some(Object::Name(name)) => Ok(vec![name.clone()]),
-        Some(Object::Array(items)) => items
-            .iter()
-            .map(|item| match item {
-                Object::Name(name) => Ok(name.clone()),
-                _ => Err(Error::malformed("/Filter array entries must be names")),
-            })
-            .collect(),
-        Some(_) => Err(Error::malformed(
-            "/Filter must be a name or an array of names",
-        )),
     }
 }
 

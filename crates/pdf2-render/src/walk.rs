@@ -481,6 +481,7 @@ fn paint_page(
         soft_mask_depth: 0,
         stream_starts: Vec::new(),
         uncoloured_cell: false,
+        compat: false,
         glyphs: Vec::new(),
         oc: crate::oc::OcState::from_document(document, overrides),
         oc_stack: Vec::new(),
@@ -506,6 +507,7 @@ fn paint_page(
     walker.soft_mask_depth = 0;
     walker.stream_starts.clear();
     walker.uncoloured_cell = false;
+    walker.compat = false;
     walker.oc_stack.clear();
     walker.draw_annotations(page)?;
     // Take the glyphs and release the walker's borrows before the report is
@@ -582,8 +584,9 @@ impl State {
             fill_alpha: 1.0,
             stroke_alpha: 1.0,
             blend: BlendMode::Normal,
-            space: None,
-            stroke_space: None,
+            // 8.6.8: both current colour spaces start as DeviceGray.
+            space: Some(Space::Gray),
+            stroke_space: Some(Space::Gray),
             underlying: None,
             stroke_underlying: None,
             pattern: None,
@@ -630,6 +633,8 @@ struct Walker<'a> {
     /// Whether the content being run is an uncoloured pattern's cell, whose
     /// operators "shall not explicitly specify any colours" (8.7.3.3).
     uncoloured_cell: bool,
+    /// Inside `BX`…`EX` (7.8.2): unknown operators are ignored, not reported.
+    compat: bool,
     /// Every glyph painted so far, in device pixels: the text layer's source.
     glyphs: Vec<PlacedGlyph>,
     /// The document's default optional-content visibility (8.11); `None` when
@@ -658,6 +663,9 @@ struct Walker<'a> {
 impl Walker<'_> {
     fn run(&mut self, content: &[u8]) -> crate::Result<()> {
         self.stream_starts.push(self.state.clone());
+        // A compatibility section cannot span content streams (7.8.2).
+        let outer_compat = self.compat;
+        self.compat = false;
         let mut parser = Parser::new(content);
         let mut operands: Vec<Object> = Vec::new();
         loop {
@@ -683,6 +691,7 @@ impl Walker<'_> {
             }
         }
         self.stream_starts.pop();
+        self.compat = outer_compat;
         Ok(())
     }
     fn execute(
@@ -1062,11 +1071,17 @@ impl Walker<'_> {
             }
             // A lone EMC with no open BDC/BDC is ignored.
             b"EMC" => {}
+            // `BX`…`EX` (7.8.2): unknown operators inside are ignored.
+            b"BX" => self.compat = true,
+            b"EX" => self.compat = false,
             // Operators with no effect on the raster: rendering intent and
-            // flatness hints, compatibility-section delimiters around unknown
-            // operators, and marked-content points.
-            b"ri" | b"i" | b"BX" | b"EX" | b"MP" | b"DP" => {}
-            _ => self.report.note(operator),
+            // flatness hints, and marked-content points.
+            b"ri" | b"i" | b"MP" | b"DP" => {}
+            _ => {
+                if !self.compat {
+                    self.report.note(operator);
+                }
+            }
         }
         Ok(())
     }
@@ -1766,7 +1781,11 @@ impl Walker<'_> {
     /// payload, then run it through the same decoder and paint path as an
     /// `/Image` XObject. Unsupported filters are reported by note, not fatal.
     fn draw_inline_image(&mut self, parser: &mut Parser<'_>) -> crate::Result<()> {
-        let stream = match crate::inline_image::parse_inline_image(self.document, parser)? {
+        let stream = match crate::inline_image::parse_inline_image(
+            self.document,
+            parser,
+            self.resources.as_deref(),
+        )? {
             crate::inline_image::InlineOutcome::Image(stream) => stream,
             crate::inline_image::InlineOutcome::Unsupported(note) => {
                 self.report.note(note);
@@ -2323,6 +2342,7 @@ impl Walker<'_> {
             soft_mask_depth: self.soft_mask_depth + 1,
             stream_starts: Vec::new(),
             uncoloured_cell: false,
+            compat: false,
             // A pattern cell's glyphs belong to the cell, not the page: the
             // text layer over the page must not see them twice.
             glyphs: Vec::new(),
