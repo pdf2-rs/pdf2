@@ -495,4 +495,6 @@ pub enum AuthoringCommand {
         spec: PathBuf,
         out: PathBuf,
     },
+    /// Wave 17 document parts, article threads and optional-content authoring.
+    Wave17(crate::args_wave17::Wave17Command),
 }

@@ -14,11 +14,11 @@ use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
 
 /// Most entries any `/OCProperties` array may carry.
-const MAX_OC_ENTRIES: usize = 4096;
+pub(crate) const MAX_OC_ENTRIES: usize = 4096;
 /// How many indirect references may be followed while resolving one value.
 const MAX_OC_DEPTH: usize = 32;
 /// Most bytes one group name or intent name may hold.
-const MAX_OC_STRING_BYTES: usize = 4096;
+pub(crate) const MAX_OC_STRING_BYTES: usize = 4096;
 
 /// The `/BaseState` entry of an optional content configuration (§8.11.4.3).
 ///
@@ -183,7 +183,7 @@ impl Document {
 
     /// Follow indirect references to the object they name, refusing cycles
     /// and chains deeper than [`MAX_OC_DEPTH`].
-    fn resolve_oc(&self, object: &Object) -> Result<Object> {
+    pub(crate) fn resolve_oc(&self, object: &Object) -> Result<Object> {
         let mut current = object.clone();
         let mut path: Vec<u32> = Vec::new();
         loop {
@@ -385,7 +385,11 @@ impl Document {
     }
 
     /// Parse one `/ON` or `/OFF` array of group references.
-    fn oc_config_entries(&self, config: &Dictionary, key: &[u8]) -> Result<Vec<ObjectId>> {
+    pub(crate) fn oc_config_entries(
+        &self,
+        config: &Dictionary,
+        key: &[u8],
+    ) -> Result<Vec<ObjectId>> {
         let Some(value) = config.get(key) else {
             return Ok(Vec::new());
         };
@@ -419,7 +423,7 @@ impl Document {
 }
 
 /// A PDF name as a bounded `String`.
-fn oc_name(bytes: &[u8]) -> Result<String> {
+pub(crate) fn oc_name(bytes: &[u8]) -> Result<String> {
     if bytes.len() > MAX_OC_STRING_BYTES {
         return Err(Error::TooMany {
             what: "an optional content name",
