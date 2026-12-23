@@ -4,6 +4,20 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.70.0] — 2026-12-23
+
+### Added
+
+- **Wave-12 authoring parity: field `/AA`, calculation order, widget `/MK`, optional-content defaults** (#1365): `MutableDocument`/`DocumentBuilder` now author field-level additional actions (`/K`, `/F`, `/V`, `/C`) with modeled-action validation and atomic refusals, `/AcroForm /CO` calculation order (resolved field names, duplicate/unknown rejection, other entries preserved), widget appearance characteristics (`/BG`, `/BC`, `/R`, `/CA`, unrelated `/MK` keys preserved, invalid rotation/colours/indices refused atomically), and optional-content default configuration (`/OCProperties /D` `/BaseState`, `/ON`, `/OFF`, preserving `/OCGs` and other entries with unknown/duplicate/overlapping rejection). Exposed through CLI (`set/clear-field-actions`, `set/clear-form-calculation-order`, `set/clear-field-appearance`, `set-optional-content-default`) and wasm `PdfDocument`/`PdfBuilder` readers/setters, with core/CLI/wasm regressions; CLI USAGE moved to `usage.rs` to keep `main.rs` under 500 lines.
+- **Wave-12 renderer conformance: direct colour spaces, device defaults, hairlines, Type 3 base encodings** (#1366): `cs`/`CS` accept direct `/DeviceGray`/`/DeviceRGB`/`/DeviceCMYK`/`/Pattern` names without resource entries and set the Table 74 initial colour (`8.6.3`, `8.6.8`); `/DefaultGray`, `/DefaultRGB`, `/DefaultCMYK` remap device spaces in content operators, images, shadings and inline images including `/Indexed` bases, `/Separation`/`/DeviceN` alternates and `/Pattern` underlying spaces (`8.6.5.6`); zero line width draws the one-device-pixel thinnest line for paths and stroked text, and text stroking follows the CTM (`8.4.3.2`, `9.3.6`); Type 3 fonts resolve named base encodings and `/BaseEncoding` character names against `/CharProcs` with `/Differences` overrides (`9.6.5`). Four generated fixtures and exact rendering assertions cover each clause.
+- **Wave-12 PDF/A validation: permissions, signatures, JPEG 2000, overprint** (#1367): new clause groups `pdfa-perms` (PDF/A-2/3 `6.1.12`: `/Perms` keys and `/DocMDP` signature-reference legacy digest keys), `pdfa-signature` (`6.4.3-1`: signature `/ByteRange` must cover the whole file except the signature value), `pdfa-jpeg2000` (`6.2.8.3` PDF/A-2/3, `6.2.7.3` PDF/A-4: channel count and `colr` `METH`/`APPROX`/`CIEJab` and bit depth from JP2 boxes or J2K `SIZ`), and `pdfa-overprint` (`6.2.4.2-2`: `/OPM 1` with ICCBased CMYK fill/stroke overprinting), with eight generated clean/damaged fixtures and text/JSON CLI tests.
+
+### Performance
+
+- **Borrow content-stream operators and keywords in the parser** (#1369): the lexer gains allocation-free `leading()`/`take_keyword()` scans borrowing from the input slice, content-stream operator dispatch uses borrowed slices instead of an owned `Token::Keyword(Vec<u8>)` per operator, and fixed `obj`/`endobj`/`stream` keywords and integer reference lookahead no longer allocate; the existing token path remains as fallback for unusual input, preserving errors and semantics. On macOS arm64 release (`pdf2-bench --runs 7`, 3 alternating pairs, medians): `fixtures.allocations` fell **17 665 → 15 326 (-13.2%)**, `pages-1000.allocations` **44 137 → 36 131 (-18.1%)**, `stream-1mb.allocations` **163 → 149 (-8.6%)**; `fixtures.read_mb_s` **+4.2%**, `fixtures.text_pages_s` **+4.3%**, `pages-1000.pages_s` **+4.5%**, `pages-1000.text_pages_s` **+7.6%**, `pages-1000.alloc_bytes` **-0.5%**; fixture/page/stream output hashes unchanged.
+
+All features and performance entries preserve existing output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.69.2] — 2026-12-23
 
 ### Fixed
