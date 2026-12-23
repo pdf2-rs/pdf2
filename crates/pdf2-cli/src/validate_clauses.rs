@@ -278,6 +278,17 @@ pub(crate) fn shared_extras(document: &Document, part: &[u8]) -> Vec<Finding> {
     findings.extend(crate::validate_wave15::validate_tounicode::tounicode_rules(
         document, part,
     ));
+    findings.extend(crate::validate_wave18::validate_font_program::type3_rules(
+        document, part,
+    ));
+    findings
+        .extend(crate::validate_wave18::validate_font_program::font_program_rules(document, part));
+    findings.extend(
+        crate::validate_wave18::validate_extgstate_keys::extgstate_keys_rules(document, part),
+    );
+    findings.extend(
+        crate::validate_wave18::validate_annotation_dict::annotation_field_rules(document, part),
+    );
     findings
 }
 
@@ -364,6 +375,17 @@ pub(crate) fn pdfa4_extras(document: &Document) -> Vec<Finding> {
     findings.extend(crate::validate_wave15::validate_tounicode::tounicode_rules(
         document, b"4",
     ));
+    findings.extend(crate::validate_wave18::validate_font_program::type3_rules(
+        document, b"4",
+    ));
+    findings
+        .extend(crate::validate_wave18::validate_font_program::font_program_rules(document, b"4"));
+    findings.extend(
+        crate::validate_wave18::validate_extgstate_keys::extgstate_keys_rules(document, b"4"),
+    );
+    findings.extend(
+        crate::validate_wave18::validate_annotation_dict::annotation_field_rules(document, b"4"),
+    );
     findings
 }
 

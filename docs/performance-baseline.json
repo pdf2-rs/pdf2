@@ -3,12 +3,12 @@
   "entries": [
     {
       "platform": "macos-aarch64",
-      "fixtures.alloc_bytes": 2819316,
-      "fixtures.allocations": 21778,
-      "fixtures.pages_s": 347260.6651728834,
-      "fixtures.read_mb_s": 490.2288215486943,
-      "fixtures.render_pages_s": 26135.722808544775,
-      "fixtures.text_pages_s": 240923.0334843487,
+      "fixtures.alloc_bytes": 2868691,
+      "fixtures.allocations": 21395,
+      "fixtures.pages_s": 345319.09245822905,
+      "fixtures.read_mb_s": 501.2740422662179,
+      "fixtures.render_pages_s": 27157.38906325447,
+      "fixtures.text_pages_s": 247513.61096760535,
       "objects-65000.alloc_bytes": 8303296,
       "objects-65000.allocations": 5959,
       "objects-65000.pages_s": 846.6770020841896,
