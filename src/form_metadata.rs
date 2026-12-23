@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use crate::document::Document;
 use crate::error::Result;
 use crate::forms::{Field, FieldKind};
-use crate::object::{Dictionary, Object};
+use crate::object::{Dictionary, Object, PdfString};
 
 /// The human-facing and layout metadata carried by an AcroForm field.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,12 +27,23 @@ pub struct FormFieldMetadata {
     pub max_length: Option<i64>,
 }
 
-fn field_string(document: &Document, dict: &Dictionary, key: &[u8]) -> Result<Option<String>> {
+fn field_string(
+    document: &Document,
+    dict: &Dictionary,
+    key: &[u8],
+    allow_stream: bool,
+) -> Result<Option<String>> {
     let Some(value) = dict.get(key) else {
         return Ok(None);
     };
     match document.resolve(Some(value))? {
         Some(Object::String(text)) => Ok(Some(crate::caps::text(&text)?)),
+        // Table 229: /RV may be a text string or a text stream.
+        Some(Object::Stream(stream)) if allow_stream => {
+            let bytes = document.decode_stream(&stream)?;
+            let text = PdfString::literal(bytes);
+            Ok(Some(crate::caps::text(&text)?))
+        }
         Some(Object::Null) | None => Ok(None),
         Some(_) => Err(crate::Error::malformed(
             "a form field metadata entry is not a string",
@@ -40,16 +51,21 @@ fn field_string(document: &Document, dict: &Dictionary, key: &[u8]) -> Result<Op
     }
 }
 
-fn field_entry(document: &Document, field: &Field, key: &[u8]) -> Result<Option<String>> {
+fn field_entry(
+    document: &Document,
+    field: &Field,
+    key: &[u8],
+    allow_stream: bool,
+) -> Result<Option<String>> {
     for id in &field.ids {
         if let Some(dict) = document.get_object(*id)?.as_dict()
-            && let Some(value) = field_string(document, dict, key)?
+            && let Some(value) = field_string(document, dict, key, allow_stream)?
         {
             return Ok(Some(value));
         }
     }
     for widget in &field.widgets {
-        if let Some(value) = field_string(document, &widget.dict, key)? {
+        if let Some(value) = field_string(document, &widget.dict, key, allow_stream)? {
             return Ok(Some(value));
         }
     }
@@ -65,10 +81,10 @@ impl Document {
             out.push(FormFieldMetadata {
                 name: field.name.clone(),
                 kind: field.kind,
-                tooltip: field_entry(self, field, b"TU")?,
-                mapping_name: field_entry(self, field, b"TM")?,
-                rich_text_value: field_entry(self, field, b"RV")?,
-                default_style: field_entry(self, field, b"DS")?,
+                tooltip: field_entry(self, field, b"TU", false)?,
+                mapping_name: field_entry(self, field, b"TM", false)?,
+                rich_text_value: field_entry(self, field, b"RV", true)?,
+                default_style: field_entry(self, field, b"DS", false)?,
                 max_length: field.max_length(self)?,
             });
         }
