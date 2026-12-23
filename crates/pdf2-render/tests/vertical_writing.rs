@@ -27,6 +27,17 @@ fn pdf_with_widths(wmode: i64, codes: &[u16], widths: &str) -> Vec<u8> {
 
 /// The same page with a chosen `/Encoding` name.
 fn pdf_with_encoding(encoding: &str, wmode: i64, codes: &[u16], widths: &str) -> Vec<u8> {
+    // The string is a run of two-byte codes (Identity-H).
+    let mut string = Vec::new();
+    for code in codes {
+        string.extend_from_slice(&code.to_be_bytes());
+    }
+    let content = format!("BT /F1 100 Tf 40 160 Td <{}> Tj ET", hex(&string));
+    pdf_with_content(&content, encoding, wmode, widths)
+}
+
+/// The same page with an explicit content stream and `/Encoding` name.
+fn pdf_with_content(content: &str, encoding: &str, wmode: i64, widths: &str) -> Vec<u8> {
     let mut out = b"%PDF-2.0\n".to_vec();
     let mut offsets: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
     let mut object = |number: usize, body: &[u8], out: &mut Vec<u8>| {
@@ -42,13 +53,6 @@ fn pdf_with_encoding(encoding: &str, wmode: i64, codes: &[u16], widths: &str) ->
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
         &mut out,
     );
-    // The content stream: select F1 at 100 pt, move to (40, 160), show the codes.
-    // The string is a run of two-byte codes (Identity-H).
-    let mut string = Vec::new();
-    for code in codes {
-        string.extend_from_slice(&code.to_be_bytes());
-    }
-    let content = format!("BT /F1 100 Tf 40 160 Td <{}> Tj ET", hex(&string));
     object(
         4,
         format!(
@@ -215,6 +219,61 @@ fn identity_v_encoding_advances_down_without_descendant_wmode() {
     assert!(
         (a.y - b.y - 100.0).abs() < 0.5,
         "Identity-V: B is the /DW2 em (100 pt) below A: {:?}",
+        (a.y, b.y)
+    );
+}
+
+#[test]
+fn horizontal_scaling_does_not_change_a_vertical_advance() {
+    // `Tz` scales horizontal advances only (9.4.4); a vertical font still moves
+    // one /DW2 em (100 pt at 100 pt) down the column when `Tz` is 50.
+    let document = Document::open(pdf_with_content(
+        "BT 50 Tz /F1 100 Tf 40 160 Td <00010002> Tj ET",
+        "/Identity-H",
+        1,
+        "[1 [600 600]]",
+    ))
+    .expect("open");
+    let rendered = pdf2_render::render_page_number_traced(&document, 0, &RenderOptions::default())
+        .expect("render");
+    assert_eq!(rendered.glyphs.len(), 2, "two glyphs drawn");
+    let (a, b) = (&rendered.glyphs[0], &rendered.glyphs[1]);
+    assert!(
+        (b.x - a.x).abs() < 0.5,
+        "vertical: same x under Tz 50: {:?}",
+        (a.x, b.x)
+    );
+    assert!(
+        (a.y - b.y - 100.0).abs() < 0.5,
+        "vertical: B is one /DW2 em below A regardless of Tz: {:?}",
+        (a.y, b.y)
+    );
+}
+
+#[test]
+fn a_vertical_tj_adjustment_moves_along_the_column() {
+    // `[<0001> -500 <0002>] TJ`: A advances 50 pt down (DW2 -1000 at 50 pt),
+    // then -500 moves 25 pt back up the column (9.4.4: ty = -Tj/1000 * Tfs,
+    // not scaled by Tz), so B sits 25 pt below A at the same x.
+    let document = Document::open(pdf_with_content(
+        "BT /F1 50 Tf 40 160 Td [<0001> -500 <0002>] TJ ET",
+        "/Identity-H",
+        1,
+        "[1 [600 600]]",
+    ))
+    .expect("open");
+    let rendered = pdf2_render::render_page_number_traced(&document, 0, &RenderOptions::default())
+        .expect("render");
+    assert_eq!(rendered.glyphs.len(), 2, "two glyphs drawn");
+    let (a, b) = (&rendered.glyphs[0], &rendered.glyphs[1]);
+    assert!(
+        (b.x - a.x).abs() < 0.5,
+        "vertical TJ adjustment stays on the column: {:?}",
+        (a.x, b.x)
+    );
+    assert!(
+        (a.y - b.y - 25.0).abs() < 0.5,
+        "B sits 25 pt below A after the adjustment: {:?}",
         (a.y, b.y)
     );
 }
