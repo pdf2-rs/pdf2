@@ -4,6 +4,7 @@
 //! Decoding is pure: [`decode_chain`] takes bytes and returns bytes; indirect
 //! `/Filter`, `/DecodeParms` and `/Length` entries are resolved by [`crate::Document`].
 
+mod ascii;
 mod ascii85;
 mod chain;
 mod tiff;
@@ -21,7 +22,7 @@ use miniz_oxide::inflate::stream::{InflateState, inflate};
 use miniz_oxide::{MZFlush, MZStatus};
 
 use crate::error::{Error, Result};
-use crate::lexer::{hex_value, is_whitespace};
+use crate::lexer::is_whitespace;
 use crate::object::{Dictionary, Object, Stream};
 
 /// A filter named by `/Filter`.
@@ -210,7 +211,7 @@ pub fn decode_filter_with_limit(
     let decoded = match filter {
         Filter::FlateDecode => flate_decode(data, limit)?,
         Filter::LzwDecode => lzw_decode(data, early_change(parms)?, limit)?,
-        Filter::AsciiHexDecode => ascii_hex_decode(data)?,
+        Filter::AsciiHexDecode => ascii::decode(data)?,
         Filter::Ascii85Decode => ascii85_decode(data)?,
         Filter::RunLengthDecode => run_length_decode(data, limit)?,
     };
@@ -530,33 +531,6 @@ fn early_change(parms: Option<&Dictionary>) -> Result<bool> {
             offset: None,
         }),
     }
-}
-
-fn ascii_hex_decode(data: &[u8]) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut high: Option<u8> = None;
-    for (offset, &byte) in data.iter().enumerate() {
-        if byte == b'>' {
-            break;
-        }
-        if is_whitespace(byte) {
-            continue;
-        }
-        let value = hex_value(byte).ok_or(Error::UnexpectedByte {
-            byte,
-            offset,
-            what: "ASCIIHexDecode payload",
-        })?;
-        match high.take() {
-            Some(high) => out.push((high << 4) | value),
-            None => high = Some(value),
-        }
-    }
-    if let Some(high) = high {
-        // An odd final digit is the high nibble of a byte padded with 0.
-        out.push(high << 4);
-    }
-    Ok(out)
 }
 
 fn run_length_decode(data: &[u8], limit: usize) -> Result<Vec<u8>> {
@@ -1338,8 +1312,7 @@ fn reconstruct_row(
 mod tests {
     use super::{
         DEFAULT_DECODE_LIMIT, Filter, FilterSpec, MAX_FILTER_CHAIN, Predictor, apply_predictor,
-        ascii_hex_decode, decode_chain, decode_rows_with_limit, fax_decode, lzw_decode,
-        run_length_decode,
+        ascii, decode_chain, decode_rows_with_limit, fax_decode, lzw_decode, run_length_decode,
     };
     use crate::error::Error;
     use crate::object::{Dictionary, Object};
@@ -1386,14 +1359,11 @@ mod tests {
 
     #[test]
     fn ascii_hex_decodes_with_and_without_the_terminator() {
-        assert_eq!(ascii_hex_decode(b"48656C6C6F>").expect("hex"), b"Hello");
-        assert_eq!(ascii_hex_decode(b"48 65 6c 6C 6f").expect("hex"), b"Hello");
-        assert_eq!(
-            ascii_hex_decode(b"414").expect("odd digit"),
-            vec![0x41, 0x40]
-        );
-        assert_eq!(ascii_hex_decode(b">").expect("empty"), Vec::<u8>::new());
-        assert!(ascii_hex_decode(b"48G").is_err());
+        assert_eq!(ascii::decode(b"48656C6C6F>").expect("hex"), b"Hello");
+        assert_eq!(ascii::decode(b"48 65 6c 6C 6f").expect("hex"), b"Hello");
+        assert_eq!(ascii::decode(b"414").expect("odd digit"), vec![0x41, 0x40]);
+        assert_eq!(ascii::decode(b">").expect("empty"), Vec::<u8>::new());
+        assert!(ascii::decode(b"48G").is_err());
     }
 
     #[test]
