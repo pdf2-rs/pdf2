@@ -5,6 +5,7 @@
 //! `/Filter`, `/DecodeParms` and `/Length` entries are resolved by [`crate::Document`].
 
 mod chain;
+mod tiff;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -812,18 +813,13 @@ fn paeth(left: u8, up: u8, up_left: u8) -> u8 {
 }
 
 fn tiff_predictor(data: &[u8], predictor: Predictor) -> Result<Vec<u8>> {
-    if predictor.bits_per_component != 8 {
-        return Err(Error::Malformed {
-            what: "TIFF predictor needs 8 bits per component",
-            offset: None,
-        });
-    }
     let colors = usize::from(predictor.colors.max(1));
     let columns = usize::from(predictor.columns.max(1));
-    let row_bytes = colors * columns;
+    let bits = predictor.bits_per_component;
+    let row_bytes = tiff::row_bytes(columns, colors, bits)?;
     let mut out = data.to_vec();
     for row in out.chunks_mut(row_bytes) {
-        horizontal_difference_in_place(row, colors);
+        tiff::difference_row(row, columns, colors, bits)?;
     }
     Ok(out)
 }
@@ -1336,15 +1332,7 @@ fn predictor_row_bytes(predictor: &Predictor) -> Result<usize> {
     let columns = usize::from(predictor.columns.max(1));
     match predictor.predictor {
         1 => Ok(0),
-        2 => {
-            if predictor.bits_per_component != 8 {
-                return Err(Error::Malformed {
-                    what: "TIFF predictor needs 8 bits per component",
-                    offset: None,
-                });
-            }
-            Ok(colors * columns)
-        }
+        2 => tiff::row_bytes(columns, colors, predictor.bits_per_component),
         10..=15 => Ok((columns * colors * bits).div_ceil(8)),
         _ => Err(Error::Malformed {
             what: "unsupported /Predictor",
@@ -1366,7 +1354,9 @@ fn reconstruct_row(
         1 => out.copy_from_slice(row),
         2 => {
             out.copy_from_slice(row);
-            horizontal_difference_in_place(out, usize::from(predictor.colors.max(1)));
+            let colors = usize::from(predictor.colors.max(1));
+            let columns = usize::from(predictor.columns.max(1));
+            tiff::difference_row(out, columns, colors, predictor.bits_per_component)?;
         }
         10..=15 => {
             // The filter byte prefixes the encoded row.
@@ -1620,7 +1610,7 @@ mod tests {
         );
         let unsupported = Predictor {
             predictor: 2,
-            bits_per_component: 4,
+            bits_per_component: 3,
             ..Predictor::default()
         };
         assert!(apply_predictor(&[0, 0], unsupported).is_err());
