@@ -1,0 +1,139 @@
+// Node-side tests for wave 16 annotation properties: review state, highlight
+// mode, line endings, popup links and optional-content assignment.
+
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+const wasm = require(join(here, 'pkg-node', 'pdf2_wasm.js'));
+
+function expect(condition, message) {
+  if (!condition) throw new Error(message);
+}
+function refuses(action, message) {
+  let threw = false;
+  try {
+    action();
+  } catch {
+    threw = true;
+  }
+  expect(threw, message);
+}
+function simplePdf(objects) {
+  let out = '%PDF-2.0\n';
+  const offsets = [];
+  objects.forEach((body, index) => {
+    offsets.push(out.length);
+    out += `${index + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) out += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new TextEncoder().encode(out);
+}
+
+function fixture() {
+  return simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /OCProperties 7 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R 5 0 R 6 0 R] >>',
+    '<< /Type /Annot /Subtype /Highlight /Rect [10 10 50 30] >>',
+    '<< /Type /Annot /Subtype /Popup /Rect [60 10 160 80] >>',
+    '<< /Type /Annot /Subtype /Line /Rect [10 50 80 80] >>',
+    '<< /OCGs [8 0 R] /D << /BaseState /ON /ON [8 0 R] >> >>',
+    '<< /Type /OCG /Name (Layer A) >>',
+  ]);
+}
+
+const doc = wasm.open(fixture(), undefined);
+expect(doc.pageAnnotationReviewStates(0).every((value) => value === null), 'initial states');
+expect(doc.pageAnnotationHighlightModes(0).every((value) => value === null), 'initial modes');
+expect(doc.pageAnnotationLineEndings(0).every((value) => value === null), 'initial endings');
+expect(doc.pageAnnotationPopups(0).every((value) => value === null), 'initial popups');
+expect(doc.pageAnnotationOptionalContent(0).every((value) => value === null), 'initial layers');
+
+const withState = wasm.open(doc.setAnnotationReviewState(0, 0, 'Review', 'Accepted'), undefined);
+const state = withState.pageAnnotationReviewStates(0)[0];
+expect(
+  state && state.model === 'Review' && state.state === 'Accepted',
+  `setAnnotationReviewState: ${JSON.stringify(state)}`,
+);
+expect(withState.pageAnnotationReviewStates(0)[1] === null, 'other states stay null');
+refuses(
+  () => doc.setAnnotationReviewState(0, 0, 'Review', 'Marked'),
+  'setAnnotationReviewState refuses a state outside its model',
+);
+refuses(
+  () => doc.setAnnotationReviewState(0, 0, 'Review', null),
+  'setAnnotationReviewState refuses a half pair',
+);
+const clearedState = wasm.open(
+  withState.setAnnotationReviewState(0, 0, null, null),
+  undefined,
+);
+expect(clearedState.pageAnnotationReviewStates(0)[0] === null, 'clears the review state');
+
+const withMode = wasm.open(doc.setAnnotationHighlightMode(0, 0, 'I'), undefined);
+expect(withMode.pageAnnotationHighlightModes(0)[0] === 'I', 'setAnnotationHighlightMode round-trip');
+refuses(() => doc.setAnnotationHighlightMode(0, 0, 'X'), 'setAnnotationHighlightMode refuses X');
+expect(
+  wasm.open(withMode.setAnnotationHighlightMode(0, 0, null), undefined).pageAnnotationHighlightModes(0)[0] ===
+    null,
+  'clears the highlight mode',
+);
+
+const withEndings = wasm.open(
+  doc.setAnnotationLineEndings(0, 2, 'ClosedArrow', 'Circle'),
+  undefined,
+);
+const endings = withEndings.pageAnnotationLineEndings(0)[2];
+expect(
+  Array.isArray(endings) && endings[0] === 'ClosedArrow' && endings[1] === 'Circle',
+  `setAnnotationLineEndings: ${JSON.stringify(endings)}`,
+);
+refuses(
+  () => doc.setAnnotationLineEndings(0, 2, 'Arrow', 'None'),
+  'setAnnotationLineEndings refuses unknown styles',
+);
+expect(
+  wasm.open(withEndings.setAnnotationLineEndings(0, 2, null, null), undefined)
+    .pageAnnotationLineEndings(0)[2] === null,
+  'clears the line endings',
+);
+
+const withPopup = wasm.open(doc.setAnnotationPopup(0, 0, 1), undefined);
+const links = withPopup.pageAnnotationPopups(0);
+expect(
+  links[0] &&
+    links[0].popupIndex === 1 &&
+    links[0].popup === '5 0' &&
+    links[1].parentIndex === 0 &&
+    links[1].parent === '4 0',
+  `setAnnotationPopup: ${JSON.stringify(links)}`,
+);
+refuses(() => doc.setAnnotationPopup(0, 0, 2), 'setAnnotationPopup refuses a non-popup target');
+refuses(() => doc.setAnnotationPopup(0, 0, 0), 'setAnnotationPopup refuses self');
+expect(
+  wasm.open(withPopup.setAnnotationPopup(0, 0, null), undefined).pageAnnotationPopups(0).every(
+    (value) => value === null,
+  ),
+  'clears both popup links',
+);
+
+const withLayer = wasm.open(doc.setAnnotationOptionalContent(0, 0, 'Layer A'), undefined);
+expect(
+  withLayer.pageAnnotationOptionalContent(0)[0] === '8 0',
+  `setAnnotationOptionalContent: ${JSON.stringify(withLayer.pageAnnotationOptionalContent(0))}`,
+);
+refuses(
+  () => doc.setAnnotationOptionalContent(0, 0, 'Missing'),
+  'setAnnotationOptionalContent refuses an unknown layer',
+);
+expect(
+  wasm.open(withLayer.setAnnotationOptionalContent(0, 0, null), undefined)
+    .pageAnnotationOptionalContent(0)[0] === null,
+  'clears the optional-content assignment',
+);

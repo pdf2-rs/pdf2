@@ -131,7 +131,11 @@ fn clear_appearance(run: &Run, field: &str, widget: usize, out: &Path) -> Result
     written(run, out, "field widget appearance cleared")
 }
 
-fn group_id(text: &str, content: &pdf2::OptionalContent, run: &Run) -> Result<ObjectId, Failure> {
+pub(crate) fn group_id(
+    text: &str,
+    content: &pdf2::OptionalContent,
+    run: &Run,
+) -> Result<ObjectId, Failure> {
     if let Some(group) = content
         .groups
         .iter()
