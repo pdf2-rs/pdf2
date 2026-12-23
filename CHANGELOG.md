@@ -4,6 +4,19 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.70.2] — 2026-12-23
+
+### Fixed
+
+- **Vertical writing ignores horizontal scaling for advances and TJ adjustments** (#1374): vertical CID writing (`/WMode 1`) scaled `/W2`/`/DW2` advances by `Tz` and applied `TJ` adjustments horizontally with `Tz`; under `50 Tz`, `/DW2 -1000` advanced 50 pt instead of 100 pt and `TJ` moved glyphs sideways instead of down the column. `Walker::paint_cid` now applies `horizontal_scale` only to horizontal advances, and `Walker::adjust_text` applies vertical `TJ` along the text matrix `c`/`d` axes; two `vertical_writing` regressions cover both.
+- **Order extracted lines by page-space origin under flipped or rotated CTMs** (#1375): `TextInterpreter::ordered_lines` sorted by text-space line origins before the CTM, so pages painted under a flipped or rotated `cm` extracted lines in the wrong visual order (`bottom\ntop`). Lines are now ordered by the page-space origin of `Line::matrix` (text matrix × CTM), descending page-space y then ascending page-space x, with the previous fallback for NaN; flipped-CTM and rotated-CTM regressions cover both.
+- **Keep full GoToR and Thread fields in additional-actions JSON** (#1376): `pdf2 additional-actions --json` used a private serializer that dropped `/GoToR` `file`, `page`, `kind`, `name` and `/Thread` `file`, producing output that `set-additional-actions` could not parse back and losing the remote target; the command now uses the shared `action_json_fields` serializer matching `links`/`open-action`, with a full-field regression.
+- **Accept TIFF Predictor 2 at every defined sample depth** (#1378): TIFF Predictor 2 was accepted only at `/BitsPerComponent 8`, rejecting valid packed 1/2/4-bit scans and 16-bit samples in both whole-stream and streaming decode with `Malformed { what: "TIFF predictor needs 8 bits per component" }`; ISO 32000-2 Table 10 defines it for 1, 2, 4, 8 and 16 bits. New `filter/tiff.rs` performs horizontal differencing per component at all depths (packed 1/2/4-bit unpacked and repacked, 16-bit big-endian word addition, existing 8-bit fast path), leaving undefined depths such as 3 refused; regressions cover packed, 16-bit and streaming rows.
+- **Preserve text-matrix state across q/Q inside text objects in extraction** (#1377): the content extractor did not push/pop `Tm`/`Tlm` on `q`/`Q` inside a text object, while the renderer did; text extraction now saves and restores the text/matrix line state with the graphics state, with a failing-before regression.
+- **Resolve indirect `/FirstChar` and `/MissingWidth` in extraction and rendering** (#1379): simple-font `/FirstChar` and `/FontDescriptor /MissingWidth` are legal indirect objects (ISO 32000-2 7.3.7), but the renderer dropped `/Widths` when `/FirstChar` was indirect and the extractor's borrowed path ignored both indirect entries, making span/search boxes and painted advances disagree. Both paths now resolve indirect entries (borrowed fast path falls through when needed), with extractor and renderer regressions.
+
+All fixes preserve existing rendering and extraction output; `cargo gate --full` passes and the corpus/wasm render histories record the release point.
+
 ## [1.70.1] — 2026-12-23
 
 ### Performance

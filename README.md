@@ -337,12 +337,13 @@ artifact; rows from different hosts are not directly comparable.
 
 <!-- render-history:start -->
 
-**Latest corpus render wall time: 47.1 ms** across 1532 pages (1.70.1 · 2026-12-23 · macos-aarch64).
+**Latest corpus render wall time: 47.9 ms** across 1532 pages (1.70.2 · 2026-12-23 · macos-aarch64).
 
 _Measured on: localhost Darwin/arm64 Apple M3._
 
 | Release / commit | Date | Platform | Host | Pages | Render time (ms) |
 | --- | --- | --- | --- | ---: | ---: |
+| 1.70.2 | 2026-12-23 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1532 | 47.9 |
 | 1.70.1 | 2026-12-23 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1532 | 47.1 |
 | 1.70.0 | 2026-12-23 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1532 | 47.4 |
 | 1.69.2 | 2026-12-23 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1516 | 47.9 |
@@ -362,15 +363,14 @@ _Measured on: localhost Darwin/arm64 Apple M3._
 | 1.65.1 | 2026-12-22 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1447 | 118.6 |
 | 1.65.0 | 2026-12-22 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1447 | 53.9 |
 | 1.64.5 | 2026-12-22 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1435 | 53.3 |
-| 1.64.4 | 2026-12-22 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 1435 | 52.4 |
 
 ```mermaid
 %%{init: {"theme":"base","xyChart":{"showDataLabel":true},"themeVariables":{"xyChart":{"plotColorPalette":"#1e40af","dataLabelColor":"#111827"}}}}%%
 xychart-beta
     title "Corpus total render wall time (ms)"
-    x-axis [1.48.0, 1.48.1, 1.49.0, 1.49.1, 1.50.0, 1.50.1, 1.51.0, 1.51.1, 1.52.0, 1.52.1, 1.53.0, 1.53.1, 1.54.0, 1.54.1, 1.55.0, 1.55.1, 1.55.2, 1.56.0, 1.56.1, 1.56.2, 1.57.0, 1.57.1, 1.57.2, 1.58.0, 1.59.0, 1.59.1, 1.60.0, 1.60.1, 1.60.2, 1.61.0, 1.61.1, 1.61.2, 1.62.0, 1.62.1, 1.62.2, 1.63.0, 1.63.1, 1.63.2, 1.64.0, 1.64.1, 1.64.2, 1.64.3, 1.64.4, 1.64.5, 1.65.0, 1.65.1, 1.65.2, 1.66.0, 1.66.1, 1.66.2, 1.67.0, 1.67.1, 1.67.2, 1.68.0, 1.68.1, 1.68.2, 1.69.0, 1.69.1, 1.69.2, 1.70.0, 1.70.1]
+    x-axis [1.48.0, 1.48.1, 1.49.0, 1.49.1, 1.50.0, 1.50.1, 1.51.0, 1.51.1, 1.52.0, 1.52.1, 1.53.0, 1.53.1, 1.54.0, 1.54.1, 1.55.0, 1.55.1, 1.55.2, 1.56.0, 1.56.1, 1.56.2, 1.57.0, 1.57.1, 1.57.2, 1.58.0, 1.59.0, 1.59.1, 1.60.0, 1.60.1, 1.60.2, 1.61.0, 1.61.1, 1.61.2, 1.62.0, 1.62.1, 1.62.2, 1.63.0, 1.63.1, 1.63.2, 1.64.0, 1.64.1, 1.64.2, 1.64.3, 1.64.4, 1.64.5, 1.65.0, 1.65.1, 1.65.2, 1.66.0, 1.66.1, 1.66.2, 1.67.0, 1.67.1, 1.67.2, 1.68.0, 1.68.1, 1.68.2, 1.69.0, 1.69.1, 1.69.2, 1.70.0, 1.70.1, 1.70.2]
     y-axis "Render time (ms)" 0 --> 5000
-    line [3366.1, 3444.9, 969.1, 966.8, 668.2, 638.1, 641.7, 642.1, 644.9, 639.2, 654.5, 649.5, 640.6, 403.1, 395.8, 319.0, 275.1, 234.5, 201.2, 169.8, 112.1, 97.7, 93.1, 91.9, 90.9, 88.3, 89.9, 80.1, 77.5, 78.0, 74.4, 73.9, 67.5, 61.8, 60.2, 61.8, 58.2, 53.8, 55.2, 54.8, 54.6, 52.7, 52.4, 53.3, 53.9, 118.6, 51.0, 52.3, 51.7, 52.6, 52.4, 52.3, 49.7, 49.9, 49.5, 48.7, 48.6, 48.5, 47.9, 47.4, 47.1]
+    line [3366.1, 3444.9, 969.1, 966.8, 668.2, 638.1, 641.7, 642.1, 644.9, 639.2, 654.5, 649.5, 640.6, 403.1, 395.8, 319.0, 275.1, 234.5, 201.2, 169.8, 112.1, 97.7, 93.1, 91.9, 90.9, 88.3, 89.9, 80.1, 77.5, 78.0, 74.4, 73.9, 67.5, 61.8, 60.2, 61.8, 58.2, 53.8, 55.2, 54.8, 54.6, 52.7, 52.4, 53.3, 53.9, 118.6, 51.0, 52.3, 51.7, 52.6, 52.4, 52.3, 49.7, 49.9, 49.5, 48.7, 48.6, 48.5, 47.9, 47.4, 47.1, 47.9]
 ```
 
 Full counter-aware history: [`docs/render-time-history.json`](docs/render-time-history.json) · report: [`docs/render-time-report.md`](docs/render-time-report.md) · graph: [`docs/render-time.svg`](docs/render-time.svg)
@@ -379,12 +379,13 @@ Full counter-aware history: [`docs/render-time-history.json`](docs/render-time-h
 
 <!-- wasm-render-history:start -->
 
-**Latest wasm render wall time: 51.1 ms** across 230 pages (1.70.1 · 2026-12-23 · macos-aarch64; Node v26.15.1; wasm 3289.1 KiB raw / 1182.5 KiB gzip; load 3.99 ms).
+**Latest wasm render wall time: 50.8 ms** across 230 pages (1.70.2 · 2026-12-23 · macos-aarch64; Node v26.15.1; wasm 3293.0 KiB raw / 1184.0 KiB gzip; load 3.76 ms).
 
-_Measured on: MacBook-Air.local Darwin/arm64 Apple M3._
+_Measured on: localhost Darwin/arm64 Apple M3._
 
 | Release / commit | Date | Platform | Host | Pages | Load (ms) | Wasm gzip (B) | Render time (ms) |
 | --- | --- | --- | --- | ---: | ---: | ---: | ---: |
+| 1.70.2 | 2026-12-23 | macos-aarch64 | localhost Darwin/arm64 Apple M3 | 230 | 3.8 | 1212418 | 50.8 |
 | 1.70.1 | 2026-12-23 | macos-aarch64 | MacBook-Air.local Darwin/arm64 Apple M3 | 230 | 4.0 | 1210852 | 51.1 |
 | 1.70.0 | 2026-12-23 | macos-aarch64 | MacBook-Air.local Darwin/arm64 Apple M3 | 230 | 3.6 | 1210388 | 51.0 |
 | 1.69.2 | 2026-12-23 | macos-aarch64 | MacBook-Air.local Darwin/arm64 Apple M3 | 214 | 3.6 | 1185424 | 51.8 |
@@ -404,20 +405,20 @@ _Measured on: MacBook-Air.local Darwin/arm64 Apple M3._
 | 1.65.0 | 2026-12-22 | macos-aarch64 | MacBook-Air.local Darwin/arm64 Apple M3 | 145 | 3.6 | 1080240 | 53.0 |
 | 1.64.5 | 2026-12-22 | macos-aarch64 | MacBook-Air.local Darwin/arm64 Apple M3 | 133 | 3.4 | 1067321 | 51.9 |
 | 1.64.4 | 2026-12-22 | macos-aarch64 | MacBook-Air.local Darwin/arm64 Apple M3 | 133 | 3.4 | 1066832 | 51.6 |
-| 1.64.3 | 2026-12-22 | macos-aarch64 | MacBook-Air.local Darwin/arm64 Apple M3 | 132 | 3.4 | 1064502 | 52.7 |
 
 ```mermaid
 %%{init: {"theme":"base","xyChart":{"showDataLabel":true},"themeVariables":{"xyChart":{"plotColorPalette":"#1e40af","dataLabelColor":"#111827"}}}}%%
 xychart-beta
     title "Wasm total render wall time (ms)"
-    x-axis [1.62.2, 1.63.0, 1.63.1, 1.63.2, 1.64.0, 1.64.1, 1.64.2, 1.64.3, 1.64.4, 1.64.5, 1.65.0, 1.65.1, 1.65.2, 1.66.0, 1.66.1, 1.66.2, 1.67.0, 1.67.1, 1.67.2, 1.68.0, 1.68.1, 1.68.2, 1.69.0, 1.69.1, 1.69.2, 1.70.0, 1.70.1]
-    y-axis "Render time (ms)" 0 --> 100
-    line [66.2, 65.4, 61.9, 59.5, 57.2, 54.5, 55.2, 52.7, 51.6, 51.9, 53.0, 53.1, 51.5, 52.5, 51.3, 52.2, 53.6, 53.7, 53.3, 54.0, 52.6, 52.3, 51.8, 52.2, 51.8, 51.0, 51.1]
+    x-axis [1.59.1, 1.60.0, 1.60.1, 1.60.2, 1.61.0, 1.61.1, 1.61.2, 1.62.0, 1.62.1, 1.70.2]
+    y-axis "Render time (ms)" 0 --> 200
+    line [134.5, 99.8, 75.7, 70.5, 69.8, 66.8, 65.5, 72.6, 74.3, 50.8]
 ```
 
 Full history: [`docs/wasm-render-time-history.json`](docs/wasm-render-time-history.json) · report: [`docs/wasm-render-time-report.md`](docs/wasm-render-time-report.md) · graph: [`docs/wasm-render-time.svg`](docs/wasm-render-time.svg)
 
 <!-- wasm-render-history:end -->
+
 
 
 
