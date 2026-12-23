@@ -56,7 +56,7 @@ fn walk(
         let qualified = match &own {
             Some(own) if prefix.is_empty() => own.clone(),
             Some(own) => format!("{prefix}.{own}"),
-            None => prefix.to_owned(),
+            None => String::from(prefix),
         };
         if own.is_some() {
             if out.len() >= MAX_FIELDS {
@@ -136,7 +136,7 @@ impl MutableDocument {
         let prefix = old.rsplit_once('.').map(|(parent, _)| parent);
         let new_qualified = match prefix {
             Some(parent) => format!("{parent}.{new_name}"),
-            None => new_name.to_owned(),
+            None => String::from(new_name),
         };
         let descendant_prefix = format!("{new_qualified}.");
         for (other, other_id) in &fields {
