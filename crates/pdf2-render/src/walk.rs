@@ -2281,8 +2281,10 @@ impl Walker<'_> {
         // `/SMask /None` is how a writer says "no mask" — `cmykjpeg.pdf` carries
         // exactly that, so it is not a mask to report.
         if let Some(mask) = dict.get(b"SMask") {
+            // `/SMask null` is equivalent to an absent entry (7.3.9).
             match resolve(self.document, Some(mask))? {
                 Object::Name(name) if name == b"None" => {}
+                Object::Null => {}
                 Object::Dictionary(mask) => {
                     if !self.apply_soft_mask(&mask)? {
                         self.report.note(b"gs");
@@ -2297,28 +2299,29 @@ impl Walker<'_> {
         }
         if let Some(blend) = dict.get(b"BM") {
             // An array uses the first blend mode this renderer recognizes
-            // (11.6.3), not merely the first entry.
-            let mode = match blend {
-                Object::Name(name) => BlendMode::from_name(name.as_slice()),
-                Object::Array(items) => items
-                    .iter()
-                    .filter_map(Object::as_name)
-                    .find_map(BlendMode::from_name),
-                _ => None,
-            };
-            match mode {
-                Some(mode) => self.state.blend = mode,
-                None => {
+            // (11.6.3), entries may be indirect, and `/BM null` is absent.
+            match gstate::ext_gstate_blend_mode(self.document, blend)? {
+                None => {}
+                Some(Some(mode)) => self.state.blend = mode,
+                Some(None) => {
                     self.report.note(b"gs");
                     return Ok(());
                 }
             }
         }
-        if let Some(alpha) = dict.get(b"ca") {
-            self.state.fill_alpha = alpha.as_real().unwrap_or(1.0).clamp(0.0, 1.0);
+        if let Some(alpha) = dict
+            .get(b"ca")
+            .and_then(|value| resolve_ref(self.document, value))
+            && let Some(alpha) = alpha.as_real()
+        {
+            self.state.fill_alpha = alpha.clamp(0.0, 1.0);
         }
-        if let Some(alpha) = dict.get(b"CA") {
-            self.state.stroke_alpha = alpha.as_real().unwrap_or(1.0).clamp(0.0, 1.0);
+        if let Some(alpha) = dict
+            .get(b"CA")
+            .and_then(|value| resolve_ref(self.document, value))
+            && let Some(alpha) = alpha.as_real()
+        {
+            self.state.stroke_alpha = alpha.clamp(0.0, 1.0);
         }
         if let Some(width) = dict.get(b"LW")
             && let Some(width) = width.as_real()
