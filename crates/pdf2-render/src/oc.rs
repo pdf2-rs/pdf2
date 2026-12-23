@@ -248,6 +248,9 @@ impl OcState {
         id: Option<ObjectId>,
         depth: usize,
     ) -> bool {
+        if crate::oc_usage::hides_view(document, dict) {
+            return false;
+        }
         if let Some(oc) = dict.get(b"OC") {
             return self.allows_value(document, resources, oc, depth + 1);
         }

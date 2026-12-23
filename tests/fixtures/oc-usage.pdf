@@ -1,0 +1,64 @@
+%PDF-2.0
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 6 0 R 7 0 R] /D << /BaseState /ON /ON [5 0 R 7 0 R] /OFF [6 0 R] /Order [5 0 R 6 0 R 7 0 R] >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 170 60] /Contents 4 0 R /Annots [10 0 R] /Resources << /Properties << /A 5 0 R /B 6 0 R /C 7 0 R /D 8 0 R /E 9 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 202  >>
+stream
+/P /A BDC 1 0 0 rg 10 20 20 20 re f EMC
+/P /B BDC 0 1 0 rg 40 20 20 20 re f EMC
+/P /C BDC 0 0 1 rg 70 20 20 20 re f EMC
+/P /D BDC 1 1 0 rg 100 20 20 20 re f EMC
+/P /E BDC 1 0 1 rg 130 20 20 20 re f EMC
+
+endstream
+endobj
+5 0 obj
+<< /Type /OCG /Name (ViewOff) /Usage << /View << /ViewState /OFF >> >> >>
+endobj
+6 0 obj
+<< /Type /OCG /Name (ConfigOff) /Usage << /View << /ViewState /ON >> >> >>
+endobj
+7 0 obj
+<< /Type /OCG /Name (ViewOn) /Usage << /View << /ViewState /ON >> >> >>
+endobj
+8 0 obj
+<< /Type /OCMD /OCGs 5 0 R /Usage << /View << /ViewState /OFF >> >> >>
+endobj
+9 0 obj
+<< /Type /OCG /Name (Direct) /Usage << /View << /ViewState /OFF >> >> >>
+endobj
+10 0 obj
+<< /Type /Annot /Subtype /Square /Rect [10 40 30 55] /F 4 /OC 8 0 R /AP << /N 11 0 R >> >>
+endobj
+11 0 obj
+<< /Length 23 /Type /XObject /Subtype /Form /BBox [0 0 20 15] >>
+stream
+0 0 0 rg 0 0 20 15 re f
+endstream
+endobj
+xref
+0 12
+0000000000 65535 f 
+0000000009 00000 n 
+0000000186 00000 n 
+0000000243 00000 n 
+0000000426 00000 n 
+0000000680 00000 n 
+0000000769 00000 n 
+0000000859 00000 n 
+0000000946 00000 n 
+0000001032 00000 n 
+0000001120 00000 n 
+0000001227 00000 n 
+trailer
+<< /Size 12 /Root 1 0 R >>
+startxref
+1349
+%%EOF
