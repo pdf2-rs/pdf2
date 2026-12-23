@@ -1,0 +1,92 @@
+//! Execution for the wave 16 `set-annotation-properties` command.
+
+use std::path::Path;
+
+use pdf2::MutableDocument;
+
+use crate::args::{Failure, Run};
+use crate::authoring_command::AuthoringCommand;
+use crate::authoring_edit::{load_json, save_and_write};
+use crate::authoring_wave16_json as shapes;
+use crate::commands::{at, display, open, path_text};
+use crate::json;
+
+/// Run a wave 16 authoring command, or `None` when `command` is another
+/// grouped command handled elsewhere.
+pub(crate) fn run(command: &AuthoringCommand) -> Option<Result<(), Failure>> {
+    let result = match command {
+        AuthoringCommand::SetAnnotationProperties {
+            run,
+            page,
+            annotation,
+            spec,
+            out,
+        } => set_properties(run, *page, *annotation, spec, out),
+        _ => return None,
+    };
+    Some(result)
+}
+
+fn set_properties(
+    run: &Run,
+    page: usize,
+    annotation: usize,
+    spec_file: &Path,
+    out: &Path,
+) -> Result<(), Failure> {
+    let parsed = load_json(spec_file, shapes::properties)?;
+    let document = open(run)?;
+    let layer = match &parsed.layer {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(text)) => {
+            let content = document
+                .optional_content()
+                .map_err(|error| at(run, error))?
+                .ok_or_else(|| {
+                    at(
+                        run,
+                        pdf2::Error::form("the catalog declares no optional content groups"),
+                    )
+                })?;
+            Some(Some(crate::authoring_wave12::group_id(
+                text, &content, run,
+            )?))
+        }
+    };
+    let mut edit = MutableDocument::new(document);
+    if let Some(state) = &parsed.review_state {
+        edit.set_page_annotation_review_state(page, annotation, state.as_ref())
+            .map_err(|error| at(run, error))?;
+    }
+    if let Some(mode) = &parsed.highlight {
+        edit.set_page_annotation_highlight_mode(page, annotation, mode.as_deref())
+            .map_err(|error| at(run, error))?;
+    }
+    if let Some(endings) = &parsed.line_endings {
+        edit.set_page_annotation_line_endings(page, annotation, endings.as_ref())
+            .map_err(|error| at(run, error))?;
+    }
+    if let Some(popup) = &parsed.popup {
+        match popup {
+            Some(popup_index) => edit.set_page_annotation_popup(page, annotation, *popup_index),
+            None => edit.clear_page_annotation_popup(page, annotation),
+        }
+        .map_err(|error| at(run, error))?;
+    }
+    if let Some(layer) = layer {
+        edit.set_page_annotation_optional_content(page, annotation, layer)
+            .map_err(|error| at(run, error))?;
+    }
+    save_and_write(&edit, run, out)?;
+    if run.json {
+        println!(
+            "{{\"file\":{},\"out\":{}}}",
+            json::string(&display(run)),
+            json::string(&path_text(out)),
+        );
+    } else {
+        println!("wrote {}: annotation properties set", path_text(out));
+    }
+    Ok(())
+}

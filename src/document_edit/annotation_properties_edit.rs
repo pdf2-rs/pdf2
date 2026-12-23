@@ -1,0 +1,314 @@
+//! Annotation review state, highlighting mode, line endings, popup pairing
+//! and optional-content assignment authoring (§12.5.2, §12.5.3, §12.5.4).
+
+use alloc::format;
+use alloc::vec;
+
+use crate::annotation_line_ends::{LINE_ENDINGS, LineEndings};
+use crate::annotation_review::{
+    ANNOTATION_STATE_MODELS, AnnotationReviewState, HIGHLIGHT_MODES, valid_state,
+};
+use crate::document::ObjectSource;
+use crate::document_edit::MutableDocument;
+use crate::error::{Error, Result};
+use crate::object::{Dictionary, Object, ObjectId};
+
+fn read_annotation(
+    edit: &MutableDocument,
+    items: &[Object],
+    annotation_index: usize,
+) -> Result<(Option<ObjectId>, Dictionary)> {
+    let item = items
+        .get(annotation_index)
+        .ok_or_else(|| Error::malformed("annotation index is past the last annotation"))?;
+    match item {
+        Object::Reference(id) => {
+            let dict = edit
+                .get_object(*id)?
+                .as_dict()
+                .cloned()
+                .ok_or_else(|| Error::malformed("annotation is not a dictionary"))?;
+            Ok((Some(*id), dict))
+        }
+        Object::Dictionary(dict) => Ok((None, dict.clone())),
+        _ => Err(Error::malformed("annotation is not a dictionary")),
+    }
+}
+
+impl MutableDocument {
+    /// Set or clear one annotation's `/StateModel` and `/State` (§12.5.3
+    /// Tables 170–171).
+    ///
+    /// `model` must be `Marked` (states `Marked`, `Unmarked`) or `Review`
+    /// (states `Accepted`, `Rejected`, `Cancelled`, `Completed`, `None`);
+    /// `None` removes both entries.
+    pub fn set_page_annotation_review_state(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        state: Option<&AnnotationReviewState>,
+    ) -> Result<()> {
+        if let Some(state) = state
+            && (!ANNOTATION_STATE_MODELS.contains(&state.model.as_str())
+                || !valid_state(&state.model, &state.state))
+        {
+            return Err(Error::form(format!(
+                "annotations state `{}` does not belong to model `{}`",
+                state.state, state.model
+            )));
+        }
+        self.update_annotation(index, annotation_index, |dict| match state {
+            Some(state) => {
+                dict.insert("StateModel", Object::name(state.model.as_str()));
+                dict.insert("State", Object::name(state.state.as_str()));
+            }
+            None => {
+                dict.remove(b"StateModel");
+                dict.remove(b"State");
+            }
+        })
+    }
+
+    /// Set or clear one annotation's `/H` highlighting mode (§12.5.2
+    /// Table 164).
+    ///
+    /// The mode must be `N` (none), `I` (invert), `O` (outline) or `P`
+    /// (push); `None` removes `/H`.
+    pub fn set_page_annotation_highlight_mode(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        mode: Option<&str>,
+    ) -> Result<()> {
+        if let Some(mode) = mode
+            && !HIGHLIGHT_MODES.contains(&mode)
+        {
+            return Err(Error::malformed("an annotation /H must be N, I, O or P"));
+        }
+        self.update_annotation(index, annotation_index, |dict| match mode {
+            Some(mode) => {
+                dict.insert("H", Object::name(mode));
+            }
+            None => {
+                dict.remove(b"H");
+            }
+        })
+    }
+
+    /// Set or clear one annotation's `/LE` line endings (§12.5.4 Table 176).
+    ///
+    /// Both styles must name entries of [`LINE_ENDINGS`]; `None` removes
+    /// `/LE`.
+    pub fn set_page_annotation_line_endings(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        endings: Option<&LineEndings>,
+    ) -> Result<()> {
+        if let Some(endings) = endings {
+            for style in [&endings.start, &endings.end] {
+                if !LINE_ENDINGS.contains(&style.as_str()) {
+                    return Err(Error::form(format!(
+                        "`{style}` is not a standard annotation line ending"
+                    )));
+                }
+            }
+        }
+        self.update_annotation(index, annotation_index, |dict| match endings {
+            Some(endings) => {
+                dict.insert(
+                    "LE",
+                    Object::Array(vec![
+                        Object::name(endings.start.as_str()),
+                        Object::name(endings.end.as_str()),
+                    ]),
+                );
+            }
+            None => {
+                dict.remove(b"LE");
+            }
+        })
+    }
+
+    /// Link annotation `annotation_index` to popup annotation `popup_index`
+    /// on the same page through `/Popup` and the reciprocal `/Parent`
+    /// (§12.5.3 Table 166).
+    ///
+    /// Both annotations must be indirect objects, the target must have
+    /// `/Subtype /Popup`, the indices must differ, and neither annotation may
+    /// already point at a different popup or parent; refusals happen before
+    /// either annotation changes.
+    pub fn set_page_annotation_popup(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        popup_index: usize,
+    ) -> Result<()> {
+        self.atomic(|edit| edit.set_popup_inner(index, annotation_index, popup_index))
+    }
+
+    fn set_popup_inner(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        popup_index: usize,
+    ) -> Result<()> {
+        let (_, page_dict) = self.editable_page(index)?;
+        let items = self.page_annotations(&page_dict)?;
+        if annotation_index >= items.len() || popup_index >= items.len() {
+            return Err(Error::malformed(
+                "annotation index is past the last annotation",
+            ));
+        }
+        if annotation_index == popup_index {
+            return Err(Error::malformed("an annotation cannot be its own popup"));
+        }
+        let (parent_id, parent) = read_annotation(self, &items, annotation_index)?;
+        let (popup_id, popup) = read_annotation(self, &items, popup_index)?;
+        let parent_id = parent_id
+            .ok_or_else(|| Error::malformed("the parent annotation is not an indirect object"))?;
+        let popup_id = popup_id
+            .ok_or_else(|| Error::malformed("the popup annotation is not an indirect object"))?;
+        let subtype = match popup.get(b"Subtype") {
+            Some(value) => match self.resolve(Some(value))? {
+                Some(Object::Name(name)) => Some(name),
+                _ => None,
+            },
+            None => None,
+        };
+        if subtype.as_deref() != Some(b"Popup".as_slice()) {
+            return Err(Error::malformed(
+                "the popup target annotation must have /Subtype /Popup",
+            ));
+        }
+        match parent.get(b"Popup") {
+            None | Some(Object::Null) => {}
+            Some(Object::Reference(id)) if *id == popup_id => {}
+            Some(_) => {
+                return Err(Error::form(
+                    "the annotation already has a popup; clear it first",
+                ));
+            }
+        }
+        match popup.get(b"Parent") {
+            None | Some(Object::Null) => {}
+            Some(Object::Reference(id)) if *id == parent_id => {}
+            Some(_) => {
+                return Err(Error::form(
+                    "the popup annotation already has a parent; clear it first",
+                ));
+            }
+        }
+        self.update_annotation(index, annotation_index, |dict| {
+            dict.insert("Popup", Object::Reference(popup_id));
+        })?;
+        self.update_annotation(index, popup_index, |dict| {
+            dict.insert("Parent", Object::Reference(parent_id));
+        })
+    }
+
+    /// Remove one annotation's `/Popup` and `/Parent` links, clearing the
+    /// reciprocal entry on the same-page annotation that names it.
+    pub fn clear_page_annotation_popup(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+    ) -> Result<()> {
+        self.atomic(|edit| edit.clear_popup_inner(index, annotation_index))
+    }
+
+    fn clear_popup_inner(&mut self, index: usize, annotation_index: usize) -> Result<()> {
+        let (_, page_dict) = self.editable_page(index)?;
+        let items = self.page_annotations(&page_dict)?;
+        let (own_id, dict) = read_annotation(self, &items, annotation_index)?;
+        let popup_ref = match dict.get(b"Popup") {
+            None | Some(Object::Null) => None,
+            Some(Object::Reference(id)) => Some(*id),
+            Some(_) => {
+                return Err(Error::malformed(
+                    "an annotation /Popup must be an indirect reference",
+                ));
+            }
+        };
+        let parent_ref = match dict.get(b"Parent") {
+            None | Some(Object::Null) => None,
+            Some(Object::Reference(id)) => Some(*id),
+            Some(_) => {
+                return Err(Error::malformed(
+                    "an annotation /Parent must be an indirect reference",
+                ));
+            }
+        };
+        self.update_annotation(index, annotation_index, |dict| {
+            dict.remove(b"Popup");
+            dict.remove(b"Parent");
+        })?;
+        if let Some(own_id) = own_id {
+            if let Some(popup_id) = popup_ref
+                && let Some(position) = items
+                    .iter()
+                    .position(|item| item.as_reference() == Some(popup_id))
+            {
+                self.update_annotation(index, position, |dict| {
+                    if matches!(dict.get(b"Parent"), Some(Object::Reference(id)) if *id == own_id) {
+                        dict.remove(b"Parent");
+                    }
+                })?;
+            }
+            if let Some(parent_id) = parent_ref
+                && let Some(position) = items
+                    .iter()
+                    .position(|item| item.as_reference() == Some(parent_id))
+            {
+                self.update_annotation(index, position, |dict| {
+                    if matches!(dict.get(b"Popup"), Some(Object::Reference(id)) if *id == own_id) {
+                        dict.remove(b"Popup");
+                    }
+                })?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Set or clear one annotation's `/OC` optional-content reference
+    /// (§12.5.2 Table 164).
+    ///
+    /// A present group id must match a group declared in the catalog's
+    /// `/OCProperties /OCGs`; the canonical group reference is written so
+    /// the renderer applies the layer's visibility. `None` removes `/OC`.
+    pub fn set_page_annotation_optional_content(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        group: Option<ObjectId>,
+    ) -> Result<()> {
+        let reference = match group {
+            None => None,
+            Some(id) => {
+                let content = self.base().optional_content()?.ok_or_else(|| {
+                    Error::form("the catalog declares no optional content groups")
+                })?;
+                let canonical = content
+                    .groups
+                    .iter()
+                    .find(|group| group.id.number == id.number)
+                    .map(|group| group.id)
+                    .ok_or_else(|| {
+                        Error::form(format!(
+                            "optional content group {} is not declared",
+                            id.number
+                        ))
+                    })?;
+                Some(Object::Reference(canonical))
+            }
+        };
+        self.update_annotation(index, annotation_index, |dict| match &reference {
+            Some(value) => {
+                dict.insert("OC", value.clone());
+            }
+            None => {
+                dict.remove(b"OC");
+            }
+        })
+    }
+}

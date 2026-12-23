@@ -1,0 +1,173 @@
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
+use pdf2::{AnnotationReviewState, Document, LineEndings, ObjectId};
+
+fn binary() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_pdf2"))
+}
+
+fn temp_file(name: &str, bytes: &[u8]) -> PathBuf {
+    let mut path = std::env::temp_dir();
+    path.push(format!("pdf2-wave16-{}-{name}", std::process::id()));
+    std::fs::write(&path, bytes).expect("write fixture");
+    path
+}
+
+fn pdf(objects: &[&str]) -> Vec<u8> {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
+    out.extend_from_slice(b"0000000000 65535 f \n");
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+fn fixture() -> Vec<u8> {
+    pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R /OCProperties 7 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R 5 0 R 6 0 R] >>",
+        "<< /Type /Annot /Subtype /Highlight /Rect [10 10 50 30] >>",
+        "<< /Type /Annot /Subtype /Popup /Rect [60 10 160 80] >>",
+        "<< /Type /Annot /Subtype /Line /Rect [10 50 80 80] >>",
+        "<< /OCGs [8 0 R] /D << /BaseState /ON /ON [8 0 R] >> >>",
+        "<< /Type /OCG /Name (Layer A) >>",
+    ])
+}
+
+fn run(args: &[&str]) -> Output {
+    binary().args(args).output().expect("runs")
+}
+
+#[test]
+fn annotation_properties_command_sets_reads_clears_and_refuses() {
+    let file = temp_file("annotations.pdf", &fixture());
+    let spec = temp_file(
+        "properties.json",
+        br#"{"reviewState":{"model":"Review","state":"Completed"},"highlight":"N","lineEndings":["OpenArrow","Butt"],"popup":2,"layer":"Layer A"}"#,
+    );
+    let out = temp_file("properties-out.pdf", b"");
+    let output = run(&[
+        "set-annotation-properties",
+        file.to_str().expect("path"),
+        "--page",
+        "1",
+        "--annotation",
+        "1",
+        "--spec",
+        spec.to_str().expect("path"),
+        "--out",
+        out.to_str().expect("path"),
+        "--json",
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let doc = Document::open(std::fs::read(&out).expect("read")).expect("opens");
+    assert_eq!(
+        doc.page_annotation_review_states(0).expect("states")[0],
+        Some(AnnotationReviewState {
+            model: "Review".into(),
+            state: "Completed".into(),
+        })
+    );
+    assert_eq!(
+        doc.page_annotation_highlight_modes(0).expect("modes")[0].as_deref(),
+        Some("N")
+    );
+    assert_eq!(
+        doc.page_annotation_line_endings(0).expect("ends")[0],
+        Some(LineEndings {
+            start: "OpenArrow".into(),
+            end: "Butt".into(),
+        })
+    );
+    let links = doc.page_annotation_popups(0).expect("popups");
+    assert_eq!(
+        links[0].as_ref().and_then(|link| link.popup),
+        Some(ObjectId::new(5, 0))
+    );
+    assert_eq!(
+        links[1].as_ref().and_then(|link| link.parent),
+        Some(ObjectId::new(4, 0))
+    );
+    assert_eq!(
+        doc.page_annotation_optional_content(0).expect("oc")[0],
+        Some(ObjectId::new(8, 0))
+    );
+
+    let clear = temp_file(
+        "clear.json",
+        br#"{"reviewState":null,"highlight":null,"lineEndings":null,"popup":null,"layer":null}"#,
+    );
+    let cleared = temp_file("cleared.pdf", b"");
+    let output = run(&[
+        "set-annotation-properties",
+        out.to_str().expect("path"),
+        "--page",
+        "1",
+        "--annotation",
+        "1",
+        "--spec",
+        clear.to_str().expect("path"),
+        "--out",
+        cleared.to_str().expect("path"),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let doc = Document::open(std::fs::read(&cleared).expect("read")).expect("opens");
+    assert_eq!(
+        doc.page_annotation_review_states(0).expect("states")[0],
+        None
+    );
+    assert_eq!(
+        doc.page_annotation_highlight_modes(0).expect("modes")[0],
+        None
+    );
+    assert_eq!(doc.page_annotation_line_endings(0).expect("ends")[0], None);
+    assert_eq!(
+        doc.page_annotation_popups(0).expect("popups"),
+        vec![None, None, None]
+    );
+    assert_eq!(
+        doc.page_annotation_optional_content(0).expect("oc")[0],
+        None
+    );
+
+    let bad = temp_file("bad.json", br#"{"highlight":"X"}"#);
+    let refused = temp_file("refused.pdf", b"");
+    let output = run(&[
+        "set-annotation-properties",
+        file.to_str().expect("path"),
+        "--page",
+        "1",
+        "--annotation",
+        "1",
+        "--spec",
+        bad.to_str().expect("path"),
+        "--out",
+        refused.to_str().expect("path"),
+    ]);
+    assert!(!output.status.success());
+    assert!(!refused.exists() || std::fs::read(&refused).expect("read").is_empty());
+}

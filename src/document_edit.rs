@@ -5,6 +5,7 @@ mod annotation_author;
 mod annotation_edit;
 mod annotation_flatten;
 mod annotation_metadata_edit;
+mod annotation_properties_edit;
 mod annotation_prune;
 mod annotation_reply_edit;
 mod annotation_style_edit;

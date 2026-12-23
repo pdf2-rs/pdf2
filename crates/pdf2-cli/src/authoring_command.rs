@@ -450,11 +450,8 @@ pub enum AuthoringCommand {
     },
     /// `set-optional-content-default`: replace the `/OCProperties /D` default.
     SetOptionalContentDefault {
-        /// Shared run options.
         run: Run,
-        /// JSON file containing the configuration object.
         configuration: PathBuf,
-        /// Where to write the updated document.
         out: PathBuf,
     },
     /// `add-text-field`: create a text field widget from JSON.
@@ -489,6 +486,13 @@ pub enum AuthoringCommand {
     RemoveFormField {
         run: Run,
         field: String,
+        out: PathBuf,
+    },
+    SetAnnotationProperties {
+        run: Run,
+        page: usize,
+        annotation: usize,
+        spec: PathBuf,
         out: PathBuf,
     },
 }
