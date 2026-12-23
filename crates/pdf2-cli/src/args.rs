@@ -407,6 +407,7 @@ pub enum Command {
     },
     /// Wave 18 authoring commands.
     Wave18(crate::args_wave18::Wave18Command),
+    Wave19(crate::args_wave19::Wave19Command),
     /// Grouped form and PDF 2.0 metadata authoring commands.
     Authoring(crate::authoring_command::AuthoringCommand),
     /// Grouped read-only inspection commands (`images`, `fonts`).
@@ -434,6 +435,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "remove-annotation" => crate::args_annotations::parse_remove_annotation(rest),
         "clear-annotations" => crate::args_annotations::parse_clear_annotations(rest),
         name if crate::args_wave18::is_command(name) => crate::args_wave18::parse(name, rest),
+        name if crate::args_wave19::is_command(name) => crate::args_wave19::parse(name, rest),
         "forms" => Ok(Command::Forms(run_options(rest, false)?)),
         "field-choices" => parse_field_choices(rest),
         "form-field" => parse_form_field(rest),
