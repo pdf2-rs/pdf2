@@ -67,24 +67,24 @@ fn malformed(what: &'static str, offset: usize) -> Error {
 /// of the open time. A repeated or out-of-order number falls back to a stable
 /// sort plus dedup that keeps the first entry, the same `entry().or_insert()`
 /// semantics the per-row insert had.
-struct XrefBuilder {
+pub(crate) struct XrefBuilder {
     entries: Vec<(u32, XrefEntry)>,
     sorted: bool,
 }
 
 impl XrefBuilder {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             entries: Vec::new(),
             sorted: true,
         }
     }
 
-    fn reserve(&mut self, additional: usize) {
+    pub(crate) fn reserve(&mut self, additional: usize) {
         self.entries.reserve(additional);
     }
 
-    fn insert(&mut self, number: u32, entry: XrefEntry) {
+    pub(crate) fn insert(&mut self, number: u32, entry: XrefEntry) {
         if let Some(&(last, _)) = self.entries.last()
             && number <= last
         {
@@ -93,7 +93,7 @@ impl XrefBuilder {
         self.entries.push((number, entry));
     }
 
-    fn finish(mut self) -> BTreeMap<u32, XrefEntry> {
+    pub(crate) fn finish(mut self) -> BTreeMap<u32, XrefEntry> {
         if !self.sorted {
             // Stable sort keeps equal numbers in reading order, so dedup drops
             // the later duplicates and the first stays, as `or_insert` did.
