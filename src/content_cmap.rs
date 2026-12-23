@@ -95,9 +95,16 @@ impl VerticalMetrics {
     pub(super) fn parse(document: &Document, descendant: &Dictionary) -> Result<Self> {
         let mut metrics = Self::default();
         if let Some(dw2) = descendant.get(b"DW2") {
-            let dw2 = document.resolve(Some(dw2))?.unwrap_or(Object::Null);
-            let Object::Array(items) = dw2 else {
-                return Err(Error::malformed("/DW2 must be an array"));
+            let resolved;
+            let items: &[Object] = match dw2 {
+                Object::Array(items) => items.as_slice(),
+                other => {
+                    resolved = document.resolve(Some(other))?.unwrap_or(Object::Null);
+                    let Object::Array(items) = &resolved else {
+                        return Err(Error::malformed("/DW2 must be an array"));
+                    };
+                    items.as_slice()
+                }
             };
             if items.len() != 2 {
                 return Err(Error::malformed("/DW2 must be two numbers"));
@@ -108,9 +115,16 @@ impl VerticalMetrics {
         let Some(w2) = descendant.get(b"W2") else {
             return Ok(metrics);
         };
-        let w2 = document.resolve(Some(w2))?.unwrap_or(Object::Null);
-        let Object::Array(items) = w2 else {
-            return Err(Error::malformed("/W2 must be an array"));
+        let resolved;
+        let items: &[Object] = match w2 {
+            Object::Array(items) => items.as_slice(),
+            other => {
+                resolved = document.resolve(Some(other))?.unwrap_or(Object::Null);
+                let Object::Array(items) = &resolved else {
+                    return Err(Error::malformed("/W2 must be an array"));
+                };
+                items.as_slice()
+            }
         };
         let mut index = 0;
         while index < items.len() {
@@ -122,7 +136,14 @@ impl VerticalMetrics {
             .map_err(|_| Error::malformed("/W2 CIDs must not be negative"))?;
             match items.get(index + 1) {
                 Some(item) => {
-                    let next = document.resolve(Some(item))?.unwrap_or(Object::Null);
+                    let resolved;
+                    let next: &Object = match item {
+                        Object::Array(_) => item,
+                        _ => {
+                            resolved = document.resolve(Some(item))?.unwrap_or(Object::Null);
+                            &resolved
+                        }
+                    };
                     match next {
                         Object::Array(list) => {
                             if list.len() % 3 != 0 {
@@ -158,7 +179,7 @@ impl VerticalMetrics {
                             index += 2;
                         }
                         Object::Integer(last) => {
-                            let last = u32::try_from(last)
+                            let last = u32::try_from(*last)
                                 .map_err(|_| Error::malformed("/W2 CIDs must not be negative"))?;
                             let w1y = metric_number(
                                 document,
