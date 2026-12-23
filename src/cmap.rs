@@ -677,6 +677,17 @@ endcmap
     }
 
     #[test]
+    fn comments_end_at_a_carriage_return() {
+        // A PostScript end-of-line marker may be CR, LF or CRLF; a comment
+        // terminated by a bare CR must not swallow the mapping on the next line.
+        let cmap = parse(
+            "% mapping follows\r1 begincodespacerange <00> <FF> endcodespacerange\n\
+             % another comment\r1 beginbfchar <41> <58> endbfchar\n",
+        );
+        assert_eq!(cmap.text(0x41, 1), Some("X"));
+    }
+
+    #[test]
     fn a_range_longer_than_a_byte_carries_instead_of_repeating() {
         // 0x0041 + 0x101 would wrap a single byte; the carry is what writers mean.
         let cmap = parse(

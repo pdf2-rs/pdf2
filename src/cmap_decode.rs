@@ -254,10 +254,14 @@ impl<'a> Lexer<'a> {
             };
             match byte {
                 b'%' => {
+                    // A PostScript comment runs to the end of the line; an
+                    // end-of-line marker may be CR, LF or CRLF (§7.2.2), so
+                    // stop at either byte and let the whitespace branch skip
+                    // the pair.
                     while self
                         .data
                         .get(self.position)
-                        .is_some_and(|&byte| byte != b'\n')
+                        .is_some_and(|&byte| byte != b'\n' && byte != b'\r')
                     {
                         self.position += 1;
                     }
