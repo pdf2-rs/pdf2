@@ -4,6 +4,21 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.69.0] — 2026-12-23
+
+### Added
+
+- **Compatibility sections, initial and indexed colour spaces, inline resource colours** (#1341): renderer now honours `BX`/`EX` compatibility sections (ignoring unknown operators without reporting), treats the initial nonstroking/stroking colour spaces as DeviceGray so `sc`/`SC`/`scn`/`SCN` work before `cs`/`CS`, resolves `/Indexed` colour spaces in content and shadings with rounded real indices, and resolves inline-image `/ColorSpace` names through `/Resources /ColorSpace`; generated fixtures and exact assertions cover each clause.
+- **Five PDF/A validation clause groups** (#1337): `pdfa-content-operator` (undefined content operators, including inside `BX`/`EX`), `pdfa-content-resource` (resource-referencing operators require matching Resources entries), `pdfa-utf8-names` (UTF-8 font/colourant/structure names after `#xx` expansion), `pdfa-value-limits` (integer/real ranges, string/name lengths, PDF/A-1 container capacities, indirect-object ceiling, DeviceN component counts), and `pdfa-icc-identity` (PDF/A-4 CMYK ICCBased profiles must not duplicate output-intent or blending profiles); clean and damaged fixtures plus text/JSON CLI tests cover each group.
+- **Authoring parity: catalog/page `/AA` actions, portfolios `/Collection`, annotation replies, choice-field `/Opt`** (#1340): `MutableDocument` and `DocumentBuilder` now author all catalog/page additional-action triggers (modeled action serialization with atomic refusals for unmodeled actions and invalid destinations), portfolio `/View`/`/Sort`/ordered `/Schema` fields with validation, annotation `/IRT` reply threading and `/RT` relations with self/cycle refusals, and choice-field `/Opt` option lists with `/I` refresh and editable-combo literal values; all exposed through CLI commands and wasm `PdfDocument`/`PdfBuilder` bindings with regressions.
+
+### Performance
+
+- **Borrow page dictionaries while walking the page tree** (#1338): the page-tree walk now summarizes borrowed page dictionaries (or moves fields out of newly parsed cache-miss objects) and resolves rare indirect fields after the borrow with unchanged errors/precedence. On macOS arm64 release, `pages-1000` allocations fell **59 145 → 51 140 (-13.53%)**, alloc bytes **6 003 763 → 5 600 529 (-6.72%)**, `pages_s` **+9.25%**, and `pages-200`/`pages-100` allocations fell **-13.44%/-13.33%**; focused `open+pages` median **2.0688 → 1.9070 ms (-7.8%)**; all output hashes matched.
+- **Inline non-separable blend helpers into pixel loops** (#1342): `Hue`/`Saturation`/`Color`/`Luminosity` blending and colour arithmetic now inline into the blend loops with unchanged operation order and clamping. On macOS arm64 release (5 alternating pairs), `blendmode.pdf` page 0 at scale 2.0 fell **3.4167 → 3.2230 ms (-5.7%)** and `tests/fixtures/blend-modes.pdf` page 0 fell **0.4406 → 0.3485 ms (-20.9%)**; all 143 renderable fixture + Tier-A pages were byte-identical at scales 2.0 and 1.0.
+
+All performance entries preserve output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.68.2] — 2026-12-23
 
 ### Fixed
