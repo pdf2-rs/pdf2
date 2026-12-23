@@ -14,7 +14,11 @@ use crate::outlines_edit::{object_fields, string_field};
 
 const MAX_ARRAY_ENTRIES: usize = 4096;
 
-fn check_keys(fields: &[(String, Value)], allowed: &[&str], path: &str) -> Result<(), String> {
+pub(crate) fn check_keys(
+    fields: &[(String, Value)],
+    allowed: &[&str],
+    path: &str,
+) -> Result<(), String> {
     for (key, _) in fields {
         if !allowed.contains(&key.as_str()) {
             return Err(format!("{path}: unknown field `{key}`"));
@@ -23,7 +27,7 @@ fn check_keys(fields: &[(String, Value)], allowed: &[&str], path: &str) -> Resul
     Ok(())
 }
 
-fn field_value<'a>(fields: &'a [(String, Value)], key: &str) -> Option<&'a Value> {
+pub(crate) fn field_value<'a>(fields: &'a [(String, Value)], key: &str) -> Option<&'a Value> {
     fields
         .iter()
         .find(|(name, _)| name == key)
@@ -35,7 +39,7 @@ fn required_string(fields: &[(String, Value)], key: &str, path: &str) -> Result<
     string_field(item, path, key).map(str::to_owned)
 }
 
-fn optional_string(
+pub(crate) fn optional_string(
     fields: &[(String, Value)],
     key: &str,
     path: &str,
@@ -119,7 +123,7 @@ fn file_name(fields: &[(String, Value)], path: &str) -> Result<String, String> {
     required_string(fields, "target", path)
 }
 
-fn action_from_json(value: &Value, path: &str) -> Result<Action, String> {
+pub(crate) fn action_from_json(value: &Value, path: &str) -> Result<Action, String> {
     let fields = object_fields(value, path)?;
     check_keys(
         fields,

@@ -10,19 +10,19 @@ use wasm_bindgen::prelude::*;
 
 const MAX_ARRAY_ENTRIES: usize = 4096;
 
-fn field(value: &JsValue, key: &str, path: &str) -> Result<JsValue, JsError> {
+pub(crate) fn field(value: &JsValue, key: &str, path: &str) -> Result<JsValue, JsError> {
     js_sys::Reflect::get(value, &JsValue::from_str(key))
         .map_err(|_| JsError::new(&format!("{path}: reading `{key}`")))
 }
 
-fn require_object(value: &JsValue, path: &str) -> Result<(), JsError> {
+pub(crate) fn require_object(value: &JsValue, path: &str) -> Result<(), JsError> {
     if !value.is_object() || value.is_array() {
         return Err(JsError::new(&format!("{path} must be an object")));
     }
     Ok(())
 }
 
-fn check_keys(value: &JsValue, allowed: &[&str], path: &str) -> Result<(), JsError> {
+pub(crate) fn check_keys(value: &JsValue, allowed: &[&str], path: &str) -> Result<(), JsError> {
     let object: js_sys::Object = value
         .clone()
         .dyn_into()
@@ -46,7 +46,11 @@ fn required_text(value: &JsValue, key: &str, path: &str) -> Result<String, JsErr
         .ok_or_else(|| JsError::new(&format!("{path}: `{key}` must be a string")))
 }
 
-fn optional_text(value: &JsValue, key: &str, path: &str) -> Result<Option<String>, JsError> {
+pub(crate) fn optional_text(
+    value: &JsValue,
+    key: &str,
+    path: &str,
+) -> Result<Option<String>, JsError> {
     let entry = field(value, key, path)?;
     if entry.is_undefined() || entry.is_null() {
         return Ok(None);
@@ -57,7 +61,12 @@ fn optional_text(value: &JsValue, key: &str, path: &str) -> Result<Option<String
         .ok_or_else(|| JsError::new(&format!("{path}: `{key}` must be a string or null")))
 }
 
-fn optional_bool(value: &JsValue, key: &str, default: bool, path: &str) -> Result<bool, JsError> {
+pub(crate) fn optional_bool(
+    value: &JsValue,
+    key: &str,
+    default: bool,
+    path: &str,
+) -> Result<bool, JsError> {
     let entry = field(value, key, path)?;
     if entry.is_undefined() || entry.is_null() {
         return Ok(default);
@@ -67,7 +76,7 @@ fn optional_bool(value: &JsValue, key: &str, default: bool, path: &str) -> Resul
         .ok_or_else(|| JsError::new(&format!("{path}: `{key}` must be true or false")))
 }
 
-fn array(value: &JsValue, path: &str) -> Result<js_sys::Array, JsError> {
+pub(crate) fn array(value: &JsValue, path: &str) -> Result<js_sys::Array, JsError> {
     let array: js_sys::Array = value
         .clone()
         .dyn_into()
@@ -81,7 +90,7 @@ fn array(value: &JsValue, path: &str) -> Result<js_sys::Array, JsError> {
     Ok(array)
 }
 
-fn string_list(value: &JsValue, path: &str) -> Result<Vec<String>, JsError> {
+pub(crate) fn string_list(value: &JsValue, path: &str) -> Result<Vec<String>, JsError> {
     if value.is_undefined() || value.is_null() {
         return Ok(Vec::new());
     }
@@ -246,7 +255,7 @@ pub(crate) fn action_arg(value: &JsValue, path: &str) -> Result<Action, JsError>
     }
 }
 
-fn trigger(value: &JsValue, key: &str, path: &str) -> Result<Option<Action>, JsError> {
+pub(crate) fn trigger(value: &JsValue, key: &str, path: &str) -> Result<Option<Action>, JsError> {
     let entry = field(value, key, path)?;
     if entry.is_undefined() || entry.is_null() {
         return Ok(None);

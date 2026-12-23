@@ -54,7 +54,11 @@ fn aa_dictionary(
     }
 }
 
-fn trigger(document: &Document, dict: &Dictionary, key: &[u8]) -> Result<Option<Action>> {
+pub(crate) fn trigger(
+    document: &Document,
+    dict: &Dictionary,
+    key: &[u8],
+) -> Result<Option<Action>> {
     let Some(value) = dict.get(key) else {
         return Ok(None);
     };

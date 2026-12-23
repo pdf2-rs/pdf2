@@ -49,6 +49,21 @@ pub struct OptionalContentGroup {
     pub visible_by_default: bool,
 }
 
+/// A default optional content configuration to author (§8.11.4.3).
+///
+/// The group ids name entries of [`OptionalContent::groups`]; every id must
+/// match a declared group, may appear at most once in `on` and `off`, and
+/// may not appear in both.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OptionalContentDefault {
+    /// `/BaseState` of the default configuration.
+    pub base_state: OptionalContentBaseState,
+    /// Group object ids listed in `/D /ON`.
+    pub on: Vec<ObjectId>,
+    /// Group object ids listed in `/D /OFF`.
+    pub off: Vec<ObjectId>,
+}
+
 /// The catalog's optional content properties (§8.11.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OptionalContent {
