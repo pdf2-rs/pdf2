@@ -70,6 +70,7 @@ struct Line {
     vertical: bool,
     /// How far the pen advanced on this line, in text space.
     advance: f64,
+    leading: f64,
     /// Each character's advance in text space, which lets a run be sliced by
     /// offset. Empty when the font states none (the estimate then applies).
     advances: Vec<f64>,
@@ -400,6 +401,7 @@ impl<'a> TextInterpreter<'a> {
             horizontal_scale: if vertical { 1.0 } else { self.horizontal_scale },
             vertical,
             advance: 0.0,
+            leading: 0.0,
             advances: Vec::new(),
         });
         Ok(self.lines.len() - 1)
@@ -856,7 +858,7 @@ impl<'a> TextInterpreter<'a> {
                 && !line.text.is_empty()
                 && line.advances.len() == line.text.chars().count()
             {
-                let delta = origin - line.advances.iter().sum::<f64>();
+                let delta = origin - (line.leading + line.advances.iter().sum::<f64>());
                 if let Some(last) = line.advances.last_mut() {
                     *last += delta;
                 }
@@ -895,9 +897,17 @@ impl<'a> TextInterpreter<'a> {
             && let Some(line) = self.lines.get_mut(index)
         {
             for (characters, step) in pieces {
-                let each = step / (*characters).max(1) as f64;
-                line.advances
-                    .extend(core::iter::repeat_n(each, *characters));
+                if *characters == 0 {
+                    if let Some(last) = line.advances.last_mut() {
+                        *last += *step;
+                    } else {
+                        line.leading += *step;
+                    }
+                } else {
+                    let each = step / *characters as f64;
+                    line.advances
+                        .extend(core::iter::repeat_n(each, *characters));
+                }
             }
         }
         if tracked {
@@ -1397,7 +1407,7 @@ impl Line {
         };
         let x_at = |index: usize| -> f64 {
             if self.advances.len() == characters && characters > 0 {
-                self.advances[..index].iter().sum()
+                self.leading + self.advances[..index].iter().sum::<f64>()
             } else if characters > 0 {
                 total * index as f64 / characters as f64
             } else {

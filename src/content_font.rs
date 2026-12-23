@@ -29,15 +29,17 @@ impl Font {
                 text.reserve(bytes.len());
                 let mut pieces = Vec::with_capacity(bytes.len());
                 for code in bytes {
-                    let Some(character) = encoding.character(*code) else {
-                        continue;
-                    };
-                    text.push(character);
                     let em = widths
                         .as_ref()
                         .and_then(|widths| widths.advance(*code))
                         .unwrap_or(0.0);
-                    pieces.push((1, em, *code == b' '));
+                    if let Some(character) = encoding.character(*code) {
+                        text.push(character);
+                        pieces.push((1, em, *code == b' '));
+                    } else {
+                        // An unmapped code draws `.notdef` and still advances.
+                        pieces.push((0, em, *code == b' '));
+                    }
                 }
                 pieces
             }
