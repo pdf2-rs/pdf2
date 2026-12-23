@@ -20,7 +20,7 @@ impl Document {
         };
         let kind = match dict.get(b"S") {
             Some(value) => self
-                .resolve(Some(value))?
+                .resolve_shallow(Some(value))?
                 .and_then(|value| value.as_name().map(<[u8]>::to_vec)),
             None => None,
         };
@@ -73,7 +73,7 @@ impl Document {
             return Ok(Action::Other("gotor"));
         };
         let new_window = match dict.get(b"NewWindow") {
-            Some(value) => match self.resolve(Some(value))? {
+            Some(value) => match self.resolve_shallow(Some(value))? {
                 Some(Object::Boolean(value)) => value,
                 Some(_) => return Ok(Action::Other("gotor")),
                 None => false,
@@ -98,7 +98,7 @@ impl Document {
         let Some(thread_value) = dict.get(b"D") else {
             return Ok(Action::Other("thread"));
         };
-        let resolved = self.resolve(Some(thread_value))?;
+        let resolved = self.resolve_shallow(Some(thread_value))?;
         let thread = match resolved.as_ref() {
             Some(Object::Dictionary(thread_dict)) => {
                 self.thread_identifier(thread_dict.get(b"I"))?
@@ -120,7 +120,7 @@ impl Document {
             None => Vec::new(),
         };
         let hidden = match dict.get(b"H") {
-            Some(value) => match self.resolve(Some(value))? {
+            Some(value) => match self.resolve_shallow(Some(value))? {
                 Some(Object::Boolean(value)) => value,
                 Some(_) => return Ok(Action::Other("hide")),
                 None => true,
@@ -132,7 +132,7 @@ impl Document {
 
     fn named_action(&self, dict: &Dictionary) -> Result<Action> {
         match dict.get(b"N") {
-            Some(value) => match self.resolve(Some(value))? {
+            Some(value) => match self.resolve_shallow(Some(value))? {
                 Some(Object::Name(name)) => Ok(Action::Named(crate::caps::bytes(&name)?)),
                 Some(_) | None => Ok(Action::Other("named")),
             },
@@ -146,7 +146,7 @@ impl Document {
         let Some(value) = value else {
             return Ok(None);
         };
-        let Some(resolved) = self.resolve(Some(value))? else {
+        let Some(resolved) = self.resolve_shallow(Some(value))? else {
             return Ok(None);
         };
         match resolved {
@@ -156,7 +156,7 @@ impl Document {
                 let Some(entry) = entry else {
                     return Ok(None);
                 };
-                match self.resolve(Some(entry))? {
+                match self.resolve_shallow(Some(entry))? {
                     Some(Object::String(string)) => Ok(Some(crate::caps::text(&string)?)),
                     Some(_) | None => Ok(None),
                 }
@@ -171,24 +171,37 @@ impl Document {
         let Some(value) = value else {
             return Ok(None);
         };
-        let Some(resolved) = self.resolve(Some(value))? else {
-            return Ok(None);
+        // Follow only an indirect top-level object; a direct destination array
+        // is read on demand so trailing entries are never resolved.
+        let owned;
+        let value = match value {
+            Object::Reference(_) => {
+                owned = self.resolve(Some(value))?.unwrap_or(Object::Null);
+                &owned
+            }
+            other => other,
         };
-        match resolved {
-            Object::Integer(page) => Ok(usize::try_from(page).ok().map(|page| RemoteDestination {
-                page: Some(page),
-                kind: DestinationKind::Unknown,
-                name: None,
-            })),
+        match value {
+            Object::Integer(page) => {
+                Ok(usize::try_from(*page).ok().map(|page| RemoteDestination {
+                    page: Some(page),
+                    kind: DestinationKind::Unknown,
+                    name: None,
+                }))
+            }
             Object::Array(items) => {
-                let (page, name) = match items.first() {
-                    Some(Object::Integer(page)) => match usize::try_from(*page) {
+                let first = match items.first() {
+                    Some(item) => self.resolve(Some(item))?.unwrap_or(Object::Null),
+                    None => Object::Null,
+                };
+                let (page, name) = match first {
+                    Object::Integer(page) => match usize::try_from(page) {
                         Ok(page) => (Some(page), None),
                         Err(_) => return Ok(None),
                     },
-                    Some(Object::Name(name)) => (None, Some(crate::caps::bytes(name)?)),
-                    Some(Object::String(string)) => (None, Some(crate::caps::text(string)?)),
-                    Some(_) | None => (None, None),
+                    Object::Name(name) => (None, Some(crate::caps::bytes(&name)?)),
+                    Object::String(string) => (None, Some(crate::caps::text(&string)?)),
+                    _ => (None, None),
                 };
                 let kind = match items.get(1) {
                     Some(value) => self
@@ -202,23 +215,31 @@ impl Document {
             Object::Name(name) => Ok(Some(RemoteDestination {
                 page: None,
                 kind: DestinationKind::Unknown,
-                name: Some(crate::caps::bytes(&name)?),
+                name: Some(crate::caps::bytes(name)?),
             })),
             Object::String(string) => Ok(Some(RemoteDestination {
                 page: None,
                 kind: DestinationKind::Unknown,
-                name: Some(crate::caps::text(&string)?),
+                name: Some(crate::caps::text(string)?),
             })),
             _ => Ok(None),
         }
     }
 
     fn hide_fields(&self, value: &Object) -> Result<Option<Vec<String>>> {
-        let Some(resolved) = self.resolve(Some(value))? else {
-            return Ok(None);
+        // Borrow a direct /T array and check its entry ceiling before resolving
+        // anything; resolving the array eagerly would clone every referenced
+        // object before the cap ran.
+        let owned;
+        let value = match value {
+            Object::Reference(_) => {
+                owned = self.resolve(Some(value))?.unwrap_or(Object::Null);
+                &owned
+            }
+            other => other,
         };
-        match resolved {
-            Object::String(string) => Ok(Some(alloc::vec![crate::caps::text(&string)?])),
+        match value {
+            Object::String(string) => Ok(Some(alloc::vec![crate::caps::text(string)?])),
             Object::Array(items) => {
                 if items.len() > MAX_ACTION_ENTRIES {
                     return Err(Error::TooMany {
@@ -227,10 +248,18 @@ impl Document {
                     });
                 }
                 let mut fields = Vec::with_capacity(items.len());
-                for item in &items {
-                    match self.resolve(Some(item))? {
-                        Some(Object::String(string)) => fields.push(crate::caps::text(&string)?),
-                        Some(_) | None => return Ok(None),
+                for item in items {
+                    let resolved;
+                    let item = match item {
+                        Object::Reference(_) => {
+                            resolved = self.resolve(Some(item))?.unwrap_or(Object::Null);
+                            &resolved
+                        }
+                        other => other,
+                    };
+                    match item {
+                        Object::String(string) => fields.push(crate::caps::text(string)?),
+                        _ => return Ok(None),
                     }
                 }
                 Ok(Some(fields))
@@ -243,7 +272,7 @@ impl Document {
         let Some(value) = value else {
             return Ok(None);
         };
-        match self.resolve(Some(value))? {
+        match self.resolve_shallow(Some(value))? {
             Some(Object::String(string)) => Ok(Some(crate::caps::text(&string)?)),
             Some(Object::Name(name)) => Ok(Some(crate::caps::bytes(&name)?)),
             Some(_) | None => Ok(None),
