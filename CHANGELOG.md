@@ -4,6 +4,30 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.68.2] — 2026-12-23
+
+### Fixed
+
+- **Read optional-content `/Configs` beside `/D`** (#1320): `/OCProperties` places `/Configs` next to `/D` (ISO 32000 Table 99), but the reader looked inside `/D`, ignoring named configurations in `/D /AS` and leaving default layer visibility wrong; the reader now checks `/OCProperties` first with the missing-name fallback and existing/new optional-content regressions.
+- **Advance over unmapped simple-font codes in positioned text** (#1321): `search_matches` dropped unmapped simple-font codes (e.g. WinAnsi 0x81) instead of advancing by their `/Widths`/`/MissingWidth`, so match boxes disagreed with `spans` (text at 105 instead of 107.5 after a leading unmapped code). Zero-character pieces now carry advances (or a new `Line::leading`), included in `bounds_of` and run-origin kerning; two text-spacing regressions cover it.
+- **Check `ToggleNoView` instead of `ReadOnly` in PDF/A annotation flags** (#1323): the PDF/A-2/3/4 annotation flag mask used bit 7 (ReadOnly, 64) instead of bit 9 (ToggleNoView, 256), falsely flagging compliant ReadOnly annotations and missing forbidden ToggleNoView annotations; the mask and a failing-before/passing-after CLI regression are updated.
+- **Ignore XMP comments when reading metadata fields** (#1324): commented-out `<dc:title>` or `<rdf:Description>` tags were parsed as live metadata; the shared markup scanner now skips comments, CDATA, processing instructions and declarations in both element and attribute readers, with a metadata-comments regression.
+
+### Security
+
+- **Bound `/ObjStm` entry bodies to disjoint offsets** (#1329): `/ObjStm` entries sharing a body offset can no longer multiply parsed/decoded bytes beyond the decode budget and object ceiling; aliased offsets are refused and each object's slice is bounded by the next sorted offset. Regression covers aliased and out-of-order distinct offsets.
+- **Cap wasm annotation border-dash arrays before allocation** (#1330): `setAnnotationBorderStyle` passed a JS array length straight to `Vec::with_capacity`, so `new Array(2**32 - 1)` trapped the wasm instance before the library's 4096-dash cap; it now uses the shared `array_len` guard before allocation and iteration, with a Node `check-wave10` regression.
+- **Bound and index dictionary entries** (#1331): one dictionary is capped at 65,536 entries and keys past 128 entries are indexed with a `BTreeMap` to remove the O(N²) parse path while preserving insertion order and duplicate replacement; parse-end-to-end and duplicate-replacement regressions cover the cap/index.
+- **Share the ICCBased profile decode budget across PDF/A validation** (#1332): the PDF/A ICCBased walk decoded every reached profile under only the per-stream 256 MiB limit; profiles now charge one shared budget seeded from `document.decoded_limit()`, restore the limit after the walk and treat failed decode as budget exhaustion; a ten-profile unit test pins the behavior.
+
+### Performance
+
+- **Row-chunk full-mask nearest images** (#1326): full-mask nearest image painting now walks destination rows in chunks instead of per-pixel indexing. On Apple M3 (macOS arm64, release, `blendmode.pdf` page 1 at scale 2.0, 5 alternating pairs), render fell **3.993 → 3.773 ms (-5.5%)**, every pair improved; all fixture and Tier-A pages were byte-identical at scales 2.0 and 1.0 (`bd95d914…`, `546796e9…`), and budgets 1160/1300 KiB held.
+- **Cache parsed fonts on the document across pages** (#1327): per-page font resources rebuilt `/ToUnicode` CMaps every extraction; an `Arc<Font>` cache keyed by indirect font dictionary id (bounded to 16 entries, cleared by `set_decoded_limit`) preserves `Document: Send` and Debug size while reusing parsed fonts. On Apple M3 (macOS arm64, release, 3 alternating pairs, 800 extraction passes), `ArabicCIDTrueType.pdf` fell **0.0611 → 0.0097 ms (-84.1%, 6.30×)**, `arial_unicode_ab_cidfont.pdf` **0.0094 → 0.0039 ms (-58.5%)**, and whole Tier-A read+text **14.0414 → 13.0299 ms (-7.2%)**; identical output hashes and `pages-1000` allocations fell **67 141 → 59 143 (-11.9%)**, bytes **7.61 → 5.96 MB (-21.7%)**, with wasm gzip under budgets.
+- **Tabulate soft-mask transfer functions once** (#1333): soft-mask transfer-function evaluation tabulates each function once per draw instead of per pixel while preserving the same arithmetic and output. On Apple M3 (macOS arm64, release, `rendering-completeness.pdf` 8 pages at scale 2.0, 5 alternating pairs), render fell **3.749 → 2.162 ms (-42.3%)**, every pair improved; exact page hashes matched at scales 2.0 and 1.0 (`bbd8689e…`, `fba31466…`), and gzip budgets held.
+
+All performance entries preserve output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.68.1] — 2026-12-22
 
 ### Performance
