@@ -4,10 +4,26 @@ use super::{BlendMode, Canvas, component_to_byte};
 
 #[path = "blend_run.rs"]
 mod blend_run;
+/// `B(Cb, Cs)` for the four non-separable modes.
+#[inline(always)]
+pub(super) fn non_separable(mode: BlendMode, backdrop: [f64; 3], source: [f64; 3]) -> [f64; 3] {
+    match mode {
+        BlendMode::Hue => super::set_luminance(
+            super::set_saturation(source, super::saturation(backdrop)),
+            super::luminance(backdrop),
+        ),
+        BlendMode::Saturation => super::set_luminance(
+            super::set_saturation(backdrop, super::saturation(source)),
+            super::luminance(backdrop),
+        ),
+        BlendMode::Color => super::set_luminance(source, super::luminance(backdrop)),
+        _ => super::set_luminance(backdrop, super::luminance(source)),
+    }
+}
 
 /// `B(Cb, Cs)` for all three channels of a separable mode, dispatching on the
 /// mode once per pixel instead of once per channel.
-#[inline]
+#[inline(always)]
 pub(super) fn separable_rgb(mode: BlendMode, backdrop: [f64; 3], source: [f64; 3]) -> [f64; 3] {
     match mode {
         BlendMode::Multiply => [
@@ -67,7 +83,7 @@ pub(super) fn separable_rgb(mode: BlendMode, backdrop: [f64; 3], source: [f64; 3
 
 /// `(1 - ab)·Cs + ab·B(Cb, Cs)`: a transparent backdrop contributes no colour
 /// to the blend, so the source shows straight through where `ab` is 0.
-#[inline]
+#[inline(always)]
 pub(super) fn weight_backdrop(
     source: [f64; 3],
     combined: [f64; 3],
@@ -84,7 +100,7 @@ pub(super) fn weight_backdrop(
     ]
 }
 
-#[inline]
+#[inline(always)]
 fn color_dodge(backdrop: f64, source: f64) -> f64 {
     if backdrop <= 0.0 {
         0.0
@@ -95,7 +111,7 @@ fn color_dodge(backdrop: f64, source: f64) -> f64 {
     }
 }
 
-#[inline]
+#[inline(always)]
 fn color_burn(backdrop: f64, source: f64) -> f64 {
     if backdrop >= 1.0 {
         1.0
@@ -106,7 +122,7 @@ fn color_burn(backdrop: f64, source: f64) -> f64 {
     }
 }
 
-#[inline]
+#[inline(always)]
 fn hard_light(backdrop: f64, source: f64) -> f64 {
     if source <= 0.5 {
         backdrop * (2.0 * source)
@@ -116,7 +132,7 @@ fn hard_light(backdrop: f64, source: f64) -> f64 {
     }
 }
 
-#[inline]
+#[inline(always)]
 fn soft_light(backdrop: f64, source: f64) -> f64 {
     if source <= 0.5 {
         backdrop - (1.0 - 2.0 * source) * backdrop * (1.0 - backdrop)
@@ -424,7 +440,7 @@ impl Canvas {
 /// This is the non-group branch of [`Canvas::blend_rgb_untouched`] with the
 /// bounds, index and group work already done by a row-wise caller. The
 /// arithmetic and operation order are the helper's own, so bytes are identical.
-#[inline]
+#[inline(always)]
 pub(crate) fn blend_opaque_pixel(
     pixel: &mut [u8; 4],
     [r, g, b]: [u8; 3],
@@ -462,7 +478,7 @@ pub(crate) fn blend_opaque_pixel(
         mode,
         BlendMode::Hue | BlendMode::Saturation | BlendMode::Color | BlendMode::Luminosity
     ) {
-        super::non_separable(mode, backdrop, source)
+        non_separable(mode, backdrop, source)
     } else {
         separable_rgb(mode, backdrop, source)
     };

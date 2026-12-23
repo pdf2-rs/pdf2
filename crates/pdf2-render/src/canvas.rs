@@ -353,7 +353,7 @@ impl Canvas {
         let combined = if mode == BlendMode::Normal {
             source
         } else if mode.is_non_separable() {
-            non_separable(mode, backdrop, source)
+            blend::non_separable(mode, backdrop, source)
         } else {
             blend::separable_rgb(mode, backdrop, source)
         };
@@ -461,10 +461,12 @@ impl BlendMode {
 }
 
 /// CSS luminance, the weight the non-separable modes use.
+#[inline(always)]
 fn luminance(colour: [f64; 3]) -> f64 {
     0.3 * colour[0] + 0.59 * colour[1] + 0.11 * colour[2]
 }
 
+#[inline(always)]
 fn clip_colour(colour: [f64; 3]) -> [f64; 3] {
     let l = luminance(colour);
     let low = colour.iter().copied().fold(f64::MAX, f64::min);
@@ -480,17 +482,20 @@ fn clip_colour(colour: [f64; 3]) -> [f64; 3] {
     }
 }
 
+#[inline(always)]
 fn set_luminance(colour: [f64; 3], l: f64) -> [f64; 3] {
     let delta = l - luminance(colour);
     clip_colour(colour.map(|value| value + delta))
 }
 
+#[inline(always)]
 fn saturation(colour: [f64; 3]) -> f64 {
     let low = colour.iter().copied().fold(f64::MAX, f64::min);
     let high = colour.iter().copied().fold(f64::MIN, f64::max);
     high - low
 }
 
+#[inline(always)]
 fn set_saturation(colour: [f64; 3], s: f64) -> [f64; 3] {
     let (mut min, mut max) = (0, 0);
     for index in 1..3 {
@@ -508,22 +513,6 @@ fn set_saturation(colour: [f64; 3], s: f64) -> [f64; 3] {
         result[max] = s;
     }
     result
-}
-
-/// `B(Cb, Cs)` for the four non-separable modes.
-fn non_separable(mode: BlendMode, backdrop: [f64; 3], source: [f64; 3]) -> [f64; 3] {
-    match mode {
-        BlendMode::Hue => set_luminance(
-            set_saturation(source, saturation(backdrop)),
-            luminance(backdrop),
-        ),
-        BlendMode::Saturation => set_luminance(
-            set_saturation(backdrop, saturation(source)),
-            luminance(backdrop),
-        ),
-        BlendMode::Color => set_luminance(source, luminance(backdrop)),
-        _ => set_luminance(backdrop, luminance(source)),
-    }
 }
 
 /// A per-pixel inclusion mask produced by clipping, one coverage byte per pixel.
