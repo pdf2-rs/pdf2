@@ -210,7 +210,9 @@ impl Field {
             let item = match item {
                 Object::Array(_) => item,
                 _ => {
-                    resolved = document.resolve(Some(item))?.unwrap_or(Object::Null);
+                    resolved = document
+                        .resolve_shallow(Some(item))?
+                        .unwrap_or(Object::Null);
                     &resolved
                 }
             };
@@ -234,7 +236,7 @@ impl Field {
                         let string = match part {
                             Object::String(string) => Some(string.clone()),
                             _ => document
-                                .resolve(Some(part))
+                                .resolve_shallow(Some(part))
                                 .ok()
                                 .flatten()
                                 .and_then(|part| match part {
@@ -358,14 +360,14 @@ impl Field {
                 continue;
             };
             if let Some(value) = dict.get(b"MaxLen")
-                && let Some(Object::Integer(value)) = document.resolve(Some(value))?
+                && let Some(Object::Integer(value)) = document.resolve_shallow(Some(value))?
             {
                 return Ok(Some(value));
             }
         }
         if let Some(widget) = self.widgets.first()
             && let Some(value) = widget.dict.get(b"MaxLen")
-            && let Some(Object::Integer(value)) = document.resolve(Some(value))?
+            && let Some(Object::Integer(value)) = document.resolve_shallow(Some(value))?
         {
             return Ok(Some(value));
         }
@@ -445,7 +447,7 @@ pub fn fields(document: &Document) -> Result<Vec<Field>> {
     };
     out.reserve(items.len());
     for field in items {
-        let field_dict = match document.resolve(Some(field))? {
+        let field_dict = match document.resolve_shallow(Some(field))? {
             Some(Object::Dictionary(dict)) => dict,
             Some(_) => {
                 return Err(Error::malformed(
@@ -490,7 +492,7 @@ pub(crate) fn acro_form(document: &Document) -> Result<Option<Dictionary>> {
                     limit: 4096,
                 });
             }
-            match document.resolve(Some(value))? {
+            match document.resolve_shallow(Some(value))? {
                 Some(Object::Dictionary(dict)) => {
                     if dict.entries().len() > 4096 {
                         return Err(Error::TooMany {
@@ -548,7 +550,7 @@ fn collect_fields(
     }
     // `/T` is a text string in most files and a name in others (12.7.3.2);
     // both are the field's partial name. Entries may be indirect.
-    let name_part = match document.resolve(dict.get(b"T"))? {
+    let name_part = match document.resolve_shallow(dict.get(b"T"))? {
         Some(Object::String(string)) => crate::caps::text(&string)?,
         Some(Object::Name(name)) => crate::caps::bytes(&name)?,
         _ => String::new(),
@@ -566,23 +568,23 @@ fn collect_fields(
 
     let mut inherited = inherited.clone();
     if let Some(kind) = document
-        .resolve(dict.get(b"FT"))?
+        .resolve_shallow(dict.get(b"FT"))?
         .and_then(|value| value.as_name().and_then(FieldKind::from_name))
     {
         inherited.kind = Some(kind);
     }
     if let Some(flags) = document
-        .resolve(dict.get(b"Ff"))?
+        .resolve_shallow(dict.get(b"Ff"))?
         .and_then(|value| value.as_integer())
     {
         inherited.flags = Some(flags);
     }
     crate::forms_lookup::inherit_values(document, dict, &mut inherited)?;
-    if let Some(Object::String(da)) = document.resolve(dict.get(b"DA"))? {
+    if let Some(Object::String(da)) = document.resolve_shallow(dict.get(b"DA"))? {
         inherited.default_appearance = Some(crate::caps::text(&da)?);
     }
     if let Some(quadding) = document
-        .resolve(dict.get(b"Q"))?
+        .resolve_shallow(dict.get(b"Q"))?
         .and_then(|value| value.as_integer())
     {
         inherited.quadding = Some(quadding);
@@ -616,7 +618,7 @@ fn collect_fields(
                 kids_widgets = Some(widgets);
             } else {
                 for kid in items {
-                    let kid_dict = match document.resolve(Some(kid))? {
+                    let kid_dict = match document.resolve_shallow(Some(kid))? {
                         Some(Object::Dictionary(dict)) => dict,
                         Some(_) => {
                             return Err(Error::malformed("a /Kids entry is not a dictionary"));
@@ -718,7 +720,7 @@ pub(crate) fn widget_of(
     value: &Object,
     id: Option<ObjectId>,
 ) -> Result<Option<Widget>> {
-    let resolved = document.resolve(Some(value))?;
+    let resolved = document.resolve_shallow(Some(value))?;
     let Some(Object::Dictionary(dict)) = resolved else {
         return Ok(None);
     };
@@ -731,7 +733,7 @@ pub(crate) fn widget_of_dict(
     dict: &Dictionary,
     id: Option<ObjectId>,
 ) -> Result<Option<Widget>> {
-    let is_widget = match document.resolve(dict.get(b"Subtype"))? {
+    let is_widget = match document.resolve_shallow(dict.get(b"Subtype"))? {
         Some(Object::Name(name)) => name.as_slice() == b"Widget",
         _ => false,
     };

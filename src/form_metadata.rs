@@ -36,7 +36,7 @@ fn field_string(
     let Some(value) = dict.get(key) else {
         return Ok(None);
     };
-    match document.resolve(Some(value))? {
+    match document.resolve_shallow(Some(value))? {
         Some(Object::String(text)) => Ok(Some(crate::caps::text(&text)?)),
         // Table 229: /RV may be a text string or a text stream.
         Some(Object::Stream(stream)) if allow_stream => {
