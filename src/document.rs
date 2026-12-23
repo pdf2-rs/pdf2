@@ -1160,10 +1160,28 @@ impl Document {
                 .ok_or_else(|| Error::malformed("object stream header offset"))?;
             entries.push((number, offset));
         }
-        let mut numbers = Vec::with_capacity(entries.len());
+        // Each entry must own a distinct byte range of the body. Before this,
+        // every entry parsed from its offset to the end of the stream, so
+        // `/N` entries sharing one offset parsed and copied the same bytes
+        // `/N` times — a tiny object stream could multiply its decoded body
+        // past the decode budget and the object ceiling. Sorting the offsets
+        // lets each object's slice end at the next entry's offset, so the
+        // slices partition the body and their total is bounded by its length.
+        let mut order: Vec<usize> = (0..entries.len()).collect();
+        order.sort_by_key(|&index| entries[index].1);
+        for pair in order.windows(2) {
+            if entries[pair[0]].1 == entries[pair[1]].1 {
+                return Err(Error::Malformed {
+                    what: "object stream entries share a body offset",
+                    offset: None,
+                });
+            }
+        }
+        let numbers: Vec<u32> = entries.iter().map(|(number, _)| *number).collect();
         let mut objects = Vec::with_capacity(entries.len());
         let mut counted = used;
-        for (number, offset) in entries {
+        for (slot, &index) in order.iter().enumerate() {
+            let (number, offset) = entries[index];
             counted = counted
                 .checked_add(1)
                 .filter(|counted| *counted <= limit)
@@ -1174,7 +1192,13 @@ impl Document {
             let start = first.checked_add(offset).ok_or_else(|| {
                 Error::malformed("object stream offset overflows the file length")
             })?;
-            let slice = data.get(start..).ok_or(Error::Malformed {
+            let end = match order.get(slot + 1) {
+                Some(&next) => first.checked_add(entries[next].1).ok_or_else(|| {
+                    Error::malformed("object stream offset overflows the file length")
+                })?,
+                None => data.len(),
+            };
+            let slice = data.get(start..end).ok_or(Error::Malformed {
                 what: "object stream offset is past the end of its data",
                 offset: Some(start),
             })?;
@@ -1183,7 +1207,6 @@ impl Document {
             // skips streams without one.
             let object = parser.parse_object()?;
             objects.push((number, object));
-            numbers.push(number);
         }
         // A newer cross-reference section can replace an object that used to
         // live in this stream with an uncompressed copy; never let the stale
