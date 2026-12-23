@@ -71,24 +71,25 @@ impl<'a> Lexer<'a> {
             return Ok(Leading::Other);
         }
         let start = skip_trivia_at(self.input, self.pos);
+        match self.input.get(start) {
+            None => return Ok(Leading::Eof),
+            Some(&first) if first.is_ascii_digit() || matches!(first, b'+' | b'-' | b'.') => {
+                // A number is an operand, left for the token parser; move past
+                // the trivia now so it is not skipped a second time.
+                self.pos = start;
+                return Ok(Leading::Other);
+            }
+            Some(_) => {}
+        }
         let mut end = start;
         while self.input.get(end).is_some_and(|b| is_regular(*b)) {
             end += 1;
         }
-        if start == end {
-            return Ok(if start >= self.input.len() {
-                Leading::Eof
-            } else {
-                Leading::Other
-            });
-        }
-        let text = &self.input[start..end];
-        if text
-            .first()
-            .is_some_and(|b| b.is_ascii_digit() || matches!(*b, b'+' | b'-' | b'.'))
-        {
+        if end == start {
+            self.pos = start;
             return Ok(Leading::Other);
         }
+        let text = &self.input[start..end];
         self.pos = end;
         Ok(Leading::Keyword(text))
     }
@@ -102,27 +103,29 @@ impl<'a> Lexer<'a> {
             return None;
         }
         let start = skip_trivia_at(self.input, self.pos);
+        let first = *self.input.get(start)?;
+        if !(first.is_ascii_digit() || matches!(first, b'+' | b'-')) {
+            return None;
+        }
         let mut end = start;
         while self.input.get(end).is_some_and(|b| is_regular(*b)) {
             end += 1;
         }
-        let text = self.input.get(start..end)?;
-        if !text
-            .first()
-            .is_some_and(|b| b.is_ascii_digit() || matches!(*b, b'+' | b'-'))
+        // The tail's third token is the single keyword `R`. Test that byte
+        // before parsing the generation or scanning the token that follows, so
+        // an ordinary integer pays neither cost on the common non-reference
+        // path.
+        let keyword_start = skip_trivia_at(self.input, end);
+        if self.input.get(keyword_start) != Some(&b'R')
+            || self
+                .input
+                .get(keyword_start + 1)
+                .is_some_and(|b| is_regular(*b))
         {
             return None;
         }
-        let generation = super::number::parse_plain_integer(text)?;
-        let keyword_start = skip_trivia_at(self.input, end);
-        let mut keyword_end = keyword_start;
-        while self.input.get(keyword_end).is_some_and(|b| is_regular(*b)) {
-            keyword_end += 1;
-        }
-        if self.input.get(keyword_start..keyword_end) != Some(b"R".as_slice()) {
-            return None;
-        }
-        self.pos = keyword_end;
+        let generation = super::number::parse_plain_integer(self.input.get(start..end)?)?;
+        self.pos = keyword_start + 1;
         Some(generation)
     }
 }
