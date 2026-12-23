@@ -253,6 +253,15 @@ pub(crate) fn paint_mesh(
         let dx_c = c.x - a.x;
         let dy_c = c.y - a.y;
         let direct_samples = DirectSamples::new(direct, triangle);
+        // A mesh with a direct RGB colour space and no /Function is the common
+        // positioned-mesh case: resolve its three vertex triples once so the
+        // per-pixel loop interpolates three channels without matching the
+        // colour space or testing for a function. Each channel computes the
+        // same `alpha * a + beta * b + gamma * c` as `DirectSamples::bytes`.
+        let direct_rgb = match (function, direct_samples) {
+            (None, DirectSamples::Rgb([r, g, b])) => Some([r, g, b]),
+            _ => None,
+        };
         let bounded = [a.x, a.y, b.x, b.y, c.x, c.y]
             .iter()
             .all(|value| value.is_finite() && value.abs() <= 1_000_000.0);
@@ -309,7 +318,12 @@ pub(crate) fn paint_mesh(
                         continue;
                     }
                     painted[index] = 1;
-                    let bytes = if let Some(function) = function {
+                    let bytes = if let Some([r, g, b]) = direct_rgb {
+                        let channel = |[a, b, c]: [f64; 3]| {
+                            component_to_byte(alpha_w * a + beta * b + gamma * c)
+                        };
+                        [channel(r), channel(g), channel(b)]
+                    } else if let Some(function) = function {
                         interpolate(triangle, alpha_w, beta, gamma, &mut mixed);
                         function.eval_into_scratch(&mixed, &mut evaluated, &mut eval);
                         match values_bytes(direct, &evaluated) {
