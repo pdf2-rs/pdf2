@@ -142,7 +142,10 @@ pub(crate) fn clip_mask_in_place(
 ///
 /// Only the polygon's rows are visited and the parent's coverage is copied
 /// unchanged where the polygon includes a pixel centre, matching the integer
-/// `parent * 255 / 255` multiply without the full-page pass.
+/// `parent * 255 / 255` multiply without the full-page pass. The caller must
+/// ensure `out` is already zero outside the spans this call writes: a fresh
+/// [`ClipMask::none`] is, and a reused mask has the previous polygon's rows
+/// cleared with [`ClipMask::clear_rows`].
 pub(crate) fn clip_mask_into(
     parent: &ClipMask,
     width: u32,
@@ -152,7 +155,6 @@ pub(crate) fn clip_mask_into(
     out: &mut ClipMask,
 ) -> usize {
     let coverage = out.coverage_mut();
-    coverage.fill(0);
     let edges = edges_of(polygons);
     if edges.is_empty() {
         return 0;

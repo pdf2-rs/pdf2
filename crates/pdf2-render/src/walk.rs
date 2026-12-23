@@ -2039,6 +2039,7 @@ impl Walker<'_> {
             Point::new(tile.bbox[0], tile.bbox[3]),
         ];
         let mut cell_mask = ClipMask::none(self.canvas.width(), self.canvas.height());
+        let mut cell_rows: Option<(u32, u32)> = None;
         for row in first_j..=last_j {
             for column in first_i..=last_i {
                 #[allow(clippy::cast_precision_loss)]
@@ -2067,10 +2068,20 @@ impl Walker<'_> {
                 } else {
                     cell
                 };
+                let mut min_y = f64::INFINITY;
+                let mut max_y = f64::NEG_INFINITY;
                 let quad: Vec<Point> = cell_corners
                     .iter()
-                    .map(|point| cell.apply(*point))
+                    .map(|point| {
+                        let mapped = cell.apply(*point);
+                        min_y = min_y.min(mapped.y);
+                        max_y = max_y.max(mapped.y);
+                        mapped
+                    })
                     .collect();
+                if let Some((first, past)) = cell_rows.take() {
+                    cell_mask.clear_rows(first, past);
+                }
                 let painted = crate::raster_clip::clip_mask_into(
                     mask,
                     self.canvas.width(),
@@ -2082,6 +2093,11 @@ impl Walker<'_> {
                 if painted == 0 {
                     continue;
                 }
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let first = (min_y.max(0.0).floor() as u32).min(self.canvas.height());
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let past = (max_y.max(0.0).ceil() as u32).min(self.canvas.height());
+                cell_rows = Some((first, past));
                 self.run_tile(tile, colour, cell, cell_mask.clone())?;
             }
         }
