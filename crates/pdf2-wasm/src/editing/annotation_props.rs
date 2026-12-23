@@ -4,6 +4,7 @@ use wasm_bindgen::prelude::*;
 
 use super::failure;
 use crate::PdfDocument;
+use crate::editing::advanced::values::{MAX_ARRAY_ENTRIES, array_len};
 
 #[wasm_bindgen]
 impl PdfDocument {
@@ -94,10 +95,13 @@ impl PdfDocument {
         style: Option<String>,
         dashes: js_sys::Array,
     ) -> Result<js_sys::Uint8Array, JsError> {
-        let mut dash_values = Vec::with_capacity(dashes.length() as usize);
-        for item in dashes.iter() {
+        let length = array_len(&dashes, "annotation border dashes", MAX_ARRAY_ENTRIES)?;
+        let mut dash_values = Vec::with_capacity(length);
+        for index in 0..length {
             dash_values.push(
-                item.as_f64()
+                dashes
+                    .get(index as u32)
+                    .as_f64()
                     .filter(|value| value.is_finite())
                     .ok_or_else(|| JsError::new("border dashes must be finite numbers"))?,
             );

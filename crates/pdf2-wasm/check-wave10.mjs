@@ -98,5 +98,15 @@ refuses(
   () => styled.setAnnotationModificationDate(0, 0, 'nope'),
   'setAnnotationModificationDate refuses a malformed date',
 );
+let oversizedDashesError = '';
+try {
+  styled.setAnnotationBorderStyle(0, 0, 2, 'D', new Array(2 ** 32 - 1));
+} catch (error) {
+  oversizedDashesError = String(error && error.message ? error.message : error);
+}
+expect(
+  oversizedDashesError.includes('too many entries'),
+  `setAnnotationBorderStyle refuses a sparse oversized dash array before allocating: ${oversizedDashesError}`,
+);
 const deselected = wasm.open(styled.setAnnotationBlendMode(0, 0, null), undefined);
 expect(deselected.pageAnnotationCount(0) === 1, 'clearing a property keeps the annotation');
