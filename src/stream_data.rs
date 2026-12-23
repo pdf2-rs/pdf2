@@ -253,9 +253,8 @@ impl Document {
         data: &[u8],
         limit: usize,
     ) -> Result<Vec<u8>> {
-        if Self::is_fax_stream(dict) {
-            let parms = dict.get(b"DecodeParms").and_then(Object::as_dict);
-            return filter::fax_decode(data, parms, limit);
+        if let Some(decoded) = self.decode_fax_chain(dict, data, limit)? {
+            return Ok(decoded);
         }
         let chain = FilterSpec::from_dict(dict)?;
         if chain.is_empty() {

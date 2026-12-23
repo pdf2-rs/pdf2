@@ -819,9 +819,9 @@ impl Document {
             && Self::stream_entries_are_direct(dict)
             && !Self::stream_filter_has_crypt(dict)
         {
-            if Self::is_fax_stream(dict) {
-                let parms = dict.get(b"DecodeParms").and_then(Object::as_dict);
-                let decoded = filter::fax_decode(stream.data(), parms, self.decode_limit.get())?;
+            if let Some(decoded) =
+                self.decode_fax_chain(dict, stream.data(), self.decode_limit.get())?
+            {
                 return visit(&decoded);
             }
             let chain = FilterSpec::from_dict(dict)?;
@@ -959,17 +959,6 @@ impl Document {
         filter::decode_chain_with_limit(&data, &chain, limit)
     }
 
-    /// Whether a resolved stream dictionary names `/CCITTFaxDecode`.
-    pub(crate) fn is_fax_stream(dict: &Dictionary) -> bool {
-        match dict.get(b"Filter") {
-            Some(Object::Name(name)) => name == b"CCITTFaxDecode" || name == b"CCF",
-            Some(Object::Array(items)) => items
-                .first()
-                .and_then(Object::as_name)
-                .is_some_and(|name| name == b"CCITTFaxDecode" || name == b"CCF"),
-            _ => false,
-        }
-    }
     /// Replace an indirect reference with the object it points at, without
     /// descending into a direct array.
     ///
