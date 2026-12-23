@@ -31,10 +31,7 @@ pub(super) fn apply_encoding_differences(
     }
     let resolved = document.resolve(Some(value))?.unwrap_or(Object::Null);
     let Object::Array(items) = resolved else {
-        return Err(Error::Malformed {
-            what: "/Differences must be an array",
-            offset: None,
-        });
+        return Err(Error::malformed("/Differences must be an array"));
     };
     encoding.apply_differences(&items)
 }
@@ -215,11 +212,7 @@ impl VerticalMetrics {
 }
 
 fn metric_number(document: &Document, item: Option<&Object>, what: &'static str) -> Result<f64> {
-    let Some(item) = item else {
-        return Err(Error::malformed(what));
-    };
-    let item = document.resolve(Some(item))?.unwrap_or(Object::Null);
-    match item {
+    match document.resolve(item)?.unwrap_or(Object::Null) {
         Object::Integer(value) => Ok(value as f64),
         Object::Real(value) => Ok(value),
         _ => Err(Error::malformed(what)),
@@ -227,11 +220,7 @@ fn metric_number(document: &Document, item: Option<&Object>, what: &'static str)
 }
 
 fn metric_integer(document: &Document, item: Option<&Object>, what: &'static str) -> Result<i64> {
-    let Some(item) = item else {
-        return Err(Error::malformed(what));
-    };
-    let item = document.resolve(Some(item))?.unwrap_or(Object::Null);
-    match item {
+    match document.resolve(item)?.unwrap_or(Object::Null) {
         Object::Integer(value) => Ok(value),
         _ => Err(Error::malformed(what)),
     }
