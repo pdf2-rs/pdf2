@@ -95,5 +95,5 @@ refuses(
 const versioned = wasm.open(doc.setCatalogVersion('1.7'), undefined);
 expect(versioned.documentCatalogVersion() === '1.7', 'setCatalogVersion round-trip');
 const cleared = wasm.open(versioned.clearCatalogVersion(), undefined);
-expect(cleared.documentCatalogVersion() === null, 'clearCatalogVersion removes the entry');
+expect((cleared.documentCatalogVersion() ?? null) === null, 'clearCatalogVersion removes the entry');
 refuses(() => doc.setCatalogVersion('3.0'), 'setCatalogVersion refuses an unsupported version');
