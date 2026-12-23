@@ -4,6 +4,20 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.71.0] — 2026-12-23
+
+### Added
+
+- **Interactive form-field creation and removal** (#1392): `MutableDocument` gains `add_text_field`, `add_checkbox_field`, `add_radio_group`, `add_choice_field` and `remove_form_field` with typed specs (`TextFieldSpec`, `CheckboxFieldSpec`, `RadioGroupSpec`, `RadioOption`, `ChoiceFieldSpec`), atomic validation, generated `/AP /N` appearance streams and `/AcroForm` setup. Text fields support flags, `/DA`, `/MaxLen`, `/TU` and `/V`; checkboxes and radio groups generate `/Off` and export-state appearances with `/V`/`/AS` and `/Kids`; choice fields support `/Opt`, `/V`, `/I`, combo/editable/multi-select flags; removal unlinks fields/widgets from `/Fields`, parent `/Kids`, page `/Annots` and `/CO`, prunes empty parents and deletes overlay/base objects. Exposed through CLI (`add-text-field`, `add-checkbox-field`, `add-choice-field`, `add-radio-group`, `remove-form-field`) and wasm (`addTextField`, `addCheckboxField`, `addChoiceField`, `addRadioGroup`, `removeFormField`), with generated fixture and core/CLI/wasm regressions.
+- **Rendering conformance: ToUnicode, FontMatrix, glyph names and flatness** (#1391): simple-font `/ToUnicode` extraction now handles multi-character mappings; Type 3 `/FontMatrix` scales `/Widths` into text space for rendering and extraction; Type 1 program `/FontMatrix` scales outlines, curves and advances; single-character Adobe Glyph List names in `/Differences` resolve for rendering and extraction; the ExtGState `i` operator applies `/FL` curve flatness while keeping the 24-step default at `0`. Five generated fixtures and renderer/extraction regressions cover each feature, and `docs/RENDERING.md` records the coverage.
+- **PDF/A validation: identification schema, hex strings, font subsets, CID system info and Indexed bases** (#1390): five clause groups check the XMP PDF/A Identification namespace binding (`pdfa-identification-schema`), even/valid hex-string digits (`pdfa-hex-string`), six-letter subset tags and `/FontName` `/BaseFont` agreement (`pdfa-font-subset`), CIDFont Supplement and predefined CMap Registry/Ordering families (`pdfa-cid-system-info`), and Indexed base colour-space restrictions (`pdfa-indexed-base`). Added ten generated clean/damaged fixtures, CLI text/JSON tests, ledger/objective updates and a combined benchmark baseline re-record.
+
+### Performance
+
+- **Summarize first-walk page nodes from the cache** (#1388): `Document::node_summary` now borrows the just-cached page-tree node instead of cloning it back out through `get_object`, classifies direct `/MediaBox`/`/CropBox` arrays in place, and removes `summarize_owned`. On macOS arm64 release (`pdf2-bench --json --runs 7`, 3 alternating pairs, medians): `fixtures.allocations` fell **16,735 → 14,388 (-14.02%)**, `fixtures.alloc_bytes` **-7.05%**, `fixtures.pages_s` **+7.52%**, `fixtures.read_mb_s` **+5.14%**, `pages-1000.allocations` **-2.77%** (-1,000); exact hashes `fixtures` `4ac1a943f179e9ca` and `tier-a` `9e36b3360901f6ec` are unchanged and `pdf2-bench --check` passes.
+
+All features and the performance entry preserve existing output; the corpus and wasm render histories record the release point.
+
 ## [1.70.3] — 2026-12-23
 
 ### Security
