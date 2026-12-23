@@ -23,6 +23,27 @@ pub(crate) fn check_array_entries(value: &Object, limit: usize, what: &'static s
     Ok(())
 }
 
+/// Apply a field's own `/V` and `/DV`. A null entry is equivalent to an
+/// absent one (7.3.9), so it leaves the nearest ancestor's value inherited.
+pub(crate) fn inherit_values(
+    document: &Document,
+    dict: &Dictionary,
+    inherited: &mut Inherited,
+) -> Result<()> {
+    for (key, slot) in [
+        (&b"V"[..], &mut inherited.value),
+        (&b"DV"[..], &mut inherited.default),
+    ] {
+        if let Some(value) = dict
+            .get(key)
+            .map_or(Ok(None), |value| field_value(document, value))?
+        {
+            *slot = Some(value);
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn field(document: &Document, target: &str) -> Result<Option<Field>> {
     let Some(acro) = acro_form(document)? else {
         return Ok(None);
@@ -138,12 +159,7 @@ fn find_field(
     {
         inherited.flags = Some(flags);
     }
-    if let Some(value) = dict.get(b"V") {
-        inherited.value = field_value(document, value)?;
-    }
-    if let Some(default) = dict.get(b"DV") {
-        inherited.default = field_value(document, default)?;
-    }
+    inherit_values(document, dict, &mut inherited)?;
     if let Some(Object::String(da)) = document.resolve(dict.get(b"DA"))? {
         inherited.default_appearance = Some(crate::caps::text(&da)?);
     }
@@ -276,9 +292,18 @@ impl Field {
             let Some(dict) = object.as_dict() else {
                 continue;
             };
-            if let Some(entry) = dict.get(b"V") {
-                value = Some(entry.clone());
-                break;
+            let Some(entry) = dict.get(b"V") else {
+                continue;
+            };
+            check_array_entries(entry, 4096, "a choice field /V array's entries")?;
+            match document.resolve(Some(entry))? {
+                // A null entry is equivalent to an absent one (7.3.9): keep
+                // looking for the nearest ancestor's value.
+                Some(Object::Null) | None => continue,
+                Some(_) => {
+                    value = Some(entry.clone());
+                    break;
+                }
             }
         }
         let Some(value) = value else {
