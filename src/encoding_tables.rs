@@ -5,7 +5,8 @@
 //! font without `/Differences` reuse the same table for every page.
 
 /// `StandardEncoding` (§D.2): ASCII with the two quote glyphs in their Adobe
-/// positions.
+/// positions, plus the upper-half punctuation and accented letters of Table
+/// D.2.
 pub(crate) const STANDARD: [Option<char>; 256] = standard();
 
 /// `WinAnsiEncoding`: Latin-1 with the `0x80..=0x9F` range replaced by the
@@ -30,6 +31,62 @@ const fn standard() -> [Option<char>; 256] {
     }
     encoding[0x27] = Some('\u{2019}'); // quoteright
     encoding[0x60] = Some('\u{2018}'); // quoteleft
+    // Table D.2 upper half: punctuation, ligatures, and accented letters that
+    // StandardEncoding places at non-Latin-1 codes.
+    encoding[0xA1] = Some('\u{00A1}'); // exclamdown
+    encoding[0xA2] = Some('\u{00A2}'); // cent
+    encoding[0xA3] = Some('\u{00A3}'); // sterling
+    encoding[0xA4] = Some('\u{2044}'); // fraction
+    encoding[0xA5] = Some('\u{00A5}'); // yen
+    encoding[0xA6] = Some('\u{0192}'); // florin
+    encoding[0xA7] = Some('\u{00A7}'); // section
+    encoding[0xA8] = Some('\u{00A4}'); // currency
+    encoding[0xA9] = Some('\u{0027}'); // quotesingle
+    encoding[0xAA] = Some('\u{201C}'); // quotedblleft
+    encoding[0xAB] = Some('\u{00AB}'); // guillemotleft
+    encoding[0xAC] = Some('\u{2039}'); // guilsinglleft
+    encoding[0xAD] = Some('\u{203A}'); // guilsinglright
+    encoding[0xAE] = Some('\u{FB01}'); // fi
+    encoding[0xAF] = Some('\u{FB02}'); // fl
+    encoding[0xB1] = Some('\u{2013}'); // endash
+    encoding[0xB2] = Some('\u{2020}'); // dagger
+    encoding[0xB3] = Some('\u{2021}'); // daggerdbl
+    encoding[0xB4] = Some('\u{00B7}'); // periodcentered
+    encoding[0xB6] = Some('\u{00B6}'); // paragraph
+    encoding[0xB7] = Some('\u{2022}'); // bullet
+    encoding[0xB8] = Some('\u{201A}'); // quotesinglbase
+    encoding[0xB9] = Some('\u{201E}'); // quotedblbase
+    encoding[0xBA] = Some('\u{201D}'); // quotedblright
+    encoding[0xBB] = Some('\u{00BB}'); // guillemotright
+    encoding[0xBC] = Some('\u{2026}'); // ellipsis
+    encoding[0xBD] = Some('\u{2030}'); // perthousand
+    encoding[0xBF] = Some('\u{00BF}'); // questiondown
+    encoding[0xC1] = Some('\u{0060}'); // grave
+    encoding[0xC2] = Some('\u{00B4}'); // acute
+    encoding[0xC3] = Some('\u{02C6}'); // circumflex
+    encoding[0xC4] = Some('\u{02DC}'); // tilde
+    encoding[0xC5] = Some('\u{00AF}'); // macron
+    encoding[0xC6] = Some('\u{02D8}'); // breve
+    encoding[0xC7] = Some('\u{02D9}'); // dotaccent
+    encoding[0xC8] = Some('\u{00A8}'); // dieresis
+    encoding[0xCA] = Some('\u{02DA}'); // ring
+    encoding[0xCB] = Some('\u{00B8}'); // cedilla
+    encoding[0xCD] = Some('\u{02DD}'); // hungarumlaut
+    encoding[0xCE] = Some('\u{02DB}'); // ogonek
+    encoding[0xCF] = Some('\u{02C7}'); // caron
+    encoding[0xD0] = Some('\u{2014}'); // emdash
+    encoding[0xE1] = Some('\u{00C6}'); // AE
+    encoding[0xE3] = Some('\u{00AA}'); // ordfeminine
+    encoding[0xE8] = Some('\u{0141}'); // Lslash
+    encoding[0xE9] = Some('\u{00D8}'); // Oslash
+    encoding[0xEA] = Some('\u{0152}'); // OE
+    encoding[0xEB] = Some('\u{00BA}'); // ordmasculine
+    encoding[0xF1] = Some('\u{00E6}'); // ae
+    encoding[0xF5] = Some('\u{0131}'); // dotlessi
+    encoding[0xF8] = Some('\u{0142}'); // lslash
+    encoding[0xF9] = Some('\u{00F8}'); // oslash
+    encoding[0xFA] = Some('\u{0153}'); // oe
+    encoding[0xFB] = Some('\u{00DF}'); // germandbls
     encoding
 }
 
