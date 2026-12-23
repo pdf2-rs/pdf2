@@ -1134,6 +1134,7 @@ impl<'a> TextInterpreter<'a> {
         };
         if let Object::Dictionary(differences) = &encoding_object
             && let Some(differences) = differences.get(b"Differences")
+            && !matches!(differences, Object::Null)
         {
             content_cmap::apply_encoding_differences(self.document, &mut encoding, differences)?;
         }
