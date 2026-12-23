@@ -2676,7 +2676,7 @@ impl Walker<'_> {
                         .document
                         .stream_data(*id)
                         .ok()
-                        .and_then(|data| Font::cff(encoding.clone(), data))
+                        .and_then(|data| crate::font_program::open_type(encoding.clone(), data))
                     && font.has_glyph_names()
                 {
                     return Some(LoadedFont {

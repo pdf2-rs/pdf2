@@ -107,6 +107,9 @@ impl OcVisibility {
         id: Option<crate::object::ObjectId>,
         depth: usize,
     ) -> bool {
+        if usage_hides_view(document, dict) {
+            return false;
+        }
         if let Some(oc) = dict.get(b"OC") {
             return self.allows_value(document, oc, depth + 1);
         }
@@ -160,6 +163,28 @@ impl OcVisibility {
         }
         self.base_visible
     }
+}
+
+/// Whether a direct OCG/OCMD dictionary states `/Usage /View /ViewState /OFF`
+/// (`8.11.4.4`); declared groups carry this in `visible_by_default`.
+fn usage_hides_view(document: &Document, dict: &Dictionary) -> bool {
+    let Some(Object::Dictionary(usage)) = dict
+        .get(b"Usage")
+        .and_then(|value| resolve_chain(document, value))
+    else {
+        return false;
+    };
+    let Some(Object::Dictionary(view)) = usage
+        .get(b"View")
+        .and_then(|value| resolve_chain(document, value))
+    else {
+        return false;
+    };
+    matches!(
+        view.get(b"ViewState")
+            .and_then(|value| resolve_chain(document, value)),
+        Some(Object::Name(name)) if name.as_slice() == b"OFF"
+    )
 }
 
 fn is_ocg_dictionary(document: &Document, dict: &Dictionary) -> bool {

@@ -157,6 +157,9 @@ impl Document {
             if on.iter().any(|id| id.number == group.id.number) {
                 visible = true;
             }
+            if self.usage_view_hides(group.id) {
+                visible = false;
+            }
             group.visible_by_default = visible;
         }
         Ok(Some(OptionalContent {
@@ -198,6 +201,30 @@ impl Document {
             path.push(id.number);
             current = self.get_object(id)?;
         }
+    }
+
+    /// Whether a group dictionary states `/Usage /View /ViewState /OFF`
+    /// (`8.11.4.4`), which hides it for viewing applications.
+    fn usage_view_hides(&self, id: ObjectId) -> bool {
+        let Ok(Object::Dictionary(dict)) = self.get_object(id) else {
+            return false;
+        };
+        let Some(usage) = dict.get(b"Usage") else {
+            return false;
+        };
+        let Ok(Object::Dictionary(usage)) = self.resolve_oc(usage) else {
+            return false;
+        };
+        let Some(view) = usage.get(b"View") else {
+            return false;
+        };
+        let Ok(Object::Dictionary(view)) = self.resolve_oc(view) else {
+            return false;
+        };
+        let Some(state) = view.get(b"ViewState") else {
+            return false;
+        };
+        matches!(self.resolve_oc(state), Ok(Object::Name(name)) if name.as_slice() == b"OFF")
     }
 
     /// Parse `/OCGs` into groups; visibility is filled in after the

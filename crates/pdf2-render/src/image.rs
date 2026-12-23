@@ -13,6 +13,8 @@ use std::rc::Rc;
 mod colour_key;
 mod downscale;
 mod fast;
+#[cfg(feature = "jpx")]
+mod jpx_alpha;
 mod matte;
 mod paint;
 mod smask;
@@ -942,12 +944,12 @@ impl Image {
         let data = document.image_stream_data(id)?;
         let image = hayro_jpeg2000::Image::new(&data, &hayro_jpeg2000::DecodeSettings::default())
             .map_err(|_| Error::malformed("/JPXDecode codestream"))?;
-        // An alpha channel and an ICC or unknown colour space are refused by
-        // name rather than guessed at: the first needs a soft mask this renderer
-        // does not carry, and the other two need colour management it does not do.
-        if image.has_alpha() {
+        let alpha_mode = jpx_alpha::mode(document, stream.dict())?;
+        // An alpha channel without `/DecodeParms /SMaskInData` is still refused
+        // by name; with it, the channel becomes the image's soft mask.
+        if image.has_alpha() && alpha_mode == 0 {
             return Err(Error::Unsupported {
-                what: "a /JPXDecode image with an alpha channel",
+                what: "a /JPXDecode image with an alpha channel and no /SMaskInData",
             });
         }
         let components = jpx_components(image.color_space())?;
@@ -967,7 +969,9 @@ impl Image {
         let cells = (width as usize)
             .checked_mul(height as usize)
             .ok_or_else(|| Error::malformed("/JPXDecode image dimensions overflow"))?;
-        let extra = if stream.dict().get(b"SMask").is_some() || stream.dict().get(b"Mask").is_some()
+        let extra = if stream.dict().get(b"SMask").is_some()
+            || stream.dict().get(b"Mask").is_some()
+            || (image.has_alpha() && alpha_mode != 0)
         {
             cells
         } else {
@@ -987,38 +991,15 @@ impl Image {
             .decode(&mut context)
             .map_err(|_| Error::malformed("/JPXDecode payload"))?;
         let samples = decoded.data_u8();
-        if samples.len() < count {
-            return Err(Error::malformed(
-                "/JPXDecode payload is shorter than its header",
-            ));
-        }
-        let sample = |byte: u8| f64::from(byte) / 255.0;
-        let pixels = samples[..count]
-            .chunks_exact(components)
-            .map(|bytes| {
-                let colour = match components {
-                    1 => {
-                        let grey = sample(bytes[0]);
-                        Color::rgb(grey, grey, grey)
-                    }
-                    4 => Color::from_cmyk(
-                        sample(bytes[0]),
-                        sample(bytes[1]),
-                        sample(bytes[2]),
-                        sample(bytes[3]),
-                    ),
-                    _ => Color::rgb(sample(bytes[0]), sample(bytes[1]), sample(bytes[2])),
-                };
-                colour.to_bytes()
-            })
-            .collect();
+        let (pixels, alpha) =
+            jpx_alpha::pixels(&samples, components, cells, image.has_alpha(), alpha_mode)?;
         Ok(Self {
             width,
             height,
             pixels,
             interpolate,
             masked: None,
-            alpha: None,
+            alpha,
         })
     }
     /// A `/JBIG2Decode` image without the feature is reported by name.

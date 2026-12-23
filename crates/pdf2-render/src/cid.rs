@@ -136,22 +136,20 @@ pub(crate) fn load(document: &Document, font: &Dictionary) -> Result<CidFont, &'
         .and_then(|descriptor| resolve(document, Some(descriptor)).ok())
         .and_then(|descriptor| match descriptor {
             Object::Dictionary(descriptor) => {
-                let entry: &[u8] = if is_cff { b"FontFile3" } else { b"FontFile2" };
-                descriptor.get(entry).and_then(|file| match file {
-                    Object::Reference(id) => document.stream_data(*id).ok(),
-                    _ => None,
+                let entries: &[&[u8]] = if is_cff {
+                    &[b"FontFile3"]
+                } else {
+                    &[b"FontFile2", b"FontFile3"]
+                };
+                entries.iter().find_map(|entry| {
+                    let Object::Reference(id) = descriptor.get(entry)? else {
+                        return None;
+                    };
+                    let data = document.stream_data(*id).ok()?;
+                    crate::font_program::open_type(Encoding::standard(), data)
                 })
             }
             _ => None,
-        })
-        .and_then(|data| {
-            if is_cff {
-                // CFF arrives bare (`/CIDFontType0C`) or wrapped (`/OpenType`);
-                // `Font::cff` accepts both.
-                Font::cff(Encoding::standard(), data)
-            } else {
-                Font::true_type(Encoding::standard(), data)
-            }
         });
     let Some(program) = program else {
         return Err("font:Type0-no-program");

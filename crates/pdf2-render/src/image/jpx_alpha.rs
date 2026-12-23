@@ -1,0 +1,111 @@
+//! JPX `/DecodeParms /SMaskInData` (`7.4.9`): the codestream's alpha channel
+//! becomes the image's soft mask. Value 0 (or absent) keeps the old refusal,
+//! 1 uses straight alpha, and 2 un-premultiplies the colour samples.
+
+use crate::canvas::Color;
+use crate::{Error, Result};
+use pdf2::{Dictionary, Document, Object};
+
+/// The `/SMaskInData` value from `/DecodeParms`, defaulting to 0.
+pub(super) fn mode(document: &Document, dict: &Dictionary) -> Result<u8> {
+    let Some(value) = dict.get(b"DecodeParms") else {
+        return Ok(0);
+    };
+    let parms = resolve(document, value)?;
+    let parms = match parms {
+        Object::Dictionary(parms) => parms,
+        Object::Array(items) => {
+            let mut found = None;
+            for item in &items {
+                if let Object::Dictionary(parms) = resolve(document, item)? {
+                    found = Some(parms);
+                    break;
+                }
+            }
+            match found {
+                Some(parms) => parms,
+                None => return Ok(0),
+            }
+        }
+        _ => return Ok(0),
+    };
+    let Some(value) = parms.get(b"SMaskInData") else {
+        return Ok(0);
+    };
+    let value = resolve(document, value)?;
+    match value.as_integer() {
+        Some(value) if (0..=2).contains(&value) => Ok(u8::try_from(value).unwrap_or(0)),
+        _ => Err(Error::malformed("/SMaskInData must be 0, 1 or 2")),
+    }
+}
+
+fn resolve(document: &Document, object: &Object) -> Result<Object> {
+    match object {
+        Object::Reference(id) => document.get_object(*id),
+        other => Ok(other.clone()),
+    }
+}
+
+/// Decoded RGB pixels and, when present, their alpha soft mask.
+pub(super) type JpxPixels = (Vec<[u8; 3]>, Option<Vec<u8>>);
+
+/// Turn interleaved JPX samples (colour channels then alpha) into RGB pixels
+/// and, when `has_alpha` and the mode enables it, the alpha soft mask.
+pub(super) fn pixels(
+    samples: &[u8],
+    components: usize,
+    cells: usize,
+    has_alpha: bool,
+    mode: u8,
+) -> Result<JpxPixels> {
+    let channels = components + usize::from(has_alpha);
+    let needed = cells
+        .checked_mul(channels)
+        .ok_or_else(|| Error::malformed("/JPXDecode image dimensions overflow"))?;
+    if samples.len() < needed {
+        return Err(Error::malformed(
+            "/JPXDecode payload is shorter than its header",
+        ));
+    }
+    let keep_alpha = has_alpha && mode != 0;
+    let mut pixels = Vec::with_capacity(cells);
+    let mut alphas = if keep_alpha {
+        Vec::with_capacity(cells)
+    } else {
+        Vec::new()
+    };
+    for chunk in samples[..needed].chunks_exact(channels) {
+        let mut colour = [0_u8; 4];
+        colour[..components].copy_from_slice(&chunk[..components]);
+        let alpha = if has_alpha { chunk[components] } else { 255 };
+        if has_alpha && mode == 2 {
+            if alpha == 0 {
+                colour[..components].fill(0);
+            } else if alpha < 255 {
+                for byte in &mut colour[..components] {
+                    *byte = u8::try_from((u32::from(*byte) * 255 / u32::from(alpha)).min(255))
+                        .unwrap_or(255);
+                }
+            }
+        }
+        let sample = |byte: u8| f64::from(byte) / 255.0;
+        let colour = match components {
+            1 => {
+                let grey = sample(colour[0]);
+                Color::rgb(grey, grey, grey)
+            }
+            4 => Color::from_cmyk(
+                sample(colour[0]),
+                sample(colour[1]),
+                sample(colour[2]),
+                sample(colour[3]),
+            ),
+            _ => Color::rgb(sample(colour[0]), sample(colour[1]), sample(colour[2])),
+        };
+        pixels.push(colour.to_bytes());
+        if keep_alpha {
+            alphas.push(alpha);
+        }
+    }
+    Ok((pixels, keep_alpha.then_some(alphas)))
+}

@@ -518,11 +518,12 @@ impl Interpreter<'_> {
             .glyph_at(accent_name.as_bytes(), self.seac_depth + 1)?;
         self.advance = self.advance.max(base.advance * 1000.0);
         self.contours.extend(base.contours);
+        let offset = self.program.matrix.displacement(adx, ady);
         for contour in accent.contours {
             self.contours.push(
                 contour
                     .into_iter()
-                    .map(|point| Point::new(point.x + adx, point.y + ady))
+                    .map(|point| Point::new(point.x + offset.x, point.y + offset.y))
                     .collect(),
             );
         }

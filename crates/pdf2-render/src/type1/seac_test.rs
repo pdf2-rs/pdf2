@@ -85,8 +85,8 @@ fn seac_composes_a_standard_base_and_accent() {
     let accent_out = &composed.contours[base.contours.len()];
     assert_eq!(accent_out.len(), accent.contours[0].len());
     for (got, want) in accent_out.iter().zip(&accent.contours[0]) {
-        assert!((got.x - (want.x + 50.0)).abs() < 1e-9);
-        assert!((got.y - (want.y + 100.0)).abs() < 1e-9);
+        assert!((got.x - (want.x + 0.05)).abs() < 1e-9);
+        assert!((got.y - (want.y + 0.1)).abs() < 1e-9);
     }
 }
 

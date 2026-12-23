@@ -98,6 +98,12 @@ impl FontMatrix {
         )
     }
 
+    /// A displacement in glyph space (for `seac` accent offsets), without the
+    /// matrix translation.
+    pub(crate) fn displacement(self, x: f64, y: f64) -> Point {
+        Point::new(self.a * x + self.c * y, self.b * x + self.d * y)
+    }
+
     /// A horizontal charstring advance in text-space em units.
     pub(crate) fn advance(self, width: f64) -> f64 {
         if self.is_default() {
