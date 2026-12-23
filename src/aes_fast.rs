@@ -55,6 +55,35 @@ static TABLE1: [u32; 256] = table(8);
 static TABLE2: [u32; 256] = table(16);
 static TABLE3: [u32; 256] = table(24);
 
+macro_rules! aes_round {
+    ($s0:ident, $s1:ident, $s2:ident, $s3:ident, $keys:ident, $rk:expr) => {{
+        let n0 = TABLE0[($s0 >> 24) as usize]
+            ^ TABLE1[(($s1 >> 16) & 0xff) as usize]
+            ^ TABLE2[(($s2 >> 8) & 0xff) as usize]
+            ^ TABLE3[($s3 & 0xff) as usize]
+            ^ $keys[$rk];
+        let n1 = TABLE0[($s1 >> 24) as usize]
+            ^ TABLE1[(($s2 >> 16) & 0xff) as usize]
+            ^ TABLE2[(($s3 >> 8) & 0xff) as usize]
+            ^ TABLE3[($s0 & 0xff) as usize]
+            ^ $keys[$rk + 1];
+        let n2 = TABLE0[($s2 >> 24) as usize]
+            ^ TABLE1[(($s3 >> 16) & 0xff) as usize]
+            ^ TABLE2[(($s0 >> 8) & 0xff) as usize]
+            ^ TABLE3[($s1 & 0xff) as usize]
+            ^ $keys[$rk + 2];
+        let n3 = TABLE0[($s3 >> 24) as usize]
+            ^ TABLE1[(($s0 >> 16) & 0xff) as usize]
+            ^ TABLE2[(($s1 >> 8) & 0xff) as usize]
+            ^ TABLE3[($s2 & 0xff) as usize]
+            ^ $keys[$rk + 3];
+        $s0 = n0;
+        $s1 = n1;
+        $s2 = n2;
+        $s3 = n3;
+    }};
+}
+
 fn expand_key(key: &[u8; 16]) -> [u32; 44] {
     const RCON: [u8; 10] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
     let mut words = [0_u32; 44];
@@ -103,34 +132,15 @@ pub(crate) fn aes128_cbc_encrypt_in_place(key: &[u8; 16], iv: &[u8; 16], data: &
         let mut s3 = u32::from_be_bytes([block[12], block[13], block[14], block[15]])
             ^ previous[3]
             ^ round_keys[3];
-        let mut round = 4;
-        while round < 40 {
-            let n0 = TABLE0[(s0 >> 24) as usize]
-                ^ TABLE1[((s1 >> 16) & 0xff) as usize]
-                ^ TABLE2[((s2 >> 8) & 0xff) as usize]
-                ^ TABLE3[(s3 & 0xff) as usize]
-                ^ round_keys[round];
-            let n1 = TABLE0[(s1 >> 24) as usize]
-                ^ TABLE1[((s2 >> 16) & 0xff) as usize]
-                ^ TABLE2[((s3 >> 8) & 0xff) as usize]
-                ^ TABLE3[(s0 & 0xff) as usize]
-                ^ round_keys[round + 1];
-            let n2 = TABLE0[(s2 >> 24) as usize]
-                ^ TABLE1[((s3 >> 16) & 0xff) as usize]
-                ^ TABLE2[((s0 >> 8) & 0xff) as usize]
-                ^ TABLE3[(s1 & 0xff) as usize]
-                ^ round_keys[round + 2];
-            let n3 = TABLE0[(s3 >> 24) as usize]
-                ^ TABLE1[((s0 >> 16) & 0xff) as usize]
-                ^ TABLE2[((s1 >> 8) & 0xff) as usize]
-                ^ TABLE3[(s2 & 0xff) as usize]
-                ^ round_keys[round + 3];
-            s0 = n0;
-            s1 = n1;
-            s2 = n2;
-            s3 = n3;
-            round += 4;
-        }
+        aes_round!(s0, s1, s2, s3, round_keys, 4);
+        aes_round!(s0, s1, s2, s3, round_keys, 8);
+        aes_round!(s0, s1, s2, s3, round_keys, 12);
+        aes_round!(s0, s1, s2, s3, round_keys, 16);
+        aes_round!(s0, s1, s2, s3, round_keys, 20);
+        aes_round!(s0, s1, s2, s3, round_keys, 24);
+        aes_round!(s0, s1, s2, s3, round_keys, 28);
+        aes_round!(s0, s1, s2, s3, round_keys, 32);
+        aes_round!(s0, s1, s2, s3, round_keys, 36);
         let sbyte =
             |word: u32, shift: u32| SBOX[usize::try_from((word >> shift) & 0xff).unwrap_or(0)];
         let out0 = u32::from_be_bytes([sbyte(s0, 24), sbyte(s1, 16), sbyte(s2, 8), sbyte(s3, 0)])
