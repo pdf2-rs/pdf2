@@ -5,7 +5,6 @@
 //! code. Every failure becomes a message on stderr and an exit code — 1 for a
 //! bad command line, 2 for a file that cannot be read, decrypted, parsed or
 //! interpreted — and never a panic.
-
 mod annotations_edit;
 mod args;
 mod args_annotations;
