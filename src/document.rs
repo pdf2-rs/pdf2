@@ -1021,7 +1021,7 @@ impl Document {
             resolved.insert(b"Filter", filter);
         }
         if let Some(parms) = resolve_entry(dict.get(b"DecodeParms"), "/DecodeParms entries")? {
-            resolved.insert(b"DecodeParms", parms);
+            resolved.insert(b"DecodeParms", self.resolve_decode_parms_values(parms)?);
         }
         Ok(resolved)
     }
