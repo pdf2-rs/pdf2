@@ -54,7 +54,7 @@ impl Document {
         else {
             return Ok(None);
         };
-        let dict = match self.resolve(Some(&value))? {
+        let dict = match self.resolve_shallow(Some(&value))? {
             Some(Object::Dictionary(dict)) => dict,
             Some(Object::Null) | None => return Ok(None),
             _ => return Err(Error::malformed("/MarkInfo must be a dictionary")),
@@ -69,7 +69,7 @@ impl Document {
             let Some(value) = dict.get(key) else {
                 return Ok(false);
             };
-            match self.resolve(Some(value))? {
+            match self.resolve_shallow(Some(value))? {
                 Some(Object::Boolean(flag)) => Ok(flag),
                 Some(Object::Null) | None => Ok(false),
                 _ => Err(Error::malformed("MarkInfo flags must be boolean")),
