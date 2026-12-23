@@ -122,6 +122,14 @@ pub(super) struct Saved {
     font: Option<Arc<Font>>,
     vertical: bool,
     pen_tracked: bool,
+    /// The text and text line matrices are pushed and popped by `q`/`Q` inside
+    /// a text object (9.4.1, ISO 32000-2:2020).
+    text_matrix: Matrix,
+    line_x: f64,
+    line_y: f64,
+    pen_x: f64,
+    pen_y: f64,
+    pen_positioned: bool,
 }
 
 impl TextInterpreter<'_> {
@@ -137,6 +145,12 @@ impl TextInterpreter<'_> {
             font: self.font.clone(),
             vertical: self.vertical,
             pen_tracked: self.pen_tracked,
+            text_matrix: self.text_matrix,
+            line_x: self.line_x,
+            line_y: self.line_y,
+            pen_x: self.pen_x,
+            pen_y: self.pen_y,
+            pen_positioned: self.pen_positioned,
         });
     }
 
@@ -154,6 +168,12 @@ impl TextInterpreter<'_> {
         self.font = saved.font;
         self.vertical = saved.vertical;
         self.pen_tracked = saved.pen_tracked;
+        self.text_matrix = saved.text_matrix;
+        self.line_x = saved.line_x;
+        self.line_y = saved.line_y;
+        self.pen_x = saved.pen_x;
+        self.pen_y = saved.pen_y;
+        self.pen_positioned = saved.pen_positioned;
     }
 
     fn resolve_property_dict(&self, value: &Object) -> Result<Option<Dictionary>> {
