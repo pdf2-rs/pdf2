@@ -269,7 +269,11 @@ impl TextInterpreter<'_> {
     /// The page's `/Font` resource named `name`, without cloning the resource
     /// dictionary when it is a direct dictionary or already cached.
     pub(super) fn font_resource(&self, name: &[u8]) -> Result<Option<Object>> {
-        let Some(fonts) = self.resources.and_then(|resources| resources.get(b"Font")) else {
+        let Some(fonts) = self
+            .resources
+            .as_deref()
+            .and_then(|resources| resources.get(b"Font"))
+        else {
             return Ok(None);
         };
         match fonts {

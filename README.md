@@ -113,8 +113,10 @@ Known limits inside the supported surface:
   generated (`cargo run -q -p xtask -- cmaps`) and its size is recorded against
   the wasm budget; `MacRomanEncoding` is complete, including the PDF-specific
   code points (0xCA space, 0xDB currency); single-character Adobe Glyph List
-  names resolve through a generated table, while other glyph names are skipped
-  rather than guessed. Spaces are recognised from the text
+  names and the `ff`/`fi`/`fl`/`ffi`/`ffl`/`st`/`longs`/`longst` ligatures
+  resolve through a generated table, while other glyph names are skipped
+  rather than guessed. Text in Form XObjects is followed through `/Do` with
+  the form's `/Matrix` and `/Resources`. Spaces are recognised from the text
   itself, from wide `TJ` adjustments, and from a gap between positioned runs when
   a simple font states `/Widths` or `/MissingWidth` (composite fonts do the same
   from `/W`/`/DW`); a line box's width comes from the stated widths, with

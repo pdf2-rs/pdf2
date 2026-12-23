@@ -35,6 +35,7 @@ mod destinations;
 pub mod document;
 mod document_decode_parms;
 mod document_edit;
+mod document_fax;
 mod document_part_count;
 mod document_part_leaf_count;
 pub mod edit;

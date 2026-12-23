@@ -86,6 +86,35 @@ fn null_gstate_entries_are_absent_not_resets() {
 }
 
 #[test]
+fn non_numeric_gstate_alpha_entries_are_ignored() {
+    // GS1 sets `/ca 0.5`. GS2 says `/ca (bad)` and `/CA (bad)`: present
+    // non-numeric values are ignored (like null), leaving the inherited 0.5
+    // fill alpha rather than resetting it to 1.0.
+    let content = "1 1 1 rg 0 0 100 100 re f\nq /GS1 gs /GS2 gs 1 0 0 rg 10 10 30 30 re f Q\n";
+    let document = pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /ExtGState << /GS1 5 0 R /GS2 6 0 R >> >> /Contents 4 0 R >>",
+        &stream(content),
+        "<< /Type /ExtGState /ca 0.5 >>",
+        "<< /Type /ExtGState /ca (bad) /CA (bad) >>",
+    ]);
+    let rendered = render_bytes(document);
+    assert_eq!(
+        pixel(&rendered, 25, 75),
+        [255, 128, 128, 255],
+        "wrong-type `/ca` leaves the inherited 0.5 alpha: {}",
+        rendered.report
+    );
+    assert_eq!(
+        rendered.report.to_string(),
+        "all operators supported",
+        "wrong-type alpha entries are ignored: {}",
+        rendered.report
+    );
+}
+
+#[test]
 fn an_indirect_blend_mode_array_entry_is_resolved() {
     // The page paints cyan and then red over it with `/BM [/Bogus /Multiply]`,
     // both names held in indirect objects. The first recognized mode is

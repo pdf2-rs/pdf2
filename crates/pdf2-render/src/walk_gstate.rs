@@ -26,6 +26,51 @@ pub(super) fn load_font_object(walker: &mut Walker<'_>, entry: &Object) -> Optio
 }
 
 impl Walker<'_> {
+    /// Resolve one `/ExtGState` parameter value (`Table 58`). Entries may be
+    /// indirect objects like any dictionary value; a null resolves as absent.
+    pub(super) fn gstate_value(
+        &self,
+        dict: &Dictionary,
+        key: &[u8],
+    ) -> crate::Result<Option<Object>> {
+        let Some(value) = dict.get(key) else {
+            return Ok(None);
+        };
+        match resolve(self.document, Some(value))? {
+            Object::Null => Ok(None),
+            other => Ok(Some(other)),
+        }
+    }
+
+    /// Resolve an `/ExtGState /D` dash entry, including indirect arrays and
+    /// entries, into a [`Dash`] (`Table 58`).
+    pub(super) fn gstate_dash(&self, dict: &Dictionary) -> crate::Result<Option<Dash>> {
+        let Some(value) = self.gstate_value(dict, b"D")? else {
+            return Ok(None);
+        };
+        let Object::Array(items) = value else {
+            return Ok(None);
+        };
+        let pattern_value = items.first().cloned().unwrap_or(Object::Null);
+        let Ok(Object::Array(pattern)) = resolve(self.document, Some(&pattern_value)) else {
+            return Ok(None);
+        };
+        let pattern: Vec<f64> = pattern
+            .iter()
+            .filter_map(|item| {
+                resolve(self.document, Some(item))
+                    .ok()
+                    .and_then(|resolved| resolved.as_real())
+            })
+            .collect();
+        let phase_value = items.get(1).cloned().unwrap_or(Object::Null);
+        let phase = resolve(self.document, Some(&phase_value))
+            .ok()
+            .and_then(|resolved| resolved.as_real())
+            .unwrap_or(0.0);
+        Ok(Some(Dash { pattern, phase }))
+    }
+
     /// Apply `/ExtGState /Font` (`[font size]`, Table 58). Returns `false` for a
     /// malformed entry so the caller keeps the `gs` report.
     pub(super) fn apply_gstate_font(&mut self, value: &Object) -> crate::Result<bool> {
