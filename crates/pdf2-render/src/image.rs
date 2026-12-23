@@ -11,6 +11,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 mod colour_key;
+mod dct_matte;
 mod downscale;
 mod fast;
 #[cfg(feature = "jpx")]
@@ -242,11 +243,6 @@ impl Image {
                         what: "a /Matte on an Indexed image",
                     });
                 }
-                if is_dct(dict) {
-                    return Err(Error::Unsupported {
-                        what: "a /Matte on a /DCTDecode image",
-                    });
-                }
                 matte::soft_mask_matte(document, mask, per_pixel)?
             }
             _ => None,
@@ -279,7 +275,17 @@ impl Image {
             }
         };
         if is_dct(dict) {
-            let mut image = Self::from_dct(document, stream, id, interpolate, target, key)?;
+            let mut image = Self::from_dct(
+                document,
+                stream,
+                id,
+                interpolate,
+                target,
+                key,
+                smask_stream.as_ref(),
+                matte.as_deref(),
+                depth,
+            )?;
             image.apply_image_masks(document, dict, (width, height), target, depth)?;
             return Ok(image);
         }
@@ -688,10 +694,9 @@ impl Image {
     ///
     /// Any non-image filters before the JPEG stage are unwound first, so
     /// `/Filter [ /FlateDecode /DCTDecode ]` reaches the decoder as the JPEG it
-    /// wraps. The size is checked against the budget twice: once from the
-    /// dictionary, and once from the JPEG's own header, because the header is
-    /// the authority on what the decoder produces.
+    /// wraps. The size is checked against the dictionary and the JPEG header.
     #[cfg(feature = "dct")]
+    #[allow(clippy::too_many_arguments)]
     fn from_dct(
         document: &Document,
         stream: &Stream,
@@ -699,6 +704,9 @@ impl Image {
         interpolate: bool,
         target: Option<(u32, u32)>,
         key: Option<ColourKey>,
+        smask: Option<&Stream>,
+        matte: Option<&[f64]>,
+        depth: usize,
     ) -> Result<Self> {
         let data = match id {
             Some(id) => document.image_stream_data(id)?,
@@ -785,6 +793,39 @@ impl Image {
         });
         let adobe = adobe_transform(&data);
         let decode = decode_ranges(Some(&resolved_decode(document, stream.dict())?), components);
+        let alpha = match (matte, smask) {
+            (Some(_), Some(mask)) => {
+                let native = (info.width, info.height);
+                let out = (out_width, out_height);
+                dct_matte::smask_alpha(document, mask, native, out, depth)?
+            }
+            _ => None,
+        };
+        if let (Some(matte), Some(alpha)) = (matte, alpha.as_deref()) {
+            let cells = usize::from(out_width) * usize::from(out_height);
+            if alpha.len() != cells {
+                return Err(Error::malformed(
+                    "an /SMask with /Matte decoded to a different grid than its image",
+                ));
+            }
+            let pixels = dct_matte::unmatte(
+                &pixels[..count],
+                format,
+                adobe,
+                stream.dict().get(b"Decode").is_some(),
+                &decode,
+                matte,
+                alpha,
+            )?;
+            return Ok(Self {
+                width: u32::from(out_width),
+                height: u32::from(out_height),
+                pixels,
+                interpolate,
+                masked,
+                alpha: None,
+            });
+        }
         let pixels: Vec<[u8; 3]> = if format == jpeg_decoder::PixelFormat::CMYK32 {
             let stated_decode = stream.dict().get(b"Decode").is_some();
             if adobe == Some(2) {
@@ -904,6 +945,7 @@ impl Image {
     }
     /// Without the feature a JPEG is reported, not guessed at.
     #[cfg(not(feature = "dct"))]
+    #[allow(clippy::too_many_arguments)]
     fn from_dct(
         _document: &Document,
         _stream: &Stream,
@@ -911,6 +953,9 @@ impl Image {
         _interpolate: bool,
         _target: Option<(u32, u32)>,
         _key: Option<ColourKey>,
+        _smask: Option<&Stream>,
+        _matte: Option<&[f64]>,
+        _depth: usize,
     ) -> Result<Self> {
         Err(Error::Unsupported {
             what: "/DCTDecode images (build with the `dct` feature)",

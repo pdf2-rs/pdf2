@@ -367,8 +367,14 @@ fn glyph_name_character_lookup(name: &[u8]) -> Option<char> {
     }
     let name = core::str::from_utf8(name).ok()?;
     match name {
+        "ff" => return Some('\u{FB00}'),
         "fi" => return Some('\u{FB01}'),
         "fl" => return Some('\u{FB02}'),
+        "ffi" => return Some('\u{FB03}'),
+        "ffl" => return Some('\u{FB04}'),
+        "longs" => return Some('\u{017F}'),
+        "longst" => return Some('\u{FB05}'),
+        "st" => return Some('\u{FB06}'),
         _ => {}
     }
     if let Some(character) = glyph_names::character(name) {
@@ -416,6 +422,11 @@ mod tests {
         assert_eq!(glyph_name_character(b"eacute"), Some('\u{00E9}'));
         assert_eq!(glyph_name_character(b"uni20AC"), Some('\u{20AC}'));
         assert_eq!(glyph_name_character(b"u0041"), Some('A'));
+        assert_eq!(glyph_name_character(b"ff"), Some('\u{FB00}'));
+        assert_eq!(glyph_name_character(b"ffi"), Some('\u{FB03}'));
+        assert_eq!(glyph_name_character(b"ffl"), Some('\u{FB04}'));
+        assert_eq!(glyph_name_character(b"st"), Some('\u{FB06}'));
+        assert_eq!(glyph_name_character(b"longst"), Some('\u{FB05}'));
         assert_eq!(glyph_name_character(b"nosuchglyph"), None);
     }
 

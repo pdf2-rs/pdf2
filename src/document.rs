@@ -768,11 +768,9 @@ impl Document {
         let data = decrypt_stream_data(self.encryption.as_ref(), stream, crypt.as_deref())?;
         // `/CCITTFaxDecode` is a bitmap decoder rather than a byte filter, so it
         // is dispatched here — after decryption, before the chain is parsed —
-        // instead of widening the public `Filter` enum with a variant that would
-        // break every exhaustive match downstream.
-        if Self::is_fax_stream(&resolved) {
-            let parms = resolved.get(b"DecodeParms").and_then(Object::as_dict);
-            return filter::fax_decode(&data, parms, limit);
+        // including when byte filters precede it in `/Filter`.
+        if let Some(decoded) = self.decode_fax_chain(&resolved, &data, limit)? {
+            return Ok(decoded);
         }
         let chain = FilterSpec::from_dict(&resolved)?;
         if chain.is_empty() {
@@ -813,10 +811,8 @@ impl Document {
         let resolved = self.resolve_stream_entries(stream.dict())?;
         let (crypt, resolved) = split_crypt(resolved)?;
         let data = decrypt_stream_data(self.encryption.as_ref(), stream, crypt.as_deref())?;
-        if Self::is_fax_stream(&resolved) {
+        if let Some(decoded) = self.decode_fax_chain(&resolved, &data, self.decode_limit.get())? {
             // Fax is a bitmap decoder with no row streaming; decode in full.
-            let parms = resolved.get(b"DecodeParms").and_then(Object::as_dict);
-            let decoded = filter::fax_decode(&data, parms, self.decode_limit.get())?;
             return visit(&decoded);
         }
         let chain = FilterSpec::from_dict(&resolved)?;
@@ -1027,9 +1023,8 @@ impl Document {
     }
 
     fn finish_decode(&self, resolved: &Dictionary, data: Vec<u8>, limit: usize) -> Result<Vec<u8>> {
-        if Self::is_fax_stream(resolved) {
-            let parms = resolved.get(b"DecodeParms").and_then(Object::as_dict);
-            return filter::fax_decode(&data, parms, limit);
+        if let Some(decoded) = self.decode_fax_chain(resolved, &data, limit)? {
+            return Ok(decoded);
         }
         let chain = FilterSpec::from_dict(resolved)?;
         if chain.is_empty() {
@@ -1042,18 +1037,6 @@ impl Document {
             return Ok(data);
         }
         filter::decode_chain_with_limit(&data, &chain, limit)
-    }
-
-    /// Whether a resolved stream dictionary names `/CCITTFaxDecode`.
-    fn is_fax_stream(dict: &Dictionary) -> bool {
-        match dict.get(b"Filter") {
-            Some(Object::Name(name)) => name == b"CCITTFaxDecode" || name == b"CCF",
-            Some(Object::Array(items)) => items
-                .first()
-                .and_then(Object::as_name)
-                .is_some_and(|name| name == b"CCITTFaxDecode" || name == b"CCF"),
-            _ => false,
-        }
     }
 
     /// Replace an indirect reference with the object it points at, without

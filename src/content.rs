@@ -38,6 +38,8 @@ mod content_cid;
 mod content_cmap;
 #[path = "content_font.rs"]
 mod content_font;
+#[path = "content_form.rs"]
+mod content_form;
 use content_cid::Widths;
 use content_cmap::{CodeMap, VerticalMetrics};
 #[path = "content_state.rs"]
@@ -47,6 +49,8 @@ mod state;
 const WORD_GAP: f64 = 200.0;
 /// Deepest `q` or marked-content nesting text extraction accepts.
 const MAX_STATE_DEPTH: usize = 256;
+/// Deepest Form XObject nesting text extraction follows (`8.10`).
+const MAX_FORM_DEPTH: usize = 8;
 /// Deepest pending operand stack before an operator arrives.
 const MAX_OPERANDS: usize = 4096;
 /// Most distinct lines one page's content may create. Each new line scans the
@@ -61,6 +65,8 @@ struct Line {
     /// Text-space position of the line's first character.
     x: f64,
     y: f64,
+    /// Coordinate space: page 0, each Form XObject one fresh id.
+    space: u32,
     text: String,
     /// The text matrix composed with the CTM when the line was started, so the
     /// reader gets page space and the writer's transforms alike (`ADR 0008`).
@@ -269,7 +275,7 @@ fn pack(bytes: &[u8]) -> u32 {
 /// The text state and the glyph mapping needed to read a page.
 struct TextInterpreter<'a> {
     document: &'a Document,
-    resources: Option<&'a Dictionary>,
+    resources: Option<Dictionary>,
     fonts: Vec<(Vec<u8>, Arc<Font>)>,
     font: Option<Arc<Font>>,
     leading: f64,
@@ -308,6 +314,12 @@ struct TextInterpreter<'a> {
     /// Whether to record each character's advance. Off for extraction, which pays
     /// for every allocation; on for a caller that needs a run's geometry.
     positions: bool,
+    /// Form XObjects currently being followed, capped by `MAX_FORM_DEPTH`.
+    form_depth: usize,
+    /// The coordinate space lines are keyed in: page 0, each form distinct.
+    space: u32,
+    /// Next fresh form space, monotonic across siblings.
+    next_space: u32,
 }
 /// One open marked-content sequence, as far as extraction is concerned.
 ///
@@ -336,7 +348,7 @@ impl<'a> TextInterpreter<'a> {
     fn new(document: &'a Document, resources: Option<&'a Dictionary>) -> Self {
         Self {
             document,
-            resources,
+            resources: resources.cloned(),
             fonts: Vec::new(),
             font: None,
             leading: 0.0,
@@ -359,6 +371,9 @@ impl<'a> TextInterpreter<'a> {
             text_matrix: Matrix::IDENTITY,
             captures: Vec::new(),
             positions: false,
+            form_depth: 0,
+            space: 0,
+            next_space: 1,
         }
     }
     /// Record each character's advance as well as the line's total.
@@ -367,6 +382,13 @@ impl<'a> TextInterpreter<'a> {
         self
     }
     fn run(mut self, content: &[u8]) -> Result<Vec<Line>> {
+        self.run_content(content)?;
+        Ok(self.ordered_lines())
+    }
+
+    /// Execute a content stream into the interpreter's open state, so a Form
+    /// XObject can recurse with the parent's lines and reading order.
+    fn run_content(&mut self, content: &[u8]) -> Result<()> {
         let mut parser = Parser::new(content);
         let mut operands: Vec<Object> = Vec::with_capacity(8);
         loop {
@@ -401,7 +423,7 @@ impl<'a> TextInterpreter<'a> {
             let object = parser.parse_object()?;
             operands.push(object);
         }
-        Ok(self.ordered_lines())
+        Ok(())
     }
     /// The painted lines, ordered for a reader rather than for the painter.
     ///
@@ -428,12 +450,16 @@ impl<'a> TextInterpreter<'a> {
     fn line_index(&mut self) -> Result<usize> {
         let vertical = self.vertical;
         let (line_x, line_y) = (self.line_x, self.line_y);
+        let space = self.space;
         if let Some(last) = self.lines.last()
-            && state::LineIndex::matches(last, vertical, line_x, line_y)
+            && state::LineIndex::matches(last, vertical, line_x, line_y, space)
         {
             return Ok(self.lines.len() - 1);
         }
-        if let Some(index) = self.line_index.find(&self.lines, vertical, line_x, line_y) {
+        if let Some(index) = self
+            .line_index
+            .find(&self.lines, vertical, line_x, line_y, space)
+        {
             return Ok(index);
         }
         if self.lines.len() >= MAX_LINES {
@@ -445,6 +471,7 @@ impl<'a> TextInterpreter<'a> {
         self.lines.push(Line {
             x: line_x,
             y: line_y,
+            space,
             text: String::new(),
             matrix: self.text_matrix.multiply(self.ctm),
             size: self.size,
@@ -457,7 +484,7 @@ impl<'a> TextInterpreter<'a> {
         });
         let index = self.lines.len() - 1;
         self.line_index
-            .insert(&self.lines, index, line_x, line_y, vertical);
+            .insert(&self.lines, index, line_x, line_y, vertical, space);
         Ok(index)
     }
 
@@ -683,6 +710,12 @@ impl<'a> TextInterpreter<'a> {
                 self.enter_marked(operands.first(), properties)?;
             }
             b"EMC" => self.leave_marked(),
+            b"Do" => {
+                if let Some(Object::Name(name)) = operands.first() {
+                    let name = name.clone();
+                    self.show_form(&name)?;
+                }
+            }
             b"BI" => {
                 // Inline images are opaque data; text cannot hide inside them,
                 // so skip to the `EI` that closes them.

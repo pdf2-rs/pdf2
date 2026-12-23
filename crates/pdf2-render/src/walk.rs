@@ -2297,7 +2297,7 @@ impl Walker<'_> {
                 }
             }
         }
-        if let Some(blend) = dict.get(b"BM") {
+        if let Some(blend) = self.gstate_value(&dict, b"BM")? {
             // An array uses the first blend mode this renderer recognizes
             // (11.6.3), entries may be indirect, and `/BM null` is absent.
             match gstate::ext_gstate_blend_mode(self.document, blend)? {
@@ -2309,29 +2309,22 @@ impl Walker<'_> {
                 }
             }
         }
-        if let Some(alpha) = dict
-            .get(b"ca")
-            .and_then(|value| resolve_ref(self.document, value))
-            && let Some(alpha) = alpha.as_real()
-        {
-            self.state.fill_alpha = alpha.clamp(0.0, 1.0);
+        if let Some(alpha) = self.gstate_value(&dict, b"ca")? {
+            self.state.fill_alpha = alpha.as_real().unwrap_or(1.0).clamp(0.0, 1.0);
         }
-        if let Some(alpha) = dict
-            .get(b"CA")
-            .and_then(|value| resolve_ref(self.document, value))
-            && let Some(alpha) = alpha.as_real()
-        {
-            self.state.stroke_alpha = alpha.clamp(0.0, 1.0);
+        if let Some(alpha) = self.gstate_value(&dict, b"CA")? {
+            self.state.stroke_alpha = alpha.as_real().unwrap_or(1.0).clamp(0.0, 1.0);
         }
-        if let Some(width) = dict.get(b"LW")
-            && let Some(width) = width.as_real()
-        {
+        if let Some(width) = self.gstate_value(&dict, b"LW")?.and_then(|v| v.as_real()) {
             self.state.line_width = width;
         }
-        if let Some(flatness) = dict.get(b"FL").and_then(Object::as_real) {
+        if let Some(flatness) = self.gstate_value(&dict, b"FL")?.and_then(|v| v.as_real()) {
             self.state.flatness = flatness.clamp(0.0, 100.0);
         }
-        if let Some(cap) = dict.get(b"LC").and_then(Object::as_integer) {
+        if let Some(cap) = self
+            .gstate_value(&dict, b"LC")?
+            .and_then(|v| v.as_integer())
+        {
             self.state.cap = if cap == 1 {
                 Cap::Round
             } else if cap == 2 {
@@ -2340,19 +2333,18 @@ impl Walker<'_> {
                 Cap::Butt
             };
         }
-        if let Some(join) = dict.get(b"LJ").and_then(Object::as_integer) {
+        if let Some(join) = self
+            .gstate_value(&dict, b"LJ")?
+            .and_then(|v| v.as_integer())
+        {
             self.state.join = join_from_code(join);
         }
-        if let Some(limit) = dict.get(b"ML").and_then(Object::as_real) {
+        if let Some(limit) = self.gstate_value(&dict, b"ML")?.and_then(|v| v.as_real()) {
             self.state.miter_limit = limit;
         }
         // `/D` is `[dashArray dashPhase]` (table 58), not a flat list.
-        if let Some(Object::Array(items)) = dict.get(b"D")
-            && let Some(Object::Array(pattern)) = items.first()
-        {
-            let pattern: Vec<f64> = pattern.iter().filter_map(|item| item.as_real()).collect();
-            let phase = items.get(1).and_then(Object::as_real).unwrap_or(0.0);
-            self.state.dash = Dash { pattern, phase };
+        if let Some(dash) = self.gstate_dash(&dict)? {
+            self.state.dash = dash;
         }
         Ok(())
     }

@@ -35,8 +35,9 @@ impl LineIndex {
         }
     }
 
-    pub(super) fn matches(line: &Line, vertical: bool, x: f64, y: f64) -> bool {
+    pub(super) fn matches(line: &Line, vertical: bool, x: f64, y: f64, space: u32) -> bool {
         line.vertical == vertical
+            && line.space == space
             && if vertical {
                 difference(line.x, x) <= LINE_TOLERANCE
             } else {
@@ -44,20 +45,34 @@ impl LineIndex {
             }
     }
 
-    pub(super) fn insert(&mut self, lines: &[Line], line: usize, x: f64, y: f64, vertical: bool) {
+    pub(super) fn insert(
+        &mut self,
+        lines: &[Line],
+        line: usize,
+        x: f64,
+        y: f64,
+        vertical: bool,
+        space: u32,
+    ) {
         if lines.len() < MIN_INDEX_LINES {
             return;
         }
         if lines.len() == MIN_INDEX_LINES {
             for (index, existing) in lines.iter().enumerate() {
-                self.push(index, existing.x, existing.y, existing.vertical);
+                self.push(
+                    index,
+                    existing.x,
+                    existing.y,
+                    existing.vertical,
+                    existing.space,
+                );
             }
             return;
         }
-        self.push(line, x, y, vertical);
+        self.push(line, x, y, vertical, space);
     }
 
-    fn push(&mut self, line: usize, x: f64, y: f64, vertical: bool) {
+    fn push(&mut self, line: usize, x: f64, y: f64, vertical: bool, space: u32) {
         let (entries, key) = if vertical {
             (&mut self.vertical, x)
         } else {
@@ -65,13 +80,21 @@ impl LineIndex {
         };
         let at = entries.partition_point(|&(value, _)| value.total_cmp(&key).is_lt());
         entries.insert(at, (key, line));
+        let _ = space;
     }
 
-    pub(super) fn find(&self, lines: &[Line], vertical: bool, x: f64, y: f64) -> Option<usize> {
+    pub(super) fn find(
+        &self,
+        lines: &[Line],
+        vertical: bool,
+        x: f64,
+        y: f64,
+        space: u32,
+    ) -> Option<usize> {
         if lines.len() < MIN_INDEX_LINES {
             return lines
                 .iter()
-                .position(|line| Self::matches(line, vertical, x, y));
+                .position(|line| Self::matches(line, vertical, x, y, space));
         }
         let (entries, key) = if vertical {
             (&self.vertical, x)
@@ -92,7 +115,7 @@ impl LineIndex {
             let Some(existing) = lines.get(line) else {
                 continue;
             };
-            if Self::matches(existing, vertical, x, y) {
+            if Self::matches(existing, vertical, x, y, space) {
                 found = Some(match found {
                     Some(best) if best <= line => best,
                     _ => line,
@@ -214,7 +237,7 @@ impl TextInterpreter<'_> {
     /// name in the resource dictionary's `/Properties` subdictionary (§14.6.1).
     pub(super) fn marked_properties(&self, properties: &Object) -> Result<Option<Dictionary>> {
         let value = if let Object::Name(name) = properties {
-            let Some(resources) = self.resources else {
+            let Some(resources) = self.resources.as_ref() else {
                 return Ok(None);
             };
             let Some(properties) = resources.get(b"Properties") else {
