@@ -7,18 +7,15 @@
 
 use alloc::string::String;
 
+use crate::metadata::next_markup;
+
 /// Read attribute `name` from the first start tag of `text` carrying it.
 pub(crate) fn attribute(text: &str, name: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut index = 0;
-    while let Some(offset) = text[index..].find('<') {
-        let start = index + offset;
-        // Comments, declarations, processing instructions and closing tags do
-        // not carry attributes.
-        if bytes
-            .get(start + 1)
-            .is_some_and(|byte| matches!(byte, b'!' | b'?' | b'/'))
-        {
+    while let Some(start) = next_markup(text, index) {
+        // Closing tags do not carry attributes.
+        if bytes.get(start + 1) == Some(&b'/') {
             index = start + 1;
             continue;
         }
