@@ -10,7 +10,8 @@
 pub(crate) const STANDARD: [Option<char>; 256] = standard();
 
 /// `WinAnsiEncoding`: Latin-1 with the `0x80..=0x9F` range replaced by the
-/// Windows-1252 punctuation block (§D.2).
+/// Windows-1252 punctuation block, and `space`/`hyphen` repeated at `0xA0` and
+/// `0xAD` (Annex D.2, Table D.2 note 5).
 pub(crate) const WIN_ANSI: [Option<char>; 256] = win_ansi();
 
 /// `MacRomanEncoding` (Annex D.2): ASCII keeps its characters (including the
@@ -123,6 +124,10 @@ const fn win_ansi() -> [Option<char>; 256] {
             0x9E => Some('\u{017E}'),
             0x9F => Some('\u{0178}'),
             0x81 | 0x8D | 0x8F | 0x90 | 0x9D => None,
+            // PDF's WinAnsiEncoding repeats space at the Latin-1 no-break
+            // space code and hyphen at the soft-hyphen code (Table D.2).
+            0xA0 => Some('\u{0020}'),
+            0xAD => Some('\u{002D}'),
             _ => Some(code as char),
         };
         if code == 255 {

@@ -394,6 +394,8 @@ mod tests {
         assert_eq!(encoding.character(0x80), Some('\u{20AC}'), "euro");
         assert_eq!(encoding.character(0x95), Some('\u{2022}'), "bullet");
         assert_eq!(encoding.character(0x81), None, "undefined in cp1252");
+        assert_eq!(encoding.character(0xA0), Some(' '), "nbspace is space");
+        assert_eq!(encoding.character(0xAD), Some('-'), "sfthyphen is hyphen");
     }
 
     #[test]
