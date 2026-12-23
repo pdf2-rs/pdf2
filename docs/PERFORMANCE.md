@@ -188,8 +188,12 @@ and **1 243 491** B demo, inside the unchanged 1092/1228 KiB budgets.
 batch** (file-attachment and stamp annotation bindings, form-field rename and
 single named-destination authoring): the CI runner measured **1 393 388** B gzip
 npm, 13 036 B over the 1348 KiB (1 380 352) ceiling. The npm budget steps to
-**1366 KiB (1 398 784)** with headroom; the demo budget stays at 1486 KiB until
-its own CI runner measurement is reported. The smoke artefacts are unchanged.
+**1366 KiB (1 398 784)** with headroom and the CI runner measured **1 535 448** B
+gzip demo, 11 736 B over the 1488 KiB (1 523 712) ceiling, so the demo budget
+steps to **1504 KiB (1 540 096)** with headroom. The growth is the wave 19
+authoring bindings (file-attachment and stamp annotations, form-field rename,
+single named-destination authoring) in the default build. The smoke artefacts
+are unchanged.
 
 ## Reference numbers
 

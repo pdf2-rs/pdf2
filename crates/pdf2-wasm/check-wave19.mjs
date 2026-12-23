@@ -117,7 +117,7 @@ refuses(() => formDoc.renameFormField('Agree', 'A.B'), 'renameFormField refuses 
 const pages = wasm.open(twoPages(), undefined);
 const withFirst = wasm.open(pages.setNamedDestination({ name: 'First', page: 1 }), undefined);
 const withSecond = wasm.open(
-  withFirst.setNamedDestination({ name: 'Second', destination: { page: 2, view: { kind: 'XYZ', left: 10, top: 20, zoom: 1.5 } } }),
+  withFirst.setNamedDestination({ name: 'Second', destination: { page: 2, view: 'xyz', left: 10, top: 20, zoom: 1.5 } }),
   undefined,
 );
 const names = withSecond.namedDestinations().map((entry) => entry.name);
