@@ -8,10 +8,11 @@
 
 use super::{Font, SimpleWidths, TextInterpreter};
 use crate::encoding::Encoding;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
 
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 /// Append the text `bytes` stand for to `text`, returning each code's advance
@@ -138,6 +139,67 @@ impl Font {
 }
 
 impl TextInterpreter<'_> {
+    pub(super) fn load_font(&mut self, name: Vec<u8>) -> Result<Arc<Font>> {
+        if let Some((_, font)) = self
+            .fonts
+            .iter()
+            .find(|(key, _)| key.as_slice() == name.as_slice())
+        {
+            return Ok(Arc::clone(font));
+        }
+        let font = self.read_font(&name)?;
+        self.fonts.push((name, Arc::clone(&font)));
+        Ok(font)
+    }
+
+    fn read_font(&self, name: &[u8]) -> Result<Arc<Font>> {
+        let Some(font) = self.font_resource(name)? else {
+            return Err(Error::Malformed {
+                what: "content stream selects a font the page does not declare",
+                offset: None,
+            });
+        };
+        let id = match &font {
+            Object::Reference(id) => Some(*id),
+            _ => None,
+        };
+        if let Some(id) = id
+            && let Some(font) = self.document.font_cache().borrow().get(id)
+        {
+            return Ok(font);
+        }
+        let parsed = if let Some(font) = self.borrowed_simple_font(&font)? {
+            font
+        } else {
+            let font = self.document.resolve(Some(&font))?.unwrap_or(Object::Null);
+            let Object::Dictionary(dict) = font else {
+                return Err(Error::Malformed {
+                    what: "font resource is not a dictionary",
+                    offset: None,
+                });
+            };
+            // A let-chain (`1.88`, edition 2024): the two conditions are one test.
+            if let Some(Object::Name(subtype)) = dict.get(b"Subtype")
+                && subtype == b"Type0"
+            {
+                self.composite_font(&dict)?
+            } else {
+                Font::Simple {
+                    encoding: self.encoding_of(&dict)?,
+                    widths: self.simple_widths(&dict)?,
+                }
+            }
+        };
+        let font = Arc::new(parsed);
+        if let Some(id) = id {
+            self.document
+                .font_cache()
+                .borrow_mut()
+                .insert(id, Arc::clone(&font));
+        }
+        Ok(font)
+    }
+
     /// The page's `/Font` resource named `name`, without cloning the resource
     /// dictionary when it is a direct dictionary or already cached.
     pub(super) fn font_resource(&self, name: &[u8]) -> Result<Option<Object>> {

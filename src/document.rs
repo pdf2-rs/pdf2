@@ -108,6 +108,10 @@ pub struct Document {
     /// The page tree walked once on the first [`Document::pages`] or
     /// [`Document::page`] call; cleared when the page ceiling changes.
     pages: RefCell<Option<Vec<crate::page::Page>>>,
+    /// Parsed fonts keyed by their indirect font dictionary, shared across
+    /// pages and repeated extractions; cleared when the decoded-byte ceiling
+    /// changes.
+    font_cache: RefCell<crate::content::FontCache>,
     /// The open security handler, when the document is encrypted.
     encryption: Option<Encryption>,
     /// The number of the `/Encrypt` dictionary, which is never decrypted.
@@ -257,6 +261,7 @@ impl Document {
             payload_offsets: RefCell::new(BTreeMap::new()),
             object_streams: RefCell::new(BTreeMap::new()),
             pages: RefCell::new(None),
+            font_cache: RefCell::new(crate::content::FontCache::new()),
             encryption: None,
             encrypt_number: None,
             depth: Cell::new(0),
@@ -647,6 +652,12 @@ impl Document {
     /// decode to more than the default.
     pub fn set_decoded_limit(&self, bytes: usize) {
         self.decode_limit.set(bytes);
+        self.font_cache.borrow_mut().clear();
+    }
+
+    /// The parsed-font cache shared by the content interpreter's pages.
+    pub(crate) fn font_cache(&self) -> &RefCell<crate::content::FontCache> {
+        &self.font_cache
     }
 
     /// How many objects may be read before one is refused.

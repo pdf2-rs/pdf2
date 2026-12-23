@@ -23,12 +23,12 @@ use crate::document::Document;
 use crate::encoding::Encoding;
 use crate::error::{Error, Result};
 use crate::lexer::Token;
-use crate::object::{Dictionary, Object};
+use crate::object::{Dictionary, Object, ObjectId};
 use crate::page::Page;
 use crate::page::Rect;
 use crate::parser::Parser;
-use alloc::rc::Rc;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 #[path = "content_cmap.rs"]
@@ -183,6 +183,49 @@ impl Font {
         )
     }
 }
+/// Most parsed fonts one document keeps cached across pages and extractions.
+const MAX_CACHED_FONTS: usize = 16;
+/// Parsed fonts reused across pages and repeated extractions of one document.
+pub(crate) struct FontCache {
+    entries: Vec<(ObjectId, Arc<Font>)>,
+}
+impl core::fmt::Debug for FontCache {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        // Keep `Document`'s Debug output from linking the whole `Font`/CMap
+        // formatting tree into the wasm module.
+        formatter
+            .debug_struct("FontCache")
+            .field("len", &self.entries.len())
+            .finish()
+    }
+}
+impl FontCache {
+    /// An empty cache.
+    pub(crate) fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+        }
+    }
+    /// Drop every cached font.
+    pub(crate) fn clear(&mut self) {
+        self.entries.clear();
+    }
+    /// The parsed font cached for `id`, if any.
+    fn get(&self, id: ObjectId) -> Option<Arc<Font>> {
+        self.entries
+            .iter()
+            .find(|(key, _)| *key == id)
+            .map(|(_, font)| Arc::clone(font))
+    }
+    /// Cache `font` for `id` while the cache has room.
+    fn insert(&mut self, id: ObjectId, font: Arc<Font>) {
+        if let Some((_, cached)) = self.entries.iter_mut().find(|(key, _)| *key == id) {
+            *cached = font;
+        } else if self.entries.len() < MAX_CACHED_FONTS {
+            self.entries.push((id, font));
+        }
+    }
+}
 /// A simple font's `/Widths` (1/1000 em) and descriptor `/MissingWidth` (9.2.4).
 /// The renderer keeps the same table (`crates/pdf2-render/src/walk.rs`); the
 /// extractor uses it for line boxes and per-character hit rectangles.
@@ -214,8 +257,8 @@ fn pack(bytes: &[u8]) -> u32 {
 struct TextInterpreter<'a> {
     document: &'a Document,
     resources: Option<&'a Dictionary>,
-    fonts: Vec<(Vec<u8>, Rc<Font>)>,
-    font: Option<Rc<Font>>,
+    fonts: Vec<(Vec<u8>, Arc<Font>)>,
+    font: Option<Arc<Font>>,
     leading: f64,
     /// Font size from `Tf`, needed to turn a pen position into an em.
     size: f64,
@@ -930,48 +973,6 @@ impl<'a> TextInterpreter<'a> {
             line.advance = width;
         }
         Ok(())
-    }
-
-    fn load_font(&mut self, name: Vec<u8>) -> Result<Rc<Font>> {
-        if let Some((_, font)) = self
-            .fonts
-            .iter()
-            .find(|(key, _)| key.as_slice() == name.as_slice())
-        {
-            return Ok(Rc::clone(font));
-        }
-        let font = Rc::new(self.read_font(&name)?);
-        self.fonts.push((name, Rc::clone(&font)));
-        Ok(font)
-    }
-
-    fn read_font(&self, name: &[u8]) -> Result<Font> {
-        let Some(font) = self.font_resource(name)? else {
-            return Err(Error::Malformed {
-                what: "content stream selects a font the page does not declare",
-                offset: None,
-            });
-        };
-        if let Some(font) = self.borrowed_simple_font(&font)? {
-            return Ok(font);
-        }
-        let font = self.document.resolve(Some(&font))?.unwrap_or(Object::Null);
-        let Object::Dictionary(dict) = font else {
-            return Err(Error::Malformed {
-                what: "font resource is not a dictionary",
-                offset: None,
-            });
-        };
-        // A let-chain (`1.88`, edition 2024): the two conditions are one test.
-        if let Some(Object::Name(subtype)) = dict.get(b"Subtype")
-            && subtype == b"Type0"
-        {
-            return self.composite_font(&dict);
-        }
-        Ok(Font::Simple {
-            encoding: self.encoding_of(&dict)?,
-            widths: self.simple_widths(&dict)?,
-        })
     }
 
     /// A simple font's `/Widths` and its descriptor's `/MissingWidth` (9.2.4),
