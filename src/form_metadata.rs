@@ -31,7 +31,7 @@ fn field_string(document: &Document, dict: &Dictionary, key: &[u8]) -> Result<Op
     let Some(value) = dict.get(key) else {
         return Ok(None);
     };
-    match document.resolve(Some(value))? {
+    match document.resolve_shallow(Some(value))? {
         Some(Object::String(text)) => Ok(Some(crate::caps::text(&text)?)),
         Some(Object::Null) | None => Ok(None),
         Some(_) => Err(crate::Error::malformed(

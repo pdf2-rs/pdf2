@@ -62,6 +62,13 @@ fn field_write_id(field: &Field) -> Option<ObjectId> {
 }
 
 fn color_from_array(document: &Document, value: &Object) -> Result<Option<[f64; 3]>> {
+    if let Object::Array(items) = value
+        && items.len() > 4
+    {
+        return Err(Error::malformed(
+            "a widget /MK colour array has more than four components",
+        ));
+    }
     let Some(Object::Array(items)) = document.resolve(Some(value))? else {
         return Ok(None);
     };
@@ -72,7 +79,7 @@ fn color_from_array(document: &Document, value: &Object) -> Result<Option<[f64; 
     }
     let mut components = Vec::with_capacity(items.len());
     for item in items {
-        match document.resolve(Some(&item))? {
+        match document.resolve_shallow(Some(&item))? {
             Some(Object::Real(value)) if value.is_finite() => {
                 components.push(value.clamp(0.0, 1.0));
             }
@@ -102,7 +109,7 @@ fn appearance_color(document: &Document, mk: &Dictionary, key: &[u8]) -> Result<
 
 fn appearance_rotation(document: &Document, mk: &Dictionary) -> Result<i64> {
     match mk.get(b"R") {
-        Some(value) => match document.resolve(Some(value))? {
+        Some(value) => match document.resolve_shallow(Some(value))? {
             Some(Object::Integer(value)) if matches!(value, 0 | 90 | 180 | 270) => Ok(value),
             Some(Object::Real(value))
                 if value.is_finite()
@@ -120,7 +127,7 @@ fn appearance_rotation(document: &Document, mk: &Dictionary) -> Result<i64> {
 
 fn appearance_caption(document: &Document, mk: &Dictionary) -> Result<Option<String>> {
     match mk.get(b"CA") {
-        Some(value) => match document.resolve(Some(value))? {
+        Some(value) => match document.resolve_shallow(Some(value))? {
             Some(Object::String(text)) => Ok(Some(crate::caps::text(&text)?)),
             Some(Object::Null) | None => Ok(None),
             Some(_) => Err(Error::malformed(
@@ -151,7 +158,7 @@ impl Document {
         let Some(value) = dict.get(b"AA") else {
             return Ok(None);
         };
-        let aa = match self.resolve(Some(value))? {
+        let aa = match self.resolve_shallow(Some(value))? {
             Some(Object::Dictionary(dict)) => dict,
             Some(Object::Null) | None => return Ok(None),
             _ => return Err(Error::malformed("/AA must be a dictionary")),
@@ -240,7 +247,7 @@ impl Document {
                     widgets.push(WidgetAppearance::default());
                     continue;
                 };
-                let mk = match self.resolve(Some(value))? {
+                let mk = match self.resolve_shallow(Some(value))? {
                     Some(Object::Dictionary(dict)) => dict,
                     Some(Object::Null) | None => {
                         widgets.push(WidgetAppearance::default());

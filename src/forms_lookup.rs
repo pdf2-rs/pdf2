@@ -81,7 +81,7 @@ pub(crate) fn field(document: &Document, target: &str) -> Result<Option<Field>> 
     };
     let mut nodes = 0usize;
     for field in items {
-        let field_dict = match document.resolve(Some(field))? {
+        let field_dict = match document.resolve_shallow(Some(field))? {
             Some(Object::Dictionary(dict)) => dict,
             Some(_) => {
                 return Err(Error::malformed(
@@ -134,7 +134,7 @@ fn find_field(
         });
     }
     *nodes += 1;
-    let name_part = match document.resolve(dict.get(b"T"))? {
+    let name_part = match document.resolve_shallow(dict.get(b"T"))? {
         Some(Object::String(string)) => crate::caps::text(&string)?,
         Some(Object::Name(name)) => crate::caps::bytes(&name)?,
         _ => String::new(),
@@ -148,23 +148,23 @@ fn find_field(
 
     let mut inherited = inherited.clone();
     if let Some(kind) = document
-        .resolve(dict.get(b"FT"))?
+        .resolve_shallow(dict.get(b"FT"))?
         .and_then(|value| value.as_name().and_then(crate::forms::FieldKind::from_name))
     {
         inherited.kind = Some(kind);
     }
     if let Some(flags) = document
-        .resolve(dict.get(b"Ff"))?
+        .resolve_shallow(dict.get(b"Ff"))?
         .and_then(|value| value.as_integer())
     {
         inherited.flags = Some(flags);
     }
     inherit_values(document, dict, &mut inherited)?;
-    if let Some(Object::String(da)) = document.resolve(dict.get(b"DA"))? {
+    if let Some(Object::String(da)) = document.resolve_shallow(dict.get(b"DA"))? {
         inherited.default_appearance = Some(crate::caps::text(&da)?);
     }
     if let Some(quadding) = document
-        .resolve(dict.get(b"Q"))?
+        .resolve_shallow(dict.get(b"Q"))?
         .and_then(|value| value.as_integer())
     {
         inherited.quadding = Some(quadding);
@@ -195,7 +195,7 @@ fn find_field(
                 kids_widgets = Some(widgets);
             } else {
                 for kid in items {
-                    let kid_dict = match document.resolve(Some(kid))? {
+                    let kid_dict = match document.resolve_shallow(Some(kid))? {
                         Some(Object::Dictionary(dict)) => dict,
                         Some(_) => {
                             return Err(Error::malformed("a /Kids entry is not a dictionary"));
@@ -262,11 +262,11 @@ pub(crate) fn widget_kids(
 ) -> Result<Option<Vec<crate::forms::Widget>>> {
     let mut widgets = Vec::with_capacity(items.len());
     for kid in items {
-        let Some(Object::Dictionary(dict)) = document.resolve(Some(kid))? else {
+        let Some(Object::Dictionary(dict)) = document.resolve_shallow(Some(kid))? else {
             return Ok(None);
         };
         let is_widget = matches!(
-            document.resolve(dict.get(b"Subtype"))?,
+            document.resolve_shallow(dict.get(b"Subtype"))?,
             Some(Object::Name(name)) if name.as_slice() == b"Widget"
         );
         if !is_widget || dict.get(b"T").is_some() || dict.get(b"Kids").is_some() {
@@ -296,7 +296,7 @@ impl Field {
                 continue;
             };
             check_array_entries(entry, 4096, "a choice field /V array's entries")?;
-            match document.resolve(Some(entry))? {
+            match document.resolve_shallow(Some(entry))? {
                 // A null entry is equivalent to an absent one (7.3.9): keep
                 // looking for the nearest ancestor's value.
                 Some(Object::Null) | None => continue,
@@ -321,7 +321,7 @@ impl Field {
                 }
                 let mut values = Vec::with_capacity(items.len());
                 for item in items {
-                    match document.resolve(Some(&item))? {
+                    match document.resolve_shallow(Some(&item))? {
                         Some(Object::String(string)) => {
                             values.push(crate::caps::text(&string)?);
                         }
