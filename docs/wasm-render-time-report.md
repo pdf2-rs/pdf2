@@ -1,15 +1,15 @@
 # Wasm render time
 
-**Total render time: 52.2 ms** across 214 pages.
-_2026-12-23 · macos-aarch64 · commit 1.69.1 · Node v26.15.1 · wasm 3295823 B raw / 1186706 B gzip · load 3.91 ms_
+**Total render time: 51.8 ms** across 214 pages.
+_2026-12-23 · macos-aarch64 · commit 1.69.2 · Node v26.15.1 · wasm 3292720 B raw / 1185424 B gzip · load 3.56 ms_
 
 _Host: MacBook-Air.local Darwin/arm64 Apple M3_
 
 | Group | Pages | Render time (ms) |
 | --- | ---: | ---: |
-| fixtures | 187 | 26.4 |
-| corpus | 27 | 25.8 |
-| **Total** | **214** | **52.2** |
+| fixtures | 187 | 26.1 |
+| corpus | 27 | 25.7 |
+| **Total** | **214** | **51.8** |
 
 ## History
 
@@ -17,9 +17,9 @@ _Host: MacBook-Air.local Darwin/arm64 Apple M3_
 %%{init: {"theme":"base","xyChart":{"showDataLabel":true},"themeVariables":{"xyChart":{"plotColorPalette":"#1e40af","dataLabelColor":"#111827"}}}}%%
 xychart-beta
     title "Wasm total render time (ms)"
-    x-axis [1.62.2, 1.63.0, 1.63.1, 1.63.2, 1.64.0, 1.64.1, 1.64.2, 1.64.3, 1.64.4, 1.64.5, 1.65.0, 1.65.1, 1.65.2, 1.66.0, 1.66.1, 1.66.2, 1.67.0, 1.67.1, 1.67.2, 1.68.0, 1.68.1, 1.68.2, 1.69.0, 1.69.1]
+    x-axis [1.62.2, 1.63.0, 1.63.1, 1.63.2, 1.64.0, 1.64.1, 1.64.2, 1.64.3, 1.64.4, 1.64.5, 1.65.0, 1.65.1, 1.65.2, 1.66.0, 1.66.1, 1.66.2, 1.67.0, 1.67.1, 1.67.2, 1.68.0, 1.68.1, 1.68.2, 1.69.0, 1.69.1, 1.69.2]
     y-axis "Render time (ms)" 0 --> 100
-    line [66.2, 65.4, 61.9, 59.5, 57.2, 54.5, 55.2, 52.7, 51.6, 51.9, 53.0, 53.1, 51.5, 52.5, 51.3, 52.2, 53.6, 53.7, 53.3, 54.0, 52.6, 52.3, 51.8, 52.2]
+    line [66.2, 65.4, 61.9, 59.5, 57.2, 54.5, 55.2, 52.7, 51.6, 51.9, 53.0, 53.1, 51.5, 52.5, 51.3, 52.2, 53.6, 53.7, 53.3, 54.0, 52.6, 52.3, 51.8, 52.2, 51.8]
 ```
 
 ## By group
@@ -30,5 +30,5 @@ xychart-beta
     title "Render time by group (ms)"
     x-axis [fixtures, corpus]
     y-axis "Render time (ms)" 0 --> 50
-    bar [26.4, 25.8]
+    bar [26.1, 25.7]
 ```

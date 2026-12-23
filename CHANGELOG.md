@@ -4,6 +4,32 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.69.2] — 2026-12-23
+
+### Fixed
+
+- **Resolve indirect view names in named destination arrays** (#1347): named destination lookup through outline/link `/Dest /Go` and `/OpenAction /Go` left an indirect view name unresolved, returning `DestinationKind::Unknown` while direct arrays resolved; named destination arrays now go through the explicit-array resolution path, with a failing-before regression.
+- **Inherit `/MaxLen` from ancestor field dictionaries** (#1348): `/MaxLen` is inheritable (ISO 32000-2 Table 229), but `Field::max_length`, `form_field_metadata` and comb appearance generation considered only the field's own object and first widget; the walk now checks `field.ids` nearest-first before the widget fallback, restoring reads and comb regeneration.
+- **Repeat alphabetic page-label letters per block of 26** (#1349): `/S /A` and `/S /a` used base-26 expansion, so page 28 read `AB` instead of `BB` (52 → `AZ` instead of `ZZ`); labels now repeat the letter for each block of 26 as specified by ISO 32000-2 12.4.2, bounded to 32 characters.
+- **Clamp indexed image sample indices to `/hival`** (#1351): indexed images ignored `/hival`, so samples above it fell off the palette and painted black instead of clamping to the last entry; sample `2/255` with `hival 1` now maps to green with a regression in `image_corpus_fixes`.
+
+### Security
+
+- **Bound form `/V`, `/DV` and `/I` arrays before eager resolution** (#1354): direct form arrays were resolved (cloning every referenced object) before the 4096-entry cap; the shared `check_array_entries` guard now rejects oversized arrays first, with a failing-before regression.
+- **Cap PDF/A UTF-8 name validation findings** (#1361): `pdfa-utf8-names` emitted one finding per invalid name without a limit; it now caps at `MAX_FINDINGS = 256` (matching `validate_value_limits`) and stops the walk at the cap, with a 300-invalid-colorant regression returning exactly 256.
+- **Bound font `/Encoding /Differences` before eager resolution** (#1356): simple-font `/Differences` arrays were eagerly resolved before the 4096-entry cap; pre-check added and resolve/apply moved to `content_cmap::apply_encoding_differences`, with a regression.
+- **Bound `/DeviceN` colourants to image component buffers** (#1359): renderer fixed `[f64; 4]`/`[u16; 4]` scratch buffers panicked for `/DeviceN` spaces with more than four colourants (image decode, colour-key `/Mask`, downscale, indexed lookup) and empty `/DeviceN []` panicked in `chunks_exact(0)`; component arrays are capped at 32, empty arrays rejected, and scratch sized dynamically only above four components (stack path unchanged), with six regression tests.
+- **Read vertical metric arrays on demand** (#1362): `VerticalMetrics::parse` eagerly resolved entire direct `/DW2`, `/W2` and nested `/W2` run arrays before validating shape; direct arrays are now borrowed in place and entries resolved only as validated, with a regression proving trailing references are not touched.
+
+### Performance
+
+- **Cache objects by move on `with_object` misses** (#1352): the stream cache no longer clones on miss and delegates `get_object` through `with_object`. On macOS arm64 release, `stream-1mb` alloc bytes fell **7 355 183 → 6 306 529 (-14.26%)** with `pages_s` **+28.6%**, `pages-1000` allocations **-5.87%**, and fixture allocations **-4.58%**; fixture (`463b2347…`) and Tier-A (`dea0214b…`) output hashes identical.
+- **Unroll the AES-128-CBC rounds for R6 password hashing** (#1353): 5 alternating base/candidate pairs over `crypt-r6.pdf` 1 000 opens reduced the median **1 919.6345 → 1 892.1848 ms (-1.4%)**, every pair improved; all 188 fixture pages, 27 Tier-A pages and `crypt-r6` hashes identical.
+- **Paint partial-mask nearest images through row chunks** (#1357): non-group canvases use a row-wise masked painter that borrows each destination row once and keeps the same sample indices, colour-key/`/SMask` tests, coverage arithmetic and blend order. On macOS arm64 release, `colorkeymask.pdf` page 0 at scale 2.0 fell **1.5605 → 1.2890 ms (-17.4%)**, every pair improved; all 161 renderable fixture + Tier-A pages byte-identical at scales 2.0 and 1.0.
+- **Scale soft-mask coverage by runs and untouched rows** (#1358): soft-mask luminosity multiplication caches repeated luminosities, scales untouched rows once from the group background, uses exact 0/255 coverage endpoints and drops the redundant `*255/255`. On macOS arm64 release, 5 alternating pairs: `soft-mask-transform.pdf` **224.762 → 155.857 ms (-30.7%, 1.442×)**, `rendering-completeness.pdf` **298.214 → 271.410 ms (-9.0%)**, `soft-mask.pdf` **289.452 → 272.692 ms (-5.8%)**; combined output hash unchanged.
+
+All performance entries preserve output; exact hashes are recorded in the PR bodies and `pdf2-bench --check` passes within tolerance.
+
 ## [1.69.1] — 2026-12-23
 
 ### Performance
