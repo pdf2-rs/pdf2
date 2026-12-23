@@ -306,4 +306,86 @@ pub enum AuthoringCommand {
         /// Where to write the updated document.
         out: PathBuf,
     },
+    /// `set-additional-actions`: write catalog or page `/AA` from JSON.
+    SetAdditionalActions {
+        /// Shared run options.
+        run: Run,
+        /// Zero-based page index, or `None` for the catalog `/AA`.
+        page: Option<usize>,
+        /// JSON file containing the additional-actions object.
+        actions: PathBuf,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `clear-additional-actions`: remove catalog or page `/AA`.
+    ClearAdditionalActions {
+        /// Shared run options.
+        run: Run,
+        /// Zero-based page index, or `None` for the catalog `/AA`.
+        page: Option<usize>,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `set-collection`: replace catalog `/Collection` from JSON.
+    SetCollection {
+        /// Shared run options.
+        run: Run,
+        /// JSON file containing the collection object.
+        collection: PathBuf,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `clear-collection`: remove catalog `/Collection`.
+    ClearCollection {
+        /// Shared run options.
+        run: Run,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `set-annotation-reply`: point one annotation at another.
+    SetAnnotationReply {
+        /// Shared run options.
+        run: Run,
+        /// Zero-based page index.
+        page: usize,
+        /// Zero-based annotation index.
+        annotation: usize,
+        /// Zero-based target annotation index.
+        target: usize,
+        /// `reply` or `group`.
+        kind: Option<String>,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `clear-annotation-reply`: remove one annotation's `/IRT` and `/RT`.
+    ClearAnnotationReply {
+        /// Shared run options.
+        run: Run,
+        /// Zero-based page index.
+        page: usize,
+        /// Zero-based annotation index.
+        annotation: usize,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `set-field-options`: replace a choice field's `/Opt` from JSON.
+    SetFieldOptions {
+        /// Shared run options.
+        run: Run,
+        /// Fully-qualified field name.
+        field: String,
+        /// JSON file containing the options array.
+        options: PathBuf,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `clear-field-options`: remove a choice field's `/Opt` list.
+    ClearFieldOptions {
+        /// Shared run options.
+        run: Run,
+        /// Fully-qualified field name.
+        field: String,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
 }

@@ -18,6 +18,7 @@ mod args_named_destinations;
 mod args_outlines;
 mod args_page_presentation;
 mod args_pdf2_catalog;
+mod args_wave11;
 mod args_wave9;
 mod authoring_command;
 mod authoring_document;
@@ -25,6 +26,8 @@ mod authoring_edit;
 mod authoring_json;
 mod authoring_pdf2_catalog;
 mod authoring_presentation;
+mod authoring_wave11;
+mod authoring_wave11_json;
 mod commands;
 mod inspect;
 mod inspect_fonts;
@@ -140,6 +143,14 @@ Usage:
   pdf2 set-transition-effect <file> --page <n> [--dimension H|V] [--motion I|O] [--direction <degrees>] --out <path> [--password <pw>] [--json]
   pdf2 set-field-metadata <file> <field> [--tooltip <text>] [--mapping-name <text>] [--rich-text <text>] [--default-style <text>] [--clear-tooltip|--clear-mapping-name|--clear-rich-text|--clear-default-style] --out <path> [--password <pw>] [--json]
   pdf2 set-viewer-preferences <file> --preferences <json-file> --out <path> [--password <pw>] [--json]
+  pdf2 set-additional-actions <file> [--page <n>] --actions <json-file> --out <path> [--password <pw>] [--json]
+  pdf2 clear-additional-actions <file> [--page <n>] --out <path> [--password <pw>] [--json]
+  pdf2 set-collection <file> --collection <json-file> --out <path> [--password <pw>] [--json]
+  pdf2 clear-collection <file> --out <path> [--password <pw>] [--json]
+  pdf2 set-annotation-reply <file> --page <n> --annotation <n> --target <n> [--type reply|group] --out <path> [--password <pw>] [--json]
+  pdf2 clear-annotation-reply <file> --page <n> --annotation <n> --out <path> [--password <pw>] [--json]
+  pdf2 set-field-options <file> <field> --options <json-file> --out <path> [--password <pw>] [--json]
+  pdf2 clear-field-options <file> <field> --out <path> [--password <pw>] [--json]
   pdf2 clear-viewer-preferences <file> --out <path> [--password <pw>] [--json]
   pdf2 clear-page-labels <file> --out <path> [--password <pw>] [--json]
   pdf2 set-page-mode <file> --mode <UseNone|UseOutlines|UseThumbs|FullScreen|UseOC|UseAttachments|none> --out <path> [--password <pw>] [--json]

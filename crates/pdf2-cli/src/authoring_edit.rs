@@ -17,6 +17,9 @@ use crate::json_parse::Value;
 
 /// Run one parsed authoring command.
 pub fn run(command: &AuthoringCommand) -> Result<(), Failure> {
+    if let Some(result) = crate::authoring_wave11::run(command) {
+        return result;
+    }
     match command {
         AuthoringCommand::SetChoice {
             run,
@@ -161,6 +164,7 @@ pub fn run(command: &AuthoringCommand) -> Result<(), Failure> {
         AuthoringCommand::ClearTabOrder { run, page, out } => {
             crate::authoring_presentation::clear_tab_order(run, *page, out)
         }
+        _ => unreachable!("wave 11 authoring commands are dispatched above"),
     }
 }
 
