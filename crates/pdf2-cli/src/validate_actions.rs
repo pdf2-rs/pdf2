@@ -438,9 +438,11 @@ impl Checker<'_> {
             return;
         };
         let forbidden_bits = if is_pdfa1(self.part) {
+            // Invisible (1), Hidden (2), NoView (32).
             1 | 2 | 32
         } else {
-            1 | 2 | 32 | 64
+            // Invisible (1), Hidden (2), NoView (32), ToggleNoView (bit 9, 256).
+            1 | 2 | 32 | 256
         };
         if flags & 4 == 0 || flags & forbidden_bits != 0 {
             let extra = if is_pdfa1(self.part) {
