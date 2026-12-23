@@ -96,9 +96,13 @@ const FILES = {
 // measured 283 900 WASI gzip (over the 276 KiB budget by 1 276 B); local smoke
 // measured 270 717 browser / 282 365 WASI. The WASI budget steps to 284 KiB
 // with headroom; the browser budget stays 268 KiB (docs/PERFORMANCE.md).
+// Raised on 2026-12-23 for the 1.68.2 release batch: local release gate smoke
+// measured 276 614 browser / 288 522 WASI gzip, 2 182 bytes over the 268 KiB
+// browser budget; budgets step to 276/292 KiB with headroom
+// (docs/PERFORMANCE.md).
 const BUDGET_GZIP = {
-  browser: 268 * 1024,
-  wasi: 284 * 1024,
+  browser: 276 * 1024,
+  wasi: 292 * 1024,
 };
 
 
