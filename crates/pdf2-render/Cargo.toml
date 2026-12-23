@@ -42,7 +42,7 @@ hayro-jpeg2000 = { version = "0.5.0", optional = true, default-features = false,
 jpeg-decoder = { version = "=0.3.2", optional = true, default-features = false }
 miniz_oxide = "0.9"
 moxcms = { version = "0.9.2", optional = true }
-pdf2 = { path = "../..", version = "1.72.0" }
+pdf2 = { path = "../..", version = "1.72.1" }
 ttf-parser = "0.25.1"
 
 [lints]
