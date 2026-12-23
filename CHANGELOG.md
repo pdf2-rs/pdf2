@@ -4,6 +4,35 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.72.2] — 2026-12-23
+
+### Performance
+
+- **Sum uniform downscales four cells at a time** (#1432): image downscale reduction sums four uniform cells per step. On macOS arm64 release (3 alternating pairs, 800 renders/process, medians): `big-image.pdf` **1.4704 → 1.2644 ms (-14.0%)**; all 472 fixture renders have identical FNV hashes (SHA-256 `1b2d2671…`), focused `big-image` hash `4de578ecdffcc29d` unchanged.
+- **Decode ASCIIHex digit pairs in one step** (#1433): the ASCIIHex decoder moves to `src/filter/ascii.rs` and converts digit pairs in one pass. Crafted 16.8 MB PDF with one `/ASCIIHexDecode` stream of 16,777,216 digits → 8 MiB: **39.68 → 22.88 ms (1.73×, -42.3%)**; output SHA-256 `7161d863…` unchanged; filter tests and no_std build pass.
+- **Decode hex strings in digit pairs** (#1439): the lexer decodes PDF hex-string digit pairs in one step. Crafted 16.8 MB PDF with one 16,777,216-digit hex string → 8 MiB text: **35.21 → 23.50 ms (1.50×, -33.3%)**; exact text SHA-256 `85363eca…` and all 182 committed fixture text/span/page-content outputs (`85150987…`) unchanged.
+- **Skip glyph outline segments that cross no sub-scanline** (#1440): glyph-edge bucketing drops segments outside every active sub-scanline. `book.pdf` page 1 at scale 1.0 (`render_page_number`, 400 renders/process, 5 alternating pairs, medians): **1.9673 → 1.7860 ms (-9.2%)**; 354 fixture-scale renders have identical FNV hashes (SHA-256 `39315838…`).
+
+### Fixed
+
+- **Map WinAnsiEncoding 0xA0 and 0xAD to space and hyphen** (#1423): Annex D.2 Table D.2 note 5 repeats `space` at 0xA0 and `hyphen` at 0xAD; extraction previously produced U+00A0/U+00AD. Regression `win_ansi_nbsp_hyphen`.
+- **Treat a null `/Differences` entry as absent** (#1425): direct or indirect `/Differences null` made `extract_text` fail with `/Differences must be an array` while the renderer used the base encoding; now treated as absent.
+- **Decode `/RV` rich text streams in form-field metadata** (#1427): a valid AcroForm text field with `/RV 5 0 R` pointing at a text stream failed `form_field_metadata()` with `Malformed { what: "a form field metadata entry is not a string" }`; `/RV` now accepts and decodes streams (§12.7.3.3 Table 229) while `/TU`/`/TM`/`/DS` remain string-only.
+- **End ToUnicode comments at CR as well as LF** (#1437): the CMap lexer skipped `%` comments only to LF, so a CR-terminated comment swallowed the next `beginbfchar` section and extraction returned empty; CR/LF/CRLF are now end-of-line markers.
+- **Resolve indirect scalar `/DecodeParms` values** (#1438): `/DecodeParms << /Predictor 5 0 R /Columns 6 0 R ... >>` read `/Predictor` as absent and returned predictor-coded rows raw; indirect scalar entries (integer, real, boolean, name, null) now resolve without cloning arrays/streams.
+- **Treat null ExtGState entries as absent and resolve indirect blend modes** (#1441): `/ca null`/`/CA null` reset alpha, and `/SMask null`/`/BM null` skipped later entries in the graphics state; `/BM` array entries held indirectly are now resolved and the first recognized mode selected (11.6.3).
+
+### Security
+
+- **Read collection entries without eager array resolution** (#1421): `/Collection`, `/Sort`, `/Schema`, schema dictionaries and scalar collection entries use `Document::resolve_shallow`, refusing direct arrays in place; 3 crafted-input regressions.
+- **Read additional-actions dictionaries without eager array resolution** (#1424): `/AA` and trigger values (`/WC`, `/WS`, `/DS`, `/WP`, `/DP`, catalog/page) use `resolve_shallow`; 4 crafted-input regressions.
+- **Read page label trees without eager array resolution** (#1430): `/PageLabels`, `/Nums`, `/Kids`, `/P`, `/S` and `/St` use `resolve_shallow`; 7 crafted-input regressions.
+- **Read structure tree entries without eager array resolution** (#1431): `/StructTreeRoot /S`, `/Alt`, `/ActualText`, `/Lang` and `/MarkInfo /Marked` use `resolve_shallow`; 3 crafted-input regressions.
+- **Read scalar form-field entries without eager array resolution** (#1434): `/T`, `/FT`, `/Ff`, `/DA`, `/Q`, `/MaxLen`, `/Subtype`, `/TU`, `/MK` and widget candidates use `resolve_shallow`, with direct `/MK` colour arrays length-checked before resolution; 4 crafted-input regressions.
+- **Read reply and detail annotation entries without eager array resolution** (#1435): annotation `/RT` and `/F` use `resolve_shallow`; 2 crafted-input regressions.
+
+Individual PRs are green with exact hashes/regressions; the combined release gate and render histories are pending the 1.72.2 cut (~20:39 CET slot).
+
 ## [1.72.1] — 2026-12-23
 
 ### Performance
