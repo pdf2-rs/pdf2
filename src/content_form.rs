@@ -39,7 +39,11 @@ impl<'a> TextInterpreter<'a> {
             _ => return Ok(()),
         };
         let dict = stream.dict();
-        if dict.get(b"Subtype").and_then(Object::as_name) != Some(b"Form") {
+        let subtype = self
+            .document
+            .resolve_shallow(dict.get(b"Subtype"))?
+            .unwrap_or(Object::Null);
+        if subtype.as_name() != Some(b"Form") {
             return Ok(());
         }
         let Ok(content) = self.document.decode_stream(&stream) else {
@@ -139,14 +143,17 @@ fn form_matrix(document: &Document, dict: &Dictionary) -> Result<Matrix> {
     if items.len() < 6 {
         return Ok(Matrix::IDENTITY);
     }
-    let Some(values) = items
-        .iter()
-        .take(6)
-        .map(Object::as_real)
-        .collect::<Option<Vec<_>>>()
-    else {
-        return Ok(Matrix::IDENTITY);
-    };
+    let mut values = Vec::with_capacity(6);
+    for item in items.iter().take(6) {
+        let value = match item {
+            Object::Reference(id) => document.with_object(*id, |object| Ok(object.as_real()))?,
+            other => other.as_real(),
+        };
+        let Some(value) = value else {
+            return Ok(Matrix::IDENTITY);
+        };
+        values.push(value);
+    }
     Ok(Matrix {
         a: values[0],
         b: values[1],
