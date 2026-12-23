@@ -1267,6 +1267,16 @@ impl Walker<'_> {
         }
     }
     fn adjust_text(&mut self, adjustment: f64) {
+        let vertical = self.state.cid.as_ref().is_some_and(|cid| cid.vertical);
+        if vertical {
+            // `9.4.4`: vertical writing subtracts the adjustment from the
+            // vertical coordinate, unscaled by `Tz` (which affects x only).
+            let ty = -adjustment / 1000.0 * self.state.font_size;
+            let matrix = &mut self.state.text_matrix;
+            matrix.e += ty * matrix.c;
+            matrix.f += ty * matrix.d;
+            return;
+        }
         let tx = -adjustment / 1000.0 * self.state.font_size * self.state.horizontal_scale;
         let matrix = &mut self.state.text_matrix;
         matrix.e += tx * matrix.a;
@@ -1491,7 +1501,11 @@ impl Walker<'_> {
         if word_spacing {
             advance += self.state.word_spacing;
         }
-        let advance = advance * self.state.horizontal_scale;
+        // `Tz` scales the horizontal displacement only (`9.4.4`); a vertical
+        // font moves down the column by its `/W2`/`/DW2` displacement unscaled.
+        if !cid.vertical {
+            advance *= self.state.horizontal_scale;
+        }
         // A composite code has no encoding character; `/ToUnicode` supplies its text.
         self.note_glyph(None, advance)?;
         if cid.vertical {
