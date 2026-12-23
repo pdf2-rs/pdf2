@@ -146,6 +146,8 @@ pub(crate) fn fill_glyph(
     let e = transform.e;
     let f = transform.f;
     scratch.edges.clear();
+    let mut low_bound = f64::MAX;
+    let mut high_bound = f64::MIN;
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
         for edge in cache.edges(glyph, transform) {
@@ -153,18 +155,59 @@ pub(crate) fn fill_glyph(
             let y0 = edge.y0 + f;
             let x1 = edge.x1 + e;
             let y1 = edge.y1 + f;
-            if (y0 - y1).abs() < f64::EPSILON {
+            let low = y0.min(y1);
+            let high = y0.max(y1);
+            if (low - high).abs() < f64::EPSILON {
                 continue;
+            }
+            low_bound = low_bound.min(low);
+            high_bound = high_bound.max(high);
+            // The four sub-scanlines of row `R` sit at `R + 1/8, R + 3/8,
+            // R + 5/8, R + 7/8`, so consecutive sub-scanlines are at most 1/4
+            // apart: an edge taller than that always crosses one. A shorter
+            // edge is tested against the rows its y-range can reach (`ceil(low
+            // - 7/8) <= R < ceil(high - 1/8)`, at most two) with the same
+            // comparisons the scanline pass makes, and dropped when none
+            // crosses. Such an edge can never contribute a crossing or its
+            // slope, so dropping it keeps every span bit-identical while
+            // keeping the division and the scanline tables off the hundreds of
+            // short outline segments that fall between sub-scanlines.
+            if high - low <= 0.25 {
+                let mut row = (low - 0.875).ceil();
+                let past = (high - 0.125).ceil();
+                let mut crosses = false;
+                while row < past && !crosses {
+                    for offset in [0.125, 0.375, 0.625, 0.875] {
+                        let sample = row + offset;
+                        if sample >= low && sample < high {
+                            crosses = true;
+                            break;
+                        }
+                    }
+                    row += 1.0;
+                }
+                if !crosses {
+                    continue;
+                }
             }
             scratch.edges.push(Edge {
                 x0,
                 y0,
-                low: y0.min(y1),
-                high: y0.max(y1),
+                low,
+                high,
                 dx_dy: (x1 - x0) / (y1 - y0),
                 winding: if y1 > y0 { 1 } else { -1 },
             });
         }
     });
+    // The dropped edges still set the glyph's row band: `fill_edges_scratch`
+    // derives its first and last row from the outline's y extent, and that band
+    // can be wider than the rows the surviving edges cross (a row whose
+    // sub-scanlines all sit above the surviving minimum still paints). Keep
+    // the original band so the surviving edges are scanned over exactly the
+    // same rows as before.
+    if low_bound <= high_bound {
+        scratch.row_bounds = Some((low_bound, high_bound));
+    }
     fill_edges_scratch(canvas, mask, color, false, alpha, mode, scratch);
 }

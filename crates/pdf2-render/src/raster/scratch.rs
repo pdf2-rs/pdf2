@@ -15,6 +15,7 @@ impl FillScratch {
     fn empty() -> Self {
         Self {
             edges: Vec::new(),
+            row_bounds: None,
             active: Vec::new(),
             row_crossings: std::array::from_fn(|_| Vec::new()),
             sub_spans: std::array::from_fn(|_| Vec::new()),
