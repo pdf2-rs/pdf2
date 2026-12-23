@@ -178,16 +178,12 @@ impl ObjectSource for Document {
     }
 
     fn node_summary(&self, id: ObjectId) -> Result<crate::page::walk::NodeSummary> {
-        if let Some(cached) = self.cache.borrow().get(&id) {
-            return crate::page::walk::summarize_object(cached);
-        }
-        match self.get_object(id)? {
-            Object::Dictionary(dict) => crate::page::walk::summarize_owned(dict),
-            _ => Err(Error::Malformed {
-                what: "page tree node is not a dictionary",
-                offset: None,
-            }),
-        }
+        self.ensure_cached(id)?;
+        let cache = self.cache.borrow();
+        let Some(object) = cache.get(&id) else {
+            return Err(Error::malformed("object cache"));
+        };
+        crate::page::walk::summarize_object(object)
     }
 
     fn page_limit(&self) -> usize {

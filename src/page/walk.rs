@@ -67,36 +67,6 @@ pub(crate) fn summarize_object(object: &Object) -> Result<NodeSummary> {
     }
 }
 
-/// Summarize an owned page-tree node, moving its fields out instead of
-/// cloning them. Used when the object was just parsed and is not cached yet.
-pub(crate) fn summarize_owned(mut dict: Dictionary) -> Result<NodeSummary> {
-    let rotate_value = dict.remove(b"Rotate");
-    let type_value = dict.remove(b"Type");
-    let resources = dict.remove(b"Resources");
-    let media_value = dict.remove(b"MediaBox");
-    let has_media_box = media_value.is_some();
-    let crop_value = dict.remove(b"CropBox");
-    let kids = dict.remove(b"Kids");
-    let contents = dict.remove(b"Contents");
-    let rotate = classify_rotate(rotate_value.as_ref());
-    let type_is_page = matches!(&type_value, Some(Object::Name(name)) if name == b"Page");
-    let type_reference = match type_value {
-        Some(value @ Object::Reference(_)) => Some(value),
-        _ => None,
-    };
-    Ok(NodeSummary {
-        rotate,
-        resources,
-        media_box: classify_box_value(media_value),
-        crop_box: classify_box_value(crop_value),
-        kids,
-        type_reference,
-        type_is_page,
-        has_media_box,
-        contents,
-    })
-}
-
 fn classify_rotate(value: Option<&Object>) -> RotateField {
     match value {
         None | Some(Object::Null) => RotateField::Inherit,
@@ -112,8 +82,9 @@ fn classify_rotate(value: Option<&Object>) -> RotateField {
     }
 }
 
-/// Classify a page box without resolving indirect entries.
-fn classify_box_value(value: Option<Object>) -> BoxField {
+/// Classify a page box without resolving indirect entries or cloning a
+/// direct array of numbers.
+fn classify_box_value(value: Option<&Object>) -> BoxField {
     match value {
         None | Some(Object::Null) => BoxField::Absent,
         Some(Object::Array(items)) => {
@@ -121,7 +92,7 @@ fn classify_box_value(value: Option<Object>) -> BoxField {
                 return BoxField::Malformed;
             }
             let mut values = [0.0_f64; 4];
-            for (slot, item) in values.iter_mut().zip(&items) {
+            for (slot, item) in values.iter_mut().zip(items) {
                 match item {
                     Object::Integer(value) => *slot = *value as f64,
                     Object::Real(value) => *slot = *value,
@@ -130,7 +101,7 @@ fn classify_box_value(value: Option<Object>) -> BoxField {
                             .iter()
                             .any(|item| matches!(item, Object::Reference(_)))
                         {
-                            return BoxField::Deferred(Object::Array(items));
+                            return BoxField::Deferred(Object::Array(items.clone()));
                         }
                         return BoxField::Malformed;
                     }
@@ -138,7 +109,7 @@ fn classify_box_value(value: Option<Object>) -> BoxField {
             }
             BoxField::Rect(Rect::new(values[0], values[1], values[2], values[3]))
         }
-        Some(value @ Object::Reference(_)) => BoxField::Deferred(value),
+        Some(value @ Object::Reference(_)) => BoxField::Deferred(value.clone()),
         Some(_) => BoxField::Malformed,
     }
 }
@@ -147,8 +118,8 @@ fn summarize(dict: &Dictionary) -> NodeSummary {
     NodeSummary {
         rotate: classify_rotate(dict.get(b"Rotate")),
         resources: dict.get(b"Resources").cloned(),
-        media_box: classify_box_value(dict.get(b"MediaBox").cloned()),
-        crop_box: classify_box_value(dict.get(b"CropBox").cloned()),
+        media_box: classify_box_value(dict.get(b"MediaBox")),
+        crop_box: classify_box_value(dict.get(b"CropBox")),
         kids: dict.get(b"Kids").cloned(),
         type_reference: match dict.get(b"Type") {
             Some(value @ Object::Reference(_)) => Some(value.clone()),
