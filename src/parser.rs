@@ -177,7 +177,9 @@ impl<'a> Parser<'a> {
 
     /// Consume and return the next token.
     pub fn next_token(&mut self) -> Result<Token> {
-        self.fill(1)?;
+        if self.buffered_len == 0 {
+            return self.lexer.next_token();
+        }
         let token = self.buffered[0]
             .take()
             .ok_or_else(|| Error::malformed("parser buffer"))?;
@@ -323,8 +325,14 @@ impl<'a> Parser<'a> {
         if self.depth >= MAX_DEPTH {
             return Err(Error::malformed("nesting depth"));
         }
+        let token = self.next_token()?;
+        self.parse_object_depth(token)
+    }
+
+    /// Parse a token already read, one level inside the caller.
+    fn parse_object_depth(&mut self, token: Token) -> Result<Object> {
         self.depth += 1;
-        let object = self.parse_object_inner();
+        let object = self.parse_object_inner(token);
         self.depth -= 1;
         object
     }
@@ -362,8 +370,8 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_object_inner(&mut self) -> Result<Object> {
-        match self.next_token()? {
+    fn parse_object_inner(&mut self, token: Token) -> Result<Object> {
+        match token {
             Token::Integer(value) => self.parse_integer_or_reference(value),
             Token::Real(value) => Ok(Object::Real(value)),
             Token::String(string) => Ok(Object::String(string)),
@@ -432,13 +440,16 @@ impl<'a> Parser<'a> {
     fn parse_array(&mut self) -> Result<Object> {
         let mut items = Vec::new();
         loop {
-            match self.peek_at(0)? {
-                Token::ArrayEnd => {
-                    self.next_token()?;
-                    return Ok(Object::Array(items));
-                }
+            match self.next_token()? {
+                Token::ArrayEnd => return Ok(Object::Array(items)),
                 Token::Eof => return Err(Error::unexpected_eof("array")),
-                _ => items.push(self.parse_object()?),
+                token => {
+                    if self.depth >= MAX_DEPTH {
+                        return Err(Error::malformed("nesting depth"));
+                    }
+                    let object = self.parse_object_depth(token)?;
+                    items.push(object);
+                }
             }
         }
     }
@@ -447,16 +458,11 @@ impl<'a> Parser<'a> {
         let mut entries: Vec<(Vec<u8>, Object)> = Vec::new();
         let mut index: Option<BTreeMap<Vec<u8>, usize>> = None;
         loop {
-            match self.peek_at(0)? {
+            match self.next_token()? {
                 Token::DictionaryEnd => {
-                    self.next_token()?;
                     return Ok(Object::Dictionary(Dictionary::from(entries)));
                 }
-                Token::Name(_) => {
-                    let name = match self.next_token()? {
-                        Token::Name(name) => name,
-                        _ => return Err(Error::malformed("dictionary key")),
-                    };
+                Token::Name(name) => {
                     let value = self.parse_object()?;
                     if let Some(map) = index.as_mut() {
                         if let Some(&slot) = map.get(&name) {
