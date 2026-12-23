@@ -189,6 +189,10 @@ fn size_coherence(document: &Document) -> Vec<Finding> {
 /// that loops or runs forever is a finding, never a hang.
 const MAX_XREF_SECTIONS: usize = 128;
 
+/// Most `/OutputIntents` entries one PDF/A validation walks, matching the
+/// library reader's ceiling and the sibling profile check.
+const MAX_OUTPUT_INTENTS: usize = 4096;
+
 /// Walk the `/Prev` chain from the newest section over the file's bytes. The
 /// document keeps only the merged result of the chain, so the chain itself is
 /// re-read here: a `/Prev` that points at itself, past the end of the file, or
@@ -868,9 +872,23 @@ fn pdfa2b_output_intent(document: &Document, part: &[u8]) -> Vec<Finding> {
     };
     let clause = if part == b"1" { "6.2.2" } else { "6.2.3" };
     let mut findings = Vec::new();
-    let mut profiles: Vec<ObjectId> = Vec::new();
+    if intents.len() > MAX_OUTPUT_INTENTS {
+        findings.push(Finding::new(
+            "pdfa-output-intent",
+            clause,
+            format!(
+                "/OutputIntents has {} entries; checking only the first {MAX_OUTPUT_INTENTS}",
+                intents.len()
+            ),
+        ));
+    }
+    // Track only whether every intent names one shared indirect profile:
+    // collecting ids in a `Vec` and scanning it per entry was quadratic in the
+    // array length.
+    let mut profile: Option<ObjectId> = None;
+    let mut mixed_profiles = false;
     let mut direct_profile = false;
-    for (index, intent) in intents.iter().enumerate() {
+    for (index, intent) in intents.iter().take(MAX_OUTPUT_INTENTS).enumerate() {
         // An entry is usually an indirect reference to the intent dictionary;
         // resolve it before reading its `/DestOutputProfile`.
         let resolved = match intent {
@@ -907,15 +925,15 @@ fn pdfa2b_output_intent(document: &Document, part: &[u8]) -> Vec<Finding> {
                 clause,
                 format!("output intent {index} has no /DestOutputProfile"),
             )),
-            Some(Object::Reference(id)) => {
-                if !profiles.contains(id) {
-                    profiles.push(*id);
-                }
-            }
+            Some(Object::Reference(id)) => match profile {
+                None => profile = Some(*id),
+                Some(first) if first != *id => mixed_profiles = true,
+                Some(_) => {}
+            },
             Some(_) => direct_profile = true,
         }
     }
-    if intents.len() > 1 && (direct_profile || profiles.len() > 1) {
+    if intents.len() > 1 && (direct_profile || mixed_profiles) {
         findings.push(Finding::new(
             "pdfa-output-intent",
             clause,
