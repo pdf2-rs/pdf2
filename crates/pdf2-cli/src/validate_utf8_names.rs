@@ -5,7 +5,8 @@
 //! Every indirect object is inspected under the document's object limit and a
 //! value-node budget; direct arrays and dictionaries are walked to a fixed
 //! depth and indirect references are not followed recursively, so a cycle
-//! cannot make the check loop.
+//! cannot make the check loop. Findings stop at [`MAX_FINDINGS`], so a file
+//! repeating an invalid name cannot grow the report without bound.
 
 use pdf2::{Dictionary, Document, Object, XrefEntry};
 
@@ -14,6 +15,7 @@ use crate::validate::Finding;
 const MAX_XREF_OBJECTS: usize = 65_536;
 const MAX_VALUE_DEPTH: usize = 16;
 const MAX_VALUE_NODES: usize = 1_000_000;
+const MAX_FINDINGS: usize = 256;
 
 fn clause(part: &[u8]) -> &'static str {
     if part == b"4" { "6.1.7" } else { "6.1.8" }
@@ -57,6 +59,9 @@ struct Walker<'a> {
 
 impl Walker<'_> {
     fn check_name(&mut self, name: &[u8], what: &str) {
+        if self.findings.len() >= MAX_FINDINGS {
+            return;
+        }
         if core::str::from_utf8(name).is_err() {
             let display = String::from_utf8_lossy(name);
             self.findings.push(Finding {
@@ -71,7 +76,7 @@ impl Walker<'_> {
     }
 
     fn walk_object(&mut self, object: &Object, depth: usize) {
-        if depth > MAX_VALUE_DEPTH || self.nodes == 0 {
+        if depth > MAX_VALUE_DEPTH || self.nodes == 0 || self.findings.len() >= MAX_FINDINGS {
             return;
         }
         self.nodes -= 1;
@@ -96,6 +101,9 @@ impl Walker<'_> {
                             items.get(1).and_then(|item| resolve(self.document, item))
                         {
                             for item in &names {
+                                if self.findings.len() >= MAX_FINDINGS {
+                                    break;
+                                }
                                 if let Some(name) = resolve_name(self.document, item) {
                                     self.check_name(&name, "DeviceN colorant name");
                                 }
@@ -105,6 +113,9 @@ impl Walker<'_> {
                     _ => {}
                 }
                 for item in items {
+                    if self.findings.len() >= MAX_FINDINGS {
+                        break;
+                    }
                     self.walk_object(item, depth + 1);
                 }
             }
@@ -113,6 +124,9 @@ impl Walker<'_> {
     }
 
     fn walk_dict(&mut self, dict: &Dictionary, depth: usize) {
+        if self.findings.len() >= MAX_FINDINGS {
+            return;
+        }
         if let Some(name) = dict
             .get(b"BaseFont")
             .and_then(|value| resolve_name(self.document, value))
@@ -142,6 +156,9 @@ impl Walker<'_> {
             .and_then(|value| resolve_dict(self.document, value))
         {
             for (key, value) in role_map.iter() {
+                if self.findings.len() >= MAX_FINDINGS {
+                    break;
+                }
                 self.check_name(key, "role-map source type");
                 if let Some(target) = resolve_name(self.document, value) {
                     self.check_name(&target, "role-map target type");
@@ -153,10 +170,16 @@ impl Walker<'_> {
             .and_then(|value| resolve_dict(self.document, value))
         {
             for (key, _) in colorants.iter() {
+                if self.findings.len() >= MAX_FINDINGS {
+                    break;
+                }
                 self.check_name(key, "Colorants dictionary key");
             }
         }
         for (_, value) in dict.iter() {
+            if self.findings.len() >= MAX_FINDINGS {
+                break;
+            }
             self.walk_object(value, depth + 1);
         }
     }
