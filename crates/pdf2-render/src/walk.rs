@@ -2300,7 +2300,7 @@ impl Walker<'_> {
         if let Some(blend) = self.gstate_value(&dict, b"BM")? {
             // An array uses the first blend mode this renderer recognizes
             // (11.6.3), entries may be indirect, and `/BM null` is absent.
-            match gstate::ext_gstate_blend_mode(self.document, blend)? {
+            match gstate::ext_gstate_blend_mode(self.document, &blend)? {
                 None => {}
                 Some(Some(mode)) => self.state.blend = mode,
                 Some(None) => {
@@ -2309,11 +2309,11 @@ impl Walker<'_> {
                 }
             }
         }
-        if let Some(alpha) = self.gstate_value(&dict, b"ca")? {
-            self.state.fill_alpha = alpha.as_real().unwrap_or(1.0).clamp(0.0, 1.0);
+        if let Some(alpha) = self.gstate_value(&dict, b"ca")?.and_then(|v| v.as_real()) {
+            self.state.fill_alpha = alpha.clamp(0.0, 1.0);
         }
-        if let Some(alpha) = self.gstate_value(&dict, b"CA")? {
-            self.state.stroke_alpha = alpha.as_real().unwrap_or(1.0).clamp(0.0, 1.0);
+        if let Some(alpha) = self.gstate_value(&dict, b"CA")?.and_then(|v| v.as_real()) {
+            self.state.stroke_alpha = alpha.clamp(0.0, 1.0);
         }
         if let Some(width) = self.gstate_value(&dict, b"LW")?.and_then(|v| v.as_real()) {
             self.state.line_width = width;
