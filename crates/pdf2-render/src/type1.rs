@@ -14,7 +14,6 @@ const MAX_SUBRS: usize = 65_536;
 mod font_matrix;
 #[cfg(test)]
 mod seac_test;
-
 /// A parsed Type 1 font program.
 #[derive(Debug, Clone)]
 pub struct Program {
