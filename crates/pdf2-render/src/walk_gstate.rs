@@ -117,13 +117,17 @@ pub(super) fn multiply_soft_mask(
         }
         return;
     };
+    // A `/TR` function maps one byte to one byte, so every pixel can look up
+    // the same 256-entry table instead of evaluating the function again.
     let mut scratch = crate::function::EvalScratch::default();
     let mut out = Vec::new();
-    let map = |byte: u8| -> u8 {
+    let mut table = [0_u8; 256];
+    for (word, slot) in table.iter_mut().enumerate() {
         #[allow(clippy::cast_precision_loss)]
-        function.eval_into_scratch(&[f64::from(byte) / 255.0], &mut out, &mut scratch);
-        crate::canvas::component_to_byte(out.first().copied().unwrap_or(0.0))
-    };
+        function.eval_into_scratch(&[word as f64 / 255.0], &mut out, &mut scratch);
+        *slot = crate::canvas::component_to_byte(out.first().copied().unwrap_or(0.0));
+    }
+    let map = |byte: u8| -> u8 { table[usize::from(byte)] };
     if alpha {
         mask.multiply_alpha_mapped(group, map);
     } else {
