@@ -564,6 +564,26 @@ fn ascii85_decode(data: &[u8]) -> Result<Vec<u8>> {
     let start = if data.starts_with(b"<~") { 2 } else { 0 };
     let mut offset = start;
     while offset < data.len() {
+        // Most of a real stream is five plain digits in a row: hand a whole
+        // group to the group decoder instead of taking the per-byte machine.
+        if count == 0
+            && offset + 5 <= data.len()
+            && data[offset..offset + 5]
+                .iter()
+                .all(|byte| (b'!'..=b'u').contains(byte))
+        {
+            let bytes = &data[offset..offset + 5];
+            let group = [
+                bytes[0] - b'!',
+                bytes[1] - b'!',
+                bytes[2] - b'!',
+                bytes[3] - b'!',
+                bytes[4] - b'!',
+            ];
+            push_ascii85_group(&mut out, &group, 4)?;
+            offset += 5;
+            continue;
+        }
         let byte = data[offset];
         offset += 1;
         if byte == b'~' {
