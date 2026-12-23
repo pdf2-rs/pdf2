@@ -7,6 +7,7 @@
 //! owned path unchanged.
 
 use super::{Font, SimpleWidths, TextInterpreter};
+use crate::document::Document;
 use crate::encoding::Encoding;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
@@ -14,6 +15,53 @@ use crate::object::{Dictionary, Object};
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+
+/// Most entries a simple font's `/Widths` array may hold. The array is capped
+/// before any entry is resolved: `Document::resolve` clones every referenced
+/// object, so an oversized crafted array must be refused before it pays for
+/// its entries.
+const MAX_SIMPLE_WIDTHS: usize = 4096;
+
+/// Read a simple font's `/Widths` values: a direct array is borrowed in place
+/// and indirect targets are inspected without cloning them.
+pub(super) fn read_simple_widths(document: &Document, value: Option<&Object>) -> Result<Vec<f64>> {
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    let owned;
+    let entries: &[Object] = match value {
+        Object::Array(entries) => entries.as_slice(),
+        Object::Reference(id) => {
+            owned = document.get_object(*id)?;
+            match &owned {
+                Object::Array(entries) => entries.as_slice(),
+                _ => return Ok(Vec::new()),
+            }
+        }
+        _ => return Ok(Vec::new()),
+    };
+    if entries.len() > MAX_SIMPLE_WIDTHS {
+        return Err(Error::TooMany {
+            what: "/Widths entries",
+            limit: MAX_SIMPLE_WIDTHS,
+        });
+    }
+    let mut widths = Vec::with_capacity(entries.len());
+    for entry in entries {
+        widths.push(width_number(document, entry)?);
+    }
+    Ok(widths)
+}
+
+/// One `/Widths` entry, borrowing an indirect target instead of cloning it.
+fn width_number(document: &Document, entry: &Object) -> Result<f64> {
+    match entry {
+        Object::Reference(id) => {
+            document.with_object(*id, |object| Ok(object.as_real().unwrap_or(0.0)))
+        }
+        other => Ok(other.as_real().unwrap_or(0.0)),
+    }
+}
 
 /// Append the text `bytes` stand for to `text`, returning each code's advance
 /// in em, the number of characters it covers and whether word spacing applies.
@@ -297,6 +345,9 @@ impl TextInterpreter<'_> {
         match dict.get(b"Widths") {
             None => {}
             Some(Object::Array(entries)) => {
+                if entries.len() > MAX_SIMPLE_WIDTHS {
+                    return None;
+                }
                 widths.reserve(entries.len());
                 for entry in entries {
                     if matches!(

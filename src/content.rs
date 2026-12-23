@@ -988,18 +988,7 @@ impl<'a> TextInterpreter<'a> {
             }
             _ => 0.0,
         };
-        let entries = match dict.get(b"Widths") {
-            Some(entries) => self.document.resolve(Some(entries))?,
-            None => None,
-        };
-        let mut widths = Vec::new();
-        if let Some(Object::Array(entries)) = entries {
-            widths.reserve(entries.len());
-            for entry in &entries {
-                let value = self.document.resolve(Some(entry))?.unwrap_or(Object::Null);
-                widths.push(value.as_real().unwrap_or(0.0));
-            }
-        }
+        let widths = content_font::read_simple_widths(self.document, dict.get(b"Widths"))?;
         let stated = missing > 0.0 || widths.iter().any(|width| *width != 0.0);
         Ok(stated.then_some(SimpleWidths {
             first,
