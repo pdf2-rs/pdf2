@@ -67,7 +67,7 @@ impl Document {
         let Some(labels) = catalog.get(b"PageLabels") else {
             return Ok(Vec::new());
         };
-        let resolved = self.resolve(Some(labels))?.unwrap_or(Object::Null);
+        let resolved = self.resolve_shallow(Some(labels))?.unwrap_or(Object::Null);
         let Object::Dictionary(tree) = resolved else {
             if matches!(resolved, Object::Null) {
                 return Ok(Vec::new());
@@ -122,7 +122,7 @@ impl Document {
         let Some(labels) = catalog.get(b"PageLabels") else {
             return Ok(Vec::new());
         };
-        let resolved = self.resolve(Some(labels))?.unwrap_or(Object::Null);
+        let resolved = self.resolve_shallow(Some(labels))?.unwrap_or(Object::Null);
         let Object::Dictionary(tree) = resolved else {
             if matches!(resolved, Object::Null) {
                 return Ok(Vec::new());
@@ -181,7 +181,7 @@ impl Document {
                     });
                 }
             }
-            let Some(resolved) = self.resolve(Some(nums))? else {
+            let Some(resolved) = self.resolve_shallow(Some(nums))? else {
                 return Ok(());
             };
             let Object::Array(items) = resolved else {
@@ -201,7 +201,7 @@ impl Document {
             }
             *nodes += pairs;
             for pair in items.chunks(2) {
-                let Some(Object::Integer(index)) = self.resolve(pair.first())? else {
+                let Some(Object::Integer(index)) = self.resolve_shallow(pair.first())? else {
                     return Err(Error::malformed(
                         "a page label number tree key is not an integer",
                     ));
@@ -211,7 +211,9 @@ impl Document {
                         "a page label number tree entry has no value",
                     ));
                 };
-                let resolved = self.resolve(Some(rule_dict))?.unwrap_or(Object::Null);
+                let resolved = self
+                    .resolve_shallow(Some(rule_dict))?
+                    .unwrap_or(Object::Null);
                 let Object::Dictionary(rule) = resolved else {
                     return Err(Error::malformed(
                         "a page label number tree value is not a dictionary",
@@ -219,7 +221,7 @@ impl Document {
                 };
                 let start = usize::try_from(index).map_err(|_| Error::malformed("label key"))?;
                 let prefix = match rule.get(b"P") {
-                    Some(value) => match self.resolve(Some(value))? {
+                    Some(value) => match self.resolve_shallow(Some(value))? {
                         Some(Object::String(string)) => {
                             let prefix = string.text_value();
                             if prefix.len() > MAX_LABEL_PREFIX_BYTES {
@@ -236,7 +238,7 @@ impl Document {
                     None => String::new(),
                 };
                 let style = match rule.get(b"S") {
-                    Some(value) => match self.resolve(Some(value))? {
+                    Some(value) => match self.resolve_shallow(Some(value))? {
                         Some(Object::Name(name)) => match name.as_slice() {
                             b"D" | b"R" | b"r" | b"A" | b"a" => Some(name),
                             _ => return Err(Error::malformed("/PageLabels /S style")),
@@ -247,7 +249,7 @@ impl Document {
                     None => None,
                 };
                 let first = match rule.get(b"St") {
-                    Some(value) => match self.resolve(Some(value))? {
+                    Some(value) => match self.resolve_shallow(Some(value))? {
                         Some(Object::Integer(value)) if value >= 1 => value,
                         Some(Object::Null) | None => 1,
                         _ => {
@@ -275,7 +277,7 @@ impl Document {
                     limit: MAX_LABEL_RULES,
                 });
             }
-            let Some(resolved) = self.resolve(Some(kids))? else {
+            let Some(resolved) = self.resolve_shallow(Some(kids))? else {
                 return Ok(());
             };
             let Object::Array(kids) = resolved else {
@@ -288,7 +290,7 @@ impl Document {
                 });
             }
             for kid in kids {
-                let resolved = self.resolve(Some(&kid))?.unwrap_or(Object::Null);
+                let resolved = self.resolve_shallow(Some(&kid))?.unwrap_or(Object::Null);
                 if let Object::Dictionary(child) = resolved {
                     self.label_rules(&child, rules, nodes, depth + 1)?;
                 }
