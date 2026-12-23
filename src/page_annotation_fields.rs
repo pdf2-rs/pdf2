@@ -187,7 +187,7 @@ impl Document {
             let unique_name = text(b"NM")?;
             let flags = match dict.get(b"F") {
                 Some(value) => self
-                    .resolve(Some(value))?
+                    .resolve_shallow(Some(value))?
                     .and_then(|value| value.as_integer())
                     .unwrap_or(0),
                 None => 0,
