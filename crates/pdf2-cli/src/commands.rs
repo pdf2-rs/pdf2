@@ -6,6 +6,7 @@ use crate::{json, validate};
 use pdf2::{DestinationKind, Document, ObjectId, OutlineItem, Rect, XrefEntry};
 use pdf2_render::{RenderOptions, render_page_number_traced};
 mod actions;
+pub(crate) use actions::action_json_fields;
 pub use actions::{links, open_action};
 pub fn open(run: &Run) -> Result<Document, Failure> {
     let bytes = std::fs::read(&run.file).map_err(|error| at(run, error))?;

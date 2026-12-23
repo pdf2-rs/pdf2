@@ -18,52 +18,7 @@ pub(super) fn kind_name(kind: DestinationKind) -> &'static str {
 }
 
 pub(super) fn action_json(action: &Action) -> String {
-    match action {
-        Action::Uri(uri) => format!("{{\"action\":\"uri\",\"target\":{}}}", json::string(uri)),
-        Action::GoTo(destination) => {
-            let page = destination
-                .page
-                .map_or_else(|| "null".to_owned(), |page| (page + 1).to_string());
-            format!(
-                "{{\"action\":\"goto\",\"target\":{page},\"page\":{page},\"kind\":{}}}",
-                json::string(kind_name(destination.kind))
-            )
-        }
-        Action::GoToR {
-            file, new_window, ..
-        } => format!(
-            "{{\"action\":\"gotor\",\"target\":{},\"newWindow\":{new_window}}}",
-            json::string(file)
-        ),
-        Action::Launch { file } => {
-            format!(
-                "{{\"action\":\"launch\",\"target\":{}}}",
-                json::string(file)
-            )
-        }
-        Action::Thread { file, thread } => format!(
-            "{{\"action\":\"thread\",\"target\":{},\"thread\":{}}}",
-            file.as_deref()
-                .map_or_else(|| "null".to_owned(), json::string),
-            thread
-                .as_deref()
-                .map_or_else(|| "null".to_owned(), json::string)
-        ),
-        Action::Hide { fields, hidden } => format!(
-            "{{\"action\":\"hide\",\"target\":null,\"fields\":[{}],\"hidden\":{hidden}}}",
-            fields
-                .iter()
-                .map(|field| json::string(field))
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
-        Action::Named(name) => {
-            format!("{{\"action\":\"named\",\"target\":{}}}", json::string(name))
-        }
-        Action::Other(name) => {
-            format!("{{\"action\":\"other\",\"target\":{}}}", json::string(name))
-        }
-    }
+    format!("{{{}}}", crate::commands::action_json_fields(action))
 }
 
 pub(super) fn option_action_json(action: Option<&Action>) -> String {

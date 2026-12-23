@@ -255,7 +255,9 @@ fn additional_actions_and_collection_read_commands() {
     assert!(output.status.success());
     let json = stdout(&output);
     assert!(
-        json.contains("\"open\":{\"action\":\"named\",\"target\":\"NextPage\"}"),
+        json.contains(
+            "\"open\":{\"action\":\"named\",\"target\":\"NextPage\",\"name\":\"NextPage\"}"
+        ),
         "{json}"
     );
 
@@ -268,4 +270,40 @@ fn additional_actions_and_collection_read_commands() {
     assert!(json.contains("\"view\":\"T\""), "{json}");
     assert!(json.contains("\"key\":\"name\""), "{json}");
     assert!(json.contains("\"readOnly\":true"), "{json}");
+}
+
+#[test]
+fn additional_actions_json_keeps_remote_and_thread_details() {
+    let file = temp_file(
+        "aa-details.pdf",
+        &pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /AA << /O << /S /GoToR /F (remote.pdf) /D [2 /FitH 0] /NewWindow true >> /C << /S /Thread /F (article.pdf) /D << /Type /Thread /I (thread-7) >> >> >> >>",
+        ]),
+    );
+    let output = binary()
+        .args([
+            "additional-actions",
+            file.to_str().expect("path"),
+            "--page",
+            "1",
+            "--json",
+        ])
+        .output()
+        .expect("spawn");
+    assert!(output.status.success(), "{}", stdout(&output));
+    let json = stdout(&output);
+    assert!(
+        json.contains(
+            "\"action\":\"gotor\",\"target\":\"remote.pdf\",\"file\":\"remote.pdf\",\"page\":3,\"kind\":\"fitHorizontally\",\"name\":null,\"newWindow\":true"
+        ),
+        "{json}"
+    );
+    assert!(
+        json.contains(
+            "\"action\":\"thread\",\"target\":\"article.pdf\",\"file\":\"article.pdf\",\"thread\":\"thread-7\""
+        ),
+        "{json}"
+    );
 }

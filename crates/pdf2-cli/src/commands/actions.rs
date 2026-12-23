@@ -26,7 +26,7 @@ fn strings_json(values: &[String]) -> String {
     format!("[{}]", items.join(","))
 }
 
-fn action_json_fields(action: &Action) -> String {
+pub(crate) fn action_json_fields(action: &Action) -> String {
     match action {
         Action::Uri(uri) => {
             format!("\"action\":\"uri\",\"target\":{}", json::string(uri))
