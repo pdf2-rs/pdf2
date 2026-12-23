@@ -25,7 +25,7 @@ fn page_target(edit: &MutableDocument, index: usize) -> Result<PageTarget> {
     })
 }
 
-fn entries_dictionary(
+pub(super) fn entries_dictionary(
     edit: &MutableDocument,
     entries: &[(&str, Option<&Action>)],
 ) -> Result<Option<Dictionary>> {

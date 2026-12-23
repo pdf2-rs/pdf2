@@ -20,6 +20,9 @@ pub fn run(command: &AuthoringCommand) -> Result<(), Failure> {
     if let Some(result) = crate::authoring_wave11::run(command) {
         return result;
     }
+    if let Some(result) = crate::authoring_wave12::run(command) {
+        return result;
+    }
     match command {
         AuthoringCommand::SetChoice {
             run,

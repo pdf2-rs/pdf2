@@ -41,6 +41,7 @@ pub mod fax;
 mod fax_params;
 mod file_counts;
 pub mod filter;
+pub mod form_authoring;
 mod form_field_count;
 mod form_field_names;
 mod form_metadata;
@@ -121,6 +122,7 @@ pub use encoding::Encoding;
 pub use error::{Error, Result};
 pub use extensions::DeveloperExtension;
 pub use filter::{Filter, FilterSpec, Predictor};
+pub use form_authoring::{FieldAdditionalActions, FormFieldAppearances, WidgetAppearance};
 pub use form_metadata::FormFieldMetadata;
 pub use forms::{ChoiceOption, Field, FieldKind, FieldValue, Widget, field, fields};
 pub use geospatial::{CoordinateSystem, Geospatial};
@@ -137,7 +139,9 @@ pub use navigate::{
     LinkAction, LinkDetail, NamedDestination, OutlineItem, RemoteDestination,
 };
 pub use object::{Dictionary, Object, ObjectId, PdfString, Stream, StringFormat};
-pub use optional_content::{OptionalContent, OptionalContentBaseState, OptionalContentGroup};
+pub use optional_content::{
+    OptionalContent, OptionalContentBaseState, OptionalContentDefault, OptionalContentGroup,
+};
 pub use outline_author::{DestinationView, OutlineDestination, OutlineEntry};
 mod page_label_write;
 pub use page::{Page, PageBoxes, Rect};

@@ -388,4 +388,73 @@ pub enum AuthoringCommand {
         /// Where to write the updated document.
         out: PathBuf,
     },
+    /// `set-field-actions`: replace one field's `/AA` from JSON.
+    SetFieldActions {
+        /// Shared run options.
+        run: Run,
+        /// Fully-qualified field name.
+        field: String,
+        /// JSON file containing the actions object.
+        actions: PathBuf,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `clear-field-actions`: remove one field's `/AA` dictionary.
+    ClearFieldActions {
+        /// Shared run options.
+        run: Run,
+        /// Fully-qualified field name.
+        field: String,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `set-form-calculation-order`: replace `/AcroForm /CO` from a JSON array.
+    SetFormCalculationOrder {
+        /// Shared run options.
+        run: Run,
+        /// JSON file containing an array of field names.
+        fields: PathBuf,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `clear-form-calculation-order`: remove `/AcroForm /CO`.
+    ClearFormCalculationOrder {
+        /// Shared run options.
+        run: Run,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `set-field-appearance`: write one widget's `/MK` from JSON.
+    SetFieldAppearance {
+        /// Shared run options.
+        run: Run,
+        /// Fully-qualified field name.
+        field: String,
+        /// Zero-based widget index.
+        widget: usize,
+        /// JSON file containing the appearance object.
+        appearance: PathBuf,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `clear-field-appearance`: remove one widget's `/MK` dictionary.
+    ClearFieldAppearance {
+        /// Shared run options.
+        run: Run,
+        /// Fully-qualified field name.
+        field: String,
+        /// Zero-based widget index.
+        widget: usize,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// `set-optional-content-default`: replace the `/OCProperties /D` default.
+    SetOptionalContentDefault {
+        /// Shared run options.
+        run: Run,
+        /// JSON file containing the configuration object.
+        configuration: PathBuf,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
 }

@@ -475,3 +475,5 @@ pub(crate) mod authoring;
 mod extras;
 pub(crate) mod wave11;
 mod wave11_args;
+pub(crate) mod wave12;
+mod wave12_args;
