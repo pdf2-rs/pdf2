@@ -4,6 +4,20 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.72.0] — 2026-12-23
+
+### Added
+
+- **Annotation authoring: review state, highlighting, line endings, popups and layer assignment** (#1409): annotation authoring now reads and writes `/State`/`/StateModel` review state, `/H` highlighting mode, `/LE` line endings for Line annotations, `/Popup`/`/Parent` links across annotations with cycle/refusal checking, and `/OC` optional-content assignment validated against `/OCProperties` groups (consumed by the existing optional-content walker). Exposed through `MutableDocument`/`DocumentBuilder`, CLI (`set-annotation-properties`) and wasm getters/setters, with core/CLI/wasm tests and docs.
+- **Rendering conformance: OpenType TrueType outlines, optional-content usage, JPX soft masks and Type 1 seac offsets** (#1408): simple and CIDFontType2 fonts with FontFile3 `/OpenType` TrueType outlines render and extract; optional-content `/Usage` `/View`/`/ViewState`/`/OFF` declarations now hide declared groups for annotations and flattening; JPX `/DecodeParms /SMaskInData` 1/2 decode alpha soft masks; Type 1 `seac` glyph-space accent offsets honour `/FontMatrix`. Four generated fixtures and `rendering_w14` regressions cover each feature, and `docs/RENDERING.md` records coverage.
+- **PDF/A validation: xref format, indirect objects, stream syntax, inline-image properties and image colour spaces** (#1402): five clause groups check xref keyword/subsection syntax (`pdfa-xref-format`), object/endobj spacing and line endings (`pdfa-indirect-object`), stream/endstream line endings and whitespace (`pdfa-stream-syntax`), inline-image `/Interpolate` and `/Intent` (`pdfa-inline-image-props`), and device colour spaces on Image XObjects and inline images needing matching Default colour space or output intent (`pdfa-image-colour`). Added nine generated clean/damaged fixtures, text/JSON CLI tests, docs/ledger/objective updates and a combined benchmark baseline re-record.
+
+### Performance
+
+- **Skip lookahead work for ordinary integers and content operands** (#1405): the lexer classifies numbers by first byte, advances past trivia for operands and stops scanning number tokens twice; reference-tail detection checks for the single-keyword `R` tail before parsing the generation or scanning the next token. On macOS arm64 release (`pdf2-bench --json --runs 7`, 3 alternating pairs, medians): `fixtures.read_mb_s` **+2.52%**, `fixtures.text_pages_s` **+2.22%**, `fixtures.pages_s` **+1.32%**; `pages-1000.text_pages_s` **+1.78%**; `pages-200.read_mb_s` **+2.22%**, text **+1.42%**; `pages-100.text_pages_s` **+1.67%**; allocations unchanged. A focused operand-heavy probe fell **1.663 → 1.309 ms (-21.3%)**; exact hashes `fixtures` `3f052fca68c99711`, `tier-a` `7e3f71d1cd586b83` and `stream-1mb` `7d1d8f438a010324` are identical and `pdf2-bench --check` passes.
+
+All features and the performance entry preserve existing output; the corpus and wasm render histories record the release point.
+
 ## [1.71.2] — 2026-12-23
 
 ### Performance
