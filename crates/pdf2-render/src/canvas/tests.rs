@@ -101,3 +101,19 @@ fn composite_group_scales_by_the_alpha_it_is_given() {
     page.composite_group(&group, 0.5);
     assert_eq!(page.pixel(0, 0), Some([255, 128, 128, 255]));
 }
+
+#[test]
+fn luminosity_mask_scales_dirty_and_background_rows() {
+    use super::BlendMode;
+    let mut group = Canvas::new(2, 2, Color::WHITE);
+    group.blend_with(0, 0, Color::BLACK, 1.0, BlendMode::Normal);
+    let mut mask = ClipMask::all(2, 2);
+    mask.multiply_luminosity(&group);
+    assert_eq!(mask.alpha(0, 0), 0.0, "the painted black pixel hides");
+    assert_eq!(mask.alpha(1, 0), 1.0, "the untouched white pixel shows");
+    assert_eq!(
+        mask.alpha(0, 1),
+        1.0,
+        "an untouched row keeps the white backdrop"
+    );
+}
