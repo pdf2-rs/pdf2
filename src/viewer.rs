@@ -14,6 +14,21 @@ const MAX_VIEWER_PREFERENCE_NAME_BYTES: usize = 4096;
 ///
 /// Boolean entries default to `false` when absent; name-valued entries are
 /// kept as written so a caller can present or ignore values added by later
+/// Validate a catalog `/Version` name (§7.7.2, Table 29): `1.0`–`1.7` or `2.0`.
+pub(crate) fn validate_catalog_version(version: &str) -> Result<()> {
+    let valid = match version.split_once('.') {
+        Some(("1", minor)) => minor.len() == 1 && matches!(minor.as_bytes()[0], b'0'..=b'7'),
+        Some(("2", "0")) => true,
+        _ => false,
+    };
+    if !valid {
+        return Err(Error::malformed(
+            "catalog /Version must be 1.0 to 1.7 or 2.0",
+        ));
+    }
+    Ok(())
+}
+
 /// PDF versions.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ViewerPreferences {

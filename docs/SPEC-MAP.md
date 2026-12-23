@@ -82,6 +82,8 @@ round from the objective file that will deliver it.
 | Clause | Name | Module | Status |
 | --- | --- | --- | --- |
 | 7.7.2 | Document catalog | `src/document.rs` (`catalog`, `catalog_dict`) | done |
+| 7.7.2 | Catalog `/Version` authoring | `src/viewer.rs` (`validate_catalog_version`), `src/document_edit/catalog_edit.rs`, `src/writer/authoring.rs` | read + write (new documents too, set and clear) |
+| 7.7.3 | Cross-document page import | `src/document_edit/import_page.rs` (`MutableDocument::import_page`) | write (copies the page object graph under fresh numbers, remaps references, materialises inherited attributes) |
 | 7.7.3 | Page tree, inherited `/MediaBox`/`/CropBox`/`/Rotate`/`/Resources`, `/Count` not trusted; `/LastModified` and `/UserUnit` authoring | `src/page.rs` (`Document::pages`, `collect_pages`), `src/page_identity.rs`, `src/document_edit/page_identity_edit.rs`, `src/writer/authoring/page_identity.rs` | read + write (new documents too) |
 | 8.2 | Graphics objects and operators | `src/content.rs` | partial — operands consumed and ignored; nothing is painted |
 | 9.3 | Text state: `Tf`, `Td`, `TD`, `T*`, `TL`, `Tm`, `Tc`, `Tw`, `Tz`, `Ts` | `src/content.rs` (`TextInterpreter::execute`) | done for extraction (spacing, scaling and rise shape advances and boxes) |
@@ -140,6 +142,7 @@ each one, and for what is still unimplemented):
 | 12.5.5 | Annotation appearances, `/CA` opacity and `/BM` blend mode | `crates/pdf2-render/src/walk_annotations.rs` | done; `/AS` naming no state draws nothing |
 | 12.7.2, 12.7.3 | Field `/AA` additional actions (`/K`, `/F`, `/V`, `/C`), `/AcroForm /CO` calculation order and widget `/MK` appearance characteristics (`/BG`, `/BC`, `/R`, `/CA`) | `src/form_authoring.rs`, `src/document_edit/form_actions_edit.rs`, `src/document_edit/form_widget_appearance_edit.rs` | read + write (validated, atomic) |
 | 12.7.4 | Creating text, checkbox, radio and choice fields with generated appearances, and removing fields | `src/form_create.rs`, `src/document_edit/form_create.rs`, `src/document_edit/form_create_buttons.rs`, `src/document_edit/form_remove.rs` | read + write (merged widgets, `/AP /N`, `/AcroForm`, page `/Annots`, `/CO` cleanup, atomic) |
+| 12.5.6.13–12.5.6.15 | Ink, Polygon and Polyline annotation authoring and path geometry reads | `src/document_edit/annotation_geometry.rs`, `src/annotation_geometry.rs`, CLI `add-path-annotation` (`crates/pdf2-cli/src/args_wave18.rs`, `crates/pdf2-cli/src/wave18_edit.rs`) | read + write (generated `/AP /N`, `/InkList`, `/Vertices`, bounded and atomic) |
 | 12.5.2–12.5.4 | Annotation review state (`/State`, `/StateModel`), highlighting mode (`/H`), line endings (`/LE`), popup links (`/Popup`, `/Parent`) and optional content (`/OC`) | `src/annotation_review.rs`, `src/annotation_line_ends.rs`, `src/annotation_popup.rs`, `src/annotation_oc.rs`, `src/document_edit/annotation_properties_edit.rs` | read + write (validated, atomic) |
 | 12.4.3 | Article threads (`/Threads`, `/Type /Thread`, `/I`, bead `/Type /Bead` chains and page `/B`) | `src/article_threads.rs`, `src/document_edit/threads_edit.rs` | read + write (circular `/N`/`/V` chains, page `/B`, metadata, caps and atomic refusals) |
 | 8.11.2 | Optional content group authoring (`/OCGs`, `/Type /OCG`, `/Name`, `/Intent`, default `/ON`/`/OFF`) | `src/optional_content.rs` (`OptionalContentGroupSpec`), `src/document_edit/oc_group_edit.rs` | read + write (add/update/remove, annotation reference refusal, validated and atomic) |
@@ -215,6 +218,9 @@ XFA, JavaScript and form filling.
 | `tests/authoring_wave17_features.rs` | Document parts, article threads, optional-content groups and named configurations: reads, round trips, clearing and atomic refusals |
 | `crates/pdf2-cli/tests/wave17_features.rs` | CLI `edit-document-organization`: document parts, threads, layer groups and named configurations, clearing and refusals |
 | `crates/pdf2-wasm/check-wave17.mjs` | wasm document parts, article threads, optional-content groups and named configurations: round trips, clearing and refusals |
+| `tests/authoring_wave18_features.rs` | Cross-document page import, Ink/Polygon/Polyline authoring and geometry reads, and catalog `/Version` authoring: round trips, inherited geometry, remapping, clearing and atomic refusals |
+| `crates/pdf2-render/tests/wave18_annotations.rs` | Authored Polygon and Ink appearances paint their pixels |
+| `crates/pdf2-cli/tests/wave18_features.rs` | CLI `add-path-annotation`, `import-page`, `set-catalog-version` and `clear-catalog-version`: round trips and refusals |
 | `crates/pdf2-cli/tests/wave16_features.rs` | CLI `set-annotation-properties`: round trip, clearing and refusal |
 | `crates/pdf2-wasm/check-wave16.mjs` | wasm annotation review/presentation properties: round trips, clearing and refusals |
 | `tests/authoring_wave11_extra.rs` | Annotation replies (`/IRT`, `/RT`) and choice `/Opt` authoring: round trips, policy refresh, clearing and atomic refusals |

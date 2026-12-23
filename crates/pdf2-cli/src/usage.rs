@@ -12,6 +12,10 @@ Usage:
   pdf2 annotations <file> [--password <pw>] [--json]
   pdf2 add-link <file> --page <n> --rect <x0> <y0> <x1> <y1> (--uri <uri> | --dest-page <n> [--fit | --xyz <left> <top> <zoom>] | --named-dest <name>) --out <path> [--password <pw>] [--json]
   pdf2 add-annotation <file> --page <n> --kind <highlight|underline|strikeout|text|freetext|square|circle|line> --rect <x0> <y0> <x1> <y1> [--contents <text>] [--color <r> <g> <b>] [--title <text>] [--subject <text>] [--opacity <f>] [--unique-name <text>] [--modified <date>] [--blend-mode <name>] [--interior-color <r> <g> <b>] [--border-style <S|D|B|I>] [--border-width <f>] --out <path> [--password <pw>] [--json]
+  pdf2 add-path-annotation <file> --page <n> --kind <ink|polygon|polyline> --points <x,y ...>[; <x,y ...>] [--color <r> <g> <b>] [--interior-color <r> <g> <b>] [--width <f>] --out <path> [--password <pw>] [--json]
+  pdf2 import-page <target-file> --from <source-file> --page <n> --out <path> [--password <pw>] [--source-password <pw>] [--json]
+  pdf2 set-catalog-version <file> <version> --out <path> [--password <pw>] [--json]
+  pdf2 clear-catalog-version <file> --out <path> [--password <pw>] [--json]
   pdf2 remove-annotation <file> --page <n> --index <n> --out <path> [--password <pw>] [--json]
   pdf2 clear-annotations <file> (--page <n> | --all) --out <path> [--password <pw>] [--json]
   pdf2 forms <file> [--password <pw>] [--json]
@@ -143,6 +147,9 @@ Commands:
   annotations  every page annotation: subtype, rectangle, contents and flags
   add-link  add a URI, GoTo or named-destination link annotation and write an incremental copy to --out
   add-annotation  add a markup, text, shape or line annotation and write an incremental copy to --out
+  add-path-annotation  add an Ink, Polygon or Polyline annotation and write an incremental copy to --out
+  import-page  copy a page from another PDF into the document and write an incremental copy to --out
+  set-catalog-version  set the catalog /Version name and write an incremental copy to --out
   remove-annotation  remove one annotation by its one-based page index and write an incremental copy to --out
   clear-annotations  remove every annotation from one page or all pages and write an incremental copy to --out
   forms   AcroForm fields: name, kind, value and flags

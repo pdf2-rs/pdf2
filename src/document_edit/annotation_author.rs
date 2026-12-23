@@ -16,7 +16,7 @@ use crate::page::Rect;
 /// Ceiling on annotation entries one page may hold, matching the reader.
 const MAX_PAGE_ANNOTATIONS: usize = 4096;
 
-fn validate_color(color: [f64; 3]) -> Result<()> {
+pub(super) fn validate_color(color: [f64; 3]) -> Result<()> {
     if color
         .iter()
         .any(|component| !component.is_finite() || !(0.0..=1.0).contains(component))
@@ -28,7 +28,7 @@ fn validate_color(color: [f64; 3]) -> Result<()> {
     Ok(())
 }
 
-fn validate_rect(rect: Rect) -> Result<Rect> {
+pub(super) fn validate_rect(rect: Rect) -> Result<Rect> {
     if ![rect.x0, rect.y0, rect.x1, rect.y1]
         .iter()
         .all(|value| value.is_finite())
@@ -48,7 +48,7 @@ fn validate_rect(rect: Rect) -> Result<Rect> {
     Ok(rect)
 }
 
-fn validate_width(width: f64) -> Result<()> {
+pub(super) fn validate_width(width: f64) -> Result<()> {
     if !width.is_finite() || width <= 0.0 {
         return Err(Error::malformed("annotation stroke width must be positive"));
     }
@@ -64,7 +64,7 @@ fn rect_array(rect: Rect) -> Object {
     ])
 }
 
-fn color_array(color: [f64; 3]) -> Object {
+pub(super) fn color_array(color: [f64; 3]) -> Object {
     Object::Array(vec![
         Object::Real(color[0]),
         Object::Real(color[1]),
@@ -79,7 +79,7 @@ fn contents_object(text: &str) -> Result<Object> {
     Ok(Object::String(string))
 }
 
-fn base_annotation(
+pub(super) fn base_annotation(
     subtype: &str,
     rect: Rect,
     color: [f64; 3],
@@ -98,7 +98,7 @@ fn base_annotation(
 }
 
 impl MutableDocument {
-    fn form_annotation(
+    pub(super) fn form_annotation(
         &mut self,
         index: usize,
         mut annot: Dictionary,

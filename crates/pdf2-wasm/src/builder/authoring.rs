@@ -198,6 +198,20 @@ impl PdfBuilder {
     ///
     /// `mode` is `UseNone`, `UseOutlines`, `UseThumbs`, `FullScreen`, `UseOC`
     /// or `UseAttachments`; `null` or `undefined` removes the entry. Any other
+    /// Set or clear the catalog's `/Version` name (`1.0`–`1.7` or `2.0`).
+    #[wasm_bindgen(js_name = setCatalogVersion)]
+    pub fn set_catalog_version(&mut self, version: Option<String>) -> Result<(), JsError> {
+        self.builder
+            .set_catalog_version(version.as_deref())
+            .map_err(failure)
+    }
+
+    /// Remove the catalog's `/Version` entry, if present.
+    #[wasm_bindgen(js_name = clearCatalogVersion)]
+    pub fn clear_catalog_version(&mut self) -> Result<(), JsError> {
+        self.builder.clear_catalog_version().map_err(failure)
+    }
+
     /// value throws and leaves the builder unchanged.
     #[wasm_bindgen(js_name = setDocumentPageMode)]
     pub fn set_document_page_mode(&mut self, mode: Option<String>) -> Result<(), JsError> {

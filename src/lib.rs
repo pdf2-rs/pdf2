@@ -16,6 +16,7 @@ mod action_write;
 pub mod additional_actions;
 mod aes_fast;
 mod annotation_cap;
+pub mod annotation_geometry;
 pub mod annotation_line_ends;
 pub mod annotation_oc;
 pub mod annotation_popup;
@@ -117,6 +118,7 @@ mod xref_stream;
 mod xref_table;
 
 pub use additional_actions::{CatalogAdditionalActions, PageAdditionalActions};
+pub use annotation_geometry::AnnotationGeometry;
 pub use annotation_line_ends::{LINE_ENDINGS, LineEndings};
 pub use annotation_popup::AnnotationPopup;
 pub use annotation_reply::{AnnotationReply, ReplyKind};
