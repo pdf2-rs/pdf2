@@ -19,12 +19,12 @@ pub(super) fn with_limit(data: &[u8], chain: &[FilterSpec], limit: usize) -> Res
             limit,
         });
     }
-    let mut current = data.to_vec();
-    if let Some((first, rest)) = chain.split_first() {
-        current = decode_filter_with_limit(first.filter, data, first.parms.as_ref(), limit)?;
-        for spec in rest {
-            current = decode_filter_with_limit(spec.filter, &current, spec.parms.as_ref(), limit)?;
-        }
+    let Some((first, rest)) = chain.split_first() else {
+        return Ok(data.to_vec());
+    };
+    let mut current = decode_filter_with_limit(first.filter, data, first.parms.as_ref(), limit)?;
+    for spec in rest {
+        current = decode_filter_with_limit(spec.filter, &current, spec.parms.as_ref(), limit)?;
     }
     Ok(current)
 }

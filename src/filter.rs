@@ -224,7 +224,14 @@ pub fn decode_filter_with_limit(
     match filter {
         Filter::FlateDecode | Filter::LzwDecode => {
             let predictor = Predictor::from_dict(parms)?;
-            let expanded = apply_predictor(&decoded, predictor)?;
+            // Predictor 1 is the default and means "no prediction": keep the
+            // decoder's buffer instead of copying the whole stream back through
+            // the allocator only for `apply_predictor` to return a clone.
+            let expanded = if predictor.predictor == 1 {
+                decoded
+            } else {
+                apply_predictor(&decoded, predictor)?
+            };
             if expanded.len() > limit {
                 return Err(Error::Limit {
                     what: filter.name(),
