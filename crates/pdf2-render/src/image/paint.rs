@@ -241,6 +241,11 @@ impl Image {
         {
             let x0 = min_x as u32;
             let x1 = max_x as u32;
+            if x0 >= x1 {
+                return;
+            }
+            let x0 = x0 as usize * 4;
+            let x1 = x1 as usize * 4;
             for y in min_y as u32..max_y as u32 {
                 canvas.touch_row(y);
                 let user_y = inverse.d * (f64::from(y) + 0.5) + inverse.f;
@@ -255,7 +260,8 @@ impl Image {
                 let mask_y = ((vv * sample_height) as u32).min(self.height - 1) as usize;
                 let mask_row = mask_y * width;
                 let destination = canvas.row_mut(y);
-                for (x, &column) in (x0..x1).zip(&columns) {
+                let pixels = destination[x0..x1].as_chunks_mut::<4>().0;
+                for (pixel, &column) in pixels.iter_mut().zip(&columns) {
                     let Some((sample_x, mask_x)) = column else {
                         continue;
                     };
@@ -268,17 +274,13 @@ impl Image {
                         continue;
                     }
                     let [r, g, b] = self.pixels[row + sample_x];
-                    let offset = x as usize * 4;
                     if coverage >= 1.0 {
-                        destination[offset] = r;
-                        destination[offset + 1] = g;
-                        destination[offset + 2] = b;
-                        destination[offset + 3] = 255;
+                        *pixel = [r, g, b, 255];
                     } else {
                         let backdrop = [
-                            BYTE_VALUE[usize::from(destination[offset])],
-                            BYTE_VALUE[usize::from(destination[offset + 1])],
-                            BYTE_VALUE[usize::from(destination[offset + 2])],
+                            BYTE_VALUE[usize::from(pixel[0])],
+                            BYTE_VALUE[usize::from(pixel[1])],
+                            BYTE_VALUE[usize::from(pixel[2])],
                         ];
                         let source = [
                             BYTE_VALUE[usize::from(r)],
@@ -286,25 +288,28 @@ impl Image {
                             BYTE_VALUE[usize::from(b)],
                         ];
                         for channel in 0..3 {
-                            destination[offset + channel] = component_to_byte(
+                            pixel[channel] = component_to_byte(
                                 source[channel] * coverage + backdrop[channel] * (1.0 - coverage),
                             );
                         }
-                        destination[offset + 3] = 255;
+                        pixel[3] = 255;
                     }
                 }
             }
             return;
         }
-        // The same row-wise path for every other blend mode: the destination
-        // row is borrowed once and the per-pixel blend writes straight into it,
-        // with the helper's own non-group arithmetic and operation order.
-        if full_mask
-            && !canvas.is_group()
-            && let Some(alpha_mask) = alpha_mask
-        {
+        // The same row-wise path for every other blend mode or full-mask
+        // image without an SMask: the destination row is borrowed once and the
+        // per-pixel blend writes straight into its chunks, with the helper's
+        // own non-group arithmetic and operation order.
+        if full_mask && !canvas.is_group() {
             let x0 = min_x as u32;
             let x1 = max_x as u32;
+            if x0 >= x1 {
+                return;
+            }
+            let x0 = x0 as usize * 4;
+            let x1 = x1 as usize * 4;
             for y in min_y as u32..max_y as u32 {
                 canvas.touch_row(y);
                 let user_y = inverse.d * (f64::from(y) + 0.5) + inverse.f;
@@ -319,24 +324,25 @@ impl Image {
                 let mask_y = ((vv * sample_height) as u32).min(self.height - 1) as usize;
                 let mask_row = mask_y * width;
                 let destination = canvas.row_mut(y);
-                for (x, &column) in (x0..x1).zip(&columns) {
+                let pixels = destination[x0..x1].as_chunks_mut::<4>().0;
+                for (pixel, &column) in pixels.iter_mut().zip(&columns) {
                     let Some((sample_x, mask_x)) = column else {
                         continue;
                     };
                     if masked.is_some_and(|m| m.get(mask_row + mask_x).copied().unwrap_or(false)) {
                         continue;
                     }
-                    let coverage = alpha * BYTE_VALUE[usize::from(alpha_mask[mask_row + mask_x])];
+                    let coverage = match alpha_mask {
+                        Some(alpha_mask) => {
+                            alpha * BYTE_VALUE[usize::from(alpha_mask[mask_row + mask_x])]
+                        }
+                        None => alpha,
+                    };
                     if coverage <= 0.0 {
                         continue;
                     }
                     let sample = self.pixels[row + sample_x];
-                    let offset = x as usize * 4;
-                    if let Ok(pixel) =
-                        <&mut [u8; 4]>::try_from(&mut destination[offset..offset + 4])
-                    {
-                        crate::canvas::blend_opaque_pixel(pixel, sample, coverage, mode);
-                    }
+                    crate::canvas::blend_opaque_pixel(pixel, sample, coverage, mode);
                 }
             }
             return;
