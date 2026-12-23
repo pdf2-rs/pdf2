@@ -577,12 +577,7 @@ fn collect_fields(
     {
         inherited.flags = Some(flags);
     }
-    if let Some(value) = dict.get(b"V") {
-        inherited.value = field_value(document, value)?;
-    }
-    if let Some(default) = dict.get(b"DV") {
-        inherited.default = field_value(document, default)?;
-    }
+    crate::forms_lookup::inherit_values(document, dict, &mut inherited)?;
     if let Some(Object::String(da)) = document.resolve(dict.get(b"DA"))? {
         inherited.default_appearance = Some(crate::caps::text(&da)?);
     }
