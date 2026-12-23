@@ -191,7 +191,12 @@ pub(crate) fn fill_rect(
         }
         canvas.touch_row(y);
         let row_base = y as usize * canvas.width() as usize * 4;
-        if full_mask && opaque_normal && alpha >= 1.0 && active == 4 {
+        // An opaque normal rectangle writes `[r, g, b, 255]` on its fully
+        // covered interior: `blend_rgb_untouched`'s own Normal alpha-one path
+        // does the same on a transparency-group canvas as on an opaque one, so
+        // the row can be written whole and only the two fractional edge
+        // columns need the group's per-pixel blend.
+        if full_mask && mode == BlendMode::Normal && alpha >= 1.0 && active == 4 {
             if full_hi > full_lo {
                 canvas.write_opaque_pixels(
                     row_base + usize::try_from(full_lo).unwrap_or(0) * 4,
@@ -203,12 +208,19 @@ pub(crate) fn fill_rect(
                 let fraction = edge_fraction(x, 4);
                 if fraction > 0.0 {
                     let pixel_offset = usize::try_from(x).unwrap_or(0);
-                    canvas.blend_normal_untouched(
-                        row_base + pixel_offset * 4,
-                        [r, g, b],
-                        source,
-                        alpha * fraction,
-                    );
+                    let pixel_alpha = alpha * fraction;
+                    if opaque_normal {
+                        canvas.blend_normal_untouched(
+                            row_base + pixel_offset * 4,
+                            [r, g, b],
+                            source,
+                            pixel_alpha,
+                        );
+                    } else {
+                        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                        let pixel_x = pixel_offset as u32;
+                        canvas.blend_rgb_untouched(pixel_x, y, [r, g, b], pixel_alpha, mode);
+                    }
                 }
             }
             continue;

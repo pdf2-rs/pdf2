@@ -75,6 +75,9 @@ pub(crate) fn clip_mask_in_place(
     polygons: &[Vec<Point>],
     even_odd: bool,
 ) {
+    if mask.covers_all(width, height) && clip_covers_canvas(polygons, width, height) {
+        return;
+    }
     let edges = edges_of(polygons);
     if edges.is_empty() {
         mask.coverage_mut().fill(0);
