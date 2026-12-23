@@ -274,6 +274,36 @@ fn rename_form_field_refuses_collisions_and_bad_names_atomically() {
 }
 
 #[test]
+fn rename_form_field_refuses_a_wide_anonymous_field_tree() {
+    // A small shared `/Kids` tree expands to 131 071 anonymous node visits
+    // (16 binary levels); the traversal cap must fire before it finishes.
+    let mut objects: Vec<String> = vec![
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm 22 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>".to_owned(),
+        "<< /T /Agree /FT /Btn >>".to_owned(),
+    ];
+    for level in 0..16 {
+        let node = 5 + level;
+        let child = node + 1;
+        objects.push(format!("<< /Kids [{child} 0 R {child} 0 R] >>"));
+    }
+    objects.push("<< /FT /Tx >>".to_owned());
+    objects.push("<< /Fields [5 0 R 4 0 R] >>".to_owned());
+    let refs: Vec<&str> = objects.iter().map(String::as_str).collect();
+    let bytes = pdf(&refs);
+    let mut edit = MutableDocument::new(Document::open(bytes).expect("opens"));
+    let error = edit
+        .rename_form_field("Agree", "Accept")
+        .expect_err("wide anonymous tree is refused");
+    assert!(matches!(error, pdf2::Error::TooMany { .. }), "{error:?}");
+    assert!(
+        edit.changes().is_empty(),
+        "the refused rename left no changes"
+    );
+}
+
+#[test]
 fn single_named_destinations_add_replace_and_remove() {
     let mut edit = MutableDocument::new(Document::open(two_pages()).expect("opens"));
     edit.set_named_destinations(&[

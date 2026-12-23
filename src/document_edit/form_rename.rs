@@ -40,6 +40,7 @@ fn walk(
     items: &[Object],
     prefix: &str,
     depth: usize,
+    visited: &mut usize,
     out: &mut Vec<(String, ObjectId)>,
 ) -> Result<()> {
     if depth > MAX_FORM_DEPTH {
@@ -52,6 +53,13 @@ fn walk(
         let Some(dict) = edit.get_object(id)?.as_dict().cloned() else {
             continue;
         };
+        if *visited >= MAX_FIELDS {
+            return Err(Error::TooMany {
+                what: "form field tree nodes",
+                limit: MAX_FIELDS,
+            });
+        }
+        *visited += 1;
         let own = text_of(edit, &dict)?;
         let qualified = match &own {
             Some(own) if prefix.is_empty() => own.clone(),
@@ -59,17 +67,11 @@ fn walk(
             None => String::from(prefix),
         };
         if own.is_some() {
-            if out.len() >= MAX_FIELDS {
-                return Err(Error::TooMany {
-                    what: "form fields",
-                    limit: MAX_FIELDS,
-                });
-            }
             out.push((qualified.clone(), id));
         }
         if let Some(kids) = dict.get(b"Kids").cloned() {
             let kids = array_of(edit, &kids)?;
-            walk(edit, &kids, &qualified, depth + 1, out)?;
+            walk(edit, &kids, &qualified, depth + 1, visited, out)?;
         }
     }
     Ok(())
@@ -102,7 +104,8 @@ fn acro_fields(edit: &MutableDocument) -> Result<Vec<(String, ObjectId)>> {
         });
     }
     let mut out = Vec::new();
-    walk(edit, &items, "", 0, &mut out)?;
+    let mut visited = 0;
+    walk(edit, &items, "", 0, &mut visited, &mut out)?;
     Ok(out)
 }
 
