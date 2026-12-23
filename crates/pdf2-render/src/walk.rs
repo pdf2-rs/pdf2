@@ -1541,7 +1541,7 @@ impl Walker<'_> {
         if !crate::glyph_bounds::visible(bounds, transform, w, h, mode) {
             return true;
         }
-        if mode == 0 {
+        if mode == 0 && crate::glyph_edges::eligible(glyph) {
             crate::glyph_edges::fill_glyph(
                 self.canvas,
                 &self.mask,

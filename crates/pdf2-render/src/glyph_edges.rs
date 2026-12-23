@@ -8,7 +8,7 @@
 //! the translation, in the same order and precision as `Matrix::apply`, so the
 //! rasterised bytes stay bit-for-bit identical.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
@@ -84,12 +84,30 @@ impl GlyphEdgeCache {
 
 thread_local! {
     static CACHE: RefCell<GlyphEdgeCache> = RefCell::new(GlyphEdgeCache::new());
+    static PAINTS: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Short pages paint too few glyphs to amortise caching; only start using
+/// the edge cache once a page has painted this many shared glyphs.
+const CACHE_AFTER_PAINTS: u32 = 32;
+
+/// Whether this page has painted enough shared glyphs to use the edge cache.
+pub(crate) fn eligible(glyph: &Rc<Glyph>) -> bool {
+    if Rc::strong_count(glyph) <= 1 {
+        return false;
+    }
+    PAINTS.with(|paints| {
+        let count = paints.get().saturating_add(1);
+        paints.set(count);
+        count > CACHE_AFTER_PAINTS
+    })
 }
 
 /// Discard entries from a previous page render: glyph outlines are shared
 /// per `Glyph`, so a new render starts fresh instead of scanning stale keys.
 pub(crate) fn reset() {
     CACHE.with(|cache| cache.borrow_mut().entries.clear());
+    PAINTS.with(|paints| paints.set(0));
 }
 
 /// The device edges of `contours` under the linear part of `transform`.
