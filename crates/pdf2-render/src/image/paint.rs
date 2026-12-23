@@ -4,6 +4,8 @@ use super::Image;
 use crate::canvas::{BYTE_VALUE, BlendMode, Canvas, ClipMask, component_to_byte};
 use crate::geom::{Matrix, Point};
 
+mod interpolate;
+
 impl Image {
     /// [`Image::paint`], with the sampling rule overridden: `Some(true)` blends
     /// however `/Interpolate` reads, `None` keeps what the stream said.
@@ -403,66 +405,7 @@ impl Image {
         min_y: f64,
         max_y: f64,
     ) {
-        let axes = |value: f64, size: u32| -> (u32, u32, f64, f64) {
-            let scaled = (value.clamp(0.0, 1.0) * f64::from(size) - 0.5).max(0.0);
-            let low = scaled.floor() as u32;
-            let high = (low + 1).min(size - 1);
-            let fraction = scaled - f64::from(low);
-            (low, high, 1.0 - fraction, fraction)
-        };
-        let columns: Vec<(u32, u32, f64, f64)> = (min_x as u32..max_x as u32)
-            .map(|x| {
-                let u = inverse.a * (f64::from(x) + 0.5) + inverse.e;
-                if (0.0..=1.0).contains(&u) {
-                    axes(u, self.width)
-                } else {
-                    (u32::MAX, u32::MAX, 0.0, 0.0)
-                }
-            })
-            .collect();
-        let rows: Vec<(u32, u32, f64, f64)> = (min_y as u32..max_y as u32)
-            .map(|y| {
-                let user_y = inverse.d * (f64::from(y) + 0.5) + inverse.f;
-                if (0.0..=1.0).contains(&user_y) {
-                    axes(1.0 - user_y, self.height)
-                } else {
-                    (u32::MAX, u32::MAX, 0.0, 0.0)
-                }
-            })
-            .collect();
-        let width = self.width as usize;
-        for (y, &(y0, y1, wy0, wy1)) in (min_y as u32..max_y as u32).zip(&rows) {
-            canvas.touch_row(y);
-            if y0 == u32::MAX || columns.is_empty() {
-                continue;
-            }
-            let row0 = y0 as usize * width;
-            let row1 = y1 as usize * width;
-            let start = min_x as u32 as usize * 4;
-            let end = start + columns.len() * 4;
-            let row = canvas.row_mut(y);
-            let destination = row[start..end].as_chunks_mut::<4>().0;
-            for (pixel, &(x0, x1, wx0, wx1)) in destination.iter_mut().zip(&columns) {
-                if x0 == u32::MAX {
-                    continue;
-                }
-                let c00 = self.pixels[row0 + x0 as usize];
-                let c10 = self.pixels[row0 + x1 as usize];
-                let c01 = self.pixels[row1 + x0 as usize];
-                let c11 = self.pixels[row1 + x1 as usize];
-                let mut out = [0_u8; 3];
-                for channel in 0..3 {
-                    // `BYTE_VALUE[b]` is `f64::from(b) / 255.0`, computed once;
-                    // the products and sums are unchanged, so the bytes match.
-                    let top = BYTE_VALUE[usize::from(c00[channel])] * wx0
-                        + BYTE_VALUE[usize::from(c10[channel])] * wx1;
-                    let bottom = BYTE_VALUE[usize::from(c01[channel])] * wx0
-                        + BYTE_VALUE[usize::from(c11[channel])] * wx1;
-                    out[channel] = component_to_byte(top * wy0 + bottom * wy1);
-                }
-                *pixel = [out[0], out[1], out[2], 255];
-            }
-        }
+        interpolate::paint(self, canvas, inverse, min_x, max_x, min_y, max_y);
     }
 }
 
