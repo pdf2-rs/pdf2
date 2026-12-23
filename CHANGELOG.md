@@ -4,6 +4,16 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.68.1] — 2026-12-22
+
+### Performance
+
+- **Append printable ASCII runs in simple-font decoding** (#1317): `Encoding` records whether printable ASCII `0x20..=0x7E` maps to itself, and `Font::decode_into` appends a contiguous run with one validated `push_str` and one width loop while counting codes/spaces/advances identically; non-printable, unmapped, high bytes and `/Differences` keep the per-code path. On Apple M3 (macOS 26.6.2 arm64, release, 1 MB content PDF, median of 50 passes per invocation, 3 alternating pairs), extraction fell **5.2360 → 3.6091 ms (-31.1%)**; `pdf2-bench` `stream-1mb.read_mb_s` rose **593.2 → 913.9** and `text_pages_s` **593.5 → 877.7**, with all 42 metrics within tolerance. Exact content/text/span hashes matched (`562f31ee…` fixtures, `7e415e8e…` tier-a, `5a05b128…` stream1mb), with unchanged wasm budgets.
+- **Sum periodic 4:3 image-downscale runs in fixed groups** (#1319): the downscale path detects repeating 1,2,1-pixel 4:3 runs and sums each 12-byte group into three target cells. On Apple M3 (macOS arm64, release, `big-image.pdf` page 1 at scale 2.0 with fresh image cache, 3 alternating pairs), render fell **882.9 → 716.2 ms (-18.9%, 1.233×)**, every candidate below its paired base; all 149 fixture pages at scale 2.0 matched FNV-1a `11801335…` and budgets held.
+- **Specialize axis-aligned shading function rows** (#1322): function-based shadings now split axis-aligned and general loops, store the contiguous in-domain column range for linear inverses and zip pixel chunks against it, and force-inline the compiled calculator `execute` loop into the direct shading path while preserving evaluation order and domain checks. On Apple M3 (macOS arm64, release, all render codec features, `function_based_shading.pdf` page 1 at scale 2.0, 5 alternating pairs), render fell **10.773 → 10.151 ms (-5.8%)**, every pair improved; all fixture and Tier-A pages were byte-identical at scales 2.0 and 1.0 (`bd95d914…`, `546796e9…`) and budgets held.
+
+All performance entries preserve output; `pdf2-bench --check` passes within tolerance and the corpus/wasm render histories record the release point.
+
 ## [1.68.0] — 2026-12-22
 
 ### Features
