@@ -11,6 +11,18 @@ use crate::forms::{
 };
 use crate::object::{Dictionary, Object, ObjectId};
 
+/// Refuse a direct array past `limit` before [`Document::resolve`] descends
+/// into it: resolving clones every referenced object, so an oversized crafted
+/// array would otherwise pay for all its entries before the caller's ceiling.
+pub(crate) fn check_array_entries(value: &Object, limit: usize, what: &'static str) -> Result<()> {
+    if let Object::Array(items) = value
+        && items.len() > limit
+    {
+        return Err(Error::TooMany { what, limit });
+    }
+    Ok(())
+}
+
 pub(crate) fn field(document: &Document, target: &str) -> Result<Option<Field>> {
     let Some(acro) = acro_form(document)? else {
         return Ok(None);
@@ -272,6 +284,7 @@ impl Field {
         let Some(value) = value else {
             return Ok(Vec::new());
         };
+        check_array_entries(&value, 4096, "a choice field /V array's entries")?;
         match document.resolve(Some(&value))? {
             Some(Object::String(string)) => Ok(alloc::vec![crate::caps::text(&string)?]),
             Some(Object::Array(items)) => {
