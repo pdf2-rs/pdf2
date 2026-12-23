@@ -106,9 +106,18 @@ impl Document {
             let mut budget = MAX_POINTS * 2;
             let mut ink_paths = Vec::new();
             if let Some(value) = dict.get(b"InkList") {
-                let resolved = self.resolve_shallow(Some(value))?.unwrap_or(Object::Null);
-                let Object::Array(paths) = resolved else {
-                    return Err(Error::malformed("/InkList must be an array"));
+                let resolved;
+                let value = if matches!(value, Object::Reference(_)) {
+                    resolved = self.resolve_shallow(Some(value))?.unwrap_or(Object::Null);
+                    &resolved
+                } else {
+                    value
+                };
+                let paths = match value {
+                    // A null entry is equivalent to an absent one (7.3.9).
+                    Object::Null => &[][..],
+                    Object::Array(paths) => paths.as_slice(),
+                    _ => return Err(Error::malformed("/InkList must be an array")),
                 };
                 if paths.len() > MAX_POINTS {
                     return Err(Error::TooMany {
@@ -116,15 +125,24 @@ impl Document {
                         limit: MAX_POINTS,
                     });
                 }
-                for path in &paths {
+                for path in paths {
                     let numbers = self.geometry_numbers(path, &mut budget)?;
                     ink_paths.push(self.geometry_pairs(&numbers)?);
                 }
             }
             let mut vertices = Vec::new();
             if let Some(value) = dict.get(b"Vertices") {
-                let numbers = self.geometry_numbers(value, &mut budget)?;
-                vertices = self.geometry_pairs(&numbers)?;
+                let resolved;
+                let value = if matches!(value, Object::Reference(_)) {
+                    resolved = self.resolve_shallow(Some(value))?.unwrap_or(Object::Null);
+                    &resolved
+                } else {
+                    value
+                };
+                if !matches!(value, Object::Null) {
+                    let numbers = self.geometry_numbers(value, &mut budget)?;
+                    vertices = self.geometry_pairs(&numbers)?;
+                }
             }
             out.push(AnnotationGeometry {
                 id,
