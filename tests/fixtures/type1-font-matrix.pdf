@@ -1,0 +1,57 @@
+%PDF-2.0
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 150 100] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 40  >>
+stream
+1 0 0 rg BT /F1 50 Tf 20 20 Td (A) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /FixtureMatrix /FirstChar 65 /LastChar 65 /Widths [1000] /Encoding << /Type /Encoding /Differences [65 /A] >> /FontDescriptor 6 0 R >>
+endobj
+6 0 obj
+<< /Type /FontDescriptor /FontName /FixtureMatrix /Flags 4 /FontBBox [0 0 250 250] /ItalicAngle 0 /Ascent 250 /Descent 0 /CapHeight 250 /StemV 80 /FontFile 7 0 R >>
+endobj
+7 0 obj
+<< /Length 663 /Length1 663 /Length3 0 >>
+stream
+%!PS-AdobeFont-1.0: FixtureMatrix 1.0
+%%CreationDate: 2026-12-23
+9 dict begin
+/FontName /FixtureMatrix def
+/PaintType 0 def
+/FontType 1 def
+/FontMatrix [0.002 0 0 0.002 0 0] readonly def
+/FontBBox [0 0 250 250] readonly def
+/Encoding StandardEncoding def
+currentdict end
+currentfile eexec
+d9d66f6370fdd13ba1192f7f563a80595ba01def07260caccce49d21d619de8e8a43ca92a1d0ac083eb5f6aadc208e18656428053f2a0a9cb9d04e04f532dc92d366b4b41ffa1b4ada03dff5f20e657ba7d1641370fc2387bc3f87cc60424bcfdaf865e69145acc129f4a3b5d71ce31878b090ac085a7fa9cefa5a56f49c28f7cb974235be413f8abe6316c1eb4fee1be992daa99f1de6deaaf8975a8007d62a8efc28829704611da1a2ee6a
+0000000000000000
+cleartomark
+
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000000332 00000 n 
+0000000523 00000 n 
+0000000703 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+1441
+%%EOF

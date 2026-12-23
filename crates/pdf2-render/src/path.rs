@@ -148,13 +148,17 @@ impl Path {
         self.close();
     }
 
-    /// Flatten to device-space polylines, applying `ctm`.
-    ///
-    /// Curves are subdivided a fixed number of times: enough that the fixtures
-    /// are visibly round at 1× and cheap to rasterise, and documented as the
-    /// tolerance model until adaptive flattening replaces it.
+    /// Flatten to device-space polylines, applying `ctm` at the default
+    /// tolerance (a fixed 24 steps per curve).
     pub fn flatten(&self, ctm: Matrix) -> Vec<Vec<Point>> {
-        const CURVE_STEPS: usize = 24;
+        self.flatten_with(ctm, 0.0)
+    }
+
+    /// Flatten to device-space polylines, applying `ctm` and the flatness
+    /// tolerance in device pixels (`8.4.4`, ExtGState `/FL`): 0 keeps the
+    /// historical 24 steps; a positive tolerance subdivides each curve only as
+    /// finely as that error needs.
+    pub fn flatten_with(&self, ctm: Matrix, flatness: f64) -> Vec<Vec<Point>> {
         let mut polylines = Vec::with_capacity(self.subpaths.len());
         for subpath in &self.subpaths {
             let mut points = vec![ctm.apply(subpath.start)];
@@ -166,9 +170,12 @@ impl Path {
                         current = to;
                     }
                     Segment::Cubic { c1, c2, to } => {
-                        for step in 1..=CURVE_STEPS {
-                            let t = step as f64 / CURVE_STEPS as f64;
-                            points.push(ctm.apply(cubic_at(current, c1, c2, to, t)));
+                        let steps = crate::path_flat::steps(current, c1, c2, to, ctm, flatness);
+                        for step in 1..=steps {
+                            let t = step as f64 / steps as f64;
+                            points.push(
+                                ctm.apply(crate::path_flat::cubic_at(current, c1, c2, to, t)),
+                            );
                         }
                         current = to;
                     }
@@ -189,18 +196,6 @@ impl Path {
         }
         polylines
     }
-}
-
-fn cubic_at(p0: Point, c1: Point, c2: Point, p3: Point, t: f64) -> Point {
-    let u = 1.0 - t;
-    let a = u * u * u;
-    let b = 3.0 * u * u * t;
-    let c = 3.0 * u * t * t;
-    let d = t * t * t;
-    Point::new(
-        a * p0.x + b * c1.x + c * c2.x + d * p3.x,
-        a * p0.y + b * c1.y + c * c2.y + d * p3.y,
-    )
 }
 
 /// Split a device-space polyline into the "on" runs of a dash pattern.

@@ -6,6 +6,7 @@ fn widths(first: i64, values: &[f64], missing: f64) -> SimpleWidths {
         first,
         widths: values.to_vec(),
         missing,
+        scale: 1.0,
     }
 }
 
@@ -29,6 +30,7 @@ fn a_simple_font_reports_one_advance_per_code_it_states() {
     let font = Font::Simple {
         encoding: Encoding::win_ansi(),
         widths: Some(widths(65, &[500.0, 600.0], 0.0)),
+        to_unicode: None,
     };
     let (text, pieces) = font.pieces(b"AB");
     assert_eq!(text, "AB");
@@ -138,6 +140,7 @@ fn a_simple_font_without_widths_still_reads_its_text_and_no_advance() {
     let font = Font::Simple {
         encoding: Encoding::win_ansi(),
         widths: None,
+        to_unicode: None,
     };
     let (text, advance, codes, _) = font.decode(b"Hi");
     assert_eq!((text.as_str(), codes), ("Hi", 2));

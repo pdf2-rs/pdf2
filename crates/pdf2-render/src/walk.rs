@@ -531,6 +531,9 @@ fn paint_page(
 struct State {
     ctm: Matrix,
     line_width: f64,
+    /// `i` / `/FL`: flatness tolerance in device pixels, 0 for the default
+    /// (8.4.4, Table 58).
+    flatness: f64,
     cap: Cap,
     join: Join,
     dash: Dash,
@@ -579,6 +582,7 @@ impl State {
         Self {
             ctm,
             line_width: 1.0,
+            flatness: 0.0,
             cap: Cap::Butt,
             join: Join::Miter,
             dash: Dash::solid(),
@@ -1079,9 +1083,10 @@ impl Walker<'_> {
             // `BX`…`EX` (7.8.2): unknown operators inside are ignored.
             b"BX" => self.compat = true,
             b"EX" => self.compat = false,
-            // Operators with no effect on the raster: rendering intent and
-            // flatness hints, and marked-content points.
-            b"ri" | b"i" | b"MP" | b"DP" => {}
+            // The rendering-intent hint and marked-content points have no
+            // effect on the raster; `i` sets the curve flatness tolerance.
+            b"i" => self.state.flatness = number(operands, 0).clamp(0.0, 100.0),
+            b"ri" | b"MP" | b"DP" => {}
             _ => {
                 if !self.compat {
                     self.report.note(operator);
@@ -1129,7 +1134,7 @@ impl Walker<'_> {
             return Ok(());
         }
         let scale = determinant_scale(ctm);
-        let polylines = self.path.flatten(ctm);
+        let polylines = self.path.flatten_with(ctm, self.state.flatness);
         if matches!(what, Paint::Fill | Paint::Both) && fill_paints && !polylines.is_empty() {
             if let Some(pattern) = self.state.pattern.clone() {
                 // A pattern paints where the path fills: the path becomes the
@@ -1301,13 +1306,17 @@ impl Walker<'_> {
             return Ok(());
         }
         if let Some(type3) = self.state.type3.clone() {
+            // A Type 3 font's `/Widths` are in glyph space: `/FontMatrix` scales
+            // them into text space (9.6.5.4), not the usual 0.001 implicitly.
+            let width_scale = type3.font_matrix.a / 0.001;
             for &code in bytes {
                 self.run_type3_glyph(&type3, code)?;
                 let em = self
                     .state
                     .widths
                     .as_ref()
-                    .map_or(0.0, |widths| widths.advance(code));
+                    .map_or(0.0, |widths| widths.advance(code))
+                    * width_scale;
                 let mut advance = em * self.state.font_size + self.state.char_spacing;
                 if code == b' ' {
                     advance += self.state.word_spacing;
@@ -2300,6 +2309,9 @@ impl Walker<'_> {
         {
             self.state.line_width = width;
         }
+        if let Some(flatness) = dict.get(b"FL").and_then(Object::as_real) {
+            self.state.flatness = flatness.clamp(0.0, 100.0);
+        }
         if let Some(cap) = dict.get(b"LC").and_then(Object::as_integer) {
             self.state.cap = if cap == 1 {
                 Cap::Round
@@ -2988,7 +3000,7 @@ impl Walker<'_> {
         let Some(even_odd) = self.pending_clip.take() else {
             return;
         };
-        let polylines = self.path.flatten(self.state.ctm);
+        let polylines = self.path.flatten_with(self.state.ctm, self.state.flatness);
         if clip_covers_canvas(&polylines, self.canvas.width(), self.canvas.height()) {
             return;
         }

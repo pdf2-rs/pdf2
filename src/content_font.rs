@@ -74,7 +74,11 @@ impl Font {
 
     pub(super) fn pieces_into(&self, bytes: &[u8], text: &mut String) -> Vec<(usize, f64, bool)> {
         match self {
-            Self::Simple { encoding, widths } => {
+            Self::Simple {
+                encoding,
+                widths,
+                to_unicode,
+            } => {
                 text.reserve(bytes.len());
                 let mut pieces = Vec::with_capacity(bytes.len());
                 for code in bytes {
@@ -82,7 +86,15 @@ impl Font {
                         .as_ref()
                         .and_then(|widths| widths.advance(*code))
                         .unwrap_or(0.0);
-                    if let Some(character) = encoding.character(*code) {
+                    // A `/ToUnicode` map replaces what the encoding says (9.10.3),
+                    // and may map one code to several characters.
+                    if let Some(mapped) = to_unicode
+                        .as_ref()
+                        .and_then(|map| map.text(u32::from(*code), 1))
+                    {
+                        text.push_str(mapped);
+                        pieces.push((mapped.chars().count(), em, *code == b' '));
+                    } else if let Some(character) = encoding.character(*code) {
                         text.push(character);
                         pieces.push((1, em, *code == b' '));
                     } else {
@@ -115,10 +127,14 @@ impl Font {
 
     pub(super) fn decode_into(&self, bytes: &[u8], text: &mut String) -> (f64, usize, usize) {
         match self {
-            Self::Simple { encoding, widths } => {
+            Self::Simple {
+                encoding,
+                widths,
+                to_unicode,
+            } => {
                 text.reserve(bytes.len());
                 let table = encoding.table();
-                let ascii_identity = encoding.ascii_printable_identity();
+                let ascii_identity = encoding.ascii_printable_identity() && to_unicode.is_none();
                 let (mut advance, mut codes, mut spaces) = (0.0, 0, 0);
                 let mut index = 0;
                 while index < bytes.len() {
@@ -154,7 +170,12 @@ impl Font {
                         }
                         continue;
                     }
-                    if let Some(character) = table[usize::from(code)] {
+                    if let Some(mapped) = to_unicode
+                        .as_ref()
+                        .and_then(|map| map.text(u32::from(code), 1))
+                    {
+                        text.push_str(mapped);
+                    } else if let Some(character) = table[usize::from(code)] {
                         text.push(character);
                     }
                     codes += 1;
@@ -235,6 +256,7 @@ impl TextInterpreter<'_> {
                 Font::Simple {
                     encoding: self.encoding_of(&dict)?,
                     widths: self.simple_widths(&dict)?,
+                    to_unicode: self.simple_to_unicode(&dict)?,
                 }
             }
         };
@@ -284,8 +306,13 @@ impl TextInterpreter<'_> {
 
     fn simple_font_dict_borrowed(&self, dict: &Dictionary) -> Result<Option<Font>> {
         if let Some(Object::Name(subtype)) = dict.get(b"Subtype")
-            && subtype == b"Type0"
+            && (subtype == b"Type0" || subtype == b"Type3")
         {
+            return Ok(None);
+        }
+        // A `/ToUnicode` map changes what the codes extract to; the fast path
+        // only reads the encoding, so let the general reader take it.
+        if dict.get(b"ToUnicode").is_some() {
             return Ok(None);
         }
         let Some(encoding) = Self::encoding_of_borrowed(dict) else {
@@ -294,7 +321,25 @@ impl TextInterpreter<'_> {
         let Some(widths) = Self::simple_widths_borrowed(dict) else {
             return Ok(None);
         };
-        Ok(Some(Font::Simple { encoding, widths }))
+        Ok(Some(Font::Simple {
+            encoding,
+            widths,
+            to_unicode: None,
+        }))
+    }
+
+    /// A simple font's `/ToUnicode` map (9.10.3), when the dictionary has one.
+    fn simple_to_unicode(&self, dict: &Dictionary) -> Result<Option<Arc<crate::cmap::ToUnicode>>> {
+        let Some(value) = dict.get(b"ToUnicode") else {
+            return Ok(None);
+        };
+        let Object::Reference(id) = value else {
+            return Err(Error::Unsupported {
+                what: "a direct /ToUnicode stream",
+            });
+        };
+        let map = crate::cmap::ToUnicode::parse(&self.document.stream_data(*id)?)?;
+        Ok(Some(Arc::new(map)))
     }
 
     fn encoding_of_borrowed(dict: &Dictionary) -> Option<Encoding> {
@@ -367,6 +412,7 @@ impl TextInterpreter<'_> {
             first,
             widths,
             missing,
+            scale: 1.0,
         }))
     }
 }

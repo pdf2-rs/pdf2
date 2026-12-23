@@ -35,7 +35,8 @@ Working today:
   `BT`/`ET`, `Tf`, `Td`, `TD`, `T*`, `TL`, `Tm`, `Tj`, `TJ`, `'`, `"`, with
   `StandardEncoding`, `WinAnsiEncoding` and `/Differences` arrays. Line breaks
   come from the positioning operators, spaces from the text itself or from wide
-  `TJ` adjustments; inline images are skipped.
+  `TJ` adjustments, and a simple font's `/ToUnicode` map replaces the encoding
+  where present; inline images are skipped.
 - Lazy object fetching with a cache, and every malformed input reported as an
   `Err` instead of a panic — `tests/robustness.rs` opens every fixture from
   every truncation and from sampled mutations and exercises the whole read API
@@ -111,8 +112,9 @@ Known limits inside the supported surface:
   any other CMap-encoded font is reported by the CMap name it needs — the data is
   generated (`cargo run -q -p xtask -- cmaps`) and its size is recorded against
   the wasm budget; `MacRomanEncoding` is complete, including the PDF-specific
-  code points (0xCA space, 0xDB currency); glyph names outside the built-in
-  table are skipped rather than guessed. Spaces are recognised from the text
+  code points (0xCA space, 0xDB currency); single-character Adobe Glyph List
+  names resolve through a generated table, while other glyph names are skipped
+  rather than guessed. Spaces are recognised from the text
   itself, from wide `TJ` adjustments, and from a gap between positioned runs when
   a simple font states `/Widths` or `/MissingWidth` (composite fonts do the same
   from `/W`/`/DW`); a line box's width comes from the stated widths, with

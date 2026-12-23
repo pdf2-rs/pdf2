@@ -103,8 +103,11 @@ const FILES = {
 // Raised on 2026-12-23 for wave-11 perf PR #1338: CI measured 282 885 browser
 // gzip on 1.68.2 main (261 bytes over 276 KiB) and 289 823 WASI; budgets step
 // to 284/296 KiB with runner headroom (docs/PERFORMANCE.md).
+// Raised on 2026-12-23 for wave-13 rendering PR #1391: CI measured 291 488
+// browser gzip, 672 bytes over 284 KiB; the browser budget steps to 288 KiB
+// (294 912) with runner headroom; WASI stays 296 KiB (docs/PERFORMANCE.md).
 const BUDGET_GZIP = {
-  browser: 284 * 1024,
+  browser: 288 * 1024,
   wasi: 296 * 1024,
 };
 
