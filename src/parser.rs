@@ -266,16 +266,6 @@ impl<'a> Parser<'a> {
         self.last_payload_offset
     }
 
-    fn expect_keyword(&mut self, keyword: &[u8]) -> Result<()> {
-        match self.next_token()? {
-            Token::Keyword(found) if found == keyword => Ok(()),
-            _ => Err(Error::Malformed {
-                what: "expected keyword",
-                offset: Some(self.lexer.raw_position()),
-            }),
-        }
-    }
-
     /// A direct object, followed by stream data when the value is a dictionary
     /// and the `stream` keyword comes next.
     fn parse_value_or_stream(&mut self) -> Result<Object> {
@@ -283,10 +273,12 @@ impl<'a> Parser<'a> {
         let Object::Dictionary(dict) = object else {
             return Ok(object);
         };
-        if !matches!(self.peek_token()?, Token::Keyword(keyword) if keyword == b"stream") {
-            return Ok(Object::Dictionary(dict));
+        if !self.take_expected_keyword(b"stream") {
+            if !matches!(self.peek_token()?, Token::Keyword(keyword) if keyword == b"stream") {
+                return Ok(Object::Dictionary(dict));
+            }
+            self.next_token()?; // `stream`
         }
-        self.next_token()?; // `stream`
         self.parse_stream(dict)
     }
 
@@ -412,6 +404,9 @@ impl<'a> Parser<'a> {
                 offset: None,
             })?;
             return Ok(Object::Reference(ObjectId::new(number, generation)));
+        }
+        if self.buffered_len == 0 {
+            return Ok(Object::Integer(value));
         }
         let is_reference = matches!(self.peek_at(0)?, Token::Integer(_))
             && matches!(self.peek_at(1)?, Token::Keyword(keyword) if keyword == b"R");

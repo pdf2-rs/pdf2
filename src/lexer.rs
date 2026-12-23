@@ -11,7 +11,7 @@ use crate::error::{Error, Result};
 use crate::object::PdfString;
 
 mod number;
-mod reference;
+pub(crate) mod reference;
 
 use number::parse_number;
 

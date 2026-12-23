@@ -23,6 +23,7 @@ use crate::document::Document;
 use crate::encoding::Encoding;
 use crate::error::{Error, Result};
 use crate::lexer::Token;
+use crate::lexer::reference::ContentItem;
 use crate::object::{Dictionary, Object, ObjectId};
 use crate::page::Page;
 use crate::page::Rect;
@@ -354,27 +355,36 @@ impl<'a> TextInterpreter<'a> {
         let mut parser = Parser::new(content);
         let mut operands: Vec<Object> = Vec::with_capacity(8);
         loop {
-            match parser.peek_token()? {
-                Token::Eof => break,
-                Token::Keyword(_) => {
-                    let keyword = match parser.next_token()? {
-                        Token::Keyword(keyword) => keyword,
-                        _ => return Err(Error::malformed("content-stream operator")),
-                    };
-                    self.execute(&keyword, &mut operands, &mut parser)?;
+            match parser.next_content_item()? {
+                ContentItem::Eof => break,
+                ContentItem::Operator(keyword) => {
+                    self.execute(keyword, &mut operands, &mut parser)?;
                     operands.clear();
+                    continue;
                 }
-                _ => {
-                    if operands.len() >= MAX_OPERANDS {
-                        return Err(Error::TooMany {
-                            what: "content operands",
-                            limit: MAX_OPERANDS,
-                        });
+                ContentItem::Buffered => match parser.peek_token()? {
+                    Token::Eof => break,
+                    Token::Keyword(_) => {
+                        let keyword = match parser.next_token()? {
+                            Token::Keyword(keyword) => keyword,
+                            _ => return Err(Error::malformed("content-stream operator")),
+                        };
+                        self.execute(&keyword, &mut operands, &mut parser)?;
+                        operands.clear();
+                        continue;
                     }
-                    let object = parser.parse_object()?;
-                    operands.push(object);
-                }
+                    _ => {}
+                },
+                ContentItem::Operand => {}
             }
+            if operands.len() >= MAX_OPERANDS {
+                return Err(Error::TooMany {
+                    what: "content operands",
+                    limit: MAX_OPERANDS,
+                });
+            }
+            let object = parser.parse_object()?;
+            operands.push(object);
         }
         Ok(self.ordered_lines())
     }
