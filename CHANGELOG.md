@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.71.2] — 2026-12-23
+
+### Performance
+
+- **Prepare radial shading cones and linear exponential functions** (#1396): radial shading setup now prepares the domain cone and linear exponential function coefficients once per shading instead of per sample. On macOS arm64 release (alternating 4000 renders/process ×3 pairs, medians): `radial-domain.pdf` **0.4707 → 0.3260 ms (-30.7%)**, `shading.pdf` **0.4171 → 0.2964 ms (-28.9%)**; all 148 fixtures at scales 1.0/2.0 (296 renders, FNV-1a 64 hashes) are identical and `pdf2-bench --check` passes within tolerance.
+- **Clear only painted rows of reused tile clip masks** (#1400): reused tile clip masks are re-zeroed only over their painted row range rather than the whole mask. On macOS arm64 release (3 alternating pairs, 4000 renders/process, medians): `colour-spaces.pdf` **0.6407 → 0.4665 ms (-27.2%)**, `tiling.pdf` **0.0818 → 0.0460 ms (-43.8%)**, `tiling-negative.pdf` **0.0580 → 0.0307 ms (-47.1%)**; all 296 fixture renders have identical hashes and `pdf2-bench --check` passes.
+- **Fast-path opaque group rectangles and full-page clips** (#1406): opaque soft-mask group rectangles and full-page clips now take a direct path while preserving compositing. On macOS arm64 release (3 alternating pairs, 3000 renders/process, medians): `soft-mask.pdf` **0.2492 → 0.1537 ms (-38.3%)**, `rendering-completeness.pdf` **0.5572 → 0.4283 ms (-23.1%)**, `form-group.pdf` unchanged; all 296 fixture renders have identical hashes and `pdf2-bench --check` passes.
+
+### Fixed
+
+- **Keep inherited `/V` and `/DV` when a child entry is null** (#1395): a child field with explicit `/V null` or `/DV null` cleared the value inherited from its ancestor (ISO 32000-2 7.3.9/12.7.3), making `fields()`/`field()` return `None` and `Field::choice_values` empty; a shared `inherit_values` helper now treats null as absent, with three regressions.
+- **Map the upper half of StandardEncoding** (#1397): a Type1 font with no `/Encoding` (StandardEncoding) extracted nothing for `<AE B7 A9 F1> Tj`; Table D.2's upper half (0xA1-0xFB) is now populated, extracting `ﬁ•'æ` correctly, with a failing-before regression.
+- **Resolve indirect `/BM` names in annotation blend arrays** (#1399): an annotation `/BM [/Unrecognised 6 0 R]` where object 6 is `/Multiply` composited as Normal; `/BM` array entries are now resolved while choosing the first recognised blend mode, matching `Document::page_annotation_blend_modes`, with a renderer regression comparing indirect and direct forms.
+
+### Security
+
+- **Bound action arrays before eager resolution** (#1398): `/Hide /T` direct arrays and `/GoToR /D` were passed to `Document::resolve` before the 4096-entry cap/shape checks, so crafted actions with trailing missing references failed as `Malformed` after resolving/cloning eagerly; arrays are now capped/checked before resolution, `/GoToR /D` reads the first two entries on demand, and scalar action fields use `resolve_shallow`; four crafted-input regressions fail before and pass after.
+- **Cap print preference arrays before resolution** (#1401): `/ViewerPreferences /PrintPageRange` and `/Enforce` arrays could be resolved eagerly before their 4096-entry ceilings (and the direct `/ViewerPreferences` array or scalar preferences descended into entries); shape checks and shallow resolution now run before descending, with four crafted-input regressions.
+- **Read page property entries without eager array resolution** (#1404): `page_tab_order`, `page_duration`, `page_transition` and transition scalar fields passed direct arrays to `Document::resolve` before shape checks; they now use `resolve_shallow`, with four crafted-input regressions.
+
+All fixes and performance entries preserve output; `cargo gate --full` passes and exact hashes/regressions cover each item.
+
 ## [1.71.1] — 2026-12-23
 
 ### Performance
