@@ -433,14 +433,14 @@ impl Document {
         let mut annotations = Vec::with_capacity(entries.len());
         for entry in &entries {
             let id = entry.as_reference();
-            let resolved = self.resolve(Some(entry))?;
+            let resolved = self.resolve_shallow(Some(entry))?;
             let Some(Object::Dictionary(dict)) = resolved else {
                 continue;
             };
             let Some(subtype_value) = dict.get(b"Subtype") else {
                 continue;
             };
-            let Some(subtype) = self.resolve(Some(subtype_value))? else {
+            let Some(subtype) = self.resolve_shallow(Some(subtype_value))? else {
                 continue;
             };
             let Some(subtype) = subtype.as_name() else {
@@ -450,12 +450,9 @@ impl Document {
             let Some(rect_value) = dict.get(b"Rect") else {
                 continue;
             };
-            let Some(rect_object) = self.resolve(Some(rect_value))? else {
-                continue;
-            };
-            let rect = rect_from_array(self, &rect_object)?;
+            let rect = rect_from_array(self, rect_value)?;
             let contents = match dict.get(b"Contents") {
-                Some(value) => match self.resolve(Some(value))? {
+                Some(value) => match self.resolve_shallow(Some(value))? {
                     Some(Object::String(string)) => Some(crate::caps::text(&string)?),
                     _ => None,
                 },
@@ -463,7 +460,7 @@ impl Document {
             };
             let flags = match dict.get(b"F") {
                 Some(value) => self
-                    .resolve(Some(value))?
+                    .resolve_shallow(Some(value))?
                     .and_then(|value| value.as_integer())
                     .unwrap_or(0),
                 None => 0,
@@ -948,12 +945,12 @@ impl Document {
     }
     /// Read one annotation as a [`LinkDetail`], when it is a `/Link`.
     fn link_detail_of(&self, value: &Object, id: Option<ObjectId>) -> Result<Option<LinkDetail>> {
-        let resolved = self.resolve(Some(value))?;
+        let resolved = self.resolve_shallow(Some(value))?;
         let Some(Object::Dictionary(dict)) = resolved else {
             return Ok(None);
         };
         let subtype = match dict.get(b"Subtype") {
-            Some(value) => self.resolve(Some(value))?.unwrap_or(Object::Null),
+            Some(value) => self.resolve_shallow(Some(value))?.unwrap_or(Object::Null),
             None => return Ok(None),
         };
         if subtype.as_name() != Some(b"Link".as_slice()) {
@@ -983,7 +980,7 @@ impl Document {
             Action::Other("none")
         };
         let contents = match dict.get(b"Contents") {
-            Some(value) => match self.resolve(Some(value))? {
+            Some(value) => match self.resolve_shallow(Some(value))? {
                 Some(Object::String(string)) => Some(crate::caps::text(&string)?),
                 _ => None,
             },
@@ -1249,11 +1246,11 @@ pub(crate) fn rect_from_array(document: &Document, value: &Object) -> Result<Rec
     }
     let mut coordinates = [0.0; 4];
     for (slot, item) in coordinates.iter_mut().zip(items) {
-        *slot = match document.resolve(Some(item))? {
-            Some(Object::Real(value)) => value,
-            Some(Object::Integer(value)) => value as f64,
-            _ => return Err(Error::malformed("/Rect holds a number that is not")),
+        let value = match item {
+            Object::Reference(id) => document.with_object(*id, |object| Ok(object.as_real()))?,
+            other => other.as_real(),
         };
+        *slot = value.ok_or_else(|| Error::malformed("/Rect holds a number that is not"))?;
     }
     Ok(Rect::new(
         coordinates[0],
