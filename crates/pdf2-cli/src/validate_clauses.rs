@@ -234,6 +234,16 @@ pub(crate) fn shared_extras(document: &Document, part: &[u8]) -> Vec<Finding> {
     findings.extend(crate::validate_value_limits::value_limit_rules(
         document, part,
     ));
+    findings.extend(crate::validate_wave12::validate_permissions::permission_rules(document, part));
+    findings.extend(crate::validate_wave12::validate_signature::signature_rules(
+        document, part,
+    ));
+    findings.extend(crate::validate_wave12::validate_jpeg2000::jpeg2000_rules(
+        document, part,
+    ));
+    findings.extend(crate::validate_wave12::validate_overprint::overprint_rules(
+        document, part,
+    ));
     findings
 }
 
@@ -278,6 +288,12 @@ pub(crate) fn pdfa4_extras(document: &Document) -> Vec<Finding> {
     findings.extend(crate::validate_content::content_rules(document, b"4"));
     findings.extend(crate::validate_utf8_names::utf8_name_rules(document, b"4"));
     findings.extend(crate::validate_icc_identity::icc_identity_rules(
+        document, b"4",
+    ));
+    findings.extend(crate::validate_wave12::validate_jpeg2000::jpeg2000_rules(
+        document, b"4",
+    ));
+    findings.extend(crate::validate_wave12::validate_overprint::overprint_rules(
         document, b"4",
     ));
     findings

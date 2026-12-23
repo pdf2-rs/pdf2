@@ -259,7 +259,24 @@ decoded by every other measurement.
    identical to the output-intent or current transparency blending profile;
    §6.2.4.2 for PDF/A-4) in `validate_icc_identity.rs`. Generated clean/damaged
    pairs behind `tests/fixtures/make_pdfa_validation4.py` and text/JSON tests
-   in `crates/pdf2-cli/tests/pdfa_validation_wave11.rs` pin them. **Deferred:**
+   in    `crates/pdf2-cli/tests/pdfa_validation_wave11.rs` pin them.
+   **Progress 2026-12-23 (wave 12):** four further clause groups with bounded,
+   cycle-safe walks: `pdfa-perms` (`/Perms` may carry only `/UR3` and
+   `/DocMDP`, and a `/DocMDP` signature reference dictionary may not carry the
+   legacy `DigestLocation`/`DigestMethod`/`DigestValue` keys; §6.1.12 for
+   PDF/A-2/3) in `validate_permissions.rs`; `pdfa-signature` (a signature
+   dictionary's `/ByteRange` must cover the entire file except the signature
+   value; §6.4.3-1 for PDF/A-2/3) in `validate_signature.rs`;
+   `pdfa-jpeg2000` (`/JPXDecode` images: colour-channel count 1/3/4, colour
+   space specifications and their APPROX field, permitted colr METH values, no
+   CIEJab enumerated colour space, and bit-depth range/uniformity;
+   §6.2.8.3 for PDF/A-2/3, §6.2.7.3 for PDF/A-4) in `validate_jpeg2000.rs`;
+   and `pdfa-overprint` (overprint mode `/OPM 1` with an ICCBased CMYK fill or
+   stroke colour while the matching overprinting flag is enabled;
+   §6.2.4.2-2 for PDF/A-2/3/4) in `validate_overprint.rs`. Generated
+   clean/damaged pairs behind `tests/fixtures/make_pdfa_validation5.py` and
+   text/JSON tests in `crates/pdf2-cli/tests/pdfa_validation_wave12.rs` pin
+   them. **Deferred:**
    full XMP-schema validation — it needs an XMP parser with extension schemas;
    embedded TrueType cmap-table sub-rules also remain open, and all PDF/A parts
    still owe per-profile veraPDF corpus slices beyond PDF/A-2b.
