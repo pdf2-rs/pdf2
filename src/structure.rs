@@ -182,7 +182,7 @@ impl Document {
         let Some(value) = dict.get(b"Marked") else {
             return Ok(false);
         };
-        match self.resolve(Some(value))? {
+        match self.resolve_shallow(Some(value))? {
             Some(Object::Boolean(marked)) => Ok(marked),
             _ => Err(crate::Error::malformed("MarkInfo /Marked not boolean")),
         }
@@ -219,7 +219,7 @@ impl Document {
                 limit: 4096,
             });
         }
-        let kind = match self.resolve(dict.get(b"S"))? {
+        let kind = match self.resolve_shallow(dict.get(b"S"))? {
             Some(Object::Name(name)) => Some(crate::caps::bytes(&name)?),
             _ => None,
         };
@@ -336,7 +336,8 @@ fn string_property(document: &Document, dict: &Dictionary, key: &[u8]) -> Result
     let Some(value) = dict.get(key) else {
         return Ok(None);
     };
-    match document.resolve(Some(value))?.unwrap_or(Object::Null) {
+    let value = document.resolve_shallow(Some(value))?;
+    match value.unwrap_or(Object::Null) {
         Object::String(string) => Ok(Some(crate::caps::text(&string)?)),
         Object::Null => Ok(None),
         _ => Err(crate::Error::malformed("a structure string property")),
