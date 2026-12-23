@@ -10,6 +10,7 @@
 //! silently hide pages. Pages are counted by walking the tree (§7.7.3.2 says a
 //! conforming reader shall not rely on `/Count`).
 mod page_first;
+pub(crate) mod walk;
 use crate::document::{Document, ObjectSource};
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
@@ -335,7 +336,7 @@ pub(crate) fn pages_of<S: ObjectSource + ?Sized>(source: &S) -> Result<Vec<Page>
     })?;
     let mut pages = Vec::new();
     let mut visited = BTreeSet::new();
-    collect_pages(
+    walk::collect_pages(
         source,
         root,
         &Inherited::default(),
@@ -344,133 +345,6 @@ pub(crate) fn pages_of<S: ObjectSource + ?Sized>(source: &S) -> Result<Vec<Page>
         &mut pages,
     )?;
     Ok(pages)
-}
-
-fn collect_pages<S: ObjectSource + ?Sized>(
-    source: &S,
-    node: &Object,
-    inherited: &Inherited,
-    depth: usize,
-    visited: &mut BTreeSet<ObjectId>,
-    pages: &mut Vec<Page>,
-) -> Result<()> {
-    if depth > MAX_PAGE_TREE_DEPTH {
-        return Err(Error::Malformed {
-            what: "page tree is nested too deeply",
-            offset: None,
-        });
-    }
-    if pages.len() >= source.page_limit() {
-        return Err(Error::TooMany {
-            what: "the page tree",
-            limit: source.page_limit(),
-        });
-    }
-    let (mut dict, id) = match node {
-        Object::Reference(id) => {
-            // A node already on the walk path is a cycle. Recovery skips it
-            // rather than refusing the whole tree: the pages reachable through
-            // the rest of the tree are still readable, which is more than an
-            // error would give. The `visited` set is what bounds the walk, so
-            // skipping here cannot loop.
-            if !visited.insert(*id) {
-                return Ok(());
-            }
-            match source.get_object(*id)? {
-                Object::Dictionary(dict) => (dict, Some(*id)),
-                _ => {
-                    return Err(Error::Malformed {
-                        what: "page tree node is not a dictionary",
-                        offset: None,
-                    });
-                }
-            }
-        }
-        Object::Dictionary(dict) => (dict.clone(), None),
-        _ => {
-            return Err(Error::Malformed {
-                what: "page tree node is not a dictionary or reference",
-                offset: None,
-            });
-        }
-    };
-
-    let rotate = match dict.get(b"Rotate") {
-        Some(rotate) => match source.resolve(Some(rotate))? {
-            None | Some(Object::Null) => inherited.rotate,
-            Some(rotate) => normalise_rotate_value(&rotate)?,
-        },
-        None => inherited.rotate,
-    };
-    let resources = match dict.remove(b"Resources") {
-        Some(resources) => resources_of(source, resources)?.or_else(|| inherited.resources.clone()),
-        None => inherited.resources.clone(),
-    };
-    let inherited = Inherited {
-        media_box: box_of(source, &dict, b"MediaBox")?.or(inherited.media_box),
-        crop_box: box_of(source, &dict, b"CropBox")?.or(inherited.crop_box),
-        rotate,
-        resources,
-    };
-
-    if let Some(kids) = dict.get(b"Kids") {
-        // Only the array itself may be indirect: the entries stay
-        // references so that each page keeps its object id. A direct array
-        // is iterated in place rather than cloned for every tree node.
-        match kids {
-            Object::Array(items) => {
-                for kid in items {
-                    collect_pages(source, kid, &inherited, depth + 1, visited, pages)?;
-                }
-            }
-            Object::Reference(id) => match source.get_object(*id)? {
-                Object::Array(items) => {
-                    for kid in &items {
-                        collect_pages(source, kid, &inherited, depth + 1, visited, pages)?;
-                    }
-                }
-                _ => {
-                    return Err(Error::Malformed {
-                        what: "/Kids must be an array",
-                        offset: None,
-                    });
-                }
-            },
-            _ => {
-                return Err(Error::Malformed {
-                    what: "/Kids must be an array",
-                    offset: None,
-                });
-            }
-        }
-        return Ok(());
-    }
-
-    let type_value = match dict.get(b"Type") {
-        Some(value) => source.resolve(Some(value))?,
-        None => None,
-    };
-    let is_page = matches!(
-        type_value.as_ref().and_then(Object::as_name),
-        Some(name) if name == b"Page"
-    ) || dict.contains_key(b"MediaBox")
-        || inherited.media_box.is_some();
-    if !is_page {
-        return Err(Error::Malformed {
-            what: "page tree node has neither /Kids nor /Type /Page",
-            offset: None,
-        });
-    }
-    let crop_box = inherited.crop_box.or(inherited.media_box);
-    pages.push(Page {
-        id,
-        media_box: inherited.media_box,
-        crop_box,
-        rotate: inherited.rotate,
-        resources: inherited.resources,
-        contents: page_contents_of(source, &dict)?,
-    });
-    Ok(())
 }
 
 pub(crate) fn box_of<S: ObjectSource + ?Sized>(

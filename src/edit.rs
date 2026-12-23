@@ -1161,6 +1161,16 @@ impl ObjectSource for MutableDocument {
         MutableDocument::get_object(self, id)
     }
 
+    fn node_summary(&self, id: ObjectId) -> Result<crate::page::walk::NodeSummary> {
+        if self.deleted.contains(&id.number) {
+            return Err(Error::malformed("object was deleted by an edit"));
+        }
+        match self.changes.get(&id) {
+            Some(object) => crate::page::walk::summarize_object(object),
+            None => ObjectSource::node_summary(&self.base, id),
+        }
+    }
+
     fn page_limit(&self) -> usize {
         self.base.page_limit()
     }
