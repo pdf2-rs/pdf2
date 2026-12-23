@@ -85,6 +85,8 @@ struct Walker<'a> {
     seen_profiles: BTreeSet<ObjectId>,
     budget: usize,
     profiles_checked: usize,
+    document_limit: usize,
+    decode_budget: usize,
 }
 
 impl Walker<'_> {
@@ -321,12 +323,36 @@ impl Walker<'_> {
                 "ICCBased colour space {where_} has /N {found}; expected 1 (GRAY), 3 (RGB/Lab) or 4 (CMYK)"
             ));
         }
-        let bytes = match self.document.decode_stream(&stream) {
-            Ok(bytes) => bytes,
+        if self.decode_budget == 0 {
+            self.push(format!(
+                "ICCBased colour space {where_} profile stream skipped: profile decoding budget of {} bytes is exhausted",
+                self.document_limit
+            ));
+            return;
+        }
+        let per_stream = self.decode_budget.min(self.document_limit);
+        self.document.set_decoded_limit(per_stream);
+        let decoded = self.document.decode_stream(&stream);
+        self.document.set_decoded_limit(self.document_limit);
+        let bytes = match decoded {
+            Ok(bytes) => {
+                self.decode_budget = self.decode_budget.saturating_sub(bytes.len());
+                bytes
+            }
             Err(error) => {
-                self.push(format!(
-                    "ICCBased colour space {where_} profile stream cannot be decoded: {error}"
-                ));
+                self.decode_budget = 0;
+                let exhausted =
+                    matches!(error, pdf2::Error::Limit { .. }) && per_stream < self.document_limit;
+                self.push(if exhausted {
+                    format!(
+                        "ICCBased colour space {where_} profile stream skipped: profile decoding budget of {} bytes is exhausted",
+                        self.document_limit
+                    )
+                } else {
+                    format!(
+                        "ICCBased colour space {where_} profile stream cannot be decoded: {error}"
+                    )
+                });
                 return;
             }
         };
@@ -382,6 +408,8 @@ pub(crate) fn icc_based_rules(document: &Document, part: &[u8]) -> Vec<Finding> 
         seen_profiles: BTreeSet::new(),
         budget: MAX_RESOURCE_DICTIONARIES,
         profiles_checked: 0,
+        document_limit: document.decoded_limit(),
+        decode_budget: document.decoded_limit(),
     };
     for page in &pages {
         if let Some(resources) = page.resources.as_ref() {
@@ -389,4 +417,77 @@ pub(crate) fn icc_based_rules(document: &Document, part: &[u8]) -> Vec<Finding> 
         }
     }
     walker.findings
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pdf_with_iccbased_profiles(count: usize) -> Vec<u8> {
+        let spaces: Vec<String> = (0..count)
+            .map(|index| format!("/CS{index} [/ICCBased {} 0 R]", index + 4))
+            .collect();
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Resources << /ColorSpace << {} >> >> >>",
+                spaces.join(" ")
+            ),
+        ];
+        let mut profile = vec![0_u8; 40];
+        profile[8] = 4;
+        profile[12..16].copy_from_slice(b"mntr");
+        profile[16..20].copy_from_slice(b"RGB ");
+        profile[36..40].copy_from_slice(b"acsp");
+        let mut out = b"%PDF-1.7\n".to_vec();
+        let mut offsets = Vec::new();
+        for (index, body) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
+        }
+        for index in 0..count {
+            offsets.push(out.len());
+            out.extend_from_slice(
+                format!(
+                    "{} 0 obj\n<< /N 3 /Length {} >>\nstream\n",
+                    index + 4,
+                    profile.len()
+                )
+                .as_bytes(),
+            );
+            out.extend_from_slice(&profile);
+            out.extend_from_slice(b"\nendstream\nendobj\n");
+        }
+        let xref = out.len();
+        let size = offsets.len() + 1;
+        out.extend_from_slice(format!("xref\n0 {size}\n0000000000 65535 f \n").as_bytes());
+        for offset in offsets {
+            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!("trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n")
+                .as_bytes(),
+        );
+        out
+    }
+
+    #[test]
+    fn iccbased_profile_decoding_is_bounded_across_spaces() {
+        let document = Document::open(pdf_with_iccbased_profiles(10)).expect("open");
+        document.set_decoded_limit(100);
+        let findings = icc_based_rules(&document, b"2");
+        assert_eq!(
+            document.decoded_limit(),
+            100,
+            "limit restored after each decode"
+        );
+        assert_eq!(findings.len(), 8, "{findings:?}");
+        assert!(
+            findings
+                .iter()
+                .all(|finding| finding.detail.contains("decoding budget")),
+            "{findings:?}"
+        );
+    }
 }
