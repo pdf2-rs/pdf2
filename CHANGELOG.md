@@ -4,6 +4,20 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.73.0] — 2026-12-23
+
+### Added
+
+- **Wave-17 rendering and extraction conformance** (#1419): five features — Form XObject text extraction follows `/Subtype /Form` with `/Matrix`, `/Resources` inheritance, depth caps and per-form line spacing; indirect ExtGState parameters (`/ca`, `/CA`, `/BM`, `/LW`, `/LC`, `/LJ`, `/ML`, `/FL`, `/D`) resolve indirect objects; DCT `/SMask` `/Matte` un-blends grey, RGB and plain CMYK samples (YCCK+matte reported by name); ligature glyph names (`ff`, `ffi`, `ffl`, `st`, `longs`, `longst`) resolve to Unicode in `/Differences`; terminal `/CCITTFaxDecode` after byte filters is supported in ordered and owned streams. Four generated fixtures (`form-text.pdf`, `extgstate-indirect.pdf`, `dct-matte.pdf`, `fax-chained.pdf`) and regressions cover each.
+- **Wave-17 authoring: document parts, article threads and optional content** (#1420): `DocumentPartEntry` + `set_document_parts`/`clear_document_parts` author `/DPartRoot` `/DPart` hierarchies; `Document::article_threads` reads `/Threads` `/F`/`/I` metadata and circular `/N` bead chains; `set_article_threads`/`clear_article_threads` write thread/bead dictionaries and page `/B` arrays; `OptionalContentGroupSpec` adds/updates/removes `/OCGs` with `/Name`/`/Intent`/default visibility; `OptionalContentConfiguration` reads and writes `/OCProperties /Configs` and `/D /AS`. CLI `edit-document-organization` and wasm bindings/`check-wave17.mjs` expose parity; combined wasm package budgets stepped to 1328/1470 KiB with dated runner measurements.
+- **Wave-17 PDF/A validation: font widths, .notdef, trailing data and ToUnicode** (#1416): four new clause groups `pdfa-font-widths` (simple-font `/FirstChar`/`/LastChar`/`/Widths` presence and length, standard-14 exempt), `pdfa-notdef` (text-showing operators referencing `.notdef`), `pdfa-trailing-data` (data after the last `%%EOF` beyond one optional EOL for PDF/A-1/2/3) and `pdfa-tounicode` (PDF/A-4 `/ToUnicode` values non-zero and not U+FEFF/U+FFFE). Nine generated clean/damaged fixtures, CLI text/JSON tests and ledger/objective updates; reactor baseline re-recorded (`fixtures.alloc_bytes` 2,348,762 → 2,465,384, `fixtures.allocations` 17,028 → 18,043).
+
+### Performance
+
+- **Specialize direct RGB mesh triangles** (#1443): mesh shading paints direct RGB triangles through a specialized path. On macOS arm64 release (800 renders/process, 5 alternating pairs, medians): `mesh-shading.pdf` pages 1-5 at scale 1.0 **0.6584 → 0.5280 ms (-19.8%)**; 354 fixture-scale renders have identical FNV hashes (SHA-256 `39315838…`).
+
+Individual PRs are green and preserve existing output; the combined release gate and corpus/wasm render histories run at the 1.73.0 cut.
+
 ## [1.72.2] — 2026-12-23
 
 ### Performance
