@@ -108,7 +108,7 @@ mod tests {
     #[test]
     fn word_boundaries_do_not_hide_a_match() {
         for position in 0..24 {
-            for special in [b'(', b')', b'\\', b'\r', b'\n'] {
+            for special in *b"()\\\r\n" {
                 let mut bytes = [b'a'; 32];
                 bytes[position] = special;
                 assert_eq!(literal_special(&bytes, 0), Some(position));
