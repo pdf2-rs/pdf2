@@ -21,10 +21,8 @@ const GATE_STEPS: &[&str] = &[
 ];
 
 fn main() -> ExitCode {
-    // Every chore names paths relative to the workspace root (`docs/…`,
-    // `corpus/…`, `crates/…`), and `cargo run` keeps the caller's directory, so
-    // a gate run from a subdirectory used to fail on a missing file. Resolve the
-    // root from this crate's manifest and work from there.
+    // Resolve the workspace root from this crate's manifest: `cargo run` keeps
+    // the caller's directory, but every chore's paths are relative to the root.
     if let Err(error) = enter_workspace_root() {
         eprintln!("error: {error}");
         return ExitCode::from(1);
@@ -277,12 +275,14 @@ fn gate(full: bool) -> Result<(), String> {
         GATE_STEPS.len(),
         if full { ", then --full" } else { "" }
     );
+    if full {
+        bench()?; // measure before heavy steps; they skew the first timed group
+    }
     for name in GATE_STEPS {
         step(name)?;
     }
     if full {
         no_std()?;
-        bench()?; // before wasm/demo: headless browser teardown skews the first timed group
         wasm()?;
         demo()?;
     }
