@@ -6,6 +6,8 @@ use crate::geom::{Matrix, Point};
 
 #[path = "direct.rs"]
 mod direct;
+#[path = "fast_radial.rs"]
+mod radial;
 
 /// A colour space whose components convert straight to RGB bytes.
 #[derive(Clone, Copy)]
@@ -152,6 +154,19 @@ pub(super) fn paint(
     let Some(space) = DirectSpace::of(&shading.space) else {
         return false;
     };
+    if let Kind::Radial {
+        coords,
+        domain,
+        function,
+        extend,
+    } = &shading.kind
+        && let Some(exp) = function.exponential_fast()
+    {
+        radial::paint(
+            *coords, *domain, *extend, &exp, space, canvas, mask, alpha, mode, inverse, bounds,
+        );
+        return true;
+    }
     if let Kind::Function { domain, function } = &shading.kind
         && let Some(sampled) = function.sampled2()
     {
