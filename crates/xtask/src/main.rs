@@ -282,9 +282,9 @@ fn gate(full: bool) -> Result<(), String> {
     }
     if full {
         no_std()?;
-        bench()?; // before wasm/demo: headless browser teardown skews the first timed group
         wasm()?;
         demo()?;
+        bench()?;
     }
     println!("\ngate: all steps passed");
     Ok(())
