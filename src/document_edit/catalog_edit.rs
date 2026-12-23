@@ -21,6 +21,33 @@ fn catalog_dictionary(edit: &MutableDocument, id: ObjectId) -> Result<Dictionary
 }
 
 impl MutableDocument {
+    /// Set or clear the catalog's `/Version` name (§7.7.2, Table 29).
+    ///
+    /// `version` must be `1.0`–`1.7` or `2.0`; `None` removes the entry. An
+    /// invalid name is refused before the catalog changes.
+    pub fn set_catalog_version(&mut self, version: Option<&str>) -> Result<()> {
+        if let Some(value) = version {
+            crate::viewer::validate_catalog_version(value)?;
+        }
+        let root_id = catalog_id(self)?;
+        let mut catalog = catalog_dictionary(self, root_id)?;
+        match version {
+            Some(value) => {
+                catalog.insert("Version", Object::name(value));
+            }
+            None => {
+                catalog.remove(b"Version");
+            }
+        }
+        self.set_object(root_id, Object::Dictionary(catalog));
+        Ok(())
+    }
+
+    /// Remove the catalog's `/Version` entry.
+    pub fn clear_catalog_version(&mut self) -> Result<()> {
+        self.set_catalog_version(None)
+    }
+
     /// Remove the catalog's `/ViewerPreferences` entry.
     pub fn clear_viewer_preferences(&mut self) -> Result<()> {
         let root_id = catalog_id(self)?;

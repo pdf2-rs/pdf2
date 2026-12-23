@@ -111,6 +111,31 @@ impl DocumentBuilder {
         Ok(())
     }
 
+    /// Set or clear the catalog's `/Version` name (§7.7.2, Table 29).
+    ///
+    /// `version` must be `1.0`–`1.7` or `2.0`; `None` removes the entry. An
+    /// invalid name is refused before the catalog changes.
+    pub fn set_catalog_version(&mut self, version: Option<&str>) -> Result<()> {
+        if let Some(value) = version {
+            crate::viewer::validate_catalog_version(value)?;
+        }
+        let catalog = self.catalog_dictionary_mut()?;
+        match version {
+            Some(value) => {
+                catalog.insert("Version", Object::name(value));
+            }
+            None => {
+                catalog.remove(b"Version");
+            }
+        }
+        Ok(())
+    }
+
+    /// Remove the catalog's `/Version` entry.
+    pub fn clear_catalog_version(&mut self) -> Result<()> {
+        self.set_catalog_version(None)
+    }
+
     /// Set or clear the catalog's `/PageMode` entry (§12.2).
     ///
     /// `mode` is written as a name and must be one of `UseNone`, `UseOutlines`,

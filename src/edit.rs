@@ -1142,7 +1142,7 @@ impl MutableDocument {
     }
 
     /// The page tree node's id, reached through the catalog.
-    fn pages_id(&self) -> Result<ObjectId> {
+    pub(crate) fn pages_id(&self) -> Result<ObjectId> {
         let catalog = match self.get_object(self.root_id()?)? {
             Object::Dictionary(dict) => dict,
             _ => return Err(Error::malformed("catalog /Root is not a dictionary")),
