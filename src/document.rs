@@ -552,14 +552,33 @@ impl Document {
     ///
     /// Results are cached, so fetching the same object twice parses it once.
     pub fn get_object(&self, id: ObjectId) -> Result<Object> {
-        if let Some(cached) = self.cache.borrow().get(&id) {
-            return Ok(cached.clone());
+        self.ensure_cached(id)?;
+        let cache = self.cache.borrow();
+        let Some(object) = cache.get(&id) else {
+            return Err(Error::malformed("object cache"));
+        };
+        Ok(object.clone())
+    }
+
+    /// Ensure `id` is in the cache, parsing it by move on a miss.
+    #[inline(never)]
+    fn ensure_cached(&self, id: ObjectId) -> Result<()> {
+        if self.cache.borrow().contains_key(&id) {
+            return Ok(());
         }
+        let object = self.read_object(id)?;
+        self.store_object(id, object)
+    }
+
+    /// Parse an object through the cross-reference, without consulting or
+    /// filling the cache.
+    #[inline(never)]
+    fn read_object(&self, id: ObjectId) -> Result<Object> {
         let entry = *self.lookup_xref().get(&id.number).ok_or(Error::Malformed {
             what: "object number is not in the cross-reference",
             offset: None,
         })?;
-        let object = match entry {
+        Ok(match entry {
             // A free entry denotes a nonexistent object (7.3.10); a reference
             // to it is null. Keeping the lookup successful lets pages whose
             // unused form/annotation links point at a freed object still paint.
@@ -583,35 +602,42 @@ impl Document {
             XrefEntry::Compressed { stream, index } => {
                 self.compressed_object(id.number, stream, index)?
             }
-        };
-        {
-            // The cache is what grows with what has been read, so it is what the
-            // object budget counts. Read before the insert: the limit is a
-            // ceiling on the number *held*, not on the number seen.
-            let mut cache = self.cache.borrow_mut();
-            if cache.len() >= self.object_limit.get() {
-                return Err(Error::TooMany {
-                    what: "the number of objects read",
-                    limit: self.object_limit.get(),
-                });
-            }
-            cache.insert(id, object.clone());
-        }
-        Ok(object)
+        })
     }
 
-    /// Run `f` on the cached object when it is already in memory, cloning only
-    /// on a cache miss. The closure must not fetch other objects: the cache
-    /// borrow is held while it runs.
+    /// Insert `object` into the cache, enforcing the object ceiling.
+    #[inline(never)]
+    fn store_object(&self, id: ObjectId, object: Object) -> Result<()> {
+        // The cache is what grows with what has been read, so it is what the
+        // object budget counts. Read before the insert: the limit is a
+        // ceiling on the number *held*, not on the number seen.
+        let mut cache = self.cache.borrow_mut();
+        if cache.len() >= self.object_limit.get() {
+            return Err(Error::TooMany {
+                what: "the number of objects read",
+                limit: self.object_limit.get(),
+            });
+        }
+        cache.insert(id, object);
+        Ok(())
+    }
+
+    /// Run `f` on the cached object when it is already in memory, parsing and
+    /// caching it by move on a miss so a large stream payload is not cloned
+    /// and dropped. The closure must not fetch other objects: the cache borrow
+    /// is held while it runs.
+    #[inline(never)]
     pub(crate) fn with_object<R>(
         &self,
         id: ObjectId,
         f: impl FnOnce(&Object) -> Result<R>,
     ) -> Result<R> {
-        if let Some(cached) = self.cache.borrow().get(&id) {
-            return f(cached);
-        }
-        self.get_object(id).and_then(|object| f(&object))
+        self.ensure_cached(id)?;
+        let cache = self.cache.borrow();
+        let Some(object) = cache.get(&id) else {
+            return Err(Error::malformed("object cache"));
+        };
+        f(object)
     }
 
     /// Fetch an object by number, using the generation the cross-reference has.
