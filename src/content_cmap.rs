@@ -30,10 +30,13 @@ pub(super) fn apply_encoding_differences(
         });
     }
     let resolved = document.resolve(Some(value))?.unwrap_or(Object::Null);
-    let Object::Array(items) = resolved else {
-        return Err(Error::malformed("/Differences must be an array"));
-    };
-    encoding.apply_differences(&items)
+    match resolved {
+        // A null entry is equivalent to an absent one (7.3.9), so the base
+        // encoding stands rather than failing the whole content stream.
+        Object::Null => Ok(()),
+        Object::Array(items) => encoding.apply_differences(&items),
+        _ => Err(Error::malformed("/Differences must be an array")),
+    }
 }
 
 /// A CID's vertical displacement, from `/W2` with `/DW2` as the default (9.7.4.3).

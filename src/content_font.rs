@@ -352,7 +352,7 @@ impl TextInterpreter<'_> {
                     Some(_) => return None,
                 };
                 match encoding.get(b"Differences") {
-                    None => {}
+                    None | Some(Object::Null) => {}
                     Some(Object::Array(items)) => {
                         if table.apply_differences(items).is_err() {
                             return None;
