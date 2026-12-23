@@ -136,6 +136,10 @@ impl Canvas {
     }
 
     /// Composite a finished transparency group onto this backdrop (11.6.6).
+    ///
+    /// Both rasters have the same shape, so each row is walked as two slices
+    /// instead of indexing pixels through `blend_rgb_untouched`; the arithmetic
+    /// per pixel is that helper's Normal path in the same order.
     pub fn composite_group(&mut self, group: &Canvas, group_alpha: f64) {
         if group.width != self.width || group.height != self.height {
             return;
@@ -144,17 +148,58 @@ impl Canvas {
         if group_alpha <= 0.0 {
             return;
         }
+        let is_group = self.group;
+        let row_bytes = self.width as usize * 4;
+        self.uniform = None;
         for y in 0..self.height {
             self.touch_row(y);
-            for x in 0..self.width {
-                let Some([r, g, b, a]) = group.pixel(x, y) else {
-                    continue;
-                };
+            let base = y as usize * row_bytes;
+            let source_row = &group.pixels[base..base + row_bytes];
+            let destination_row = &mut self.pixels[base..base + row_bytes];
+            for (pixel, source) in destination_row
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(source_row.as_chunks::<4>().0)
+            {
+                let [r, g, b, a] = *source;
                 if a == 0 {
                     continue;
                 }
                 let alpha = blend::BYTE_VALUE[usize::from(a)] * group_alpha;
-                self.blend_rgb_untouched(x, y, [r, g, b], alpha, BlendMode::Normal);
+                if alpha >= 1.0 {
+                    *pixel = [r, g, b, 255];
+                    continue;
+                }
+                let backdrop = [
+                    blend::BYTE_VALUE[usize::from(pixel[0])],
+                    blend::BYTE_VALUE[usize::from(pixel[1])],
+                    blend::BYTE_VALUE[usize::from(pixel[2])],
+                ];
+                let source = [
+                    blend::BYTE_VALUE[usize::from(r)],
+                    blend::BYTE_VALUE[usize::from(g)],
+                    blend::BYTE_VALUE[usize::from(b)],
+                ];
+                if !is_group {
+                    let inverse = 1.0 - alpha;
+                    for channel in 0..3 {
+                        pixel[channel] = component_to_byte(
+                            source[channel] * alpha + backdrop[channel] * inverse,
+                        );
+                    }
+                    pixel[3] = 255;
+                    continue;
+                }
+                let backdrop_alpha = blend::BYTE_VALUE[usize::from(pixel[3])];
+                let blended = blend::weight_backdrop(source, source, backdrop_alpha);
+                let out_alpha = alpha + backdrop_alpha * (1.0 - alpha);
+                for channel in 0..3 {
+                    let premultiplied = blended[channel] * alpha
+                        + backdrop[channel] * backdrop_alpha * (1.0 - alpha);
+                    pixel[channel] = component_to_byte(premultiplied / out_alpha.max(f64::EPSILON));
+                }
+                pixel[3] = component_to_byte(out_alpha);
             }
         }
     }
