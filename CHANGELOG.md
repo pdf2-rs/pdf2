@@ -4,6 +4,16 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.71.1] — 2026-12-23
+
+### Performance
+
+- **Scan literal strings and printable runs a word at a time** (#1389): the content lexer processes literal strings and printable runs in 8-byte words instead of byte-by-byte while preserving escapes and token boundaries. On macOS arm64 release (`pdf2-bench --runs 7`, 3 alternating pairs, medians): `stream-1mb.text_pages_s` rose **924 → 3,165 (+242.3%)**, `read_mb_s` **909 → 3,187 (+250.8%)** and `render_pages_s` **+46.1%**, with allocations unchanged; exact hashes for `fixtures` `4ac1a943f179e9ca`, `tier-a` `9e36b3360901f6ec` and `stream-1mb` `7d1d8f438a010324` are identical and `pdf2-bench --check` passes.
+- **Consume object tokens without buffering when none is pending** (#1393): the parser now consumes an object token directly when no buffered token is waiting, avoiding a temporary token allocation and copy on the common path. `pdf2-bench --json --runs 7`, 3 alternating pairs, medians: `pages-1000.text_pages_s` **+12.22%**, `read_mb_s` **+8.88%**, `pages_s` **+6.51%**; `pages-200` text **+10.29%**/pages **+10.12%**; `pages-100` text **+7.09%**; `fixtures.pages_s` **+9.30%**, `read_mb_s` **+7.21%**, `text_pages_s` **+6.28%**; allocations unchanged, exact hashes identical.
+- **Parse canonical xref table rows and check headers a word at a time** (#1394): canonical cross-reference table rows and header validation now use word-at-a-time parsing. On macOS arm64 release (`pdf2-bench --runs 7`, 3 alternating pairs, medians): `objects-65000.pages_s` **+7.98%**, `read_mb_s` **+9.47%**, `render_pages_s` **+9.88%**, `text_pages_s` **+9.49%**, allocations unchanged and other groups within **-3.56%..+1.0%**; exact hashes `fixtures` `3f052fca68c99711`, `tier-a` `7e3f71d1cd586b83` and `stream-1mb` `7d1d8f438a010324` are identical.
+
+All performance entries preserve output; exact hashes are recorded in the PR bodies and `pdf2-bench --check` passes within tolerance.
+
 ## [1.71.0] — 2026-12-23
 
 ### Added
