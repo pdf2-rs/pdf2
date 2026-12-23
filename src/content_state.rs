@@ -237,7 +237,7 @@ impl TextInterpreter<'_> {
     /// name in the resource dictionary's `/Properties` subdictionary (§14.6.1).
     pub(super) fn marked_properties(&self, properties: &Object) -> Result<Option<Dictionary>> {
         let value = if let Object::Name(name) = properties {
-            let Some(resources) = self.resources.as_ref() else {
+            let Some(resources) = self.resources.as_deref() else {
                 return Ok(None);
             };
             let Some(properties) = resources.get(b"Properties") else {

@@ -2,6 +2,7 @@
 //! `/Matrix` and `/Resources`, inheriting the caller's when absent, and its
 //! lines join the page's reading order. Nesting is capped like the renderer's.
 
+use alloc::borrow::Cow;
 use alloc::vec::Vec;
 
 use super::{MAX_FORM_DEPTH, Matrix, TextInterpreter};
@@ -9,14 +10,14 @@ use crate::document::Document;
 use crate::error::Result;
 use crate::object::{Dictionary, Object};
 
-impl TextInterpreter<'_> {
+impl<'a> TextInterpreter<'a> {
     /// Follow `/Do` into a `/Subtype /Form` XObject. Image XObjects and names
     /// that resolve to nothing have no text and are skipped.
     pub(super) fn show_form(&mut self, name: &[u8]) -> Result<()> {
         if self.form_depth >= MAX_FORM_DEPTH {
             return Ok(());
         }
-        let Some(resources) = self.resources.as_ref() else {
+        let Some(resources) = self.resources.as_deref() else {
             return Ok(());
         };
         let Some(entry) = resources.get(b"XObject") else {
@@ -44,9 +45,9 @@ impl TextInterpreter<'_> {
         let Ok(content) = self.document.decode_stream(&stream) else {
             return Ok(());
         };
-        let resources = match dict.get(b"Resources") {
+        let resources: Option<Cow<'a, Dictionary>> = match dict.get(b"Resources") {
             Some(value) => match self.document.resolve(Some(value))?.unwrap_or(Object::Null) {
-                Object::Dictionary(dict) => Some(dict),
+                Object::Dictionary(dict) => Some(Cow::Owned(dict)),
                 _ => self.resources.clone(),
             },
             None => self.resources.clone(),
@@ -105,9 +106,9 @@ impl TextInterpreter<'_> {
     }
 }
 
-struct Saved {
+struct Saved<'a> {
     ctm: Matrix,
-    resources: Option<Dictionary>,
+    resources: Option<Cow<'a, Dictionary>>,
     font: Option<alloc::sync::Arc<super::Font>>,
     leading: f64,
     size: f64,

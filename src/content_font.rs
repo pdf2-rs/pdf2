@@ -271,7 +271,7 @@ impl TextInterpreter<'_> {
     pub(super) fn font_resource(&self, name: &[u8]) -> Result<Option<Object>> {
         let Some(fonts) = self
             .resources
-            .as_ref()
+            .as_deref()
             .and_then(|resources| resources.get(b"Font"))
         else {
             return Ok(None);

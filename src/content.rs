@@ -28,6 +28,7 @@ use crate::object::{Dictionary, Object, ObjectId};
 use crate::page::Page;
 use crate::page::Rect;
 use crate::parser::Parser;
+use alloc::borrow::Cow;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -275,7 +276,7 @@ fn pack(bytes: &[u8]) -> u32 {
 /// The text state and the glyph mapping needed to read a page.
 struct TextInterpreter<'a> {
     document: &'a Document,
-    resources: Option<Dictionary>,
+    resources: Option<Cow<'a, Dictionary>>,
     fonts: Vec<(Vec<u8>, Arc<Font>)>,
     font: Option<Arc<Font>>,
     leading: f64,
@@ -348,7 +349,7 @@ impl<'a> TextInterpreter<'a> {
     fn new(document: &'a Document, resources: Option<&'a Dictionary>) -> Self {
         Self {
             document,
-            resources: resources.cloned(),
+            resources: resources.map(Cow::Borrowed),
             fonts: Vec::new(),
             font: None,
             leading: 0.0,
