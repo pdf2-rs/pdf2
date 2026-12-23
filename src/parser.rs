@@ -5,6 +5,7 @@
 //! `stream` … `endstream` payload. The cross-reference machinery that finds
 //! those offsets is layered on top in Q3.
 
+use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
 use crate::error::{Error, Result};
@@ -20,6 +21,17 @@ use stream::{
 /// Maximum container nesting. Hostile input must not recurse without bound,
 /// which M10 pins with an error rather than a stack overflow.
 pub const MAX_DEPTH: usize = 128;
+
+/// Most entries one dictionary may hold. Accessors that read a whole
+/// directory cap at 4096; the parser keeps a higher ceiling so those
+/// accessors still report their own `Error::TooMany`, while a crafted
+/// dictionary cannot grow the parse without bound.
+pub(crate) const MAX_DICTIONARY_ENTRIES: usize = 65_536;
+
+/// Entry count at which the parser starts indexing keys in a `BTreeMap`.
+/// Below it the linear scan is cheaper than the map and its allocations;
+/// above it a crafted dictionary would otherwise turn insertion quadratic.
+const DICTIONARY_INDEX_THRESHOLD: usize = 128;
 
 /// Resolves a `/Length` that is an indirect object.
 ///
@@ -421,12 +433,13 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_dictionary(&mut self) -> Result<Object> {
-        let mut dict = Dictionary::new();
+        let mut entries: Vec<(Vec<u8>, Object)> = Vec::new();
+        let mut index: Option<BTreeMap<Vec<u8>, usize>> = None;
         loop {
             match self.peek_at(0)? {
                 Token::DictionaryEnd => {
                     self.next_token()?;
-                    return Ok(Object::Dictionary(dict));
+                    return Ok(Object::Dictionary(Dictionary::from(entries)));
                 }
                 Token::Name(_) => {
                     let name = match self.next_token()? {
@@ -434,7 +447,39 @@ impl<'a> Parser<'a> {
                         _ => return Err(Error::malformed("dictionary key")),
                     };
                     let value = self.parse_object()?;
-                    dict.insert(name, value);
+                    if let Some(map) = index.as_mut() {
+                        if let Some(&slot) = map.get(&name) {
+                            entries[slot].1 = value;
+                        } else {
+                            if entries.len() >= MAX_DICTIONARY_ENTRIES {
+                                return Err(Error::TooMany {
+                                    what: "dictionary entries",
+                                    limit: MAX_DICTIONARY_ENTRIES,
+                                });
+                            }
+                            map.insert(name.clone(), entries.len());
+                            entries.push((name, value));
+                        }
+                    } else if let Some((_, slot)) = entries.iter_mut().find(|(key, _)| *key == name)
+                    {
+                        *slot = value;
+                    } else {
+                        if entries.len() >= MAX_DICTIONARY_ENTRIES {
+                            return Err(Error::TooMany {
+                                what: "dictionary entries",
+                                limit: MAX_DICTIONARY_ENTRIES,
+                            });
+                        }
+                        entries.push((name, value));
+                        if entries.len() == DICTIONARY_INDEX_THRESHOLD {
+                            let map = entries
+                                .iter()
+                                .enumerate()
+                                .map(|(slot, (key, _))| (key.clone(), slot))
+                                .collect();
+                            index = Some(map);
+                        }
+                    }
                 }
                 Token::Eof => return Err(Error::unexpected_eof("dictionary")),
                 _ => {
