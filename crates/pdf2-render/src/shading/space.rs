@@ -272,6 +272,16 @@ fn indexed_color(
     color_in_scratch(base, &components[..count], scratch)
 }
 
+/// The `/hival` of an image's `/Indexed` array, defaulting to 255 when absent
+/// or malformed so clamping keeps the permissive index range.
+pub(crate) fn indexed_hival(document: &Document, object: Option<&Object>) -> usize {
+    object
+        .and_then(|object| resolve_object(document, object).ok())
+        .and_then(|object| object.as_integer())
+        .filter(|value| (0..=255).contains(value))
+        .map_or(255, |value| usize::try_from(value).unwrap_or(255))
+}
+
 /// Read an `/Indexed` colour table: a string or a stream (`8.6.6.3`).
 fn parse_indexed(document: &Document, items: &[Object], depth: usize) -> Result<Space> {
     let Some(base_object) = items.get(1) else {
