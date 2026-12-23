@@ -221,7 +221,7 @@ impl Document {
     /// object, so resolution cannot re-enter the object cache while it is
     /// borrowed.
     pub(crate) fn stream_entries_are_direct(dict: &Dictionary) -> bool {
-        fn direct(value: Option<&Object>) -> bool {
+        fn direct_filter(value: Option<&Object>) -> bool {
             match value {
                 None | Some(Object::Null) => true,
                 Some(Object::Reference(_)) => false,
@@ -231,7 +231,18 @@ impl Document {
                 Some(_) => true,
             }
         }
-        direct(dict.get(b"Filter")) && direct(dict.get(b"DecodeParms"))
+        fn direct_parms(value: Option<&Object>) -> bool {
+            match value {
+                None | Some(Object::Null) => true,
+                Some(Object::Reference(_)) => false,
+                Some(Object::Array(items)) => items.iter().all(|item| direct_parms(Some(item))),
+                Some(Object::Dictionary(dict)) => {
+                    dict.iter().all(|(_, value)| direct_parms(Some(value)))
+                }
+                Some(_) => true,
+            }
+        }
+        direct_filter(dict.get(b"Filter")) && direct_parms(dict.get(b"DecodeParms"))
     }
 
     /// Decode a direct-entry stream from a borrowed payload, without copying
