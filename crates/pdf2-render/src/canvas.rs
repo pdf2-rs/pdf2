@@ -588,6 +588,18 @@ impl ClipMask {
         &self.coverage[start..start + self.width as usize]
     }
 
+    /// Zero the coverage of rows `first..past` (clamped to the mask).
+    pub(crate) fn clear_rows(&mut self, first: u32, past: u32) {
+        if first >= past || first >= self.height {
+            return;
+        }
+        let past = past.min(self.height);
+        let row_width = self.width as usize;
+        let start = (first as usize) * row_width;
+        let end = (past as usize) * row_width;
+        self.coverage_mut()[start..end].fill(0);
+    }
+
     /// The coverage bytes, for a caller that fills them row by row (clipping).
     pub(crate) fn coverage_mut(&mut self) -> &mut [u8] {
         self.full = false;
