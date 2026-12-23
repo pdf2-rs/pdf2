@@ -56,7 +56,7 @@ pub(super) fn blend_run(pixels: &mut [u8], [r, g, b]: [u8; 3], alpha: f64, mode:
                 BYTE_VALUE[usize::from(pixel[2])],
             ];
             let blended = if non_separable {
-                super::super::non_separable(mode, backdrop, source)
+                super::non_separable(mode, backdrop, source)
             } else {
                 separable_rgb(mode, backdrop, source)
             };
@@ -75,7 +75,7 @@ pub(super) fn blend_run(pixels: &mut [u8], [r, g, b]: [u8; 3], alpha: f64, mode:
             BYTE_VALUE[usize::from(pixel[2])],
         ];
         let blended = if non_separable {
-            super::super::non_separable(mode, backdrop, source)
+            super::non_separable(mode, backdrop, source)
         } else {
             separable_rgb(mode, backdrop, source)
         };
