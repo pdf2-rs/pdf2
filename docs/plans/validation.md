@@ -327,7 +327,23 @@ decoded by every other measurement.
    non-zero and not U+FEFF or U+FFFE; §6.2.10.7) in `validate_tounicode.rs`.
    Generated clean/damaged pairs behind
    `tests/fixtures/make_pdfa_validation8.py` and text/JSON tests in
-   `crates/pdf2-cli/tests/pdfa_validation_wave15.rs` pin them. **Deferred:**
+   `crates/pdf2-cli/tests/pdfa_validation_wave15.rs` pin them.
+
+   **Progress 2026-12-23 (wave 18):** five further clause groups distinct
+   from waves 11–15: `pdfa-type3-font` (Type 3 font dictionary entries and
+   path-only glyph procedures; §6.3.6 for PDF/A-1, §6.2.11.5 for PDF/A-2/3,
+   §6.2.10.5 for PDF/A-4) and `pdfa-font-program` (embedded font program
+   format matches the Type 1, TrueType or CIDFontType0/CIDFontType2 subtype;
+   §6.3.4/§6.2.11.4.2/§6.2.10.4.2) in `validate_font_program.rs`;
+   `pdfa-black-generation` (ExtGState `/BG`, `/BG2`, `/UCR` and `/UCR2`
+   prohibition; §6.2.8 for PDF/A-1, §6.2.5 for PDF/A-2/3/4) in
+   `validate_extgstate_keys.rs`; `pdfa-annotation-dict` (annotation `/Subtype`
+   name and four-number `/Rect`; §6.5.2 for PDF/A-1, §6.3.1 for PDF/A-2/3/4)
+   and `pdfa-form-field` (valid or `/Parent`-inherited `/FT` field type; §6.9
+   for PDF/A-1, §6.4.1 for PDF/A-2/3/4) in `validate_annotation_dict.rs`.
+   Generated clean/damaged pairs behind `tests/fixtures/make_pdfa_validation9.py`
+   and text/JSON tests in `crates/pdf2-cli/tests/pdfa_validation_wave18.rs`
+   pin them. **Deferred:**
    full XMP-schema validation — it needs an XMP parser with extension schemas;
    embedded TrueType cmap-table sub-rules also remain open, and all PDF/A parts
    still owe per-profile veraPDF corpus slices beyond PDF/A-2b.
