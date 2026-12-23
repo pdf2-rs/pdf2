@@ -11,7 +11,6 @@ use crate::xref_stream::parse_xref_stream;
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
-use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 /// The header every file of this crate must start with.
@@ -762,7 +761,14 @@ impl Document {
         stream: &Stream,
         limit: usize,
     ) -> Result<Vec<u8>> {
-        let resolved = self.resolve_stream_entries(stream.dict())?;
+        let dict = stream.dict();
+        if self.encryption.is_none()
+            && Self::stream_entries_are_direct(dict)
+            && !Self::stream_filter_has_crypt(dict)
+        {
+            return self.decode_stream_direct(dict, stream.data(), limit);
+        }
+        let resolved = self.resolve_stream_entries(dict)?;
         let (crypt, resolved) = split_crypt(resolved)?;
         // Decryption happens before decompression (§7.6.1).
         let data = decrypt_stream_data(self.encryption.as_ref(), stream, crypt.as_deref())?;
@@ -808,7 +814,26 @@ impl Document {
         plain_row_bytes: usize,
         mut visit: impl FnMut(&[u8]) -> Result<()>,
     ) -> Result<()> {
-        let resolved = self.resolve_stream_entries(stream.dict())?;
+        let dict = stream.dict();
+        if self.encryption.is_none()
+            && Self::stream_entries_are_direct(dict)
+            && !Self::stream_filter_has_crypt(dict)
+        {
+            if Self::is_fax_stream(dict) {
+                let parms = dict.get(b"DecodeParms").and_then(Object::as_dict);
+                let decoded = filter::fax_decode(stream.data(), parms, self.decode_limit.get())?;
+                return visit(&decoded);
+            }
+            let chain = FilterSpec::from_dict(dict)?;
+            return filter::decode_rows_with_limit(
+                &chain,
+                stream.data(),
+                self.decode_limit.get(),
+                plain_row_bytes,
+                &mut visit,
+            );
+        }
+        let resolved = self.resolve_stream_entries(dict)?;
         let (crypt, resolved) = split_crypt(resolved)?;
         let data = decrypt_stream_data(self.encryption.as_ref(), stream, crypt.as_deref())?;
         if let Some(decoded) = self.decode_fax_chain(&resolved, &data, self.decode_limit.get())? {
@@ -823,116 +848,6 @@ impl Document {
             plain_row_bytes,
             &mut visit,
         )
-    }
-
-    /// Fetch a stream's payload with decryption applied and its filters left alone.
-    ///
-    /// A caller that brings its own decoder — the renderer's `/DCTDecode` path —
-    /// needs the bytes the file holds, decrypted if the document is encrypted,
-    /// because [`Document::decode_stream`] would refuse an image filter.
-    pub fn stream_bytes(&self, id: ObjectId) -> Result<Vec<u8>> {
-        let stream = self.stream(id)?;
-        if stream.dict().get(b"Filter").is_some() || stream.dict().get(b"DecodeParms").is_some() {
-            let resolved = self.resolve_stream_entries(stream.dict())?;
-            let (crypt, _) = split_crypt(resolved)?;
-            return decrypt_stream_data(self.encryption.as_ref(), &stream, crypt.as_deref());
-        }
-        match &self.encryption {
-            // Cross-reference and cleartext metadata streams pass through, as in
-            // `decode_stream`; both rules live in `decrypt_stream`.
-            Some(encryption) => encryption.decrypt_stream(&stream),
-            None => Ok(stream.data().to_vec()),
-        }
-    }
-
-    /// Fetch a stream's bytes with decryption and every non-image filter
-    /// decoded, leaving the terminal image codec (`/DCTDecode`, `/JPXDecode`,
-    /// `/JBIG2Decode` or `/CCITTFaxDecode`) to the caller.
-    ///
-    /// `/Filter [ /FlateDecode /DCTDecode ]` is legal and real scanners write
-    /// it; a caller that decodes the JPEG itself needs the Flate stage unwound
-    /// first rather than the still-compressed bytes.
-    pub fn image_stream_data(&self, id: ObjectId) -> Result<Vec<u8>> {
-        let stream = self.stream(id)?;
-        let resolved = self.resolve_stream_entries(stream.dict())?;
-        let (crypt, resolved) = split_crypt(resolved)?;
-        let data = decrypt_stream_data(self.encryption.as_ref(), &stream, crypt.as_deref())?;
-        let names: Vec<Vec<u8>> = match resolved.get(b"Filter") {
-            None | Some(Object::Null) => return Ok(data),
-            Some(Object::Name(name)) => vec![name.clone()],
-            Some(Object::Array(items)) => {
-                let mut names = Vec::with_capacity(items.len());
-                for item in items {
-                    let Object::Name(name) = item else {
-                        return Err(Error::Malformed {
-                            what: "/Filter array entries must be names",
-                            offset: None,
-                        });
-                    };
-                    names.push(name.clone());
-                }
-                names
-            }
-            Some(_) => {
-                return Err(Error::Malformed {
-                    what: "/Filter must be a name or an array of names",
-                    offset: None,
-                });
-            }
-        };
-        let is_image = |name: &[u8]| {
-            matches!(
-                name,
-                b"DCTDecode" | b"JPXDecode" | b"JBIG2Decode" | b"CCITTFaxDecode"
-            )
-        };
-        let Some((terminal, prefix)) = names.split_last() else {
-            return Ok(data);
-        };
-        if !is_image(terminal) {
-            return self.finish_decode(&resolved, data, self.decode_limit.get());
-        }
-        if prefix.is_empty() {
-            return Ok(data);
-        }
-        let mut specs = Vec::with_capacity(prefix.len());
-        let parms_object = resolved.get(b"DecodeParms");
-        for (index, name) in prefix.iter().enumerate() {
-            let filter = filter::Filter::from_name(name)?;
-            let parms = match parms_object {
-                None | Some(Object::Null) => None,
-                Some(Object::Dictionary(dict)) if index == 0 => Some(dict.clone()),
-                Some(Object::Array(items)) => match items.get(index) {
-                    None | Some(Object::Null) => None,
-                    Some(Object::Dictionary(dict)) => Some(dict.clone()),
-                    Some(Object::Reference(id)) => match self.get_object(*id)? {
-                        Object::Dictionary(dict) => Some(dict),
-                        Object::Null => None,
-                        _ => {
-                            return Err(Error::Malformed {
-                                what: "/DecodeParms array entries must be dictionaries or null",
-                                offset: None,
-                            });
-                        }
-                    },
-                    Some(_) => {
-                        return Err(Error::Malformed {
-                            what: "/DecodeParms array entries must be dictionaries or null",
-                            offset: None,
-                        });
-                    }
-                },
-                Some(_) => {
-                    return Err(Error::Malformed {
-                        what: "/DecodeParms must be a dictionary or an array",
-                        offset: None,
-                    });
-                }
-            };
-            specs.push(filter::FilterSpec { filter, parms });
-        }
-        let limit = self.decode_limit.get();
-        filter::decode_chain_with_limit(&data, &specs, limit)
     }
 
     pub(crate) fn decode_stream_owned(&self, stream: Stream, limit: usize) -> Result<Vec<u8>> {
@@ -1022,7 +937,12 @@ impl Document {
         Ok(resolved)
     }
 
-    fn finish_decode(&self, resolved: &Dictionary, data: Vec<u8>, limit: usize) -> Result<Vec<u8>> {
+    pub(crate) fn finish_decode(
+        &self,
+        resolved: &Dictionary,
+        data: Vec<u8>,
+        limit: usize,
+    ) -> Result<Vec<u8>> {
         if let Some(decoded) = self.decode_fax_chain(resolved, &data, limit)? {
             return Ok(decoded);
         }
@@ -1039,6 +959,17 @@ impl Document {
         filter::decode_chain_with_limit(&data, &chain, limit)
     }
 
+    /// Whether a resolved stream dictionary names `/CCITTFaxDecode`.
+    pub(crate) fn is_fax_stream(dict: &Dictionary) -> bool {
+        match dict.get(b"Filter") {
+            Some(Object::Name(name)) => name == b"CCITTFaxDecode" || name == b"CCF",
+            Some(Object::Array(items)) => items
+                .first()
+                .and_then(Object::as_name)
+                .is_some_and(|name| name == b"CCITTFaxDecode" || name == b"CCF"),
+            _ => false,
+        }
+    }
     /// Replace an indirect reference with the object it points at, without
     /// descending into a direct array.
     ///
