@@ -6,12 +6,13 @@ use std::rc::Rc;
 fn luminosity_byte(pixel: [u8; 4]) -> u8 {
     let luminance =
         0.3 * f64::from(pixel[0]) + 0.59 * f64::from(pixel[1]) + 0.11 * f64::from(pixel[2]);
-    convert::round_byte(luminance * 255.0 / 255.0)
+    convert::round_byte(luminance)
 }
 
 mod blend;
 mod convert;
 mod pool;
+mod soft_mask;
 
 pub(crate) use blend::{BYTE_VALUE, NormalByteLut, blend_opaque_pixel};
 pub(crate) use convert::{bounded_dims, component_to_byte};
@@ -599,52 +600,6 @@ impl ClipMask {
         let len = self.coverage.len();
         self.coverage = Rc::new(vec![0; len]);
         Rc::get_mut(&mut self.coverage).map_or(&mut [], Vec::as_mut_slice)
-    }
-
-    /// Multiply coverage by a rendered group's alpha (11.6.5.2).
-    pub fn multiply_alpha(&mut self, group: &Canvas) {
-        self.multiply_mapped(group, |pixel| pixel[3]);
-    }
-
-    /// [`multiply_alpha`](Self::multiply_alpha) with a transfer function
-    /// applied to each alpha byte (`/SMask /TR`, 11.6.5.2).
-    pub(crate) fn multiply_alpha_mapped(&mut self, group: &Canvas, mut map: impl FnMut(u8) -> u8) {
-        self.multiply_mapped(group, move |pixel| map(pixel[3]));
-    }
-
-    /// Multiply this mask's coverage by a rendered group's luminosity (11.6.5.2).
-    pub fn multiply_luminosity(&mut self, group: &Canvas) {
-        self.multiply_mapped(group, luminosity_byte);
-    }
-
-    /// [`multiply_luminosity`](Self::multiply_luminosity) with a transfer
-    /// function applied to each luminance byte (`/SMask /TR`, 11.6.5.2).
-    pub(crate) fn multiply_luminosity_mapped(
-        &mut self,
-        group: &Canvas,
-        mut map: impl FnMut(u8) -> u8,
-    ) {
-        self.multiply_mapped(group, move |pixel| map(luminosity_byte(pixel)));
-    }
-
-    fn multiply_mapped(&mut self, group: &Canvas, mut scale: impl FnMut([u8; 4]) -> u8) {
-        if group.width != self.width || group.height != self.height {
-            return;
-        }
-        self.full = false;
-        let coverage = Rc::make_mut(&mut self.coverage);
-        let width = self.width as usize;
-        for y in 0..self.height as usize {
-            let start = y * width;
-            let coverage_row = &mut coverage[start..start + width];
-            let pixels = &group.pixels[start * 4..(start + width) * 4];
-            for (coverage, pixel) in coverage_row.iter_mut().zip(pixels.as_chunks::<4>().0) {
-                let scaled = u16::from(*coverage) * u16::from(scale(*pixel)) / 255;
-                #[allow(clippy::cast_possible_truncation)]
-                let scaled = scaled as u8;
-                *coverage = scaled;
-            }
-        }
     }
 
     /// Intersect this mask with a new coverage mask of the same size.
