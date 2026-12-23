@@ -75,7 +75,7 @@ impl Document {
         let Some(value) = dict.get(b"Tabs") else {
             return Ok(None);
         };
-        match self.resolve(Some(value))? {
+        match self.resolve_shallow(Some(value))? {
             Some(Object::Name(name)) => {
                 if name.len() > MAX_PAGE_PROP_NAME_BYTES {
                     return Err(Error::TooMany {
@@ -118,7 +118,7 @@ impl Document {
         let Some(value) = dict.get(b"Trans") else {
             return Ok(None);
         };
-        let transition = match self.resolve(Some(value))? {
+        let transition = match self.resolve_shallow(Some(value))? {
             Some(Object::Dictionary(dict)) => dict,
             Some(Object::Null) | None => return Ok(None),
             _ => return Err(Error::malformed("/Trans must be a dictionary")),
@@ -133,7 +133,7 @@ impl Document {
             let Some(value) = transition.get(key) else {
                 return Ok(None);
             };
-            match self.resolve(Some(value))? {
+            match self.resolve_shallow(Some(value))? {
                 Some(Object::Name(name)) => {
                     if name.len() > MAX_PAGE_PROP_NAME_BYTES {
                         return Err(Error::TooMany {
@@ -151,7 +151,7 @@ impl Document {
             let Some(value) = transition.get(key) else {
                 return Ok(None);
             };
-            match self.resolve(Some(value))? {
+            match self.resolve_shallow(Some(value))? {
                 Some(Object::Real(value)) if value >= 0.0 => Ok(Some(value)),
                 Some(Object::Integer(value)) if value >= 0 => Ok(Some(value as f64)),
                 Some(Object::Real(_)) | Some(Object::Integer(_)) => {
@@ -162,7 +162,7 @@ impl Document {
             }
         };
         let direction = match transition.get(b"Di") {
-            Some(value) => match self.resolve(Some(value))? {
+            Some(value) => match self.resolve_shallow(Some(value))? {
                 Some(Object::Name(name)) => {
                     if name.len() > MAX_PAGE_PROP_NAME_BYTES {
                         return Err(Error::TooMany {
@@ -301,7 +301,7 @@ impl Document {
         let Some(value) = dict.get(b"Dur") else {
             return Ok(None);
         };
-        match self.resolve(Some(value))? {
+        match self.resolve_shallow(Some(value))? {
             Some(Object::Real(value)) if value >= 0.0 => Ok(Some(value)),
             Some(Object::Integer(value)) if value >= 0 => Ok(Some(value as f64)),
             Some(Object::Real(_)) | Some(Object::Integer(_)) => {
