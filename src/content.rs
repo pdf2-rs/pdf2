@@ -1236,17 +1236,7 @@ impl<'a> TextInterpreter<'a> {
         if let Object::Dictionary(differences) = &encoding_object
             && let Some(differences) = differences.get(b"Differences")
         {
-            let differences = self
-                .document
-                .resolve(Some(differences))?
-                .unwrap_or(Object::Null);
-            let Object::Array(items) = differences else {
-                return Err(Error::Malformed {
-                    what: "/Differences must be an array",
-                    offset: None,
-                });
-            };
-            encoding.apply_differences(&items)?;
+            content_cmap::apply_encoding_differences(self.document, &mut encoding, differences)?;
         }
         Ok(encoding)
     }
