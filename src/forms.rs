@@ -348,15 +348,19 @@ impl Field {
         Ok(indices)
     }
 
-    /// The `/MaxLen` limit of a text field, from the field or its first
-    /// widget.
+    /// The `/MaxLen` limit of a text field, from the field, its ancestors
+    /// (`/MaxLen` is inheritable, Table 229), or its first widget.
     pub fn max_length(&self, document: &Document) -> Result<Option<i64>> {
-        if let Some(id) = self.write_id()
-            && let Some(dict) = document.get_object(id)?.as_dict()
-            && let Some(value) = dict.get(b"MaxLen")
-            && let Some(Object::Integer(value)) = document.resolve(Some(value))?
-        {
-            return Ok(Some(value));
+        for id in &self.ids {
+            let object = document.get_object(*id)?;
+            let Some(dict) = object.as_dict() else {
+                continue;
+            };
+            if let Some(value) = dict.get(b"MaxLen")
+                && let Some(Object::Integer(value)) = document.resolve(Some(value))?
+            {
+                return Ok(Some(value));
+            }
         }
         if let Some(widget) = self.widgets.first()
             && let Some(value) = widget.dict.get(b"MaxLen")

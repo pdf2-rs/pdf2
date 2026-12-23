@@ -251,10 +251,12 @@ impl MutableDocument {
 
     fn field_max_len(&self, field: &Field) -> Result<Option<usize>> {
         let mut dictionaries = Vec::new();
-        if let Some(id) = field.write_id()
-            && let Some(dict) = self.get_object(id)?.as_dict()
-        {
-            dictionaries.push(dict.clone());
+        // `/MaxLen` is inheritable (Table 229), so read the field and every
+        // ancestor field dictionary before falling back to the widgets.
+        for id in &field.ids {
+            if let Some(dict) = self.get_object(*id)?.as_dict() {
+                dictionaries.push(dict.clone());
+            }
         }
         for widget in &field.widgets {
             if let Some(id) = widget.id
