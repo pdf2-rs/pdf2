@@ -16,6 +16,30 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
+/// A `/ToUnicode` stream (`9.10.3`) when the value really names one.
+///
+/// Streams are indirect objects in PDF, but writers do place a name or another
+/// non-stream value here — a frequent one is `/ToUnicode /Identity-H`, which
+/// names an encoding rather than a map. That is not a map to parse: the font
+/// keeps its encoding's characters instead of refusing the whole page.
+pub(super) fn to_unicode_map(
+    document: &Document,
+    value: Option<&Object>,
+) -> Result<Option<crate::cmap::ToUnicode>> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let map = match value {
+        Object::Reference(id) => match document.get_object(*id)? {
+            Object::Stream(_) => crate::cmap::ToUnicode::parse(&document.stream_data(*id)?)?,
+            _ => return Ok(None),
+        },
+        Object::Stream(stream) => crate::cmap::ToUnicode::parse(&document.decode_stream(stream)?)?,
+        _ => return Ok(None),
+    };
+    Ok(Some(map))
+}
+
 /// Most entries a simple font's `/Widths` array may hold. The array is capped
 /// before any entry is resolved: `Document::resolve` clones every referenced
 /// object, so an oversized crafted array must be refused before it pays for
@@ -330,16 +354,7 @@ impl TextInterpreter<'_> {
 
     /// A simple font's `/ToUnicode` map (9.10.3), when the dictionary has one.
     fn simple_to_unicode(&self, dict: &Dictionary) -> Result<Option<Arc<crate::cmap::ToUnicode>>> {
-        let Some(value) = dict.get(b"ToUnicode") else {
-            return Ok(None);
-        };
-        let Object::Reference(id) = value else {
-            return Err(Error::Unsupported {
-                what: "a direct /ToUnicode stream",
-            });
-        };
-        let map = crate::cmap::ToUnicode::parse(&self.document.stream_data(*id)?)?;
-        Ok(Some(Arc::new(map)))
+        Ok(to_unicode_map(self.document, dict.get(b"ToUnicode"))?.map(Arc::new))
     }
 
     fn encoding_of_borrowed(dict: &Dictionary) -> Option<Encoding> {

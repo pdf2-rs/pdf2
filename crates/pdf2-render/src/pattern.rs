@@ -89,8 +89,14 @@ impl Tile {
             .and_then(Object::as_integer)
             .unwrap_or(1);
         let matrix = crate::matrix_util::resolved_matrix(document, dict);
+        // `/Resources` may be indirect; a pattern whose cell paints text or an
+        // image needs the resolved dictionary, not a silent `None`.
         let resources = match dict.get(b"Resources") {
             Some(Object::Dictionary(resources)) => Some(std::rc::Rc::new(resources.clone())),
+            Some(Object::Reference(id)) => match document.get_object(*id) {
+                Ok(Object::Dictionary(resources)) => Some(std::rc::Rc::new(resources)),
+                _ => None,
+            },
             _ => None,
         };
         let content = document.decode_stream(stream)?;

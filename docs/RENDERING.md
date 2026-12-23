@@ -206,6 +206,21 @@ the page list. The bound keeps a crafted repeated text run from growing the
 output allocation without limit; the plain raster render keeps no glyph list and
 is unaffected (`crates/pdf2-render/tests/glyph_trace_cap.rs`).
 
+## Wave-18 conformance details
+
+A stream `/Mask` stencil that declares `/ImageMask true` (or omits `/ColorSpace`
+with one bit per sample, `8.9.6.3`) is decoded as the one-bit DeviceGray view it
+is, so a zero sample hides and a one shows the colour image
+(`tests/fixtures/mask-imagemask.pdf`, `crates/pdf2-render/tests/rendering_w18.rs`).
+A tiling pattern's `/Resources` may be indirect, and its cell resolves the
+dictionary before running (`tests/fixtures/pattern-indirect-resources.pdf`). An
+`/ExtGState /Font [font size]` array resolves an indirect size
+(`tests/fixtures/extgstate-font-indirect.pdf`). A `/ToUnicode` value that is
+not a stream is not a map: extraction keeps the font encoding's characters
+(`tests/fixtures/tounicode-invalid.pdf`, `tests/rendering_w18_extraction.rs`).
+ASCII85's `z` shorthand is capped while expanding, so a stream of them cannot
+allocate past the decode budget before refusal (`src/filter/ascii85.rs`).
+
 ## Still unproven
 
 These are the gaps that remain, and content using them is reported rather than

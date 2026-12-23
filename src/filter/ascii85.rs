@@ -3,7 +3,7 @@ use alloc::vec::Vec;
 use super::is_whitespace;
 use crate::{Error, Result};
 
-pub(super) fn ascii85_decode(data: &[u8]) -> Result<Vec<u8>> {
+pub(super) fn ascii85_decode(data: &[u8], limit: usize) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     let mut group = [0_u8; 5];
     let mut count = 0;
@@ -26,7 +26,7 @@ pub(super) fn ascii85_decode(data: &[u8]) -> Result<Vec<u8>> {
                 bytes[3] - b'!',
                 bytes[4] - b'!',
             ];
-            push_ascii85_group(&mut out, &group, 4)?;
+            push_ascii85_group(&mut out, &group, 4, limit)?;
             offset += 5;
             continue;
         }
@@ -45,6 +45,15 @@ pub(super) fn ascii85_decode(data: &[u8]) -> Result<Vec<u8>> {
                     offset: None,
                 });
             }
+            // `z` is the one shorthand that expands: four output bytes from one
+            // input byte, so a small stream of them must be capped while it
+            // grows rather than checked after the allocation.
+            if out.len().saturating_add(4) > limit {
+                return Err(Error::Limit {
+                    what: "ASCII85Decode",
+                    limit,
+                });
+            }
             out.extend_from_slice(&[0, 0, 0, 0]);
             continue;
         }
@@ -58,7 +67,7 @@ pub(super) fn ascii85_decode(data: &[u8]) -> Result<Vec<u8>> {
         group[count] = byte - b'!';
         count += 1;
         if count == 5 {
-            push_ascii85_group(&mut out, &group, 4)?;
+            push_ascii85_group(&mut out, &group, 4, limit)?;
             count = 0;
         }
     }
@@ -72,12 +81,18 @@ pub(super) fn ascii85_decode(data: &[u8]) -> Result<Vec<u8>> {
         for slot in group.iter_mut().skip(count) {
             *slot = 84; // `u`, the largest digit, pads the group
         }
-        push_ascii85_group(&mut out, &group, count - 1)?;
+        push_ascii85_group(&mut out, &group, count - 1, limit)?;
     }
     Ok(out)
 }
 
-fn push_ascii85_group(out: &mut Vec<u8>, group: &[u8; 5], emit: usize) -> Result<()> {
+fn push_ascii85_group(out: &mut Vec<u8>, group: &[u8; 5], emit: usize, limit: usize) -> Result<()> {
+    if out.len().saturating_add(emit) > limit {
+        return Err(Error::Limit {
+            what: "ASCII85Decode",
+            limit,
+        });
+    }
     let mut value = 0_u64;
     for &digit in group {
         value = value * 85 + u64::from(digit);
@@ -99,15 +114,41 @@ mod tests {
     #[test]
     fn ascii85_decodes_groups_shortcuts_and_partials() {
         // "Hello" as ASCII85 is "87cURDZ".
-        assert_eq!(ascii85_decode(b"87cURDZ~>").expect("ascii85"), b"Hello");
-        assert_eq!(ascii85_decode(b"87cURDZ").expect("no terminator"), b"Hello");
-        assert_eq!(ascii85_decode(b"@:E^").expect("three bytes"), b"abc");
-        assert_eq!(ascii85_decode(b"z~>").expect("z shortcut"), [0, 0, 0, 0]);
-        assert_eq!(ascii85_decode(b"<~87cURDZ~>").expect("prefix"), b"Hello");
-        assert_eq!(ascii85_decode(b"").expect("empty"), Vec::<u8>::new());
-        assert!(ascii85_decode(b"87{UR").is_err(), "character out of range");
-        assert_eq!(ascii85_decode(b"87").expect("partial").len(), 1);
-        assert!(ascii85_decode(b"8").is_err(), "single trailing character");
-        assert!(ascii85_decode(b"zZ~>").is_err(), "z inside a group");
+        let limit = 1 << 20;
+        assert_eq!(
+            ascii85_decode(b"87cURDZ~>", limit).expect("ascii85"),
+            b"Hello"
+        );
+        assert_eq!(
+            ascii85_decode(b"87cURDZ", limit).expect("no terminator"),
+            b"Hello"
+        );
+        assert_eq!(ascii85_decode(b"@:E^", limit).expect("three bytes"), b"abc");
+        assert_eq!(
+            ascii85_decode(b"z~>", limit).expect("z shortcut"),
+            [0, 0, 0, 0]
+        );
+        assert_eq!(
+            ascii85_decode(b"<~87cURDZ~>", limit).expect("prefix"),
+            b"Hello"
+        );
+        assert_eq!(ascii85_decode(b"", limit).expect("empty"), Vec::<u8>::new());
+        assert!(
+            ascii85_decode(b"87{UR", limit).is_err(),
+            "character out of range"
+        );
+        assert_eq!(ascii85_decode(b"87", limit).expect("partial").len(), 1);
+        assert!(
+            ascii85_decode(b"8", limit).is_err(),
+            "single trailing character"
+        );
+        assert!(ascii85_decode(b"zZ~>", limit).is_err(), "z inside a group");
+        assert!(
+            matches!(
+                ascii85_decode(b"zz~>", 4),
+                Err(Error::Limit { limit: 4, .. })
+            ),
+            "the z shorthand is capped while it expands"
+        );
     }
 }
