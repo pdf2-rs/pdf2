@@ -32,10 +32,13 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
+#[path = "content_cid.rs"]
+mod content_cid;
 #[path = "content_cmap.rs"]
 mod content_cmap;
 #[path = "content_font.rs"]
 mod content_font;
+use content_cid::Widths;
 use content_cmap::{CodeMap, VerticalMetrics};
 #[path = "content_state.rs"]
 mod state;
@@ -113,38 +116,7 @@ impl Matrix {
         )
     }
 }
-/// A CID's advance width, from `/W` with `/DW` as the default (9.7.4.3).
-#[derive(Debug, Clone, Default)]
-struct Widths {
-    /// `/DW`, in thousandths of an em.
-    default: f64,
-    /// `/W` entries: first CID, last CID, widths in order.
-    runs: Vec<(u32, u32, Vec<f64>)>,
-}
-impl Widths {
-    /// The advance for `cid`, in thousandths of an em.
-    ///
-    /// `/W` runs are sorted by their first CID when parsed, so the lookup is a
-    /// binary search instead of a linear scan over every declared range — a
-    /// large CJK font can declare thousands of runs and a page hits one per
-    /// glyph.
-    fn width(&self, cid: u32) -> f64 {
-        let index = self.runs.partition_point(|(first, _, _)| *first <= cid);
-        let Some((first, last, widths)) = index.checked_sub(1).map(|pos| &self.runs[pos]) else {
-            return self.default;
-        };
-        if cid > *last {
-            return self.default;
-        }
-        // A range form (`c_first c_last w`) stores one width for every CID in
-        // the span; an array form lists one width per CID.
-        if widths.len() == 1 {
-            return widths[0];
-        }
-        let offset = usize::try_from(cid - first).unwrap_or(usize::MAX);
-        widths.get(offset).copied().unwrap_or(self.default)
-    }
-}
+
 /// A font, and the way its codes turn into text.
 #[derive(Debug, Clone)]
 enum Font {
@@ -1057,7 +1029,7 @@ impl<'a> TextInterpreter<'a> {
 
     /// Assemble a composite font from its parsed code map and writing mode.
     fn composite(&self, dict: &Dictionary, map: CodeMap, encoding_vertical: bool) -> Result<Font> {
-        let descendant = self.descendant_of(dict)?;
+        let descendant = content_cid::first_descendant(self.document, dict)?;
         let descendant_vertical = match descendant.as_ref() {
             Some(descendant) => VerticalMetrics::descendant_vertical(self.document, descendant)?,
             None => false,
@@ -1072,7 +1044,7 @@ impl<'a> TextInterpreter<'a> {
         };
         Ok(Font::Composite {
             map,
-            widths: self.widths_of(descendant.as_ref())?,
+            widths: content_cid::parse_widths(self.document, descendant.as_ref())?,
             vertical,
         })
     }
@@ -1109,105 +1081,6 @@ impl<'a> TextInterpreter<'a> {
             },
             vertical,
         )
-    }
-
-    /// The first `/DescendantFonts` entry, when it is a dictionary.
-    fn descendant_of(&self, dict: &Dictionary) -> Result<Option<Dictionary>> {
-        let Some(descendants) = dict.get(b"DescendantFonts") else {
-            return Ok(None);
-        };
-        let descendants = self
-            .document
-            .resolve(Some(descendants))?
-            .unwrap_or(Object::Null);
-        let Object::Array(descendants) = descendants else {
-            return Err(Error::Malformed {
-                what: "/DescendantFonts must be an array",
-                offset: None,
-            });
-        };
-        let Some(first) = descendants.first() else {
-            return Ok(None);
-        };
-        let first = self.document.resolve(Some(first))?.unwrap_or(Object::Null);
-        Ok(match first {
-            Object::Dictionary(descendant) => Some(descendant),
-            _ => None,
-        })
-    }
-
-    /// `/W` and `/DW` from the already-resolved descendant CIDFont dictionary (9.7.4.3).
-    fn widths_of(&self, descendant: Option<&Dictionary>) -> Result<Widths> {
-        let mut widths = Widths {
-            default: 1000.0,
-            runs: Vec::new(),
-        };
-        let Some(descendant) = descendant else {
-            return Ok(widths);
-        };
-        if let Some(default) = descendant.get(b"DW") {
-            widths.default = resolved_number(self.document, Some(default))?;
-        }
-        let Some(w_array) = descendant.get(b"W") else {
-            return Ok(widths);
-        };
-        let w_array = self
-            .document
-            .resolve(Some(w_array))?
-            .unwrap_or(Object::Null);
-        let Object::Array(items) = w_array else {
-            return Err(Error::Malformed {
-                what: "/W must be an array",
-                offset: None,
-            });
-        };
-        let mut index = 0;
-        while index < items.len() {
-            let Some(first) = resolved_integer(self.document, items.get(index))? else {
-                return Err(Error::Malformed {
-                    what: "/W entries start with a CID",
-                    offset: None,
-                });
-            };
-            let first = u32::try_from(first).map_err(|_| Error::Malformed {
-                what: "/W CIDs must not be negative",
-                offset: None,
-            })?;
-            let next = match items.get(index + 1) {
-                Some(item) => self.document.resolve(Some(item))?.unwrap_or(Object::Null),
-                None => Object::Null,
-            };
-            match next {
-                Object::Array(list) => {
-                    let mut run = Vec::with_capacity(list.len());
-                    for item in &list {
-                        run.push(resolved_number(self.document, Some(item))?);
-                    }
-                    let last = first.saturating_add(
-                        u32::try_from(run.len().saturating_sub(1)).unwrap_or(u32::MAX),
-                    );
-                    widths.runs.push((first, last, run));
-                    index += 2;
-                }
-                Object::Integer(last) => {
-                    let width = resolved_number(self.document, items.get(index + 2))?;
-                    let last = u32::try_from(last).map_err(|_| Error::Malformed {
-                        what: "/W CIDs must not be negative",
-                        offset: None,
-                    })?;
-                    widths.runs.push((first, last, alloc::vec![width]));
-                    index += 3;
-                }
-                _ => {
-                    return Err(Error::Malformed {
-                        what: "/W entry is neither an array nor a range",
-                        offset: None,
-                    });
-                }
-            }
-        }
-        widths.runs.sort_by_key(|(first, ..)| *first);
-        Ok(widths)
     }
 
     fn encoding_of(&self, dict: &Dictionary) -> Result<Encoding> {

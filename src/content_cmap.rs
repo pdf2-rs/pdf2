@@ -4,7 +4,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::Widths;
+use super::content_cid::Widths;
 use crate::cmap::{Predefined, ToUnicode};
 use crate::cmap_encoding::EncodingCMap;
 use crate::document::Document;
