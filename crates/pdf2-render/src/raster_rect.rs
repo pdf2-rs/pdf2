@@ -176,6 +176,10 @@ pub(crate) fn fill_rect(
         }
         (covered / 4.0).min(1.0)
     };
+    // The coverage of a row depends only on how many of the four sub-scanlines
+    // cross the rectangle, and the x span is constant, so a rectangle's interior
+    // rows all share one coverage vector; rebuild it only when `active` changes.
+    let mut cached_active = 0usize;
     for y in first_row..past_last {
         let mut active = 0usize;
         #[allow(clippy::cast_precision_loss)]
@@ -255,15 +259,21 @@ pub(crate) fn fill_rect(
             }
             continue;
         }
-        coverage.clear();
-        coverage.resize(width, 0.0);
-        for _ in 0..active {
-            accumulate_span(x0, x1, low_x, high_x, coverage);
+        if active != cached_active {
+            coverage.clear();
+            coverage.resize(width, 0.0);
+            for _ in 0..active {
+                accumulate_span(x0, x1, low_x, high_x, coverage);
+            }
+            cached_active = active;
         }
         let mask_row = mask.row(y);
         let low_x = usize::try_from(low_x).unwrap_or(0);
-        for (index, covered) in coverage.iter().enumerate() {
-            if *covered <= 0.0 {
+        let mut index = 0;
+        while index < coverage.len() {
+            let covered = coverage[index];
+            if covered <= 0.0 {
+                index += 1;
                 continue;
             }
             let pixel_offset = low_x + index;
@@ -273,9 +283,39 @@ pub(crate) fn fill_rect(
                 mask_row.get(pixel_offset).copied().unwrap_or(0)
             };
             if mask_coverage_byte == 0 {
+                index += 1;
                 continue;
             }
             let fraction = (covered / 4.0).min(1.0);
+            // An opaque normal fill whose pixel is fully covered by both the
+            // rectangle and the clip mask is exactly `[r, g, b, 255]`, what
+            // `blend_normal_untouched` writes at alpha one: write the whole
+            // covered run at once instead of calling the blend per pixel.
+            if opaque_normal && alpha >= 1.0 && fraction >= 1.0 && mask_coverage_byte == 255 {
+                let start = index;
+                index += 1;
+                while index < coverage.len() {
+                    if coverage[index] < 4.0 {
+                        break;
+                    }
+                    let offset = low_x + index;
+                    let covered_mask = if full_mask {
+                        255
+                    } else {
+                        mask_row.get(offset).copied().unwrap_or(0)
+                    };
+                    if covered_mask != 255 {
+                        break;
+                    }
+                    index += 1;
+                }
+                canvas.write_opaque_pixels(
+                    row_base + (low_x + start) * 4,
+                    index - start,
+                    [r, g, b],
+                );
+                continue;
+            }
             let pixel_alpha = if full_mask {
                 alpha * fraction
             } else {
@@ -293,6 +333,7 @@ pub(crate) fn fill_rect(
                 let pixel_x = pixel_offset as u32;
                 canvas.blend_rgb_untouched(pixel_x, y, [r, g, b], pixel_alpha, mode);
             }
+            index += 1;
         }
     }
 }

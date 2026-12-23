@@ -210,11 +210,13 @@ impl NormalByteLut {
 
 impl Canvas {
     /// Write `pixels` consecutive opaque pixels starting at byte offset
-    /// `byte_start`, filling the run by doubling a copied pixel.
+    /// `byte_start`, filling the run through pixel chunks.
     ///
     /// The caller has already marked the row dirty and checked bounds. Every
     /// pixel becomes exactly `[r, g, b, 255]`, matching the alpha-one normal
-    /// blend path for a fully covered run.
+    /// blend path for a fully covered run. Chunk writes let the compiler emit
+    /// wide stores instead of a chain of overlapping `copy_within` calls whose
+    /// doubling count grows with the row width.
     #[inline]
     pub(crate) fn write_opaque_pixels(
         &mut self,
@@ -230,12 +232,8 @@ impl Canvas {
         }
         let length = pixels * 4;
         let slice = &mut self.pixels[byte_start..byte_start + length];
-        slice[..4].copy_from_slice(&[r, g, b, 255]);
-        let mut filled = 4;
-        while filled < length {
-            let take = filled.min(length - filled);
-            slice.copy_within(0..take, filled);
-            filled += take;
+        for pixel in slice.as_chunks_mut::<4>().0 {
+            *pixel = [r, g, b, 255];
         }
     }
 
