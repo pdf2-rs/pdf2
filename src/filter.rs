@@ -667,89 +667,112 @@ const LZW_CLEAR: u16 = 256;
 const LZW_EOD: u16 = 257;
 const LZW_MAX_CODE: usize = 4096;
 
+/// Decompress an LZW stream with a prefix/suffix trie in fixed arrays: each
+/// code walks its chain straight into the output, allocating nothing per code.
 fn lzw_decode(data: &[u8], early_change: bool, limit: usize) -> Result<Vec<u8>> {
+    const WHAT: &str = "an LZW stream";
+    const ROOT: u16 = u16::MAX;
     let mut out = Vec::new();
-    let mut table: Vec<Vec<u8>> = (0..=255_u16).map(|byte| vec![byte as u8]).collect();
-    table.push(Vec::new()); // 256: clear table
-    table.push(Vec::new()); // 257: end of data
+    let mut prefix = [ROOT; LZW_MAX_CODE];
+    let mut suffix = [0_u8; LZW_MAX_CODE];
+    let mut first = [0_u8; LZW_MAX_CODE];
+    let mut length = [1_u16; LZW_MAX_CODE];
+    for code in 0..=u16::from(u8::MAX) {
+        let index = usize::from(code);
+        suffix[index] = code as u8;
+        first[index] = code as u8;
+    }
+    let mut table_len = 258_u16;
     let mut code_width = 9_u8;
-    let mut previous: Option<Vec<u8>> = None;
+    let mut previous: Option<u16> = None;
     let mut bit = 0_usize;
     while let Some(code) = read_lzw_code(data, &mut bit, code_width) {
         if code == LZW_EOD {
             break;
         }
         if code == LZW_CLEAR {
-            table.truncate(258);
+            table_len = 258;
             code_width = 9;
             previous = None;
             continue;
         }
-        let sequence = match table.get(usize::from(code)) {
-            Some(entry) if !entry.is_empty() => entry.clone(),
-            // The one-code-ahead case: the code names the sequence about to be
-            // added, which is the previous sequence plus its own first byte.
-            _ if usize::from(code) == table.len() => match &previous {
-                Some(previous) => {
-                    let mut sequence = previous.clone();
-                    sequence.push(previous[0]);
-                    sequence
-                }
+        // The one-code-ahead case names the entry about to be added: the
+        // previous sequence plus its own first byte.
+        let (entry, extra) = if code < table_len {
+            (code, None)
+        } else if code == table_len {
+            match previous {
+                Some(previous) => (previous, Some(first[usize::from(previous)])),
                 None => {
                     return Err(Error::Malformed {
                         what: "LZWDecode code without a base sequence",
                         offset: None,
                     });
                 }
-            },
-            _ => {
-                return Err(Error::Malformed {
-                    what: "LZWDecode code out of range",
-                    offset: None,
-                });
             }
+        } else {
+            return Err(Error::Malformed {
+                what: "LZWDecode code out of range",
+                offset: None,
+            });
         };
+        let count = usize::from(length[usize::from(entry)]) + usize::from(extra.is_some());
         // LZW can expand far past [`DEFAULT_DECODE_LIMIT`] from a small stream
         // once the dictionary saturates, and the caller only checks the length
         // after this returns. Cap the output mid-decode so peak memory stays
         // bounded, the way `inflate_capped` does for Flate.
-        if out.len() + sequence.len() > limit {
-            return Err(Error::Limit {
-                what: "an LZW stream",
-                limit,
-            });
+        let end = out.len() + count;
+        if end > limit {
+            return Err(Error::Limit { what: WHAT, limit });
         }
-        out.extend_from_slice(&sequence);
+        let start = out.len();
+        out.resize(end, 0);
+        let mut at = end;
+        if let Some(byte) = extra {
+            at -= 1;
+            out[at] = byte;
+        }
+        let mut current = entry;
+        while at > start {
+            let index = usize::from(current);
+            at -= 1;
+            out[at] = suffix[index];
+            current = prefix[index];
+        }
+        let first_symbol = first[usize::from(entry)];
         if let Some(previous) = previous
-            && table.len() < LZW_MAX_CODE
+            && table_len < LZW_MAX_CODE as u16
         {
-            let mut entry = previous;
-            entry.push(sequence[0]);
-            table.push(entry);
-            if table.len() + usize::from(early_change) == 512 {
+            let slot = usize::from(table_len);
+            prefix[slot] = previous;
+            suffix[slot] = first_symbol;
+            length[slot] = length[usize::from(previous)] + 1;
+            first[slot] = first[usize::from(previous)];
+            table_len += 1;
+            if usize::from(table_len) + usize::from(early_change) == 512 {
                 code_width = 10;
-            } else if table.len() + usize::from(early_change) == 1024 {
+            } else if usize::from(table_len) + usize::from(early_change) == 1024 {
                 code_width = 11;
-            } else if table.len() + usize::from(early_change) == 2048 {
+            } else if usize::from(table_len) + usize::from(early_change) == 2048 {
                 code_width = 12;
             }
         }
-        previous = Some(sequence);
+        previous = Some(code);
     }
     Ok(out)
 }
 
 fn read_lzw_code(data: &[u8], bit: &mut usize, width: u8) -> Option<u16> {
-    if *bit + usize::from(width) > data.len() * 8 {
+    let width = usize::from(width);
+    if *bit + width > data.len() * 8 {
         return None;
     }
-    let mut value = 0_u16;
-    for _ in 0..width {
-        let byte = data[*bit / 8];
-        let bit_in_byte = 7 - (*bit % 8);
-        value = (value << 1) | u16::from((byte >> bit_in_byte) & 1);
-        *bit += 1;
-    }
+    let byte = *bit / 8;
+    let skip = *bit % 8;
+    let next = |offset: usize| data.get(byte + offset).copied().map_or(0_u32, u32::from);
+    let window = (next(0) << 16) | (next(1) << 8) | next(2);
+    let value = ((window >> (24 - skip - width)) & ((1_u32 << width) - 1)) as u16;
+    *bit += width;
     Some(value)
 }
 
