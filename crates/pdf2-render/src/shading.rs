@@ -8,7 +8,8 @@ mod lab;
 mod space;
 
 pub(crate) use space::{
-    ColorScratch, Space, check_space_depth, color_in, color_in_scratch, icc_components, parse_space,
+    ColorScratch, Space, check_space_depth, color_in, color_in_scratch, icc_components,
+    indexed_hival, parse_space,
 };
 
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};

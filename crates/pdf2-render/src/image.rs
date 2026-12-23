@@ -1532,10 +1532,13 @@ fn colour_at(
         ColourSpace::Tint(space) => crate::shading::color_in_scratch(space, components, scratch),
         #[cfg(feature = "icc")]
         ColourSpace::Icc { profile, .. } => profile.color(components),
-        ColourSpace::Indexed { base, lookup } => {
-            // For an indexed image the decoded value is the index, not a colour
-            // component, so it is scaled back into the table's range.
-            let index = (components[0] * 255.0).round().max(0.0) as usize;
+        ColourSpace::Indexed {
+            base,
+            hival,
+            lookup,
+        } => {
+            // Indexed samples are table indices; out-of-range ones adjust to hival (8.6.6.3).
+            let index = ((components[0] * 255.0).round().max(0.0) as usize).min(*hival);
             let count = base.components();
             let entry = index * count;
             let slice = lookup.get(entry..entry + count).unwrap_or(&[]);
@@ -1615,6 +1618,7 @@ enum ColourSpace {
     },
     Indexed {
         base: Box<ColourSpace>,
+        hival: usize,
         lookup: Vec<u8>,
     },
 }
@@ -1660,6 +1664,7 @@ impl ColourSpace {
                         };
                         Ok(Self::Indexed {
                             base: Box::new(base),
+                            hival: crate::shading::indexed_hival(document, items.get(2)),
                             lookup,
                         })
                     }

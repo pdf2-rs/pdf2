@@ -138,6 +138,26 @@ fn indexed_decode_255_selects_all_palette_entries() {
 }
 
 #[test]
+fn indexed_image_samples_above_hival_clamp_to_the_last_entry() {
+    // 8.6.6.3: hival 1 means a sample index outside 0..=1 is adjusted to the
+    // nearest valid value, not left to miss the two-entry table.
+    let pdf = page_with_image(
+        4.0,
+        1.0,
+        "q 4 0 0 1 0 0 cm /Im0 Do Q",
+        "/Type /XObject /Subtype /Image /Width 4 /Height 1 \
+         /ColorSpace [/Indexed /DeviceRGB 1 <FF000000FF00>] \
+         /BitsPerComponent 8",
+        &[0, 1, 2, 255],
+    );
+    let rendered = render(pdf);
+    assert_eq!(pixel(&rendered, 0, 0), [255, 0, 0]);
+    assert_eq!(pixel(&rendered, 1, 0), [0, 255, 0]);
+    assert_eq!(pixel(&rendered, 2, 0), [0, 255, 0]);
+    assert_eq!(pixel(&rendered, 3, 0), [0, 255, 0]);
+}
+
+#[test]
 fn a_soft_mask_with_a_non_flate_filter_chain_survives_downscaling() {
     // The colour image and its /SMask are ASCIIHexDecode streams rather than a
     // single Flate stream. The downscaler used to treat the whole decoded raster
