@@ -91,7 +91,7 @@ def make_pdfa_validation4(write):
         suffix = b"#FF" if bad else b""
         return [
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Clean" + suffix + b"Font "
-            b"/FontDescriptor 9 0 R >>",
+            b"/FirstChar 65 /LastChar 65 /Widths [500] /FontDescriptor 9 0 R >>",
             b"<< /Type /FontDescriptor /FontName /Clean" + suffix + b"Font "
             b"/Flags 32 /FontFile 10 0 R >>",
             _stream(b"/Length1 4", b"0000"),

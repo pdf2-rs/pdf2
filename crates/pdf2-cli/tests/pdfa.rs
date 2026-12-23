@@ -638,7 +638,7 @@ fn font_pdf(embedded: bool) -> Vec<u8> {
         &mut out,
         &mut offsets,
         4,
-        b"<< /Type /Font /Subtype /TrueType /BaseFont /F1 /FontDescriptor 5 0 R >>",
+        b"<< /Type /Font /Subtype /TrueType /BaseFont /F1 /FirstChar 65 /LastChar 65 /Widths [500] /FontDescriptor 5 0 R >>",
     );
     object(&mut out, &mut offsets, 5, descriptor);
     if embedded {

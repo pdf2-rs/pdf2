@@ -268,6 +268,16 @@ pub(crate) fn shared_extras(document: &Document, part: &[u8]) -> Vec<Finding> {
         .extend(crate::validate_wave14::validate_inline_props::inline_props_rules(document, part));
     findings
         .extend(crate::validate_wave14::validate_image_colour::image_colour_rules(document, part));
+    findings.extend(crate::validate_wave15::validate_font_widths::font_width_rules(document, part));
+    findings.extend(crate::validate_wave15::validate_notdef::notdef_rules(
+        document, part,
+    ));
+    findings.extend(
+        crate::validate_wave15::validate_trailing_data::trailing_data_rules(document, part),
+    );
+    findings.extend(crate::validate_wave15::validate_tounicode::tounicode_rules(
+        document, part,
+    ));
     findings
 }
 
@@ -344,6 +354,16 @@ pub(crate) fn pdfa4_extras(document: &Document) -> Vec<Finding> {
         .extend(crate::validate_wave14::validate_inline_props::inline_props_rules(document, b"4"));
     findings
         .extend(crate::validate_wave14::validate_image_colour::image_colour_rules(document, b"4"));
+    findings.extend(crate::validate_wave15::validate_font_widths::font_width_rules(document, b"4"));
+    findings.extend(crate::validate_wave15::validate_notdef::notdef_rules(
+        document, b"4",
+    ));
+    findings.extend(
+        crate::validate_wave15::validate_trailing_data::trailing_data_rules(document, b"4"),
+    );
+    findings.extend(crate::validate_wave15::validate_tounicode::tounicode_rules(
+        document, b"4",
+    ));
     findings
 }
 

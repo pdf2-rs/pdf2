@@ -352,7 +352,7 @@ def make_pdfa_damaged(write):
                 b"/Resources << /Font << /F1 9 0 R >> /XObject << /PS0 10 0 R >> >>",
                 b"",
             ),
-            b"<< /Type /Font /Subtype /TrueType /BaseFont /F1 >>",
+            b"<< /Type /Font /Subtype /TrueType /BaseFont /F1 /FirstChar 65 /LastChar 65 /Widths [500] >>",
             _stream(b"/Type /XObject /Subtype /PS", b""),
         ],
     )
@@ -376,7 +376,7 @@ def make_pdfa_damaged(write):
                 b"/Resources << /Font << /F1 9 0 R >> >>",
                 b"",
             ),
-            b"<< /Type /Font /Subtype /TrueType /BaseFont /F1 /FontDescriptor 10 0 R >>",
+            b"<< /Type /Font /Subtype /TrueType /BaseFont /F1 /FirstChar 65 /LastChar 65 /Widths [500] /FontDescriptor 10 0 R >>",
             b"<< /Type /FontDescriptor /FontName /F1 /FontFile2 11 0 R >>",
             _stream(b"", b"0000"),
         ],
@@ -470,3 +470,6 @@ def make_pdfa_damaged(write):
     from make_pdfa_validation7 import make_pdfa_validation7
 
     make_pdfa_validation7(write)
+    from make_pdfa_validation8 import make_pdfa_validation8
+
+    make_pdfa_validation8(write)

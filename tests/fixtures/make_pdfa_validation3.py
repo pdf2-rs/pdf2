@@ -156,11 +156,13 @@ def make_pdfa_validation3(write):
             resources=b"<< /Font << /F1 8 0 R /F2 11 0 R >> >>",
             extra=[
                 b"<< /Type /Font /Subtype /TrueType /BaseFont /CleanSans "
+                b"/FirstChar 65 /LastChar 65 /Widths [500] "
                 b"/Encoding /WinAnsiEncoding /FontDescriptor 9 0 R >>",
                 b"<< /Type /FontDescriptor /FontName /CleanSans /Flags 32 "
                 b"/FontFile2 10 0 R >>",
                 _stream(b"/Length1 4", b"0000"),
                 b"<< /Type /Font /Subtype /TrueType /BaseFont /SymbolFont "
+                b"/FirstChar 65 /LastChar 65 /Widths [500] "
                 b"/FontDescriptor 12 0 R >>",
                 b"<< /Type /FontDescriptor /FontName /SymbolFont /Flags 4 "
                 b"/FontFile2 10 0 R >>",

@@ -37,7 +37,7 @@ stream
 endstream
 endobj
 9 0 obj
-<< /Type /Font /Subtype /TrueType /BaseFont /F1 >>
+<< /Type /Font /Subtype /TrueType /BaseFont /F1 /FirstChar 65 /LastChar 65 /Widths [500] >>
 endobj
 10 0 obj
 << /Type /XObject /Subtype /PS /Length 0 >>
@@ -57,9 +57,9 @@ xref
 0000000509 00000 n 
 0000000950 00000 n 
 0000001113 00000 n 
-0000001179 00000 n 
+0000001220 00000 n 
 trailer
 << /Size 11 /Root 1 0 R /ID [<00112233445566778899AABBCCDDEEFF><00112233445566778899AABBCCDDEEFF>] >>
 startxref
-1257
+1298
 %%EOF
