@@ -1054,17 +1054,13 @@ impl<'a> TextInterpreter<'a> {
         match dict.get(b"Encoding") {
             Some(Object::Name(name)) if name == b"Identity-H" || name == b"Identity-V" => {
                 let vertical = name == b"Identity-V";
-                let Some(to_unicode) = dict.get(b"ToUnicode") else {
+                let Some(map) =
+                    content_font::to_unicode_map(self.document, dict.get(b"ToUnicode"))?
+                else {
                     return Err(Error::Unsupported {
                         what: "composite (Type0) fonts without a /ToUnicode map",
                     });
                 };
-                let Object::Reference(id) = to_unicode else {
-                    return Err(Error::Unsupported {
-                        what: "a direct /ToUnicode stream",
-                    });
-                };
-                let map = crate::cmap::ToUnicode::parse(&self.document.stream_data(*id)?)?;
                 self.composite(dict, CodeMap::ToUnicode(map), vertical)
             }
             Some(Object::Name(name)) => {
@@ -1122,17 +1118,7 @@ impl<'a> TextInterpreter<'a> {
     fn embedded_font(&self, dict: &Dictionary, data: &[u8]) -> Result<Font> {
         let cmap = crate::cmap_encoding::EncodingCMap::parse(data)?;
         let vertical = cmap.vertical();
-        let to_unicode = match dict.get(b"ToUnicode") {
-            None => None,
-            Some(Object::Reference(id)) => Some(crate::cmap::ToUnicode::parse(
-                &self.document.stream_data(*id)?,
-            )?),
-            Some(_) => {
-                return Err(Error::Unsupported {
-                    what: "a direct /ToUnicode stream",
-                });
-            }
-        };
+        let to_unicode = content_font::to_unicode_map(self.document, dict.get(b"ToUnicode"))?;
         if to_unicode.is_none() && !cmap.has_text_table() {
             return Err(Error::Unsupported {
                 what: "embedded CMap-encoded composite (Type0) fonts",

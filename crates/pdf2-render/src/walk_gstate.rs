@@ -77,7 +77,12 @@ impl Walker<'_> {
         let Object::Array(items) = resolve(self.document, Some(value))? else {
             return Ok(false);
         };
-        let Some(size) = items.get(1).and_then(Object::as_real) else {
+        let size_object = match items.get(1) {
+            Some(Object::Reference(id)) => self.document.get_object(*id)?,
+            Some(other) => other.clone(),
+            None => return Ok(false),
+        };
+        let Some(size) = size_object.as_real() else {
             return Ok(false);
         };
         if !size.is_finite() {

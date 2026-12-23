@@ -433,6 +433,24 @@ fn oversized_filter_and_decode_parms_arrays_are_refused_before_resolving_entries
 }
 
 #[test]
+fn ascii85_z_shorthand_is_capped_while_expanding() {
+    // `z` expands one byte to four; a tiny stream must not allocate past the
+    // decode budget before the refusal (7.4.3).
+    let bomb = b"zzzz~>";
+    assert_matches!(
+        decode_filter_with_limit(Filter::Ascii85Decode, bomb, None, 8),
+        Err(Error::Limit {
+            what: "ASCII85Decode",
+            limit: 8
+        })
+    );
+    assert_eq!(
+        decode_filter_with_limit(Filter::Ascii85Decode, bomb, None, 16).expect("exact budget"),
+        vec![0; 16]
+    );
+}
+
+#[test]
 fn decoding_an_object_that_is_not_a_stream_is_an_error() {
     let pdf = pdf(
         &[(1, b"<< /Type /Catalog >>".to_vec()), (2, b"42".to_vec())],

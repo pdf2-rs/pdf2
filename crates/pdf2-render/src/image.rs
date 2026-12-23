@@ -290,20 +290,7 @@ impl Image {
             return Ok(image);
         }
         let stencil = match dict.get(b"Mask") {
-            Some(Object::Reference(id)) => Some(Self::from_stream_with_target(
-                document,
-                &document.stream(*id)?,
-                Some(*id),
-                target,
-                depth + 1,
-            )?),
-            Some(Object::Stream(mask)) => Some(Self::from_stream_with_target(
-                document,
-                mask,
-                id,
-                target,
-                depth + 1,
-            )?),
+            Some(mask) => Self::stencil_image(document, mask, target, depth)?,
             _ => None,
         };
         // A far-larger 8-bit image with no colour key and no stencil is the case
@@ -610,6 +597,43 @@ impl Image {
             alpha,
         })
     }
+    /// Decode a stream `/Mask` stencil (`8.9.6.3`).
+    ///
+    /// A stencil stream is an image XObject with one bit per sample and no
+    /// colour; writers state that either as `/ImageMask true` or by omitting
+    /// `/ColorSpace`. The ordinary colour-image path needs a colour space, so
+    /// such a stencil is viewed as the 1-bit DeviceGray image it is: a black
+    /// sample hides the image and a white one shows it.
+    fn stencil_image(
+        document: &Document,
+        mask: &Object,
+        target: Option<(u32, u32)>,
+        depth: usize,
+    ) -> Result<Option<Self>> {
+        let (stream, id) = match mask {
+            Object::Reference(id) => (document.stream(*id)?, Some(*id)),
+            Object::Stream(stream) => (stream.clone(), None),
+            _ => return Ok(None),
+        };
+        let dict = stream.dict();
+        let image_mask = matches!(
+            resolve(document, dict.get(b"ImageMask"))?,
+            Object::Boolean(true)
+        );
+        let bits = dict
+            .get(b"BitsPerComponent")
+            .and_then(Object::as_integer)
+            .unwrap_or(1);
+        if image_mask || (dict.get(b"ColorSpace").is_none() && bits == 1) {
+            let mut patched = dict.clone();
+            patched.remove(b"ImageMask");
+            patched.insert(b"ColorSpace".to_vec(), Object::Name(b"DeviceGray".to_vec()));
+            let view = Stream::new(patched, stream.data().to_vec());
+            return Self::from_stream_with_target(document, &view, id, target, depth + 1).map(Some);
+        }
+        Self::from_stream_with_target(document, &stream, id, target, depth + 1).map(Some)
+    }
+
     /// Apply an image's `/Mask` stencil and `/SMask` after a codec that
     /// bypasses the generic sample loop (DCT, JPX, JBIG2). The colour-key
     /// `/Mask` array is already applied by those decoders before `/Decode`.
@@ -622,23 +646,7 @@ impl Image {
         depth: usize,
     ) -> Result<()> {
         if let Some(mask) = dict.get(b"Mask") {
-            let stencil = match mask {
-                Object::Reference(id) => Some(Self::from_stream_with_target(
-                    document,
-                    &document.stream(*id)?,
-                    Some(*id),
-                    target,
-                    depth + 1,
-                )?),
-                Object::Stream(stream) => Some(Self::from_stream_with_target(
-                    document,
-                    stream,
-                    None,
-                    target,
-                    depth + 1,
-                )?),
-                _ => None,
-            };
+            let stencil = Self::stencil_image(document, mask, target, depth)?;
             if let Some(stencil) = stencil {
                 if stencil.width != self.width || stencil.height != self.height {
                     return Err(Error::malformed(

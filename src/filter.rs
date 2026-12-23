@@ -212,7 +212,7 @@ pub fn decode_filter_with_limit(
         Filter::FlateDecode => flate_decode(data, limit)?,
         Filter::LzwDecode => lzw_decode(data, early_change(parms)?, limit)?,
         Filter::AsciiHexDecode => ascii::decode(data)?,
-        Filter::Ascii85Decode => ascii85_decode(data)?,
+        Filter::Ascii85Decode => ascii85_decode(data, limit)?,
         Filter::RunLengthDecode => run_length_decode(data, limit)?,
     };
     if decoded.len() > limit {
