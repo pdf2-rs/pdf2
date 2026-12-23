@@ -77,6 +77,7 @@ mod validate_value_limits;
 mod validate_wave12;
 mod validate_wave13;
 mod validate_wave14;
+mod validate_wave15;
 mod validate_xmp_encoding;
 use std::process::ExitCode;
 

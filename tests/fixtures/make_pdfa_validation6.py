@@ -53,6 +53,7 @@ def make_pdfa_validation6(write):
         resources=b"<< /Font << /F1 8 0 R >> >>",
         extra=[
             b"<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+CleanFont "
+            b"/FirstChar 65 /LastChar 65 /Widths [500] "
             b"/Encoding /WinAnsiEncoding /FontDescriptor 9 0 R >>",
             b"<< /Type /FontDescriptor /FontName /ABCDEF+CleanFont /Flags 32 "
             b"/FontFile 10 0 R >>",
@@ -65,11 +66,13 @@ def make_pdfa_validation6(write):
         resources=b"<< /Font << /F1 8 0 R /F2 11 0 R >> >>",
         extra=[
             b"<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+CleanFont "
+            b"/FirstChar 65 /LastChar 65 /Widths [500] "
             b"/Encoding /WinAnsiEncoding /FontDescriptor 9 0 R >>",
             b"<< /Type /FontDescriptor /FontName /GHIJKL+OtherFont /Flags 32 "
             b"/FontFile 10 0 R >>",
             _stream(b"/Length1 4", b"0000"),
             b"<< /Type /Font /Subtype /Type1 /BaseFont /ABCDE+BadTag "
+            b"/FirstChar 65 /LastChar 65 /Widths [500] "
             b"/Encoding /WinAnsiEncoding /FontDescriptor 12 0 R >>",
             b"<< /Type /FontDescriptor /FontName /ABCDE+BadTag /Flags 32 "
             b"/FontFile 10 0 R >>",

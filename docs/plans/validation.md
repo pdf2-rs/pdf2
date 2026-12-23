@@ -312,7 +312,22 @@ decoded by every other measurement.
    output intent; §6.2.3.3 for PDF/A-1, §6.2.4.3 for PDF/A-2/3/4) in
    `validate_image_colour.rs`. Generated clean/damaged pairs behind
    `tests/fixtures/make_pdfa_validation7.py` and text/JSON tests in
-   `crates/pdf2-cli/tests/pdfa_validation_wave14.rs` pin them. **Deferred:**
+   `crates/pdf2-cli/tests/pdfa_validation_wave14.rs` pin them.
+   **Progress 2026-12-23 (wave 15):** four further clause groups with bounded
+   walks: `pdfa-font-widths` (simple fonts carry integer `/FirstChar` and
+   `/LastChar` and a `/Widths` array of `LastChar - FirstChar + 1` entries,
+   standard 14 exempt; §6.3.2 for PDF/A-1, §6.2.11.2 for PDF/A-2/3,
+   §6.2.10.2 for PDF/A-4) in `validate_font_widths.rs`; `pdfa-notdef`
+   (text-showing operators `Tj`/`TJ`/`'`/`"` referencing a code mapped to
+   `.notdef` by a simple font's `/Encoding /Differences`; §6.2.11.8 for
+   PDF/A-2/3, §6.2.10.9 for PDF/A-4) in `validate_notdef.rs`;
+   `pdfa-trailing-data` (no data after the last `%%EOF` marker except a
+   single optional EOL; §6.1.3 for PDF/A-1/2/3) in `validate_trailing_data.rs`;
+   and `pdfa-tounicode` (a PDF/A-4 `/ToUnicode` CMap's values must be
+   non-zero and not U+FEFF or U+FFFE; §6.2.10.7) in `validate_tounicode.rs`.
+   Generated clean/damaged pairs behind
+   `tests/fixtures/make_pdfa_validation8.py` and text/JSON tests in
+   `crates/pdf2-cli/tests/pdfa_validation_wave15.rs` pin them. **Deferred:**
    full XMP-schema validation — it needs an XMP parser with extension schemas;
    embedded TrueType cmap-table sub-rules also remain open, and all PDF/A parts
    still owe per-profile veraPDF corpus slices beyond PDF/A-2b.

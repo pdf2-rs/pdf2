@@ -104,7 +104,7 @@ def make_pdfa_validation(write):
             resources=b"<< /Font << /F1 8 0 R >> >>",
         )
         + [
-            b"<< /Type /Font /Subtype /Type1 /BaseFont /Clean /FontDescriptor 9 0 R >>",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Clean /FirstChar 65 /LastChar 65 /Widths [500] /FontDescriptor 9 0 R >>",
             b"<< /Type /FontDescriptor /FontName /Clean /FontFile3 10 0 R >>",
             _stream(b"/Subtype /Type1C", b""),
         ],

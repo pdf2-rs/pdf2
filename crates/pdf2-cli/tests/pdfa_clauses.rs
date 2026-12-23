@@ -86,7 +86,7 @@ fn pdfa4_with_font(embedded: bool) -> Vec<u8> {
         b"<< /Type /Catalog /Pages 2 0 R /Metadata 5 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /Font << /F1 4 0 R >> >> >>".to_vec(),
-        b"<< /Type /Font /Subtype /TrueType /BaseFont /F1 /FontDescriptor 6 0 R >>".to_vec(),
+        b"<< /Type /Font /Subtype /TrueType /BaseFont /F1 /FirstChar 65 /LastChar 65 /Widths [500] /FontDescriptor 6 0 R >>".to_vec(),
         xmp("4", ""),
         descriptor,
     ];
