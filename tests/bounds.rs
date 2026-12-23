@@ -289,7 +289,8 @@ fn an_objstm_n_past_the_object_limit_fails_before_parsing_its_body() {
 
     // Four pairs all naming object 6 would keep the cache small on every
     // insert; the declared count still exceeds the budget and is refused.
-    let pdf = pdf_with_object_stream(4, &"6 0 ".repeat(4), "42");
+    // The distinct offsets keep each entry's body slice separate.
+    let pdf = pdf_with_object_stream(4, "6 0 6 3 6 6 6 9 ", "42 42 42 42");
     let document = Document::open(pdf).expect("open");
     document.set_object_limit(3);
     assert_matches!(
