@@ -148,12 +148,8 @@ impl Font {
                     // the per-code path below.
                     if ascii_identity && (0x20..=0x7e).contains(&code) {
                         let start = index;
-                        let mut run_spaces = usize::from(code == b' ');
-                        index += 1;
-                        while index < bytes.len() && (0x20..=0x7e).contains(&bytes[index]) {
-                            run_spaces += usize::from(bytes[index] == b' ');
-                            index += 1;
-                        }
+                        let (end, run_spaces) = crate::lexer::scan::printable_run(bytes, start);
+                        index = end;
                         let run = &bytes[start..index];
                         // Only printable ASCII bytes reached here, so the
                         // slice is valid UTF-8.

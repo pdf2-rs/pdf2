@@ -12,6 +12,7 @@ use crate::object::PdfString;
 
 mod number;
 pub(crate) mod reference;
+pub(crate) mod scan;
 
 use number::parse_number;
 
@@ -255,17 +256,12 @@ impl<'a> Lexer<'a> {
         // than growing a `Vec` byte by byte (a 1 MB content string dominated
         // `stream-1mb`). Anything unusual takes the general loop below.
         let start = self.pos;
-        let mut scan = start;
-        while let Some(&byte) = self.input.get(scan) {
-            match byte {
-                b')' => {
-                    let bytes = self.input[start..scan].to_vec();
-                    self.pos = scan + 1;
-                    return Ok(Token::String(PdfString::literal(bytes)));
-                }
-                b'(' | b'\\' | b'\r' | b'\n' => break,
-                _ => scan += 1,
-            }
+        if let Some(close) = scan::literal_special(self.input, start)
+            && self.input[close] == b')'
+        {
+            let bytes = self.input[start..close].to_vec();
+            self.pos = close + 1;
+            return Ok(Token::String(PdfString::literal(bytes)));
         }
         let mut bytes = Vec::new();
         let mut depth = 1_usize;
