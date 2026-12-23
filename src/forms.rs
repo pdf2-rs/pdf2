@@ -326,6 +326,7 @@ impl Field {
         let Some(value) = dict.get(b"I") else {
             return Ok(Vec::new());
         };
+        crate::forms_lookup::check_array_entries(value, 4096, "/I entries")?;
         let Some(resolved) = document.resolve(Some(value))? else {
             return Ok(Vec::new());
         };
@@ -679,6 +680,7 @@ fn collect_fields(
 
 /// Read a `/V` or `/DV` entry into a [`FieldValue`].
 pub(crate) fn field_value(document: &Document, value: &Object) -> Result<Option<FieldValue>> {
+    crate::forms_lookup::check_array_entries(value, 4096, "a choice field /V array's entries")?;
     match document.resolve(Some(value))? {
         Some(Object::String(string)) => Ok(Some(FieldValue::Text(crate::caps::text(&string)?))),
         Some(Object::Name(name)) => Ok(Some(FieldValue::Name(crate::caps::bytes(&name)?))),
