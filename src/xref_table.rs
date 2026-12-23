@@ -7,8 +7,12 @@
 //! the bytes; anything else falls back to the token parser, which remains the
 //! semantic reference for errors and unusual input.
 
+mod digits;
+
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
+
+use digits::{eight_digits, four_digits, two_digits};
 
 use crate::document::XrefEntry;
 use crate::error::{Error, Result};
@@ -136,14 +140,20 @@ fn parse_table(
                 .ok_or_else(|| malformed("cross-reference subsection count", offset))?;
             entries.reserve(count);
             for index in 0..count {
-                pos = skip_trivia(slice, pos);
                 // The canonical table row is exactly 20 bytes: ten digits, a
                 // separator, five digits, a separator, `n`/`f`, and a
-                // two-character end-of-line. Large tables are almost always
-                // written this way, so reading it directly avoids the repeated
-                // helper calls and scans of the generic path.
-                let (entry_offset, generation_value, in_use) = match parse_canonical_row(slice, pos)
-                {
+                // two-character end-of-line. It consumes its own end-of-line,
+                // so the next row starts at `pos`; trivia is skipped only
+                // when the row does not parse directly.
+                let mut canonical = parse_canonical_row(slice, pos);
+                if canonical.is_none() {
+                    let skipped = skip_trivia(slice, pos);
+                    if skipped != pos {
+                        pos = skipped;
+                        canonical = parse_canonical_row(slice, pos);
+                    }
+                }
+                let (entry_offset, generation_value, in_use) = match canonical {
                     Some((entry_offset, generation_value, in_use, next)) => {
                         pos = next;
                         (entry_offset, generation_value, in_use)
@@ -226,24 +236,22 @@ fn starts_digits(slice: &[u8], pos: usize) -> bool {
 /// anything else returns `None` so the caller takes the generic token path.
 fn parse_canonical_row(slice: &[u8], pos: usize) -> Option<(i64, i64, bool, usize)> {
     let row = slice.get(pos..pos + 20)?;
-    let mut entry_offset = 0_i64;
-    for &byte in &row[..10] {
-        if !byte.is_ascii_digit() {
-            return None;
-        }
-        entry_offset = entry_offset * 10 + i64::from(byte - b'0');
-    }
-    if !is_whitespace(row[10]) {
+    let offset_head = eight_digits(u64::from_le_bytes([
+        row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[7],
+    ]))?;
+    let offset_tail = two_digits(row[8], row[9])?;
+    let entry_offset = (offset_head * 100 + offset_tail) as i64;
+    let generation_head = four_digits(u32::from_le_bytes([row[11], row[12], row[13], row[14]]))?;
+    let generation_tail = u64::from(row[15].wrapping_sub(b'0'));
+    if generation_tail > 9 {
         return None;
     }
-    let mut generation = 0_i64;
-    for &byte in &row[11..16] {
-        if !byte.is_ascii_digit() {
-            return None;
-        }
-        generation = generation * 10 + i64::from(byte - b'0');
-    }
-    if !is_whitespace(row[16]) {
+    let generation = (generation_head * 10 + generation_tail) as i64;
+    if !is_whitespace(row[10])
+        || !is_whitespace(row[16])
+        || !is_whitespace(row[18])
+        || !is_whitespace(row[19])
+    {
         return None;
     }
     let in_use = match row[17] {
@@ -251,9 +259,6 @@ fn parse_canonical_row(slice: &[u8], pos: usize) -> Option<(i64, i64, bool, usiz
         b'f' => false,
         _ => return None,
     };
-    if !is_whitespace(row[18]) || !is_whitespace(row[19]) {
-        return None;
-    }
     Some((entry_offset, generation, in_use, pos + 20))
 }
 

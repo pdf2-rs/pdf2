@@ -1517,6 +1517,22 @@ fn startxref_offset(data: &[u8]) -> Result<usize> {
 /// Whether every in-use entry points at the object header it names.
 ///
 /// Compressed entries have no file offset to check; free entries are not read.
+#[inline]
+fn skip_ascii_whitespace(slice: &[u8], mut at: usize) -> usize {
+    while at < slice.len() && slice[at].is_ascii_whitespace() {
+        at += 1;
+    }
+    at
+}
+
+#[inline]
+fn skip_ascii_digits(slice: &[u8], mut at: usize) -> usize {
+    while at < slice.len() && slice[at].is_ascii_digit() {
+        at += 1;
+    }
+    at
+}
+
 fn xref_offsets_consistent(data: &[u8], xref: &BTreeMap<u32, XrefEntry>) -> bool {
     for (&number, entry) in xref {
         let XrefEntry::InUse { offset, .. } = entry else {
@@ -1525,35 +1541,27 @@ fn xref_offsets_consistent(data: &[u8], xref: &BTreeMap<u32, XrefEntry>) -> bool
         let Some(slice) = data.get(*offset..) else {
             return false;
         };
-        let mut at = 0;
-        while at < slice.len() && slice[at].is_ascii_whitespace() {
-            at += 1;
-        }
+        let mut at = skip_ascii_whitespace(slice, 0);
         let start = at;
-        let mut found = 0_u32;
-        while at < slice.len() && slice[at].is_ascii_digit() {
-            let Some(digit) = found
-                .checked_mul(10)
-                .and_then(|value| value.checked_add(u32::from(slice[at] - b'0')))
-            else {
+        let mut found = 0_u64;
+        while at < slice.len() {
+            let digit = slice[at].wrapping_sub(b'0');
+            if digit > 9 {
+                break;
+            }
+            found = found * 10 + u64::from(digit);
+            if found > u32::MAX as u64 {
                 return false;
-            };
-            found = digit;
+            }
             at += 1;
         }
-        if at == start || found != number {
+        if at == start || found != u64::from(number) {
             return false;
         }
-        while at < slice.len() && slice[at].is_ascii_whitespace() {
-            at += 1;
-        }
-        while at < slice.len() && slice[at].is_ascii_digit() {
-            at += 1;
-        }
-        while at < slice.len() && slice[at].is_ascii_whitespace() {
-            at += 1;
-        }
-        if !slice[at..].starts_with(b"obj") {
+        at = skip_ascii_whitespace(slice, at);
+        at = skip_ascii_digits(slice, at);
+        at = skip_ascii_whitespace(slice, at);
+        if !slice.get(at..).is_some_and(|rest| rest.starts_with(b"obj")) {
             return false;
         }
     }
