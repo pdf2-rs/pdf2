@@ -1060,6 +1060,20 @@ impl Document {
         }
     }
 
+    /// Replace an indirect reference with the object it points at, without
+    /// descending into a direct array.
+    ///
+    /// Annotation readers validate the shape of their arrays and resolve
+    /// entries on demand; resolving a direct array eagerly clones every
+    /// referenced entry before any ceiling or type check can refuse it.
+    pub(crate) fn resolve_shallow(&self, object: Option<&Object>) -> Result<Option<Object>> {
+        match object {
+            None => Ok(None),
+            Some(Object::Reference(id)) => Ok(Some(self.get_object(*id)?)),
+            Some(other) => Ok(Some(other.clone())),
+        }
+    }
+
     /// Replace indirect references with the objects they point at.
     pub(crate) fn resolve(&self, object: Option<&Object>) -> Result<Option<Object>> {
         match object {

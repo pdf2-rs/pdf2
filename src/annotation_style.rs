@@ -65,23 +65,38 @@ impl Document {
         for (_, dict) in self.annotation_dicts(index)? {
             let mode = match dict.get(b"BM") {
                 None => None,
-                Some(value) => match self.resolve(Some(value))? {
-                    Some(Object::Name(name)) => self.blend_name(&name),
-                    Some(Object::Array(items)) => {
-                        let mut found = None;
-                        for item in items.iter().take(4096) {
-                            if let Some(Object::Name(name)) = self.resolve(Some(item))?
-                                && let Some(mode) = self.blend_name(&name)
-                            {
-                                found = Some(mode);
-                                break;
+                Some(value) => {
+                    let resolved;
+                    let value = if matches!(value, Object::Reference(_)) {
+                        resolved = self.resolve_shallow(Some(value))?.unwrap_or(Object::Null);
+                        &resolved
+                    } else {
+                        value
+                    };
+                    match value {
+                        Object::Name(name) => self.blend_name(name),
+                        Object::Array(items) => {
+                            let mut found = None;
+                            for item in items.iter().take(4096) {
+                                let name = match item {
+                                    Object::Reference(id) => self.with_object(*id, |object| {
+                                        Ok(object.as_name().and_then(|name| self.blend_name(name)))
+                                    })?,
+                                    other => other.as_name().and_then(|name| self.blend_name(name)),
+                                };
+                                if name.is_some() {
+                                    found = name;
+                                    break;
+                                }
                             }
+                            found
                         }
-                        found
+                        Object::Null => None,
+                        _ => {
+                            return Err(Error::malformed("annotation /BM must be a name or array"));
+                        }
                     }
-                    Some(Object::Null) | None => None,
-                    _ => return Err(Error::malformed("annotation /BM must be a name or array")),
-                },
+                }
             };
             out.push(mode);
         }
@@ -120,11 +135,11 @@ impl Document {
                 out.push(None);
                 continue;
             };
-            let Some(Object::Dictionary(bs)) = self.resolve(Some(value))? else {
+            let Some(Object::Dictionary(bs)) = self.resolve_shallow(Some(value))? else {
                 return Err(Error::malformed("annotation /BS must be a dictionary"));
             };
             let width = match bs.get(b"W") {
-                Some(value) => match self.resolve(Some(value))? {
+                Some(value) => match self.resolve_shallow(Some(value))? {
                     Some(value) => value
                         .as_real()
                         .filter(|width| width.is_finite() && *width >= 0.0)
@@ -136,7 +151,7 @@ impl Document {
                 None => 1.0,
             };
             let style = match bs.get(b"S") {
-                Some(value) => match self.resolve(Some(value))? {
+                Some(value) => match self.resolve_shallow(Some(value))? {
                     Some(Object::Name(name)) => {
                         let style = String::from_utf8_lossy(&name).into_owned();
                         if !BORDER_STYLES.contains(&style.as_str()) {

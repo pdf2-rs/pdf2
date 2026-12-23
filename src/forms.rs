@@ -743,13 +743,10 @@ pub(crate) fn widget_of_dict(
     if !is_widget {
         return Ok(None);
     }
-    let rect = match dict.get(b"Rect") {
-        Some(rect) => {
-            let rect = document.resolve(Some(rect))?.unwrap_or(Object::Null);
-            rect_from_array(document, &rect)?
-        }
-        None => return Ok(None),
+    let Some(rect) = dict.get(b"Rect") else {
+        return Ok(None);
     };
+    let rect = rect_from_array(document, rect)?;
     Ok(Some(Widget {
         dict: dict.clone(),
         id,
@@ -759,6 +756,8 @@ pub(crate) fn widget_of_dict(
 
 /// A four-number array as a [`Rect`].
 fn rect_from_array(document: &Document, value: &Object) -> Result<Rect> {
+    let resolved = document.resolve_shallow(Some(value))?;
+    let value = resolved.as_ref().unwrap_or(value);
     let Some(items) = value.as_array() else {
         return Err(Error::malformed("/Rect is not an array"));
     };
@@ -767,11 +766,11 @@ fn rect_from_array(document: &Document, value: &Object) -> Result<Rect> {
     }
     let mut coordinates = [0.0; 4];
     for (slot, item) in coordinates.iter_mut().zip(items) {
-        *slot = match document.resolve(Some(item))? {
-            Some(Object::Real(value)) => value,
-            Some(Object::Integer(value)) => value as f64,
-            _ => return Err(Error::malformed("/Rect holds a number that is not")),
+        let value = match item {
+            Object::Reference(id) => document.with_object(*id, |object| Ok(object.as_real()))?,
+            other => other.as_real(),
         };
+        *slot = value.ok_or_else(|| Error::malformed("/Rect holds a number that is not"))?;
     }
     Ok(Rect::new(
         coordinates[0],

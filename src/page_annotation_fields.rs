@@ -51,13 +51,13 @@ impl Document {
         let entries = self.annotation_entries(&page)?;
         let mut out = Vec::with_capacity(entries.len());
         for entry in &entries {
-            let Some(Object::Dictionary(dict)) = self.resolve(Some(entry))? else {
+            let Some(Object::Dictionary(dict)) = self.resolve_shallow(Some(entry))? else {
                 continue;
             };
             let Some(subtype_value) = dict.get(b"Subtype") else {
                 continue;
             };
-            let Some(subtype) = self.resolve(Some(subtype_value))? else {
+            let Some(subtype) = self.resolve_shallow(Some(subtype_value))? else {
                 continue;
             };
             if subtype.as_name().is_none() {
@@ -66,10 +66,7 @@ impl Document {
             let Some(rect_value) = dict.get(b"Rect") else {
                 continue;
             };
-            let Some(rect_object) = self.resolve(Some(rect_value))? else {
-                continue;
-            };
-            crate::navigate::rect_from_array(self, &rect_object)?;
+            crate::navigate::rect_from_array(self, rect_value)?;
             out.push((entry.as_reference(), dict));
         }
         Ok(out)
@@ -80,7 +77,7 @@ impl Document {
         let mut out = Vec::new();
         for (_, dict) in self.annotation_dicts(index)? {
             let title = match dict.get(b"T") {
-                Some(value) => match self.resolve(Some(value))? {
+                Some(value) => match self.resolve_shallow(Some(value))? {
                     Some(Object::String(text)) => Some(crate::caps::text(&text)?),
                     _ => None,
                 },
@@ -96,7 +93,7 @@ impl Document {
         let mut out = Vec::new();
         for (_, dict) in self.annotation_dicts(index)? {
             let name = match dict.get(b"NM") {
-                Some(value) => match self.resolve(Some(value))? {
+                Some(value) => match self.resolve_shallow(Some(value))? {
                     Some(Object::String(text)) => Some(crate::caps::text(&text)?),
                     _ => None,
                 },
@@ -112,7 +109,7 @@ impl Document {
         let mut out = Vec::new();
         for (_, dict) in self.annotation_dicts(index)? {
             let subject = match dict.get(b"Subj") {
-                Some(value) => match self.resolve(Some(value))? {
+                Some(value) => match self.resolve_shallow(Some(value))? {
                     Some(Object::String(text)) => Some(crate::caps::text(&text)?),
                     _ => None,
                 },
@@ -128,7 +125,7 @@ impl Document {
         let mut out = Vec::new();
         for (_, dict) in self.annotation_dicts(index)? {
             let opacity = match dict.get(b"CA") {
-                Some(value) => match self.resolve(Some(value))? {
+                Some(value) => match self.resolve_shallow(Some(value))? {
                     Some(Object::Integer(value)) => value as f64,
                     Some(Object::Real(value)) => value,
                     _ => 1.0,
@@ -146,7 +143,7 @@ impl Document {
         let mut out = Vec::new();
         for (_, dict) in self.annotation_dicts(index)? {
             let date = match dict.get(b"M") {
-                Some(value) => match self.resolve(Some(value))? {
+                Some(value) => match self.resolve_shallow(Some(value))? {
                     Some(Object::String(text)) => PdfDate::parse(&crate::caps::text(&text)?).ok(),
                     _ => None,
                 },
@@ -164,7 +161,7 @@ impl Document {
             let Some(subtype_value) = dict.get(b"Subtype") else {
                 continue;
             };
-            let Some(subtype_object) = self.resolve(Some(subtype_value))? else {
+            let Some(subtype_object) = self.resolve_shallow(Some(subtype_value))? else {
                 continue;
             };
             let Some(subtype_name) = subtype_object.as_name() else {
@@ -172,15 +169,12 @@ impl Document {
             };
             let subtype = crate::caps::bytes(subtype_name)?;
             let rect = match dict.get(b"Rect") {
-                Some(value) => match self.resolve(Some(value))? {
-                    Some(value) => crate::navigate::rect_from_array(self, &value)?,
-                    None => continue,
-                },
+                Some(value) => crate::navigate::rect_from_array(self, value)?,
                 None => continue,
             };
             let text = |key: &[u8]| -> Result<Option<String>> {
                 match dict.get(key) {
-                    Some(value) => match self.resolve(Some(value))? {
+                    Some(value) => match self.resolve_shallow(Some(value))? {
                         Some(Object::String(text)) => Ok(Some(crate::caps::text(&text)?)),
                         _ => Ok(None),
                     },
@@ -199,7 +193,7 @@ impl Document {
                 None => 0,
             };
             let opacity = match dict.get(b"CA") {
-                Some(value) => match self.resolve(Some(value))? {
+                Some(value) => match self.resolve_shallow(Some(value))? {
                     Some(Object::Integer(value)) => value as f64,
                     Some(Object::Real(value)) => value,
                     _ => 1.0,
@@ -207,7 +201,7 @@ impl Document {
                 None => 1.0,
             };
             let modification_date = match dict.get(b"M") {
-                Some(value) => match self.resolve(Some(value))? {
+                Some(value) => match self.resolve_shallow(Some(value))? {
                     Some(Object::String(text)) => PdfDate::parse(&crate::caps::text(&text)?).ok(),
                     _ => None,
                 },
@@ -236,12 +230,36 @@ impl Document {
         Ok(out)
     }
 
+    /// One numeric annotation entry, following a reference without cloning the
+    /// referenced object or descending into a nested array.
+    fn annotation_number(&self, item: &Object) -> Result<Option<f64>> {
+        match item {
+            Object::Reference(id) => self.with_object(*id, |object| Ok(object.as_real())),
+            other => Ok(other.as_real()),
+        }
+    }
+
     pub(crate) fn annotation_numbers(&self, dict: &Dictionary, key: &[u8]) -> Result<Vec<f64>> {
         let Some(value) = dict.get(key) else {
             return Ok(Vec::new());
         };
-        let Some(value) = self.resolve(Some(value))? else {
-            return Ok(Vec::new());
+        // Check a direct array's length before resolving it: resolving clones
+        // every referenced entry, so an oversized array of references could
+        // expand before the ceiling below rejects it.
+        if let Object::Array(items) = value
+            && items.len() > 4096
+        {
+            return Err(crate::Error::TooMany {
+                what: "annotation number array",
+                limit: 4096,
+            });
+        }
+        let resolved;
+        let value = if matches!(value, Object::Reference(_)) {
+            resolved = self.resolve_shallow(Some(value))?.unwrap_or(Object::Null);
+            &resolved
+        } else {
+            value
         };
         let Some(items) = value.as_array() else {
             return Ok(Vec::new());
@@ -254,9 +272,7 @@ impl Document {
         }
         let mut out = Vec::with_capacity(items.len());
         for item in items {
-            if let Some(value) = self.resolve(Some(item))?
-                && let Some(value) = value.as_real()
-            {
+            if let Some(value) = self.annotation_number(item)? {
                 out.push(value);
             }
         }
@@ -265,10 +281,10 @@ impl Document {
 
     fn annotation_border(&self, dict: &Dictionary) -> Result<(Option<f64>, Vec<f64>)> {
         if let Some(bs) = dict.get(b"BS")
-            && let Some(Object::Dictionary(bs)) = self.resolve(Some(bs))?
+            && let Some(Object::Dictionary(bs)) = self.resolve_shallow(Some(bs))?
         {
             let width = match bs.get(b"W") {
-                Some(value) => self.resolve(Some(value))?.and_then(|value| value.as_real()),
+                Some(value) => self.annotation_number(value)?,
                 // Table 166: BorderStyle /W defaults to 1 when omitted.
                 None => Some(1.0),
             };
@@ -281,11 +297,18 @@ impl Document {
         let Some(border) = dict.get(b"Border") else {
             return Ok((None, Vec::new()));
         };
-        let Some(Object::Array(items)) = self.resolve(Some(border))? else {
+        let resolved;
+        let border = if matches!(border, Object::Reference(_)) {
+            resolved = self.resolve_shallow(Some(border))?.unwrap_or(Object::Null);
+            &resolved
+        } else {
+            border
+        };
+        let Some(items) = border.as_array() else {
             return Ok((None, Vec::new()));
         };
         let width = match items.get(2) {
-            Some(value) => self.resolve(Some(value))?.and_then(|value| value.as_real()),
+            Some(value) => self.annotation_number(value)?,
             None => None,
         };
         // Table 166: /Border is [corner-radius-x corner-radius-y width dash-array].
@@ -299,12 +322,19 @@ impl Document {
     /// Resolve a dash-pattern array (either `/BS /D` or `/Border`'s fourth
     /// entry) into its numeric values, bounded at 4096 entries.
     pub(crate) fn annotation_dashes(&self, value: &Object) -> Result<Vec<f64>> {
-        let Some(Object::Array(items)) = self.resolve(Some(value))? else {
+        let resolved;
+        let value = if matches!(value, Object::Reference(_)) {
+            resolved = self.resolve_shallow(Some(value))?.unwrap_or(Object::Null);
+            &resolved
+        } else {
+            value
+        };
+        let Some(items) = value.as_array() else {
             return Ok(Vec::new());
         };
         let mut out = Vec::with_capacity(items.len().min(4096));
         for item in items.iter().take(4096) {
-            if let Some(number) = self.resolve(Some(item))?.and_then(|item| item.as_real()) {
+            if let Some(number) = self.annotation_number(item)? {
                 out.push(number);
             }
         }
