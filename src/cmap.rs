@@ -38,6 +38,11 @@ const MAX_CODE_BYTES: usize = 4;
 pub(crate) struct ToUnicode {
     /// Mappings, sorted by code width and code value (big-endian).
     mappings: Vec<((u8, u32), Text)>,
+    /// Direct index for one-byte codes: `mappings` index plus one, or zero
+    /// when the code is unmapped. One-byte keys are at most 256, so they are
+    /// all in the table and the per-glyph binary search is skipped. Boxed so
+    /// a composite font's `CodeMap` does not carry the table inline.
+    single: alloc::boxed::Box<[u16; 256]>,
     /// Code widths the code space allows, ascending, without duplicates.
     code_lengths: Vec<u8>,
 }
@@ -321,8 +326,15 @@ impl ToUnicode {
         lengths.sort_unstable();
         lengths.dedup();
         compact(&mut mappings);
+        let mut single = alloc::boxed::Box::new([0_u16; 256]);
+        for (index, ((width, code), _)) in mappings.iter().enumerate() {
+            if *width == 1 && *code < 256 {
+                single[*code as usize] = u16::try_from(index + 1).unwrap_or(0);
+            }
+        }
         Ok(Self {
             mappings,
+            single,
             code_lengths: lengths,
         })
     }
@@ -331,6 +343,10 @@ impl ToUnicode {
     ///
     /// `length` is the code's width in bytes, as the code space dictates.
     pub(crate) fn text(&self, code: u32, length: u8) -> Option<&str> {
+        if length == 1 && code < 256 {
+            let slot = usize::from(self.single[code as usize]);
+            return (slot != 0).then(|| self.mappings[slot - 1].1.as_str());
+        }
         let key = (length, code);
         self.mappings
             .binary_search_by_key(&key, |entry| entry.0)
