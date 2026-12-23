@@ -258,6 +258,17 @@ pub(crate) fn shared_extras(document: &Document, part: &[u8]) -> Vec<Finding> {
     findings
         .extend(crate::validate_wave13::validate_indexed_base::indexed_base_rules(document, part));
     findings
+        .extend(crate::validate_wave14::validate_file_syntax::xref_format_rules(document, part));
+    findings.extend(
+        crate::validate_wave14::validate_file_syntax::indirect_object_rules(document, part),
+    );
+    findings
+        .extend(crate::validate_wave14::validate_file_syntax::stream_syntax_rules(document, part));
+    findings
+        .extend(crate::validate_wave14::validate_inline_props::inline_props_rules(document, part));
+    findings
+        .extend(crate::validate_wave14::validate_image_colour::image_colour_rules(document, part));
+    findings
 }
 
 /// The extra PDF/A-4 clauses: font embedding and output-intent profile sanity.
@@ -322,6 +333,17 @@ pub(crate) fn pdfa4_extras(document: &Document) -> Vec<Finding> {
     );
     findings
         .extend(crate::validate_wave13::validate_indexed_base::indexed_base_rules(document, b"4"));
+    findings
+        .extend(crate::validate_wave14::validate_file_syntax::xref_format_rules(document, b"4"));
+    findings.extend(
+        crate::validate_wave14::validate_file_syntax::indirect_object_rules(document, b"4"),
+    );
+    findings
+        .extend(crate::validate_wave14::validate_file_syntax::stream_syntax_rules(document, b"4"));
+    findings
+        .extend(crate::validate_wave14::validate_inline_props::inline_props_rules(document, b"4"));
+    findings
+        .extend(crate::validate_wave14::validate_image_colour::image_colour_rules(document, b"4"));
     findings
 }
 
