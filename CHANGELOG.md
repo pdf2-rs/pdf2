@@ -4,6 +4,16 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.70.1] — 2026-12-23
+
+### Performance
+
+- **Index scanned text lines by baseline coordinate** (#1371): text extraction replaced its O(lines²) line lookup with a sorted coordinate index built lazily at 8+ lines, preserving earliest-inserted matching-line precedence within `LINE_TOLERANCE` and staying allocation-neutral on single-line pages. On macOS arm64 release (2000-line page, 20 extracts, 3 alternating pairs, medians): sequential paint fell **2.278 → 0.727 ms (-68.1%, 3.1×)** and out-of-order paint **2.130 → 0.895 ms (-58.0%, 2.4×)**; exact output hash `4552aa67fc12c7b8` unchanged in both orders, fixture/page/stream hashes unchanged, and allocations stayed flat (`pages-1000` 44 137 → 44 137, fixtures 17 665 → 17 669).
+- **Scan mesh triangles within their row span** (#1372): `paint_mesh` no longer scans the widened triangle bounding box (`min - 2.5 .. max + 3.5`); it scans only pixel centres inside the row span with a 1e-6 rounding margin, skips empty rows, hoists row invariants and checks each vertex once in `row_span`. On macOS arm64 release (5 alternating base/candidate pairs, `mesh-shading.pdf` 5 pages at scale 1.0, 400 reps): median **0.7119 → 0.6650 ms/pass (-6.6%)**, every pair improved; all 183 renderable fixture pages byte-identical at scales 1.0 (`2b2f0e7e…`) and 2.0 (`e453316d…`).
+- **Cache glyph device edges and fast-path single-row buckets** (#1373): each glyph's device-space edges are cached per shared `Rc<Glyph>` outline + linear matrix (bounded per thread, reset per page render), adding the pen translation in the same order as `Matrix::apply` and reusing the identical scanline body; single-row active-edge bucketing skips conversion for empty spans. On macOS arm64 release (focused probe on `tests/fixtures/book.pdf`, 800 renders per measurement, 4 alternating pairs): median user CPU **1.710 → 1.615 s** (**2.1375 → 2.0188 ms/render, ~5.6% faster**); canvas FNV-1a hashes identical for all 141 committed fixtures and all 620 `corpus/tier-a` files (`book.pdf` `57cb4bd737a127f4` unchanged). A follow-up (#1380) gates the cache on more than 32 shared-glyph paints per page and keeps unshared outlines on the original polygon path, restoring short-page `pages-100`/`pages-200`/`pages-1000` render throughput to within 10% tolerance (**-2.4% / -1.5% / -4.8%** vs baseline) while retaining the ~6% `book.pdf` win (`57cb4bd737a127f4` unchanged).
+
+All performance entries preserve output; exact hashes are recorded in the PR bodies and `pdf2-bench --check` passes within tolerance.
+
 ## [1.70.0] — 2026-12-23
 
 ### Added
