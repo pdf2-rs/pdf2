@@ -138,13 +138,13 @@ fn interpolate(triangle: &Triangle, alpha: f64, beta: f64, gamma: f64, mixed: &m
 fn row_span(a: Point, b: Point, c: Point, py: f64) -> Option<(f64, f64)> {
     let mut min = f64::INFINITY;
     let mut max = f64::NEG_INFINITY;
-    for (p, q) in [(a, b), (b, c), (c, a)] {
-        for v in [p, q] {
-            if (py - v.y).abs() <= 1.0 {
-                min = min.min(v.x);
-                max = max.max(v.x);
-            }
+    for v in [a, b, c] {
+        if (py - v.y).abs() <= 1.0 {
+            min = min.min(v.x);
+            max = max.max(v.x);
         }
+    }
+    for (p, q) in [(a, b), (b, c), (c, a)] {
         let dy = q.y - p.y;
         if dy != 0.0 {
             let t = (py - p.y) / dy;
@@ -261,14 +261,26 @@ pub(crate) fn paint_mesh(
             #[allow(clippy::cast_precision_loss)]
             let py = f64::from(y) + 0.5;
             let py_ay = py - a.y;
+            let dx_c_py = dx_c * py_ay;
+            let dx_b_py = dx_b * py_ay;
             let (row_x0, row_x1) = if bounded {
                 match row_span(a, b, c, py) {
                     Some((min, max)) => {
+                        // Only pixel centres `x + 0.5` inside the row's span can
+                        // pass the barycentric test below; the small margin
+                        // covers rounding in the edge intersections.
                         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                        let lo = (min - 2.5).floor().clamp(f64::from(x0), f64::from(x1)) as u32;
+                        let lo =
+                            (min - 0.500_001).ceil().clamp(f64::from(x0), f64::from(x1)) as u32;
                         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                        let hi = (max + 3.5).ceil().clamp(f64::from(x0), f64::from(x1)) as u32;
-                        if lo < hi { (lo, hi) } else { (x0, x1) }
+                        let hi = (max + 0.500_001)
+                            .floor()
+                            .clamp(f64::from(x0), f64::from(x1))
+                            as u32;
+                        if lo >= hi {
+                            continue;
+                        }
+                        (lo, hi)
                     }
                     None => (x0, x1),
                 }
@@ -287,8 +299,8 @@ pub(crate) fn paint_mesh(
                     }
                     #[allow(clippy::cast_precision_loss)]
                     let px_ax = (f64::from(x) + 0.5) - a.x;
-                    let beta = (px_ax * dy_c - dx_c * py_ay) / denominator;
-                    let gamma = (dx_b * py_ay - px_ax * dy_b) / denominator;
+                    let beta = (px_ax * dy_c - dx_c_py) / denominator;
+                    let gamma = (dx_b_py - px_ax * dy_b) / denominator;
                     let alpha_w = 1.0 - beta - gamma;
                     if !(0.0..=1.0).contains(&alpha_w)
                         || !(0.0..=1.0).contains(&beta)
@@ -338,8 +350,8 @@ pub(crate) fn paint_mesh(
                 }
                 #[allow(clippy::cast_precision_loss)]
                 let px_ax = (f64::from(x) + 0.5) - a.x;
-                let beta = (px_ax * dy_c - dx_c * py_ay) / denominator;
-                let gamma = (dx_b * py_ay - px_ax * dy_b) / denominator;
+                let beta = (px_ax * dy_c - dx_c_py) / denominator;
+                let gamma = (dx_b_py - px_ax * dy_b) / denominator;
                 let alpha_w = 1.0 - beta - gamma;
                 if !(0.0..=1.0).contains(&alpha_w)
                     || !(0.0..=1.0).contains(&beta)
