@@ -80,7 +80,11 @@ pub(crate) fn parse_xref_stream(
         .min(filter::DEFAULT_DECODE_LIMIT);
     let chain = FilterSpec::from_dict(&dict)?;
     let decoded = filter::decode_chain_with_limit(stream.data(), &chain, decode_limit)?;
-    let mut entries = BTreeMap::new();
+    // Collect rows in reading order and build the map in one bulk pass, the
+    // same way the classic table does: per-row `BTreeMap::entry` searches and
+    // node splits otherwise dominate a large cross-reference stream.
+    let mut entries = crate::xref_table::XrefBuilder::new();
+    entries.reserve(entries_count);
     let mut position = 0;
     for (first, count) in index {
         if usize::try_from(count).map_or(true, |count| count > decoded.len()) {
@@ -133,10 +137,10 @@ pub(crate) fn parse_xref_stream(
                     });
                 }
             };
-            entries.entry(number).or_insert(entry);
+            entries.insert(number, entry);
         }
     }
-    Ok((entries, dict))
+    Ok((entries.finish(), dict))
 }
 
 /// The three field widths from `/W`.
