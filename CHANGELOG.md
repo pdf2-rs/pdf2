@@ -4,6 +4,21 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.74.0] — 2026-12-23
+
+### Added
+
+- **Wave-18 authoring: page import, path annotations and catalog version** (#1444): five features — `MutableDocument::import_page` deep-copies a page's object graph with reference remapping, inherited geometry and atomic rollback (CLI `import-page`, wasm `importPage`); Ink annotation authoring (`/InkList`, generated appearance; CLI `add-path-annotation --kind ink`, wasm `addInkAnnotation`); Polygon and Polyline annotation authoring (`/Vertices`, `/IC`, generated appearances); an annotation geometry read model (`Document::annotation_geometry`, `AnnotationGeometry`, wasm `annotationGeometry`); and catalog `/Version` authoring on `MutableDocument` and `DocumentBuilder` (`set_catalog_version`/`clear_catalog_version`). Core, renderer, CLI and wasm bindings with docs and tests.
+- **Wave-18 PDF/A validation: Type 3 fonts, font programs, black generation, annotation dictionaries and form fields** (#1445): five new clause groups — `pdfa-type3-font` (Type 3 entries and colour/image-free glyph procedures), `pdfa-font-program` (embedded program format matches Type 1 / TrueType / CIDFontType0/2 subtype), `pdfa-black-generation` (ExtGState `/BG`/`/BG2`/`/UCR`/`/UCR2` prohibition), `pdfa-annotation-dict` (required `/Subtype` name and four-number `/Rect`), and `pdfa-form-field` (valid or `/Parent`-inherited `/FT` type). Ten generated fixtures and CLI text/JSON tests.
+- **Wave-18 rendering, extraction and filter conformance** (#1447): extraction ignores non-stream `/ToUnicode` values (`/Identity-H` is not a map; encoding characters remain extractable); stream `/Mask` stencils declared `/ImageMask true` (or no colour space, 1-bit) decode as one-bit DeviceGray stencils; indirect tiling-pattern `/Resources` are resolved before running the cell; indirect `/ExtGState /Font` sizes are resolved; ASCII85 `z` shorthand is capped while expanding. Four generated fixtures, docs and baseline updated.
+
+### Performance
+
+- **Drop redundant copies in filter-chain and predictor decoding** (#1446): removes the dead chain payload copy and the predictor-1 clone. On macOS arm64 release (7-run medians): `corpus.alloc_bytes` **3 404 340 → 3 225 407 (-5.3%)**, allocations 5 397 → 5 350; `fixtures.alloc_bytes` 2 350 322 → 2 343 057, allocations 17 034 → 17 012; `big-image.pdf` stream decode 13.67 → 13.44 ms; exact stream hash and all 177 fixture render PNG hashes unchanged.
+- **Decode and fetch cached streams without cloning payloads** (#1449): stream accessors read cached payloads under `with_object` and direct unencrypted streams decode without cloning or rebuilding filter dictionaries. On the same workload (7-run medians): `corpus.allocations` **5 397 → 5 249 (-148)**, `corpus.alloc_bytes` **-49 883 (-1.47%)**; `fixtures.allocations` 17 034 → 17 006; `big-image` stream-data 13.590 → 13.555 ms, `cmykjpeg.pdf` render 7.587 → 7.513 ms; all 177 fixture render PNG hashes identical.
+
+Individual PRs are green and preserve existing output; the combined release gate and corpus/wasm render histories are pending the 1.74.0 cut.
+
 ## [1.73.0] — 2026-12-23
 
 ### Added
