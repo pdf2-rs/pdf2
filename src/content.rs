@@ -982,21 +982,17 @@ impl<'a> TextInterpreter<'a> {
     /// A simple font's `/Widths` and its descriptor's `/MissingWidth` (9.2.4),
     /// when they state a real advance; a font that states neither returns `None`.
     fn simple_widths(&self, dict: &Dictionary) -> Result<Option<SimpleWidths>> {
-        let first = match dict.get(b"FirstChar") {
-            Some(Object::Integer(first)) => *first,
-            _ => 0,
+        let first = resolved_integer(self.document, dict.get(b"FirstChar"))?.unwrap_or(0);
+        let descriptor = match dict.get(b"FontDescriptor") {
+            Some(value) => self.document.resolve(Some(value))?,
+            None => None,
         };
-        let missing = dict
-            .get(b"FontDescriptor")
-            .map(|descriptor| self.document.resolve(Some(descriptor)))
-            .transpose()?
-            .flatten()
-            .and_then(|descriptor| match descriptor {
-                Object::Dictionary(descriptor) => descriptor.get(b"MissingWidth").cloned(),
-                _ => None,
-            })
-            .and_then(|value| value.as_real())
-            .unwrap_or(0.0);
+        let missing = match descriptor {
+            Some(Object::Dictionary(descriptor)) => {
+                resolved_number(self.document, descriptor.get(b"MissingWidth"))?
+            }
+            _ => 0.0,
+        };
         let entries = match dict.get(b"Widths") {
             Some(entries) => self.document.resolve(Some(entries))?,
             None => None,

@@ -2886,7 +2886,10 @@ impl Walker<'_> {
     /// `/Widths` plus the descriptor's `/MissingWidth` when stated; base-14
     /// fonts usually omit them and fall back to the glyph's own advance.
     fn widths_for(&self, font: &Dictionary) -> Option<Rc<SimpleWidths>> {
-        let first = font.get(b"FirstChar").and_then(Object::as_integer)?;
+        let first = font
+            .get(b"FirstChar")
+            .and_then(|value| resolve(self.document, Some(value)).ok())
+            .and_then(|value| value.as_integer())?;
         let Object::Array(items) = resolve(self.document, font.get(b"Widths")).ok()? else {
             return None;
         };

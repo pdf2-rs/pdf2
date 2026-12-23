@@ -280,14 +280,16 @@ impl TextInterpreter<'_> {
     fn simple_widths_borrowed(dict: &Dictionary) -> Option<Option<SimpleWidths>> {
         let first = match dict.get(b"FirstChar") {
             Some(Object::Integer(first)) => *first,
+            Some(Object::Reference(_) | Object::Array(_) | Object::Stream(_)) => return None,
             _ => 0,
         };
         let missing = match dict.get(b"FontDescriptor") {
             None => 0.0,
-            Some(Object::Dictionary(descriptor)) => descriptor
-                .get(b"MissingWidth")
-                .and_then(Object::as_real)
-                .unwrap_or(0.0),
+            Some(Object::Dictionary(descriptor)) => match descriptor.get(b"MissingWidth") {
+                Some(Object::Reference(_) | Object::Array(_) | Object::Stream(_)) => return None,
+                Some(value) => value.as_real().unwrap_or(0.0),
+                None => 0.0,
+            },
             Some(Object::Reference(_) | Object::Array(_)) => return None,
             Some(_) => 0.0,
         };
