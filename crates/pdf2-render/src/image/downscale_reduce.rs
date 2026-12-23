@@ -6,6 +6,54 @@
 //! loads and per-cell slice bounds checks of the general loop; every path adds
 //! the same integer sums to the same cells.
 
+/// Sum a uniform-run row four target cells at a time.
+///
+/// Four neighbouring cells and their fixed-size runs are loaded together, so
+/// the compiler can unroll the small inner block and keep the source and
+/// accumulator loads in registers; the leftover cells and runs take the same
+/// per-cell path. Every cell's integer sum is identical to the scalar `+=`
+/// form (`$bytes` source bytes = `$pixels` RGB pixels per cell).
+macro_rules! uniform_sums {
+    ($cells:expr, $row:expr, $bytes:literal, $pixels:literal) => {{
+        let count = $cells.len().min($row.len() / $bytes);
+        let grouped = count / 4 * 4;
+        let (cells_grouped, cells_tail) = $cells[..count].split_at_mut(grouped);
+        let (row_grouped, row_tail) = $row[..count * $bytes].split_at(grouped * $bytes);
+        for (group, run) in cells_grouped
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(row_grouped.as_chunks::<{ $bytes * 4 }>().0)
+        {
+            for (slot, cell) in group.iter_mut().enumerate() {
+                let base = slot * $bytes;
+                let mut sums = [0_u32; 3];
+                for pixel in 0..$pixels {
+                    let at = base + pixel * 3;
+                    sums[0] += u32::from(run[at]);
+                    sums[1] += u32::from(run[at + 1]);
+                    sums[2] += u32::from(run[at + 2]);
+                }
+                cell[0] += sums[0];
+                cell[1] += sums[1];
+                cell[2] += sums[2];
+            }
+        }
+        for (cell, run) in cells_tail.iter_mut().zip(row_tail.as_chunks::<$bytes>().0) {
+            let mut sums = [0_u32; 3];
+            for pixel in 0..$pixels {
+                let at = pixel * 3;
+                sums[0] += u32::from(run[at]);
+                sums[1] += u32::from(run[at + 1]);
+                sums[2] += u32::from(run[at + 2]);
+            }
+            cell[0] += sums[0];
+            cell[1] += sums[1];
+            cell[2] += sums[2];
+        }
+    }};
+}
+
 pub(super) fn accumulate_rgb(
     row: &[u8],
     target: &mut [u32],
@@ -18,44 +66,19 @@ pub(super) fn accumulate_rgb(
     if let Some(bytes) = uniform_run {
         match bytes {
             3 => {
-                for (cell, pixel) in cells.iter_mut().zip(row.as_chunks::<3>().0) {
-                    cell[0] += u32::from(pixel[0]);
-                    cell[1] += u32::from(pixel[1]);
-                    cell[2] += u32::from(pixel[2]);
-                }
+                uniform_sums!(cells, row, 3, 1);
                 return;
             }
             6 => {
-                for (cell, run) in cells.iter_mut().zip(row.as_chunks::<6>().0) {
-                    cell[0] += u32::from(run[0]) + u32::from(run[3]);
-                    cell[1] += u32::from(run[1]) + u32::from(run[4]);
-                    cell[2] += u32::from(run[2]) + u32::from(run[5]);
-                }
+                uniform_sums!(cells, row, 6, 2);
                 return;
             }
             9 => {
-                for (cell, run) in cells.iter_mut().zip(row.as_chunks::<9>().0) {
-                    cell[0] += u32::from(run[0]) + u32::from(run[3]) + u32::from(run[6]);
-                    cell[1] += u32::from(run[1]) + u32::from(run[4]) + u32::from(run[7]);
-                    cell[2] += u32::from(run[2]) + u32::from(run[5]) + u32::from(run[8]);
-                }
+                uniform_sums!(cells, row, 9, 3);
                 return;
             }
             12 => {
-                for (cell, run) in cells.iter_mut().zip(row.as_chunks::<12>().0) {
-                    cell[0] += u32::from(run[0])
-                        + u32::from(run[3])
-                        + u32::from(run[6])
-                        + u32::from(run[9]);
-                    cell[1] += u32::from(run[1])
-                        + u32::from(run[4])
-                        + u32::from(run[7])
-                        + u32::from(run[10]);
-                    cell[2] += u32::from(run[2])
-                        + u32::from(run[5])
-                        + u32::from(run[8])
-                        + u32::from(run[11]);
-                }
+                uniform_sums!(cells, row, 12, 4);
                 return;
             }
             _ => {}
