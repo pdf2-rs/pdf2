@@ -1,15 +1,107 @@
 //! Saved graphics state (`q`/`Q`) and marked-content property lookup.
 
-use super::{Font, Matrix, TextInterpreter};
+use super::{Font, LINE_TOLERANCE, Line, Matrix, TextInterpreter, difference};
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
 use alloc::string::String;
 use alloc::sync::Arc;
+use alloc::vec::Vec;
+
+/// Pages with fewer lines than this scan linearly; the index is built when the
+/// page crosses the threshold, so a one-line page pays no extra allocation.
+const MIN_INDEX_LINES: usize = 8;
 
 /// Ceiling on an array where a marked-content property dictionary or text
 /// string is expected: resolving a direct array follows every reference, so an
 /// oversized crafted array must be refused before expansion.
 const MAX_PROPERTY_ARRAY_ENTRIES: usize = 4096;
+
+/// A sorted coordinate index over the lines already placed on a page.
+///
+/// Horizontal lines are keyed by `-y` (documents paint top-down, so appends
+/// dominate) and vertical lines by `x`; keys are ordered with `total_cmp` so a
+/// lookup is a binary search and a match is still the earliest inserted line
+/// within [`super::LINE_TOLERANCE`].
+pub(super) struct LineIndex {
+    horizontal: Vec<(f64, usize)>,
+    vertical: Vec<(f64, usize)>,
+}
+
+impl LineIndex {
+    pub(super) fn new() -> Self {
+        Self {
+            horizontal: Vec::new(),
+            vertical: Vec::new(),
+        }
+    }
+
+    pub(super) fn matches(line: &Line, vertical: bool, x: f64, y: f64) -> bool {
+        line.vertical == vertical
+            && if vertical {
+                difference(line.x, x) <= LINE_TOLERANCE
+            } else {
+                difference(line.y, y) <= LINE_TOLERANCE
+            }
+    }
+
+    pub(super) fn insert(&mut self, lines: &[Line], line: usize, x: f64, y: f64, vertical: bool) {
+        if lines.len() < MIN_INDEX_LINES {
+            return;
+        }
+        if lines.len() == MIN_INDEX_LINES {
+            for (index, existing) in lines.iter().enumerate() {
+                self.push(index, existing.x, existing.y, existing.vertical);
+            }
+            return;
+        }
+        self.push(line, x, y, vertical);
+    }
+
+    fn push(&mut self, line: usize, x: f64, y: f64, vertical: bool) {
+        let (entries, key) = if vertical {
+            (&mut self.vertical, x)
+        } else {
+            (&mut self.horizontal, -y)
+        };
+        let at = entries.partition_point(|&(value, _)| value.total_cmp(&key).is_lt());
+        entries.insert(at, (key, line));
+    }
+
+    pub(super) fn find(&self, lines: &[Line], vertical: bool, x: f64, y: f64) -> Option<usize> {
+        if lines.len() < MIN_INDEX_LINES {
+            return lines
+                .iter()
+                .position(|line| Self::matches(line, vertical, x, y));
+        }
+        let (entries, key) = if vertical {
+            (&self.vertical, x)
+        } else {
+            (&self.horizontal, -y)
+        };
+        // A slightly wider window guarantees a boundary value whose rounded
+        // `key + tolerance` lands one ulp inside still reaches the exact check.
+        let window = LINE_TOLERANCE * 2.0;
+        let low = key - window;
+        let high = key + window;
+        let start = entries.partition_point(|&(value, _)| value.total_cmp(&low).is_lt());
+        let mut found: Option<usize> = None;
+        for &(value, line) in &entries[start..] {
+            if value.total_cmp(&high).is_gt() {
+                break;
+            }
+            let Some(existing) = lines.get(line) else {
+                continue;
+            };
+            if Self::matches(existing, vertical, x, y) {
+                found = Some(match found {
+                    Some(best) if best <= line => best,
+                    _ => line,
+                });
+            }
+        }
+        found
+    }
+}
 
 fn property_array_limit() -> Error {
     Error::TooMany {

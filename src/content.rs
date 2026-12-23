@@ -283,6 +283,8 @@ struct TextInterpreter<'a> {
     pen_positioned: bool,
     /// Lines in the order they were painted; sorted for the result.
     lines: Vec<Line>,
+    /// Coordinate index over `lines` for line lookup.
+    line_index: state::LineIndex,
     /// Current transform matrix, saved and restored by `q`/`Q` (`8.4.4`, `8.4.2`).
     ctm: Matrix,
     /// The `q` stack: CTM plus the text state parameters `q`/`Q` save (`8.4.1`).
@@ -339,6 +341,7 @@ impl<'a> TextInterpreter<'a> {
             pen_tracked: false,
             pen_positioned: true,
             lines: Vec::new(),
+            line_index: state::LineIndex::new(),
             ctm: Matrix::IDENTITY,
             ctm_stack: Vec::new(),
             text_matrix: Matrix::IDENTITY,
@@ -418,24 +421,12 @@ impl<'a> TextInterpreter<'a> {
     fn line_index(&mut self) -> Result<usize> {
         let vertical = self.vertical;
         let (line_x, line_y) = (self.line_x, self.line_y);
-        let same_line = |line: &Line, vertical: bool, x: f64, y: f64| {
-            line.vertical == vertical
-                && if vertical {
-                    difference(line.x, x) <= LINE_TOLERANCE
-                } else {
-                    difference(line.y, y) <= LINE_TOLERANCE
-                }
-        };
         if let Some(last) = self.lines.last()
-            && same_line(last, vertical, line_x, line_y)
+            && state::LineIndex::matches(last, vertical, line_x, line_y)
         {
             return Ok(self.lines.len() - 1);
         }
-        if let Some(index) = self
-            .lines
-            .iter()
-            .position(|line| same_line(line, vertical, line_x, line_y))
-        {
+        if let Some(index) = self.line_index.find(&self.lines, vertical, line_x, line_y) {
             return Ok(index);
         }
         if self.lines.len() >= MAX_LINES {
@@ -457,7 +448,10 @@ impl<'a> TextInterpreter<'a> {
             leading: 0.0,
             advances: Vec::new(),
         });
-        Ok(self.lines.len() - 1)
+        let index = self.lines.len() - 1;
+        self.line_index
+            .insert(&self.lines, index, line_x, line_y, vertical);
+        Ok(index)
     }
 
     /// `BMC`/`BDC`: the tag decides what the sequence means, the properties may say
