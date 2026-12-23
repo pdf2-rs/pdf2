@@ -294,7 +294,25 @@ decoded by every other measurement.
    §6.2.4.5 for PDF/A-2/3/4) in `validate_indexed_base.rs`. Generated
    clean/damaged pairs behind `tests/fixtures/make_pdfa_validation6.py` and
    text/JSON tests in `crates/pdf2-cli/tests/pdfa_validation_wave13.rs` pin
-   them. **Deferred:**
+   them. **Progress 2026-12-23 (wave 14):** five further clause groups with
+   bounded raw and content walks: `pdfa-xref-format` (single EOL after the
+   `xref` keyword, no whitespace before it and no extra EOL before the
+   subsection header; §6.1.4) in `validate_file_syntax.rs`;
+   `pdfa-indirect-object` (object number preceded by EOL, single whitespace
+   between number/generation and generation/`obj`, `obj` followed by EOL and
+   `endobj` preceded/followed by EOL; §6.1.8 for PDF/A-1/4, §6.1.9 for
+   PDF/A-2/3) in `validate_file_syntax.rs`; `pdfa-stream-syntax` (`stream`
+   followed by CRLF/LF without extra whitespace and `endstream` preceded by
+   EOL; §6.1.7 for PDF/A-1, §6.1.7.1 for PDF/A-2/3, §6.1.6.1 for PDF/A-4) in
+   `validate_file_syntax.rs`; `pdfa-inline-image-props` (inline image
+   `/Interpolate` not true and `/Intent` a standard rendering intent; §6.2.4
+   for PDF/A-1, §6.2.8.1 for PDF/A-2/3, §6.2.7.1 for PDF/A-4) in
+   `validate_inline_props.rs`; and `pdfa-image-colour` (Image XObject and
+   inline image device colour spaces need a matching Default colour space or
+   output intent; §6.2.3.3 for PDF/A-1, §6.2.4.3 for PDF/A-2/3/4) in
+   `validate_image_colour.rs`. Generated clean/damaged pairs behind
+   `tests/fixtures/make_pdfa_validation7.py` and text/JSON tests in
+   `crates/pdf2-cli/tests/pdfa_validation_wave14.rs` pin them. **Deferred:**
    full XMP-schema validation — it needs an XMP parser with extension schemas;
    embedded TrueType cmap-table sub-rules also remain open, and all PDF/A parts
    still owe per-profile veraPDF corpus slices beyond PDF/A-2b.
