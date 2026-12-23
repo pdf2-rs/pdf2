@@ -135,18 +135,27 @@ impl Document {
                 out.push(None);
                 continue;
             };
-            let Some(Object::Dictionary(bs)) = self.resolve_shallow(Some(value))? else {
-                return Err(Error::malformed("annotation /BS must be a dictionary"));
+            // A null entry is equivalent to an absent one (7.3.9): `/BS null`
+            // takes the default border and `/BS /W null` the Table 166 width.
+            let bs = match self.resolve_shallow(Some(value))? {
+                Some(Object::Dictionary(bs)) => bs,
+                None | Some(Object::Null) => {
+                    out.push(None);
+                    continue;
+                }
+                Some(_) => {
+                    return Err(Error::malformed("annotation /BS must be a dictionary"));
+                }
             };
             let width = match bs.get(b"W") {
                 Some(value) => match self.resolve_shallow(Some(value))? {
+                    None | Some(Object::Null) => 1.0,
                     Some(value) => value
                         .as_real()
                         .filter(|width| width.is_finite() && *width >= 0.0)
                         .ok_or_else(|| {
                             Error::malformed("annotation /BS /W must be non-negative")
                         })?,
-                    None => 1.0,
                 },
                 None => 1.0,
             };
