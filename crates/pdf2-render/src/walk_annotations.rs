@@ -114,8 +114,9 @@ impl Walker<'_> {
                         Some(Object::Name(name)) => BlendMode::from_name(name),
                         Some(Object::Array(items)) => items
                             .iter()
-                            .filter_map(Object::as_name)
-                            .find_map(BlendMode::from_name),
+                            .filter_map(|item| resolve_ref(self.document, item))
+                            .filter_map(|item| item.as_name().and_then(BlendMode::from_name))
+                            .next(),
                         _ => None,
                     };
                     match mode {
