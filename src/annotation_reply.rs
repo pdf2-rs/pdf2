@@ -67,7 +67,7 @@ impl Document {
             };
             let kind = match dict.get(b"RT") {
                 None => ReplyKind::Reply,
-                Some(value) => match self.resolve(Some(value))? {
+                Some(value) => match self.resolve_shallow(Some(value))? {
                     None | Some(Object::Null) => ReplyKind::Reply,
                     Some(Object::Name(name)) if name.as_slice() == b"R" => ReplyKind::Reply,
                     Some(Object::Name(name)) if name.as_slice() == b"G" => ReplyKind::Group,
