@@ -307,6 +307,40 @@ fn indirect_filter_and_decode_parms_are_resolved() {
 }
 
 #[test]
+fn indirect_decode_parms_values_are_resolved() {
+    // Every predictor parameter points at an indirect integer. Before the fix
+    // they were read as absent, `/Predictor` fell back to 1, and the encoded
+    // rows came back unreconstructed.
+    let rows = [2, 1, 2, 3, 2, 3, 3, 3];
+    let data = deflate(&rows);
+    let pdf = pdf(
+        &[
+            (1, b"<< /Type /Catalog >>".to_vec()),
+            (
+                2,
+                stream_body(
+                    "/Filter /FlateDecode /DecodeParms << /Predictor 5 0 R /Colors 6 0 R \
+                     /BitsPerComponent 7 0 R /Columns 8 0 R >>",
+                    &data,
+                ),
+            ),
+            (5, b"12".to_vec()),
+            (6, b"1".to_vec()),
+            (7, b"8".to_vec()),
+            (8, b"3".to_vec()),
+        ],
+        "/Root 1 0 R",
+    );
+    let document = Document::open(pdf).expect("document opens");
+    assert_eq!(
+        document
+            .stream_data(ObjectId::new(2, 0))
+            .expect("indirect parms values"),
+        vec![1, 2, 3, 4, 5, 6]
+    );
+}
+
+#[test]
 fn unsupported_and_broken_filters_are_errors() {
     let document = document_with_stream("/Filter /DCTDecode", b"jpeg-ish");
     let error = document
