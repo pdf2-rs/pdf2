@@ -1,6 +1,7 @@
 //! Hex/token scanning and text building for `/ToUnicode` CMaps.
 
 use alloc::string::String;
+use alloc::vec::Vec;
 
 use crate::error::{Error, Result};
 
@@ -351,4 +352,98 @@ fn is_special(byte: u8) -> bool {
         byte,
         b'<' | b'>' | b'[' | b']' | b'{' | b'}' | b'%' | b'(' | b')'
     )
+}
+
+/// An indexed view of a generated predefined CMap table.
+///
+/// The shipped tables store runs of varint deltas; scanning them from the start
+/// for every glyph makes text extraction quadratic in the table size. Reading
+/// the table once into sorted entries keeps each lookup logarithmic, and keeps
+/// the first mapping for a duplicated code as the scan did.
+#[derive(Debug, Clone)]
+pub(super) enum PredefinedTable {
+    /// `P2CV`: code → character, sorted by code (codes up to `u16::MAX`).
+    Codes(Vec<(u16, char)>),
+    /// `P2VR`: covered `[start, end)` code intervals, sorted and merged.
+    Ranges(Vec<(u32, u32)>),
+}
+
+impl PredefinedTable {
+    /// Index the generated table `data` (header `P2CV` or `P2VR`).
+    pub(super) fn new(data: &[u8]) -> Self {
+        if data.starts_with(b"P2VR") {
+            Self::ranges(data)
+        } else {
+            Self::codes(data)
+        }
+    }
+
+    fn codes(data: &[u8]) -> Self {
+        let mut entries: Vec<(u16, char)> = Vec::new();
+        let mut position = 8;
+        let (mut code, mut text) = (0_u32, 0_u32);
+        let mut seen = None;
+        while let Some((code_delta, after)) = super::read_varint(data, position) {
+            position = after;
+            let Some((zigzag, after)) = super::read_varint(data, position) else {
+                break;
+            };
+            position = after;
+            let Some(next_code) = code.checked_add(code_delta) else {
+                break;
+            };
+            code = next_code;
+            let delta = i64::from(zigzag >> 1) ^ -i64::from(zigzag & 1);
+            let Some(next_text) = i64::from(text)
+                .checked_add(delta)
+                .and_then(|value| u32::try_from(value).ok())
+            else {
+                break;
+            };
+            text = next_text;
+            let Ok(key) = u16::try_from(code) else {
+                break;
+            };
+            if seen != Some(key) {
+                seen = Some(key);
+                if let Some(character) = core::char::from_u32(text) {
+                    entries.push((key, character));
+                }
+            }
+        }
+        Self::Codes(entries)
+    }
+
+    fn ranges(data: &[u8]) -> Self {
+        let Some(header) = data.get(6..8) else {
+            return Self::Ranges(Vec::new());
+        };
+        let count = usize::from(u16::from_be_bytes([header[0], header[1]]));
+        let mut intervals: Vec<(u32, u32)> = Vec::new();
+        let mut position = 8;
+        let mut start = 0_u32;
+        for _ in 0..count {
+            let Some((delta, after)) = super::read_varint(data, position) else {
+                break;
+            };
+            position = after;
+            let Some((length, after)) = super::read_varint(data, position) else {
+                break;
+            };
+            position = after;
+            start = start.saturating_add(delta);
+            let end = start.saturating_add(length);
+            match intervals.last_mut() {
+                Some(last) if start <= last.1 => last.1 = last.1.max(end),
+                _ => intervals.push((start, end)),
+            }
+        }
+        Self::Ranges(intervals)
+    }
+
+    /// Whether a merged interval list covers `code`.
+    pub(super) fn covers(intervals: &[(u32, u32)], code: u32) -> bool {
+        let index = intervals.partition_point(|&(start, _)| start <= code);
+        index > 0 && code < intervals[index - 1].1
+    }
 }

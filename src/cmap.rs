@@ -15,7 +15,7 @@ use crate::error::{Error, Result};
 #[path = "cmap_decode.rs"]
 mod decode_support;
 use self::decode_support::{
-    HexBytes, Lexer, Text, Token, decode, decode_bytes, increment_be, pack,
+    HexBytes, Lexer, PredefinedTable, Text, Token, decode, decode_bytes, increment_be, pack,
 };
 
 /// The most entries a CMap may map, across `bfchar` and `bfrange`.
@@ -43,11 +43,11 @@ pub(crate) struct ToUnicode {
 }
 
 /// A predefined CMap's code → text table (`P2CV`/`P2VR`), generated at build time:
-/// a code-width header and `u16` count precede varint entries that stop at the asked code.
+/// a code-width header and `u16` count precede varint entries.
 #[derive(Debug, Clone)]
 pub(crate) struct Predefined {
-    /// The generated table, as it ships.
-    data: &'static [u8],
+    /// The generated table's entries, indexed once when the CMap is loaded.
+    table: PredefinedTable,
     /// Allowed code widths, ascending.
     lengths: &'static [u8],
     /// Whether the CMap writes vertically (an Adobe `-V` name).
@@ -132,17 +132,6 @@ const KOREA1_KSCMS_UHC_HW_H: &[u8] = include_bytes!("data/korea1_kscms_uhc_hw_h.
 const KOREA1_KSCPC_EUC_H: &[u8] = include_bytes!("data/korea1_kscpc_euc_h.bin");
 #[cfg(feature = "korean")]
 const KOREA1_KSC_EUC_H: &[u8] = include_bytes!("data/korea1_ksc_euc_h.bin");
-
-/// Whether a table maps codes to text, or only lists the codes it covers.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Kind {
-    /// `P2CV`: (code delta, zig-zag text delta) per code.
-    Codes,
-    /// `P2VR`: (start delta, run length) per run, and a code's text is the code —
-    /// which is what a *Unicode* CMap means, so 9 772 identity entries are stored
-    /// as ranges instead.
-    Ranges,
-}
 
 impl Predefined {
     /// The predefined CMap an `/Encoding` name asks for, when it is shipped.
@@ -235,18 +224,10 @@ impl Predefined {
         };
         let lengths = &data[4..6];
         Some(Self {
-            data,
+            table: PredefinedTable::new(data),
             lengths,
             vertical,
         })
-    }
-
-    fn kind(&self) -> Kind {
-        if self.data.starts_with(b"P2VR") {
-            Kind::Ranges
-        } else {
-            Kind::Codes
-        }
     }
 
     /// The text a code stands for.
@@ -254,65 +235,26 @@ impl Predefined {
         if !self.lengths.contains(&length) {
             return None;
         }
-        if self.kind() == Kind::Ranges {
-            // A code this CMap covers stands for the character with that value.
-            return self
-                .covers(code)
-                .then(|| core::char::from_u32(code))
-                .flatten();
-        }
-        let code = u16::try_from(code).ok()?;
-        // A one-byte code space holds codes below 0x100 and a two-byte one holds
-        // codes above it, so the width is part of the key.
-        if (length == 1) != (code < 0x100) {
-            return None;
-        }
-        let mut position = 8;
-        let mut current_code = 0_u32;
-        let mut current_text = 0_u32;
-        loop {
-            let (code_delta, after) = read_varint(self.data, position)?;
-            position = after;
-            let (zigzag, after) = read_varint(self.data, position)?;
-            position = after;
-            current_code = current_code.checked_add(code_delta)?;
-            if current_code > u32::from(code) {
-                return None;
+        match &self.table {
+            PredefinedTable::Ranges(ranges) => {
+                // A code this CMap covers stands for the character with that value.
+                PredefinedTable::covers(ranges, code)
+                    .then(|| core::char::from_u32(code))
+                    .flatten()
             }
-            let delta = i64::from(zigzag >> 1) ^ -i64::from(zigzag & 1);
-            current_text = u32::try_from(i64::from(current_text) + delta).ok()?;
-            if current_code == u32::from(code) {
-                return core::char::from_u32(current_text);
+            PredefinedTable::Codes(entries) => {
+                let code = u16::try_from(code).ok()?;
+                // A one-byte code space holds codes below 0x100 and a two-byte
+                // one holds codes above it, so the width is part of the key.
+                if (length == 1) != (code < 0x100) {
+                    return None;
+                }
+                entries
+                    .binary_search_by_key(&code, |&(key, _)| key)
+                    .ok()
+                    .map(|index| entries[index].1)
             }
         }
-    }
-
-    /// Whether a range table lists `code`.
-    fn covers(&self, code: u32) -> bool {
-        let Some(count) = self.data.get(6..8) else {
-            return false;
-        };
-        let count = usize::from(u16::from_be_bytes([count[0], count[1]]));
-        let mut position = 8;
-        let mut start = 0_u32;
-        for _ in 0..count {
-            let Some((delta, after)) = read_varint(self.data, position) else {
-                return false;
-            };
-            position = after;
-            start = start.saturating_add(delta);
-            let Some((length, after)) = read_varint(self.data, position) else {
-                return false;
-            };
-            position = after;
-            if code < start {
-                return false;
-            }
-            if code < start.saturating_add(length) {
-                return true;
-            }
-        }
-        false
     }
 
     /// The code widths the CMap allows, ascending.
