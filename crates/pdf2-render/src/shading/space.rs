@@ -61,6 +61,9 @@ impl Space {
 /// Maximum nesting of `/Separation`, `/DeviceN` and `/ICCBased` alternates.
 pub(crate) const MAX_SPACE_DEPTH: usize = 32;
 
+/// Most colourants one `/DeviceN` space may carry (Table 133's measured limit).
+pub(crate) const MAX_DEVICEN_COMPONENTS: usize = 32;
+
 pub(crate) fn check_space_depth(depth: usize) -> Result<()> {
     if depth > MAX_SPACE_DEPTH {
         return Err(Error::malformed("a colour space nested too deeply"));
@@ -129,6 +132,15 @@ fn parse_space_at(document: &Document, object: &Object, depth: usize) -> Result<
                 let Some(names) = items.get(1).and_then(Object::as_array) else {
                     return Err(Error::malformed("a /DeviceN space without colourants"));
                 };
+                if names.is_empty() {
+                    return Err(Error::malformed("a /DeviceN space without colourants"));
+                }
+                if names.len() > MAX_DEVICEN_COMPONENTS {
+                    return Err(Error::TooMany {
+                        what: "a /DeviceN colour space's colourants",
+                        limit: MAX_DEVICEN_COMPONENTS,
+                    });
+                }
                 names.len()
             } else {
                 1
@@ -265,11 +277,19 @@ fn indexed_color(
     if table.len() < count {
         return Color::BLACK;
     }
-    let mut components = [0.0_f64; 4];
-    for (slot, byte) in table.iter().enumerate().take(4) {
-        components[slot] = f64::from(*byte) / 255.0;
+    if count <= 4 {
+        let mut components = [0.0_f64; 4];
+        for (slot, byte) in table.iter().enumerate() {
+            components[slot] = f64::from(*byte) / 255.0;
+        }
+        color_in_scratch(base, &components[..count], scratch)
+    } else {
+        let mut components = vec![0.0_f64; count];
+        for (slot, byte) in table.iter().enumerate() {
+            components[slot] = f64::from(*byte) / 255.0;
+        }
+        color_in_scratch(base, &components, scratch)
     }
-    color_in_scratch(base, &components[..count], scratch)
 }
 
 /// The `/hival` of an image's `/Indexed` array, defaulting to 255 when absent

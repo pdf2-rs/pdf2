@@ -278,9 +278,18 @@ impl Image {
                     }
                 }
             } else {
+                let mut stack = [0.0_f64; 4];
+                let mut heap = Vec::new();
+                if per_pixel > 4 {
+                    heap.resize(per_pixel, 0.0);
+                }
+                let components: &mut [f64] = if per_pixel <= 4 {
+                    &mut stack[..per_pixel]
+                } else {
+                    &mut heap
+                };
                 for (tx, (destination, &group)) in out.iter_mut().zip(&col_group).enumerate() {
                     let inv = invs[group];
-                    let mut components = [0.0_f64; 4];
                     for slot in 0..per_pixel {
                         let (from, to) = decode[slot];
                         let averaged = f64::from(sums_row[tx * per_pixel + slot]) * inv;
@@ -291,7 +300,7 @@ impl Image {
                             colours.clamp_component(slot, mapped)
                         };
                     }
-                    *destination = colour_at(colours, &components, &mut tint_scratch).to_bytes();
+                    *destination = colour_at(colours, components, &mut tint_scratch).to_bytes();
                 }
             }
         };

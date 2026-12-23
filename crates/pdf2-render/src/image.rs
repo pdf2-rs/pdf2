@@ -5,10 +5,12 @@ use crate::decode_util::{
 };
 use crate::geom::Matrix;
 use crate::{Error, Result};
+use colour_key::ColourKey;
 use pdf2::{Dictionary, Document, Object, Stream};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+mod colour_key;
 mod downscale;
 mod fast;
 mod matte;
@@ -343,10 +345,16 @@ impl Image {
             let cells = (tw as usize)
                 .checked_mul(th as usize)
                 .ok_or_else(|| limit_error(document, what))?;
-            // `pixels` (3 B), the f64 sums (32 B), the u32 counts (4 B) and the
-            // box-filtered colour-key mask (1 B) all scale with the target grid.
+            // `pixels` (3 B), one f64 sum per component (8 B each), the u32
+            // counts (4 B) and the box-filtered colour-key mask (1 B) all scale
+            // with the target grid.
+            let sums = cells
+                .checked_mul(per_pixel)
+                .and_then(|samples| samples.checked_mul(8))
+                .ok_or_else(|| limit_error(document, what))?;
             let bytes = cells
-                .checked_mul(3 + 32 + 4 + 1)
+                .checked_mul(3 + 4 + 1)
+                .and_then(|base| base.checked_add(sums))
                 .ok_or_else(|| limit_error(document, what))?;
             check_allocation(document, Some(bytes), what)?;
             cells
@@ -469,7 +477,7 @@ impl Image {
         if downscale {
             // Each target cell sums the raw components of the source samples its
             // box covers, then remaps and converts once.
-            let mut sums = vec![[0.0_f64; 4]; cells];
+            let mut sums = vec![0.0_f64; cells * per_pixel];
             let mut counts = vec![0_u32; cells];
             // Map each source sample to the target cell its centre falls in.
             let x_scale = f64::from(tw) / f64::from(width);
@@ -485,7 +493,7 @@ impl Image {
                     let index = row_base + sx as usize;
                     let pixel_index = index * stride;
                     let count_cell = &mut counts[cell];
-                    for (slot, sum) in sums[cell].iter_mut().enumerate().take(per_pixel) {
+                    for slot in 0..per_pixel {
                         let offset = pixel_index + slot * bytes_per_component;
                         let value = if bits == 16 {
                             let high = f64::from(data[offset]);
@@ -494,21 +502,30 @@ impl Image {
                         } else {
                             f64::from(data[offset])
                         };
-                        *sum += value;
+                        sums[cell * per_pixel + slot] += value;
                     }
                     *count_cell += 1;
                 }
             }
+            let mut stack = [0.0_f64; 4];
+            let mut heap = Vec::new();
+            if per_pixel > 4 {
+                heap.resize(per_pixel, 0.0);
+            }
+            let components: &mut [f64] = if per_pixel <= 4 {
+                &mut stack[..per_pixel]
+            } else {
+                &mut heap
+            };
             for cell in 0..cells {
                 let inv = if counts[cell] == 0 {
                     0.0
                 } else {
                     1.0 / f64::from(counts[cell])
                 };
-                let mut components = [0.0_f64; 4];
                 for slot in 0..per_pixel {
                     let (from, to) = decode[slot];
-                    let averaged = sums[cell][slot] * inv;
+                    let averaged = sums[cell * per_pixel + slot] * inv;
                     let mapped = from + averaged / normalise * (to - from);
                     components[slot] = if indexed {
                         (mapped / 255.0).clamp(0.0, 1.0)
@@ -518,11 +535,11 @@ impl Image {
                 }
                 if let (Some(matte), Some(alpha_values)) = (&matte, &alpha) {
                     let a = f64::from(alpha_values.get(cell).copied().unwrap_or(0)) / 255.0;
-                    for (slot, value) in components.iter_mut().enumerate().take(per_pixel) {
-                        *value = matte::unmatte(*value, matte[slot], a);
+                    for slot in 0..per_pixel {
+                        components[slot] = matte::unmatte(components[slot], matte[slot], a);
                     }
                 }
-                pixels.push(colour_at(&colours, &components, &mut tint_scratch).to_bytes());
+                pixels.push(colour_at(&colours, components, &mut tint_scratch).to_bytes());
             }
             width = tw;
             height = th;
@@ -538,8 +555,17 @@ impl Image {
                 &mut tint_scratch,
             );
         } else {
+            let mut stack = [0.0_f64; 4];
+            let mut heap = Vec::new();
+            if per_pixel > 4 {
+                heap.resize(per_pixel, 0.0);
+            }
+            let components: &mut [f64] = if per_pixel <= 4 {
+                &mut stack[..per_pixel]
+            } else {
+                &mut heap
+            };
             for index in (0..count).step_by(stride) {
-                let mut components = [0.0_f64; 4];
                 for slot in 0..per_pixel {
                     let offset = index + slot * bytes_per_component;
                     let value = if bits == 16 {
@@ -560,11 +586,11 @@ impl Image {
                 if let (Some(matte), Some(alpha_values)) = (&matte, &alpha) {
                     let pixel_index = index / stride;
                     let a = f64::from(alpha_values.get(pixel_index).copied().unwrap_or(0)) / 255.0;
-                    for (slot, value) in components.iter_mut().enumerate().take(per_pixel) {
-                        *value = matte::unmatte(*value, matte[slot], a);
+                    for slot in 0..per_pixel {
+                        components[slot] = matte::unmatte(components[slot], matte[slot], a);
                     }
                 }
-                pixels.push(colour_at(&colours, &components, &mut tint_scratch).to_bytes());
+                pixels.push(colour_at(&colours, components, &mut tint_scratch).to_bytes());
             }
         }
         Ok(Self {
@@ -1404,71 +1430,6 @@ impl ImageCache {
     }
 }
 
-/// A colour key (`8.9.6.4`): samples whose every component falls in its range,
-/// **before** `/Decode`, are not painted.
-///
-/// The clause's ranges are inclusive: `colorkeymask.pdf` writes `min == max` for
-/// the red it wants hidden, which an exclusive reading would never mask.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct ColourKey {
-    min: [u16; 4],
-    max: [u16; 4],
-    components: usize,
-}
-
-impl ColourKey {
-    /// Read a `/Mask` array: `2 × n` integers in `0 … 2^bits − 1`, mapped onto
-    /// the byte values 1/2/4-bit samples are widened to or kept as 16-bit
-    /// integers for 16-bit samples.
-    fn parse(items: &[Object], components: usize, bits: i64) -> Result<Self> {
-        if items.len() != components * 2 {
-            return Err(Error::malformed(
-                "a /Mask whose length is not twice the image's component count",
-            ));
-        }
-        let max_sample = if bits == 16 {
-            65535_u32
-        } else {
-            (1_u32 << bits) - 1
-        };
-        let limit = f64::from(max_sample);
-        let scale = if bits == 16 { 1.0 } else { 255.0 / limit };
-        let mut min = [0_u16; 4];
-        let mut max = [0_u16; 4];
-        for slot in 0..components {
-            let low = items[slot * 2].as_real().unwrap_or(-1.0);
-            let high = items[slot * 2 + 1].as_real().unwrap_or(-1.0);
-            if !(0.0..=limit).contains(&low) || !(0.0..=limit).contains(&high) {
-                return Err(Error::malformed("a /Mask value outside the sample range"));
-            }
-            min[slot] = (low * scale).round() as u16;
-            max[slot] = (high * scale).round() as u16;
-        }
-        Ok(Self {
-            min,
-            max,
-            components,
-        })
-    }
-
-    /// Whether an 8-bit sample falls inside the key on every component.
-    fn masks(&self, sample: &[u8]) -> bool {
-        sample
-            .iter()
-            .take(self.components)
-            .enumerate()
-            .all(|(slot, byte)| (self.min[slot]..=self.max[slot]).contains(&u16::from(*byte)))
-    }
-
-    /// Whether a big-endian 16-bit sample falls inside the key on every component.
-    fn masks_16(&self, sample: &[u8]) -> bool {
-        (0..self.components).all(|slot| {
-            let value = u16::from_be_bytes([sample[slot * 2], sample[slot * 2 + 1]]);
-            (self.min[slot]..=self.max[slot]).contains(&value)
-        })
-    }
-}
-
 /// The `/Decode` range for each component, defaulting to the identity.
 fn decode_ranges(decode: Option<&Object>, components: usize) -> Vec<(f64, f64)> {
     decode_ranges_with_defaults(decode, &vec![(0.0, 1.0); components])
@@ -1511,7 +1472,7 @@ fn pixel_is_black(pixel: &[u8; 3]) -> bool {
 /// Turn decoded components (0–1 each) into a colour through `colours`.
 fn colour_at(
     colours: &ColourSpace,
-    components: &[f64; 4],
+    components: &[f64],
     scratch: &mut crate::shading::ColorScratch,
 ) -> Color {
     match colours {
@@ -1540,16 +1501,29 @@ fn colour_at(
             // Indexed samples are table indices; out-of-range ones adjust to hival (8.6.6.3).
             let index = ((components[0] * 255.0).round().max(0.0) as usize).min(*hival);
             let count = base.components();
-            let entry = index * count;
-            let slice = lookup.get(entry..entry + count).unwrap_or(&[]);
+            let Some(entry) = index.checked_mul(count) else {
+                return Color::BLACK;
+            };
+            let Some(end) = entry.checked_add(count) else {
+                return Color::BLACK;
+            };
+            let slice = lookup.get(entry..end).unwrap_or(&[]);
             if slice.len() < count {
                 return Color::BLACK;
             }
-            let mut table = [0.0_f64; 4];
-            for (slot, byte) in slice.iter().enumerate().take(4) {
-                table[slot] = f64::from(*byte) / 255.0;
+            if count <= 4 {
+                let mut table = [0.0_f64; 4];
+                for (slot, byte) in slice.iter().enumerate() {
+                    table[slot] = f64::from(*byte) / 255.0;
+                }
+                colour_at(base, &table[..count], scratch)
+            } else {
+                let mut table = vec![0.0_f64; count];
+                for (slot, byte) in slice.iter().enumerate() {
+                    table[slot] = f64::from(*byte) / 255.0;
+                }
+                colour_at(base, &table, scratch)
             }
-            colour_at(base, &table, scratch)
         }
     }
 }

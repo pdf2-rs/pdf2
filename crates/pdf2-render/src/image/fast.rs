@@ -22,8 +22,17 @@ pub(super) fn full_image_pixels(
     pixels: &mut Vec<[u8; 3]>,
     scratch: &mut crate::shading::ColorScratch,
 ) {
-    let mut mapped = [[0.0_f64; 256]; 4];
-    for (slot, table) in mapped.iter_mut().enumerate().take(per_pixel) {
+    let mut stack_mapped = [[0.0_f64; 256]; 4];
+    let mut heap_mapped = Vec::new();
+    if per_pixel > 4 {
+        heap_mapped.resize(per_pixel, [0.0_f64; 256]);
+    }
+    let mapped: &mut [[f64; 256]] = if per_pixel <= 4 {
+        &mut stack_mapped[..per_pixel]
+    } else {
+        &mut heap_mapped
+    };
+    for (slot, table) in mapped.iter_mut().enumerate() {
         let (from, to) = decode[slot];
         for (word, cell) in table.iter_mut().enumerate() {
             #[allow(clippy::cast_precision_loss)]
@@ -95,12 +104,21 @@ pub(super) fn full_image_pixels(
             );
         }
         _ => {
-            let mut components = [0.0_f64; 4];
+            let mut stack_components = [0.0_f64; 4];
+            let mut heap_components = Vec::new();
+            if per_pixel > 4 {
+                heap_components.resize(per_pixel, 0.0);
+            }
+            let components: &mut [f64] = if per_pixel <= 4 {
+                &mut stack_components[..per_pixel]
+            } else {
+                &mut heap_components
+            };
             for sample in data.chunks_exact(per_pixel) {
-                for (slot, cell) in components.iter_mut().enumerate().take(per_pixel) {
-                    *cell = mapped[slot][usize::from(sample[slot])];
+                for slot in 0..per_pixel {
+                    components[slot] = mapped[slot][usize::from(sample[slot])];
                 }
-                pixels.push(colour_at(colours, &components, scratch).to_bytes());
+                pixels.push(colour_at(colours, components, scratch).to_bytes());
             }
         }
     }
