@@ -393,22 +393,17 @@ impl<'a> TextInterpreter<'a> {
     }
     /// The painted lines, ordered for a reader rather than for the painter.
     ///
-    /// Descending `y` is top to bottom in default user space; `x` breaks ties so
-    /// that a line's fragments stay left to right. A page with several columns
-    /// sorts left-to-right within a band — an approximation this crate states in
-    /// the ADR rather than guesses at with a layout engine.
+    /// Descending page-space `y` is top to bottom; page-space `x` breaks ties
+    /// so that fragments stay left to right. The line's matrix carries the CTM,
+    /// so a `cm` rotation or flip orders lines where they are painted.
     fn ordered_lines(mut self) -> Vec<Line> {
         self.lines.retain(|line| !line.text.is_empty());
         self.lines.sort_by(|left, right| {
-            right
-                .y
-                .partial_cmp(&left.y)
+            let (lx, ly) = left.matrix.apply(0.0, 0.0);
+            let (rx, ry) = right.matrix.apply(0.0, 0.0);
+            ry.partial_cmp(&ly)
                 .unwrap_or(core::cmp::Ordering::Equal)
-                .then(
-                    left.x
-                        .partial_cmp(&right.x)
-                        .unwrap_or(core::cmp::Ordering::Equal),
-                )
+                .then(lx.partial_cmp(&rx).unwrap_or(core::cmp::Ordering::Equal))
         });
         self.lines
     }
