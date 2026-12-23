@@ -11,6 +11,34 @@ use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
 
+/// Resolve a font encoding's `/Differences` array and apply it.
+///
+/// The entry ceiling is checked before `Document::resolve` descends into a
+/// direct array: resolving clones every referenced object, so an oversized
+/// crafted array must be refused before it pays for its entries.
+pub(super) fn apply_encoding_differences(
+    document: &Document,
+    encoding: &mut crate::encoding::Encoding,
+    value: &Object,
+) -> Result<()> {
+    if let Object::Array(items) = value
+        && items.len() > 4096
+    {
+        return Err(Error::TooMany {
+            what: "/Differences entries",
+            limit: 4096,
+        });
+    }
+    let resolved = document.resolve(Some(value))?.unwrap_or(Object::Null);
+    let Object::Array(items) = resolved else {
+        return Err(Error::Malformed {
+            what: "/Differences must be an array",
+            offset: None,
+        });
+    };
+    encoding.apply_differences(&items)
+}
+
 /// A CID's vertical displacement, from `/W2` with `/DW2` as the default (9.7.4.3).
 ///
 /// `/DW2` is `[v1y w1y]`; only the displacement component `w1y` moves the pen.
