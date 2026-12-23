@@ -29,6 +29,7 @@ pub(crate) fn is_command(name: &str) -> bool {
         || crate::args_document_authoring::is_command(name)
         || crate::args_page_presentation::is_command(name)
         || crate::args_pdf2_catalog::is_command(name)
+        || crate::args_wave11::is_command(name)
 }
 
 /// Parse the arguments following one of the grouped authoring commands.
@@ -41,6 +42,9 @@ pub(crate) fn parse(name: &str, args: &[String]) -> Result<Command, Failure> {
     }
     if crate::args_pdf2_catalog::is_command(name) {
         return crate::args_pdf2_catalog::parse(name, args);
+    }
+    if crate::args_wave11::is_command(name) {
+        return crate::args_wave11::parse(name, args);
     }
     let command = match name {
         "set-choice" => parse_set_choice(args)?,

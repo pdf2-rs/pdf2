@@ -8,9 +8,9 @@ that produced them so a later round can diff them instead of re-reading the whol
 Regenerate and verify the sources with:
 
 ```sh
-cargo run -q -p xtask -- ledger      # 122 rows, 21 roadmap items, 26 citations, every count
+cargo run -q -p xtask -- ledger      # 129 rows, 21 roadmap items, 27 citations, every count
 cargo run -q -p xtask -- objective   # the counts block below, recomputed
-grep -c '^|' docs/FEATURES.md        # 163 table lines (119 status rows once headers and separators are out)
+grep -c '^|' docs/FEATURES.md        # 176 table lines (130 status rows once headers and separators are out)
 ls docs/plans/*.md                   # 11 files: 10 plans + README
 ```
 
@@ -31,8 +31,8 @@ The numbers below come from one command, and `cargo gate` fails when this block 
 disagree — `cargo run -q -p xtask -- objective` prints exactly this:
 
 ```text
-status rows: 125
-  shipped              90
+status rows: 130
+  shipped              95
   shipped (partial)    16
   not applicable       5
   deferred             1
@@ -45,7 +45,7 @@ deferred open: 2, refusals: 5
 plans: 10
 ```
 
-Read it as: **125 status rows** in `docs/FEATURES.md` (90 `shipped`, 16 `shipped (partial)`, 5
+Read it as: **130 status rows** in `docs/FEATURES.md` (95 `shipped`, 16 `shipped (partial)`, 5
 `not applicable`, 1 `deferred`, 7 `refused`, 1 `scheduled`, 5 `unplanned`), of which the
 **6 open** ones are listed below; **21 roadmap ranks, 3 open** (`5, 10b, 13` — image decoders (9),
 painting (10) and annotations/forms (12) shipped); **2 deferred rows still open** in
@@ -55,7 +55,7 @@ line; and **10 plans** in `docs/plans/`.
 `cargo run -q -p xtask -- ledger` adds its own line:
 
 ```text
-ledger: 122 rows, 21 roadmap items, 26 citations, every item owned, every shipped row evidenced, every citation resolvable and every count matching
+ledger: 129 rows, 21 roadmap items, 27 citations, every item owned, every shipped row evidenced, every citation resolvable and every count matching
 ```
 
 The three rows that used to read as deferred although the code shipped them (tiling patterns, colour-key
@@ -384,3 +384,4 @@ Until then the CMap objective is ranked on the absence, which is itself measured
 **Authoring/document-model wave9 (2026-12-22)**: form field metadata authoring (`/TU`, `/TM`, `/RV`, `/DS`), page transition effect authoring (`/Dm`, `/M`, `/Di`), page transparency group `/Group` read+write, catalog/page `/AA` additional-actions read model and catalog `/Collection` read model. Pinned by `tests/authoring_wave9_features.rs`, `crates/pdf2-cli/tests/wave9_features.rs` and `crates/pdf2-wasm/check-wave9.mjs`.
 
 **Authoring/document-model wave10 (2026-12-22)**: viewer page-boundary preferences authoring (`/ViewArea`, `/ViewClip`, `/PrintArea`, `/PrintClip`), annotation visual and identity property authoring (`/BM`, `/IC`, `/BS`, `/M`, `/NM`), and page `/LastModified` plus `/UserUnit` authoring parity on `DocumentBuilder`, `MutableDocument`, wasm and CLI. Pinned by `tests/authoring_wave10_features.rs`, `crates/pdf2-cli/tests/wave10_features.rs` and `crates/pdf2-wasm/check-wave10.mjs`.
+**Authoring/document-model wave11 (2026-12-23)**: catalog and page `/AA` additional-actions authoring (all modeled action kinds, validated atomically), portfolio `/Collection` authoring (`/View`, `/Sort`, `/Schema`), annotation reply threading (`/IRT`, `/RT` with cycle refusal), and choice-field `/Opt` option authoring with `/I` refresh, across `MutableDocument`, `DocumentBuilder`, CLI and wasm. Pinned by `tests/authoring_wave11_features.rs`, `tests/authoring_wave11_extra.rs`, `crates/pdf2-cli/tests/wave11_features.rs` and `crates/pdf2-wasm/check-wave11.mjs`.

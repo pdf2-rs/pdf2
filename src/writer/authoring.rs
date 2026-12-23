@@ -16,7 +16,9 @@ use crate::viewer::ViewerPreferences;
 
 use super::DocumentBuilder;
 
+mod additional_actions;
 mod attachments;
+mod collection;
 mod destinations;
 mod extensions;
 mod mark_info;

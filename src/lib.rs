@@ -12,14 +12,17 @@ extern crate alloc;
 
 mod action;
 mod action_read;
+mod action_write;
 pub mod additional_actions;
 mod aes_fast;
 mod annotation_cap;
+pub mod annotation_reply;
 pub mod annotation_style;
 mod caps;
 mod cmap;
 mod cmap_encoding;
 pub mod collection;
+mod collection_write;
 pub mod content;
 mod crypt_filter;
 pub mod crypto;
@@ -103,6 +106,7 @@ mod xref_stream;
 mod xref_table;
 
 pub use additional_actions::{CatalogAdditionalActions, PageAdditionalActions};
+pub use annotation_reply::{AnnotationReply, ReplyKind};
 pub use annotation_style::{AnnotationBorderStyle, BLEND_MODES, BORDER_STYLES};
 pub use cmap_encoding::EncodingCMap;
 pub use collection::{Collection, CollectionField, CollectionSort};
