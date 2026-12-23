@@ -87,6 +87,11 @@ Usage:
   pdf2 set-field-appearance <file> <field> --widget <n> --appearance <json-file> --out <path> [--password <pw>] [--json]
   pdf2 clear-field-appearance <file> <field> --widget <n> --out <path> [--password <pw>] [--json]
   pdf2 set-optional-content-default <file> --configuration <json-file> --out <path> [--password <pw>] [--json]
+  pdf2 add-text-field <file> --page <n> --spec <json-file> --out <path> [--password <pw>] [--json]
+  pdf2 add-checkbox-field <file> --page <n> --spec <json-file> --out <path> [--password <pw>] [--json]
+  pdf2 add-choice-field <file> --page <n> --spec <json-file> --out <path> [--password <pw>] [--json]
+  pdf2 add-radio-group <file> --page <n> --spec <json-file> --out <path> [--password <pw>] [--json]
+  pdf2 remove-form-field <file> <field> --out <path> [--password <pw>] [--json]
   pdf2 clear-viewer-preferences <file> --out <path> [--password <pw>] [--json]
   pdf2 clear-page-labels <file> --out <path> [--password <pw>] [--json]
   pdf2 set-page-mode <file> --mode <UseNone|UseOutlines|UseThumbs|FullScreen|UseOC|UseAttachments|none> --out <path> [--password <pw>] [--json]
@@ -202,6 +207,11 @@ Commands:
   set-field-appearance  set one widget /MK appearance characteristics and write an incremental copy
   clear-field-appearance  remove one widget /MK dictionary and write an incremental copy
   set-optional-content-default  replace the /OCProperties /D default configuration and write an incremental copy
+  add-text-field  create a text field widget with an appearance and write an incremental copy
+  add-checkbox-field  create a checkbox field widget with appearances and write an incremental copy
+  add-choice-field  create a choice field widget with options and an appearance and write an incremental copy
+  add-radio-group  create a radio button group with per-option appearances and write an incremental copy
+  remove-form-field  remove a form field, its widgets and calculation-order entries and write an incremental copy
   set-viewer-preferences  write catalog /ViewerPreferences from a JSON file and write an incremental copy
   clear-viewer-preferences  remove catalog /ViewerPreferences and write an incremental copy
   clear-page-labels  remove the catalog /PageLabels tree and write an incremental copy
