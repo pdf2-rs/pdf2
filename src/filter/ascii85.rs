@@ -110,6 +110,7 @@ mod tests {
     use alloc::vec::Vec;
 
     use super::ascii85_decode;
+    use crate::Error;
 
     #[test]
     fn ascii85_decodes_groups_shortcuts_and_partials() {
