@@ -216,7 +216,7 @@ impl Document {
                 return Ok(false);
             };
             Ok(matches!(
-                self.resolve(Some(value))?,
+                self.resolve_shallow(Some(value))?,
                 Some(Object::Boolean(true))
             ))
         };
@@ -224,7 +224,7 @@ impl Document {
             let Some(value) = dict.get(key) else {
                 return Ok(None);
             };
-            let value = match self.resolve(Some(value))? {
+            let value = match self.resolve_shallow(Some(value))? {
                 Some(Object::Name(name)) => {
                     if name.len() > MAX_CATALOG_VALUE_BYTES {
                         return Err(Error::TooMany {
@@ -295,9 +295,14 @@ impl Document {
         else {
             return Ok(None);
         };
-        let dict = match self.resolve(Some(&value))? {
-            Some(Object::Dictionary(dict)) => dict,
-            Some(Object::Null) | None => return Ok(None),
+        let dict = match value {
+            Object::Dictionary(dict) => dict,
+            Object::Null => return Ok(None),
+            Object::Reference(_) => match self.resolve(Some(&value))? {
+                Some(Object::Dictionary(dict)) => dict,
+                Some(Object::Null) | None => return Ok(None),
+                _ => return Err(Error::malformed("/ViewerPreferences must be a dictionary")),
+            },
             _ => return Err(Error::malformed("/ViewerPreferences must be a dictionary")),
         };
         if dict.entries().len() > 4096 {
@@ -306,9 +311,7 @@ impl Document {
                 limit: 4096,
             });
         }
-        Ok(Some(crate::viewer_print::read_from(&dict, |item| {
-            self.resolve(Some(item))
-        })?))
+        Ok(Some(crate::viewer_print::read_from(&dict, self)?))
     }
 }
 

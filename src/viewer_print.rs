@@ -4,6 +4,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
 
@@ -116,12 +117,9 @@ pub(crate) fn write_into(
 }
 
 /// Read the print entries from a resolved `/ViewerPreferences` dictionary.
-pub(crate) fn read_from(
-    dict: &Dictionary,
-    resolve: impl Fn(&Object) -> Result<Option<Object>>,
-) -> Result<ViewerPrintPreferences> {
+pub(crate) fn read_from(dict: &Dictionary, document: &Document) -> Result<ViewerPrintPreferences> {
     let resolve_integer = |value: &Object| -> Result<Option<i64>> {
-        match resolve(value)? {
+        match document.resolve_shallow(Some(value))? {
             Some(Object::Integer(number)) => Ok(Some(number)),
             Some(Object::Null) | None => Ok(None),
             _ => Err(Error::malformed("viewer preference must be an integer")),
@@ -131,9 +129,26 @@ pub(crate) fn read_from(
         let Some(value) = dict.get(b"PrintPageRange") else {
             return Ok(Vec::new());
         };
-        let items = match resolve(value)? {
-            Some(Object::Array(items)) => items,
-            Some(Object::Null) | None => return Ok(Vec::new()),
+        if let Object::Array(items) = value
+            && items.len() > MAX_VIEWER_RANGE_PAIRS * 2
+        {
+            return Err(Error::TooMany {
+                what: "/PrintPageRange pairs",
+                limit: MAX_VIEWER_RANGE_PAIRS,
+            });
+        }
+        let owned;
+        let items: &[Object] = match value {
+            Object::Array(items) => items.as_slice(),
+            Object::Reference(_) => match document.resolve(Some(value))? {
+                Some(Object::Array(items)) => {
+                    owned = items;
+                    owned.as_slice()
+                }
+                Some(Object::Null) | None => return Ok(Vec::new()),
+                _ => return Err(Error::malformed("/PrintPageRange must be an array")),
+            },
+            Object::Null => return Ok(Vec::new()),
             _ => return Err(Error::malformed("/PrintPageRange must be an array")),
         };
         if !items.len().is_multiple_of(2) {
@@ -196,9 +211,26 @@ pub(crate) fn read_from(
         let Some(value) = dict.get(b"Enforce") else {
             return Ok(Vec::new());
         };
-        let items = match resolve(value)? {
-            Some(Object::Array(items)) => items,
-            Some(Object::Null) | None => return Ok(Vec::new()),
+        if let Object::Array(items) = value
+            && items.len() > MAX_VIEWER_RANGE_PAIRS
+        {
+            return Err(Error::TooMany {
+                what: "/Enforce entries",
+                limit: MAX_VIEWER_RANGE_PAIRS,
+            });
+        }
+        let owned;
+        let items: &[Object] = match value {
+            Object::Array(items) => items.as_slice(),
+            Object::Reference(_) => match document.resolve(Some(value))? {
+                Some(Object::Array(items)) => {
+                    owned = items;
+                    owned.as_slice()
+                }
+                Some(Object::Null) | None => return Ok(Vec::new()),
+                _ => return Err(Error::malformed("/Enforce must be an array")),
+            },
+            Object::Null => return Ok(Vec::new()),
             _ => return Err(Error::malformed("/Enforce must be an array")),
         };
         if items.len() > MAX_VIEWER_RANGE_PAIRS {
@@ -208,8 +240,8 @@ pub(crate) fn read_from(
             });
         }
         let mut out = Vec::with_capacity(items.len());
-        for item in &items {
-            match resolve(item)? {
+        for item in items {
+            match document.resolve_shallow(Some(item))? {
                 Some(Object::Name(name)) => {
                     if name.len() > MAX_VIEWER_PREFERENCE_NAME_BYTES {
                         return Err(Error::TooMany {
