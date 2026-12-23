@@ -4,6 +4,16 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.69.1] — 2026-12-23
+
+### Performance
+
+- **Scan reference tails and object-stream headers directly** (#1343): references no longer allocate a `Token::Keyword(Vec<u8>)` per reference (`Lexer::try_reference_tail`), and canonical `/ObjStm` headers are parsed without the general token parser (with fallback). On macOS arm64 release, 3 alternating pairs: fixture allocations **18 112 → 16 993 (-6.18%)**, `fixtures.pages_s` **+6.25%**; `pages-1000` allocations **59 145 → 55 142 (-6.77%)**, `pages_s` **+9.42%**, `text_pages_s` **+7.52%**; focused probes `open+catalog` **1.1763 → 0.9782 ms (-16.8%)**, `open+page0` **1.1829 → 0.9825 ms (-16.9%)**, `open+pages+pages` **2.2421 → 1.9912 ms (-11.2%)**; exact fixture and Tier-A output hashes identical.
+- **Cache horizontal bilinear image samples per source row** (#1344): axis-aligned bilinear painting precomputes a bounded horizontal sample table per distinct source row (262 144 entries max) with the fallback unchanged. On macOS arm64 release, 5 alternating pairs: `tests/fixtures/images.pdf` at scale 2.0 fell **0.1540 → 0.1082 ms (-29.7%)**, every pair improved; `big-image.pdf` non-interpolated unchanged; all 147 renderable fixture + Tier-A pages byte-identical at scales 2.0 and 1.0.
+- **Index predefined CMap tables once for glyph lookup** (#1350): `Predefined::by_name` builds sorted `(u16, char)` mappings (`P2CV`) and merged `[start, end)` coverage intervals (`P2VR`) once and binary-searches them instead of scanning each table from the start per glyph, removing quadratic extraction on large CMaps. On macOS arm64 release, 5 alternating pairs: extracting `90ms_rksj_h_sample.pdf` page 2 2 000 times fell **53.913 → 2.496 ms (-95.4%, 21.6×)**, every pair improved; whole fixture extraction **13.262 → 12.533 ms (-5.5%)**; all fixture + Tier-A pages and extracted text byte-identical.
+
+All performance entries preserve output; exact fixture and Tier-A hashes are recorded in the PR bodies, `pdf2-bench --check` passes within tolerance, and the corpus/wasm render histories record the release point.
+
 ## [1.69.0] — 2026-12-23
 
 ### Added
