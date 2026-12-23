@@ -135,6 +135,9 @@ pub struct Document {
 pub(crate) trait ObjectSource {
     /// Fetch an object by id, through whatever overlay the source has.
     fn get_object(&self, id: ObjectId) -> Result<Object>;
+    /// Read the page-tree fields of object `id`, borrowing it when it is
+    /// already cached so the walk does not clone every page dictionary.
+    fn node_summary(&self, id: ObjectId) -> Result<crate::page::walk::NodeSummary>;
     /// The page-tree ceiling this source applies.
     fn page_limit(&self) -> usize;
     /// The catalog's object id, reached through the trailer's `/Root`.
@@ -172,6 +175,19 @@ pub(crate) trait ObjectSource {
 impl ObjectSource for Document {
     fn get_object(&self, id: ObjectId) -> Result<Object> {
         Document::get_object(self, id)
+    }
+
+    fn node_summary(&self, id: ObjectId) -> Result<crate::page::walk::NodeSummary> {
+        if let Some(cached) = self.cache.borrow().get(&id) {
+            return crate::page::walk::summarize_object(cached);
+        }
+        match self.get_object(id)? {
+            Object::Dictionary(dict) => crate::page::walk::summarize_owned(dict),
+            _ => Err(Error::Malformed {
+                what: "page tree node is not a dictionary",
+                offset: None,
+            }),
+        }
     }
 
     fn page_limit(&self) -> usize {
