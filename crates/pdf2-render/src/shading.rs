@@ -6,10 +6,14 @@ mod bounds;
 mod fast;
 mod lab;
 mod space;
+mod space_defaults;
 
 pub(crate) use space::{
     ColorScratch, Space, check_space_depth, color_in, color_in_scratch, icc_components,
     indexed_hival, parse_space,
+};
+pub(crate) use space_defaults::{
+    DeviceKind, default_device_space, has_default_colour_spaces, initial_colour, remap_device_space,
 };
 
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
@@ -60,20 +64,28 @@ enum Kind {
 }
 impl Shading {
     /// Read a shading from an object that may be a reference or a dictionary.
-    pub(crate) fn from_object(document: &Document, object: &Object) -> Result<Self> {
+    pub(crate) fn from_object(
+        document: &Document,
+        object: &Object,
+        resources: Option<&Dictionary>,
+    ) -> Result<Self> {
         match object {
-            Object::Stream(stream) => Self::from_stream(document, stream),
+            Object::Stream(stream) => Self::from_stream(document, stream, resources),
             Object::Reference(id) => match document.get_object(*id)? {
-                Object::Stream(stream) => Self::from_stream(document, &stream),
-                other => Self::from_value(document, other),
+                Object::Stream(stream) => Self::from_stream(document, &stream, resources),
+                other => Self::from_value(document, other, resources),
             },
-            other => Self::from_value(document, other.clone()),
+            other => Self::from_value(document, other.clone(), resources),
         }
     }
     /// A shading whose bits live in the stream's own payload.
-    fn from_stream(document: &Document, stream: &pdf2::Stream) -> Result<Self> {
+    fn from_stream(
+        document: &Document,
+        stream: &pdf2::Stream,
+        resources: Option<&Dictionary>,
+    ) -> Result<Self> {
         let data = document.decode_stream(stream)?;
-        let mut shading = Self::parse(document, stream.dict())?;
+        let mut shading = Self::parse(document, stream.dict(), resources)?;
         let components = shading.space_components();
         if let Kind::Mesh { mesh, .. } = &mut shading.kind {
             *mesh = Some(std::rc::Rc::new(mesh::decode(
@@ -85,11 +97,15 @@ impl Shading {
         Ok(shading)
     }
 
-    fn from_value(document: &Document, object: Object) -> Result<Self> {
+    fn from_value(
+        document: &Document,
+        object: Object,
+        resources: Option<&Dictionary>,
+    ) -> Result<Self> {
         let Object::Dictionary(dict) = object else {
             return Err(Error::malformed("a /Shading that is not a dictionary"));
         };
-        Self::parse(document, &dict)
+        Self::parse(document, &dict, resources)
     }
     /// Paint the shading whole, or where a shading pattern's path fills.
     pub(crate) fn paint_through(
@@ -102,12 +118,17 @@ impl Shading {
         paint(self, canvas, mask, alpha, mode);
     }
     /// Read a shading dictionary.
-    pub(crate) fn parse(document: &Document, dict: &Dictionary) -> Result<Self> {
+    pub(crate) fn parse(
+        document: &Document,
+        dict: &Dictionary,
+        resources: Option<&Dictionary>,
+    ) -> Result<Self> {
         let space_object = match dict.get(b"ColorSpace") {
             Some(Object::Reference(id)) => document.get_object(*id)?,
             Some(other) => other.clone(),
             None => return Err(Error::malformed("a shading without a /ColorSpace")),
         };
+        let space_object = remap_device_space(document, resources, &space_object)?;
         let space = parse_space(document, &space_object)?;
         let function = match dict.get(b"ShadingType").and_then(Object::as_integer) {
             Some(4..=7) => parse_function(document, dict.get(b"Function")).ok(),

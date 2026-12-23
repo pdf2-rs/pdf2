@@ -41,6 +41,8 @@ pub(crate) enum Space {
         hival: usize,
         lookup: Vec<u8>,
     },
+    /// `/Pattern` (8.6.6.2): paints nothing until `scn` names a pattern.
+    Pattern,
 }
 
 impl Space {
@@ -53,7 +55,7 @@ impl Space {
             #[cfg(feature = "icc")]
             Self::Icc(profile) => profile.components(),
             Self::DeviceN { components, .. } => *components,
-            Self::Indexed { .. } => 1,
+            Self::Indexed { .. } | Self::Pattern => 1,
         }
     }
 }
@@ -393,5 +395,6 @@ fn color_in_direct(space: &Space, values: &[f64]) -> Color {
         Space::Separation { .. } | Space::DeviceN { .. } | Space::Indexed { .. } => {
             color_in(space, values)
         }
+        Space::Pattern => Color::BLACK,
     }
 }

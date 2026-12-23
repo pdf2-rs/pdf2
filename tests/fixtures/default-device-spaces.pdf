@@ -1,0 +1,84 @@
+%PDF-2.0
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 5 0 R 7 0 R 9 0 R] /Count 4 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 80 20] /Contents 4 0 R /Resources << /ColorSpace << /DefaultGray [/CalGray << /WhitePoint [0.95047 1 1.08883] /Gamma 1 >>] /DefaultRGB [/CalRGB << /WhitePoint [0.95047 1 1.08883] /Gamma [1 1 1] /Matrix [0.4124564 0.2126729 0.0193339 0.3575761 0.7151522 0.1191920 0.1804375 0.0721750 0.9503041] >>] >> >> >>
+endobj
+4 0 obj
+<< /Length 86  >>
+stream
+0.5 g 0 0 20 20 re f
+0.5 0.5 0.5 rg 20 0 20 20 re f
+0.5 0.5 0.5 0.5 k 40 0 20 20 re f
+
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20 20] /Contents 6 0 R /Resources << /ColorSpace << /DefaultGray [/CalGray << /WhitePoint [0.95047 1 1.08883] /Gamma 1 >>] /DefaultRGB [/CalRGB << /WhitePoint [0.95047 1 1.08883] /Gamma [1 1 1] /Matrix [0.4124564 0.2126729 0.0193339 0.3575761 0.7151522 0.1191920 0.1804375 0.0721750 0.9503041] >>] >> /XObject << /Im1 10 0 R >> >> >>
+endobj
+6 0 obj
+<< /Length 29  >>
+stream
+q 20 0 0 20 0 0 cm /Im1 Do Q
+
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20 20] /Contents 8 0 R /Resources << /ColorSpace << /DefaultGray [/CalGray << /WhitePoint [0.95047 1 1.08883] /Gamma 1 >>] /DefaultRGB [/CalRGB << /WhitePoint [0.95047 1 1.08883] /Gamma [1 1 1] /Matrix [0.4124564 0.2126729 0.0193339 0.3575761 0.7151522 0.1191920 0.1804375 0.0721750 0.9503041] >>] >> /Shading << /Sh1 11 0 R >> >> >>
+endobj
+8 0 obj
+<< /Length 8  >>
+stream
+/Sh1 sh
+
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20 20] /Contents 12 0 R /Resources << /ColorSpace << /DefaultGray [/CalGray << /WhitePoint [0.95047 1 1.08883] /Gamma 1 >>] /DefaultRGB [/CalRGB << /WhitePoint [0.95047 1 1.08883] /Gamma [1 1 1] /Matrix [0.4124564 0.2126729 0.0193339 0.3575761 0.7151522 0.1191920 0.1804375 0.0721750 0.9503041] >>] >> >> >>
+endobj
+10 0 obj
+<< /Length 3 /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 >>
+stream
+€€€
+endstream
+endobj
+11 0 obj
+<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 20 0] /Function 13 0 R /Extend [true true] >>
+endobj
+12 0 obj
+<< /Length 60  >>
+stream
+q 20 0 0 20 0 0 cm
+BI /W 1 /H 1 /BPC 8 /CS /RGB ID €€€
+EI Q
+
+endstream
+endobj
+13 0 obj
+<< /FunctionType 2 /Domain [0 1] /Range [0 1 0 1 0 1] /C0 [0.5 0.5 0.5] /C1 [0.5 0.5 0.5] /N 1 >>
+endobj
+xref
+0 14
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000133 00000 n 
+0000000499 00000 n 
+0000000636 00000 n 
+0000001029 00000 n 
+0000001109 00000 n 
+0000001502 00000 n 
+0000001560 00000 n 
+0000001927 00000 n 
+0000002073 00000 n 
+0000002189 00000 n 
+0000002301 00000 n 
+trailer
+<< /Size 14 /Root 1 0 R >>
+startxref
+2415
+%%EOF
