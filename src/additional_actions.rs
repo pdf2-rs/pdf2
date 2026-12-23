@@ -39,7 +39,7 @@ fn aa_dictionary(
     let Some(value) = parent.get(b"AA") else {
         return Ok(None);
     };
-    match document.resolve(Some(value))? {
+    match document.resolve_shallow(Some(value))? {
         Some(Object::Dictionary(dict)) => {
             if dict.entries().len() > MAX_ACTIONS_ENTRIES {
                 return Err(Error::TooMany {
@@ -62,7 +62,7 @@ pub(crate) fn trigger(
     let Some(value) = dict.get(key) else {
         return Ok(None);
     };
-    let resolved = match document.resolve(Some(value))? {
+    let resolved = match document.resolve_shallow(Some(value))? {
         Some(Object::Null) | None => return Ok(None),
         Some(Object::Dictionary(dict)) => Object::Dictionary(dict),
         _ => {
