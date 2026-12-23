@@ -38,6 +38,7 @@ mod matrix_util;
 mod mesh;
 mod oc;
 mod path;
+mod path_flat;
 mod pattern;
 mod png;
 mod raster;

@@ -6,6 +6,9 @@
 //! `/BaseEncoding` and `/Differences`, and glyph-name lookup for the
 //! differences array.
 
+#[path = "encoding/glyph_names.rs"]
+mod glyph_names;
+
 use alloc::vec;
 use alloc::vec::Vec;
 use core::hash::{Hash, Hasher};
@@ -354,95 +357,28 @@ pub fn pdfdoc_encode(text: &str) -> alloc::vec::Vec<u8> {
 
 /// Glyph names to characters, for `/Differences` arrays.
 ///
-/// Covers the Latin punctuation and accented letters that real documents use;
-/// anything else is skipped rather than guessed.
+/// Every single-character name in the Adobe Glyph List resolves through the
+/// generated table; `fi`/`fl` keep their ligature code points, and `uniXXXX`/
+/// `uXXXX` names carry their code point directly. Unknown names are skipped
+/// rather than guessed.
 fn glyph_name_character_lookup(name: &[u8]) -> Option<char> {
     if name.len() == 1 {
         return Some(char::from(name[0]));
     }
     let name = core::str::from_utf8(name).ok()?;
-    let named = match name {
-        "space" => ' ',
-        "exclam" => '!',
-        "quotedbl" => '"',
-        "numbersign" => '#',
-        "dollar" => '$',
-        "percent" => '%',
-        "ampersand" => '&',
-        "quotesingle" => '\'',
-        "parenleft" => '(',
-        "parenright" => ')',
-        "asterisk" => '*',
-        "plus" => '+',
-        "comma" => ',',
-        "hyphen" => '-',
-        "period" => '.',
-        "slash" => '/',
-        "colon" => ':',
-        "semicolon" => ';',
-        "less" => '<',
-        "equal" => '=',
-        "greater" => '>',
-        "question" => '?',
-        "at" => '@',
-        "bracketleft" => '[',
-        "backslash" => '\\',
-        "bracketright" => ']',
-        "asciicircum" => '^',
-        "underscore" => '_',
-        "grave" => '`',
-        "braceleft" => '{',
-        "bar" => '|',
-        "braceright" => '}',
-        "asciitilde" => '~',
-        "bullet" => '\u{2022}',
-        "endash" => '\u{2013}',
-        "emdash" => '\u{2014}',
-        "quoteleft" => '\u{2018}',
-        "quoteright" => '\u{2019}',
-        "quotedblleft" => '\u{201C}',
-        "quotedblright" => '\u{201D}',
-        "ellipsis" => '\u{2026}',
-        "dagger" => '\u{2020}',
-        "daggerdbl" => '\u{2021}',
-        "section" => '\u{00A7}',
-        "paragraph" => '\u{00B6}',
-        "degree" => '\u{00B0}',
-        "plusminus" => '\u{00B1}',
-        "multiply" => '\u{00D7}',
-        "divide" => '\u{00F7}',
-        "copyright" => '\u{00A9}',
-        "registered" => '\u{00AE}',
-        "trademark" => '\u{2122}',
-        "eacute" => '\u{00E9}',
-        "egrave" => '\u{00E8}',
-        "agrave" => '\u{00E0}',
-        "ccedilla" => '\u{00E7}',
-        "udieresis" => '\u{00FC}',
-        "odieresis" => '\u{00F6}',
-        "adieresis" => '\u{00E4}',
-        "germandbls" => '\u{00DF}',
-        "fi" => '\u{FB01}',
-        "fl" => '\u{FB02}',
-        "zero" => '0',
-        "one" => '1',
-        "two" => '2',
-        "three" => '3',
-        "four" => '4',
-        "five" => '5',
-        "six" => '6',
-        "seven" => '7',
-        "eight" => '8',
-        "nine" => '9',
-        _ => {
-            // `uniXXXX` and `uXXXX` names carry their code point directly.
-            let hex = name
-                .strip_prefix("uni")
-                .or_else(|| name.strip_prefix('u'))?;
-            return char::from_u32(u32::from_str_radix(hex, 16).ok()?);
-        }
-    };
-    Some(named)
+    match name {
+        "fi" => return Some('\u{FB01}'),
+        "fl" => return Some('\u{FB02}'),
+        _ => {}
+    }
+    if let Some(character) = glyph_names::character(name) {
+        return Some(character);
+    }
+    // `uniXXXX` and `uXXXX` names carry their code point directly.
+    let hex = name
+        .strip_prefix("uni")
+        .or_else(|| name.strip_prefix('u'))?;
+    char::from_u32(u32::from_str_radix(hex, 16).ok()?)
 }
 
 #[cfg(test)]

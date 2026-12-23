@@ -1,7 +1,4 @@
-//! Type 1 fonts (`/FontFile`, `/Subtype /Type1`): the program, encrypted `eexec`
-//! section, and charstring interpreter. `/Subrs` and `/CharStrings` are read in
-//! binary-token and hex forms in PFA and PFB containers; drawing, hint, `seac`
-//! and flex operators are interpreted, and a malformed composition yields no glyph.
+//! Type 1 fonts (`/FontFile`): program, `eexec` section, charstrings and `/FontMatrix`.
 use crate::Glyph;
 use crate::geom::Point;
 use std::collections::BTreeMap;
@@ -14,6 +11,7 @@ const MAX_SUBR_DEPTH: usize = 10;
 /// unbounded parse-time `Vec` allocation.
 const MAX_SUBRS: usize = 65_536;
 
+mod font_matrix;
 #[cfg(test)]
 mod seac_test;
 
@@ -26,6 +24,8 @@ pub struct Program {
     subrs: Vec<Vec<u8>>,
     /// Length of the random prefix `/lenIV` strips, or `None` for `-1`.
     len_iv: Option<usize>,
+    /// `/FontMatrix`: maps charstring glyph space into text space.
+    matrix: font_matrix::FontMatrix,
 }
 
 impl Default for Program {
@@ -33,9 +33,9 @@ impl Default for Program {
         Self {
             charstrings: BTreeMap::new(),
             subrs: Vec::new(),
-            // Type 1's default `/lenIV` is 4: absent means the four-byte random
-            // prefix is present, while an explicit `-1` means no encryption.
+            // The default `/lenIV` is 4: four random prefix bytes, unless -1.
             len_iv: Some(4),
+            matrix: font_matrix::DEFAULT,
         }
     }
 }
@@ -53,6 +53,7 @@ impl Program {
         let decrypted = crate::type1_crypt::eexec_decrypt(section);
         let mut parsed = Self::default();
         parsed.read_section(&decrypted);
+        parsed.matrix = font_matrix::FontMatrix::parse(&program).unwrap_or(font_matrix::DEFAULT);
         Some(parsed)
     }
 
@@ -79,18 +80,16 @@ impl Program {
         interpreter.finish();
         Some(Glyph {
             contours: interpreter.contours,
-            advance: interpreter.advance / 1000.0,
+            advance: self.matrix.advance(interpreter.advance),
         })
     }
 
-    /// Whether any glyph at all was read, which is what decides if the program is
-    /// usable rather than merely present.
+    /// Whether any glyph was read, so the program is usable and not merely present.
     pub fn is_usable(&self) -> bool {
         !self.charstrings.is_empty()
     }
 
-    /// Glyph names in the program, which is what a `/Differences` encoding has to
-    /// match.
+    /// Glyph names in the program, for `/Differences`.
     pub fn names(&self) -> impl Iterator<Item = &[u8]> {
         self.charstrings.keys().map(Vec::as_slice)
     }
@@ -587,10 +586,9 @@ impl Interpreter<'_> {
         }
     }
 
-    /// Glyph space is 1/1000 em for the `FontMatrix [0.001 …]` every Type 1 font
-    /// in practice declares.
+    /// A charstring point through the program's `/FontMatrix` (default 0.001).
     fn point(&self) -> Point {
-        Point::new(self.x / 1000.0, self.y / 1000.0)
+        self.program.matrix.point(self.x, self.y)
     }
 
     fn move_to(&mut self) {
@@ -610,9 +608,11 @@ impl Interpreter<'_> {
 
     fn curve_by(&mut self, c1x: f64, c1y: f64, c2x: f64, c2y: f64, dx: f64, dy: f64) {
         let start = self.point();
-        let c1 = Point::new(start.x + c1x / 1000.0, start.y + c1y / 1000.0);
-        let c2 = Point::new(c1.x + c2x / 1000.0, c1.y + c2y / 1000.0);
-        let end = Point::new(c2.x + dx / 1000.0, c2.y + dy / 1000.0);
+        let matrix = self.program.matrix;
+        let c1 = matrix.point(self.x + c1x, self.y + c1y);
+        let c2 = matrix.point(self.x + c1x + c2x, self.y + c1y + c2y);
+        let end_glyph = (self.x + c1x + c2x + dx, self.y + c1y + c2y + dy);
+        let end = matrix.point(end_glyph.0, end_glyph.1);
         if self.current.is_empty() {
             self.move_to();
         }
@@ -630,8 +630,8 @@ impl Interpreter<'_> {
                     + t * t * t * end.y,
             ));
         }
-        self.x = end.x * 1000.0;
-        self.y = end.y * 1000.0;
+        self.x = end_glyph.0;
+        self.y = end_glyph.1;
     }
 
     fn finish_contour(&mut self) {

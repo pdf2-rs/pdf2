@@ -127,6 +127,9 @@ enum Font {
         /// `/Widths` and the descriptor's `/MissingWidth`, when they state a real
         /// advance; without them the box falls back to the documented estimate.
         widths: Option<SimpleWidths>,
+        /// A simple font's `/ToUnicode` map (9.10.3), when present: it replaces
+        /// the encoding's characters for extraction and may map a code to text.
+        to_unicode: Option<Arc<crate::cmap::ToUnicode>>,
     },
     /// A composite font: codes split by the CMap's code space, text from
     /// `/ToUnicode` or a predefined CMap, advances from `/W` and `/DW`.
@@ -202,11 +205,24 @@ impl FontCache {
 /// A simple font's `/Widths` (1/1000 em) and descriptor `/MissingWidth` (9.2.4).
 /// The renderer keeps the same table (`crates/pdf2-render/src/walk.rs`); the
 /// extractor uses it for line boxes and per-character hit rectangles.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct SimpleWidths {
     first: i64,
     widths: Vec<f64>,
     missing: f64,
+    /// Glyph-space scale relative to the usual thousandths of an em: a Type 3
+    /// font's `/FontMatrix [a ...]` scales its `/Widths` by `a / 0.001` (9.6.5).
+    scale: f64,
+}
+impl Default for SimpleWidths {
+    fn default() -> Self {
+        Self {
+            first: 0,
+            widths: Vec::new(),
+            missing: 0.0,
+            scale: 1.0,
+        }
+    }
 }
 impl SimpleWidths {
     /// The advance for `code`, in em, or `None` when the table says nothing.
@@ -217,9 +233,33 @@ impl SimpleWidths {
             .and_then(|index| self.widths.get(index))
             .copied()
             .or_else(|| (self.missing > 0.0).then_some(self.missing))?;
-        Some(width / 1000.0)
+        Some(width * self.scale / 1000.0)
     }
 }
+/// A Type 3 font's `/FontMatrix [a ...]` scales its `/Widths` by `a / 0.001`
+/// (9.6.5); every other simple font keeps the usual thousandths of an em.
+fn type3_width_scale(document: &Document, dict: &Dictionary) -> Result<f64> {
+    let type3 = matches!(dict.get(b"Subtype"), Some(Object::Name(name)) if name == b"Type3");
+    if !type3 {
+        return Ok(1.0);
+    }
+    let Some(matrix) = dict.get(b"FontMatrix") else {
+        return Ok(1.0);
+    };
+    let resolved = document.resolve(Some(matrix))?;
+    let Some(Object::Array(items)) = resolved else {
+        return Ok(1.0);
+    };
+    let Some(scale) = items.first().and_then(Object::as_real) else {
+        return Ok(1.0);
+    };
+    Ok(if scale.is_finite() && scale > 0.0 {
+        scale / 0.001
+    } else {
+        1.0
+    })
+}
+
 /// A character code packed big-endian into a `u32`.
 fn pack(bytes: &[u8]) -> u32 {
     bytes
@@ -962,10 +1002,12 @@ impl<'a> TextInterpreter<'a> {
         };
         let widths = content_font::read_simple_widths(self.document, dict.get(b"Widths"))?;
         let stated = missing > 0.0 || widths.iter().any(|width| *width != 0.0);
+        let scale = type3_width_scale(self.document, dict)?;
         Ok(stated.then_some(SimpleWidths {
             first,
             widths,
             missing,
+            scale,
         }))
     }
 
