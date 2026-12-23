@@ -340,21 +340,25 @@ fn roman(number: i64, upper: bool) -> String {
 }
 
 fn letters_into(number: i64, upper: bool, out: &mut String) {
-    let mut n = number;
-    let mut buffer = [0_u8; 32];
-    let mut len = 0;
-    while n > 0 && len < buffer.len() {
-        n -= 1;
-        buffer[len] = b'a' + u8::try_from(n % 26).unwrap_or(0);
-        len += 1;
-        n /= 26;
+    if number <= 0 {
+        return;
     }
-    for byte in buffer[..len].iter().rev() {
-        let character = if upper {
-            byte.to_ascii_uppercase() as char
-        } else {
-            *byte as char
-        };
+    // 12.4.2: 1 is A, 26 is Z, 27 is AA, 28 is BB: the same letter repeated
+    // once for each block of 26, not a base-26 expansion.
+    let index = number - 1;
+    let repeats = index / 26 + 1;
+    let letter = b'a' + u8::try_from(index % 26).unwrap_or(0);
+    if repeats > 32 {
+        // Keep the label bounded, as Roman numbering does past 3999.
+        let _ = write!(out, "{number}");
+        return;
+    }
+    let character = if upper {
+        letter.to_ascii_uppercase() as char
+    } else {
+        letter as char
+    };
+    for _ in 0..repeats {
         out.push(character);
     }
 }
@@ -475,6 +479,10 @@ mod tests {
         assert_eq!(letters(1, true), "A");
         assert_eq!(letters(26, true), "Z");
         assert_eq!(letters(27, true), "AA");
-        assert_eq!(letters(28, false), "ab");
+        assert_eq!(letters(28, true), "BB");
+        assert_eq!(letters(28, false), "bb");
+        assert_eq!(letters(52, true), "ZZ");
+        assert_eq!(letters(53, false), "aaa");
+        assert_eq!(letters(26 * 32 + 1, true), "833");
     }
 }

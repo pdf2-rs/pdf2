@@ -34,3 +34,16 @@ fn an_odd_page_label_nums_array_is_refused() {
     let document = Document::open(pdf(&objects)).expect("opens");
     assert!(document.page_labels().is_err());
 }
+
+#[test]
+fn page_labels_repeat_alphabetic_letters_per_block_of_26() {
+    // 12.4.2: 27 is AA, 28 is BB (the same letter repeated), not AB.
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 << /S /A /St 28 >>] >> >>"
+            .to_string(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>".to_string(),
+    ];
+    let document = Document::open(pdf(&objects)).expect("opens");
+    assert_eq!(document.page_labels().expect("labels"), ["BB"]);
+}
