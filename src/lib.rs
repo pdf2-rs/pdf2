@@ -22,6 +22,7 @@ pub mod annotation_popup;
 pub mod annotation_reply;
 pub mod annotation_review;
 pub mod annotation_style;
+pub mod article_threads;
 mod caps;
 mod cmap;
 mod cmap_encoding;
@@ -70,6 +71,7 @@ mod named_destination_names;
 mod named_destination_write;
 pub mod navigate;
 pub mod object;
+mod oc_config;
 pub mod optional_content;
 mod optional_content_visibility;
 pub mod page_group;
@@ -98,6 +100,7 @@ mod page_transition_fields;
 mod stream_data;
 pub use page_props::PageTransition;
 pub mod parser;
+mod part_author;
 pub mod parts;
 pub mod piece;
 pub mod requirements;
@@ -121,6 +124,7 @@ pub use annotation_review::{
     ANNOTATION_STATE_MODELS, AnnotationReviewState, HIGHLIGHT_MODES, MARKED_STATES, REVIEW_STATES,
 };
 pub use annotation_style::{AnnotationBorderStyle, BLEND_MODES, BORDER_STYLES};
+pub use article_threads::{ArticleBead, ArticleBeadEntry, ArticleThread, ArticleThreadEntry};
 pub use cmap_encoding::EncodingCMap;
 pub use collection::{Collection, CollectionField, CollectionSort};
 pub use content::{PageHits, PageMatches, SearchHit, SearchMatch, TextSpan};
@@ -154,10 +158,12 @@ pub use navigate::{
     LinkAction, LinkDetail, NamedDestination, OutlineItem, RemoteDestination,
 };
 pub use object::{Dictionary, Object, ObjectId, PdfString, Stream, StringFormat};
+pub use oc_config::{OptionalContentConfiguration, OptionalContentGroupSpec};
 pub use optional_content::{
     OptionalContent, OptionalContentBaseState, OptionalContentDefault, OptionalContentGroup,
 };
 pub use outline_author::{DestinationView, OutlineDestination, OutlineEntry};
+pub use part_author::DocumentPartEntry;
 mod page_label_write;
 pub use page::{Page, PageBoxes, Rect};
 pub use page_annotation_fields::AnnotationDetail;

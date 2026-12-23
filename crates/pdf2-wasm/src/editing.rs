@@ -480,3 +480,5 @@ mod wave12_args;
 pub(crate) mod wave13;
 mod wave13_args;
 pub(crate) mod wave16;
+mod wave17;
+mod wave17_args;
