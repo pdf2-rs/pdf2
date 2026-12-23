@@ -52,7 +52,7 @@ fn resolve_dict(
     value: &Object,
     what: &'static str,
 ) -> Result<Option<Dictionary>> {
-    match document.resolve(Some(value))? {
+    match document.resolve_shallow(Some(value))? {
         Some(Object::Dictionary(dict)) => Ok(Some(dict)),
         Some(Object::Null) | None => Ok(None),
         _ => Err(Error::malformed(what)),
@@ -66,7 +66,7 @@ fn item_name(
     what: &'static str,
 ) -> Result<String> {
     let value = dict.get(key).ok_or_else(|| Error::malformed(what))?;
-    match document.resolve(Some(value))? {
+    match document.resolve_shallow(Some(value))? {
         Some(Object::Name(name)) if !name.is_empty() => {
             if name.len() > MAX_NAME_BYTES {
                 return Err(Error::TooMany {
@@ -83,7 +83,7 @@ fn item_name(
 fn flag(document: &Document, dict: &Dictionary, key: &[u8], default: bool) -> Result<bool> {
     match dict.get(key) {
         None => Ok(default),
-        Some(value) => match document.resolve(Some(value))? {
+        Some(value) => match document.resolve_shallow(Some(value))? {
             Some(Object::Boolean(flag)) => Ok(flag),
             Some(Object::Null) | None => Ok(default),
             _ => Err(Error::malformed("a collection flag must be boolean")),
@@ -113,7 +113,7 @@ impl Document {
         }
         let view = match dict.get(b"View") {
             None => None,
-            Some(value) => match self.resolve(Some(value))? {
+            Some(value) => match self.resolve_shallow(Some(value))? {
                 Some(Object::Name(name)) if !name.is_empty() => {
                     if name.len() > MAX_NAME_BYTES {
                         return Err(Error::TooMany {
@@ -202,7 +202,7 @@ impl Document {
                             }
                             let order = match field_dict.get(b"Order") {
                                 None => None,
-                                Some(value) => match self.resolve(Some(value))? {
+                                Some(value) => match self.resolve_shallow(Some(value))? {
                                     Some(Object::Integer(number)) => Some(number),
                                     Some(Object::Null) | None => None,
                                     _ => {
