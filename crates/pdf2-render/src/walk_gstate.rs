@@ -50,6 +50,29 @@ impl Walker<'_> {
     }
 }
 
+/// Read `/ExtGState /BM`. `Ok(None)` is a null entry, which Table 58 and
+/// 7.3.9 make equivalent to an absent one; `Ok(Some(mode))` is the chosen
+/// mode (`Some(Multiply)` for `[ /Bogus /Multiply ]`, following indirect
+/// entries), and `Ok(Some(None))` is a value this renderer cannot honour.
+pub(super) fn ext_gstate_blend_mode(
+    document: &Document,
+    value: &Object,
+) -> crate::Result<Option<Option<BlendMode>>> {
+    let resolved = resolve(document, Some(value))?;
+    let mode = match &resolved {
+        Object::Null => return Ok(None),
+        Object::Name(name) => BlendMode::from_name(name.as_slice()),
+        Object::Array(items) => items
+            .iter()
+            .take(4096)
+            .filter_map(|item| resolve_ref(document, item))
+            .filter_map(|item| item.as_name().and_then(BlendMode::from_name))
+            .next(),
+        _ => None,
+    };
+    Ok(Some(mode))
+}
+
 /// The `/SMask /BC` backdrop colour, black when absent. `None` marks a
 /// malformed array so the state keeps its `gs` report.
 pub(super) fn soft_mask_backdrop(
