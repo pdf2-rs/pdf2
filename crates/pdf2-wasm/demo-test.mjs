@@ -10,7 +10,7 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
-import { checkLayerToggle } from './demo-test-layers.mjs';
+import { checkLayerToggle } from './demo-test-layers.mjs'; import { checkEditor } from './demo-test-editor.mjs';
 
 const here = resolve(new URL('.', import.meta.url).pathname);
 const root = join(here, 'demo');
@@ -2378,7 +2378,7 @@ async function main() {
         restored.stored?.remember === true,
       `reload restores continuous mode, thumbnails and page: ${JSON.stringify(restored)}`,
     );
-
+    await checkEditor({ evaluate, waitFor, check, pick });
     // Nothing above should have thrown or logged an error.
     const errors = [];
     for (const event of cdp.events) {

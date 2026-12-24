@@ -1,8 +1,8 @@
 # pdf2-wasm
 
-PDF 2.0 in the browser: open, inspect and render PDF files with the [`pdf2`]
-crate compiled to WebAssembly. No dependencies, no server, and the bytes never
-leave the page.
+PDF 2.0 in the browser: open, inspect, render, edit and create PDF files with
+the [`pdf2`] crate compiled to WebAssembly. No dependencies, no server, and the
+bytes never leave the page.
 
 ```sh
 npm install pdf2-wasm
@@ -221,11 +221,15 @@ edits or render the result.
 - Page content: `appendPageContent(index, content)`,
   `prependPageContent(index, content)`, `replacePageContent(index, content)`
   (content is a string or `Uint8Array`), and `clearPageContent(index)`.
-- Forms: `setChoice(field, values, needAppearances?)` selects one option from
+- Forms: `fillText(field, value, needAppearances?)` fills a text or choice
+  field, `setChoice(field, values, needAppearances?)` selects one option from
   a string or an array of export/display strings (arrays need multi-select),
+  `setButton(field, state)` chooses a button appearance, and
   `regenerateFormAppearances()` rebuilds every text and choice widget
-  appearance, and `setOutlines(entries)` / `clearOutlines()` replace or remove
-  the bookmark tree. `entries` follows the CLI `set-outlines` JSON schema:
+  appearance. `formFields()` reports every selected choice value in `values`
+  (including multi-select) beside the first value in `value`.
+  `setOutlines(entries)` / `clearOutlines()` replace or remove the bookmark
+  tree. `entries` follows the CLI `set-outlines` JSON schema:
   `title`, optional `destination` (`page` is one-based; `view` is `fit`,
   `fit-h`, `fit-v`, `fit-r` or `xyz` with `top`/`left`/`zoom`/`rect`),
   `open`, `bold`, `italic` and nested `children`; a flat one-based `page` is
@@ -292,7 +296,11 @@ and `LICENSE-MIT`.
 ## The demo
 
 <https://pdf2-rs.github.io/pdf2/> is this package driving a page: it opens bundled
-samples, pages, zooms, extracts text and reports what a page could not draw.
+samples, pages, zooms, extracts text and reports what a page could not draw. It
+also edits AcroForm fields — text, multiline and comb fields, checkboxes and
+single- or multi-select choices — rebuilds their appearances, and creates a new
+PDF 2.0 document with the **New PDF** dialog, optionally adding editable form
+fields to the first page. Everything stays in the tab until **Download** is used.
 
 The samples are outputs of `cargo xtask wasm-package`, not committed files, and
 they follow the library's own fixtures so the demo cannot show a stale build.

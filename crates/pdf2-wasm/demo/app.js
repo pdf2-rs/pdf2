@@ -3,7 +3,7 @@
 // The module is imported with a build stamp from `build.json` so a cached
 // filename cannot pair this page with an older wasm build and show a blank page.
 import './selection-drag.js';
-import { layerCanvas, layerPixels, syncLayerPanel } from './layers.js';
+import { layerCanvas, layerPixels, syncLayerPanel } from './layers.js'; import { attachEditor } from './editor.js';
 const stamp = await fetch('build.json', { cache: 'no-store' }).then((response) => response.json());
 const module = await import(`./pkg/pdf2_wasm.js?v=${encodeURIComponent(stamp.build)}`);
 // The page says which build it is, from the same file the import stamp came from:
@@ -216,7 +216,7 @@ const state = {
   panelsFor: null,
   panelsDoc: null,
 };
-
+const editor = attachEditor({ module, showDocument, getState: () => state, status });
 function status(message, isError = false) {
   elements.status.textContent = message;
   elements.status.classList.toggle('error', isError);
@@ -2030,7 +2030,7 @@ async function showDocument(bytes, name, password, source) {
     state.bytes = bytes;
     state.name = name;
     state.password = password ?? null;
-    state.page = 0;
+    state.page = Math.min(Math.max(0, Number(source.page) || 0), Math.max(0, state.document.pageCount() - 1));
     state.sampleIndex = source.sampleIndex ?? null;
     elements.passwordRow.classList.remove('visible');
     selectSource(source.sampleIndex ?? null, name);
@@ -2043,7 +2043,7 @@ async function showDocument(bytes, name, password, source) {
     elements.fragmentInfo.textContent = '';
     document.title = `pdf2 — ${name}`;
     collectDocumentFacts();
-    renderDocumentPanels();
+    renderDocumentPanels(); editor.sync();
     syncLayerPanel(state.document, afterLayerChange);
     await render();
     fact(elements.factName, name);

@@ -697,7 +697,8 @@ impl PdfDocument {
     }
 
     /// Every AcroForm field as an object with name, kind, value, default,
-    /// flags and widget rectangles.
+    /// flags and widget rectangles. Choice fields also carry `values`, an array
+    /// of every selected option (multi-select included).
     #[wasm_bindgen(js_name = formFields)]
     pub fn form_fields(&self) -> Result<JsValue, JsError> {
         let fields =
@@ -717,6 +718,17 @@ impl PdfDocument {
                 "default",
                 field.default.as_ref().map(pdf2::FieldValue::as_text),
             );
+            if field.kind == pdf2::FieldKind::Choice {
+                let values = field
+                    .choice_values(&self.document)
+                    .map_err(|error| JsError::new(&error.to_string()))?;
+                let selected = js_sys::Array::new();
+                for value in values {
+                    selected.push(&JsValue::from_str(&value));
+                }
+                let _ =
+                    js_sys::Reflect::set(&object, &JsValue::from_str("values"), &selected.into());
+            }
             let _ = js_sys::Reflect::set(
                 &object,
                 &JsValue::from_str("flags"),
