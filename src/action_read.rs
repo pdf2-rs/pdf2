@@ -191,26 +191,40 @@ impl Document {
                 }))
             }
             Object::Array(items) => {
-                let first = match items.first() {
-                    Some(item) => self.resolve(Some(item))?.unwrap_or(Object::Null),
-                    None => Object::Null,
+                // Read only the first two entries in place, following a top-level
+                // reference so a nested direct array is classified without
+                // resolving every entry it names.
+                let first_owned;
+                let first: &Object = match items.first() {
+                    Some(item @ Object::Reference(_)) => {
+                        first_owned = self.resolve_shallow(Some(item))?.unwrap_or(Object::Null);
+                        &first_owned
+                    }
+                    Some(item) => item,
+                    None => &Object::Null,
                 };
                 let (page, name) = match first {
-                    Object::Integer(page) => match usize::try_from(page) {
+                    Object::Integer(page) => match usize::try_from(*page) {
                         Ok(page) => (Some(page), None),
                         Err(_) => return Ok(None),
                     },
-                    Object::Name(name) => (None, Some(crate::caps::bytes(&name)?)),
-                    Object::String(string) => (None, Some(crate::caps::text(&string)?)),
+                    Object::Name(name) => (None, Some(crate::caps::bytes(name)?)),
+                    Object::String(string) => (None, Some(crate::caps::text(string)?)),
                     _ => (None, None),
                 };
-                let kind = match items.get(1) {
-                    Some(value) => self
-                        .resolve(Some(value))?
-                        .and_then(|value| value.as_name().map(destination_kind))
-                        .unwrap_or(DestinationKind::Unknown),
-                    None => DestinationKind::Unknown,
+                let second_owned;
+                let second: Option<&Object> = match items.get(1) {
+                    Some(value @ Object::Reference(_)) => {
+                        second_owned = self.resolve_shallow(Some(value))?;
+                        second_owned.as_ref()
+                    }
+                    Some(value) => Some(value),
+                    None => None,
                 };
+                let kind = second
+                    .and_then(Object::as_name)
+                    .map(destination_kind)
+                    .unwrap_or(DestinationKind::Unknown);
                 Ok(Some(RemoteDestination { page, kind, name }))
             }
             Object::Name(name) => Ok(Some(RemoteDestination {
