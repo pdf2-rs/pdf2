@@ -987,10 +987,12 @@ expect(
     (match) => ({ sample: Number(match[1]), page: Number(match[2]) }),
   );
   expect(featurePages.length > 10, 'the feature list is populated');
-  const files = [...script.matchAll(/file: '(samples\/[^']+)'/g)].map((match) => match[1]);
+  const sampleEntries = [...script.matchAll(/\{\s*(file|generated): '([^']+)'/g)].map((match) => ({ kind: match[1], value: match[2] })); const files = sampleEntries.filter((entry) => entry.kind === 'file').map((entry) => entry.value);
   for (const feature of featurePages) {
-    if (!files[feature.sample]) continue; // generated samples have no file
-    const bytes = readFileSync(join(demo, files[feature.sample]));
+    const entry = sampleEntries[feature.sample];
+    expect(entry && (entry.kind === 'file' || (entry.kind === 'generated' && entry.value === 'multilingual')), `feature sample ${feature.sample} is declared`);
+    if (!entry || entry.kind === 'generated') continue;
+    const bytes = readFileSync(join(demo, entry.value));
     let pages;
     try {
       pages = wasm.open(bytes, undefined).pageCount();
@@ -999,16 +1001,15 @@ expect(
       // points at its first page.
       expect(
         /password/.test(String(error.message || error)) && feature.page === 0,
-        `${files[feature.sample]}: ${error.message || error}`,
+        `${entry.value}: ${error.message || error}`,
       );
       continue;
     }
     expect(
       feature.page < pages,
-      `${files[feature.sample]} has page ${feature.page + 1} of ${pages}`,
+      `${entry.value} has page ${feature.page + 1} of ${pages}`,
     );
   }
-
   // A sample title with a page count in it is a fact that goes stale the next
   // time the fixture grows: the panel reports the real number instead.
   const titles = [...script.matchAll(/title: '([^']+)'/g)].map((match) => match[1]);
@@ -1029,7 +1030,6 @@ expect(
     /^(?:[0-9a-f]{12}(?:-dirty)?|unknown)$/.test(stamp.rev ?? ''),
     `build.json carries a revision, not "${stamp.rev}"`,
   );
-
   const ids = new Set([...page.matchAll(/id="([^"]+)"/g)].map((match) => match[1]));
   const demoPkg = readdirSync(join(demo, 'pkg'));
   for (const name of ['pdf2_wasm.js', 'pdf2_wasm_bg.wasm']) {

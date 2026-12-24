@@ -264,8 +264,9 @@ and generator are recorded in `THIRD-PARTY-NOTICES.md` and
 `src/unicode_font/README.md`). Each used glyph is a filled rectangle path in
 font units with `/FontMatrix 1/1024`, `/Widths`, `/Encoding /Differences` and a
 `/ToUnicode` map back to the original character; more than 255 distinct glyphs
-split across additional `Pdf2Uni*` fonts. Page text written by
-`DocumentBuilder::add_text_page` also wraps each line in
+split across additional `Pdf2Uni*` fonts. `DocumentBuilder::add_text_page`
+keeps WinAnsi-only lines on the built-in Helvetica face and uses generated
+Type 3 fonts only for lines outside WinAnsi; those Unicode lines also wrap in
 `/Span << /ActualText ... >> BDC`, so extraction and search return the logical
 Unicode text while RTL runs are drawn in visual order.
 

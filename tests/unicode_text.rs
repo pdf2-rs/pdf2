@@ -108,6 +108,48 @@ fn unicode_text_pages_split_into_multiple_type3_fonts() {
 
 #[cfg(feature = "std")]
 #[test]
+fn ascii_and_mixed_text_pages_pick_helvetica_or_type3_per_line() {
+    let ascii = [line("Hello from Helvetica", 700.0, 12.0)];
+    let mut builder = DocumentBuilder::new();
+    builder
+        .add_text_page(Rect::new(0.0, 0.0, 612.0, 792.0), &ascii)
+        .expect("ascii page");
+    let ascii_bytes = builder.save().expect("save");
+    let ascii_doc = Document::open(&ascii_bytes[..]).expect("open");
+    let ascii_page = ascii_doc.page(0).expect("page");
+    let ascii_content =
+        String::from_utf8_lossy(&ascii_doc.page_content(&ascii_page).expect("content"))
+            .into_owned();
+    assert!(ascii_content.contains("/F1"), "{ascii_content}");
+    assert!(!ascii_content.contains("Pdf2Uni"), "{ascii_content}");
+    assert_eq!(
+        ascii_doc.extract_text(&ascii_page).expect("extract"),
+        "Hello from Helvetica"
+    );
+
+    let mixed = [
+        line("English line", 700.0, 12.0),
+        line("Привет, мир!", 680.0, 12.0),
+    ];
+    let mut builder = DocumentBuilder::new();
+    builder
+        .add_text_page(Rect::new(0.0, 0.0, 612.0, 792.0), &mixed)
+        .expect("mixed page");
+    let mixed_bytes = builder.save().expect("save");
+    let mixed_doc = Document::open(&mixed_bytes[..]).expect("open");
+    let mixed_page = mixed_doc.page(0).expect("page");
+    let mixed_content =
+        String::from_utf8_lossy(&mixed_doc.page_content(&mixed_page).expect("content"))
+            .into_owned();
+    assert!(mixed_content.contains("/F1"), "{mixed_content}");
+    assert!(mixed_content.contains("Pdf2Uni"), "{mixed_content}");
+    let extracted = mixed_doc.extract_text(&mixed_page).expect("extract");
+    assert!(extracted.contains("English line"));
+    assert!(extracted.contains("Привет, мир!"), "{extracted}");
+}
+
+#[cfg(feature = "std")]
+#[test]
 fn unicode_free_text_and_form_values_survive_other_scripts() {
     let fixture = include_bytes!("fixtures/forms-fill.pdf");
     let mut edit = pdf2::MutableDocument::new(Document::open(&fixture[..]).expect("open"));

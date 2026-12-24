@@ -9,7 +9,9 @@ use alloc::vec::Vec;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId, Stream};
 use crate::page::Rect;
-use crate::unicode_font::{TextLine, build_fonts, write_text_line};
+use crate::unicode_font::{
+    TextLine, build_fonts, needs_unicode, win_ansi_bytes, write_text_line, write_win_ansi_line,
+};
 use crate::writer_support::rect_object;
 
 use super::DocumentBuilder;
@@ -52,12 +54,13 @@ impl DocumentBuilder {
 
     /// Append a page carrying Unicode text lines.
     ///
-    /// `media_box` is the page box in points. Each [`TextLine`] is shaped and
-    /// drawn with generated Type 3 fonts covering the BMP (the bundled GNU
-    /// Unifont table), so Cyrillic, Chinese, Japanese, Arabic, Hindi and other
-    /// Unicode scripts do not need a caller-provided font. Every line carries
-    /// `/ActualText` with the original text so extraction returns it in
-    /// logical order.
+    /// `media_box` is the page box in points. WinAnsi-only lines use the
+    /// built-in Helvetica face (matching [`DocumentBuilder::add_page`]); lines
+    /// outside WinAnsi are shaped and drawn with generated Type 3 fonts
+    /// covering the BMP (the bundled GNU Unifont table), so Cyrillic, Chinese,
+    /// Japanese, Arabic, Hindi and other Unicode scripts do not need a
+    /// caller-provided font. Non-WinAnsi lines carry `/ActualText` with the
+    /// original text so extraction returns them in logical order.
     ///
     /// Returns the new page's object number. Invalid coordinates, a
     /// non-positive font size, or text over the reader's text limit is
@@ -83,21 +86,48 @@ impl DocumentBuilder {
             }
             crate::caps::check_text(&line.text)?;
         }
-        let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+        let unicode_line = |line: &TextLine| {
+            !line.text.is_empty()
+                && (needs_unicode(&line.text) || win_ansi_bytes(&line.text).is_none())
+        };
+        let texts: Vec<&str> = lines
+            .iter()
+            .filter(|line| unicode_line(line))
+            .map(|line| line.text.as_str())
+            .collect();
         let fonts = build_fonts(self, &texts)?;
+        let has_win_ansi = lines
+            .iter()
+            .any(|line| !line.text.is_empty() && !unicode_line(line));
+        let mut resources = fonts.resources();
+        if has_win_ansi {
+            let font = self.ensure_font();
+            let mut font_entries = match resources.remove(b"Font") {
+                Some(Object::Dictionary(entries)) => entries,
+                _ => Dictionary::new(),
+            };
+            font_entries.insert("F1", Object::reference(ObjectId::new(font, 0)));
+            resources.insert("Font", Object::Dictionary(font_entries));
+        }
         let mut content = Vec::new();
         for line in lines {
-            write_text_line(
-                &mut content,
-                &fonts,
-                &line.text,
-                line.x,
-                line.y,
-                line.font_size,
-                true,
-            );
+            if line.text.is_empty() {
+                continue;
+            }
+            if unicode_line(line) {
+                write_text_line(
+                    &mut content,
+                    &fonts,
+                    &line.text,
+                    line.x,
+                    line.y,
+                    line.font_size,
+                    true,
+                );
+            } else {
+                write_win_ansi_line(&mut content, &line.text, line.x, line.y, line.font_size);
+            }
         }
-        let resources = fonts.resources();
         Ok(self.add_page_with_resources(media_box, content, resources))
     }
 }

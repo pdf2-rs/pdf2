@@ -2,6 +2,7 @@
 //
 // The module uses only the public pdf2-wasm API: `PdfDocument` editing methods
 // return updated bytes, and `PdfBuilder` creates a new PDF 2.0 document.
+import { buildPageItems } from './layout.js';
 
 const STYLE = `
   .form-editor { display: grid; gap: 0.55rem; margin-top: 0.45rem; }
@@ -75,93 +76,6 @@ function safeCall(label, action) {
   } catch (error) {
     return { error: String(error.message || error) };
   }
-}
-
-function isWide(code) { return (code >= 0x1100 && code <= 0x115f) || (code >= 0x2e80 && code <= 0xa4cf) || (code >= 0xac00 && code <= 0xd7a3) || (code >= 0xf900 && code <= 0xfaff) || (code >= 0xfe30 && code <= 0xfe4f) || (code >= 0xff00 && code <= 0xff60) || (code >= 0xffe0 && code <= 0xffe6); }
-function charWidth(character, size) {
-  if (/\p{M}/u.test(character)) return 0;
-  return isWide(character.codePointAt(0)) ? size : size * 0.5;
-}
-
-function textWidth(text, size) {
-  let width = 0;
-  for (const character of String(text)) width += charWidth(character, size);
-  return width;
-}
-
-function wrapLine(line, maxWidth, size) {
-  const text = line.trimEnd();
-  if (!text) return [''];
-  const lines = [];
-  let current = '';
-  let width = 0;
-  for (const character of text) {
-    const advance = charWidth(character, size);
-    if (current && width + advance > maxWidth) {
-      const space = current.lastIndexOf(' ');
-      if (space > 0) {
-        lines.push(current.slice(0, space));
-        current = current.slice(space + 1);
-        width = textWidth(current, size);
-      } else {
-        lines.push(current);
-        current = '';
-        width = 0;
-      }
-    }
-    current += character;
-    width += advance;
-  }
-  lines.push(current);
-  return lines;
-}
-
-function buildPageItems(content, width, height, title, includeFields) {
-  const margin = 56;
-  const heading = String(title).replace(/\r\n?/g, '\n').replace(/\n/g, ' ').trim();
-  const topReserve = heading ? 34 : 0;
-  const bottomReserve = includeFields ? 142 : 0;
-  const maxLines = Math.max(1, Math.floor((height - margin * 2 - topReserve - bottomReserve) / 18));
-  const maxWidth = Math.max(24, width - margin * 2);
-  const rawPages = [[]];
-  for (const rawLine of String(content).replace(/\r\n?/g, '\n').split('\n')) {
-    if (rawLine.trim() === '---') {
-      rawPages.push([]);
-      continue;
-    }
-    for (const line of wrapLine(rawLine, maxWidth, 12)) {
-      rawPages[rawPages.length - 1].push(line);
-    }
-  }
-  const pages = [];
-  for (const lines of rawPages) {
-    if (lines.length === 0) {
-      pages.push([]);
-      continue;
-    }
-    for (let at = 0; at < lines.length; at += maxLines) {
-      pages.push(lines.slice(at, at + maxLines));
-    }
-  }
-  if (pages.length === 0) pages.push([]);
-  return pages.map((lines, index) => {
-    const items = [];
-    let y = height - margin;
-    if (index === 0 && heading) {
-      items.push({ text: heading, x: margin, y, size: 18 });
-      y -= 30;
-    }
-    for (const line of lines) {
-      if (line) items.push({ text: line, x: margin, y, size: 12 });
-      y -= 18;
-    }
-    if (includeFields) {
-      items.push({ text: 'Topics:', x: margin, y: 136, size: 10 });
-      items.push({ text: 'Name:', x: margin, y: 86, size: 10 });
-      items.push({ text: 'Agree:', x: margin + 32, y: 24, size: 10 });
-    }
-    return items;
-  });
 }
 
 function fileNameFor(title) {
@@ -438,7 +352,7 @@ Use the form fields on page one and edit them before downloading.</textarea>
       const author = createAuthor.value.trim();
       const [width, height] = PAGE_SIZES[createPageSize.value] || PAGE_SIZES.letter;
       const includeFields = createFields.checked;
-      const pages = buildPageItems(createContent.value, width, height, title, includeFields);
+      const pages = buildPageItems(module, createContent.value, width, height, title, includeFields);
       const builder = new module.PdfBuilder();
       for (const items of pages) builder.addTextPage(width, height, items);
       const info = { creator: 'pdf2-wasm demo', producer: 'pdf2-wasm' };

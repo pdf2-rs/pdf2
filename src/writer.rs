@@ -334,7 +334,7 @@ impl DocumentBuilder {
         number
     }
 
-    fn ensure_font(&mut self) -> u32 {
+    pub(crate) fn ensure_font(&mut self) -> u32 {
         if let Some(font) = self.font {
             return font;
         }
