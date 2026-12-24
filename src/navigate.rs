@@ -873,43 +873,50 @@ impl Document {
                 })
             }
             Object::String(name) => {
-                let named = Object::Name(name.as_bytes().to_vec());
-                self.resolve_destination_depth(&named, depth + 1)
+                // A string destination names its destination in the string's
+                // decoded text (7.9.2), the form `named_destinations` reports.
+                let named = crate::caps::text(name)?.into_bytes();
+                let dest_obj = self.named_destination_object(&named)?;
+                self.resolve_named_destination_object(dest_obj, depth + 1)
             }
             Object::Name(name) => {
                 // A named destination: look it up in /Dests or the catalog's
-                // /Dests name tree.
-                let dest_obj = self.named_destination_object(name)?;
-                match dest_obj {
-                    Some(Object::Array(items)) => {
-                        // Reuse the explicit-array reader so an indirect view
-                        // name (the second element) is resolved the same way.
-                        self.resolve_destination_depth(&Object::Array(items), depth + 1)
-                    }
-                    Some(Object::Dictionary(dict)) => match dict.get(b"D") {
-                        Some(destination) => self.resolve_destination_depth(destination, depth + 1),
-                        None => Ok(Destination {
-                            page: None,
-                            page_ref: None,
-                            kind: DestinationKind::Unknown,
-                        }),
-                    },
-                    Some(value @ (Object::Reference(_) | Object::String(_))) => {
-                        self.resolve_destination_depth(&value, depth + 1)
-                    }
-                    Some(_) => Ok(Destination {
-                        page: None,
-                        page_ref: None,
-                        kind: DestinationKind::Unknown,
-                    }),
-                    None => Ok(Destination {
-                        page: None,
-                        page_ref: None,
-                        kind: DestinationKind::Unknown,
-                    }),
-                }
+                // /Dests name tree, using the same decoded text the listing uses.
+                let named = crate::caps::bytes(name)?;
+                let dest_obj = self.named_destination_object(named.as_bytes())?;
+                self.resolve_named_destination_object(dest_obj, depth + 1)
             }
             _ => Ok(Destination {
+                page: None,
+                page_ref: None,
+                kind: DestinationKind::Unknown,
+            }),
+        }
+    }
+
+    fn resolve_named_destination_object(
+        &self,
+        dest_obj: Option<Object>,
+        depth: usize,
+    ) -> Result<Destination> {
+        match dest_obj {
+            Some(Object::Array(items)) => {
+                // Reuse the explicit-array reader so an indirect view name
+                // (the second element) is resolved the same way.
+                self.resolve_destination_depth(&Object::Array(items), depth + 1)
+            }
+            Some(Object::Dictionary(dict)) => match dict.get(b"D") {
+                Some(destination) => self.resolve_destination_depth(destination, depth + 1),
+                None => Ok(Destination {
+                    page: None,
+                    page_ref: None,
+                    kind: DestinationKind::Unknown,
+                }),
+            },
+            Some(value @ (Object::Reference(_) | Object::String(_))) => {
+                self.resolve_destination_depth(&value, depth + 1)
+            }
+            Some(_) | None => Ok(Destination {
                 page: None,
                 page_ref: None,
                 kind: DestinationKind::Unknown,
@@ -930,8 +937,10 @@ impl Document {
                     limit: 4096,
                 });
             }
-            if let Some(value) = tree.get(name) {
-                return Ok(Some(value.clone()));
+            for (key, value) in tree.entries() {
+                if crate::caps::bytes(key)?.as_bytes() == name {
+                    return Ok(Some(value.clone()));
+                }
             }
             if let Some(value) = self.name_tree_lookup(&tree, name, 0, &mut nodes)? {
                 return Ok(Some(value));
@@ -1171,11 +1180,17 @@ impl Document {
                 let Some(value) = pair.get(1) else {
                     continue;
                 };
-                let matches = pair.first().is_some_and(|key| match key {
-                    Object::String(key) => key.as_bytes() == name,
-                    _ => matches!(self.resolve_shallow(Some(key)), Ok(Some(Object::String(key))) if key.as_bytes() == name),
-                });
-                if matches {
+                let Some(key) = pair.first() else {
+                    continue;
+                };
+                let key = match key {
+                    Object::String(key) => key.clone(),
+                    _ => match self.resolve_shallow(Some(key))? {
+                        Some(Object::String(key)) => key,
+                        _ => continue,
+                    },
+                };
+                if crate::caps::text(&key)?.as_bytes() == name {
                     return Ok(Some(value.clone()));
                 }
             }
