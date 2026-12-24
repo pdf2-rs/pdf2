@@ -234,6 +234,8 @@ pub enum Command {
         run: Run,
         /// Updated XMP metadata fields.
         fields: pdf2::MetadataFields,
+        /// Updated XMP keywords and language.
+        extras: pdf2::MetadataExtras,
         /// Where to write the updated document.
         out: PathBuf,
     },
@@ -408,6 +410,7 @@ pub enum Command {
     /// Wave 18 authoring commands.
     Wave18(crate::args_wave18::Wave18Command),
     Wave19(crate::args_wave19::Wave19Command),
+    Wave20(crate::args_wave20::Wave20Command),
     /// Grouped form and PDF 2.0 metadata authoring commands.
     Authoring(crate::authoring_command::AuthoringCommand),
     /// Grouped read-only inspection commands (`images`, `fonts`).
@@ -436,6 +439,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "clear-annotations" => crate::args_annotations::parse_clear_annotations(rest),
         name if crate::args_wave18::is_command(name) => crate::args_wave18::parse(name, rest),
         name if crate::args_wave19::is_command(name) => crate::args_wave19::parse(name, rest),
+        name if crate::args_wave20::is_command(name) => crate::args_wave20::parse(name, rest),
         "forms" => Ok(Command::Forms(run_options(rest, false)?)),
         "field-choices" => parse_field_choices(rest),
         "form-field" => parse_form_field(rest),
@@ -505,7 +509,6 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         other => Err(Failure::usage(format!("unknown command `{other}`"))),
     }
 }
-
 /// `render` options, parsed on their own because the command needs `--scale`
 /// and `--out`, which the shared loop does not know.
 ///
@@ -579,7 +582,6 @@ fn parse_render(args: &[String]) -> Result<Command, Failure> {
         out,
     })
 }
-
 /// `rotate` options: one page, a multiple of 90 degrees, and an output path.
 fn parse_rotate(args: &[String]) -> Result<Command, Failure> {
     let mut run = Run::default();
@@ -1693,7 +1695,6 @@ fn parse_text(args: &[String]) -> Result<Command, Failure> {
         selection: selection.unwrap_or(Selection::Page(1)),
     })
 }
-
 fn parse_spans(args: &[String]) -> Result<Command, Failure> {
     let (run, selection) = options(args, true, false)?;
     Ok(Command::Spans {
@@ -1701,7 +1702,6 @@ fn parse_spans(args: &[String]) -> Result<Command, Failure> {
         selection: selection.unwrap_or(Selection::Page(1)),
     })
 }
-
 fn parse_glyphs(args: &[String]) -> Result<Command, Failure> {
     let (run, selection) = options(args, true, false)?;
     Ok(Command::Glyphs {

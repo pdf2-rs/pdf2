@@ -28,6 +28,8 @@ pub(super) enum MarkupKind {
     Underline,
     /// A line through the text.
     StrikeOut,
+    /// A wavy line under the text.
+    Squiggly,
 }
 
 /// Build a Form XObject stream around `content`.
@@ -111,6 +113,36 @@ pub(super) fn markup_appearance(
             .into_bytes();
             (content, Dictionary::new())
         }
+        MarkupKind::Squiggly => {
+            let thickness = (height * 0.08)
+                .clamp(0.75, 4.0)
+                .min((height * 0.5).max(0.1));
+            let baseline = (thickness * 0.5).min(height * 0.1);
+            let amplitude = (height * 0.08).clamp(0.5, 2.5);
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let segments = ((width / 4.0) as usize + 1).clamp(2, 512);
+            #[allow(clippy::cast_precision_loss)]
+            let step = width / segments as f64;
+            let mut content = format!(
+                "q\n{} RG\n{:.4} w\n0 {:.4} m\n",
+                rgb(color),
+                thickness,
+                baseline
+            )
+            .into_bytes();
+            for segment in 1..=segments {
+                #[allow(clippy::cast_precision_loss)]
+                let x = step * segment as f64;
+                let y = if segment % 2 == 1 {
+                    baseline + amplitude
+                } else {
+                    baseline
+                };
+                content.extend_from_slice(format!("{x:.4} {y:.4} l\n").as_bytes());
+            }
+            content.extend_from_slice(b"S\nQ\n");
+            (content, Dictionary::new())
+        }
     }
 }
 
@@ -139,7 +171,7 @@ pub(super) fn note_appearance(width: f64, height: f64, color: [f64; 3]) -> Vec<u
     .into_bytes()
 }
 
-fn helvetica_resources() -> Dictionary {
+pub(super) fn helvetica_resources() -> Dictionary {
     let mut font = Dictionary::new();
     font.insert("Type", Object::name("Font"));
     font.insert("Subtype", Object::name("Type1"));

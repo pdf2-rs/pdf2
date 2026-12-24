@@ -69,6 +69,7 @@ mod md5;
 pub mod measure;
 pub mod metadata;
 mod metadata_attr;
+mod metadata_text;
 mod named_destination_names;
 mod named_destination_write;
 pub mod navigate;
@@ -155,7 +156,7 @@ pub use labels::PageLabelRange;
 pub use lexer::{Lexer, Token};
 pub use mark_info::MarkInfo;
 pub use measure::Measurement;
-pub use metadata::{MetadataFields, XmpMetadata};
+pub use metadata::{MetadataExtras, MetadataFields, XmpMetadata};
 pub use named_destination_write::NamedDestinationEntry;
 pub use navigate::{
     Action, Annotation, AssociatedFile, Destination, DestinationKind, EmbeddedFile, Link,

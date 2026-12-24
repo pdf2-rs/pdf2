@@ -303,6 +303,15 @@ impl Document {
         crate::metadata::parse(&packet).map(Some)
     }
 
+    /// The `dc:subject` keywords and `dc:language` read from the catalog's
+    /// XMP packet; `None` when the document has no `/Metadata` stream.
+    pub fn metadata_extras(&self) -> Result<Option<crate::metadata::MetadataExtras>> {
+        let Some(packet) = self.metadata()? else {
+            return Ok(None);
+        };
+        crate::metadata::parse_extras(&packet).map(Some)
+    }
+
     /// The decoded XMP metadata packet, if the document has one.
     pub fn metadata(&self) -> Result<Option<Vec<u8>>> {
         let catalog = self.catalog_dict()?;

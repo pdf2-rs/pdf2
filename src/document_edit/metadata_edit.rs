@@ -3,7 +3,7 @@
 use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
-use crate::metadata::{self, MAX_XMP_BYTES, MetadataFields};
+use crate::metadata::{self, MAX_XMP_BYTES, MetadataExtras, MetadataFields};
 use crate::object::Object;
 use alloc::vec::Vec;
 
@@ -21,6 +21,22 @@ impl MutableDocument {
     ///
     /// [`Document::metadata_fields`]: crate::Document::metadata_fields
     pub fn set_metadata_fields(&mut self, fields: &MetadataFields) -> Result<()> {
+        let extras = self.base().metadata_extras()?.unwrap_or_default();
+        self.set_metadata_with_extras(fields, &extras)
+    }
+
+    /// Write the structured XMP fields together with `dc:subject` keywords
+    /// and `dc:language` (§14.3.2), replacing the catalog `/Metadata` stream.
+    ///
+    /// Like [`set_metadata_fields`](Self::set_metadata_fields), and writes
+    /// `extras.keywords` as an `rdf:Bag` and `extras.language` as a
+    /// single-entry `dc:language` bag; empty keywords are refused. Any PDF/A
+    /// identification in the current packet is carried over.
+    pub fn set_metadata_with_extras(
+        &mut self,
+        fields: &MetadataFields,
+        extras: &MetadataExtras,
+    ) -> Result<()> {
         let existing = self.current_metadata_packet()?;
         let (part, conformance) = match existing.as_deref() {
             Some(packet) => {
@@ -34,8 +50,15 @@ impl MutableDocument {
             }
             None => (None, None),
         };
-        let packet = metadata::render(fields, part.as_deref(), conformance.as_deref())?;
+        let packet = metadata::render(fields, extras, part.as_deref(), conformance.as_deref())?;
         self.set_metadata(&packet)
+    }
+
+    /// Replace only the `dc:subject` keywords and `dc:language` entries while
+    /// keeping the document's other modeled XMP fields and PDF/A identity.
+    pub fn set_metadata_extras(&mut self, extras: &MetadataExtras) -> Result<()> {
+        let fields = self.base().metadata_fields()?.unwrap_or_default();
+        self.set_metadata_with_extras(&fields, extras)
     }
 
     /// The current catalog metadata packet through the overlay, when one is

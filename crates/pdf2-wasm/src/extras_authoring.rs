@@ -2,7 +2,7 @@
 //! metadata, structured page-label ranges and editing parity with the core
 //! authoring API.
 
-use pdf2::MetadataFields;
+use pdf2::{MetadataExtras, MetadataFields};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
@@ -19,7 +19,11 @@ fn optional_string(object: &js_sys::Object, key: &str, value: Option<&str>) {
     set_field(object, key, &value);
 }
 
-fn metadata_fields_arg(fields: &mut MetadataFields, value: &JsValue) -> Result<(), JsError> {
+fn metadata_fields_arg(
+    fields: &mut MetadataFields,
+    extras: &mut MetadataExtras,
+    value: &JsValue,
+) -> Result<(), JsError> {
     if !value.is_object() || value.is_array() {
         return Err(JsError::new("metadata fields must be an object"));
     }
@@ -29,6 +33,41 @@ fn metadata_fields_arg(fields: &mut MetadataFields, value: &JsValue) -> Result<(
         .map_err(|_| JsError::new("metadata fields must be an object"))?;
     for key in js_sys::Object::keys(&object).iter() {
         let name = key.as_string().unwrap_or_default();
+        let item =
+            js_sys::Reflect::get(value, &key).map_err(|_| JsError::new("reading metadata"))?;
+        if item.is_undefined() {
+            continue;
+        }
+        if name == "keywords" {
+            if item.is_null() {
+                extras.keywords.clear();
+                continue;
+            }
+            let array: js_sys::Array = item
+                .dyn_into()
+                .map_err(|_| JsError::new("metadata field `keywords` must be an array or null"))?;
+            let mut keywords = Vec::with_capacity(array.length() as usize);
+            for entry in array.iter() {
+                let text = entry
+                    .as_string()
+                    .ok_or_else(|| JsError::new("metadata keywords must be strings"))?;
+                keywords.push(text);
+            }
+            extras.keywords = keywords;
+            continue;
+        }
+        if name == "language" {
+            if item.is_null() {
+                extras.language = None;
+            } else if let Some(text) = item.as_string() {
+                extras.language = Some(text);
+            } else {
+                return Err(JsError::new(
+                    "metadata field `language` must be a string or null",
+                ));
+            }
+            continue;
+        }
         let slot = match name.as_str() {
             "title" => &mut fields.title,
             "creator" => &mut fields.creator,
@@ -38,11 +77,6 @@ fn metadata_fields_arg(fields: &mut MetadataFields, value: &JsValue) -> Result<(
             "modificationDate" => &mut fields.modification_date,
             other => return Err(JsError::new(&format!("unknown metadata field `{other}`"))),
         };
-        let item =
-            js_sys::Reflect::get(value, &key).map_err(|_| JsError::new("reading metadata"))?;
-        if item.is_undefined() {
-            continue;
-        }
         if item.is_null() {
             *slot = None;
         } else if let Some(text) = item.as_string() {
@@ -161,8 +195,14 @@ impl PdfDocument {
             .metadata_fields()
             .map_err(failure)?
             .unwrap_or_default();
-        metadata_fields_arg(&mut current, &fields)?;
-        edit.set_metadata_fields(&current).map_err(failure)?;
+        let mut extras = edit
+            .base()
+            .metadata_extras()
+            .map_err(failure)?
+            .unwrap_or_default();
+        metadata_fields_arg(&mut current, &mut extras, &fields)?;
+        edit.set_metadata_with_extras(&current, &extras)
+            .map_err(failure)?;
         Self::saved(&edit)
     }
 

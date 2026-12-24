@@ -46,6 +46,7 @@ pub(crate) fn parse_set_metadata(args: &[String]) -> Result<Command, Failure> {
 pub(crate) fn parse_set_metadata_fields(args: &[String]) -> Result<Command, Failure> {
     let mut run = Run::default();
     let mut fields = pdf2::MetadataFields::default();
+    let mut extras = pdf2::MetadataExtras::default();
     let mut file: Option<PathBuf> = None;
     let mut out: Option<PathBuf> = None;
     let mut any_field = false;
@@ -94,6 +95,16 @@ pub(crate) fn parse_set_metadata_fields(args: &[String]) -> Result<Command, Fail
                 any_field = true;
                 index += 2;
             }
+            "--keyword" => {
+                extras.keywords.push(value(args, index)?.to_owned());
+                any_field = true;
+                index += 2;
+            }
+            "--language" => {
+                extras.language = Some(value(args, index)?.to_owned());
+                any_field = true;
+                index += 2;
+            }
             option if option.starts_with('-') => {
                 return Err(Failure::usage(format!("unknown option `{option}`")));
             }
@@ -113,7 +124,12 @@ pub(crate) fn parse_set_metadata_fields(args: &[String]) -> Result<Command, Fail
         ));
     }
     let out = out.ok_or_else(|| Failure::usage("`set-metadata-fields` needs `--out <path>`"))?;
-    Ok(Command::SetMetadataFields { run, fields, out })
+    Ok(Command::SetMetadataFields {
+        run,
+        fields,
+        extras,
+        out,
+    })
 }
 
 /// `set-info` options: trailer `/Info` fields and an output path.

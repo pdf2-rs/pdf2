@@ -120,6 +120,24 @@ pub fn add_annotation(spec: &AddAnnotation) -> Result<(), Failure> {
             color,
             STROKE_WIDTH,
         ),
+        AnnotationKind::Squiggly => edit.add_squiggly_annotation(
+            page_index,
+            rect_of(spec.rect),
+            color,
+            spec.contents.as_deref(),
+        ),
+        AnnotationKind::Caret => edit.add_caret_annotation(
+            page_index,
+            rect_of(spec.rect),
+            color,
+            spec.contents.as_deref(),
+        ),
+        AnnotationKind::Redact => edit.add_redact_annotation(
+            page_index,
+            rect_of(spec.rect),
+            color,
+            spec.contents.as_deref(),
+        ),
     };
     let id = result.map_err(|error| at(&spec.run, error))?;
     if let Some(index) = annotation_index {
@@ -298,11 +316,15 @@ fn rect_of(values: [f64; 4]) -> Rect {
 fn default_color(kind: AnnotationKind) -> [f64; 3] {
     match kind {
         AnnotationKind::Highlight | AnnotationKind::Text => [1.0, 1.0, 0.0],
-        AnnotationKind::Underline | AnnotationKind::StrikeOut => [1.0, 0.0, 0.0],
+        AnnotationKind::Underline | AnnotationKind::StrikeOut | AnnotationKind::Squiggly => {
+            [1.0, 0.0, 0.0]
+        }
         AnnotationKind::FreeText
         | AnnotationKind::Square
         | AnnotationKind::Circle
-        | AnnotationKind::Line => [0.0, 0.0, 0.0],
+        | AnnotationKind::Line
+        | AnnotationKind::Caret
+        | AnnotationKind::Redact => [0.0, 0.0, 0.0],
     }
 }
 

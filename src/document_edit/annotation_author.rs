@@ -218,6 +218,24 @@ impl MutableDocument {
         )
     }
 
+    /// Add a `/Squiggly` markup annotation under `rect` with a wavy appearance.
+    pub fn add_squiggly_annotation(
+        &mut self,
+        index: usize,
+        rect: Rect,
+        color: [f64; 3],
+        contents: Option<&str>,
+    ) -> Result<ObjectId> {
+        self.add_markup(
+            index,
+            rect,
+            color,
+            contents,
+            "Squiggly",
+            MarkupKind::Squiggly,
+        )
+    }
+
     /// Add a sticky-note `/Text` annotation with a drawn note icon.
     pub fn add_text_annotation(
         &mut self,
