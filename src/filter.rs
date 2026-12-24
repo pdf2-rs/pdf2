@@ -542,36 +542,56 @@ fn early_change(parms: Option<&Dictionary>) -> Result<bool> {
 
 fn run_length_decode(data: &[u8], limit: usize) -> Result<Vec<u8>> {
     let what = "a RunLengthDecode stream";
-    let mut out = Vec::new();
+    // Scan the short run headers first: the exact decoded length lets the
+    // output be allocated once instead of growing and copying through the
+    // literal and repeat runs.
+    let mut total = 0usize;
     let mut offset = 0;
     while offset < data.len() {
         let length = data[offset];
         offset += 1;
         match length {
-            // 128 ends the data.
             128 => break,
-            // A length up to 127 is followed by that many plus one literal bytes.
             0..=127 => {
                 let count = usize::from(length) + 1;
-                let chunk = data
-                    .get(offset..offset + count)
-                    .ok_or(Error::unexpected_eof("RunLengthDecode literal run"))?;
-                if out.len().checked_add(count).is_none_or(|end| end > limit) {
-                    return Err(Error::Limit { what, limit });
+                if offset + count > data.len() {
+                    return Err(Error::unexpected_eof("RunLengthDecode literal run"));
                 }
-                out.extend_from_slice(chunk);
                 offset += count;
+                total = total
+                    .checked_add(count)
+                    .filter(|&end| end <= limit)
+                    .ok_or(Error::Limit { what, limit })?;
             }
-            // 129–255 repeats the next byte 257 minus the length times.
             _ => {
-                let byte = *data
-                    .get(offset)
-                    .ok_or(Error::unexpected_eof("RunLengthDecode repeat run"))?;
+                if offset >= data.len() {
+                    return Err(Error::unexpected_eof("RunLengthDecode repeat run"));
+                }
                 offset += 1;
                 let count = 257 - usize::from(length);
-                if out.len().checked_add(count).is_none_or(|end| end > limit) {
-                    return Err(Error::Limit { what, limit });
-                }
+                total = total
+                    .checked_add(count)
+                    .filter(|&end| end <= limit)
+                    .ok_or(Error::Limit { what, limit })?;
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(total);
+    let mut offset = 0;
+    while offset < data.len() {
+        let length = data[offset];
+        offset += 1;
+        match length {
+            128 => break,
+            0..=127 => {
+                let count = usize::from(length) + 1;
+                out.extend_from_slice(&data[offset..offset + count]);
+                offset += count;
+            }
+            _ => {
+                let byte = data[offset];
+                offset += 1;
+                let count = 257 - usize::from(length);
                 out.resize(out.len() + count, byte);
             }
         }
