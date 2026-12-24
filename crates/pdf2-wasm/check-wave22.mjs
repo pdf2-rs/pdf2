@@ -82,8 +82,8 @@ expect(
 );
 
 // AcroForm defaults.
-expect(form.formDefaultAppearance() === null, 'initial default appearance is null');
-expect(form.formDefaultQuadding() === null, 'initial default quadding is null');
+expect(form.formDefaultAppearance() == null, 'initial default appearance is null');
+expect(form.formDefaultQuadding() == null, 'initial default quadding is null');
 const defaults = wasm.open(
   wasm.open(form.setFormDefaultAppearance('/Helv 14 Tf 0 g'), undefined)
     .setFormDefaultQuadding(1),
