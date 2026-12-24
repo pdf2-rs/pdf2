@@ -26,6 +26,7 @@ use crate::writer_support::{XREF_WIDTHS, deflate, pack_object_stream, rect_objec
 pub(crate) use crate::writer_support::write_stream_object;
 
 mod authoring;
+mod import;
 
 /// A minimal XMP packet written when the caller does not supply one.
 ///
