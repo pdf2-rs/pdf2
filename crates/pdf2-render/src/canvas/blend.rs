@@ -177,7 +177,7 @@ pub(crate) struct NormalByteLut {
 impl NormalByteLut {
     /// Build the table for `source` (components already divided by 255) at the
     /// clamped `alpha`.
-    fn build(source: [f64; 3], alpha: f64) -> Self {
+    pub(crate) fn build(source: [f64; 3], alpha: f64) -> Self {
         let inverse = 1.0 - alpha;
         let channels = [0, 1, 2].map(|channel| {
             let mut table = [0_u8; 256];
@@ -193,12 +193,12 @@ impl NormalByteLut {
         }
     }
 
-    fn matches(&self, source: [f64; 3], alpha: f64) -> bool {
+    pub(crate) fn matches(&self, source: [f64; 3], alpha: f64) -> bool {
         self.source == source.map(f64::to_bits) && self.alpha == alpha.to_bits()
     }
 
     /// Rewrite a run of RGBA pixels (four bytes each) in place.
-    fn apply(&self, pixels: &mut [u8]) {
+    pub(crate) fn apply(&self, pixels: &mut [u8]) {
         for pixel in pixels.as_chunks_mut::<4>().0 {
             pixel[0] = self.channels[0][usize::from(pixel[0])];
             pixel[1] = self.channels[1][usize::from(pixel[1])];
