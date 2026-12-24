@@ -1590,6 +1590,9 @@ impl Document {
                 let mut matches = Vec::new();
                 for line in &lines {
                     let (folded, origin) = fold_with_origin(&line.text);
+                    // ASCII characters are one byte each, so the character range
+                    // is already a byte range and is sliced directly.
+                    let ascii = line.text.is_ascii();
                     // Every match's rectangle sums the advances before its
                     // characters. A line with many matches would re-sum the
                     // same prefix for each one, so build the exact left-fold
@@ -1618,8 +1621,13 @@ impl Document {
                         } else {
                             line.bounds_of(first, last, None)
                         };
+                        let text = if ascii {
+                            String::from(&line.text[first..last])
+                        } else {
+                            line.text.chars().skip(first).take(last - first).collect()
+                        };
                         matches.push(SearchMatch {
-                            text: line.text.chars().skip(first).take(last - first).collect(),
+                            text,
                             line: line.bounds(),
                             bounds,
                             start: first,
