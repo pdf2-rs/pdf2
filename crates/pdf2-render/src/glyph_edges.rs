@@ -17,12 +17,17 @@ use crate::geom::{Matrix, Point};
 use crate::raster::{Edge, FillScratch, fill_edges_scratch};
 
 /// Edges starting from one transformed glyph point, before translation.
+///
+/// The slope and winding depend only on the untranslated outline and the
+/// linear part of the transform, so they are computed once when the cache
+/// entry is built instead of once per painted glyph.
 #[derive(Clone, Copy)]
 struct BaseEdge {
     x0: f64,
     y0: f64,
-    x1: f64,
     y1: f64,
+    dx_dy: f64,
+    winding: i32,
 }
 
 struct Entry {
@@ -119,11 +124,16 @@ fn base_edges(contours: &[Vec<Point>], transform: Matrix) -> Vec<BaseEdge> {
         };
         let mut start = first;
         for &end in polygon.iter().skip(1).chain(core::iter::once(&first)) {
+            let x0 = transform.a * start.x + transform.c * start.y;
+            let y0 = transform.b * start.x + transform.d * start.y;
+            let x1 = transform.a * end.x + transform.c * end.y;
+            let y1 = transform.b * end.x + transform.d * end.y;
             edges.push(BaseEdge {
-                x0: transform.a * start.x + transform.c * start.y,
-                y0: transform.b * start.x + transform.d * start.y,
-                x1: transform.a * end.x + transform.c * end.y,
-                y1: transform.b * end.x + transform.d * end.y,
+                x0,
+                y0,
+                y1,
+                dx_dy: (x1 - x0) / (y1 - y0),
+                winding: if y1 > y0 { 1 } else { -1 },
             });
             start = end;
         }
@@ -153,7 +163,6 @@ pub(crate) fn fill_glyph(
         for edge in cache.edges(glyph, transform) {
             let x0 = edge.x0 + e;
             let y0 = edge.y0 + f;
-            let x1 = edge.x1 + e;
             let y1 = edge.y1 + f;
             let low = y0.min(y1);
             let high = y0.max(y1);
@@ -195,8 +204,8 @@ pub(crate) fn fill_glyph(
                 y0,
                 low,
                 high,
-                dx_dy: (x1 - x0) / (y1 - y0),
-                winding: if y1 > y0 { 1 } else { -1 },
+                dx_dy: edge.dx_dy,
+                winding: edge.winding,
             });
         }
     });
