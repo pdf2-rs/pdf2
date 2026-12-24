@@ -304,7 +304,15 @@ impl ToUnicode {
     /// bounds are reversed or its array destination does not match its domain,
     /// or a bound in this module is exceeded.
     pub(crate) fn parse(data: &[u8]) -> Result<Self> {
-        let mut mappings: Vec<((u8, u32), Text)> = Vec::new();
+        // A large `bfchar`/`bfrange` table costs at least a dozen bytes of
+        // input per entry: sizing it from the stream avoids repeated doubling
+        // copies without over-reserving for the short CMaps of small documents.
+        let capacity = if data.len() >= 8 << 10 {
+            data.len() / 14
+        } else {
+            0
+        };
+        let mut mappings: Vec<((u8, u32), Text)> = Vec::with_capacity(capacity);
         let mut lengths: Vec<u8> = Vec::new();
         let mut ranges: u32 = 0;
         let mut text_bytes = 0_usize;
@@ -582,6 +590,9 @@ fn read_one_range(
 
 /// Sort mappings by `(width, code)` and keep the last value for each key.
 fn compact(mappings: &mut Vec<((u8, u32), Text)>) {
+    if mappings.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+        return;
+    }
     if !mappings.is_sorted_by_key(|entry| entry.0) {
         mappings.sort_by_key(|entry| entry.0);
     }
@@ -603,6 +614,7 @@ fn compact(mappings: &mut Vec<((u8, u32), Text)>) {
     mappings.truncate(write);
 }
 
+#[inline]
 fn insert(
     mappings: &mut Vec<((u8, u32), Text)>,
     width: u8,
