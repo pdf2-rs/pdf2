@@ -10,7 +10,7 @@ Regenerate and verify the sources with:
 ```sh
 cargo run -q -p xtask -- ledger      # 160 rows, 21 roadmap items, 27 citations, every count
 cargo run -q -p xtask -- objective   # the counts block below, recomputed
-grep -c '^|' docs/FEATURES.md        # 222 table lines (166 status rows once headers and separators are out)
+grep -c '^|' docs/FEATURES.md        # 223 table lines (167 status rows once headers and separators are out)
 ls docs/plans/*.md                   # 11 files: 10 plans + README
 ```
 
@@ -31,8 +31,8 @@ The numbers below come from one command, and `cargo gate` fails when this block 
 disagree — `cargo run -q -p xtask -- objective` prints exactly this:
 
 ```text
-status rows: 166
-  shipped              131
+status rows: 167
+  shipped              132
   shipped (partial)    16
   not applicable       5
   deferred             1
@@ -45,7 +45,7 @@ deferred open: 2, refusals: 5
 plans: 10
 ```
 
-Read it as: **166 status rows** in `docs/FEATURES.md` (131 `shipped`, 16 `shipped (partial)`, 5
+Read it as: **167 status rows** in `docs/FEATURES.md` (132 `shipped`, 16 `shipped (partial)`, 5
 `not applicable`, 1 `deferred`, 7 `refused`, 1 `scheduled`, 5 `unplanned`), of which the
 **6 open** ones are listed below; **21 roadmap ranks, 3 open** (`5, 10b, 13` — image decoders (9),
 painting (10) and annotations/forms (12) shipped); **2 deferred rows still open** in
