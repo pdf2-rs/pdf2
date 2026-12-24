@@ -442,3 +442,52 @@ impl TextInterpreter<'_> {
         }))
     }
 }
+
+/// Resolve a font encoding's `/Differences` array and apply it.
+///
+/// The entry ceiling is checked before the array is walked, and a direct
+/// array's entries are resolved one at a time: resolving the array itself
+/// recursively resolves a nested direct array, fetching every object it names
+/// before `apply_differences` can reject the nested array by shape.
+pub(super) fn apply_encoding_differences(
+    document: &Document,
+    encoding: &mut Encoding,
+    value: &Object,
+) -> Result<()> {
+    if let Object::Array(items) = value
+        && items.len() > 4096
+    {
+        return Err(Error::TooMany {
+            what: "/Differences entries",
+            limit: 4096,
+        });
+    }
+    match value {
+        // A null entry is equivalent to an absent one (7.3.9), so the base
+        // encoding stands rather than failing the whole content stream.
+        Object::Null => Ok(()),
+        Object::Array(items) => {
+            let mut checked = Vec::with_capacity(items.len());
+            for item in items {
+                checked.push(match item {
+                    Object::Reference(_) => document
+                        .resolve_shallow(Some(item))?
+                        .unwrap_or(Object::Null),
+                    other => other.clone(),
+                });
+            }
+            encoding.apply_differences(&checked)
+        }
+        Object::Reference(_) => {
+            let resolved = document
+                .resolve_shallow(Some(value))?
+                .unwrap_or(Object::Null);
+            match resolved {
+                Object::Null => Ok(()),
+                Object::Array(items) => encoding.apply_differences(&items),
+                _ => Err(Error::malformed("/Differences must be an array")),
+            }
+        }
+        _ => Err(Error::malformed("/Differences must be an array")),
+    }
+}
