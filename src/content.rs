@@ -1509,6 +1509,10 @@ impl Document {
                 // advances -- so this path asks the interpreter to keep them.
                 for span in self.spans_with_positions(&content, page.resources.as_ref())? {
                     let (haystack, origin) = fold_with_origin(&span.text);
+                    // ASCII characters are one byte each, so the character range
+                    // is already a byte range and need not be re-walked from
+                    // the start of the line for every hit.
+                    let ascii = span.text.is_ascii();
                     let mut from = 0;
                     while let Some(at) = haystack[from..].find(&folded) {
                         let start = from + at;
@@ -1516,7 +1520,11 @@ impl Document {
                         // The matched slice of the *original* text, which keeps its case.
                         let first = origin[start];
                         let last = origin[end - 1] + 1;
-                        let text = span.text.chars().skip(first).take(last - first).collect();
+                        let text = if ascii {
+                            String::from(&span.text[first..last])
+                        } else {
+                            span.text.chars().skip(first).take(last - first).collect()
+                        };
                         hits.push(SearchHit {
                             text,
                             bounds: span.bounds,
