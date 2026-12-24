@@ -263,11 +263,12 @@ fn type3_width_scale(document: &Document, dict: &Dictionary) -> Result<f64> {
     let Some(matrix) = dict.get(b"FontMatrix") else {
         return Ok(1.0);
     };
-    let resolved = document.resolve(Some(matrix))?;
+    let resolved = document.resolve_shallow(Some(matrix))?;
     let Some(Object::Array(items)) = resolved else {
         return Ok(1.0);
     };
-    let Some(scale) = items.first().and_then(Object::as_real) else {
+    let scale = document.resolve_shallow(items.first())?;
+    let Some(scale) = scale.and_then(|value| value.as_real()) else {
         return Ok(1.0);
     };
     Ok(if scale.is_finite() && scale > 0.0 {
@@ -1072,7 +1073,7 @@ impl<'a> TextInterpreter<'a> {
     fn simple_widths(&self, dict: &Dictionary) -> Result<Option<SimpleWidths>> {
         let first = resolved_integer(self.document, dict.get(b"FirstChar"))?.unwrap_or(0);
         let descriptor = match dict.get(b"FontDescriptor") {
-            Some(value) => self.document.resolve(Some(value))?,
+            Some(value) => self.document.resolve_shallow(Some(value))?,
             None => None,
         };
         let missing = match descriptor {
@@ -1187,11 +1188,15 @@ impl<'a> TextInterpreter<'a> {
         };
         let encoding_object = self
             .document
-            .resolve(Some(encoding_object))?
+            .resolve_shallow(Some(encoding_object))?
             .unwrap_or(Object::Null);
         let mut encoding = match &encoding_object {
             Object::Dictionary(dict) => match dict.get(b"BaseEncoding") {
-                Some(base) => match self.document.resolve(Some(base))?.unwrap_or(Object::Null) {
+                Some(base) => match self
+                    .document
+                    .resolve_shallow(Some(base))?
+                    .unwrap_or(Object::Null)
+                {
                     Object::Name(name) => Encoding::from_name(&name),
                     _ => Encoding::standard(),
                 },
@@ -1263,7 +1268,9 @@ fn resolved_number(document: &Document, operand: Option<&Object>) -> Result<f64>
     let Some(operand) = operand else {
         return Ok(0.0);
     };
-    let operand = document.resolve(Some(operand))?.unwrap_or(Object::Null);
+    let operand = document
+        .resolve_shallow(Some(operand))?
+        .unwrap_or(Object::Null);
     Ok(number(Some(&operand)))
 }
 
@@ -1271,7 +1278,9 @@ fn resolved_integer(document: &Document, operand: Option<&Object>) -> Result<Opt
     let Some(operand) = operand else {
         return Ok(None);
     };
-    let operand = document.resolve(Some(operand))?.unwrap_or(Object::Null);
+    let operand = document
+        .resolve_shallow(Some(operand))?
+        .unwrap_or(Object::Null);
     Ok(operand.as_integer())
 }
 

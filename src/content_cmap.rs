@@ -87,7 +87,9 @@ impl VerticalMetrics {
         let Some(wmode) = descendant.get(b"WMode") else {
             return Ok(false);
         };
-        let wmode = document.resolve(Some(wmode))?.unwrap_or(Object::Null);
+        let wmode = document
+            .resolve_shallow(Some(wmode))?
+            .unwrap_or(Object::Null);
         Ok(matches!(wmode, Object::Integer(1)))
     }
 
@@ -215,7 +217,7 @@ impl VerticalMetrics {
 }
 
 fn metric_number(document: &Document, item: Option<&Object>, what: &'static str) -> Result<f64> {
-    match document.resolve(item)?.unwrap_or(Object::Null) {
+    match document.resolve_shallow(item)?.unwrap_or(Object::Null) {
         Object::Integer(value) => Ok(value as f64),
         Object::Real(value) => Ok(value),
         _ => Err(Error::malformed(what)),
@@ -223,7 +225,7 @@ fn metric_number(document: &Document, item: Option<&Object>, what: &'static str)
 }
 
 fn metric_integer(document: &Document, item: Option<&Object>, what: &'static str) -> Result<i64> {
-    match document.resolve(item)?.unwrap_or(Object::Null) {
+    match document.resolve_shallow(item)?.unwrap_or(Object::Null) {
         Object::Integer(value) => Ok(value),
         _ => Err(Error::malformed(what)),
     }

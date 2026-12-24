@@ -260,7 +260,10 @@ impl TextInterpreter<'_> {
         let parsed = if let Some(font) = self.borrowed_simple_font(&font)? {
             font
         } else {
-            let font = self.document.resolve(Some(&font))?.unwrap_or(Object::Null);
+            let font = self
+                .document
+                .resolve_shallow(Some(&font))?
+                .unwrap_or(Object::Null);
             let Object::Dictionary(dict) = font else {
                 return Err(Error::Malformed {
                     what: "font resource is not a dictionary",
@@ -306,8 +309,12 @@ impl TextInterpreter<'_> {
                 Object::Dictionary(fonts) => Ok(fonts.get(name).cloned()),
                 _ => Ok(None),
             }),
-            // Preserve the errors `resolve` reports for malformed dictionaries.
-            _ => match self.document.resolve(Some(fonts))?.unwrap_or(Object::Null) {
+            // Preserve the errors `resolve_shallow` reports for malformed dictionaries.
+            _ => match self
+                .document
+                .resolve_shallow(Some(fonts))?
+                .unwrap_or(Object::Null)
+            {
                 Object::Dictionary(fonts) => Ok(fonts.get(name).cloned()),
                 _ => Ok(None),
             },
