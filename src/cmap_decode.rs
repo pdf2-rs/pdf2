@@ -6,6 +6,9 @@ use alloc::vec::Vec;
 use crate::error::{Error, Result};
 use crate::lexer::{HEX_DIGITS, INVALID_HEX};
 
+#[path = "cmap_pair.rs"]
+mod pair;
+
 /// A mapped text value, stored inline when short so a large CMap does not
 /// allocate one heap string per entry.
 #[derive(Debug, Clone)]
