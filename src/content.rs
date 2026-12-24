@@ -1352,7 +1352,7 @@ impl Line {
     /// The advances are the ones the document states (round 1); a font that states
     /// none falls back to the half-em estimate, spread evenly, so the rectangle is
     /// always inside the line's own box.
-    fn bounds_of(&self, start: usize, end: usize) -> Rect {
+    fn bounds_of(&self, start: usize, end: usize, advance_prefix: Option<&[f64]>) -> Rect {
         let characters = self.characters;
         let end = end.min(characters);
         let start = start.min(end);
@@ -1363,7 +1363,11 @@ impl Line {
         };
         let x_at = |index: usize| -> f64 {
             if self.advances.len() == characters && characters > 0 {
-                self.leading + self.advances[..index].iter().sum::<f64>()
+                let sum = match advance_prefix {
+                    Some(prefix) => prefix[index],
+                    None => self.advances[..index].iter().sum::<f64>(),
+                };
+                self.leading + sum
             } else if characters > 0 {
                 total * index as f64 / characters as f64
             } else {
@@ -1553,16 +1557,38 @@ impl Document {
                 let mut matches = Vec::new();
                 for line in &lines {
                     let (folded, origin) = fold_with_origin(&line.text);
+                    // Every match's rectangle sums the advances before its
+                    // characters. A line with many matches would re-sum the
+                    // same prefix for each one, so build the exact left-fold
+                    // prefix table once, on the first match of such a line.
+                    let use_advances =
+                        line.advances.len() == line.characters && line.characters > 0;
+                    let mut advance_prefix: Option<Vec<f64>> = None;
                     let mut from = 0;
                     while let Some(at) = folded[from..].find(&folded_needle) {
                         let start = from + at;
                         let end = start + folded_needle.len();
                         let first = origin[start];
                         let last = origin[end - 1] + 1;
+                        let bounds = if use_advances {
+                            let prefix = advance_prefix.get_or_insert_with(|| {
+                                let mut prefix = Vec::with_capacity(line.advances.len() + 1);
+                                prefix.push(0.0);
+                                let mut sum = 0.0;
+                                for &advance in &line.advances {
+                                    sum += advance;
+                                    prefix.push(sum);
+                                }
+                                prefix
+                            });
+                            line.bounds_of(first, last, Some(prefix.as_slice()))
+                        } else {
+                            line.bounds_of(first, last, None)
+                        };
                         matches.push(SearchMatch {
                             text: line.text.chars().skip(first).take(last - first).collect(),
                             line: line.bounds(),
-                            bounds: line.bounds_of(first, last),
+                            bounds,
                             start: first,
                             end: last,
                         });
