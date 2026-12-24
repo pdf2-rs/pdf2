@@ -30,15 +30,18 @@ pub(crate) enum ContentItem<'a> {
 
 /// Skip whitespace and `%` comments from `pos`, returning the next token's
 /// offset.
+#[inline]
 pub(super) fn skip_trivia_at(input: &[u8], mut pos: usize) -> usize {
+    let len = input.len();
     loop {
-        while input.get(pos).is_some_and(|b| is_whitespace(*b)) {
+        while pos < len && is_whitespace(input[pos]) {
             pos += 1;
         }
-        if input.get(pos) != Some(&b'%') {
+        if pos >= len || input[pos] != b'%' {
             return pos;
         }
-        while input.get(pos).is_some_and(|b| *b != b'\n' && *b != b'\r') {
+        pos += 1;
+        while pos < len && input[pos] != b'\n' && input[pos] != b'\r' {
             pos += 1;
         }
     }

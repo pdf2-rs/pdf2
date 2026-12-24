@@ -277,9 +277,7 @@ impl<'a> Lexer<'a> {
     fn literal_string(&mut self) -> Result<Token> {
         self.pos += 1; // `(`
         // Most literal strings contain neither escapes nor nested parentheses:
-        // scan to the closing `)` and copy the run in one allocation rather
-        // than growing a `Vec` byte by byte (a 1 MB content string dominated
-        // `stream-1mb`). Anything unusual takes the general loop below.
+        // copy the run in one allocation; anything unusual uses the general loop.
         let start = self.pos;
         if let Some(close) = scan::literal_special(self.input, start)
             && self.input[close] == b')'
@@ -365,19 +363,20 @@ impl<'a> Lexer<'a> {
 
     fn name(&mut self) -> Result<Token> {
         self.pos += 1; // `/`
-        // Names without `#xx` escapes are the overwhelming majority; take the
-        // regular-character run directly instead of pushing it byte by byte.
+        // Names without `#xx` escapes are the common case: take the run directly.
+        let input = self.input;
         let start = self.pos;
         let mut scan = start;
-        loop {
-            match self.input.get(scan) {
-                Some(&byte) if is_regular(byte) && byte != b'#' => scan += 1,
-                Some(&b'#') => break,
-                _ => {
-                    self.pos = scan;
-                    return Ok(Token::Name(self.input[start..scan].to_vec()));
-                }
+        while scan < input.len() {
+            let byte = input[scan];
+            if byte == b'#' || !is_regular(byte) {
+                break;
             }
+            scan += 1;
+        }
+        if scan == input.len() || input[scan] != b'#' {
+            self.pos = scan;
+            return Ok(Token::Name(input[start..scan].to_vec()));
         }
         let mut bytes = Vec::new();
         while let Some(&byte) = self.input.get(self.pos) {
@@ -414,11 +413,14 @@ impl<'a> Lexer<'a> {
     }
 
     fn number_or_keyword(&mut self) -> Result<Token> {
+        let input = self.input;
         let start = self.pos;
-        while self.input.get(self.pos).is_some_and(|b| is_regular(*b)) {
-            self.pos += 1;
+        let mut end = start;
+        while end < input.len() && is_regular(input[end]) {
+            end += 1;
         }
-        let text = &self.input[start..self.pos];
+        self.pos = end;
+        let text = &input[start..end];
         let starts_number = text
             .first()
             .is_some_and(|b| b.is_ascii_digit() || matches!(*b, b'+' | b'-' | b'.'));
