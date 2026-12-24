@@ -165,6 +165,94 @@ impl MutableDocument {
         Ok(())
     }
 
+    /// Rename an embedded file in the `/Names /EmbeddedFiles` name tree
+    /// (§7.11), keeping its data, description and `/AFRelationship`.
+    ///
+    /// The tree is rewritten sorted with the new key and the `/Filespec`'s
+    /// `/F` and `/UF` are updated to `new_name`, so every catalog or page
+    /// `/AF` entry referring to that specification sees the new name. Refuses
+    /// an empty, directory-like or oversized name, an unknown source name, a
+    /// duplicate destination name in the tree or in any `/AF` array, and a
+    /// malformed name tree before the overlay changes.
+    pub fn rename_attachment(&mut self, name: &str, new_name: &str) -> Result<()> {
+        validate_name(name)?;
+        validate_name(new_name)?;
+        let (root_id, mut catalog, mut names) = catalog_state(self)?;
+        let mut entries = embedded_entries(self, &names)?;
+        let Some(position) = entries.iter().position(|(existing, _)| existing == name) else {
+            return Err(Error::malformed("no attachment with that name"));
+        };
+        let spec_id = entries[position].1;
+        if name == new_name {
+            return Ok(());
+        }
+        if entries.iter().any(|(existing, _)| existing == new_name) {
+            return Err(Error::malformed(
+                "an attachment with the new name already exists",
+            ));
+        }
+        let mut duplicate = None;
+        if catalog.get(b"AF").is_some() {
+            for item in af_array(self, &catalog)? {
+                let same_spec = item
+                    .as_reference()
+                    .is_some_and(|id| id.number == spec_id.number);
+                if !same_spec && af_entry_name(self, &item)?.as_deref() == Some(new_name) {
+                    duplicate = Some(());
+                    break;
+                }
+            }
+        }
+        if duplicate.is_none() {
+            let page_ids: Vec<ObjectId> = self
+                .pages()?
+                .into_iter()
+                .filter_map(|page| page.id)
+                .collect();
+            for page_id in page_ids {
+                let dict = self
+                    .get_object(page_id)?
+                    .as_dict()
+                    .cloned()
+                    .ok_or_else(|| Error::malformed("a page object is not a dictionary"))?;
+                if dict.get(b"AF").is_none() {
+                    continue;
+                }
+                for item in af_array(self, &dict)? {
+                    let same_spec = item
+                        .as_reference()
+                        .is_some_and(|id| id.number == spec_id.number);
+                    if !same_spec && af_entry_name(self, &item)?.as_deref() == Some(new_name) {
+                        duplicate = Some(());
+                        break;
+                    }
+                }
+                if duplicate.is_some() {
+                    break;
+                }
+            }
+        }
+        if duplicate.is_some() {
+            return Err(Error::malformed(
+                "an associated file with the new name already exists",
+            ));
+        }
+        entries[position].0 = alloc::string::String::from(new_name);
+        let tree = written_tree(&entries);
+        names.insert("EmbeddedFiles", tree);
+        let mut spec = self
+            .get_object(spec_id)?
+            .as_dict()
+            .cloned()
+            .ok_or_else(|| Error::malformed("an attachment /Filespec is not a dictionary"))?;
+        set_text_entry(&mut spec, b"F", Some(new_name));
+        set_text_entry(&mut spec, b"UF", Some(new_name));
+        self.set_object(spec_id, Object::Dictionary(spec));
+        catalog.insert("Names", Object::Dictionary(names));
+        self.set_object(root_id, Object::Dictionary(catalog));
+        Ok(())
+    }
+
     /// Remove an attachment named `name` from the `/Names /EmbeddedFiles` tree
     /// and from every catalog and page `/AF` array (§7.11, §14.13).
     ///

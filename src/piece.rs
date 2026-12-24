@@ -44,10 +44,27 @@ impl Document {
         else {
             return Ok(Vec::new());
         };
+        self.parse_piece_entries(&value)
+    }
+
+    /// Read the catalog's `/PieceInfo` application entries (§14.5).
+    ///
+    /// Returns an empty list when the catalog has no `/PieceInfo`; a
+    /// non-dictionary `/PieceInfo`, a malformed piece dictionary or a malformed
+    /// `/LastModified` value is refused.
+    pub fn document_piece_info(&self) -> Result<Vec<PagePiece>> {
+        let catalog = self.catalog()?;
+        let Some(value) = catalog.as_dict().and_then(|dict| dict.get(b"PieceInfo")) else {
+            return Ok(Vec::new());
+        };
+        self.parse_piece_entries(value)
+    }
+
+    fn parse_piece_entries(&self, value: &Object) -> Result<Vec<PagePiece>> {
         let pieces = match value {
-            Object::Dictionary(dict) => dict,
+            Object::Dictionary(dict) => dict.clone(),
             Object::Null => return Ok(Vec::new()),
-            Object::Reference(_) => match self.resolve(Some(&value))? {
+            Object::Reference(_) => match self.resolve(Some(value))? {
                 Some(Object::Dictionary(dict)) => dict,
                 Some(Object::Null) | None => return Ok(Vec::new()),
                 _ => return Err(Error::malformed("/PieceInfo must be a dictionary")),

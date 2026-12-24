@@ -28,6 +28,12 @@ pub enum AnnotationKind {
     Circle,
     /// `/Line` annotation.
     Line,
+    /// `/Squiggly` markup annotation.
+    Squiggly,
+    /// `/Caret` annotation.
+    Caret,
+    /// `/Redact` annotation.
+    Redact,
 }
 
 impl AnnotationKind {
@@ -42,6 +48,9 @@ impl AnnotationKind {
             "square" => Some(Self::Square),
             "circle" => Some(Self::Circle),
             "line" => Some(Self::Line),
+            "squiggly" => Some(Self::Squiggly),
+            "caret" => Some(Self::Caret),
+            "redact" => Some(Self::Redact),
             _ => None,
         }
     }
@@ -57,6 +66,9 @@ impl AnnotationKind {
             Self::Square => "Square",
             Self::Circle => "Circle",
             Self::Line => "Line",
+            Self::Squiggly => "Squiggly",
+            Self::Caret => "Caret",
+            Self::Redact => "Redact",
         }
     }
 }
@@ -161,7 +173,7 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
                 kind = Some(AnnotationKind::parse(text).ok_or_else(|| {
                     Failure::usage(format!(
                         "unknown annotation kind `{text}` (use highlight, underline, strikeout, \
-                         text, freetext, square, circle or line)"
+                         text, freetext, square, circle, line, squiggly, caret or redact)"
                     ))
                 })?);
                 index += 2;
@@ -248,7 +260,7 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
     let page = page.ok_or_else(|| Failure::usage("`add-annotation` needs `--page <n>`"))?;
     let kind = kind.ok_or_else(|| {
         Failure::usage(
-            "`add-annotation` needs `--kind <highlight|underline|strikeout|text|freetext|square|circle|line>`",
+            "`add-annotation` needs `--kind <highlight|underline|strikeout|squiggly|text|freetext|square|circle|line|caret|redact>`",
         )
     })?;
     let rect = rect.ok_or_else(|| Failure::usage("`add-annotation` needs `--rect x0 y0 x1 y1`"))?;

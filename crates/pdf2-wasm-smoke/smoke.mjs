@@ -110,9 +110,12 @@ const FILES = {
 // rebased PR #1419 CI measured 298 280 browser gzip over 288 KiB and 308 124
 // WASI gzip over 300 KiB; the budgets step to 296 KiB (303 104) browser and
 // 304 KiB (311 296) WASI with runner headroom (docs/PERFORMANCE.md).
+// Raised on 2026-12-24 for wave-20 authoring PR #1476: CI measured 311 845
+// WASI gzip over 304 KiB (311 296) while browser measured 302 147 gzip under
+// 296 KiB; the WASI budget steps to 308 KiB (315 392) with runner headroom.
 const BUDGET_GZIP = {
   browser: 296 * 1024,
-  wasi: 304 * 1024,
+  wasi: 308 * 1024,
 };
 
 

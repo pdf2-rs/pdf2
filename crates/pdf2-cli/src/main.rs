@@ -25,6 +25,7 @@ mod args_wave17;
 mod args_wave18;
 mod args_wave19;
 mod args_wave19_pages;
+mod args_wave20;
 mod args_wave9;
 mod authoring_command;
 mod authoring_document;
@@ -90,6 +91,7 @@ mod validate_wave20;
 mod validate_xmp_encoding;
 mod wave18_edit;
 mod wave19_edit;
+mod wave20_edit;
 use std::process::ExitCode;
 
 use args::{Command, Failure};
@@ -131,6 +133,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::ClearAnnotations(spec) => annotations_edit::clear_annotations(&spec),
         Command::Wave18(command) => wave18_edit::run(&command),
         Command::Wave19(command) => wave19_edit::run(&command),
+        Command::Wave20(command) => wave20_edit::run(&command),
         Command::Forms(run) => commands::forms(&run),
         Command::FieldChoices { run, name } => commands::field_choices(&run, &name),
         Command::FormField { run, name } => commands::form_field(&run, &name),
@@ -184,9 +187,12 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Intents(run) => commands::intents(&run),
         Command::OutputProfile { run, index, out } => commands::output_profile(&run, index, &out),
         Command::SetMetadata { run, xmp, out } => commands::set_metadata(&run, &xmp, &out),
-        Command::SetMetadataFields { run, fields, out } => {
-            metadata_edit::set_metadata_fields(&run, &fields, &out)
-        }
+        Command::SetMetadataFields {
+            run,
+            fields,
+            extras,
+            out,
+        } => metadata_edit::set_metadata_fields(&run, &fields, &extras, &out),
         Command::Viewer(run) => commands::viewer(&run),
         Command::Extra(extra) => args_extra::run(&extra),
         Command::Extra9(extra) => args_wave9::run(&extra),

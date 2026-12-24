@@ -17,6 +17,7 @@ pub fn info(run: &Run) -> Result<(), Failure> {
     let pages = document.page_count().map_err(|error| at(run, error))?;
     let metadata = document.has_metadata().map_err(|error| at(run, error))?;
     let xmp = document.metadata_fields().map_err(|error| at(run, error))?;
+    let extras = document.metadata_extras().map_err(|error| at(run, error))?;
     let info = document.info_fields().map_err(|error| at(run, error))?;
     let permissions = document.permissions();
     if run.json {
@@ -39,15 +40,26 @@ pub fn info(run: &Run) -> Result<(), Failure> {
             None => "null".to_owned(),
         };
         let xmp = match &xmp {
-            Some(fields) => format!(
-                "{{\"title\":{},\"creator\":{},\"description\":{},\"producer\":{},\"creationDate\":{},\"modificationDate\":{}}}",
-                option_json(fields.title.as_deref()),
-                option_json(fields.creator.as_deref()),
-                option_json(fields.description.as_deref()),
-                option_json(fields.producer.as_deref()),
-                option_json(fields.creation_date.as_deref()),
-                option_json(fields.modification_date.as_deref()),
-            ),
+            Some(fields) => {
+                let empty = pdf2::MetadataExtras::default();
+                let extras = extras.as_ref().unwrap_or(&empty);
+                format!(
+                    "{{\"title\":{},\"creator\":{},\"description\":{},\"producer\":{},\"creationDate\":{},\"modificationDate\":{},\"keywords\":[{}],\"language\":{}}}",
+                    option_json(fields.title.as_deref()),
+                    option_json(fields.creator.as_deref()),
+                    option_json(fields.description.as_deref()),
+                    option_json(fields.producer.as_deref()),
+                    option_json(fields.creation_date.as_deref()),
+                    option_json(fields.modification_date.as_deref()),
+                    extras
+                        .keywords
+                        .iter()
+                        .map(|keyword| json::string(keyword))
+                        .collect::<Vec<_>>()
+                        .join(","),
+                    option_json(extras.language.as_deref()),
+                )
+            }
             None => "null".to_owned(),
         };
         println!(
@@ -992,10 +1004,14 @@ pub fn requirements(run: &Run) -> Result<(), Failure> {
 pub fn metadata_fields(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
     let fields = document.metadata_fields().map_err(|error| at(run, error))?;
+    let extras = document
+        .metadata_extras()
+        .map_err(|error| at(run, error))?
+        .unwrap_or_default();
     if run.json {
         match fields {
             Some(fields) => println!(
-                "{{\"file\":{},\"fields\":{{\"title\":{},\"creator\":{},\"description\":{},\"producer\":{},\"creationDate\":{},\"modificationDate\":{}}}}}",
+                "{{\"file\":{},\"fields\":{{\"title\":{},\"creator\":{},\"description\":{},\"producer\":{},\"creationDate\":{},\"modificationDate\":{},\"keywords\":[{}],\"language\":{}}}}}",
                 json::string(&display(run)),
                 option_json(fields.title.as_deref()),
                 option_json(fields.creator.as_deref()),
@@ -1003,6 +1019,13 @@ pub fn metadata_fields(run: &Run) -> Result<(), Failure> {
                 option_json(fields.producer.as_deref()),
                 option_json(fields.creation_date.as_deref()),
                 option_json(fields.modification_date.as_deref()),
+                extras
+                    .keywords
+                    .iter()
+                    .map(|keyword| json::string(keyword))
+                    .collect::<Vec<_>>()
+                    .join(","),
+                option_json(extras.language.as_deref()),
             ),
             None => println!(
                 "{{\"file\":{},\"fields\":null}}",
@@ -1017,10 +1040,14 @@ pub fn metadata_fields(run: &Run) -> Result<(), Failure> {
             ("producer", fields.producer.as_deref()),
             ("creation date", fields.creation_date.as_deref()),
             ("modification date", fields.modification_date.as_deref()),
+            ("language", extras.language.as_deref()),
         ] {
             if let Some(value) = value {
                 println!("{label}: {value}");
             }
+        }
+        if !extras.keywords.is_empty() {
+            println!("keywords: {}", extras.keywords.join(", "));
         }
     } else {
         println!("none");

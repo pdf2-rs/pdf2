@@ -1012,3 +1012,9 @@ cargo run --release -p pdf2-bench -- --write-baseline docs/performance-baseline.
 **Wasm budget step (2026-12-23, wave19 correctness PR #1458)**: the PR #1458 CI measured **1 380 979** npm gzip, 627 bytes over 1348 KiB (1 380 352), for the indirect XObject entry resolution; the npm budget steps to **1354 KiB (1 386 496)** with runner headroom. The demo budget stays 1488 KiB.
 
 **Wasm budget step (2026-12-23, wave19 correctness PR #1458 demo)**: the PR #1458 CI measured **1 524 439** demo gzip, 727 bytes over 1488 KiB (1 523 712); the demo budget steps to **1494 KiB (1 529 856)** with runner headroom.
+
+**Smoke budget step (2026-12-24, wave20 authoring PR #1476)**: the PR #1476 CI measured **311 845** WASI gzip, 549 bytes over the **304 KiB (311 296)** budget, while browser measured **302 147** gzip under 296 KiB. The WASI smoke budget steps to **308 KiB (315 392)** with runner headroom; the browser budget stays 296 KiB.
+
+**Wasm budget step (2026-12-24, wave20 authoring PR #1476)**: the PR #1476 CI measured **1 417 457** npm gzip (1 386 094 wasm + 31 363 JS), 2 529 bytes over the merged 1.75.0 release budget of **1372 KiB (1 404 928)**. The npm budget steps to **1390 KiB (1 423 360)** with runner headroom; the demo budget stays at the 1.75.0 release value of 1510 KiB pending the CI demo measurement.
+
+**Demo budget step (2026-12-24, wave20 authoring PR #1476)**: the PR #1476 CI measured **1 562 114** demo gzip (1 530 777 wasm + 31 337 JS), 5 874 bytes over the 1.75.0 release budget of **1510 KiB (1 546 240)**, while npm measured **1 417 527** gzip inside the stepped 1390 KiB budget. The demo budget steps to **1532 KiB (1 568 768)** with runner headroom.
