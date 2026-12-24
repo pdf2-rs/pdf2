@@ -75,8 +75,8 @@ impl Document {
         let new_window = match dict.get(b"NewWindow") {
             Some(value) => match self.resolve_shallow(Some(value))? {
                 Some(Object::Boolean(value)) => value,
+                Some(Object::Null) | None => false,
                 Some(_) => return Ok(Action::Other("gotor")),
-                None => false,
             },
             None => false,
         };
@@ -123,8 +123,8 @@ impl Document {
         let hidden = match dict.get(b"H") {
             Some(value) => match self.resolve_shallow(Some(value))? {
                 Some(Object::Boolean(value)) => value,
+                Some(Object::Null) | None => true,
                 Some(_) => return Ok(Action::Other("hide")),
-                None => true,
             },
             None => true,
         };
@@ -240,6 +240,7 @@ impl Document {
             other => other,
         };
         match value {
+            Object::Null => Ok(Some(Vec::new())),
             Object::String(string) => Ok(Some(alloc::vec![crate::caps::text(string)?])),
             Object::Array(items) => {
                 if items.len() > MAX_ACTION_ENTRIES {

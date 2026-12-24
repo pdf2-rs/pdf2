@@ -308,3 +308,37 @@ fn hide_field_array_is_capped_before_resolution() {
         }
     ));
 }
+
+#[test]
+fn null_action_entries_take_their_defaults() {
+    // A null entry is equivalent to an absent one (7.3.9).
+    let hide_null_flag = one_link("/S /Hide /T (Field.Only) /H null");
+    assert_eq!(
+        only_action(&hide_null_flag),
+        Action::Hide {
+            fields: vec!["Field.Only".to_owned()],
+            hidden: true,
+        }
+    );
+    let hide_null_fields = one_link("/S /Hide /T null /H false");
+    assert_eq!(
+        only_action(&hide_null_fields),
+        Action::Hide {
+            fields: Vec::new(),
+            hidden: false,
+        }
+    );
+    let null_window = one_link("/S /GoToR /F (other.pdf) /D 0 /NewWindow null");
+    assert_eq!(
+        only_action(&null_window),
+        Action::GoToR {
+            file: "other.pdf".to_owned(),
+            destination: RemoteDestination {
+                page: Some(0),
+                kind: DestinationKind::Unknown,
+                name: None,
+            },
+            new_window: false,
+        }
+    );
+}
