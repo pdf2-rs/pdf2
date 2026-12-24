@@ -96,7 +96,7 @@ impl Document {
                 limit: 4096,
             });
         }
-        let Some(resolved) = self.resolve(Some(value))? else {
+        let Some(resolved) = self.resolve_shallow(Some(value))? else {
             return Ok(Vec::new());
         };
         let Object::Dictionary(dict) = resolved else {
@@ -117,7 +117,7 @@ impl Document {
             let entry = match value {
                 Object::Dictionary(entry) => entry,
                 _ => {
-                    let Some(Object::Dictionary(entry)) = self.resolve(Some(value))? else {
+                    let Some(Object::Dictionary(entry)) = self.resolve_shallow(Some(value))? else {
                         return Err(Error::malformed(
                             "an /Extensions entry must be a dictionary",
                         ));
@@ -127,7 +127,7 @@ impl Document {
                 }
             };
             let base_version = match entry.get(b"BaseVersion") {
-                Some(value) => match self.resolve(Some(value))? {
+                Some(value) => match self.resolve_shallow(Some(value))? {
                     Some(Object::Name(name)) => Some(crate::caps::bytes(&name)?),
                     Some(Object::String(text)) => Some(crate::caps::text(&text)?),
                     _ => None,
@@ -136,7 +136,7 @@ impl Document {
             };
             let extension_level = match entry.get(b"ExtensionLevel") {
                 Some(value) => self
-                    .resolve(Some(value))?
+                    .resolve_shallow(Some(value))?
                     .and_then(|value| value.as_integer()),
                 None => None,
             };

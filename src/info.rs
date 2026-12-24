@@ -83,7 +83,7 @@ impl Document {
                 limit: 4096,
             });
         }
-        let dict = match self.resolve(Some(info))? {
+        let dict = match self.resolve_shallow(Some(info))? {
             Some(Object::Dictionary(dict)) => dict,
             Some(Object::Null) | None => return Ok(None),
             _ => return Err(Error::malformed("/Info must be a dictionary")),
@@ -98,7 +98,7 @@ impl Document {
             let Some(value) = dict.get(key) else {
                 return Ok(None);
             };
-            match self.resolve(Some(value))? {
+            match self.resolve_shallow(Some(value))? {
                 Some(Object::String(string)) => Ok(Some(crate::caps::text(&string)?)),
                 _ => Ok(None),
             }
