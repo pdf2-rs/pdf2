@@ -204,90 +204,6 @@ impl Path {
     }
 }
 
-/// Split a device-space polyline into the "on" runs of a dash pattern.
-/// Lengths scale by the square root of the CTM determinant.
-pub fn dash_polyline(polyline: &[Point], dash: &Dash, ctm_scale: f64) -> Vec<Vec<Point>> {
-    if dash.is_solid() || polyline.len() < 2 {
-        return vec![polyline.to_vec()];
-    }
-    // 8.4.3.6: an odd array is extended by repeating the array a second time.
-    let mut lengths: Vec<f64> = dash.pattern.iter().map(|l| (l * ctm_scale).abs()).collect();
-    if lengths.len() % 2 == 1 {
-        lengths.extend(lengths.clone());
-    }
-    let pattern: Vec<f64> = lengths
-        .into_iter()
-        .filter(|l| l.is_finite() && *l > 1e-9)
-        .collect();
-    if pattern.is_empty() {
-        return vec![polyline.to_vec()];
-    }
-    let mut runs = Vec::new();
-    let mut current_run: Vec<Point> = Vec::new();
-    let mut index = 0usize;
-    let mut remaining = pattern[0];
-    // Reduce phase modulo the pattern length: a huge phase would spin.
-    let total: f64 = pattern.iter().sum();
-    let mut phase = dash.phase * ctm_scale;
-    if !(phase > 0.0 && phase.is_finite() && total.is_finite()) {
-        phase = 0.0;
-    } else {
-        phase %= total;
-    }
-    while phase > 0.0 {
-        if phase >= remaining {
-            phase -= remaining;
-            index = (index + 1) % pattern.len();
-            remaining = pattern[index];
-        } else {
-            remaining -= phase;
-            phase = 0.0;
-        }
-    }
-    let mut on = index.is_multiple_of(2);
-    if on {
-        current_run.push(polyline[0]);
-    }
-    for window in polyline.array_windows::<2>() {
-        let mut start = window[0];
-        let end = window[1];
-        let dx = end.x - start.x;
-        let dy = end.y - start.y;
-        let length = (dx * dx + dy * dy).sqrt();
-        if length <= 1e-12 {
-            continue;
-        }
-        let unit_x = dx / length;
-        let unit_y = dy / length;
-        let mut travelled = 0.0;
-        while travelled < length {
-            let step = remaining.min(length - travelled);
-            let next = Point::new(start.x + unit_x * step, start.y + unit_y * step);
-            if on {
-                if current_run.is_empty() {
-                    current_run.push(start);
-                }
-                current_run.push(next);
-            }
-            travelled += step;
-            remaining -= step;
-            if remaining <= 1e-9 {
-                if on && current_run.len() > 1 {
-                    runs.push(std::mem::take(&mut current_run));
-                }
-                index = (index + 1) % pattern.len();
-                remaining = pattern[index];
-                on = index.is_multiple_of(2);
-            }
-            start = next;
-        }
-    }
-    if on && current_run.len() > 1 {
-        runs.push(current_run);
-    }
-    runs
-}
-
 /// Turn stroked polylines into filled polygons.
 ///
 /// The union of per-segment quads, round joins and caps is returned as
@@ -478,8 +394,14 @@ fn signed_area(polygon: &[Point]) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Cap, Dash, Join, Path, dash_polyline, stroke_outline};
+    use super::{Cap, Dash, Join, Path, stroke_outline};
     use crate::geom::{Matrix, Point};
+    use crate::path_dash::{MAX_DASH_SEGMENTS, dash_polyline};
+
+    fn dashed(polyline: &[Point], dash: &Dash) -> Vec<Vec<Point>> {
+        let mut budget = MAX_DASH_SEGMENTS;
+        dash_polyline(polyline, dash, 1.0, &mut budget).expect("dash")
+    }
 
     #[test]
     fn rectangles_flatten_to_closed_polylines() {
@@ -509,7 +431,7 @@ mod tests {
     #[test]
     fn a_solid_dash_keeps_the_polyline() {
         let line = vec![Point::new(0.0, 0.0), Point::new(10.0, 0.0)];
-        let runs = dash_polyline(&line, &Dash::solid(), 1.0);
+        let runs = dashed(&line, &Dash::solid());
         assert_eq!(runs.len(), 1);
         assert_eq!(runs[0], line);
     }
@@ -521,7 +443,7 @@ mod tests {
             pattern: vec![5.0, 5.0],
             phase: 0.0,
         };
-        let runs = dash_polyline(&line, &dash, 1.0);
+        let runs = dashed(&line, &dash);
         assert_eq!(runs.len(), 2);
         assert_eq!(runs[0], vec![Point::new(0.0, 0.0), Point::new(5.0, 0.0)]);
         assert_eq!(runs[1], vec![Point::new(10.0, 0.0), Point::new(15.0, 0.0)]);
@@ -534,7 +456,7 @@ mod tests {
             pattern: vec![5.0, 5.0],
             phase: 2.0,
         };
-        let runs = dash_polyline(&line, &dash, 1.0);
+        let runs = dashed(&line, &dash);
         assert_eq!(runs[0][0], Point::new(0.0, 0.0));
         assert_eq!(runs[0][1], Point::new(3.0, 0.0));
     }
