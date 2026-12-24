@@ -213,7 +213,7 @@ impl Document {
         let mut out: Vec<NamedDestination> = Vec::new();
         let mut nodes = 0;
         if let Some(dests) = catalog.get(b"Dests")
-            && let Some(Object::Dictionary(dict)) = self.resolve(Some(dests))?
+            && let Some(Object::Dictionary(dict)) = self.resolve_shallow(Some(dests))?
         {
             if dict.entries().len() > 4096 {
                 return Err(Error::TooMany {
@@ -229,9 +229,9 @@ impl Document {
             }
         }
         if let Some(names) = catalog.get(b"Names")
-            && let Some(Object::Dictionary(names)) = self.resolve(Some(names))?
+            && let Some(Object::Dictionary(names)) = self.resolve_shallow(Some(names))?
             && let Some(dests) = names.get(b"Dests")
-            && let Some(Object::Dictionary(tree)) = self.resolve(Some(dests))?
+            && let Some(Object::Dictionary(tree)) = self.resolve_shallow(Some(dests))?
         {
             self.name_tree_values(&tree, &mut out, &mut nodes, 0)?;
         }
@@ -259,7 +259,7 @@ impl Document {
         let items: Option<&[Object]> = match tree.get(b"Names") {
             Some(Object::Array(items)) => Some(items.as_slice()),
             Some(value @ Object::Reference(_)) => {
-                owned_names = match self.resolve(Some(value))? {
+                owned_names = match self.resolve_shallow(Some(value))? {
                     Some(Object::Array(items)) => Some(items),
                     _ => None,
                 };
@@ -282,7 +282,7 @@ impl Document {
                 };
                 let name = match pair.first() {
                     Some(Object::String(key)) => crate::caps::text(key)?,
-                    Some(key) => match self.resolve(Some(key))? {
+                    Some(key) => match self.resolve_shallow(Some(key))? {
                         Some(Object::String(key)) => crate::caps::text(&key)?,
                         _ => return Err(Error::malformed("a name tree key is not a string")),
                     },
@@ -298,7 +298,7 @@ impl Document {
         let kids: Option<&[Object]> = match tree.get(b"Kids") {
             Some(Object::Array(kids)) => Some(kids.as_slice()),
             Some(value @ Object::Reference(_)) => {
-                owned_kids = match self.resolve(Some(value))? {
+                owned_kids = match self.resolve_shallow(Some(value))? {
                     Some(Object::Array(kids)) => Some(kids),
                     _ => None,
                 };
@@ -314,7 +314,7 @@ impl Document {
                 });
             }
             for kid in kids {
-                if let Some(Object::Dictionary(child)) = self.resolve(Some(kid))? {
+                if let Some(Object::Dictionary(child)) = self.resolve_shallow(Some(kid))? {
                     self.name_tree_values(&child, entries, nodes, depth + 1)?;
                 }
             }
@@ -347,7 +347,7 @@ impl Document {
         // array itself would replace its page reference with the page
         // dictionary and lose the id `resolve_destination` matches against.
         if matches!(open, Object::Reference(_)) {
-            let Some(resolved) = self.resolve(Some(open))? else {
+            let Some(resolved) = self.resolve_shallow(Some(open))? else {
                 return Ok(None);
             };
             return self.open_action_value(&resolved);
@@ -378,7 +378,9 @@ impl Document {
         let Some(outlines) = catalog.get(b"Outlines") else {
             return Ok(Vec::new());
         };
-        let root = self.resolve(Some(outlines))?.unwrap_or(Object::Null);
+        let root = self
+            .resolve_shallow(Some(outlines))?
+            .unwrap_or(Object::Null);
         if matches!(root, Object::Null) {
             return Ok(Vec::new());
         }
@@ -572,7 +574,8 @@ impl Document {
         let Some(id) = file.stream else {
             return Err(Error::malformed("an associated file has no /EF stream"));
         };
-        let Some(Object::Stream(stream)) = self.resolve(Some(&Object::Reference(id)))? else {
+        let Some(Object::Stream(stream)) = self.resolve_shallow(Some(&Object::Reference(id)))?
+        else {
             return Err(Error::malformed(
                 "an associated file /EF entry is not a stream",
             ));
@@ -597,7 +600,7 @@ impl Document {
                 limit: 4096,
             });
         }
-        let Some(resolved) = self.resolve(Some(value))? else {
+        let Some(resolved) = self.resolve_shallow(Some(value))? else {
             return Ok(());
         };
         let Object::Array(items) = resolved else {
@@ -616,7 +619,7 @@ impl Document {
             let Some(value) = dict.get(key) else {
                 return Ok(None);
             };
-            Ok(match self.resolve(Some(value))? {
+            Ok(match self.resolve_shallow(Some(value))? {
                 Some(Object::String(string)) => Some(crate::caps::text(&string)?),
                 Some(Object::Name(name)) => Some(crate::caps::bytes(&name)?),
                 _ => None,
@@ -624,7 +627,7 @@ impl Document {
         };
         for item in items {
             let id = item.as_reference();
-            let Some(Object::Dictionary(spec)) = self.resolve(Some(&item))? else {
+            let Some(Object::Dictionary(spec)) = self.resolve_shallow(Some(&item))? else {
                 return Err(Error::malformed(
                     "an /AF entry must be a file specification dictionary",
                 ));
@@ -634,7 +637,7 @@ impl Document {
                 None => text(&spec, b"F")?,
             };
             let stream = match spec.get(b"EF") {
-                Some(ef) => match self.resolve(Some(ef))? {
+                Some(ef) => match self.resolve_shallow(Some(ef))? {
                     Some(Object::Dictionary(ef)) => ef
                         .get(b"F")
                         .or_else(|| ef.get(b"UF"))
@@ -678,7 +681,7 @@ impl Document {
         let Some(ef) = spec.get(b"EF") else {
             return Err(Error::malformed("an embedded file /Filespec has no /EF"));
         };
-        let Some(Object::Dictionary(ef)) = self.resolve(Some(ef))? else {
+        let Some(Object::Dictionary(ef)) = self.resolve_shallow(Some(ef))? else {
             return Err(Error::malformed("an embedded file /EF is not a dictionary"));
         };
         let Some(entry) = ef.get(b"F").or_else(|| ef.get(b"UF")) else {
@@ -686,7 +689,7 @@ impl Document {
                 "an embedded file /EF has no /F or /UF stream",
             ));
         };
-        let Some(Object::Stream(stream)) = self.resolve(Some(entry))? else {
+        let Some(Object::Stream(stream)) = self.resolve_shallow(Some(entry))? else {
             return Err(Error::malformed(
                 "an embedded file /EF entry is not a stream",
             ));
@@ -700,7 +703,7 @@ impl Document {
         let Some(names) = catalog.get(b"Names") else {
             return Ok(Vec::new());
         };
-        let names = self.resolve(Some(names))?;
+        let names = self.resolve_shallow(Some(names))?;
         let Some(Object::Dictionary(dict)) = names else {
             if matches!(names, Some(Object::Null)) {
                 return Ok(Vec::new());
@@ -710,7 +713,7 @@ impl Document {
         let Some(embedded) = dict.get(b"EmbeddedFiles") else {
             return Ok(Vec::new());
         };
-        let embedded = self.resolve(Some(embedded))?;
+        let embedded = self.resolve_shallow(Some(embedded))?;
         let Some(Object::Dictionary(tree)) = embedded else {
             if matches!(embedded, Some(Object::Null)) {
                 return Ok(Vec::new());
@@ -741,7 +744,7 @@ impl Document {
         if let Object::Reference(id) = first {
             seen.insert(*id);
         }
-        let mut current = self.resolve(Some(first))?;
+        let mut current = self.resolve_shallow(Some(first))?;
         let mut visited = 0;
         while let Some(object) = current.take() {
             visited += 1;
@@ -771,7 +774,7 @@ impl Document {
                     {
                         break;
                     }
-                    self.resolve(Some(reference))?
+                    self.resolve_shallow(Some(reference))?
                 }
                 None => None,
             };
@@ -819,7 +822,7 @@ impl Document {
         }
         // /A is usually an indirect reference to the action dictionary.
         if let Some(action) = dict.get(b"A") {
-            let resolved = self.resolve(Some(action))?;
+            let resolved = self.resolve_shallow(Some(action))?;
             if let Some(Object::Dictionary(action)) = resolved
                 && let Some(Object::Name(kind)) = self.resolve(action.get(b"S"))?
                 && kind.as_slice() == b"GoTo"
@@ -846,7 +849,7 @@ impl Document {
             // in `/Dests` may also be a reference. Follow only the top-level
             // reference so a page reference inside an array stays intact.
             Object::Reference(_) => {
-                let resolved = self.resolve(Some(dest))?.unwrap_or(Object::Null);
+                let resolved = self.resolve_shallow(Some(dest))?.unwrap_or(Object::Null);
                 self.resolve_destination_depth(&resolved, depth + 1)
             }
             Object::Array(items) => {
@@ -858,7 +861,7 @@ impl Document {
                 // second element (§12.3.2).
                 let kind = match items.get(1) {
                     Some(value) => self
-                        .resolve(Some(value))?
+                        .resolve_shallow(Some(value))?
                         .and_then(|value| value.as_name().map(destination_kind))
                         .unwrap_or(DestinationKind::Unknown),
                     None => DestinationKind::Unknown,
@@ -919,7 +922,7 @@ impl Document {
         let catalog = self.catalog_dict()?;
         let mut nodes = 0;
         if let Some(dests) = catalog.get(b"Dests")
-            && let Some(Object::Dictionary(tree)) = self.resolve(Some(dests))?
+            && let Some(Object::Dictionary(tree)) = self.resolve_shallow(Some(dests))?
         {
             if tree.entries().len() > 4096 {
                 return Err(Error::TooMany {
@@ -935,9 +938,9 @@ impl Document {
             }
         }
         if let Some(names) = catalog.get(b"Names")
-            && let Some(Object::Dictionary(names)) = self.resolve(Some(names))?
+            && let Some(Object::Dictionary(names)) = self.resolve_shallow(Some(names))?
             && let Some(dests) = names.get(b"Dests")
-            && let Some(Object::Dictionary(tree)) = self.resolve(Some(dests))?
+            && let Some(Object::Dictionary(tree)) = self.resolve_shallow(Some(dests))?
         {
             return self.name_tree_lookup(&tree, name, 0, &mut nodes);
         }
@@ -964,14 +967,14 @@ impl Document {
         // older `/Dest` destination array; `/A` wins when both are present.
         let action = if let Some(object) = dict.get(b"A") {
             let resolved = if matches!(object, Object::Reference(_)) {
-                Some(self.resolve(Some(object))?.unwrap_or(Object::Null))
+                Some(self.resolve_shallow(Some(object))?.unwrap_or(Object::Null))
             } else {
                 None
             };
             self.action_detail(Some(resolved.as_ref().unwrap_or(object)))?
         } else if let Some(dest) = dict.get(b"Dest") {
             let resolved = if matches!(dest, Object::Reference(_)) {
-                Some(self.resolve(Some(dest))?.unwrap_or(Object::Null))
+                Some(self.resolve_shallow(Some(dest))?.unwrap_or(Object::Null))
             } else {
                 None
             };
@@ -1017,7 +1020,7 @@ impl Document {
         let names: Option<&[Object]> = match tree.get(b"Names") {
             Some(Object::Array(entries)) => Some(entries.as_slice()),
             Some(value @ Object::Reference(_)) => {
-                owned_names = match self.resolve(Some(value))? {
+                owned_names = match self.resolve_shallow(Some(value))? {
                     Some(Object::Array(entries)) => Some(entries),
                     _ => None,
                 };
@@ -1043,7 +1046,7 @@ impl Document {
                 };
                 let name = if let Object::String(string) = key {
                     crate::caps::text(string)?
-                } else if let Some(Object::String(string)) = self.resolve(Some(key))? {
+                } else if let Some(Object::String(string)) = self.resolve_shallow(Some(key))? {
                     crate::caps::text(&string)?
                 } else {
                     String::new()
@@ -1064,7 +1067,7 @@ impl Document {
         let kids: Option<&[Object]> = match tree.get(b"Kids") {
             Some(Object::Array(entries)) => Some(entries.as_slice()),
             Some(value @ Object::Reference(_)) => {
-                owned_kids = match self.resolve(Some(value))? {
+                owned_kids = match self.resolve_shallow(Some(value))? {
                     Some(Object::Array(entries)) => Some(entries),
                     _ => None,
                 };
@@ -1080,7 +1083,7 @@ impl Document {
                 });
             }
             for kid in kids {
-                let resolved = self.resolve(Some(kid))?;
+                let resolved = self.resolve_shallow(Some(kid))?;
                 if let Some(Object::Dictionary(child)) = resolved {
                     self.name_tree_files(&child, files, depth + 1, nodes)?;
                 }
@@ -1102,7 +1105,7 @@ impl Document {
                 ));
             }
         };
-        let resolved = self.resolve(Some(value))?;
+        let resolved = self.resolve_shallow(Some(value))?;
         let Some(Object::Dictionary(dict)) = resolved else {
             return Ok(None);
         };
@@ -1110,7 +1113,7 @@ impl Document {
             let Some(value) = dict.get(key) else {
                 return Ok(None);
             };
-            Ok(match self.resolve(Some(value))? {
+            Ok(match self.resolve_shallow(Some(value))? {
                 Some(Object::String(string)) => Some(crate::caps::text(&string)?),
                 _ => None,
             })
@@ -1147,7 +1150,7 @@ impl Document {
         let entries: Option<&[Object]> = match tree.get(b"Names") {
             Some(Object::Array(entries)) => Some(entries.as_slice()),
             Some(value @ Object::Reference(_)) => {
-                owned_names = match self.resolve(Some(value))? {
+                owned_names = match self.resolve_shallow(Some(value))? {
                     Some(Object::Array(entries)) => Some(entries),
                     _ => None,
                 };
@@ -1170,7 +1173,7 @@ impl Document {
                 };
                 let matches = pair.first().is_some_and(|key| match key {
                     Object::String(key) => key.as_bytes() == name,
-                    _ => matches!(self.resolve(Some(key)), Ok(Some(Object::String(key))) if key.as_bytes() == name),
+                    _ => matches!(self.resolve_shallow(Some(key)), Ok(Some(Object::String(key))) if key.as_bytes() == name),
                 });
                 if matches {
                     return Ok(Some(value.clone()));
@@ -1181,7 +1184,7 @@ impl Document {
         let kids: Option<&[Object]> = match tree.get(b"Kids") {
             Some(Object::Array(kids)) => Some(kids.as_slice()),
             Some(value @ Object::Reference(_)) => {
-                owned_kids = match self.resolve(Some(value))? {
+                owned_kids = match self.resolve_shallow(Some(value))? {
                     Some(Object::Array(kids)) => Some(kids),
                     _ => None,
                 };
@@ -1197,7 +1200,7 @@ impl Document {
                 });
             }
             for kid in kids {
-                let resolved = self.resolve(Some(kid))?;
+                let resolved = self.resolve_shallow(Some(kid))?;
                 if let Some(Object::Dictionary(child)) = resolved
                     && let Some(found) = self.name_tree_lookup(&child, name, depth + 1, nodes)?
                 {
