@@ -258,7 +258,7 @@ fn a_book_page_is_set_in_its_embedded_serif_font() {
 
 #[test]
 fn the_crop_box_and_user_unit_define_the_visible_page() {
-    // MediaBox [0 0 300 200], CropBox [50 60 250 260], UserUnit 2: the raster is
+    // MediaBox [0 0 300 300], CropBox [50 60 250 260], UserUnit 2: the raster is
     // the crop box at twice its size (400x400), with the crop box at the origin,
     // and content past its right edge is cut off by the canvas.
     let rendered = render("cropbox.pdf", 0, 1.0);

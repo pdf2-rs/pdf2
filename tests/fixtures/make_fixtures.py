@@ -938,7 +938,7 @@ CROPBOX_CONTENT = (
 def make_cropbox():
     """A page whose visible box and user unit are not the media box's.
 
-    `/MediaBox [0 0 300 200]` with `/CropBox [50 60 250 260]` and `/UserUnit 2`:
+    `/MediaBox [0 0 300 300]` with `/CropBox [50 60 250 260]` and `/UserUnit 2`:
     the raster is the crop box at twice its size (400x400), the origin is the
     crop box's, and the content outside the crop box is not visible.
     """
@@ -947,7 +947,7 @@ def make_cropbox():
     writer.obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
     writer.obj(
         3,
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200]"
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300]"
         b" /CropBox [50 60 250 260] /UserUnit 2 /Contents 4 0 R >>",
     )
     writer.stream(4, b"", CROPBOX_CONTENT)
