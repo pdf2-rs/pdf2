@@ -72,3 +72,38 @@ fn indirect_first_char_and_missing_width_shape_extracted_advances() {
     close(hit.bounds.x0, 107.5, "match x0");
     close(hit.bounds.width(), 10.0, "match width");
 }
+
+#[test]
+fn indirect_type3_subtype_and_matrix_shape_advances() {
+    // A Type3 font's /Subtype and the first /FontMatrix entry may be indirect
+    // (7.3.7). FontMatrix [0.002 ...] scales /Widths by 2, so a 500-unit width
+    // at 10 pt advances 10 units, not 5.
+    let content = "BT /F1 10 Tf 100 100 Td (A) Tj ET";
+    let body = format!(
+        "<< /Length {} >>\nstream\n{content}\nendstream",
+        content.len()
+    );
+    let document = Document::open(pdf(&[
+        (1, "<< /Type /Catalog /Pages 2 0 R >>"),
+        (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+        (
+            3,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R \
+             /Resources << /Font << /F1 5 0 R >> >> >>",
+        ),
+        (4, &body),
+        (
+            5,
+            "<< /Type /Font /Subtype 6 0 R /BaseFont /X /Encoding /WinAnsiEncoding \
+             /FirstChar 65 /LastChar 65 /Widths [500] /FontMatrix [7 0 R 0 0 0 0] >>",
+        ),
+        (6, "/Type3"),
+        (7, "0.002"),
+    ]))
+    .expect("document opens");
+    let page = document.page(0).expect("page");
+    assert_eq!(document.extract_text(&page).expect("text"), "A");
+    let span = document.spans(&page).expect("spans").remove(0);
+    close(span.bounds.x0, 100.0, "span x0");
+    close(span.bounds.x1, 110.0, "span x1");
+}
