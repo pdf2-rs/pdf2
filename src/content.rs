@@ -1653,7 +1653,6 @@ impl Document {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::find_operator;
