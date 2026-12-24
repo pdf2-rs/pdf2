@@ -51,6 +51,7 @@ pub mod file_attachment;
 mod file_counts;
 pub mod filter;
 pub mod form_authoring;
+mod form_choice_options;
 pub mod form_create;
 mod form_field_count;
 mod form_field_names;
