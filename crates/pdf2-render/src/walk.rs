@@ -7,7 +7,8 @@ use crate::geom::{Matrix, Point};
 use crate::image::{IMAGE_CACHE_MIN_DIM, Image, SharedImageCache, resolve};
 use crate::matrix_util::resolved_matrix;
 use crate::oc::OptionalContentOverride;
-use crate::path::{Cap, Dash, Join, Path, dash_polyline, stroke_outline};
+use crate::path::{Cap, Dash, Join, Path, stroke_outline};
+use crate::path_dash::{MAX_DASH_SEGMENTS, dash_polyline};
 use crate::raster::{FillScratch, clip_covers_canvas, fill_polygons_with};
 use crate::shading::Space;
 #[path = "walk_annotations.rs"]
@@ -1175,8 +1176,14 @@ impl Walker<'_> {
             && self.state.stroke_pattern.is_none());
         if matches!(what, Paint::Stroke | Paint::Both) && stroke_paints {
             let mut stroked: Vec<Vec<Point>> = Vec::new();
+            let mut dash_budget = MAX_DASH_SEGMENTS;
             for polyline in &polylines {
-                stroked.extend(dash_polyline(polyline, &self.state.dash, scale));
+                stroked.extend(dash_polyline(
+                    polyline,
+                    &self.state.dash,
+                    scale,
+                    &mut dash_budget,
+                )?);
             }
             // 8.4.3.2: a line width of zero denotes the thinnest line the device
             // can draw — one device pixel.

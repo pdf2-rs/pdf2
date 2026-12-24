@@ -40,6 +40,7 @@ mod mesh;
 mod oc;
 mod oc_usage;
 mod path;
+mod path_dash;
 mod path_flat;
 mod pattern;
 mod png;
