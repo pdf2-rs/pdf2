@@ -20,51 +20,83 @@ impl<'a> TextInterpreter<'a> {
         let Some(resources) = self.resources.as_deref() else {
             return Ok(());
         };
-        let Some(entry) = resources.get(b"XObject") else {
-            return Ok(());
-        };
-        let xobjects = match self
-            .document
-            .resolve_shallow(Some(entry))?
-            .unwrap_or(Object::Null)
-        {
-            Object::Dictionary(dict) => dict,
+        let entry = match resources.get(b"XObject") {
+            Some(Object::Reference(id)) => {
+                // Borrow an indirect XObject dictionary and take only the
+                // named entry; resolving it would clone the whole dictionary
+                // on every `Do` in a form-heavy page.
+                let found = self.document.with_object(*id, |object| {
+                    let Object::Dictionary(dict) = object else {
+                        return Ok(None);
+                    };
+                    Ok(dict.get(name).cloned())
+                })?;
+                let Some(entry) = found else {
+                    return Ok(());
+                };
+                entry
+            }
+            Some(Object::Dictionary(dict)) => {
+                let Some(entry) = dict.get(name) else {
+                    return Ok(());
+                };
+                entry.clone()
+            }
             _ => return Ok(()),
         };
-        let Some(entry) = xobjects.get(name) else {
-            return Ok(());
-        };
-        let stream = match entry {
-            Object::Reference(id) => match self.document.get_object(*id)? {
-                Object::Stream(stream) => stream,
-                _ => return Ok(()),
-            },
-            Object::Stream(stream) => stream.clone(),
+        // Borrow the referenced form stream under the object cache instead of
+        // cloning the whole stream, payload included, out of `get_object`.
+        // Its small dictionary entries are copied out and the payload is
+        // decoded from the cached bytes through `stream_data`.
+        let (resources_value, matrix_value, content) = match entry {
+            Object::Reference(id) => {
+                let entries = self.document.with_object(id, |object| {
+                    let Object::Stream(stream) = object else {
+                        return Ok(None);
+                    };
+                    let dict = stream.dict();
+                    Ok(Some((
+                        dict.get(b"Subtype").cloned(),
+                        dict.get(b"Resources").cloned(),
+                        dict.get(b"Matrix").cloned(),
+                    )))
+                })?;
+                let Some((subtype, resources_value, matrix_value)) = entries else {
+                    return Ok(());
+                };
+                let subtype = self.resolve_form_value(subtype)?;
+                if subtype.as_name() != Some(b"Form") {
+                    return Ok(());
+                }
+                let Ok(content) = self.document.stream_data(id) else {
+                    return Ok(());
+                };
+                (resources_value, matrix_value, content)
+            }
+            Object::Stream(stream) => {
+                let dict = stream.dict();
+                let subtype = self.resolve_form_value(dict.get(b"Subtype").cloned())?;
+                if subtype.as_name() != Some(b"Form") {
+                    return Ok(());
+                }
+                let resources_value = dict.get(b"Resources").cloned();
+                let matrix_value = dict.get(b"Matrix").cloned();
+                let Ok(content) = self.document.decode_stream(&stream) else {
+                    return Ok(());
+                };
+                (resources_value, matrix_value, content)
+            }
             _ => return Ok(()),
         };
-        let dict = stream.dict();
-        let subtype = self
-            .document
-            .resolve_shallow(dict.get(b"Subtype"))?
-            .unwrap_or(Object::Null);
-        if subtype.as_name() != Some(b"Form") {
-            return Ok(());
-        }
-        let Ok(content) = self.document.decode_stream(&stream) else {
-            return Ok(());
-        };
-        let resources: Option<Cow<'a, Dictionary>> = match dict.get(b"Resources") {
-            Some(value) => match self
-                .document
-                .resolve_shallow(Some(value))?
-                .unwrap_or(Object::Null)
-            {
+        let resources: Option<Cow<'a, Dictionary>> = match resources_value {
+            Some(Object::Reference(id)) => match self.document.get_object(id)? {
                 Object::Dictionary(dict) => Some(Cow::Owned(dict)),
                 _ => self.resources.clone(),
             },
-            None => self.resources.clone(),
+            Some(Object::Dictionary(dict)) => Some(Cow::Owned(dict)),
+            _ => self.resources.clone(),
         };
-        let matrix = form_matrix(self.document, dict)?;
+        let matrix = form_matrix(self.document, matrix_value)?;
         // `Do` saves the graphics and text state around the form (`8.10.1`),
         // and its own `q`/`Q` stack is independent of the caller's.
         let saved = Saved {
@@ -116,6 +148,15 @@ impl<'a> TextInterpreter<'a> {
         self.space = saved.space;
         result
     }
+
+    /// Resolve a form dictionary entry copied out of the cached stream.
+    fn resolve_form_value(&self, value: Option<Object>) -> Result<Object> {
+        match value {
+            Some(Object::Reference(id)) => self.document.get_object(id),
+            Some(other) => Ok(other),
+            None => Ok(Object::Null),
+        }
+    }
 }
 
 struct Saved<'a> {
@@ -141,12 +182,17 @@ struct Saved<'a> {
 }
 
 /// A form's `/Matrix`, defaulting to the identity when absent or malformed.
-fn form_matrix(document: &Document, dict: &Dictionary) -> Result<Matrix> {
-    let Some(value) = dict.get(b"Matrix") else {
+fn form_matrix(document: &Document, value: Option<Object>) -> Result<Matrix> {
+    let Some(value) = value else {
         return Ok(Matrix::IDENTITY);
     };
-    let Some(Object::Array(items)) = document.resolve_shallow(Some(value))? else {
-        return Ok(Matrix::IDENTITY);
+    let items = match value {
+        Object::Reference(id) => match document.get_object(id)? {
+            Object::Array(items) => items,
+            _ => return Ok(Matrix::IDENTITY),
+        },
+        Object::Array(items) => items,
+        _ => return Ok(Matrix::IDENTITY),
     };
     if items.len() < 6 {
         return Ok(Matrix::IDENTITY);
