@@ -45,6 +45,8 @@ pub(crate) struct ToUnicode {
     single: alloc::boxed::Box<[u16; 256]>,
     /// Code widths the code space allows, ascending, without duplicates.
     code_lengths: Vec<u8>,
+    /// Whether every printable ASCII code maps to the same character.
+    ascii_identity: bool,
 }
 
 /// A predefined CMap's code → text table (`P2CV`/`P2VR`), generated at build time:
@@ -332,11 +334,25 @@ impl ToUnicode {
                 single[*code as usize] = u16::try_from(index + 1).unwrap_or(0);
             }
         }
+        let ascii_identity = (0x20_u8..=0x7e).all(|code| {
+            let slot = usize::from(single[usize::from(code)]);
+            if slot == 0 {
+                return false;
+            }
+            let text = mappings[slot - 1].1.as_str().as_bytes();
+            text.len() == 1 && text[0] == code
+        });
         Ok(Self {
             mappings,
             single,
             code_lengths: lengths,
+            ascii_identity,
         })
+    }
+
+    /// Whether every printable ASCII code maps to itself.
+    pub(crate) fn ascii_identity(&self) -> bool {
+        self.ascii_identity
     }
 
     /// The text `code` stands for, when the CMap maps it.
