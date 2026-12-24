@@ -5,7 +5,7 @@
 //! `left`, `zoom`, `rect`), `open`, `bold`, `italic` and `children`. A flat
 //! one-based `page` is accepted as shorthand for `{"page": n, "view": "fit"}`.
 
-use pdf2::{DestinationView, NamedDestinationEntry, OutlineDestination, OutlineEntry};
+use pdf2::{ActionOutlineEntry, DestinationView, NamedDestinationEntry, OutlineDestination};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
@@ -21,6 +21,7 @@ const ENTRY_FIELDS: &[&str] = &[
     "title",
     "destination",
     "page",
+    "action",
     "open",
     "bold",
     "italic",
@@ -29,7 +30,7 @@ const ENTRY_FIELDS: &[&str] = &[
 const DESTINATION_FIELDS: &[&str] = &["page", "view", "top", "left", "zoom", "rect"];
 
 /// Decode the outer array of bookmark objects.
-pub(crate) fn entries_arg(value: &JsValue) -> Result<Vec<OutlineEntry>, JsError> {
+pub(crate) fn entries_arg(value: &JsValue) -> Result<Vec<ActionOutlineEntry>, JsError> {
     let array: js_sys::Array = value
         .clone()
         .dyn_into()
@@ -64,7 +65,7 @@ fn entry_arg(
     path: &str,
     depth: usize,
     nodes: &mut usize,
-) -> Result<OutlineEntry, JsError> {
+) -> Result<ActionOutlineEntry, JsError> {
     if depth > MAX_OUTLINE_DEPTH {
         return Err(JsError::new(&format!(
             "{path}: bookmark tree is nested deeper than {MAX_OUTLINE_DEPTH} levels"
@@ -115,6 +116,14 @@ fn entry_arg(
         None
     };
 
+    let action = match present_field(value, "action")? {
+        None => None,
+        Some(action) if action.is_null() => None,
+        Some(action) => Some(crate::editing::action_detail_args::action_detail_arg(
+            &action,
+            &format!("{path} > action"),
+        )?),
+    };
     let open = optional_bool(value, "open", path)?;
     let bold = optional_bool(value, "bold", path)?;
     let italic = optional_bool(value, "italic", path)?;
@@ -139,9 +148,10 @@ fn entry_arg(
         }
     };
 
-    Ok(OutlineEntry {
+    Ok(ActionOutlineEntry {
         title,
         destination,
+        action,
         open,
         bold,
         italic,

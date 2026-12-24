@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use pdf2::{DestinationView, OutlineDestination, OutlineEntry};
+use pdf2::{ActionOutlineEntry, DestinationView, OutlineDestination};
 
 use crate::args::{Failure, Run};
 use crate::commands::{at, display, open, path_text};
@@ -21,7 +21,7 @@ pub fn set_outlines(run: &Run, outlines: &Path, out: &Path) -> Result<(), Failur
     let entries = entries_from_json(&value)
         .map_err(|error| Failure::input(format!("{}: {error}", path_text(outlines))))?;
     let mut edit = pdf2::MutableDocument::new(open(run)?);
-    edit.set_outlines(&entries)
+    edit.set_outlines_with_actions(&entries)
         .map_err(|error| at(run, error))?;
     let saved = edit.save_incremental().map_err(|error| at(run, error))?;
     std::fs::write(out, saved).map_err(|error| {
@@ -42,7 +42,7 @@ pub fn set_outlines(run: &Run, outlines: &Path, out: &Path) -> Result<(), Failur
     Ok(())
 }
 
-fn count_entries(entries: &[OutlineEntry]) -> usize {
+fn count_entries(entries: &[ActionOutlineEntry]) -> usize {
     entries
         .iter()
         .map(|entry| 1 + count_entries(&entry.children))
@@ -50,7 +50,7 @@ fn count_entries(entries: &[OutlineEntry]) -> usize {
 }
 
 /// Convert the documented outline JSON array into library entries.
-fn entries_from_json(value: &Value) -> Result<Vec<OutlineEntry>, String> {
+fn entries_from_json(value: &Value) -> Result<Vec<ActionOutlineEntry>, String> {
     let Value::Array(items) = value else {
         return Err("the outline tree must be a JSON array".to_owned());
     };
@@ -61,10 +61,11 @@ fn entries_from_json(value: &Value) -> Result<Vec<OutlineEntry>, String> {
         .collect()
 }
 
-fn entry_from_json(value: &Value, path: &str) -> Result<OutlineEntry, String> {
+fn entry_from_json(value: &Value, path: &str) -> Result<ActionOutlineEntry, String> {
     let fields = object_fields(value, path)?;
     let mut title: Option<String> = None;
     let mut destination: Option<OutlineDestination> = None;
+    let mut action = None;
     let mut has_destination = false;
     let mut has_page = false;
     let mut open = false;
@@ -95,6 +96,15 @@ fn entry_from_json(value: &Value, path: &str) -> Result<OutlineEntry, String> {
                     view: DestinationView::Fit,
                 });
             }
+            "action" => {
+                action = match value {
+                    Value::Null => None,
+                    _ => Some(crate::action_detail_json::action_detail_from_json(
+                        value,
+                        &format!("{path} > action"),
+                    )?),
+                };
+            }
             "open" => open = bool_field(value, path, "open")?,
             "bold" => bold = bool_field(value, path, "bold")?,
             "italic" => italic = bool_field(value, path, "italic")?,
@@ -114,9 +124,10 @@ fn entry_from_json(value: &Value, path: &str) -> Result<OutlineEntry, String> {
         }
     }
     let title = title.ok_or_else(|| format!("{path}: missing `title`"))?;
-    Ok(OutlineEntry {
+    Ok(ActionOutlineEntry {
         title,
         destination,
+        action,
         open,
         bold,
         italic,

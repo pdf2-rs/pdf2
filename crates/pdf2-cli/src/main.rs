@@ -5,6 +5,7 @@
 //! code. Every failure becomes a message on stderr and an exit code — 1 for a
 //! bad command line, 2 for a file that cannot be read, decrypted, parsed or
 //! interpreted — and never a panic.
+mod action_detail_json;
 mod annotations_edit;
 mod args;
 mod args_annotations;
@@ -28,6 +29,7 @@ mod args_wave19_pages;
 mod args_wave20;
 mod args_wave21;
 mod args_wave22;
+mod args_wave24;
 mod args_wave9;
 mod authoring_command;
 mod authoring_document;
@@ -49,6 +51,7 @@ mod authoring_wave21;
 mod authoring_wave21_json;
 mod authoring_wave22;
 mod authoring_wave22_json;
+mod authoring_wave24;
 mod commands;
 mod inspect;
 mod inspect_fonts;
@@ -144,6 +147,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Wave19(command) => wave19_edit::run(&command),
         Command::Wave20(command) => wave20_edit::run(&command),
         Command::Wave22(command) => authoring_wave22::run(&command),
+        Command::Wave24(command) => authoring_wave24::run(&command),
         Command::Forms(run) => commands::forms(&run),
         Command::FieldChoices { run, name } => commands::field_choices(&run, &name),
         Command::FormField { run, name } => commands::form_field(&run, &name),
