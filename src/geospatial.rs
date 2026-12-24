@@ -62,7 +62,7 @@ impl Document {
         let Some(measure) = dict.get(b"Measure") else {
             return Ok(None);
         };
-        let Some(Object::Dictionary(measure)) = self.resolve(Some(measure))? else {
+        let Some(Object::Dictionary(measure)) = self.resolve_shallow(Some(measure))? else {
             return Ok(None);
         };
         if measure.entries().len() > MAX_ENTRIES {
@@ -73,7 +73,7 @@ impl Document {
         }
         let subtype = match measure.get(b"Subtype") {
             Some(value) => self
-                .resolve(Some(value))?
+                .resolve_shallow(Some(value))?
                 .and_then(|value| value.as_name().map(<[u8]>::to_vec))
                 .unwrap_or_default(),
             None => Vec::new(),
@@ -125,7 +125,7 @@ impl Document {
     }
 
     fn coordinate_system(&self, value: &Object) -> Result<CoordinateSystem> {
-        let Some(Object::Dictionary(dict)) = self.resolve(Some(value))? else {
+        let Some(Object::Dictionary(dict)) = self.resolve_shallow(Some(value))? else {
             return Err(Error::Malformed {
                 what: "a geospatial coordinate system must be a dictionary",
                 offset: None,
@@ -140,7 +140,7 @@ impl Document {
         let kind = self.text(dict.get(b"Type"))?;
         let epsg = match dict.get(b"EPSG") {
             Some(value) => self
-                .resolve(Some(value))?
+                .resolve_shallow(Some(value))?
                 .and_then(|value| value.as_integer()),
             None => None,
         };
@@ -152,7 +152,7 @@ impl Document {
         let Some(value) = value else {
             return Ok(None);
         };
-        Ok(match self.resolve(Some(value))? {
+        Ok(match self.resolve_shallow(Some(value))? {
             Some(Object::String(string)) => Some(crate::caps::text(&string)?),
             Some(Object::Name(name)) => Some(crate::caps::bytes(&name)?),
             _ => None,
@@ -175,7 +175,7 @@ impl Document {
                 limit: MAX_ENTRIES,
             });
         }
-        let Some(Object::Array(items)) = self.resolve(Some(value))? else {
+        let Some(Object::Array(items)) = self.resolve_shallow(Some(value))? else {
             return Err(Error::Malformed {
                 what: "a geospatial number array must be an array",
                 offset: None,
@@ -189,7 +189,7 @@ impl Document {
         }
         let mut out = Vec::with_capacity(items.len());
         for item in &items {
-            let resolved = self.resolve(Some(item))?;
+            let resolved = self.resolve_shallow(Some(item))?;
             let number = match resolved {
                 Some(Object::Integer(value)) => value as f64,
                 Some(Object::Real(value)) => value,
@@ -215,7 +215,7 @@ impl Document {
                 limit: MAX_ENTRIES,
             });
         }
-        let Some(Object::Array(items)) = self.resolve(Some(value))? else {
+        let Some(Object::Array(items)) = self.resolve_shallow(Some(value))? else {
             return Err(Error::Malformed {
                 what: "geospatial /PDU must be an array of names",
                 offset: None,
@@ -229,7 +229,7 @@ impl Document {
         }
         let mut out = Vec::with_capacity(items.len());
         for item in &items {
-            let name = match self.resolve(Some(item))? {
+            let name = match self.resolve_shallow(Some(item))? {
                 Some(Object::Name(name)) => crate::caps::bytes(&name)?,
                 _ => {
                     return Err(Error::Malformed {
