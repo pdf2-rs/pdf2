@@ -195,6 +195,13 @@ authoring bindings (file-attachment and stamp annotations, form-field rename,
 single named-destination authoring) in the default build. The smoke artefacts
 are unchanged.
 
+**The package budgets moved on 2026-12-24 at the 1.75.0 release PR**: the CI
+runner measured **1 398 065** B gzip npm (within 719 B of the 1366 KiB ceiling)
+and **1 541 813** B gzip demo, 1 717 B over the 1504 KiB (1 540 096) ceiling for
+the combined wave-19 feature plus lexer performance batch. npm steps to
+**1372 KiB (1 404 928)** and demo to **1510 KiB (1 546 240)** with runner
+headroom; smoke budgets are unchanged.
+
 ## Reference numbers
 
 Measured 2026-11-17 with the committed baseline, release profile,

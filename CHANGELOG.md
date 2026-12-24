@@ -4,6 +4,19 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.75.0] — 2026-12-24
+
+### Added
+
+- **Wave-19 authoring: attachments, stamps, field renaming, named destinations and page organization** (#1453): five features — FileAttachment annotation read/author (`Document::file_attachment_annotations`, `MutableDocument::add_file_attachment_annotation`, CLI `add-file-attachment`/`attachment-annotations`, wasm `addFileAttachmentAnnotation`/`fileAttachmentAnnotations`); Stamp annotation authoring with validated names and a generated framed label appearance (CLI `add-stamp`, wasm `addStampAnnotation`); form field renaming with overlay-aware tree traversal, descendant renaming, collision refusal and a 65,536-node visited-node cap including anonymous `/Kids` (CLI `rename-form-field`, wasm `renameFormField`); single named-destination set/remove preserving other entries and migrating legacy `/Dests` into `/Names /Dests` (CLI `set-named-destination`/`remove-named-destination`, wasm `setNamedDestination`/`removeNamedDestination`); and page organization CLI `insert-page`/`duplicate-page`/`move-page`.
+- **Wave-19 conformance: PDF/A cmap and OCG checks, ActualText extraction and AGL glyph names** (#1460): five features — `pdfa-truetype-cmap` verifies embedded TrueType sfnt table directories carry `cmap`; `pdfa-truetype-cmap-encoding` checks cmap encoding records against the symbolic flag; `pdfa-ocg-name` requires non-empty optional-content group `/Name` and permits only `/View`/`/Design` `/Intent`; text extraction emits `/ActualText` even when the marked-content sequence paints no text operator while keeping sequences nested inside `/Artifact` hidden; and `/Differences` glyph names follow the Adobe Glyph List algorithm for alternate suffixes, underscore-joined ligatures and `uniXXXX`/`uXXXX` names. Clean/damaged generated fixtures and CLI text/JSON tests cover the PDF/A clauses; the crop-box golden and demo behavior are unchanged.
+
+### Performance
+
+- **Decode PDF hex strings through a digit lookup table** (#1465): replaces per-digit range matching in `hex_value` and the lexer's hex-string fast path with a 256-entry table while preserving whitespace, terminator, odd-nibble and malformed cases. On macOS arm64 release, parsing a single 16 777 216-digit hex string producing 8 388 608 bytes (1-second alternating runs, 4 pairs): **13.1 -> 9.57 ms/parse (1.37x faster)**; output length and FNV hash identical (`8a3777e2…`). Lexer and filter tests, clippy, fmt and lines pass.
+
+Individual PRs are green and preserve existing output; combined release gate and corpus/wasm render histories run at the 1.75.0 cut.
+
 ## [1.74.1] — 2026-12-24
 
 ### Performance
