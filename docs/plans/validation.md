@@ -408,6 +408,18 @@ decoded by every other measurement.
    `/Limits` and `/Kids`; §7.9.6) in `validate_name_tree.rs`, dispatched by
    `validate_wave24.rs`. Generated clean/damaged pairs behind
    `tests/fixtures/make_pdfa_validation14.py` and text/JSON tests in
-   `crates/pdf2-cli/tests/pdfa_validation_wave24.rs` pin them. **Deferred:**
+   `crates/pdf2-cli/tests/pdfa_validation_wave24.rs` pin them. **Progress
+   2026-12-24 (wave 25):** five bounded presentation-detail clauses:
+   `pdf2-annotation-border` (annotation `/Border` styles and values; §12.5.4)
+   in `validate_annotation_border.rs`; `pdf2-annotation-colour` (annotation
+   `/C`/`/IC` colour arrays; §12.5.3) in `validate_annotation_colour.rs`;
+   `pdf2-page-tabs` (page `/Tabs` tab-order names; §7.7.3.3) in
+   `validate_page_tabs.rs`; `pdf2-catalog-display` (catalog `/PageMode` and
+   `/PageLayout` names; §7.7.2) in `validate_catalog_display.rs`; and
+   `pdf2-viewer-preferences` (`/ViewerPreferences` flags and name modes;
+   §12.2) in `validate_viewer_preferences.rs`, dispatched by
+   `validate_wave25.rs`. Generated clean/damaged pairs behind
+   `tests/fixtures/make_pdfa_validation15.py` and text/JSON tests in
+   `crates/pdf2-cli/tests/pdfa_validation_wave25.rs` pin them. **Deferred:**
    full XMP-schema validation — it needs an XMP parser with extension schemas;
    all PDF/A parts still owe per-profile veraPDF corpus slices beyond PDF/A-2b.
