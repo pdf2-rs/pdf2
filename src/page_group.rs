@@ -64,7 +64,7 @@ impl Document {
         let Some(value) = dict.get(b"Group") else {
             return Ok(None);
         };
-        let group = match self.resolve(Some(value))? {
+        let group = match self.resolve_shallow(Some(value))? {
             Some(Object::Dictionary(group)) => group,
             Some(Object::Null) | None => return Ok(None),
             _ => return Err(Error::malformed("/Group must be a dictionary")),
@@ -76,7 +76,7 @@ impl Document {
             });
         }
         match group.get(b"S") {
-            Some(value) => match self.resolve(Some(value))? {
+            Some(value) => match self.resolve_shallow(Some(value))? {
                 Some(Object::Name(name)) if name.as_slice() == b"Transparency" => {}
                 _ => {
                     return Err(Error::malformed("page /Group /S must be /Transparency"));
@@ -86,7 +86,7 @@ impl Document {
         }
         let color_space = match group.get(b"CS") {
             None => None,
-            Some(value) => match self.resolve(Some(value))? {
+            Some(value) => match self.resolve_shallow(Some(value))? {
                 Some(Object::Null) | None => None,
                 Some(Object::Name(name)) => {
                     if name.is_empty() {
@@ -106,7 +106,7 @@ impl Document {
         let flag = |key: &[u8]| -> Result<bool> {
             match group.get(key) {
                 None => Ok(false),
-                Some(value) => match self.resolve(Some(value))? {
+                Some(value) => match self.resolve_shallow(Some(value))? {
                     Some(Object::Boolean(flag)) => Ok(flag),
                     Some(Object::Null) | None => Ok(false),
                     _ => Err(Error::malformed("page group flags must be boolean")),
