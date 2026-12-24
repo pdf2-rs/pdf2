@@ -1295,6 +1295,24 @@
         {"name": "pages-200", "pages": 200, "render_ms": 2.5816041249999997},
         {"name": "stream-1mb", "pages": 1, "render_ms": 1.2231985294117647}
       ]
+    },
+    {
+      "date": "2026-12-24",
+      "commit": "1.74.1",
+      "platform": "macos-aarch64",
+      "host": "localhost Darwin/arm64 Apple M3",
+      "total_render_ms": 45.99746524650937,
+      "total_pages": 1591,
+      "groups": [
+        {"name": "corpus", "pages": 27, "render_ms": 15.6824165},
+        {"name": "fixtures", "pages": 261, "render_ms": 9.785187500000001},
+        {"name": "objects-65000", "pages": 1, "render_ms": 1.1606176470588236},
+        {"name": "pages-1", "pages": 1, "render_ms": 0.019910349450549453},
+        {"name": "pages-100", "pages": 100, "render_ms": 1.2553463125},
+        {"name": "pages-1000", "pages": 1000, "render_ms": 14.218375},
+        {"name": "pages-200", "pages": 200, "render_ms": 2.633885375},
+        {"name": "stream-1mb", "pages": 1, "render_ms": 1.2417265625}
+      ]
     }
   ]
 }
