@@ -173,21 +173,40 @@ pub(crate) fn fill_glyph(
             // keeping the division and the scanline tables off the hundreds of
             // short outline segments that fall between sub-scanlines.
             if high - low <= 0.25 {
-                let mut row = (low - 0.875).ceil();
-                let past = (high - 0.125).ceil();
-                let mut crosses = false;
-                while row < past && !crosses {
-                    for offset in [0.125, 0.375, 0.625, 0.875] {
-                        let sample = row + offset;
-                        if sample >= low && sample < high {
-                            crosses = true;
-                            break;
-                        }
+                // The sub-scanlines are exactly the odd eighths: for an integer
+                // device row `r` they are `(8r + 1)/8`, `(8r + 3)/8`,
+                // `(8r + 5)/8` and `(8r + 7)/8`. An edge `[low, high)` of
+                // height at most 1/4 crosses one exactly when the smallest odd
+                // integer `n` with `n/8 >= low` satisfies `n/8 < high`. Scaling
+                // by 8 is exact (a power of two), so this is the same predicate
+                // as testing the four offsets against each candidate row, with
+                // no loop or per-offset comparisons. Leave extreme magnitudes to
+                // the row loop, where `r + offset` cannot lose precision.
+                if low.abs() < 1e15 && high.abs() < 1e15 {
+                    let mut odd = (low * 8.0).ceil();
+                    if odd % 2.0 == 0.0 {
+                        odd += 1.0;
                     }
-                    row += 1.0;
-                }
-                if !crosses {
-                    continue;
+                    if odd >= high * 8.0 {
+                        continue;
+                    }
+                } else {
+                    let mut row = (low - 0.875).ceil();
+                    let past = (high - 0.125).ceil();
+                    let mut crosses = false;
+                    while row < past && !crosses {
+                        for offset in [0.125, 0.375, 0.625, 0.875] {
+                            let sample = row + offset;
+                            if sample >= low && sample < high {
+                                crosses = true;
+                                break;
+                            }
+                        }
+                        row += 1.0;
+                    }
+                    if !crosses {
+                        continue;
+                    }
                 }
             }
             scratch.edges.push(Edge {
