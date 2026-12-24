@@ -1212,7 +1212,7 @@ impl<'a> TextInterpreter<'a> {
             && let Some(differences) = differences.get(b"Differences")
             && !matches!(differences, Object::Null)
         {
-            content_cmap::apply_encoding_differences(self.document, &mut encoding, differences)?;
+            content_font::apply_encoding_differences(self.document, &mut encoding, differences)?;
         }
         Ok(encoding)
     }
