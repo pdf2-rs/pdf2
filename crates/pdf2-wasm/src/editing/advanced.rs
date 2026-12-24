@@ -196,7 +196,7 @@ impl PdfDocument {
     pub fn set_outlines(&self, entries: JsValue) -> Result<js_sys::Uint8Array, JsError> {
         let parsed = outline::entries_arg(&entries)?;
         let mut edit = self.editable()?;
-        edit.set_outlines(&parsed).map_err(failure)?;
+        edit.set_outlines_with_actions(&parsed).map_err(failure)?;
         Self::saved(&edit)
     }
 

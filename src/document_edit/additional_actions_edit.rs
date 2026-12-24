@@ -1,6 +1,10 @@
 //! Catalog and page `/AA` additional-actions authoring (§12.6.3).
 
+use alloc::vec::Vec;
+
 use crate::action::Action;
+use crate::action_detail::ActionDetail;
+use crate::action_detail_write::action_detail_object;
 use crate::action_write::{PageTarget, action_object};
 use crate::additional_actions::{CatalogAdditionalActions, PageAdditionalActions};
 use crate::edit::MutableDocument;
@@ -14,7 +18,7 @@ fn catalog_id(edit: &MutableDocument) -> Result<ObjectId> {
     }
 }
 
-fn page_target(edit: &MutableDocument, index: usize) -> Result<PageTarget> {
+pub(super) fn page_target(edit: &MutableDocument, index: usize) -> Result<PageTarget> {
     let page = edit.page(index)?;
     let id = page
         .id
@@ -23,6 +27,29 @@ fn page_target(edit: &MutableDocument, index: usize) -> Result<PageTarget> {
         id,
         media_box: page.media_box,
     })
+}
+
+/// The optional-content group ids an overlay declares, including groups the
+/// same edit added.
+pub(crate) fn declared_oc_groups(edit: &MutableDocument) -> Result<Vec<ObjectId>> {
+    match super::oc_properties::load(edit)? {
+        Some(state) => super::oc_properties::group_ids(edit, &state.properties),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// Serialize a complete-model action for an overlay, resolving pages and
+/// checking declared optional-content groups before anything changes.
+pub(super) fn action_detail_object_for_edit(
+    edit: &MutableDocument,
+    action: &ActionDetail,
+) -> Result<Object> {
+    let groups = declared_oc_groups(edit)?;
+    action_detail_object(
+        action,
+        |index| page_target(edit, index),
+        |id| groups.iter().any(|group| group.number == id.number),
+    )
 }
 
 pub(super) fn entries_dictionary(

@@ -2,7 +2,7 @@
 
 use std::io::Write as _;
 
-use pdf2::{Action, DestinationKind};
+use pdf2::{Action, ActionDetail, DestinationKind, OcgStateChange};
 
 use super::{Failure, Run, at, display, json, object_text, open, option_json, rect_array};
 
@@ -131,10 +131,89 @@ fn action_text(action: &Action) -> String {
     }
 }
 
+fn detail_ocg_changes_json(changes: &[OcgStateChange]) -> String {
+    let items: Vec<String> = changes
+        .iter()
+        .map(|change| {
+            let (state, id) = match change {
+                OcgStateChange::On(id) => ("on", id),
+                OcgStateChange::Off(id) => ("off", id),
+                OcgStateChange::Toggle(id) => ("toggle", id),
+            };
+            format!(
+                "{{\"state\":{},\"group\":{}}}",
+                json::string(state),
+                json::string(&format!("{} {}", id.number, id.generation))
+            )
+        })
+        .collect();
+    format!("[{}]", items.join(","))
+}
+
+/// JSON fields for one complete-model action.
+pub(crate) fn action_detail_json_fields(action: &ActionDetail) -> String {
+    match action {
+        ActionDetail::Action(action) => action_json_fields(action),
+        ActionDetail::SubmitForm {
+            file,
+            fields,
+            flags,
+        } => {
+            let file = json::string(file);
+            format!(
+                "\"action\":\"submitform\",\"target\":{file},\"file\":{file},\"fields\":{},\"flags\":{flags}",
+                strings_json(fields)
+            )
+        }
+        ActionDetail::ResetForm { fields, flags } => format!(
+            "\"action\":\"resetform\",\"target\":null,\"fields\":{},\"flags\":{flags}",
+            strings_json(fields)
+        ),
+        ActionDetail::ImportData { file } => {
+            let file = json::string(file);
+            format!("\"action\":\"importdata\",\"target\":{file},\"file\":{file}")
+        }
+        ActionDetail::SetOcgState {
+            changes,
+            preserve_radio_buttons,
+        } => format!(
+            "\"action\":\"setocgstate\",\"target\":null,\"changes\":{},\"preserveRadioButtons\":{preserve_radio_buttons}",
+            detail_ocg_changes_json(changes)
+        ),
+    }
+}
+
+fn action_detail_text(action: &ActionDetail) -> String {
+    match action {
+        ActionDetail::Action(action) => action_text(action),
+        ActionDetail::SubmitForm {
+            file,
+            fields,
+            flags,
+        } => format!(
+            "submit-form {file} fields [{}] flags {flags}",
+            fields.join(",")
+        ),
+        ActionDetail::ResetForm { fields, flags } => {
+            format!("reset-form fields [{}] flags {flags}", fields.join(","))
+        }
+        ActionDetail::ImportData { file } => format!("import-data {file}"),
+        ActionDetail::SetOcgState {
+            changes,
+            preserve_radio_buttons,
+        } => format!(
+            "set-ocg-state {} change(s) preserve-rb {preserve_radio_buttons}",
+            changes.len()
+        ),
+    }
+}
+
 /// `links`: every link annotation with its rectangle and action target.
 pub fn links(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
-    let links = document.link_actions().map_err(|error| at(run, error))?;
+    let links = document
+        .link_actions_detail()
+        .map_err(|error| at(run, error))?;
     if run.json {
         let entries: Vec<String> = links
             .iter()
@@ -148,7 +227,7 @@ pub fn links(run: &Run) -> Result<(), Failure> {
                     "{{\"page\":{},\"object\":{object},\"rect\":{},{},\"contents\":{contents}}}",
                     page + 1,
                     json::numbers(Some(rect_array(link.rect))),
-                    action_json_fields(&link.action),
+                    action_detail_json_fields(&link.action),
                 )
             })
             .collect();
@@ -161,7 +240,7 @@ pub fn links(run: &Run) -> Result<(), Failure> {
         let mut out = json::buffer_stdout();
         for (page, link) in &links {
             let object = link.id.map_or_else(|| "-".to_owned(), object_text);
-            let target = action_text(&link.action);
+            let target = action_detail_text(&link.action);
             let contents = link
                 .contents
                 .as_deref()

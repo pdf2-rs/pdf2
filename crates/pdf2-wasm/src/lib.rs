@@ -53,7 +53,7 @@ fn rect_value(rect: pdf2::Rect) -> JsValue {
     }
     array.into()
 }
-fn outline_value(item: &pdf2::OutlineItem) -> JsValue {
+fn outline_value(item: &pdf2::OutlineItem, node: Option<&pdf2::OutlineActionNode>) -> JsValue {
     let object = js_sys::Object::new();
     set_optional(&object, "title", Some(&item.title));
     let _ = js_sys::Reflect::set(
@@ -77,9 +77,16 @@ fn outline_value(item: &pdf2::OutlineItem) -> JsValue {
         .and_then(|destination| destination.page)
         .map_or(JsValue::NULL, |page| JsValue::from_f64((page + 1) as f64));
     let _ = js_sys::Reflect::set(&object, &JsValue::from_str("page"), &page);
+    let action = node
+        .and_then(|node| node.action.as_ref())
+        .map_or(JsValue::NULL, action_value::action_detail_object);
+    let _ = js_sys::Reflect::set(&object, &JsValue::from_str("action"), &action);
     let children = js_sys::Array::new();
-    for child in &item.children {
-        children.push(&outline_value(child));
+    for (index, child) in item.children.iter().enumerate() {
+        children.push(&outline_value(
+            child,
+            node.and_then(|node| node.children.get(index)),
+        ));
     }
     let _ = js_sys::Reflect::set(&object, &JsValue::from_str("children"), &children);
     object.into()
@@ -1037,9 +1044,13 @@ impl PdfDocument {
             .document
             .outlines()
             .map_err(|error| JsError::new(&error.to_string()))?;
+        let actions = self
+            .document
+            .outline_actions()
+            .map_err(|error| JsError::new(&error.to_string()))?;
         let array = js_sys::Array::new();
-        for item in &items {
-            array.push(&outline_value(item));
+        for (index, item) in items.iter().enumerate() {
+            array.push(&outline_value(item, actions.get(index)));
         }
         Ok(array.into())
     }
@@ -1078,7 +1089,7 @@ impl PdfDocument {
             .map_err(|error| JsError::new(&error.to_string()))?;
         let links = self
             .document
-            .link_actions_on(&page)
+            .link_actions_detail_on(&page)
             .map_err(|error| JsError::new(&error.to_string()))?;
         let array = js_sys::Array::new();
         for link in links {
@@ -1088,7 +1099,7 @@ impl PdfDocument {
                 rect.push(&JsValue::from_f64(value));
             }
             let _ = js_sys::Reflect::set(&object, &JsValue::from_str("rect"), &rect);
-            action_value::set_action_fields(&object, &link.action);
+            action_value::set_action_detail_fields(&object, &link.action);
             set_optional(&object, "contents", link.contents.as_deref());
             array.push(&object);
         }

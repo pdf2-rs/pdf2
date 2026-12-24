@@ -5,7 +5,8 @@ use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::vec::Vec;
 
-use super::additional_actions_edit::entries_dictionary;
+use super::additional_actions_edit::{action_detail_object_for_edit, entries_dictionary};
+use crate::action_detail::ActionDetail;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::form_authoring::{FieldAdditionalActions, MAX_FORM_AUTHORING_ENTRIES};
@@ -142,5 +143,37 @@ impl MutableDocument {
     /// Remove the `/AcroForm /CO` calculation order.
     pub fn clear_form_calculation_order(&mut self) -> Result<()> {
         self.set_form_calculation_order(&[])
+    }
+
+    /// Set the field `name`'s `/A` action dictionary (§12.6).
+    ///
+    /// The action is serialized and validated before the field changes:
+    /// `Action::Other`, an out-of-range destination page, a reserved form
+    /// flag bit and an undeclared optional content group are refused
+    /// atomically. A missing field is [`Error::Form`].
+    /// Form actions and `/SetOCGState` use [`crate::ActionDetail`].
+    pub fn set_field_action(&mut self, name: &str, action: &ActionDetail) -> Result<()> {
+        let value = action_detail_object_for_edit(self, action)?;
+        let id = field_write_id(self, name)?;
+        let mut dict =
+            self.get_object(id)?.as_dict().cloned().ok_or_else(|| {
+                Error::form(format!("field `{name}`'s object is not a dictionary"))
+            })?;
+        dict.insert("A", value);
+        self.set_object(id, Object::Dictionary(dict));
+        Ok(())
+    }
+
+    /// Remove the field `name`'s `/A` action dictionary.
+    pub fn clear_field_action(&mut self, name: &str) -> Result<()> {
+        let id = field_write_id(self, name)?;
+        let mut dict =
+            self.get_object(id)?.as_dict().cloned().ok_or_else(|| {
+                Error::form(format!("field `{name}`'s object is not a dictionary"))
+            })?;
+        if dict.remove(b"A").is_some() {
+            self.set_object(id, Object::Dictionary(dict));
+        }
+        Ok(())
     }
 }

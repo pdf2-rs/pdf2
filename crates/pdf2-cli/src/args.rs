@@ -50,8 +50,7 @@ pub struct Run {
     pub password: Vec<u8>,
     /// Machine-readable output.
     pub json: bool,
-    /// `check` only: run the structural checks of `docs/plans/validation.md`
-    /// beside the functional one. Opt-in, so `check` without it is unchanged.
+    /// `check` only: the structural checks of `docs/plans/validation.md`, opt-in.
     pub strict: bool,
     /// `check` only: the conformance profile to validate against, when named
     /// (`pdfa-1b`, `pdfa-2b`, `pdfa-3b` or `pdfa-4`). Opt-in, so `check`
@@ -412,6 +411,7 @@ pub enum Command {
     Wave19(crate::args_wave19::Wave19Command),
     Wave20(crate::args_wave20::Wave20Command),
     Wave22(crate::args_wave22::Wave22Command),
+    Wave24(crate::args_wave24::Wave24Command),
     /// Grouped form and PDF 2.0 metadata authoring commands.
     Authoring(crate::authoring_command::AuthoringCommand),
     /// Grouped read-only inspection commands (`images`, `fonts`).
@@ -442,6 +442,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         name if crate::args_wave19::is_command(name) => crate::args_wave19::parse(name, rest),
         name if crate::args_wave20::is_command(name) => crate::args_wave20::parse(name, rest),
         name if crate::args_wave22::is_command(name) => crate::args_wave22::parse(name, rest),
+        name if crate::args_wave24::is_command(name) => crate::args_wave24::parse(name, rest),
         "forms" => Ok(Command::Forms(run_options(rest, false)?)),
         "field-choices" => parse_field_choices(rest),
         "form-field" => parse_form_field(rest),
