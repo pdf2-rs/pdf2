@@ -528,6 +528,11 @@ impl<'a> TextInterpreter<'a> {
     }
 
     /// `EMC`: put the sequence's text where the codes' own text would have gone.
+    ///
+    /// An `/ActualText` sequence whose content paints no text operator still
+    /// contributes its replacement (`14.9.4`): a figure, form or path wrapped in
+    /// `/Span << /ActualText (...) >> BDC ... EMC` gets a line at the current
+    /// text position, the same place a text-showing operator would have put it.
     /// Whether the innermost open sequence worth reading is an artefact.
     ///
     /// A `/Plain` sequence does not answer for itself: nested inside an `/Artifact`
@@ -551,13 +556,28 @@ impl<'a> TextInterpreter<'a> {
         let Some(Marked::Text(capture)) = self.captures.pop() else {
             return;
         };
-        let Some(index) = capture.line else {
+        // An `/ActualText` sequence inside `/Artifact` furniture is still
+        // furniture (14.8.2.2.2): the enclosing artifact wins.
+        if self.inside_artifact() {
             return;
+        }
+        let (index, at) = match capture.line {
+            Some(index) => (index, capture.offset),
+            None => {
+                let Ok(index) = self.line_index() else {
+                    return;
+                };
+                let end = self
+                    .lines
+                    .get(index)
+                    .map_or(0, |line| line.text.chars().count());
+                (index, end)
+            }
         };
         let Some(line) = self.lines.get_mut(index) else {
             return;
         };
-        let at = char_to_byte(&line.text, capture.offset);
+        let at = char_to_byte(&line.text, at);
         line.text.insert_str(at, &capture.text);
     }
 

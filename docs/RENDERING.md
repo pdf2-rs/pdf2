@@ -221,6 +221,17 @@ not a stream is not a map: extraction keeps the font encoding's characters
 ASCII85's `z` shorthand is capped while expanding, so a stream of them cannot
 allocate past the decode budget before refusal (`src/filter/ascii85.rs`).
 
+## Wave-19 conformance details
+
+An `/ActualText` marked-content sequence whose content paints no text operator
+still contributes its replacement at the current text position (`14.9.4`,
+`tests/fixtures/actualtext-nontext.pdf`,
+`tests/rendering_w19_extraction.rs`). A simple font's `/Differences` glyph
+names follow the Adobe Glyph List algorithm (`D.2`): an alternate suffix after
+`.` is stripped, an underscore-joined name resolves component by component
+(`f_f_i` → `ﬃ`), and `uniXXXX`/`uXXXX` names carry their code point directly
+(`tests/fixtures/glyph-names-agl.pdf`).
+
 ## Still unproven
 
 These are the gaps that remain, and content using them is reported rather than

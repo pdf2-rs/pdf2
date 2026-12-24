@@ -289,6 +289,17 @@ pub(crate) fn shared_extras(document: &Document, part: &[u8]) -> Vec<Finding> {
     findings.extend(
         crate::validate_wave18::validate_annotation_dict::annotation_field_rules(document, part),
     );
+    findings.extend(
+        crate::validate_wave19::validate_truetype_cmap::truetype_cmap_rules(document, part),
+    );
+    findings.extend(
+        crate::validate_wave19::validate_truetype_cmap_encoding::truetype_cmap_encoding_rules(
+            document, part,
+        ),
+    );
+    findings.extend(crate::validate_wave19::validate_ocg_name::ocg_name_rules(
+        document, part,
+    ));
     findings
 }
 
@@ -386,6 +397,17 @@ pub(crate) fn pdfa4_extras(document: &Document) -> Vec<Finding> {
     findings.extend(
         crate::validate_wave18::validate_annotation_dict::annotation_field_rules(document, b"4"),
     );
+    findings.extend(
+        crate::validate_wave19::validate_truetype_cmap::truetype_cmap_rules(document, b"4"),
+    );
+    findings.extend(
+        crate::validate_wave19::validate_truetype_cmap_encoding::truetype_cmap_encoding_rules(
+            document, b"4",
+        ),
+    );
+    findings.extend(crate::validate_wave19::validate_ocg_name::ocg_name_rules(
+        document, b"4",
+    ));
     findings
 }
 

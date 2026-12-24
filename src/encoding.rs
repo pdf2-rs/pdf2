@@ -358,32 +358,82 @@ pub fn pdfdoc_encode(text: &str) -> alloc::vec::Vec<u8> {
 /// Glyph names to characters, for `/Differences` arrays.
 ///
 /// Every single-character name in the Adobe Glyph List resolves through the
-/// generated table; `fi`/`fl` keep their ligature code points, and `uniXXXX`/
-/// `uXXXX` names carry their code point directly. Unknown names are skipped
-/// rather than guessed.
+/// generated table; `fi`/`fl` keep their ligature code points. The Adobe Glyph
+/// List algorithm is followed for the rest (§D.2): a suffix after the first
+/// `.` names an alternate and is stripped, an underscore-joined name is resolved
+/// component by component (`f_f_i` is `ffi`), and `uniXXXX`/`uXXXX` names carry
+/// their code point directly. Unknown names are skipped rather than guessed.
 fn glyph_name_character_lookup(name: &[u8]) -> Option<char> {
     if name.len() == 1 {
         return Some(char::from(name[0]));
     }
     let name = core::str::from_utf8(name).ok()?;
-    match name {
-        "ff" => return Some('\u{FB00}'),
-        "fi" => return Some('\u{FB01}'),
-        "fl" => return Some('\u{FB02}'),
-        "ffi" => return Some('\u{FB03}'),
-        "ffl" => return Some('\u{FB04}'),
-        "longs" => return Some('\u{017F}'),
-        "longst" => return Some('\u{FB05}'),
-        "st" => return Some('\u{FB06}'),
-        _ => {}
+    let name = name.split('.').next().unwrap_or(name);
+    if let Some(character) = decomposed_name(name) {
+        return Some(character);
+    }
+    resolve_component(name)
+}
+
+/// Resolve one AGL name component: a literal ligature name, the generated
+/// single-character table, or `uniXXXX`/`uXXXX`.
+fn resolve_component(name: &str) -> Option<char> {
+    if let Some(character) = literal_ligature(name) {
+        return Some(character);
     }
     if let Some(character) = glyph_names::character(name) {
         return Some(character);
     }
-    // `uniXXXX` and `uXXXX` names carry their code point directly.
-    let hex = name
-        .strip_prefix("uni")
-        .or_else(|| name.strip_prefix('u'))?;
+    unicode_glyph_name(name)
+}
+
+/// The ligature code point for a glyph name, if it names one.
+fn literal_ligature(name: &str) -> Option<char> {
+    match name {
+        "ff" => Some('\u{FB00}'),
+        "fi" => Some('\u{FB01}'),
+        "fl" => Some('\u{FB02}'),
+        "ffi" => Some('\u{FB03}'),
+        "ffl" => Some('\u{FB04}'),
+        "longs" => Some('\u{017F}'),
+        "longst" => Some('\u{FB05}'),
+        "st" => Some('\u{FB06}'),
+        _ => None,
+    }
+}
+
+/// An underscore-joined name (`f_f_i`), resolved component by component into
+/// the ligature character its concatenation names.
+fn decomposed_name(name: &str) -> Option<char> {
+    if !name.contains('_') {
+        return None;
+    }
+    let mut joined = [0_u8; 16];
+    let mut length = 0;
+    for component in name.split('_') {
+        let character = resolve_component(component)?;
+        length = character.encode_utf8(&mut joined[length..]).len() + length;
+        if length > joined.len() {
+            return None;
+        }
+    }
+    let joined = core::str::from_utf8(&joined[..length]).ok()?;
+    literal_ligature(joined)
+}
+
+/// `uniXXXX` (one four-hex-digit group; multi-group names are sequences this
+/// single-character table cannot hold) and `uXXXX`–`uXXXXXX` code points.
+fn unicode_glyph_name(name: &str) -> Option<char> {
+    if let Some(hex) = name.strip_prefix("uni") {
+        if hex.len() != 4 {
+            return None;
+        }
+        return char::from_u32(u32::from_str_radix(hex, 16).ok()?);
+    }
+    let hex = name.strip_prefix('u')?;
+    if !(4..=6).contains(&hex.len()) {
+        return None;
+    }
     char::from_u32(u32::from_str_radix(hex, 16).ok()?)
 }
 
@@ -427,6 +477,14 @@ mod tests {
         assert_eq!(glyph_name_character(b"ffl"), Some('\u{FB04}'));
         assert_eq!(glyph_name_character(b"st"), Some('\u{FB06}'));
         assert_eq!(glyph_name_character(b"longst"), Some('\u{FB05}'));
+        assert_eq!(glyph_name_character(b"f_f_i"), Some('\u{FB03}'));
+        assert_eq!(glyph_name_character(b"s_t"), Some('\u{FB06}'));
+        assert_eq!(glyph_name_character(b"A.sc"), Some('A'));
+        assert_eq!(glyph_name_character(b"uni0041.alt"), Some('A'));
+        assert_eq!(glyph_name_character(b"u1F600"), Some('\u{1F600}'));
+        assert_eq!(glyph_name_character(b"uni00660069"), None);
+        assert_eq!(glyph_name_character(b"u041"), None);
+        assert_eq!(glyph_name_character(b"f_x_i"), None);
         assert_eq!(glyph_name_character(b"nosuchglyph"), None);
     }
 
