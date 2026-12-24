@@ -335,7 +335,7 @@ impl Field {
             return Ok(Vec::new());
         };
         crate::forms_lookup::check_array_entries(value, 4096, "/I entries")?;
-        let Some(resolved) = document.resolve(Some(value))? else {
+        let Some(resolved) = document.resolve_shallow(Some(value))? else {
             return Ok(Vec::new());
         };
         let Object::Array(items) = resolved else {
@@ -349,7 +349,7 @@ impl Field {
         }
         let mut indices = Vec::with_capacity(items.len());
         for item in items {
-            match document.resolve(Some(&item))? {
+            match document.resolve_shallow(Some(&item))? {
                 Some(Object::Integer(index)) => indices.push(index),
                 _ => return Err(Error::malformed("/I holds an entry that is not an integer")),
             }
@@ -683,7 +683,7 @@ fn collect_fields(
 /// Read a `/V` or `/DV` entry into a [`FieldValue`].
 pub(crate) fn field_value(document: &Document, value: &Object) -> Result<Option<FieldValue>> {
     crate::forms_lookup::check_array_entries(value, 4096, "a choice field /V array's entries")?;
-    match document.resolve(Some(value))? {
+    match document.resolve_shallow(Some(value))? {
         Some(Object::String(string)) => Ok(Some(FieldValue::Text(crate::caps::text(&string)?))),
         Some(Object::Name(name)) => Ok(Some(FieldValue::Name(crate::caps::bytes(&name)?))),
         Some(Object::Array(items)) => {
@@ -695,7 +695,7 @@ pub(crate) fn field_value(document: &Document, value: &Object) -> Result<Option<
             }
             let mut texts = Vec::with_capacity(items.len());
             for item in items {
-                match document.resolve(Some(&item))? {
+                match document.resolve_shallow(Some(&item))? {
                     Some(Object::String(string)) => {
                         texts.push(crate::caps::text(&string)?);
                     }
