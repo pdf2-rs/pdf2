@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.80.1] — 2026-12-24
+
+### Performance
+
+- **Fill opaque full-coverage raster runs in one pass** (#1553): fixtures render **10.327 → 10.141 ms (−1.80%)**, `fixtures.render_pages_s` **30 987 → 31 556 (+1.84%)**, and `book.pdf` 500-render user CPU **1.080 → 1.000 s (−7.4%)** on macOS arm64; output hashes unchanged and allocations unchanged.
+- **Cache decoded page content across repeated reads** (#1554): bounded 64 KiB-entry / 4 MiB FIFO on `Document`, shared by extraction, spans and search and cleared by `set_decoded_limit`; `corpus.read_mb_s` **1 150.2 → 1 165.1 (+1.3%)** raw median (**+29.5 MB/s, +2.6%** median paired delta), repeated `book.pdf` render **1.076 → 0.903 s (−16.1%)**, hashes unchanged.
+- **Test short glyph edges against the odd-eighth grid directly** (#1555): one exact predicate replaces the four-offset row loop for edges at most 1/4 high; `book.pdf` 500-render user CPU median **1.064 → 0.951 s (−10.6%)** over four pairs, hashes unchanged.
+
+### Fixed
+
+- **Keep zero-length dash entries in the pattern** (#1545): zero slots now retain their alternation place instead of being filtered, so `[0 10] 0 d` paints nothing and `[5 0 5 10] 0 d` keeps its phase; covered by `tests/dash_zero.rs`, `dash_segments_cap` and golden tests.
+- **Subtract Tc/Tw from vertical glyph advances** (#1546): vertical writing now subtracts character and single-byte word spacing from the downward advance per §9.3.2/9.3.3, matching extraction; pinned by `vertical_writing`.
+- **Clip effective CropBox to MediaBox** (#1547): both page-tree paths intersect the crop box with the media box, so a crop box extending past the media box no longer renders outside it; pinned by `crop_box_clip` and the adjusted `cropbox.pdf` fixture.
+
+### Security
+
+- **Cap classic xref subsection entries before reserving** (#1542): a subsection past the object limit is refused with `TooMany` before allocating the entry table; adversarial test builds a 1 MiB xref with `0 1048577`.
+- **Cap aggregate form widgets** (#1543): `/AcroForm /Fields` and widget `/Kids` share one 65 536 widget bound so repeated subtrees cannot multiply clones.
+- **Bound dash segments per stroke** (#1544): dash rendering refuses more than 65 536 emitted segments across a stroked fill with `TooMany`.
+
+Individual PRs are green; combined release gate and corpus/wasm render histories run at the 1.80.1 cut.
+
 ## [1.80.0] — 2026-12-24
 
 ### Added
