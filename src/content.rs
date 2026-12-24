@@ -1500,7 +1500,7 @@ impl Document {
                         let first = origin[start];
                         let last = origin[end - 1] + 1;
                         let text = if ascii {
-                            span.text[first..last].to_owned()
+                            String::from(&span.text[first..last])
                         } else {
                             span.text.chars().skip(first).take(last - first).collect()
                         };
