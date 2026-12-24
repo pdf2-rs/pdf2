@@ -76,9 +76,30 @@ impl TextBuilder {
     }
 }
 
+/// A one-character inline mapping: every UTF-8 character fits the 15-byte
+/// inline buffer, so the builder is unnecessary for the common destination.
+#[inline]
+fn inline_char(character: char) -> Text {
+    let mut bytes = [0_u8; 15];
+    let len = character.encode_utf8(&mut bytes).len();
+    Text::Inline {
+        len: u8::try_from(len).unwrap_or(0),
+        bytes,
+    }
+}
+
 /// Decode a hex token's digits: UTF-16BE when the byte count is even, bytes as
 /// Latin-1 when odd (some writers emit one byte where the standard asks for two).
+#[inline]
 pub(super) fn decode(digits: &[u8], byte_count: usize) -> Text {
+    if byte_count == 2 && digits.len() == 4 {
+        // Most destinations are one BMP code unit: decode it straight from
+        // the digit table without initialising the text builder.
+        let high = (HEX_DIGITS[usize::from(digits[0])] << 4) | HEX_DIGITS[usize::from(digits[1])];
+        let low = (HEX_DIGITS[usize::from(digits[2])] << 4) | HEX_DIGITS[usize::from(digits[3])];
+        let unit = u16::from_be_bytes([high, low]);
+        return inline_char(char::from_u32(u32::from(unit)).unwrap_or('\u{FFFD}'));
+    }
     let mut builder = TextBuilder::new();
     if byte_count % 2 == 1 {
         for byte in HexBytes::new(digits).take(byte_count) {
@@ -87,17 +108,6 @@ pub(super) fn decode(digits: &[u8], byte_count: usize) -> Text {
         return builder.finish();
     }
     if digits.len() == byte_count * 2 {
-        // Most destinations are one BMP code unit: decode it straight from
-        // the digit table instead of walking the UTF-16 decoder iterator.
-        if byte_count == 2 {
-            let high =
-                (HEX_DIGITS[usize::from(digits[0])] << 4) | HEX_DIGITS[usize::from(digits[1])];
-            let low =
-                (HEX_DIGITS[usize::from(digits[2])] << 4) | HEX_DIGITS[usize::from(digits[3])];
-            let unit = u16::from_be_bytes([high, low]);
-            builder.push(char::from_u32(u32::from(unit)).unwrap_or('\u{FFFD}'));
-            return builder.finish();
-        }
         let units = TightUnits { digits, index: 0 };
         for unit in core::char::decode_utf16(units) {
             builder.push(unit.unwrap_or('\u{FFFD}'));
@@ -116,9 +126,7 @@ pub(super) fn decode(digits: &[u8], byte_count: usize) -> Text {
 
 /// Decode one UTF-16BE code unit, the common two-byte `bfrange` destination.
 pub(super) fn decode_unit(unit: u16) -> Text {
-    let mut builder = TextBuilder::new();
-    builder.push(char::from_u32(u32::from(unit)).unwrap_or('\u{FFFD}'));
-    builder.finish()
+    inline_char(char::from_u32(u32::from(unit)).unwrap_or('\u{FFFD}'))
 }
 
 /// [`decode`] for a destination already collected into bytes (the incrementing
@@ -277,9 +285,13 @@ impl<'a> Lexer<'a> {
         Lexer { data, position: 0 }
     }
 
+    #[inline]
     pub(super) fn next_token(&mut self) -> Result<Option<Token<'a>>> {
+        let data = self.data;
+        let mut position = self.position;
         loop {
-            let Some(&byte) = self.data.get(self.position) else {
+            let Some(&byte) = data.get(position) else {
+                self.position = position;
                 return Ok(None);
             };
             match byte {
@@ -288,43 +300,42 @@ impl<'a> Lexer<'a> {
                     // end-of-line marker may be CR, LF or CRLF (§7.2.2), so
                     // stop at either byte and let the whitespace branch skip
                     // the pair.
-                    while self
-                        .data
-                        .get(self.position)
+                    while data
+                        .get(position)
                         .is_some_and(|&byte| byte != b'\n' && byte != b'\r')
                     {
-                        self.position += 1;
+                        position += 1;
                     }
                 }
                 b'<' => {
                     // `<<` opens a PostScript dictionary; only a single `<`
                     // starts a hex string this module needs.
-                    if self.data.get(self.position + 1) == Some(&b'<') {
-                        self.position += 2;
+                    if data.get(position + 1) == Some(&b'<') {
+                        position += 2;
                         continue;
                     }
-                    self.position += 1;
-                    let start = self.position;
+                    position += 1;
+                    let start = position;
                     let mut digits = 0_usize;
                     // Most tokens are one run of hex digits ending in `>`: scan
                     // that run without entering the general whitespace loop.
                     let mut scan = start;
-                    while let Some(&byte) = self.data.get(scan) {
-                        if byte.is_ascii_hexdigit() {
+                    while scan < data.len() {
+                        if data[scan].is_ascii_hexdigit() {
                             scan += 1;
                         } else {
                             break;
                         }
                     }
-                    if self.data.get(scan) == Some(&b'>') {
+                    if scan < data.len() && data[scan] == b'>' {
                         digits = scan - start;
                         self.position = scan + 1;
                     } else {
                         loop {
-                            let Some(&byte) = self.data.get(self.position) else {
+                            let Some(&byte) = data.get(position) else {
                                 return Err(Error::malformed("unterminated hex string"));
                             };
-                            self.position += 1;
+                            position += 1;
                             match byte {
                                 b'>' => break,
                                 byte if byte.is_ascii_hexdigit() => digits += 1,
@@ -334,43 +345,44 @@ impl<'a> Lexer<'a> {
                                 }
                             }
                         }
+                        self.position = position;
                     }
                     if !digits.is_multiple_of(2) {
                         return Err(Error::malformed("a hex string with an odd digit count"));
                     }
                     let end = self.position - 1;
                     return Ok(Some(Token::Hex {
-                        digits: &self.data[start..end],
+                        digits: &data[start..end],
                         len: digits / 2,
                     }));
                 }
                 b'[' => {
-                    self.position += 1;
+                    self.position = position + 1;
                     return Ok(Some(Token::ArrayOpen));
                 }
                 b']' => {
-                    self.position += 1;
+                    self.position = position + 1;
                     return Ok(Some(Token::ArrayClose));
                 }
                 b'{' | b'}' | b')' | b'(' | b'>' => {
                     // Braces, literal strings and stray closers carry nothing this
                     // module reads; `<<` and `>>` are consumed a byte at a time.
-                    self.position += 1;
+                    position += 1;
                 }
-                byte if is_space(byte) => self.position += 1,
+                byte if is_space(byte) => position += 1,
                 _ => {
-                    let start = self.position;
-                    while self
-                        .data
-                        .get(self.position)
-                        .is_some_and(|&byte| !is_space(byte) && !is_special(byte))
-                    {
-                        self.position += 1;
+                    let start = position;
+                    while let Some(&byte) = data.get(position) {
+                        if is_space(byte) || is_special(byte) {
+                            break;
+                        }
+                        position += 1;
                     }
-                    if start == self.position {
+                    if start == position {
                         return Err(Error::malformed("stray byte in a /ToUnicode CMap"));
                     }
-                    return Ok(Some(Token::Keyword(&self.data[start..self.position])));
+                    self.position = position;
+                    return Ok(Some(Token::Keyword(&data[start..position])));
                 }
             }
         }
