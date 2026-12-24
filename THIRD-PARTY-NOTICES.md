@@ -116,6 +116,19 @@ in `crates/pdf2-render/src/data/liberation/LICENSE`. The faces were subsetted to
 the Latin/WinAnsi range and renamed `Pdf2Sans`, `Pdf2Serif` and `Pdf2Mono` under
 the OFL reserved-name clause; the outlines and metrics are unchanged.
 
+## Bundled Unicode glyphs — GNU Unifont (SIL OFL 1.1)
+
+`src/unicode_font/unifont.bin` is a compact copy of the Unicode Basic
+Multilingual Plane glyphs from **GNU Unifont 16.0.04**
+(<https://unifoundry.com/unifont/>), converted by `scripts/make_unifont.py` from
+`unifont-16.0.04.hex.gz` (SHA-256
+`f9c8c7802453f47be02677176aeac2342ee96d354fad7a26cedcce48e68e1d9f`). GNU
+Unifont is dual-licensed under the SIL Open Font License 1.1 and GPLv2+ with
+the GNU Font Embedding Exception; the OFL 1.1 text is reproduced in
+`src/unicode_font/OFL-1.1.txt`. The data is used only to generate fallback Type
+3 glyphs for authored Unicode text; existing PDFs are never rewritten through
+it.
+
 ## pdf.js `src/core/ccitt.js` (Apache-2.0) — structure reference
 
 `src/fax.rs`'s two-dimensional decoder follows the *structure* of

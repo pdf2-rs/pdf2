@@ -32,8 +32,12 @@ workspace version; a fix to a font, a filter or a form rule reaches all of them.
   regenerated appearances), pages, boxes, rotation, metadata, outlines, named
   destinations, links, annotations and attachments are supported.
 - **Write**: `DocumentBuilder` creates clean PDF 2.0 files from scratch with
-  pages, built-in Helvetica text, XMP metadata, outlines and other catalog
-  features. New form fields can be added with `MutableDocument`.
+  pages, plain Unicode text (bundled GNU Unifont Type 3 fallback covering the
+  Unicode BMP), XMP metadata, outlines and other catalog features. New form
+  fields, annotations and form appearances can be authored with
+  `MutableDocument`; non-Latin text in form fields, free text, stamps and push
+  buttons uses the same embedded Unicode glyphs instead of mangling UTF-16
+  bytes through WinAnsi.
 - **Targets**: `pdf2` builds with `core` + `alloc` (`--no-default-features
   --features alloc`) and the browser package is published on npm as
   `pdf2-wasm`. CI enforces the package size budgets in
@@ -179,6 +183,16 @@ These are real limits, not surprises to discover in production:
 - **Text extraction** covers simple fonts and composite `/ToUnicode`/bundled
   CMap cases described in the ledger. An unknown CMap or missing font mapping
   is an error naming what is missing, not guessed text.
+- **Unicode authoring** (`DocumentBuilder::add_text_page`, `TextLine`, and
+  generated form/annotation appearances) draws BMP scripts with the bundled
+  GNU Unifont table (OFL 1.1) as PDF Type 3 fonts with `/ToUnicode` and
+  `/ActualText`; Cyrillic, Greek, Chinese, Japanese, Korean, Arabic, Hebrew,
+  Hindi and other BMP scripts render and extract without a caller-provided
+  font. Arabic joining and basic RTL run reversal are included; scripts that
+  need full OpenType shaping (for example Indic conjuncts) render their base
+  letters and combining marks without a shaping engine, and the `no_std` build
+  refuses Unicode authoring explicitly when the bundled table is not compiled
+  in.
 - **New encrypted documents** derive salts, the file key and per-payload IVs
   deterministically because the library has no random source; the same input,
   passwords and permissions save byte-identically. Existing encrypted documents

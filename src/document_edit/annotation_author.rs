@@ -282,8 +282,14 @@ impl MutableDocument {
         ));
         annot.insert("DA", Object::String(da));
         annot.insert("Q", Object::Integer(0));
-        let (content, resources) =
-            free_text_appearance(rect.width(), rect.height(), contents, font_size, color);
+        let (content, resources) = free_text_appearance(
+            self,
+            rect.width(),
+            rect.height(),
+            contents,
+            font_size,
+            color,
+        )?;
         self.form_annotation(
             index,
             annot,

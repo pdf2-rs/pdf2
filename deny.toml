@@ -26,9 +26,9 @@ allow = [
     # change here.
     "BSD-3-Clause",
     # Liberation fonts 2.1.5 (subsetted and renamed Pdf2Sans/Pdf2Serif/Pdf2Mono)
-    # are SIL Open Font License 1.1; the full licence notice is in
-    # `THIRD-PARTY-NOTICES.md` and beside the data in
-    # `crates/pdf2-render/src/data/liberation/LICENSE`.
+    # and GNU Unifont 16.0.04 (the bundled Unicode authoring table) are SIL
+    # Open Font License 1.1; the full notices are in `THIRD-PARTY-NOTICES.md`
+    # and the licence texts beside the data.
     "OFL-1.1",
 ]
 

@@ -77,51 +77,59 @@ function safeCall(label, action) {
   }
 }
 
-function escapePdf(text) {
-  return String(text).replaceAll('\\', '\\\\').replaceAll('(', '\\(').replaceAll(')', '\\)');
+function isWide(code) { return (code >= 0x1100 && code <= 0x115f) || (code >= 0x2e80 && code <= 0xa4cf) || (code >= 0xac00 && code <= 0xd7a3) || (code >= 0xf900 && code <= 0xfaff) || (code >= 0xfe30 && code <= 0xfe4f) || (code >= 0xff00 && code <= 0xff60) || (code >= 0xffe0 && code <= 0xffe6); }
+function charWidth(character, size) {
+  if (/\p{M}/u.test(character)) return 0;
+  return isWide(character.codePointAt(0)) ? size : size * 0.5;
 }
 
-function sanitizeText(text) {
-  return String(text)
-    .replace(/\r\n?/g, '\n')
-    .replace(/[^\x09\x0A\x20-\x7E]/g, '?');
+function textWidth(text, size) {
+  let width = 0;
+  for (const character of String(text)) width += charWidth(character, size);
+  return width;
 }
 
-function wrapLine(line, maxChars) {
+function wrapLine(line, maxWidth, size) {
   const text = line.trimEnd();
   if (!text) return [''];
   const lines = [];
   let current = '';
-  for (const word of text.split(' ')) {
-    if (current && current.length + 1 + word.length > maxChars) {
-      lines.push(current);
-      current = word;
-    } else {
-      current = current ? `${current} ${word}` : word;
+  let width = 0;
+  for (const character of text) {
+    const advance = charWidth(character, size);
+    if (current && width + advance > maxWidth) {
+      const space = current.lastIndexOf(' ');
+      if (space > 0) {
+        lines.push(current.slice(0, space));
+        current = current.slice(space + 1);
+        width = textWidth(current, size);
+      } else {
+        lines.push(current);
+        current = '';
+        width = 0;
+      }
     }
-    while (current.length > maxChars) {
-      lines.push(current.slice(0, maxChars));
-      current = current.slice(maxChars);
-    }
+    current += character;
+    width += advance;
   }
   lines.push(current);
   return lines;
 }
 
-function buildPageStreams(content, width, height, title, includeFields) {
+function buildPageItems(content, width, height, title, includeFields) {
   const margin = 56;
-  const heading = sanitizeText(title).replace(/\n/g, ' ').trim();
+  const heading = String(title).replace(/\r\n?/g, '\n').replace(/\n/g, ' ').trim();
   const topReserve = heading ? 34 : 0;
   const bottomReserve = includeFields ? 142 : 0;
   const maxLines = Math.max(1, Math.floor((height - margin * 2 - topReserve - bottomReserve) / 18));
-  const maxChars = Math.max(24, Math.floor((width - margin * 2) / 6.2));
+  const maxWidth = Math.max(24, width - margin * 2);
   const rawPages = [[]];
-  for (const rawLine of sanitizeText(content).split('\n')) {
+  for (const rawLine of String(content).replace(/\r\n?/g, '\n').split('\n')) {
     if (rawLine.trim() === '---') {
       rawPages.push([]);
       continue;
     }
-    for (const line of wrapLine(rawLine, maxChars)) {
+    for (const line of wrapLine(rawLine, maxWidth, 12)) {
       rawPages[rawPages.length - 1].push(line);
     }
   }
@@ -137,24 +145,22 @@ function buildPageStreams(content, width, height, title, includeFields) {
   }
   if (pages.length === 0) pages.push([]);
   return pages.map((lines, index) => {
-    const operations = [];
+    const items = [];
     let y = height - margin;
     if (index === 0 && heading) {
-      operations.push(`BT /F1 18 Tf ${margin} ${y} Td (${escapePdf(heading)}) Tj ET`);
+      items.push({ text: heading, x: margin, y, size: 18 });
       y -= 30;
     }
     for (const line of lines) {
-      if (line) {
-        operations.push(`BT /F1 12 Tf ${margin} ${y} Td (${escapePdf(line)}) Tj ET`);
-      }
+      if (line) items.push({ text: line, x: margin, y, size: 12 });
       y -= 18;
     }
     if (includeFields) {
-      operations.push(`BT /F1 10 Tf ${margin} 136 Td (Topics:) Tj ET`);
-      operations.push(`BT /F1 10 Tf ${margin} 86 Td (Name:) Tj ET`);
-      operations.push(`BT /F1 10 Tf ${margin + 32} 24 Td (Agree:) Tj ET`);
+      items.push({ text: 'Topics:', x: margin, y: 136, size: 10 });
+      items.push({ text: 'Name:', x: margin, y: 86, size: 10 });
+      items.push({ text: 'Agree:', x: margin + 32, y: 24, size: 10 });
     }
-    return operations.join('\n');
+    return items;
   });
 }
 
@@ -162,7 +168,7 @@ function fileNameFor(title) {
   const slug = String(title)
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
     .replace(/^-+|-+$/g, '');
   return `${slug || 'created'}.pdf`;
 }
@@ -212,7 +218,7 @@ export function attachEditor({ module, showDocument, getState, status }) {
           <option value="legal">US Legal (612 x 1008 pt)</option>
         </select>
       </label>
-      <label>Content (ASCII; a line containing --- starts a new page)
+      <label>Content (Unicode; a line containing --- starts a new page)
         <textarea id="createContent">Hello from pdf2-wasm
 This PDF was created entirely in your browser.
 ---
@@ -432,9 +438,9 @@ Use the form fields on page one and edit them before downloading.</textarea>
       const author = createAuthor.value.trim();
       const [width, height] = PAGE_SIZES[createPageSize.value] || PAGE_SIZES.letter;
       const includeFields = createFields.checked;
-      const pages = buildPageStreams(createContent.value, width, height, title, includeFields);
+      const pages = buildPageItems(createContent.value, width, height, title, includeFields);
       const builder = new module.PdfBuilder();
-      for (const stream of pages) builder.addPage(width, height, stream);
+      for (const items of pages) builder.addTextPage(width, height, items);
       const info = { creator: 'pdf2-wasm demo', producer: 'pdf2-wasm' };
       if (title) info.title = title;
       if (author) info.author = author;

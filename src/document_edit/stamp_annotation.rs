@@ -50,7 +50,8 @@ impl MutableDocument {
         let label = contents.unwrap_or(name);
         let mut annot = base_annotation("Stamp", rect, color, Some(label))?;
         annot.insert("Name", Object::name(name));
-        let (content, resources) = stamp_appearance(rect.width(), rect.height(), name, color);
+        let (content, resources) =
+            stamp_appearance(self, rect.width(), rect.height(), name, color)?;
         self.form_annotation(
             index,
             annot,

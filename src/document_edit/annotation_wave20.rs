@@ -115,7 +115,7 @@ impl MutableDocument {
                 [1.0, 1.0, 1.0]
             };
             let (text_content, text_resources) =
-                free_text_appearance(rect.width(), rect.height(), text, 12.0, text_color);
+                free_text_appearance(self, rect.width(), rect.height(), text, 12.0, text_color)?;
             content.extend_from_slice(&text_content);
             resources = text_resources;
         }

@@ -3,7 +3,7 @@
 // The module is imported with a build stamp from `build.json` so a cached
 // filename cannot pair this page with an older wasm build and show a blank page.
 import './selection-drag.js';
-import { layerCanvas, layerPixels, syncLayerPanel } from './layers.js'; import { attachEditor } from './editor.js';
+import { layerCanvas, layerPixels, syncLayerPanel } from './layers.js'; import { attachEditor } from './editor.js'; import { buildMultilingualSample } from './multilingual.js';
 const stamp = await fetch('build.json', { cache: 'no-store' }).then((response) => response.json());
 const module = await import(`./pkg/pdf2_wasm.js?v=${encodeURIComponent(stamp.build)}`);
 // The page says which build it is, from the same file the import stamp came from:
@@ -46,6 +46,7 @@ const SAMPLES = [
   { file: 'samples/alphatrans.pdf', title: 'Links, metadata and alpha transparency' },
   { file: 'samples/attachment.pdf', title: 'An encrypted file with an attachment' },
   { file: 'samples/optional-content.pdf', title: 'Optional-content layers' },
+  { generated: 'multilingual', title: 'Multilingual: Russian, Chinese, Japanese, Arabic, Hindi' },
 ];
 
 // Each entry names a sample (index into SAMPLES) and the page it starts on, to jump to a capability.
@@ -94,6 +95,7 @@ const FEATURES = [
   { label: 'Link annotation, metadata and transparency', sample: 22, page: 0 },
   { label: 'Encrypted document and embedded attachment', sample: 23, page: 0 },
   { label: 'Optional-content layers shown and hidden in the panel', sample: 24, page: 0 },
+  { label: 'Multilingual: Russian, Chinese, Japanese, Arabic, Hindi', sample: 25, page: 0 },
 ];
 
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
@@ -2115,18 +2117,11 @@ function zoomBy(direction) {
 }
 
 async function loadSample(index, page = 0) {
-  const sample = SAMPLES[index];
-  if (!sample) {
-    return;
-  }
-  const response = await fetch(sample.file);
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  await showDocument(bytes, sample.file.split('/').pop(), sample.password ?? null, {
-    sampleIndex: index,
-  });
-  if (page > 0) {
-    setPage(page);
-  }
+  const sample = SAMPLES[index]; if (!sample) return;
+  const bytes = sample.generated ? buildMultilingualSample(module) : new Uint8Array(await (await fetch(sample.file)).arrayBuffer());
+  const name = sample.file ? sample.file.split('/').pop() : `${sample.generated}.pdf`;
+  await showDocument(bytes, name, sample.password ?? null, { sampleIndex: index });
+  if (page > 0) setPage(page);
 }
 
 function fileChosen(file) {
@@ -2227,7 +2222,8 @@ for (const [index, feature] of FEATURES.entries()) {
   const button = document.createElement('button');
   button.type = 'button';
   const sample = SAMPLES[feature.sample];
-  button.innerHTML = `${feature.label} <span class="where">${sample.file.split('/').pop()}${
+  const where = sample.file ? sample.file.split('/').pop() : `${sample.generated}.pdf`;
+  button.innerHTML = `${feature.label} <span class="where">${where}${
     feature.sample === 3 ? ` · page ${feature.page + 1}` : ''
   }</span>`;
   button.addEventListener('click', () => loadSample(feature.sample, feature.page));

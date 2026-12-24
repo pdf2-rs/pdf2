@@ -255,6 +255,31 @@ media box on both page-tree paths (`crates/pdf2-render/tests/crop_box_clip.rs`;
 `tests/fixtures/cropbox.pdf` moved inside its media box while preserving its
 400×400 golden).
 
+## Unicode text authoring
+
+`src/unicode_font/` turns text outside the Helvetica WinAnsi range into
+generated PDF Type 3 fonts whose CharProcs draw the bundled GNU Unifont
+16.0.04 BMP bitmaps (SIL OFL 1.1, `src/unicode_font/unifont.bin`; the source
+and generator are recorded in `THIRD-PARTY-NOTICES.md` and
+`src/unicode_font/README.md`). Each used glyph is a filled rectangle path in
+font units with `/FontMatrix 1/1024`, `/Widths`, `/Encoding /Differences` and a
+`/ToUnicode` map back to the original character; more than 255 distinct glyphs
+split across additional `Pdf2Uni*` fonts. Page text written by
+`DocumentBuilder::add_text_page` also wraps each line in
+`/Span << /ActualText ... >> BDC`, so extraction and search return the logical
+Unicode text while RTL runs are drawn in visual order.
+
+Arabic letters use the Unicode presentation forms the table carries with basic
+joining; combining marks are zero-width overlays on their base cluster. This is
+bitmap coverage of the Unicode BMP, not an OpenType shaping engine: scripts
+whose shaping needs conjuncts or reordering (for example Indic scripts beyond
+base letters and marks) draw their base glyphs without those substitutions.
+Characters outside the table draw the replacement glyph while `/ToUnicode`
+keeps the source character; the `no_std` build without the bundled table
+returns `Error::Unsupported` from Unicode authoring instead of silently
+dropping text. A WinAnsi-only string keeps the existing Helvetica path in both
+form and annotation appearances.
+
 ## Still unproven
 
 These are the gaps that remain, and content using them is reported rather than

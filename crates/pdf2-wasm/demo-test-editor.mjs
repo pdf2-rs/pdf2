@@ -200,7 +200,7 @@ export async function checkEditor({ evaluate, waitFor, check, pick }) {
   await evaluate(`
     const controls = [...document.querySelectorAll('#formEditor [data-field-name]')];
     const find = (name) => controls.find((node) => node.dataset.fieldName === name);
-    find('Name').value = 'Grace Hopper';
+    find('Name').value = 'Grace Hopper Привет 你好 مرحبا';
     find('Agree').checked = true;
     const topics = find('Topics');
     topics.options[2].selected = true;
@@ -221,10 +221,32 @@ export async function checkEditor({ evaluate, waitFor, check, pick }) {
     };
   `);
   check(
-    editedCreated.name === 'Grace Hopper' &&
+    editedCreated.name === 'Grace Hopper Привет 你好 مرحبا' &&
       editedCreated.agree === true &&
       JSON.stringify(editedCreated.topics) === JSON.stringify(['Alpha', 'Beta', 'Gamma']) &&
       editedCreated.page === '2 / 2',
     `created document's fields are editable and keep multi-select values: ${JSON.stringify(editedCreated)}`,
   );
+
+  // The generated multilingual sample renders and extracts five scripts on one page.
+  await pick('/Multilingual/');
+  await waitFor(
+    `document.querySelector('#factName')?.textContent === 'multilingual.pdf' &&
+     document.querySelector('#text')?.textContent.includes('Привет')`,
+    'the multilingual sample to open',
+  );
+  const multilingual = await evaluate(`
+    return {
+      text: document.querySelector('#text')?.textContent ?? '',
+      page: document.querySelector('#pageInfo')?.textContent ?? '',
+      status: document.querySelector('#status')?.textContent ?? '',
+    };
+  `);
+  const scripts = ['Привет', '你好', 'こんにちは', 'مرحبا', 'नमस्ते'];
+  check(
+    scripts.every((script) => multilingual.text.includes(script)) &&
+      multilingual.page.startsWith('1 / 1'),
+    `multilingual page extracts Russian, Chinese, Japanese, Arabic and Hindi: ${JSON.stringify(multilingual)}`,
+  );
+  check(!multilingual.status.includes('error'), `multilingual sample renders: ${multilingual.status}`);
 }
