@@ -4,6 +4,19 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.76.0] — 2026-12-24
+
+### Added
+
+- **Wave-20 PDF/A conformance checks** (#1472): five new profile clauses — `pdfa-output-intent-class` checks the output-intent ICC profile class is `prtr`/`mntr`; `pdfa-page-transparency` requires transparent pages to declare `/Group /CS` without a PDF/A output intent; `pdfa-annotation-blend` requires annotation `/BM` to be an ISO 32000 blend mode; `pdfa4-perms-docmdp` permits only `/DocMDP` in PDF/A-4 `/Perms`; and `pdfa4-output-intent-count` allows at most one PDF/A output intent. Ten generated clean/damaged fixtures via `make_pdfa_validation11.py`, CLI text/JSON tests and docs/plans updates.
+- **Wave-20 annotation, form, metadata and attachment APIs** (#1476): five features — squiggly, caret and redact annotation authoring with generated appearances and CLI/wasm bindings; form reset-to-defaults (`reset_form_field`/CLI/wasm) restoring `/DV` values and button states; document-level `/PieceInfo` read/write (`Document::document_piece_info`, `MutableDocument::set_document_piece_info`/`clear_document_piece_info` and `DocumentBuilder` parity) with application last-modified dates and private payloads; embedded-file rename (`rename_attachment`) updating `/F`/`/UF` and name-tree keys atomically; and XMP keywords/language metadata editing (`set_xmp_keywords`/`set_xmp_language` and extended metadata extras) with CLI/wasm parity. `/Info`/XMP synchronization and all malformed/oversized inputs are refused atomically.
+
+### Performance
+
+- **Remove quadratic work from positioned text search** (#1482): `Line` now tracks character data and a left-folded advance prefix so positioned text search no longer recounts and re-sums the line per character. On a one-page PDF with 16 000 `(A) Tj` runs on one line, `Document::search("A")`, macOS arm64 release, 5 alternating 1s pairs: **105.304 -> 4.195 ms/render (25.1x faster)**; identical output hash `66a114ed…`. Content/text extraction tests, clippy, fmt and lines pass.
+
+Individual PRs are green and preserve existing output; combined release gate and corpus/wasm render histories run at the 1.76.0 cut.
+
 ## [1.75.1] — 2026-12-24
 
 ### Performance
