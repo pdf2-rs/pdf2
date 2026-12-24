@@ -2,7 +2,7 @@
 
 use pdf2::{
     CheckboxFieldSpec, ChoiceFieldSpec, ChoiceOption, RadioGroupSpec, RadioOption, Rect,
-    TextFieldSpec,
+    SignatureFieldSpec, TextFieldSpec,
 };
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
@@ -86,6 +86,28 @@ pub(crate) fn text_field_arg(
             required: optional_bool(value, "required", false, path)?,
             max_length: optional_integer(value, "maxLength", path)?,
             default_appearance: optional_text(value, "defaultAppearance", path)?,
+        },
+    ))
+}
+
+pub(crate) fn signature_field_arg(
+    value: &JsValue,
+    path: &str,
+) -> Result<(Rect, SignatureFieldSpec), JsError> {
+    require_object(value, path)?;
+    check_keys(
+        value,
+        &["name", "rect", "tooltip", "readOnly", "required"],
+        path,
+    )?;
+    let rect = rect_field(value, path)?;
+    Ok((
+        rect,
+        SignatureFieldSpec {
+            name: required_text(value, "name", path)?,
+            tooltip: optional_text(value, "tooltip", path)?,
+            read_only: optional_bool(value, "readOnly", false, path)?,
+            required: optional_bool(value, "required", false, path)?,
         },
     ))
 }

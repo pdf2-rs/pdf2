@@ -18,12 +18,15 @@ mod aes_fast;
 mod annotation_cap;
 pub mod annotation_geometry;
 pub mod annotation_line_ends;
+pub mod annotation_mk;
 pub mod annotation_oc;
 pub mod annotation_popup;
 pub mod annotation_reply;
 pub mod annotation_review;
+pub mod annotation_rotation;
 pub mod annotation_style;
 pub mod article_threads;
+pub mod attachment_params;
 mod caps;
 mod cmap;
 mod cmap_encoding;
@@ -123,6 +126,7 @@ mod xref_table;
 pub use additional_actions::{CatalogAdditionalActions, PageAdditionalActions};
 pub use annotation_geometry::AnnotationGeometry;
 pub use annotation_line_ends::{LINE_ENDINGS, LineEndings};
+pub use annotation_mk::AnnotationAppearanceCharacteristics;
 pub use annotation_popup::AnnotationPopup;
 pub use annotation_reply::{AnnotationReply, ReplyKind};
 pub use annotation_review::{
@@ -130,6 +134,7 @@ pub use annotation_review::{
 };
 pub use annotation_style::{AnnotationBorderStyle, BLEND_MODES, BORDER_STYLES};
 pub use article_threads::{ArticleBead, ArticleBeadEntry, ArticleThread, ArticleThreadEntry};
+pub use attachment_params::AttachmentParameters;
 pub use cmap_encoding::EncodingCMap;
 pub use collection::{Collection, CollectionField, CollectionSort};
 pub use content::{PageHits, PageMatches, SearchHit, SearchMatch, TextSpan};
@@ -146,7 +151,8 @@ pub use file_attachment::FileAttachmentAnnotation;
 pub use filter::{Filter, FilterSpec, Predictor};
 pub use form_authoring::{FieldAdditionalActions, FormFieldAppearances, WidgetAppearance};
 pub use form_create::{
-    CheckboxFieldSpec, ChoiceFieldSpec, RadioGroupSpec, RadioOption, TextFieldSpec,
+    CheckboxFieldSpec, ChoiceFieldSpec, RadioGroupSpec, RadioOption, SignatureFieldSpec,
+    TextFieldSpec,
 };
 pub use form_metadata::FormFieldMetadata;
 pub use forms::{ChoiceOption, Field, FieldKind, FieldValue, Widget, field, fields};
