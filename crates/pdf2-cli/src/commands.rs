@@ -2630,6 +2630,9 @@ pub fn set_field_flag(
         "no-export" => edit.set_field_no_export(field, on),
         "multiline" => edit.set_field_multiline(field, on),
         "comb" => edit.set_field_comb(field, on),
+        "file-select" => edit.set_field_file_select(field, on),
+        "do-not-spell-check" => edit.set_field_do_not_spell_check(field, on),
+        "do-not-scroll" => edit.set_field_do_not_scroll(field, on),
         _ => return Err(Failure::usage(format!("unknown field flag `{flag}`"))),
     }
     .map_err(|error| at(run, error))?;

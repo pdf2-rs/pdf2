@@ -195,6 +195,15 @@ authoring bindings (file-attachment and stamp annotations, form-field rename,
 single named-destination authoring) in the default build. The smoke artefacts
 are unchanged.
 
+**The npm budget moved on 2026-12-24 for PR #1500's wave 22 authoring
+batch** (push-button fields, form defaults, text-field flags and annotation
+details): the CI runner measured **1 433 300** B gzip npm, 9 940 B over the
+1390 KiB (1 423 360) ceiling. The npm budget steps to **1404 KiB (1 437 696)**
+with headroom; the same CI run measured **1 576 415** B gzip demo, 7 647 B over
+the 1532 KiB (1 568 768) ceiling, so the demo budget steps to **1548 KiB
+(1 585 152)**. The growth is the wave 22 authoring bindings in the default and
+demo builds; the smoke artefacts are unchanged.
+
 **The package budgets moved on 2026-12-24 at the 1.75.0 release PR**: the CI
 runner measured **1 398 065** B gzip npm (within 719 B of the 1366 KiB ceiling)
 and **1 541 813** B gzip demo, 1 717 B over the 1504 KiB (1 540 096) ceiling for
@@ -1028,3 +1037,7 @@ cargo run --release -p pdf2-bench -- --write-baseline docs/performance-baseline.
 **Wasm budget step (2026-12-24, content search split PR #1507)**: the PR CI measured **1 440 932** npm gzip, 164 bytes over 1407 KiB (1 440 768); the npm budget steps to **1412 KiB (1 445 888)** with runner headroom. The demo budget stays 1548 KiB.
 
 **Wasm budget step (2026-12-24, content search split PR #1507 demo)**: the PR CI measured **1 585 512** demo gzip, 360 bytes over 1548 KiB (1 585 152); the demo budget steps to **1554 KiB (1 591 296)** with runner headroom.
+
+**Wasm budget step (2026-12-24, wave22 authoring PR #1500 combined)**: the combined wave21 + wave22 authoring build measured locally **1 446 588** npm gzip and **1 589 684** demo gzip; budgets step to **1420 KiB (1 454 080)** npm and **1560 KiB (1 597 440)** demo with runner headroom.
+
+**Wasm budget correction (2026-12-24, wave22 authoring PR #1500 runner)**: the runner measured **1 457 152** npm gzip, 3 072 bytes over the local-derived 1420 KiB budget; npm steps to **1428 KiB (1 462 272)** and demo to **1570 KiB (1 607 680)** with runner headroom.

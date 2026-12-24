@@ -256,7 +256,8 @@ impl SimpleWidths {
 /// A Type 3 font's `/FontMatrix [a ...]` scales its `/Widths` by `a / 0.001`
 /// (9.6.5); every other simple font keeps the usual thousandths of an em.
 fn type3_width_scale(document: &Document, dict: &Dictionary) -> Result<f64> {
-    let type3 = matches!(dict.get(b"Subtype"), Some(Object::Name(name)) if name == b"Type3");
+    let subtype = document.resolve_shallow(dict.get(b"Subtype"))?;
+    let type3 = matches!(subtype, Some(Object::Name(name)) if name == b"Type3");
     if !type3 {
         return Ok(1.0);
     }
@@ -267,8 +268,11 @@ fn type3_width_scale(document: &Document, dict: &Dictionary) -> Result<f64> {
     let Some(Object::Array(items)) = resolved else {
         return Ok(1.0);
     };
-    let scale = document.resolve_shallow(items.first())?;
-    let Some(scale) = scale.and_then(|value| value.as_real()) else {
+    let Some(first) = items.first() else {
+        return Ok(1.0);
+    };
+    let scale = document.resolve_shallow(Some(first))?;
+    let Some(scale) = scale.as_ref().and_then(Object::as_real) else {
         return Ok(1.0);
     };
     Ok(if scale.is_finite() && scale > 0.0 {
@@ -1594,6 +1598,9 @@ impl Document {
                 let mut matches = Vec::new();
                 for line in &lines {
                     let (folded, origin) = fold_with_origin(&line.text);
+                    // ASCII characters are one byte each, so the character range
+                    // is already a byte range and is sliced directly.
+                    let ascii = line.text.is_ascii();
                     // Every match's rectangle sums the advances before its
                     // characters. A line with many matches would re-sum the
                     // same prefix for each one, so build the exact left-fold
@@ -1622,8 +1629,13 @@ impl Document {
                         } else {
                             line.bounds_of(first, last, None)
                         };
+                        let text = if ascii {
+                            String::from(&line.text[first..last])
+                        } else {
+                            line.text.chars().skip(first).take(last - first).collect()
+                        };
                         matches.push(SearchMatch {
-                            text: line.text.chars().skip(first).take(last - first).collect(),
+                            text,
                             line: line.bounds(),
                             bounds,
                             start: first,

@@ -144,3 +144,20 @@ pub struct ChoiceFieldSpec {
     /// `/Helv 12 Tf 0 g`.
     pub default_appearance: Option<String>,
 }
+
+/// Options for
+/// [`MutableDocument::add_push_button_field`](crate::MutableDocument::add_push_button_field).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PushButtonSpec {
+    /// Partial field name; must not be empty or contain a `.`. A field with
+    /// the same fully-qualified name is refused.
+    pub name: String,
+    /// Optional `/MK /CA` caption drawn on the button.
+    pub caption: Option<String>,
+    /// Optional `/TU` tooltip shown to users.
+    pub tooltip: Option<String>,
+    /// Set `/Ff` bit 1: the field is read-only.
+    pub read_only: bool,
+    /// Set `/Ff` bit 2: the field is required.
+    pub required: bool,
+}

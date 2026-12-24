@@ -88,3 +88,23 @@ fn descendant_fonts_only_resolves_its_first_entry() {
     let page = document.page(0).expect("page");
     assert_eq!(document.extract_text(&page).expect("text"), "A");
 }
+
+#[test]
+fn malformed_w_widths_are_refused_not_zero() {
+    for descendant in [
+        // A range entry cut off before its width.
+        "/W [1 2]",
+        // A non-numeric range width.
+        "/W [1 2 (wide)]",
+        // A non-numeric entry in the array form.
+        "/W [1 [500 null]]",
+    ] {
+        let bytes = composite_document("[6 0 R]", descendant);
+        let document = Document::open(&bytes[..]).expect("opens");
+        let page = document.page(0).expect("page");
+        assert!(
+            matches!(document.extract_text(&page), Err(Error::Malformed { .. })),
+            "{descendant} must be malformed"
+        );
+    }
+}

@@ -333,6 +333,11 @@ impl PdfDocument {
             "no-export" | "noExport" => edit.set_field_no_export(field, on),
             "multiline" => edit.set_field_multiline(field, on),
             "comb" => edit.set_field_comb(field, on),
+            "file-select" | "fileSelect" => edit.set_field_file_select(field, on),
+            "do-not-spell-check" | "doNotSpellCheck" => {
+                edit.set_field_do_not_spell_check(field, on)
+            }
+            "do-not-scroll" | "doNotScroll" => edit.set_field_do_not_scroll(field, on),
             _ => return Err(JsError::new(&format!("unknown field flag `{flag}`"))),
         }
         .map_err(failure)?;
@@ -486,3 +491,5 @@ pub(crate) mod wave18;
 pub(crate) mod wave19;
 mod wave20;
 pub(crate) mod wave21;
+mod wave22;
+mod wave22_args;

@@ -158,7 +158,8 @@ impl Font {
             } => {
                 text.reserve(bytes.len());
                 let table = encoding.table();
-                let ascii_identity = encoding.ascii_printable_identity() && to_unicode.is_none();
+                let ascii_identity = encoding.ascii_printable_identity()
+                    && to_unicode.as_ref().is_none_or(|map| map.ascii_identity());
                 let (mut advance, mut codes, mut spaces) = (0.0, 0, 0);
                 let mut index = 0;
                 while index < bytes.len() {
@@ -336,6 +337,9 @@ impl TextInterpreter<'_> {
     }
 
     fn simple_font_dict_borrowed(&self, dict: &Dictionary) -> Result<Option<Font>> {
+        if let Some(Object::Reference(_)) = dict.get(b"Subtype") {
+            return Ok(None);
+        }
         if let Some(Object::Name(subtype)) = dict.get(b"Subtype")
             && (subtype == b"Type0" || subtype == b"Type3")
         {

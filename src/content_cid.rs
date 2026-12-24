@@ -106,7 +106,7 @@ pub(super) fn parse_widths(document: &Document, descendant: Option<&Dictionary>)
         return Ok(widths);
     };
     if let Some(default) = descendant.get(b"DW") {
-        widths.default = entry_number(document, Some(default))?;
+        widths.default = entry_number(document, Some(default), "/DW must be a number")?;
     }
     let Some(w_array) = descendant.get(b"W") else {
         return Ok(widths);
@@ -164,7 +164,11 @@ pub(super) fn parse_widths(document: &Document, descendant: Option<&Dictionary>)
             Object::Array(list) => {
                 let mut run = Vec::with_capacity(list.len());
                 for item in list {
-                    run.push(entry_number(document, Some(item))?);
+                    run.push(entry_number(
+                        document,
+                        Some(item),
+                        "/W entries must be numbers",
+                    )?);
                 }
                 let last = first
                     .saturating_add(u32::try_from(run.len().saturating_sub(1)).unwrap_or(u32::MAX));
@@ -172,7 +176,8 @@ pub(super) fn parse_widths(document: &Document, descendant: Option<&Dictionary>)
                 index += 2;
             }
             Object::Integer(last) => {
-                let width = entry_number(document, items.get(index + 2))?;
+                let width =
+                    entry_number(document, items.get(index + 2), "/W entries must be numbers")?;
                 let last = u32::try_from(*last).map_err(|_| Error::Malformed {
                     what: "/W CIDs must not be negative",
                     offset: None,
@@ -196,14 +201,13 @@ fn malformed_entry() -> Error {
 
 /// A numeric entry, borrowing an indirect target instead of cloning it. A
 /// crafted width reference to a large object is only inspected, not copied.
-fn entry_number(document: &Document, item: Option<&Object>) -> Result<f64> {
-    match item {
-        None => Ok(0.0),
-        Some(Object::Reference(id)) => {
-            document.with_object(*id, |object| Ok(object.as_real().unwrap_or(0.0)))
-        }
-        Some(object) => Ok(object.as_real().unwrap_or(0.0)),
-    }
+fn entry_number(document: &Document, item: Option<&Object>, what: &'static str) -> Result<f64> {
+    let value = match item {
+        None => None,
+        Some(Object::Reference(id)) => document.with_object(*id, |object| Ok(object.as_real()))?,
+        Some(object) => object.as_real(),
+    };
+    value.ok_or(Error::Malformed { what, offset: None })
 }
 
 /// An integer entry, borrowing an indirect target instead of cloning it.

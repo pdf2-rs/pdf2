@@ -15,7 +15,8 @@ use crate::error::{Error, Result};
 #[path = "cmap_decode.rs"]
 mod decode_support;
 use self::decode_support::{
-    HexBytes, Lexer, PredefinedTable, Text, Token, decode, decode_bytes, increment_be, pack,
+    HexBytes, Lexer, PredefinedTable, Text, Token, decode, decode_bytes, decode_unit, increment_be,
+    pack,
 };
 
 /// The most entries a CMap may map, across `bfchar` and `bfrange`.
@@ -45,6 +46,8 @@ pub(crate) struct ToUnicode {
     single: alloc::boxed::Box<[u16; 256]>,
     /// Code widths the code space allows, ascending, without duplicates.
     code_lengths: Vec<u8>,
+    /// Whether every printable ASCII code maps to the same character.
+    ascii_identity: bool,
 }
 
 /// A predefined CMap's code → text table (`P2CV`/`P2VR`), generated at build time:
@@ -332,11 +335,25 @@ impl ToUnicode {
                 single[*code as usize] = u16::try_from(index + 1).unwrap_or(0);
             }
         }
+        let ascii_identity = (0x20_u8..=0x7e).all(|code| {
+            let slot = usize::from(single[usize::from(code)]);
+            if slot == 0 {
+                return false;
+            }
+            let text = mappings[slot - 1].1.as_str().as_bytes();
+            text.len() == 1 && text[0] == code
+        });
         Ok(Self {
             mappings,
             single,
             code_lengths: lengths,
+            ascii_identity,
         })
+    }
+
+    /// Whether every printable ASCII code maps to itself.
+    pub(crate) fn ascii_identity(&self) -> bool {
+        self.ascii_identity
     }
 
     /// The text `code` stands for, when the CMap maps it.
@@ -504,13 +521,27 @@ fn read_one_range(
                     limit: MAX_MAPPING_TEXT_BYTES,
                 });
             }
-            for code in first..=last {
-                insert(mappings, width, code, decode_bytes(&value), text_bytes)?;
-                // The destination's last byte is incremented per `9.10.3`; the
-                // carry keeps a two-byte destination sane past 0xFF, which the
-                // standard leaves undefined but writers still rely on.
-                if !increment_be(&mut value) {
-                    break;
+            if value.len() == 2 {
+                // A two-byte destination is one UTF-16BE code unit: increment
+                // the unit directly instead of decoding a byte Vec per code.
+                let mut unit = u16::from_be_bytes([value[0], value[1]]);
+                for code in first..=last {
+                    insert(mappings, width, code, decode_unit(unit), text_bytes)?;
+                    let (next, wrapped) = unit.overflowing_add(1);
+                    if wrapped {
+                        break;
+                    }
+                    unit = next;
+                }
+            } else {
+                for code in first..=last {
+                    insert(mappings, width, code, decode_bytes(&value), text_bytes)?;
+                    // The destination's last byte is incremented per `9.10.3`; the
+                    // carry keeps a two-byte destination sane past 0xFF, which the
+                    // standard leaves undefined but writers still rely on.
+                    if !increment_be(&mut value) {
+                        break;
+                    }
                 }
             }
         }
