@@ -3,10 +3,10 @@ use std::{io::Write as _, path::Path};
 
 use crate::args::{Failure, Run, Selection};
 use crate::{json, validate};
-use pdf2::{DestinationKind, Document, ObjectId, OutlineItem, Rect, XrefEntry};
+use pdf2::{DestinationKind, Document, ObjectId, OutlineActionNode, OutlineItem, Rect, XrefEntry};
 use pdf2_render::{RenderOptions, render_page_number_traced};
 mod actions;
-pub(crate) use actions::action_json_fields;
+pub(crate) use actions::{action_detail_json_fields, action_json_fields};
 pub use actions::{links, open_action};
 pub fn open(run: &Run) -> Result<Document, Failure> {
     let bytes = std::fs::read(&run.file).map_err(|error| at(run, error))?;
@@ -1125,11 +1125,17 @@ pub fn set_default(run: &Run, field: &str, value: &str, out: &Path) -> Result<()
 pub fn outlines(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
     let items = document.outlines().map_err(|error| at(run, error))?;
+    let actions = document.outline_actions().map_err(|error| at(run, error))?;
     if run.json {
         println!(
             "{{\"file\":{},\"outlines\":[{}]}}",
             json::string(&display(run)),
-            items.iter().map(outline_json).collect::<Vec<_>>().join(",")
+            items
+                .iter()
+                .zip(actions.iter())
+                .map(|(item, node)| outline_json(item, Some(node)))
+                .collect::<Vec<_>>()
+                .join(",")
         );
     } else {
         outline_lines(&items, 0, &mut json::buffer_stdout());
@@ -1137,7 +1143,7 @@ pub fn outlines(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
-fn outline_json(item: &OutlineItem) -> String {
+fn outline_json(item: &OutlineItem, node: Option<&OutlineActionNode>) -> String {
     let destination = item.destination.as_ref().map(|destination| {
         let page = match destination.page {
             Some(index) => (index + 1).to_string(),
@@ -1145,8 +1151,11 @@ fn outline_json(item: &OutlineItem) -> String {
         };
         format!("{{\"page\":{page}}}")
     });
+    let action = node
+        .and_then(|node| node.action.as_ref())
+        .map_or_else(|| "null".to_owned(), action_detail_json_fields);
     format!(
-        "{{\"title\":{},\"open\":{},\"bold\":{},\"italic\":{},\"destination\":{},\"children\":[{}]}}",
+        "{{\"title\":{},\"open\":{},\"bold\":{},\"italic\":{},\"destination\":{},\"action\":{action},\"children\":[{}]}}",
         json::string(&item.title),
         item.open,
         item.bold,
@@ -1154,7 +1163,10 @@ fn outline_json(item: &OutlineItem) -> String {
         destination.unwrap_or_else(|| "null".to_owned()),
         item.children
             .iter()
-            .map(outline_json)
+            .enumerate()
+            .map(|(index, child)| {
+                outline_json(child, node.and_then(|node| node.children.get(index)))
+            })
             .collect::<Vec<_>>()
             .join(","),
     )

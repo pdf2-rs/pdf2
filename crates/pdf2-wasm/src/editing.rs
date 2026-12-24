@@ -473,6 +473,7 @@ impl PdfDocument {
     }
 }
 
+mod action_detail_args;
 pub(crate) mod advanced;
 mod annotation_props;
 pub(crate) mod args;
@@ -493,3 +494,4 @@ mod wave20;
 pub(crate) mod wave21;
 mod wave22;
 mod wave22_args;
+mod wave24;

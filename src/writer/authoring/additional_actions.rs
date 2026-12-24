@@ -12,7 +12,7 @@ use crate::page::Rect;
 
 use super::DocumentBuilder;
 
-fn page_target(builder: &DocumentBuilder, index: usize) -> Result<PageTarget> {
+pub(super) fn page_target(builder: &DocumentBuilder, index: usize) -> Result<PageTarget> {
     let id = builder
         .page_object_ids()?
         .get(index)
