@@ -15,6 +15,7 @@ mod metrics;
 mod readme;
 mod report;
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -106,7 +107,7 @@ fn run(arguments: Vec<String>) -> Result<bool, String> {
             Baseline::new()
         };
         baseline.generated = today();
-        baseline.upsert(&measured.platform, measured.values.clone());
+        baseline.upsert(&measured.platform, baseline_values(&measured.values));
         baseline.save(path)?;
         println!(
             "wrote {} ({} platform(s), this one is {})",
@@ -219,6 +220,19 @@ fn metrics_json(metrics: &Metrics) -> String {
     out.push_str(&pages.join(",\n"));
     out.push_str("\n  }\n}");
     out
+}
+
+/// Values written to the committed baseline.
+///
+/// `PDF2_CORPUS` adds optional real-world PDFs whose wall-clock numbers depend
+/// on the host and are reported, never gated (`docs/PERFORMANCE.md`); keeping
+/// them out of the baseline follows that contract.
+fn baseline_values(values: &BTreeMap<String, f64>) -> BTreeMap<String, f64> {
+    values
+        .iter()
+        .filter(|(name, _)| !name.starts_with("corpus."))
+        .map(|(name, value)| (name.clone(), *value))
+        .collect()
 }
 
 fn commit() -> String {
@@ -363,7 +377,7 @@ fn value(arguments: &[String], index: usize) -> Result<&str, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{metrics_json, parse};
+    use super::{baseline_values, metrics_json, parse};
     use crate::json;
     use crate::metrics::Metrics;
     use std::collections::BTreeMap;
@@ -431,6 +445,16 @@ mod tests {
         ] {
             assert!(parse(&args(&arguments)).is_err(), "{arguments:?}");
         }
+    }
+
+    #[test]
+    fn baseline_omits_optional_corpus_metrics() {
+        let mut values = BTreeMap::new();
+        values.insert("corpus.read_mb_s".to_owned(), 800.0);
+        values.insert("fixtures.read_mb_s".to_owned(), 500.0);
+        let kept = baseline_values(&values);
+        assert!(!kept.contains_key("corpus.read_mb_s"));
+        assert_eq!(kept.get("fixtures.read_mb_s"), Some(&500.0));
     }
 
     #[test]
