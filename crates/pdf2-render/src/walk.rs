@@ -411,6 +411,14 @@ struct PlacedGlyph {
     text: Option<char>,
     size: f64,
 }
+/// The overlap of two page boxes, or `None` when they do not overlap.
+fn intersect_rect(a: pdf2::Rect, b: pdf2::Rect) -> Option<pdf2::Rect> {
+    let x0 = a.x0.max(b.x0);
+    let y0 = a.y0.max(b.y0);
+    let x1 = a.x1.min(b.x1);
+    let y1 = a.y1.min(b.y1);
+    (x1 > x0 && y1 > y0).then(|| pdf2::Rect::new(x0, y0, x1, y1))
+}
 /// Render a page and keep what it painted: the raster, its report, the glyphs
 /// the walker placed, and the page-to-device transform used.
 fn paint_page(
@@ -428,11 +436,16 @@ fn paint_page(
         1.0
     };
     // The visible box is `/CropBox` when the page states one (14.11.2): it
-    // defines the raster and the origin, and the media box only bounds it.
-    let media = page
-        .crop_box
-        .or(page.media_box)
-        .unwrap_or(pdf2::Rect::new(0.0, 0.0, 612.0, 792.0));
+    // defines the raster and the origin, and the media box bounds it. A crop
+    // box that extends past the media box is clamped to it, since Table 30
+    // says the crop box shall not extend beyond the media box; a crop box with
+    // no overlap falls back to the media box rather than rendering nothing.
+    let media = match (page.crop_box, page.media_box) {
+        (Some(crop), Some(media_box)) => intersect_rect(crop, media_box).unwrap_or(media_box),
+        (Some(crop), None) => crop,
+        (None, Some(media_box)) => media_box,
+        (None, None) => pdf2::Rect::new(0.0, 0.0, 612.0, 792.0),
+    };
     // `/UserUnit` scales default user space (7.7.3.4), so it multiplies the
     // device resolution rather than the page's coordinates.
     let scale = scale * document.page_user_unit(page).unwrap_or(1.0);

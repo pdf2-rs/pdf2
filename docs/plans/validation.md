@@ -343,7 +343,15 @@ decoded by every other measurement.
    for PDF/A-1, §6.4.1 for PDF/A-2/3/4) in `validate_annotation_dict.rs`.
    Generated clean/damaged pairs behind `tests/fixtures/make_pdfa_validation9.py`
    and text/JSON tests in `crates/pdf2-cli/tests/pdfa_validation_wave18.rs`
-   pin them. **Deferred:**
+   pin them. **Progress 2026-12-24 (wave 19):** two further clause groups:
+   `pdfa-truetype-cmap` (an embedded TrueType font program carries a `cmap`
+   table; §6.3.4 for PDF/A-1, §6.2.11.4.2 for PDF/A-2/3, §6.2.10.4.2 for
+   PDF/A-4) in `validate_truetype_cmap.rs`, and `pdfa-ocg-name` (optional-content
+   group dictionaries carry a non-empty `/Name` text string and `/Intent`
+   `/View` or `/Design`; §6.9 for PDF/A-2/3, §6.10 for PDF/A-4) in
+   `validate_ocg_name.rs`. Generated clean/damaged pairs behind
+   `tests/fixtures/make_pdfa_validation10.py` and text/JSON tests in
+   `crates/pdf2-cli/tests/pdfa_validation_wave19.rs` pin them. **Deferred:**
    full XMP-schema validation — it needs an XMP parser with extension schemas;
-   embedded TrueType cmap-table sub-rules also remain open, and all PDF/A parts
-   still owe per-profile veraPDF corpus slices beyond PDF/A-2b.
+   TrueType `cmap` subtable encoding sub-rules also remain open, and all PDF/A
+   parts still owe per-profile veraPDF corpus slices beyond PDF/A-2b.
