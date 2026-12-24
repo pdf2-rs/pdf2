@@ -27,10 +27,9 @@ const MAX_MASK_DEPTH: usize = 8;
 pub struct Image {
     width: u32,
     height: u32,
-    /// One RGB byte triple per pixel. The samples are 8-bit once decoded and `/Decode` has been applied, so storing them as bytes — not the f64
-    /// `Color` the sampler hands out — is a quarter of the memory and a quarter
-    /// of the memcpy, which is what a wasm raster is bound by. [`Image::pixel`]
-    /// converts back to a `Color` at the one boundary the sampler reads.
+    /// One RGB byte triple per pixel, 8-bit after `/Decode`. Bytes rather than
+    /// `f64` `Color`s are a quarter of the memory and the memcpy, and
+    /// [`Image::pixel`] converts back at the one boundary the sampler reads.
     pixels: Vec<[u8; 3]>,
     interpolate: bool,
     /// Per source pixel: masked by a colour key (`8.9.6.4`), and so not painted.
@@ -65,15 +64,14 @@ impl Image {
         colour: Color,
     ) -> Result<Self> {
         let dict = stream.dict();
-        let width = integer(dict, b"Width")?;
-        let height = integer(dict, b"Height")?;
+        let width = integer(document, dict, b"Width")?;
+        let height = integer(document, dict, b"Height")?;
         if width == 0 || height == 0 {
             return Err(Error::malformed("image mask with zero width or height"));
         }
         check_image_mask(document, width, height)?;
-        let bits = dict
-            .get(b"BitsPerComponent")
-            .and_then(Object::as_integer)
+        let bits = resolve(document, dict.get(b"BitsPerComponent"))?
+            .as_integer()
             .unwrap_or(1);
         if bits != 1 {
             return Err(Error::malformed(
@@ -199,22 +197,24 @@ impl Image {
             image.apply_image_masks(document, dict, native, None, depth)?;
             return Ok(image);
         }
-        let mut width = integer(dict, b"Width")?;
-        let mut height = integer(dict, b"Height")?;
+        let mut width = integer(document, dict, b"Width")?;
+        let mut height = integer(document, dict, b"Height")?;
         if width == 0 || height == 0 {
             return Err(Error::malformed("image with zero width or height"));
         }
         let target = target.map(|(tw, th)| (tw.clamp(1, width), th.clamp(1, height)));
-        let bits = dict
-            .get(b"BitsPerComponent")
-            .and_then(Object::as_integer)
+        let bits = resolve(document, dict.get(b"BitsPerComponent"))?
+            .as_integer()
             .unwrap_or(8);
         if !matches!(bits, 1 | 2 | 4 | 8 | 16) {
             return Err(Error::malformed(
                 "only 1, 2, 4, 8 and 16 bits per component images are rendered",
             ));
         }
-        let interpolate = matches!(dict.get(b"Interpolate"), Some(Object::Boolean(true)));
+        let interpolate = matches!(
+            resolve(document, dict.get(b"Interpolate"))?,
+            Object::Boolean(true)
+        );
         let space = resolve(document, dict.get(b"ColorSpace"))?;
         // The colour space is dictionary metadata, so the size the image claims
         // is known before its stream is touched — and that is the order that
@@ -983,8 +983,8 @@ impl Image {
             ));
         };
         let interpolate = matches!(
-            stream.dict().get(b"Interpolate"),
-            Some(Object::Boolean(true))
+            resolve(document, stream.dict().get(b"Interpolate"))?,
+            Object::Boolean(true)
         );
         let data = document.image_stream_data(id)?;
         let image = hayro_jpeg2000::Image::new(&data, &hayro_jpeg2000::DecodeSettings::default())
@@ -1073,8 +1073,8 @@ impl Image {
             ));
         };
         let interpolate = matches!(
-            stream.dict().get(b"Interpolate"),
-            Some(Object::Boolean(true))
+            resolve(document, stream.dict().get(b"Interpolate"))?,
+            Object::Boolean(true)
         );
         let settings = hayro_jbig2::DecodeSettings::default();
         // The globals are a *separate* stream: `/DecodeParms /JBIG2Globals` names
@@ -1175,10 +1175,10 @@ impl Image {
     /// check has to be cheaper than the decode it avoids. `/Width` and `/Height`
     /// are required entries (8.9.5, table 89); one that is missing or not an
     /// integer is left to [`Image::from_stream`] to report.
-    pub(crate) fn native_size(stream: &Stream) -> Option<(u32, u32)> {
+    pub(crate) fn native_size(document: &Document, stream: &Stream) -> Option<(u32, u32)> {
         let dict = stream.dict();
-        let width = integer(dict, b"Width").ok()?;
-        let height = integer(dict, b"Height").ok()?;
+        let width = integer(document, dict, b"Width").ok()?;
+        let height = integer(document, dict, b"Height").ok()?;
         (width > 0 && height > 0).then_some((width, height))
     }
     /// The grid to decode a cached image to for a `need`-pixel box: the box the
@@ -1761,9 +1761,9 @@ fn intent_of(dict: &Dictionary) -> i64 {
         .unwrap_or(0)
 }
 
-fn integer(dict: &Dictionary, key: &[u8]) -> Result<u32> {
-    dict.get(key)
-        .and_then(Object::as_integer)
+fn integer(document: &Document, dict: &Dictionary, key: &[u8]) -> Result<u32> {
+    resolve(document, dict.get(key))?
+        .as_integer()
         .and_then(|value| u32::try_from(value).ok())
         .ok_or_else(|| Error::malformed("image without integer /Width and /Height"))
 }

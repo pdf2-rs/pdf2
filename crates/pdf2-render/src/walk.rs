@@ -1807,7 +1807,7 @@ impl Walker<'_> {
         // samples it instead of inflating it again; below that the streaming
         // path stays, because decode-and-discard is cheaper than the memory.
         if let (Some(cache), Some(id)) = (self.image_cache.clone(), object_id)
-            && let Some((width, height)) = Image::native_size(stream)
+            && let Some((width, height)) = Image::native_size(self.document, stream)
             && width.max(height) > IMAGE_CACHE_MIN_DIM
         {
             return self.draw_cached_image(stream, id, &cache, (width, height));

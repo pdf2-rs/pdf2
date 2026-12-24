@@ -28,9 +28,8 @@ impl Image {
             resolve(document, dict.get(b"ImageMask"))?,
             Object::Boolean(true)
         );
-        let bits = dict
-            .get(b"BitsPerComponent")
-            .and_then(Object::as_integer)
+        let bits = resolve(document, dict.get(b"BitsPerComponent"))?
+            .as_integer()
             .unwrap_or(1);
         if image_mask || (dict.get(b"ColorSpace").is_none() && bits == 1) {
             let mut patched = dict.clone();
