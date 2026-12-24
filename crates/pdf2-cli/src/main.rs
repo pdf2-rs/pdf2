@@ -96,6 +96,7 @@ mod validate_wave19;
 mod validate_wave20;
 mod validate_wave21;
 mod validate_wave22;
+mod validate_wave24;
 mod validate_xmp_encoding;
 mod wave18_edit;
 mod wave19_edit;
