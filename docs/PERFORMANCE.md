@@ -199,8 +199,10 @@ are unchanged.
 batch** (push-button fields, form defaults, text-field flags and annotation
 details): the CI runner measured **1 433 300** B gzip npm, 9 940 B over the
 1390 KiB (1 423 360) ceiling. The npm budget steps to **1404 KiB (1 437 696)**
-with headroom. The growth is the wave 22 authoring bindings in the default
-build; the smoke artefacts are unchanged.
+with headroom; the same CI run measured **1 576 415** B gzip demo, 7 647 B over
+the 1532 KiB (1 568 768) ceiling, so the demo budget steps to **1548 KiB
+(1 585 152)**. The growth is the wave 22 authoring bindings in the default and
+demo builds; the smoke artefacts are unchanged.
 
 **The package budgets moved on 2026-12-24 at the 1.75.0 release PR**: the CI
 runner measured **1 398 065** B gzip npm (within 719 B of the 1366 KiB ceiling)
