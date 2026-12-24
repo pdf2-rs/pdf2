@@ -429,35 +429,41 @@ fn read_bfchar(
     text_bytes: &mut usize,
 ) -> Result<()> {
     loop {
-        match lexer.next_token()? {
-            None => return Err(Error::malformed("bfchar without its end")),
-            Some(Token::Keyword(keyword)) if keyword == b"endbfchar" => return Ok(()),
-            Some(Token::Hex {
-                digits: source,
-                len,
-            }) => {
-                let Some(Token::Hex {
-                    digits: destination,
-                    len: destination_len,
-                }) = lexer.next_token()?
-                else {
-                    return Err(Error::malformed("bfchar needs a destination"));
-                };
-                if len == 0 || len > MAX_CODE_BYTES {
-                    return Err(Error::malformed("bfchar source must be 1 to 4 bytes"));
+        let ((source, len), (destination, destination_len)) =
+            if let Some(pair) = lexer.try_hex_pair() {
+                pair
+            } else {
+                match lexer.next_token()? {
+                    None => return Err(Error::malformed("bfchar without its end")),
+                    Some(Token::Keyword(keyword)) if keyword == b"endbfchar" => return Ok(()),
+                    Some(Token::Hex {
+                        digits: source,
+                        len,
+                    }) => {
+                        let Some(Token::Hex {
+                            digits: destination,
+                            len: destination_len,
+                        }) = lexer.next_token()?
+                        else {
+                            return Err(Error::malformed("bfchar needs a destination"));
+                        };
+                        ((source, len), (destination, destination_len))
+                    }
+                    Some(_) => return Err(Error::malformed("bfchar needs a source")),
                 }
-                let width = u8::try_from(len)
-                    .map_err(|_| Error::malformed("bfchar source must be 1 to 4 bytes"))?;
-                insert(
-                    mappings,
-                    width,
-                    pack(source),
-                    decode(destination, destination_len),
-                    text_bytes,
-                )?;
-            }
-            Some(_) => return Err(Error::malformed("bfchar needs a source")),
+            };
+        if len == 0 || len > MAX_CODE_BYTES {
+            return Err(Error::malformed("bfchar source must be 1 to 4 bytes"));
         }
+        let width = u8::try_from(len)
+            .map_err(|_| Error::malformed("bfchar source must be 1 to 4 bytes"))?;
+        insert(
+            mappings,
+            width,
+            pack(source),
+            decode(destination, destination_len),
+            text_bytes,
+        )?;
     }
 }
 
