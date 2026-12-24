@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.79.1] — 2026-12-24
+
+### Performance
+
+- **Faster bilinear and calculator shading paint** (#1533): component-major transposed bilinear rows and fixed-size calculator outputs; corpus render pass **14.296 → 13.770 ms (−3.7%)**, `function_based_shading_cmyk.pdf` **5.499 → 4.931 ms (−10.3%)** on macOS arm64, rendered RGBA SHA-256 `3622a1af…ccd56` unchanged.
+- **Direct `bfchar` pair scan for large ToUnicode CMaps** (#1537): `cidfont_cmap_overflow.pdf` text extraction **0.328 → 0.281 ms (−14.3%)** with identical extracted text over fixtures and Tier A corpus.
+- **Faster lexer trivia/keyword/name scanning** (#1538): `pages-1000.pages_s` **660 321 → 673 864 (+2.1%)** on macOS arm64 with identical text SHA-256 `1f52059f…688f` and render RGBA SHA-256 `3622a1af…ccd56` over fixtures and Tier A corpus.
+
+### Fixed
+
+- **Compose consecutive `cm` matrices in PDF order** (#1298): consecutive `cm` operators now post-multiply the current matrix (new matrix applied before the CTM); regression covers `q 2 0 0 2 0 0 cm 1 0 0 1 10 0 cm` span x0 10 → 20.
+- **Start segments after `h`/`re` at the subpath start** (#1529): a `l`/`c` following `h` or `re` starts a new subpath at the closed subpath's start instead of its last point, restoring the closing edge; three path tests cover `h`/`re` and curves.
+- **Resolve indirect image dimensions and bit depth** (#1531): image, image-mask, stencil, soft-mask, JPX and JBIG2 paths resolve indirect `/Width`, `/Height` and `/BitsPerComponent`, fixing valid images that rendered blank.
+
+### Security
+
+- **Avoid eager nested `/Encoding /Differences` array resolution** (#1526): font `/Differences` entries resolve only the element needed, so crafted arrays with missing or repeated references are bounded without error or O(n) fan-out.
+- **Cap `/ActualText` strings** (#1527): marked-content `/ActualText` strings are capped at 4096 bytes before UTF-16 decoding, refusing oversized direct strings and UTF-16 payloads.
+- **Cap aggregate optional-content configuration entries** (#1528): optional-content `/Configs` arrays aggregate the 4096-entry bound across configurations even when they share indirect `/ON`/`/OFF` arrays.
+
+Individual PRs are green; combined release gate and corpus/wasm render histories run at the 1.79.1 cut.
+
 ## [1.79.0] — 2026-12-24
 
 ### Added
