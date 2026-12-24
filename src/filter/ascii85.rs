@@ -4,31 +4,54 @@ use super::is_whitespace;
 use crate::{Error, Result};
 
 pub(super) fn ascii85_decode(data: &[u8], limit: usize) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
+    // A stream of plain groups expands four bytes to five, which is almost
+    // every ASCII85 payload; sizing the output for that writes it once instead
+    // of growing and copying it on the way. Clamped to the limit so a tiny cap
+    // never reserves more than the decode could return.
+    let estimate = (data.len() / 5 * 4).saturating_add(4);
+    let mut out = Vec::with_capacity(estimate.min(limit));
     let mut group = [0_u8; 5];
     let mut count = 0;
     let start = if data.starts_with(b"<~") { 2 } else { 0 };
     let mut offset = start;
     while offset < data.len() {
-        // Most of a real stream is five plain digits in a row: hand a whole
-        // group to the group decoder instead of taking the per-byte machine.
-        if count == 0
-            && offset + 5 <= data.len()
-            && data[offset..offset + 5]
-                .iter()
-                .all(|byte| (b'!'..=b'u').contains(byte))
-        {
-            let bytes = &data[offset..offset + 5];
-            let group = [
-                bytes[0] - b'!',
-                bytes[1] - b'!',
-                bytes[2] - b'!',
-                bytes[3] - b'!',
-                bytes[4] - b'!',
-            ];
-            push_ascii85_group(&mut out, &group, 4, limit)?;
-            offset += 5;
-            continue;
+        // Most of a real stream is five plain digits in a row: a tight loop
+        // decodes each whole group without touching the per-byte machine. Any
+        // byte outside the digit range (whitespace, `z`, `~`, an error) falls
+        // through to the general path below.
+        if count == 0 {
+            while offset + 5 <= data.len() {
+                let bytes = &data[offset..offset + 5];
+                let digits = [
+                    bytes[0].wrapping_sub(b'!'),
+                    bytes[1].wrapping_sub(b'!'),
+                    bytes[2].wrapping_sub(b'!'),
+                    bytes[3].wrapping_sub(b'!'),
+                    bytes[4].wrapping_sub(b'!'),
+                ];
+                if digits.iter().any(|&digit| digit > 84) {
+                    break;
+                }
+                if out.len().saturating_add(4) > limit {
+                    return Err(Error::Limit {
+                        what: "ASCII85Decode",
+                        limit,
+                    });
+                }
+                let mut value = 0_u64;
+                for &digit in &digits {
+                    value = value * 85 + u64::from(digit);
+                }
+                let value = u32::try_from(value).map_err(|_| Error::Malformed {
+                    what: "ASCII85Decode group overflows 32 bits",
+                    offset: None,
+                })?;
+                out.extend_from_slice(&value.to_be_bytes());
+                offset += 5;
+            }
+            if offset >= data.len() {
+                break;
+            }
         }
         let byte = data[offset];
         offset += 1;
@@ -47,14 +70,21 @@ pub(super) fn ascii85_decode(data: &[u8], limit: usize) -> Result<Vec<u8>> {
             }
             // `z` is the one shorthand that expands: four output bytes from one
             // input byte, so a small stream of them must be capped while it
-            // grows rather than checked after the allocation.
-            if out.len().saturating_add(4) > limit {
+            // grows rather than checked after the allocation. Runs of them are
+            // common (zeroed rows in an image) and become one `resize`.
+            let mut run = 1_usize;
+            while offset < data.len() && data[offset] == b'z' {
+                run += 1;
+                offset += 1;
+            }
+            let added = run.saturating_mul(4);
+            if out.len().saturating_add(added) > limit {
                 return Err(Error::Limit {
                     what: "ASCII85Decode",
                     limit,
                 });
             }
-            out.extend_from_slice(&[0, 0, 0, 0]);
+            out.resize(out.len() + added, 0);
             continue;
         }
         if !(b'!'..=b'u').contains(&byte) {
