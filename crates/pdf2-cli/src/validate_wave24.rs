@@ -1,4 +1,4 @@
-//! Wave-23 PDF 2.0 navigation structure clauses: document outlines, explicit
+//! Wave-24 PDF 2.0 navigation structure clauses: document outlines, explicit
 //! destination arrays, action dictionaries, page transitions and name trees,
 //! declared through one root module so `main.rs` stays under the 500-line
 //! source gate.
@@ -44,8 +44,8 @@ pub(crate) fn resolve_name(document: &Document, object: &Object) -> Option<Vec<u
     }
 }
 
-/// Run the wave-23 PDF 2.0 clauses for every PDF/A profile.
-pub(crate) fn wave23_rules(document: &Document) -> Vec<Finding> {
+/// Run the wave-24 PDF 2.0 clauses for every PDF/A profile.
+pub(crate) fn wave24_rules(document: &Document) -> Vec<Finding> {
     let mut findings = validate_outline::outline_rules(document);
     findings.extend(validate_destination::destination_rules(document));
     findings.extend(validate_action_dict::action_dictionary_rules(document));

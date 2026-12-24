@@ -1,4 +1,4 @@
-//! Tests for wave-23 PDF 2.0 navigation structure clause groups: outlines,
+//! Tests for wave-24 PDF 2.0 navigation structure clause groups: outlines,
 //! explicit destinations, action dictionaries, page transitions and name
 //! trees. Each group has generated clean and damaged fixtures checked through
 //! text and JSON CLI output.
@@ -162,7 +162,7 @@ fn name_tree_nodes_need_ordered_keys_and_limits() {
 }
 
 #[test]
-fn wave23_checks_apply_to_pdfa4_too() {
+fn wave24_checks_apply_to_pdfa4_too() {
     let text = assert_finding(
         &fixture("pdfa2b-damaged-outline.pdf"),
         "pdfa-4",

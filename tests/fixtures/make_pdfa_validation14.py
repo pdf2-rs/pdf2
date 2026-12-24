@@ -1,4 +1,4 @@
-"""Generate clean and damaged PDF/A fixtures for wave-23 clause groups.
+"""Generate clean and damaged PDF/A fixtures for wave-24 clause groups.
 
 Groups: outline items (ISO 32000-2 12.3.3), explicit destination arrays
 (12.3.2.2), action dictionaries (12.6.2), page transitions (12.4.4) and name
