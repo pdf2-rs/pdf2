@@ -4,6 +4,19 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.79.0] — 2026-12-24
+
+### Added
+
+- **Wave-24 PDF 2.0 navigation and structure validation** (#1525): five bounded clause groups applied through the PDF/A-1b/2b/3b/4 profiles — `pdf2-outline` (outline `/Title`, `/Parent`, `/Count`; §12.3.3), `pdf2-destination` (explicit destination arrays and fit-type argument counts; §12.3.2.2), `pdf2-action-dictionary` (action `/S` and `/Next` shape; §12.6.2), `pdf2-page-transition` (page `/Trans` style and timing; §12.4.4) and `pdf2-name-tree` (name-tree `/Names`, `/Limits`, `/Kids`; §7.9.6). Ten generated clean/damaged fixtures via `make_pdfa_validation14.py`, CLI text/JSON tests, and `docs/plans/validation.md` progress.
+- **Wave-24 structured action authoring** (#1530): five non-breaking action capabilities — form actions (`SubmitForm`, `ResetForm`, `ImportData`) in `ActionDetail`; field `/A` read/write (`Document::form_field_action`, `set_field_action`/`clear_field_action`); link `/A` authoring (`add_link_annotation_with_action`, `set_link_action`/`clear_link_action`); outline `/A` read/authoring (`outline_actions`, `ActionOutlineEntry`, `set_outlines_with_actions`); and `/SetOCGState` with `OcgStateChange` and declared-OCG validation. CLI and wasm parity with `check-wave24.mjs`; existing public `OutlineItem`/`OutlineEntry`/`Action` layouts unchanged.
+
+### Performance
+
+- **Faster `/ToUnicode` CMap parsing for large CMap streams** (#1532): tighter keyword/hex scanning and reserved buffers cut the corpus text pass median from **32 844 → 36 004 pages/s (+9.6%)** over three interleaved `PDF2_CORPUS=corpus/tier-a pdf2-bench --runs 7` pairs on macOS arm64, with identical extracted-text SHA-256 `1f52059f…688f` and unchanged fixture allocations.
+
+Individual PRs are green; combined release gate and corpus/wasm render histories run at the 1.79.0 cut.
+
 ## [1.78.1] — 2026-12-24
 
 ### Performance
