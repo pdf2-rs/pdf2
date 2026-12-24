@@ -85,6 +85,13 @@ struct Line {
     /// Each character's advance in text space, which lets a run be sliced by
     /// offset. Empty when the font states none (the estimate then applies).
     advances: Vec<f64>,
+    /// The number of characters in `text`, kept so a run does not recount the
+    /// whole line to compare it with `advances.len()`.
+    characters: usize,
+    /// Left-fold sum of `advances[..len - 1]`: `advance_prefix + last` is the
+    /// exact `advances.iter().sum()` the kerning adjustment asks for, without
+    /// re-summing the line on every run.
+    advance_prefix: f64,
 }
 /// A 2-D affine transform, the six numbers `cm` and `Tm` take.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -482,6 +489,8 @@ impl<'a> TextInterpreter<'a> {
             advance: 0.0,
             leading: 0.0,
             advances: Vec::new(),
+            characters: 0,
+            advance_prefix: 0.0,
         });
         let index = self.lines.len() - 1;
         self.line_index
@@ -567,10 +576,7 @@ impl<'a> TextInterpreter<'a> {
                 let Ok(index) = self.line_index() else {
                     return;
                 };
-                let end = self
-                    .lines
-                    .get(index)
-                    .map_or(0, |line| line.text.chars().count());
+                let end = self.lines.get(index).map_or(0, |line| line.characters);
                 (index, end)
             }
         };
@@ -579,6 +585,7 @@ impl<'a> TextInterpreter<'a> {
         };
         let at = char_to_byte(&line.text, at);
         line.text.insert_str(at, &capture.text);
+        line.characters += capture.text.chars().count();
     }
 
     fn execute(
@@ -777,8 +784,7 @@ impl<'a> TextInterpreter<'a> {
                 let space = (-forward).max(0.0);
                 let line = self.line()?;
                 if !line.text.is_empty() && !line.text.ends_with(' ') {
-                    line.text.push(' ');
-                    line.advances.push(space);
+                    line.push_space(space);
                 }
             }
             if self.pen_tracked {
@@ -803,8 +809,7 @@ impl<'a> TextInterpreter<'a> {
             let space = (-shift).max(0.0);
             let line = self.line()?;
             if !line.text.is_empty() && !line.text.ends_with(' ') {
-                line.text.push(' ');
-                line.advances.push(space);
+                line.push_space(space);
             }
         }
         if self.pen_tracked {
@@ -915,7 +920,7 @@ impl<'a> TextInterpreter<'a> {
         if capturing {
             let width = self.run_width(bytes);
             let index = self.line_index()?;
-            let offset = self.lines[index].text.chars().count();
+            let offset = self.lines[index].characters;
             if !inside_has_line
                 && let Some(slot) = self
                     .captures
@@ -951,8 +956,7 @@ impl<'a> TextInterpreter<'a> {
             };
             let line = &mut self.lines[index];
             if gap && !line.text.is_empty() && !line.text.ends_with(' ') {
-                line.text.push(' ');
-                line.advances.push(gap_width);
+                line.push_space(gap_width);
             }
             // Where this run's first character lands relative to the line origin:
             // the difference from the previous advances is kerning (or a position
@@ -962,11 +966,9 @@ impl<'a> TextInterpreter<'a> {
             } else {
                 start - line.x
             };
-            if positions
-                && !line.text.is_empty()
-                && line.advances.len() == line.text.chars().count()
-            {
-                let delta = origin - (line.leading + line.advances.iter().sum::<f64>());
+            if positions && !line.text.is_empty() && line.advances.len() == line.characters {
+                let total = line.advance_prefix + line.advances.last().copied().unwrap_or(0.0);
+                let delta = origin - (line.leading + total);
                 if let Some(last) = line.advances.last_mut() {
                     *last += delta;
                 }
@@ -989,7 +991,9 @@ impl<'a> TextInterpreter<'a> {
                 }
                 (advance, Some(pieces))
             } else {
+                let before = line.text.len();
                 let (em, codes, spaces) = font.decode_into(bytes, &mut line.text);
+                line.characters += line.text[before..].chars().count();
                 let advance = if vertical {
                     -(em * size + char_spacing * codes as f64 + word_spacing * spaces as f64)
                 } else {
@@ -1001,20 +1005,25 @@ impl<'a> TextInterpreter<'a> {
         let width = advance;
         // One entry per character; a code's advance is shared among its characters.
         if let Some(pieces) = &pieces
-            && advance > 0.0
             && let Some(line) = self.lines.get_mut(index)
         {
-            for (characters, step) in pieces {
-                if *characters == 0 {
-                    if let Some(last) = line.advances.last_mut() {
-                        *last += *step;
+            for (characters, _) in pieces {
+                line.characters += *characters;
+            }
+            if advance > 0.0 {
+                for (characters, step) in pieces {
+                    if *characters == 0 {
+                        if let Some(last) = line.advances.last_mut() {
+                            *last += *step;
+                        } else {
+                            line.leading += *step;
+                        }
                     } else {
-                        line.leading += *step;
+                        let each = step / *characters as f64;
+                        for _ in 0..*characters {
+                            line.push_advance(each);
+                        }
                     }
-                } else {
-                    let each = step / *characters as f64;
-                    line.advances
-                        .extend(core::iter::repeat_n(each, *characters));
                 }
             }
         }
@@ -1320,6 +1329,22 @@ pub struct SearchHit {
 }
 
 impl Line {
+    /// Append a synthetic space and the advance that carries it.
+    fn push_space(&mut self, advance: f64) {
+        self.text.push(' ');
+        self.characters += 1;
+        self.push_advance(advance);
+    }
+
+    /// Append an advance, keeping `advance_prefix` the left-fold sum of every
+    /// entry before the last.
+    fn push_advance(&mut self, advance: f64) {
+        if let Some(last) = self.advances.last() {
+            self.advance_prefix += *last;
+        }
+        self.advances.push(advance);
+    }
+
     /// The line's box in page space, or `None` when it cannot be placed.
     /// The rectangle the characters `[start, end)` occupy, in the page space the
     /// line's matrix puts them in.
@@ -1328,7 +1353,7 @@ impl Line {
     /// none falls back to the half-em estimate, spread evenly, so the rectangle is
     /// always inside the line's own box.
     fn bounds_of(&self, start: usize, end: usize) -> Rect {
-        let characters = self.text.chars().count();
+        let characters = self.characters;
         let end = end.min(characters);
         let start = start.min(end);
         let total = if self.advance > 0.0 {
@@ -1378,7 +1403,7 @@ impl Line {
         let advance = if self.advance > 0.0 {
             self.advance
         } else {
-            self.size * 0.5 * self.text.chars().count() as f64 * self.horizontal_scale
+            self.size * 0.5 * self.characters as f64 * self.horizontal_scale
         };
         let (bottom, top) = if self.vertical {
             (self.rise - advance, self.rise)
