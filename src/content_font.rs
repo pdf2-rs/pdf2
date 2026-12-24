@@ -158,7 +158,8 @@ impl Font {
             } => {
                 text.reserve(bytes.len());
                 let table = encoding.table();
-                let ascii_identity = encoding.ascii_printable_identity() && to_unicode.is_none();
+                let ascii_identity = encoding.ascii_printable_identity()
+                    && to_unicode.as_ref().is_none_or(|map| map.ascii_identity());
                 let (mut advance, mut codes, mut spaces) = (0.0, 0, 0);
                 let mut index = 0;
                 while index < bytes.len() {
