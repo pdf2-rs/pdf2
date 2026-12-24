@@ -7,7 +7,7 @@ use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Object, ObjectId};
 use crate::optional_content::{
-    MAX_OC_ENTRIES, MAX_OC_STRING_BYTES, OptionalContentBaseState, oc_name,
+    MAX_OC_CONFIG_ENTRIES, MAX_OC_ENTRIES, MAX_OC_STRING_BYTES, OptionalContentBaseState, oc_name,
 };
 
 /// Specification for creating or updating an optional content group (§8.11.2).
@@ -70,6 +70,7 @@ impl Document {
             });
         }
         let mut out = Vec::with_capacity(configs.len());
+        let mut entry_budget = MAX_OC_CONFIG_ENTRIES;
         for config in &configs {
             let Object::Dictionary(dict) = self.resolve_oc(config)? else {
                 return Err(Error::malformed(
@@ -118,8 +119,8 @@ impl Document {
                 },
                 None => OptionalContentBaseState::On,
             };
-            let on = self.oc_config_entries(&dict, b"ON")?;
-            let off = self.oc_config_entries(&dict, b"OFF")?;
+            let on = self.oc_config_entries(&dict, b"ON", &mut entry_budget)?;
+            let off = self.oc_config_entries(&dict, b"OFF", &mut entry_budget)?;
             out.push(OptionalContentConfiguration {
                 name,
                 base_state,

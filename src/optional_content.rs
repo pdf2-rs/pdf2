@@ -15,6 +15,8 @@ use crate::object::{Dictionary, Object, ObjectId};
 
 /// Most entries any `/OCProperties` array may carry.
 pub(crate) const MAX_OC_ENTRIES: usize = 4096;
+/// Most `/ON` and `/OFF` entries across every configuration together.
+pub(crate) const MAX_OC_CONFIG_ENTRIES: usize = MAX_OC_ENTRIES * 16;
 /// How many indirect references may be followed while resolving one value.
 const MAX_OC_DEPTH: usize = 32;
 /// Most bytes one group name or intent name may hold.
@@ -145,8 +147,9 @@ impl Document {
             },
             None => OptionalContentBaseState::On,
         };
-        let on = self.oc_config_entries(&config, b"ON")?;
-        let off = self.oc_config_entries(&config, b"OFF")?;
+        let mut budget = MAX_OC_CONFIG_ENTRIES;
+        let on = self.oc_config_entries(&config, b"ON", &mut budget)?;
+        let off = self.oc_config_entries(&config, b"OFF", &mut budget)?;
 
         let base_visible = !matches!(base_state, OptionalContentBaseState::Off);
         for group in &mut groups {
@@ -389,6 +392,7 @@ impl Document {
         &self,
         config: &Dictionary,
         key: &[u8],
+        budget: &mut usize,
     ) -> Result<Vec<ObjectId>> {
         let Some(value) = config.get(key) else {
             return Ok(Vec::new());
@@ -404,6 +408,13 @@ impl Document {
                 limit: MAX_OC_ENTRIES,
             });
         }
+        if entries.len() > *budget {
+            return Err(Error::TooMany {
+                what: "optional content configuration entries",
+                limit: MAX_OC_CONFIG_ENTRIES,
+            });
+        }
+        *budget -= entries.len();
         let mut ids = Vec::with_capacity(entries.len());
         for entry in &entries {
             let Object::Reference(id) = entry else {
