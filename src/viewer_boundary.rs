@@ -86,7 +86,7 @@ impl Document {
         else {
             return Ok(None);
         };
-        let dict = match self.resolve(Some(&value))? {
+        let dict = match self.resolve_shallow(Some(&value))? {
             Some(Object::Dictionary(dict)) => dict,
             Some(Object::Null) | None => return Ok(None),
             _ => return Err(Error::malformed("/ViewerPreferences must be a dictionary")),
@@ -101,7 +101,7 @@ impl Document {
             let Some(value) = dict.get(key) else {
                 return Ok(None);
             };
-            match self.resolve(Some(value))? {
+            match self.resolve_shallow(Some(value))? {
                 Some(Object::Name(name)) => {
                     let value = crate::caps::bytes(&name)?;
                     validate_boundary(&value)?;
