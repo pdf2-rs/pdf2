@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.77.1] — 2026-12-24
+
+### Performance
+
+- **Cache search match advance bounds** (#1501): precompute a match advance-prefix table so `search_matches` performs O(N) work per line instead of O(M*N). On a 20 000-char line with 20 000 matches, macOS arm64 release (5 alternating 1s pairs, identical hash `c1a9c4c9…`): **301.853 -> 4.767 ms (63.3x)**.
+- **Skip per-character advances in search spans** (#1503): geometry-only spans no longer compute per-character advances. On a 1 MB ASCII line with `/Widths`, `Document::search`, macOS arm64 release (5 alternating 1s pairs, identical hash `bcc91e96…`): **8.549 -> 5.086 ms (1.68x)**.
+- **Slice ASCII search hits by byte range** (#1504): removes `chars().skip` per hit from ASCII `Document::search`. On 20 000 hits on one 20 000-char line, macOS arm64 release (5 alternating 1s pairs, identical hash `7ac728bd…`): **7.465 -> 0.926 ms (8.1x)**.
+
+### Fixed
+
+- **Refuse non-number annotation dash entries** (#1495): `/BS /D` and `/Border` dash arrays with non-number entries are now malformed instead of silently shortening the pattern; the existing 4096-entry truncation contract is preserved.
+- **Decode named-destination keys and string destinations** (#1498): named-destination lookup compares decoded PDFDocEncoding/UTF-16BE key text and decodes string `/Dest` values, so displayed names resolve consistently.
+- **Accept an integer thread index in `/Thread` actions** (#1502): Table 209 allows `/Thread /D` to be an integer index into `/Threads`; it now parses as `Action::Thread` instead of `Action::Other("thread")`.
+
+### Security
+
+- **Bound page-tree and page-box resolution** (#1493): page-tree `/Rotate`/`/Type` and page box entries use shallow resolution so crafted direct arrays cannot trigger eager recursive resolution; nine adversarial tests cover the surfaces.
+- **Bound catalog entry resolution** (#1494): `/OutputIntents`, `/Requirements`, page/catalog `/PieceInfo` and the metadata probe use shallow resolution; eleven adversarial tests cover direct-array cases.
+- **Bound transparency detection resolution** (#1497): `page_uses_transparency` reads `/Group`, `/ExtGState`, `/XObject`, `/CA`/`/ca`, `/BM`, `/SMask` and group `/S` via shallow resolution; twelve adversarial tests cover the surfaces.
+
+Individual PRs are green and preserve existing output; combined release gate and corpus/wasm render histories run at the 1.77.1 cut.
+
 ## [1.77.0] — 2026-12-24
 
 ### Added
