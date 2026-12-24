@@ -230,13 +230,7 @@ still contributes its replacement at the current text position (`14.9.4`,
 names follow the Adobe Glyph List algorithm (`D.2`): an alternate suffix after
 `.` is stripped, an underscore-joined name resolves component by component
 (`f_f_i` → `ﬃ`), and `uniXXXX`/`uXXXX` names carry their code point directly
-(`tests/fixtures/glyph-names-agl.pdf`). A `/CropBox` that extends past its
-`/MediaBox` is clamped to the intersection, falling back to the media box when
-they do not overlap (`14.11.2`, Table 30;
-`tests/fixtures/cropbox-clamped.pdf`, `crates/pdf2-render/tests/rendering_w19.rs`).
-
-
-
+(`tests/fixtures/glyph-names-agl.pdf`).
 
 ## Still unproven
 

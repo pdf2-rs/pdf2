@@ -1,6 +1,6 @@
 """Wave-19 rendering and text-extraction conformance fixtures.
 
-Three generated pages, each isolating one clause from the wave-19 ledger:
+Two generated pages, each isolating one clause from the wave-19 ledger:
 
 1. `actualtext-nontext.pdf` — an `/ActualText` marked-content sequence around a
    filled rectangle (no text-showing operator inside), 14.9.4: the replacement
@@ -8,9 +8,6 @@ Three generated pages, each isolating one clause from the wave-19 ledger:
 2. `glyph-names-agl.pdf` — a simple font whose `/Differences` names follow the
    Adobe Glyph List algorithm: an underscore-joined ligature `f_f_i`, an
    alternate suffix `A.sc`, `uni20AC`, `u1F600` and the literal `fi` (D.2).
-3. `cropbox-clamped.pdf` — a `/CropBox` that extends past its `/MediaBox`
-   on every side (14.11.2, Table 30): the rendered page is the media box,
-   200x200, not the 350x350 crop box.
 """
 
 
@@ -61,31 +58,6 @@ def make_glyph_names_agl(Writer, classic_table, write):
     write("glyph-names-agl.pdf", bytes(writer.out))
 
 
-def make_cropbox_clamped(Writer, classic_table, write):
-    writer = Writer()
-    _page(
-        writer,
-        b"[0 0 200 200]",
-        b"1 0 0 rg 0 0 200 200 re f",
-        b"<< >>",
-    )
-    # The page also carries a CropBox larger than the MediaBox on every side.
-    page = writer.out.find(b"3 0 obj")
-    assert page != -1
-    writer.out = bytearray(
-        writer.out.replace(
-            b"/MediaBox [0 0 200 200]",
-            b"/MediaBox [0 0 200 200] /CropBox [-50 -50 300 300]",
-            1,
-        )
-    )
-    # Rebuild object 3's recorded offset after the byte insertion.
-    writer.offsets[3] = writer.out.find(b"3 0 obj")
-    classic_table(writer.out, writer.offsets, b"/Root 1 0 R", len(writer.out))
-    write("cropbox-clamped.pdf", bytes(writer.out))
-
-
 def make_rendering_w19(Writer, classic_table, write):
     make_actualtext_nontext(Writer, classic_table, write)
     make_glyph_names_agl(Writer, classic_table, write)
-    make_cropbox_clamped(Writer, classic_table, write)

@@ -1,7 +1,7 @@
 //! Tests for wave-19 PDF/A clause groups: the embedded TrueType `cmap` table
-//! requirement and optional-content group dictionary names and intents. Each
-//! group has generated clean and damaged fixtures checked through the text and
-//! JSON CLI output.
+//! requirement, its `cmap` subtable encoding records, and optional-content
+//! group dictionary names and intents. Each group has generated clean and
+//! damaged fixtures checked through the text and JSON CLI output.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -72,6 +72,31 @@ fn embedded_truetype_programs_need_a_cmap_table() {
             "font `/F1` embeds a TrueType program with no `cmap` table",
         ],
         "\"check\":\"pdfa-truetype-cmap\",\"clause\":\"6.2.11.4.2\"",
+    );
+}
+
+#[test]
+fn embedded_truetype_cmap_subtables_match_the_symbolic_flag() {
+    assert_clean(
+        &fixture("pdfa2b-clean-truetype-cmap-encoding.pdf"),
+        "pdfa-2b",
+        "pdfa-truetype-cmap-encoding",
+    );
+    let text = assert_finding(
+        &fixture("pdfa2b-damaged-truetype-cmap-encoding.pdf"),
+        "pdfa-2b",
+        &[
+            "pdfa-truetype-cmap-encoding (6.2.11.6)",
+            "non-symbolic TrueType font `/F1` embeds a cmap table whose only entry is the Microsoft Symbol (3,0) subtable",
+            "symbolic TrueType font `/F2` embeds a cmap table with 2 encodings and no Microsoft Symbol (3,0) subtable",
+        ],
+        "\"check\":\"pdfa-truetype-cmap-encoding\",\"clause\":\"6.2.11.6\"",
+    );
+    assert_eq!(
+        text.matches("pdfa-truetype-cmap-encoding (6.2.11.6)")
+            .count(),
+        2,
+        "{text}"
     );
 }
 
