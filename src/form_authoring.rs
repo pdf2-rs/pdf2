@@ -69,7 +69,7 @@ fn color_from_array(document: &Document, value: &Object) -> Result<Option<[f64; 
             "a widget /MK colour array has more than four components",
         ));
     }
-    let Some(Object::Array(items)) = document.resolve(Some(value))? else {
+    let Some(Object::Array(items)) = document.resolve_shallow(Some(value))? else {
         return Ok(None);
     };
     if items.len() > 4 {

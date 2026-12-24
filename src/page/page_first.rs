@@ -66,7 +66,7 @@ fn find(
         }
     };
     let rotate = match dict.get(b"Rotate") {
-        Some(rotate) => match document.resolve(Some(rotate))? {
+        Some(rotate) => match document.resolve_shallow(Some(rotate))? {
             None | Some(Object::Null) => inherited.rotate,
             Some(rotate) => normalise_rotate_value(&rotate)?,
         },
@@ -105,7 +105,7 @@ fn find(
         return Ok(None);
     }
     let type_value = match dict.get(b"Type") {
-        Some(value) => document.resolve(Some(value))?,
+        Some(value) => document.resolve_shallow(Some(value))?,
         None => None,
     };
     let is_page = matches!(

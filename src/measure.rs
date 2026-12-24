@@ -50,7 +50,7 @@ impl Document {
                         limit: 4096,
                     });
                 }
-                if let Some(Object::Array(items)) = self.resolve(Some(annots))? {
+                if let Some(Object::Array(items)) = self.resolve_shallow(Some(annots))? {
                     if items.len() > 4096 {
                         return Err(Error::TooMany {
                             what: "page annotation entries",
@@ -58,7 +58,8 @@ impl Document {
                         });
                     }
                     for item in &items {
-                        if let Some(Object::Dictionary(annotation)) = self.resolve(Some(item))?
+                        if let Some(Object::Dictionary(annotation)) =
+                            self.resolve_shallow(Some(item))?
                             && let Some(measure) = annotation.get(b"Measure")
                             && let Some(parsed) = self.parse_measurement(measure)?
                         {
@@ -72,11 +73,14 @@ impl Document {
     }
 
     fn parse_measurement(&self, object: &Object) -> Result<Option<Measurement>> {
-        let Some(Object::Dictionary(dict)) = self.resolve(Some(object))? else {
+        let Some(Object::Dictionary(dict)) = self.resolve_shallow(Some(object))? else {
             return Ok(None);
         };
         if let Some(kind) = dict.get(b"Type")
-            && let Some(name) = self.resolve(Some(kind))?.as_ref().and_then(Object::as_name)
+            && let Some(name) = self
+                .resolve_shallow(Some(kind))?
+                .as_ref()
+                .and_then(Object::as_name)
             && name != b"Measure"
         {
             return Ok(None);
@@ -95,7 +99,7 @@ impl Document {
         let Some(value) = value else {
             return Ok(None);
         };
-        Ok(match self.resolve(Some(value))? {
+        Ok(match self.resolve_shallow(Some(value))? {
             Some(Object::String(string)) => Some(crate::caps::text(&string)?),
             Some(Object::Name(name)) => Some(crate::caps::bytes(&name)?),
             _ => None,

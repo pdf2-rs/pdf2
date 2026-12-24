@@ -96,7 +96,7 @@ fn walk(
         return Ok(());
     }
     let type_value = match dict.get(b"Type") {
-        Some(value) => document.resolve(Some(value))?,
+        Some(value) => document.resolve_shallow(Some(value))?,
         None => None,
     };
     let is_page = matches!(

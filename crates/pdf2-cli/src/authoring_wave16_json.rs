@@ -1,6 +1,6 @@
 //! JSON shape for the wave 16 `set-annotation-properties` command.
 
-use pdf2::{AnnotationReviewState, LineEndings};
+use pdf2::{AnnotationAppearanceCharacteristics, AnnotationReviewState, LineEndings};
 
 use crate::authoring_wave11_json::{check_keys, field_value, optional_string};
 use crate::json_parse::Value;
@@ -15,6 +15,9 @@ pub(crate) struct AnnotationProperties {
     pub(crate) line_endings: Option<Option<LineEndings>>,
     pub(crate) popup: Option<Option<usize>>,
     pub(crate) layer: Option<Option<String>>,
+    pub(crate) rotation: Option<Option<i64>>,
+    pub(crate) appearance: Option<Option<AnnotationAppearanceCharacteristics>>,
+    pub(crate) quad_points: Option<Option<Vec<(f64, f64)>>>,
 }
 
 fn review_state(value: &Value, path: &str) -> Result<AnnotationReviewState, String> {
@@ -60,12 +63,113 @@ fn popup_index(value: &Value, path: &str) -> Result<usize, String> {
 }
 
 /// Convert an annotation properties JSON object.
+fn rotation_value(value: &Value, path: &str) -> Result<i64, String> {
+    match value {
+        Value::Number(number)
+            if number.is_finite()
+                && number.fract() == 0.0
+                && *number >= i64::MIN as f64
+                && *number <= i64::MAX as f64 =>
+        {
+            Ok(*number as i64)
+        }
+        _ => Err(format!("{path}: `rotation` must be an integer")),
+    }
+}
+
+fn color_value(value: &Value, path: &str) -> Result<Vec<f64>, String> {
+    let Value::Array(items) = value else {
+        return Err(format!("{path}: colour must be an array of numbers"));
+    };
+    let mut out = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        match item {
+            Value::Number(number) if number.is_finite() && (0.0..=1.0).contains(number) => {
+                out.push(*number);
+            }
+            _ => {
+                return Err(format!(
+                    "{path}[{index}]: colour components must be in 0..=1"
+                ));
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn appearance(value: &Value, path: &str) -> Result<AnnotationAppearanceCharacteristics, String> {
+    let fields = object_fields(value, path)?;
+    check_keys(
+        fields,
+        &["rotation", "borderColor", "backgroundColor", "caption"],
+        path,
+    )?;
+    let rotation = match field_value(fields, "rotation") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(rotation_value(value, &format!("{path}.rotation"))?),
+    };
+    let border_color = match field_value(fields, "borderColor") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(color_value(value, &format!("{path}.borderColor"))?),
+    };
+    let background_color = match field_value(fields, "backgroundColor") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(color_value(value, &format!("{path}.backgroundColor"))?),
+    };
+    let caption = optional_string(fields, "caption", path)?;
+    Ok(AnnotationAppearanceCharacteristics {
+        rotation,
+        border_color,
+        background_color,
+        caption,
+    })
+}
+
+fn quad_points(value: &Value, path: &str) -> Result<Vec<(f64, f64)>, String> {
+    let Value::Array(items) = value else {
+        return Err(format!(
+            "{path}: `quadPoints` must be an array of [x, y] pairs"
+        ));
+    };
+    if items.len() > 4096 {
+        return Err(format!("{path}: too many quad points"));
+    }
+    let mut out = Vec::with_capacity(items.len());
+    for (index, item) in items.iter().enumerate() {
+        let Value::Array(pair) = item else {
+            return Err(format!("{path}[{index}]: expected an [x, y] pair"));
+        };
+        if pair.len() != 2 {
+            return Err(format!("{path}[{index}]: expected an [x, y] pair"));
+        }
+        let number = |value: &Value| -> Result<f64, String> {
+            match value {
+                Value::Number(number) if number.is_finite() => Ok(*number),
+                _ => Err(format!(
+                    "{path}[{index}]: coordinates must be finite numbers"
+                )),
+            }
+        };
+        out.push((number(&pair[0])?, number(&pair[1])?));
+    }
+    Ok(out)
+}
+
 pub(crate) fn properties(value: &Value) -> Result<AnnotationProperties, String> {
     let path = "annotationProperties";
     let fields = object_fields(value, path)?;
     check_keys(
         fields,
-        &["reviewState", "highlight", "lineEndings", "popup", "layer"],
+        &[
+            "reviewState",
+            "highlight",
+            "lineEndings",
+            "popup",
+            "layer",
+            "rotation",
+            "appearance",
+            "quadPoints",
+        ],
         path,
     )?;
     let mut out = AnnotationProperties::default();
@@ -92,6 +196,24 @@ pub(crate) fn properties(value: &Value) -> Result<AnnotationProperties, String> 
     }
     if field_value(fields, "layer").is_some() {
         out.layer = Some(optional_string(fields, "layer", path)?);
+    }
+    if let Some(value) = field_value(fields, "rotation") {
+        out.rotation = Some(match value {
+            Value::Null => None,
+            value => Some(rotation_value(value, &format!("{path}.rotation"))?),
+        });
+    }
+    if let Some(value) = field_value(fields, "appearance") {
+        out.appearance = Some(match value {
+            Value::Null => None,
+            value => Some(appearance(value, &format!("{path}.appearance"))?),
+        });
+    }
+    if let Some(value) = field_value(fields, "quadPoints") {
+        out.quad_points = Some(match value {
+            Value::Null => None,
+            value => Some(quad_points(value, &format!("{path}.quadPoints"))?),
+        });
     }
     Ok(out)
 }

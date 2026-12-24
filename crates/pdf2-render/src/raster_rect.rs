@@ -7,7 +7,7 @@
 //! the same `accumulate_span` arithmetic for each active sub-scanline so the
 //! painted bytes stay bit-for-bit identical.
 
-use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
+use crate::canvas::{BlendMode, Canvas, ClipMask, Color, NormalByteLut};
 use crate::geom::Matrix;
 use crate::path::{Path, Segment};
 
@@ -180,6 +180,7 @@ pub(crate) fn fill_rect(
     // cross the rectangle, and the x span is constant, so a rectangle's interior
     // rows all share one coverage vector; rebuild it only when `active` changes.
     let mut cached_active = 0usize;
+    let mut normal_lut: Option<NormalByteLut> = None;
     for y in first_row..past_last {
         let mut active = 0usize;
         #[allow(clippy::cast_precision_loss)]
@@ -236,7 +237,22 @@ pub(crate) fn fill_rect(
             if full_hi > full_lo {
                 let low = usize::try_from(full_lo).unwrap_or(0);
                 let count = usize::try_from(full_hi - full_lo).unwrap_or(0);
-                canvas.blend_opaque_run(y, low, count, [r, g, b], alpha, mode);
+                if opaque_normal && alpha > 0.0 && alpha < 1.0 && count >= 64 {
+                    let alpha = alpha.clamp(0.0, 1.0);
+                    let ready = normal_lut
+                        .as_ref()
+                        .is_some_and(|table| table.matches(source, alpha));
+                    if !ready {
+                        normal_lut = Some(NormalByteLut::build(source, alpha));
+                    }
+                    let row = canvas.row_bytes_mut(y);
+                    let run = &mut row[low * 4..(low + count) * 4];
+                    if let Some(table) = normal_lut.as_ref() {
+                        table.apply(run);
+                    }
+                } else {
+                    canvas.blend_opaque_run(y, low, count, [r, g, b], alpha, mode);
+                }
             }
             for x in (low_x..full_lo).chain(full_hi..high_x) {
                 let fraction = edge_fraction(x, 4);

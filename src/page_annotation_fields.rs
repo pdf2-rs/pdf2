@@ -272,9 +272,13 @@ impl Document {
         }
         let mut out = Vec::with_capacity(items.len());
         for item in items {
-            if let Some(value) = self.annotation_number(item)? {
-                out.push(value);
-            }
+            let value = self
+                .annotation_number(item)?
+                .ok_or(crate::Error::Malformed {
+                    what: "annotation number array entries must be numbers",
+                    offset: None,
+                })?;
+            out.push(value);
         }
         Ok(out)
     }
@@ -334,9 +338,13 @@ impl Document {
         };
         let mut out = Vec::with_capacity(items.len().min(4096));
         for item in items.iter().take(4096) {
-            if let Some(number) = self.annotation_number(item)? {
-                out.push(number);
-            }
+            let number = self
+                .annotation_number(item)?
+                .ok_or(crate::Error::Malformed {
+                    what: "annotation dash array entries must be numbers",
+                    offset: None,
+                })?;
+            out.push(number);
         }
         Ok(out)
     }

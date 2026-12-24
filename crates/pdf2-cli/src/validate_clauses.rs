@@ -307,13 +307,13 @@ pub(crate) fn shared_extras(document: &Document, part: &[u8]) -> Vec<Finding> {
     findings.extend(
         crate::validate_wave20::validate_annotation_blend::annotation_blend_rules(document, part),
     );
+    findings.extend(crate::validate_wave21::wave21_rules(document));
     findings.extend(
         crate::validate_wave20::validate_page_transparency::page_transparency_rules(document, part),
     );
     findings.extend(crate::validate_wave22::wave22_rules(document, part));
     findings
 }
-
 /// The extra PDF/A-4 clauses: font embedding and output-intent profile sanity.
 pub(crate) fn pdfa4_extras(document: &Document) -> Vec<Finding> {
     let mut findings = crate::validate_fonts::fonts_embedded(document, b"4");
@@ -436,6 +436,7 @@ pub(crate) fn pdfa4_extras(document: &Document) -> Vec<Finding> {
             document,
         ),
     );
+    findings.extend(crate::validate_wave21::wave21_rules(document));
     findings.extend(crate::validate_wave22::wave22_rules(document, b"4"));
     findings
 }

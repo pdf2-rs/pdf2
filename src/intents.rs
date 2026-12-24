@@ -171,7 +171,7 @@ impl Document {
                 limit: 4096,
             });
         }
-        let Some(resolved) = self.resolve(Some(value))? else {
+        let Some(resolved) = self.resolve_shallow(Some(value))? else {
             return Ok(Vec::new());
         };
         let Object::Array(items) = resolved else {
@@ -190,14 +190,14 @@ impl Document {
             let Some(value) = dict.get(key) else {
                 return Ok(None);
             };
-            match self.resolve(Some(value))? {
+            match self.resolve_shallow(Some(value))? {
                 Some(Object::String(text)) => Ok(Some(crate::caps::text(&text)?)),
                 _ => Ok(None),
             }
         };
         let mut intents = Vec::with_capacity(items.len());
         for item in items {
-            let Some(Object::Dictionary(dict)) = self.resolve(Some(&item))? else {
+            let Some(Object::Dictionary(dict)) = self.resolve_shallow(Some(&item))? else {
                 return Err(Error::malformed(
                     "an /OutputIntents entry must be a dictionary",
                 ));
@@ -208,10 +208,11 @@ impl Document {
                     limit: 4096,
                 });
             }
-            let subtype = match self.resolve(Some(dict.get(b"S").unwrap_or(&Object::Null)))? {
-                Some(Object::Name(name)) => crate::caps::bytes(&name)?,
-                _ => String::new(),
-            };
+            let subtype =
+                match self.resolve_shallow(Some(dict.get(b"S").unwrap_or(&Object::Null)))? {
+                    Some(Object::Name(name)) => crate::caps::bytes(&name)?,
+                    _ => String::new(),
+                };
             let destination_profile = dict
                 .get(b"DestOutputProfile")
                 .and_then(Object::as_reference);

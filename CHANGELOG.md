@@ -4,6 +4,76 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.77.1] — 2026-12-24
+
+### Performance
+
+- **Cache search match advance bounds** (#1501): precompute a match advance-prefix table so `search_matches` performs O(N) work per line instead of O(M*N). On a 20 000-char line with 20 000 matches, macOS arm64 release (5 alternating 1s pairs, identical hash `c1a9c4c9…`): **301.853 -> 4.767 ms (63.3x)**.
+- **Skip per-character advances in search spans** (#1503): geometry-only spans no longer compute per-character advances. On a 1 MB ASCII line with `/Widths`, `Document::search`, macOS arm64 release (5 alternating 1s pairs, identical hash `bcc91e96…`): **8.549 -> 5.086 ms (1.68x)**.
+- **Slice ASCII search hits by byte range** (#1504): removes `chars().skip` per hit from ASCII `Document::search`. On 20 000 hits on one 20 000-char line, macOS arm64 release (5 alternating 1s pairs, identical hash `7ac728bd…`): **7.465 -> 0.926 ms (8.1x)**.
+
+### Fixed
+
+- **Refuse non-number annotation dash entries** (#1495): `/BS /D` and `/Border` dash arrays with non-number entries are now malformed instead of silently shortening the pattern; the existing 4096-entry truncation contract is preserved.
+- **Decode named-destination keys and string destinations** (#1498): named-destination lookup compares decoded PDFDocEncoding/UTF-16BE key text and decodes string `/Dest` values, so displayed names resolve consistently.
+- **Accept an integer thread index in `/Thread` actions** (#1502): Table 209 allows `/Thread /D` to be an integer index into `/Threads`; it now parses as `Action::Thread` instead of `Action::Other("thread")`.
+
+### Security
+
+- **Bound page-tree and page-box resolution** (#1493): page-tree `/Rotate`/`/Type` and page box entries use shallow resolution so crafted direct arrays cannot trigger eager recursive resolution; nine adversarial tests cover the surfaces.
+- **Bound catalog entry resolution** (#1494): `/OutputIntents`, `/Requirements`, page/catalog `/PieceInfo` and the metadata probe use shallow resolution; eleven adversarial tests cover direct-array cases.
+- **Bound transparency detection resolution** (#1497): `page_uses_transparency` reads `/Group`, `/ExtGState`, `/XObject`, `/CA`/`/ca`, `/BM`, `/SMask` and group `/S` via shallow resolution; twelve adversarial tests cover the surfaces.
+
+Individual PRs are green and preserve existing output; combined release gate and corpus/wasm render histories run at the 1.77.1 cut.
+
+## [1.77.0] — 2026-12-24
+
+### Added
+
+- **Wave-21 PDF 2.0 conformance checks** (#1483): five new checks wired into shared PDF/A-2b/3b and PDF/A-4 validation — `pdf2-page-labels` (§12.4.2), `pdf2-form-field-name` (§12.7.3.2), `pdf2-choice-options` (§12.7.4.4), `pdf2-stream-filter` (§7.3.8.2) and `pdf2-annotation-quadpoints` (§12.5.6.5). Ten generated clean/damaged fixtures via `make_pdfa_validation12.py`, CLI text/JSON tests and docs/plans updates.
+- **Wave-21 form, annotation and attachment authoring** (#1490): five features — signature field creation (`SignatureFieldSpec`, `MutableDocument::add_signature_field`, CLI/wasm); annotation `/Rotate` read/write (`page_annotation_rotations`/`set_page_annotation_rotation`, CLI/wasm); annotation `/MK` appearance characteristics read/write; embedded-file `/Subtype` and `/Params` read/write (`AttachmentParameters`, CLI `set-attachment-params`, wasm parity); and annotation `/QuadPoints` authoring (`set_page_annotation_quad_points`, CLI `set-annotation-properties`, wasm `setAnnotationQuadPoints`). Budgets for the combined wasm build stepped from fresh CI measurements with docs notes.
+
+### Performance
+
+- **Build encoding CMap mappings in bulk** (#1491): collect `begincidchar` mappings in reading order, skip sorting when already ordered, collapse duplicates keeping the last value, and build the `BTreeMap` in bulk while keeping `MAX_MAPPINGS` semantics. On a crafted 60 000-mapping encoding CMap, `EncodingCMap::parse`, macOS arm64 release (5 alternating 1s pairs, identical hash `8a223427…`): **4.890 -> 1.991 ms/parse (2.46x faster)**. CMap tests, clippy, fmt and lines pass.
+
+Individual PRs are green and preserve existing output; combined release gate and corpus/wasm render histories run at the 1.77.0 cut.
+
+## [1.76.1] — 2026-12-24
+
+### Performance
+
+- **Decode 2-byte ToUnicode mappings in one pass** (#1484): reuse the shared hex-digit table for `/ToUnicode` nibbles, decode two-byte destination codes directly, pack through a table and skip sorting when mappings are already ordered. On a 60 000-entry `/ToUnicode` PDF, `Document::open` + `extract_text`, macOS arm64 release (5 alternating 1s pairs, identical hash `af63fc4c…`): **1.764 -> 1.388 ms (1.27x)**.
+- **Reuse the normal-blend byte lookup table across translucent rectangle rows** (#1487): translucent normal-filled rectangle runs of 64 pixels or more reuse one `NormalByteLut` across rows. On a 400x400 page with twelve `/ca 0.5` full-page rectangles at scale 2.0 (800x800), macOS arm64 release (5 alternating 1s pairs, identical canvas hash `a197ed95…`): **15.230 -> 8.215 ms/render (1.85x)**.
+- **Add an ASCII fast path for search folding** (#1489): `fold_with_origin` now uses an ASCII fast path for `Document::search`. On a one-page PDF with a 1 000 003-byte ASCII literal and a needle at the end, macOS arm64 release (5 alternating 1s pairs, identical result hash `277466d6…`): **5.993 -> 4.612 ms (1.30x)**.
+
+### Fixed
+
+- **Avoid oversized glyph-name encoding panic** (#1485): an oversized underscore-joined glyph name computed the wrong `encode_utf8` capacity and panicked; the capacity check now refuses it cleanly and the regression pins the case.
+- **Refuse malformed form `/Opt` entries** (#1486): scalar or array entries that are not valid option strings were silently skipped and resolution errors swallowed; the parser now rejects them as malformed while moving the parser into `src/form_choice_options.rs`.
+- **Refuse non-number `/QuadPoints` entries** (#1488): non-numeric entries were silently skipped, shifting coordinate pairings; they now return `Error::Malformed` with a regression test.
+
+### Security
+
+- **Bound form choice and widget array resolution** (#1478): choice `/I`, `/V`, `/DV`, choice option values and widget `/MK` colour arrays use shallow resolution so crafted nested arrays cannot trigger eager recursive resolution; four adversarial tests cover the surfaces.
+- **Bound annotation measurement and attachment resolution** (#1479): page/annotation `/Measure`, `/Type`, `/Subtype`, `/R`, `/Annots` and file-attachment `/EF` reads use shallow resolution; six adversarial tests cover direct arrays.
+- **Bound geospatial measure resolution** (#1481): `/Measure`, `/Subtype`, `/GCS`, `/DCS`, coordinate-system dictionaries and numeric arrays, `/PDU` and entries use shallow resolution; seven adversarial tests cover crafted arrays.
+
+Individual PRs are green and preserve existing output; combined release gate and corpus/wasm render histories run at the 1.76.1 cut.
+
+## [1.76.0] — 2026-12-24
+
+### Added
+
+- **Wave-20 PDF/A conformance checks** (#1472): five new profile clauses — `pdfa-output-intent-class` checks the output-intent ICC profile class is `prtr`/`mntr`; `pdfa-page-transparency` requires transparent pages to declare `/Group /CS` without a PDF/A output intent; `pdfa-annotation-blend` requires annotation `/BM` to be an ISO 32000 blend mode; `pdfa4-perms-docmdp` permits only `/DocMDP` in PDF/A-4 `/Perms`; and `pdfa4-output-intent-count` allows at most one PDF/A output intent. Ten generated clean/damaged fixtures via `make_pdfa_validation11.py`, CLI text/JSON tests and docs/plans updates.
+- **Wave-20 annotation, form, metadata and attachment APIs** (#1476): five features — squiggly, caret and redact annotation authoring with generated appearances and CLI/wasm bindings; form reset-to-defaults (`reset_form_field`/CLI/wasm) restoring `/DV` values and button states; document-level `/PieceInfo` read/write (`Document::document_piece_info`, `MutableDocument::set_document_piece_info`/`clear_document_piece_info` and `DocumentBuilder` parity) with application last-modified dates and private payloads; embedded-file rename (`rename_attachment`) updating `/F`/`/UF` and name-tree keys atomically; and XMP keywords/language metadata editing (`set_xmp_keywords`/`set_xmp_language` and extended metadata extras) with CLI/wasm parity. `/Info`/XMP synchronization and all malformed/oversized inputs are refused atomically.
+
+### Performance
+
+- **Remove quadratic work from positioned text search** (#1482): `Line` now tracks character data and a left-folded advance prefix so positioned text search no longer recounts and re-sums the line per character. On a one-page PDF with 16 000 `(A) Tj` runs on one line, `Document::search("A")`, macOS arm64 release, 5 alternating 1s pairs: **105.304 -> 4.195 ms/render (25.1x faster)**; identical output hash `66a114ed…`. Content/text extraction tests, clippy, fmt and lines pass.
+
+Individual PRs are green and preserve existing output; combined release gate and corpus/wasm render histories run at the 1.76.0 cut.
+
 ## [1.75.1] — 2026-12-24
 
 ### Performance

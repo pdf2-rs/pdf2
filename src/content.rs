@@ -41,8 +41,11 @@ mod content_cmap;
 mod content_font;
 #[path = "content_form.rs"]
 mod content_form;
+#[path = "content_search.rs"]
+mod content_search;
 use content_cid::Widths;
 use content_cmap::{CodeMap, VerticalMetrics};
+use content_search::{char_to_byte, fold_with_origin};
 #[path = "content_state.rs"]
 mod state;
 /// A `TJ` adjustment larger than this (in thousandths of an em) is treated as
@@ -322,6 +325,10 @@ struct TextInterpreter<'a> {
     /// Whether to record each character's advance. Off for extraction, which pays
     /// for every allocation; on for a caller that needs a run's geometry.
     positions: bool,
+    /// Whether the pieces pass also stores the per-character advance vector.
+    /// `Document::search` only needs line bounds, so it computes the same width
+    /// without building the vector.
+    store_advances: bool,
     /// Form XObjects currently being followed, capped by `MAX_FORM_DEPTH`.
     form_depth: usize,
     /// The coordinate space lines are keyed in: page 0, each form distinct.
@@ -379,6 +386,7 @@ impl<'a> TextInterpreter<'a> {
             text_matrix: Matrix::IDENTITY,
             captures: Vec::new(),
             positions: false,
+            store_advances: true,
             form_depth: 0,
             space: 0,
             next_space: 1,
@@ -387,6 +395,13 @@ impl<'a> TextInterpreter<'a> {
     /// Record each character's advance as well as the line's total.
     fn with_positions(mut self) -> Self {
         self.positions = true;
+        self
+    }
+    /// Track positions for line bounds only: the pieces pass still computes
+    /// the exact width, but no per-character advance vector is built.
+    fn with_positions_for_bounds(mut self) -> Self {
+        self.positions = true;
+        self.store_advances = false;
         self
     }
     fn run(mut self, content: &[u8]) -> Result<Vec<Line>> {
@@ -782,9 +797,10 @@ impl<'a> TextInterpreter<'a> {
             }
             if adjustment >= WORD_GAP {
                 let space = (-forward).max(0.0);
+                let store = self.store_advances;
                 let line = self.line()?;
                 if !line.text.is_empty() && !line.text.ends_with(' ') {
-                    line.push_space(space);
+                    line.push_space(space, store);
                 }
             }
             if self.pen_tracked {
@@ -807,9 +823,10 @@ impl<'a> TextInterpreter<'a> {
         // adjustment, however small or positive, still moves the pen.
         if -adjustment >= WORD_GAP {
             let space = (-shift).max(0.0);
+            let store = self.store_advances;
             let line = self.line()?;
             if !line.text.is_empty() && !line.text.ends_with(' ') {
-                line.push_space(space);
+                line.push_space(space, store);
             }
         }
         if self.pen_tracked {
@@ -866,6 +883,7 @@ impl<'a> TextInterpreter<'a> {
         let vertical = self.vertical;
         let tracked = self.pen_tracked;
         let positions = self.positions;
+        let store_advances = self.store_advances;
         let (start, gap) = if vertical {
             let start = if self.pen_positioned {
                 self.line_y
@@ -956,7 +974,7 @@ impl<'a> TextInterpreter<'a> {
             };
             let line = &mut self.lines[index];
             if gap && !line.text.is_empty() && !line.text.ends_with(' ') {
-                line.push_space(gap_width);
+                line.push_space(gap_width, store_advances);
             }
             // Where this run's first character lands relative to the line origin:
             // the difference from the previous advances is kerning (or a position
@@ -1018,7 +1036,7 @@ impl<'a> TextInterpreter<'a> {
                         } else {
                             line.leading += *step;
                         }
-                    } else {
+                    } else if store_advances {
                         let each = step / *characters as f64;
                         for _ in 0..*characters {
                             line.push_advance(each);
@@ -1329,11 +1347,13 @@ pub struct SearchHit {
 }
 
 impl Line {
-    /// Append a synthetic space and the advance that carries it.
-    fn push_space(&mut self, advance: f64) {
+    /// Append a synthetic space and, when asked, the advance that carries it.
+    fn push_space(&mut self, advance: f64, store_advance: bool) {
         self.text.push(' ');
         self.characters += 1;
-        self.push_advance(advance);
+        if store_advance {
+            self.push_advance(advance);
+        }
     }
 
     /// Append an advance, keeping `advance_prefix` the left-fold sum of every
@@ -1352,7 +1372,7 @@ impl Line {
     /// The advances are the ones the document states (round 1); a font that states
     /// none falls back to the half-em estimate, spread evenly, so the rectangle is
     /// always inside the line's own box.
-    fn bounds_of(&self, start: usize, end: usize) -> Rect {
+    fn bounds_of(&self, start: usize, end: usize, advance_prefix: Option<&[f64]>) -> Rect {
         let characters = self.characters;
         let end = end.min(characters);
         let start = start.min(end);
@@ -1363,7 +1383,11 @@ impl Line {
         };
         let x_at = |index: usize| -> f64 {
             if self.advances.len() == characters && characters > 0 {
-                self.leading + self.advances[..index].iter().sum::<f64>()
+                let sum = match advance_prefix {
+                    Some(prefix) => prefix[index],
+                    None => self.advances[..index].iter().sum::<f64>(),
+                };
+                self.leading + sum
             } else if characters > 0 {
                 total * index as f64 / characters as f64
             } else {
@@ -1488,6 +1512,10 @@ impl Document {
                 // advances -- so this path asks the interpreter to keep them.
                 for span in self.spans_with_positions(&content, page.resources.as_ref())? {
                     let (haystack, origin) = fold_with_origin(&span.text);
+                    // ASCII characters are one byte each, so the character range
+                    // is already a byte range and need not be re-walked from
+                    // the start of the line for every hit.
+                    let ascii = span.text.is_ascii();
                     let mut from = 0;
                     while let Some(at) = haystack[from..].find(&folded) {
                         let start = from + at;
@@ -1495,7 +1523,11 @@ impl Document {
                         // The matched slice of the *original* text, which keeps its case.
                         let first = origin[start];
                         let last = origin[end - 1] + 1;
-                        let text = span.text.chars().skip(first).take(last - first).collect();
+                        let text = if ascii {
+                            String::from(&span.text[first..last])
+                        } else {
+                            span.text.chars().skip(first).take(last - first).collect()
+                        };
                         hits.push(SearchHit {
                             text,
                             bounds: span.bounds,
@@ -1520,7 +1552,7 @@ impl Document {
         resources: Option<&Dictionary>,
     ) -> Result<Vec<TextSpan>> {
         let lines = TextInterpreter::new(self, resources)
-            .with_positions()
+            .with_positions_for_bounds()
             .run(content)?;
         let mut spans = Vec::with_capacity(lines.len());
         for line in lines {
@@ -1553,16 +1585,38 @@ impl Document {
                 let mut matches = Vec::new();
                 for line in &lines {
                     let (folded, origin) = fold_with_origin(&line.text);
+                    // Every match's rectangle sums the advances before its
+                    // characters. A line with many matches would re-sum the
+                    // same prefix for each one, so build the exact left-fold
+                    // prefix table once, on the first match of such a line.
+                    let use_advances =
+                        line.advances.len() == line.characters && line.characters > 0;
+                    let mut advance_prefix: Option<Vec<f64>> = None;
                     let mut from = 0;
                     while let Some(at) = folded[from..].find(&folded_needle) {
                         let start = from + at;
                         let end = start + folded_needle.len();
                         let first = origin[start];
                         let last = origin[end - 1] + 1;
+                        let bounds = if use_advances {
+                            let prefix = advance_prefix.get_or_insert_with(|| {
+                                let mut prefix = Vec::with_capacity(line.advances.len() + 1);
+                                prefix.push(0.0);
+                                let mut sum = 0.0;
+                                for &advance in &line.advances {
+                                    sum += advance;
+                                    prefix.push(sum);
+                                }
+                                prefix
+                            });
+                            line.bounds_of(first, last, Some(prefix.as_slice()))
+                        } else {
+                            line.bounds_of(first, last, None)
+                        };
                         matches.push(SearchMatch {
                             text: line.text.chars().skip(first).take(last - first).collect(),
                             line: line.bounds(),
-                            bounds: line.bounds_of(first, last),
+                            bounds,
                             start: first,
                             end: last,
                         });
@@ -1597,31 +1651,6 @@ impl Document {
         }
         Ok(spans)
     }
-}
-
-/// The lowercased text and, for each of its *bytes*, the character index it came
-/// from in the original.
-///
-/// `to_lowercase` can change length (`İ` is two code points), so a byte found in
-/// the folded string cannot be used as an offset into the original without a map.
-fn fold_with_origin(text: &str) -> (String, Vec<usize>) {
-    let mut folded = String::with_capacity(text.len());
-    let mut origin = Vec::with_capacity(text.len());
-    for (index, character) in text.chars().enumerate() {
-        for lowered in character.to_lowercase() {
-            let before = folded.len();
-            folded.push(lowered);
-            origin.extend(core::iter::repeat_n(index, folded.len() - before));
-        }
-    }
-    (folded, origin)
-}
-
-/// The byte offset of a character position in `text`.
-fn char_to_byte(text: &str, characters: usize) -> usize {
-    text.char_indices()
-        .nth(characters)
-        .map_or(text.len(), |(at, _)| at)
 }
 
 #[cfg(test)]

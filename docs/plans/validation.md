@@ -371,6 +371,20 @@ decoded by every other measurement.
    to match the PDF/A-4 rule. Generated clean/damaged pairs behind
    `tests/fixtures/make_pdfa_validation11.py` and text/JSON tests in
    `crates/pdf2-cli/tests/pdfa_validation_wave20.rs` pin them. **Progress
+   2026-12-24 (wave 21):** five further PDF 2.0 conformance checks with
+   bounded walks: `pdf2-page-labels` (catalog `/PageLabels` number tree keys
+   strictly ascend and each label dictionary's `/S`, `/St` and `/P` are typed;
+   §12.4.2) in `validate_page_labels.rs`; `pdf2-form-field-name` (sibling
+   form fields have distinct non-empty `/T` partial names; §12.7.3.2) in
+   `validate_form_names.rs`; `pdf2-choice-options` (choice `/Opt` entries are
+   text strings or two-string export/display arrays and `/I` indices are in
+   range; §12.7.4.4) in `validate_choice_options.rs`; `pdf2-stream-filter`
+   (stream `/Filter` names and `/DecodeParms` shapes agree; §7.3.8.2) in
+   `validate_stream_filters.rs`; and `pdf2-annotation-quadpoints` (annotation
+   `/QuadPoints` is a non-zero multiple of eight numbers; §12.5.6.5) in
+   `validate_quadpoints.rs`. Generated clean/damaged pairs behind
+   `tests/fixtures/make_pdfa_validation12.py` and text/JSON tests in
+   `crates/pdf2-cli/tests/pdfa_validation_wave21.rs` pin them. **Deferred:**
    2026-12-24 (wave 22):** five further clause groups with bounded walks:
    `pdfa-signature-subfilter` (PDF/A-2/3 signature `/SubFilter` is
    `/adbe.pkcs7.detached` or `/ETSI.CAdES.detached`; §6.4.3) in

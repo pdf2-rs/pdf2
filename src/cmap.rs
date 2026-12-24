@@ -551,7 +551,9 @@ fn read_one_range(
 
 /// Sort mappings by `(width, code)` and keep the last value for each key.
 fn compact(mappings: &mut Vec<((u8, u32), Text)>) {
-    mappings.sort_by_key(|entry| entry.0);
+    if !mappings.is_sorted_by_key(|entry| entry.0) {
+        mappings.sort_by_key(|entry| entry.0);
+    }
     let mut write = 0;
     let mut read = 0;
     while read < mappings.len() {

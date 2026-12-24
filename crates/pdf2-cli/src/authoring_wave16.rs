@@ -78,6 +78,18 @@ fn set_properties(
         edit.set_page_annotation_optional_content(page, annotation, layer)
             .map_err(|error| at(run, error))?;
     }
+    if let Some(rotation) = parsed.rotation {
+        edit.set_page_annotation_rotation(page, annotation, rotation)
+            .map_err(|error| at(run, error))?;
+    }
+    if let Some(appearance) = &parsed.appearance {
+        edit.set_page_annotation_appearance_characteristics(page, annotation, appearance.as_ref())
+            .map_err(|error| at(run, error))?;
+    }
+    if let Some(points) = &parsed.quad_points {
+        edit.set_page_annotation_quad_points(page, annotation, points.as_deref())
+            .map_err(|error| at(run, error))?;
+    }
     save_and_write(&edit, run, out)?;
     if run.json {
         println!(

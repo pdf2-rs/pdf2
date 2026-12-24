@@ -310,7 +310,7 @@ impl Field {
             return Ok(Vec::new());
         };
         check_array_entries(&value, 4096, "a choice field /V array's entries")?;
-        match document.resolve(Some(&value))? {
+        match document.resolve_shallow(Some(&value))? {
             Some(Object::String(string)) => Ok(alloc::vec![crate::caps::text(&string)?]),
             Some(Object::Array(items)) => {
                 if items.len() > 4096 {

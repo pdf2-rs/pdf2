@@ -187,88 +187,7 @@ impl Field {
         let Some(opt) = inherited_entry(document, &self.ids, b"Opt")? else {
             return Ok(Vec::new());
         };
-        let items: &[Object] = match &opt {
-            Object::Array(items) => {
-                if items.len() > 4096 {
-                    return Err(Error::TooMany {
-                        what: "/Opt entries",
-                        limit: 4096,
-                    });
-                }
-                items.as_slice()
-            }
-            _ => return Err(Error::malformed("/Opt must be an array")),
-        };
-        let mut options = Vec::with_capacity(items.len());
-        for item in items {
-            if let Object::Array(parts) = item
-                && parts.len() > 4096
-            {
-                return Err(Error::TooMany {
-                    what: "/Opt choice option entries",
-                    limit: 4096,
-                });
-            }
-            let resolved;
-            let item = match item {
-                Object::Array(_) => item,
-                _ => {
-                    resolved = document
-                        .resolve_shallow(Some(item))?
-                        .unwrap_or(Object::Null);
-                    &resolved
-                }
-            };
-            match item {
-                Object::String(string) => {
-                    let text = string.text_value();
-                    crate::caps::check_text(&text)?;
-                    options.push(ChoiceOption {
-                        export: text.clone(),
-                        display: text,
-                    });
-                }
-                Object::Array(parts) => {
-                    if parts.len() > 4096 {
-                        return Err(Error::TooMany {
-                            what: "/Opt choice option entries",
-                            limit: 4096,
-                        });
-                    }
-                    let mut strings = parts.iter().filter_map(|part| {
-                        let string = match part {
-                            Object::String(string) => Some(string.clone()),
-                            _ => document
-                                .resolve_shallow(Some(part))
-                                .ok()
-                                .flatten()
-                                .and_then(|part| match part {
-                                    Object::String(string) => Some(string),
-                                    _ => None,
-                                }),
-                        }?;
-                        Some(string.text_value())
-                    });
-                    match (strings.next(), strings.next()) {
-                        (Some(export), Some(display)) => {
-                            crate::caps::check_text(&export)?;
-                            crate::caps::check_text(&display)?;
-                            options.push(ChoiceOption { export, display })
-                        }
-                        (Some(text), None) => {
-                            crate::caps::check_text(&text)?;
-                            options.push(ChoiceOption {
-                                export: text.clone(),
-                                display: text,
-                            });
-                        }
-                        _ => {}
-                    }
-                }
-                _ => {}
-            }
-        }
-        Ok(options)
+        crate::form_choice_options::parse(document, &opt)
     }
 
     /// Whether `/Ff` bit 1 marks the field read-only.
@@ -335,7 +254,7 @@ impl Field {
             return Ok(Vec::new());
         };
         crate::forms_lookup::check_array_entries(value, 4096, "/I entries")?;
-        let Some(resolved) = document.resolve(Some(value))? else {
+        let Some(resolved) = document.resolve_shallow(Some(value))? else {
             return Ok(Vec::new());
         };
         let Object::Array(items) = resolved else {
@@ -349,7 +268,7 @@ impl Field {
         }
         let mut indices = Vec::with_capacity(items.len());
         for item in items {
-            match document.resolve(Some(&item))? {
+            match document.resolve_shallow(Some(&item))? {
                 Some(Object::Integer(index)) => indices.push(index),
                 _ => return Err(Error::malformed("/I holds an entry that is not an integer")),
             }
@@ -683,7 +602,7 @@ fn collect_fields(
 /// Read a `/V` or `/DV` entry into a [`FieldValue`].
 pub(crate) fn field_value(document: &Document, value: &Object) -> Result<Option<FieldValue>> {
     crate::forms_lookup::check_array_entries(value, 4096, "a choice field /V array's entries")?;
-    match document.resolve(Some(value))? {
+    match document.resolve_shallow(Some(value))? {
         Some(Object::String(string)) => Ok(Some(FieldValue::Text(crate::caps::text(&string)?))),
         Some(Object::Name(name)) => Ok(Some(FieldValue::Name(crate::caps::bytes(&name)?))),
         Some(Object::Array(items)) => {
@@ -695,7 +614,7 @@ pub(crate) fn field_value(document: &Document, value: &Object) -> Result<Option<
             }
             let mut texts = Vec::with_capacity(items.len());
             for item in items {
-                match document.resolve(Some(&item))? {
+                match document.resolve_shallow(Some(&item))? {
                     Some(Object::String(string)) => {
                         texts.push(crate::caps::text(&string)?);
                     }

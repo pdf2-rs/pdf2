@@ -44,7 +44,7 @@ fn box_value(document: &Document, value: Option<&Object>) -> Result<Option<Rect>
     let items: &[Object] = match value {
         Object::Array(items) => items.as_slice(),
         Object::Reference(_) => {
-            resolved_array = match document.resolve(Some(value))? {
+            resolved_array = match document.resolve_shallow(Some(value))? {
                 Some(Object::Array(items)) => items,
                 _ => {
                     return Err(Error::Malformed {
@@ -73,7 +73,10 @@ fn box_value(document: &Document, value: Option<&Object>) -> Result<Option<Rect>
         *slot = match item {
             Object::Integer(value) => *value as f64,
             Object::Real(value) => *value,
-            _ => match document.resolve(Some(item))?.unwrap_or(Object::Null) {
+            _ => match document
+                .resolve_shallow(Some(item))?
+                .unwrap_or(Object::Null)
+            {
                 Object::Integer(value) => value as f64,
                 Object::Real(value) => value,
                 _ => {

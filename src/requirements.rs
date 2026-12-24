@@ -62,7 +62,7 @@ impl Document {
             let Some(value) = dict.get(key) else {
                 return Ok(None);
             };
-            Ok(match self.resolve(Some(value))? {
+            Ok(match self.resolve_shallow(Some(value))? {
                 Some(Object::Name(name)) => Some(crate::caps::bytes(&name)?),
                 Some(Object::String(string)) => Some(crate::caps::text(&string)?),
                 _ => None,
@@ -70,7 +70,7 @@ impl Document {
         };
         let mut out = Vec::with_capacity(items.len());
         for item in items {
-            let Some(Object::Dictionary(dict)) = self.resolve(Some(item))? else {
+            let Some(Object::Dictionary(dict)) = self.resolve_shallow(Some(item))? else {
                 return Err(Error::malformed(
                     "a /Requirements entry must be a dictionary",
                 ));

@@ -108,7 +108,7 @@ impl Document {
         let Some(ef) = spec.get(b"EF") else {
             return Err(Error::malformed("a file specification has no /EF"));
         };
-        let Some(Object::Dictionary(ef)) = self.resolve(Some(ef))? else {
+        let Some(Object::Dictionary(ef)) = self.resolve_shallow(Some(ef))? else {
             return Err(Error::malformed(
                 "a file specification /EF is not a dictionary",
             ));
