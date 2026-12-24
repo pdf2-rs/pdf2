@@ -28,8 +28,8 @@ impl Image {
         }
         // Read the source dimensions before the decode: the comparison is about
         // the source, not the box either image is filtered into.
-        let mask_width = integer(mask.dict(), b"Width")?;
-        let mask_height = integer(mask.dict(), b"Height")?;
+        let mask_width = integer(document, mask.dict(), b"Width")?;
+        let mask_height = integer(document, mask.dict(), b"Height")?;
         if mask.dict().get(b"Matte").is_some() && (mask_width != width || mask_height != height) {
             return Err(Error::malformed(
                 "an /SMask with /Matte whose dimensions differ from the image it masks",
