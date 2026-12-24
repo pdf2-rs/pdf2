@@ -9,8 +9,8 @@
 //! resolution that parses a new object cannot re-enter the cache borrow.
 
 use super::{
-    Inherited, MAX_PAGE_TREE_DEPTH, Page, Rect, box_of, content_refs, normalise_rotate_value,
-    resources_of,
+    Inherited, MAX_PAGE_TREE_DEPTH, Page, Rect, box_of, clipped_crop_box, content_refs,
+    normalise_rotate_value, resources_of,
 };
 use crate::document::ObjectSource;
 use crate::error::{Error, Result};
@@ -298,7 +298,10 @@ pub(super) fn collect_pages<S: ObjectSource + ?Sized>(
         });
     }
     let contents = contents_of(source, summary.contents)?;
-    let crop_box = inherited.crop_box.or(inherited.media_box);
+    let crop_box = clipped_crop_box(
+        inherited.crop_box.or(inherited.media_box),
+        inherited.media_box,
+    );
     pages.push(Page {
         id,
         media_box: inherited.media_box,

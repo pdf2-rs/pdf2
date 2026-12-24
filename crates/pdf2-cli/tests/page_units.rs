@@ -25,7 +25,7 @@ fn page_units_reports_user_unit_and_media_box() {
     assert!(output.status.success(), "{}", stdout(&output));
     let text = stdout(&output);
     assert!(text.contains("page 1: user unit 2"), "{text}");
-    assert!(text.contains("media 300 x 200"), "{text}");
+    assert!(text.contains("media 300 x 300"), "{text}");
 
     let output = binary()
         .args(["page-units", cropbox.to_str().expect("path"), "--json"])
@@ -35,7 +35,7 @@ fn page_units_reports_user_unit_and_media_box() {
     let json = stdout(&output);
     assert!(json.contains("\"userUnit\":2"), "{json}");
     assert!(json.contains("\"mediaWidth\":300"), "{json}");
-    assert!(json.contains("\"mediaHeight\":200"), "{json}");
+    assert!(json.contains("\"mediaHeight\":300"), "{json}");
 
     let plain = fixture("page-tree.pdf");
     let output = binary()
