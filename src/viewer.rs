@@ -124,7 +124,7 @@ impl Document {
         let Some(value) = value else {
             return Ok(None);
         };
-        match self.resolve(Some(&value))? {
+        match self.resolve_shallow(Some(&value))? {
             Some(Object::String(text)) => {
                 if text.as_bytes().len() > MAX_CATALOG_VALUE_BYTES * 2 + 2 {
                     return Err(Error::TooMany {
@@ -158,7 +158,7 @@ impl Document {
         let Some(value) = value else {
             return Ok(None);
         };
-        match self.resolve(Some(&value))? {
+        match self.resolve_shallow(Some(&value))? {
             Some(Object::Name(name)) => {
                 if name.len() > MAX_CATALOG_VALUE_BYTES {
                     return Err(Error::TooMany {
