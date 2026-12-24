@@ -134,7 +134,7 @@ pub(super) fn soft_mask_kind(
     };
     Ok(match resolve(document, Some(value))? {
         Object::Null => Some(b"Luminosity".to_vec()),
-        Object::Name(name) => Some(name.as_slice().to_vec()),
+        Object::Name(name) => Some(name.to_vec()),
         _ => None,
     })
 }
