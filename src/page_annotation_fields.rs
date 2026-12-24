@@ -332,14 +332,8 @@ impl Document {
         let Some(items) = value.as_array() else {
             return Ok(Vec::new());
         };
-        if items.len() > 4096 {
-            return Err(crate::Error::TooMany {
-                what: "annotation dash array",
-                limit: 4096,
-            });
-        }
-        let mut out = Vec::with_capacity(items.len());
-        for item in items {
+        let mut out = Vec::with_capacity(items.len().min(4096));
+        for item in items.iter().take(4096) {
             let number = self
                 .annotation_number(item)?
                 .ok_or(crate::Error::Malformed {
