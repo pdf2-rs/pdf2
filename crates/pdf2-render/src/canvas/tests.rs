@@ -103,6 +103,33 @@ fn composite_group_scales_by_the_alpha_it_is_given() {
 }
 
 #[test]
+fn opaque_coverage_rows_write_full_runs_and_keep_partial_pixels() {
+    // `paint_coverage_normal` takes a run of fully covered opaque pixels in one
+    // pass; a partial pixel inside the row must still get its own blend and a
+    // zero pixel must stay untouched.
+    let mut canvas = Canvas::new(6, 1, Color::WHITE);
+    canvas.touch_row(0);
+    let coverage = [0.0, 4.0, 4.0, 2.0, 4.0, 0.0];
+    let mut lut = None;
+    canvas.paint_coverage_normal(
+        0,
+        0,
+        &coverage,
+        [0, 0, 0],
+        [0.0, 0.0, 0.0],
+        1.0,
+        4.0,
+        &mut lut,
+    );
+    assert_eq!(canvas.pixel(0, 0), Some([255, 255, 255, 255]));
+    assert_eq!(canvas.pixel(1, 0), Some([0, 0, 0, 255]));
+    assert_eq!(canvas.pixel(2, 0), Some([0, 0, 0, 255]));
+    assert_eq!(canvas.pixel(3, 0), Some([128, 128, 128, 255]));
+    assert_eq!(canvas.pixel(4, 0), Some([0, 0, 0, 255]));
+    assert_eq!(canvas.pixel(5, 0), Some([255, 255, 255, 255]));
+}
+
+#[test]
 fn luminosity_mask_scales_dirty_and_background_rows() {
     use super::BlendMode;
     let mut group = Canvas::new(2, 2, Color::WHITE);
