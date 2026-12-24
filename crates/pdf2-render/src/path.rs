@@ -107,25 +107,34 @@ impl Path {
 
     /// A line from the current point.
     pub fn line_to(&mut self, point: Point) {
-        if let Some(subpath) = self.subpaths.last_mut() {
-            subpath.segments.push(Segment::Line(point));
-        } else {
-            self.move_to(point);
-        }
+        self.push_segment(Segment::Line(point), point);
     }
 
     /// A cubic curve from the current point.
     pub fn curve_to(&mut self, c1: Point, c2: Point, to: Point) {
+        self.push_segment(Segment::Cubic { c1, c2, to }, to);
+    }
+
+    fn push_segment(&mut self, segment: Segment, point: Point) {
+        if let Some(subpath) = self.subpaths.last_mut()
+            && !subpath.closed
+        {
+            subpath.segments.push(segment);
+            return;
+        }
+        let start = self.subpaths.last().map_or(point, |subpath| subpath.start);
+        self.move_to(start);
         if let Some(subpath) = self.subpaths.last_mut() {
-            subpath.segments.push(Segment::Cubic { c1, c2, to });
-        } else {
-            self.move_to(to);
+            subpath.segments.push(segment);
         }
     }
 
-    /// The endpoint of the current subpath, when one exists.
+    /// The current point: a closed subpath's start, else its last endpoint.
     pub fn current_point(&self) -> Option<Point> {
         let subpath = self.subpaths.last()?;
+        if subpath.closed {
+            return Some(subpath.start);
+        }
         Some(match subpath.segments.last() {
             Some(Segment::Line(to) | Segment::Cubic { to, .. }) => *to,
             None => subpath.start,
@@ -148,16 +157,13 @@ impl Path {
         self.close();
     }
 
-    /// Flatten to device-space polylines, applying `ctm` at the default
-    /// tolerance (a fixed 24 steps per curve).
+    /// Flatten to device-space polylines at the default tolerance.
     pub fn flatten(&self, ctm: Matrix) -> Vec<Vec<Point>> {
         self.flatten_with(ctm, 0.0)
     }
 
-    /// Flatten to device-space polylines, applying `ctm` and the flatness
-    /// tolerance in device pixels (`8.4.4`, ExtGState `/FL`): 0 keeps the
-    /// historical 24 steps; a positive tolerance subdivides each curve only as
-    /// finely as that error needs.
+    /// Flatten to device-space polylines with the flatness tolerance in device
+    /// pixels (`8.4.4`, ExtGState `/FL`); 0 keeps the 24-step default.
     pub fn flatten_with(&self, ctm: Matrix, flatness: f64) -> Vec<Vec<Point>> {
         let mut polylines = Vec::with_capacity(self.subpaths.len());
         for subpath in &self.subpaths {
@@ -199,8 +205,7 @@ impl Path {
 }
 
 /// Split a device-space polyline into the "on" runs of a dash pattern.
-/// Dash lengths are scaled by the square root of the CTM determinant, matching
-/// a uniform scale exactly and approximating shear.
+/// Lengths scale by the square root of the CTM determinant.
 pub fn dash_polyline(polyline: &[Point], dash: &Dash, ctm_scale: f64) -> Vec<Vec<Point>> {
     if dash.is_solid() || polyline.len() < 2 {
         return vec![polyline.to_vec()];
