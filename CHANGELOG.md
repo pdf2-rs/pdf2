@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.75.1] — 2026-12-24
+
+### Performance
+
+- **Decode ASCII85 groups in a tight loop with output sizing and `z` runs** (#1474): the fast group path skips per-byte dispatch, sizes the output from the stream, and handles `z` shorthand runs in bulk while preserving all limit and error behavior. On macOS arm64 release with crafted 16 MiB streams (1s alternating runs, identical hashes): digits **5.93 -> 4.40 ms (1.35x)**, digits with newlines **5.98 -> 4.89 ms (1.22x)**, `z` runs **19.78 -> 6.68 ms (2.96x)**.
+- **Decode 1-byte-per-pixel Paeth rows in the pixel loop** (#1475): route `bpp == 1` PNG filter-4 rows through the typed pixel loop instead of the generic byte loop. On a crafted 2400x4800-byte filter-4 stream on macOS arm64 release (alternating pairs, identical FNV hash `83f0c866…`): **45.18 -> 27.66 ms (1.63x)**.
+- **Pack encoding CMap hex tokens in one pass** (#1477): reuse the digit lookup table and pack adjacent hex pairs without the per-byte token loop. On a crafted 16 MiB CMap hex stream on macOS arm64 release (alternating pairs, identical token hash `06e6080f…`): **89.41 -> 32.69 ms (2.74x)**.
+
+### Fixed
+
+- **Expose choices and selections only for choice fields** (#1470): `Field::choices` and `Field::selected_indices` now respect `FieldKind`, so `/Opt` and `/I` on text or button fields return empty lists instead of being reported as choices.
+- **Read `/Parent` as a popup link only on Popup annotations** (#1471): `Document::page_annotation_popups` no longer reports a Widget's form-field `/Parent` as a popup link; it reads `/Parent` only for `/Subtype /Popup` annotations.
+- **Refuse odd-length `/QuadPoints` arrays** (#1473): annotation `/QuadPoints` arrays whose coordinate count is not a multiple of eight are rejected as malformed instead of silently dropping the trailing coordinate.
+
+### Security
+
+- **Bound catalog scalar and viewer boundary preference resolution** (#1467): catalog `/Lang`, `/PageMode`, `/PageLayout`, `/Version` and viewer boundary preference reads use shallow resolution so crafted direct arrays cannot trigger eager recursive resolution and cloning; six adversarial tests cover the surfaces.
+- **Bound outline and action entry resolution** (#1468): outline item `/Title`, `/F`, `/Count` and GoTo action `/S` reads resolve only top-level references; four adversarial tests cover direct-array cases.
+- **Bound page attribute resolution** (#1469): page `/Group`, `/Metadata`, `/LastModified`, `/UserUnit`, catalog `/Metadata` and page-tree `/Count` reads use shallow resolution; nine adversarial tests cover crafted direct arrays.
+
+Individual PRs are green and preserve existing output; combined release gate and corpus/wasm render histories run at the 1.75.1 cut.
+
 ## [1.75.0] — 2026-12-24
 
 ### Added
