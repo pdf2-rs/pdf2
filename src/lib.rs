@@ -153,8 +153,8 @@ pub use file_attachment::FileAttachmentAnnotation;
 pub use filter::{Filter, FilterSpec, Predictor};
 pub use form_authoring::{FieldAdditionalActions, FormFieldAppearances, WidgetAppearance};
 pub use form_create::{
-    CheckboxFieldSpec, ChoiceFieldSpec, PushButtonSpec, RadioGroupSpec, RadioOption, SignatureFieldSpec,
-    TextFieldSpec,
+    CheckboxFieldSpec, ChoiceFieldSpec, PushButtonSpec, RadioGroupSpec, RadioOption,
+    SignatureFieldSpec, TextFieldSpec,
 };
 pub use form_metadata::FormFieldMetadata;
 pub use forms::{ChoiceOption, Field, FieldKind, FieldValue, Widget, field, fields};
