@@ -142,6 +142,16 @@ pub(crate) trait ObjectSource {
     /// The catalog's object id, reached through the trailer's `/Root`.
     fn root_id(&self) -> Result<ObjectId>;
 
+    /// Replace an indirect reference with the object it points at, without
+    /// descending into a direct array.
+    fn resolve_shallow(&self, object: Option<&Object>) -> Result<Option<Object>> {
+        match object {
+            None => Ok(None),
+            Some(Object::Reference(id)) => Ok(Some(self.get_object(*id)?)),
+            Some(other) => Ok(Some(other.clone())),
+        }
+    }
+
     /// Replace an indirect reference with the object it points at.
     fn resolve(&self, object: Option<&Object>) -> Result<Option<Object>> {
         match object {
@@ -197,6 +207,10 @@ impl ObjectSource for Document {
                 offset: None,
             }),
         }
+    }
+
+    fn resolve_shallow(&self, object: Option<&Object>) -> Result<Option<Object>> {
+        Document::resolve_shallow(self, object)
     }
 
     fn resolve(&self, object: Option<&Object>) -> Result<Option<Object>> {

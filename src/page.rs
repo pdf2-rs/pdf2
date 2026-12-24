@@ -370,7 +370,7 @@ pub(crate) fn box_of<S: ObjectSource + ?Sized>(
     let items: &[Object] = match value {
         Object::Array(items) => items.as_slice(),
         Object::Reference(_) => {
-            resolved_array = match source.resolve(Some(value))? {
+            resolved_array = match source.resolve_shallow(Some(value))? {
                 Some(Object::Array(items)) => items,
                 Some(Object::Null) | None => return Ok(None),
                 _ => {
@@ -401,7 +401,7 @@ pub(crate) fn box_of<S: ObjectSource + ?Sized>(
         *slot = match item {
             Object::Integer(value) => *value as f64,
             Object::Real(value) => *value,
-            _ => match source.resolve(Some(item))?.unwrap_or(Object::Null) {
+            _ => match source.resolve_shallow(Some(item))?.unwrap_or(Object::Null) {
                 Object::Integer(value) => value as f64,
                 Object::Real(value) => value,
                 _ => {
