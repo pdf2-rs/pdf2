@@ -79,7 +79,7 @@ impl EncodingCMap {
     /// [`Error::Unsupported`] when `usecmap` names a base this build does not
     /// ship.
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let mut mappings = BTreeMap::new();
+        let mut mappings: Vec<((u8, u32), u32)> = Vec::new();
         let mut ranges: Vec<CodeSpaceRange> = Vec::new();
         let mut base: Option<Base> = None;
         let mut wmode: Option<u8> = None;
@@ -146,8 +146,9 @@ impl EncodingCMap {
         }
         code_lengths.sort_unstable();
         code_lengths.dedup();
+        compact(&mut mappings);
         Ok(Self {
-            mappings,
+            mappings: mappings.into_iter().collect(),
             ranges,
             code_lengths,
             base,
@@ -359,7 +360,7 @@ fn read_codespace(
     }
 }
 
-fn read_cidrange(lexer: &mut Lexer<'_>, mappings: &mut BTreeMap<(u8, u32), u32>) -> Result<()> {
+fn read_cidrange(lexer: &mut Lexer<'_>, mappings: &mut Vec<((u8, u32), u32)>) -> Result<()> {
     loop {
         match lexer.next_token()? {
             None => return Err(Error::malformed("cidrange without its end")),
@@ -389,7 +390,16 @@ fn read_cidrange(lexer: &mut Lexer<'_>, mappings: &mut BTreeMap<(u8, u32), u32>)
                     .checked_add(count)
                     .is_none_or(|total| total > MAX_MAPPINGS as usize)
                 {
-                    return Err(Error::malformed("too many mappings"));
+                    // Duplicate keys may have grown the staging vector; the
+                    // bound is on distinct mappings, as it was on the map.
+                    compact(mappings);
+                    if mappings
+                        .len()
+                        .checked_add(count)
+                        .is_none_or(|total| total > MAX_MAPPINGS as usize)
+                    {
+                        return Err(Error::malformed("too many mappings"));
+                    }
                 }
                 // Check every destination before inserting any.
                 let span = last - first;
@@ -408,7 +418,7 @@ fn read_cidrange(lexer: &mut Lexer<'_>, mappings: &mut BTreeMap<(u8, u32), u32>)
     }
 }
 
-fn read_cidchar(lexer: &mut Lexer<'_>, mappings: &mut BTreeMap<(u8, u32), u32>) -> Result<()> {
+fn read_cidchar(lexer: &mut Lexer<'_>, mappings: &mut Vec<((u8, u32), u32)>) -> Result<()> {
     loop {
         match lexer.next_token()? {
             None => return Err(Error::malformed("cidchar without its end")),
@@ -443,11 +453,39 @@ fn parse_hex_bounds(low: &[u8], high: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn insert(mappings: &mut BTreeMap<(u8, u32), u32>, width: u8, code: u32, cid: u32) -> Result<()> {
-    if mappings.len() >= MAX_MAPPINGS as usize && !mappings.contains_key(&(width, code)) {
-        return Err(Error::malformed("too many mappings"));
+/// Sort mappings by `(width, code)` and keep the last value for each key.
+fn compact(mappings: &mut Vec<((u8, u32), u32)>) {
+    if !mappings.is_sorted_by_key(|entry| entry.0) {
+        mappings.sort_by_key(|entry| entry.0);
     }
-    mappings.insert((width, code), cid);
+    let mut write = 0;
+    let mut read = 0;
+    while read < mappings.len() {
+        let key = mappings[read].0;
+        let mut last = read;
+        read += 1;
+        while read < mappings.len() && mappings[read].0 == key {
+            last = read;
+            read += 1;
+        }
+        if write != last {
+            mappings.swap(write, last);
+        }
+        write += 1;
+    }
+    mappings.truncate(write);
+}
+
+fn insert(mappings: &mut Vec<((u8, u32), u32)>, width: u8, code: u32, cid: u32) -> Result<()> {
+    mappings.push(((width, code), cid));
+    // Only a map at the bound pays the compaction: a duplicate key may
+    // replace its value at the bound, a new key may not grow past it.
+    if mappings.len() > MAX_MAPPINGS as usize {
+        compact(mappings);
+        if mappings.len() > MAX_MAPPINGS as usize {
+            return Err(Error::malformed("too many mappings"));
+        }
+    }
     Ok(())
 }
 

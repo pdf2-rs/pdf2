@@ -104,6 +104,8 @@ Usage:
   pdf2 add-checkbox-field <file> --page <n> --spec <json-file> --out <path> [--password <pw>] [--json]
   pdf2 add-choice-field <file> --page <n> --spec <json-file> --out <path> [--password <pw>] [--json]
   pdf2 add-radio-group <file> --page <n> --spec <json-file> --out <path> [--password <pw>] [--json]
+  pdf2 add-signature-field <file> --page <n> --spec <json-file> --out <path> [--password <pw>] [--json]
+  pdf2 set-attachment-params <file> --name <name> --spec <json-file> --out <path> [--password <pw>] [--json]
   pdf2 remove-form-field <file> <field> --out <path> [--password <pw>] [--json]
   pdf2 set-annotation-properties <file> --page <n> --annotation <n> --spec <json-file> --out <path> [--password <pw>] [--json]
   pdf2 edit-document-organization <file> --spec <json-file> --out <path> [--password <pw>] [--json]
@@ -247,8 +249,10 @@ Commands:
   add-checkbox-field  create a checkbox field widget with appearances and write an incremental copy
   add-choice-field  create a choice field widget with options and an appearance and write an incremental copy
   add-radio-group  create a radio button group with per-option appearances and write an incremental copy
+  add-signature-field  create a signature field widget and write an incremental copy
+  set-attachment-params  write an embedded file's /Subtype and /Params metadata and write an incremental copy
   remove-form-field  remove a form field, its widgets and calculation-order entries and write an incremental copy
-  set-annotation-properties  set or clear annotation review state, highlight mode, line endings, popup link or layer
+  set-annotation-properties  set or clear annotation review state, highlight mode, line endings, popup link, layer, rotation or appearance characteristics
   edit-document-organization  write document parts, article threads, optional-content groups and named configurations from JSON
   set-viewer-preferences  write catalog /ViewerPreferences from a JSON file and write an incremental copy
   clear-viewer-preferences  remove catalog /ViewerPreferences and write an incremental copy

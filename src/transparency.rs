@@ -32,7 +32,7 @@ impl Document {
                 return Ok(false);
             };
             if let Some(states) = resources.get(b"ExtGState")
-                && let Some(Object::Dictionary(states)) = self.resolve(Some(states))?
+                && let Some(Object::Dictionary(states)) = self.resolve_shallow(Some(states))?
             {
                 if states.entries().len() > 4096 {
                     return Err(Error::TooMany {
@@ -41,7 +41,7 @@ impl Document {
                     });
                 }
                 for (_, value) in states.entries() {
-                    if let Some(Object::Dictionary(state)) = self.resolve(Some(value))?
+                    if let Some(Object::Dictionary(state)) = self.resolve_shallow(Some(value))?
                         && self.transparent_graphics_state(&state)?
                     {
                         return Ok(true);
@@ -49,7 +49,7 @@ impl Document {
                 }
             }
             if let Some(xobjects) = resources.get(b"XObject")
-                && let Some(Object::Dictionary(xobjects)) = self.resolve(Some(xobjects))?
+                && let Some(Object::Dictionary(xobjects)) = self.resolve_shallow(Some(xobjects))?
             {
                 if xobjects.entries().len() > 4096 {
                     return Err(Error::TooMany {
@@ -58,7 +58,7 @@ impl Document {
                     });
                 }
                 for (_, value) in xobjects.entries() {
-                    match self.resolve(Some(value))? {
+                    match self.resolve_shallow(Some(value))? {
                         Some(Object::Stream(stream)) => {
                             let dict = stream.dict();
                             if let Some(group) = dict.get(b"Group")
@@ -95,7 +95,7 @@ impl Document {
     fn transparent_graphics_state(&self, state: &Dictionary) -> Result<bool> {
         for key in [b"CA".as_slice(), b"ca".as_slice()] {
             if let Some(value) = state.get(key) {
-                let alpha = match self.resolve(Some(value))? {
+                let alpha = match self.resolve_shallow(Some(value))? {
                     Some(Object::Integer(value)) => value as f64,
                     Some(Object::Real(value)) => value,
                     _ => 1.0,
@@ -111,7 +111,7 @@ impl Document {
             return Ok(true);
         }
         if let Some(mode) = state.get(b"BM") {
-            match self.resolve(Some(mode))? {
+            match self.resolve_shallow(Some(mode))? {
                 Some(Object::Name(name)) => {
                     if name != b"Normal" && name != b"Compatible" {
                         return Ok(true);
@@ -128,7 +128,7 @@ impl Document {
                         let non_normal = match name {
                             Object::Name(name) => name != b"Normal" && name != b"Compatible",
                             _ => matches!(
-                                self.resolve(Some(name))?,
+                                self.resolve_shallow(Some(name))?,
                                 Some(Object::Name(name))
                                     if name != b"Normal" && name != b"Compatible"
                             ),
@@ -145,7 +145,7 @@ impl Document {
     }
 
     fn is_mask(&self, value: &Object) -> Result<bool> {
-        match self.resolve(Some(value))? {
+        match self.resolve_shallow(Some(value))? {
             Some(Object::Name(name)) => Ok(name != b"None"),
             Some(Object::Dictionary(_) | Object::Stream(_)) => Ok(true),
             _ => Ok(false),
@@ -153,13 +153,13 @@ impl Document {
     }
 
     fn is_transparency_group(&self, value: &Object) -> Result<bool> {
-        let Some(Object::Dictionary(group)) = self.resolve(Some(value))? else {
+        let Some(Object::Dictionary(group)) = self.resolve_shallow(Some(value))? else {
             return Ok(false);
         };
         let Some(subtype) = group.get(b"S") else {
             return Ok(false);
         };
-        Ok(match self.resolve(Some(subtype))? {
+        Ok(match self.resolve_shallow(Some(subtype))? {
             Some(Object::Name(name)) => name.as_slice() == b"Transparency",
             _ => false,
         })

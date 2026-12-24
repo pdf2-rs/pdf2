@@ -38,6 +38,21 @@ pub struct TextFieldSpec {
 }
 
 /// Options for
+/// [`MutableDocument::add_signature_field`](crate::MutableDocument::add_signature_field).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SignatureFieldSpec {
+    /// Partial field name; must not be empty or contain a `.`. A field with
+    /// the same fully-qualified name is refused.
+    pub name: String,
+    /// Optional `/TU` tooltip shown to users.
+    pub tooltip: Option<String>,
+    /// Set `/Ff` bit 1: the field is read-only.
+    pub read_only: bool,
+    /// Set `/Ff` bit 2: the field is required.
+    pub required: bool,
+}
+
+/// Options for
 /// [`MutableDocument::add_checkbox_field`](crate::MutableDocument::add_checkbox_field).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckboxFieldSpec {

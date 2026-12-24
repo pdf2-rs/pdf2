@@ -8,9 +8,9 @@ that produced them so a later round can diff them instead of re-reading the whol
 Regenerate and verify the sources with:
 
 ```sh
-cargo run -q -p xtask -- ledger      # 172 rows, 21 roadmap items, 27 citations, every count
+cargo run -q -p xtask -- ledger      # 185 rows, 21 roadmap items, 27 citations, every count
 cargo run -q -p xtask -- objective   # the counts block below, recomputed
-grep -c '^|' docs/FEATURES.md        # 231 table lines (173 status rows once headers and separators are out)
+grep -c '^|' docs/FEATURES.md         # 248 table lines (186 status rows once headers and separators are out)
 ls docs/plans/*.md                   # 11 files: 10 plans + README
 ```
 
@@ -31,8 +31,8 @@ The numbers below come from one command, and `cargo gate` fails when this block 
 disagree — `cargo run -q -p xtask -- objective` prints exactly this:
 
 ```text
-status rows: 179
-  shipped              144
+status rows: 186
+  shipped              151
   shipped (partial)    16
   not applicable       5
   deferred             1
@@ -45,7 +45,7 @@ deferred open: 2, refusals: 5
 plans: 10
 ```
 
-Read it as: **179 status rows** in `docs/FEATURES.md` (144 `shipped`, 16 `shipped (partial)`, 5
+Read it as: **186 status rows** in `docs/FEATURES.md` (151 `shipped`, 16 `shipped (partial)`, 5
 `not applicable`, 1 `deferred`, 7 `refused`, 1 `scheduled`, 5 `unplanned`), of which the
 **6 open** ones are listed below; **21 roadmap ranks, 3 open** (`5, 10b, 13` — image decoders (9),
 painting (10) and annotations/forms (12) shipped); **2 deferred rows still open** in
@@ -55,7 +55,7 @@ line; and **10 plans** in `docs/plans/`.
 `cargo run -q -p xtask -- ledger` adds its own line:
 
 ```text
-ledger: 172 rows, 21 roadmap items, 27 citations, every item owned, every shipped row evidenced, every citation resolvable and every count matching
+ledger: 185 rows, 21 roadmap items, 27 citations, every item owned, every shipped row evidenced, every citation resolvable and every count matching
 ```
 
 The three rows that used to read as deferred although the code shipped them (tiling patterns, colour-key
@@ -285,7 +285,7 @@ next objective.**
 | 7 | **Optional content: layers and their default configuration** — draw the configuration a reader would show, not every layer | `/OCProperties` in **2** of 64 files (`cmykjpeg.pdf`, `cid_cff.pdf`); nothing is modelled (`docs/FEATURES.md#Optional content`) | `cargo test -p pdf2-render --test golden` | 2 | 4 | none yet |
 | 8 | **Forms filling and annotation authoring** — set a field and keep it when the file is saved | `/AcroForm` **0** of 64 files, so the evidence is the competitor: `pdfium-render` **4 079 913** downloads serves exactly this; the write side exists ([ADR 0006](adr/0006-editing-mutation-model.md)) | `cargo test -p pdf2 --test edit` | 3 | 4 | [forms.md](plans/forms.md) |
 | 9 | **Tagged PDF: structure tree, marked content and `/Artifact`** — the model PDF/UA-2 is written against | `/StructTreeRoot` **0**, `/MarkInfo` **0** of 64 files: no corpus page exists, so the evidence must come from `veraPDF-corpus` (CC BY 4.0, UA1/UA2) and generated fixtures | `cargo test -p pdf2 --test pages` | 3 | 4 | none yet |
-| 10 | **Conformance validation: PDF/A-4** — `check --strict` over the structural facts, then the part's clauses (stream, metadata, XMP identification, embedded-file, font-embedding and annotation/form clauses added 2026-12-22; ICCBased, Separation/DeviceN, TrueType encoding, composite CMap/CID maps and inline images added 2026-12-22 wave 10; content operators/resources, UTF-8 names, value limits and ICCBased profile identity added 2026-12-23 wave 11; permissions, signature ByteRange, JPEG2000 image headers and ICCBased CMYK overprint added 2026-12-23 wave 12; identification-schema namespace/prefix, hexadecimal strings, font-subset naming, CIDSystemInfo Supplement/family and Indexed colour bases added 2026-12-23 wave 13; xref/indirect-object/stream syntax, inline image properties and image device colour spaces added 2026-12-23 wave 14; simple-font metrics, `.notdef` glyph references, trailing data after the last `%%EOF` and PDF/A-4 ToUnicode values added 2026-12-23 wave 15; Type 3 fonts, font-program format, black-generation keys, annotation dictionaries and form-field types added 2026-12-23 wave 18; embedded TrueType `cmap` tables, `cmap` subtable encoding records and optional-content group names/intents added 2026-12-24 wave 19) | ISO 19005-4:2020 (`pdf-issues.pdfa.org/19005-4-2020/`); veraPDF **1.30.4** is the CI oracle (GPL-3.0, so a binary, never a dependency); the corpus is CC BY 4.0 | `cargo run -q -p pdf2-cli -- check tests/fixtures/book.pdf` | 4 | 9 | [validation.md](plans/validation.md) |
+| 10 | **Conformance validation: PDF/A-4** — `check --strict` over the structural facts, then the part's clauses (stream, metadata, XMP identification, embedded-file, font-embedding and annotation/form clauses added 2026-12-22; ICCBased, Separation/DeviceN, TrueType encoding, composite CMap/CID maps and inline images added 2026-12-22 wave 10; content operators/resources, UTF-8 names, value limits and ICCBased profile identity added 2026-12-23 wave 11; permissions, signature ByteRange, JPEG2000 image headers and ICCBased CMYK overprint added 2026-12-23 wave 12; identification-schema namespace/prefix, hexadecimal strings, font-subset naming, CIDSystemInfo Supplement/family and Indexed colour bases added 2026-12-23 wave 13; xref/indirect-object/stream syntax, inline image properties and image device colour spaces added 2026-12-23 wave 14; simple-font metrics, `.notdef` glyph references, trailing data after the last `%%EOF` and PDF/A-4 ToUnicode values added 2026-12-23 wave 15; Type 3 fonts, font-program format, black-generation keys, annotation dictionaries and form-field types added 2026-12-23 wave 18; embedded TrueType `cmap` tables, `cmap` subtable encoding records and optional-content group names/intents added 2026-12-24 wave 19; page label trees, sibling form field names, choice-field options, stream filter entries and annotation quadrant points added 2026-12-24 wave 21) | ISO 19005-4:2020 (`pdf-issues.pdfa.org/19005-4-2020/`); veraPDF **1.30.4** is the CI oracle (GPL-3.0, so a binary, never a dependency); the corpus is CC BY 4.0 | `cargo run -q -p pdf2-cli -- check tests/fixtures/book.pdf` | 4 | 9 | [validation.md](plans/validation.md) |
 
 Every criterion above **passes today** — that is what makes it runnable — and an objective is done when it
 passes *with the cases that objective adds*: the command is the container, the new assertion is the work. The
