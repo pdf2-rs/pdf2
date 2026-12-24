@@ -4,6 +4,19 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.77.0] — 2026-12-24
+
+### Added
+
+- **Wave-21 PDF 2.0 conformance checks** (#1483): five new checks wired into shared PDF/A-2b/3b and PDF/A-4 validation — `pdf2-page-labels` (§12.4.2), `pdf2-form-field-name` (§12.7.3.2), `pdf2-choice-options` (§12.7.4.4), `pdf2-stream-filter` (§7.3.8.2) and `pdf2-annotation-quadpoints` (§12.5.6.5). Ten generated clean/damaged fixtures via `make_pdfa_validation12.py`, CLI text/JSON tests and docs/plans updates.
+- **Wave-21 form, annotation and attachment authoring** (#1490): five features — signature field creation (`SignatureFieldSpec`, `MutableDocument::add_signature_field`, CLI/wasm); annotation `/Rotate` read/write (`page_annotation_rotations`/`set_page_annotation_rotation`, CLI/wasm); annotation `/MK` appearance characteristics read/write; embedded-file `/Subtype` and `/Params` read/write (`AttachmentParameters`, CLI `set-attachment-params`, wasm parity); and annotation `/QuadPoints` authoring (`set_page_annotation_quad_points`, CLI `set-annotation-properties`, wasm `setAnnotationQuadPoints`). Budgets for the combined wasm build stepped from fresh CI measurements with docs notes.
+
+### Performance
+
+- **Build encoding CMap mappings in bulk** (#1491): collect `begincidchar` mappings in reading order, skip sorting when already ordered, collapse duplicates keeping the last value, and build the `BTreeMap` in bulk while keeping `MAX_MAPPINGS` semantics. On a crafted 60 000-mapping encoding CMap, `EncodingCMap::parse`, macOS arm64 release (5 alternating 1s pairs, identical hash `8a223427…`): **4.890 -> 1.991 ms/parse (2.46x faster)**. CMap tests, clippy, fmt and lines pass.
+
+Individual PRs are green and preserve existing output; combined release gate and corpus/wasm render histories run at the 1.77.0 cut.
+
 ## [1.76.1] — 2026-12-24
 
 ### Performance
