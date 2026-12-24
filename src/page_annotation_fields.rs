@@ -343,6 +343,11 @@ impl Document {
 
     fn annotation_quad_points(&self, dict: &Dictionary) -> Result<Vec<(f64, f64)>> {
         let values = self.annotation_numbers(dict, b"QuadPoints")?;
+        if !values.len().is_multiple_of(2) {
+            return Err(crate::Error::malformed(
+                "/QuadPoints must hold coordinate pairs",
+            ));
+        }
         Ok(values
             .as_chunks::<2>()
             .0
