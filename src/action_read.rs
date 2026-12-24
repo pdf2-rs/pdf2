@@ -103,6 +103,7 @@ impl Document {
             Some(Object::Dictionary(thread_dict)) => {
                 self.thread_identifier(thread_dict.get(b"I"))?
             }
+            Some(Object::Integer(identifier)) => Some(alloc::format!("{identifier}")),
             Some(Object::String(string)) => Some(crate::caps::text(string)?),
             Some(Object::Name(name)) => Some(crate::caps::bytes(name)?),
             Some(_) | None => return Ok(Action::Other("thread")),
