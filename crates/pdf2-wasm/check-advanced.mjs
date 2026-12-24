@@ -51,6 +51,11 @@ expect(new TextDecoder().decode(handoff).includes('/NeedAppearances true'), 'set
 const multi = wasm.open(form.setFieldMultiSelect('Choice', true), undefined);
 const multiChosen = wasm.open(multi.setChoice('Choice', ['alpha', 'Beta']), undefined);
 expect(fieldValue(multiChosen, 'Choice') === 'alpha' && multiChosen.formFields().length === form.formFields().length, 'setChoice accepts an array for a multi-select field');
+const multiField = multiChosen.formFields().find((field) => field.name === 'Choice');
+expect(
+  JSON.stringify(multiField?.values) === JSON.stringify(['alpha', 'Beta']),
+  `formFields exposes every preselected choice value: ${JSON.stringify(multiField?.values)}`,
+);
 const regenerated = wasm.open(wasm.open(handoff, undefined).regenerateFormAppearances(), undefined);
 expect(fieldValue(regenerated, 'Choice') === 'alpha' && regenerated.pageCount() === 1, 'regenerateFormAppearances keeps field values');
 refuses(() => form.setChoice('Choice', ['alpha', 'Beta']), 'a multi-selection on a single-select field is refused');

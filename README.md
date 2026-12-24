@@ -1,316 +1,88 @@
-# PDF 2.0 Rust library
+# pdf2 — PDF in Rust
 
 [![CI](https://github.com/pdf2-rs/pdf2/actions/workflows/ci.yml/badge.svg)](https://github.com/pdf2-rs/pdf2/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/pdf2.svg)](https://crates.io/crates/pdf2)
 [![docs.rs](https://docs.rs/pdf2/badge.svg)](https://docs.rs/pdf2)
+[![npm](https://img.shields.io/npm/v/pdf2-wasm.svg)](https://www.npmjs.com/package/pdf2-wasm)
 
-A reader and writer for PDF 1.x and PDF 2.0 (ISO 32000-2). No `unsafe`, no C
-dependencies, and the format is implemented in this crate rather than wrapped: the four dependencies (`miniz_oxide`, `aes`, `cbc`, `sha2`) only
-supply DEFLATE and AES/SHA primitives, and everything else is `core` + `alloc`,
-so the library also builds without a standard library.
+`pdf2` is a pure-Rust PDF engine for PDF 1.x and PDF 2.0 (ISO 32000-2). Read,
+inspect, extract text, rasterise, edit and create documents with one document
+model — in one Cargo workspace, with no C dependencies and no `unsafe`.
 
-## Status
+The repository ships the core library, the renderer, the CLI and the WebAssembly
+package together. They share the same model, the same parser behaviour and one
+workspace version; a fix to a font, a filter or a form rule reaches all of them.
 
-The gate is `cargo test --workspace`, `cargo fmt --all --check` and
-`cargo clippy --workspace --all-targets -- -D warnings`; all three pass on every
-commit.
+- **Read**: classic cross-reference tables, `/Prev` chains, cross-reference
+  streams, object streams, hybrid files and bounded repair of damaged files.
+  Encryption revisions 2–6 (RC4, AES-128-CBC and AES-256-CBC) are read;
+  strings, streams, object streams and metadata are decrypted transparently.
+- **Inspect and extract**: pages and boxes, metadata, fonts, images,
+  annotations, links, outlines, named destinations, attachments, optional
+  content, tagged structure, form fields and text in reading order with spans
+  and search. Simple fonts and composite `/ToUnicode` fonts are supported,
+  including bundled CJK CMaps.
+- **Render**: `pdf2-render` draws paths, curves, fills, strokes, clips,
+  transforms, text, images, shadings, patterns, transparency and annotations
+  from that same model. Unsupported content is reported by name, not silently
+  painted wrong.
+- **Edit**: `MutableDocument` opens an existing file, applies edits as an
+  incremental update and preserves unknown objects and the base encryption
+  handler. Forms (fill text, select choices, buttons, field flags and
+  regenerated appearances), pages, boxes, rotation, metadata, outlines, named
+  destinations, links, annotations and attachments are supported.
+- **Write**: `DocumentBuilder` creates clean PDF 2.0 files from scratch with
+  pages, built-in Helvetica text, XMP metadata, outlines and other catalog
+  features. New form fields can be added with `MutableDocument`.
+- **Targets**: `pdf2` builds with `core` + `alloc` (`--no-default-features
+  --features alloc`) and the browser package is published on npm as
+  `pdf2-wasm`. CI enforces the package size budgets in
+  [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
 
-Working today:
+The complete, clause-by-clause ledger of what is shipped, partial, scheduled or
+deliberately refused is [`docs/FEATURES.md`](docs/FEATURES.md). Rendering
+coverage is [`docs/RENDERING.md`](docs/RENDERING.md), corpus measurements are
+[`docs/CORPUS.md`](docs/CORPUS.md), and benchmark method and budgets are
+[`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
 
-- Classic cross-reference tables, `/Prev` chains and incremental updates.
-- Cross-reference streams (`/Type /XRef` with `/W` and `/Index`), object
-  streams (`/ObjStm`) and hybrid files (`/XRefStm`).
-- Filters: FlateDecode (with PNG 10–15 and TIFF 2 predictors), LZWDecode,
-  ASCIIHexDecode, ASCII85Decode and RunLengthDecode, including `/Filter` and
-  `/DecodeParms` arrays and indirect `/Length`. Every stream decodes under a
-  **256 MiB budget** (`Document::set_decoded_limit` moves it), so a
-  decompression bomb is refused instead of allocated, and an image is measured
-  from its `/Width`, `/Height` and colour space before its stream is touched, so
-  a lying `/Width` allocates nothing.
-- Every base object type, parsed and re-serialized byte-for-byte.
-- The document model: catalog, page tree with inherited `/MediaBox`,
-  `/CropBox`, `/Rotate` and `/Resources`, page content streams, and XMP
-  `/Metadata`.
-- Content-stream interpretation and text extraction for simple fonts:
-  `BT`/`ET`, `Tf`, `Td`, `TD`, `T*`, `TL`, `Tm`, `Tj`, `TJ`, `'`, `"`, with
-  `StandardEncoding`, `WinAnsiEncoding` and `/Differences` arrays. Line breaks
-  come from the positioning operators, spaces from the text itself or from wide
-  `TJ` adjustments, and a simple font's `/ToUnicode` map replaces the encoding
-  where present; inline images are skipped.
-- Lazy object fetching with a cache, and every malformed input reported as an
-  `Err` instead of a panic — `tests/robustness.rs` opens every fixture from
-  every truncation and from sampled mutations and exercises the whole read API
-  on whatever still opens.
-- Writing PDF 2.0 files: `Document::new()` builds a document, `add_page` appends
-  pages, `encrypt(user, owner, permissions)` selects `/V 5 /R 6` AES-256
-  encryption, and `save()` emits a `%PDF-2.0` header, a Flate-compressed `/ObjStm`
-  for non-stream objects, a compressed `/Type /XRef` cross-reference stream with
-  recorded byte offsets, XMP `/Metadata` and no `trailer`/`Info` dictionaries.
-  Files written by this crate are read back by it — the writer has no other
-  proof, and `tests/writer.rs` compares the whole object graph.
-- AES-256 encryption, read side: `/V 5 /R 6` with the standard security
-  handler. User and owner passwords are both accepted; strings, streams, object
-  streams and XMP metadata are decrypted, `/EncryptMetadata` is honoured, and
-  the `/Perms` tamper check is verified. The legacy revisions are read too:
-  `/V 1`, `/V 2` and `/V 4` (revisions 2–4, RC4 and AES-128-CBC), with the
-  per-object keys, the owner-password path and the `/ID` they derive from.
-  `/R 5` is refused: it is the deprecated draft of revision 6.
-
-- PDF 1.x as well as 2.0: the header gate accepts both (`%PDF-1.4`–`%PDF-2.x`),
-  and a committed corpus of 25 real files measures what that means:
-  **25 parse and render, 24 are fully readable** (`cargo run -q -p xtask -- corpus`,
-  [`docs/CORPUS.md`](docs/CORPUS.md)).
-
-## Compared with
-
-The honest version, including the column where we lose. Detail, sources and
-check dates: [`docs/COMPETITORS.md`](docs/COMPETITORS.md); what each gap would
-cost: [`docs/GAPS.md`](docs/GAPS.md); how claims are checked:
-[`docs/PROOF.md`](docs/PROOF.md); what is shipped, scheduled, refused or
-unplanned, feature by feature: [`docs/FEATURES.md`](docs/FEATURES.md); what comes
-next and what each piece would cost: [`docs/OBJECTIVES.md`](docs/OBJECTIVES.md).
-
-| | this crate | [hayro](https://github.com/LaurenzV/hayro) | [pdfium-render](https://github.com/ajrcarey/pdfium-render) | [lopdf](https://github.com/J-F-Liu/lopdf) |
-| --- | --- | --- | --- | --- |
-| Shape | one crate and one model: read, extract, render in the sibling crate, edit and write | read + render, plus page copies through `hayro-write` | C library wrapped in Rust: read, edit, render, extract | edit and rewrite; no rendering or extraction |
-| PDF 1.x and 2.0 | 1.x and 2.x | 1.x–2.0 in practice | 1.x–2.0 | 1.x–2.0 |
-| Text extraction | simple and `/ToUnicode` composite fonts, reading order | not offered | yes, through pdfium | not offered |
-| Rendering | paths, curves, fills, strokes, clips, transforms, text, images, shadings, patterns, transparency, form XObjects, annotations; DCT and CCITT by default, JPEG 2000 and JBIG2 behind features | the strongest pure-Rust renderer: 1 600+ visual tests | the strongest overall, being Chromium's engine | none |
-| Editing an opened file | yes: `MutableDocument` overlays a file and saves incrementally, encryption carried | page copies only | yes | yes |
-| No C, no `unsafe`, `no_std`, wasm | yes, with size budgets in CI | no | no | no |
-| Licence | Unlicense OR MIT | Apache-2.0 | MIT/Apache-2.0 | MIT |
-| Adoption (2026-11-18) | 2 246 downloads | 5 628 585 | 4 079 913 | 31 170 028 |
-
-If you need the best possible rendering today, use hayro or pdfium. If you need
-to edit a document, use lopdf. If you need the same model to read a file, say
-what it contains, draw it and write it again — in one dependency, without C, and
-in places a C library cannot go — that is the gap this crate is trying to fill,
-and [`docs/ROADMAP-NEXT.md`](docs/ROADMAP-NEXT.md) says how it closes.
-
-## Limits
-
-Deliberately out of scope for the `pdf2` library: rasterising (that is
-`crates/pdf2-render`, which shares the same model), PDF/A validation, form
-filling, JavaScript and XFA. Image codecs are the renderer's: DCT and CCITT are
-on by default, JPEG 2000 and JBIG2 are cargo features off by default, and the
-size decision is [ADR 0007](docs/adr/0007-decoder-features.md). What is still
-missing is ranked in [`docs/OBJECTIVES.md`](docs/OBJECTIVES.md), and a file that
-needs something unsupported is reported by name rather than silently misread —
-[`docs/CORPUS.md`](docs/CORPUS.md) counts how often that happens on real files.
-
-Known limits inside the supported surface:
-
-- One stream may decode to at most 256 MiB by default. It is a budget, not a
-  guess: a 1 MiB file can otherwise expand to a gigabyte, which in a browser tab
-  is a denial of service. `Document::set_decoded_limit` raises or lowers it, and
-  `Error::Limit` names the budget it refused.
-
-- Text extraction: composite (Type0) fonts with a `/ToUnicode` map and an
-  Identity encoding are read (codes split by the CMap's code space, CID widths
-  from `/W` and `/DW`); two predefined CJK CMaps ship as data (Adobe-Japan1
-  `90ms-RKSJ-H` and `UniJIS-UCS2-H`), so those pages extract their text, while
-  any other CMap-encoded font is reported by the CMap name it needs — the data is
-  generated (`cargo run -q -p xtask -- cmaps`) and its size is recorded against
-  the wasm budget; `MacRomanEncoding` is complete, including the PDF-specific
-  code points (0xCA space, 0xDB currency); single-character Adobe Glyph List
-  names and the `ff`/`fi`/`fl`/`ffi`/`ffl`/`st`/`longs`/`longst` ligatures
-  resolve through a generated table, while other glyph names are skipped
-  rather than guessed. Text in Form XObjects is followed through `/Do` with
-  the form's `/Matrix` and `/Resources`. Spaces are recognised from the text
-  itself, from wide `TJ` adjustments, and from a gap between positioned runs when
-  a simple font states `/Widths` or `/MissingWidth` (composite fonts do the same
-  from `/W`/`/DW`); a line box's width comes from the stated widths, with
-  `0.5 em` as the documented fallback.
-- Encryption is read for revisions 2–6 (RC4, AES-128 and AES-256, with
-  `/V 1/2/4/5`); an incremental save re-encrypts every appended object with the
-  base's handler, and a new document is encrypted with `/V 5 /R 6` AES-256 when
-  built with `DocumentBuilder::encrypt(user_password, owner_password,
-  permissions)`. The library has no random source (`no_std`, no new
-  dependencies), so a new encrypted document derives its salts, file key and
-  per-payload IVs deterministically — the same document, passwords and permissions
-  save byte-identically, and each password check still costs one Algorithm 2.B.
-  `/ID`'s first string is frozen and the second is derived from what the save
-  appended ([ADR 0006](docs/adr/0006-editing-mutation-model.md) §5).
-- `/Count` in a page tree is treated as a hint and never trusted; pages are
-  counted by walking.
-- The environment this was built in has no `qpdf` or `verapdf`; the `oracle` CI
-  job installs poppler, mupdf and Ghostscript and gates every push against their
-  spread, so a rendering claim is checked by two independent engines rather than
-  by this machine. Proof rests on committed fixtures, byte-exact
-  round-trips and cross-checks against independent implementations (NIST
-  SP 800-38A for AES-256-CBC, `base64.a85encode` for ASCII85, a separate
-  encoder for LZW, Python for the PNG predictors).
-
-## Features
-
-| Feature | What it enables |
-| --- | --- |
-| `std` (default) | everything: the file-system helpers `Document::open_path`, `open_path_with_password` and `save_to_path`, and the `std::io::Error` conversion |
-| `alloc` | the `no_std` build: `core` + `alloc`, no file system, no standard library |
+## Quick start
 
 ```sh
-cargo build                                  # std, the normal build
-cargo build --no-default-features --features alloc
-cargo build --no-default-features --features alloc --target thumbv7em-none-eabihf
+cargo add pdf2 pdf2-render    # library + renderer
+cargo install pdf2-cli        # `pdf2` command
+npm install pdf2-wasm         # browser package
 ```
 
-Without `std`, `Document::open(&[u8])` and the in-memory writer are the entry
-points; everything the parser, filters, document model, text extraction and
-AES-256 decryption need lives in `core` and `alloc`. CI builds both targets for
-`x86_64-unknown-linux-gnu` and `thumbv7em-none-eabihf`.
-
-WebAssembly is tested the same way: `crates/pdf2-wasm-smoke` builds a browser
-module (`wasm32-unknown-unknown`) driven from Node through a small C ABI, and a
-WASI binary (`wasm32-wasip1`) that reads a fixture through `std::fs`; CI runs
-both and fails if their gzip size passes the budget in
-[docs/PERFORMANCE.md](docs/PERFORMANCE.md). The browser package is on npm as
-`pdf2-wasm` (`npm install pdf2-wasm`, SLSA provenance), and the
-[demo](https://pdf2-rs.github.io/pdf2/) runs it against a real file.
-
-## Rendering
-
-`crates/pdf2-render` rasterises a page into RGBA8 with the library's own
-tokenizer: paths and curves, fills (non-zero and even-odd), strokes with the
-three cap styles, miter/round/bevel joins and the miter limit, dashes and dash
-phases, clipping through `q`/`Q`, the `cm` transform, `/MediaBox` origins and
-`/Rotate` quarter turns, text through simple-font encodings   (embedded TrueType
-  via `ttf-parser`, bundled Pdf2Sans/Pdf2Serif/Pdf2Mono outlines for the
-  standard-14 Helvetica/Times/Courier families, bitmap fallback otherwise), and
-  `/Image` XObjects
-(DeviceGray/RGB/CMYK, `/Indexed`, `/ICCBased`, `/Decode`, nearest or bilinear
-sampling).
-
-Correctness is proven against arithmetic, not against the last render:
-`tests/fixtures/calibration.pdf` holds six pages whose right pixels follow from
-ISO 32000 — colour conversion, cap and join geometry, dash phases, the two fill
-rules, a Bézier circle of known area, exact image block edges, `/Decode`
-inversion, a rotated image, a shifted media box, a `/Rotate` page and text
-scaling/spacing — and `crates/pdf2-render/tests/calibration.rs` asserts them.
-[docs/RENDERING.md](docs/RENDERING.md) maps each page to its clause and lists
-what is still unimplemented. `tests/fixtures/book.pdf` is the human check: a page
-of book prose in an embedded Crimson Text subset, with the font's own metrics. Golden images pin the output as a regression net:
-
-```sh
-cargo run -p pdf2-render --bin pdf2-render-golden              # verify
-cargo run -p pdf2-render --bin pdf2-render-golden -- --bless   # regenerate
-```
-
-## Working on this repository
-
-`AGENTS.md` is the rulebook: invariants, the pipeline, and the dual publish
-model (crates.io and npm, with separate tag namespaces). The gate is one
-command, and it is the same sequence the CI Gate job runs:
-
-```sh
-cargo gate        # fmt --check, clippy -D warnings, tests, features, docs
-cargo gate --full # plus no_std, the wasm modules and the benchmark budget
-```
-
-Lint levels live in `[workspace.lints]`, so clippy failures show up in a plain
-`cargo build` too; `scripts/install-hooks.sh` adds a pre-commit format check and
-a pre-push gate. `main` is protected: changes land as pull requests whose eleven
-CI checks must be green; releases are tags pushed at a merged commit.
-
-## Layout
-
-The repository is a Cargo workspace: `pdf2` is the root package (the library in
-`src/`, its tests and fixtures in `tests/`), and the tools live under `crates/`.
-`crates/pdf2-cli` is the first member; it installs a `pdf2` binary.
-
-| Module | Responsibility |
-| --- | --- |
-| `src/error.rs` | one `Error` enum, no panics in the read paths |
-| `src/lexer.rs` | tokens: whitespace, comments, numbers, names, strings |
-| `src/object.rs` | the object model and its serialization |
-| `src/parser.rs` | objects and indirect objects, streams by `/Length` |
-| `src/filter.rs` | stream filters and predictors |
-| `src/document.rs` | cross-reference tables and streams, object fetching |
-| `src/page.rs` | page tree, boxes, XMP metadata |
-| `src/content.rs` | content streams and text extraction |
-| `src/crypto.rs` | AES-256 revision 6 security handler |
-| `src/writer.rs` | `Document::new()` … `save()`, optional encryption via `DocumentBuilder::encrypt` (`src/write_encryption.rs`, `src/write_encryption_save.rs`) |
-| `crates/pdf2-cli/src/main.rs` | the `pdf2` command: `info`, argument parsing, exit codes |
-| `crates/pdf2-render/src/` | the rasteriser: canvas, geometry, paths, scanline fill, content walker, PNG |
-| `crates/pdf2-bench/src/` | the benchmark binary and baseline comparison |
-
-## Command line
-
-The workspace also ships a CLI, installed from
-[`pdf2-cli`](crates/pdf2-cli/README.md):
-
-```sh
-cargo install pdf2-cli
-pdf2 info file.pdf          # version, pages, encryption, metadata
-pdf2 pages file.pdf         # object id, boxes, rotation, content ids per page
-pdf2 images file.pdf --page 1 # image XObjects and inline images on a page
-pdf2 fonts file.pdf --all   # font resources: subtype, encoding, embedding, widths
-pdf2 text file.pdf --all    # extracted text
-pdf2 check file.pdf         # decode and extract every page, report failures
-
-pdf2 fill form.pdf First "Ada" --out filled.pdf     # set a form field
-pdf2 set-choice form.pdf Choice alpha --out filled.pdf # select a choice option
-pdf2 regenerate-form-appearances form.pdf --out filled.pdf # rebuild appearances
-pdf2 attach file.pdf note.bin note.txt --out out.pdf # embed a file
-pdf2 set-outlines file.pdf --outlines bookmarks.json --out edited.pdf
-pdf2 set-named-destinations file.pdf --destinations destinations.json --out edited.pdf
-pdf2 clear-named-destinations file.pdf --out edited.pdf
-pdf2 add-link file.pdf --page 1 --rect 10 10 100 30 --named-dest chapter --out edited.pdf
-pdf2 set-open-action file.pdf --dest chapter --out edited.pdf
-pdf2 set-measurement file.pdf --page 1 --measure measure.json --out out.pdf
-pdf2 set-requirements file.pdf --requirements requirements.json --out out.pdf
-pdf2 set-box file.pdf --page 1 --box crop --rect 0 0 200 300 --out out.pdf
-pdf2 rotate file.pdf --page 1 --degrees 90 --out out.pdf
-```
-
-Every command takes `--password <pw>` for encrypted files, and reading commands
-take `--json` for machine-readable output; exit codes are 0 (ok), 1 (bad
-command line) and 2 (unreadable file or malformed input). Editing commands
-write an incremental copy to `--out`; see
-[`crates/pdf2-cli/README.md`](crates/pdf2-cli/README.md#editing-commands) for
-all of them and the `set-outlines` JSON schema.
-
-## Usage
-
-```rust,no_run
-use pdf2::{Document, ObjectId};
-
-fn main() -> Result<(), pdf2::Error> {
-    let document = Document::open(std::fs::read("file.pdf")?)?;
-    println!("PDF {}", document.version());
-
-    for page in document.pages()? {
-        println!("media box: {:?}, rotate: {}", page.media_box, page.rotate);
-        let content = document.page_content(&page)?;
-        println!("{} content bytes", content.len());
-    }
-
-    if let Some(stream) = document.get_object(ObjectId::new(4, 0))?.as_stream() {
-        let decoded = document.decode_stream(stream)?;
-        println!("{} decoded bytes", decoded.len());
-    }
-
-    if let Some(xmp) = document.metadata()? {
-        println!("{} bytes of XMP", xmp.len());
-    }
-
-    Ok(())
-}
-```
-
-An encrypted file takes its password:
+Read and extract text:
 
 ```rust,no_run
 use pdf2::Document;
 
 fn main() -> Result<(), pdf2::Error> {
-    let bytes = std::fs::read("secret.pdf")?;
-    let document = Document::open_with_password(bytes, b"user")?;
-    println!("{} page(s)", document.page_count()?);
+    let document = Document::open(std::fs::read("file.pdf")?)?;
+    println!("PDF {} with {} page(s)", document.version(), document.page_count()?);
+    for page in document.pages()? {
+        println!("{}", document.extract_text(&page)?);
+    }
     Ok(())
 }
 ```
 
-Writing looks like this (also available as `cargo run --example write`):
+Fill a form field and save an incremental update:
+
+```rust,no_run
+use pdf2::{Document, MutableDocument};
+
+fn main() -> Result<(), pdf2::Error> {
+    let base = Document::open(std::fs::read("form.pdf")?)?;
+    let mut edit = MutableDocument::new(base);
+    edit.set_text("Name.First", "Ada", None)?;
+    std::fs::write("filled.pdf", edit.save_incremental()?)?;
+    Ok(())
+}
+```
+
+Create a new PDF 2.0 file:
 
 ```rust,no_run
 use pdf2::{Document, Rect};
@@ -327,17 +99,140 @@ fn main() -> Result<(), pdf2::Error> {
 }
 ```
 
+Render a page with the workspace renderer:
+
+```rust,ignore
+use pdf2::Document;
+use pdf2_render::{render_page_number, RenderOptions};
+
+fn main() -> Result<(), pdf2::Error> {
+    let document = Document::open(std::fs::read("page.pdf")?)?;
+    let rendered = render_page_number(&document, 0, &RenderOptions::default())?;
+    std::fs::write("page.png", pdf2_render::encode_png(&rendered.canvas))?;
+    Ok(())
+}
+```
+
+The browser package exposes the same operations through WebAssembly:
+
+```js
+import init, { open, PdfBuilder } from 'pdf2-wasm';
+
+await init();
+const bytes = new Uint8Array(await (await fetch('form.pdf')).arrayBuffer());
+const doc = open(bytes);
+console.log(doc.pageCount(), doc.text(0));
+let edited = doc.fillText('Name.First', 'Ada');
+edited = open(edited).setChoice('Choice', 'alpha');
+const builder = new PdfBuilder();
+builder.addPage(612, 792, 'BT /F1 24 Tf 72 700 Td (Hello) Tj ET');
+const created = builder.save();
+```
+
+The [demo](https://pdf2-rs.github.io/pdf2/) runs the package entirely in the
+browser: open a PDF, inspect and render it, edit AcroForm fields, and create a
+new PDF with pages and form fields, then download the result. The bytes never
+leave the page.
+
+## Compared with
+
+Checked 2026-12-24 against the public crate metadata and project documentation.
+The feature ledger is [`docs/FEATURES.md`](docs/FEATURES.md); this table is a
+shape comparison, not a claim that one engine is best at every job.
+
+| | **pdf2 workspace** | [hayro](https://github.com/LaurenzV/hayro) | [pdfium-render](https://github.com/ajrcarey/pdfium-render) | [lopdf](https://github.com/J-F-Liu/lopdf) |
+| --- | --- | --- | --- | --- |
+| Shape | one workspace: read, extract, render, edit, author, CLI and wasm | read + render, plus page copies through `hayro-write` | Rust bindings around PDFium, Chromium's C++ PDF engine | edit and rewrite; no renderer or text extractor |
+| PDF 1.x and 2.0 | yes | yes | yes | yes |
+| Text extraction | built in: simple and composite fonts, `/ToUnicode`, bundled CJK CMaps, spans and search | not offered | yes, through PDFium | not offered |
+| Rendering | `pdf2-render` in this workspace: paths, text/fonts, images, shadings, patterns, transparency, annotations; JPEG/CCITT default, JPEG 2000/JBIG2 feature-gated | yes, with a large visual suite | yes, mature Chromium-engine rendering | none |
+| Edit an opened file | yes: incremental update preserving unknown objects and encryption; forms, pages, metadata, outlines, links, annotations, attachments | page copies only | yes | yes |
+| Create from scratch | yes: `DocumentBuilder` writes PDF 2.0 with pages, metadata, outlines and catalog features | `hayro-write` page output | yes | yes |
+| No C / no `unsafe` | yes / yes | yes / yes | no / no | yes / yes |
+| `no_std` and wasm | yes for both; npm package is `pdf2-wasm` | no `no_std` claim | no | wasm-oriented features, not `no_std` |
+| Licence | Unlicense OR MIT | Apache-2.0 | MIT OR Apache-2.0 | MIT |
+| crates.io downloads (2026-12-24) | 6 135 (`pdf2` 1.80.1) | 9 498 276 (`hayro` 0.10.0) | 5 183 630 (`pdfium-render` 0.9.8) | 43 343 870 (`lopdf` 0.48.0) |
+
+Choose by fit: hayro and pdfium are stronger choices when maximum rendering
+coverage and production exposure are the only criteria; lopdf is the
+established tool for low-level rewriting. Choose this workspace when you want
+one Rust model for reading, text, rendering, incremental editing and creation —
+including `no_std` and browser targets — without a C dependency. The gaps we
+have not closed are tracked in [`docs/OBJECTIVES.md`](docs/OBJECTIVES.md).
+
+## Limits
+
+These are real limits, not surprises to discover in production:
+
+- **PDF/A validation** is a CLI profile (`pdf2 check --profile ...`) over the
+  clause set in [`docs/FEATURES.md`](docs/FEATURES.md), not a claim of complete
+  PDF/A certification.
+- **JavaScript and XFA** are not executed. Forms are read and edited as PDF
+  objects; XFA-specific behaviour is out of scope.
+- **Decoded stream budget**: one stream may decode to at most 256 MiB by
+  default (`Document::set_decoded_limit` changes it). A 1 MiB file cannot
+  expand without bound.
+- **Rendering** follows [`docs/RENDERING.md`](docs/RENDERING.md): what is not
+  drawn is reported by name in the render report. Image codecs: DCT and CCITT
+  are on by default; JPEG 2000 and JBIG2 are cargo features (`jpx`, `jbig2`)
+  and the demo enables them.
+- **Text extraction** covers simple fonts and composite `/ToUnicode`/bundled
+  CMap cases described in the ledger. An unknown CMap or missing font mapping
+  is an error naming what is missing, not guessed text.
+- **New encrypted documents** derive salts, the file key and per-payload IVs
+  deterministically because the library has no random source; the same input,
+  passwords and permissions save byte-identically. Existing encrypted documents
+  keep their handler on incremental save.
+- **Layout**: the `pdf2` crate is the core document model, parser and writer.
+  `pdf2-render` is the rasteriser crate in the same workspace, `pdf2-cli` is
+  the command-line tool and `pdf2-wasm` is the browser package. All use the
+  same document model and ship under one workspace version.
+
+## Workspace
+
+| Member | What it is |
+| --- | --- |
+| [`pdf2`](.) | the root library: parser, object model, filters, text extraction, encryption, editing and writer |
+| [`crates/pdf2-render`](crates/pdf2-render) | rasteriser and PNG encoder on the library's model |
+| [`crates/pdf2-cli`](crates/pdf2-cli) | the `pdf2` command: inspect, extract, edit, author, validate |
+| [`crates/pdf2-wasm`](crates/pdf2-wasm) | the `pdf2-wasm` npm package and browser demo |
+| [`crates/pdf2-bench`](crates/pdf2-bench) | corpus and benchmark harness |
+| [`crates/pdf2-oracle`](crates/pdf2-oracle) | independent-engine comparison harness |
+| [`crates/xtask`](crates/xtask) | workspace chores (`cargo gate`, fixtures, package, demo) |
+
+All published members carry the same version; `cargo run -q -p xtask -- versions`
+checks it. `cargo gate --full` is the local equivalent of the CI matrix: format,
+clippy, tests, `no_std`, wasm, docs, package checks and benchmark budgets.
+
+## Command line
+
+```sh
+cargo install pdf2-cli
+pdf2 info file.pdf                 # version, pages, encryption, metadata
+pdf2 text file.pdf --all           # extracted text
+pdf2 check file.pdf                # decode and extract every page
+pdf2 check file.pdf --profile pdfa-2b  # clause-based PDF/A checks
+pdf2 fill form.pdf Name.First "Ada" --out filled.pdf
+pdf2 set-choice form.pdf Choice alpha --out filled.pdf
+pdf2 regenerate-form-appearances form.pdf --out filled.pdf
+pdf2 attach file.pdf note.bin note.txt --out edited.pdf
+pdf2 set-outlines file.pdf --outlines bookmarks.json --out edited.pdf
+pdf2 add-page file.pdf --out edited.pdf
+```
+
+Every command accepts `--password <pw>` for encrypted files; reading commands
+accept `--json`; exit codes are 0 (ok), 1 (bad command line) and 2 (unreadable
+file or malformed input). Editing commands write an incremental copy to
+`--out`. [`crates/pdf2-cli/README.md`](crates/pdf2-cli/README.md) is the full
+command reference.
+
 ## Performance
 
-Corpus render wall time is measured with `cargo run --release -p pdf2-bench -- --render-report docs --render-readme README.md`
-on the release host and recorded by `scripts/release.sh` for every release. Rows with different hosts
-are not directly comparable; the chart follows the latest host. The scheduled
-render-time report also runs in CI against the `render-time-report` branch.
-
-Wasm render wall time is measured with `node --no-warnings crates/pdf2-wasm/bench.mjs --report docs --readme README.md`
-against the packaged web build (wasm-opt output; committed fixtures and Tier A corpus, 7 runs) and
-recorded by `scripts/release.sh` beside the corpus history. The `wasm package` CI job publishes the report
-artifact; rows from different hosts are not directly comparable.
+Corpus and wasm render wall times below were recorded by `scripts/release.sh`
+from `pdf2-bench` and `crates/pdf2-wasm/bench.mjs`; method, budgets and
+platform notes live in [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md). Rows from
+different hosts are not directly comparable. The scheduled report also runs in
+CI and publishes to the `render-time-report` branch.
 
 <!-- render-history:start -->
 
@@ -423,127 +318,50 @@ Full history: [`docs/wasm-render-time-history.json`](docs/wasm-render-time-histo
 
 <!-- wasm-render-history:end -->
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-## Tests and fixtures
-
-`cargo test --workspace` runs unit tests next to each module, integration tests
-in `tests/*.rs`, doc-tests that compile the examples above, and the `pdf2-cli`
-binary tests, which execute the built binary against the committed fixtures.
-
-The fixtures in `tests/fixtures/` are small, committed PDFs, each named after
-the structure it proves — see `tests/fixtures/README.md`. Six are generated by
-`tests/fixtures/make_fixtures.py` (offsets and zlib streams computed there), and
-the encryption pair by `cargo run --example make_encrypted_fixture`, because no
-external PDF tool is available to produce them. Both generators are deterministic:
-re-running them reproduces every byte.
-
-Benchmarks and the memory numbers live in `crates/pdf2-bench`, gated in CI
-against [`docs/performance-baseline.json`](docs/performance-baseline.json) —
-method, reference numbers and budgets are in
-[docs/PERFORMANCE.md](docs/PERFORMANCE.md).
-
-`tests/robustness.rs` is the single corpus that opens every fixture from every
-truncation, from sampled byte mutations and from single-byte deletions, and then
-exercises pages, metadata, content decoding and text extraction on anything that
-still opens.
-
-## CI and releases
-
-Changes are listed in [CHANGELOG.md](CHANGELOG.md).
-
-`.github/workflows/ci.yml` runs the gate in this README's *Status* section on
-stable, on beta and on the declared MSRV (1.100), builds the docs with warnings
-denied, and packages the crate.
-
-`rust-toolchain.toml` pins stable (with `rustfmt` and `clippy`) for local work.
-The MSRV stays checkable with `cargo +1.100 test`, because an explicit
-`+toolchain` argument outranks that file — which is also how CI names every
-toolchain it uses. It is the current stable, so the MSRV job is also what stops an
-API that only exists in 1.101 from slipping in; [docs/MSRV.md](docs/MSRV.md) says
-what each release from 1.88 to 1.100 brought and whether this crate used it.
-
-Releases are published from `.github/workflows/publish.yml` on a `v*` tag using
-[crates.io trusted publishing](https://crates.io/docs/trusted-publishing/) —
-OIDC, short-lived tokens, no secrets. See [docs/RELEASING.md](docs/RELEASING.md)
-for the one-time crates.io configuration and the tag-and-push flow.
-
-The way from here to 1.0 — proof-of-use tools, `no_std` and wasm targets, a
-rendering crate and a wasm package, with the gates between alpha, beta, rc and
-1.0 — is planned in [docs/ROADMAP.md](docs/ROADMAP.md). Upgrading from
-`0.2.0-alpha.1` needs nothing beyond the version bump, but the feature flags are
-worth knowing: see [docs/MIGRATING.md](docs/MIGRATING.md).
-
-## Compatibility policy
-
-From `0.7.0-rc.1` the public API is frozen; `1.0.0` changes no signatures.
-
-- **Covered by semver**: every public item of `pdf2` (types, functions, trait
-  implementations) and the file-format behaviour documented in
-  `docs/SPEC-MAP.md` — the features listed under *Status* keep working for the
-  documents they claim to support.
-- **Not covered**: rendering fidelity beyond the documented scope, benchmark
-  numbers, the content of error messages, and anything listed under *Limits* or
-  out of scope. Adding a new API item, a new filter, a new font case or a new
-  document feature is a minor release; changing or removing one is a major
-  release.
-- The tools (`pdf2-cli`, `pdf2-render`, `pdf2-wasm`) follow their own semver
-  lines, starting at 1.0 alongside the library.
+## Tests and proof
+
+- `cargo test --workspace` runs unit, integration, CLI and doctests.
+- `tests/fixtures/` holds small PDFs, each named after the structure it proves;
+  they are generated deterministically by `tests/fixtures/make_fixtures.py` and
+  `examples/make_encrypted_fixture.rs` (`cargo fixtures`).
+- `tests/robustness.rs` opens every fixture from every truncation and sampled
+  mutations and exercises the read API on anything that still opens.
+- `crates/pdf2-render/tests/calibration.rs` proves renderer arithmetic against
+  fixtures whose pixels follow from ISO 32000; golden images are a regression
+  net, not the oracle.
+- `crates/pdf2-bench` gates throughput and allocation against
+  [`docs/performance-baseline.json`](docs/performance-baseline.json); method and
+  budgets are in [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
+
+## Development
+
+`AGENTS.md` is the repository rulebook (invariants, pipeline, release flow).
+The local gate is the same sequence CI runs:
+
+```sh
+cargo gate        # fmt, clippy -D warnings, tests, all-features, rustdoc -D warnings
+cargo gate --full # plus no_std, wasm smoke/size budgets, demo and benchmark budgets
+```
+
+`main` is protected: changes land through green pull requests. CI also tests
+the MSRV (1.100), beta, `cargo package`, licences/advisories, semver and the
+independent-engine oracle comparison. The demo is driven in headless Chrome
+with `cargo run -q -p xtask -- demo`.
+
+## Compatibility and links
+
+- [`docs/FEATURES.md`](docs/FEATURES.md) — clause ledger: shipped, partial,
+  scheduled, refused.
+- [`docs/SPEC-MAP.md`](docs/SPEC-MAP.md) — ISO 32000-2 clauses mapped to code.
+- [`docs/RENDERING.md`](docs/RENDERING.md) — renderer coverage and limits.
+- [`docs/CORPUS.md`](docs/CORPUS.md) — real-file corpus results.
+- [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) — benchmark method and budgets.
+- [`docs/RELEASING.md`](docs/RELEASING.md) and [`CHANGELOG.md`](CHANGELOG.md) —
+  release history and process.
+- Public `pdf2` API and documented format behaviour are semver-covered: adding
+  an API, filter, font case or document feature is a minor release; changing or
+  removing one is a major release. Rendering fidelity beyond the documented
+  scope, benchmark numbers and error-message wording are not covered.
 
 ## Legal
 
