@@ -36,7 +36,7 @@ impl Document {
                 limit: 4096,
             });
         }
-        let resolved = self.resolve(Some(root_value))?;
+        let resolved = self.resolve_shallow(Some(root_value))?;
         let Some(Object::Dictionary(root)) = resolved else {
             if matches!(resolved, Some(Object::Null)) {
                 return Ok(Vec::new());
@@ -78,7 +78,7 @@ impl Document {
         {
             return Ok(());
         }
-        let Some(Object::Dictionary(dict)) = self.resolve(Some(value))? else {
+        let Some(Object::Dictionary(dict)) = self.resolve_shallow(Some(value))? else {
             return Err(Error::malformed("a /DPart must be a dictionary"));
         };
         if dict.entries().len() > 4096 {
