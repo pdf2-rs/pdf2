@@ -4,6 +4,19 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.78.0] — 2026-12-24
+
+### Added
+
+- **Wave-22 PDF/A and annotation conformance checks** (#1499): five new checks integrated into PDF/A-2b/3b/4 validation — `pdfa-signature-subfilter` (§6.4.3), `pdfa-appearance-bbox` (normal appearance `/BBox`), `pdf2-annotation-opacity` (`/CA` in 0..1), `pdf2-annotation-popup` (`/Popup` targets and reciprocal `/Parent`) and `pdf2-annotation-reply` (`/IRT` target and `/RT` restricted to `/R`/`/G`). Ten generated clean/damaged fixtures via `make_pdfa_validation13.py`, CLI text/JSON tests and docs/plans updates.
+- **Wave-22 form, AcroForm and annotation authoring** (#1500): five features — push-button field creation (`PushButtonSpec`, `MutableDocument::add_push_button_field`, CLI/wasm); text-field flag authoring for `/Ff` bits 21/23/24 (`set_field_file_select`, `set_field_do_not_spell_check`, `set_field_do_not_scroll`, CLI `set-field-flag`, wasm); AcroForm default `/DA` and `/Q` read/write (CLI `set-form-defaults`, wasm); annotation `/RD` rectangle differences read/write; and FreeText `/DA`, `/Q`, `/IT`, `/CL` details read/write (CLI `set-annotation-details`, wasm). Combined wasm budgets stepped from fresh CI measurements with dated docs notes.
+
+### Performance
+
+- **Precompute RGB whole-image downscale tables** (#1505): a precomputed column-to-cell map, integer `u64` sample accumulation and bounded per-count RGB finalise lookup tables speed 8-bit `/DeviceRGB` whole-image downscales. On a 1500x1500 RGB image with colour-key `/Mask` rendered at 750x750, macOS arm64 release (5 alternating 1s pairs, identical canvas hash `fbda2690…`): **21.048 -> 14.538 ms (1.45x)**.
+
+Individual PRs are green and preserve existing output; combined release gate and corpus/wasm render histories run at the 1.78.0 cut.
+
 ## [1.77.1] — 2026-12-24
 
 ### Performance
