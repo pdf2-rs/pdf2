@@ -114,6 +114,13 @@ pub(super) fn decode(digits: &[u8], byte_count: usize) -> Text {
     builder.finish()
 }
 
+/// Decode one UTF-16BE code unit, the common two-byte `bfrange` destination.
+pub(super) fn decode_unit(unit: u16) -> Text {
+    let mut builder = TextBuilder::new();
+    builder.push(char::from_u32(u32::from(unit)).unwrap_or('\u{FFFD}'));
+    builder.finish()
+}
+
 /// [`decode`] for a destination already collected into bytes (the incrementing
 /// destination of a `bfrange`).
 pub(super) fn decode_bytes(bytes: &[u8]) -> Text {
