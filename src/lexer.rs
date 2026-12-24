@@ -34,13 +34,26 @@ pub fn is_regular(byte: u8) -> bool {
     !is_whitespace(byte) && !is_delimiter(byte)
 }
 
-pub(crate) fn hex_value(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
+const INVALID_HEX: u8 = 0xFF;
+const HEX_DIGITS: [u8; 256] = {
+    let mut table = [INVALID_HEX; 256];
+    let mut digit = 0_u8;
+    while digit < 10 {
+        table[b'0' as usize + digit as usize] = digit;
+        digit += 1;
     }
+    let mut letter = 0_u8;
+    while letter < 6 {
+        table[b'a' as usize + letter as usize] = letter + 10;
+        table[b'A' as usize + letter as usize] = letter + 10;
+        letter += 1;
+    }
+    table
+};
+
+pub(crate) fn hex_value(byte: u8) -> Option<u8> {
+    let value = HEX_DIGITS[usize::from(byte)];
+    (value != INVALID_HEX).then_some(value)
 }
 
 /// One lexical unit of a PDF file.
@@ -225,16 +238,14 @@ impl<'a> Lexer<'a> {
             // A hex string is two digits per byte almost everywhere: decode
             // each adjacent pair directly and leave `>`, whitespace, odd
             // nibbles and bad bytes to the general path, keeping errors exact.
-            if high.is_none()
-                && self.pos + 1 < self.input.len()
-                && let (Some(high_digit), Some(low_digit)) = (
-                    hex_value(self.input[self.pos]),
-                    hex_value(self.input[self.pos + 1]),
-                )
-            {
-                bytes.push((high_digit << 4) | low_digit);
-                self.pos += 2;
-                continue;
+            if high.is_none() && self.pos + 1 < self.input.len() {
+                let high_digit = HEX_DIGITS[usize::from(self.input[self.pos])];
+                let low_digit = HEX_DIGITS[usize::from(self.input[self.pos + 1])];
+                if (high_digit | low_digit) < 16 {
+                    bytes.push((high_digit << 4) | low_digit);
+                    self.pos += 2;
+                    continue;
+                }
             }
             let Some(&byte) = self.input.get(self.pos) else {
                 return Err(Error::unexpected_eof("hex string"));
