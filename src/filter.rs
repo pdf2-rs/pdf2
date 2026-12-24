@@ -936,6 +936,7 @@ fn reconstruct_png_row(
             }
         },
         4 => match bpp {
+            1 => paeth_pixels::<1>(row, previous, out),
             3 => paeth_pixels::<3>(row, previous, out),
             4 => paeth_pixels::<4>(row, previous, out),
             _ => {
