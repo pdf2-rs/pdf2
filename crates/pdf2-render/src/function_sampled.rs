@@ -3,9 +3,15 @@ use super::{EvalScratch, Function, Kind};
 use crate::function_sample::Sampled2;
 
 /// A compiled two-input calculator function, for direct shading evaluation.
+///
+/// The first four output slots and their clamps are copied out of the
+/// variable-length program tables once, so the per-pixel loop indexes fixed
+/// arrays instead of slicing and matching `Option`s for every component.
 pub(crate) struct CalculatorFast<'a> {
     fast: &'a Fast,
-    range: &'a [(f64, f64)],
+    outputs: [Option<u8>; 4],
+    low: [f64; 4],
+    high: [f64; 4],
 }
 
 impl<'a> CalculatorFast<'a> {
@@ -21,19 +27,31 @@ impl<'a> CalculatorFast<'a> {
     ) -> Option<()> {
         let EvalScratch { numbers, .. } = scratch;
         match components {
-            1 => self
-                .fast
-                .eval_pair_fixed::<1>(x, y, self.range, out, numbers),
-            2 => self
-                .fast
-                .eval_pair_fixed::<2>(x, y, self.range, out, numbers),
-            3 => self
-                .fast
-                .eval_pair_fixed::<3>(x, y, self.range, out, numbers),
-            _ => self
-                .fast
-                .eval_pair_fixed::<4>(x, y, self.range, out, numbers),
+            1 => self.eval_pair_fixed::<1>(x, y, out, numbers),
+            2 => self.eval_pair_fixed::<2>(x, y, out, numbers),
+            3 => self.eval_pair_fixed::<3>(x, y, out, numbers),
+            _ => self.eval_pair_fixed::<4>(x, y, out, numbers),
         }
+    }
+
+    #[inline]
+    fn eval_pair_fixed<const COMPONENTS: usize>(
+        &self,
+        x: f64,
+        y: f64,
+        out: &mut [f64; 4],
+        stack: &mut [f64; 256],
+    ) -> Option<()> {
+        stack[0] = x;
+        stack[1] = y;
+        self.fast.execute(stack)?;
+        for index in 0..COMPONENTS {
+            out[index] = match self.outputs[index] {
+                Some(slot) => stack[usize::from(slot)].clamp(self.low[index], self.high[index]),
+                None => 0.0,
+            };
+        }
+        Some(())
     }
 }
 
@@ -51,7 +69,17 @@ impl Function {
         }
         Some(CalculatorFast {
             fast,
-            range: &self.range,
+            outputs: core::array::from_fn(|index| fast.output_slot(index)),
+            low: core::array::from_fn(|index| {
+                self.range
+                    .get(index)
+                    .map_or(f64::NEG_INFINITY, |&(low, _)| low)
+            }),
+            high: core::array::from_fn(|index| {
+                self.range
+                    .get(index)
+                    .map_or(f64::INFINITY, |&(_, high)| high)
+            }),
         })
     }
 }

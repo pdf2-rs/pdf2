@@ -110,8 +110,8 @@ fn at(values: &[f64], index: usize) -> f64 {
     values.get(index).copied().unwrap_or(0.0)
 }
 
-#[inline]
-fn byte_in_unit(value: f64) -> u8 {
+#[inline(always)]
+pub(super) fn byte_in_unit(value: f64) -> u8 {
     // On wasm32 `f64::round` is an out-of-line libcall (the instruction
     // rounds ties to even). For the `[0, 1]` (or NaN) values this conversion
     // receives, adding the largest `f64` below `0.5` and truncating is
