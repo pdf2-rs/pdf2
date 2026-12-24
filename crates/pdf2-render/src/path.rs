@@ -204,8 +204,8 @@ impl Path {
     }
 }
 
-/// Split a device-space polyline into the "on" runs of a dash pattern.
-/// Lengths scale by the square root of the CTM determinant.
+/// Split a device-space polyline into the "on" runs of a dash pattern; lengths
+/// scale by the square root of the CTM determinant.
 pub fn dash_polyline(polyline: &[Point], dash: &Dash, ctm_scale: f64) -> Vec<Vec<Point>> {
     if dash.is_solid() || polyline.len() < 2 {
         return vec![polyline.to_vec()];
@@ -215,34 +215,39 @@ pub fn dash_polyline(polyline: &[Point], dash: &Dash, ctm_scale: f64) -> Vec<Vec
     if lengths.len() % 2 == 1 {
         lengths.extend(lengths.clone());
     }
+    // Zero-length entries still occupy their alternation slot.
     let pattern: Vec<f64> = lengths
         .into_iter()
-        .filter(|l| l.is_finite() && *l > 1e-9)
+        .filter_map(|l| l.is_finite().then_some(if l <= 1e-9 { 0.0 } else { l }))
         .collect();
-    if pattern.is_empty() {
+    if pattern.is_empty() || pattern.iter().all(|l| *l == 0.0) {
         return vec![polyline.to_vec()];
     }
     let mut runs = Vec::new();
     let mut current_run: Vec<Point> = Vec::new();
-    let mut index = 0usize;
-    let mut remaining = pattern[0];
-    // Reduce phase modulo the pattern length: a huge phase would spin.
     let total: f64 = pattern.iter().sum();
     let mut phase = dash.phase * ctm_scale;
-    if !(phase > 0.0 && phase.is_finite() && total.is_finite()) {
-        phase = 0.0;
+    phase = if phase.is_finite() && phase > 0.0 && total.is_finite() {
+        phase % total
     } else {
-        phase %= total;
+        0.0
+    };
+    fn advance(pattern: &[f64], index: &mut usize, remaining: &mut f64) {
+        *index = (*index + 1) % pattern.len();
+        *remaining = pattern[*index];
     }
+    let mut index = 0usize;
+    let mut remaining = pattern[0];
     while phase > 0.0 {
-        if phase >= remaining {
-            phase -= remaining;
-            index = (index + 1) % pattern.len();
-            remaining = pattern[index];
-        } else {
+        if remaining > 0.0 && phase < remaining {
             remaining -= phase;
-            phase = 0.0;
+            break;
         }
+        phase -= remaining.max(0.0);
+        advance(&pattern, &mut index, &mut remaining);
+    }
+    while remaining <= 0.0 {
+        advance(&pattern, &mut index, &mut remaining);
     }
     let mut on = index.is_multiple_of(2);
     if on {
@@ -261,6 +266,10 @@ pub fn dash_polyline(polyline: &[Point], dash: &Dash, ctm_scale: f64) -> Vec<Vec
         let unit_y = dy / length;
         let mut travelled = 0.0;
         while travelled < length {
+            while remaining <= 0.0 {
+                advance(&pattern, &mut index, &mut remaining);
+                on = index.is_multiple_of(2);
+            }
             let step = remaining.min(length - travelled);
             let next = Point::new(start.x + unit_x * step, start.y + unit_y * step);
             if on {
@@ -275,8 +284,7 @@ pub fn dash_polyline(polyline: &[Point], dash: &Dash, ctm_scale: f64) -> Vec<Vec
                 if on && current_run.len() > 1 {
                     runs.push(std::mem::take(&mut current_run));
                 }
-                index = (index + 1) % pattern.len();
-                remaining = pattern[index];
+                advance(&pattern, &mut index, &mut remaining);
                 on = index.is_multiple_of(2);
             }
             start = next;
@@ -288,10 +296,8 @@ pub fn dash_polyline(polyline: &[Point], dash: &Dash, ctm_scale: f64) -> Vec<Vec
     runs
 }
 
-/// Turn stroked polylines into filled polygons.
-///
-/// The union of per-segment quads, round joins and caps is returned as
-/// polygons wound the same way, so a non-zero fill paints exactly the stroke.
+/// Turn stroked polylines into filled polygons: per-segment quads, round joins
+/// and caps wound the same way, so a non-zero fill paints exactly the stroke.
 pub fn stroke_outline(
     polylines: &[Vec<Point>],
     width: f64,
@@ -345,8 +351,7 @@ pub fn stroke_outline(
     polygons
 }
 
-/// The wedge that joins the segment ending at `polyline[index]` to the one
-/// starting there.
+/// The wedge joining the segment ending at `polyline[index]` to the next.
 fn join_polygon(
     polyline: &[Point],
     index: usize,
@@ -379,7 +384,6 @@ fn join_polygon(
     }
     oriented(vec![vertex, back_out, tip, forward_out])
 }
-
 /// The point `distance` along the left normal of `direction` from `from`.
 fn offset(from: Point, direction: (f64, f64), distance: f64) -> Point {
     Point::new(
@@ -387,7 +391,6 @@ fn offset(from: Point, direction: (f64, f64), distance: f64) -> Point {
         from.y + direction.0 * distance,
     )
 }
-
 /// A unit vector in the direction `to - from`, or `None` for a zero length.
 fn unit(from: Point, to: Point) -> Option<(f64, f64)> {
     let dx = to.x - from.x;
@@ -398,7 +401,6 @@ fn unit(from: Point, to: Point) -> Option<(f64, f64)> {
     }
     Some((dx / length, dy / length))
 }
-
 /// Where the line through `p` along `d` meets the line through `q` along `e`.
 fn intersect(p: Point, d: (f64, f64), q: Point, e: (f64, f64)) -> Option<Point> {
     let denominator = d.0 * e.1 - d.1 * e.0;
@@ -410,7 +412,6 @@ fn intersect(p: Point, d: (f64, f64), q: Point, e: (f64, f64)) -> Option<Point> 
     let t = (dx * e.1 - dy * e.0) / denominator;
     Some(Point::new(p.x + d.0 * t, p.y + d.1 * t))
 }
-
 /// A point `distance` away from `from`, in the direction `from → towards`.
 fn extend(from: Point, towards: Point, distance: f64) -> Point {
     let dx = towards.x - from.x;
@@ -455,7 +456,6 @@ pub fn circle(center: Point, radius: f64) -> Vec<Point> {
     }
     points
 }
-
 /// Reverse a polygon when it is wound clockwise, so unions behave under the
 /// non-zero rule.
 fn oriented(mut polygon: Vec<Point>) -> Vec<Point> {
