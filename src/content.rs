@@ -556,6 +556,11 @@ impl<'a> TextInterpreter<'a> {
         let Some(Marked::Text(capture)) = self.captures.pop() else {
             return;
         };
+        // An `/ActualText` sequence inside `/Artifact` furniture is still
+        // furniture (14.8.2.2.2): the enclosing artifact wins.
+        if self.inside_artifact() {
+            return;
+        }
         let (index, at) = match capture.line {
             Some(index) => (index, capture.offset),
             None => {
