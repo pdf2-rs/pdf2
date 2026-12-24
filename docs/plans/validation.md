@@ -370,6 +370,20 @@ decoded by every other measurement.
    existing `pdfa4-clean-catalog.pdf` fixture now drops `/UR3` from `/Perms`
    to match the PDF/A-4 rule. Generated clean/damaged pairs behind
    `tests/fixtures/make_pdfa_validation11.py` and text/JSON tests in
-   `crates/pdf2-cli/tests/pdfa_validation_wave20.rs` pin them. **Deferred:**
+   `crates/pdf2-cli/tests/pdfa_validation_wave20.rs` pin them. **Progress
+   2026-12-24 (wave 22):** five further clause groups with bounded walks:
+   `pdfa-signature-subfilter` (PDF/A-2/3 signature `/SubFilter` is
+   `/adbe.pkcs7.detached` or `/ETSI.CAdES.detached`; §6.4.3) in
+   `validate_signature_subfilter.rs`; `pdfa-appearance-bbox` (normal
+   appearance streams carry a four-number `/BBox`; §6.3.3 for PDF/A-2/3/4) in
+   `validate_annotation_bbox.rs`; and the PDF 2.0 annotation clauses
+   `pdf2-annotation-opacity` (`/CA` in 0..1), `pdf2-annotation-popup`
+   (`/Popup` targets a Popup annotation and a Popup carries `/Parent`) and
+   `pdf2-annotation-reply` (`/IRT` targets an annotation and `/RT` is `/R` or
+   `/G`; ISO 32000-2 §12.5.3) in `validate_annotation_opacity.rs`,
+   `validate_annotation_popup.rs` and `validate_annotation_reply.rs`.
+   Generated clean/damaged pairs behind `tests/fixtures/make_pdfa_validation13.py`
+   and text/JSON tests in `crates/pdf2-cli/tests/pdfa_validation_wave22.rs`
+   pin them. **Deferred:**
    full XMP-schema validation — it needs an XMP parser with extension schemas;
    all PDF/A parts still owe per-profile veraPDF corpus slices beyond PDF/A-2b.

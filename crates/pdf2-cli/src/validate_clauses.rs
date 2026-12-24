@@ -186,7 +186,6 @@ pub(crate) fn output_intent_profiles(document: &Document, clause: &'static str) 
     }
     findings
 }
-
 /// The extra shared clauses for PDF/A-1b/2b/3b: profile sanity plus the
 /// PDF/A-1b embedded-file and `/Info`–XMP synchronization rules.
 pub(crate) fn shared_extras(document: &Document, part: &[u8]) -> Vec<Finding> {
@@ -306,11 +305,12 @@ pub(crate) fn shared_extras(document: &Document, part: &[u8]) -> Vec<Finding> {
         ),
     );
     findings.extend(
-        crate::validate_wave20::validate_page_transparency::page_transparency_rules(document, part),
-    );
-    findings.extend(
         crate::validate_wave20::validate_annotation_blend::annotation_blend_rules(document, part),
     );
+    findings.extend(
+        crate::validate_wave20::validate_page_transparency::page_transparency_rules(document, part),
+    );
+    findings.extend(crate::validate_wave22::wave22_rules(document, part));
     findings
 }
 
@@ -425,10 +425,10 @@ pub(crate) fn pdfa4_extras(document: &Document) -> Vec<Finding> {
         ),
     );
     findings.extend(
-        crate::validate_wave20::validate_page_transparency::page_transparency_rules(document, b"4"),
+        crate::validate_wave20::validate_annotation_blend::annotation_blend_rules(document, b"4"),
     );
     findings.extend(
-        crate::validate_wave20::validate_annotation_blend::annotation_blend_rules(document, b"4"),
+        crate::validate_wave20::validate_page_transparency::page_transparency_rules(document, b"4"),
     );
     findings.extend(crate::validate_wave20::validate_pdfa4_perms::pdfa4_perms_rules(document));
     findings.extend(
@@ -436,6 +436,7 @@ pub(crate) fn pdfa4_extras(document: &Document) -> Vec<Finding> {
             document,
         ),
     );
+    findings.extend(crate::validate_wave22::wave22_rules(document, b"4"));
     findings
 }
 
