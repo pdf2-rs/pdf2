@@ -23,6 +23,9 @@ function refuses(action, message) {
   expect(threw, message);
 }
 
+expect(Math.abs(wasm.unicodeTextWidth('你好', 12) - 24) < 0.01, 'unicodeTextWidth measures CJK full-width glyphs');
+expect(wasm.unicodeTextWidth('नमस्ते', 12) > wasm.unicodeTextWidth('abc', 12), 'unicodeTextWidth uses shaped Devanagari advances');
+
 const builder = new wasm.PdfBuilder();
 const lines = [
   ['Привет, мир!', 700, 18],

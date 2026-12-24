@@ -186,13 +186,13 @@ These are real limits, not surprises to discover in production:
 - **Unicode authoring** (`DocumentBuilder::add_text_page`, `TextLine`, and
   generated form/annotation appearances) draws BMP scripts with the bundled
   GNU Unifont table (OFL 1.1) as PDF Type 3 fonts with `/ToUnicode` and
-  `/ActualText`; Cyrillic, Greek, Chinese, Japanese, Korean, Arabic, Hebrew,
-  Hindi and other BMP scripts render and extract without a caller-provided
-  font. Arabic joining and basic RTL run reversal are included; scripts that
-  need full OpenType shaping (for example Indic conjuncts) render their base
-  letters and combining marks without a shaping engine, and the `no_std` build
-  refuses Unicode authoring explicitly when the bundled table is not compiled
-  in.
+  `/ActualText`; WinAnsi-only lines keep the built-in Helvetica face.
+  Cyrillic, Greek, Chinese, Japanese, Korean, Arabic, Hebrew, Hindi and other
+  BMP scripts render and extract without a caller-provided font. Arabic joining
+  and basic RTL run reversal are included; scripts that need full OpenType
+  shaping (for example Indic conjuncts) render their base letters and
+  combining marks without a shaping engine, and the `no_std` build refuses
+  Unicode authoring explicitly when the bundled table is not compiled in.
 - **New encrypted documents** derive salts, the file key and per-payload IVs
   deterministically because the library has no random source; the same input,
   passwords and permissions save byte-identically. Existing encrypted documents

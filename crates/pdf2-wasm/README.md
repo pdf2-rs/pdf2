@@ -98,14 +98,17 @@ doc.renderPageToCanvas(0, 1.5, canvasElement);
   shares a built-in `/F1` Helvetica (`WinAnsiEncoding`) font, so content can
   draw text without its own font resources. `builder.pageCount()` reports the
   pages appended so far.
-- `builder.addTextPage(width, height, items)` appends a page of plain Unicode
+-   `builder.addTextPage(width, height, items)` appends a page of plain Unicode
   text. `items` is an array of `{ text, x, y, size }` objects (`x`/`y` in
-  points, `y` on the baseline). The page embeds generated Type 3 glyphs from
-  the bundled GNU Unifont BMP table with `/ToUnicode` and `/ActualText`, so
-  Russian, Chinese, Japanese, Arabic, Hindi and other BMP scripts render and
-  extract in logical order without a caller-provided font. Malformed items,
-  non-finite coordinates, non-positive sizes and over-limit text throw; the
-  demo's **Multilingual** sample exercises five scripts on one page.
+  points, `y` on the baseline). WinAnsi-only lines use the built-in Helvetica
+  face; other lines embed generated Type 3 glyphs from the bundled GNU Unifont
+  BMP table with `/ToUnicode` and `/ActualText`, so Russian, Chinese,
+  Japanese, Arabic, Hindi and other BMP scripts render and extract in logical
+  order without a caller-provided font. Malformed items, non-finite
+  coordinates, non-positive sizes and over-limit text throw; the demo's
+  **Multilingual** sample exercises five scripts on one page.
+  `unicodeTextWidth(text, size)` returns the shaped advance width in points
+  used by that authoring path (CJK and Devanagari full-em glyphs included).
 - Info fields: `setInfoFields({title, author, subject, keywords, creator,
   producer, creationDate, modDate})` updates the trailer's `/Info` dictionary
   (`modificationDate` is accepted as an alias for `modDate`), and the matching

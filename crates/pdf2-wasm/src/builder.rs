@@ -59,6 +59,17 @@ pub struct PdfBuilder {
     metadata: Option<Vec<u8>>,
 }
 
+/// Measure `text` in points at `size` using the Unicode authoring glyph
+/// advances (the same metrics `PdfBuilder.addTextPage` uses for non-WinAnsi
+/// text). Non-finite or non-positive sizes throw.
+#[wasm_bindgen(js_name = unicodeTextWidth)]
+pub fn unicode_text_width(text: &str, size: f64) -> Result<f64, JsError> {
+    if !size.is_finite() || size <= 0.0 {
+        return Err(JsError::new("text size must be a finite positive number"));
+    }
+    Ok(pdf2::unicode_text_width(text, size))
+}
+
 fn page_dimension(value: Option<f64>, default: f64, name: &str) -> Result<f64, JsError> {
     let value = value.unwrap_or(default);
     if !value.is_finite() || value <= 0.0 {

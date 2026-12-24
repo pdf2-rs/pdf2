@@ -6,11 +6,13 @@
 //! glyph outlines are the bundled GNU Unifont BMP faces, and `/ToUnicode`
 //! carries the original text for extraction and search.
 
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::encoding::Encoding;
 use crate::error::{Error, Result};
+use crate::object::{Object, PdfString};
 
 mod fonts;
 mod glyphs;

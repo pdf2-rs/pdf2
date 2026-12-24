@@ -114,6 +114,17 @@ mod stream_data;
 pub use page_props::PageTransition;
 mod unicode_font;
 pub use unicode_font::TextLine;
+
+/// Width of `text` in points at `font_size` using the Unicode authoring glyph
+/// advances.
+///
+/// This measures the bundled fallback glyphs used by [`DocumentBuilder::add_text_page`]
+/// for lines outside WinAnsi and is useful for laying out wrapping in callers;
+/// WinAnsi-only lines are drawn with the built-in Helvetica face.
+#[must_use]
+pub fn unicode_text_width(text: &str, font_size: f64) -> f64 {
+    unicode_font::text_width(text, font_size)
+}
 pub mod parser;
 mod part_author;
 pub mod parts;
