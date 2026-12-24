@@ -232,6 +232,16 @@ names follow the Adobe Glyph List algorithm (`D.2`): an alternate suffix after
 (`f_f_i` → `ﬃ`), and `uniXXXX`/`uXXXX` names carry their code point directly
 (`tests/fixtures/glyph-names-agl.pdf`).
 
+## Wave-24 correctness details
+
+A path segment after `h` or `re` starts a new subpath at the closed subpath's
+start point, not at its last point, so the closing edge is preserved for the
+following `l` or `c` (`crates/pdf2-render/src/path.rs`,
+`crates/pdf2-render/tests/path_after_close.rs`). Image dimensions and bit depth
+resolve when `/Width`, `/Height` or `/BitsPerComponent` is an indirect object,
+across image, image-mask, stencil, soft-mask, JPX and JBIG2 paths
+(`crates/pdf2-render/tests/indirect_image_entries.rs`).
+
 ## Still unproven
 
 These are the gaps that remain, and content using them is reported rather than
