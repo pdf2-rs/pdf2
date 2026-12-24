@@ -33,28 +33,43 @@ fn caption_bytes(text: &str) -> alloc::vec::Vec<u8> {
     out
 }
 
-fn push_content(width: f64, height: f64, caption: &str) -> alloc::vec::Vec<u8> {
+fn push_content<S: GlyphSink>(
+    sink: &mut S,
+    width: f64,
+    height: f64,
+    caption: &str,
+) -> Result<(alloc::vec::Vec<u8>, Dictionary)> {
     let font_size = 12.0_f64.min((height * 0.5).max(4.0));
-    let text_width = font_size * 0.5 * caption.chars().count() as f64;
-    let x = ((width - text_width) / 2.0).max(2.0);
-    let y = ((height - font_size) / 2.0).max(2.0);
     let mut content = format!(
-        "q\n0.86 0.86 0.86 rg\n0 0 {width:.4} {height:.4} re f\n0 0 0 RG\n1 w\n0.5 0.5 {:.4} {:.4} re S\n",
+        "q\n0.86 0.86 0.86 rg\n0 0 {width:.4} {height:.4} re f\n0 0 0 RG\n1 w\n0.5 0.5 {:.4} {:.4} re S\n0 g\n",
         (width - 1.0).max(0.0),
         (height - 1.0).max(0.0)
     )
     .into_bytes();
-    if !caption.is_empty() {
-        content.extend_from_slice(b"BT\n/Helv ");
-        content.extend_from_slice(
-            format!("{font_size:.4} Tf\n0 g\n1 0 0 1 {x:.4} {y:.4} Tm\n").as_bytes(),
-        );
-        let string = PdfString::literal(caption_bytes(caption));
-        Object::String(string).write_to(&mut content);
-        content.extend_from_slice(b" Tj\nET\n");
+    if caption.is_empty() {
+        content.extend_from_slice(b"Q\n");
+        return Ok((content, helvetica_resources()));
     }
-    content.extend_from_slice(b"Q\n");
-    content
+    if needs_unicode(caption) {
+        let fonts = build_fonts(sink, &[caption])?;
+        let text_width = text_width(caption, font_size);
+        let x = ((width - text_width) / 2.0).max(2.0);
+        let y = ((height - font_size) / 2.0).max(2.0);
+        write_text_line(&mut content, &fonts, caption, x, y, font_size, false);
+        content.extend_from_slice(b"Q\n");
+        return Ok((content, fonts.resources()));
+    }
+    let text_width = font_size * 0.5 * caption.chars().count() as f64;
+    let x = ((width - text_width) / 2.0).max(2.0);
+    let y = ((height - font_size) / 2.0).max(2.0);
+    content.extend_from_slice(b"BT\n/Helv ");
+    content.extend_from_slice(
+        format!("{font_size:.4} Tf\n0 g\n1 0 0 1 {x:.4} {y:.4} Tm\n").as_bytes(),
+    );
+    let string = PdfString::literal(caption_bytes(caption));
+    Object::String(string).write_to(&mut content);
+    content.extend_from_slice(b" Tj\nET\nQ\n");
+    Ok((content, helvetica_resources()))
 }
 
 impl MutableDocument {
@@ -98,12 +113,8 @@ impl MutableDocument {
             flags |= 2;
         }
         let (width, height) = (rect.width(), rect.height());
-        let appearance = form_stream(
-            width,
-            height,
-            push_content(width, height, caption),
-            helvetica_resources(),
-        )?;
+        let (content, resources) = push_content(self, width, height, caption)?;
+        let appearance = form_stream(width, height, content, resources)?;
         let ap_id = self.try_add_object(Object::Stream(appearance))?;
         let mut mk = Dictionary::new();
         if !caption.is_empty() {

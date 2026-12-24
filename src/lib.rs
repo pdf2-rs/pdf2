@@ -112,6 +112,8 @@ mod page_props;
 mod page_transition_fields;
 mod stream_data;
 pub use page_props::PageTransition;
+mod unicode_font;
+pub use unicode_font::TextLine;
 pub mod parser;
 mod part_author;
 pub mod parts;

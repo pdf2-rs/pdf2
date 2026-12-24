@@ -12,6 +12,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use super::annotation_text::wrap_lines;
 use crate::encoding::Encoding;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, PdfString, Stream};
@@ -204,75 +205,37 @@ fn win_ansi_bytes(text: &str) -> Vec<u8> {
     out
 }
 
-/// Wrap text to `max_chars` characters, preserving explicit newlines (`\r`,
-/// `\n` and `\r\n`) and splitting a word only when it cannot fit on a line of
-/// its own.
-fn wrap_lines(text: &str, max_chars: usize) -> Vec<String> {
-    let mut lines = Vec::new();
-    if max_chars == 0 {
-        return lines;
-    }
-    let mut rest = text;
-    loop {
-        let (paragraph, next) = match rest.find(['\r', '\n']) {
-            Some(index) => {
-                let next = if rest[index..].starts_with("\r\n") {
-                    &rest[index + 2..]
-                } else {
-                    &rest[index + 1..]
-                };
-                (&rest[..index], Some(next))
-            }
-            None => (rest, None),
-        };
-        let mut current = String::new();
-        for word in paragraph.split(' ') {
-            let separator = usize::from(!current.is_empty());
-            let need = current.chars().count() + separator + word.chars().count();
-            if need <= max_chars {
-                if separator == 1 {
-                    current.push(' ');
-                }
-                current.push_str(word);
-                continue;
-            }
-            if !current.is_empty() {
-                lines.push(core::mem::take(&mut current));
-            }
-            let mut count = 0;
-            for character in word.chars() {
-                if count == max_chars {
-                    lines.push(core::mem::take(&mut current));
-                    count = 0;
-                }
-                current.push(character);
-                count += 1;
-            }
-        }
-        lines.push(current);
-        match next {
-            Some(next) => rest = next,
-            None => break,
-        }
-    }
-    lines
-}
-
-/// Free-text appearance using the standard Helvetica face (`/Helv`).
-pub(super) fn free_text_appearance(
+/// Free-text appearance using Helvetica for WinAnsi text and the bundled
+/// Unicode Type 3 font otherwise.
+pub(super) fn free_text_appearance<S: GlyphSink>(
+    sink: &mut S,
     width: f64,
     height: f64,
     text: &str,
     font_size: f64,
     color: [f64; 3],
-) -> (Vec<u8>, Dictionary) {
+) -> Result<(Vec<u8>, Dictionary)> {
     let pad = 2.0;
     let usable = (width - 2.0 * pad).max(1.0);
+    let leading = font_size * 1.2;
+    if needs_unicode(text) {
+        let fonts = build_fonts(sink, &[text])?;
+        let mut content = format!("q\n{} rg\n", rgb(color)).into_bytes();
+        let mut y = (height - pad - font_size).max(0.0);
+        for line in wrap_unicode(text, font_size, usable) {
+            if y + font_size <= 0.0 {
+                break;
+            }
+            write_text_line(&mut content, &fonts, &line, pad, y, font_size, false);
+            y -= leading;
+        }
+        content.extend_from_slice(b"Q\n");
+        return Ok((content, fonts.resources()));
+    }
     let char_width = (font_size * 0.5).max(0.1);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let max_chars = ((usable / char_width) as usize).max(1);
     let lines = wrap_lines(text, max_chars);
-    let leading = font_size * 1.2;
     let mut y = (height - pad - font_size).max(0.0);
     let mut content = format!("q\nBT\n/Helv {:.4} Tf\n{} rg\n", font_size, rgb(color)).into_bytes();
     for line in lines {
@@ -288,7 +251,7 @@ pub(super) fn free_text_appearance(
         y -= leading;
     }
     content.extend_from_slice(b"ET\nQ\n");
-    (content, helvetica_resources())
+    Ok((content, helvetica_resources()))
 }
 
 /// A square or ellipse stroked with `stroke` and optionally filled.
@@ -436,26 +399,22 @@ pub(super) fn file_attachment_appearance(width: f64, height: f64, color: [f64; 3
     content
 }
 
-/// A stamp appearance: a double-ruled frame with the label centred in Helvetica.
-pub(super) fn stamp_appearance(
+/// A stamp appearance: a double-ruled frame with the label centred.
+pub(super) fn stamp_appearance<S: GlyphSink>(
+    sink: &mut S,
     width: f64,
     height: f64,
     label: &str,
     color: [f64; 3],
-) -> (Vec<u8>, Dictionary) {
+) -> Result<(Vec<u8>, Dictionary)> {
     let chars = label.chars().count().max(1);
     #[allow(clippy::cast_precision_loss)]
-    let font_size = (height * 0.32)
+    let mut font_size = (height * 0.32)
         .min(width / (chars as f64 * 0.62))
         .clamp(4.0, 72.0);
-    #[allow(clippy::cast_precision_loss)]
-    let text_width = chars as f64 * font_size * 0.52;
-    let x = ((width - text_width) * 0.5).max(2.0);
-    let y = ((height - font_size) * 0.5).max(1.0);
     let stroke = (height * 0.03).clamp(0.75, 4.0);
-    let mut content = format!(
-        "q\n{} RG\n{:.4} w\n{:.4} {:.4} {:.4} {:.4} re\nS\n{:.4} {:.4} {:.4} {:.4} re\nS\n\
-         {} rg\nBT\n/Helv {:.4} Tf\n1 0 0 1 {:.4} {:.4} Tm\n",
+    let frame = format!(
+        "q\n{} RG\n{:.4} w\n{:.4} {:.4} {:.4} {:.4} re\nS\n{:.4} {:.4} {:.4} {:.4} re\nS\n",
         rgb(color),
         stroke,
         stroke * 1.5,
@@ -466,6 +425,32 @@ pub(super) fn stamp_appearance(
         stroke * 4.0,
         width - stroke * 8.0,
         height - stroke * 8.0,
+    );
+    if needs_unicode(label) {
+        let fonts = build_fonts(sink, &[label])?;
+        let text_width = crate::unicode_font::text_width(label, font_size);
+        if text_width > (width - 2.0 * stroke * 4.0).max(1.0) {
+            font_size = (font_size * (width - 2.0 * stroke * 4.0) / text_width).max(4.0);
+        }
+        let text_width = crate::unicode_font::text_width(label, font_size);
+        let x = ((width - text_width) * 0.5).max(2.0);
+        let y = ((height - font_size * 0.875) * 0.5).max(1.0);
+        let mut content = format!("{frame}{} rg\n", rgb(color)).into_bytes();
+        write_text_line(&mut content, &fonts, label, x, y, font_size, false);
+        content.extend_from_slice(b"Q\n");
+        return Ok((content, fonts.resources()));
+    }
+    #[allow(clippy::cast_precision_loss)]
+    {
+        font_size = (height * 0.32)
+            .min(width / (chars as f64 * 0.62))
+            .clamp(4.0, 72.0);
+    }
+    let text_width = chars as f64 * font_size * 0.52;
+    let x = ((width - text_width) * 0.5).max(2.0);
+    let y = ((height - font_size) * 0.5).max(1.0);
+    let mut content = format!(
+        "{frame}{} rg\nBT\n/Helv {:.4} Tf\n1 0 0 1 {:.4} {:.4} Tm\n",
         rgb(color),
         font_size,
         x,
@@ -475,5 +460,5 @@ pub(super) fn stamp_appearance(
     let string = PdfString::literal(win_ansi_bytes(label));
     Object::String(string).write_to(&mut content);
     content.extend_from_slice(b" Tj\nET\nQ\n");
-    (content, helvetica_resources())
+    Ok((content, helvetica_resources()))
 }

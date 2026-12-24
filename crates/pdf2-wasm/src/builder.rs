@@ -6,7 +6,7 @@
 //! `Uint8Array`. Open those bytes with [`PdfDocument`](crate::PdfDocument) to
 //! render, inspect or edit the result.
 
-use pdf2::{DocumentBuilder, DocumentInfo, PdfDate, Rect};
+use pdf2::{DocumentBuilder, DocumentInfo, PdfDate, Rect, TextLine};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 

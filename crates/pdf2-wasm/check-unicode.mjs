@@ -1,0 +1,61 @@
+// Node-side checks for Unicode text pages and form appearances.
+
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const fixtures = join(here, '..', '..', 'tests', 'fixtures');
+const require = createRequire(import.meta.url);
+const wasm = require(join(here, 'pkg-node', 'pdf2_wasm.js'));
+
+function expect(condition, message) {
+  if (!condition) throw new Error(message);
+}
+function refuses(action, message) {
+  let threw = false;
+  try {
+    action();
+  } catch {
+    threw = true;
+  }
+  expect(threw, message);
+}
+
+const builder = new wasm.PdfBuilder();
+const lines = [
+  ['Привет, мир!', 700, 18],
+  ['你好，世界！', 660, 18],
+  ['こんにちは世界！', 620, 18],
+  ['مرحبا بالعالم!', 580, 18],
+  ['नमस्ते दुनिया!', 540, 18],
+].map(([text, y, size]) => ({ text, x: 56, y, size }));
+builder.addTextPage(612, 792, lines);
+const page = wasm.open(builder.save(), undefined);
+expect(page.pageCount() === 1, 'addTextPage appends one page');
+const text = page.text(0);
+for (const line of lines) {
+  expect(text.includes(line.text), `addTextPage text extracts ${line.text}: ${text}`);
+}
+refuses(
+  () => builder.addTextPage(612, 792, 'not an array'),
+  'addTextPage refuses a non-array',
+);
+refuses(
+  () => builder.addTextPage(612, 792, [{ text: 'x', x: 0, y: 0, size: 0 }]),
+  'addTextPage refuses a non-positive font size',
+);
+refuses(
+  () => builder.addTextPage(612, 792, [{ text: 'x', x: Number.NaN, y: 0, size: 12 }]),
+  'addTextPage refuses a non-finite coordinate',
+);
+
+const form = wasm.open(readFileSync(join(fixtures, 'forms-fill.pdf')), undefined);
+const value = 'ййй 你好 مرحبا';
+const filled = wasm.open(form.fillText('Name.First', value, undefined), undefined);
+const field = filled.formFields().find((item) => item.name === 'Name.First');
+expect(field?.value === value, `Unicode form value round-trips: ${JSON.stringify(field)}`);
+expect(filled.pageCount() === 1, 'filled document remains valid');
+
+console.log('unicode checks passed');

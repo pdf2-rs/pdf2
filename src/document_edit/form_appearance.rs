@@ -12,6 +12,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use super::form_style::{border_width, mk_color, rgb};
+use super::form_text::wrap_text;
 use crate::document::ObjectSource;
 use crate::document_edit::annotation_appearance::form_stream;
 use crate::edit::MutableDocument;
@@ -98,6 +99,13 @@ impl MutableDocument {
             default_appearance_parts(field.default_appearance.as_deref());
         let auto_size = parsed_size <= 0.0;
         let font_resources = self.form_font_resources(&font_name)?;
+        let unicode = displays.iter().any(|display| needs_unicode(display));
+        let display_refs: Vec<&str> = displays.iter().map(String::as_str).collect();
+        let unicode_fonts = if unicode {
+            Some(build_fonts(self, &display_refs)?)
+        } else {
+            None
+        };
         let widgets: Vec<&crate::forms::Widget> = field
             .widgets
             .iter()
@@ -177,9 +185,13 @@ impl MutableDocument {
             if comb {
                 let display = displays.first().map_or("", String::as_str);
                 let cell = width / max_len as f64;
-                let char_width = font_size * width_factor;
                 let y = ((height - font_size) / 2.0).max(2.0);
                 for (index, ch) in display.chars().take(max_len).enumerate() {
+                    let char_width = if unicode {
+                        char_width(ch, font_size)
+                    } else {
+                        font_size * width_factor
+                    };
                     let x = index as f64 * cell + ((cell - char_width) / 2.0).max(0.5);
                     placements.push((x, y, String::from(ch)));
                 }
@@ -190,7 +202,12 @@ impl MutableDocument {
                 let leading = font_size * 1.2;
                 let mut line_index = 0usize;
                 for display in displays {
-                    for line in wrap_text(display, max_chars) {
+                    let lines = if unicode {
+                        wrap_unicode(display, font_size, usable)
+                    } else {
+                        wrap_text(display, max_chars)
+                    };
+                    for line in lines {
                         let mut y = height - 2.0 - font_size - line_index as f64 * leading;
                         if line_index == 0 {
                             // Match the single-line path when the widget is
@@ -201,7 +218,11 @@ impl MutableDocument {
                         if y < 0.0 {
                             break;
                         }
-                        let line_width = char_width * line.chars().count() as f64;
+                        let line_width = if unicode {
+                            text_width(&line, font_size)
+                        } else {
+                            char_width * line.chars().count() as f64
+                        };
                         let x = match field.quadding {
                             1 => ((width - line_width) / 2.0).max(2.0),
                             2 => (width - line_width - 2.0).max(2.0),
@@ -213,10 +234,14 @@ impl MutableDocument {
                 }
             } else {
                 let display = displays.first().map_or("", String::as_str);
-                let text_width = font_size * width_factor * display.chars().count() as f64;
+                let width_pts = if unicode {
+                    text_width(display, font_size)
+                } else {
+                    font_size * width_factor * display.chars().count() as f64
+                };
                 let x = match field.quadding {
-                    1 => ((width - text_width) / 2.0).max(2.0),
-                    2 => (width - text_width - 2.0).max(2.0),
+                    1 => ((width - width_pts) / 2.0).max(2.0),
+                    2 => (width - width_pts - 2.0).max(2.0),
                     _ => 2.0,
                 };
                 let y = ((height - font_size) / 2.0).max(2.0);
@@ -229,14 +254,30 @@ impl MutableDocument {
                 if text.is_empty() {
                     continue;
                 }
-                let mut string = PdfString::literal(Vec::new());
-                string.set_text_value(&text);
-                content.extend_from_slice(format!("1 0 0 1 {x:.3} {y:.3} Tm\n").as_bytes());
-                Object::String(string).write_to(&mut content);
-                content.extend_from_slice(b" Tj\n");
+                content.extend_from_slice(b"Q\nEMC\n");
+            } else {
+                content.extend_from_slice(b"/Tx BMC\nq\nBT\n");
+                content.extend_from_slice(widget_da.as_bytes());
+                content.push(b'\n');
+                for (x, y, text) in placements {
+                    if text.is_empty() {
+                        continue;
+                    }
+                    let Some(bytes) = win_ansi_bytes(&text) else {
+                        continue;
+                    };
+                    let string = PdfString::literal(bytes);
+                    content.extend_from_slice(format!("1 0 0 1 {x:.3} {y:.3} Tm\n").as_bytes());
+                    Object::String(string).write_to(&mut content);
+                    content.extend_from_slice(b" Tj\n");
+                }
+                content.extend_from_slice(b"ET\nQ\nEMC\n");
             }
-            content.extend_from_slice(b"ET\nQ\nEMC\n");
-            let stream = form_stream(width, height, content, font_resources.clone())?;
+            let resources = match &unicode_fonts {
+                Some(fonts) => fonts.resources(),
+                None => font_resources.clone(),
+            };
+            let stream = form_stream(width, height, content, resources)?;
             let stream_id = self.try_add_object(Object::Stream(stream))?;
             let mut ap = match widget_dict.get(b"AP") {
                 Some(Object::Dictionary(dict)) => dict.clone(),
@@ -338,60 +379,6 @@ fn default_appearance_parts(da: Option<&str>) -> (String, String, f64) {
         return (String::from(text), font_name, font_size);
     }
     (String::from(DEFAULT_DA), String::from("Helv"), 12.0)
-}
-
-/// Wrap a multi-line field value into lines no longer than `max_chars`,
-/// preserving explicit newlines and splitting words only when a single word
-/// exceeds the width.
-fn wrap_text(text: &str, max_chars: usize) -> Vec<String> {
-    let mut lines = Vec::new();
-    if max_chars == 0 {
-        return lines;
-    }
-    let mut rest = text;
-    loop {
-        let (paragraph, next) = match rest.find(['\r', '\n']) {
-            Some(index) => {
-                let next = if rest[index..].starts_with("\r\n") {
-                    &rest[index + 2..]
-                } else {
-                    &rest[index + 1..]
-                };
-                (&rest[..index], Some(next))
-            }
-            None => (rest, None),
-        };
-        let mut current = String::new();
-        for word in paragraph.split(' ') {
-            let separator = usize::from(!current.is_empty());
-            let need = current.chars().count() + separator + word.chars().count();
-            if need <= max_chars {
-                if separator == 1 {
-                    current.push(' ');
-                }
-                current.push_str(word);
-                continue;
-            }
-            if !current.is_empty() {
-                lines.push(core::mem::take(&mut current));
-            }
-            let mut count = 0;
-            for ch in word.chars() {
-                if count == max_chars {
-                    lines.push(core::mem::take(&mut current));
-                    count = 0;
-                }
-                current.push(ch);
-                count += 1;
-            }
-        }
-        lines.push(current);
-        match next {
-            Some(next) => rest = next,
-            None => break,
-        }
-    }
-    lines
 }
 
 /// Read the font resource name and size from a `/DA` default appearance

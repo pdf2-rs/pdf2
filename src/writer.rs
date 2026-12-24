@@ -21,12 +21,13 @@ use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId, PdfString, Stream};
 use crate::page::Rect;
-use crate::writer_support::{XREF_WIDTHS, deflate, pack_object_stream, rect_object, xref_rows};
+use crate::writer_support::{XREF_WIDTHS, deflate, pack_object_stream, xref_rows};
 
 pub(crate) use crate::writer_support::write_stream_object;
 
 mod authoring;
 mod import;
+mod text_page;
 
 /// A minimal XMP packet written when the caller does not supply one.
 ///
@@ -108,41 +109,11 @@ impl DocumentBuilder {
     /// immediately extractable.
     pub fn add_page(&mut self, media_box: Rect, content: impl Into<Vec<u8>>) -> u32 {
         let font = self.ensure_font();
-        let contents = self.add_object(Object::Stream(Stream::new(
-            Dictionary::new(),
-            content.into(),
-        )));
         let mut resources = Dictionary::new();
         let mut fonts = Dictionary::new();
         fonts.insert("F1", Object::reference(ObjectId::new(font, 0)));
         resources.insert("Font", Object::Dictionary(fonts));
-
-        let mut page = Dictionary::new();
-        page.insert("Type", Object::name("Page"));
-        page.insert("Parent", Object::reference(ObjectId::new(self.pages, 0)));
-        page.insert("MediaBox", rect_object(media_box));
-        page.insert("Resources", Object::Dictionary(resources));
-        page.insert("Contents", Object::reference(ObjectId::new(contents, 0)));
-        let number = self.add_object(Object::Dictionary(page));
-
-        let pages_number = self.pages;
-        if let Some(Object::Dictionary(pages)) = self.objects.get_mut(&pages_number) {
-            let count = match pages.get_mut(b"Kids") {
-                Some(Object::Array(kids)) => {
-                    kids.push(Object::reference(ObjectId::new(number, 0)));
-                    kids.len()
-                }
-                _ => {
-                    pages.insert(
-                        "Kids",
-                        Object::array([Object::reference(ObjectId::new(number, 0))]),
-                    );
-                    1
-                }
-            };
-            pages.insert("Count", Object::Integer(count as i64));
-        }
-        number
+        self.add_page_with_resources(media_box, content.into(), resources)
     }
 
     /// Number of pages appended so far.
@@ -394,9 +365,10 @@ impl Document {
 
 #[cfg(test)]
 mod tests {
-    use super::{DocumentBuilder, XMP_PACKET, pack_object_stream, rect_object};
+    use super::{DocumentBuilder, XMP_PACKET, pack_object_stream};
     use crate::object::Object;
     use crate::page::Rect;
+    use crate::writer_support::rect_object;
 
     #[test]
     fn a_new_builder_has_a_catalog_and_an_empty_page_tree() {
