@@ -242,6 +242,19 @@ resolve when `/Width`, `/Height` or `/BitsPerComponent` is an indirect object,
 across image, image-mask, stencil, soft-mask, JPX and JBIG2 paths
 (`crates/pdf2-render/tests/indirect_image_entries.rs`).
 
+## Wave-25 correctness details
+
+Zero-length dash entries stay in the dash pattern, so `[0 10] 0 d` paints
+nothing rather than collapsing to a solid line and `[5 0 5 10] 0 d` keeps its
+alternating phase; the zero slot is skipped without changing parity
+(`crates/pdf2-render/src/path.rs`, `crates/pdf2-render/tests/dash_zero.rs`).
+Vertical writing subtracts `Tc` and single-byte-code-32 `Tw` from the downward
+advance, matching §9.3.2/9.3.3 (`crates/pdf2-render/tests/vertical_writing.rs`).
+An effective `/CropBox` that extends past `/MediaBox` is intersected with the
+media box on both page-tree paths (`crates/pdf2-render/tests/crop_box_clip.rs`;
+`tests/fixtures/cropbox.pdf` moved inside its media box while preserving its
+400×400 golden).
+
 ## Still unproven
 
 These are the gaps that remain, and content using them is reported rather than
