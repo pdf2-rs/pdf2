@@ -38,6 +38,11 @@ function simplePdf(objects) {
 const original = wasm.open(readFileSync(join(fixtures, 'text.pdf')), undefined);
 const form = wasm.open(readFileSync(join(fixtures, 'forms-fill.pdf')), undefined);
 const fieldValue = (document, name) => document.formFields().find((field) => field.name === name)?.value;
+const agree = form.formFields().find((field) => field.name === 'Agree');
+expect(
+  JSON.stringify(agree?.states) === JSON.stringify(['Off', 'On']),
+  `button fields expose their /AP /N states: ${JSON.stringify(agree?.states)}`,
+);
 
 // Choices and generated appearances.
 const chosenBytes = form.setChoice('Choice', 'alpha');

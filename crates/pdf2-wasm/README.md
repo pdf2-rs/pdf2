@@ -227,7 +227,8 @@ edits or render the result.
   `setButton(field, state)` chooses a button appearance, and
   `regenerateFormAppearances()` rebuilds every text and choice widget
   appearance. `formFields()` reports every selected choice value in `values`
-  (including multi-select) beside the first value in `value`.
+  (including multi-select) beside the first value in `value`, and button
+  fields carry `states`, their `/AP /N` appearance state names.
   `setOutlines(entries)` / `clearOutlines()` replace or remove the bookmark
   tree. `entries` follows the CLI `set-outlines` JSON schema:
   `title`, optional `destination` (`page` is one-based; `view` is `fit`,

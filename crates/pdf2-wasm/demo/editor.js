@@ -58,14 +58,15 @@ function fieldKindLabel(field) {
   switch (field.kind) {
     case 'Tx': return 'text';
     case 'Ch': return 'choice';
-    case 'Btn': return 'checkbox';
+    case 'Btn': return checkboxOnState(field) ? 'checkbox' : 'button';
     case 'Sig': return 'signature';
     default: return String(field.kind || 'field');
   }
 }
 
-function hasFlag(field, bit) {
-  return (Number(field.flags || 0) & bit) !== 0;
+function checkboxOnState(field) {
+  const states = Array.isArray(field.states) ? field.states.map(String) : [];
+  return states.length === 2 && states.includes('Off') ? states.find((state) => state !== 'Off') ?? null : null;
 }
 
 function safeCall(label, action) {
@@ -218,7 +219,7 @@ This PDF was created entirely in your browser.
 Second page
 Use the form fields on page one and edit them before downloading.</textarea>
       </label>
-      <label class="dialog-check"><input id="createFields" type="checkbox" checked /> Add a text field and checkbox to page 1</label>
+      <label class="dialog-check"><input id="createFields" type="checkbox" checked /> Add sample text, checkbox and multi-select fields to page 1</label>
       <p id="createStatus" class="editor-status" role="status"></p>
       <div class="dialog-actions">
         <button id="createCancel" type="button">Cancel</button>
@@ -292,9 +293,10 @@ Use the form fields on page one and edit them before downloading.</textarea>
     }
     if (field.kind === 'Btn') {
       if (!hasWidget) return null;
+      const onState = checkboxOnState(field);
+      if (!onState) return null;
       const control = document.createElement('input');
       control.type = 'checkbox';
-      const onState = value && String(value) !== 'Off' ? String(value) : 'On';
       control.checked = Boolean(value) && String(value) !== 'Off';
       control.dataset.fieldName = field.name;
       control.dataset.fieldKind = 'Btn';
@@ -328,7 +330,7 @@ Use the form fields on page one and edit them before downloading.</textarea>
       } else {
         const note = document.createElement('span');
         note.className = 'form-static';
-        note.textContent = field.kind === 'Sig' ? 'signature — not editable in the browser' : 'no widget in this document';
+        note.textContent = field.kind === 'Sig' ? 'signature — not editable in the browser' : field.kind === 'Btn' ? 'button — not editable here' : 'no widget in this document';
         row.append(label, note);
       }
       form.append(row);
