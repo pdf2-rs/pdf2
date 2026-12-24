@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.78.1] — 2026-12-24
+
+### Performance
+
+- **Use the simple-font run path for ASCII-identity ToUnicode maps** (#1508): `/ToUnicode` records when printable ASCII maps to itself; the simple-font decoder uses the `printable_run` slice path for those maps. On a 1 000 000-byte ASCII string with WinAnsi font and identity ToUnicode CMap, `extract_text`, macOS arm64 release (5 alternating 1s pairs, identical hash `b47bebe4…`): **6.154 -> 1.326 ms (4.64x)**.
+- **Expand two-byte bfrange destinations as UTF-16 code units** (#1511): inline `Text` builder and `u16` code unit expansion replace byte-vector decoding/increment per code. On a 60 000-mapping `/ToUnicode` `bfrange`, `open` + `extract_text`, macOS arm64 release (5 alternating 1s pairs, identical hash `af63fc4c…`): **0.778 -> 0.547 ms (1.42x)**.
+- **Slice ASCII `search_matches` hits by byte range** (#1516): avoids `chars().skip` per match when slicing hit text. On a 20 000-char line with 20 000 matches, macOS arm64 release (5 alternating 1s pairs, identical hash `c88cd42d…`): **4.778 -> 0.790 ms (6.05x)**.
+
+### Fixed
+
+- **Treat null action entries as absent** (#1509): action dictionaries with null entries (for example `/Hide /H null`) take their defaults instead of producing `Other("hide")`.
+- **Refuse non-numeric CID font widths** (#1510): malformed `/W` entries such as `/W [1 2]` now return `Error::Malformed` instead of silently becoming zero widths.
+- **Resolve indirect Type 3 subtype and font matrix entries** (#1515): text extraction now resolves indirect `/Subtype` and `/FontMatrix` entries for Type 3 fonts, preserving the documented advances.
+
+### Security
+
+- **Bound GoToR destination resolution** (#1512): action destination entries use shallow resolution so crafted direct arrays cannot trigger eager recursive resolution; two adversarial tests cover the surfaces.
+- **Bound font, form and CMap entry resolution** (#1513): text-extraction font, Form XObject and CMap entries use shallow resolution; fourteen adversarial tests cover direct-array cases.
+- **Bound trailer and linearization resolution** (#1514): trailer identifiers and linearization entries use shallow resolution; five adversarial tests cover crafted arrays.
+
+Individual PRs are green and preserve existing output; combined release gate and corpus/wasm render histories run at the 1.78.1 cut.
+
 ## [1.78.0] — 2026-12-24
 
 ### Added
