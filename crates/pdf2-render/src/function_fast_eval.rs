@@ -30,6 +30,11 @@ impl Fast {
         self.first_only
     }
 
+    /// The stack slot of output `index`, when the program leaves one there.
+    pub(crate) fn output_slot(&self, index: usize) -> Option<u8> {
+        self.outputs.get(index).copied()
+    }
+
     pub(crate) fn eval(
         &self,
         inputs: &[f64],

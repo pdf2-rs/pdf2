@@ -2,7 +2,7 @@
 //! each table row is interpolated along the first axis once per column, then
 //! the two rows are combined along the second axis per pixel.
 
-use super::fast::{DirectSpace, all_full};
+use super::fast::{DirectSpace, all_full, byte_in_unit};
 use crate::canvas::{BlendMode, Canvas, ClipMask};
 use crate::function_sample::Sampled2;
 use crate::geom::Matrix;
@@ -66,6 +66,21 @@ pub(super) fn paint<const N: usize, const SPACE: u8>(
     if columns.is_empty() {
         return;
     }
+    // The opaque, range-clamped rows are the scan-heavy case: transposing the
+    // two interpolated table rows into component-major columns removes the
+    // per-pixel strided loads from the inner loop, so the same arithmetic can
+    // run over contiguous slices and vectorise.
+    let soa = (opaque && skip_clamp).then(|| {
+        let mut soa: [Vec<f64>; 8] = core::array::from_fn(|_| Vec::with_capacity(columns.len()));
+        for rows in &columns {
+            for (row, slots) in rows.iter().enumerate() {
+                for (component, &value) in slots.iter().enumerate() {
+                    soa[row * 4 + component].push(value);
+                }
+            }
+        }
+        soa
+    });
     for y in min_y..max_y {
         let row = mask.row(y);
         let start = usize::try_from(min_x).unwrap_or(0).min(row.len());
@@ -102,15 +117,74 @@ pub(super) fn paint<const N: usize, const SPACE: u8>(
                 let low_row = usize::from(l1 != 0);
                 let high_row = usize::from(h1 != 0);
                 let (w0, w1) = (1.0 - f1, f1);
-                for (pixel, rows) in dst.as_chunks_mut::<4>().0.iter_mut().zip(cols) {
-                    let low = &rows[low_row];
-                    let high = &rows[high_row];
-                    let mut out = [0.0; 4];
-                    for index in 0..N {
-                        out[index] = w0 * low[index] + w1 * high[index];
+                let offset = left - column_start;
+                let length = right - left;
+                if let Some(soa) = &soa
+                    && N == 4
+                    && SPACE == 2
+                {
+                    let low = &soa[low_row * 4..low_row * 4 + 4];
+                    let high = &soa[high_row * 4..high_row * 4 + 4];
+                    let (l0, l1, l2, l3) = (
+                        &low[0][offset..offset + length],
+                        &low[1][offset..offset + length],
+                        &low[2][offset..offset + length],
+                        &low[3][offset..offset + length],
+                    );
+                    let (h0, h1, h2, h3) = (
+                        &high[0][offset..offset + length],
+                        &high[1][offset..offset + length],
+                        &high[2][offset..offset + length],
+                        &high[3][offset..offset + length],
+                    );
+                    for (index, pixel) in dst.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                        let c = w0 * l0[index] + w1 * h0[index];
+                        let m = w0 * l1[index] + w1 * h1[index];
+                        let y = w0 * l2[index] + w1 * h2[index];
+                        let k = w0 * l3[index] + w1 * h3[index];
+                        let one_minus_k = 1.0 - k;
+                        *pixel = [
+                            byte_in_unit((1.0 - c) * one_minus_k),
+                            byte_in_unit((1.0 - m) * one_minus_k),
+                            byte_in_unit((1.0 - y) * one_minus_k),
+                            255,
+                        ];
                     }
-                    let [r, g, b] = bytes_in_unit::<SPACE>(&out);
-                    pixel.copy_from_slice(&[r, g, b, 255]);
+                } else if let Some(soa) = &soa
+                    && N == 3
+                    && SPACE == 1
+                {
+                    let low = &soa[low_row * 4..low_row * 4 + 3];
+                    let high = &soa[high_row * 4..high_row * 4 + 3];
+                    let (l0, l1, l2) = (
+                        &low[0][offset..offset + length],
+                        &low[1][offset..offset + length],
+                        &low[2][offset..offset + length],
+                    );
+                    let (h0, h1, h2) = (
+                        &high[0][offset..offset + length],
+                        &high[1][offset..offset + length],
+                        &high[2][offset..offset + length],
+                    );
+                    for (index, pixel) in dst.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                        *pixel = [
+                            byte_in_unit(w0 * l0[index] + w1 * h0[index]),
+                            byte_in_unit(w0 * l1[index] + w1 * h1[index]),
+                            byte_in_unit(w0 * l2[index] + w1 * h2[index]),
+                            255,
+                        ];
+                    }
+                } else {
+                    for (pixel, rows) in dst.as_chunks_mut::<4>().0.iter_mut().zip(cols) {
+                        let low = &rows[low_row];
+                        let high = &rows[high_row];
+                        let mut out = [0.0; 4];
+                        for index in 0..N {
+                            out[index] = w0 * low[index] + w1 * high[index];
+                        }
+                        let [r, g, b] = bytes_in_unit::<SPACE>(&out);
+                        pixel.copy_from_slice(&[r, g, b, 255]);
+                    }
                 }
             } else {
                 for (pixel, rows) in dst.as_chunks_mut::<4>().0.iter_mut().zip(cols) {
