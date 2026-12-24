@@ -322,6 +322,10 @@ struct TextInterpreter<'a> {
     /// Whether to record each character's advance. Off for extraction, which pays
     /// for every allocation; on for a caller that needs a run's geometry.
     positions: bool,
+    /// Whether the pieces pass also stores the per-character advance vector.
+    /// `Document::search` only needs line bounds, so it computes the same width
+    /// without building the vector.
+    store_advances: bool,
     /// Form XObjects currently being followed, capped by `MAX_FORM_DEPTH`.
     form_depth: usize,
     /// The coordinate space lines are keyed in: page 0, each form distinct.
@@ -379,6 +383,7 @@ impl<'a> TextInterpreter<'a> {
             text_matrix: Matrix::IDENTITY,
             captures: Vec::new(),
             positions: false,
+            store_advances: true,
             form_depth: 0,
             space: 0,
             next_space: 1,
@@ -387,6 +392,13 @@ impl<'a> TextInterpreter<'a> {
     /// Record each character's advance as well as the line's total.
     fn with_positions(mut self) -> Self {
         self.positions = true;
+        self
+    }
+    /// Track positions for line bounds only: the pieces pass still computes
+    /// the exact width, but no per-character advance vector is built.
+    fn with_positions_for_bounds(mut self) -> Self {
+        self.positions = true;
+        self.store_advances = false;
         self
     }
     fn run(mut self, content: &[u8]) -> Result<Vec<Line>> {
@@ -782,9 +794,10 @@ impl<'a> TextInterpreter<'a> {
             }
             if adjustment >= WORD_GAP {
                 let space = (-forward).max(0.0);
+                let store = self.store_advances;
                 let line = self.line()?;
                 if !line.text.is_empty() && !line.text.ends_with(' ') {
-                    line.push_space(space);
+                    line.push_space(space, store);
                 }
             }
             if self.pen_tracked {
@@ -807,9 +820,10 @@ impl<'a> TextInterpreter<'a> {
         // adjustment, however small or positive, still moves the pen.
         if -adjustment >= WORD_GAP {
             let space = (-shift).max(0.0);
+            let store = self.store_advances;
             let line = self.line()?;
             if !line.text.is_empty() && !line.text.ends_with(' ') {
-                line.push_space(space);
+                line.push_space(space, store);
             }
         }
         if self.pen_tracked {
@@ -866,6 +880,7 @@ impl<'a> TextInterpreter<'a> {
         let vertical = self.vertical;
         let tracked = self.pen_tracked;
         let positions = self.positions;
+        let store_advances = self.store_advances;
         let (start, gap) = if vertical {
             let start = if self.pen_positioned {
                 self.line_y
@@ -956,7 +971,7 @@ impl<'a> TextInterpreter<'a> {
             };
             let line = &mut self.lines[index];
             if gap && !line.text.is_empty() && !line.text.ends_with(' ') {
-                line.push_space(gap_width);
+                line.push_space(gap_width, store_advances);
             }
             // Where this run's first character lands relative to the line origin:
             // the difference from the previous advances is kerning (or a position
@@ -1018,7 +1033,7 @@ impl<'a> TextInterpreter<'a> {
                         } else {
                             line.leading += *step;
                         }
-                    } else {
+                    } else if store_advances {
                         let each = step / *characters as f64;
                         for _ in 0..*characters {
                             line.push_advance(each);
@@ -1329,11 +1344,13 @@ pub struct SearchHit {
 }
 
 impl Line {
-    /// Append a synthetic space and the advance that carries it.
-    fn push_space(&mut self, advance: f64) {
+    /// Append a synthetic space and, when asked, the advance that carries it.
+    fn push_space(&mut self, advance: f64, store_advance: bool) {
         self.text.push(' ');
         self.characters += 1;
-        self.push_advance(advance);
+        if store_advance {
+            self.push_advance(advance);
+        }
     }
 
     /// Append an advance, keeping `advance_prefix` the left-fold sum of every
@@ -1520,7 +1537,7 @@ impl Document {
         resources: Option<&Dictionary>,
     ) -> Result<Vec<TextSpan>> {
         let lines = TextInterpreter::new(self, resources)
-            .with_positions()
+            .with_positions_for_bounds()
             .run(content)?;
         let mut spans = Vec::with_capacity(lines.len());
         for line in lines {
