@@ -181,6 +181,9 @@ impl Field {
     /// is present it is used for both). A non-choice field or a field without
     /// `/Opt` returns an empty list; a malformed `/Opt` returns an error.
     pub fn choices(&self, document: &Document) -> Result<Vec<ChoiceOption>> {
+        if self.kind != FieldKind::Choice {
+            return Ok(Vec::new());
+        }
         let Some(opt) = inherited_entry(document, &self.ids, b"Opt")? else {
             return Ok(Vec::new());
         };
@@ -318,6 +321,9 @@ impl Field {
     /// written. A field without `/I` or a non-choice field returns an empty
     /// list; a malformed `/I` returns an error.
     pub fn selected_indices(&self, document: &Document) -> Result<Vec<i64>> {
+        if self.kind != FieldKind::Choice {
+            return Ok(Vec::new());
+        }
         let Some(id) = self.write_id() else {
             return Ok(Vec::new());
         };
@@ -373,7 +379,6 @@ impl Field {
         }
         Ok(None)
     }
-
     /// The object id to write the field's value into: its own dictionary, or
     /// the nearest ancestor's when the field carries none of its own.
     pub fn write_id(&self) -> Option<ObjectId> {
