@@ -101,6 +101,7 @@ mod page_content_bytes;
 mod page_count;
 mod page_geospatial_presence;
 mod page_identity;
+mod page_import;
 mod page_label_presence;
 mod page_link_counts;
 mod page_measurement_presence;

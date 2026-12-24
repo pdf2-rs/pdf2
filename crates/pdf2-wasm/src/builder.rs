@@ -18,6 +18,7 @@ mod authoring_extra2;
 mod authoring_pdf2;
 mod authoring_wave9;
 mod wave11;
+mod wave25;
 
 /// Default page width in points (US Letter, 8.5 in at 72 points per inch).
 const DEFAULT_PAGE_WIDTH: f64 = 612.0;
