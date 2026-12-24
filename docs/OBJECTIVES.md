@@ -8,9 +8,9 @@ that produced them so a later round can diff them instead of re-reading the whol
 Regenerate and verify the sources with:
 
 ```sh
-cargo run -q -p xtask -- ledger      # 186 rows, 21 roadmap items, 27 citations, every count
+cargo run -q -p xtask -- ledger      # 193 rows, 21 roadmap items, 27 citations, every count
 cargo run -q -p xtask -- objective   # the counts block below, recomputed
-grep -c '^|' docs/FEATURES.md         # 249 table lines (187 status rows once headers and separators are out)
+grep -c '^|' docs/FEATURES.md         # 258 table lines (194 status rows once headers and separators are out)
 ls docs/plans/*.md                   # 11 files: 10 plans + README
 ```
 
@@ -31,8 +31,8 @@ The numbers below come from one command, and `cargo gate` fails when this block 
 disagree — `cargo run -q -p xtask -- objective` prints exactly this:
 
 ```text
-status rows: 187
-  shipped              152
+status rows: 194
+  shipped              159
   shipped (partial)    16
   not applicable       5
   deferred             1
@@ -45,7 +45,7 @@ deferred open: 2, refusals: 5
 plans: 10
 ```
 
-Read it as: **187 status rows** in `docs/FEATURES.md` (152 `shipped`, 16 `shipped (partial)`, 5
+Read it as: **194 status rows** in `docs/FEATURES.md` (159 `shipped`, 16 `shipped (partial)`, 5
 `not applicable`, 1 `deferred`, 7 `refused`, 1 `scheduled`, 5 `unplanned`), of which the
 **6 open** ones are listed below; **21 roadmap ranks, 3 open** (`5, 10b, 13` — image decoders (9),
 painting (10) and annotations/forms (12) shipped); **2 deferred rows still open** in
@@ -55,7 +55,7 @@ line; and **10 plans** in `docs/plans/`.
 `cargo run -q -p xtask -- ledger` adds its own line:
 
 ```text
-ledger: 186 rows, 21 roadmap items, 27 citations, every item owned, every shipped row evidenced, every citation resolvable and every count matching
+ledger: 193 rows, 21 roadmap items, 27 citations, every item owned, every shipped row evidenced, every citation resolvable and every count matching
 ```
 
 The three rows that used to read as deferred although the code shipped them (tiling patterns, colour-key

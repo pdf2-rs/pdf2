@@ -384,8 +384,7 @@ decoded by every other measurement.
    `/QuadPoints` is a non-zero multiple of eight numbers; §12.5.6.5) in
    `validate_quadpoints.rs`. Generated clean/damaged pairs behind
    `tests/fixtures/make_pdfa_validation12.py` and text/JSON tests in
-   `crates/pdf2-cli/tests/pdfa_validation_wave21.rs` pin them. **Deferred:**
-   2026-12-24 (wave 22):** five further clause groups with bounded walks:
+   `crates/pdf2-cli/tests/pdfa_validation_wave21.rs`    pin them. **Progress 2026-12-24 (wave 22):** five further clause groups with bounded walks:
    `pdfa-signature-subfilter` (PDF/A-2/3 signature `/SubFilter` is
    `/adbe.pkcs7.detached` or `/ETSI.CAdES.detached`; §6.4.3) in
    `validate_signature_subfilter.rs`; `pdfa-appearance-bbox` (normal
@@ -398,6 +397,17 @@ decoded by every other measurement.
    `validate_annotation_popup.rs` and `validate_annotation_reply.rs`.
    Generated clean/damaged pairs behind `tests/fixtures/make_pdfa_validation13.py`
    and text/JSON tests in `crates/pdf2-cli/tests/pdfa_validation_wave22.rs`
-   pin them. **Deferred:**
+   pin them. **Progress 2026-12-24 (wave 24):** five bounded PDF 2.0
+   navigation and structure clause groups: `pdf2-outline` (outline item
+   `/Title`, `/Parent` and `/Count`; §12.3.3) in `validate_outline.rs`;
+   `pdf2-destination` (explicit destination arrays and fit-type argument
+   counts; §12.3.2.2) in `validate_destination.rs`; `pdf2-action-dictionary`
+   (action `/S` and `/Next` shape; §12.6.2) in `validate_action_dict.rs`;
+   `pdf2-page-transition` (page `/Trans` style and timing; §12.4.4) in
+   `validate_page_transition.rs`; and `pdf2-name-tree` (name-tree `/Names`,
+   `/Limits` and `/Kids`; §7.9.6) in `validate_name_tree.rs`, dispatched by
+   `validate_wave24.rs`. Generated clean/damaged pairs behind
+   `tests/fixtures/make_pdfa_validation14.py` and text/JSON tests in
+   `crates/pdf2-cli/tests/pdfa_validation_wave24.rs` pin them. **Deferred:**
    full XMP-schema validation — it needs an XMP parser with extension schemas;
    all PDF/A parts still owe per-profile veraPDF corpus slices beyond PDF/A-2b.
