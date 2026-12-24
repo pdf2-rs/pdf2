@@ -329,6 +329,9 @@ impl TextInterpreter<'_> {
     }
 
     fn simple_font_dict_borrowed(&self, dict: &Dictionary) -> Result<Option<Font>> {
+        if let Some(Object::Reference(_)) = dict.get(b"Subtype") {
+            return Ok(None);
+        }
         if let Some(Object::Name(subtype)) = dict.get(b"Subtype")
             && (subtype == b"Type0" || subtype == b"Type3")
         {
