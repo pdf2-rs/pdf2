@@ -31,8 +31,8 @@ The numbers below come from one command, and `cargo gate` fails when this block 
 disagree — `cargo run -q -p xtask -- objective` prints exactly this:
 
 ```text
-status rows: 173
-  shipped              138
+status rows: 179
+  shipped              144
   shipped (partial)    16
   not applicable       5
   deferred             1
@@ -45,7 +45,7 @@ deferred open: 2, refusals: 5
 plans: 10
 ```
 
-Read it as: **173 status rows** in `docs/FEATURES.md` (138 `shipped`, 16 `shipped (partial)`, 5
+Read it as: **179 status rows** in `docs/FEATURES.md` (144 `shipped`, 16 `shipped (partial)`, 5
 `not applicable`, 1 `deferred`, 7 `refused`, 1 `scheduled`, 5 `unplanned`), of which the
 **6 open** ones are listed below; **21 roadmap ranks, 3 open** (`5, 10b, 13` — image decoders (9),
 painting (10) and annotations/forms (12) shipped); **2 deferred rows still open** in

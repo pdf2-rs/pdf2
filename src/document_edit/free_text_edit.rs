@@ -1,0 +1,125 @@
+//! FreeText annotation detail authoring (`/DA`, `/Q`, `/IT`, `/CL`).
+
+use alloc::vec::Vec;
+
+use super::authoring_text::name_object;
+use crate::annotation_free_text::FreeTextProperties;
+use crate::document::ObjectSource;
+use crate::edit::MutableDocument;
+use crate::error::{Error, Result};
+use crate::object::{Object, PdfString};
+
+impl MutableDocument {
+    /// Replace the editable `/DA`, `/Q`, `/IT` and `/CL` entries of one
+    /// `/FreeText` annotation. Every field is replaced by its supplied value;
+    /// absent values remove the entry. Validation happens before mutation.
+    pub fn set_free_text_annotation(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        properties: &FreeTextProperties,
+    ) -> Result<()> {
+        if let Some(da) = &properties.default_appearance {
+            crate::caps::check_text(da)?;
+        }
+        if let Some(q) = properties.quadding
+            && !(0..=2).contains(&q)
+        {
+            return Err(Error::malformed("a FreeText /Q must be 0, 1 or 2"));
+        }
+        if let Some(intent) = &properties.intent {
+            crate::caps::check_text(intent)?;
+        }
+        if properties.callout.len() > 4096 {
+            return Err(Error::TooMany {
+                what: "FreeText callout points",
+                limit: 4096,
+            });
+        }
+        if properties
+            .callout
+            .iter()
+            .any(|(x, y)| !x.is_finite() || !y.is_finite())
+        {
+            return Err(Error::malformed(
+                "FreeText callout coordinates must be finite",
+            ));
+        }
+        if !properties.callout.is_empty() && properties.callout.len() < 2 {
+            return Err(Error::malformed(
+                "a FreeText callout needs at least two points",
+            ));
+        }
+        let intent = match &properties.intent {
+            Some(text) => Some(name_object(text, "a FreeText intent must not be empty")?),
+            None => None,
+        };
+        let da = match &properties.default_appearance {
+            Some(text) => {
+                let mut string = PdfString::literal(Vec::new());
+                string.set_text_value(text);
+                Some(Object::String(string))
+            }
+            None => None,
+        };
+        let mut callout = Vec::with_capacity(properties.callout.len() * 2);
+        for (x, y) in &properties.callout {
+            callout.push(Object::Real(*x));
+            callout.push(Object::Real(*y));
+        }
+        let subtype_is_freetext = {
+            let (_, page_dict) = self.editable_page(index)?;
+            let items = self.page_annotations(&page_dict)?;
+            let entry = items.get(annotation_index).cloned();
+            let dict = match entry {
+                Some(Object::Reference(id)) => self.get_object(id)?.as_dict().cloned(),
+                Some(Object::Dictionary(dict)) => Some(dict),
+                _ => None,
+            };
+            let subtype = match dict.as_ref().and_then(|dict| dict.get(b"Subtype")).cloned() {
+                Some(value) => ObjectSource::resolve(self, Some(&value))?,
+                None => None,
+            };
+            subtype
+                .and_then(|value| value.as_name().map(|name| name.to_vec()))
+                .as_deref()
+                == Some(&b"FreeText"[..])
+        };
+        if !subtype_is_freetext {
+            return Err(Error::malformed(
+                "the selected annotation is not a FreeText annotation",
+            ));
+        }
+        self.update_annotation(index, annotation_index, |dict| {
+            match da {
+                Some(value) => {
+                    dict.insert("DA", value);
+                }
+                None => {
+                    dict.remove(b"DA");
+                }
+            }
+            match properties.quadding {
+                Some(value) => {
+                    dict.insert("Q", Object::Integer(value));
+                }
+                None => {
+                    dict.remove(b"Q");
+                }
+            }
+            match &intent {
+                Some(value) => {
+                    dict.insert("IT", value.clone());
+                }
+                None => {
+                    dict.remove(b"IT");
+                }
+            }
+            if callout.is_empty() {
+                dict.remove(b"CL");
+            } else {
+                dict.insert("CL", Object::Array(callout.clone()));
+            }
+        })
+    }
+}

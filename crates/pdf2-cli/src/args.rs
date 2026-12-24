@@ -170,7 +170,7 @@ pub enum Command {
         run: Run,
         /// Fully-qualified field name.
         field: String,
-        /// Flag name: read-only, required, no-export, multiline or comb.
+        /// Flag name: read-only, required, no-export, multiline, comb, file-select, do-not-spell-check or do-not-scroll.
         flag: String,
         /// True to set the bit, false to clear it.
         on: bool,
@@ -411,6 +411,7 @@ pub enum Command {
     Wave18(crate::args_wave18::Wave18Command),
     Wave19(crate::args_wave19::Wave19Command),
     Wave20(crate::args_wave20::Wave20Command),
+    Wave22(crate::args_wave22::Wave22Command),
     /// Grouped form and PDF 2.0 metadata authoring commands.
     Authoring(crate::authoring_command::AuthoringCommand),
     /// Grouped read-only inspection commands (`images`, `fonts`).
@@ -440,6 +441,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         name if crate::args_wave18::is_command(name) => crate::args_wave18::parse(name, rest),
         name if crate::args_wave19::is_command(name) => crate::args_wave19::parse(name, rest),
         name if crate::args_wave20::is_command(name) => crate::args_wave20::parse(name, rest),
+        name if crate::args_wave22::is_command(name) => crate::args_wave22::parse(name, rest),
         "forms" => Ok(Command::Forms(run_options(rest, false)?)),
         "field-choices" => parse_field_choices(rest),
         "form-field" => parse_form_field(rest),
@@ -1352,12 +1354,9 @@ fn parse_set_field_flag(args: &[String]) -> Result<Command, Failure> {
     }
     run.file = PathBuf::from(&positional[0]);
     let flag = flag.ok_or_else(|| Failure::usage("`set-field-flag` needs `--flag <name>`"))?;
-    if !matches!(
-        flag.as_str(),
-        "read-only" | "required" | "no-export" | "multiline" | "comb"
-    ) {
+    if !crate::args_wave22::is_field_flag(&flag) {
         return Err(Failure::usage(format!(
-            "unknown field flag `{flag}` (use read-only, required, no-export, multiline or comb)"
+            "unknown field flag `{flag}` (use read-only, required, no-export, multiline, comb, file-select, do-not-spell-check or do-not-scroll)"
         )));
     }
     let out = out.ok_or_else(|| Failure::usage("`set-field-flag` needs `--out <path>`"))?;

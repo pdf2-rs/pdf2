@@ -26,6 +26,7 @@ mod args_wave18;
 mod args_wave19;
 mod args_wave19_pages;
 mod args_wave20;
+mod args_wave22;
 mod args_wave9;
 mod authoring_command;
 mod authoring_document;
@@ -43,6 +44,8 @@ mod authoring_wave16;
 mod authoring_wave16_json;
 mod authoring_wave17;
 mod authoring_wave17_json;
+mod authoring_wave22;
+mod authoring_wave22_json;
 mod commands;
 mod inspect;
 mod inspect_fonts;
@@ -134,6 +137,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Wave18(command) => wave18_edit::run(&command),
         Command::Wave19(command) => wave19_edit::run(&command),
         Command::Wave20(command) => wave20_edit::run(&command),
+        Command::Wave22(command) => authoring_wave22::run(&command),
         Command::Forms(run) => commands::forms(&run),
         Command::FieldChoices { run, name } => commands::field_choices(&run, &name),
         Command::FormField { run, name } => commands::form_field(&run, &name),

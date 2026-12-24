@@ -121,6 +121,49 @@ impl Document {
         Ok(out)
     }
 
+    /// The `/RD` rectangle differences of the page's annotations, `None` when absent.
+    ///
+    /// A present `/RD` must be an array of exactly four finite numbers; a
+    /// malformed array or a missing annotation entry is refused.
+    pub fn page_annotation_rect_differences(&self, index: usize) -> Result<Vec<Option<[f64; 4]>>> {
+        let mut out = Vec::new();
+        for (_, dict) in self.annotation_dicts(index)? {
+            let Some(value) = dict.get(b"RD") else {
+                out.push(None);
+                continue;
+            };
+            let resolved = self.resolve_shallow(Some(value))?;
+            let items = match resolved {
+                Some(Object::Array(items)) => items,
+                Some(Object::Null) | None => {
+                    out.push(None);
+                    continue;
+                }
+                _ => return Err(Error::malformed("annotation /RD must be an array")),
+            };
+            if items.len() != 4 {
+                return Err(Error::malformed(
+                    "annotation /RD must have exactly four numbers",
+                ));
+            }
+            let mut numbers = [0.0_f64; 4];
+            for (index, item) in items.iter().enumerate() {
+                let resolved = self.resolve_shallow(Some(item))?;
+                numbers[index] = match resolved {
+                    Some(Object::Integer(value)) => value as f64,
+                    Some(Object::Real(value)) if value.is_finite() => value,
+                    _ => {
+                        return Err(Error::malformed(
+                            "annotation /RD entries must be finite numbers",
+                        ));
+                    }
+                };
+            }
+            out.push(Some(numbers));
+        }
+        Ok(out)
+    }
+
     /// The `/BS` border styles of the page's annotations, `None` when absent.
     ///
     /// Missing `/W`, `/S` or `/D` take the Table 166 defaults; a malformed

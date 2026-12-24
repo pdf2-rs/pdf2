@@ -16,6 +16,7 @@ mod action_write;
 pub mod additional_actions;
 mod aes_fast;
 mod annotation_cap;
+pub mod annotation_free_text;
 pub mod annotation_geometry;
 pub mod annotation_line_ends;
 pub mod annotation_oc;
@@ -121,6 +122,7 @@ mod xref_stream;
 mod xref_table;
 
 pub use additional_actions::{CatalogAdditionalActions, PageAdditionalActions};
+pub use annotation_free_text::{FreeTextAnnotation, FreeTextProperties};
 pub use annotation_geometry::AnnotationGeometry;
 pub use annotation_line_ends::{LINE_ENDINGS, LineEndings};
 pub use annotation_popup::AnnotationPopup;
@@ -146,7 +148,7 @@ pub use file_attachment::FileAttachmentAnnotation;
 pub use filter::{Filter, FilterSpec, Predictor};
 pub use form_authoring::{FieldAdditionalActions, FormFieldAppearances, WidgetAppearance};
 pub use form_create::{
-    CheckboxFieldSpec, ChoiceFieldSpec, RadioGroupSpec, RadioOption, TextFieldSpec,
+    CheckboxFieldSpec, ChoiceFieldSpec, PushButtonSpec, RadioGroupSpec, RadioOption, TextFieldSpec,
 };
 pub use form_metadata::FormFieldMetadata;
 pub use forms::{ChoiceOption, Field, FieldKind, FieldValue, Widget, field, fields};

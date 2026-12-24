@@ -1,9 +1,10 @@
 //! Form-field flag write helpers for the editing overlay.
 
+use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::forms::{FieldKind, FieldValue};
-use crate::object::{Object, PdfString};
+use crate::object::{Dictionary, Object, ObjectId, PdfString};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -23,6 +24,61 @@ impl MutableDocument {
     /// Set or clear `/Ff` bit 22 (multi-select) on a choice field.
     pub fn set_field_multi_select(&mut self, name: &str, multi_select: bool) -> Result<()> {
         self.set_field_flag(name, 1 << 21, multi_select)
+    }
+
+    /// Set or clear `/Ff` bit 22 (file-select) on a text field.
+    pub fn set_field_file_select(&mut self, name: &str, on: bool) -> Result<()> {
+        self.set_field_flag(name, 1 << 20, on)
+    }
+
+    /// Set or clear `/Ff` bit 24 (do not spell check) on a text field.
+    pub fn set_field_do_not_spell_check(&mut self, name: &str, on: bool) -> Result<()> {
+        self.set_field_flag(name, 1 << 22, on)
+    }
+
+    /// Set or clear `/Ff` bit 25 (do not scroll) on a text field.
+    pub fn set_field_do_not_scroll(&mut self, name: &str, on: bool) -> Result<()> {
+        self.set_field_flag(name, 1 << 23, on)
+    }
+
+    /// Set or clear the `/AcroForm /DA` default appearance string.
+    pub fn set_form_default_appearance(&mut self, da: Option<&str>) -> Result<()> {
+        if let Some(text) = da {
+            crate::caps::check_text(text)?;
+        }
+        let (acro_id, mut acro) = editable_acro_form(self)?;
+        match da {
+            Some(text) => {
+                let mut string = PdfString::literal(Vec::new());
+                string.set_text_value(text);
+                acro.insert("DA", Object::String(string));
+            }
+            None => {
+                acro.remove(b"DA");
+            }
+        }
+        self.set_object(acro_id, Object::Dictionary(acro));
+        Ok(())
+    }
+
+    /// Set or clear the `/AcroForm /Q` default quadding (0 left, 1 centre, 2 right).
+    pub fn set_form_default_quadding(&mut self, quadding: Option<i32>) -> Result<()> {
+        if let Some(value) = quadding
+            && !(0..=2).contains(&value)
+        {
+            return Err(Error::malformed("/AcroForm /Q must be 0, 1 or 2"));
+        }
+        let (acro_id, mut acro) = editable_acro_form(self)?;
+        match quadding {
+            Some(value) => {
+                acro.insert("Q", Object::Integer(i64::from(value)));
+            }
+            None => {
+                acro.remove(b"Q");
+            }
+        }
+        self.set_object(acro_id, Object::Dictionary(acro));
+        Ok(())
     }
 
     /// Set or clear a field's `/MaxLen` limit on the field dictionary.
@@ -343,4 +399,45 @@ fn pdf_string(text: &str) -> Object {
     let mut string = PdfString::literal(Vec::new());
     string.set_text_value(text);
     Object::String(string)
+}
+
+/// Reach the catalog's `/AcroForm` without adding default resources or `/DA`.
+fn editable_acro_form(edit: &mut MutableDocument) -> Result<(ObjectId, Dictionary)> {
+    let root_id = match edit.base().trailer().get(b"Root") {
+        Some(Object::Reference(id)) => *id,
+        _ => return Err(Error::malformed("/Root must be an indirect object")),
+    };
+    let mut catalog = edit
+        .get_object(root_id)?
+        .as_dict()
+        .cloned()
+        .ok_or_else(|| Error::malformed("the catalog is not a dictionary"))?;
+    let (id, acro) = match catalog.get(b"AcroForm").cloned() {
+        Some(Object::Reference(id)) => {
+            let dict = edit
+                .get_object(id)?
+                .as_dict()
+                .cloned()
+                .ok_or_else(|| Error::malformed("/AcroForm is not a dictionary"))?;
+            (id, dict)
+        }
+        Some(Object::Null) | None => {
+            let id = edit.try_add_object(Object::Dictionary(Dictionary::new()))?;
+            catalog.insert("AcroForm", Object::Reference(id));
+            edit.set_object(root_id, Object::Dictionary(catalog));
+            (id, Dictionary::new())
+        }
+        Some(other) => {
+            let dict = match ObjectSource::resolve(edit, Some(&other))? {
+                Some(Object::Dictionary(dict)) => dict,
+                Some(Object::Null) | None => Dictionary::new(),
+                _ => return Err(Error::malformed("/AcroForm is not a dictionary")),
+            };
+            let id = edit.try_add_object(Object::Dictionary(dict.clone()))?;
+            catalog.insert("AcroForm", Object::Reference(id));
+            edit.set_object(root_id, Object::Dictionary(catalog));
+            (id, dict)
+        }
+    };
+    Ok((id, acro))
 }
