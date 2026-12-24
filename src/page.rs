@@ -270,6 +270,22 @@ impl Document {
         if page.contents.is_empty() {
             return Ok(Vec::new());
         }
+        if let Some(cached) = self.cached_page_content(page) {
+            return Ok(cached);
+        }
+        if !self.page_content_cacheable(page) {
+            return self.decode_page_content(page);
+        }
+        let content = self.decode_page_content(page)?;
+        self.store_page_content(page, &content);
+        Ok(content)
+    }
+
+    /// Decode a page's content streams without consulting the cache.
+    pub(crate) fn decode_page_content(&self, page: &Page) -> Result<Vec<u8>> {
+        if page.contents.is_empty() {
+            return Ok(Vec::new());
+        }
         if let [id] = page.contents.as_slice() {
             return self.stream_data(*id);
         }

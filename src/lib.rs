@@ -98,6 +98,7 @@ mod page_annotation_fields;
 mod page_annotation_flags;
 mod page_boxes;
 mod page_content_bytes;
+mod page_content_cache;
 mod page_count;
 mod page_geospatial_presence;
 mod page_identity;

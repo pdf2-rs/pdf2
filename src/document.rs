@@ -107,6 +107,9 @@ pub struct Document {
     /// The page tree walked once on the first [`Document::pages`] or
     /// [`Document::page`] call; cleared when the page ceiling changes.
     pages: RefCell<Option<Vec<crate::page::Page>>>,
+    /// Decoded page contents, shared by repeated renders and extractions;
+    /// cleared when the decoded-byte ceiling changes.
+    pub(crate) content_cache: RefCell<crate::page_content_cache::PageContentCache>,
     /// Parsed fonts keyed by their indirect font dictionary, shared across
     /// pages and repeated extractions; cleared when the decoded-byte ceiling
     /// changes.
@@ -286,6 +289,7 @@ impl Document {
             payload_offsets: RefCell::new(BTreeMap::new()),
             object_streams: RefCell::new(BTreeMap::new()),
             pages: RefCell::new(None),
+            content_cache: RefCell::new(crate::page_content_cache::PageContentCache::default()),
             font_cache: RefCell::new(crate::content::FontCache::new()),
             encryption: None,
             encrypt_number: None,
@@ -741,6 +745,7 @@ impl Document {
     pub fn set_decoded_limit(&self, bytes: usize) {
         self.decode_limit.set(bytes);
         self.font_cache.borrow_mut().clear();
+        self.content_cache.borrow_mut().clear();
     }
 
     /// The parsed-font cache shared by the content interpreter's pages.

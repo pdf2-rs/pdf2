@@ -1469,8 +1469,9 @@ impl Line {
 impl Document {
     /// Extract the text of a page's content streams.
     pub fn extract_text(&self, page: &Page) -> Result<String> {
-        let content = self.page_content(page)?;
-        self.extract_text_from(&content, page.resources.as_ref())
+        self.with_page_content(page, |content| {
+            self.extract_text_from(content, page.resources.as_ref())
+        })
     }
 
     /// Extract text from a decoded content stream and its resource dictionary.
@@ -1501,8 +1502,9 @@ impl Document {
     /// The page's lines with their rectangles, in the same order `extract_text`
     /// reports the text ([ADR 0008](../docs/adr/0008-positioned-text.md)).
     pub fn spans(&self, page: &Page) -> Result<Vec<TextSpan>> {
-        let content = self.page_content(page)?;
-        self.spans_from(&content, page.resources.as_ref())
+        self.with_page_content(page, |content| {
+            self.spans_from(content, page.resources.as_ref())
+        })
     }
 
     /// Every occurrence of `needle` in the document's pages, case-insensitively.
@@ -1520,11 +1522,13 @@ impl Document {
         }
         self.with_pages(|pages| -> Result<()> {
             for (index, page) in pages.iter().enumerate() {
-                let content = self.page_content(page)?;
                 let mut hits = Vec::new();
                 // A hit needs its own rectangle, which is cut from the characters'
                 // advances -- so this path asks the interpreter to keep them.
-                for span in self.spans_with_positions(&content, page.resources.as_ref())? {
+                let spans = self.with_page_content(page, |content| {
+                    self.spans_with_positions(content, page.resources.as_ref())
+                })?;
+                for span in spans {
                     let (haystack, origin) = fold_with_origin(&span.text);
                     // ASCII characters are one byte each, so the character range
                     // is already a byte range and need not be re-walked from
@@ -1592,10 +1596,11 @@ impl Document {
         }
         self.with_pages(|pages| -> Result<()> {
             for (index, page) in pages.iter().enumerate() {
-                let content = self.page_content(page)?;
-                let lines = TextInterpreter::new(self, page.resources.as_ref())
-                    .with_positions()
-                    .run(&content)?;
+                let lines = self.with_page_content(page, |content| {
+                    TextInterpreter::new(self, page.resources.as_ref())
+                        .with_positions()
+                        .run(content)
+                })?;
                 let mut matches = Vec::new();
                 for line in &lines {
                     let (folded, origin) = fold_with_origin(&line.text);
