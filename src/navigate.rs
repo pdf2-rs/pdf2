@@ -789,15 +789,15 @@ impl Document {
         depth: usize,
         nodes: &mut usize,
     ) -> Result<OutlineItem> {
-        let title = match self.resolve(dict.get(b"Title"))? {
+        let title = match self.resolve_shallow(dict.get(b"Title"))? {
             Some(Object::String(string)) => crate::caps::text(&string)?,
             _ => String::new(),
         };
         let flags = self
-            .resolve(dict.get(b"F"))?
+            .resolve_shallow(dict.get(b"F"))?
             .and_then(|value| value.as_integer())
             .unwrap_or(0);
-        let count = self.resolve(dict.get(b"Count"))?;
+        let count = self.resolve_shallow(dict.get(b"Count"))?;
         let open = count.as_ref().and_then(Object::as_integer).unwrap_or(0) > 0;
         let destination = self.destination_of(dict)?;
         let children = match dict.get(b"First") {
@@ -824,7 +824,7 @@ impl Document {
         if let Some(action) = dict.get(b"A") {
             let resolved = self.resolve_shallow(Some(action))?;
             if let Some(Object::Dictionary(action)) = resolved
-                && let Some(Object::Name(kind)) = self.resolve(action.get(b"S"))?
+                && let Some(Object::Name(kind)) = self.resolve_shallow(action.get(b"S"))?
                 && kind.as_slice() == b"GoTo"
                 && let Some(dest) = action.get(b"D")
             {
