@@ -26,11 +26,12 @@ pub(crate) fn dash_polyline(
     if lengths.len() % 2 == 1 {
         lengths.extend(lengths.clone());
     }
+    // Zero-length entries still occupy their alternation slot.
     let pattern: Vec<f64> = lengths
         .into_iter()
-        .filter(|l| l.is_finite() && *l > 1e-9)
+        .filter_map(|l| l.is_finite().then_some(if l <= 1e-9 { 0.0 } else { l }))
         .collect();
-    if pattern.is_empty() {
+    if pattern.is_empty() || pattern.iter().all(|l| *l == 0.0) {
         return Ok(vec![polyline.to_vec()]);
     }
     let mut runs = Vec::new();
@@ -45,15 +46,20 @@ pub(crate) fn dash_polyline(
     } else {
         phase %= total;
     }
+    fn advance(pattern: &[f64], index: &mut usize, remaining: &mut f64) {
+        *index = (*index + 1) % pattern.len();
+        *remaining = pattern[*index];
+    }
     while phase > 0.0 {
-        if phase >= remaining {
-            phase -= remaining;
-            index = (index + 1) % pattern.len();
-            remaining = pattern[index];
-        } else {
+        if remaining > 0.0 && phase < remaining {
             remaining -= phase;
-            phase = 0.0;
+            break;
         }
+        phase -= remaining.max(0.0);
+        advance(&pattern, &mut index, &mut remaining);
+    }
+    while remaining <= 0.0 {
+        advance(&pattern, &mut index, &mut remaining);
     }
     let mut on = index.is_multiple_of(2);
     if on {
@@ -72,6 +78,10 @@ pub(crate) fn dash_polyline(
         let unit_y = dy / length;
         let mut travelled = 0.0;
         while travelled < length {
+            while remaining <= 0.0 {
+                advance(&pattern, &mut index, &mut remaining);
+                on = index.is_multiple_of(2);
+            }
             if *budget == 0 {
                 return Err(Error::TooMany {
                     what: "dash segments",
@@ -93,8 +103,7 @@ pub(crate) fn dash_polyline(
                 if on && current_run.len() > 1 {
                     runs.push(std::mem::take(&mut current_run));
                 }
-                index = (index + 1) % pattern.len();
-                remaining = pattern[index];
+                advance(&pattern, &mut index, &mut remaining);
                 on = index.is_multiple_of(2);
             }
             start = next;
