@@ -218,19 +218,21 @@ impl TextInterpreter<'_> {
 
     /// Resolve a `/BDC` `/ActualText` value to its text, without resolving a
     /// direct array (which must be treated as malformed rather than expanded).
+    /// The string is capped before and after decoding like every other text
+    /// read, so a single marked-content operator cannot carry an oversized
+    /// replacement string into extraction output.
     pub(super) fn resolve_actual_text(&self, value: &Object) -> Result<Option<String>> {
-        let string = match value {
-            Object::String(string) => Some(string.clone()),
+        match value {
+            Object::String(string) => Ok(Some(crate::caps::text(string)?)),
             Object::Reference(id) => match self.document.get_object(*id)? {
-                Object::String(string) => Some(string),
-                _ => None,
+                Object::String(string) => Ok(Some(crate::caps::text(&string)?)),
+                _ => Ok(None),
             },
             Object::Array(items) if items.len() > MAX_PROPERTY_ARRAY_ENTRIES => {
-                return Err(property_array_limit());
+                Err(property_array_limit())
             }
-            _ => None,
-        };
-        Ok(string.map(|text| text.text_value()))
+            _ => Ok(None),
+        }
     }
 
     /// Resolve a `BDC` property operand: a dictionary/reference directly, or a
