@@ -4,6 +4,29 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.74.1] — 2026-12-24
+
+### Performance
+
+- **Decode LZW entries from contiguous output slices** (#1461): dictionary entries are copied with `extend_from_within` instead of walking a prefix/suffix chain per code. On macOS arm64 release with a 205 437-byte LZW stream producing 6 300 000 bytes (1s alternating runs, 5 pairs): **7.70 -> 1.45 ms/decode (5.3x)**; output length and FNV hash identical (`ec36fe12…`). Filter, bounds, no_std and clippy checks pass.
+- **Allocate RunLength output at its exact size** (#1462): a header pass sums literal and repeat runs before decoding, avoiding repeated growth and copying. On 6 400 000-byte outputs on macOS arm64 release (1s alternating runs, 3 pairs): literal runs **0.618 -> 0.173 ms/decode (3.5x)**, repeat runs **0.595 -> 0.160 ms/decode (3.7x)**; identical lengths and hashes (`d0e01d35…`, `fae60759…`).
+- **Decode ASCIIHex digit pairs through a lookup table** (#1463): a 256-entry table replaces per-digit range matches on the hot path while preserving whitespace, terminator, odd-nibble and malformed-byte behavior. On 16 777 216 hex digits producing 8 388 608 bytes (1s alternating runs, 4 pairs, macOS arm64 release): **9.75 -> 5.71 ms/decode (1.71x)**; identical length and hash (`8a3777e2…`).
+
+### Fixed
+
+- **Null annotation border style entries are absent** (#1442): `Document::page_annotation_border_styles` now treats `/BS null`, indirect null `/BS`, and `/BS << /W null >>` as missing entries instead of malformed values.
+- **Resolve indirect and null soft-mask entries** (#1454): ExtGState `/SMask` resolves indirect `/S` and `/BC` entries, follows `/TR` chains, and applies Table 58 defaults for null `/S`, `/BC` or `/TR`.
+- **Resolve indirect XObject subtype and matrix entries** (#1458): renderer and text extraction resolve indirect `/Subtype` and `/Matrix` entries so indirect Form XObjects run at the specified transform.
+- **Null annotation geometry entries are absent** (#1459): `/InkList null` and direct or indirect null `/Vertices` now report an empty geometry list instead of failing the page geometry call.
+
+### Security
+
+- **Bound destination entry resolution** (#1455): named-destination, destination-array, outline and embedded-file readers use shallow resolution so crafted direct arrays cannot trigger eager recursive resolution and object cloning; six adversarial regressions cover the surfaces.
+- **Bound document-part resolution** (#1456): `/DPartRoot` and walked part values use shallow resolution rather than eagerly resolving direct arrays; three adversarial regressions cover malformed trees.
+- **Bound metadata resolution** (#1457): `/Info`, `/MarkInfo` and `/Extensions` dictionary and entry reads resolve only top-level references; seven adversarial regressions cover crafted arrays and dictionaries.
+
+Individual PRs are green and preserve existing output; combined release gate and corpus/wasm render histories run at the 1.74.1 cut.
+
 ## [1.74.0] — 2026-12-23
 
 ### Added
