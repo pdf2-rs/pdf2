@@ -195,6 +195,13 @@ authoring bindings (file-attachment and stamp annotations, form-field rename,
 single named-destination authoring) in the default build. The smoke artefacts
 are unchanged.
 
+**The npm budget moved on 2026-12-24 for PR #1500's wave 22 authoring
+batch** (push-button fields, form defaults, text-field flags and annotation
+details): the CI runner measured **1 433 300** B gzip npm, 9 940 B over the
+1390 KiB (1 423 360) ceiling. The npm budget steps to **1404 KiB (1 437 696)**
+with headroom. The growth is the wave 22 authoring bindings in the default
+build; the smoke artefacts are unchanged.
+
 **The package budgets moved on 2026-12-24 at the 1.75.0 release PR**: the CI
 runner measured **1 398 065** B gzip npm (within 719 B of the 1366 KiB ceiling)
 and **1 541 813** B gzip demo, 1 717 B over the 1504 KiB (1 540 096) ceiling for

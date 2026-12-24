@@ -149,7 +149,7 @@ fn free_text_properties(value: &Value) -> Result<FreeTextProperties, String> {
                 ));
             }
             let mut points = Vec::with_capacity(items.len() / 2);
-            for pair in items.chunks_exact(2) {
+            for pair in items.as_chunks::<2>().0 {
                 let x = match &pair[0] {
                     Value::Number(number) if number.is_finite() => *number,
                     _ => return Err(format!("{path}: `callout` coordinates must be finite")),
