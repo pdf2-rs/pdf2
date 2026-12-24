@@ -16,6 +16,9 @@ use super::annotation_text::wrap_lines;
 use crate::encoding::Encoding;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, PdfString, Stream};
+use crate::unicode_font::{
+    GlyphSink, build_fonts, needs_unicode, wrap_text as wrap_unicode, write_text_line,
+};
 
 /// Largest generated appearance content stream accepted.
 pub(super) const MAX_APPEARANCE_BYTES: usize = 1 << 20;

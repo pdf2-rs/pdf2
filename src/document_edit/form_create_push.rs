@@ -13,6 +13,7 @@ use crate::error::Result;
 use crate::form_create::PushButtonSpec;
 use crate::object::PdfString;
 use crate::object::{Dictionary, Object, ObjectId};
+use crate::unicode_font::{GlyphSink, build_fonts, needs_unicode, text_width, write_text_line};
 
 /// WinAnsi codes for a caption with unmapped characters replaced by `?`.
 fn caption_bytes(text: &str) -> alloc::vec::Vec<u8> {

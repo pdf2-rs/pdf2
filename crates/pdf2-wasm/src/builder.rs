@@ -154,6 +154,65 @@ impl PdfBuilder {
         Ok(())
     }
 
+    /// Append a page carrying Unicode text lines.
+    ///
+    /// `items` is an array of `{ text, x, y, size }` objects: `text` is a
+    /// UTF-8 string, `x` and `y` are points from the lower-left corner with
+    /// `y` on the baseline, and `size` is the em size in points. The page uses
+    /// generated Type 3 glyph fonts covering the Unicode BMP (bundled GNU
+    /// Unifont), so Cyrillic, Chinese, Japanese, Arabic, Hindi and other
+    /// scripts draw and extract without a caller-supplied font. Every line is
+    /// tagged with `/ActualText` to keep extraction in logical order.
+    ///
+    /// Throws a JavaScript error for a malformed item, non-finite coordinate,
+    /// non-positive size, or text over the reader's limit, leaving the
+    /// builder unchanged.
+    #[wasm_bindgen(js_name = addTextPage)]
+    pub fn add_text_page(
+        &mut self,
+        width: Option<f64>,
+        height: Option<f64>,
+        items: JsValue,
+    ) -> Result<(), JsError> {
+        let width = page_dimension(width, DEFAULT_PAGE_WIDTH, "width")?;
+        let height = page_dimension(height, DEFAULT_PAGE_HEIGHT, "height")?;
+        let array = items
+            .dyn_into::<js_sys::Array>()
+            .map_err(|_| JsError::new("text page items must be an array"))?;
+        if array.length() > 10_000 {
+            return Err(JsError::new("text page has more than 10000 lines"));
+        }
+        let mut lines = Vec::with_capacity(array.length() as usize);
+        for item in array.iter() {
+            let object = item
+                .dyn_into::<js_sys::Object>()
+                .map_err(|_| JsError::new("each text line must be an object"))?;
+            let text = js_sys::Reflect::get(&object, &JsValue::from_str("text"))
+                .ok()
+                .and_then(|value| value.as_string())
+                .ok_or_else(|| JsError::new("text line `text` must be a string"))?;
+            let number = |name: &str| -> Result<f64, JsError> {
+                js_sys::Reflect::get(&object, &JsValue::from_str(name))
+                    .ok()
+                    .and_then(|value| value.as_f64())
+                    .filter(|value| value.is_finite())
+                    .ok_or_else(|| {
+                        JsError::new(&format!("text line `{name}` must be a finite number"))
+                    })
+            };
+            lines.push(TextLine {
+                text,
+                x: number("x")?,
+                y: number("y")?,
+                font_size: number("size")?,
+            });
+        }
+        self.builder
+            .add_text_page(Rect::new(0.0, 0.0, width, height), &lines)
+            .map_err(failure)?;
+        Ok(())
+    }
+
     /// The number of pages appended so far.
     #[wasm_bindgen(js_name = pageCount)]
     pub fn page_count(&self) -> usize {

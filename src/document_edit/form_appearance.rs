@@ -19,6 +19,10 @@ use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::forms::{Field, FieldKind};
 use crate::object::{Dictionary, Object, PdfString};
+use crate::unicode_font::{
+    build_fonts, char_width, needs_unicode, text_width, win_ansi_bytes, wrap_text as wrap_unicode,
+    write_text_line,
+};
 
 const FF_MULTILINE: i64 = 1 << 12;
 const FF_COMB: i64 = 1 << 24;
@@ -247,12 +251,10 @@ impl MutableDocument {
                 let y = ((height - font_size) / 2.0).max(2.0);
                 placements.push((x, y, String::from(display)));
             }
-            content.extend_from_slice(b"/Tx BMC\nq\nBT\n");
-            content.extend_from_slice(widget_da.as_bytes());
-            content.push(b'\n');
-            for (x, y, text) in placements {
-                if text.is_empty() {
-                    continue;
+            if let Some(fonts) = &unicode_fonts {
+                content.extend_from_slice(b"/Tx BMC\nq\n0 g\n");
+                for (x, y, text) in &placements {
+                    write_text_line(&mut content, fonts, text, *x, *y, font_size, false);
                 }
                 content.extend_from_slice(b"Q\nEMC\n");
             } else {
