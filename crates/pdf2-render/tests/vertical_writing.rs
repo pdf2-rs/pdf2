@@ -316,3 +316,114 @@ fn a_non_identity_cmap_name_is_reported_not_drawn_as_identity() {
         page.report
     );
 }
+
+/// A Type 0 font with a single-byte embedded vertical CMap, so code 32 is a
+/// one-byte code and both `Tc` and `Tw` apply (`9.3.2`, `9.3.3`).
+fn pdf_with_vertical_cmap(content: &str) -> Vec<u8> {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+    let mut object = |number: usize, body: &[u8], out: &mut Vec<u8>| {
+        offsets.insert(number, out.len());
+        out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    };
+    object(1, b"<< /Type /Catalog /Pages 2 0 R >>", &mut out);
+    object(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", &mut out);
+    object(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 400] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        &mut out,
+    );
+    object(
+        4,
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        )
+        .as_bytes(),
+        &mut out,
+    );
+    object(
+        5,
+        b"<< /Type /Font /Subtype /Type0 /BaseFont /Pdf2Fixture /Encoding 9 0 R /DescendantFonts [6 0 R] >>",
+        &mut out,
+    );
+    object(
+        6,
+        b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Pdf2Fixture /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /CIDToGIDMap /Identity /DW 1000 /DW2 [880 -1000] /WMode 1 >>",
+        &mut out,
+    );
+    object(
+        7,
+        b"<< /Type /FontDescriptor /FontName /Pdf2Fixture /Flags 4 /FontBBox [0 -200 600 750] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /MissingWidth 600 /FontFile2 8 0 R >>",
+        &mut out,
+    );
+    offsets.insert(8, out.len());
+    out.extend_from_slice(
+        format!(
+            "8 0 obj\n<< /Length1 {} /Length {} >>\nstream\n",
+            FONT_PROGRAM.len(),
+            FONT_PROGRAM.len()
+        )
+        .as_bytes(),
+    );
+    out.extend_from_slice(FONT_PROGRAM);
+    out.extend_from_slice(b"\nendstream\nendobj\n");
+    let cmap = "\
+/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n\
+/WMode 1 def\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n\
+3 begincidchar\n<41> 1\n<20> 2\n<42> 1\nendcidchar\n\
+endcmap\nend\nend\n";
+    offsets.insert(9, out.len());
+    out.extend_from_slice(
+        format!(
+            "9 0 obj\n<< /Length {} >>\nstream\n{}\nendstream\nendobj\n",
+            cmap.len(),
+            cmap
+        )
+        .as_bytes(),
+    );
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n0 10\n0000000000 65535 f \n");
+    for number in 1..10_usize {
+        match offsets.get(&number) {
+            Some(offset) => out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes()),
+            None => out.extend_from_slice(b"0000000000 00000 f \n"),
+        }
+    }
+    out.extend_from_slice(
+        format!("trailer\n<< /Size 10 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn vertical_character_and_word_spacing_follow_the_text_direction() {
+    // 9.3.2/9.3.3: in vertical writing a positive Tc or Tw is added to the
+    // negative vertical displacement, so it moves glyphs closer together.
+    // At 100 pt: A advances 100 - 20 = 80 pt, the code-32 space advances
+    // 100 - 20 - 30 = 50 pt, then B.
+    let document = Document::open(pdf_with_vertical_cmap(
+        "BT /F1 100 Tf 40 380 Td 20 Tc 30 Tw (A B) Tj ET",
+    ))
+    .expect("open");
+    let rendered = pdf2_render::render_page_number_traced(&document, 0, &RenderOptions::default())
+        .expect("render");
+    assert_eq!(rendered.glyphs.len(), 3, "three glyphs drawn");
+    let (a, space, b) = (
+        &rendered.glyphs[0],
+        &rendered.glyphs[1],
+        &rendered.glyphs[2],
+    );
+    assert!(
+        (a.y - space.y - 80.0).abs() < 0.5,
+        "Tc 20 shortens the 100 pt advance to 80: {:?}",
+        (a.y, space.y)
+    );
+    assert!(
+        (space.y - b.y - 50.0).abs() < 0.5,
+        "Tw 30 shortens the space advance to 50: {:?}",
+        (space.y, b.y)
+    );
+}

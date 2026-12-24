@@ -4,6 +4,19 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.80.0] — 2026-12-24
+
+### Added
+
+- **Wave-25 PDF 2.0 presentation validation** (#1541): five bounded clauses applied through the PDF/A-1b/2b/3b/4 profiles — `pdf2-annotation-border` (annotation `/Border` styles and values; §12.5.4), `pdf2-annotation-colour` (`/C`/`/IC` colour arrays; §12.5.3), `pdf2-page-tabs` (page `/Tabs` tab-order names; §7.7.3.3), `pdf2-catalog-display` (catalog `/PageMode`/`/PageLayout`; §7.7.2) and `pdf2-viewer-preferences` (`/ViewerPreferences` flags and name modes; §12.2). Ten generated clean/damaged fixtures via `make_pdfa_validation15.py`, CLI text/JSON tests, and `docs/plans/validation.md` progress.
+- **Wave-25 document assembly and page import** (#1548): five capabilities — `MutableDocument::import_page_at`/`import_pages`/`merge_document` with inherited geometry/resources, annotation/object-graph remapping and atomic limits; `DocumentBuilder::import_page`/`import_pages`/`merge_documents`; `DocumentBuilder::extract_pages`; CLI `import-page --at`/`import-pages`/`import-document`/`merge`/`extract-pages`; and wasm `PdfDocument::importPageAt`/`importPages`/`mergeDocument`/`extractPages` plus `PdfBuilder` import methods, with `check-wave25.mjs` and measured npm/demo budgets.
+
+### Performance
+
+- **Borrow form XObject dictionaries and streams during text extraction** (#1550): `src/content_form.rs` reads the cached form dictionary and stream via `with_object`/`stream_data` instead of cloning every form stream payload. On macOS arm64 with `PDF2_CORPUS=corpus/tier-a pdf2-bench --runs 7` (4 interleaved pairs, medians): corpus text **37 229.5 → 38 705.3 pages/s (+3.96%)**, fixtures text **261 360.2 → 266 525.5 pages/s (+1.98%)**, corpus allocations **6 721 → 5 638 (−16.1%)** and allocation bytes **3 005 952 → 2 270 757 (−24.5%)**, with identical text (`13bba1c9…a09c`) and 338-page render (`36272e1e…6870`) hashes.
+
+Individual PRs are green; combined release gate and corpus/wasm render histories run at the 1.80.0 cut.
+
 ## [1.79.1] — 2026-12-24
 
 ### Performance

@@ -14,11 +14,15 @@ use alloc::vec::Vec;
 
 use digits::{eight_digits, four_digits, two_digits};
 
-use crate::document::XrefEntry;
+use crate::document::{DEFAULT_OBJECT_LIMIT, XrefEntry};
 use crate::error::{Error, Result};
 use crate::lexer::{Token, is_regular, is_whitespace};
 use crate::object::{Dictionary, Object};
 use crate::parser::Parser;
+
+/// Most entries one classic table or any of its subsections may declare,
+/// matching the cross-reference stream ceiling and the default object budget.
+const MAX_XREF_ENTRIES: usize = DEFAULT_OBJECT_LIMIT;
 
 /// Parse the cross-reference section at `offset` when it is a classic table.
 ///
@@ -113,6 +117,7 @@ fn parse_table(
     keyword_end: usize,
 ) -> Result<(BTreeMap<u32, XrefEntry>, Dictionary)> {
     let mut entries = XrefBuilder::new();
+    let mut declared = 0usize;
     let mut pos = keyword_end;
     loop {
         pos = skip_trivia(slice, pos);
@@ -138,6 +143,13 @@ fn parse_table(
                 .ok()
                 .filter(|count| *count <= data.len())
                 .ok_or_else(|| malformed("cross-reference subsection count", offset))?;
+            declared = declared
+                .checked_add(count)
+                .filter(|total| *total <= MAX_XREF_ENTRIES)
+                .ok_or(Error::TooMany {
+                    what: "cross-reference entries",
+                    limit: MAX_XREF_ENTRIES,
+                })?;
             entries.reserve(count);
             for index in 0..count {
                 // The canonical table row is exactly 20 bytes: ten digits, a
@@ -315,6 +327,7 @@ fn parse_generic(
     mut parser: Parser<'_>,
 ) -> Result<(BTreeMap<u32, XrefEntry>, Dictionary)> {
     let mut entries = XrefBuilder::new();
+    let mut declared = 0usize;
     loop {
         match parser.peek_token()? {
             Token::Keyword(keyword) if keyword == b"trailer" => {
@@ -332,6 +345,13 @@ fn parse_generic(
                     .ok()
                     .filter(|count| *count <= data.len())
                     .ok_or_else(|| malformed("cross-reference subsection count", offset))?;
+                declared = declared
+                    .checked_add(count)
+                    .filter(|total| *total <= MAX_XREF_ENTRIES)
+                    .ok_or(Error::TooMany {
+                        what: "cross-reference entries",
+                        limit: MAX_XREF_ENTRIES,
+                    })?;
                 entries.reserve(count);
                 for index in 0..count {
                     let entry_offset = as_integer(parser.next_token()?)?;

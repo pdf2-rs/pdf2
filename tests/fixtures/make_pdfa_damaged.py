@@ -495,3 +495,6 @@ def make_pdfa_damaged(write):
     from make_pdfa_validation14 import make_pdfa_validation14
 
     make_pdfa_validation14(write)
+    from make_pdfa_validation15 import make_pdfa_validation15
+
+    make_pdfa_validation15(write)

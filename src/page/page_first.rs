@@ -3,7 +3,8 @@
 use alloc::collections::BTreeSet;
 
 use super::{
-    MAX_PAGE_TREE_DEPTH, Page, Rect, box_of, normalise_rotate_value, page_contents_of, resources_of,
+    MAX_PAGE_TREE_DEPTH, Page, Rect, box_of, clipped_crop_box, normalise_rotate_value,
+    page_contents_of, resources_of,
 };
 use crate::document::Document;
 use crate::error::{Error, Result};
@@ -121,7 +122,10 @@ fn find(
     Ok(Some(Page {
         id,
         media_box: inherited.media_box,
-        crop_box: inherited.crop_box.or(inherited.media_box),
+        crop_box: clipped_crop_box(
+            inherited.crop_box.or(inherited.media_box),
+            inherited.media_box,
+        ),
         rotate: inherited.rotate,
         resources: inherited.resources,
         contents: page_contents_of(document, &dict)?,

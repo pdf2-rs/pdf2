@@ -67,9 +67,14 @@ pub fn import_page(spec: &ImportPage) -> Result<(), Failure> {
     let source = Document::open_with_password(source_bytes, &spec.source_password)
         .map_err(|error| Failure::input(format!("{}: {error}", spec.source.display())))?;
     let mut edit = MutableDocument::new(open(&spec.run)?);
-    let id = edit
-        .import_page(&source, spec.page - 1)
-        .map_err(|error| at(&spec.run, error))?;
+    let id = match spec.position {
+        Some(position) => edit
+            .import_page_at(position - 1, &source, spec.page - 1)
+            .map_err(|error| at(&spec.run, error))?,
+        None => edit
+            .import_page(&source, spec.page - 1)
+            .map_err(|error| at(&spec.run, error))?,
+    };
     let pages = edit.page_count().map_err(|error| at(&spec.run, error))?;
     save_and_write(&edit, &spec.run, &spec.out)?;
     if spec.run.json {

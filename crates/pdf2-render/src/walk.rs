@@ -7,7 +7,8 @@ use crate::geom::{Matrix, Point};
 use crate::image::{IMAGE_CACHE_MIN_DIM, Image, SharedImageCache, resolve};
 use crate::matrix_util::resolved_matrix;
 use crate::oc::OptionalContentOverride;
-use crate::path::{Cap, Dash, Join, Path, dash_polyline, stroke_outline};
+use crate::path::{Cap, Dash, Join, Path, stroke_outline};
+use crate::path_dash::{MAX_DASH_SEGMENTS, dash_polyline};
 use crate::raster::{FillScratch, clip_covers_canvas, fill_polygons_with};
 use crate::shading::Space;
 #[path = "walk_annotations.rs"]
@@ -1175,8 +1176,14 @@ impl Walker<'_> {
             && self.state.stroke_pattern.is_none());
         if matches!(what, Paint::Stroke | Paint::Both) && stroke_paints {
             let mut stroked: Vec<Vec<Point>> = Vec::new();
+            let mut dash_budget = MAX_DASH_SEGMENTS;
             for polyline in &polylines {
-                stroked.extend(dash_polyline(polyline, &self.state.dash, scale));
+                stroked.extend(dash_polyline(
+                    polyline,
+                    &self.state.dash,
+                    scale,
+                    &mut dash_budget,
+                )?);
             }
             // 8.4.3.2: a line width of zero denotes the thinnest line the device
             // can draw — one device pixel.
@@ -1506,15 +1513,20 @@ impl Walker<'_> {
         } else {
             cid.advance(value)
         };
-        let mut advance = em * self.state.font_size + self.state.char_spacing;
-        if word_spacing {
-            advance += self.state.word_spacing;
-        }
-        // `Tz` scales the horizontal displacement only (`9.4.4`); a vertical
-        // font moves down the column by its `/W2`/`/DW2` displacement unscaled.
-        if !cid.vertical {
-            advance *= self.state.horizontal_scale;
-        }
+        // 9.3.2/9.3.3: Tc and Tw add to the negative vertical displacement, so
+        // in vertical writing they shorten the downward advance; `Tz` scales
+        // the horizontal displacement only (`9.4.4`).
+        let spacing = self.state.char_spacing
+            + if word_spacing {
+                self.state.word_spacing
+            } else {
+                0.0
+            };
+        let advance = if cid.vertical {
+            em * self.state.font_size - spacing
+        } else {
+            (em * self.state.font_size + spacing) * self.state.horizontal_scale
+        };
         // A composite code has no encoding character; `/ToUnicode` supplies its text.
         self.note_glyph(None, advance)?;
         if cid.vertical {

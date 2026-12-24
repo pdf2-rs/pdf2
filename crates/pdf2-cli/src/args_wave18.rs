@@ -112,6 +112,9 @@ pub struct ImportPage {
     pub source_password: Vec<u8>,
     /// Source page to copy, numbered from 1.
     pub page: usize,
+    /// Insertion position, numbered from 1, before which to insert; `None`
+    /// appends to the end of the target document.
+    pub position: Option<usize>,
     /// Where to write the updated document.
     pub out: PathBuf,
 }
@@ -267,6 +270,7 @@ fn parse_import_page(args: &[String]) -> Result<ImportPage, Failure> {
     let mut source: Option<PathBuf> = None;
     let mut source_password = Vec::new();
     let mut page: Option<usize> = None;
+    let mut position: Option<usize> = None;
     let mut out: Option<PathBuf> = None;
     let mut index = 0;
     while index < args.len() {
@@ -285,6 +289,10 @@ fn parse_import_page(args: &[String]) -> Result<ImportPage, Failure> {
             }
             "--page" | "-n" => {
                 page = Some(page_value(args, index, "--page")?);
+                index += 2;
+            }
+            "--at" => {
+                position = Some(page_value(args, index, "--at")?);
                 index += 2;
             }
             "--out" => {
@@ -316,6 +324,7 @@ fn parse_import_page(args: &[String]) -> Result<ImportPage, Failure> {
         source,
         source_password,
         page,
+        position,
         out,
     })
 }

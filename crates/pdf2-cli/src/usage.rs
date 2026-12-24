@@ -22,7 +22,11 @@ Usage:
   pdf2 duplicate-page <file> --page <n> --out <path> [--password <pw>] [--json]
   pdf2 move-page <file> --from <n> --to <n> --out <path> [--password <pw>] [--json]
   pdf2 add-path-annotation <file> --page <n> --kind <ink|polygon|polyline> --points <x,y ...>[; <x,y ...>] [--color <r> <g> <b>] [--interior-color <r> <g> <b>] [--width <f>] --out <path> [--password <pw>] [--json]
-  pdf2 import-page <target-file> --from <source-file> --page <n> --out <path> [--password <pw>] [--source-password <pw>] [--json]
+  pdf2 import-page <target-file> --from <source-file> --page <n> [--at <n>] --out <path> [--password <pw>] [--source-password <pw>] [--json]
+  pdf2 import-pages <target-file> --from <source-file> --pages <list> --out <path> [--password <pw>] [--source-password <pw>] [--json]
+  pdf2 import-document <target-file> --from <source-file> --out <path> [--password <pw>] [--source-password <pw>] [--json]
+  pdf2 merge <out> --from <file> [--from <file>...] [--password <pw>] [--json]
+  pdf2 extract-pages <file> --pages <list> --out <path> [--password <pw>] [--json]
   pdf2 set-catalog-version <file> <version> --out <path> [--password <pw>] [--json]
   pdf2 clear-catalog-version <file> --out <path> [--password <pw>] [--json]
   pdf2 remove-annotation <file> --page <n> --index <n> --out <path> [--password <pw>] [--json]
@@ -178,6 +182,10 @@ Commands:
   move-page  move a page to another position and write an incremental copy
   add-path-annotation  add an Ink, Polygon or Polyline annotation and write an incremental copy to --out
   import-page  copy a page from another PDF into the document and write an incremental copy to --out
+  import-pages  append selected pages from another PDF and write an incremental copy to --out
+  import-document  append every page of another PDF and write an incremental copy to --out
+  merge  assemble a new PDF from every page of one or more input files
+  extract-pages  write a new PDF containing selected pages of one input file
   set-catalog-version  set the catalog /Version name and write an incremental copy to --out
   remove-annotation  remove one annotation by its one-based page index and write an incremental copy to --out
   clear-annotations  remove every annotation from one page or all pages and write an incremental copy to --out

@@ -49,6 +49,25 @@ impl Rect {
         }
     }
 
+    /// The overlap of two rectangles, collapsed to the media edge when disjoint.
+    fn intersection(self, other: Self) -> Self {
+        let x0 = self.x0.max(other.x0);
+        let x1 = self.x1.min(other.x1);
+        let (x0, x1) = if x0 <= x1 {
+            (x0, x1)
+        } else {
+            (other.x1, other.x1)
+        };
+        let y0 = self.y0.max(other.y0);
+        let y1 = self.y1.min(other.y1);
+        let (y0, y1) = if y0 <= y1 {
+            (y0, y1)
+        } else {
+            (other.y1, other.y1)
+        };
+        Self { x0, y0, x1, y1 }
+    }
+
     /// Width in user-space units.
     pub fn width(&self) -> f64 {
         self.x1 - self.x0
@@ -330,6 +349,15 @@ impl Document {
         }
     }
 }
+/// The effective crop box: explicit `/CropBox` or the media box, clipped to
+/// the media box (`14.11.2.1`).
+pub(crate) fn clipped_crop_box(crop_box: Option<Rect>, media_box: Option<Rect>) -> Option<Rect> {
+    match (crop_box, media_box) {
+        (Some(crop), Some(media)) => Some(crop.intersection(media)),
+        (crop, _) => crop,
+    }
+}
+
 /// Walk the page tree of any object source and return every page in order.
 pub(crate) fn pages_of<S: ObjectSource + ?Sized>(source: &S) -> Result<Vec<Page>> {
     let catalog = match source.get_object(source.root_id()?)? {
