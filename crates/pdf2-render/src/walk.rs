@@ -1513,15 +1513,20 @@ impl Walker<'_> {
         } else {
             cid.advance(value)
         };
-        let mut advance = em * self.state.font_size + self.state.char_spacing;
-        if word_spacing {
-            advance += self.state.word_spacing;
-        }
-        // `Tz` scales the horizontal displacement only (`9.4.4`); a vertical
-        // font moves down the column by its `/W2`/`/DW2` displacement unscaled.
-        if !cid.vertical {
-            advance *= self.state.horizontal_scale;
-        }
+        // 9.3.2/9.3.3: Tc and Tw add to the negative vertical displacement, so
+        // in vertical writing they shorten the downward advance; `Tz` scales
+        // the horizontal displacement only (`9.4.4`).
+        let spacing = self.state.char_spacing
+            + if word_spacing {
+                self.state.word_spacing
+            } else {
+                0.0
+            };
+        let advance = if cid.vertical {
+            em * self.state.font_size - spacing
+        } else {
+            (em * self.state.font_size + spacing) * self.state.horizontal_scale
+        };
         // A composite code has no encoding character; `/ToUnicode` supplies its text.
         self.note_glyph(None, advance)?;
         if cid.vertical {
