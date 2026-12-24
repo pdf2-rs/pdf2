@@ -387,12 +387,36 @@ impl Document {
     /// Returns `None` when the trailer has no `/ID` or carries fewer than two
     /// string elements.
     pub fn identifier(&self) -> Option<DocumentId> {
-        let id = self.resolve(self.trailer.get(b"ID")).ok().flatten()?;
+        let owned;
+        let id: &Object = match self.trailer.get(b"ID")? {
+            value @ Object::Reference(_) => {
+                owned = self
+                    .resolve_shallow(Some(value))
+                    .ok()
+                    .flatten()
+                    .unwrap_or(Object::Null);
+                &owned
+            }
+            value => value,
+        };
         let Object::Array(items) = id else {
             return None;
         };
         let string = |index: usize| -> Option<Vec<u8>> {
-            match self.resolve(items.get(index)).ok().flatten()? {
+            let item = items.get(index)?;
+            let resolved;
+            let item = match item {
+                Object::Reference(_) => {
+                    resolved = self
+                        .resolve_shallow(Some(item))
+                        .ok()
+                        .flatten()
+                        .unwrap_or(Object::Null);
+                    &resolved
+                }
+                other => other,
+            };
+            match item {
                 Object::String(text) => Some(text.as_bytes().to_vec()),
                 _ => None,
             }
@@ -433,7 +457,7 @@ impl Document {
             return Ok(None);
         };
         let Some(version) = self
-            .resolve(Some(linearized))?
+            .resolve_shallow(Some(linearized))?
             .and_then(|value| value.as_integer())
         else {
             return Ok(None);
@@ -443,23 +467,36 @@ impl Document {
                 return Ok(None);
             };
             Ok(self
-                .resolve(Some(value))?
+                .resolve_shallow(Some(value))?
                 .and_then(|value| value.as_integer()))
         };
         let unsigned = |key: &[u8]| -> Result<Option<u64>> {
             Ok(integer(key)?.and_then(|value| u64::try_from(value).ok()))
         };
         let hint_offset = match dict.get(b"H") {
-            Some(value) => match self.resolve(Some(value))? {
-                Some(Object::Array(items)) => match items.first() {
-                    Some(item) => self
-                        .resolve(Some(item))?
-                        .and_then(|value| value.as_integer())
-                        .and_then(|value| u64::try_from(value).ok()),
-                    None => None,
-                },
-                _ => None,
-            },
+            Some(value) => {
+                let resolved;
+                let value = match value {
+                    Object::Reference(_) => {
+                        resolved = self.resolve_shallow(Some(value))?.unwrap_or(Object::Null);
+                        &resolved
+                    }
+                    other => other,
+                };
+                match value {
+                    Object::Array(items) => match items.first() {
+                        Some(item @ Object::Reference(_)) => self
+                            .resolve_shallow(Some(item))?
+                            .and_then(|value| value.as_integer())
+                            .and_then(|value| u64::try_from(value).ok()),
+                        Some(item) => item
+                            .as_integer()
+                            .and_then(|value| u64::try_from(value).ok()),
+                        None => None,
+                    },
+                    _ => None,
+                }
+            }
             None => None,
         };
         Ok(Some(Linearization {
