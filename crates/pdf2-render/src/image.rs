@@ -13,6 +13,7 @@ use std::rc::Rc;
 mod colour_key;
 mod dct_matte;
 mod downscale;
+mod downscale_lut;
 mod fast;
 #[cfg(feature = "jpx")]
 mod jpx_alpha;
@@ -472,70 +473,97 @@ impl Image {
         let mut pixels: Vec<[u8; 3]> = Vec::with_capacity(cells);
         if downscale {
             // Each target cell sums the raw components of the source samples its
-            // box covers, then remaps and converts once.
-            let mut sums = vec![0.0_f64; cells * per_pixel];
+            // box covers, then remaps and converts once. The samples are integers,
+            // so summing them in u64 and converting once at the end is exact and
+            // identical to the previous f64 sum of the same integers.
+            let mut sums = vec![0_u64; cells * per_pixel];
             let mut counts = vec![0_u32; cells];
-            // Map each source sample to the target cell its centre falls in.
             let x_scale = f64::from(tw) / f64::from(width);
             let y_scale = f64::from(th) / f64::from(height);
-            for sy in 0..height {
-                let ty = ((f64::from(sy) + 0.5) * y_scale).floor() as u32;
-                let ty = ty.min(th - 1);
-                let row_base = sy as usize * width as usize;
-                for sx in 0..width {
-                    let tx = ((f64::from(sx) + 0.5) * x_scale).floor() as u32;
-                    let tx = tx.min(tw - 1);
-                    let cell = ty as usize * tw as usize + tx as usize;
-                    let index = row_base + sx as usize;
-                    let pixel_index = index * stride;
-                    let count_cell = &mut counts[cell];
-                    for slot in 0..per_pixel {
-                        let offset = pixel_index + slot * bytes_per_component;
-                        let value = if bits == 16 {
-                            let high = f64::from(data[offset]);
-                            let low = f64::from(data[offset + 1]);
-                            high * 256.0 + low
-                        } else {
-                            f64::from(data[offset])
-                        };
-                        sums[cell * per_pixel + slot] += value;
+            let x_cells = downscale_lut::column_cells(width, tw, x_scale);
+            if bits == 8 && per_pixel == 3 {
+                for sy in 0..height {
+                    let ty = ((f64::from(sy) + 0.5) * y_scale).floor() as u32;
+                    let cells_base = ty.min(th - 1) as usize * tw as usize;
+                    let row_base = sy as usize * width as usize * stride;
+                    let mut offset = row_base;
+                    for &tx in &x_cells {
+                        let cell = cells_base + tx;
+                        let sum = cell * 3;
+                        sums[sum] += u64::from(data[offset]);
+                        sums[sum + 1] += u64::from(data[offset + 1]);
+                        sums[sum + 2] += u64::from(data[offset + 2]);
+                        counts[cell] += 1;
+                        offset += stride;
                     }
-                    *count_cell += 1;
                 }
-            }
-            let mut stack = [0.0_f64; 4];
-            let mut heap = Vec::new();
-            if per_pixel > 4 {
-                heap.resize(per_pixel, 0.0);
-            }
-            let components: &mut [f64] = if per_pixel <= 4 {
-                &mut stack[..per_pixel]
             } else {
-                &mut heap
-            };
-            for cell in 0..cells {
-                let inv = if counts[cell] == 0 {
-                    0.0
-                } else {
-                    1.0 / f64::from(counts[cell])
-                };
-                for slot in 0..per_pixel {
-                    let (from, to) = decode[slot];
-                    let averaged = sums[cell * per_pixel + slot] * inv;
-                    let mapped = from + averaged / normalise * (to - from);
-                    components[slot] = if indexed {
-                        (mapped / 255.0).clamp(0.0, 1.0)
-                    } else {
-                        colours.clamp_component(slot, mapped)
-                    };
-                }
-                if let (Some(matte), Some(alpha_values)) = (&matte, &alpha) {
-                    let a = f64::from(alpha_values.get(cell).copied().unwrap_or(0)) / 255.0;
-                    for slot in 0..per_pixel {
-                        components[slot] = matte::unmatte(components[slot], matte[slot], a);
+                for sy in 0..height {
+                    let ty = ((f64::from(sy) + 0.5) * y_scale).floor() as u32;
+                    let ty = ty.min(th - 1);
+                    let row_base = sy as usize * width as usize;
+                    for (sx, &tx) in x_cells.iter().enumerate() {
+                        let cell = ty as usize * tw as usize + tx;
+                        let pixel_index = (row_base + sx) * stride;
+                        for slot in 0..per_pixel {
+                            let offset = pixel_index + slot * bytes_per_component;
+                            let value = if bits == 16 {
+                                let high = u64::from(data[offset]);
+                                let low = u64::from(data[offset + 1]);
+                                high * 256 + low
+                            } else {
+                                u64::from(data[offset])
+                            };
+                            sums[cell * per_pixel + slot] += value;
+                        }
+                        counts[cell] += 1;
                     }
                 }
-                pixels.push(colour_at(&colours, components, &mut tint_scratch).to_bytes());
+            }
+            let rgb_luts = (bits == 8
+                && !indexed
+                && per_pixel == 3
+                && matte.is_none()
+                && matches!(colours, ColourSpace::Rgb))
+            .then(|| downscale_lut::build(&decode, &counts))
+            .flatten();
+            if let Some(luts) = &rgb_luts {
+                downscale_lut::apply(luts, &counts, &sums, &mut pixels);
+            } else {
+                let mut stack = [0.0_f64; 4];
+                let mut heap = Vec::new();
+                if per_pixel > 4 {
+                    heap.resize(per_pixel, 0.0);
+                }
+                let components: &mut [f64] = if per_pixel <= 4 {
+                    &mut stack[..per_pixel]
+                } else {
+                    &mut heap
+                };
+                for cell in 0..cells {
+                    let inv = if counts[cell] == 0 {
+                        0.0
+                    } else {
+                        1.0 / f64::from(counts[cell])
+                    };
+                    for slot in 0..per_pixel {
+                        let (from, to) = decode[slot];
+                        let averaged = sums[cell * per_pixel + slot] as f64 * inv;
+                        let mapped = from + averaged / normalise * (to - from);
+                        components[slot] = if indexed {
+                            (mapped / 255.0).clamp(0.0, 1.0)
+                        } else {
+                            colours.clamp_component(slot, mapped)
+                        };
+                    }
+                    if let (Some(matte), Some(alpha_values)) = (&matte, &alpha) {
+                        let a = f64::from(alpha_values.get(cell).copied().unwrap_or(0)) / 255.0;
+                        for slot in 0..per_pixel {
+                            components[slot] = matte::unmatte(components[slot], matte[slot], a);
+                        }
+                    }
+                    pixels.push(colour_at(&colours, components, &mut tint_scratch).to_bytes());
+                }
             }
             width = tw;
             height = th;
