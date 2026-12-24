@@ -1039,3 +1039,5 @@ cargo run --release -p pdf2-bench -- --write-baseline docs/performance-baseline.
 **Wasm budget step (2026-12-24, content search split PR #1507 demo)**: the PR CI measured **1 585 512** demo gzip, 360 bytes over 1548 KiB (1 585 152); the demo budget steps to **1554 KiB (1 591 296)** with runner headroom.
 
 **Wasm budget step (2026-12-24, wave22 authoring PR #1500 combined)**: the combined wave21 + wave22 authoring build measured locally **1 446 588** npm gzip and **1 589 684** demo gzip; budgets step to **1420 KiB (1 454 080)** npm and **1560 KiB (1 597 440)** demo with runner headroom.
+
+**Wasm budget correction (2026-12-24, wave22 authoring PR #1500 runner)**: the runner measured **1 457 152** npm gzip, 3 072 bytes over the local-derived 1420 KiB budget; npm steps to **1428 KiB (1 462 272)** and demo to **1570 KiB (1 607 680)** with runner headroom.
