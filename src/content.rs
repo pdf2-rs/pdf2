@@ -115,7 +115,8 @@ impl Matrix {
         e: 0.0,
         f: 0.0,
     };
-    /// `self × other`: `other` is applied first, as PDF's matrix product is.
+    /// `self × other`: `self` is applied first, then `other`, as PDF's
+    /// matrix product is.
     fn multiply(self, other: Self) -> Self {
         Self {
             a: self.a * other.a + self.b * other.c,
@@ -687,7 +688,7 @@ impl<'a> TextInterpreter<'a> {
                 };
                 // `8.4.4`: the new matrix is concatenated to the current one, so it
                 // is applied to the coordinates *before* it.
-                self.ctm = self.ctm.multiply(matrix);
+                self.ctm = matrix.multiply(self.ctm);
             }
             b"Tm" => {
                 // The translation is what places the line; the linear part is what
