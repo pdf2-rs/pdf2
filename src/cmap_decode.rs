@@ -4,6 +4,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::error::{Error, Result};
+use crate::lexer::{HEX_DIGITS, INVALID_HEX};
 
 /// A mapped text value, stored inline when short so a large CMap does not
 /// allocate one heap string per entry.
@@ -86,6 +87,17 @@ pub(super) fn decode(digits: &[u8], byte_count: usize) -> Text {
         return builder.finish();
     }
     if digits.len() == byte_count * 2 {
+        // Most destinations are one BMP code unit: decode it straight from
+        // the digit table instead of walking the UTF-16 decoder iterator.
+        if byte_count == 2 {
+            let high =
+                (HEX_DIGITS[usize::from(digits[0])] << 4) | HEX_DIGITS[usize::from(digits[1])];
+            let low =
+                (HEX_DIGITS[usize::from(digits[2])] << 4) | HEX_DIGITS[usize::from(digits[3])];
+            let unit = u16::from_be_bytes([high, low]);
+            builder.push(char::from_u32(u32::from(unit)).unwrap_or('\u{FFFD}'));
+            return builder.finish();
+        }
         let units = TightUnits { digits, index: 0 };
         for unit in core::char::decode_utf16(units) {
             builder.push(unit.unwrap_or('\u{FFFD}'));
@@ -125,14 +137,29 @@ pub(super) fn decode_bytes(bytes: &[u8]) -> Text {
 
 #[inline]
 fn nibble(byte: u8) -> u8 {
-    match byte {
-        b'0'..=b'9' => byte - b'0',
-        b'a'..=b'f' => byte - b'a' + 10,
-        _ => byte - b'A' + 10,
-    }
+    HEX_DIGITS[usize::from(byte)]
 }
 
 pub(super) fn pack(digits: &[u8]) -> u32 {
+    // A code or bound is one to four bytes of adjacent hex digits almost
+    // everywhere: pack them straight from the table. Embedded whitespace or
+    // an unusual width stays on the iterator path.
+    if digits.len() <= 8 && digits.len().is_multiple_of(2) {
+        let mut value = 0_u32;
+        let mut valid = true;
+        for pair in digits.as_chunks::<2>().0 {
+            let high = HEX_DIGITS[usize::from(pair[0])];
+            let low = HEX_DIGITS[usize::from(pair[1])];
+            if (high | low) >= 16 {
+                valid = false;
+                break;
+            }
+            value = (value << 8) | u32::from((high << 4) | low);
+        }
+        if valid {
+            return value;
+        }
+    }
     HexBytes::new(digits).fold(0_u32, |value, byte| (value << 8) | u32::from(byte))
 }
 
@@ -157,12 +184,8 @@ impl<'a> HexBytes<'a> {
             if is_space(byte) {
                 continue;
             }
-            return Some(match byte {
-                b'0'..=b'9' => byte - b'0',
-                b'a'..=b'f' => byte - b'a' + 10,
-                b'A'..=b'F' => byte - b'A' + 10,
-                _ => return None,
-            });
+            let value = HEX_DIGITS[usize::from(byte)];
+            return (value != INVALID_HEX).then_some(value);
         }
     }
 }
