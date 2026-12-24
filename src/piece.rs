@@ -64,7 +64,7 @@ impl Document {
         let pieces = match value {
             Object::Dictionary(dict) => dict.clone(),
             Object::Null => return Ok(Vec::new()),
-            Object::Reference(_) => match self.resolve(Some(value))? {
+            Object::Reference(_) => match self.resolve_shallow(Some(value))? {
                 Some(Object::Dictionary(dict)) => dict,
                 Some(Object::Null) | None => return Ok(Vec::new()),
                 _ => return Err(Error::malformed("/PieceInfo must be a dictionary")),
@@ -79,11 +79,11 @@ impl Document {
         }
         let mut out = Vec::with_capacity(pieces.entries().len());
         for (key, value) in pieces.entries() {
-            let Some(Object::Dictionary(piece)) = self.resolve(Some(value))? else {
+            let Some(Object::Dictionary(piece)) = self.resolve_shallow(Some(value))? else {
                 return Err(Error::malformed("a /PieceInfo entry must be a dictionary"));
             };
             let last_modified = match piece.get(b"LastModified") {
-                Some(value) => match self.resolve(Some(value))? {
+                Some(value) => match self.resolve_shallow(Some(value))? {
                     Some(Object::String(text)) => Some(PdfDate::parse(&crate::caps::text(&text)?)?),
                     _ => return Err(Error::malformed("/LastModified must be a date string")),
                 },
@@ -91,7 +91,7 @@ impl Document {
             };
             let private_type = match piece.get(b"Private") {
                 Some(value) => Some(
-                    match self.resolve(Some(value))? {
+                    match self.resolve_shallow(Some(value))? {
                         Some(Object::Dictionary(_)) => "dictionary",
                         Some(Object::Array(_)) => "array",
                         Some(Object::Stream(_)) => "stream",

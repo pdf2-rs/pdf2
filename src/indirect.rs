@@ -11,7 +11,7 @@ pub(crate) fn catalog_has_stream(document: &Document, key: &[u8]) -> Result<bool
         return Ok(false);
     };
     Ok(matches!(
-        document.resolve(Some(&value))?,
+        document.resolve_shallow(Some(&value))?,
         Some(Object::Stream(_))
     ))
 }
