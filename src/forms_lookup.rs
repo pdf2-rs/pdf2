@@ -11,6 +11,23 @@ use crate::forms::{
 };
 use crate::object::{Dictionary, Object, ObjectId};
 
+/// Most widgets every field in one `/AcroForm` may carry together. A shared
+/// field subtree or a shared `/Kids` array can otherwise clone the same widget
+/// dictionary once per leaf and multiply memory past the object budget.
+pub(crate) const MAX_FORM_WIDGETS: usize = 65_536;
+
+/// Charge `count` widgets against the aggregate form widget ceiling.
+pub(crate) fn charge_widgets(used: &mut usize, count: usize) -> Result<()> {
+    *used = used
+        .checked_add(count)
+        .filter(|total| *total <= MAX_FORM_WIDGETS)
+        .ok_or(Error::TooMany {
+            what: "form widgets",
+            limit: MAX_FORM_WIDGETS,
+        })?;
+    Ok(())
+}
+
 /// Refuse a direct array past `limit` before [`Document::resolve`] descends
 /// into it: resolving clones every referenced object, so an oversized crafted
 /// array would otherwise pay for all its entries before the caller's ceiling.
