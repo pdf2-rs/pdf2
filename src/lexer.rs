@@ -34,8 +34,8 @@ pub fn is_regular(byte: u8) -> bool {
     !is_whitespace(byte) && !is_delimiter(byte)
 }
 
-const INVALID_HEX: u8 = 0xFF;
-const HEX_DIGITS: [u8; 256] = {
+pub(crate) const INVALID_HEX: u8 = 0xFF;
+pub(crate) const HEX_DIGITS: [u8; 256] = {
     let mut table = [INVALID_HEX; 256];
     let mut digit = 0_u8;
     while digit < 10 {

@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 
 use crate::error::{Error, Result};
-use crate::lexer::{hex_value, is_delimiter, is_whitespace};
+use crate::lexer::{HEX_DIGITS, INVALID_HEX, hex_value, is_delimiter, is_whitespace};
 
 pub(super) enum Token {
     Hex(Vec<u8>),
@@ -44,31 +44,60 @@ impl<'a> Lexer<'a> {
                         continue;
                     }
                     self.position += 1;
-                    let mut digits: Vec<u8> = Vec::new();
+                    let start = self.position;
+                    // Most tokens are one run of hex digits ending in `>`: pack
+                    // the pairs straight from the input, with no nibble buffer
+                    // and no second pass over the token.
+                    let mut scan = start;
+                    while let Some(&byte) = self.data.get(scan) {
+                        if byte.is_ascii_hexdigit() {
+                            scan += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    if self.data.get(scan) == Some(&b'>') {
+                        let digits = &self.data[start..scan];
+                        if !digits.len().is_multiple_of(2) {
+                            return Err(Error::malformed("a hex string with an odd digit count"));
+                        }
+                        let mut bytes = Vec::with_capacity(digits.len() / 2);
+                        for pair in digits.as_chunks::<2>().0 {
+                            bytes.push(
+                                (HEX_DIGITS[usize::from(pair[0])] << 4)
+                                    | HEX_DIGITS[usize::from(pair[1])],
+                            );
+                        }
+                        self.position = scan + 1;
+                        return Ok(Some(Token::Hex(bytes)));
+                    }
+                    // Embedded whitespace keeps the general loop, still packing
+                    // each pair directly instead of staging every nibble.
+                    let mut bytes = Vec::new();
+                    let mut high = None;
                     loop {
                         let Some(&byte) = self.data.get(self.position) else {
                             return Err(Error::malformed("unterminated hex string"));
                         };
                         self.position += 1;
-                        match byte {
-                            b'>' => break,
-                            b'0'..=b'9' => digits.push(byte - b'0'),
-                            b'a'..=b'f' => digits.push(byte - b'a' + 10),
-                            b'A'..=b'F' => digits.push(byte - b'A' + 10),
-                            byte if is_whitespace(byte) => {}
-                            _ => {
+                        if byte == b'>' {
+                            break;
+                        }
+                        let value = HEX_DIGITS[usize::from(byte)];
+                        if value == INVALID_HEX {
+                            if !is_whitespace(byte) {
                                 return Err(Error::malformed(
                                     "an encoding CMap hex string with a stray byte",
                                 ));
                             }
+                        } else if let Some(high) = high.take() {
+                            bytes.push((high << 4) | value);
+                        } else {
+                            high = Some(value);
                         }
                     }
-                    if !digits.len().is_multiple_of(2) {
+                    if high.is_some() {
                         return Err(Error::malformed("a hex string with an odd digit count"));
-                    }
-                    let mut bytes = Vec::with_capacity(digits.len() / 2);
-                    for pair in digits.as_chunks::<2>().0 {
-                        bytes.push((pair[0] << 4) | pair[1]);
                     }
                     return Ok(Some(Token::Hex(bytes)));
                 }
