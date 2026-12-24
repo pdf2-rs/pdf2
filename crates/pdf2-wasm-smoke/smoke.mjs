@@ -113,8 +113,11 @@ const FILES = {
 // Raised on 2026-12-24 for wave-20 authoring PR #1476: CI measured 311 845
 // WASI gzip over 304 KiB (311 296) while browser measured 302 147 gzip under
 // 296 KiB; the WASI budget steps to 308 KiB (315 392) with runner headroom.
+// Raised on 2026-12-24 for wave22 encoding CMap PR #1491: CI measured 304 251
+// browser gzip, 1 147 bytes over 296 KiB (303 104); the browser budget steps
+// to 300 KiB (307 200) with runner headroom (docs/PERFORMANCE.md).
 const BUDGET_GZIP = {
-  browser: 296 * 1024,
+  browser: 300 * 1024,
   wasi: 308 * 1024,
 };
 
