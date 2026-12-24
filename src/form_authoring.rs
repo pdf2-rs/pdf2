@@ -139,6 +139,36 @@ fn appearance_caption(document: &Document, mk: &Dictionary) -> Result<Option<Str
 }
 
 impl Document {
+    /// Read the `/AcroForm /DA` default appearance string, `None` when absent.
+    pub fn form_default_appearance(&self) -> Result<Option<String>> {
+        let Some(acro) = crate::forms::acro_form(self)? else {
+            return Ok(None);
+        };
+        let Some(value) = acro.get(b"DA") else {
+            return Ok(None);
+        };
+        match self.resolve_shallow(Some(value))? {
+            Some(Object::String(text)) => Ok(Some(crate::caps::text(&text)?)),
+            Some(Object::Null) | None => Ok(None),
+            _ => Err(Error::malformed("/AcroForm /DA must be a string")),
+        }
+    }
+
+    /// Read the `/AcroForm /Q` default quadding, `None` when absent.
+    pub fn form_default_quadding(&self) -> Result<Option<i64>> {
+        let Some(acro) = crate::forms::acro_form(self)? else {
+            return Ok(None);
+        };
+        let Some(value) = acro.get(b"Q") else {
+            return Ok(None);
+        };
+        match self.resolve_shallow(Some(value))? {
+            Some(Object::Integer(value)) if (0..=2).contains(&value) => Ok(Some(value)),
+            Some(Object::Null) | None => Ok(None),
+            _ => Err(Error::malformed("/AcroForm /Q must be 0, 1 or 2")),
+        }
+    }
+
     /// Read the `/AA` additional-actions dictionary of the field `name`.
     ///
     /// Returns `None` when the field has no `/AA`; a missing field is

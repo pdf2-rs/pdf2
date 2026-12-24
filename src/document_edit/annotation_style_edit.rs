@@ -157,4 +157,33 @@ impl MutableDocument {
             }
         })
     }
+
+    /// Set or clear one annotation's `/RD` rectangle differences array.
+    ///
+    /// The four values must be finite; `None` removes `/RD`.
+    pub fn set_page_annotation_rect_differences(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        differences: Option<[f64; 4]>,
+    ) -> Result<()> {
+        if let Some(values) = differences
+            && values.iter().any(|value| !value.is_finite())
+        {
+            return Err(Error::malformed(
+                "annotation /RD entries must be finite numbers",
+            ));
+        }
+        self.update_annotation(index, annotation_index, |dict| match differences {
+            Some(values) => {
+                dict.insert(
+                    "RD",
+                    Object::Array(values.iter().map(|value| Object::Real(*value)).collect()),
+                );
+            }
+            None => {
+                dict.remove(b"RD");
+            }
+        })
+    }
 }
