@@ -354,6 +354,22 @@ decoded by every other measurement.
    and `/Intent` `/View` or `/Design`; §6.9 for PDF/A-2/3, §6.10 for
    PDF/A-4) in `validate_ocg_name.rs`. Generated clean/damaged pairs behind
    `tests/fixtures/make_pdfa_validation10.py` and text/JSON tests in
-   `crates/pdf2-cli/tests/pdfa_validation_wave19.rs` pin them. **Deferred:**
+   `crates/pdf2-cli/tests/pdfa_validation_wave19.rs` pin them. **Progress
+   2026-12-24 (wave 20):** five further clause groups with bounded walks:
+   `pdfa-output-intent-class` (the profile named by an output intent's
+   `/DestOutputProfile` must be an output or monitor ICC profile; §6.2.3) in
+   `validate_output_intent_class.rs`; `pdfa-page-transparency` (without a
+   PDF/A output intent, a page using transparency needs a `/Group /CS`
+   blending colour space; §6.2.10 for PDF/A-2/3, §6.2.9 for PDF/A-4) in
+   `validate_page_transparency.rs`; `pdfa-annotation-blend` (annotation `/BM`
+   values must be ISO 32000 blend modes; §6.2.10/§6.2.9) in
+   `validate_annotation_blend.rs`; `pdfa4-perms-docmdp` (PDF/A-4 permits only
+   `/DocMDP` in the catalog `/Perms` dictionary; §6.1.11) in
+   `validate_pdfa4_perms.rs`; and `pdfa4-output-intent-count` (at most one
+   PDF/A output intent; §6.2.3) in `validate_output_intent_count.rs`. The
+   existing `pdfa4-clean-catalog.pdf` fixture now drops `/UR3` from `/Perms`
+   to match the PDF/A-4 rule. Generated clean/damaged pairs behind
+   `tests/fixtures/make_pdfa_validation11.py` and text/JSON tests in
+   `crates/pdf2-cli/tests/pdfa_validation_wave20.rs` pin them. **Deferred:**
    full XMP-schema validation — it needs an XMP parser with extension schemas;
    all PDF/A parts still owe per-profile veraPDF corpus slices beyond PDF/A-2b.

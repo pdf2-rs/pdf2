@@ -61,7 +61,7 @@ fn label(part: &[u8]) -> &'static str {
     }
 }
 
-fn blend_name_ok(name: &[u8]) -> bool {
+pub(crate) fn blend_name_ok(name: &[u8]) -> bool {
     matches!(
         name,
         b"Normal"

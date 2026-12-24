@@ -16,8 +16,9 @@ def make_pdfa_extra(write):
         b"</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end='w'?>"
     )
     # PDF/A-4 catalog and output-intent clauses: /Perms carries a key other
-    # than UR3/DocMDP, an output intent carries /DestOutputProfileRef, and the
-    # XMP packet omits the PDF/A Identification namespace URI.
+    # than DocMDP plus the PDF/A-2/3-only /UR3 key, an output intent carries
+    # /DestOutputProfileRef, and the XMP packet omits the PDF/A Identification
+    # namespace URI.
     xmp4_no_ns = (
         b"<?xpacket begin='\xef\xbb\xbf' id='W5M0MpCehiHzreSzNTczkc9d'?>"
         b"<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>"
@@ -66,7 +67,7 @@ def make_pdfa_extra(write):
     )
 
     # Clean PDF/A-4 carrying the same kinds of objects without the violations:
-    # only UR3/DocMDP in /Perms, no /DestOutputProfileRef, the identification
+    # only DocMDP in /Perms, no /DestOutputProfileRef, the identification
     # namespace in XMP, and an embedded CIDFontType2 with /CIDToGIDMap /Identity.
     xmp4_clean = (
         b"<?xpacket begin='\xef\xbb\xbf' id='W5M0MpCehiHzreSzNTczkc9d'?>"
@@ -81,7 +82,7 @@ def make_pdfa_extra(write):
         b"%PDF-2.0",
         [
             b"<< /Type /Catalog /Pages 2 0 R /OutputIntents [5 0 R] /Metadata 7 0 R "
-            b"/Perms << /DocMDP << >> /UR3 << >> >> >>",
+            b"/Perms << /DocMDP << >> >> >>",
             b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R "
             b"/Resources << /Font << /F1 10 0 R >> >> >>",
