@@ -10,7 +10,7 @@ use crate::error::{Error, Result};
 use crate::info::DocumentInfo;
 use crate::labels::PageLabelRange;
 use crate::object::{Dictionary, Object, ObjectId};
-use crate::outline_author::build_outline_tree;
+use crate::outline_author::{ActionOutlineEntry, OutlinePage, action_entries, build_outline_tree};
 use crate::page::Rect;
 use crate::viewer::ViewerPreferences;
 
@@ -246,15 +246,35 @@ impl DocumentBuilder {
     /// non-finite view values, trees deeper than the reader accepts and trees
     /// past the node cap are refused before the builder changes.
     pub fn set_outlines(&mut self, entries: &[OutlineEntry]) -> Result<()> {
+        let converted = action_entries(entries);
+        self.set_outlines_with_actions(&converted)
+    }
+
+    /// Replace the catalog's `/Outlines` tree, allowing `/A` actions on items
+    /// (§12.3.3, §12.6).
+    ///
+    /// Like [`DocumentBuilder::set_outlines`], but each entry may carry an
+    /// [`Action`](crate::Action) instead of a destination. An entry giving
+    /// both is refused, as are an invalid action, an action page out of range,
+    /// an undeclared optional-content group and every constraint of
+    /// [`DocumentBuilder::set_outlines`].
+    pub fn set_outlines_with_actions(&mut self, entries: &[ActionOutlineEntry]) -> Result<()> {
         if entries.is_empty() {
             self.catalog_dictionary_mut()?.remove(b"Outlines");
             self.remove_outline_objects();
             return Ok(());
         }
-        let page_ids: Vec<Option<ObjectId>> =
-            self.page_object_ids()?.into_iter().map(Some).collect();
+        let count = self.page_object_ids()?.len();
+        let mut pages = Vec::with_capacity(count);
+        for index in 0..count {
+            let target = additional_actions::page_target(self, index)?;
+            pages.push(OutlinePage {
+                id: Some(target.id),
+                media_box: target.media_box,
+            });
+        }
         let base = self.next_number;
-        let tree = build_outline_tree(entries, &page_ids, base, DEFAULT_PAGE_LIMIT, true)?;
+        let tree = build_outline_tree(entries, &pages, &[], base, DEFAULT_PAGE_LIMIT, true)?;
         self.remove_outline_objects();
         let mut owned = Vec::with_capacity(tree.nodes.len() + 1);
         self.objects

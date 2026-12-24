@@ -11,6 +11,8 @@
 extern crate alloc;
 
 mod action;
+mod action_detail;
+mod action_detail_write;
 mod action_read;
 mod action_write;
 pub mod additional_actions;
@@ -86,6 +88,7 @@ pub mod page_group;
 pub mod page_metadata;
 pub mod viewer_print;
 
+mod outline_action;
 mod outline_author;
 mod outline_count;
 mod outline_depth;
@@ -124,6 +127,15 @@ mod writer_support;
 mod xref_stream;
 mod xref_table;
 
+pub use action_detail::{
+    ActionDetail, LinkActionDetail, OcgStateChange, RESET_FORM_FLAG_MASK,
+    RESET_FORM_INCLUDE_EXCLUDE, SUBMIT_FORM_CANONICAL_FORMAT, SUBMIT_FORM_EMBED_FORM,
+    SUBMIT_FORM_EXCLUDE_F_KEY, SUBMIT_FORM_EXCLUDE_NON_USER_ANNOTATIONS, SUBMIT_FORM_EXPORT_FORMAT,
+    SUBMIT_FORM_FLAG_MASK, SUBMIT_FORM_GET_METHOD, SUBMIT_FORM_INCLUDE_ANNOTATIONS,
+    SUBMIT_FORM_INCLUDE_APPEND_SAVES, SUBMIT_FORM_INCLUDE_EXCLUDE,
+    SUBMIT_FORM_INCLUDE_NO_VALUE_FIELDS, SUBMIT_FORM_SUBMIT_COORDINATES, SUBMIT_FORM_SUBMIT_PDF,
+    SUBMIT_FORM_XFDF,
+};
 pub use additional_actions::{CatalogAdditionalActions, PageAdditionalActions};
 pub use annotation_free_text::{FreeTextAnnotation, FreeTextProperties};
 pub use annotation_geometry::AnnotationGeometry;
@@ -176,7 +188,8 @@ pub use oc_config::{OptionalContentConfiguration, OptionalContentGroupSpec};
 pub use optional_content::{
     OptionalContent, OptionalContentBaseState, OptionalContentDefault, OptionalContentGroup,
 };
-pub use outline_author::{DestinationView, OutlineDestination, OutlineEntry};
+pub use outline_action::OutlineActionNode;
+pub use outline_author::{ActionOutlineEntry, DestinationView, OutlineDestination, OutlineEntry};
 pub use part_author::DocumentPartEntry;
 mod page_label_write;
 pub use page::{Page, PageBoxes, Rect};

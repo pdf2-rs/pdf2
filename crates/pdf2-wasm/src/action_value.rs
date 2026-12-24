@@ -8,7 +8,7 @@
 
 use wasm_bindgen::prelude::*;
 
-use pdf2::{Action, DestinationKind};
+use pdf2::{Action, ActionDetail, DestinationKind, OcgStateChange};
 
 fn set(object: &js_sys::Object, key: &str, value: JsValue) {
     let _ = js_sys::Reflect::set(object, &JsValue::from_str(key), &value);
@@ -105,5 +105,78 @@ pub(crate) fn set_action_fields(object: &js_sys::Object, action: &Action) {
 pub(crate) fn action_object(action: &Action) -> JsValue {
     let object = js_sys::Object::new();
     set_action_fields(&object, action);
+    object.into()
+}
+
+fn string_array(values: &[String]) -> js_sys::Array {
+    let array = js_sys::Array::new();
+    for value in values {
+        array.push(&JsValue::from_str(value));
+    }
+    array
+}
+
+fn object_id_text(id: pdf2::ObjectId) -> String {
+    format!("{} {}", id.number, id.generation)
+}
+
+/// Add the fields of a complete-model action to `object`.
+pub(crate) fn set_action_detail_fields(object: &js_sys::Object, action: &ActionDetail) {
+    match action {
+        ActionDetail::Action(action) => set_action_fields(object, action),
+        ActionDetail::SubmitForm {
+            file,
+            fields,
+            flags,
+        } => {
+            set_optional(object, "action", Some("submitform"));
+            set_optional(object, "target", Some(file));
+            set_optional(object, "file", Some(file));
+            set(object, "fields", string_array(fields).into());
+            set(object, "flags", JsValue::from_f64(f64::from(*flags)));
+        }
+        ActionDetail::ResetForm { fields, flags } => {
+            set_optional(object, "action", Some("resetform"));
+            set(object, "target", JsValue::NULL);
+            set(object, "fields", string_array(fields).into());
+            set(object, "flags", JsValue::from_f64(f64::from(*flags)));
+        }
+        ActionDetail::ImportData { file } => {
+            set_optional(object, "action", Some("importdata"));
+            set_optional(object, "target", Some(file));
+            set_optional(object, "file", Some(file));
+        }
+        ActionDetail::SetOcgState {
+            changes,
+            preserve_radio_buttons,
+        } => {
+            set_optional(object, "action", Some("setocgstate"));
+            set(object, "target", JsValue::NULL);
+            let array = js_sys::Array::new();
+            for change in changes {
+                let entry = js_sys::Object::new();
+                let (state, id) = match change {
+                    OcgStateChange::On(id) => ("on", *id),
+                    OcgStateChange::Off(id) => ("off", *id),
+                    OcgStateChange::Toggle(id) => ("toggle", *id),
+                };
+                set_optional(&entry, "state", Some(state));
+                set_optional(&entry, "group", Some(&object_id_text(id)));
+                array.push(&entry.into());
+            }
+            set(object, "changes", array.into());
+            set(
+                object,
+                "preserveRadioButtons",
+                JsValue::from_bool(*preserve_radio_buttons),
+            );
+        }
+    }
+}
+
+/// Build a JavaScript action object for the complete-model action.
+pub(crate) fn action_detail_object(action: &ActionDetail) -> JsValue {
+    let object = js_sys::Object::new();
+    set_action_detail_fields(&object, action);
     object.into()
 }
