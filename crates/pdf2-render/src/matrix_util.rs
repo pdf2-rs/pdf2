@@ -15,16 +15,28 @@ pub(crate) fn resolved_matrix(document: &Document, dict: &Dictionary) -> Matrix 
     };
     object
         .as_ref()
-        .and_then(matrix_array)
+        .and_then(|object| matrix_array(document, object))
         .unwrap_or(Matrix::IDENTITY)
 }
 
-fn matrix_array(object: &Object) -> Option<Matrix> {
+fn matrix_array(document: &Document, object: &Object) -> Option<Matrix> {
     let items = object.as_array()?;
     if items.len() < 6 {
         return None;
     }
-    let value = |index: usize| items.get(index).and_then(Object::as_real).unwrap_or(0.0);
+    let value = |index: usize| {
+        let Some(item) = items.get(index) else {
+            return 0.0;
+        };
+        match item {
+            Object::Reference(id) => document
+                .get_object(*id)
+                .ok()
+                .and_then(|value| value.as_real())
+                .unwrap_or(0.0),
+            other => other.as_real().unwrap_or(0.0),
+        }
+    };
     Some(Matrix::new(
         value(0),
         value(1),

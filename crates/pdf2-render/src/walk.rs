@@ -1764,7 +1764,8 @@ impl Walker<'_> {
             self.report.note(b"Do");
             return Ok(());
         };
-        match stream.dict().get(b"Subtype").and_then(Object::as_name) {
+        let subtype = resolve(self.document, stream.dict().get(b"Subtype"))?;
+        match subtype.as_name() {
             Some(b"Image") => {
                 if let Some(oc) = self.oc.as_ref()
                     && !oc.allows_xobject(self.document, self.resources.as_deref(), stream.dict())
