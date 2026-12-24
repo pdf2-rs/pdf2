@@ -4,6 +4,28 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.76.1] — 2026-12-24
+
+### Performance
+
+- **Decode 2-byte ToUnicode mappings in one pass** (#1484): reuse the shared hex-digit table for `/ToUnicode` nibbles, decode two-byte destination codes directly, pack through a table and skip sorting when mappings are already ordered. On a 60 000-entry `/ToUnicode` PDF, `Document::open` + `extract_text`, macOS arm64 release (5 alternating 1s pairs, identical hash `af63fc4c…`): **1.764 -> 1.388 ms (1.27x)**.
+- **Reuse the normal-blend byte lookup table across translucent rectangle rows** (#1487): translucent normal-filled rectangle runs of 64 pixels or more reuse one `NormalByteLut` across rows. On a 400x400 page with twelve `/ca 0.5` full-page rectangles at scale 2.0 (800x800), macOS arm64 release (5 alternating 1s pairs, identical canvas hash `a197ed95…`): **15.230 -> 8.215 ms/render (1.85x)**.
+- **Add an ASCII fast path for search folding** (#1489): `fold_with_origin` now uses an ASCII fast path for `Document::search`. On a one-page PDF with a 1 000 003-byte ASCII literal and a needle at the end, macOS arm64 release (5 alternating 1s pairs, identical result hash `277466d6…`): **5.993 -> 4.612 ms (1.30x)**.
+
+### Fixed
+
+- **Avoid oversized glyph-name encoding panic** (#1485): an oversized underscore-joined glyph name computed the wrong `encode_utf8` capacity and panicked; the capacity check now refuses it cleanly and the regression pins the case.
+- **Refuse malformed form `/Opt` entries** (#1486): scalar or array entries that are not valid option strings were silently skipped and resolution errors swallowed; the parser now rejects them as malformed while moving the parser into `src/form_choice_options.rs`.
+- **Refuse non-number `/QuadPoints` entries** (#1488): non-numeric entries were silently skipped, shifting coordinate pairings; they now return `Error::Malformed` with a regression test.
+
+### Security
+
+- **Bound form choice and widget array resolution** (#1478): choice `/I`, `/V`, `/DV`, choice option values and widget `/MK` colour arrays use shallow resolution so crafted nested arrays cannot trigger eager recursive resolution; four adversarial tests cover the surfaces.
+- **Bound annotation measurement and attachment resolution** (#1479): page/annotation `/Measure`, `/Type`, `/Subtype`, `/R`, `/Annots` and file-attachment `/EF` reads use shallow resolution; six adversarial tests cover direct arrays.
+- **Bound geospatial measure resolution** (#1481): `/Measure`, `/Subtype`, `/GCS`, `/DCS`, coordinate-system dictionaries and numeric arrays, `/PDU` and entries use shallow resolution; seven adversarial tests cover crafted arrays.
+
+Individual PRs are green and preserve existing output; combined release gate and corpus/wasm render histories run at the 1.76.1 cut.
+
 ## [1.76.0] — 2026-12-24
 
 ### Added
