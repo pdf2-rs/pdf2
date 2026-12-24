@@ -370,6 +370,7 @@ pub fn fields(document: &Document) -> Result<Vec<Field>> {
         _ => return Err(Error::malformed("/AcroForm /Fields is not an array")),
     };
     out.reserve(items.len());
+    let mut widget_count = 0usize;
     for field in items {
         let field_dict = match document.resolve_shallow(Some(field))? {
             Some(Object::Dictionary(dict)) => dict,
@@ -392,6 +393,7 @@ pub fn fields(document: &Document) -> Result<Vec<Field>> {
             &field_ids,
             0,
             &mut out,
+            &mut widget_count,
         )?;
     }
     Ok(out)
@@ -445,12 +447,10 @@ pub(crate) struct Inherited {
     pub(crate) quadding: Option<i64>,
 }
 
-/// Walk one level of the field tree: read the node's own dictionary, update
-/// the inherited attributes, and recurse into `/Kids` or record the leaf.
-///
-/// `ids` carries the ancestor object ids, nearest first; the node's own id,
-/// when its dictionary sits in an indirect object, is prepended for the
-/// recursion and for the leaf it records.
+/// Walk one field-tree node, recording a leaf or recursing through `/Kids`.
+/// `ids` carries ancestor object ids, nearest first; `widgets` is the
+/// aggregate widget budget shared by every field in one `/AcroForm`.
+#[allow(clippy::too_many_arguments)]
 fn collect_fields(
     document: &Document,
     dict: &Dictionary,
@@ -459,6 +459,7 @@ fn collect_fields(
     ids: &[ObjectId],
     depth: usize,
     out: &mut Vec<Field>,
+    widgets_used: &mut usize,
 ) -> Result<()> {
     if depth >= MAX_FORM_DEPTH {
         return Err(Error::TooMany {
@@ -562,6 +563,7 @@ fn collect_fields(
                         &kid_ids,
                         depth + 1,
                         out,
+                        widgets_used,
                     )?;
                 }
                 return Ok(());
@@ -582,6 +584,7 @@ fn collect_fields(
     {
         widgets.push(widget);
     }
+    crate::forms_lookup::charge_widgets(widgets_used, widgets.len())?;
     let kind = inherited.kind.ok_or_else(|| {
         Error::malformed("a field dictionary carries no /FT and no ancestor has one")
     })?;
