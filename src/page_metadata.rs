@@ -27,7 +27,7 @@ impl Document {
         else {
             return Ok(None);
         };
-        match self.resolve(Some(&metadata))? {
+        match self.resolve_shallow(Some(&metadata))? {
             Some(Object::Stream(stream)) => Ok(Some(
                 self.decode_stream_with_limit(&stream, crate::metadata::MAX_XMP_BYTES)?,
             )),

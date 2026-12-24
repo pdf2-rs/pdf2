@@ -186,13 +186,13 @@ impl Document {
         let pages = catalog
             .get(b"Pages")
             .ok_or(Error::malformed("catalog without /Pages"))?;
-        let pages = self.resolve(Some(pages))?;
+        let pages = self.resolve_shallow(Some(pages))?;
         let dict = match pages {
             Some(Object::Dictionary(dict)) => dict,
             _ => return Err(Error::malformed("the catalog's /Pages is not a dictionary")),
         };
         let count = match dict.get(b"Count") {
-            Some(value) => self.resolve(Some(value))?,
+            Some(value) => self.resolve_shallow(Some(value))?,
             None => None,
         };
         match count {
@@ -231,11 +231,13 @@ impl Document {
         let Some(value) = value else {
             return Ok(1.0);
         };
-        let value = self.resolve(Some(&value))?.and_then(|value| match value {
-            Object::Real(value) => Some(value),
-            Object::Integer(value) => Some(value as f64),
-            _ => None,
-        });
+        let value = self
+            .resolve_shallow(Some(&value))?
+            .and_then(|value| match value {
+                Object::Real(value) => Some(value),
+                Object::Integer(value) => Some(value as f64),
+                _ => None,
+            });
         Ok(match value {
             Some(value) if value.is_finite() && value > 0.0 => value,
             _ => 1.0,
@@ -287,7 +289,7 @@ impl Document {
         let Some(metadata) = catalog.get(b"Metadata") else {
             return Ok(None);
         };
-        let stream = match self.resolve(Some(metadata))? {
+        let stream = match self.resolve_shallow(Some(metadata))? {
             Some(Object::Stream(stream)) => stream,
             Some(Object::Null) | None => return Ok(None),
             _ => {
@@ -307,7 +309,7 @@ impl Document {
         let Some(metadata) = catalog.get(b"Metadata") else {
             return Ok(None);
         };
-        match self.resolve(Some(metadata))? {
+        match self.resolve_shallow(Some(metadata))? {
             Some(Object::Stream(stream)) => Ok(Some(
                 self.decode_stream_with_limit(&stream, crate::metadata::MAX_XMP_BYTES)?,
             )),

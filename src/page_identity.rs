@@ -23,7 +23,7 @@ impl Document {
         let Some(value) = value else {
             return Ok(None);
         };
-        match self.resolve(Some(&value))? {
+        match self.resolve_shallow(Some(&value))? {
             Some(Object::String(text)) => {
                 let text = crate::caps::text(&text)?;
                 Ok(Some(PdfDate::parse(&text)?))
