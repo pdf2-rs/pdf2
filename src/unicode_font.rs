@@ -92,3 +92,15 @@ pub(crate) fn needs_unicode(text: &str) -> bool {
         !matches!(character, '\r' | '\n') && !is_win_ansi(character.encode_utf8(&mut [0; 4]))
     })
 }
+
+/// Append one Helvetica WinAnsi text line for a `DocumentBuilder` text page.
+pub(crate) fn write_win_ansi_line(content: &mut Vec<u8>, text: &str, x: f64, y: f64, size: f64) {
+    let Some(bytes) = win_ansi_bytes(text) else {
+        return;
+    };
+    content
+        .extend_from_slice(format!("BT\n/F1 {size:.4} Tf\n1 0 0 1 {x:.4} {y:.4} Tm\n").as_bytes());
+    let string = PdfString::literal(bytes);
+    Object::String(string).write_to(content);
+    content.extend_from_slice(b" Tj\nET\n");
+}

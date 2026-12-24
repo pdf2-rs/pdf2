@@ -111,15 +111,22 @@ impl DocumentBuilder {
         }
         let mut content = Vec::new();
         for line in lines {
-            write_text_line(
-                &mut content,
-                &fonts,
-                &line.text,
-                line.x,
-                line.y,
-                line.font_size,
-                true,
-            );
+            if line.text.is_empty() {
+                continue;
+            }
+            if unicode_line(line) {
+                write_text_line(
+                    &mut content,
+                    &fonts,
+                    &line.text,
+                    line.x,
+                    line.y,
+                    line.font_size,
+                    true,
+                );
+            } else {
+                write_win_ansi_line(&mut content, &line.text, line.x, line.y, line.font_size);
+            }
         }
         Ok(self.add_page_with_resources(media_box, content, resources))
     }
