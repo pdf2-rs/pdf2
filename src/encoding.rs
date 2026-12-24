@@ -412,10 +412,13 @@ fn decomposed_name(name: &str) -> Option<char> {
     let mut length = 0;
     for component in name.split('_') {
         let character = resolve_component(component)?;
-        length = character.encode_utf8(&mut joined[length..]).len() + length;
-        if length > joined.len() {
+        let mut encoded = [0_u8; 4];
+        let encoded = character.encode_utf8(&mut encoded);
+        if length + encoded.len() > joined.len() {
             return None;
         }
+        joined[length..length + encoded.len()].copy_from_slice(encoded.as_bytes());
+        length += encoded.len();
     }
     let joined = core::str::from_utf8(&joined[..length]).ok()?;
     literal_ligature(joined)
