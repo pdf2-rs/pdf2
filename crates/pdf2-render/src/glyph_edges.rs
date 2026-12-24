@@ -25,7 +25,10 @@ use crate::raster::{Edge, FillScratch, fill_edges_scratch};
 struct BaseEdge {
     x0: f64,
     y0: f64,
+    x1: f64,
     y1: f64,
+    dx: f64,
+    dy: f64,
     dx_dy: f64,
     winding: i32,
 }
@@ -128,11 +131,15 @@ fn base_edges(contours: &[Vec<Point>], transform: Matrix) -> Vec<BaseEdge> {
             let y0 = transform.b * start.x + transform.d * start.y;
             let x1 = transform.a * end.x + transform.c * end.y;
             let y1 = transform.b * end.x + transform.d * end.y;
+            let (dx, dy) = (x1 - x0, y1 - y0);
             edges.push(BaseEdge {
                 x0,
                 y0,
+                x1,
                 y1,
-                dx_dy: (x1 - x0) / (y1 - y0),
+                dx,
+                dy,
+                dx_dy: dx / dy,
                 winding: if y1 > y0 { 1 } else { -1 },
             });
             start = end;
@@ -163,6 +170,7 @@ pub(crate) fn fill_glyph(
         for edge in cache.edges(glyph, transform) {
             let x0 = edge.x0 + e;
             let y0 = edge.y0 + f;
+            let x1 = edge.x1 + e;
             let y1 = edge.y1 + f;
             let low = y0.min(y1);
             let high = y0.max(y1);
@@ -199,12 +207,23 @@ pub(crate) fn fill_glyph(
                     continue;
                 }
             }
+            // Translating both x endpoints can round `(x1 + e) - (x0 + e)`
+            // differently from `x1 - x0`; reuse the cached division only when
+            // the translated differences are bit-identical, otherwise divide
+            // the translated pair to keep the original result.
+            let dx = x1 - x0;
+            let dy = y1 - y0;
+            let dx_dy = if dx.to_bits() == edge.dx.to_bits() && dy.to_bits() == edge.dy.to_bits() {
+                edge.dx_dy
+            } else {
+                dx / dy
+            };
             scratch.edges.push(Edge {
                 x0,
                 y0,
                 low,
                 high,
-                dx_dy: edge.dx_dy,
+                dx_dy,
                 winding: edge.winding,
             });
         }
