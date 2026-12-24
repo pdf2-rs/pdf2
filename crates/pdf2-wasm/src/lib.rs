@@ -41,12 +41,13 @@ mod builder;
 mod editing;
 mod extras_authoring;
 mod extras_wave9;
+mod form_fields;
 mod form_metadata;
 mod inspection;
 mod layers;
 mod readers;
 mod readers_more;
-fn rect_value(rect: pdf2::Rect) -> JsValue {
+pub(crate) fn rect_value(rect: pdf2::Rect) -> JsValue {
     let array = js_sys::Array::new();
     for value in [rect.x0, rect.y0, rect.x1, rect.y1] {
         array.push(&JsValue::from_f64(value));
@@ -698,50 +699,11 @@ impl PdfDocument {
 
     /// Every AcroForm field as an object with name, kind, value, default,
     /// flags and widget rectangles. Choice fields also carry `values`, an array
-    /// of every selected option (multi-select included).
+    /// of every selected option (multi-select included). Button fields carry
+    /// `states`, the `/AP /N` state names (empty for a push button).
     #[wasm_bindgen(js_name = formFields)]
     pub fn form_fields(&self) -> Result<JsValue, JsError> {
-        let fields =
-            pdf2::fields(&self.document).map_err(|error| JsError::new(&error.to_string()))?;
-        let array = js_sys::Array::new();
-        for field in fields {
-            let object = js_sys::Object::new();
-            set_optional(&object, "name", Some(&field.name));
-            set_optional(&object, "kind", Some(field.kind.as_name()));
-            set_optional(
-                &object,
-                "value",
-                field.value.as_ref().map(pdf2::FieldValue::as_text),
-            );
-            set_optional(
-                &object,
-                "default",
-                field.default.as_ref().map(pdf2::FieldValue::as_text),
-            );
-            if field.kind == pdf2::FieldKind::Choice {
-                let values = field
-                    .choice_values(&self.document)
-                    .map_err(|error| JsError::new(&error.to_string()))?;
-                let selected = js_sys::Array::new();
-                for value in values {
-                    selected.push(&JsValue::from_str(&value));
-                }
-                let _ =
-                    js_sys::Reflect::set(&object, &JsValue::from_str("values"), &selected.into());
-            }
-            let _ = js_sys::Reflect::set(
-                &object,
-                &JsValue::from_str("flags"),
-                &JsValue::from_f64(field.flags as f64),
-            );
-            let widgets = js_sys::Array::new();
-            for widget in field.widgets {
-                widgets.push(&rect_value(widget.rect));
-            }
-            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("widgets"), &widgets);
-            array.push(&object);
-        }
-        Ok(array.into())
+        form_fields::fields(&self.document)
     }
 
     /// Whether the document has at least one AcroForm field.

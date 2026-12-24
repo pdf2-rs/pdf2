@@ -298,6 +298,45 @@ pub(crate) fn widget_kids(
 }
 
 impl Field {
+    /// Appearance state names carried by a button field's widgets under
+    /// `/AP /N`.
+    ///
+    /// A checkbox or radio widget uses a state dictionary keyed by `Off` and
+    /// each on-state; a push button has a single normal appearance stream and
+    /// therefore no states. Names are returned in first-seen order.
+    pub fn button_states(&self, document: &Document) -> Result<Vec<String>> {
+        let mut out = Vec::new();
+        for widget in &self.widgets {
+            let Some(ap) = widget.dict.get(b"AP") else {
+                continue;
+            };
+            let Some(Object::Dictionary(ap)) = document.resolve_shallow(Some(ap))? else {
+                continue;
+            };
+            let Some(normal) = ap.get(b"N") else {
+                continue;
+            };
+            let Some(Object::Dictionary(states)) = document.resolve_shallow(Some(normal))? else {
+                continue;
+            };
+            if states.entries().len() > 4096 {
+                return Err(Error::TooMany {
+                    what: "an /AP /N state dictionary's entries",
+                    limit: 4096,
+                });
+            }
+            for (key, _) in states.entries() {
+                let Ok(name) = core::str::from_utf8(key) else {
+                    continue;
+                };
+                if !name.is_empty() && !out.iter().any(|seen: &String| seen == name) {
+                    out.push(String::from(name));
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// All selected values of a choice field from its `/V` entry, in array
     /// order. A single string returns one value; an absent, null or empty
     /// value returns an empty list; malformed arrays are refused. An inherited
