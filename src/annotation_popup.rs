@@ -42,7 +42,9 @@ impl Document {
     /// The `/Popup` and `/Parent` links of the page's annotations, in
     /// `/Annots` order.
     ///
-    /// Each entry is `None` when the annotation carries neither link. A link
+    /// Each entry is `None` when the annotation carries neither link. Only a
+    /// `/Subtype /Popup` annotation's `/Parent` is a popup link; a widget's
+    /// `/Parent` names its form field (12.7.3) and is not reported. A link
     /// that is not an indirect reference is refused as malformed; a reference
     /// to an annotation on another page has an id but no same-page index.
     pub fn page_annotation_popups(&self, index: usize) -> Result<Vec<Option<AnnotationPopup>>> {
@@ -54,11 +56,19 @@ impl Document {
                 b"Popup",
                 "an annotation /Popup must be an indirect reference",
             )?;
-            let parent = popup_reference(
-                dict,
-                b"Parent",
-                "an annotation /Parent must be an indirect reference",
-            )?;
+            let is_popup = matches!(
+                self.resolve_shallow(dict.get(b"Subtype"))?,
+                Some(Object::Name(name)) if name.as_slice() == b"Popup"
+            );
+            let parent = if is_popup {
+                popup_reference(
+                    dict,
+                    b"Parent",
+                    "an annotation /Parent must be an indirect reference",
+                )?
+            } else {
+                None
+            };
             if popup.is_none() && parent.is_none() {
                 out.push(None);
                 continue;
