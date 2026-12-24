@@ -12,6 +12,15 @@ Usage:
   pdf2 annotations <file> [--password <pw>] [--json]
   pdf2 add-link <file> --page <n> --rect <x0> <y0> <x1> <y1> (--uri <uri> | --dest-page <n> [--fit | --xyz <left> <top> <zoom>] | --named-dest <name>) --out <path> [--password <pw>] [--json]
   pdf2 add-annotation <file> --page <n> --kind <highlight|underline|strikeout|text|freetext|square|circle|line> --rect <x0> <y0> <x1> <y1> [--contents <text>] [--color <r> <g> <b>] [--title <text>] [--subject <text>] [--opacity <f>] [--unique-name <text>] [--modified <date>] [--blend-mode <name>] [--interior-color <r> <g> <b>] [--border-style <S|D|B|I>] [--border-width <f>] --out <path> [--password <pw>] [--json]
+  pdf2 add-file-attachment <file> --page <n> --rect <x0> <y0> <x1> <y1> --name <name> --data <path> [--description <text>] [--color <r> <g> <b>] --out <path> [--password <pw>] [--json]
+  pdf2 attachment-annotations <file> --page <n> [--password <pw>] [--json]
+  pdf2 add-stamp <file> --page <n> --rect <x0> <y0> <x1> <y1> --name <stamp> [--contents <text>] [--color <r> <g> <b>] --out <path> [--password <pw>] [--json]
+  pdf2 rename-form-field <file> <field> <new-name> --out <path> [--password <pw>] [--json]
+  pdf2 set-named-destination <file> --name <name> --page <n> [--fit | --fit-h <top> | --fit-v <left> | --xyz <left> <top> <zoom>] --out <path> [--password <pw>] [--json]
+  pdf2 remove-named-destination <file> <name> --out <path> [--password <pw>] [--json]
+  pdf2 insert-page <file> --page <n> [--content <stream>] --out <path> [--password <pw>] [--json]
+  pdf2 duplicate-page <file> --page <n> --out <path> [--password <pw>] [--json]
+  pdf2 move-page <file> --from <n> --to <n> --out <path> [--password <pw>] [--json]
   pdf2 add-path-annotation <file> --page <n> --kind <ink|polygon|polyline> --points <x,y ...>[; <x,y ...>] [--color <r> <g> <b>] [--interior-color <r> <g> <b>] [--width <f>] --out <path> [--password <pw>] [--json]
   pdf2 import-page <target-file> --from <source-file> --page <n> --out <path> [--password <pw>] [--source-password <pw>] [--json]
   pdf2 set-catalog-version <file> <version> --out <path> [--password <pw>] [--json]
@@ -147,6 +156,15 @@ Commands:
   annotations  every page annotation: subtype, rectangle, contents and flags
   add-link  add a URI, GoTo or named-destination link annotation and write an incremental copy to --out
   add-annotation  add a markup, text, shape or line annotation and write an incremental copy to --out
+  add-file-attachment  embed a file and add a FileAttachment annotation
+  attachment-annotations  list a page's FileAttachment annotations
+  add-stamp  add a Stamp annotation with a generated label appearance
+  rename-form-field  rename a field's own name segment and write an incremental copy
+  set-named-destination  add or replace one named destination and write an incremental copy
+  remove-named-destination  remove one named destination and write an incremental copy
+  insert-page  insert a page at a position and write an incremental copy
+  duplicate-page  duplicate a page and write an incremental copy
+  move-page  move a page to another position and write an incremental copy
   add-path-annotation  add an Ink, Polygon or Polyline annotation and write an incremental copy to --out
   import-page  copy a page from another PDF into the document and write an incremental copy to --out
   set-catalog-version  set the catalog /Version name and write an incremental copy to --out

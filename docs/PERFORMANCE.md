@@ -184,6 +184,17 @@ were within host noise. The exact pixel-plus-supported-text SHA-256 over all
 `wasm-package` (`wasm-opt -O`) passed `check.mjs` at **1 103 376** B gzip npm
 and **1 243 491** B demo, inside the unchanged 1092/1228 KiB budgets.
 
+**The npm budget moved on 2026-12-24 for PR #1453's wave 19 authoring
+batch** (file-attachment and stamp annotation bindings, form-field rename and
+single named-destination authoring): the CI runner measured **1 393 388** B gzip
+npm, 13 036 B over the 1348 KiB (1 380 352) ceiling. The npm budget steps to
+**1366 KiB (1 398 784)** with headroom and the CI runner measured **1 535 448** B
+gzip demo, 11 736 B over the 1488 KiB (1 523 712) ceiling, so the demo budget
+steps to **1504 KiB (1 540 096)** with headroom. The growth is the wave 19
+authoring bindings (file-attachment and stamp annotations, form-field rename,
+single named-destination authoring) in the default build. The smoke artefacts
+are unchanged.
+
 ## Reference numbers
 
 Measured 2026-11-17 with the committed baseline, release profile,

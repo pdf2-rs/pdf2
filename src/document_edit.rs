@@ -10,6 +10,7 @@ mod annotation_properties_edit;
 mod annotation_prune;
 mod annotation_reply_edit;
 mod annotation_style_edit;
+mod attachment_annotation;
 mod attachment_api;
 mod attachment_edit;
 mod authoring_text;
@@ -26,12 +27,14 @@ mod form_edit;
 mod form_metadata_edit;
 mod form_option_edit;
 mod form_remove;
+mod form_rename;
 mod form_style;
 mod form_widget_appearance_edit;
 mod import_page;
 mod mark_info_edit;
 mod measure_edit;
 mod metadata_edit;
+mod named_destination_edit;
 mod named_link;
 mod oc_config_edit;
 mod oc_group_edit;
@@ -45,6 +48,7 @@ mod page_metadata_edit;
 mod parts_edit;
 mod piece_edit;
 mod requirements_edit;
+mod stamp_annotation;
 mod threads_edit;
 pub(crate) mod transition_edit;
 mod viewer_boundary_edit;
@@ -54,6 +58,15 @@ use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId, PdfString, Stream};
 use alloc::vec;
 use alloc::vec::Vec;
+
+/// Resolve one indirect reference through the overlay without expanding arrays.
+pub(crate) fn shallow(edit: &MutableDocument, object: Option<&Object>) -> Result<Option<Object>> {
+    match object {
+        None => Ok(None),
+        Some(Object::Reference(id)) => Ok(Some(edit.get_object(*id)?)),
+        Some(other) => Ok(Some(other.clone())),
+    }
+}
 
 impl MutableDocument {
     /// Insert a page drawing `content` at zero-based `index`.

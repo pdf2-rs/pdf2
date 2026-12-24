@@ -23,6 +23,8 @@ mod args_wave13;
 mod args_wave16;
 mod args_wave17;
 mod args_wave18;
+mod args_wave19;
+mod args_wave19_pages;
 mod args_wave9;
 mod authoring_command;
 mod authoring_document;
@@ -85,6 +87,7 @@ mod validate_wave15;
 mod validate_wave18;
 mod validate_xmp_encoding;
 mod wave18_edit;
+mod wave19_edit;
 use std::process::ExitCode;
 
 use args::{Command, Failure};
@@ -125,6 +128,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::RemoveAnnotation(spec) => annotations_edit::remove_annotation(&spec),
         Command::ClearAnnotations(spec) => annotations_edit::clear_annotations(&spec),
         Command::Wave18(command) => wave18_edit::run(&command),
+        Command::Wave19(command) => wave19_edit::run(&command),
         Command::Forms(run) => commands::forms(&run),
         Command::FieldChoices { run, name } => commands::field_choices(&run, &name),
         Command::FormField { run, name } => commands::form_field(&run, &name),

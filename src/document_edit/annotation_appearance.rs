@@ -356,3 +356,92 @@ pub(super) fn line_appearance(
     )
     .into_bytes()
 }
+
+/// File-attachment icon: a sheet of paper with a folded corner and ruled lines.
+pub(super) fn file_attachment_appearance(width: f64, height: f64, color: [f64; 3]) -> Vec<u8> {
+    let fold = width.min(height) * 0.28;
+    let dark = [color[0] * 0.7, color[1] * 0.7, color[2] * 0.7];
+    let mut content = format!(
+        "q\n{} rg\n0 0 m\n{:.4} 0 l\n{:.4} {:.4} l\n{:.4} {:.4} l\n0 {:.4} l\nh\nf\n\
+         {} rg\n{:.4} {:.4} m\n{:.4} {:.4} l\n{:.4} {:.4} l\nh\nf\n\
+         {} RG\n{:.4} w\n",
+        rgb(color),
+        width,
+        width,
+        height - fold,
+        width - fold,
+        height,
+        height,
+        rgb(dark),
+        width,
+        height - fold,
+        width - fold,
+        height - fold,
+        width - fold,
+        height,
+        rgb(dark),
+        (height * 0.05).clamp(0.5, 2.0),
+    )
+    .into_bytes();
+    let inset = width * 0.15;
+    for step in 0..3 {
+        let y = height * (0.62 - 0.16 * f64::from(step));
+        if y <= fold * 0.5 {
+            break;
+        }
+        content.extend_from_slice(
+            format!(
+                "{:.4} {:.4} m\n{:.4} {:.4} l\nS\n",
+                inset,
+                y,
+                width - inset,
+                y
+            )
+            .as_bytes(),
+        );
+    }
+    content.extend_from_slice(b"Q\n");
+    content
+}
+
+/// A stamp appearance: a double-ruled frame with the label centred in Helvetica.
+pub(super) fn stamp_appearance(
+    width: f64,
+    height: f64,
+    label: &str,
+    color: [f64; 3],
+) -> (Vec<u8>, Dictionary) {
+    let chars = label.chars().count().max(1);
+    #[allow(clippy::cast_precision_loss)]
+    let font_size = (height * 0.32)
+        .min(width / (chars as f64 * 0.62))
+        .clamp(4.0, 72.0);
+    #[allow(clippy::cast_precision_loss)]
+    let text_width = chars as f64 * font_size * 0.52;
+    let x = ((width - text_width) * 0.5).max(2.0);
+    let y = ((height - font_size) * 0.5).max(1.0);
+    let stroke = (height * 0.03).clamp(0.75, 4.0);
+    let mut content = format!(
+        "q\n{} RG\n{:.4} w\n{:.4} {:.4} {:.4} {:.4} re\nS\n{:.4} {:.4} {:.4} {:.4} re\nS\n\
+         {} rg\nBT\n/Helv {:.4} Tf\n1 0 0 1 {:.4} {:.4} Tm\n",
+        rgb(color),
+        stroke,
+        stroke * 1.5,
+        stroke * 1.5,
+        width - stroke * 3.0,
+        height - stroke * 3.0,
+        stroke * 4.0,
+        stroke * 4.0,
+        width - stroke * 8.0,
+        height - stroke * 8.0,
+        rgb(color),
+        font_size,
+        x,
+        y,
+    )
+    .into_bytes();
+    let string = PdfString::literal(win_ansi_bytes(label));
+    Object::String(string).write_to(&mut content);
+    content.extend_from_slice(b" Tj\nET\nQ\n");
+    (content, helvetica_resources())
+}

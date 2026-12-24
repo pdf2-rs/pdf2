@@ -47,6 +47,7 @@ pub mod error;
 pub mod extensions;
 pub mod fax;
 mod fax_params;
+pub mod file_attachment;
 mod file_counts;
 pub mod filter;
 pub mod form_authoring;
@@ -139,6 +140,7 @@ pub use edit::MutableDocument;
 pub use encoding::Encoding;
 pub use error::{Error, Result};
 pub use extensions::DeveloperExtension;
+pub use file_attachment::FileAttachmentAnnotation;
 pub use filter::{Filter, FilterSpec, Predictor};
 pub use form_authoring::{FieldAdditionalActions, FormFieldAppearances, WidgetAppearance};
 pub use form_create::{
