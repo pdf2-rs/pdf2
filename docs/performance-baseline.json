@@ -6,7 +6,7 @@
       "corpus.alloc_bytes": 3773632,
       "corpus.allocations": 6733,
       "corpus.pages_s": 136275.84786135503,
-      "corpus.read_mb_s": 1020.7846968263304,
+      "corpus.read_mb_s": 846.0,
       "corpus.render_pages_s": 1728.2650190710845,
       "corpus.text_pages_s": 34750.30132372392,
       "fixtures.alloc_bytes": 3242528,
