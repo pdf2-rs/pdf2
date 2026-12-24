@@ -123,8 +123,25 @@ pub(super) fn ext_gstate_blend_mode(
     Ok(Some(mode))
 }
 
+/// Resolve `/SMask /S`, defaulting to `/Luminosity` when absent or null.
+/// `None` marks a non-name value so the state keeps its `gs` report.
+pub(super) fn soft_mask_kind(
+    document: &Document,
+    mask: &Dictionary,
+) -> crate::Result<Option<Vec<u8>>> {
+    let Some(value) = mask.get(b"S") else {
+        return Ok(Some(b"Luminosity".to_vec()));
+    };
+    Ok(match resolve(document, Some(value))? {
+        Object::Null => Some(b"Luminosity".to_vec()),
+        Object::Name(name) => Some(name.as_slice().to_vec()),
+        _ => None,
+    })
+}
+
 /// The `/SMask /BC` backdrop colour, black when absent. `None` marks a
-/// malformed array so the state keeps its `gs` report.
+/// malformed array so the state keeps its `gs` report. Entries may be indirect
+/// (7.3.9), and `/BC null` is absent.
 pub(super) fn soft_mask_backdrop(
     document: &Document,
     mask: &Dictionary,
@@ -136,12 +153,17 @@ pub(super) fn soft_mask_backdrop(
     let Some(bc) = mask.get(b"BC") else {
         return Some(Color::BLACK);
     };
-    let Ok(Object::Array(items)) = resolve(document, Some(bc)) else {
-        return None;
+    let items = match resolve(document, Some(bc)).ok()? {
+        Object::Null => return Some(Color::BLACK),
+        Object::Array(items) => items,
+        _ => return None,
     };
-    let values: Vec<f64> = items.iter().filter_map(Object::as_real).collect();
-    if values.len() != items.len() {
+    if items.len() > 4 {
         return None;
+    }
+    let mut values = Vec::with_capacity(items.len());
+    for item in &items {
+        values.push(resolve(document, Some(item)).ok()?.as_real()?);
     }
     match values.as_slice() {
         [gray] => Some(Color::rgb(*gray, *gray, *gray)),
@@ -160,12 +182,20 @@ pub(super) fn soft_mask_transfer(
     let Some(value) = mask.get(b"TR") else {
         return Some(None);
     };
-    let object = match value {
-        Object::Reference(id) => document.get_object(*id).ok()?,
-        other => other.clone(),
-    };
-    if let Object::Name(name) = &object {
-        return (*name == b"Identity").then_some(None);
+    let mut object = value.clone();
+    for _ in 0..32 {
+        match object {
+            Object::Reference(id) => object = document.get_object(id).ok()?,
+            other => {
+                object = other;
+                break;
+            }
+        }
+    }
+    match &object {
+        Object::Null => return Some(None),
+        Object::Name(name) => return (*name == b"Identity").then_some(None),
+        _ => {}
     }
     let function = crate::function::Function::parse(document, &object).ok()?;
     if function.eval(&[0.0]).len() != 1 {

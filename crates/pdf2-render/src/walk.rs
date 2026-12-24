@@ -2356,11 +2356,9 @@ impl Walker<'_> {
         if self.soft_mask_depth >= MAX_SOFT_MASK_DEPTH {
             return Ok(false);
         }
-        let kind = mask
-            .get(b"S")
-            .and_then(Object::as_name)
-            .unwrap_or(b"Luminosity")
-            .to_vec();
+        let Some(kind) = gstate::soft_mask_kind(self.document, mask)? else {
+            return Ok(false);
+        };
         if kind != b"Luminosity" && kind != b"Alpha" {
             return Ok(false);
         }
