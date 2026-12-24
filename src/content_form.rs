@@ -23,7 +23,11 @@ impl<'a> TextInterpreter<'a> {
         let Some(entry) = resources.get(b"XObject") else {
             return Ok(());
         };
-        let xobjects = match self.document.resolve(Some(entry))?.unwrap_or(Object::Null) {
+        let xobjects = match self
+            .document
+            .resolve_shallow(Some(entry))?
+            .unwrap_or(Object::Null)
+        {
             Object::Dictionary(dict) => dict,
             _ => return Ok(()),
         };
@@ -50,7 +54,11 @@ impl<'a> TextInterpreter<'a> {
             return Ok(());
         };
         let resources: Option<Cow<'a, Dictionary>> = match dict.get(b"Resources") {
-            Some(value) => match self.document.resolve(Some(value))?.unwrap_or(Object::Null) {
+            Some(value) => match self
+                .document
+                .resolve_shallow(Some(value))?
+                .unwrap_or(Object::Null)
+            {
                 Object::Dictionary(dict) => Some(Cow::Owned(dict)),
                 _ => self.resources.clone(),
             },
@@ -137,7 +145,7 @@ fn form_matrix(document: &Document, dict: &Dictionary) -> Result<Matrix> {
     let Some(value) = dict.get(b"Matrix") else {
         return Ok(Matrix::IDENTITY);
     };
-    let Some(Object::Array(items)) = document.resolve(Some(value))? else {
+    let Some(Object::Array(items)) = document.resolve_shallow(Some(value))? else {
         return Ok(Matrix::IDENTITY);
     };
     if items.len() < 6 {
