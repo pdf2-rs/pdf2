@@ -1610,11 +1610,10 @@ enum ColourSpace {
     /// through its function into the alternate space.
     Tint(crate::shading::Space),
     /// `/ICCBased` with a parsed profile (`8.6.5.5`): the samples are managed
-    /// through `moxcms`, and `intent` is the `/Intent` `8.6.5.8` names.
+    /// through `moxcms` using the profile's `/Intent` (`8.6.5.8`).
     #[cfg(feature = "icc")]
     Icc {
         profile: crate::icc::Icc,
-        intent: i64,
     },
     Indexed {
         base: Box<ColourSpace>,
@@ -1674,7 +1673,7 @@ impl ColourSpace {
                         // when it is a count this renderer cannot name.
                         #[cfg(feature = "icc")]
                         if let Some(profile) = crate::icc::parse(document, &items, intent)? {
-                            return Ok(Self::Icc { profile, intent });
+                            return Ok(Self::Icc { profile });
                         }
                         match crate::shading::icc_components(document, &items)? {
                             crate::shading::Space::Gray => Ok(Self::Gray),

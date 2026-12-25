@@ -82,7 +82,7 @@ pub(crate) fn default_device_space(
 ) -> Option<Space> {
     let spaces = colour_space_resources(document, resources)?;
     let entry = spaces.get(kind.default_key())?;
-    let remapped = remap_at(document, Some(resources), entry, 0).ok()?;
+    let remapped = remap_at(document, Some(resources), entry, 0, &[None, None, None]).ok()?;
     let space = parse_space(document, &remapped).ok()?;
     (space.components() == kind.components()
         && !matches!(
@@ -106,12 +106,15 @@ pub(crate) fn has_default_colour_spaces(document: &Document, resources: &pdf2::D
 /// `/DefaultGray`, `/DefaultRGB` and `/DefaultCMYK` entries (`8.6.5.6`),
 /// including the base of `/Indexed`, the alternate of `/Separation` and
 /// `/DeviceN`, and the underlying space of `/Pattern`.
-pub(crate) fn remap_device_space(
+/// Remap device spaces, using catalog output-intent profile ids only where the
+/// resources do not name an explicit `/Default*` space.
+pub(crate) fn remap_device_space_with_profiles(
     document: &Document,
     resources: Option<&pdf2::Dictionary>,
     object: &Object,
+    output_profiles: &[Option<pdf2::ObjectId>; 3],
 ) -> Result<Object> {
-    remap_at(document, resources, object, 0)
+    remap_at(document, resources, object, 0, output_profiles)
 }
 
 fn remap_at(
@@ -119,6 +122,7 @@ fn remap_at(
     resources: Option<&pdf2::Dictionary>,
     object: &Object,
     depth: usize,
+    output_profiles: &[Option<pdf2::ObjectId>; 3],
 ) -> Result<Object> {
     check_space_depth(depth)?;
     let object = match object {
@@ -127,12 +131,24 @@ fn remap_at(
     };
     match object {
         Object::Name(name) => {
-            if let Some(kind) = DeviceKind::of_name(&name)
-                && let Some(resources) = resources
-                && let Some(spaces) = colour_space_resources(document, resources)
-                && let Some(entry) = spaces.get(kind.default_key())
-            {
-                return Ok(entry.clone());
+            if let Some(kind) = DeviceKind::of_name(&name) {
+                if let Some(resources) = resources
+                    && let Some(spaces) = colour_space_resources(document, resources)
+                    && let Some(entry) = spaces.get(kind.default_key())
+                {
+                    return Ok(entry.clone());
+                }
+                let slot = match kind {
+                    DeviceKind::Gray => 0,
+                    DeviceKind::Rgb => 1,
+                    DeviceKind::Cmyk => 2,
+                };
+                if let Some(id) = output_profiles[slot] {
+                    return Ok(Object::Array(vec![
+                        Object::Name(b"ICCBased".to_vec()),
+                        Object::Reference(id),
+                    ]));
+                }
             }
             Ok(Object::Name(name))
         }
@@ -153,7 +169,8 @@ fn remap_at(
             {
                 // A malformed or cyclic chain is left for `parse_space` to
                 // refuse by name; remapping itself never makes a space fatal.
-                let mapped = remap_at(document, resources, &inner, depth + 1).unwrap_or(inner);
+                let mapped = remap_at(document, resources, &inner, depth + 1, output_profiles)
+                    .unwrap_or(inner);
                 if let Some(slot) = items.get_mut(index) {
                     *slot = mapped;
                 }

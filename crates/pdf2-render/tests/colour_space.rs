@@ -73,6 +73,20 @@ fn a_space_that_cannot_be_resolved_is_named() {
     );
 }
 
+#[cfg(not(feature = "icc"))]
+#[test]
+fn an_output_intent_is_ignored_without_the_icc_feature() {
+    let path: PathBuf =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/output-intent.pdf");
+    let bytes = std::fs::read(&path).expect("fixture");
+    let document = Document::open(bytes).expect("open");
+    let rendered = render_page_number(&document, 0, &RenderOptions::default()).expect("render");
+    assert_eq!(
+        rendered.canvas.pixel(0, 0).expect("in bounds"),
+        [128, 64, 191, 255]
+    );
+}
+
 #[test]
 fn an_image_with_a_calrgb_array_colour_space_draws() {
     // 8.6.5.5 lets an image's `/ColorSpace` be `[ /CalRGB <<…>> ]`, not only the

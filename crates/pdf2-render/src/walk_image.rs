@@ -68,9 +68,11 @@ impl Walker<'_> {
         let Some(cache) = self.image_cache.clone() else {
             return Ok(CacheOutcome::Skip);
         };
-        if self.resources.as_deref().is_some_and(|resources| {
-            crate::shading::has_default_colour_spaces(self.document, resources)
-        }) {
+        if self.output_profiles().iter().any(Option::is_some)
+            || self.resources.as_deref().is_some_and(|resources| {
+                crate::shading::has_default_colour_spaces(self.document, resources)
+            })
+        {
             return Ok(CacheOutcome::Skip);
         }
         let document = self.document;
@@ -270,14 +272,22 @@ impl Walker<'_> {
                 return Ok(());
             }
         };
-        if let (Some(resources), Some(colour_space)) = (
-            self.resources.as_deref(),
-            stream.dict().get(b"ColorSpace").cloned(),
-        ) && crate::shading::has_default_colour_spaces(self.document, resources)
-        {
-            let remapped =
-                crate::shading::remap_device_space(self.document, Some(resources), &colour_space)?;
-            stream.dict_mut().insert(b"ColorSpace".to_vec(), remapped);
+        if let Some(colour_space) = stream.dict().get(b"ColorSpace").cloned() {
+            let resources = self.resources.as_deref();
+            let output_profiles = self.output_profiles();
+            if output_profiles.iter().any(Option::is_some)
+                || resources.is_some_and(|resources| {
+                    crate::shading::has_default_colour_spaces(self.document, resources)
+                })
+            {
+                let remapped = crate::shading::remap_device_space_with_profiles(
+                    self.document,
+                    resources,
+                    &colour_space,
+                    &output_profiles,
+                )?;
+                stream.dict_mut().insert(b"ColorSpace".to_vec(), remapped);
+            }
         }
         let image_mask = matches!(stream.dict().get(b"ImageMask"), Some(Object::Boolean(true)));
         let target = image_device_target(self.state.ctm, self.canvas);
