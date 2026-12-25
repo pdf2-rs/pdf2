@@ -6,9 +6,13 @@ use crate::geom::Matrix;
 
 /// A dictionary's `/Matrix` array, resolving an indirect reference first.
 pub(crate) fn resolved_matrix(document: &Document, dict: &Dictionary) -> Matrix {
-    let Some(value) = dict.get(b"Matrix") else {
-        return Matrix::IDENTITY;
-    };
+    dict.get(b"Matrix")
+        .and_then(|value| resolved_matrix_value(document, value))
+        .unwrap_or(Matrix::IDENTITY)
+}
+
+/// A matrix array whose indirect array and numeric entries are resolved on demand.
+pub(crate) fn resolved_matrix_value(document: &Document, value: &Object) -> Option<Matrix> {
     let object = match value {
         Object::Reference(id) => document.get_object(*id).ok(),
         other => Some(other.clone()),
@@ -16,7 +20,6 @@ pub(crate) fn resolved_matrix(document: &Document, dict: &Dictionary) -> Matrix 
     object
         .as_ref()
         .and_then(|object| matrix_array(document, object))
-        .unwrap_or(Matrix::IDENTITY)
 }
 
 fn matrix_array(document: &Document, object: &Object) -> Option<Matrix> {
