@@ -118,9 +118,13 @@ const FILES = {
 // 315 628 WASI gzip (236 bytes over 308 KiB/315 392); the budgets step to
 // 300 KiB (307 200) browser and 312 KiB (319 488) WASI with runner headroom
 // (docs/PERFORMANCE.md).
+// Raised on 2026-12-25 for Type0 recovery on the maintained skrifa backend:
+// the complete local matrix measured 378 917 browser and 386 976 WASI gzip.
+// The budgets step to 380/392 KiB with runner headroom; npm and demo were
+// measured in the same tree and remain within their existing package budgets.
 const BUDGET_GZIP = {
-  browser: 352 * 1024,
-  wasi: 364 * 1024,
+  browser: 380 * 1024,
+  wasi: 392 * 1024,
 };
 
 
