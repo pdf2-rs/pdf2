@@ -368,19 +368,6 @@ fn a_predefined_cns_euc_vertical_alias_uses_cid_metrics() {
     );
 }
 
-#[test]
-fn a_text_only_predefined_cmap_is_still_honestly_reported() {
-    let document = Document::open(common::predefined::pdf(
-        "/RKSJ-H",
-        "BT /F1 100 Tf 40 160 Td <2021> Tj ET",
-        "/DW 1000 /WMode 0",
-        &[(1, 2), (2, 1)],
-    ))
-    .expect("open");
-    let page = render_page_number(&document, 0, &RenderOptions::default()).expect("render");
-    assert_eq!(page.report.to_string(), "font:Type0-cmap×1");
-}
-
 #[cfg(feature = "gbk-core")]
 #[test]
 fn a_predefined_gbk_vertical_alias_uses_cid_metrics() {

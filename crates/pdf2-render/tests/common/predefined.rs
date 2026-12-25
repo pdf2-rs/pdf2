@@ -17,7 +17,11 @@ pub fn assert_horizontal(
 ) {
     let actual = render(pdf(encoding, content, entries, cid_to_gid));
     let expected = render(pdf("/Identity-H", identity_content, entries, cid_to_gid));
-    assert_eq!(actual.page.report.to_string(), "all operators supported");
+    assert_eq!(
+        actual.page.report.to_string(),
+        "all operators supported",
+        "encoding: {encoding}"
+    );
     assert!(
         actual
             .page
@@ -27,17 +31,24 @@ pub fn assert_horizontal(
             .0
             .iter()
             .any(|pixel| *pixel != [255, 255, 255, 255]),
-        "the mapped glyph outlines paint ink"
+        "{encoding}: the mapped glyph outlines paint ink"
     );
-    assert_eq!(actual.page.canvas.pixels(), expected.page.canvas.pixels());
-    assert_eq!(actual.glyphs, expected.glyphs);
-    assert_eq!(actual.glyphs.len(), 2);
+    assert_eq!(
+        actual.page.canvas.pixels(),
+        expected.page.canvas.pixels(),
+        "encoding: {encoding}"
+    );
+    assert_eq!(actual.glyphs, expected.glyphs, "encoding: {encoding}");
+    assert_eq!(actual.glyphs.len(), 2, "encoding: {encoding}");
     let (a, b) = (&actual.glyphs[0], &actual.glyphs[1]);
     assert!(
         (b.x - a.x - first_advance).abs() < 0.5,
-        "first CID advance: {a:?} {b:?}"
+        "{encoding}: first CID advance: {a:?} {b:?}"
     );
-    assert!((b.y - a.y).abs() < 0.5, "horizontal baseline: {a:?} {b:?}");
+    assert!(
+        (b.y - a.y).abs() < 0.5,
+        "{encoding}: horizontal baseline: {a:?} {b:?}"
+    );
 }
 
 /// Prove a vertical predefined alias against Identity-V over the same CIDs.
