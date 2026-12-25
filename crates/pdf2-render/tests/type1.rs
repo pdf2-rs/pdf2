@@ -1,7 +1,7 @@
 //! Type 1 fonts (`/FontFile`): the program, its `eexec` section and its
 //! charstrings.
 //!
-//! `ttf-parser` reads sfnt and CFF; a Type 1 program is PostScript, so the
+//! `skrifa` reads sfnt and CFF; a Type 1 program is PostScript, so the
 //! renderer parses it itself (`crates/pdf2-render/src/type1.rs`). No corpus page
 //! carries one — verified across `corpus/tier-a` — so the proof is the generated
 //! fixture: three glyphs drawn with different operator sets, one of them through
