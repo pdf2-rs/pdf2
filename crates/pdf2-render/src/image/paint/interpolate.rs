@@ -4,6 +4,26 @@ use super::super::Image;
 use crate::canvas::{BYTE_VALUE, Canvas, component_to_byte};
 use crate::geom::Matrix;
 
+/// Find a source row's table slot in monotonic device-row order. The cursor
+/// makes repeated rows and adjacent runs constant-time in either direction;
+/// a new row is beyond the last run and is appended in first-use order.
+fn source_slot(source_rows: &mut Vec<u32>, cursor: &mut usize, source_y: u32) -> usize {
+    if source_rows.get(*cursor) == Some(&source_y) {
+        return *cursor;
+    }
+    if *cursor > 0 && source_rows[*cursor - 1] == source_y {
+        *cursor -= 1;
+        return *cursor;
+    }
+    if source_rows.get(*cursor + 1) == Some(&source_y) {
+        *cursor += 1;
+        return *cursor;
+    }
+    source_rows.push(source_y);
+    *cursor = source_rows.len() - 1;
+    *cursor
+}
+
 /// Paint an axis-aligned, opaque, bilinear-sampled image without the
 /// per-pixel inverse transform, mask lookup or blend checks.
 ///
@@ -52,33 +72,28 @@ pub(super) fn paint(
     let width = image.width as usize;
     let column_count = columns.len();
     // Horizontal interpolation depends only on the source row and the device
-    // column; when the image is magnified many device rows share a source
-    // row, so computing the weighted horizontal pair once per distinct source
-    // row leaves only the vertical mix per pixel. The table is bounded so an
-    // image with many distinct source rows keeps the per-pixel path and its
-    // memory.
+    // column. Vertical magnification reuses each horizontal pair across many
+    // device rows; minification does not, so it keeps the per-pixel path and
+    // allocates neither a row map nor a dense f64 table. The table remains
+    // bounded for unusually large magnified images.
     const MAX_HORIZONTAL_ENTRIES: usize = 1 << 18;
+    let tabulate = column_count > 0 && rows.len() > image.height as usize;
     let mut source_rows: Vec<u32> = Vec::new();
-    let mut row_refs: Vec<Option<(usize, usize)>> = Vec::with_capacity(rows.len());
-    for &(y0, y1, _, _) in &rows {
-        if y0 == u32::MAX {
-            row_refs.push(None);
-            continue;
+    let mut row_refs: Vec<Option<(usize, usize)>> = Vec::new();
+    if tabulate {
+        row_refs = Vec::with_capacity(rows.len());
+        let mut cursor = 0;
+        for &(y0, y1, _, _) in &rows {
+            if y0 == u32::MAX {
+                row_refs.push(None);
+                continue;
+            }
+            let low = source_slot(&mut source_rows, &mut cursor, y0);
+            let high = source_slot(&mut source_rows, &mut cursor, y1);
+            row_refs.push(Some((low, high)));
         }
-        let mut slots = [0_usize; 2];
-        for (slot, source_y) in slots.iter_mut().zip([y0, y1]) {
-            let found = source_rows.iter().position(|&row| row == source_y);
-            *slot = match found {
-                Some(index) => index,
-                None => {
-                    source_rows.push(source_y);
-                    source_rows.len() - 1
-                }
-            };
-        }
-        row_refs.push(Some((slots[0], slots[1])));
     }
-    let horizontal = (column_count > 0
+    let horizontal = (tabulate
         && source_rows
             .len()
             .checked_mul(column_count)
@@ -107,9 +122,7 @@ pub(super) fn paint(
         }
         table
     });
-    for ((y, &(y0, y1, wy0, wy1)), row_ref) in
-        (min_y as u32..max_y as u32).zip(&rows).zip(&row_refs)
-    {
+    for (index, (y, &(y0, y1, wy0, wy1))) in (min_y as u32..max_y as u32).zip(&rows).enumerate() {
         canvas.touch_row(y);
         if y0 == u32::MAX || columns.is_empty() {
             continue;
@@ -118,7 +131,8 @@ pub(super) fn paint(
         let end = start + columns.len() * 4;
         let row = canvas.row_mut(y);
         let destination = row[start..end].as_chunks_mut::<4>().0;
-        if let (Some(table), Some((low_slot, high_slot))) = (&horizontal, *row_ref) {
+        let row_ref = row_refs.get(index).copied().flatten();
+        if let (Some(table), Some((low_slot, high_slot))) = (&horizontal, row_ref) {
             let low_base = low_slot * column_count;
             let high_base = high_slot * column_count;
             for ((pixel, &(x0, _, _, _)), slot) in destination.iter_mut().zip(&columns).zip(0..) {
@@ -154,6 +168,57 @@ pub(super) fn paint(
                 out[channel] = component_to_byte(top * wy0 + bottom * wy1);
             }
             *pixel = [out[0], out[1], out[2], 255];
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::canvas::{BlendMode, ClipMask, Color};
+
+    fn image() -> Image {
+        let pixels = (0..4 * 4)
+            .map(|index| {
+                let index = index as u8;
+                [
+                    index.wrapping_mul(17),
+                    255 - index.wrapping_mul(13),
+                    index.wrapping_mul(29),
+                ]
+            })
+            .collect();
+        Image {
+            width: 4,
+            height: 4,
+            pixels,
+            interpolate: true,
+            masked: None,
+            alpha: None,
+        }
+    }
+
+    #[test]
+    fn scaled_paints_match_the_generic_sampler_exactly() {
+        let image = image();
+        for matrix in [
+            Matrix::new(2.0, 0.0, 0.0, -2.0, 3.0, 5.0),
+            Matrix::new(8.0, 0.0, 0.0, -8.0, 0.0, 8.0),
+            Matrix::new(8.0, 0.0, 0.0, 8.0, 0.0, 0.0),
+            Matrix::new(8.0, 0.0, 0.0, -8.0, -2.0, 6.0),
+            Matrix::new(7.3, 0.0, 0.0, -7.3, -1.2, 6.4),
+            Matrix::new(7.3, 0.0, 0.0, 7.3, -1.2, -0.4),
+            Matrix::new(3.7, 0.0, 0.0, -3.7, 1.1, 5.2),
+            Matrix::new(1.3, 0.0, 0.0, 1.3, 2.2, -0.3),
+        ] {
+            let mut fast = Canvas::new(8, 8, Color::WHITE);
+            let mut generic = Canvas::new(8, 8, Color::WHITE);
+            let mask = ClipMask::all(8, 8);
+            image.paint_with(&mut fast, &mask, matrix, 1.0, BlendMode::Normal, None);
+            let mut uncached = image.clone();
+            uncached.masked = Some(vec![false; 16]);
+            uncached.paint_with(&mut generic, &mask, matrix, 1.0, BlendMode::Normal, None);
+            assert_eq!(fast.pixels(), generic.pixels(), "matrix {matrix:?}");
         }
     }
 }
