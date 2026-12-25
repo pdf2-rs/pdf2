@@ -15,8 +15,37 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use pdf2::Encoding;
+use read_fonts::TableProvider;
+use read_fonts::tables::cmap::{CmapSubtable, PlatformId};
+use read_fonts::types::GlyphId;
+use skrifa::MetadataProvider;
 
 use crate::geom::Point;
+
+/// Parse the first face in an sfnt or TrueType collection.
+fn face(data: &[u8]) -> Option<read_fonts::FontRef<'_>> {
+    read_fonts::FontRef::from_index(data, 0).ok()
+}
+
+/// Whether a cmap record is Unicode-compatible in the same cases as the old
+/// backend. In particular, Windows full-repertoire maps must use format 12 or
+/// 13; a Windows symbol map is not a Unicode map for simple-font lookup.
+fn is_unicode_cmap(platform: PlatformId, encoding: u16, subtable: &CmapSubtable<'_>) -> bool {
+    match platform {
+        PlatformId::Unicode => true,
+        PlatformId::Windows if encoding == 1 => true,
+        PlatformId::Windows => {
+            encoding == 10 && matches!(subtable, CmapSubtable::Format12(_) | CmapSubtable::Format13(_))
+        }
+        _ => false,
+    }
+}
+
+/// Read-fonts uses a 32-bit glyph id and can return .notdef as a successful
+/// mapping. PDF's simple-font path uses the old backend's 16-bit, non-zero id.
+fn cmap_glyph(id: read_fonts::types::GlyphId) -> Option<u16> {
+    u16::try_from(id.to_u32()).ok().filter(|id| *id != 0)
+}
 
 /// A font's parsed answers, shared by its clones.
 ///
@@ -33,7 +62,7 @@ pub struct Cache {
     pub(crate) mac: BTreeMap<u8, Option<u16>>,
     /// Glyph id → outline and advance, shared by clones: a page asks for the
     /// same letter hundreds of times and a clone per draw was most of its allocations.
-    pub(crate) glyphs: BTreeMap<u16, Option<Rc<Glyph>>>,
+    pub(crate) glyphs: BTreeMap<u32, Option<Rc<Glyph>>>,
     /// Code → outline and local bounds, paid once per code on a page of prose.
     pub(crate) codes: BTreeMap<u8, (Rc<Glyph>, [f64; 4])>,
 }
@@ -276,7 +305,7 @@ impl Font {
         };
         // Parse once here so a program that cannot be read is rejected at load,
         // not at the first glyph.
-        let face = ttf_parser::Face::parse(&program, 0).ok()?;
+        let face = face(&program)?;
         let names = if cid_to_gid.is_empty() {
             glyph_names(&face)
         } else {
@@ -314,8 +343,8 @@ impl Font {
 
     /// An embedded TrueType program, rejected when it cannot be parsed.
     pub fn true_type(encoding: Encoding, data: Vec<u8>) -> Option<Self> {
-        let face = ttf_parser::Face::parse(&data, 0).ok()?;
-        if face.units_per_em() == 0 {
+        let face = face(&data)?;
+        if face.head().ok()?.units_per_em() == 0 {
             return None;
         }
         // A `cmap` *table* is not the same as a `cmap` we can consult: the CV this
@@ -326,14 +355,15 @@ impl Font {
         // is reported (`font:TrueType-without-cmap`) rather than looking blank.
         let mut has_cmap = false;
         let mut has_mac_cmap = false;
-        if let Some(cmap) = face.tables().cmap {
-            for subtable in cmap.subtables {
-                if subtable.is_unicode() {
+        if let Ok(cmap) = face.cmap() {
+            for record in cmap.encoding_records() {
+                let Ok(subtable) = record.subtable(cmap.offset_data()) else {
+                    continue;
+                };
+                if is_unicode_cmap(record.platform_id(), record.encoding_id(), &subtable) {
                     has_cmap = true;
                 }
-                if subtable.platform_id == ttf_parser::PlatformId::Macintosh
-                    && subtable.encoding_id == 0
-                {
+                if record.is_mac_roman() {
                     has_cmap = true;
                     has_mac_cmap = true;
                 }
@@ -436,7 +466,7 @@ impl Font {
                 let id = if names.is_empty() {
                     glyph_id(data, cache, character)?
                 } else {
-                    ttf_parser::GlyphId(*names.get(&character)?)
+                    GlyphId::from(*names.get(&character)?)
                 };
                 cached_glyph(data, cache, id)
             }
@@ -486,9 +516,11 @@ impl Font {
     pub(crate) fn glyph_by_id_shared(&self, id: u16) -> Option<Rc<Glyph>> {
         match self {
             Self::Builtin { .. } => None,
-            Self::Base14 { data, cache, .. } => cached_glyph(data, cache, ttf_parser::GlyphId(id)),
+            Self::Base14 { data, cache, .. } => {
+                cached_glyph(data, cache, GlyphId::from(id))
+            }
             Self::TrueType { data, cache, .. } => {
-                cached_glyph(data, cache, ttf_parser::GlyphId(id))
+                cached_glyph(data, cache, GlyphId::from(id))
             }
             Self::Type1 { .. } => None,
             Self::Cff {
@@ -503,7 +535,7 @@ impl Font {
                     .iter()
                     .find(|(cid, _)| *cid == id)
                     .map_or(id, |(_, gid)| *gid);
-                cached_glyph(data, cache, ttf_parser::GlyphId(glyph))
+                cached_glyph(data, cache, GlyphId::from(glyph))
             }
         }
     }
@@ -514,13 +546,24 @@ impl Font {
 /// A name that is not a character name (`/uni20AC` style is handled by the
 /// library's table) simply does not appear, and the code that would have
 /// selected it draws nothing rather than a wrong glyph.
-fn glyph_names(face: &ttf_parser::Face<'_>) -> std::collections::HashMap<char, u16> {
+fn glyph_names(face: &read_fonts::FontRef<'_>) -> std::collections::HashMap<char, u16> {
     let mut map = std::collections::HashMap::new();
-    for id in 0..face.number_of_glyphs() {
-        let Some(name) = face.glyph_name(ttf_parser::GlyphId(id)) else {
+    let glyph_count = face
+        .selected_maxp()
+        .map(|maxp| maxp.num_glyphs())
+        .unwrap_or_default();
+    let names = face.glyph_names();
+    for id in 0..glyph_count {
+        let glyph_id = GlyphId::from(id);
+        let Some(name) = names.get(glyph_id) else {
             continue;
         };
-        if let Some(character) = pdf2::encoding::glyph_name_character(name.as_bytes()) {
+        if name.is_synthesized() {
+            continue;
+        }
+        if let Some(character) = pdf2::encoding::glyph_name_character(name.as_str().as_bytes())
+            && let Ok(id) = u16::try_from(id)
+        {
             map.entry(character).or_insert(id);
         }
     }
@@ -528,14 +571,30 @@ fn glyph_names(face: &ttf_parser::Face<'_>) -> std::collections::HashMap<char, u
 }
 
 /// A character's glyph id, memoised: the `cmap` lookup needs a parsed face.
-fn glyph_id(data: &[u8], cache: &GlyphCache, character: char) -> Option<ttf_parser::GlyphId> {
+fn glyph_id(data: &[u8], cache: &GlyphCache, character: char) -> Option<GlyphId> {
     if let Some(cached) = cache.borrow().cmap.get(&character) {
-        return cached.map(ttf_parser::GlyphId);
+        return cached.map(GlyphId::from);
     }
-    let face = ttf_parser::Face::parse(data, 0).ok()?;
-    let found = face.glyph_index(character).map(|id| id.0);
+    let face = face(data)?;
+    let found = face.cmap().ok().and_then(|cmap| {
+        for record in cmap.encoding_records() {
+            let Ok(subtable) = record.subtable(cmap.offset_data()) else {
+                continue;
+            };
+            if !is_unicode_cmap(record.platform_id(), record.encoding_id(), &subtable) {
+                continue;
+            }
+            if let Some(id) = subtable
+                .map_codepoint(u32::from(character))
+                .and_then(cmap_glyph)
+            {
+                return Some(id);
+            }
+        }
+        None
+    });
     cache.borrow_mut().cmap.insert(character, found);
-    found.map(ttf_parser::GlyphId)
+    found.map(GlyphId::from)
 }
 
 /// A glyph through the font's Macintosh Roman `(1,0)` subtable, by the code.
@@ -543,32 +602,39 @@ fn glyph_id(data: &[u8], cache: &GlyphCache, character: char) -> Option<ttf_pars
 /// A PDF code for a simple font *is* a byte of the font's encoding, and when the
 /// program's own `cmap` is Mac Roman that byte is the subtable's code — no Unicode
 /// step, which is exactly the step that was failing.
-fn mac_glyph_id(data: &[u8], cache: &GlyphCache, code: u8) -> Option<ttf_parser::GlyphId> {
+fn mac_glyph_id(data: &[u8], cache: &GlyphCache, code: u8) -> Option<GlyphId> {
     if let Some(cached) = cache.borrow().mac.get(&code) {
-        return cached.map(ttf_parser::GlyphId);
+        return cached.map(GlyphId::from);
     }
-    let face = ttf_parser::Face::parse(data, 0).ok()?;
-    let found = face.tables().cmap.and_then(|cmap| {
-        cmap.subtables
-            .into_iter()
-            .find(|subtable| {
-                subtable.platform_id == ttf_parser::PlatformId::Macintosh
-                    && subtable.encoding_id == 0
-            })
-            .and_then(|subtable| subtable.glyph_index(u32::from(code)))
-            .map(|id| id.0)
+    let face = face(data)?;
+    let found = face.cmap().ok().and_then(|cmap| {
+        for record in cmap.encoding_records() {
+            if !record.is_mac_roman() {
+                continue;
+            }
+            let Ok(subtable) = record.subtable(cmap.offset_data()) else {
+                continue;
+            };
+            if let Some(id) = subtable
+                .map_codepoint(u32::from(code))
+                .and_then(cmap_glyph)
+            {
+                return Some(id);
+            }
+        }
+        None
     });
     cache.borrow_mut().mac.insert(code, found);
-    found.map(ttf_parser::GlyphId)
+    found.map(GlyphId::from)
 }
 
 /// An outline and advance, memoised: the parse is the expensive part.
-fn cached_glyph(data: &[u8], cache: &GlyphCache, id: ttf_parser::GlyphId) -> Option<Rc<Glyph>> {
-    if let Some(cached) = cache.borrow().glyphs.get(&id.0) {
+fn cached_glyph(data: &[u8], cache: &GlyphCache, id: GlyphId) -> Option<Rc<Glyph>> {
+    if let Some(cached) = cache.borrow().glyphs.get(&id.to_u32()) {
         return cached.clone();
     }
     let glyph = glyph_from_face(data, id).map(Rc::new);
-    cache.borrow_mut().glyphs.insert(id.0, glyph.clone());
+    cache.borrow_mut().glyphs.insert(id.to_u32(), glyph.clone());
     glyph
 }
 
@@ -959,15 +1025,16 @@ fn top_dict_operator(dict: &[u8], operator: u8) -> Option<usize> {
 }
 
 /// An outline for a glyph id, from a parsed TrueType program.
-fn glyph_from_face(data: &[u8], glyph_id: ttf_parser::GlyphId) -> Option<Glyph> {
+fn glyph_from_face(data: &[u8], glyph_id: GlyphId) -> Option<Glyph> {
     let face = ttf_parser::Face::parse(data, 0).ok()?;
+    let legacy_id = ttf_parser::GlyphId(u16::try_from(glyph_id.to_u32()).ok()?);
     let units = f64::from(face.units_per_em());
     let mut builder = match cff_table_of_sfnt(data) {
         Some(cff) => OutlineBuilder::with_matrix(cff_font_matrix(cff)),
         None => OutlineBuilder::new(units),
     };
-    face.outline_glyph(glyph_id, &mut builder)?;
-    let advance = f64::from(face.glyph_hor_advance(glyph_id).unwrap_or(0)) / units;
+    face.outline_glyph(legacy_id, &mut builder)?;
+    let advance = f64::from(face.glyph_hor_advance(legacy_id).unwrap_or(0)) / units;
     Some(Glyph {
         contours: builder.contours,
         advance,
