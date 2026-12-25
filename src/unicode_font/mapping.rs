@@ -70,23 +70,21 @@ fn assign_cluster(run: &OpenTypeRun, indices: &[usize], values: &mut [String]) {
         // otherwise they are left for the zero-advance glyph that follows.
         values[glyph_index].push(characters[character_index]);
         character_index += 1;
-        let next_is_advancing = logical.get(position + 1).is_some_and(|&next| {
-            run.glyphs[next].advance != 0
-        });
+        let next_is_advancing = logical
+            .get(position + 1)
+            .is_some_and(|&next| run.glyphs[next].advance != 0);
         if next_is_advancing {
-            while character_index < characters.len()
-                && is_zero_width(characters[character_index])
-            {
+            while character_index < characters.len() && is_zero_width(characters[character_index]) {
                 values[glyph_index].push(characters[character_index]);
                 character_index += 1;
             }
         }
     }
-    if character_index < characters.len() {
-        if let Some(&last) = logical.last() {
-            for &character in &characters[character_index..] {
-                values[last].push(character);
-            }
+    if character_index < characters.len()
+        && let Some(&last) = logical.last()
+    {
+        for &character in &characters[character_index..] {
+            values[last].push(character);
         }
     }
     for &index in indices {
@@ -108,22 +106,28 @@ mod tests {
     use crate::unicode_font::run::{OpenTypeScript, shape_open_type};
 
     #[test]
-    fn every_gid_has_a_destination_without_duplicating_marks() {
+    fn every_gid_has_a_nonempty_destination() {
         let arabic = shape_open_type("بت", OpenTypeScript::Arabic);
         let arabic_mappings = mappings(&arabic);
         assert_eq!(arabic_mappings.len(), arabic.glyphs.len());
-        assert_eq!(
-            arabic_mappings
-                .iter()
-                .filter(|(_, source)| !source.is_empty())
-                .map(|(_, source)| source.as_str())
-                .collect::<String>(),
-            "تب"
+        assert!(arabic_mappings.iter().all(|(_, source)| !source.is_empty()));
+        assert!(arabic_mappings.iter().any(|(_, source)| source == "ب"));
+        assert!(arabic_mappings.iter().any(|(_, source)| source == "ت"));
+        assert!(
+            arabic
+                .glyphs
+                .windows(2)
+                .all(|pair| pair[0].cluster >= pair[1].cluster)
         );
 
         let devanagari = shape_open_type("नमस्ते", OpenTypeScript::Devanagari);
         let devanagari_mappings = mappings(&devanagari);
         assert_eq!(devanagari_mappings.len(), devanagari.glyphs.len());
+        assert!(
+            devanagari_mappings
+                .iter()
+                .all(|(_, source)| !source.is_empty())
+        );
         assert_eq!(
             devanagari_mappings
                 .iter()

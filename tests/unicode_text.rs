@@ -213,6 +213,30 @@ fn unicode_free_text_and_form_values_survive_other_scripts() {
 
 #[cfg(not(feature = "std"))]
 #[test]
+fn open_type_scripts_are_available_in_the_alloc_build() {
+    let mut builder = DocumentBuilder::new();
+    let lines = [
+        TextLine {
+            text: String::from("مرحبا"),
+            x: 10.0,
+            y: 40.0,
+            font_size: 12.0,
+        },
+        TextLine {
+            text: String::from("नमस्ते"),
+            x: 10.0,
+            y: 20.0,
+            font_size: 12.0,
+        },
+    ];
+    builder
+        .add_text_page(Rect::new(0.0, 0.0, 100.0, 100.0), &lines)
+        .expect("HarfRust and Noto need only alloc");
+    assert_eq!(builder.page_count(), 1);
+}
+
+#[cfg(not(feature = "std"))]
+#[test]
 fn unicode_authoring_without_the_table_is_refused() {
     let mut builder = DocumentBuilder::new();
     let line = TextLine {

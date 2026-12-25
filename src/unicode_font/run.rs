@@ -107,7 +107,11 @@ impl OpenTypeRun {
     }
 
     fn width_units(&self) -> f64 {
-        let advance: i64 = self.glyphs.iter().map(|glyph| i64::from(glyph.advance)).sum();
+        let advance: i64 = self
+            .glyphs
+            .iter()
+            .map(|glyph| i64::from(glyph.advance))
+            .sum();
         #[allow(clippy::cast_precision_loss)]
         {
             advance as f64 * EM_UNITS as f64 / f64::from(self.upem)
@@ -162,7 +166,8 @@ impl Class {
 
 fn class(character: char) -> Class {
     let code = u32::from(character);
-    if matches!(code, 0x0600..=0x06FF | 0x0750..=0x077F | 0x0870..=0x089F | 0x08A0..=0x08FF | 0xFB50..=0xFDFF | 0xFE70..=0xFEFF | 0x1EE00..=0x1EEFF) {
+    if matches!(code, 0x0600..=0x06FF | 0x0750..=0x077F | 0x0870..=0x089F | 0x08A0..=0x08FF | 0xFB50..=0xFDFF | 0xFE70..=0xFEFF | 0x1EE00..=0x1EEFF)
+    {
         Class::Arabic
     } else if matches!(code, 0x0900..=0x097F | 0xA8E0..=0xA8FF | 0x11B00..=0x11BFF) {
         Class::Devanagari
@@ -259,7 +264,10 @@ pub(crate) fn shape_runs(text: &str) -> Vec<ShapedRun> {
     while indices.next().is_some() {
         let class = classes[class_index];
         class_index += 1;
-        if indices.peek().is_some_and(|_| classes[class_index] == class) {
+        if indices
+            .peek()
+            .is_some_and(|_| classes[class_index] == class)
+        {
             continue;
         }
         let end = indices.peek().map_or(text.len(), |(next, _)| *next);
@@ -361,10 +369,20 @@ mod tests {
         let isolated = shape_open_type("ب", OpenTypeScript::Arabic);
         let joined = shape_open_type("بت", OpenTypeScript::Arabic);
         assert!(joined.glyphs.len() >= 2);
-        assert!(joined.glyphs.iter().any(|glyph| glyph.gid != isolated.glyphs[0].gid));
+        assert!(
+            joined
+                .glyphs
+                .iter()
+                .any(|glyph| glyph.gid != isolated.glyphs[0].gid)
+        );
         let mapped: std::collections::BTreeSet<u16> =
             joined.mappings().into_iter().map(|(gid, _)| gid).collect();
-        assert!(joined.glyphs.iter().all(|glyph| mapped.contains(&glyph.gid)));
+        assert!(
+            joined
+                .glyphs
+                .iter()
+                .all(|glyph| mapped.contains(&glyph.gid))
+        );
         for index in 0..joined.glyphs.len() {
             assert!(!joined.source(index).is_empty());
         }
@@ -376,7 +394,11 @@ mod tests {
         let base_sa = shape_open_type("स", OpenTypeScript::Devanagari);
         assert!(run.glyphs.iter().any(|glyph| glyph.gid == 256));
         assert!(run.glyphs.iter().any(|glyph| glyph.gid == 71));
-        assert!(!run.glyphs.iter().any(|glyph| glyph.gid == base_sa.glyphs[0].gid));
+        assert!(
+            !run.glyphs
+                .iter()
+                .any(|glyph| glyph.gid == base_sa.glyphs[0].gid)
+        );
         let mapped: std::collections::BTreeSet<u16> =
             run.mappings().into_iter().map(|(gid, _)| gid).collect();
         assert!(run.glyphs.iter().all(|glyph| mapped.contains(&glyph.gid)));
@@ -384,6 +406,10 @@ mod tests {
         let ligature = shape_open_type("क्ष", OpenTypeScript::Devanagari);
         assert_eq!(ligature.glyphs.len(), 1);
         assert_eq!(ligature.mappings()[0].1, "क्ष");
-        assert!(shape_runs("नमस्ते").iter().any(|run| matches!(run.kind, RunKind::OpenType(_))));
+        assert!(
+            shape_runs("नमस्ते")
+                .iter()
+                .any(|run| matches!(run.kind, RunKind::OpenType(_)))
+        );
     }
 }

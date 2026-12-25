@@ -57,9 +57,8 @@ pub(crate) fn build_font<S: GlyphSink>(
         program_dict,
         deflate(script.data()),
     )))?;
-    let descriptor = sink.add_glyph_object(Object::Dictionary(descriptor(
-        script, &font, upem, program,
-    )))?;
+    let descriptor =
+        sink.add_glyph_object(Object::Dictionary(descriptor(script, &font, upem, program)))?;
     let descendant = sink.add_glyph_object(Object::Dictionary(descendant(
         script, descriptor, upem, &widths,
     )))?;
@@ -85,17 +84,13 @@ pub(crate) fn build_font<S: GlyphSink>(
     })
 }
 
-fn descriptor(
-    script: OpenTypeScript,
-    font: &Font,
-    upem: i32,
-    program: ObjectId,
-) -> Dictionary {
+fn descriptor(script: OpenTypeScript, font: &Font, upem: i32, program: ObjectId) -> Dictionary {
     let metrics = font.metrics();
     let line = metrics.hhea_line.or(metrics.typo_line);
     let ascent = line.map_or(upem, |line| line.ascender.to_i32());
     let descent = line.map_or(0, |line| line.descender.to_i32());
     let cap_height = metrics.cap_height.map_or(ascent, |height| height.to_i32());
+    let cap_height = if cap_height > 0 { cap_height } else { ascent };
     let bounds = metrics.bounds;
     let mut descriptor = Dictionary::new();
     descriptor.insert("Type", Object::name("FontDescriptor"));

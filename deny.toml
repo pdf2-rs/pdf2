@@ -30,6 +30,9 @@ allow = [
     # Open Font License 1.1; the full notices are in `THIRD-PARTY-NOTICES.md`
     # and the licence texts beside the data.
     "OFL-1.1",
+    # HarfRust 0.16.2 and read-fonts use yoke/zerofrom, whose generated
+    # Unicode data and support crates are licensed under Unicode-3.0.
+    "Unicode-3.0",
 ]
 
 [bans]
