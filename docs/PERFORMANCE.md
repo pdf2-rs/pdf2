@@ -168,6 +168,18 @@ cargo run --release -p pdf2-bench -- --check
 - `--tolerance <fraction>` overrides the tolerance for an experiment;
   `--runs <n>` changes the sample count.
 
+**Common EUC CMap rendering appendices** (2026-12-25): `EUC-H`, `GB-EUC-H`,
+`CNS-EUC-H/V` and `KSC-EUC-H` gain generated code-space and code → CID data,
+adding **8 230 raw bytes** across five tables without changing feature defaults.
+Default and all-feature `cid_cmap` suites pass **12 and 20 tests**, including
+Identity-H/V pixel and glyph comparisons. `cargo run -q -p xtask -- wasm-package`
+passes all package checks and measures, using `gzipSync` level 9:
+
+| Artefact | Base gzip | EUC gzip | Delta | Budget |
+| --- | ---: | ---: | ---: | ---: |
+| npm | 3 403 829 B | 3 406 252 B | +2 423 B | 3 440 640 B |
+| demo | 3 545 512 B | 3 546 050 B | +538 B | 3 592 192 B |
+
 **Borrowed page-slice iteration** (2026-12-25): `Document::with_pages` is now
 public, so callers can iterate the cached page slice without cloning every
 page's resolved resources and content IDs. The benchmark's read, walk,

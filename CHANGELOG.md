@@ -8,6 +8,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Common EUC predefined CMap rendering**: `EUC-H`, `GB-EUC-H` (`gbk`), `CNS-EUC-H/V` (`cns`) and `KSC-EUC-H` (`korean`) now resolve direct and `usecmap`-inherited encodings through CIDs with `/W`, `/DW`, `/W2`, `/DW2`, `/CIDToGIDMap` and `/WMode`. Five generated tables gain 8 230 raw appendix bytes; default and all-feature Identity-H/V oracle suites pass (12 and 20 tests). `cargo run -q -p xtask -- wasm-package` measures npm gzip **3 403 829 → 3 406 252 B (+2 423)** and demo gzip **3 545 512 → 3 546 050 B (+538)**, within the unchanged 3360/3508 KiB budgets.
 - **Borrowed page-slice iteration**: `Document::with_pages` runs a closure over the cached page slice without cloning every page's resolved resources and content IDs. The existing `Document::pages` accessor is unchanged, and `borrowed_pages_match_the_cloning_accessor` proves both forms return equal complete `Page` values.
 
 ### Performance

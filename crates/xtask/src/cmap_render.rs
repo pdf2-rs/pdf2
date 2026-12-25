@@ -62,9 +62,14 @@ pub(crate) fn generate(vendor: &Path, data: &Path) -> Result<(), String> {
         const REQUIRED: &[&str] = &[
             "japan190msrksj",
             "japan1unijisucs2",
+            "japan1euc",
             "gb1gbkeuc",
+            "gb1gbeuc",
             "cns1b5pc",
+            "cns1cnseuc",
+            "cns1cnseucv",
             "korea1kscmsuhc",
+            "korea1ksceuc",
         ];
         if !REQUIRED.contains(&key.as_str()) {
             continue;
