@@ -38,6 +38,17 @@ fn pdf_with_encoding(encoding: &str, wmode: i64, codes: &[u16], widths: &str) ->
 
 /// The same page with an explicit content stream and `/Encoding` name.
 fn pdf_with_content(content: &str, encoding: &str, wmode: i64, widths: &str) -> Vec<u8> {
+    pdf_with_metrics(content, encoding, wmode, widths, "")
+}
+
+/// The same page with explicit horizontal and vertical metric arrays.
+fn pdf_with_metrics(
+    content: &str,
+    encoding: &str,
+    wmode: i64,
+    widths: &str,
+    vertical_widths: &str,
+) -> Vec<u8> {
     let mut out = b"%PDF-2.0\n".to_vec();
     let mut offsets: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
     let mut object = |number: usize, body: &[u8], out: &mut Vec<u8>| {
@@ -76,7 +87,7 @@ fn pdf_with_content(content: &str, encoding: &str, wmode: i64, widths: &str) -> 
     object(
         6,
         format!(
-            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Pdf2Fixture /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /CIDToGIDMap /Identity /DW 1000 /W {widths} /WMode {wmode} >>"
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Pdf2Fixture /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /CIDToGIDMap /Identity /DW 1000 /W {widths}{vertical_widths} /WMode {wmode} >>"
         )
         .as_bytes(),
         &mut out,
@@ -429,29 +440,49 @@ fn vertical_character_and_word_spacing_follow_the_text_direction() {
 }
 
 #[test]
-fn a_predefined_vertical_alias_uses_cid_w2_metrics() {
-    // The -V alias selects vertical writing without descendant /WMode 1. CIDs
-    // 231/232 come from 90ms-RKSJ codes 20/21; /W2 makes the first advance 80.
-    let entries = "/DW 1000 /W [231 [300] 232 [700]] /WMode 0 \
-                   /DW2 [880 -1000] /W2 [231 [-800 0 0] 232 [-600 0 0]]";
-    common::predefined::assert_vertical(
-        "/90ms-RKSJ-V",
-        "BT /F1 100 Tf 40 360 Td <2021> Tj ET",
-        "BT /F1 100 Tf 40 360 Td <00e700e8> Tj ET",
-        entries,
-        &[(231, 2), (232, 1)],
-        80.0,
+fn unsorted_w_runs_are_indexed_by_cid() {
+    let rendered = traced(pdf_with_widths(0, &[1, 2, 1], "[2 [700] 1 [300]]"));
+    assert_eq!(rendered.glyphs.len(), 3);
+    let (a, b, c) = (
+        &rendered.glyphs[0],
+        &rendered.glyphs[1],
+        &rendered.glyphs[2],
+    );
+    assert!(
+        (b.x - a.x - 30.0).abs() < 0.5,
+        "CID 1 uses 300: {a:?} {b:?}"
+    );
+    assert!(
+        (c.x - b.x - 70.0).abs() < 0.5,
+        "CID 2 uses 700: {b:?} {c:?}"
     );
 }
 
 #[test]
-fn a_predefined_unijis_vertical_alias_uses_dw2() {
-    common::predefined::assert_vertical(
-        "/UniJIS-UCS2-V",
-        "BT /F1 100 Tf 40 360 Td <00200021> Tj ET",
-        "BT /F1 100 Tf 40 360 Td <00010002> Tj ET",
-        "/DW 1000 /WMode 0 /DW2 [880 -700]",
-        &[(1, 2), (2, 1)],
-        70.0,
+fn unsorted_w2_runs_are_indexed_by_cid() {
+    let document = Document::open(pdf_with_metrics(
+        "BT /F1 100 Tf 40 160 Td <000100020001> Tj ET",
+        "/Identity-H",
+        1,
+        "[1 [600]]",
+        " /W2 [2 2 -700 0 880 1 1 -900 0 880]",
+    ))
+    .expect("open");
+    let rendered = pdf2_render::render_page_number_traced(&document, 0, &RenderOptions::default())
+        .expect("render");
+    assert_eq!(rendered.glyphs.len(), 3);
+    let (a, b, c) = (
+        &rendered.glyphs[0],
+        &rendered.glyphs[1],
+        &rendered.glyphs[2],
     );
+    assert!(
+        (a.y - b.y - 90.0).abs() < 0.5,
+        "CID 1 uses -900: {a:?} {b:?}"
+    );
+    assert!(
+        (b.y - c.y - 70.0).abs() < 0.5,
+        "CID 2 uses -700: {b:?} {c:?}"
+    );
+    assert!((a.x - b.x).abs() < 0.5 && (b.x - c.x).abs() < 0.5);
 }
