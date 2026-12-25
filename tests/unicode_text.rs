@@ -4,7 +4,7 @@
 use pdf2::{DocumentBuilder, Rect, TextLine};
 
 #[cfg(feature = "std")]
-use pdf2::Document;
+use pdf2::{Document, Error};
 
 #[cfg(feature = "std")]
 fn line(text: &str, y: f64, font_size: f64) -> TextLine {
@@ -51,7 +51,7 @@ fn multilingual_text_page_extracts_every_script() {
 #[cfg(feature = "std")]
 #[test]
 fn supplementary_plane_text_page_extracts_exact_text() {
-    let text = "😀 𠀀 𐐀 😀\u{1F3FD}\u{E0100}";
+    let text = "😀 𠀀 𐐀 😀\u{E0100}";
     let lines = [line(text, 700.0, 24.0)];
     let mut builder = DocumentBuilder::new();
     builder
@@ -61,6 +61,25 @@ fn supplementary_plane_text_page_extracts_exact_text() {
     let document = Document::open(&bytes[..]).expect("open");
     let page = document.page(0).expect("page");
     assert_eq!(document.extract_text(&page).expect("extract"), text);
+}
+
+#[cfg(feature = "std")]
+#[test]
+fn emoji_modifier_sequence_is_refused_before_mutation() {
+    let mut builder = DocumentBuilder::new();
+    let error = builder
+        .add_text_page(
+            Rect::new(0.0, 0.0, 200.0, 200.0),
+            &[line("😀\u{1F3FD}", 100.0, 20.0)],
+        )
+        .expect_err("unsupported emoji appearance must not be silently dropped");
+    assert!(matches!(
+        error,
+        Error::Unsupported {
+            what: "emoji modifier sequences without a shaped emoji font"
+        }
+    ));
+    assert_eq!(builder.page_count(), 0);
 }
 
 #[test]

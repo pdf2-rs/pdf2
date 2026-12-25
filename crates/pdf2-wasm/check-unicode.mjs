@@ -27,7 +27,6 @@ expect(Math.abs(wasm.unicodeTextWidth('你好', 12) - 24) < 0.01, 'unicodeTextWi
 expect(wasm.unicodeTextWidth('नमस्ते', 12) > wasm.unicodeTextWidth('abc', 12), 'unicodeTextWidth uses shaped Devanagari advances');
 expect(Math.abs(wasm.unicodeTextWidth('😀', 12) - 12) < 0.01, 'unicodeTextWidth measures supplementary full-width glyphs');
 expect(Math.abs(wasm.unicodeTextWidth('𐐀', 12) - 6) < 0.01, 'unicodeTextWidth measures supplementary half-width glyphs');
-expect(wasm.unicodeTextWidth('😀🏽\u{E0100}', 12) === wasm.unicodeTextWidth('😀', 12), 'emoji modifiers and supplementary selectors add no advance');
 
 const builder = new wasm.PdfBuilder();
 const lines = [
@@ -37,11 +36,19 @@ const lines = [
   ['مرحبا بالعالم!', 580, 18],
   ['नमस्ते दुनिया!', 540, 18],
   ['😀 𠀀 𐐀', 500, 18],
-  ['😀🏽\u{E0100}', 460, 18],
 ].map(([text, y, size]) => ({ text, x: 56, y, size }));
 builder.addTextPage(612, 792, lines);
 const page = wasm.open(builder.save(), undefined);
 expect(page.pageCount() === 1, 'addTextPage appends one page');
+let emojiError;
+try {
+  builder.addTextPage(612, 792, [{ text: '😀🏽\u{E0100}', x: 56, y: 460, size: 18 }]);
+} catch (error) {
+  emojiError = error;
+}
+expect(emojiError?.code === 'unsupported', 'emoji modifier refusal has a structured code');
+expect(emojiError?.what?.includes('emoji modifier'), 'emoji modifier refusal names the missing shaper');
+expect(wasm.open(builder.save(), undefined).pageCount() === 1, 'emoji modifier refusal does not append a page');
 const text = page.text(0);
 for (const line of lines) {
   expect(text.includes(line.text), `addTextPage text extracts ${line.text}: ${text}`);

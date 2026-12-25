@@ -52,6 +52,14 @@ pub(crate) fn unsupported_unicode() -> Error {
 
 /// Build Type 3 fonts for `texts` using `sink` for their objects.
 pub(crate) fn build_fonts<S: GlyphSink>(sink: &mut S, texts: &[&str]) -> Result<FontSet> {
+    if texts
+        .iter()
+        .any(|text| text.chars().any(shape::is_emoji_modifier))
+    {
+        return Err(Error::Unsupported {
+            what: "emoji modifier sequences without a shaped emoji font",
+        });
+    }
     if !table_available() && texts.iter().any(|text| !text.is_empty()) {
         return Err(unsupported_unicode());
     }
