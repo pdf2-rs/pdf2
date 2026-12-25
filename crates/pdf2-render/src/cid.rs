@@ -6,13 +6,14 @@ use pdf2::{Dictionary, Document, Encoding, Object};
 
 use crate::cid_encoding::CidEncoding;
 use crate::font::Font;
+use crate::font_hot::EmbeddedKind;
 use crate::image::resolve;
 
 /// A composite (Type 0) font: codes split by its CMap, CIDs mapped to glyph ids,
 /// `/W`/`/DW` widths and the writing mode (9.7.4).
 #[derive(Debug, Clone)]
 pub(crate) struct CidFont {
-    pub(crate) font: Font,
+    pub(crate) font: Rc<Font>,
     to_gid: CidToGid,
     widths: CidWidths,
     /// `/W2`/`/DW2` vertical displacements (`9.7.4.3`), in thousandths of an em.
@@ -111,7 +112,11 @@ pub(crate) fn load(document: &Document, font: &Dictionary) -> Result<CidFont, &'
                         return None;
                     };
                     let data = document.stream_data(*id).ok()?;
-                    crate::font_program::open_type(Encoding::standard(), data)
+                    crate::font_hot::embedded_font(
+                        EmbeddedKind::OpenType,
+                        &Encoding::standard(),
+                        data,
+                    )
                 })
             }
             _ => None,

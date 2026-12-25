@@ -3,6 +3,7 @@
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
 use crate::cid::CidFont;
 use crate::font::{Font, Glyph};
+use crate::font_hot::EmbeddedKind;
 use crate::geom::{Matrix, Point};
 use crate::image::{IMAGE_CACHE_MIN_DIM, Image, SharedImageCache, resolve};
 use crate::matrix_util::resolved_matrix;
@@ -2441,15 +2442,13 @@ impl Walker<'_> {
                 // subtypes (OpenType-wrapped CFF is handled too) and Type 1
                 // programs (`/FontFile`, `eexec`) are still the fallback font.
                 if let Some(Object::Reference(id)) = descriptor.get(b"FontFile3")
-                    && let Some(font) = self
-                        .document
-                        .stream_data(*id)
-                        .ok()
-                        .and_then(|data| crate::font_program::open_type(encoding.clone(), data))
+                    && let Some(font) = self.document.stream_data(*id).ok().and_then(|data| {
+                        crate::font_hot::embedded_font(EmbeddedKind::OpenType, &encoding, data)
+                    })
                     && font.has_glyph_names()
                 {
                     return Some(LoadedFont {
-                        font: Some(Rc::new(font)),
+                        font: Some(font),
                         widths,
                         kern,
                         cid: None,
@@ -2462,15 +2461,12 @@ impl Walker<'_> {
                 // and a simple font's code reaches its glyphs by the *names* the
                 // encoding declares.
                 if let Some(Object::Reference(id)) = descriptor.get(b"FontFile")
-                    && let Some(font) = self
-                        .document
-                        .stream_data(*id)
-                        .ok()
-                        .and_then(|data| crate::type1::Program::parse(&data))
-                        .and_then(|program| Font::type1(encoding.clone(), program))
+                    && let Some(font) = self.document.stream_data(*id).ok().and_then(|data| {
+                        crate::font_hot::embedded_font(EmbeddedKind::Type1, &encoding, data)
+                    })
                 {
                     return Some(LoadedFont {
-                        font: Some(Rc::new(font)),
+                        font: Some(font),
                         widths,
                         kern,
                         cid: None,
@@ -2499,7 +2495,8 @@ impl Walker<'_> {
                         _ => None,
                     };
                     if let Some(data) = data
-                        && let Some(font) = Font::true_type(encoding.clone(), data)
+                        && let Some(font) =
+                            crate::font_hot::embedded_font(EmbeddedKind::TrueType, &encoding, data)
                     {
                         // A program with no `cmap` cannot be decoded from its
                         // codes; say so here, where the font is loaded, so the
@@ -2510,7 +2507,7 @@ impl Walker<'_> {
                             Some("font:TrueType-without-cmap")
                         };
                         return Some(LoadedFont {
-                            font: Some(Rc::new(font)),
+                            font: Some(font),
                             widths,
                             kern,
                             cid: None,
