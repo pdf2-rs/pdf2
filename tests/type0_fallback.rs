@@ -13,7 +13,7 @@ fn open(relative: &str) -> Document {
     Document::open(bytes).expect("open fixture")
 }
 
-#[cfg(any(feature = "gbk", feature = "cns", feature = "korean"))]
+#[cfg(any(feature = "gbk-core", feature = "cns", feature = "korean"))]
 fn ordering_document(ordering: &str, cid: u16) -> Document {
     let content = format!("BT /F1 12 Tf 10 50 Td <{cid:04X}> Tj ET");
     let objects = [
@@ -113,7 +113,7 @@ fn adobe_ordering_recovers_cids_without_a_font_cmap_or_post_table() {
     );
 }
 
-#[cfg(feature = "gbk")]
+#[cfg(feature = "gbk-core")]
 #[test]
 fn gb1_ordering_uses_the_generated_inverse_unicode_cmap() {
     let document = ordering_document("GB1", 940);
