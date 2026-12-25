@@ -24,7 +24,6 @@ mod cie;
 mod clip_cache;
 mod decode_util;
 mod font;
-mod font_cmap;
 mod font_hot;
 mod font_program;
 mod function;

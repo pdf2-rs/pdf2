@@ -14,9 +14,6 @@ allow = [
     "MIT",
     "Unlicense",
     "Apache-2.0",
-    # OSI-approved and permissive: used by unicode-ident and by the
-    # yoke/yoke-derive and zerofrom/zerofrom-derive crates under read-fonts/skrifa.
-    "Unicode-3.0",
     "Zlib",
     "0BSD",
     # Adobe's CMap resources (`vendor/adobe-cmaps/`) are BSD-3-Clause, and

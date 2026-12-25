@@ -26,7 +26,7 @@ println!("unsupported operators: {}", rendered.report);
 | Transform | `cm` composed the way PDF composes it |
 | Colour | `g`/`G`, `rg`/`RG`, and the naive `k`/`K` CMYK conversion |
 | Text | `BT`/`ET`, `Tf`, `Td`/`TD`/`T*`/`Tm`, `TL`, `Tc`/`Tw`/`Tz`/`Ts`, `Tj`, `TJ`, `'`, `"`; simple-font encodings from `pdf2::Encoding` |
-| Fonts | embedded TrueType and CFF through `skrifa`/`read-fonts`; otherwise the built-in 5×7 base-14 fallback (lowercase uses uppercase shapes) |
+| Fonts | embedded TrueType through `ttf-parser`; otherwise the built-in 5×7 base-14 fallback (lowercase uses uppercase shapes) |
 | Images | `/Image` XObjects with `Do`, 8 bits per component, Gray/RGB/CMYK/Indexed/ICCBased, nearest and bilinear sampling |
 
 Rendering is deliberately without anti-aliasing: coverage is decided at pixel
