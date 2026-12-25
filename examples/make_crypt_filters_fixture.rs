@@ -6,6 +6,9 @@ use aes::cipher::{BlockEncrypt, BlockEncryptMut, KeyInit, KeyIvInit, block_paddi
 use aes::{Aes128, Aes256};
 use sha2::{Digest, Sha256, Sha384, Sha512};
 
+mod crypt_fixture_support;
+use crypt_fixture_support::{hex, hex_string, md5};
+
 const USER_PASSWORD: &[u8] = b"user";
 const OWNER_PASSWORD: &[u8] = b"owner";
 const USER_VALIDATION_SALT: &[u8; 8] = b"uvsalt01";
@@ -14,17 +17,6 @@ const OWNER_VALIDATION_SALT: &[u8; 8] = b"ovsalt01";
 const OWNER_KEY_SALT: &[u8; 8] = b"oksalt01";
 const CONTENT: &[u8] = b"BT /F1 24 Tf 72 700 Td (Crypt hello) Tj ET";
 const XMP: &[u8] = b"<?xpacket begin=\"\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"/></x:xmpmeta>\n<?xpacket end=\"w\"?>";
-
-fn hex(text: &str) -> Vec<u8> {
-    text.as_bytes()
-        .chunks(2)
-        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).expect("hex"), 16).expect("hex"))
-        .collect()
-}
-
-fn hex_string(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02X}")).collect()
-}
 
 /// Algorithm 2.B, written independently of the reader.
 fn hash_r6(password: &[u8], salt: &[u8], udata: &[u8]) -> [u8; 32] {
@@ -88,68 +80,6 @@ fn encrypt_key(key: &[u8; 32], plaintext: &[u8; 32]) -> [u8; 32] {
     let mut out = [0_u8; 32];
     out.copy_from_slice(encrypted);
     out
-}
-
-fn md5(data: &[u8]) -> [u8; 16] {
-    const SHIFTS: [u32; 64] = [
-        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5,
-        9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10,
-        15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
-    ];
-    #[allow(clippy::unreadable_literal)]
-    const K: [u32; 64] = [
-        0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613,
-        0xfd469501, 0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be, 0x6b901122, 0xfd987193,
-        0xa679438e, 0x49b40821, 0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa, 0xd62f105d,
-        0x02441453, 0xd8a1e681, 0xe7d3fbc8, 0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed,
-        0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a, 0xfffa3942, 0x8771f681, 0x6d9d6122,
-        0xfde5380c, 0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70, 0x289b7ec6, 0xeaa127fa,
-        0xd4ef3085, 0x04881d05, 0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665, 0xf4292244,
-        0x432aff97, 0xab9423a7, 0xfc93a039, 0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
-        0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1, 0xf7537e82, 0xbd3af235, 0x2ad7d2bb,
-        0xeb86d391,
-    ];
-    let mut state = [0x67452301_u32, 0xefcdab89, 0x98badcfe, 0x10325476];
-    let mut message = data.to_vec();
-    let bits = (data.len() as u64) * 8;
-    message.push(0x80);
-    while message.len() % 64 != 56 {
-        message.push(0);
-    }
-    message.extend_from_slice(&bits.to_le_bytes());
-    for block in message.as_chunks::<64>().0 {
-        let mut words = [0_u32; 16];
-        for (index, word) in words.iter_mut().enumerate() {
-            let at = index * 4;
-            *word = u32::from_le_bytes([block[at], block[at + 1], block[at + 2], block[at + 3]]);
-        }
-        let [mut a, mut b, mut c, mut d] = state;
-        for round in 0..64 {
-            let (mixed, index) = match round / 16 {
-                0 => ((b & c) | (!b & d), round),
-                1 => ((d & b) | (!d & c), (round * 5 + 1) % 16),
-                2 => (b ^ c ^ d, (round * 3 + 5) % 16),
-                _ => (c ^ (b | !d), (round * 7) % 16),
-            };
-            let value = a
-                .wrapping_add(mixed)
-                .wrapping_add(K[round])
-                .wrapping_add(words[index]);
-            a = d;
-            d = c;
-            c = b;
-            b = b.wrapping_add(value.rotate_left(SHIFTS[round]));
-        }
-        state[0] = state[0].wrapping_add(a);
-        state[1] = state[1].wrapping_add(b);
-        state[2] = state[2].wrapping_add(c);
-        state[3] = state[3].wrapping_add(d);
-    }
-    let mut digest = [0_u8; 16];
-    for (index, word) in state.iter().enumerate() {
-        digest[index * 4..index * 4 + 4].copy_from_slice(&word.to_le_bytes());
-    }
-    digest
 }
 
 fn rc4(key: &[u8], data: &[u8]) -> Vec<u8> {
@@ -330,6 +260,35 @@ fn font(builder: &mut Builder) {
     );
 }
 
+fn write_mixed_fixture(
+    header: &str,
+    path: &str,
+    encrypt_dict: &str,
+    content: &[u8],
+    metadata: &[u8],
+    embedded: &[u8],
+) -> std::io::Result<()> {
+    let mut document = Builder::new(header);
+    page_objects(
+        &mut document,
+        "<< /Type /Catalog /Pages 2 0 R /Lang (en-US) /Metadata 6 0 R \
+         /Names << /EmbeddedFiles << /Names [(attachment.txt) 9 0 R] >> >> >>",
+    );
+    document.stream(4, "/Filter /FlateDecode", content);
+    font(&mut document);
+    document.stream(6, "/Type /Metadata /Subtype /XML", metadata);
+    document.obj(7, encrypt_dict.as_bytes());
+    document.stream(8, "/Type /EmbeddedFile", embedded);
+    document.obj(
+        9,
+        b"<< /Type /Filespec /F (attachment.txt) /UF (attachment.txt) /EF << /F 8 0 R >> >>",
+    );
+    let bytes = document.finish("/Encrypt 7 0 R");
+    std::fs::File::create(path)?.write_all(&bytes)?;
+    println!("{path}: {} bytes", bytes.len());
+    Ok(())
+}
+
 fn main() -> std::io::Result<()> {
     // --- revision 6: AESV3 named, /None named, /Identity, failures --------
     let mut user = hash_r6(USER_PASSWORD, USER_VALIDATION_SALT, &[]).to_vec();
@@ -429,6 +388,27 @@ fn main() -> std::io::Result<()> {
     let r6 = r6.finish("/Encrypt 7 0 R");
     std::fs::File::create("tests/fixtures/crypt-r6.pdf")?.write_all(&r6)?;
     println!("crypt-r6.pdf: {} bytes", r6.len());
+    let mixed_encrypt_r6 = format!(
+        "<< /Filter /Standard /V 5 /R 6 /Length 256 \
+         /CF << /StdCF << /CFM /AESV3 /Length 32 >> /AltCF << /CFM /None >> >> \
+         /StmF /StdCF /StrF /Identity /EFF /AltCF /U <{u}> /O <{o}> /UE <{ue}> /OE <{oe}> \
+         /Perms <{p}> /P -1 /EncryptMetadata true >>",
+        u = hex_string(&user),
+        o = hex_string(&owner),
+        ue = hex_string(&user_encrypted_key),
+        oe = hex_string(&owner_encrypted_key),
+        p = hex_string(&perms_block),
+    );
+    let mixed_content_r6 = encrypt_payload(&file_key, &iv(0x40), &deflate(CONTENT));
+    let mixed_metadata_r6 = encrypt_payload(&file_key, &iv(0x50), XMP);
+    write_mixed_fixture(
+        "%PDF-2.0",
+        "tests/fixtures/crypt-classes-r6.pdf",
+        &mixed_encrypt_r6,
+        &mixed_content_r6,
+        &mixed_metadata_r6,
+        b"embedded\x00payload",
+    )?;
 
     // --- revision 4: default AESV2, named RC4 and None --------------------
     let id0 = hex("00112233445566778899AABBCCDDEEFF");
@@ -487,5 +467,34 @@ fn main() -> std::io::Result<()> {
     let r4 = r4.finish("/Encrypt 7 0 R");
     std::fs::File::create("tests/fixtures/crypt-r4.pdf")?.write_all(&r4)?;
     println!("crypt-r4.pdf: {} bytes", r4.len());
+    let mixed_encrypt_r4 = format!(
+        "<< /Filter /Standard /V 4 /R 4 /Length 128 \
+         /CF << /StdCF << /CFM /AESV2 /Length 16 >> /Rc4CF << /CFM /V2 /Length 16 >> \
+         /NoneCF << /CFM /None >> >> /StmF /StdCF /StrF /Identity /EFF /Rc4CF \
+         /U <{u}> /O <{o}> /P -3904 /EncryptMetadata true >>",
+        u = hex_string(&user_value_r4),
+        o = hex_string(&owner_value_r4),
+    );
+    let mixed_content_r4 = encrypt_legacy(
+        &object_key(&legacy_key, 4, true),
+        &deflate(CONTENT),
+        true,
+        &iv(0x60),
+    );
+    let mixed_metadata_r4 = encrypt_legacy(&object_key(&legacy_key, 6, true), XMP, true, &iv(0x70));
+    let mixed_embedded_r4 = encrypt_legacy(
+        &object_key(&legacy_key, 8, false),
+        b"embedded\x00payload",
+        false,
+        &iv(0x80),
+    );
+    write_mixed_fixture(
+        "%PDF-1.7",
+        "tests/fixtures/crypt-classes-r4.pdf",
+        &mixed_encrypt_r4,
+        &mixed_content_r4,
+        &mixed_metadata_r4,
+        &mixed_embedded_r4,
+    )?;
     Ok(())
 }

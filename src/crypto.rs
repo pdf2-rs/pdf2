@@ -53,8 +53,14 @@ pub(crate) fn r6_password(password: &[u8]) -> &[u8] {
 /// The standard security handler for one document.
 #[derive(Debug, Clone)]
 pub struct Encryption {
-    /// Which cipher and key the document uses.
+    /// Key material and cipher compatibility for named `/Crypt` filters.
     pub(crate) kind: Kind,
+    /// The cipher and key selected by `/StrF`.
+    pub(crate) string_kind: Kind,
+    /// The cipher and key selected by `/StmF`.
+    pub(crate) stream_kind: Kind,
+    /// The cipher and key selected by `/EFF` for embedded files.
+    pub(crate) embedded_kind: Kind,
     /// Whether the XMP `/Metadata` stream is encrypted too.
     pub(crate) encrypt_metadata: bool,
     /// The `/P` permission flags as read from the `/Encrypt` dictionary.
@@ -149,34 +155,36 @@ impl Encryption {
         encrypt_metadata: bool,
         crypt_filters: &BTreeMap<Vec<u8>, CryptFilter>,
     ) -> Result<Self> {
-        let streams = resolve_stmf(dict, crypt_filters, b"StmF")?;
-        let strings = resolve_stmf(dict, crypt_filters, b"StrF")?;
+        let (streams, strings, embedded) = resolve_classes(dict, crypt_filters)?;
         if streams == CryptFilter::Identity && strings == CryptFilter::Identity {
             return Ok(Self {
                 kind: Kind::Identity,
+                string_kind: Kind::Identity,
+                stream_kind: Kind::Identity,
+                embedded_kind: Kind::Identity,
                 encrypt_metadata,
                 permissions: 0,
                 crypt_filters: BTreeMap::new(),
             });
         }
-        if streams != strings {
-            return Err(Error::Unsupported {
-                what: "strings and streams with different crypt filters",
-            });
-        }
-        if streams == CryptFilter::Aes256 {
+        if streams == CryptFilter::Aes256
+            || strings == CryptFilter::Aes256
+            || embedded == CryptFilter::Aes256
+        {
             return Err(Error::Malformed {
                 what: "/V 4 cannot use an AESV3 crypt filter",
                 offset: None,
             });
         }
-        Self::new_legacy(
+        let mut encryption = Self::new_legacy(
             dict,
             password,
             id,
             encrypt_metadata,
             streams == CryptFilter::Aes128,
-        )
+        )?;
+        encryption.set_classes(streams, strings, embedded)?;
+        Ok(encryption)
     }
 
     /// Revisions 2–4: an RC4 file key, or AES-128 when `aes` is set.
@@ -255,18 +263,26 @@ impl Encryption {
                     offset: None,
                 });
             }
+            let kind = Kind::Legacy {
+                file_key: owner_key,
+                aes,
+            };
             return Ok(Self {
-                kind: Kind::Legacy {
-                    file_key: owner_key,
-                    aes,
-                },
+                kind: kind.clone(),
+                string_kind: kind.clone(),
+                stream_kind: kind.clone(),
+                embedded_kind: kind,
                 encrypt_metadata,
                 permissions: 0,
                 crypt_filters: BTreeMap::new(),
             });
         }
+        let kind = Kind::Legacy { file_key: key, aes };
         Ok(Self {
-            kind: Kind::Legacy { file_key: key, aes },
+            kind: kind.clone(),
+            string_kind: kind.clone(),
+            stream_kind: kind.clone(),
+            embedded_kind: kind,
             encrypt_metadata,
             permissions: 0,
             crypt_filters: BTreeMap::new(),
@@ -299,14 +315,25 @@ impl Encryption {
                 });
             }
         }
-        if resolve_stmf(dict, crypt_filters, b"StmF")? == CryptFilter::Identity
-            && resolve_stmf(dict, crypt_filters, b"StrF")? == CryptFilter::Identity
-        {
+        let (streams, strings, embedded) = resolve_classes(dict, crypt_filters)?;
+        if streams == CryptFilter::Identity && strings == CryptFilter::Identity {
             return Ok(Self {
                 kind: Kind::Identity,
+                string_kind: Kind::Identity,
+                stream_kind: Kind::Identity,
+                embedded_kind: Kind::Identity,
                 encrypt_metadata,
                 permissions: 0,
                 crypt_filters: BTreeMap::new(),
+            });
+        }
+        if matches!(streams, CryptFilter::Rc4 | CryptFilter::Aes128)
+            || matches!(strings, CryptFilter::Rc4 | CryptFilter::Aes128)
+            || matches!(embedded, CryptFilter::Rc4 | CryptFilter::Aes128)
+        {
+            return Err(Error::Malformed {
+                what: "crypt filter method does not match the AES-256 handler",
+                offset: None,
             });
         }
 
@@ -336,12 +363,17 @@ impl Encryption {
             decrypt_file_key(dict, b"OE", &owner_key)?
         };
 
-        let encryption = Self {
-            kind: Kind::Aes256 { file_key },
+        let kind = Kind::Aes256 { file_key };
+        let mut encryption = Self {
+            kind: kind.clone(),
+            string_kind: kind.clone(),
+            stream_kind: kind.clone(),
+            embedded_kind: kind,
             encrypt_metadata,
             permissions: 0,
             crypt_filters: BTreeMap::new(),
         };
+        encryption.set_classes(streams, strings, embedded)?;
         if let Some(perms) = dict.get(b"Perms") {
             let perms = perms.as_string().ok_or(Error::Malformed {
                 what: "/Perms must be a string",
@@ -381,18 +413,77 @@ impl Encryption {
         matches!(self.kind, Kind::Legacy { .. })
     }
 
+    /// Select independent string, stream and embedded-file handlers.
+    fn set_classes(
+        &mut self,
+        streams: CryptFilter,
+        strings: CryptFilter,
+        embedded: CryptFilter,
+    ) -> Result<()> {
+        self.stream_kind = Self::class_kind(&self.kind, streams)?;
+        self.string_kind = Self::class_kind(&self.kind, strings)?;
+        self.embedded_kind = Self::class_kind(&self.kind, embedded)?;
+        Ok(())
+    }
+
+    /// Return the handler for a stream's default class.
+    fn stream_kind_for(&self, stream: &Stream) -> &Kind {
+        if stream
+            .dict()
+            .get(b"Type")
+            .and_then(Object::as_name)
+            .is_some_and(|name| name == b"EmbeddedFile")
+        {
+            &self.embedded_kind
+        } else {
+            &self.stream_kind
+        }
+    }
+
+    /// Clone the handler's key material into one class's cipher selection.
+    fn class_kind(kind: &Kind, filter: CryptFilter) -> Result<Kind> {
+        match (kind, filter) {
+            (_, CryptFilter::Identity) => Ok(Kind::Identity),
+            (Kind::Aes256 { file_key }, CryptFilter::Aes256) => Ok(Kind::Aes256 {
+                file_key: *file_key,
+            }),
+            (Kind::Legacy { file_key, .. }, CryptFilter::Rc4) => Ok(Kind::Legacy {
+                file_key: file_key.clone(),
+                aes: false,
+            }),
+            (Kind::Legacy { file_key, .. }, CryptFilter::Aes128) => Ok(Kind::Legacy {
+                file_key: file_key.clone(),
+                aes: true,
+            }),
+            (Kind::Aes256 { .. }, CryptFilter::Rc4 | CryptFilter::Aes128) => {
+                Err(Error::Malformed {
+                    what: "crypt filter method does not match the AES-256 handler",
+                    offset: None,
+                })
+            }
+            (Kind::Legacy { .. }, CryptFilter::Aes256) => Err(Error::Malformed {
+                what: "/V 4 cannot use an AESV3 crypt filter",
+                offset: None,
+            }),
+            (Kind::Identity, _) => Err(Error::Malformed {
+                what: "an /Identity security handler has no cipher",
+                offset: None,
+            }),
+        }
+    }
+
     /// Decrypt a string object.
     ///
     /// Revisions 2–4 key strings per object, so this entry point — which knows no
     /// object — is only enough for `/V 5`; use
     /// [`Encryption::decrypt_object_at`] when the object number is known.
     pub fn decrypt_string(&self, data: &[u8]) -> Result<Vec<u8>> {
-        self.decrypt(data, None)
+        self.decrypt_with(&self.string_kind, data, None)
     }
 
     /// Decrypt a string that belongs to object `id`.
     pub fn decrypt_string_at(&self, data: &[u8], id: ObjectId) -> Result<Vec<u8>> {
-        self.decrypt(data, Some(id))
+        self.decrypt_with(&self.string_kind, data, Some(id))
     }
 
     /// Decrypt a stream payload, honouring the exceptions in §7.6.1:
@@ -416,7 +507,7 @@ impl Encryption {
             }
             _ => {}
         }
-        self.decrypt(stream.data(), id)
+        self.decrypt_with(self.stream_kind_for(stream), stream.data(), id)
     }
 
     /// Encrypt a string that belongs to object `id`.
@@ -425,7 +516,7 @@ impl Encryption {
     /// incremental update appends: revisions 2–4 key each string per object, so
     /// the number is not optional there.
     pub fn encrypt_string_at(&self, data: &[u8], id: ObjectId) -> Result<Vec<u8>> {
-        self.encrypt(data, Some(id))
+        self.encrypt_with(&self.string_kind, data, Some(id))
     }
 
     /// Encrypt a stream payload that belongs to object `id`.
@@ -444,7 +535,7 @@ impl Encryption {
         if let Some(name) = crate::crypt_filter::direct_crypt_name(stream.dict())? {
             return self.encrypt_named(stream.data(), Some(id), &name);
         }
-        self.encrypt(stream.data(), Some(id))
+        self.encrypt_with(self.stream_kind_for(stream), stream.data(), Some(id))
     }
 
     /// Encrypt every string and stream payload in an object graph.
@@ -455,7 +546,7 @@ impl Encryption {
     pub fn encrypt_object_at(&self, object: &Object, id: ObjectId) -> Result<Object> {
         match object {
             Object::String(string) => Ok(Object::String(crate::object::PdfString::literal(
-                self.encrypt(string.as_bytes(), Some(id))?,
+                self.encrypt_with(&self.string_kind, string.as_bytes(), Some(id))?,
             ))),
             Object::Array(items) => {
                 let mut encrypted = Vec::with_capacity(items.len());
@@ -474,9 +565,9 @@ impl Encryption {
         }
     }
 
-    /// Encrypt a payload with whichever cipher the document uses.
-    fn encrypt(&self, data: &[u8], id: Option<ObjectId>) -> Result<Vec<u8>> {
-        match &self.kind {
+    /// Encrypt a payload with the selected class's cipher.
+    fn encrypt_with(&self, kind: &Kind, data: &[u8], id: Option<ObjectId>) -> Result<Vec<u8>> {
+        match kind {
             Kind::Identity => Ok(data.to_vec()),
             Kind::Aes256 { file_key } => aes256_cbc_encrypt(file_key, data),
             Kind::Legacy { file_key, aes } => {
@@ -520,7 +611,7 @@ impl Encryption {
     pub fn decrypt_object_at(&self, object: &Object, id: Option<ObjectId>) -> Result<Object> {
         match object {
             Object::String(string) => Ok(Object::String(crate::object::PdfString::literal(
-                self.decrypt(string.as_bytes(), id)?,
+                self.decrypt_with(&self.string_kind, string.as_bytes(), id)?,
             ))),
             Object::Array(items) => {
                 let mut decrypted = Vec::with_capacity(items.len());
@@ -551,9 +642,9 @@ impl Encryption {
         Ok(decrypted)
     }
 
-    /// Decrypt a payload with whichever cipher the document uses.
-    fn decrypt(&self, data: &[u8], id: Option<ObjectId>) -> Result<Vec<u8>> {
-        match &self.kind {
+    /// Decrypt a payload with the selected class's cipher.
+    fn decrypt_with(&self, kind: &Kind, data: &[u8], id: Option<ObjectId>) -> Result<Vec<u8>> {
+        match kind {
             Kind::Identity => Ok(data.to_vec()),
             Kind::Aes256 { file_key } => aes256_cbc_decrypt(file_key, data),
             Kind::Legacy { file_key, aes } => {
@@ -982,6 +1073,21 @@ fn unpad(data: &[u8]) -> Vec<u8> {
     data.to_vec()
 }
 
+/// Resolve the three default classes; `/EFF` inherits `/StmF` when absent.
+fn resolve_classes(
+    dict: &Dictionary,
+    filters: &BTreeMap<Vec<u8>, CryptFilter>,
+) -> Result<(CryptFilter, CryptFilter, CryptFilter)> {
+    let streams = resolve_stmf(dict, filters, b"StmF")?;
+    let strings = resolve_stmf(dict, filters, b"StrF")?;
+    let embedded = if dict.get(b"EFF").is_some() {
+        resolve_stmf(dict, filters, b"EFF")?
+    } else {
+        streams
+    };
+    Ok((streams, strings, embedded))
+}
+
 fn integer(dict: &Dictionary, key: &[u8]) -> Result<i64> {
     dict.get(key)
         .and_then(Object::as_integer)
@@ -1009,260 +1115,6 @@ fn bytes(dict: &Dictionary, key: &[u8], length: usize) -> Result<Vec<u8>> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{Encryption, hash_r6, unpad};
-    use crate::object::{Dictionary, Object, PdfString};
-
-    #[test]
-    fn padding_is_stripped_only_when_it_is_valid() {
-        assert_eq!(unpad(&[1, 2, 3, 0x01]), vec![1, 2, 3]);
-        assert_eq!(unpad(&[1, 2, 0x02, 0x02]), vec![1, 2]);
-        assert_eq!(unpad(&[1, 2, 3, 0x00]), vec![1, 2, 3, 0x00]);
-        assert_eq!(unpad(&[1, 2, 3, 0x05]), vec![1, 2, 3, 0x05]);
-        assert_eq!(unpad(&[0x11]), vec![0x11]);
-        assert_eq!(unpad(&[]), Vec::<u8>::new());
-    }
-
-    #[test]
-    fn md5_matches_rfc_1321() {
-        // The RFC's own test suite, so the implementation is checked against
-        // something other than itself.
-        for (input, expected) in [
-            ("", "d41d8cd98f00b204e9800998ecf8427e"),
-            ("abc", "900150983cd24fb0d6963f7d28e17f72"),
-            ("message digest", "f96b697d7cb7938d525a2f31aaf161d0"),
-            (
-                "abcdefghijklmnopqrstuvwxyz",
-                "c3fcd3d76192e4007dfb496cca67e13b",
-            ),
-            (
-                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
-                "d174ab98d277d9f5a5611c2c9f419d9f",
-            ),
-            (
-                "12345678901234567890123456789012345678901234567890123456789012345678901234567890",
-                "57edf4a22be3c955ac49da2e2107b67a",
-            ),
-        ] {
-            let digest = super::md5(input.as_bytes());
-            let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-            assert_eq!(hex, expected, "md5({input:?})");
-        }
-    }
-
-    #[test]
-    fn rc4_matches_the_reference_vector() {
-        // The long-standing reference: key "Key", plaintext "Plaintext".
-        let ciphertext = super::rc4(b"Key", b"Plaintext");
-        let hex: String = ciphertext
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        assert_eq!(hex, "bbf316e8d940af0ad3");
-        assert_eq!(super::rc4(b"Key", &ciphertext), b"Plaintext");
-    }
-
-    #[test]
-    fn the_r6_hash_is_stable_and_32_bytes() {
-        // A fixed vector pins the algorithm so a refactor cannot silently
-        // change it; the value was produced by this implementation and is
-        // checked by the encrypted fixture round-trip as well.
-        let hash = hash_r6(b"user", b"12345678", &[]).expect("hash");
-        assert_eq!(hash.len(), 32);
-        let again = hash_r6(b"user", b"12345678", &[]).expect("hash");
-        assert_eq!(hash, again, "hashing is deterministic");
-        let other = hash_r6(b"other", b"12345678", &[]).expect("hash");
-        assert_ne!(hash, other);
-        let salt = hash_r6(b"user", b"87654321", &[]).expect("hash");
-        assert_ne!(hash, salt, "the salt changes the result");
-        assert_eq!(
-            hash.to_vec(),
-            hash_r6(b"user", b"12345678", &[]).expect("hash").to_vec()
-        );
-    }
-
-    /// An encryption dictionary shaped like a real one: the filters are named, so
-    /// the password is actually checked rather than skipped as `/Identity`.
-    fn encrypt_dict(perm_value: i64) -> Dictionary {
-        let mut filters = Dictionary::new();
-        let mut standard = Dictionary::new();
-        standard.insert("CFM", Object::name("AESV3"));
-        standard.insert("Length", Object::Integer(32));
-        filters.insert("StdCF", Object::Dictionary(standard));
-        let mut dict = Dictionary::new();
-        dict.insert("Filter", Object::name("Standard"));
-        dict.insert("V", Object::Integer(5));
-        dict.insert("R", Object::Integer(6));
-        dict.insert("Length", Object::Integer(256));
-        dict.insert("CF", Object::Dictionary(filters));
-        dict.insert("StmF", Object::name("StdCF"));
-        dict.insert("StrF", Object::name("StdCF"));
-        dict.insert("EncryptMetadata", Object::Boolean(true));
-        dict.insert("U", Object::String(PdfString::hex(vec![0; 48])));
-        dict.insert("O", Object::String(PdfString::hex(vec![0; 48])));
-        dict.insert("P", Object::Integer(perm_value));
-        dict
-    }
-
-    #[test]
-    fn unsupported_versions_are_rejected() {
-        let mut dict = encrypt_dict(-1);
-        dict.insert("V", Object::Integer(3));
-        assert!(Encryption::new(&dict, b"").is_err(), "/V 3 does not exist");
-
-        let mut dict = encrypt_dict(-1);
-        dict.insert("R", Object::Integer(5));
-        assert!(
-            Encryption::new(&dict, b"").is_err(),
-            "revision 5 is deprecated"
-        );
-
-        let mut dict = encrypt_dict(-1);
-        dict.insert("V", Object::Integer(4));
-        dict.insert("R", Object::Integer(6));
-        assert!(
-            Encryption::new(&dict, b"").is_err(),
-            "/V 4 with /R 6 is contradictory"
-        );
-
-        let mut dict = encrypt_dict(-1);
-        dict.insert("Filter", Object::name("PublicKey"));
-        assert!(Encryption::new(&dict, b"").is_err());
-
-        let mut dict = encrypt_dict(-1);
-        dict.insert("Length", Object::Integer(128));
-        assert!(Encryption::new(&dict, b"").is_err());
-
-        // Both filters `/Identity` is a legal way to say "nothing is encrypted";
-        // the corpus has one, and the handler must not demand a password.
-        let mut dict = encrypt_dict(-1);
-        dict.insert("StmF", Object::name("Identity"));
-        dict.insert("StrF", Object::name("Identity"));
-        let identity = Encryption::new(&dict, b"").expect("an identity document");
-        assert!(identity.is_identity());
-        assert_eq!(identity.decrypt_string(b"plain").expect("plain"), b"plain");
-    }
-
-    #[test]
-    fn a_wrong_password_is_an_error_without_parsing_anything_else() {
-        let dict = encrypt_dict(-1);
-        let error = Encryption::new(&dict, b"password").expect_err("wrong password");
-        assert!(error.to_string().contains("password"), "{error}");
-    }
-
-    #[test]
-    fn truncated_payloads_are_errors() {
-        let dict = encrypt_dict(-1);
-        // Fabricate a handler: no password check is attempted for the payload
-        // paths, so a wrong-password rejection is bypassed by construction.
-        let encryption = super::Encryption {
-            kind: super::Kind::Aes256 { file_key: [7; 32] },
-            encrypt_metadata: true,
-            permissions: 0,
-            crypt_filters: alloc::collections::BTreeMap::new(),
-        };
-        assert!(encryption.decrypt_string(b"short").is_err());
-        assert!(encryption.decrypt_string(&[0; 47]).is_err());
-        assert!(dict.contains_key(b"U"));
-    }
-}
-
+mod nist;
 #[cfg(test)]
-mod nist {
-    use aes::cipher::{BlockEncryptMut, KeyIvInit, block_padding::NoPadding};
-
-    fn hex(text: &str) -> Vec<u8> {
-        text.as_bytes()
-            .chunks(2)
-            .map(|pair| {
-                u8::from_str_radix(core::str::from_utf8(pair).expect("hex"), 16).expect("hex")
-            })
-            .collect()
-    }
-
-    /// What appending costs under each cipher: RC4 keeps the payload's length,
-    /// AES adds a 16-byte IV and a whole padding block, so a reader can size the
-    /// ciphertext from the plaintext.
-    #[test]
-    fn encryption_adds_the_iv_and_padding_the_cipher_needs() {
-        let handler = |kind| super::Encryption {
-            kind,
-            encrypt_metadata: true,
-            permissions: 0,
-            crypt_filters: alloc::collections::BTreeMap::new(),
-        };
-        let id = crate::object::ObjectId::new(42, 0);
-        let rc4_handler = handler(super::Kind::Legacy {
-            file_key: alloc::vec![1, 2, 3, 4, 5],
-            aes: false,
-        });
-        let aes128_handler = handler(super::Kind::Legacy {
-            // `/Length 128`: AES-128 needs a 16-byte file key, so its per-object
-            // key is 16 bytes too.
-            file_key: alloc::vec![1; 16],
-            aes: true,
-        });
-        let aes256_handler = handler(super::Kind::Aes256 {
-            file_key: [7; super::KEY_LENGTH],
-        });
-
-        for payload_len in [0_usize, 1, 15, 16, 17, 100] {
-            let plaintext = alloc::vec![b'a'; payload_len];
-            let rc4 = rc4_handler.encrypt(&plaintext, Some(id)).expect("rc4");
-            assert_eq!(rc4.len(), payload_len, "RC4 is a stream cipher");
-            assert_eq!(
-                rc4_handler.decrypt(&rc4, Some(id)).expect("back"),
-                plaintext
-            );
-            for handler in [&aes128_handler, &aes256_handler] {
-                let encrypted = handler.encrypt(&plaintext, Some(id)).expect("aes");
-                let blocks = payload_len / 16 + 1;
-                assert_eq!(
-                    encrypted.len(),
-                    16 + blocks * 16,
-                    "AES: an IV and PKCS#7 padding over {payload_len} bytes"
-                );
-                assert_eq!(
-                    handler.decrypt(&encrypted, Some(id)).expect("back"),
-                    plaintext
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn the_same_payload_encrypts_to_the_same_bytes() {
-        let handler = super::Encryption {
-            kind: super::Kind::Aes256 {
-                file_key: [9; super::KEY_LENGTH],
-            },
-            encrypt_metadata: true,
-            permissions: 0,
-            crypt_filters: alloc::collections::BTreeMap::new(),
-        };
-        let id = crate::object::ObjectId::new(3, 0);
-        let first = handler.encrypt(b"a payload", Some(id)).expect("encrypt");
-        let second = handler.encrypt(b"a payload", Some(id)).expect("encrypt");
-        assert_eq!(first, second, "the IV is derived, so the bytes are stable");
-        let other = handler.encrypt(b"a payloan", Some(id)).expect("encrypt");
-        assert_ne!(
-            first[..16],
-            other[..16],
-            "a different payload gets a different IV"
-        );
-    }
-
-    #[test]
-    fn aes256_cbc_matches_nist_sp_800_38a() {
-        let key = hex("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4");
-        let iv = hex("000102030405060708090a0b0c0d0e0f");
-        let mut data = hex("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51");
-        let expected = hex("f58c4c04d6e5f1ba779eabfb5f7bfbd69cfc4e967edb808d679f777bc6702c7d");
-        let len = data.len();
-        let encrypted = cbc::Encryptor::<aes::Aes256>::new_from_slices(&key, &iv)
-            .expect("key")
-            .encrypt_padded_mut::<NoPadding>(&mut data, len)
-            .expect("encrypt");
-        assert_eq!(encrypted, expected.as_slice());
-    }
-}
+mod tests;
