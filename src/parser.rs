@@ -27,6 +27,8 @@ pub const MAX_DEPTH: usize = 128;
 /// accessors still report their own `Error::TooMany`, while a crafted
 /// dictionary cannot grow the parse without bound.
 pub(crate) const MAX_DICTIONARY_ENTRIES: usize = 65_536;
+/// Most entries one array may hold, matching the dictionary ceiling.
+pub(crate) const MAX_ARRAY_ENTRIES: usize = MAX_DICTIONARY_ENTRIES;
 
 /// Entry count at which the parser starts indexing keys in a `BTreeMap`.
 /// Below it the linear scan is cheaper than the map and its allocations;
@@ -444,6 +446,12 @@ impl<'a> Parser<'a> {
                 Token::ArrayEnd => return Ok(Object::Array(items)),
                 Token::Eof => return Err(Error::unexpected_eof("array")),
                 token => {
+                    if items.len() >= MAX_ARRAY_ENTRIES {
+                        return Err(Error::TooMany {
+                            what: "array entries",
+                            limit: MAX_ARRAY_ENTRIES,
+                        });
+                    }
                     if self.depth >= MAX_DEPTH {
                         return Err(Error::malformed("nesting depth"));
                     }
