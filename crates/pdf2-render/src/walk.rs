@@ -2275,7 +2275,10 @@ impl Walker<'_> {
                 return Ok(());
             }
         };
-        let fill = match dict.get(b"PatternType").and_then(Object::as_integer) {
+        let fill = match resolve(self.document, dict.get(b"PatternType"))
+            .ok()
+            .and_then(|value| value.as_integer())
+        {
             Some(2) => {
                 let Some(shading) = dict.get(b"Shading") else {
                     self.report.note(b"pattern");
