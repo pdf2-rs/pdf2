@@ -75,6 +75,6 @@ method — linked, measured, reverted — before any of it is committed.
 
 1. The licence change and a **measurement**: three faces behind a temporary feature, the npm
    delta by ADR 0005's method, reverted.
-2. The face loader (a `Font` variant over an embedded program, reusing `ttf-parser`'s path)
+2. The face loader (a `Font` variant over an embedded program, reusing the maintained `skrifa`/`read-fonts` path)
    and the standard-14 name→face table.
 3. The re-bless and the oracle movement, with the numbers in `docs/RENDERING-QUALITY.md`.

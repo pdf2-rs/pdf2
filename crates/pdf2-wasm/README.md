@@ -273,9 +273,10 @@ edits or render the result.
 Rendering covers paths and curves, fills (non-zero and even-odd), strokes with
 caps, joins, the miter limit and dash phases, clips, transforms, `/MediaBox`
 origins, `/Rotate`, text through simple-font encodings with `/Widths` (embedded
-TrueType via `ttf-parser`, a built-in base-14 fallback otherwise), and
-`/Image` XObjects (DeviceGray/RGB/CMYK, `/Indexed`, `/ICCBased`, `/Decode`).
-Type 0/Type 3 fonts and embedded Type 1/CFF programs are reported rather than
+TrueType and CFF via `skrifa`/`read-fonts`, a dedicated Type 1 PFB reader, and
+a built-in base-14 fallback otherwise), and `/Image` XObjects (DeviceGray/RGB/CMYK,
+`/Indexed`, `/ICCBased`, `/Decode`). Type 0 and Type 3 fonts render when their
+programs and CMaps are available; unsupported cases are reported rather than
 faked. [`docs/RENDERING.md`][rendering] has the clause-by-clause matrix.
 
 ## Packages

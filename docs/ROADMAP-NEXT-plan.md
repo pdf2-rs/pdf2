@@ -1,5 +1,7 @@
 # Ship 1.2: text and rendering agree
 
+> Historical plan. Q7's backend choice was superseded by [ADR 0010](adr/0010-maintained-font-backend.md) on 2026-12-25; the entries below preserve the decision and measurements known at that time.
+
 "Done" means the items `docs/ROADMAP-NEXT.md` schedules for `1.2` — 2, 3, 4, 5,
 6, 6b, 7, 2b and 10c (item 1 shipped 2026-11-15) — are finished together with the
 release's own checkable outcomes: `cargo run -q -p xtask -- corpus` prints **at

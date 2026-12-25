@@ -279,8 +279,8 @@ Each step is a measurable claim, not a wish:
 4. **Glyph cache** — shipped in 1.2.1; keeps the budget honest as the rest lands.
 5. **Colour spaces** (item 10): ICCBased approximated by component count first,
    then Separation/DeviceN tint transforms; Pattern colour space rides on `sh`.
-6. **Type 1 PFB and simple CFF** (item 4's remainder): `/FontFile` is not CFF and
-   `ttf-parser` does not read it; the charset-name path is the work.
+6. **Type 1 PFB and simple CFF** (item 4's remainder): `/FontFile` uses the
+   dedicated Type 1 reader rather than the sfnt backend; the charset-name path is the work.
 7. **Type 3 glyph procedures** (item 10): the content interpreter already exists,
    so a `d0`/`d1` char proc is a nested run with a per-glyph scope.
 8. **Shadings** (item 10): smallest share of the sample, most conspicuous on the

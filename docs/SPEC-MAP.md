@@ -152,7 +152,7 @@ each one, and for what is still unimplemented):
 | 12.5.3 | Annotation reply threading (`/IRT` and `/RT`) | `src/annotation_reply.rs`, `src/document_edit/annotation_reply_edit.rs` | read + write (same-page target indices, `/R` and `/G`, cycle refusal) |
 | 12.7.4.4 | Choice field `/Opt` option list authoring | `src/document_edit/form_option_edit.rs` | read (`Field::choices`) + write (`set_field_options`/`clear_field_options`, selection refresh, atomic) |
 | 8.10.3, 11.6.6 | Form XObject transparency groups (`/Group /S /Transparency /I true`) | `crates/pdf2-render/src/walk.rs` | isolated groups rendered through a transparent buffer |
-| 9.3, 9.4 | Text state and text objects, glyph outlines | `crates/pdf2-render/src/font.rs`, `walk.rs` | simple fonts; embedded TrueType via `ttf-parser`, bundled OFL standard-14 faces, bitmap fallback; single-byte code-32 word spacing in a composite font's embedded CMap |
+| 9.3, 9.4 | Text state and text objects, glyph outlines | `crates/pdf2-render/src/font.rs`, `walk.rs` | simple fonts; embedded TrueType via `skrifa`/`read-fonts`, bundled OFL standard-14 faces, bitmap fallback; single-byte code-32 word spacing in a composite font's embedded CMap |
 | 9.7.4.3 | Composite-font vertical metrics `/W2`/`/DW2` | `crates/pdf2-render/src/cid.rs`, `walk.rs` | done for rendering (`tests/fixtures/vertical-w2.pdf`) |
 | 14.11.2 | Clipping paths | `crates/pdf2-render/src/raster.rs` (`clip_mask`) | rectangular and path clips as a pixel mask |
 
