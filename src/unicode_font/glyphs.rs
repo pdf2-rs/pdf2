@@ -1,4 +1,4 @@
-//! The bundled GNU Unifont BMP glyph table.
+//! The bundled GNU Unifont BMP and supplementary-plane glyph table.
 //!
 //! Entries are sorted by code point: a little-endian `u32` (bit 31 set for a
 //! 16-pixel-wide glyph) followed by 32 bitmap bytes, rows top to bottom and
@@ -43,7 +43,7 @@ pub(crate) fn glyph(character: char) -> Option<Glyph> {
     #[cfg(feature = "std")]
     {
         let code = u32::from(character);
-        if code > 0xFFFF || DATA.len() < ENTRY {
+        if DATA.len() < ENTRY {
             return None;
         }
         let count = DATA.len() / ENTRY;

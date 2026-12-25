@@ -170,10 +170,10 @@ impl PdfBuilder {
     /// `items` is an array of `{ text, x, y, size }` objects: `text` is a
     /// UTF-8 string, `x` and `y` are points from the lower-left corner with
     /// `y` on the baseline, and `size` is the em size in points. The page uses
-    /// generated Type 3 glyph fonts covering the Unicode BMP (bundled GNU
-    /// Unifont), so Cyrillic, Chinese, Japanese, Arabic, Hindi and other
-    /// scripts draw and extract without a caller-supplied font. Every line is
-    /// tagged with `/ActualText` to keep extraction in logical order.
+    /// generated Type 3 glyph fonts covering the BMP and supplementary planes
+    /// (bundled GNU Unifont), so Cyrillic, Chinese, Arabic, Hindi, emoji and
+    /// other scripts draw and extract without a caller-supplied font. Every
+    /// line is tagged with `/ActualText` to keep extraction in logical order.
     ///
     /// Throws a JavaScript error for a malformed item, non-finite coordinate,
     /// non-positive size, or text over the reader's limit, leaving the

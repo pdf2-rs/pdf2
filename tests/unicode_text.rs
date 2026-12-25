@@ -48,6 +48,21 @@ fn multilingual_text_page_extracts_every_script() {
     }
 }
 
+#[cfg(feature = "std")]
+#[test]
+fn supplementary_plane_text_page_extracts_exact_text() {
+    let text = "😀 𠀀 𐐀";
+    let lines = [line(text, 700.0, 24.0)];
+    let mut builder = DocumentBuilder::new();
+    builder
+        .add_text_page(Rect::new(0.0, 0.0, 612.0, 792.0), &lines)
+        .expect("text page");
+    let bytes = builder.save().expect("save");
+    let document = Document::open(&bytes[..]).expect("open");
+    let page = document.page(0).expect("page");
+    assert_eq!(document.extract_text(&page).expect("extract"), text);
+}
+
 #[test]
 fn unicode_text_page_rejects_invalid_line_geometry() {
     let mut builder = DocumentBuilder::new();
@@ -182,7 +197,7 @@ fn unicode_free_text_and_form_values_survive_other_scripts() {
 fn unicode_authoring_without_the_table_is_refused() {
     let mut builder = DocumentBuilder::new();
     let line = TextLine {
-        text: String::from("Привет"),
+        text: String::from("Привет 😀"),
         x: 10.0,
         y: 10.0,
         font_size: 12.0,

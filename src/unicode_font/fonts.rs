@@ -290,3 +290,15 @@ fn emit_item(
     content.extend_from_slice(format!(" {size:.4} Tf\n").as_bytes());
     content.extend_from_slice(format!("1 0 0 1 {x:.4} {y:.4} Tm\n<{code:02X}> Tj\n").as_bytes());
 }
+
+#[cfg(test)]
+mod tests {
+    use super::utf16_hex;
+
+    #[test]
+    fn supplementary_tounicode_destinations_are_utf16_surrogate_pairs() {
+        assert_eq!(utf16_hex('😀'), "D83DDE00");
+        assert_eq!(utf16_hex('𠀀'), "D840DC00");
+        assert_eq!(utf16_hex('𐐀'), "D801DC00");
+    }
+}
