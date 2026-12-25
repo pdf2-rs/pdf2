@@ -28,6 +28,15 @@ fn render_fixture(fixture: &str, page: usize) -> RenderedPage {
     render_page_number(&document, page, &RenderOptions::default()).expect("render")
 }
 
+fn render_proof_fixture(fixture: &str, page: usize) -> RenderedPage {
+    let path: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(fixture);
+    let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    let document = Document::open(bytes).expect("open proof fixture");
+    render_page_number(&document, page, &RenderOptions::default()).expect("render")
+}
+
 fn render(page: usize) -> RenderedPage {
     render_fixture("icc.pdf", page)
 }
@@ -88,6 +97,46 @@ fn pdf_a_output_intent_manages_the_device_rgb_swatch() {
         pixel(&managed, 0, 0),
         pixel(&explicit, 0, 0),
         "the catalog destination profile must manage DeviceRGB like explicit ICCBased"
+    );
+}
+
+#[test]
+fn output_intent_prefers_pdfa_over_an_earlier_distinct_profile() {
+    let selected = render_proof_fixture("output-intent-proof.pdf", 0);
+    let pdfa = render_proof_fixture("output-intent-proof.pdf", 1);
+    let other = render_proof_fixture("output-intent-proof.pdf", 2);
+    assert_eq!(
+        pixel(&selected, 0, 0),
+        pixel(&pdfa, 0, 0),
+        "the PDF/A intent must win even when a non-PDF/A intent is listed first"
+    );
+    assert_ne!(
+        pixel(&selected, 0, 0),
+        pixel(&other, 0, 0),
+        "the non-PDF/A Display P3 profile must produce different pixels"
+    );
+    assert_ne!(
+        pixel(&pdfa, 0, 0),
+        pixel(&other, 0, 0),
+        "the two explicit profiles must be distinguishable at the same sample"
+    );
+}
+
+#[test]
+fn output_intent_manages_cmyk_like_explicit_icc_based() {
+    let managed = render_proof_fixture("output-intent-proof.pdf", 3);
+    let explicit = render_proof_fixture("output-intent-proof.pdf", 4);
+    let naive = render_proof_fixture("output-intent-proof-control.pdf", 3);
+    assert_eq!(pixel(&naive, 0, 0), [138, 122, 107, 255]);
+    assert_eq!(
+        pixel(&managed, 0, 0),
+        pixel(&explicit, 0, 0),
+        "the catalog CMYK profile must match explicit ICCBased output"
+    );
+    assert_ne!(
+        pixel(&managed, 0, 0),
+        pixel(&naive, 0, 0),
+        "the valid CMYK profile must change the naive DeviceCMYK swatch"
     );
 }
 
