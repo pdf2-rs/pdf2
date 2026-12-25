@@ -164,6 +164,7 @@ impl EncodingCMap {
         }
         match &self.base {
             Some(Base::Identity { .. }) if self.code_lengths.contains(&length) => Some(code),
+            Some(Base::Predefined { map }) => map.cid(code, length),
             _ => None,
         }
     }
@@ -246,28 +247,7 @@ impl EncodingCMap {
                 }
                 Some((pack(&bytes[position..end]), 2, end))
             }
-            Some(Base::Predefined { map }) => {
-                let base_lengths = map.code_lengths();
-                let narrowest = base_lengths.first().copied()?;
-                let try_width = |width: u8| -> Option<(u32, u8, usize)> {
-                    let end = position.checked_add(usize::from(width))?;
-                    if end > bytes.len() {
-                        return None;
-                    }
-                    let code = pack(&bytes[position..end]);
-                    (base_lengths.len() == 1 || map.text(code, width).is_some())
-                        .then_some((code, width, end))
-                };
-                if base_lengths.len() == 1 {
-                    return try_width(narrowest);
-                }
-                for &width in base_lengths.iter().rev() {
-                    if let Some(found) = try_width(width) {
-                        return Some(found);
-                    }
-                }
-                None
-            }
+            Some(Base::Predefined { map }) => map.code_at(bytes, position),
             None => None,
         }
     }

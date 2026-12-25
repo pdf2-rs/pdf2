@@ -164,7 +164,8 @@ pub use annotation_review::{
 pub use annotation_style::{AnnotationBorderStyle, BLEND_MODES, BORDER_STYLES};
 pub use article_threads::{ArticleBead, ArticleBeadEntry, ArticleThread, ArticleThreadEntry};
 pub use attachment_params::AttachmentParameters;
-pub use cmap_encoding::EncodingCMap;
+pub use cmap::{Predefined as PredefinedCMap, render::Codes as PredefinedCMapCodes};
+pub use cmap_encoding::{DecodedCodes, EncodingCMap};
 pub use collection::{Collection, CollectionField, CollectionSort};
 pub use content::{PageHits, PageMatches, SearchHit, SearchMatch, TextSpan};
 pub use crypto::Encryption;
