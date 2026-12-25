@@ -39,14 +39,17 @@ mod annotation_details;
 mod attachment_info;
 mod builder;
 mod editing;
+mod error;
 mod extras_authoring;
 mod extras_wave9;
 mod form_fields;
 mod form_metadata;
+mod geometry;
 mod inspection;
 mod layers;
 mod readers;
 mod readers_more;
+pub(crate) use error::failure;
 pub(crate) fn rect_value(rect: pdf2::Rect) -> JsValue {
     let array = js_sys::Array::new();
     for value in [rect.x0, rect.y0, rect.x1, rect.y1] {
@@ -191,7 +194,7 @@ impl PdfDocument {
                 glyphs: RefCell::new(BTreeMap::new()),
                 password,
             })
-            .map_err(|error| JsError::new(&error.to_string()))
+            .map_err(failure)
     }
 
     /// The version from the header, e.g. `"2.0"`.
@@ -222,7 +225,7 @@ impl PdfDocument {
         self.document
             .linearization()
             .map(|value| value.is_some())
-            .map_err(|error| JsError::new(&error.to_string()))
+            .map_err(failure)
     }
 
     /// Whether opening had to rebuild a damaged cross-reference table.
@@ -291,24 +294,19 @@ impl PdfDocument {
         self.document
             .declared_page_count()
             .map(|count| count as f64)
-            .map_err(|error| JsError::new(&error.to_string()))
+            .map_err(failure)
     }
 
     /// Number of pages.
     #[wasm_bindgen(js_name = pageCount)]
     pub fn page_count(&self) -> Result<usize, JsError> {
-        self.document
-            .page_count()
-            .map_err(|error| JsError::new(&error.to_string()))
+        self.document.page_count().map_err(failure)
     }
 
     /// `[width, height]` of a page in PDF points, counting from 0.
     #[wasm_bindgen(js_name = pageSize)]
     pub fn page_size(&self, index: usize) -> Result<Vec<f64>, JsError> {
-        let page = self
-            .document
-            .page(index)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let page = self.document.page(index).map_err(failure)?;
         let rect = page
             .media_box
             .ok_or_else(|| JsError::new("page has no media box"))?;
@@ -318,10 +316,7 @@ impl PdfDocument {
     /// The zero-based page index carrying a label, or -1 when no page does.
     #[wasm_bindgen(js_name = pageIndexForLabel)]
     pub fn page_index_for_label(&self, label: &str) -> Result<i32, JsError> {
-        let labels = self
-            .document
-            .page_labels()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let labels = self.document.page_labels().map_err(failure)?;
         Ok(labels
             .iter()
             .position(|candidate| candidate == label)
@@ -331,34 +326,22 @@ impl PdfDocument {
     /// Decoded content stream bytes of a page as a Uint8Array.
     #[wasm_bindgen(js_name = pageContent)]
     pub fn page_content(&self, index: usize) -> Result<JsValue, JsError> {
-        let page = self
-            .document
-            .page(index)
-            .map_err(|error| JsError::new(&error.to_string()))?;
-        let content = self
-            .document
-            .page_content(&page)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let page = self.document.page(index).map_err(failure)?;
+        let content = self.document.page_content(&page).map_err(failure)?;
         Ok(u8_array(content.as_slice())?.into())
     }
 
     /// Number of content streams attached to a page, in painting order.
     #[wasm_bindgen(js_name = pageContentCount)]
     pub fn page_content_count(&self, index: usize) -> Result<usize, JsError> {
-        let page = self
-            .document
-            .page(index)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let page = self.document.page(index).map_err(failure)?;
         Ok(page.contents.len())
     }
 
     /// Zero-based indexes of pages whose media box contains a point.
     #[wasm_bindgen(js_name = pagesAt)]
     pub fn pages_at(&self, x: f64, y: f64) -> Result<Vec<u32>, JsError> {
-        let pages = self
-            .document
-            .pages()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let pages = self.document.pages().map_err(failure)?;
         Ok(pages
             .iter()
             .enumerate()
@@ -371,14 +354,8 @@ impl PdfDocument {
     /// each a four-number array or null.
     #[wasm_bindgen(js_name = pageBoxes)]
     pub fn page_boxes(&self, index: usize) -> Result<JsValue, JsError> {
-        let page = self
-            .document
-            .page(index)
-            .map_err(|error| JsError::new(&error.to_string()))?;
-        let boxes = self
-            .document
-            .page_boxes(&page)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let page = self.document.page(index).map_err(failure)?;
+        let boxes = self.document.page_boxes(&page).map_err(failure)?;
         let object = js_sys::Object::new();
         for (key, rect) in [
             ("mediaBox", boxes.media_box),
@@ -396,22 +373,14 @@ impl PdfDocument {
     /// The page's effective `/UserUnit`, defaulting to `1.0`.
     #[wasm_bindgen(js_name = pageUserUnit)]
     pub fn page_user_unit(&self, index: usize) -> Result<f64, JsError> {
-        let page = self
-            .document
-            .page(index)
-            .map_err(|error| JsError::new(&error.to_string()))?;
-        self.document
-            .page_user_unit(&page)
-            .map_err(|error| JsError::new(&error.to_string()))
+        let page = self.document.page(index).map_err(failure)?;
+        self.document.page_user_unit(&page).map_err(failure)
     }
 
     /// The page's effective `/Rotate`, in degrees clockwise (0, 90, 180 or 270).
     #[wasm_bindgen(js_name = pageRotation)]
     pub fn page_rotation(&self, index: usize) -> Result<f64, JsError> {
-        let page = self
-            .document
-            .page(index)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let page = self.document.page(index).map_err(failure)?;
         Ok(page.rotate as f64)
     }
 
@@ -420,7 +389,7 @@ impl PdfDocument {
     pub fn stream_payload_offset(&self, number: u32) -> Result<Option<f64>, JsError> {
         self.document
             .get_object(pdf2::ObjectId::new(number, 0))
-            .map_err(|error| JsError::new(&error.to_string()))?;
+            .map_err(failure)?;
         Ok(self
             .document
             .stream_payload_offset(number)
@@ -431,9 +400,7 @@ impl PdfDocument {
     /// document has no `/PageLabels` tree.
     #[wasm_bindgen(js_name = pageLabels)]
     pub fn page_labels(&self) -> Result<Vec<String>, JsError> {
-        self.document
-            .page_labels()
-            .map_err(|error| JsError::new(&error.to_string()))
+        self.document.page_labels().map_err(failure)
     }
 
     /// The page label of one page, or undefined when the page has none.
@@ -442,7 +409,7 @@ impl PdfDocument {
         Ok(self
             .document
             .page_labels()
-            .map_err(|error| JsError::new(&error.to_string()))?
+            .map_err(failure)?
             .get(index)
             .cloned())
     }
@@ -450,13 +417,8 @@ impl PdfDocument {
     /// Extracted text of a page.
     #[wasm_bindgen(js_name = text)]
     pub fn text(&self, index: usize) -> Result<String, JsError> {
-        let page = self
-            .document
-            .page(index)
-            .map_err(|error| JsError::new(&error.to_string()))?;
-        self.document
-            .extract_text(&page)
-            .map_err(|error| JsError::new(&error.to_string()))
+        let page = self.document.page(index).map_err(failure)?;
+        self.document.extract_text(&page).map_err(failure)
     }
 
     /// The page's lines as page-space boxes, four numbers per span in reading
@@ -519,11 +481,7 @@ impl PdfDocument {
     #[wasm_bindgen(js_name = searchMatches)]
     pub fn search_matches(&self, needle: &str) -> Result<Vec<f64>, JsError> {
         let mut out = Vec::new();
-        for page in self
-            .document
-            .search_matches(needle)
-            .map_err(|error| JsError::new(&error.to_string()))?
-        {
+        for page in self.document.search_matches(needle).map_err(failure)? {
             for hit in page.matches {
                 out.extend_from_slice(&[
                     hit.bounds.x0,
@@ -545,11 +503,7 @@ impl PdfDocument {
     #[wasm_bindgen(js_name = search)]
     pub fn search(&self, needle: &str) -> Result<Vec<f64>, JsError> {
         let mut out = Vec::new();
-        for hits in self
-            .document
-            .search(needle)
-            .map_err(|error| JsError::new(&error.to_string()))?
-        {
+        for hits in self.document.search(needle).map_err(failure)? {
             for hit in hits.hits {
                 out.extend_from_slice(&[
                     hits.page as f64,
@@ -566,10 +520,7 @@ impl PdfDocument {
     /// The matched strings, parallel to `search(needle)`.
     #[wasm_bindgen(js_name = searchTexts)]
     pub fn search_texts(&self, needle: &str) -> Result<Vec<String>, JsError> {
-        let pages = self
-            .document
-            .search(needle)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let pages = self.document.search(needle).map_err(failure)?;
         Ok(pages
             .into_iter()
             .flat_map(|hits| hits.hits.into_iter().map(|hit| hit.text))
@@ -592,7 +543,7 @@ impl PdfDocument {
             &RenderOptions::default(),
             &self.cache,
         )
-        .map_err(|error| JsError::new(&error.to_string()))?;
+        .map_err(failure)?;
         let mut numbers = Vec::with_capacity(traced.glyphs.len() * 4);
         let mut texts = Vec::with_capacity(traced.glyphs.len());
         for glyph in traced.glyphs {
@@ -605,22 +556,14 @@ impl PdfDocument {
     }
 
     fn spans_of(&self, index: usize) -> Result<Vec<pdf2::TextSpan>, JsError> {
-        let page = self
-            .document
-            .page(index)
-            .map_err(|error| JsError::new(&error.to_string()))?;
-        self.document
-            .spans(&page)
-            .map_err(|error| JsError::new(&error.to_string()))
+        let page = self.document.page(index).map_err(failure)?;
+        self.document.spans(&page).map_err(failure)
     }
 
     /// Resolve a URI fragment destination as `{page, kind}` or `null`.
     #[wasm_bindgen(js_name = fragmentDestination)]
     pub fn fragment_destination(&self, uri: &str) -> Result<JsValue, JsError> {
-        let destination = self
-            .document
-            .fragment_destination(uri)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let destination = self.document.fragment_destination(uri).map_err(failure)?;
         let Some(destination) = destination else {
             return Ok(JsValue::NULL);
         };
@@ -644,10 +587,7 @@ impl PdfDocument {
     /// The first object's linearization dictionary as an object, or `null`.
     #[wasm_bindgen(js_name = linearization)]
     pub fn linearization(&self) -> Result<JsValue, JsError> {
-        let linearization = self
-            .document
-            .linearization()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let linearization = self.document.linearization().map_err(failure)?;
         let Some(info) = linearization else {
             return Ok(JsValue::NULL);
         };
@@ -679,14 +619,10 @@ impl PdfDocument {
     /// or `null` when no field has that name.
     #[wasm_bindgen(js_name = fieldChoices)]
     pub fn field_choices(&self, name: &str) -> Result<JsValue, JsError> {
-        let Some(field) =
-            pdf2::field(&self.document, name).map_err(|error| JsError::new(&error.to_string()))?
-        else {
+        let Some(field) = pdf2::field(&self.document, name).map_err(failure)? else {
             return Ok(JsValue::NULL);
         };
-        let choices = field
-            .choices(&self.document)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let choices = field.choices(&self.document).map_err(failure)?;
         let array = js_sys::Array::new();
         for choice in choices {
             let object = js_sys::Object::new();
@@ -711,16 +647,13 @@ impl PdfDocument {
     pub fn has_forms(&self) -> Result<bool, JsError> {
         pdf2::fields(&self.document)
             .map(|fields| !fields.is_empty())
-            .map_err(|error| JsError::new(&error.to_string()))
+            .map_err(failure)
     }
 
     /// The measurement dictionaries on a page and its annotations.
     #[wasm_bindgen(js_name = measurements)]
     pub fn measurements(&self, index: usize) -> Result<JsValue, JsError> {
-        let entries = self
-            .document
-            .measurements(index)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let entries = self.document.measurements(index).map_err(failure)?;
         let array = js_sys::Array::new();
         for entry in entries {
             let object = js_sys::Object::new();
@@ -734,10 +667,7 @@ impl PdfDocument {
     /// One page's `/PieceInfo` application entries as objects.
     #[wasm_bindgen(js_name = pagePieceInfo)]
     pub fn page_piece_info(&self, index: usize) -> Result<JsValue, JsError> {
-        let entries = self
-            .document
-            .page_piece_info(index)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let entries = self.document.page_piece_info(index).map_err(failure)?;
         let array = js_sys::Array::new();
         for piece in entries {
             let object = js_sys::Object::new();
@@ -768,20 +698,14 @@ impl PdfDocument {
         self.document
             .annotations()
             .map(|annotations| !annotations.is_empty())
-            .map_err(|error| JsError::new(&error.to_string()))
+            .map_err(failure)
     }
 
     /// The page's annotations as objects with subtype, rect, contents and flags.
     #[wasm_bindgen(js_name = annotations)]
     pub fn annotations(&self, index: usize) -> Result<JsValue, JsError> {
-        let page = self
-            .document
-            .page(index)
-            .map_err(|error| JsError::new(&error.to_string()))?;
-        let annotations = self
-            .document
-            .annotations_on(&page)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let page = self.document.page(index).map_err(failure)?;
+        let annotations = self.document.annotations_on(&page).map_err(failure)?;
         let array = js_sys::Array::new();
         for annotation in annotations {
             let object = js_sys::Object::new();
@@ -807,9 +731,7 @@ impl PdfDocument {
     /// Whether the catalog carries an XMP `/Metadata` stream.
     #[wasm_bindgen(js_name = hasMetadata)]
     pub fn has_metadata(&self) -> Result<bool, JsError> {
-        self.document
-            .has_metadata()
-            .map_err(|error| JsError::new(&error.to_string()))
+        self.document.has_metadata().map_err(failure)
     }
 
     /// The XMP metadata packet as text, when the document has one.
@@ -825,18 +747,13 @@ impl PdfDocument {
     /// Whether the document has any named destinations.
     #[wasm_bindgen(js_name = hasNamedDestinations)]
     pub fn has_named_destinations(&self) -> Result<bool, JsError> {
-        self.document
-            .has_named_destinations()
-            .map_err(|error| JsError::new(&error.to_string()))
+        self.document.has_named_destinations().map_err(failure)
     }
 
     /// The document's named destinations as objects with name, page and kind.
     #[wasm_bindgen(js_name = namedDestinations)]
     pub fn named_destinations(&self) -> Result<JsValue, JsError> {
-        let entries = self
-            .document
-            .named_destinations()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let entries = self.document.named_destinations().map_err(failure)?;
         let array = js_sys::Array::new();
         for entry in entries {
             let object = js_sys::Object::new();
@@ -867,10 +784,7 @@ impl PdfDocument {
     /// The catalog `/Requirements` entries as objects.
     #[wasm_bindgen(js_name = requirements)]
     pub fn requirements(&self) -> Result<JsValue, JsError> {
-        let entries = self
-            .document
-            .requirements()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let entries = self.document.requirements().map_err(failure)?;
         let array = js_sys::Array::new();
         for entry in entries {
             let object = js_sys::Object::new();
@@ -890,10 +804,7 @@ impl PdfDocument {
     /// The trailer `/Info` fields as an object, or `null` when absent.
     #[wasm_bindgen(js_name = infoFields)]
     pub fn info_fields(&self) -> Result<JsValue, JsError> {
-        let fields = self
-            .document
-            .info_fields()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let fields = self.document.info_fields().map_err(failure)?;
         let Some(fields) = fields else {
             return Ok(JsValue::NULL);
         };
@@ -919,16 +830,13 @@ impl PdfDocument {
         self.document
             .embedded_files()
             .map(|files| !files.is_empty())
-            .map_err(|error| JsError::new(&error.to_string()))
+            .map_err(failure)
     }
 
     /// The document's embedded files as objects with name, filename and description.
     #[wasm_bindgen(js_name = attachments)]
     pub fn attachments(&self) -> Result<JsValue, JsError> {
-        let files = self
-            .document
-            .embedded_files()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let files = self.document.embedded_files().map_err(failure)?;
         let array = js_sys::Array::new();
         for file in files {
             let object = js_sys::Object::new();
@@ -945,17 +853,11 @@ impl PdfDocument {
     /// Decoded bytes of a named embedded file as a Uint8Array.
     #[wasm_bindgen(js_name = attachmentData)]
     pub fn attachment_data(&self, name: &str) -> Result<JsValue, JsError> {
-        let files = self
-            .document
-            .embedded_files()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let files = self.document.embedded_files().map_err(failure)?;
         let Some(file) = files.iter().find(|file| file.name == name) else {
             return Err(JsError::new(&format!("no attachment named `{name}`")));
         };
-        let data = self
-            .document
-            .embedded_file_data(file)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let data = self.document.embedded_file_data(file).map_err(failure)?;
         Ok(u8_array(data.as_slice())?.into())
     }
 
@@ -965,16 +867,13 @@ impl PdfDocument {
         self.document
             .associated_files()
             .map(|files| !files.is_empty())
-            .map_err(|error| JsError::new(&error.to_string()))
+            .map_err(failure)
     }
 
     /// Associated files from catalog and page `/AF` arrays as objects.
     #[wasm_bindgen(js_name = associatedFiles)]
     pub fn associated_files(&self) -> Result<JsValue, JsError> {
-        let files = self
-            .document
-            .associated_files()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let files = self.document.associated_files().map_err(failure)?;
         let array = js_sys::Array::new();
         for (page, file) in files {
             let object = js_sys::Object::new();
@@ -995,33 +894,21 @@ impl PdfDocument {
     /// Decoded bytes of one associated file as a Uint8Array.
     #[wasm_bindgen(js_name = associatedFileData)]
     pub fn associated_file_data(&self, index: usize) -> Result<JsValue, JsError> {
-        let files = self
-            .document
-            .associated_files()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let files = self.document.associated_files().map_err(failure)?;
         let Some((_, file)) = files.get(index) else {
             return Err(JsError::new(&format!(
                 "no associated file at index {index}"
             )));
         };
-        let data = self
-            .document
-            .associated_file_data(file)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let data = self.document.associated_file_data(file).map_err(failure)?;
         Ok(u8_array(data.as_slice())?.into())
     }
 
     /// The document outline (bookmark tree) as an array of objects.
     #[wasm_bindgen(js_name = outlines)]
     pub fn outlines(&self) -> Result<JsValue, JsError> {
-        let items = self
-            .document
-            .outlines()
-            .map_err(|error| JsError::new(&error.to_string()))?;
-        let actions = self
-            .document
-            .outline_actions()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let items = self.document.outlines().map_err(failure)?;
+        let actions = self.document.outline_actions().map_err(failure)?;
         let array = js_sys::Array::new();
         for (index, item) in items.iter().enumerate() {
             array.push(&outline_value(item, actions.get(index)));
@@ -1035,7 +922,7 @@ impl PdfDocument {
         self.document
             .outlines()
             .map(|items| !items.is_empty())
-            .map_err(|error| JsError::new(&error.to_string()))
+            .map_err(failure)
     }
 
     /// Whether the document has any link annotations.
@@ -1044,7 +931,7 @@ impl PdfDocument {
         self.document
             .links()
             .map(|links| !links.is_empty())
-            .map_err(|error| JsError::new(&error.to_string()))
+            .map_err(failure)
     }
 
     /// The link annotations on a page as objects.
@@ -1057,14 +944,11 @@ impl PdfDocument {
     /// reason). See the README's actions section for the exact fields.
     #[wasm_bindgen(js_name = links)]
     pub fn links(&self, index: usize) -> Result<JsValue, JsError> {
-        let page = self
-            .document
-            .page(index)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let page = self.document.page(index).map_err(failure)?;
         let links = self
             .document
             .link_actions_detail_on(&page)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+            .map_err(failure)?;
         let array = js_sys::Array::new();
         for link in links {
             let object = js_sys::Object::new();
@@ -1083,10 +967,7 @@ impl PdfDocument {
     /// The page's `/GEO` measure dictionary as an object, or `null`.
     #[wasm_bindgen(js_name = geospatial)]
     pub fn geospatial(&self, index: usize) -> Result<JsValue, JsError> {
-        let geo = self
-            .document
-            .geospatial(index)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let geo = self.document.geospatial(index).map_err(failure)?;
         let Some(geo) = geo else {
             return Ok(JsValue::NULL);
         };
@@ -1141,10 +1022,7 @@ impl PdfDocument {
     /// the structured fields documented on `links(index)`.
     #[wasm_bindgen(js_name = openAction)]
     pub fn open_action(&self) -> Result<JsValue, JsError> {
-        let action = self
-            .document
-            .open_action_detail()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let action = self.document.open_action_detail().map_err(failure)?;
         Ok(action
             .as_ref()
             .map_or(JsValue::NULL, action_value::action_object))
@@ -1207,9 +1085,7 @@ impl PdfDocument {
     /// Whether a page requests transparency, per the Annex Q determination.
     #[wasm_bindgen(js_name = pageUsesTransparency)]
     pub fn page_uses_transparency(&self, index: usize) -> Result<bool, JsError> {
-        self.document
-            .page_uses_transparency(index)
-            .map_err(|error| JsError::new(&error.to_string()))
+        self.document.page_uses_transparency(index).map_err(failure)
     }
 
     /// Whether the catalog declares any developer extensions.
@@ -1218,16 +1094,13 @@ impl PdfDocument {
         self.document
             .extensions()
             .map(|entries| !entries.is_empty())
-            .map_err(|error| JsError::new(&error.to_string()))
+            .map_err(failure)
     }
 
     /// Catalog `/Extensions` developer entries as objects.
     #[wasm_bindgen(js_name = extensions)]
     pub fn extensions(&self) -> Result<JsValue, JsError> {
-        let entries = self
-            .document
-            .extensions()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let entries = self.document.extensions().map_err(failure)?;
         let array = js_sys::Array::new();
         for entry in entries {
             let object = js_sys::Object::new();
@@ -1245,17 +1118,14 @@ impl PdfDocument {
     /// Decoded `/DestOutputProfile` bytes of an output intent, or `null`.
     #[wasm_bindgen(js_name = outputIntentProfile)]
     pub fn output_intent_profile(&self, index: usize) -> Result<JsValue, JsError> {
-        let intents = self
-            .document
-            .output_intents()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let intents = self.document.output_intents().map_err(failure)?;
         let Some(intent) = intents.get(index) else {
             return Ok(JsValue::NULL);
         };
         let Some(data) = self
             .document
             .output_intent_profile(intent)
-            .map_err(|error| JsError::new(&error.to_string()))?
+            .map_err(failure)?
         else {
             return Ok(JsValue::NULL);
         };
@@ -1268,16 +1138,13 @@ impl PdfDocument {
         self.document
             .output_intents()
             .map(|intents| !intents.is_empty())
-            .map_err(|error| JsError::new(&error.to_string()))
+            .map_err(failure)
     }
 
     /// The catalog's output intents as objects, empty when absent.
     #[wasm_bindgen(js_name = outputIntents)]
     pub fn output_intents(&self) -> Result<JsValue, JsError> {
-        let intents = self
-            .document
-            .output_intents()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let intents = self.document.output_intents().map_err(failure)?;
         let array = js_sys::Array::new();
         for intent in intents {
             let object = js_sys::Object::new();
@@ -1302,9 +1169,7 @@ impl PdfDocument {
     /// Whether `/MarkInfo /Marked` declares the document tagged.
     #[wasm_bindgen(js_name = isTagged)]
     pub fn is_tagged(&self) -> Result<bool, JsError> {
-        self.document
-            .is_tagged()
-            .map_err(|error| JsError::new(&error.to_string()))
+        self.document.is_tagged().map_err(failure)
     }
 
     /// Whether the document carries a tagged structure tree.
@@ -1313,16 +1178,13 @@ impl PdfDocument {
         self.document
             .structure_tree()
             .map(|tree| tree.is_some())
-            .map_err(|error| JsError::new(&error.to_string()))
+            .map_err(failure)
     }
 
     /// The tagged structure tree as nested objects, or `null` if untagged.
     #[wasm_bindgen(js_name = structureTree)]
     pub fn structure_tree(&self) -> Result<JsValue, JsError> {
-        let tree = self
-            .document
-            .structure_tree()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let tree = self.document.structure_tree().map_err(failure)?;
         Ok(tree.as_ref().map_or(JsValue::NULL, struct_node_value))
     }
 
@@ -1332,16 +1194,13 @@ impl PdfDocument {
         self.document
             .document_parts()
             .map(|parts| !parts.is_empty())
-            .map_err(|error| JsError::new(&error.to_string()))
+            .map_err(failure)
     }
 
     /// PDF 2.0 document parts as objects with id, parent and children.
     #[wasm_bindgen(js_name = documentParts)]
     pub fn document_parts(&self) -> Result<JsValue, JsError> {
-        let parts = self
-            .document
-            .document_parts()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let parts = self.document.document_parts().map_err(failure)?;
         let array = js_sys::Array::new();
         for part in parts {
             let object = js_sys::Object::new();
@@ -1372,23 +1231,20 @@ impl PdfDocument {
         self.document
             .viewer_preferences()
             .map(|preferences| preferences.is_some())
-            .map_err(|error| JsError::new(&error.to_string()))
+            .map_err(failure)
     }
 
     /// The catalog's viewer preferences as an object, or `null` when absent.
     #[wasm_bindgen(js_name = viewerPreferences)]
     pub fn viewer_preferences(&self) -> Result<JsValue, JsError> {
-        let preferences = self
-            .document
-            .viewer_preferences()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let preferences = self.document.viewer_preferences().map_err(failure)?;
         let Some(preferences) = preferences else {
             return Ok(JsValue::NULL);
         };
         let print = self
             .document
             .viewer_print_preferences()
-            .map_err(|error| JsError::new(&error.to_string()))?
+            .map_err(failure)?
             .unwrap_or_default();
         let object = js_sys::Object::new();
         for (key, value) in [
@@ -1431,7 +1287,7 @@ impl PdfDocument {
         let boundaries = self
             .document
             .viewer_boundary_preferences()
-            .map_err(|error| JsError::new(&error.to_string()))?
+            .map_err(failure)?
             .unwrap_or_default();
         set_optional(&object, "viewArea", boundaries.view_area.as_deref());
         set_optional(&object, "viewClip", boundaries.view_clip.as_deref());
@@ -1446,9 +1302,7 @@ impl PdfDocument {
     /// for `ImageData` or a manual canvas `putImageData`.
     #[wasm_bindgen(js_name = renderPage)]
     pub fn render_page(&self, index: usize, scale: f64) -> Result<Uint8ClampedArray, JsError> {
-        let rendered = self
-            .render(index, scale)
-            .map_err(|error| JsError::new(&error))?;
+        let rendered = self.render(index, scale)?;
         u8_clamped_array(rendered.canvas.pixels())
     }
 
@@ -1465,13 +1319,11 @@ impl PdfDocument {
         scale: f64,
         canvas: HtmlCanvasElement,
     ) -> Result<String, JsError> {
-        let rendered = self
-            .render(index, scale)
-            .map_err(|error| JsError::new(&error))?;
+        let rendered = self.render(index, scale)?;
         layers::paint_canvas(&canvas, &rendered)
     }
 
-    fn render(&self, index: usize, scale: f64) -> Result<pdf2_render::RenderedPage, String> {
+    fn render(&self, index: usize, scale: f64) -> Result<pdf2_render::RenderedPage, JsError> {
         render_page_number_cached(
             &self.document,
             index,
@@ -1481,6 +1333,6 @@ impl PdfDocument {
             },
             &self.cache,
         )
-        .map_err(|error| error.to_string())
+        .map_err(failure)
     }
 }

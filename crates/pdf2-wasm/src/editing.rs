@@ -13,9 +13,7 @@ use crate::PdfDocument;
 
 use advanced::values::{MAX_ARRAY_ENTRIES, array_len};
 
-pub(crate) fn failure(error: pdf2::Error) -> JsError {
-    JsError::new(&error.to_string())
-}
+pub(crate) use crate::error::failure;
 
 pub(crate) fn info_field(value: &JsValue, key: &str) -> Result<Option<Option<String>>, JsError> {
     let field = js_sys::Reflect::get(value, &JsValue::from_str(key))

@@ -3,7 +3,7 @@
 //! The core library's built-in appearance text has always used the standard
 //! Helvetica face and `WinAnsiEncoding`, which can only draw Latin text. This
 //! module adds a Type 3 bitmap fallback for any other Unicode character: the
-//! glyph outlines are the bundled GNU Unifont BMP faces, and `/ToUnicode`
+//! glyph outlines are the bundled GNU Unifont faces, and `/ToUnicode`
 //! carries the original text for extraction and search.
 
 use alloc::format;
@@ -52,6 +52,14 @@ pub(crate) fn unsupported_unicode() -> Error {
 
 /// Build Type 3 fonts for `texts` using `sink` for their objects.
 pub(crate) fn build_fonts<S: GlyphSink>(sink: &mut S, texts: &[&str]) -> Result<FontSet> {
+    if texts
+        .iter()
+        .any(|text| text.chars().any(shape::is_emoji_modifier))
+    {
+        return Err(Error::Unsupported {
+            what: "emoji modifier sequences without a shaped emoji font",
+        });
+    }
     if !table_available() && texts.iter().any(|text| !text.is_empty()) {
         return Err(unsupported_unicode());
     }

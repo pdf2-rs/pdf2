@@ -11,6 +11,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
 use crate::editing::{authoring::content_bytes, failure, info_field};
+use crate::error::failure_with_message;
 
 mod authoring;
 pub(crate) mod authoring_extra;
@@ -87,8 +88,10 @@ fn page_dimension(value: Option<f64>, default: f64, name: &str) -> Result<f64, J
 
 fn checked_date(slot: Option<String>, name: &str) -> Result<Option<String>, JsError> {
     if let Some(text) = slot.as_deref() {
-        PdfDate::parse(text)
-            .map_err(|error| JsError::new(&format!("info field `{name}`: {error}")))?;
+        PdfDate::parse(text).map_err(|error| {
+            let message = format!("info field `{name}`: {error}");
+            failure_with_message(error, message)
+        })?;
     }
     Ok(slot)
 }
@@ -170,10 +173,10 @@ impl PdfBuilder {
     /// `items` is an array of `{ text, x, y, size }` objects: `text` is a
     /// UTF-8 string, `x` and `y` are points from the lower-left corner with
     /// `y` on the baseline, and `size` is the em size in points. The page uses
-    /// generated Type 3 glyph fonts covering the Unicode BMP (bundled GNU
-    /// Unifont), so Cyrillic, Chinese, Japanese, Arabic, Hindi and other
-    /// scripts draw and extract without a caller-supplied font. Every line is
-    /// tagged with `/ActualText` to keep extraction in logical order.
+    /// generated Type 3 glyph fonts covering the BMP and supplementary planes
+    /// (bundled GNU Unifont), so Cyrillic, Chinese, Arabic, Hindi, emoji and
+    /// other scripts draw and extract without a caller-supplied font. Every
+    /// line is tagged with `/ActualText` to keep extraction in logical order.
     ///
     /// Throws a JavaScript error for a malformed item, non-finite coordinate,
     /// non-positive size, or text over the reader's limit, leaving the

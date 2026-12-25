@@ -63,6 +63,19 @@ pub(crate) fn label(part: &[u8]) -> &'static str {
     }
 }
 
+/// Run only the wave-22 ISO 32000-2 clauses, without the PDF/A signature and
+/// appearance-stream rules that share this module.
+pub(crate) fn pdf2_wave22_rules(document: &Document) -> Vec<Finding> {
+    let mut findings = validate_annotation_opacity::annotation_opacity_rules(document, b"2");
+    findings.extend(validate_annotation_popup::annotation_popup_rules(
+        document, b"2",
+    ));
+    findings.extend(validate_annotation_reply::annotation_reply_rules(
+        document, b"2",
+    ));
+    findings
+}
+
 /// Run the wave-22 clauses for the PDF/A part named by `part`.
 pub(crate) fn wave22_rules(document: &Document, part: &[u8]) -> Vec<Finding> {
     if part == b"1" {

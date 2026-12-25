@@ -8,6 +8,7 @@ use wasm_bindgen::prelude::*;
 use super::failure;
 use super::wave13_args::signature_field_arg;
 use crate::PdfDocument;
+use crate::error::failure_with_message;
 
 fn set(object: &js_sys::Object, key: &str, value: JsValue) {
     let _ = js_sys::Reflect::set(object, &JsValue::from_str(key), &value);
@@ -137,9 +138,9 @@ fn checksum_arg(value: &JsValue, path: &str) -> Result<Option<Vec<u8>>, JsError>
 fn date_arg(value: &JsValue, key: &str, path: &str) -> Result<Option<PdfDate>, JsError> {
     match optional_text(value, key, path)? {
         None => Ok(None),
-        Some(text) => PdfDate::parse(&text)
-            .map(Some)
-            .map_err(|_| JsError::new(&format!("{path}: `{key}` is not a valid PDF date"))),
+        Some(text) => PdfDate::parse(&text).map(Some).map_err(|error| {
+            failure_with_message(error, format!("{path}: `{key}` is not a valid PDF date"))
+        }),
     }
 }
 

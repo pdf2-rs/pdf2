@@ -87,6 +87,7 @@ mod validate_metadata;
 mod validate_objects;
 mod validate_oc;
 mod validate_pdfa4;
+mod validate_profiles;
 mod validate_prohibited;
 mod validate_separation;
 mod validate_structure;

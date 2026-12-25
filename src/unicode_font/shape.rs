@@ -45,7 +45,14 @@ pub(crate) fn is_ignorable(character: char) -> bool {
         || character == '\u{200D}'
         || character == '\u{FEFF}'
         || (0xFE00..=0xFE0F).contains(&code)
+        || (0xE0100..=0xE01EF).contains(&code)
         || is_format_control(character)
+}
+
+/// Whether a character is an emoji skin-tone modifier that needs a shaped
+/// emoji font rather than an isolated bitmap swatch.
+pub(crate) fn is_emoji_modifier(character: char) -> bool {
+    (0x1F3FB..=0x1F3FF).contains(&u32::from(character))
 }
 
 /// Whether a character is a zero-advance combining mark.
@@ -370,5 +377,16 @@ mod tests {
                 .iter()
                 .all(|cluster| cluster.marks.iter().all(|mark| !is_ignorable(mark.source)))
         );
+    }
+
+    #[test]
+    fn supplementary_selectors_are_ignored() {
+        for code in 0xE0100..=0xE01EF {
+            assert!(is_ignorable(char::from_u32(code).unwrap()));
+        }
+        let clusters = shape_line("😀\u{E0100}");
+        assert_eq!(clusters.len(), 1, "{clusters:?}");
+        assert_eq!(clusters[0].base.source, '😀');
+        assert!(clusters[0].marks.is_empty());
     }
 }

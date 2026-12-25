@@ -2,8 +2,9 @@
 
 use std::rc::Rc;
 
-use pdf2::{Dictionary, Document, Encoding, EncodingCMap, Object};
+use pdf2::{Dictionary, Document, Encoding, Object};
 
+use crate::cid_encoding::CidEncoding;
 use crate::font::Font;
 use crate::image::resolve;
 
@@ -19,8 +20,8 @@ pub(crate) struct CidFont {
     /// `/WMode 1`: the font writes vertically, so the pen advances down the page
     /// by each glyph's advance rather than across it (9.7.4.2).
     pub(crate) vertical: bool,
-    /// `None` for the Identity-H/V fast path; `Some` for an embedded encoding CMap.
-    pub(crate) encoding: Option<Rc<EncodingCMap>>,
+    /// `None` for the Identity-H/V fast path; otherwise the code → CID CMap.
+    pub(crate) encoding: Option<Rc<CidEncoding>>,
 }
 
 #[derive(Debug, Clone)]
@@ -80,43 +81,7 @@ impl CidFont {
 /// Load a Type 0 font: Identity encoding or an embedded CMap stream, its
 /// descendant CIDFontType2/CIDFontType0 program, `/W` widths and writing mode.
 pub(crate) fn load(document: &Document, font: &Dictionary) -> Result<CidFont, &'static str> {
-    // Identity-H and Identity-V are the two predefined identity CMaps; only
-    // /Identity-V selects vertical writing, and any other name is an unshipped
-    // CMap (9.7.5.2, Table 116).
-    let (encoding, identity_vertical) = match font.get(b"Encoding") {
-        Some(Object::Name(name)) => {
-            let vertical = match name.as_slice() {
-                b"Identity-H" => false,
-                b"Identity-V" => true,
-                _ => return Err("font:Type0-cmap"),
-            };
-            (None, vertical)
-        }
-        Some(Object::Reference(id)) => match document.get_object(*id) {
-            Ok(Object::Name(name)) => {
-                let vertical = match name.as_slice() {
-                    b"Identity-H" => false,
-                    b"Identity-V" => true,
-                    _ => return Err("font:Type0-cmap"),
-                };
-                (None, vertical)
-            }
-            Ok(Object::Stream(_)) => {
-                let data = document.stream_data(*id).map_err(|_| "font:Type0-cmap")?;
-                let cmap = EncodingCMap::parse(&data).map_err(|_| "font:Type0-cmap")?;
-                (Some(Rc::new(cmap)), false)
-            }
-            _ => return Err("font:Type0-cmap"),
-        },
-        Some(Object::Stream(stream)) => {
-            let data = document
-                .decode_stream(stream)
-                .map_err(|_| "font:Type0-cmap")?;
-            let cmap = EncodingCMap::parse(&data).map_err(|_| "font:Type0-cmap")?;
-            (Some(Rc::new(cmap)), false)
-        }
-        _ => return Err("font:Type0-cmap"),
-    };
+    let (encoding, identity_vertical) = crate::cid_encoding::load(document, font)?;
     let descendant = match resolve(document, font.get(b"DescendantFonts")) {
         Ok(Object::Array(items)) => items
             .first()

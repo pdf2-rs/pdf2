@@ -217,3 +217,153 @@ fn a_malformed_embedded_cmap_is_reported_not_silently_blank() {
     let page = render_page_number(&document, 0, &RenderOptions::default()).expect("render");
     assert_eq!(page.report.to_string(), "font:Type0-cmap×1");
 }
+
+#[test]
+fn a_predefined_90ms_rksj_font_maps_codes_through_cids_to_gids() {
+    // 90ms-RKSJ-H maps one-byte 20/21 to CIDs 231/232. The stream swaps their
+    // glyphs (B then A), and their CID widths are 300/700 rather than the
+    // TrueType program's own 600. Identity-H over those CIDs is the oracle.
+    let entries = "/DW 1000 /W [231 [300] 232 [700]] /WMode 0";
+    common::predefined::assert_horizontal(
+        "/90ms-RKSJ-H",
+        "BT /F1 100 Tf 40 160 Td <2021> Tj ET",
+        "BT /F1 100 Tf 40 160 Td <00e700e8> Tj ET",
+        entries,
+        &[(231, 2), (232, 1)],
+        30.0,
+    );
+}
+
+#[test]
+fn a_predefined_unijis_ucs2_font_uses_cid_dw_and_gids() {
+    // UCS-2 0020/0021 map to CIDs 1/2. CID 1 has no /W entry, so its 400 /DW
+    // advance is visible; the swapped GIDs and pixels must match Identity-H.
+    common::predefined::assert_horizontal(
+        "/UniJIS-UCS2-H",
+        "BT /F1 100 Tf 40 160 Td <00200021> Tj ET",
+        "BT /F1 100 Tf 40 160 Td <00010002> Tj ET",
+        "/DW 400 /W [2 [700]] /WMode 0",
+        &[(1, 2), (2, 1)],
+        40.0,
+    );
+}
+
+#[cfg(feature = "gbk")]
+#[test]
+fn a_predefined_gbk_font_maps_codes_through_cids_to_gids() {
+    // GBK-EUC-H maps 21/22 to CIDs 814/815 (0x32e/0x32f).
+    common::predefined::assert_horizontal(
+        "/GBK-EUC-H",
+        "BT /F1 100 Tf 40 160 Td <2122> Tj ET",
+        "BT /F1 100 Tf 40 160 Td <032e032f> Tj ET",
+        "/DW 1000 /W [814 [300] 815 [700]] /WMode 0",
+        &[(814, 2), (815, 1)],
+        30.0,
+    );
+}
+
+#[cfg(feature = "cns")]
+#[test]
+fn a_predefined_b5pc_font_maps_codes_through_cids_to_gids() {
+    common::predefined::assert_horizontal(
+        "/B5pc-H",
+        "BT /F1 100 Tf 40 160 Td <2021> Tj ET",
+        "BT /F1 100 Tf 40 160 Td <00010002> Tj ET",
+        "/DW 1000 /W [1 [300] 2 [700]] /WMode 0",
+        &[(1, 2), (2, 1)],
+        30.0,
+    );
+}
+
+#[cfg(feature = "korean")]
+#[test]
+fn a_predefined_kscms_uhc_font_maps_codes_through_cids_to_gids() {
+    common::predefined::assert_horizontal(
+        "/KSCms-UHC-H",
+        "BT /F1 100 Tf 40 160 Td <2021> Tj ET",
+        "BT /F1 100 Tf 40 160 Td <00010002> Tj ET",
+        "/DW 1000 /W [1 [300] 2 [700]] /WMode 0",
+        &[(1, 2), (2, 1)],
+        30.0,
+    );
+}
+
+#[test]
+fn a_text_only_predefined_cmap_is_still_honestly_reported() {
+    let document = Document::open(common::predefined::pdf(
+        "/RKSJ-H",
+        "BT /F1 100 Tf 40 160 Td <2021> Tj ET",
+        "/DW 1000 /WMode 0",
+        &[(1, 2), (2, 1)],
+    ))
+    .expect("open");
+    let page = render_page_number(&document, 0, &RenderOptions::default()).expect("render");
+    assert_eq!(page.report.to_string(), "font:Type0-cmap×1");
+}
+
+#[cfg(feature = "gbk")]
+#[test]
+fn a_predefined_gbk_vertical_alias_uses_cid_metrics() {
+    common::predefined::assert_vertical(
+        "/GBK-EUC-V",
+        "BT /F1 100 Tf 40 360 Td <2122> Tj ET",
+        "BT /F1 100 Tf 40 360 Td <032e032f> Tj ET",
+        "/DW 1000 /WMode 0 /DW2 [880 -1000] /W2 [814 [-800 0 0]]",
+        &[(814, 2), (815, 1)],
+        80.0,
+    );
+}
+
+#[cfg(feature = "cns")]
+#[test]
+fn a_predefined_b5pc_vertical_alias_uses_cid_metrics() {
+    common::predefined::assert_vertical(
+        "/B5pc-V",
+        "BT /F1 100 Tf 40 360 Td <2021> Tj ET",
+        "BT /F1 100 Tf 40 360 Td <00010002> Tj ET",
+        "/DW 1000 /WMode 0 /DW2 [880 -1000] /W2 [1 [-800 0 0]]",
+        &[(1, 2), (2, 1)],
+        80.0,
+    );
+}
+
+#[cfg(feature = "korean")]
+#[test]
+fn a_predefined_kscms_vertical_alias_uses_cid_metrics() {
+    common::predefined::assert_vertical(
+        "/KSCms-UHC-V",
+        "BT /F1 100 Tf 40 360 Td <2021> Tj ET",
+        "BT /F1 100 Tf 40 360 Td <00010002> Tj ET",
+        "/DW 1000 /WMode 0 /DW2 [880 -1000] /W2 [1 [-800 0 0]]",
+        &[(1, 2), (2, 1)],
+        80.0,
+    );
+}
+
+#[test]
+fn a_predefined_vertical_alias_uses_cid_w2_metrics() {
+    // The -V alias selects vertical writing without descendant /WMode 1. CIDs
+    // 231/232 come from 90ms-RKSJ codes 20/21; /W2 makes the first advance 80.
+    let entries = "/DW 1000 /W [231 [300] 232 [700]] /WMode 0 \
+                   /DW2 [880 -1000] /W2 [231 [-800 0 0] 232 [-600 0 0]]";
+    common::predefined::assert_vertical(
+        "/90ms-RKSJ-V",
+        "BT /F1 100 Tf 40 360 Td <2021> Tj ET",
+        "BT /F1 100 Tf 40 360 Td <00e700e8> Tj ET",
+        entries,
+        &[(231, 2), (232, 1)],
+        80.0,
+    );
+}
+
+#[test]
+fn a_predefined_unijis_vertical_alias_uses_dw2() {
+    common::predefined::assert_vertical(
+        "/UniJIS-UCS2-V",
+        "BT /F1 100 Tf 40 360 Td <00200021> Tj ET",
+        "BT /F1 100 Tf 40 360 Td <00010002> Tj ET",
+        "/DW 1000 /WMode 0 /DW2 [880 -700]",
+        &[(1, 2), (2, 1)],
+        70.0,
+    );
+}

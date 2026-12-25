@@ -1,5 +1,7 @@
 //! Shared test fixtures: the generated TrueType program used by composite-font tests.
 
+pub mod predefined;
+
 /// The generated TrueType program: `A` and `B` as bitmap letters, units per em
 /// 1000, advance 600. Identical to `make_fixtures.py`'s `truetype_font()`.
 pub const FONT_PROGRAM: &[u8] = &[
