@@ -96,11 +96,7 @@ impl PdfDocument {
     /// or `null` when the catalog has no `/MarkInfo` entry.
     #[wasm_bindgen(js_name = markInfo)]
     pub fn mark_info(&self) -> Result<JsValue, JsError> {
-        let Some(info) = self
-            .document
-            .mark_info()
-            .map_err(|error| JsError::new(&error.to_string()))?
-        else {
+        let Some(info) = self.document.mark_info().map_err(failure)? else {
             return Ok(JsValue::NULL);
         };
         let object = js_sys::Object::new();
@@ -117,11 +113,7 @@ impl PdfDocument {
     /// Page `index`'s XMP metadata packet as a `Uint8Array`, or `null`.
     #[wasm_bindgen(js_name = pageMetadata)]
     pub fn page_metadata(&self, index: usize) -> Result<JsValue, JsError> {
-        match self
-            .document
-            .page_metadata(index)
-            .map_err(|error| JsError::new(&error.to_string()))?
-        {
+        match self.document.page_metadata(index).map_err(failure)? {
             Some(bytes) => Ok(crate::u8_array(&bytes)?.into()),
             None => Ok(JsValue::NULL),
         }
@@ -131,10 +123,7 @@ impl PdfDocument {
     /// `{start, style, prefix, first}` sorted by `start`; empty when absent.
     #[wasm_bindgen(js_name = pageLabelRanges)]
     pub fn page_label_ranges(&self) -> Result<JsValue, JsError> {
-        let ranges = self
-            .document
-            .page_label_ranges()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let ranges = self.document.page_label_ranges().map_err(failure)?;
         let array = js_sys::Array::new();
         for range in ranges {
             let object = js_sys::Object::new();

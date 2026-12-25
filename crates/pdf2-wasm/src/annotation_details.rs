@@ -3,6 +3,7 @@
 use wasm_bindgen::prelude::*;
 
 use crate::PdfDocument;
+use crate::error::failure;
 
 fn set_optional(object: &js_sys::Object, key: &str, value: Option<&str>) {
     let value = value.map_or(JsValue::NULL, JsValue::from_str);
@@ -17,7 +18,7 @@ impl PdfDocument {
         let details = self
             .document
             .page_annotation_details(index)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+            .map_err(failure)?;
         let array = js_sys::Array::new();
         for item in details {
             let object = js_sys::Object::new();

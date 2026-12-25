@@ -2,11 +2,8 @@
 
 use wasm_bindgen::prelude::*;
 
+use crate::error::failure;
 use crate::{PdfDocument, rect_value, set_optional};
-
-fn failure(error: pdf2::Error) -> JsError {
-    JsError::new(&error.to_string())
-}
 
 #[wasm_bindgen]
 impl PdfDocument {

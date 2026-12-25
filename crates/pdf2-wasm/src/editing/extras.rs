@@ -432,20 +432,14 @@ impl PdfDocument {
     /// Return the indirect object id of page `index` as `"N G"`, or null.
     #[wasm_bindgen(js_name = pageObjectId)]
     pub fn page_object_id(&self, index: usize) -> Result<Option<String>, JsError> {
-        let page = self
-            .document
-            .page(index)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let page = self.document.page(index).map_err(failure)?;
         Ok(page.id.map(|id| format!("{} {}", id.number, id.generation)))
     }
 
     /// Return a compact object with a page's geometry and metadata.
     #[wasm_bindgen(js_name = pageSummary)]
     pub fn page_summary(&self, index: usize) -> Result<JsValue, JsError> {
-        let page = self
-            .document
-            .page(index)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let page = self.document.page(index).map_err(failure)?;
         let object = js_sys::Object::new();
         let set = |key: &str, value: JsValue| {
             let _ = js_sys::Reflect::set(&object, &JsValue::from_str(key), &value);
@@ -464,10 +458,7 @@ impl PdfDocument {
             "contentCount",
             JsValue::from_f64(page.contents.len() as f64),
         );
-        let unit = self
-            .document
-            .page_user_unit(&page)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let unit = self.document.page_user_unit(&page).map_err(failure)?;
         set("userUnit", JsValue::from_f64(unit));
         Ok(object.into())
     }
@@ -475,9 +466,7 @@ impl PdfDocument {
     /// Render a page and return the unsupported-feature report as JSON.
     #[wasm_bindgen(js_name = renderReport)]
     pub fn render_report(&self, index: usize, scale: f64) -> Result<String, JsError> {
-        let rendered = self
-            .render(index, scale)
-            .map_err(|error| JsError::new(&error))?;
+        let rendered = self.render(index, scale)?;
         Ok(crate::report_json(&rendered.report))
     }
 }
