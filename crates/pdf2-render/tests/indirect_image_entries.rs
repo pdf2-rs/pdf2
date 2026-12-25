@@ -4,8 +4,14 @@
 //! like any dictionary value; the decoder read them directly and treated an
 //! indirect image as malformed, leaving the page blank.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use pdf2::Document;
-use pdf2_render::{RenderOptions, RenderedPage, render_page_number};
+use pdf2_render::{
+    IMAGE_CACHE_BUDGET_BYTES, ImageCache, RenderOptions, RenderedPage, render_page_number,
+    render_page_number_cached,
+};
 
 fn pdf(objects: &[Vec<u8>]) -> Vec<u8> {
     let mut out = b"%PDF-2.0\n".to_vec();
@@ -90,4 +96,40 @@ fn indirect_bit_depth_selects_a_one_bit_image() {
         [0, 0, 0, 255],
         "the 1-bit black image was not painted"
     );
+}
+
+#[test]
+fn a_cached_image_with_indirect_mask_entries_decodes_once() {
+    let width = 1025_usize;
+    let pixels = [255, 0, 0].repeat(width);
+    let mask: Vec<u8> = (0..width)
+        .map(|x| if x < width / 2 { 0 } else { 255 })
+        .collect();
+    let document = Document::open(pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        PAGE.as_bytes().to_vec(),
+        stream(
+            "/Type /XObject /Subtype /Image /Width 1025 /Height 1 \
+             /BitsPerComponent 7 0 R /ColorSpace /DeviceRGB /SMask 6 0 R",
+            &pixels,
+        ),
+        stream("", b"q 100 0 0 100 50 50 cm /Im Do Q"),
+        stream(
+            "/Type /XObject /Subtype /Image /Width 1025 /Height 1 \
+             /BitsPerComponent 8 /ColorSpace /DeviceGray",
+            &mask,
+        ),
+        b"8".to_vec(),
+    ]))
+    .expect("open");
+    let cache = Rc::new(RefCell::new(ImageCache::new(IMAGE_CACHE_BUDGET_BYTES)));
+    let first = render_page_number_cached(&document, 0, &RenderOptions::default(), &cache)
+        .expect("first render");
+    let second = render_page_number_cached(&document, 0, &RenderOptions::default(), &cache)
+        .expect("second render");
+    assert_eq!((cache.borrow().misses(), cache.borrow().hits()), (1, 1));
+    assert_eq!(first.canvas.pixels(), second.canvas.pixels());
+    assert_eq!(first.canvas.pixel(75, 100), Some([255, 255, 255, 255]));
+    assert_eq!(first.canvas.pixel(125, 100), Some([255, 0, 0, 255]));
 }
