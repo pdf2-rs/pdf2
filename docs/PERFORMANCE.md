@@ -168,6 +168,33 @@ cargo run --release -p pdf2-bench -- --check
 - `--tolerance <fraction>` overrides the tolerance for an experiment;
   `--runs <n>` changes the sample count.
 
+**Borrowed page-slice iteration** (2026-12-25): `Document::with_pages` is now
+public, so callers can iterate the cached page slice without cloning every
+page's resolved resources and content IDs. The benchmark's read, walk,
+extraction, render and allocation passes use that borrowed form; the existing
+`Document::pages` API is unchanged. On macOS arm64 (Apple M3), seven
+interleaved AB/BA process pairs with three timed repetitions each
+(`cargo +stable run --release -q -p pdf2-bench -- --runs 3 --json`, medians of
+the seven process results) measured:
+
+| `pages-1000` metric | Base | Borrowed | Change |
+| --- | ---: | ---: | ---: |
+| render wall time | 14.339958 ms | 14.268104 ms | −0.50% |
+| `render_pages_s` | 69 735.2 | 70 086.4 | +0.50% |
+| `pages_s` | 583 977.1 | 612 165.6 | +4.83% |
+| `text_pages_s` | 500 642.5 | 518 138.8 | +3.49% |
+| `read_mb_s` | 50.1069 | 52.1703 | +4.12% |
+| `allocations` | 34 977 | 29 976 | −14.30% |
+| `alloc_bytes` | 5 210 959 | 4 900 959 | −5.95% |
+
+The candidate won render wall time in six of the seven pairs; the median render
+movement is small, while the allocation reduction is deterministic.
+`borrowed_pages_match_the_cloning_accessor` compares complete `Page` vectors
+from both accessors and passes; renderer code is unchanged. The baseline was
+re-recorded because every group avoids one deep page-vector clone per open,
+which changes deterministic allocation counts across the corpus, not to
+suppress host noise.
+
 **Text interpreter font cache** (2026-12-22): `TextInterpreter` now keeps its
 per-page font cache as a small `Vec` instead of a `BTreeMap` and moves the
 `Tf` operand name into the cache key instead of cloning it, removing one
