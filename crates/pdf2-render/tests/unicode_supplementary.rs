@@ -72,23 +72,26 @@ fn covered_supplementary_glyphs_have_distinct_ink_and_exact_text() {
 }
 
 #[test]
-fn emoji_modifier_and_supplementary_selector_add_no_ink_or_advance() {
-    let base = "😀";
-    let sequenced = "😀\u{1F3FD}\u{E0100}";
-    let (base_text, base_rendered) = save_render_extract(base);
-    let (sequenced_text, sequenced_rendered) = save_render_extract(sequenced);
-
-    assert_eq!(base_text, base);
-    assert_eq!(sequenced_text, sequenced);
-    assert_eq!(
-        unicode_text_width(sequenced, 20.0),
-        unicode_text_width(base, 20.0)
-    );
-    assert!(ink(&sequenced_rendered) > 0);
-    assert_eq!(
-        sequenced_rendered.canvas.pixels(),
-        base_rendered.canvas.pixels()
-    );
+fn emoji_modifier_sequence_is_refused_instead_of_dropping_appearance() {
+    let mut builder = DocumentBuilder::new();
+    let error = builder
+        .add_text_page(
+            Rect::new(0.0, 0.0, 200.0, 200.0),
+            &[TextLine {
+                text: String::from("😀\u{1F3FD}\u{E0100}"),
+                x: 20.0,
+                y: 100.0,
+                font_size: 32.0,
+            }],
+        )
+        .expect_err("modifier appearance must not be silently dropped");
+    assert!(matches!(
+        error,
+        pdf2::Error::Unsupported {
+            what: "emoji modifier sequences without a shaped emoji font"
+        }
+    ));
+    assert_eq!(builder.page_count(), 0);
 }
 
 #[test]

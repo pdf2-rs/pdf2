@@ -49,7 +49,8 @@ pub(crate) fn is_ignorable(character: char) -> bool {
         || is_format_control(character)
 }
 
-/// Whether a character is an emoji skin-tone modifier.
+/// Whether a character is an emoji skin-tone modifier that needs a shaped
+/// emoji font rather than an isolated bitmap swatch.
 pub(crate) fn is_emoji_modifier(character: char) -> bool {
     (0x1F3FB..=0x1F3FF).contains(&u32::from(character))
 }
@@ -57,8 +58,7 @@ pub(crate) fn is_emoji_modifier(character: char) -> bool {
 /// Whether a character is a zero-advance combining mark.
 pub(crate) fn is_zero_width(character: char) -> bool {
     let code = u32::from(character);
-    is_emoji_modifier(character)
-        || (0x0300..=0x036F).contains(&code)
+    (0x0300..=0x036F).contains(&code)
         || (0x0483..=0x0489).contains(&code)
         || (0x0591..=0x05BD).contains(&code)
         || (0x05BF..=0x05C7).contains(&code)
@@ -361,7 +361,7 @@ pub(crate) fn wrap_text(text: &str, font_size: f64, max_width: f64) -> Vec<Strin
 
 #[cfg(test)]
 mod tests {
-    use super::{is_ignorable, is_zero_width, shape_line};
+    use super::{is_ignorable, shape_line};
 
     #[test]
     fn zero_width_joiners_and_variation_selectors_are_not_glyphs() {
@@ -380,20 +380,13 @@ mod tests {
     }
 
     #[test]
-    fn supplementary_selectors_are_ignored_and_modifiers_join_the_base() {
+    fn supplementary_selectors_are_ignored() {
         for code in 0xE0100..=0xE01EF {
             assert!(is_ignorable(char::from_u32(code).unwrap()));
         }
-        for code in 0x1F3FB..=0x1F3FF {
-            assert!(is_zero_width(char::from_u32(code).unwrap()));
-        }
-
-        let clusters = shape_line("😀\u{1F3FD}\u{E0100}");
+        let clusters = shape_line("😀\u{E0100}");
         assert_eq!(clusters.len(), 1, "{clusters:?}");
         assert_eq!(clusters[0].base.source, '😀');
-        assert_eq!(clusters[0].marks.len(), 1, "{clusters:?}");
-        assert_eq!(clusters[0].marks[0].source, '\u{1F3FD}');
-        assert_eq!(clusters[0].marks[0].advance, 0);
-        assert_eq!(clusters[0].width(), clusters[0].base.advance);
+        assert!(clusters[0].marks.is_empty());
     }
 }
