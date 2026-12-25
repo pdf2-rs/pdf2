@@ -72,6 +72,26 @@ fn covered_supplementary_glyphs_have_distinct_ink_and_exact_text() {
 }
 
 #[test]
+fn emoji_modifier_and_supplementary_selector_add_no_ink_or_advance() {
+    let base = "😀";
+    let sequenced = "😀\u{1F3FD}\u{E0100}";
+    let (base_text, base_rendered) = save_render_extract(base);
+    let (sequenced_text, sequenced_rendered) = save_render_extract(sequenced);
+
+    assert_eq!(base_text, base);
+    assert_eq!(sequenced_text, sequenced);
+    assert_eq!(
+        unicode_text_width(sequenced, 20.0),
+        unicode_text_width(base, 20.0)
+    );
+    assert!(ink(&sequenced_rendered) > 0);
+    assert_eq!(
+        sequenced_rendered.canvas.pixels(),
+        base_rendered.canvas.pixels()
+    );
+}
+
+#[test]
 fn uncovered_supplementary_code_point_uses_the_replacement_glyph() {
     let uncovered = '\u{10FFFF}'.to_string();
     let (extracted, rendered) = save_render_extract(&uncovered);

@@ -51,7 +51,7 @@ fn multilingual_text_page_extracts_every_script() {
 #[cfg(feature = "std")]
 #[test]
 fn supplementary_plane_text_page_extracts_exact_text() {
-    let text = "😀 𠀀 𐐀";
+    let text = "😀 𠀀 𐐀 😀\u{1F3FD}\u{E0100}";
     let lines = [line(text, 700.0, 24.0)];
     let mut builder = DocumentBuilder::new();
     builder
