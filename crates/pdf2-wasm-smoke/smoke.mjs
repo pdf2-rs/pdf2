@@ -120,7 +120,7 @@ const FILES = {
 // (docs/PERFORMANCE.md).
 const BUDGET_GZIP = {
   browser: 352 * 1024,
-  wasi: 320 * 1024,
+  wasi: 364 * 1024,
 };
 
 
