@@ -289,6 +289,86 @@ fn a_predefined_kscms_uhc_font_maps_codes_through_cids_to_gids() {
 }
 
 #[test]
+fn a_predefined_euc_font_maps_codes_through_cids_to_gids() {
+    // Adobe EUC-H maps <20> and <21> to CIDs 231 and 232.
+    common::predefined::assert_horizontal(
+        "/EUC-H",
+        "BT /F1 100 Tf 40 160 Td <2021> Tj ET",
+        "BT /F1 100 Tf 40 160 Td <00e700e8> Tj ET",
+        "/DW 1000 /W [231 [300] 232 [700]] /WMode 0",
+        &[(231, 2), (232, 1)],
+        30.0,
+    );
+}
+
+#[cfg(feature = "gbk")]
+#[test]
+fn a_predefined_gb_euc_font_maps_codes_through_cids_to_gids() {
+    // Adobe GB-EUC-H maps <20> to CID 7716 and <21> to CID 814.
+    common::predefined::assert_horizontal(
+        "/GB-EUC-H",
+        "BT /F1 100 Tf 40 160 Td <2021> Tj ET",
+        "BT /F1 100 Tf 40 160 Td <1e24032e> Tj ET",
+        "/DW 1000 /W [814 [700] 7716 [300]] /WMode 0",
+        &[(7716, 2), (814, 1)],
+        30.0,
+    );
+}
+
+#[cfg(feature = "cns")]
+#[test]
+fn a_predefined_cns_euc_font_maps_codes_through_cids_to_gids() {
+    // Adobe CNS-EUC-H maps <20> and <21> to CIDs 13648 and 13649.
+    common::predefined::assert_horizontal(
+        "/CNS-EUC-H",
+        "BT /F1 100 Tf 40 160 Td <2021> Tj ET",
+        "BT /F1 100 Tf 40 160 Td <35503551> Tj ET",
+        "/DW 1000 /W [13648 [300] 13649 [700]] /WMode 0",
+        &[(13648, 2), (13649, 1)],
+        30.0,
+    );
+}
+
+#[cfg(feature = "korean")]
+#[test]
+fn a_predefined_ksc_euc_font_maps_codes_through_cids_to_gids() {
+    // Adobe KSC-EUC-H maps <20> and <21> to CIDs 8094 and 8095.
+    common::predefined::assert_horizontal(
+        "/KSC-EUC-H",
+        "BT /F1 100 Tf 40 160 Td <2021> Tj ET",
+        "BT /F1 100 Tf 40 160 Td <1f9e1f9f> Tj ET",
+        "/DW 1000 /W [8094 [300] 8095 [700]] /WMode 0",
+        &[(8094, 2), (8095, 1)],
+        30.0,
+    );
+}
+
+#[test]
+fn a_predefined_euc_vertical_alias_uses_cid_metrics() {
+    common::predefined::assert_vertical(
+        "/EUC-V",
+        "BT /F1 100 Tf 40 360 Td <2021> Tj ET",
+        "BT /F1 100 Tf 40 360 Td <00e700e8> Tj ET",
+        "/DW 1000 /WMode 0 /DW2 [880 -1000] /W2 [231 [-800 0 0] 232 [-600 0 0]]",
+        &[(231, 2), (232, 1)],
+        80.0,
+    );
+}
+
+#[cfg(feature = "cns")]
+#[test]
+fn a_predefined_cns_euc_vertical_alias_uses_cid_metrics() {
+    common::predefined::assert_vertical(
+        "/CNS-EUC-V",
+        "BT /F1 100 Tf 40 360 Td <2021> Tj ET",
+        "BT /F1 100 Tf 40 360 Td <35503551> Tj ET",
+        "/DW 1000 /WMode 0 /DW2 [880 -1000] /W2 [13648 [-800 0 0] 13649 [-600 0 0]]",
+        &[(13648, 2), (13649, 1)],
+        80.0,
+    );
+}
+
+#[test]
 fn a_text_only_predefined_cmap_is_still_honestly_reported() {
     let document = Document::open(common::predefined::pdf(
         "/RKSJ-H",
