@@ -1,0 +1,351 @@
+//! Image XObjects and inline images, including the cross-render decoded cache.
+
+use super::*;
+
+/// The result of consulting the decoded-image cache before cloning a stream.
+enum CacheOutcome {
+    /// The normal resolving path still has to run.
+    Skip,
+    /// A hit, or a direct stream decoded under the document's object borrow.
+    Ready(Rc<Image>, (u32, u32)),
+    /// A miss whose indirect metadata must be resolved before decoding.
+    Miss((u32, u32), (u32, u32)),
+    /// Decoding failed; the caller reports the image operator.
+    DecodeError,
+}
+
+/// Whether resolving any dictionary value would fetch another object. Direct
+/// streams can be decoded under `with_object`; indirect ones cannot, because
+/// filling the object cache needs a mutable borrow while this one is held.
+fn has_indirect(dict: &Dictionary) -> bool {
+    fn value(object: &Object) -> bool {
+        match object {
+            Object::Reference(_) => true,
+            Object::Array(items) => items.iter().any(value),
+            Object::Dictionary(dict) => has_indirect(dict),
+            Object::Stream(stream) => has_indirect(stream.dict()),
+            _ => false,
+        }
+    }
+    dict.iter().any(|(_, object)| value(object))
+}
+
+/// Decode and store one cache tier. The lookup is deliberately separate: an
+/// early lookup may already have counted this miss before indirect metadata is
+/// resolved and the stream is materialised.
+fn decode_cached(
+    document: &Document,
+    stream: &pdf2::Stream,
+    id: pdf2::ObjectId,
+    cache: &SharedImageCache,
+    native: (u32, u32),
+    need: (u32, u32),
+) -> crate::Result<Rc<Image>> {
+    let target = Image::cache_tier(native, need);
+    let image = Rc::new(Image::from_stream_with_target(
+        document,
+        stream,
+        Some(id),
+        Some(target),
+        0,
+    )?);
+    cache.borrow_mut().insert(id, Rc::clone(&image));
+    Ok(image)
+}
+
+impl Walker<'_> {
+    /// Consult the large-image cache while the cached stream is borrowed. A
+    /// hit needs no stream clone and does not touch its `/SMask`. A fully
+    /// direct miss also decodes under the borrow; an indirect miss returns its
+    /// tier so the normal path can resolve, decode and insert without a second
+    /// cache lookup. Default colour spaces, optional content and indirect
+    /// dimensions keep the established resolving path.
+    fn cache_before_stream(
+        &self,
+        id: pdf2::ObjectId,
+        target: Option<(u32, u32)>,
+    ) -> crate::Result<CacheOutcome> {
+        let Some(cache) = self.image_cache.clone() else {
+            return Ok(CacheOutcome::Skip);
+        };
+        if self.resources.as_deref().is_some_and(|resources| {
+            crate::shading::has_default_colour_spaces(self.document, resources)
+        }) {
+            return Ok(CacheOutcome::Skip);
+        }
+        let document = self.document;
+        document.with_object(id, |object| {
+            let Object::Stream(stream) = object else {
+                return Ok(CacheOutcome::Skip);
+            };
+            let dict = stream.dict();
+            if dict.get(b"Subtype").and_then(Object::as_name) != Some(b"Image")
+                || dict.get(b"OC").is_some()
+                || matches!(dict.get(b"ImageMask"), Some(Object::Reference(_)))
+                || matches!(dict.get(b"ImageMask"), Some(Object::Boolean(true)))
+            {
+                return Ok(CacheOutcome::Skip);
+            }
+            let dimension = |key: &[u8]| {
+                dict.get(key)
+                    .and_then(Object::as_integer)
+                    .and_then(|value| u32::try_from(value).ok())
+            };
+            let (Some(width), Some(height)) = (dimension(b"Width"), dimension(b"Height")) else {
+                return Ok(CacheOutcome::Skip);
+            };
+            if width == 0 || height == 0 || width.max(height) <= IMAGE_CACHE_MIN_DIM {
+                return Ok(CacheOutcome::Skip);
+            }
+            let native = (width, height);
+            let need = target.unwrap_or(native);
+            if let Some(image) = cache.borrow_mut().get(id, need, native) {
+                return Ok(CacheOutcome::Ready(image, need));
+            }
+            if has_indirect(dict) {
+                return Ok(CacheOutcome::Miss(native, need));
+            }
+            match decode_cached(document, stream, id, &cache, native, need) {
+                Ok(image) => Ok(CacheOutcome::Ready(image, need)),
+                Err(_) => Ok(CacheOutcome::DecodeError),
+            }
+        })
+    }
+
+    pub(super) fn draw_image(&mut self, name: &[u8]) -> crate::Result<()> {
+        let Some(resources) = self.resources.clone() else {
+            self.report.note(b"Do");
+            return Ok(());
+        };
+        let resolved_xobjects;
+        let xobjects = match resources.get(b"XObject") {
+            Some(Object::Dictionary(dict)) => dict,
+            Some(value) => {
+                resolved_xobjects = resolve(self.document, Some(value))?;
+                match &resolved_xobjects {
+                    Object::Dictionary(dict) => dict,
+                    _ => {
+                        self.report.note(b"Do");
+                        return Ok(());
+                    }
+                }
+            }
+            None => {
+                self.report.note(b"Do");
+                return Ok(());
+            }
+        };
+        let entry = match xobjects.get(name) {
+            Some(entry) => entry.clone(),
+            None => {
+                self.report.note(b"Do");
+                return Ok(());
+            }
+        };
+        let object_id = match &entry {
+            Object::Reference(id) => Some(*id),
+            _ => None,
+        };
+        let target = image_device_target(self.state.ctm, self.canvas);
+        if let Some(id) = object_id
+            && let Some((image, dict)) = self.small_images.get(&(id, target)).cloned()
+        {
+            if let Some(oc) = self.oc.as_ref()
+                && !oc.allows_xobject(self.document, self.resources.as_deref(), &dict)
+            {
+                return Ok(());
+            }
+            image.paint(
+                self.canvas,
+                &self.mask,
+                self.state.ctm,
+                self.state.fill_alpha,
+                self.state.blend,
+            );
+            return Ok(());
+        }
+        let mut cache_miss = None;
+        if let Some(id) = object_id {
+            match self.cache_before_stream(id, target)? {
+                CacheOutcome::Ready(image, need) => {
+                    self.paint_cached(image, need);
+                    return Ok(());
+                }
+                CacheOutcome::Miss(native, need) => cache_miss = Some((native, need)),
+                CacheOutcome::DecodeError => {
+                    self.report.note(b"Do");
+                    return Ok(());
+                }
+                CacheOutcome::Skip => {}
+            }
+        }
+        let object = resolve(self.document, Some(&entry))?;
+        let Object::Stream(stream) = object else {
+            self.report.note(b"Do");
+            return Ok(());
+        };
+        let subtype = resolve(self.document, stream.dict().get(b"Subtype"))?;
+        match subtype.as_name() {
+            Some(b"Image") => {
+                if let Some(oc) = self.oc.as_ref()
+                    && !oc.allows_xobject(self.document, self.resources.as_deref(), stream.dict())
+                {
+                    return Ok(());
+                }
+            }
+            Some(b"Form") => return self.run_form(&stream),
+            _ => {
+                self.report.note(b"Do");
+                return Ok(());
+            }
+        }
+        let remapped = self.remapped_image_stream(&stream)?;
+        let stream = match &remapped {
+            Some(stream) => stream,
+            None => &stream,
+        };
+        let image_mask = matches!(
+            resolve(self.document, stream.dict().get(b"ImageMask"))?,
+            Object::Boolean(true)
+        );
+        if image_mask {
+            match Image::from_image_mask(self.document, stream, target, self.state.fill) {
+                Ok(image) => image.paint(
+                    self.canvas,
+                    &self.mask,
+                    self.state.ctm,
+                    self.state.fill_alpha,
+                    self.state.blend,
+                ),
+                Err(_) => self.report.note(b"Do"),
+            }
+            return Ok(());
+        }
+        if let (Some(cache), Some(id)) = (self.image_cache.clone(), object_id) {
+            if let Some((native, need)) = cache_miss {
+                return self.draw_cached_image(stream, id, &cache, native, Some(need));
+            }
+            if let Some(native) = Image::native_size(self.document, stream)
+                && native.0.max(native.1) > IMAGE_CACHE_MIN_DIM
+            {
+                return self.draw_cached_image(stream, id, &cache, native, None);
+            }
+        }
+        // Cap the decode to the device box the image's unit square maps into.
+        match Image::from_stream_with_target(self.document, stream, object_id, target, 0) {
+            Ok(image) => {
+                let image = Rc::new(image);
+                if let Some(id) = object_id
+                    && image.width().max(image.height()) <= IMAGE_CACHE_MIN_DIM
+                    && self.small_images.len() < 256
+                {
+                    self.small_images.insert(
+                        (id, target),
+                        (image.clone(), Rc::new(stream.dict().clone())),
+                    );
+                }
+                image.paint(
+                    self.canvas,
+                    &self.mask,
+                    self.state.ctm,
+                    self.state.fill_alpha,
+                    self.state.blend,
+                );
+            }
+            Err(_) => self.report.note(b"Do"),
+        }
+        Ok(())
+    }
+
+    /// Paint an inline image (`8.9.7`) through the same decoder as an XObject.
+    pub(super) fn draw_inline_image(&mut self, parser: &mut Parser<'_>) -> crate::Result<()> {
+        let mut stream = match crate::inline_image::parse_inline_image(
+            self.document,
+            parser,
+            self.resources.as_deref(),
+        )? {
+            crate::inline_image::InlineOutcome::Image(stream) => stream,
+            crate::inline_image::InlineOutcome::Unsupported(note) => {
+                self.report.note(note);
+                return Ok(());
+            }
+        };
+        if let (Some(resources), Some(colour_space)) = (
+            self.resources.as_deref(),
+            stream.dict().get(b"ColorSpace").cloned(),
+        ) && crate::shading::has_default_colour_spaces(self.document, resources)
+        {
+            let remapped =
+                crate::shading::remap_device_space(self.document, Some(resources), &colour_space)?;
+            stream.dict_mut().insert(b"ColorSpace".to_vec(), remapped);
+        }
+        let image_mask = matches!(stream.dict().get(b"ImageMask"), Some(Object::Boolean(true)));
+        let target = image_device_target(self.state.ctm, self.canvas);
+        let decoded = if image_mask {
+            Image::from_image_mask(self.document, &stream, target, self.state.fill)
+        } else {
+            Image::from_stream_with_target(self.document, &stream, None, target, 0)
+        };
+        match decoded {
+            Ok(image) => image.paint(
+                self.canvas,
+                &self.mask,
+                self.state.ctm,
+                self.state.fill_alpha,
+                self.state.blend,
+            ),
+            Err(_) => self.report.note(b"BI"),
+        }
+        Ok(())
+    }
+
+    /// Paint an image through the cache, decoding the grid the page is drawn at
+    /// with the look-ahead on top, and keeping it for later renders. `need` is
+    /// present when the borrowed pre-lookup already counted the miss.
+    fn draw_cached_image(
+        &mut self,
+        stream: &pdf2::Stream,
+        id: pdf2::ObjectId,
+        cache: &SharedImageCache,
+        native: (u32, u32),
+        need: Option<(u32, u32)>,
+    ) -> crate::Result<()> {
+        let looked_up = need.is_some();
+        let need = need
+            .unwrap_or_else(|| image_device_target(self.state.ctm, self.canvas).unwrap_or(native));
+        let found = if looked_up {
+            None
+        } else {
+            cache.borrow_mut().get(id, need, native)
+        };
+        let image = match found {
+            Some(image) => image,
+            None => match decode_cached(self.document, stream, id, cache, native, need) {
+                Ok(image) => image,
+                Err(_) => {
+                    self.report.note(b"Do");
+                    return Ok(());
+                }
+            },
+        };
+        self.paint_cached(image, need);
+        Ok(())
+    }
+
+    /// Sample a held grid. A different-scale render blends the neighbourhood
+    /// instead of nearest-sampling what the box-filtered decode produced.
+    #[inline]
+    fn paint_cached(&mut self, image: Rc<Image>, need: (u32, u32)) {
+        let one_to_one =
+            image.width().abs_diff(need.0) <= 1 && image.height().abs_diff(need.1) <= 1;
+        let interpolate = (!one_to_one).then_some(true);
+        image.paint_with(
+            self.canvas,
+            &self.mask,
+            self.state.ctm,
+            self.state.fill_alpha,
+            self.state.blend,
+            interpolate,
+        );
+    }
+}

@@ -677,11 +677,7 @@ impl Document {
     /// and dropped. The closure must not fetch other objects: the cache borrow
     /// is held while it runs.
     #[inline(never)]
-    pub(crate) fn with_object<R>(
-        &self,
-        id: ObjectId,
-        f: impl FnOnce(&Object) -> Result<R>,
-    ) -> Result<R> {
+    pub fn with_object<R>(&self, id: ObjectId, f: impl FnOnce(&Object) -> Result<R>) -> Result<R> {
         self.ensure_cached(id)?;
         let cache = self.cache.borrow();
         let Some(object) = cache.get(&id) else {
