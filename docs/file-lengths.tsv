@@ -41,7 +41,6 @@ src/object.rs	709
 src/page.rs	753
 src/parser.rs	810
 src/structure.rs	537
-tests/cmaps.rs	516
 tests/content.rs	834
 tests/document.rs	1371
 tests/edit.rs	1359

@@ -1,6 +1,6 @@
 # 0003 — CFF outlines without a new dependency
 
-- **Status:** accepted
+- **Status:** superseded by [0010](0010-maintained-font-backend.md) on 2026-12-25; retained for its historical measurements
 - **Date:** 2026-11-15
 - **Deciders:** repository owner
 - **Inputs:** roadmap item 4 ([`docs/ROADMAP-NEXT.md`](../ROADMAP-NEXT.md)),

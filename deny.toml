@@ -14,6 +14,9 @@ allow = [
     "MIT",
     "Unlicense",
     "Apache-2.0",
+    # OSI-approved and permissive: used by unicode-ident and by the
+    # yoke/yoke-derive and zerofrom/zerofrom-derive crates under read-fonts/skrifa.
+    "Unicode-3.0",
     "Zlib",
     "0BSD",
     # Adobe's CMap resources (`vendor/adobe-cmaps/`) are BSD-3-Clause, and
@@ -25,15 +28,16 @@ allow = [
     # rank 10b: it is inside the 1.100 floor already, so taking it needs no
     # change here.
     "BSD-3-Clause",
-    # Liberation fonts 2.1.5 (subsetted and renamed Pdf2Sans/Pdf2Serif/Pdf2Mono)
-    # and GNU Unifont 16.0.04 (the bundled Unicode authoring table) are SIL
-    # Open Font License 1.1; the full notices are in `THIRD-PARTY-NOTICES.md`
-    # and the licence texts beside the data.
-    "OFL-1.1",
 ]
 
 [bans]
 multiple-versions = "warn"
+# wasm-bindgen 0.2.127 requires syn 2, while the fontations derive macros
+# require syn 3. The major versions cannot unify; revisit on either upgrade.
+skip = [
+    { crate = "syn@2.0.119", reason = "required by wasm-bindgen; syn 3 is required independently by fontations" },
+    { crate = "syn@3.0.10", reason = "required by fontations derive macros; syn 2 is required independently by wasm-bindgen" },
+]
 wildcards = "allow"
 
 [sources]

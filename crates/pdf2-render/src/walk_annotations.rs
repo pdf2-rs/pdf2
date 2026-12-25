@@ -1,4 +1,5 @@
-//! Annotation appearance streams (`12.5.5`): `/Annots → /AP → /N`.
+//! Annotation appearance streams (`12.5.5`): `/Annots → /AP → /N`, plus narrow
+//! default appearances for appearance-less `/Square` and `/Line` annotations.
 //!
 //! Split from `walk.rs` so the annotation path has its own file: placement maps
 //! the transformed `/BBox` onto `/Rect`, `/AS` chooses a state dictionary and
@@ -6,9 +7,11 @@
 //! appearance through an offscreen buffer.
 
 use super::*;
+use std::fmt::Write as _;
 
 impl Walker<'_> {
-    /// Draw every annotation that has an appearance stream (12.5.5).
+    /// Draw every annotation appearance, generating a default for an
+    /// appearance-less `/Square` or `/Line` (12.5.5, 12.5.6.4, 12.5.6.7).
     ///
     /// `/Rect` is the area the annotation occupies in page user space;
     /// `/AP /N` is the normal appearance, either a form stream or a dictionary
@@ -57,8 +60,17 @@ impl Walker<'_> {
             if rect.width() <= 0.0 || rect.height() <= 0.0 {
                 continue;
             }
-            let Some(appearance) = self.normal_appearance(&dict)? else {
-                continue;
+            let appearance = match self.normal_appearance(&dict)? {
+                Some(appearance) => appearance,
+                // An explicit `/AP` always wins, even when it has no usable
+                // `/N`; only appearance-less annotations get a generated default.
+                None if dict.get(b"AP").is_none() => {
+                    let Some(appearance) = self.default_appearance(&dict, rect)? else {
+                        continue;
+                    };
+                    appearance
+                }
+                None => continue,
             };
             let Some(bbox) = appearance.dict().get(b"BBox").and_then(rect_of_resolved) else {
                 continue;
@@ -138,6 +150,165 @@ impl Walker<'_> {
         Ok(())
     }
 
+    /// Build the simple default appearance for the two markup subtypes whose
+    /// geometry and border fully determine their normal appearance.
+    fn default_appearance(
+        &self,
+        dict: &Dictionary,
+        rect: pdf2::Rect,
+    ) -> crate::Result<Option<pdf2::Stream>> {
+        let Some(value) = dict.get(b"Subtype") else {
+            return Ok(None);
+        };
+        let subtype = resolve(self.document, Some(value))?;
+        let Some(subtype) = subtype.as_name() else {
+            return Ok(None);
+        };
+        if !matches!(subtype, b"Square" | b"Line")
+            || ![rect.x0, rect.y0, rect.x1, rect.y1]
+                .into_iter()
+                .all(|value| value.is_finite())
+        {
+            return Ok(None);
+        }
+        let width = self.annotation_border_width(dict)?.unwrap_or(1.0);
+        // Unlike a content-stream line width of zero, an annotation border of
+        // zero means that no border is painted.
+        if width == 0.0 {
+            return Ok(None);
+        }
+        let Some(colour) = self.annotation_colour(dict)? else {
+            return Ok(None);
+        };
+        let content = match subtype {
+            b"Square" => {
+                // Inset the path by half the stroke so the border stays inside
+                // `/Rect`, rather than being clipped to its inner half.
+                let inset = if width < rect.width().min(rect.height()) {
+                    width / 2.0
+                } else {
+                    0.0
+                };
+                let width_with_inset = (rect.width() - 2.0 * inset).max(0.01);
+                let height_with_inset = (rect.height() - 2.0 * inset).max(0.01);
+                format!(
+                    "q\n{colour}\n{width} w\n{inset} {inset} \
+                     {width_with_inset} {height_with_inset} re\nS\nQ\n"
+                )
+            }
+            b"Line" => {
+                let Some(value) = dict.get(b"L") else {
+                    return Ok(None);
+                };
+                let Object::Array(items) = resolve(self.document, Some(value))? else {
+                    return Ok(None);
+                };
+                if items.len() < 4 {
+                    return Ok(None);
+                }
+                let mut coordinates = [0.0; 4];
+                for (slot, item) in coordinates.iter_mut().zip(items.iter().take(4)) {
+                    let Some(value) = resolve(self.document, Some(item))?
+                        .as_real()
+                        .filter(|value| value.is_finite())
+                    else {
+                        return Ok(None);
+                    };
+                    *slot = value;
+                }
+                let [x0, y0, x1, y1] = coordinates;
+                format!(
+                    "q\n{colour}\n{width} w\n1 J\n1 j\n{} {} m\n{} {} l\nS\nQ\n",
+                    x0 - rect.x0,
+                    y0 - rect.y0,
+                    x1 - rect.x0,
+                    y1 - rect.y0
+                )
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(Self::default_form(rect, content)))
+    }
+
+    /// The annotation's device colour as a content-stream colour operator.
+    /// Gray, RGB and CMYK arrays retain their original colour space.
+    fn annotation_colour(&self, dict: &Dictionary) -> crate::Result<Option<String>> {
+        let Some(value) = dict.get(b"C") else {
+            return Ok(Some(String::from("0 G")));
+        };
+        let Object::Array(items) = resolve(self.document, Some(value))? else {
+            return Ok(None);
+        };
+        let operator = match items.len() {
+            1 => "G",
+            3 => "RG",
+            4 => "K",
+            _ => return Ok(None),
+        };
+        let mut colour = String::new();
+        for item in &items {
+            let Some(component) = resolve(self.document, Some(item))?
+                .as_real()
+                .filter(|value| value.is_finite())
+            else {
+                return Ok(None);
+            };
+            let _ = write!(&mut colour, "{} ", component.clamp(0.0, 1.0));
+        }
+        colour.push_str(operator);
+        Ok(Some(colour))
+    }
+
+    /// `/BS /W` takes precedence over the third `/Border` array entry. A
+    /// missing width uses the annotation default of one user-space unit.
+    fn annotation_border_width(&self, dict: &Dictionary) -> crate::Result<Option<f64>> {
+        if let Some(value) = dict.get(b"BS")
+            && let Object::Dictionary(bs) = resolve(self.document, Some(value))?
+            && let Some(value) = bs.get(b"W")
+        {
+            let width = resolve(self.document, Some(value))?
+                .as_real()
+                .filter(|width| width.is_finite() && *width >= 0.0);
+            if let Some(width) = width {
+                return Ok(Some(width));
+            }
+        }
+        if let Some(value) = dict.get(b"Border")
+            && let Object::Array(items) = resolve(self.document, Some(value))?
+            && let Some(value) = items.get(2)
+        {
+            let width = resolve(self.document, Some(value))?
+                .as_real()
+                .filter(|width| width.is_finite() && *width >= 0.0);
+            if let Some(width) = width {
+                return Ok(Some(width));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Wrap generated content in a local form mapped one-to-one onto `/Rect`.
+    fn default_form(rect: pdf2::Rect, content: String) -> pdf2::Stream {
+        let mut dict = Dictionary::new();
+        dict.insert("Type", Object::name("XObject"));
+        dict.insert("Subtype", Object::name("Form"));
+        dict.insert("FormType", Object::Integer(1));
+        dict.insert(
+            "BBox",
+            Object::Array(vec![
+                Object::Real(0.0),
+                Object::Real(0.0),
+                Object::Real(rect.width()),
+                Object::Real(rect.height()),
+            ]),
+        );
+        // Do not inherit page resources: annotation `/C` is a device colour,
+        // not a colour looked up through the page's resource dictionary.
+        dict.insert("Resources", Object::Dictionary(Dictionary::new()));
+        dict.insert("Length", Object::Integer(content.len() as i64));
+        pdf2::Stream::new(dict, content.into_bytes())
+    }
+
     /// Render one annotation appearance into an offscreen buffer and composite
     /// it with the annotation's `/CA` opacity and `/BM` blend mode.
     fn draw_appearance_group(
@@ -166,7 +337,7 @@ impl Walker<'_> {
             resources: self.resources.clone(),
             state: self.state.clone(),
             stack: Vec::new(),
-            path: Path::new(),
+            path: ContentPath::new(),
             pending_clip: None,
             mask: ClipMask::all(width, height),
             form_depth: self.form_depth,

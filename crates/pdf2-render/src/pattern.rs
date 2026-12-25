@@ -21,6 +21,7 @@
 use pdf2::{Dictionary, Document, Object, Stream};
 
 use crate::geom::Matrix;
+use crate::image::resolve;
 use crate::{Error, Result};
 
 /// How a cell's colour is decided (`/PaintType`, Table 73).
@@ -62,20 +63,18 @@ impl Tile {
         let dict = stream.dict();
         let bbox = dict
             .get(b"BBox")
-            .and_then(rect_array)
+            .and_then(|value| resolve(document, Some(value)).ok())
+            .as_ref()
+            .and_then(|value| rect_array(document, value))
             .ok_or_else(|| Error::malformed("a tiling pattern without a /BBox"))?;
-        let x_step = dict
-            .get(b"XStep")
-            .and_then(Object::as_real)
+        let x_step = real(document, dict.get(b"XStep"))
             .ok_or_else(|| Error::malformed("a tiling pattern without an /XStep"))?;
-        let y_step = dict
-            .get(b"YStep")
-            .and_then(Object::as_real)
+        let y_step = real(document, dict.get(b"YStep"))
             .ok_or_else(|| Error::malformed("a tiling pattern without a /YStep"))?;
         if x_step == 0.0 || y_step == 0.0 {
             return Err(Error::malformed("a tiling pattern with a zero step"));
         }
-        let paint_type = match dict.get(b"PaintType").and_then(Object::as_integer) {
+        let paint_type = match integer(document, dict.get(b"PaintType")) {
             Some(2) => PaintType::Uncoloured,
             Some(1) | None => PaintType::Coloured,
             Some(_) => {
@@ -84,10 +83,7 @@ impl Tile {
                 ));
             }
         };
-        let tiling_type = dict
-            .get(b"TilingType")
-            .and_then(Object::as_integer)
-            .unwrap_or(1);
+        let tiling_type = integer(document, dict.get(b"TilingType")).unwrap_or(1);
         let matrix = crate::matrix_util::resolved_matrix(document, dict);
         // `/Resources` may be indirect; a pattern whose cell paints text or an
         // image needs the resolved dictionary, not a silent `None`.
@@ -113,12 +109,20 @@ impl Tile {
     }
 }
 
-/// Four numbers from an array (`/BBox`).
-fn rect_array(object: &Object) -> Option<[f64; 4]> {
+/// Four numbers from an array (`/BBox`), resolving each entry on demand.
+fn rect_array(document: &Document, object: &Object) -> Option<[f64; 4]> {
     let items = object.as_array()?;
     if items.len() < 4 {
         return None;
     }
-    let value = |index: usize| items.get(index).and_then(Object::as_real);
+    let value = |index: usize| real(document, items.get(index));
     Some([value(0)?, value(1)?, value(2)?, value(3)?])
+}
+
+fn real(document: &Document, object: Option<&Object>) -> Option<f64> {
+    resolve(document, object).ok()?.as_real()
+}
+
+fn integer(document: &Document, object: Option<&Object>) -> Option<i64> {
+    resolve(document, object).ok()?.as_integer()
 }

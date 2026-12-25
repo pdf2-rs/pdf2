@@ -26,7 +26,7 @@ repository = "https://github.com/pdf2-rs/pdf2"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [features]
-default = ["std"]
+default = ["std", "gbk-core"]
 # File-system convenience APIs (`Document::open_path`, `save_to_path`) and the
 # `std::io::Error` conversion. Everything else works without `std`.
 #
@@ -37,10 +37,14 @@ default = ["std"]
 std = ["dep:fdeflate"]
 # The `no_std` build: core + alloc, no file system, no standard library.
 alloc = []
-# The Adobe-GB1 `GBK-EUC-H` predefined CMap (Chinese text extraction).
-# Off by default: the table costs ~19 KiB gzip on the wasm bundle, and most
-# PDFs are Latin or Adobe-Japan1. Enable when the corpus needs Chinese text.
-gbk = []
+# Core Adobe-GB1 mapping data: `GBK-EUC-H`, `UniGB-UCS2`, and the generated
+# GB1 inverse Unicode CMap used by Type0 recovery. On by default so PDFs such
+# as the Tier A `issue2128r.pdf` corpus file extract without caller features.
+gbk-core = []
+# The full Adobe-GB1 predefined CMap family, including the core maps. Existing
+# `gbk` users keep every extended GBK/GB/T variant; the default pays only for
+# the core mapping data instead of the whole family.
+gbk = ["gbk-core"]
 # The Adobe-CNS1 `B5pc-H` predefined CMap (Traditional Chinese / Big5 text
 # extraction). Off by default: the table costs ~18 KiB gzip on the wasm bundle.
 # Enable when the corpus needs Traditional Chinese text.
@@ -67,6 +71,10 @@ cbc = { version = "0.1.2", default-features = false, features = ["block-padding"
 miniz_oxide = "0.9"
 # The fast path for zlib-wrapped Flate; see the `std` feature above.
 fdeflate = { version = "0.3", optional = true }
+# Type0 extraction uses the renderer's maintained backend to invert embedded
+# Unicode cmaps and read glyph names. The libm feature keeps alloc-only no_std.
+read-fonts = { version = "0.47", default-features = false }
+skrifa = { version = "0.50", default-features = false, features = ["libm"] }
 sha2 = { version = "0.10.9", default-features = false }
 
 # The repository root is both the `pdf2` package and the workspace root, so the

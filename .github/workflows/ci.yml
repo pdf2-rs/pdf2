@@ -317,6 +317,8 @@ jobs:
       - uses: actions/checkout@v6
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
+          # A root-only graph misses advisories in pdf2-render and the other crates.
+          arguments: --all-features --workspace
           command: check
 
   semver:

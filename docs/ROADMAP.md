@@ -140,8 +140,8 @@ a feature ([ADR 0007](adr/0007-decoder-features.md)).
   - images: `/Image` XObjects, Flate/ASCII/`LZW`/`RunLength` payloads, all
     `/ColorSpace` variants that the core parser exposes, nearest/bilinear
     sampling;
-  - text: glyph outlines through a pure-Rust font crate (`ttf-parser` for
-    TrueType/OpenType, `Type1`/CFF via the same crate where available), simple
+  - text: glyph outlines through `skrifa`/`read-fonts` for TrueType/OpenType
+    and CFF, with the dedicated Type 1 PFB reader, simple
     and composite fonts; the crate takes a font provider so a caller can supply
     system fonts;
   - output: RGBA8 and grayscale, configurable resolution and page box.
@@ -232,7 +232,7 @@ features in 1.4 (`dct`) and 1.5 (`jpx`, `jbig2`).
 | Risk | Mitigation |
 | --- | --- |
 | `no_std` refactor ripples through the public API (`std::io` errors, `Path`) | do it in alpha.3, before the API freeze; keep `Io` gated behind `std` |
-| Font rasterization is a large surface (Type1, CFF, TrueType, composite CMaps) | buy it: use `ttf-parser`-class crate rather than writing one; limit 1.0 to what it supports and document gaps |
+| Font rasterization is a large surface (Type1, CFF, TrueType, composite CMaps) | buy it: use a maintained `skrifa`/`read-fonts`-class crate rather than writing one; limit 1.0 to what it supports and document gaps |
 | Rendering correctness is hard to prove without a reference renderer | golden images committed with the fixtures; manual review of a small reference set; no claim of Acrobat parity |
 | Benchmarks on one machine are noisy | median of N runs, same runner, recorded hardware; fail only on ≥10% regressions |
 | wasm memory growth on large pages | render in tiles, document a page-size ceiling, enforce a peak-memory budget in CI |

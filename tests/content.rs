@@ -696,7 +696,7 @@ fn a_predefined_cmap_font_extracts_cjk() {
     );
 }
 
-#[cfg(feature = "gbk")]
+#[cfg(feature = "gbk-core")]
 #[test]
 fn a_gbk_euc_h_font_extracts_chinese() {
     // issue2128r.pdf sets `/Encoding /GBK-EUC-H` over an Adobe-GB1 CID font

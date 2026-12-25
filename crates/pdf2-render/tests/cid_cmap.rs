@@ -248,7 +248,7 @@ fn a_predefined_unijis_ucs2_font_uses_cid_dw_and_gids() {
     );
 }
 
-#[cfg(feature = "gbk")]
+#[cfg(feature = "gbk-core")]
 #[test]
 fn a_predefined_gbk_font_maps_codes_through_cids_to_gids() {
     // GBK-EUC-H maps 21/22 to CIDs 814/815 (0x32e/0x32f).
@@ -301,7 +301,7 @@ fn a_text_only_predefined_cmap_is_still_honestly_reported() {
     assert_eq!(page.report.to_string(), "font:Type0-cmap×1");
 }
 
-#[cfg(feature = "gbk")]
+#[cfg(feature = "gbk-core")]
 #[test]
 fn a_predefined_gbk_vertical_alias_uses_cid_metrics() {
     common::predefined::assert_vertical(
