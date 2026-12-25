@@ -4,6 +4,16 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.82.0] — 2026-12-25
+
+### Added
+
+- **Borrowed page-slice iteration**: `Document::with_pages` runs a closure over the cached page slice without cloning every page's resolved resources and content IDs. The existing `Document::pages` accessor is unchanged, and `borrowed_pages_match_the_cloning_accessor` proves both forms return equal complete `Page` values.
+
+### Performance
+
+- **Avoid deep page-vector clones in corpus measurement**: the benchmark's read, walk, extraction, render and allocation passes now iterate through `Document::with_pages`. On macOS arm64 (Apple M3), seven interleaved base/candidate process pairs with three timed repetitions each (`cargo +stable run --release -q -p pdf2-bench -- --runs 3 --json`, medians) move `pages-1000` render wall time **14.339958 → 14.268104 ms (−0.50%)**, page walking **583 977 → 612 166 pages/s (+4.83%)**, text extraction **500 642 → 518 139 pages/s (+3.49%)**, allocations **34 977 → 29 976 (−14.30%)** and allocation bytes **5 210 959 → 4 900 959 (−5.95%)**. The baseline was re-recorded because every group avoids one deep page-vector clone per open, not to suppress host noise.
+
 ## [1.81.0] — 2026-12-25
 
 ### Added

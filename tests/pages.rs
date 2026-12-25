@@ -66,6 +66,16 @@ fn pages_keep_document_order() {
 }
 
 #[test]
+fn borrowed_pages_match_the_cloning_accessor() {
+    let document = page_tree();
+    let cloned = document.pages().expect("cloned pages");
+    let borrowed = document
+        .with_pages(|pages| pages.to_vec())
+        .expect("borrowed pages");
+    assert_eq!(borrowed, cloned);
+}
+
+#[test]
 fn a_page_can_override_the_inherited_media_box() {
     let page = page_tree().page(0).expect("first page");
     assert_eq!(

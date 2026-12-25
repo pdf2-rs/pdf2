@@ -103,6 +103,21 @@ const RENDER_SCALE: f64 = 1.0;
 /// The note about unsupported pages is printed once per run, not once per group.
 static NOTE_PRINTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Iterate the cached page slice without cloning every page's resources.
+fn for_each_page(
+    document: &Document,
+    mut operation: impl FnMut(&pdf2::page::Page) -> Result<(), String>,
+) -> Result<(), String> {
+    document
+        .with_pages(|pages| {
+            for page in pages {
+                operation(page)?;
+            }
+            Ok(())
+        })
+        .map_err(|error| error.to_string())?
+}
+
 /// Pages whose text extraction hits a feature this version does not implement.
 /// They are counted and reported rather than failing the run: the corpus is for
 /// throughput, and an unsupported font in one fixture is not a reason to stop.
@@ -111,14 +126,14 @@ fn unsupported_pages(group: &Group) -> Result<usize, String> {
     for file in &group.files {
         let document = Document::open_with_password(file.clone(), FIXTURE_PASSWORD)
             .map_err(|error| error.to_string())?;
-        let pages = document.pages().map_err(|error| error.to_string())?;
-        for page in &pages {
+        for_each_page(&document, |page| {
             match document.extract_text(page) {
                 Ok(_) => {}
                 Err(pdf2::Error::Unsupported { .. }) => skipped += 1,
                 Err(error) => return Err(error.to_string()),
             }
-        }
+            Ok(())
+        })?;
     }
     Ok(skipped)
 }
@@ -138,8 +153,7 @@ fn measure_group(group: &Group, runs: usize) -> Result<GroupMeasurement, String>
         for file in &group.files {
             let document = Document::open_with_password(file.clone(), FIXTURE_PASSWORD)
                 .map_err(|error| error.to_string())?;
-            let pages = document.pages().map_err(|error| error.to_string())?;
-            for page in &pages {
+            for_each_page(&document, |page| {
                 document
                     .page_content(page)
                     .map_err(|error| error.to_string())?;
@@ -148,7 +162,8 @@ fn measure_group(group: &Group, runs: usize) -> Result<GroupMeasurement, String>
                 {
                     return Err(error.to_string());
                 }
-            }
+                Ok(())
+            })?;
             std::hint::black_box(&document);
         }
         Ok(())
@@ -157,12 +172,12 @@ fn measure_group(group: &Group, runs: usize) -> Result<GroupMeasurement, String>
         for file in &group.files {
             let document = Document::open_with_password(file.clone(), FIXTURE_PASSWORD)
                 .map_err(|error| error.to_string())?;
-            let pages = document.pages().map_err(|error| error.to_string())?;
-            for page in &pages {
+            for_each_page(&document, |page| {
                 document
                     .page_content(page)
                     .map_err(|error| error.to_string())?;
-            }
+                Ok(())
+            })?;
         }
         Ok(())
     })?;
@@ -170,14 +185,14 @@ fn measure_group(group: &Group, runs: usize) -> Result<GroupMeasurement, String>
         for file in &group.files {
             let document = Document::open_with_password(file.clone(), FIXTURE_PASSWORD)
                 .map_err(|error| error.to_string())?;
-            let pages = document.pages().map_err(|error| error.to_string())?;
-            for page in &pages {
+            for_each_page(&document, |page| {
                 if let Err(error) = document.extract_text(page)
                     && !matches!(error, pdf2::Error::Unsupported { .. })
                 {
                     return Err(error.to_string());
                 }
-            }
+                Ok(())
+            })?;
         }
         Ok(())
     })?;
@@ -185,14 +200,14 @@ fn measure_group(group: &Group, runs: usize) -> Result<GroupMeasurement, String>
         for file in &group.files {
             let document = Document::open_with_password(file.clone(), FIXTURE_PASSWORD)
                 .map_err(|error| error.to_string())?;
-            let pages = document.pages().map_err(|error| error.to_string())?;
-            for page in &pages {
+            for_each_page(&document, |page| {
                 let options = RenderOptions {
                     scale: RENDER_SCALE,
                     ..Default::default()
                 };
                 render_page(&document, page, &options).map_err(|error| error.to_string())?;
-            }
+                Ok(())
+            })?;
         }
         Ok(())
     })?;
@@ -217,9 +232,8 @@ fn allocation_pass(group: &Group) -> Result<(u64, u64, u64), String> {
     for file in &group.files {
         let document = Document::open_with_password(file.clone(), FIXTURE_PASSWORD)
             .map_err(|error| error.to_string())?;
-        let page_list = document.pages().map_err(|error| error.to_string())?;
-        pages += page_list.len() as u64;
-        for page in &page_list {
+        for_each_page(&document, |page| {
+            pages += 1;
             document
                 .page_content(page)
                 .map_err(|error| error.to_string())?;
@@ -228,7 +242,8 @@ fn allocation_pass(group: &Group) -> Result<(u64, u64, u64), String> {
             {
                 return Err(error.to_string());
             }
-        }
+            Ok(())
+        })?;
     }
     let (allocations, alloc_bytes) = alloc::snapshot();
     Ok((pages, allocations, alloc_bytes))
