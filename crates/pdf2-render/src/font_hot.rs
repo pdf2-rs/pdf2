@@ -5,11 +5,106 @@ use pdf2::Encoding;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+/// The embedded program reader used at a font file entry.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EmbeddedKind {
+    /// `/FontFile3`, or a CID font's program, dispatched by its signature.
+    OpenType,
+    /// A simple font's `/FontFile2`, which must be TrueType.
+    TrueType,
+    /// A simple font's PostScript `/FontFile`.
+    Type1,
+}
+
+struct EmbeddedKey {
+    kind: EmbeddedKind,
+    encoding: Encoding,
+    data: Vec<u8>,
+}
+
+struct EmbeddedEntry {
+    key: EmbeddedKey,
+    font: Rc<Font>,
+}
+
+struct EmbeddedCache {
+    entries: Vec<EmbeddedEntry>,
+    bytes: usize,
+}
+
+impl EmbeddedCache {
+    const fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+            bytes: 0,
+        }
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.bytes = 0;
+    }
+}
+
+const MAX_EMBEDDED_FONTS: usize = 16;
+const MAX_EMBEDDED_BYTES: usize = 8 << 20;
+
 thread_local! {
     /// Bundled standard-14 faces never change, so their parsed glyph outlines
     /// are reused across pages and renders on this thread. Keyed by face and
     /// encoding because the code → glyph map depends on the encoding.
     static BASE14: RefCell<Vec<(u8, Encoding, GlyphCache)>> = const { RefCell::new(Vec::new()) };
+    /// Parsed embedded programs and their glyph caches, shared by repeated
+    /// renders. Full program bytes and encoding in the key prevent accidental
+    /// reuse across unrelated documents that reuse object numbers.
+    static EMBEDDED: RefCell<EmbeddedCache> = const { RefCell::new(EmbeddedCache::new()) };
+}
+
+/// Reuse a parsed embedded font and its glyph cache. The decoded program is
+/// still read by the caller, but outline parsing and every memoised glyph are
+/// skipped on a hit. Sixteen entries and 8 MiB of key bytes bound the cache;
+/// oversized programs are returned without being retained.
+pub(crate) fn embedded_font(
+    kind: EmbeddedKind,
+    encoding: &Encoding,
+    data: Vec<u8>,
+) -> Option<Rc<Font>> {
+    EMBEDDED.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some(entry) = cache.entries.iter().find(|entry| {
+            entry.key.kind == kind
+                && &entry.key.encoding == encoding
+                && entry.key.data.as_slice() == data.as_slice()
+        }) {
+            return Some(Rc::clone(&entry.font));
+        }
+        let parsed = match kind {
+            EmbeddedKind::OpenType => {
+                crate::font_program::open_type(encoding.clone(), data.clone())
+            }
+            EmbeddedKind::TrueType => Font::true_type(encoding.clone(), data.clone()),
+            EmbeddedKind::Type1 => crate::type1::Program::parse(&data)
+                .and_then(|program| Font::type1(encoding.clone(), program)),
+        }?;
+        let font = Rc::new(parsed);
+        if data.len() <= MAX_EMBEDDED_BYTES {
+            if cache.entries.len() >= MAX_EMBEDDED_FONTS
+                || cache.bytes.saturating_add(data.len()) > MAX_EMBEDDED_BYTES
+            {
+                cache.clear();
+            }
+            cache.bytes += data.len();
+            cache.entries.push(EmbeddedEntry {
+                key: EmbeddedKey {
+                    kind,
+                    encoding: encoding.clone(),
+                    data,
+                },
+                font: Rc::clone(&font),
+            });
+        }
+        Some(font)
+    })
 }
 
 /// The shared glyph cache for one bundled standard-14 face and encoding.
@@ -63,5 +158,42 @@ impl Font {
                 .insert(code, (Rc::clone(&glyph), bounds));
         }
         Some((glyph, bounds))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_fonts_and_their_glyph_caches_are_shared() {
+        let data = include_bytes!("data/liberation/Pdf2Sans-Regular.ttf").to_vec();
+        let first = embedded_font(EmbeddedKind::TrueType, &Encoding::standard(), data.clone())
+            .expect("first parse");
+        let second = embedded_font(EmbeddedKind::TrueType, &Encoding::standard(), data)
+            .expect("cached parse");
+        assert!(Rc::ptr_eq(&first, &second));
+        let first_glyph = first.glyph_with_bounds(b'A').expect("first glyph");
+        let second_glyph = second.glyph_with_bounds(b'A').expect("cached glyph");
+        assert!(Rc::ptr_eq(&first_glyph.0, &second_glyph.0));
+        EMBEDDED.with(|cache| cache.borrow_mut().clear());
+    }
+
+    #[test]
+    fn embedded_cache_keys_include_encoding_and_program_bytes() {
+        let data = include_bytes!("data/liberation/Pdf2Sans-Regular.ttf").to_vec();
+        let standard = embedded_font(EmbeddedKind::TrueType, &Encoding::standard(), data.clone())
+            .expect("standard encoding");
+        let win_ansi = embedded_font(EmbeddedKind::TrueType, &Encoding::win_ansi(), data)
+            .expect("WinAnsi encoding");
+        assert!(!Rc::ptr_eq(&standard, &win_ansi));
+        let bold = embedded_font(
+            EmbeddedKind::TrueType,
+            &Encoding::standard(),
+            include_bytes!("data/liberation/Pdf2Sans-Bold.ttf").to_vec(),
+        )
+        .expect("different program");
+        assert!(!Rc::ptr_eq(&standard, &bold));
+        EMBEDDED.with(|cache| cache.borrow_mut().clear());
     }
 }
