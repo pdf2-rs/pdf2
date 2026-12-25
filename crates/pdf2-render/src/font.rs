@@ -16,42 +16,18 @@ use std::rc::Rc;
 
 use pdf2::Encoding;
 use read_fonts::TableProvider;
-use read_fonts::tables::cmap::{CmapSubtable, PlatformId};
 use read_fonts::types::GlyphId;
 use skrifa::MetadataProvider;
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::pen::PathStyle;
 use skrifa::outline::{DrawSettings, OutlinePen};
 
+use crate::font_cmap::{is_unicode_cmap, map_cmap_subtable};
 use crate::geom::Point;
 
 /// Parse the first face in an sfnt or TrueType collection.
 fn face(data: &[u8]) -> Option<read_fonts::FontRef<'_>> {
     read_fonts::FontRef::from_index(data, 0).ok()
-}
-
-/// Whether a cmap record is Unicode-compatible in the same cases as the old
-/// backend. In particular, Windows full-repertoire maps must use format 12 or
-/// 13; a Windows symbol map is not a Unicode map for simple-font lookup.
-fn is_unicode_cmap(platform: PlatformId, encoding: u16, subtable: &CmapSubtable<'_>) -> bool {
-    match platform {
-        PlatformId::Unicode => true,
-        PlatformId::Windows if encoding == 1 => true,
-        PlatformId::Windows => {
-            encoding == 10
-                && matches!(
-                    subtable,
-                    CmapSubtable::Format12(_) | CmapSubtable::Format13(_)
-                )
-        }
-        _ => false,
-    }
-}
-
-/// Read-fonts uses a 32-bit glyph id and can return .notdef as a successful
-/// mapping. PDF's simple-font path uses the old backend's 16-bit, non-zero id.
-fn cmap_glyph(id: read_fonts::types::GlyphId) -> Option<u16> {
-    u16::try_from(id.to_u32()).ok().filter(|id| *id != 0)
 }
 
 /// A font's parsed answers, shared by its clones.
@@ -587,10 +563,7 @@ fn glyph_id(data: &[u8], cache: &GlyphCache, character: char) -> Option<GlyphId>
             if !is_unicode_cmap(record.platform_id(), record.encoding_id(), &subtable) {
                 continue;
             }
-            if let Some(id) = subtable
-                .map_codepoint(u32::from(character))
-                .and_then(cmap_glyph)
-            {
+            if let Some(id) = map_cmap_subtable(&subtable, u32::from(character)) {
                 return Some(id);
             }
         }
@@ -618,7 +591,7 @@ fn mac_glyph_id(data: &[u8], cache: &GlyphCache, code: u8) -> Option<GlyphId> {
             let Ok(subtable) = record.subtable(cmap.offset_data()) else {
                 continue;
             };
-            if let Some(id) = subtable.map_codepoint(u32::from(code)).and_then(cmap_glyph) {
+            if let Some(id) = map_cmap_subtable(&subtable, u32::from(code)) {
                 return Some(id);
             }
         }
