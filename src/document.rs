@@ -1523,6 +1523,30 @@ fn xref_offsets_consistent(data: &[u8], xref: &BTreeMap<u32, XrefEntry>) -> bool
     true
 }
 
+/// Merge older entries without growing the aggregate map past the object ceiling.
+/// The newest entry for a duplicated object number still wins.
+fn merge_xref_entries(
+    merged: &mut BTreeMap<u32, XrefEntry>,
+    section: BTreeMap<u32, XrefEntry>,
+) -> Result<()> {
+    if merged.len().saturating_add(section.len()) > DEFAULT_OBJECT_LIMIT {
+        let additional = section
+            .keys()
+            .filter(|number| !merged.contains_key(*number))
+            .count();
+        if merged.len().saturating_add(additional) > DEFAULT_OBJECT_LIMIT {
+            return Err(Error::TooMany {
+                what: "cross-reference entries",
+                limit: DEFAULT_OBJECT_LIMIT,
+            });
+        }
+    }
+    for (number, entry) in section {
+        merged.entry(number).or_insert(entry);
+    }
+    Ok(())
+}
+
 /// Read the newest cross-reference section and every `/Prev` before it.
 ///
 /// The newest entry for an object number wins: an incremental update re-points
@@ -1545,9 +1569,7 @@ fn read_xref_chain(data: &[u8]) -> Result<(BTreeMap<u32, XrefEntry>, Dictionary)
             // directly instead of being re-inserted one by one.
             merged = section;
         } else {
-            for (number, entry) in section {
-                merged.entry(number).or_insert(entry);
-            }
+            merge_xref_entries(&mut merged, section)?;
         }
         // Hybrid files keep a classic table for old readers and hide the
         // compressed objects in a cross-reference stream named by `/XRefStm`.
@@ -1567,9 +1589,7 @@ fn read_xref_chain(data: &[u8]) -> Result<(BTreeMap<u32, XrefEntry>, Dictionary)
                 });
             }
             let (stream_entries, _) = parse_xref_stream(data, stream_offset)?;
-            for (number, entry) in stream_entries {
-                merged.entry(number).or_insert(entry);
-            }
+            merge_xref_entries(&mut merged, stream_entries)?;
         }
         let previous = match trailer.get(b"Prev") {
             None => {

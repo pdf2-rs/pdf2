@@ -337,7 +337,7 @@ impl Walker<'_> {
             resources: self.resources.clone(),
             state: self.state.clone(),
             stack: Vec::new(),
-            path: Path::new(),
+            path: ContentPath::new(),
             pending_clip: None,
             mask: ClipMask::all(width, height),
             form_depth: self.form_depth,

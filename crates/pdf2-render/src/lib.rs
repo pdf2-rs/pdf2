@@ -22,6 +22,7 @@ mod cid;
 mod cid_encoding;
 mod cie;
 mod clip_cache;
+mod content_path;
 mod decode_util;
 mod font;
 mod font_cmap;
