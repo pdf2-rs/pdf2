@@ -226,25 +226,24 @@ fn vertical_predefined_advances_use_dw2_and_w2() {
     close(span.bounds.y1, 700.0, "W2 y1");
 }
 
-#[cfg(feature = "gbk")]
+#[cfg(feature = "gbk-core")]
 #[test]
-fn gb1_vertical_names_extract_the_same_text_as_horizontal() {
-    for (horizontal, vertical, codes, expected) in [
-        (
-            "GBK-EUC-H",
-            "GBK-EUC-V",
-            "D6 D0 CE C4 D3 8B CB E3 99 43",
-            "中文計算機",
-        ),
-        ("GBT-H", "GBT-V", "21 21 21 22 21 23", "\u{3000}、。"),
-    ] {
-        assert_eq!(extract_with(horizontal, codes), expected);
-        assert_eq!(extract_with(vertical, codes), expected);
-    }
+fn gb1_core_vertical_names_extract_the_same_text_as_horizontal() {
+    let codes = "D6 D0 CE C4 D3 8B CB E3 99 43";
+    assert_eq!(extract_with("GBK-EUC-H", codes), "中文計算機");
+    assert_eq!(extract_with("GBK-EUC-V", codes), "中文計算機");
     assert_eq!(extract_with("UniGB-UCS2-V", "4E 2D"), "中");
     let cmap = EncodingCMap::parse(b"/GBK-EUC-V usecmap").expect("shipped vertical base");
     assert!(cmap.vertical());
     assert_eq!(cmap.code_lengths(), &[1, 2]);
+}
+
+#[cfg(feature = "gbk")]
+#[test]
+fn gb1_extended_vertical_names_extract_the_same_text_as_horizontal() {
+    let codes = "21 21 21 22 21 23";
+    assert_eq!(extract_with("GBT-H", codes), "\u{3000}、。");
+    assert_eq!(extract_with("GBT-V", codes), "\u{3000}、。");
 }
 
 #[cfg(feature = "cns")]

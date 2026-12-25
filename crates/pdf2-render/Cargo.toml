@@ -11,7 +11,7 @@ keywords = ["pdf", "pdf2", "render", "raster"]
 categories = ["graphics"]
 
 [features]
-default = ["dct"]
+default = ["dct", "gbk-core"]
 # `/DCTDecode` (JPEG) images, through `jpeg-decoder`: MSRV 1.61, `MIT OR
 # Apache-2.0`, already on `deny.toml`'s allow-list. Unlike a full-size decoder
 # it can decode an oversized scan at 1/8, 1/4 or 1/2 scale before resampling, so
@@ -19,7 +19,8 @@ default = ["dct"]
 # that would rather not pay the wasm bytes for an image codec.
 dct = ["dep:jpeg-decoder"]
 # Predefined CMap families, forwarded to the parser's generated tables.
-gbk = ["pdf2/gbk"]
+gbk-core = ["pdf2/gbk-core"]
+gbk = ["gbk-core", "pdf2/gbk"]
 cns = ["pdf2/cns"]
 korean = ["pdf2/korean"]
 # `/JPXDecode` (JPEG 2000) through `hayro-jpeg2000`: `Apache-2.0 OR MIT`, MSRV
