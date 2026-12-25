@@ -95,7 +95,7 @@ fn usecmap_predefined_supplies_text_and_can_be_overridden() {
     );
     assert_eq!(cmap.code_lengths(), &[2]);
     assert_eq!(cmap.cid(0x93FA, 2), Some(100));
-    assert_eq!(cmap.cid(0x967B, 2), None, "no CID for base-only codes");
+    assert_eq!(cmap.cid(0x967B, 2), Some(3722), "the base supplies its CID");
     assert_eq!(cmap.text(0x93FA, 2), Some('\u{65E5}'));
 }
 
@@ -104,7 +104,7 @@ fn inherited_predefined_codespace_splits_like_the_predefined_table() {
     let cmap = parse("/90ms-RKSJ-H usecmap");
     assert_eq!(cmap.code_lengths(), &[1, 2]);
     assert_eq!(cmap.max_code_length(), 2);
-    assert_eq!(cmap.cid(0x93FA, 2), None);
+    assert_eq!(cmap.cid(0x93FA, 2), Some(3284));
     assert_eq!(cmap.text(0x93FA, 2), Some('\u{65E5}'));
     let codes: Vec<(u32, u8)> = cmap.decode(&[0x93, 0xFA, 0x96, 0x7B]).collect();
     assert_eq!(codes, vec![(0x93FA, 2), (0x967B, 2)]);

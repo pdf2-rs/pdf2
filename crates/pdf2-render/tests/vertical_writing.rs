@@ -427,3 +427,31 @@ fn vertical_character_and_word_spacing_follow_the_text_direction() {
         (space.y, b.y)
     );
 }
+
+#[test]
+fn a_predefined_vertical_alias_uses_cid_w2_metrics() {
+    // The -V alias selects vertical writing without descendant /WMode 1. CIDs
+    // 231/232 come from 90ms-RKSJ codes 20/21; /W2 makes the first advance 80.
+    let entries = "/DW 1000 /W [231 [300] 232 [700]] /WMode 0 \
+                   /DW2 [880 -1000] /W2 [231 [-800 0 0] 232 [-600 0 0]]";
+    common::predefined::assert_vertical(
+        "/90ms-RKSJ-V",
+        "BT /F1 100 Tf 40 360 Td <2021> Tj ET",
+        "BT /F1 100 Tf 40 360 Td <00e700e8> Tj ET",
+        entries,
+        &[(231, 2), (232, 1)],
+        80.0,
+    );
+}
+
+#[test]
+fn a_predefined_unijis_vertical_alias_uses_dw2() {
+    common::predefined::assert_vertical(
+        "/UniJIS-UCS2-V",
+        "BT /F1 100 Tf 40 360 Td <00200021> Tj ET",
+        "BT /F1 100 Tf 40 360 Td <00010002> Tj ET",
+        "/DW 1000 /WMode 0 /DW2 [880 -700]",
+        &[(1, 2), (2, 1)],
+        70.0,
+    );
+}

@@ -14,6 +14,8 @@ use crate::error::{Error, Result};
 
 #[path = "cmap_decode.rs"]
 mod decode_support;
+#[path = "cmap_render.rs"]
+pub mod render;
 use self::decode_support::{
     HexBytes, Lexer, PredefinedTable, Text, Token, decode, decode_bytes, decode_unit, increment_be,
     pack,
@@ -50,12 +52,13 @@ pub(crate) struct ToUnicode {
     ascii_identity: bool,
 }
 
-/// A predefined CMap's code → text table (`P2CV`/`P2VR`), generated at build time:
-/// a code-width header and `u16` count precede varint entries.
+/// A predefined CMap's generated code → text and code → CID tables.
 #[derive(Debug, Clone)]
-pub(crate) struct Predefined {
+pub struct Predefined {
     /// The generated table's entries, indexed once when the CMap is loaded.
     table: PredefinedTable,
+    /// Code-space ranges and CID mappings appended by `cargo xtask cmaps`.
+    cids: render::Cids,
     /// Allowed code widths, ascending.
     lengths: &'static [u8],
     /// Whether the CMap writes vertically (an Adobe `-V` name).
@@ -145,7 +148,7 @@ impl Predefined {
     /// The predefined CMap an `/Encoding` name asks for, when it is shipped.
     ///
     /// Names are compared case-insensitively, including vertical `-V` aliases.
-    pub(crate) fn by_name(name: &[u8]) -> Option<Self> {
+    pub fn by_name(name: &[u8]) -> Option<Self> {
         let lowered = name.to_ascii_lowercase();
         let vertical = lowered.ends_with(b"-v");
         let stem = lowered.strip_suffix(if vertical { b"-v" } else { b"-h" })?;
@@ -233,6 +236,7 @@ impl Predefined {
         let lengths = &data[4..6];
         Some(Self {
             table: PredefinedTable::new(data),
+            cids: render::Cids::new(data),
             lengths,
             vertical,
         })
@@ -266,12 +270,12 @@ impl Predefined {
     }
 
     /// The code widths the CMap allows, ascending.
-    pub(crate) fn code_lengths(&self) -> &[u8] {
+    pub fn code_lengths(&self) -> &[u8] {
         self.lengths
     }
 
     /// The widest code the CMap allows.
-    pub(crate) fn max_code_length(&self) -> u8 {
+    pub fn max_code_length(&self) -> u8 {
         self.lengths.last().copied().unwrap_or(2)
     }
 }

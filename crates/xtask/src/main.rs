@@ -14,8 +14,8 @@
 
 use std::process::{Command, ExitCode};
 
+mod cmap_render;
 mod lines;
-
 const GATE_STEPS: &[&str] = &[
     "lines", "format", "clippy", "test", "features", "docs", "ledger", "versions",
 ];
@@ -2627,7 +2627,7 @@ fn cmaps() -> Result<(), String> {
         "UniJIS-UCS2-H",
         "src/data/japan1_nwp_h.bin",
     )?;
-
+    cmap_render::generate(directory, std::path::Path::new("src/data"))?;
     Ok(())
 }
 
