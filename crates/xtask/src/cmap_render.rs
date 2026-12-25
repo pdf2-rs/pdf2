@@ -59,19 +59,9 @@ pub(crate) fn generate(vendor: &Path, data: &Path) -> Result<(), String> {
         if key.ends_with('h') {
             key.pop();
         }
-        const REQUIRED: &[&str] = &[
-            "japan190msrksj",
-            "japan1unijisucs2",
-            "japan1euc",
-            "gb1gbkeuc",
-            "gb1gbeuc",
-            "cns1b5pc",
-            "cns1cnseuc",
-            "cns1cnseucv",
-            "korea1kscmsuhc",
-            "korea1ksceuc",
-        ];
-        if !REQUIRED.contains(&key.as_str()) {
+        // The four `*_cid.bin` tables are inverse Unicode maps generated from
+        // these sources, not predefined CMaps with an Adobe source of their own.
+        if key.ends_with("cid") {
             continue;
         }
         let matches: Vec<&[u8]> = sources

@@ -32,22 +32,21 @@ disagree — `cargo run -q -p xtask -- objective` prints exactly this:
 
 ```text
 status rows: 201
-  shipped              168
+  shipped              169
   shipped (partial)    15
   not applicable       4
   deferred             1
   refused              7
-  scheduled            1
   unplanned            5
-open rows: 6 (1 scheduled, 5 unplanned)
-roadmap ranks: 21, open: 3
+open rows: 5 (0 scheduled, 5 unplanned)
+roadmap ranks: 21, open: 2
 deferred open: 2, refusals: 5
 plans: 10
 ```
 
-Read it as: **201 status rows** in `docs/FEATURES.md` (168 `shipped`, 15 `shipped (partial)`, 5
-`not applicable`, 1 `deferred`, 7 `refused`, 1 `scheduled`, 5 `unplanned`), of which the
-**6 open** ones are listed below; **21 roadmap ranks, 3 open** (`5, 10b, 13` — image decoders (9),
+Read it as: **201 status rows** in `docs/FEATURES.md` (169 `shipped`, 15 `shipped (partial)`, 5
+`not applicable`, 1 `deferred`, 7 `refused`, 0 `scheduled`, 5 `unplanned`), of which the
+**5 open** ones are listed below; **21 roadmap ranks, 2 open** (`10b, 13` — image decoders (9),
 painting (10) and annotations/forms (12) shipped); **2 deferred rows still open** in
 `docs/DEFERRED.md` (ICC colour management, conformance validation) beside **5 refusals** with an ADR
 line; and **10 plans** in `docs/plans/`.
@@ -62,7 +61,7 @@ The three rows that used to read as deferred although the code shipped them (til
 `/Mask`, the `Tr` 4-7 clipping half) are struck through with their tests named, as the JPX and JBIG2 row
 already was. The ten contradictions this inventory started with were corrected in PR #160 (`bc9b72e`).
 
-## Open rows in `docs/FEATURES.md` (22)
+## Open rows in `docs/FEATURES.md` (21)
 
 | line | item | status | owner |
 | --- | --- | --- | --- |
@@ -70,7 +69,6 @@ already was. The ten contradictions this inventory started with were corrected i
 | 80 | 7.12 Extensions dictionary | unplanned | — |
 | 100 | /Interpolate beyond bilinear | unplanned | — |
 | 109 | ICC colour management (profiles actually applied) | scheduled 10b | 10b |
-| 125 | Predefined CMaps (other than Japan1 90ms-RKSJ-H) | scheduled 5 | 5 |
 | 180 | 12.2 Viewer preferences | unplanned | — |
 | 183 | 12.5 Annotations — read, render, appearance streams | scheduled 12 | 12 |
 | 185 | 12.7 Forms — read, render, fill | scheduled 12 | 12 |
@@ -89,7 +87,7 @@ already was. The ten contradictions this inventory started with were corrected i
 | 232 | Q Method for determining transparency on a page | unplanned | — |
 | 262 | Validation (PDF/A, PDF 2.0 conformance) | scheduled 13 | 13 |
 
-## Open ranks in `docs/ROADMAP-NEXT.md` (4)
+## Open ranks in `docs/ROADMAP-NEXT.md` (3)
 
 The roadmap's own columns are kept, so an objective's effort and its proof strategy can be read without
 opening the file. Ranks marked **✓** there are shipped and are not repeated here. **No line numbers**: the
@@ -98,7 +96,6 @@ rank is the key, because the line numbers this table used to carry were already 
 
 | rank | what remains | effort | proof (done when) | depends on |
 | --- | --- | --- | --- | --- |
-| 5 | Predefined CMaps and CJK text — one CMap (90ms-RKSJ-H) shipped 2026-11-15, the rest data work | 2 | The CJK sample extracts its text; the shipped data is measured against the wasm budget | 2, and the licence first: Adobe's CMaps are BSD-3-Clause and deny.toml allows no BSD licence (docs/FEATURES.md §Outside facts), so the allow-list entry and notice — or a home outside the crate — come before the data |
 | 10 | Painting completeness — shadings, functions, /Separation, /DeviceN, /PatternType 2, cs/scn, Type 3 and CFF fonts shipped 2026-11-16; tiling patterns a | 7 | Oracle diff on those corpus pages; docs/RENDERING.md's "still unproven" list shrinks to /UserUnit and >8-bit images | 1 |
 | 10b | Colour management (ICC) — deferred: a fidelity decision, and since 2026-11-17 no longer a dependency one — moxcms 0.9.2 (MSRV 1.89, BSD-3-Clause OR Ap | 4 | Our distance to the median oracle on the colour page drops toward the inter-oracle spread, with the before/after measured | 1, 10 |
 | 13 | Conformance validation — scheduled 2026-11-17, PDF/A included: check --strict for the structural facts, then the profile clauses per part, with veraPD | 4 | A damaged fixture per structural check, and a veraPDF corpus subset where both validators agree case by case | 11 (the writer edits what it validates) |

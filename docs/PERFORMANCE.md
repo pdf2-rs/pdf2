@@ -168,6 +168,28 @@ cargo run --release -p pdf2-bench -- --check
 - `--tolerance <fraction>` overrides the tolerance for an experiment;
   `--runs <n>` changes the sample count.
 
+**Complete predefined CMap rendering appendices** (2026-12-25): all **47**
+vendored Adobe tables now carry code-space and code → CID data. The 37 newly
+covered tables pass literal Adobe-source CID spot-checks and Identity-H pixel
+and glyph comparisons in
+`crates/pdf2-render/tests/cid_cmap_family.rs`; the original ten retain their
+fixed-mapping oracles. Appendices total **461 460 raw bytes**, up 382 898 from
+the previous ten-table state. `cargo run -q -p xtask -- wasm-package` measures,
+using `gzipSync` level 9:
+
+| Artefact | Base gzip | Complete-family gzip | Delta | New budget |
+| --- | ---: | ---: | ---: | ---: |
+| npm | 3 406 252 B | 3 475 899 B | +69 647 B | 3 512 320 B (3430 KiB) |
+| demo | 3 546 050 B | 3 616 811 B | +70 761 B | 3 665 920 B (3580 KiB) |
+| browser smoke | 456 568 B | 526 581 B | +70 013 B | 537 600 B (525 KiB) |
+| WASI smoke | 468 074 B | 537 118 B | +69 044 B | 547 840 B (535 KiB) |
+
+The previous runner-normalized bases were 3 430 737 B npm, 3 581 356 B demo,
+457 140 B browser and 467 005 B WASI. Adding the measured local deltas implies
+3 500 384 / 3 652 117 / 527 153 / 536 049 B on a comparable runner, leaving an
+estimated **11 936 / 13 803 / 10 447 / 11 791 B** headroom respectively; the
+PR's CI run replaces those estimates with its actual measurements.
+
 **Common EUC CMap rendering appendices** (2026-12-25): `EUC-H`, `GB-EUC-H`,
 `CNS-EUC-H/V` and `KSC-EUC-H` gain generated code-space and code → CID data,
 adding **8 230 raw bytes** across five tables without changing feature defaults.
