@@ -139,3 +139,16 @@ parity carries the run colour (`_addPixels`/`_addPixelsNeg`), the reference
 position tracked as `a0` advances, and the order of the mode codes. No code was
 copied verbatim — the Rust is written against the same model, and the mode tables
 come from the T.4 tables already cited above.
+
+## Compact ICC Profiles (CC0 1.0 Universal)
+
+`tests/fixtures/make_output_intent.py` embeds `DisplayP3-v2-micro.icc` from
+`saucecontrol/Compact-ICC-Profiles` to give the non-PDF/A output intent a
+transform distinct from the PDF/A sRGB profile:
+
+- Profile: https://github.com/saucecontrol/Compact-ICC-Profiles/blob/master/profiles/DisplayP3-v2-micro.icc
+- Licence: CC0 1.0 Universal, https://github.com/saucecontrol/Compact-ICC-Profiles/blob/master/license
+
+The profile is used only as generated test data. The synthetic CMYK LUT profile
+in the same generator is original to this repository and needs no external
+licence.

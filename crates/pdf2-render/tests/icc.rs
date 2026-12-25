@@ -92,6 +92,28 @@ fn pdf_a_output_intent_manages_the_device_rgb_swatch() {
 }
 
 #[test]
+fn output_intent_prefers_pdfa_over_an_earlier_distinct_profile() {
+    let selected = render_fixture("output-intent.pdf", 0);
+    let pdfa = render_fixture("output-intent.pdf", 1);
+    let other = render_fixture("output-intent.pdf", 10);
+    assert_eq!(
+        pixel(&selected, 0, 0),
+        pixel(&pdfa, 0, 0),
+        "the PDF/A intent must win even when a non-PDF/A intent is listed first"
+    );
+    assert_ne!(
+        pixel(&selected, 0, 0),
+        pixel(&other, 0, 0),
+        "the non-PDF/A Display P3 profile must produce different pixels"
+    );
+    assert_ne!(
+        pixel(&pdfa, 0, 0),
+        pixel(&other, 0, 0),
+        "the two explicit profiles must be distinguishable at the same sample"
+    );
+}
+
+#[test]
 fn an_unusable_output_intent_keeps_the_unmanaged_swatch() {
     let rendered = render_fixture("output-intent-unusable.pdf", 0);
     assert_eq!(pixel(&rendered, 0, 0), [128, 64, 191, 255]);
@@ -112,11 +134,23 @@ fn output_intent_covers_gray_images_shadings_and_priority() {
     let named = render_fixture("output-intent.pdf", 11);
     let direct = render_fixture("output-intent.pdf", 0);
     assert_eq!(pixel(&named, 0, 0), pixel(&direct, 0, 0));
-    let cmyk = render_fixture("output-intent.pdf", 4);
+}
+
+#[test]
+fn output_intent_manages_cmyk_like_explicit_icc_based() {
+    let managed = render_fixture("output-intent.pdf", 12);
+    let explicit = render_fixture("output-intent.pdf", 13);
+    let naive = render_fixture("output-intent-control.pdf", 12);
+    assert_eq!(pixel(&naive, 0, 0), [138, 122, 107, 255]);
     assert_eq!(
-        pixel(&cmyk, 0, 0),
-        [138, 122, 107, 255],
-        "without a CMYK destination profile the naive DeviceCMYK output stays unchanged"
+        pixel(&managed, 0, 0),
+        pixel(&explicit, 0, 0),
+        "the catalog CMYK profile must match explicit ICCBased output"
+    );
+    assert_ne!(
+        pixel(&managed, 0, 0),
+        pixel(&naive, 0, 0),
+        "the valid CMYK profile must change the naive DeviceCMYK swatch"
     );
 }
 
