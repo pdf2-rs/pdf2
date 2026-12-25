@@ -57,10 +57,11 @@ impl DocumentBuilder {
     /// `media_box` is the page box in points. WinAnsi-only lines use the
     /// built-in Helvetica face (matching [`DocumentBuilder::add_page`]); lines
     /// outside WinAnsi are shaped and drawn with generated Type 3 fonts
-    /// covering the BMP (the bundled GNU Unifont table), so Cyrillic, Chinese,
-    /// Japanese, Arabic, Hindi and other Unicode scripts do not need a
-    /// caller-provided font. Non-WinAnsi lines carry `/ActualText` with the
-    /// original text so extraction returns them in logical order.
+    /// covering the BMP and supplementary planes (the bundled GNU Unifont
+    /// table), so Cyrillic, Chinese, Arabic, Hindi, emoji and other Unicode
+    /// scripts do not need a caller-provided font. Non-WinAnsi lines carry
+    /// `/ActualText` with the original text so extraction returns them in
+    /// logical order.
     ///
     /// Returns the new page's object number. Invalid coordinates, a
     /// non-positive font size, or text over the reader's text limit is

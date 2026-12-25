@@ -25,6 +25,9 @@ function refuses(action, message) {
 
 expect(Math.abs(wasm.unicodeTextWidth('你好', 12) - 24) < 0.01, 'unicodeTextWidth measures CJK full-width glyphs');
 expect(wasm.unicodeTextWidth('नमस्ते', 12) > wasm.unicodeTextWidth('abc', 12), 'unicodeTextWidth uses shaped Devanagari advances');
+expect(Math.abs(wasm.unicodeTextWidth('😀', 12) - 12) < 0.01, 'unicodeTextWidth measures supplementary full-width glyphs');
+expect(Math.abs(wasm.unicodeTextWidth('𐐀', 12) - 6) < 0.01, 'unicodeTextWidth measures supplementary half-width glyphs');
+expect(wasm.unicodeTextWidth('😀🏽\u{E0100}', 12) === wasm.unicodeTextWidth('😀', 12), 'emoji modifiers and supplementary selectors add no advance');
 
 const builder = new wasm.PdfBuilder();
 const lines = [
@@ -33,6 +36,8 @@ const lines = [
   ['こんにちは世界！', 620, 18],
   ['مرحبا بالعالم!', 580, 18],
   ['नमस्ते दुनिया!', 540, 18],
+  ['😀 𠀀 𐐀', 500, 18],
+  ['😀🏽\u{E0100}', 460, 18],
 ].map(([text, y, size]) => ({ text, x: 56, y, size }));
 builder.addTextPage(612, 792, lines);
 const page = wasm.open(builder.save(), undefined);

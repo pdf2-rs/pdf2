@@ -15,7 +15,7 @@ use crate::error::Result;
 use crate::object::{Dictionary, Object, ObjectId, PdfString, Stream};
 
 use super::glyphs::{EM_UNITS, advance_units, draw_glyph, glyph_or_replacement};
-use super::shape::{Cluster, ShapedGlyph, is_zero_width, shape_line};
+use super::shape::{Cluster, ShapedGlyph, is_emoji_modifier, is_zero_width, shape_line};
 
 /// Maximum glyph codes in one simple (Type 3) font's byte space.
 const CODES_PER_FONT: usize = 255;
@@ -216,7 +216,11 @@ fn char_proc(key: &GlyphKey) -> Stream {
         glyph.map_or(0, advance_units)
     };
     content.extend_from_slice(format!("{width} 0 0 -128 1088 1024 d1\n").as_bytes());
-    if let Some(glyph) = glyph {
+    // Unifont's modifier bitmaps are standalone swatches. Keep the logical
+    // code in the cluster and ToUnicode map, but add no ink to its base emoji.
+    if !is_emoji_modifier(key.source)
+        && let Some(glyph) = glyph
+    {
         draw_glyph(glyph, &mut content);
     }
     Stream::new(Dictionary::new(), content)
@@ -289,4 +293,16 @@ fn emit_item(
     content.extend_from_slice(font);
     content.extend_from_slice(format!(" {size:.4} Tf\n").as_bytes());
     content.extend_from_slice(format!("1 0 0 1 {x:.4} {y:.4} Tm\n<{code:02X}> Tj\n").as_bytes());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::utf16_hex;
+
+    #[test]
+    fn supplementary_tounicode_destinations_are_utf16_surrogate_pairs() {
+        assert_eq!(utf16_hex('😀'), "D83DDE00");
+        assert_eq!(utf16_hex('𠀀'), "D840DC00");
+        assert_eq!(utf16_hex('𐐀'), "D801DC00");
+    }
 }

@@ -3,7 +3,7 @@
 //! The core library's built-in appearance text has always used the standard
 //! Helvetica face and `WinAnsiEncoding`, which can only draw Latin text. This
 //! module adds a Type 3 bitmap fallback for any other Unicode character: the
-//! glyph outlines are the bundled GNU Unifont BMP faces, and `/ToUnicode`
+//! glyph outlines are the bundled GNU Unifont faces, and `/ToUnicode`
 //! carries the original text for extraction and search.
 
 use alloc::format;
