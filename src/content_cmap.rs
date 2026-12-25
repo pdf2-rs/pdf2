@@ -5,6 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::content_cid::Widths;
+use super::font_mapping::RecoveredMap;
 use crate::cmap::{Predefined, ToUnicode};
 use crate::cmap_encoding::EncodingCMap;
 use crate::document::Document;
@@ -218,10 +219,21 @@ pub(super) enum CodeMap {
         cmap: alloc::boxed::Box<EncodingCMap>,
         /// The `/ToUnicode` map, when the font carries one.
         to_unicode: Option<ToUnicode>,
+        /// CID → text recovered from the ordering or embedded font program.
+        recovered: Option<RecoveredMap>,
     },
 }
 
 impl CodeMap {
+    /// An Identity-H/V map whose two-byte codes are CIDs with recovered text.
+    pub(super) fn recovered(map: RecoveredMap) -> Result<Self> {
+        Ok(Self::Encoding {
+            cmap: alloc::boxed::Box::new(EncodingCMap::parse(b"/Identity-H usecmap\nendcmap\n")?),
+            to_unicode: None,
+            recovered: Some(map),
+        })
+    }
+
     /// Append the text `code` maps to, returning whether it mapped at all.
     ///
     /// `ToUnicode::text` borrows its mapping and a predefined CMap yields one
@@ -245,7 +257,11 @@ impl CodeMap {
                     false
                 }
             }
-            Self::Encoding { cmap, to_unicode } => {
+            Self::Encoding {
+                cmap,
+                to_unicode,
+                recovered,
+            } => {
                 if let Some(map) = to_unicode
                     && let Some(text) = map.text(code, length)
                 {
@@ -253,6 +269,13 @@ impl CodeMap {
                     return true;
                 }
                 if let Some(text) = cmap.text(code, length) {
+                    out.push(text);
+                    return true;
+                }
+                if let Some(map) = recovered
+                    && let Some(cid) = cmap.cid(code, length)
+                    && let Some(text) = map.text(cid)
+                {
                     out.push(text);
                     return true;
                 }
