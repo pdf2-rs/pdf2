@@ -32,6 +32,11 @@ allow = [
     "OFL-1.1",
 ]
 
+# Generated fixture data is outside cargo-deny's dependency graph, so it needs
+# no allowance entry here. `DisplayP3-v2-micro.icc` from
+# saucecontrol/Compact-ICC-Profiles is used under CC0 1.0 Universal; its source
+# and licence are recorded in `THIRD-PARTY-NOTICES.md`.
+
 [bans]
 multiple-versions = "warn"
 wildcards = "allow"
