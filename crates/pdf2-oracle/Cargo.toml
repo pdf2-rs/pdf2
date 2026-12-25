@@ -4,6 +4,7 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.100"
 publish = false
+license = "Unlicense OR MIT"
 description = "Compare this renderer with independent engines (poppler, mupdf, Ghostscript) and gate on the measured tolerance."
 
 [features]

@@ -1045,7 +1045,7 @@ def make_icc():
     classic_table(writer.out, writer.offsets, b"/Root 1 0 R", len(writer.out))
     write("icc.pdf", bytes(writer.out))
 
-
+    from make_output_intent import make_output_intent; make_output_intent(Writer, classic_table, write, srgb, grey)
 
 def make_icc_paint():
     """A *paint* colour space that is `/ICCBased`, and one that cannot be resolved.

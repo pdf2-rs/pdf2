@@ -53,8 +53,11 @@ pub(crate) fn unpack_samples(
 const MAX_SAMPLE_COUNT: usize = 1 << 24;
 const MAX_DIMENSIONS: usize = 32;
 
-pub(crate) fn sizes(dict: &Dictionary) -> Result<Vec<usize>> {
-    let sizes = crate::function::integers(dict, b"Size")?;
+pub(crate) fn sizes(document: &Document, dict: &Dictionary) -> Result<Vec<usize>> {
+    validate(crate::function_entries::integers(document, dict, b"Size")?)
+}
+
+fn validate(sizes: Vec<usize>) -> Result<Vec<usize>> {
     if sizes.len() > MAX_DIMENSIONS {
         return Err(Error::TooMany {
             what: "sampled function dimensions",
@@ -82,18 +85,12 @@ pub(crate) fn sizes(dict: &Dictionary) -> Result<Vec<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::sizes;
-    use pdf2::{Dictionary, Object};
+    use super::validate;
 
     #[test]
     fn oversized_dimension_list_is_refused() {
-        let mut dict = Dictionary::new();
-        dict.insert(
-            "Size",
-            Object::Array((0..33).map(|_| Object::Integer(1)).collect()),
-        );
         assert!(matches!(
-            sizes(&dict),
+            validate((0..33).map(|_| 1).collect()),
             Err(crate::Error::TooMany {
                 what: "sampled function dimensions",
                 limit: 32
@@ -103,13 +100,8 @@ mod tests {
 
     #[test]
     fn oversized_sample_table_is_refused() {
-        let mut dict = Dictionary::new();
-        dict.insert(
-            "Size",
-            Object::Array(vec![Object::Integer(100_000), Object::Integer(100_000)]),
-        );
         assert!(matches!(
-            sizes(&dict),
+            validate(vec![100_000, 100_000]),
             Err(crate::Error::TooMany {
                 what: "sampled function samples",
                 limit: 16_777_216

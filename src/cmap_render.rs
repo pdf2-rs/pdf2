@@ -6,7 +6,7 @@
 
 use alloc::vec::Vec;
 
-use super::Predefined;
+use super::{Predefined, PredefinedTable};
 
 #[derive(Debug, Clone, Copy)]
 struct CodeSpace {
@@ -67,6 +67,32 @@ impl Cids {
 }
 
 impl Predefined {
+    /// Build a generated inverse CID → Unicode table for Type0 recovery.
+    pub(crate) fn from_generated(data: &'static [u8]) -> Self {
+        Self {
+            table: PredefinedTable::new(data),
+            cids: Cids::new(data),
+            lengths: &data[4..6],
+            vertical: false,
+        }
+    }
+
+    /// The text a CID stands for, independent of a character-code width.
+    pub(crate) fn code_text(&self, code: u32) -> Option<char> {
+        match &self.table {
+            PredefinedTable::Ranges(ranges) => PredefinedTable::covers(ranges, code)
+                .then(|| core::char::from_u32(code))
+                .flatten(),
+            PredefinedTable::Codes(entries) => {
+                let code = u16::try_from(code).ok()?;
+                entries
+                    .binary_search_by_key(&code, |&(key, _)| key)
+                    .ok()
+                    .map(|index| entries[index].1)
+            }
+        }
+    }
+
     /// The CID a character code maps to at its code width.
     pub fn cid(&self, code: u32, length: u8) -> Option<u32> {
         self.cids.cid(code, length)

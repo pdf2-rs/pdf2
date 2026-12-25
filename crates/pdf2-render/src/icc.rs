@@ -48,6 +48,10 @@ impl Space {
     }
 }
 
+type TransformKey = (*const ColorProfile, Space, i64);
+type SharedTransform = Rc<dyn TransformExecutor<f64>>;
+type TransformCache = BTreeMap<TransformKey, SharedTransform>;
+
 /// An `/ICCBased` space: the parsed profile, the layout its samples are in, and
 /// the rendering intent `8.6.5.8` names.
 ///
@@ -61,7 +65,7 @@ pub(crate) struct Icc {
     intent: i64,
     /// The transform for this (profile, space, intent), built on first colour
     /// and reused after: a transform is expensive to build and pages repeat.
-    cache: RefCell<BTreeMap<(*const ColorProfile, Space, i64), Rc<dyn TransformExecutor<f64>>>>,
+    cache: RefCell<TransformCache>,
 }
 
 impl std::fmt::Debug for Icc {
@@ -185,10 +189,15 @@ pub(crate) fn parse(
     let Some(pdf2::Object::Reference(id)) = items.get(1) else {
         return Ok(None);
     };
+    parse_stream(document, *id, intent)
+}
+
+/// Parse one indirect profile stream, shared by `/ICCBased` and output intents.
+fn parse_stream(document: &pdf2::Document, id: pdf2::ObjectId, intent: i64) -> Result<Option<Icc>> {
     // The profile is a *stream*: its bytes live in the stream, and a writer may
     // compress it — `stream_data` decodes the filters, which is what the ICC
     // bytes must be.
-    let bytes = document.stream_data(*id)?;
+    let bytes = document.stream_data(id)?;
     let profile = match ColorProfile::new_from_slice(&bytes) {
         Ok(profile) => profile,
         Err(_) => return Ok(None),
@@ -201,13 +210,13 @@ pub(crate) fn parse(
     };
     // `/N` states the sample count (`8.6.5.5`); when it disagrees with the
     // profile's own component count the page is refused by name.
-    let declared = profile_dict_n(document, *id);
+    let declared = profile_dict_n(document, id);
     let stated = match space {
         Space::Gray => 1,
         Space::Rgb => 3,
         Space::Cmyk => 4,
     };
-    if declared != 0 && declared != i64::try_from(stated).unwrap_or(-1) {
+    if declared != 0 && declared != i64::from(stated) {
         return Err(Error::Unsupported {
             what: "an /ICCBased space whose /N disagrees with its profile",
         });
@@ -227,4 +236,73 @@ fn profile_dict_n(document: &pdf2::Document, id: pdf2::ObjectId) -> i64 {
         .ok()
         .and_then(|stream| stream.dict().get(b"N").and_then(pdf2::Object::as_integer))
         .unwrap_or(0)
+}
+
+/// Catalog output-intent profiles, resolved once per device space and render.
+///
+/// PDF/A's `GTS_PDFA1` intent wins over other subtypes. A missing, malformed or
+/// unusable profile is cached as `None`, leaving the unmanaged device space in
+/// place rather than making an otherwise renderable page fail.
+#[derive(Clone)]
+struct OutputIntentEntry {
+    id: pdf2::ObjectId,
+    profile: Rc<Icc>,
+}
+
+#[derive(Default)]
+pub(crate) struct OutputIntentCache {
+    entries: RefCell<BTreeMap<Space, Option<OutputIntentEntry>>>,
+}
+
+impl OutputIntentCache {
+    pub(crate) fn resolve(&self, document: &pdf2::Document, space: Space) -> Option<Rc<Icc>> {
+        self.entry(document, space).map(|entry| entry.profile)
+    }
+
+    /// The profile reference for object-level image and shading remapping.
+    pub(crate) fn resolve_id(
+        &self,
+        document: &pdf2::Document,
+        space: Space,
+    ) -> Option<pdf2::ObjectId> {
+        self.entry(document, space).map(|entry| entry.id)
+    }
+
+    fn entry(&self, document: &pdf2::Document, space: Space) -> Option<OutputIntentEntry> {
+        if let Some(cached) = self.entries.borrow().get(&space).cloned() {
+            return cached;
+        }
+        let resolved = self.resolve_uncached(document, space);
+        self.entries.borrow_mut().insert(space, resolved.clone());
+        resolved
+    }
+
+    fn resolve_uncached(
+        &self,
+        document: &pdf2::Document,
+        space: Space,
+    ) -> Option<OutputIntentEntry> {
+        let intents = document.output_intents().ok()?;
+        // Two stable passes prefer PDF/A without allocating a reordered list.
+        for pdfa in [true, false] {
+            for intent in &intents {
+                if (intent.subtype == "GTS_PDFA1") != pdfa {
+                    continue;
+                }
+                let Some(id) = intent.destination_profile else {
+                    continue;
+                };
+                let Ok(Some(profile)) = parse_stream(document, id, 0) else {
+                    continue;
+                };
+                if profile.space == space {
+                    return Some(OutputIntentEntry {
+                        id,
+                        profile: Rc::new(profile),
+                    });
+                }
+            }
+        }
+        None
+    }
 }

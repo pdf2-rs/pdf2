@@ -67,6 +67,10 @@ cbc = { version = "0.1.2", default-features = false, features = ["block-padding"
 miniz_oxide = "0.9"
 # The fast path for zlib-wrapped Flate; see the `std` feature above.
 fdeflate = { version = "0.3", optional = true }
+# Type0 extraction uses the renderer's maintained backend to invert embedded
+# Unicode cmaps and read glyph names. The libm feature keeps alloc-only no_std.
+read-fonts = { version = "0.47", default-features = false }
+skrifa = { version = "0.50", default-features = false, features = ["libm"] }
 sha2 = { version = "0.10.9", default-features = false }
 
 # The repository root is both the `pdf2` package and the workspace root, so the

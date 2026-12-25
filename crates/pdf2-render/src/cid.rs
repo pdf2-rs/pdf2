@@ -6,13 +6,14 @@ use pdf2::{Dictionary, Document, Encoding, Object};
 
 use crate::cid_encoding::CidEncoding;
 use crate::font::Font;
+use crate::font_hot::EmbeddedKind;
 use crate::image::resolve;
 
 /// A composite (Type 0) font: codes split by its CMap, CIDs mapped to glyph ids,
 /// `/W`/`/DW` widths and the writing mode (9.7.4).
 #[derive(Debug, Clone)]
 pub(crate) struct CidFont {
-    pub(crate) font: Font,
+    pub(crate) font: Rc<Font>,
     to_gid: CidToGid,
     widths: CidWidths,
     /// `/W2`/`/DW2` vertical displacements (`9.7.4.3`), in thousandths of an em.
@@ -91,8 +92,8 @@ pub(crate) fn load(document: &Document, font: &Dictionary) -> Result<CidFont, &'
     let Some(Object::Dictionary(descendant)) = descendant else {
         return Err("font:Type0-descendant");
     };
-    let subtype = match descendant.get(b"Subtype") {
-        Some(Object::Name(name)) => name.clone(),
+    let subtype = match resolve(document, descendant.get(b"Subtype")) {
+        Ok(Object::Name(name)) => name,
         _ => Vec::new(),
     };
     // CIDFontType2 is TrueType, CIDFontType0 is CFF; both draw once the
@@ -117,7 +118,11 @@ pub(crate) fn load(document: &Document, font: &Dictionary) -> Result<CidFont, &'
                         return None;
                     };
                     let data = document.stream_data(*id).ok()?;
-                    crate::font_program::open_type(Encoding::standard(), data)
+                    crate::font_hot::embedded_font(
+                        EmbeddedKind::OpenType,
+                        &Encoding::standard(),
+                        data,
+                    )
                 })
             }
             _ => None,
@@ -144,9 +149,9 @@ pub(crate) fn load(document: &Document, font: &Dictionary) -> Result<CidFont, &'
         // Absent means identity.
         _ => CidToGid::Identity,
     };
-    let descendant_wmode = descendant
-        .get(b"WMode")
-        .and_then(Object::as_integer)
+    let descendant_wmode = resolve(document, descendant.get(b"WMode"))
+        .ok()
+        .and_then(|value| value.as_integer())
         .unwrap_or(0)
         == 1;
     let vertical = descendant_wmode

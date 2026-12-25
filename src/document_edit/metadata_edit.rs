@@ -3,25 +3,33 @@
 use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
-use crate::metadata::{self, MAX_XMP_BYTES, MetadataExtras, MetadataFields};
+use crate::metadata::{self, MetadataExtras, MetadataFields};
+use crate::metadata_preserve;
 use crate::object::Object;
 use alloc::vec::Vec;
 
 impl MutableDocument {
     /// Write the structured XMP metadata fields (§14.3.2).
     ///
-    /// Builds a new XMP packet carrying the present fields (`None` omits a
-    /// property; an empty `Some("")` is refused), escapes XML special
-    /// characters and replaces the catalog `/Metadata` stream. Any PDF/A
-    /// identification already present in the current packet (`pdfaid:part`,
-    /// `pdfaid:conformance`) is carried over so editing descriptive fields
-    /// does not strip a file's PDF/A identity. Other properties in the old
-    /// packet are not preserved; read [`Document::metadata_fields`] first if
-    /// they matter, or use [`MutableDocument::set_metadata`] for a raw packet.
+    /// Writes the present fields (`None` omits a property; an empty `Some("")`
+    /// is refused), escapes XML special characters and replaces the catalog
+    /// `/Metadata` stream. PDF/A identification and unmodelled properties in
+    /// the current packet are carried over. Unknown elements, attributes,
+    /// namespaces and namespace declarations retain their original bytes and
+    /// ordering; replacement modeled properties use the canonical representation.
     ///
-    /// [`Document::metadata_fields`]: crate::Document::metadata_fields
+    /// Preservation is bounded by the XMP byte limit, 128 levels of XML nesting,
+    /// 16,384 elements and 256 attributes per element. It requires valid UTF-8
+    /// XML without a DTD. Modeled names are recognized by their conventional
+    /// qualified names as direct children or attributes of `rdf:Description`;
+    /// this is not schema validation and does not reinterpret extension types.
+    /// Malformed or unsupported packets are refused before the overlay changes.
+    /// Use [`MutableDocument::set_metadata`] to replace a raw packet wholesale.
     pub fn set_metadata_fields(&mut self, fields: &MetadataFields) -> Result<()> {
-        let extras = self.base().metadata_extras()?.unwrap_or_default();
+        let extras = match self.current_metadata_packet()? {
+            Some(packet) => metadata::parse_extras(&packet)?,
+            None => MetadataExtras::default(),
+        };
         self.set_metadata_with_extras(fields, &extras)
     }
 
@@ -30,34 +38,28 @@ impl MutableDocument {
     ///
     /// Like [`set_metadata_fields`](Self::set_metadata_fields), and writes
     /// `extras.keywords` as an `rdf:Bag` and `extras.language` as a
-    /// single-entry `dc:language` bag; empty keywords are refused. Any PDF/A
-    /// identification in the current packet is carried over.
+    /// single-entry `dc:language` bag; empty keywords are refused. PDF/A
+    /// identification and unmodelled properties are preserved as above.
     pub fn set_metadata_with_extras(
         &mut self,
         fields: &MetadataFields,
         extras: &MetadataExtras,
     ) -> Result<()> {
         let existing = self.current_metadata_packet()?;
-        let (part, conformance) = match existing.as_deref() {
-            Some(packet) => {
-                if packet.len() > MAX_XMP_BYTES {
-                    return Err(Error::TooMany {
-                        what: "XMP metadata bytes",
-                        limit: MAX_XMP_BYTES,
-                    });
-                }
-                metadata::pdfa_identification(packet)
-            }
-            None => (None, None),
+        let packet = match existing.as_deref() {
+            Some(packet) => metadata_preserve::render(fields, extras, packet)?,
+            None => metadata::render(fields, extras, None, None)?,
         };
-        let packet = metadata::render(fields, extras, part.as_deref(), conformance.as_deref())?;
         self.set_metadata(&packet)
     }
 
     /// Replace only the `dc:subject` keywords and `dc:language` entries while
     /// keeping the document's other modeled XMP fields and PDF/A identity.
     pub fn set_metadata_extras(&mut self, extras: &MetadataExtras) -> Result<()> {
-        let fields = self.base().metadata_fields()?.unwrap_or_default();
+        let fields = match self.current_metadata_packet()? {
+            Some(packet) => metadata::parse(&packet)?,
+            None => MetadataFields::default(),
+        };
         self.set_metadata_with_extras(&fields, extras)
     }
 

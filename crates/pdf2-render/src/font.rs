@@ -1,11 +1,11 @@
 //! Fonts for text rendering: a provider trait, a built-in base-14 fallback,
-//! TrueType outlines through `ttf-parser`, and CFF outlines — CID-keyed or
+//! TrueType outlines through `skrifa`, and CFF outlines — CID-keyed or
 //! plain — by wrapping the bare CFF program in the smallest OpenType container
-//! `ttf-parser` will read.
+//! `skrifa` will read.
 //!
 //! The wrapper exists because PDF carries two shapes of CFF: `/Subtype
 //! /OpenType` (already an sfnt, read directly) and `/Subtype /CIDFontType0C` or
-//! `/Type1C` (a bare CFF table, which `ttf-parser` refuses: "Invalid sfnt
+//! `/Type1C` (a bare CFF table, which `skrifa` refuses: "Invalid sfnt
 //! version"). Five synthesised tables — `head`, `hhea`, `maxp`, `hmtx` and the
 //! program itself — are enough, and the decision, its measurements and what it
 //! refuses are in `docs/adr/0003-cff-without-a-dependency.md`.
@@ -15,12 +15,24 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use pdf2::Encoding;
+use read_fonts::TableProvider;
+use read_fonts::types::GlyphId;
+use skrifa::MetadataProvider;
+use skrifa::instance::{LocationRef, Size};
+use skrifa::outline::pen::PathStyle;
+use skrifa::outline::{DrawSettings, OutlinePen};
 
+use crate::font_cmap::{is_unicode_cmap, map_cmap_subtable};
 use crate::geom::Point;
+
+/// Parse the first face in an sfnt or TrueType collection.
+fn face(data: &[u8]) -> Option<read_fonts::FontRef<'_>> {
+    read_fonts::FontRef::from_index(data, 0).ok()
+}
 
 /// A font's parsed answers, shared by its clones.
 ///
-/// `ttf-parser` borrows the program, so a parsed face cannot outlive the call
+/// `skrifa` borrows the program, so a parsed face cannot outlive the call
 /// that made it — but its answers can. Two maps memoise the expensive steps:
 /// character → glyph id (the `cmap` lookup) and glyph id → outline. Measured on
 /// `book.pdf` at scale 0.25, where the rasteriser is not the bottleneck, this
@@ -33,7 +45,7 @@ pub struct Cache {
     pub(crate) mac: BTreeMap<u8, Option<u16>>,
     /// Glyph id → outline and advance, shared by clones: a page asks for the
     /// same letter hundreds of times and a clone per draw was most of its allocations.
-    pub(crate) glyphs: BTreeMap<u16, Option<Rc<Glyph>>>,
+    pub(crate) glyphs: BTreeMap<u32, Option<Rc<Glyph>>>,
     /// Code → outline and local bounds, paid once per code on a page of prose.
     pub(crate) codes: BTreeMap<u8, (Rc<Glyph>, [f64; 4])>,
 }
@@ -275,8 +287,9 @@ impl Font {
         } else {
             wrap_cff(&table, glyphs)?
         };
-        // Reject an unreadable program at load, not at the first glyph.
-        let face = ttf_parser::Face::parse(&program, 0).ok()?;
+        // Parse once here so a program that cannot be read is rejected at load,
+        // not at the first glyph.
+        let face = face(&program)?;
         let names = if cid_to_gid.is_empty() {
             glyph_names(&face)
         } else {
@@ -314,8 +327,8 @@ impl Font {
 
     /// An embedded TrueType program, rejected when it cannot be parsed.
     pub fn true_type(encoding: Encoding, data: Vec<u8>) -> Option<Self> {
-        let face = ttf_parser::Face::parse(&data, 0).ok()?;
-        if face.units_per_em() == 0 {
+        let face = face(&data)?;
+        if face.head().ok()?.units_per_em() == 0 {
             return None;
         }
         // A `cmap` *table* is not the same as a `cmap` we can consult: the CV this
@@ -326,14 +339,15 @@ impl Font {
         // is reported (`font:TrueType-without-cmap`) rather than looking blank.
         let mut has_cmap = false;
         let mut has_mac_cmap = false;
-        if let Some(cmap) = face.tables().cmap {
-            for subtable in cmap.subtables {
-                if subtable.is_unicode() {
+        if let Ok(cmap) = face.cmap() {
+            for record in cmap.encoding_records() {
+                let Ok(subtable) = record.subtable(cmap.offset_data()) else {
+                    continue;
+                };
+                if is_unicode_cmap(record.platform_id(), record.encoding_id(), &subtable) {
                     has_cmap = true;
                 }
-                if subtable.platform_id == ttf_parser::PlatformId::Macintosh
-                    && subtable.encoding_id == 0
-                {
+                if record.is_mac_roman() {
                     has_cmap = true;
                     has_mac_cmap = true;
                 }
@@ -436,7 +450,7 @@ impl Font {
                 let id = if names.is_empty() {
                     glyph_id(data, cache, character)?
                 } else {
-                    ttf_parser::GlyphId(*names.get(&character)?)
+                    GlyphId::from(*names.get(&character)?)
                 };
                 cached_glyph(data, cache, id)
             }
@@ -486,10 +500,8 @@ impl Font {
     pub(crate) fn glyph_by_id_shared(&self, id: u16) -> Option<Rc<Glyph>> {
         match self {
             Self::Builtin { .. } => None,
-            Self::Base14 { data, cache, .. } => cached_glyph(data, cache, ttf_parser::GlyphId(id)),
-            Self::TrueType { data, cache, .. } => {
-                cached_glyph(data, cache, ttf_parser::GlyphId(id))
-            }
+            Self::Base14 { data, cache, .. } => cached_glyph(data, cache, GlyphId::from(id)),
+            Self::TrueType { data, cache, .. } => cached_glyph(data, cache, GlyphId::from(id)),
             Self::Type1 { .. } => None,
             Self::Cff {
                 data,
@@ -503,7 +515,7 @@ impl Font {
                     .get(cid_to_gid.partition_point(|(cid, _)| *cid < id))
                     .filter(|pair| pair.0 == id)
                     .map_or(id, |pair| pair.1);
-                cached_glyph(data, cache, ttf_parser::GlyphId(glyph))
+                cached_glyph(data, cache, GlyphId::from(glyph))
             }
         }
     }
@@ -514,13 +526,24 @@ impl Font {
 /// A name that is not a character name (`/uni20AC` style is handled by the
 /// library's table) simply does not appear, and the code that would have
 /// selected it draws nothing rather than a wrong glyph.
-fn glyph_names(face: &ttf_parser::Face<'_>) -> std::collections::HashMap<char, u16> {
+fn glyph_names(face: &read_fonts::FontRef<'_>) -> std::collections::HashMap<char, u16> {
     let mut map = std::collections::HashMap::new();
-    for id in 0..face.number_of_glyphs() {
-        let Some(name) = face.glyph_name(ttf_parser::GlyphId(id)) else {
+    let glyph_count = face
+        .selected_maxp()
+        .map(|maxp| maxp.num_glyphs())
+        .unwrap_or_default();
+    let names = face.glyph_names();
+    for id in 0..glyph_count {
+        let glyph_id = GlyphId::from(id);
+        let Some(name) = names.get(glyph_id) else {
             continue;
         };
-        if let Some(character) = pdf2::encoding::glyph_name_character(name.as_bytes()) {
+        if name.is_synthesized() {
+            continue;
+        }
+        if let Some(character) = pdf2::encoding::glyph_name_character(name.as_str().as_bytes())
+            && let Ok(id) = u16::try_from(id)
+        {
             map.entry(character).or_insert(id);
         }
     }
@@ -528,14 +551,27 @@ fn glyph_names(face: &ttf_parser::Face<'_>) -> std::collections::HashMap<char, u
 }
 
 /// A character's glyph id, memoised: the `cmap` lookup needs a parsed face.
-fn glyph_id(data: &[u8], cache: &GlyphCache, character: char) -> Option<ttf_parser::GlyphId> {
+fn glyph_id(data: &[u8], cache: &GlyphCache, character: char) -> Option<GlyphId> {
     if let Some(cached) = cache.borrow().cmap.get(&character) {
-        return cached.map(ttf_parser::GlyphId);
+        return cached.map(GlyphId::from);
     }
-    let face = ttf_parser::Face::parse(data, 0).ok()?;
-    let found = face.glyph_index(character).map(|id| id.0);
+    let face = face(data)?;
+    let found = face.cmap().ok().and_then(|cmap| {
+        for record in cmap.encoding_records() {
+            let Ok(subtable) = record.subtable(cmap.offset_data()) else {
+                continue;
+            };
+            if !is_unicode_cmap(record.platform_id(), record.encoding_id(), &subtable) {
+                continue;
+            }
+            if let Some(id) = map_cmap_subtable(&subtable, u32::from(character)) {
+                return Some(id);
+            }
+        }
+        None
+    });
     cache.borrow_mut().cmap.insert(character, found);
-    found.map(ttf_parser::GlyphId)
+    found.map(GlyphId::from)
 }
 
 /// A glyph through the font's Macintosh Roman `(1,0)` subtable, by the code.
@@ -543,41 +579,45 @@ fn glyph_id(data: &[u8], cache: &GlyphCache, character: char) -> Option<ttf_pars
 /// A PDF code for a simple font *is* a byte of the font's encoding, and when the
 /// program's own `cmap` is Mac Roman that byte is the subtable's code — no Unicode
 /// step, which is exactly the step that was failing.
-fn mac_glyph_id(data: &[u8], cache: &GlyphCache, code: u8) -> Option<ttf_parser::GlyphId> {
+fn mac_glyph_id(data: &[u8], cache: &GlyphCache, code: u8) -> Option<GlyphId> {
     if let Some(cached) = cache.borrow().mac.get(&code) {
-        return cached.map(ttf_parser::GlyphId);
+        return cached.map(GlyphId::from);
     }
-    let face = ttf_parser::Face::parse(data, 0).ok()?;
-    let found = face.tables().cmap.and_then(|cmap| {
-        cmap.subtables
-            .into_iter()
-            .find(|subtable| {
-                subtable.platform_id == ttf_parser::PlatformId::Macintosh
-                    && subtable.encoding_id == 0
-            })
-            .and_then(|subtable| subtable.glyph_index(u32::from(code)))
-            .map(|id| id.0)
+    let face = face(data)?;
+    let found = face.cmap().ok().and_then(|cmap| {
+        for record in cmap.encoding_records() {
+            if !record.is_mac_roman() {
+                continue;
+            }
+            let Ok(subtable) = record.subtable(cmap.offset_data()) else {
+                continue;
+            };
+            if let Some(id) = map_cmap_subtable(&subtable, u32::from(code)) {
+                return Some(id);
+            }
+        }
+        None
     });
     cache.borrow_mut().mac.insert(code, found);
-    found.map(ttf_parser::GlyphId)
+    found.map(GlyphId::from)
 }
 
 /// An outline and advance, memoised: the parse is the expensive part.
-fn cached_glyph(data: &[u8], cache: &GlyphCache, id: ttf_parser::GlyphId) -> Option<Rc<Glyph>> {
-    if let Some(cached) = cache.borrow().glyphs.get(&id.0) {
+fn cached_glyph(data: &[u8], cache: &GlyphCache, id: GlyphId) -> Option<Rc<Glyph>> {
+    if let Some(cached) = cache.borrow().glyphs.get(&id.to_u32()) {
         return cached.clone();
     }
     let glyph = glyph_from_face(data, id).map(Rc::new);
-    cache.borrow_mut().glyphs.insert(id.0, glyph.clone());
+    cache.borrow_mut().glyphs.insert(id.to_u32(), glyph.clone());
     glyph
 }
 
-/// Wrap a bare CFF table in the smallest OpenType container `ttf-parser` reads.
+/// Wrap a bare CFF table in the smallest OpenType container `skrifa` reads.
 ///
 /// The synthesised tables say only what outlines need: 1000 units per em (CFF's
 /// default `/FontMatrix` is 0.001), the glyph count from the CFF `CharStrings`
 /// INDEX, and zero advances, because a CID font's advances come from `/W` in the
-/// PDF. Checksums are left zero: `ttf-parser` does not read them, and inventing
+/// PDF. Checksums are left zero: `skrifa` does not read them, and inventing
 /// them would be a claim nobody checks.
 fn wrap_cff(cff: &[u8], glyphs: u16) -> Option<Vec<u8>> {
     let mut head = [0_u8; 54];
@@ -657,106 +697,6 @@ fn cff_table_of_sfnt(data: &[u8]) -> Option<&[u8]> {
         }
     }
     None
-}
-
-/// The Top DICT of the first font in a CFF table.
-fn cff_top_dict(cff: &[u8]) -> Option<&[u8]> {
-    let header_size = usize::from(*cff.get(2)?);
-    let (_, after_name) = cff_index(cff, header_size)?;
-    let (top_count, _) = cff_index(cff, after_name)?;
-    if top_count == 0 {
-        return None;
-    }
-    cff_index_item(cff, after_name, 0)
-}
-
-/// Decode one CFF DICT number at `index`.
-fn cff_dict_real(dict: &[u8], mut index: usize) -> Option<(f64, usize)> {
-    let mut text = String::new();
-    'outer: loop {
-        let byte = *dict.get(index)?;
-        index += 1;
-        for nibble in [byte >> 4, byte & 0x0f] {
-            match nibble {
-                0..=9 => text.push(char::from(b'0' + nibble)),
-                0x0a => text.push('.'),
-                0x0b => text.push('e'),
-                0x0c => text.push_str("e-"),
-                0x0e => text.push('-'),
-                0x0f => break 'outer,
-                _ => {}
-            }
-        }
-    }
-    text.parse::<f64>().ok().map(|value| (value, index))
-}
-
-/// Read a CFF Top DICT `/FontMatrix` (12 7), defaulting to 0.001 scale.
-fn top_dict_font_matrix(dict: &[u8]) -> Option<[f64; 6]> {
-    let default = [0.001, 0.0, 0.0, 0.001, 0.0, 0.0];
-    let mut operands: Vec<f64> = Vec::new();
-    let mut index = 0;
-    while index < dict.len() {
-        let byte = *dict.get(index)?;
-        index += 1;
-        let value = match byte {
-            28 => {
-                let value = i16::from_be_bytes([*dict.get(index)?, *dict.get(index + 1)?]);
-                index += 2;
-                f64::from(value)
-            }
-            29 => {
-                let mut bytes = [0_u8; 4];
-                for (offset, slot) in bytes.iter_mut().enumerate() {
-                    *slot = *dict.get(index + offset)?;
-                }
-                index += 4;
-                f64::from(i32::from_be_bytes(bytes))
-            }
-            30 => {
-                let (value, next) = cff_dict_real(dict, index)?;
-                index = next;
-                value
-            }
-            32..=246 => f64::from(byte) - 139.0,
-            247..=250 => {
-                let next = f64::from(*dict.get(index)?);
-                index += 1;
-                (f64::from(byte) - 247.0) * 256.0 + next + 108.0
-            }
-            251..=254 => {
-                let next = f64::from(*dict.get(index)?);
-                index += 1;
-                -(f64::from(byte) - 251.0) * 256.0 - next - 108.0
-            }
-            0..=21 => {
-                if byte == 12 {
-                    let second = *dict.get(index)?;
-                    index += 1;
-                    if second == 7 && operands.len() >= 6 {
-                        let mut matrix = [0.0; 6];
-                        matrix.copy_from_slice(&operands[operands.len() - 6..]);
-                        return Some(matrix);
-                    }
-                }
-                operands.clear();
-                continue;
-            }
-            _ => {
-                operands.clear();
-                continue;
-            }
-        };
-        operands.push(value);
-    }
-    Some(default)
-}
-
-/// The `/FontMatrix` of a CFF table, defaulting to the CFF 0.001 matrix.
-fn cff_font_matrix(cff: &[u8]) -> [f64; 6] {
-    cff_top_dict(cff)
-        .and_then(top_dict_font_matrix)
-        .unwrap_or([0.001, 0.0, 0.0, 0.001, 0.0, 0.0])
 }
 
 /// A CFF table's charset offset and glyph count.
@@ -958,19 +898,34 @@ fn top_dict_operator(dict: &[u8], operator: u8) -> Option<usize> {
     None
 }
 
-/// An outline for a glyph id, from a parsed TrueType program.
-fn glyph_from_face(data: &[u8], glyph_id: ttf_parser::GlyphId) -> Option<Glyph> {
-    let face = ttf_parser::Face::parse(data, 0).ok()?;
-    let units = f64::from(face.units_per_em());
-    let mut builder = match cff_table_of_sfnt(data) {
-        Some(cff) => OutlineBuilder::with_matrix(cff_font_matrix(cff)),
-        None => OutlineBuilder::new(units),
-    };
-    face.outline_glyph(glyph_id, &mut builder)?;
-    let advance = f64::from(face.glyph_hor_advance(glyph_id).unwrap_or(0)) / units;
+/// An outline for a glyph id, from a parsed TrueType or CFF program.
+fn glyph_from_face(data: &[u8], glyph_id: GlyphId) -> Option<Glyph> {
+    let face = face(data)?;
+    let units = f64::from(face.head().ok()?.units_per_em());
+    // Skrifa applies and normalizes a CFF FontMatrix into these head units.
+    let mut builder = OutlineBuilder::new(units);
+    let outline = face.outline_glyphs().get(glyph_id)?;
+    outline
+        .draw(
+            // The previous renderer used the forward TrueType contour-start
+            // convention, which is skrifa's HarfBuzz path style.
+            DrawSettings::unhinted(Size::unscaled(), LocationRef::default())
+                .with_path_style(PathStyle::HarfBuzz),
+            &mut builder,
+        )
+        .ok()?;
+    // Empty outlines used to be rejected, selecting the built-in advance
+    // fallback for simple fonts without a PDF /Widths array.
+    if !builder.has_points {
+        return None;
+    }
+    let advance = face
+        .glyph_metrics(Size::unscaled(), LocationRef::default())
+        .advance_width(glyph_id)
+        .unwrap_or(0.0);
     Some(Glyph {
         contours: builder.contours,
-        advance,
+        advance: f64::from(advance) / units,
     })
 }
 
@@ -1316,40 +1271,27 @@ fn glyph_rows(code: u8) -> Option<[u8; 7]> {
     Some(rows)
 }
 
-/// Collects `ttf-parser` outlines into em-space contours.
+/// Collects `skrifa` outlines into em-space contours.
 struct OutlineBuilder {
     units: f64,
-    matrix: Option<[f64; 6]>,
     contours: Vec<Vec<Point>>,
     current: Vec<Point>,
+    has_points: bool,
 }
 
 impl OutlineBuilder {
     fn new(units: f64) -> Self {
         Self {
             units,
-            matrix: None,
             contours: Vec::new(),
             current: Vec::new(),
+            has_points: false,
         }
     }
 
-    fn with_matrix(matrix: [f64; 6]) -> Self {
-        Self {
-            units: 1.0,
-            matrix: Some(matrix),
-            contours: Vec::new(),
-            current: Vec::new(),
-        }
-    }
-
-    fn point(&self, x: f32, y: f32) -> Point {
-        let x = f64::from(x);
-        let y = f64::from(y);
-        match self.matrix {
-            Some(m) => Point::new(m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]),
-            None => Point::new(x / self.units, y / self.units),
-        }
+    fn point(&mut self, x: f32, y: f32) -> Point {
+        self.has_points = true;
+        Point::new(f64::from(x) / self.units, f64::from(y) / self.units)
     }
 
     fn finish_contour(&mut self) {
@@ -1367,14 +1309,16 @@ impl OutlineBuilder {
     }
 }
 
-impl ttf_parser::OutlineBuilder for OutlineBuilder {
+impl OutlinePen for OutlineBuilder {
     fn move_to(&mut self, x: f32, y: f32) {
         self.finish_contour();
-        self.current.push(self.point(x, y));
+        let point = self.point(x, y);
+        self.current.push(point);
     }
 
     fn line_to(&mut self, x: f32, y: f32) {
-        self.current.push(self.point(x, y));
+        let point = self.point(x, y);
+        self.current.push(point);
     }
 
     fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
@@ -1425,7 +1369,7 @@ impl ttf_parser::OutlineBuilder for OutlineBuilder {
 mod tests {
     use super::{Font, OutlineBuilder};
     use pdf2::Encoding;
-    use ttf_parser::OutlineBuilder as _;
+    use skrifa::outline::OutlinePen as _;
 
     /// A CID-keyed CFF charstring can emit a single-point contour (a degenerate
     /// hint stub) between real ones. `finish_contour` must drop it rather than
@@ -1435,7 +1379,7 @@ mod tests {
     #[test]
     fn a_single_point_contour_does_not_merge_into_the_next() {
         let mut builder = OutlineBuilder::new(1000.0);
-        // ttf-parser's callback shape for the demo font's `o`: a lone point,
+        // skrifa's callback shape for the demo font's `o`: a lone point,
         // then a real contour that begins with its own move_to.
         builder.move_to(40.0, 0.0);
         builder.move_to(485.0, 237.0);
@@ -1557,9 +1501,8 @@ mod tests {
 
 #[cfg(test)]
 mod cff_tests {
-    use super::{
-        Font, cff_font_matrix, cff_layout, top_dict_font_matrix, top_dict_operator, wrap_cff,
-    };
+    use super::{Font, cff_layout, face, top_dict_operator, wrap_cff};
+    use read_fonts::TableProvider;
 
     /// A three-glyph bare CFF built by hand: header, one-entry Name INDEX, a Top
     /// DICT pointing at its CharStrings, empty String and Global Subr INDEXes,
@@ -1581,14 +1524,14 @@ mod cff_tests {
     }
 
     #[test]
-    fn a_bare_cff_becomes_a_face_ttf_parser_reads() {
+    fn a_bare_cff_becomes_a_face_skrifa_reads() {
         let cff = synthetic_cff();
         let (charset_at, glyphs) = cff_layout(&cff).expect("layout");
         assert_eq!((charset_at, glyphs), (0, 3), "predefined charset, 3 glyphs");
         let wrapped = wrap_cff(&cff, glyphs).expect("wrap");
-        let face = ttf_parser::Face::parse(&wrapped, 0).expect("parse the wrapper");
-        assert_eq!(face.number_of_glyphs(), 3);
-        assert_eq!(face.units_per_em(), 1000);
+        let face = face(&wrapped).expect("parse the wrapper");
+        assert_eq!(face.selected_maxp().expect("maxp").num_glyphs(), 3);
+        assert_eq!(face.head().expect("head").units_per_em(), 1000);
         assert!(Font::cff(pdf2::Encoding::standard(), cff).is_some());
     }
 
@@ -1598,28 +1541,6 @@ mod cff_tests {
         let cff = synthetic_cff();
         assert!(cff_layout(&cff[..8]).is_none());
         assert!(Font::cff(pdf2::Encoding::standard(), vec![0, 1]).is_none());
-    }
-
-    #[test]
-    fn the_font_matrix_uses_real_operands_and_defaults_to_0_001() {
-        let dict = [
-            0x1e, 0x0a, 0x00, 0x04, 0x88, 0x3f, 0x8b, 0x8b, 0x1e, 0x0a, 0x00, 0x04, 0x88, 0x3f,
-            0x8b, 0x8b, 12, 7,
-        ];
-        let matrix = top_dict_font_matrix(&dict).expect("matrix");
-        assert!((matrix[0] - 0.0004883).abs() < 1e-9, "{matrix:?}");
-        assert_eq!(matrix[1], 0.0);
-        assert!((matrix[3] - 0.0004883).abs() < 1e-9, "{matrix:?}");
-        let default = cff_font_matrix(&synthetic_cff());
-        assert!((default[0] - 0.001).abs() < 1e-9, "{default:?}");
-        let mut builder = super::OutlineBuilder::with_matrix(matrix);
-        use ttf_parser::OutlineBuilder as _;
-        builder.move_to(2048.0, 0.0);
-        builder.line_to(2048.0, 2048.0);
-        builder.close();
-        let contour = &builder.contours[0];
-        assert!((contour[0].x - 1.0).abs() < 1e-3, "{contour:?}");
-        assert!((contour[1].y - 1.0).abs() < 1e-3, "{contour:?}");
     }
 
     #[test]
@@ -1716,8 +1637,9 @@ mod cache_tests {
                     data[record + 15],
                 ]) as usize;
                 // The glyph the font's own Unicode map gives `A`.
-                let face = ttf_parser::Face::parse(program, 0).expect("a parsable subset");
-                let glyph = face.glyph_index('A').expect("the subset maps A").0;
+                let glyph = super::glyph_id(program, &super::GlyphCache::default(), 'A')
+                    .expect("the subset maps A")
+                    .to_u32();
                 cmap = Some((offset, length, glyph));
             }
         }
@@ -1788,8 +1710,9 @@ mod cache_tests {
             ]) as usize;
             // The format 0 subtable's 256-byte map starts at offset 18 within the
             // table header; put the glyph `A` resolved to at this code.
-            let face = ttf_parser::Face::parse(program, 0).expect("a parsable subset");
-            let glyph = face.glyph_index('A').expect("the subset maps A").0;
+            let glyph = super::glyph_id(program, &super::GlyphCache::default(), 'A')
+                .expect("the subset maps A")
+                .to_u32();
             data[offset + 18 + usize::from(code)] =
                 u8::try_from(glyph).expect("a glyph id under 256");
         }
@@ -1824,6 +1747,11 @@ mod cache_tests {
         let a = font.glyph(b'A').expect("A has an outline");
         let i = font.glyph(b'i').expect("i has an outline");
         assert!(!a.contours.is_empty() && !i.contours.is_empty());
+        assert!(
+            font.glyph(b' ').is_none(),
+            "a blank outline keeps the built-in advance fallback"
+        );
+        assert_eq!(font.advance(b' '), super::BUILTIN_ADVANCE);
         assert!(
             i.advance < a.advance,
             "the face is proportional: i {} vs A {}",

@@ -272,7 +272,8 @@ impl TextInterpreter<'_> {
                 });
             };
             // A let-chain (`1.88`, edition 2024): the two conditions are one test.
-            if let Some(Object::Name(subtype)) = dict.get(b"Subtype")
+            if let Some(Object::Name(subtype)) =
+                self.document.resolve_shallow(dict.get(b"Subtype"))?
                 && subtype == b"Type0"
             {
                 self.composite_font(&dict)?

@@ -77,6 +77,17 @@ Read that table as the first honest measurement of the library on real files: th
 renderer is much further along than the extractor, and the three failure classes
 are exactly gaps 1, 9 and 7 of `docs/GAPS.md`.
 
+### Re-measured 2026-12-25, after conservative Type0 recovery
+
+```text
+26 files: 25 fully readable, 26 rendered
+   1 x CMap-encoded composite (Type0) fonts
+```
+
+`arial_unicode_en_cidfont.pdf` is now readable as `This is an Arial Unicode PDF \nfrom OpenOffice.` Its Adobe-Japan1 ordering supplies the inverse Unicode mapping even though the embedded program has neither `cmap` nor `post`. Identity-H/V and embedded CMap streams also recover text from embedded sfnt Unicode cmaps and glyph names through `/CIDToGIDMap`; ambiguous or absent evidence remains a named `Unsupported` error rather than a guess (`tests/type0_fallback.rs`).
+
+The remaining `issue2128r.pdf` refusal is different and pre-existing: its `GBK-EUC-H` predefined CMap is behind the non-default `gbk` feature. This is not evidence that every Type0 font is now supported.
+
 ## What the corpus contains
 
 Every file was chosen to exercise a construct this repository cannot generate:

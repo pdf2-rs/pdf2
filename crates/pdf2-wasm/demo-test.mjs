@@ -1612,7 +1612,7 @@ async function main() {
       return {
         page: document.querySelector('#pageInfo').textContent,
         skipped: document.querySelector('#factSkipped').textContent,
-        status: document.querySelector('#status').textContent,
+        status: document.querySelector('#status').textContent, text: document.querySelector('#text').textContent,
       };
     `);
     check(
@@ -1621,15 +1621,15 @@ async function main() {
       JSON.stringify(skipped),
     );
     check(
-      /blank where it used/i.test(skipped.status),
-      'the status explains why such a page is blank',
-      skipped.status.slice(0, 140),
+      /blank where it used/i.test(skipped.status) && /unsupported|unavailable/i.test(skipped.text),
+      'the status and text panel explain why such a page is blank and unreadable',
+      `${skipped.status} ${skipped.text}`.slice(0, 140),
     );
 
-    // A page whose text cannot be extracted still renders: the status must not
-    // claim the render failed, and the text panel must say why it is empty.
+    // Type0 recovery now extracts this composite page: rendering must still
+    // succeed and the text panel must show the recovered characters.
     const extraction = await evaluate(`
-      // Page 10 draws (composite font) but has no extractable text.
+      // Page 10 draws and now recovers its composite-font text.
       while (Number(document.querySelector('#pageInfo').textContent.split('/')[0].trim()) < 10) {
         document.querySelector('#next').click();
         await new Promise((done) => setTimeout(done, 150));
@@ -1653,12 +1653,12 @@ async function main() {
     `);
     check(
       !extraction.failed && extraction.page.startsWith('10 /') && extraction.ink > 100,
-      'a page with no extractable text still renders, without an error status',
+      'a recovered composite page still renders, without an error status',
       JSON.stringify(extraction),
     );
     check(
-      /unsupported|unavailable/i.test(extraction.text),
-      'the text panel explains why a page has no extractable text',
+      extraction.text.includes('ABA'),
+      'the text panel shows text recovered from the composite font',
       extraction.text.slice(0, 120),
     );
 
