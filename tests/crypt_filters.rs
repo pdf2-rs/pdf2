@@ -55,6 +55,32 @@ fn r6_named_aesv3_crypt_filter_decrypts_then_flates() {
 }
 
 #[test]
+fn mixed_string_and_stream_classes_use_their_own_handlers() {
+    let document = r6();
+    let mut dict = document
+        .get_object(ObjectId::new(7, 0))
+        .expect("encrypt dictionary")
+        .as_dict()
+        .expect("dictionary")
+        .clone();
+    dict.insert("StrF", Object::name("Identity"));
+    let encryption = pdf2::Encryption::new(&dict, USER_PASSWORD).expect("mixed classes open");
+    assert_eq!(
+        encryption
+            .decrypt_string(b"en-US")
+            .expect("Identity string"),
+        b"en-US"
+    );
+    let stream = document
+        .stream(ObjectId::new(13, 0))
+        .expect("default stream");
+    let decrypted = encryption
+        .decrypt_stream_at(&stream, Some(ObjectId::new(13, 0)))
+        .expect("StdCF stream");
+    assert_eq!(decrypted, deflate(CONTENT));
+}
+
+#[test]
 fn r6_metadata_with_explicit_crypt_filter_is_decrypted() {
     let document = r6();
     assert_eq!(document.metadata().expect("metadata").expect("some"), XMP);
