@@ -618,6 +618,12 @@ fn encryption_dictionary(document: &Document) -> Vec<Finding> {
     findings
 }
 
+/// Check a document against the existing ISO 32000-2 wave 21/22/24/25 rules.
+/// This standalone `pdf2` profile deliberately excludes PDF/A-only clauses.
+pub fn pdf2(document: &Document) -> Vec<Finding> {
+    crate::validate_clauses::pdf2_rules(document)
+}
+
 // ---------------------------------------------------------------------------
 // PDF/A-2b profile conformance (ISO 19005-2), the clauses a reader can check
 // from the object model alone. This is the first increment of the `pdfa` module

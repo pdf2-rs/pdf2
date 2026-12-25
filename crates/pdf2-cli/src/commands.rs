@@ -2,7 +2,7 @@
 use std::{io::Write as _, path::Path};
 
 use crate::args::{Failure, Run, Selection};
-use crate::{json, validate};
+use crate::{json, validate, validate_profiles};
 use pdf2::{DestinationKind, Document, ObjectId, OutlineActionNode, OutlineItem, Rect, XrefEntry};
 use pdf2_render::{RenderOptions, render_page_number_traced};
 mod actions;
@@ -2171,27 +2171,22 @@ pub fn check(run: &Run, strict: bool) -> Result<(), Failure> {
             failures.push((number, format!("text: {error}")));
         }
     }
-    let mut findings = if strict {
+    let mut findings: Vec<(Option<&str>, validate::Finding)> = if strict {
         validate::validate(&document)
+            .into_iter()
+            .map(|finding| (None, finding))
+            .collect()
     } else {
         Vec::new()
     };
-    // `--profile` adds the named PDF/A part's clauses beside the structural
-    // ones; an unknown profile name is a usage error rather than a silent
-    // no-op, and every supported name is listed.
-    if let Some(profile) = &run.profile {
-        match profile.as_str() {
-            "pdfa-1b" => findings.extend(validate::pdfa1b(&document)),
-            "pdfa-2b" => findings.extend(validate::pdfa2b(&document)),
-            "pdfa-3b" => findings.extend(validate::pdfa3b(&document)),
-            "pdfa-4" => findings.extend(validate::pdfa4(&document)),
-            other => {
-                return Err(Failure::usage(format!(
-                    "unknown profile `{other}`; this build knows `pdfa-1b`, `pdfa-2b`, `pdfa-3b` and `pdfa-4`"
-                )));
-            }
+    // Each repeated `--profile` contributes its own findings beside the
+    // structural ones. Unknown names are usage errors, never silent no-ops.
+    for profile in &run.profiles {
+        for finding in validate_profiles::findings(&document, profile)? {
+            findings.push((Some(profile.as_str()), finding));
         }
     }
+    let multiple_profiles = run.profiles.len() > 1;
     let ok = failures.is_empty() && findings.is_empty();
     if run.json {
         let entries: Vec<String> = failures
@@ -2200,9 +2195,15 @@ pub fn check(run: &Run, strict: bool) -> Result<(), Failure> {
             .collect();
         let findings_json: Vec<String> = findings
             .iter()
-            .map(|finding| {
+            .map(|(profile, finding)| {
+                let profile_field = match (multiple_profiles, profile) {
+                    (true, Some(profile)) => {
+                        format!("\"profile\":{},", json::string(profile))
+                    }
+                    _ => String::new(),
+                };
                 format!(
-                    "{{\"check\":{},\"clause\":{},\"detail\":{}}}",
+                    "{{{profile_field}\"check\":{},\"clause\":{},\"detail\":{}}}",
                     json::string(finding.check),
                     json::string(finding.clause),
                     json::string(&finding.detail)
@@ -2216,7 +2217,7 @@ pub fn check(run: &Run, strict: bool) -> Result<(), Failure> {
             entries.join(","),
             findings_json.join(",")
         );
-    } else if !strict && run.profile.is_none() {
+    } else if !strict && run.profiles.is_empty() {
         // The functional mode's output, byte for byte as it was.
         if ok {
             println!("ok: {}: {} page(s) readable", display(run), pages.len());
@@ -2242,8 +2243,15 @@ pub fn check(run: &Run, strict: bool) -> Result<(), Failure> {
             for (page, error) in &failures {
                 println!("page {page}: {error}");
             }
-            for finding in &findings {
-                println!("{} ({}): {}", finding.check, finding.clause, finding.detail);
+            for (profile, finding) in &findings {
+                if multiple_profiles && let Some(profile) = profile {
+                    println!(
+                        "{profile}: {} ({}): {}",
+                        finding.check, finding.clause, finding.detail
+                    );
+                } else {
+                    println!("{} ({}): {}", finding.check, finding.clause, finding.detail);
+                }
             }
             if !failures.is_empty() {
                 println!(

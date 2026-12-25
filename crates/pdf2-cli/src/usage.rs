@@ -156,7 +156,7 @@ Usage:
   pdf2 stream-offset <file> <object> [--password <pw>] [--json]
   pdf2 page-at <file> <x> <y> [--password <pw>] [--json]
   pdf2 page-rotation <file> [--page <n> | --all] [--password <pw>] [--json]
-  pdf2 check <file> [--strict] [--profile pdfa-1b|pdfa-2b|pdfa-3b|pdfa-4] [--password <pw>] [--json]
+  pdf2 check <file> [--strict] [--profile pdf2|pdfa-1b|pdfa-2b|pdfa-3b|pdfa-4]... [--password <pw>] [--json]
   pdf2 render <file> [--page <n>] [--scale <f>] --out <path> [--password <pw>]
   pdf2 rotate <file> --page <n> --degrees <d> --out <path> [--password <pw>]
   pdf2 --help

@@ -52,10 +52,10 @@ pub struct Run {
     pub json: bool,
     /// `check` only: the structural checks of `docs/plans/validation.md`, opt-in.
     pub strict: bool,
-    /// `check` only: the conformance profile to validate against, when named
-    /// (`pdfa-1b`, `pdfa-2b`, `pdfa-3b` or `pdfa-4`). Opt-in, so `check`
-    /// without it is unchanged.
-    pub profile: Option<String>,
+    /// `check` only: conformance profiles to validate against, in command-line
+    /// order (`pdf2`, `pdfa-1b`, `pdfa-2b`, `pdfa-3b` or `pdfa-4`). Opt-in, so
+    /// `check` without them is unchanged.
+    pub profiles: Vec<String>,
 }
 /// Which pages `text` should print.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1738,7 +1738,7 @@ pub(crate) fn options(
                 index += 1;
             }
             "--profile" if allow_strict => {
-                run.profile = Some(value(args, index)?.to_ascii_lowercase());
+                run.profiles.push(value(args, index)?.to_ascii_lowercase());
                 index += 2;
             }
             "--page" | "-n" if allow_selection => {
@@ -1801,7 +1801,7 @@ mod tests {
             password: Vec::new(),
             json: false,
             strict: false,
-            profile: None,
+            profiles: Vec::new(),
         }
     }
 
@@ -1826,7 +1826,7 @@ mod tests {
                 password: b"pw".to_vec(),
                 json: true,
                 strict: false,
-                profile: None,
+                profiles: Vec::new(),
             };
             let actual = match command {
                 Command::Info(run) | Command::Pages(run) => run,
