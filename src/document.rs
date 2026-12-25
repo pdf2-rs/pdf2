@@ -785,8 +785,9 @@ impl Document {
 
     /// Run `f` over the document's pages, walking the page tree on the first
     /// call and reusing the walk after that. The slice is borrowed from the
-    /// cache rather than cloned. Do not call [`Self::set_page_limit`] inside
-    /// `f`, because that invalidates the cache while it is borrowed.
+    /// cache rather than cloned. The cache stays borrowed while `f` runs, so
+    /// calling [`Self::set_page_limit`] directly or indirectly from `f` panics
+    /// instead of returning an error.
     pub fn with_pages<R>(&self, f: impl FnOnce(&[crate::page::Page]) -> R) -> Result<R> {
         if self.pages.borrow().is_none() {
             let pages = crate::page::pages_of(self)?;
