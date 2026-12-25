@@ -66,6 +66,11 @@ pub(crate) fn build_fonts<S: GlyphSink>(sink: &mut S, texts: &[&str]) -> Result<
             what: "emoji modifier sequences without a shaped emoji font",
         });
     }
+    if texts.iter().any(|text| run::has_multiword_arabic(text)) {
+        return Err(Error::Unsupported {
+            what: "multiword Arabic RTL authoring without a lossless logical-text representation",
+        });
+    }
     if !table_available() && texts.iter().any(|text| run::requires_bitmap(text)) {
         return Err(unsupported_unicode());
     }

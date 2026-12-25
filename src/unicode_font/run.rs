@@ -223,6 +223,19 @@ pub(crate) fn requires_bitmap(text: &str) -> bool {
     })
 }
 
+/// Whether `text` contains more than one whitespace-separated Arabic word.
+/// Multiword RTL is refused before authoring because the available PDF marked-
+/// content representations do not preserve its logical order in all readers.
+pub(crate) fn has_multiword_arabic(text: &str) -> bool {
+    text.split_whitespace()
+        .filter(|word| {
+            word.chars()
+                .any(|character| class(character) == Class::Arabic && character.is_alphabetic())
+        })
+        .count()
+        > 1
+}
+
 pub(crate) fn shape_open_type(text: &str, script: OpenTypeScript) -> OpenTypeRun {
     let font = Font::new(script.data(), 0).expect("bundled Noto font must parse");
     let shaper = ShaperFont::new(&font);
@@ -362,7 +375,17 @@ pub(crate) fn wrap_text(text: &str, font_size: f64, max_width: f64) -> Vec<Strin
 
 #[cfg(test)]
 mod tests {
-    use super::{OpenTypeScript, RunKind, shape_open_type, shape_runs};
+    use super::{OpenTypeScript, RunKind, has_multiword_arabic, shape_open_type, shape_runs};
+
+    #[test]
+    fn multiword_arabic_detection_includes_punctuation_and_excludes_one_word() {
+        assert!(!has_multiword_arabic("مرحبا"));
+        assert!(!has_multiword_arabic("مرحبا!"));
+        assert!(has_multiword_arabic("مرحبا بالعالم"));
+        assert!(has_multiword_arabic("مرحبا بالعالم!"));
+        assert!(has_multiword_arabic("ب ت"));
+        assert!(!has_multiword_arabic("नमस्ते दुनिया"));
+    }
 
     #[test]
     fn arabic_uses_contextual_opentype_glyphs() {

@@ -27,16 +27,12 @@ fn content(document: &Document) -> String {
 
 #[test]
 fn shaped_runs_extract_exactly_and_render_nonblank() {
-    let bytes = save(&[
-        line("مرحبا بالعالم!", 700.0),
-        line("नमस्ते", 640.0),
-        line("क्ष", 580.0),
-    ]);
+    let bytes = save(&[line("مرحبا", 700.0), line("नमस्ते", 640.0), line("क्ष", 580.0)]);
     let document = Document::open(&bytes[..]).expect("open");
     let page = document.page(0).expect("page");
     assert_eq!(
         document.extract_text(&page).expect("extract"),
-        "مرحبا بالعالم!\nनमस्ते\nक्ष"
+        "مرحبا\nनमस्ते\nक्ष"
     );
 
     let content = content(&document);

@@ -9,7 +9,7 @@ export function buildMultilingualSample(module) {
     ['Russian: Привет, мир! Москва', 666, 17],
     ['Chinese: 你好，世界！北京', 626, 17],
     ['Japanese: こんにちは世界！東京', 586, 17],
-    ['Arabic: مرحبا بالعالم! القاهرة', 546, 17],
+    ['Arabic: مرحبا', 546, 17],
     ['Hindi: नमस्ते दुनिया! भारत', 506, 17],
     ['All of these are selectable text extracted with /ActualText.', 446, 12],
   ];
