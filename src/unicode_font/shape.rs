@@ -5,8 +5,6 @@
 //! letters therefore use the Unicode presentation forms the table carries;
 //! scripts that need richer shaping still render their base letters.
 
-use alloc::borrow::ToOwned;
-use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -278,85 +276,6 @@ fn reorder_bidi(clusters: Vec<Cluster>) -> Vec<Cluster> {
         out.extend(run);
     }
     out
-}
-
-/// Width of one character in points at `font_size`.
-pub(crate) fn char_width(character: char, font_size: f64) -> f64 {
-    if is_zero_width(character) || is_ignorable(character) {
-        return 0.0;
-    }
-    glyph(character)
-        .or_else(|| crate::unicode_font::glyphs::glyph_or_replacement(character))
-        .map_or(0.0, |glyph| {
-            #[allow(clippy::cast_precision_loss)]
-            {
-                advance_units(glyph) as f64 * font_size
-                    / crate::unicode_font::glyphs::EM_UNITS as f64
-            }
-        })
-}
-
-/// Width of `text` in PDF font units, excluding line breaks.
-pub(crate) fn text_width_units(text: &str) -> i64 {
-    shape_line(text).iter().map(Cluster::width).sum()
-}
-
-/// Width of `text` in points at `font_size`.
-pub(crate) fn text_width(text: &str, font_size: f64) -> f64 {
-    #[allow(clippy::cast_precision_loss)]
-    {
-        text_width_units(text) as f64 * font_size / super::glyphs::EM_UNITS as f64
-    }
-}
-
-/// Wrap `text` into lines at most `max_width` points wide.
-pub(crate) fn wrap_text(text: &str, font_size: f64, max_width: f64) -> Vec<String> {
-    let mut lines = Vec::new();
-    for paragraph in text.split('\n') {
-        let paragraph = paragraph.strip_suffix('\r').unwrap_or(paragraph);
-        if paragraph.is_empty() {
-            lines.push(String::new());
-            continue;
-        }
-        let mut current = String::new();
-        let mut current_width = 0.0_f64;
-        for character in paragraph.chars() {
-            if character == '\r' {
-                continue;
-            }
-            let advance = if is_zero_width(character) || is_ignorable(character) {
-                0.0
-            } else {
-                super::glyphs::glyph(character)
-                    .or_else(|| super::glyphs::glyph(super::glyphs::REPLACEMENT))
-                    .map_or(0.0, |glyph| {
-                        #[allow(clippy::cast_precision_loss)]
-                        {
-                            advance_units(glyph) as f64 * font_size / super::glyphs::EM_UNITS as f64
-                        }
-                    })
-            };
-            if !current.is_empty() && max_width > 0.0 && current_width + advance > max_width {
-                if let Some(space) = current.rfind(' ') {
-                    let tail = current[space + 1..].to_owned();
-                    current.truncate(space);
-                    lines.push(core::mem::take(&mut current));
-                    current = tail;
-                    current_width = text_width(&current, font_size);
-                } else {
-                    lines.push(core::mem::take(&mut current));
-                    current_width = 0.0;
-                }
-            }
-            current.push(character);
-            current_width += advance;
-        }
-        lines.push(current);
-    }
-    if lines.is_empty() {
-        lines.push(String::new());
-    }
-    lines
 }
 
 #[cfg(test)]

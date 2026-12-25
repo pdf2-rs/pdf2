@@ -12,10 +12,13 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::error::Result;
-use crate::object::{Dictionary, Object, ObjectId, PdfString, Stream};
+use crate::object::{Dictionary, Object, ObjectId, Stream};
 
+use super::cid::{self, OpenTypeFont};
 use super::glyphs::{EM_UNITS, advance_units, draw_glyph, glyph_or_replacement};
-use super::shape::{Cluster, ShapedGlyph, is_zero_width, shape_line};
+use super::paint::{begin_actual_text, emit_open_type_run};
+use super::run::{OpenTypeRun, OpenTypeScript, RunKind, shape_runs};
+use super::shape::{Cluster, ShapedGlyph, is_zero_width};
 
 /// Maximum glyph codes in one simple (Type 3) font's byte space.
 const CODES_PER_FONT: usize = 255;
@@ -51,6 +54,7 @@ pub(crate) struct GlyphKey {
 pub(crate) struct FontSet {
     fonts: Vec<Vec<u8>>,
     codes: BTreeMap<GlyphKey, (usize, u8)>,
+    open_type: BTreeMap<OpenTypeScript, OpenTypeFont>,
     resources: Dictionary,
 }
 
@@ -58,14 +62,22 @@ impl FontSet {
     /// Build fonts for every shaped glyph used by `texts`.
     pub(crate) fn build<S: GlyphSink>(sink: &mut S, texts: &[&str]) -> Result<Self> {
         let mut keys: Vec<GlyphKey> = Vec::new();
+        let mut shaped: BTreeMap<OpenTypeScript, Vec<OpenTypeRun>> = BTreeMap::new();
         for text in texts {
-            for cluster in shape_line(text) {
-                collect_cluster(&cluster, &mut keys);
+            for run in shape_runs(text) {
+                match run.kind {
+                    RunKind::Bitmap(clusters) => {
+                        for cluster in &clusters {
+                            collect_cluster(cluster, &mut keys);
+                        }
+                    }
+                    RunKind::OpenType(run) => shaped.entry(run.script).or_default().push(run),
+                }
             }
         }
         keys.sort_unstable();
         keys.dedup();
-        if keys.is_empty() {
+        if keys.is_empty() && shaped.is_empty() {
             return Ok(Self::default());
         }
         let mut fonts = Vec::new();
@@ -77,11 +89,19 @@ impl FontSet {
             resources_fonts.insert(font_name.as_bytes().to_vec(), Object::Reference(font_ref));
             fonts.push(font_name.into_bytes());
         }
+        let mut open_type = BTreeMap::new();
+        for (script, runs) in shaped {
+            let refs: Vec<&OpenTypeRun> = runs.iter().collect();
+            let font = cid::build_font(sink, script, &refs)?;
+            resources_fonts.insert(font.name.clone(), Object::Reference(font.reference));
+            open_type.insert(script, font);
+        }
         let mut resources = Dictionary::new();
         resources.insert("Font", Object::Dictionary(resources_fonts));
         Ok(Self {
             fonts,
             codes,
+            open_type,
             resources,
         })
     }
@@ -101,7 +121,7 @@ impl FontSet {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.codes.is_empty()
+        self.codes.is_empty() && self.open_type.is_empty()
     }
 }
 
@@ -247,31 +267,43 @@ pub(crate) fn write_text_line(
     if fonts.is_empty() || text.is_empty() {
         return;
     }
-    let clusters = shape_line(text);
-    if clusters.is_empty() {
+    let runs = shape_runs(text);
+    if runs.is_empty() {
         return;
     }
+    let outer_actual_text = actual_text
+        && runs
+            .iter()
+            .all(|run| matches!(&run.kind, RunKind::Bitmap(_)));
+    if outer_actual_text {
+        begin_actual_text(content, text);
+    }
     content.extend_from_slice(b"BT\n");
-    if actual_text {
-        content.extend_from_slice(b"/Span << /ActualText ");
-        let mut string = PdfString::hex(Vec::new());
-        string.set_text_value(text);
-        Object::String(string).write_to(content);
-        content.extend_from_slice(b" >> BDC\n");
-    }
-    let mut pen = 0_i64;
-    for cluster in &clusters {
-        let item_x = x + pen as f64 * size / EM_UNITS as f64;
-        emit_item(content, fonts, cluster.base, item_x, y, size);
-        for mark in &cluster.marks {
-            emit_item(content, fonts, *mark, item_x, y, size);
+    let mut pen = 0.0;
+    for run in runs {
+        match run.kind {
+            RunKind::Bitmap(clusters) => {
+                for cluster in &clusters {
+                    let item_x = x + pen * size / EM_UNITS as f64;
+                    emit_item(content, fonts, cluster.base, item_x, y, size);
+                    for mark in &cluster.marks {
+                        emit_item(content, fonts, *mark, item_x, y, size);
+                    }
+                    pen += cluster.width() as f64;
+                }
+            }
+            RunKind::OpenType(run) => {
+                let Some(font) = fonts.open_type.get(&run.script) else {
+                    continue;
+                };
+                pen += emit_open_type_run(content, font, &run, x, y, size, pen);
+            }
         }
-        pen += cluster.width();
-    }
-    if actual_text {
-        content.extend_from_slice(b"EMC\n");
     }
     content.extend_from_slice(b"ET\n");
+    if outer_actual_text {
+        content.extend_from_slice(b"EMC\n");
+    }
 }
 
 fn emit_item(

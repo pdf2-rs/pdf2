@@ -2,9 +2,11 @@
 //!
 //! The core library's built-in appearance text has always used the standard
 //! Helvetica face and `WinAnsiEncoding`, which can only draw Latin text. This
-//! module adds a Type 3 bitmap fallback for any other Unicode character: the
-//! glyph outlines are the bundled GNU Unifont faces, and `/ToUnicode`
-//! carries the original text for extraction and search.
+//! module shapes Arabic and Devanagari with bundled Noto OpenType fonts and
+//! embeds them as Type0/Identity-H fonts. Other Unicode characters retain the
+//! Type 3 bitmap fallback from GNU Unifont, including supplementary planes.
+//! `/ToUnicode` and `/ActualText` carry the original text for extraction and
+//! search.
 
 use alloc::format;
 use alloc::string::String;
@@ -14,12 +16,16 @@ use crate::encoding::Encoding;
 use crate::error::{Error, Result};
 use crate::object::{Object, PdfString};
 
+mod cid;
 mod fonts;
 mod glyphs;
+mod mapping;
+mod paint;
+mod run;
 mod shape;
 
 pub(crate) use fonts::{FontSet, GlyphSink, write_text_line};
-pub(crate) use shape::{char_width, text_width, wrap_text};
+pub(crate) use run::{char_width, text_width, wrap_text};
 
 /// One line of Unicode text placed on a new document page.
 ///
@@ -50,7 +56,7 @@ pub(crate) fn unsupported_unicode() -> Error {
     }
 }
 
-/// Build Type 3 fonts for `texts` using `sink` for their objects.
+/// Build shaped OpenType and fallback Type 3 fonts using `sink` for their objects.
 pub(crate) fn build_fonts<S: GlyphSink>(sink: &mut S, texts: &[&str]) -> Result<FontSet> {
     if texts
         .iter()
@@ -60,7 +66,7 @@ pub(crate) fn build_fonts<S: GlyphSink>(sink: &mut S, texts: &[&str]) -> Result<
             what: "emoji modifier sequences without a shaped emoji font",
         });
     }
-    if !table_available() && texts.iter().any(|text| !text.is_empty()) {
+    if !table_available() && texts.iter().any(|text| run::requires_bitmap(text)) {
         return Err(unsupported_unicode());
     }
     FontSet::build(sink, texts)
