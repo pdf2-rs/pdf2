@@ -37,6 +37,22 @@ struct CidWidths {
     default: f64,
 }
 
+/// Look up a CID in runs sorted by their first CID, as in `content_cid`.
+fn range_value(ranges: &[(u32, u32, Vec<f64>)], default: f64, cid: u32) -> f64 {
+    let index = ranges.partition_point(|(first, _, _)| *first <= cid);
+    let Some((first, last, widths)) = index.checked_sub(1).map(|pos| &ranges[pos]) else {
+        return default;
+    };
+    if cid > *last {
+        return default;
+    }
+    if widths.len() == 1 {
+        return widths[0];
+    }
+    let offset = usize::try_from(cid - *first).unwrap_or(usize::MAX);
+    widths.get(offset).copied().unwrap_or(default)
+}
+
 impl CidFont {
     /// The glyph id a CID selects through `/CIDToGIDMap`.
     pub(crate) fn glyph_id(&self, cid: u32) -> u16 {
@@ -57,17 +73,7 @@ impl CidFont {
 
     /// The CID's advance in em from `/W`, falling back to `/DW`.
     pub(crate) fn advance(&self, cid: u32) -> f64 {
-        for (first, last, widths) in &self.widths.ranges {
-            if cid >= *first && cid <= *last {
-                let offset = usize::try_from(cid - *first).unwrap_or(usize::MAX);
-                return if widths.len() == 1 {
-                    widths[0]
-                } else {
-                    widths.get(offset).copied().unwrap_or(self.widths.default)
-                } / 1000.0;
-            }
-        }
-        self.widths.default / 1000.0
+        range_value(&self.widths.ranges, self.widths.default, cid) / 1000.0
     }
 }
 
@@ -211,17 +217,7 @@ impl Default for VerticalWidths {
 
 impl VerticalWidths {
     fn displacement(&self, cid: u32) -> f64 {
-        for (first, last, widths) in &self.ranges {
-            if cid >= *first && cid <= *last {
-                let offset = usize::try_from(cid - *first).unwrap_or(usize::MAX);
-                return if widths.len() == 1 {
-                    widths[0]
-                } else {
-                    widths.get(offset).copied().unwrap_or(self.default)
-                };
-            }
-        }
-        self.default
+        range_value(&self.ranges, self.default, cid)
     }
 }
 
@@ -332,6 +328,7 @@ fn cid_widths(document: &Document, descendant: &Dictionary) -> CidWidths {
             }
         }
     }
+    ranges.sort_unstable_by_key(|(first, ..)| *first);
     let default = number_of(document, descendant.get(b"DW")).unwrap_or(1000.0);
     CidWidths { ranges, default }
 }

@@ -92,8 +92,8 @@ pub enum Font {
         encoding: Encoding,
         /// The program as sfnt bytes.
         data: Vec<u8>,
-        /// CID → glyph id from the CFF charset, empty when the font is not
-        /// CID-keyed.
+        /// CID → glyph id from the CFF charset, sorted by CID then GID.
+        /// Empty when the font is not CID-keyed.
         cid_to_gid: Vec<(u16, u16)>,
         /// A **simple** (non-CID) CFF font selects its glyphs by name: the
         /// charset names each glyph, and a code reaches one through the
@@ -264,18 +264,18 @@ impl Font {
         let (charset_at, glyphs) = cff_layout(&table)?;
         // A CID-keyed font's Top DICT declares an ROS; without one the charset
         // holds *names* (SIDs), which is what a simple font selects by.
-        let cid_to_gid = if top_dict_declares_ros(&table) {
+        let mut cid_to_gid = if top_dict_declares_ros(&table) {
             cff_charset(&table, charset_at, glyphs)
         } else {
             Vec::new()
         };
+        cid_to_gid.sort_unstable_by_key(|&pair| pair);
         let program = if wrapped {
             data
         } else {
             wrap_cff(&table, glyphs)?
         };
-        // Parse once here so a program that cannot be read is rejected at load,
-        // not at the first glyph.
+        // Reject an unreadable program at load, not at the first glyph.
         let face = ttf_parser::Face::parse(&program, 0).ok()?;
         let names = if cid_to_gid.is_empty() {
             glyph_names(&face)
@@ -500,9 +500,9 @@ impl Font {
                 // In a CID-keyed CFF the charset maps glyph ids to CIDs, so a
                 // CID has to be looked up rather than used as the glyph id.
                 let glyph = cid_to_gid
-                    .iter()
-                    .find(|(cid, _)| *cid == id)
-                    .map_or(id, |(_, gid)| *gid);
+                    .get(cid_to_gid.partition_point(|(cid, _)| *cid < id))
+                    .filter(|pair| pair.0 == id)
+                    .map_or(id, |pair| pair.1);
                 cached_glyph(data, cache, ttf_parser::GlyphId(glyph))
             }
         }
