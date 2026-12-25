@@ -71,3 +71,6 @@ def make_output_intent(Writer, classic_table, write, srgb, grey):
     fixture("output-intent.pdf", True)
     fixture("output-intent-control.pdf", False)
     fixture("output-intent-unusable.pdf", False, True)
+
+    from make_output_intent_proof import make_output_intent_proof
+    make_output_intent_proof(Writer, classic_table, srgb)
