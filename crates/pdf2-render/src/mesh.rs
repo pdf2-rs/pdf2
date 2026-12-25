@@ -15,7 +15,7 @@
 //! skipped, and the mesh is bounded by [`MAX_TRIANGLES`] so a crafted stream
 //! cannot turn one page into millions of patches.
 
-use pdf2::{Dictionary, Object};
+use pdf2::{Dictionary, Document};
 
 use crate::geom::Point;
 use crate::{Error, Result};
@@ -62,11 +62,14 @@ pub(crate) struct Mesh {
 ///
 /// Every malformed shape — an unknown flag, a short stream, missing control
 /// points, a budget exceeded — is an error, keeping the `sh` report honest.
-pub(crate) fn decode(dict: &Dictionary, data: &[u8], space_components: usize) -> Result<Mesh> {
+pub(crate) fn decode(
+    document: &Document,
+    dict: &Dictionary,
+    data: &[u8],
+    space_components: usize,
+) -> Result<Mesh> {
     let space_components = space_components.max(1);
-    let bits_per_coordinate = dict
-        .get(b"BitsPerCoordinate")
-        .and_then(Object::as_integer)
+    let bits_per_coordinate = crate::entries::integer(document, dict.get(b"BitsPerCoordinate"), 0)?
         .ok_or_else(|| Error::malformed("a mesh without /BitsPerCoordinate"))?;
     if !(1..=32).contains(&bits_per_coordinate) {
         return Err(Error::malformed(
@@ -74,9 +77,7 @@ pub(crate) fn decode(dict: &Dictionary, data: &[u8], space_components: usize) ->
         ));
     }
     let bits_per_coordinate = bits_per_coordinate as u32;
-    let bits_per_component = dict
-        .get(b"BitsPerComponent")
-        .and_then(Object::as_integer)
+    let bits_per_component = crate::entries::integer(document, dict.get(b"BitsPerComponent"), 0)?
         .ok_or_else(|| Error::malformed("a mesh without /BitsPerComponent"))?;
     if !(1..=32).contains(&bits_per_component) {
         return Err(Error::malformed(
@@ -84,22 +85,21 @@ pub(crate) fn decode(dict: &Dictionary, data: &[u8], space_components: usize) ->
         ));
     }
     let bits_per_component = bits_per_component as u32;
-    let shading_type = dict
-        .get(b"ShadingType")
-        .and_then(Object::as_integer)
+    let shading_type = crate::entries::integer(document, dict.get(b"ShadingType"), 0)?
         .ok_or_else(|| Error::malformed("a mesh without /ShadingType"))?;
     // `/Decode` maps coordinates then colours (table 79); missing halves map
     // their raw range onto 0..1.
-    let decode: Vec<f64> = dict
-        .get(b"Decode")
-        .and_then(Object::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(Object::as_real)
-                .collect::<Vec<f64>>()
-        })
-        .unwrap_or_default();
+    let mut decode: Vec<f64> = Vec::new();
+    if let Some(value) = dict.get(b"Decode")
+        && let Some(items) = crate::entries::array(document, value, 0, "a /Mesh parameter array")?
+    {
+        decode.reserve(items.len());
+        for item in items.iter() {
+            if let Some(value) = crate::entries::real(document, Some(item), 1)? {
+                decode.push(value);
+            }
+        }
+    }
     // An odd trailing `/Decode` value is ignored, as the clause's table says.
     let mut pairs = Vec::with_capacity(decode.len() / 2);
     let mut values = decode.iter();
@@ -112,7 +112,7 @@ pub(crate) fn decode(dict: &Dictionary, data: &[u8], space_components: usize) ->
     // The colour half follows the two coordinate pairs.
     let components = if pairs.len() > 2 { &pairs[2..] } else { &[] };
     let component_pair = |index: usize| components.get(index).copied().unwrap_or((0.0, 1.0));
-    let flag_bits = match dict.get(b"BitsPerFlag").and_then(Object::as_integer) {
+    let flag_bits = match crate::entries::integer(document, dict.get(b"BitsPerFlag"), 0)? {
         Some(bits) if bits >= 1 => bits as u32,
         Some(_) => return Err(Error::malformed("a mesh with a /BitsPerFlag below 1")),
         None => 0,
@@ -222,9 +222,7 @@ pub(crate) fn decode(dict: &Dictionary, data: &[u8], space_components: usize) ->
             }
         }
         5 => {
-            let per_row = dict
-                .get(b"VerticesPerRow")
-                .and_then(Object::as_integer)
+            let per_row = crate::entries::integer(document, dict.get(b"VerticesPerRow"), 0)?
                 .ok_or_else(|| Error::malformed("a type 5 mesh without /VerticesPerRow"))?;
             let per_row = usize::try_from(per_row)
                 .ok()

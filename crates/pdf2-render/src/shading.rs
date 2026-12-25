@@ -18,6 +18,7 @@ pub(crate) use space_defaults::{
 };
 
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
+use crate::entries::{flags, numbers};
 use crate::function::{EvalScratch, Function};
 use crate::geom::Matrix;
 use crate::{Error, Result, mesh};
@@ -96,6 +97,7 @@ impl Shading {
         let components = shading.space_components();
         if let Kind::Mesh { mesh, .. } = &mut shading.kind {
             *mesh = Some(std::rc::Rc::new(mesh::decode(
+                document,
                 stream.dict(),
                 &data,
                 components,
@@ -133,39 +135,43 @@ impl Shading {
         output_profiles: &[Option<pdf2::ObjectId>; 3],
     ) -> Result<Self> {
         let space_object = match dict.get(b"ColorSpace") {
-            Some(Object::Reference(id)) => document.get_object(*id)?,
-            Some(other) => other.clone(),
+            Some(value) => crate::entries::resolve(document, value, 0)?,
             None => return Err(Error::malformed("a shading without a /ColorSpace")),
         };
-        let space_object =
-            remap_device_space_with_profiles(document, resources, &space_object, output_profiles)?;
+        let space_object = remap_device_space_with_profiles(
+            document,
+            resources,
+            space_object.as_ref(),
+            output_profiles,
+        )?;
         let space = parse_space(document, &space_object)?;
-        let function = match dict.get(b"ShadingType").and_then(Object::as_integer) {
+        let shading_type = crate::entries::integer(document, dict.get(b"ShadingType"), 0)?;
+        let function = match shading_type {
             Some(4..=7) => parse_function(document, dict.get(b"Function")).ok(),
             _ => Some(parse_function(document, dict.get(b"Function"))?),
         };
         let matrix = crate::matrix_util::resolved_matrix(document, dict);
-        let kind = match dict.get(b"ShadingType").and_then(Object::as_integer) {
+        let kind = match shading_type {
             Some(1) => Kind::Function {
-                domain: numbers(dict, b"Domain", 4).unwrap_or([0.0, 1.0, 0.0, 1.0]),
+                domain: numbers(document, dict, b"Domain", 4)?.unwrap_or([0.0, 1.0, 0.0, 1.0]),
                 function: function
                     .ok_or_else(|| Error::malformed("a function shading without a /Function"))?,
             },
             Some(2) => Kind::Axial {
-                coords: numbers(dict, b"Coords", 4)
+                coords: numbers(document, dict, b"Coords", 4)?
                     .ok_or(Error::malformed("an axial shading without /Coords"))?,
-                domain: numbers(dict, b"Domain", 2).unwrap_or([0.0, 1.0]),
+                domain: numbers(document, dict, b"Domain", 2)?.unwrap_or([0.0, 1.0]),
                 function: function
                     .ok_or_else(|| Error::malformed("an axial shading without a /Function"))?,
-                extend: flags(dict, b"Extend"),
+                extend: flags(document, dict, b"Extend")?,
             },
             Some(3) => Kind::Radial {
-                coords: numbers(dict, b"Coords", 6)
+                coords: numbers(document, dict, b"Coords", 6)?
                     .ok_or(Error::malformed("a radial shading without /Coords"))?,
-                domain: numbers(dict, b"Domain", 2).unwrap_or([0.0, 1.0]),
+                domain: numbers(document, dict, b"Domain", 2)?.unwrap_or([0.0, 1.0]),
                 function: function
                     .ok_or_else(|| Error::malformed("a radial shading without a /Function"))?,
-                extend: flags(dict, b"Extend"),
+                extend: flags(document, dict, b"Extend")?,
             },
             Some(4..=7) => Kind::Mesh {
                 mesh: None,
@@ -453,29 +459,6 @@ fn parse_function(document: &Document, object: Option<&Object>) -> Result<Functi
         return Err(Error::malformed("a shading without a /Function"));
     };
     Function::parse(document, object)
-}
-
-fn numbers<const N: usize>(dict: &Dictionary, key: &[u8], count: usize) -> Option<[f64; N]> {
-    let Object::Array(items) = dict.get(key)? else {
-        return None;
-    };
-    let values: Vec<f64> = items.iter().filter_map(Object::as_real).collect();
-    if values.len() < count || N != count {
-        return None;
-    }
-    let mut out = [0.0; N];
-    out.copy_from_slice(&values[..count]);
-    Some(out)
-}
-
-fn flags(dict: &Dictionary, key: &[u8]) -> [bool; 2] {
-    match dict.get(key) {
-        Some(Object::Array(items)) => [
-            matches!(items.first(), Some(Object::Boolean(true))),
-            matches!(items.get(1), Some(Object::Boolean(true))),
-        ],
-        _ => [false, false],
-    }
 }
 
 #[cfg(test)]

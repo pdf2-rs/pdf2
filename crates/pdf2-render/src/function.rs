@@ -6,8 +6,9 @@ pub(crate) mod exponential;
 mod fast;
 #[path = "function_sampled.rs"]
 mod sampled;
+use crate::function_entries::{pairs, reals};
 use crate::{Error, Result};
-use pdf2::{Dictionary, Document, Object};
+use pdf2::{Document, Object};
 /// A parsed `/Function`.
 #[derive(Debug, Clone)]
 pub(crate) struct Function {
@@ -156,8 +157,6 @@ impl Op {
 const MAX_STEPS: usize = 4096;
 /// The most values the calculator stack may hold.
 const MAX_STACK: usize = 128;
-/// The most entries a function parameter array may carry.
-const MAX_FUNCTION_ARRAY: usize = 4096;
 /// The most the calculator *parser* may nest `{`. Evaluation is bounded by
 /// [`MAX_STEPS`]/[`MAX_STACK`], but the parser recurses on every brace, so a
 /// stream of nested braces would overflow the stack before evaluation runs.
@@ -196,24 +195,19 @@ impl Function {
                 limit: MAX_FUNCTION_NODES,
             });
         }
-        let object = match object {
-            Object::Reference(id) => document.get_object(*id)?,
-            other => other.clone(),
-        };
-        let (dict, stream) = match &object {
+        let object = crate::entries::resolve(document, object, 0)?;
+        let (dict, stream) = match object.as_ref() {
             Object::Dictionary(dict) => (dict.clone(), None),
             Object::Stream(stream) => (stream.dict().clone(), Some(stream.clone())),
             _ => return Err(Error::malformed("a /Function that is not a dictionary")),
         };
-        let range = pairs(&dict, b"Range")?;
-        let domain = pairs(&dict, b"Domain")?;
-        let kind = match dict.get(b"FunctionType").and_then(Object::as_integer) {
+        let range = pairs(document, &dict, b"Range")?;
+        let domain = pairs(document, &dict, b"Domain")?;
+        let kind = match crate::entries::integer(document, dict.get(b"FunctionType"), 0)? {
             Some(0) => {
-                let sizes = crate::function_cap::sizes(&dict)?;
-                let bits = dict
-                    .get(b"BitsPerSample")
-                    .and_then(Object::as_integer)
-                    .unwrap_or(8);
+                let sizes = crate::function_cap::sizes(document, &dict)?;
+                let bits =
+                    crate::entries::integer(document, dict.get(b"BitsPerSample"), 0)?.unwrap_or(8);
                 let bits = u8::try_from(bits)
                     .ok()
                     .filter(|bits| matches!(bits, 1 | 2 | 4 | 8 | 12 | 16 | 24 | 32))
@@ -221,8 +215,8 @@ impl Function {
                         "a /BitsPerSample other than 1, 2, 4, 8, 12, 16, 24 or 32",
                     ))?;
                 let active = sizes.iter().filter(|size| **size > 1).count();
-                let encode = reals(&dict, b"Encode")?;
-                let decode = reals(&dict, b"Decode")?;
+                let encode = reals(document, &dict, b"Encode")?;
+                let decode = reals(document, &dict, b"Decode")?;
                 let outputs = if range.is_empty() {
                     (decode.len() / 2).max(1)
                 } else {
@@ -256,35 +250,45 @@ impl Function {
             }
             Some(2) => Kind::Exponential {
                 c0: if dict.get(b"C0").is_some() {
-                    reals(&dict, b"C0")?
+                    reals(document, &dict, b"C0")?
                 } else {
                     vec![0.0]
                 },
                 c1: if dict.get(b"C1").is_some() {
-                    reals(&dict, b"C1")?
+                    reals(document, &dict, b"C1")?
                 } else {
                     vec![1.0]
                 },
-                exponent: dict
-                    .get(b"N")
-                    .and_then(Object::as_real)
+                exponent: crate::entries::real(document, dict.get(b"N"), 0)?
                     .ok_or(Error::malformed("an exponential function without /N"))?,
             },
             Some(3) => {
-                let functions = match dict.get(b"Functions").map(|value| match value {
-                    Object::Reference(id) => document.get_object(*id),
-                    other => Ok(other.clone()),
-                }) {
-                    Some(Ok(Object::Array(items))) => items
-                        .iter()
-                        .map(|item| Self::parse_at_depth(document, item, depth + 1, nodes))
-                        .collect::<Result<Vec<_>>>()?,
-                    _ => return Err(Error::malformed("a stitching function without /Functions")),
+                let functions = match dict.get(b"Functions") {
+                    Some(value) => {
+                        let Some(items) = crate::entries::array(
+                            document,
+                            value,
+                            0,
+                            "a stitching function's /Functions",
+                        )?
+                        else {
+                            return Err(Error::malformed(
+                                "a stitching function without /Functions",
+                            ));
+                        };
+                        items
+                            .iter()
+                            .map(|item| Self::parse_at_depth(document, item, depth + 1, nodes))
+                            .collect::<Result<Vec<_>>>()?
+                    }
+                    None => {
+                        return Err(Error::malformed("a stitching function without /Functions"));
+                    }
                 };
                 Kind::Stitching {
                     functions,
-                    bounds: reals(&dict, b"Bounds")?,
-                    encode: reals(&dict, b"Encode")?,
+                    bounds: reals(document, &dict, b"Bounds")?,
+                    encode: reals(document, &dict, b"Encode")?,
                 }
             }
             Some(4) => {
@@ -867,51 +871,6 @@ fn powf(base: f64, exponent: f64) -> f64 {
     base.powf(exponent)
 }
 
-pub(crate) fn integers(dict: &Dictionary, key: &[u8]) -> Result<Vec<usize>> {
-    match dict.get(key) {
-        Some(Object::Array(items)) => items
-            .iter()
-            .map(|item| {
-                item.as_integer()
-                    .and_then(|value| usize::try_from(value).ok())
-                    .ok_or(Error::malformed("a /Size that is not a positive integer"))
-            })
-            .collect(),
-        _ => Err(Error::malformed("a sampled function without /Size")),
-    }
-}
-
-fn reals(dict: &Dictionary, key: &[u8]) -> Result<Vec<f64>> {
-    match dict.get(key) {
-        Some(Object::Array(items)) => {
-            if items.len() > MAX_FUNCTION_ARRAY {
-                return Err(Error::TooMany {
-                    what: "a /Function parameter array",
-                    limit: MAX_FUNCTION_ARRAY,
-                });
-            }
-            items
-                .iter()
-                .map(|item| {
-                    item.as_real()
-                        .ok_or(Error::malformed("a /Function array of numbers"))
-                })
-                .collect()
-        }
-        _ => Ok(Vec::new()),
-    }
-}
-
-fn pairs(dict: &Dictionary, key: &[u8]) -> Result<Vec<(f64, f64)>> {
-    let values = reals(dict, key)?;
-    Ok(values
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| (pair[0], pair[1]))
-        .collect())
-}
-
 #[cfg(test)]
 mod function_dag_test;
 #[cfg(test)]
@@ -1003,7 +962,7 @@ mod tests {
 
     #[test]
     fn oversized_function_arrays_are_refused() {
-        let domain = format!("[{}]", "0 ".repeat(super::MAX_FUNCTION_ARRAY + 1));
+        let domain = format!("[{}]", "0 ".repeat(crate::entries::MAX_ARRAY_ENTRIES + 1));
         let body =
             format!("<< /FunctionType 2 /Domain {domain} /Range [0 1] /C0 [0] /C1 [1] /N 1 >>");
         let document = document(&[object(7, &body)]);
