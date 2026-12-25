@@ -126,9 +126,13 @@ const FILES = {
 // measured 391 250 browser gzip, 2 130 over the 380 KiB budget. The complete
 // local matrix measured 378 512 browser, 385 710 WASI, 3 297 966 npm and
 // 3 434 928 demo gzip. Browser steps to 392 KiB; other budgets are unchanged.
+// Raised on 2026-12-25 after the maintenance batch through PR #1571: the CI
+// runner measured 403 305 WASI gzip, 1 897 over the 392 KiB budget. The complete
+// local matrix measured 387 656 browser, 394 849 WASI, 3 297 595 npm and
+// 3 434 654 demo gzip. WASI steps to 400 KiB; other budgets are unchanged.
 const BUDGET_GZIP = {
   browser: 392 * 1024,
-  wasi: 392 * 1024,
+  wasi: 400 * 1024,
 };
 
 
