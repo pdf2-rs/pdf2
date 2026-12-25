@@ -67,11 +67,13 @@ fn pages_keep_document_order() {
 
 #[test]
 fn borrowed_pages_match_the_cloning_accessor() {
-    let document = page_tree();
-    let cloned = document.pages().expect("cloned pages");
-    let borrowed = document
+    let borrowed_document = page_tree();
+    let cloned_document = page_tree();
+    // Independent documents keep the borrowed call on the cold-cache path.
+    let borrowed = borrowed_document
         .with_pages(|pages| pages.to_vec())
         .expect("borrowed pages");
+    let cloned = cloned_document.pages().expect("cloned pages");
     assert_eq!(borrowed, cloned);
 }
 
