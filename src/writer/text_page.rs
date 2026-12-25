@@ -1,8 +1,8 @@
 //! Plain Unicode text pages for [`DocumentBuilder`].
 //!
-//! Each line is drawn with generated Type 3 fonts from the bundled Unifont
-//! table; `/ActualText` preserves the original logical text for extraction,
-//! including right-to-left runs.
+//! Arabic and Devanagari use embedded OpenType fonts; other scripts use
+//! generated Type 3 fonts from the bundled Unifont table. `/ActualText`
+//! preserves the original logical text for extraction, including RTL runs.
 
 use alloc::vec::Vec;
 
@@ -56,11 +56,12 @@ impl DocumentBuilder {
     ///
     /// `media_box` is the page box in points. WinAnsi-only lines use the
     /// built-in Helvetica face (matching [`DocumentBuilder::add_page`]); lines
-    /// outside WinAnsi are shaped and drawn with generated Type 3 fonts
-    /// covering the BMP and supplementary planes (the bundled GNU Unifont
-    /// table), so Cyrillic, Chinese, Arabic, Hindi, emoji and other Unicode
-    /// scripts do not need a caller-provided font. Non-WinAnsi lines carry
-    /// `/ActualText` with the original text so extraction returns them in
+    /// outside WinAnsi are shaped with bundled Noto OpenType fonts for Arabic
+    /// and Devanagari, or drawn with generated Type 3 fonts covering the BMP
+    /// and supplementary planes (the bundled GNU Unifont table) for other
+    /// scripts, so no caller-provided font is needed. Emoji modifier sequences
+    /// remain explicitly refused without a shaped emoji font. Non-WinAnsi lines
+    /// carry `/ActualText` with the original text so extraction returns them in
     /// logical order.
     ///
     /// Returns the new page's object number. Invalid coordinates, a

@@ -129,6 +129,17 @@ the GNU Font Embedding Exception; the OFL 1.1 text is reproduced in
 3 glyphs for authored Unicode text; existing PDFs are never rewritten through
 it.
 
+## Bundled shaped fonts — Noto (SIL OFL 1.1)
+
+`src/unicode_font/NotoNaskhArabic-Regular.ttf` and
+`src/unicode_font/NotoSansDevanagari-Regular.ttf` are static Noto fonts used
+for OpenType Arabic and Devanagari authoring. They are copyright 2022 The Noto
+Project Authors (<https://github.com/notofonts/arabic> and
+<https://github.com/notofonts/devanagari>) and licensed under the SIL Open Font
+License 1.1. The complete license and copyright notices are reproduced beside
+the fonts in `src/unicode_font/NotoNaskhArabic-OFL.txt` and
+`src/unicode_font/NotoSansDevanagari-OFL.txt`.
+
 ## pdf.js `src/core/ccitt.js` (Apache-2.0) — structure reference
 
 `src/fax.rs`'s two-dimensional decoder follows the *structure* of

@@ -17,3 +17,21 @@ supplementary-plane glyphs from **GNU Unifont 16.0.04**
 
 The table is used only for authoring Unicode text that the built-in Latin
 WinAnsi fonts cannot represent; existing PDFs are never rewritten with it.
+
+## Shaped Arabic and Devanagari
+
+`NotoNaskhArabic-Regular.ttf` and `NotoSansDevanagari-Regular.ttf` are static
+Noto fonts used with HarfRust for real OpenType substitution and positioning:
+
+- Noto Naskh Arabic, from
+  <https://notofonts.github.io/arabic/fonts/NotoNaskhArabic/hinted/ttf/NotoNaskhArabic-Regular.ttf>,
+  SHA-256 `a87da9e7687b097af15f9dc217fe3e2dd80bcb3d50eccb394a4aece74b1ca4d9`.
+- Noto Sans Devanagari, from
+  <https://notofonts.github.io/devanagari/fonts/NotoSansDevanagari/hinted/ttf/NotoSansDevanagari-Regular.ttf>,
+  SHA-256 `0f15df774db20755d1b12d227fbc9ba7c9038ae9f3d5a870694a6370d4771f19`.
+
+Both are copyright 2022 The Noto Project Authors and licensed under SIL OFL
+1.1. Their complete notices are beside the fonts in
+`NotoNaskhArabic-OFL.txt` and `NotoSansDevanagari-OFL.txt`. The complete static
+programs are embedded as `/FontFile2` in generated Type0/Identity-H fonts;
+no system font is required.

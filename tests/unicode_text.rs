@@ -23,7 +23,7 @@ fn multilingual_text_page_extracts_every_script() {
         line("Привет, мир!", 700.0, 18.0),
         line("你好，世界！", 660.0, 18.0),
         line("こんにちは世界！", 620.0, 18.0),
-        line("مرحبا بالعالم!", 580.0, 18.0),
+        line("مرحبا", 580.0, 18.0),
         line("नमस्ते दुनिया!", 540.0, 18.0),
     ];
     let mut builder = DocumentBuilder::new();
@@ -38,7 +38,7 @@ fn multilingual_text_page_extracts_every_script() {
         "Привет, мир!",
         "你好，世界！",
         "こんにちは世界！",
-        "مرحبا بالعالم!",
+        "مرحبا",
         "नमस्ते दुनिया!",
     ] {
         assert!(
@@ -209,6 +209,72 @@ fn unicode_free_text_and_form_values_survive_other_scripts() {
     let bytes = String::from_utf8_lossy(&saved);
     assert!(bytes.contains("Pdf2Uni"), "Unicode appearance font missing");
     assert!(!bytes.contains("þÿ"), "UTF-16 bytes leaked into WinAnsi");
+}
+
+#[cfg(feature = "std")]
+#[test]
+fn multiword_arabic_is_refused_before_builder_mutation() {
+    for text in ["مرحبا بالعالم", "مرحبا بالعالم!", "ب ت"] {
+        let mut builder = DocumentBuilder::new();
+        let error = builder
+            .add_text_page(
+                Rect::new(0.0, 0.0, 612.0, 792.0),
+                &[line(text, 700.0, 18.0)],
+            )
+            .expect_err("multiword RTL must be refused");
+        assert!(error.to_string().contains("multiword Arabic"), "{error}");
+        assert_eq!(builder.page_count(), 0, "refusal changed the builder");
+    }
+}
+
+#[cfg(feature = "std")]
+#[test]
+fn multiword_arabic_form_edit_is_atomic() {
+    let fixture = include_bytes!("fixtures/forms-fill.pdf");
+    let mut edit = pdf2::MutableDocument::new(Document::open(&fixture[..]).expect("open"));
+    let before_bytes = edit.save_incremental().expect("before");
+    let before_document = Document::open(&before_bytes[..]).expect("before document");
+    let before = pdf2::field(&before_document, "Name.First")
+        .expect("before lookup")
+        .expect("before field")
+        .value;
+
+    let error = edit
+        .set_text("Name.First", "مرحبا بالعالم", None)
+        .expect_err("multiword appearance must be refused");
+    assert!(error.to_string().contains("multiword Arabic"), "{error}");
+
+    let after_bytes = edit.save_incremental().expect("after");
+    let after_document = Document::open(&after_bytes[..]).expect("after document");
+    let after = pdf2::field(&after_document, "Name.First")
+        .expect("after lookup")
+        .expect("after field")
+        .value;
+    assert_eq!(after, before, "failed appearance changed the field");
+}
+
+#[cfg(not(feature = "std"))]
+#[test]
+fn open_type_scripts_are_available_in_the_alloc_build() {
+    let mut builder = DocumentBuilder::new();
+    let lines = [
+        TextLine {
+            text: String::from("مرحبا"),
+            x: 10.0,
+            y: 40.0,
+            font_size: 12.0,
+        },
+        TextLine {
+            text: String::from("नमस्ते"),
+            x: 10.0,
+            y: 20.0,
+            font_size: 12.0,
+        },
+    ];
+    builder
+        .add_text_page(Rect::new(0.0, 0.0, 100.0, 100.0), &lines)
+        .expect("HarfRust and Noto need only alloc");
+    assert_eq!(builder.page_count(), 1);
 }
 
 #[cfg(not(feature = "std"))]

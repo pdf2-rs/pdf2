@@ -33,7 +33,7 @@ const lines = [
   ['Привет, мир!', 700, 18],
   ['你好，世界！', 660, 18],
   ['こんにちは世界！', 620, 18],
-  ['مرحبا بالعالم!', 580, 18],
+  ['مرحبا', 580, 18],
   ['नमस्ते दुनिया!', 540, 18],
   ['😀 𠀀 𐐀', 500, 18],
 ].map(([text, y, size]) => ({ text, x: 56, y, size }));
@@ -49,6 +49,15 @@ try {
 expect(emojiError?.code === 'unsupported', 'emoji modifier refusal has a structured code');
 expect(emojiError?.what?.includes('emoji modifier'), 'emoji modifier refusal names the missing shaper');
 expect(wasm.open(builder.save(), undefined).pageCount() === 1, 'emoji modifier refusal does not append a page');
+let arabicError;
+try {
+  builder.addTextPage(612, 792, [{ text: 'مرحبا بالعالم!', x: 56, y: 460, size: 18 }]);
+} catch (error) {
+  arabicError = error;
+}
+expect(arabicError?.code === 'unsupported', 'multiword Arabic refusal has a structured code');
+expect(arabicError?.what?.includes('multiword Arabic'), 'multiword Arabic refusal names the unsupported representation');
+expect(wasm.open(builder.save(), undefined).pageCount() === 1, 'multiword Arabic refusal does not append a page');
 const text = page.text(0);
 for (const line of lines) {
   expect(text.includes(line.text), `addTextPage text extracts ${line.text}: ${text}`);
