@@ -184,11 +184,11 @@ using `gzipSync` level 9:
 | browser smoke | 456 568 B | 526 581 B | +70 013 B | 537 600 B (525 KiB) |
 | WASI smoke | 468 074 B | 537 118 B | +69 044 B | 547 840 B (535 KiB) |
 
-The previous runner-normalized bases were 3 430 737 B npm, 3 581 356 B demo,
-457 140 B browser and 467 005 B WASI. Adding the measured local deltas implies
-3 500 384 / 3 652 117 / 527 153 / 536 049 B on a comparable runner, leaving an
-estimated **11 936 / 13 803 / 10 447 / 11 791 B** headroom respectively; the
-PR's CI run replaces those estimates with its actual measurements.
+PR #1603 CI run `51862978794` measured **3 501 438 B npm**, **3 642 702 B
+demo**, **526 821 B browser** and **537 673 B WASI**, leaving **10 882 /
+23 218 / 10 779 / 10 167 B** headroom respectively. The local measurements in
+the table and the actual runner measurements are both recorded; no estimate is
+used as a gate result.
 
 **Common EUC CMap rendering appendices** (2026-12-25): `EUC-H`, `GB-EUC-H`,
 `CNS-EUC-H/V` and `KSC-EUC-H` gain generated code-space and code → CID data,

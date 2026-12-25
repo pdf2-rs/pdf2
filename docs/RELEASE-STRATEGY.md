@@ -2,11 +2,12 @@
 
 `pdf2` ships the library, renderer, CLI, wasm crate and npm package as one
 versioned group ([ADR 0009](adr/0009-one-version-per-group.md)). Releases are
-**themed and serialized**: a feature release carries only features, and a
-maintenance release carries only performance, correctness and security work.
-A feature release does not carry a security fix nobody reviewed as a release;
-a maintenance release does not carry a new feature or quietly change what a
-page looks like.
+**themed and serialized**: a feature release carries its feature bundle plus
+the one or two measured performance PRs allowed below, but no standalone
+correctness or security fixes. A maintenance release carries only performance,
+correctness and security work; it does not carry a new feature or quietly
+change what a page looks like. Every window reserves the maintenance-only
+release specified below.
 
 The mechanical steps are automated by `scripts/release.sh`
 ([RELEASING.md](RELEASING.md)); what follows is the policy that decides
