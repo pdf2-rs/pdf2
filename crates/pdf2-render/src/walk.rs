@@ -2,12 +2,13 @@
 //! Unsupported operators are reported, not fatal: the rest of the page paints.
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
 use crate::cid::CidFont;
+use crate::content_path::ContentPath;
 use crate::font::{Font, Glyph};
 use crate::geom::{Matrix, Point};
 use crate::image::{IMAGE_CACHE_MIN_DIM, Image, SharedImageCache, resolve};
 use crate::matrix_util::resolved_matrix;
 use crate::oc::OptionalContentOverride;
-use crate::path::{Cap, Dash, Join, Path, stroke_outline};
+use crate::path::{Cap, Dash, Join, stroke_outline};
 use crate::path_dash::{MAX_DASH_SEGMENTS, dash_polyline};
 use crate::raster::{FillScratch, clip_covers_canvas, fill_polygons_with};
 use crate::shading::Space;
@@ -478,7 +479,7 @@ fn paint_page(
         resources: page.resources.clone().map(Rc::new),
         state: State::new(base),
         stack: Vec::new(),
-        path: Path::new(),
+        path: ContentPath::new(),
         pending_clip: None,
         mask: ClipMask::all(width, height),
         form_depth: 0,
@@ -506,7 +507,7 @@ fn paint_page(
     walker.resources = page.resources.clone().map(Rc::new);
     walker.state = State::new(base);
     walker.stack.clear();
-    walker.path = Path::new();
+    walker.path = ContentPath::new();
     walker.pending_clip = None;
     walker.mask = ClipMask::all(width, height);
     walker.form_depth = 0;
@@ -626,7 +627,7 @@ struct Walker<'a> {
     resources: Option<Rc<Dictionary>>,
     state: State,
     stack: Vec<(State, ClipMask)>,
-    path: Path,
+    path: ContentPath,
     pending_clip: Option<bool>,
     mask: ClipMask,
     /// Form XObjects currently being drawn, for [`MAX_FORM_DEPTH`].
@@ -771,12 +772,12 @@ impl Walker<'_> {
             b"d" => self.state.dash = dash_operand(operands),
             b"m" => {
                 if let Some(point) = point_operand(operands, 0) {
-                    self.path.move_to(point);
+                    self.path.move_to(point)?;
                 }
             }
             b"l" => {
                 if let Some(point) = point_operand(operands, 0) {
-                    self.path.line_to(point);
+                    self.path.line_to(point)?;
                 }
             }
             b"c" => {
@@ -785,7 +786,7 @@ impl Walker<'_> {
                     point_operand(operands, 1),
                     point_operand(operands, 2),
                 ) {
-                    self.path.curve_to(c1, c2, to);
+                    self.path.curve_to(c1, c2, to)?;
                 }
             }
             b"v" => {
@@ -795,7 +796,7 @@ impl Walker<'_> {
                     point_operand(operands, 0),
                     point_operand(operands, 1),
                 ) {
-                    self.path.curve_to(current, c2, to);
+                    self.path.curve_to(current, c2, to)?;
                 }
             }
             b"y" => {
@@ -803,7 +804,7 @@ impl Walker<'_> {
                 if let (Some(c1), Some(to)) =
                     (point_operand(operands, 0), point_operand(operands, 1))
                 {
-                    self.path.curve_to(c1, to, to);
+                    self.path.curve_to(c1, to, to)?;
                 }
             }
             b"h" => self.path.close(),
@@ -812,7 +813,7 @@ impl Walker<'_> {
                 let y = number(operands, 1);
                 let width = number(operands, 2);
                 let height = number(operands, 3);
-                self.path.add_rect(x, y, width, height);
+                self.path.add_rect(x, y, width, height)?;
             }
             b"S" => self.paint(Paint::Stroke, false)?,
             b"s" => {
@@ -835,7 +836,7 @@ impl Walker<'_> {
             b"W*" => self.pending_clip = Some(true),
             b"n" => {
                 self.apply_pending_clip();
-                self.path = Path::new();
+                self.path = ContentPath::new();
             }
             // An uncoloured pattern's cell "shall not explicitly specify any
             // colours" (8.7.3.3); the operator is reported and the stencil keeps the
@@ -1133,7 +1134,7 @@ impl Walker<'_> {
                 self.state.blend,
                 &mut self.rect_coverage,
             );
-            self.path = Path::new();
+            self.path = ContentPath::new();
             return Ok(());
         }
         let scale = determinant_scale(ctm);
@@ -1236,7 +1237,7 @@ impl Walker<'_> {
                 }
             }
         }
-        self.path = Path::new();
+        self.path = ContentPath::new();
         Ok(())
     }
 
@@ -1900,7 +1901,7 @@ impl Walker<'_> {
         let saved_state = self.state.clone();
         let saved_mask = core::mem::replace(&mut self.mask, mask);
         let saved_resources = self.resources.clone();
-        let saved_path = core::mem::replace(&mut self.path, Path::new());
+        let saved_path = core::mem::replace(&mut self.path, ContentPath::new());
 
         let mut base = self
             .stream_starts
@@ -1991,7 +1992,7 @@ impl Walker<'_> {
         let saved_state = self.state.clone();
         let saved_mask = self.mask.clone();
         let saved_resources = self.resources.clone();
-        let saved_path = core::mem::replace(&mut self.path, Path::new());
+        let saved_path = core::mem::replace(&mut self.path, ContentPath::new());
 
         self.state.ctm = matrix.multiply(outer).multiply(self.state.ctm);
         let corners = [
@@ -2194,7 +2195,7 @@ impl Walker<'_> {
                 ..State::new(group_ctm)
             },
             stack: Vec::new(),
-            path: Path::new(),
+            path: ContentPath::new(),
             pending_clip: None,
             mask: group_mask,
             form_depth: self.form_depth,
@@ -2660,7 +2661,7 @@ impl Walker<'_> {
         let saved_state = self.state.clone();
         let saved_mask = self.mask.clone();
         let saved_resources = self.resources.clone();
-        let saved_path = core::mem::replace(&mut self.path, Path::new());
+        let saved_path = core::mem::replace(&mut self.path, ContentPath::new());
 
         self.state.ctm = glyph_ctm;
         // The procedure's own text runs in *its* scope, not in this font's:
