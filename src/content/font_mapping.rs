@@ -99,7 +99,7 @@ fn ordering_map(document: &Document, descendant: &Dictionary) -> Option<Predefin
         b"Japan1" => Some(Predefined::from_generated(include_bytes!(
             "../data/japan1_unijis_ucs2_cid.bin"
         ))),
-        #[cfg(feature = "gbk")]
+        #[cfg(feature = "gbk-core")]
         b"GB1" => Some(Predefined::from_generated(include_bytes!(
             "../data/gb1_unigb_ucs2_cid.bin"
         ))),
