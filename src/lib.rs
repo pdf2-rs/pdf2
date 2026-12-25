@@ -76,6 +76,7 @@ mod md5;
 pub mod measure;
 pub mod metadata;
 mod metadata_attr;
+mod metadata_preserve;
 mod metadata_text;
 mod named_destination_names;
 mod named_destination_write;
