@@ -2420,13 +2420,10 @@ impl Walker<'_> {
         let Object::Dictionary(font) = font_object else {
             return None;
         };
-        let subtype = match font.get(b"Subtype") {
-            Some(Object::Name(name)) => name.clone(),
-            _ => Vec::new(),
-        };
-        match subtype.as_slice() {
-            b"Type0" => return Some(self.cid_entry(&font)),
-            b"Type3" => return Some(self.type3_entry(&font)),
+        let subtype = resolve(self.document, font.get(b"Subtype")).ok()?;
+        match subtype.as_name() {
+            Some(b"Type0") => return Some(self.cid_entry(&font)),
+            Some(b"Type3") => return Some(self.type3_entry(&font)),
             _ => {}
         }
         let encoding = self.encoding_for(&font);
@@ -2576,8 +2573,7 @@ impl Walker<'_> {
         };
         let font_matrix = font
             .get(b"FontMatrix")
-            .and_then(Object::as_array)
-            .and_then(matrix_operand)
+            .and_then(|value| crate::matrix_util::resolved_matrix_value(self.document, value))
             .unwrap_or(Matrix::new(0.001, 0.0, 0.0, 0.001, 0.0, 0.0));
         let resources = match resolve(self.document, font.get(b"Resources")) {
             Ok(Object::Dictionary(resources)) => Some(Rc::new(resources)),

@@ -85,8 +85,8 @@ pub(crate) fn load(document: &Document, font: &Dictionary) -> Result<CidFont, &'
     let Some(Object::Dictionary(descendant)) = descendant else {
         return Err("font:Type0-descendant");
     };
-    let subtype = match descendant.get(b"Subtype") {
-        Some(Object::Name(name)) => name.clone(),
+    let subtype = match resolve(document, descendant.get(b"Subtype")) {
+        Ok(Object::Name(name)) => name,
         _ => Vec::new(),
     };
     // CIDFontType2 is TrueType, CIDFontType0 is CFF; both draw once the
@@ -138,9 +138,9 @@ pub(crate) fn load(document: &Document, font: &Dictionary) -> Result<CidFont, &'
         // Absent means identity.
         _ => CidToGid::Identity,
     };
-    let descendant_wmode = descendant
-        .get(b"WMode")
-        .and_then(Object::as_integer)
+    let descendant_wmode = resolve(document, descendant.get(b"WMode"))
+        .ok()
+        .and_then(|value| value.as_integer())
         .unwrap_or(0)
         == 1;
     let vertical = descendant_wmode
