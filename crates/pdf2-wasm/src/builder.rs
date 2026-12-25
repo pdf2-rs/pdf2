@@ -11,6 +11,7 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
 use crate::editing::{authoring::content_bytes, failure, info_field};
+use crate::error::failure_with_message;
 
 mod authoring;
 pub(crate) mod authoring_extra;
@@ -87,8 +88,10 @@ fn page_dimension(value: Option<f64>, default: f64, name: &str) -> Result<f64, J
 
 fn checked_date(slot: Option<String>, name: &str) -> Result<Option<String>, JsError> {
     if let Some(text) = slot.as_deref() {
-        PdfDate::parse(text)
-            .map_err(|error| JsError::new(&format!("info field `{name}`: {error}")))?;
+        PdfDate::parse(text).map_err(|error| {
+            let message = format!("info field `{name}`: {error}");
+            failure_with_message(error, message)
+        })?;
     }
     Ok(slot)
 }

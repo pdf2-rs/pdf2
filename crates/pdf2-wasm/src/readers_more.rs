@@ -2,11 +2,8 @@
 
 use wasm_bindgen::prelude::*;
 
+use crate::error::failure;
 use crate::{PdfDocument, set_optional};
-
-fn failure(error: pdf2::Error) -> JsError {
-    JsError::new(&error.to_string())
-}
 
 #[wasm_bindgen]
 impl PdfDocument {
@@ -178,17 +175,14 @@ impl PdfDocument {
     /// The structured XMP metadata fields as an object, or `null` when absent.
     #[wasm_bindgen(js_name = metadataFields)]
     pub fn metadata_fields(&self) -> Result<JsValue, JsError> {
-        let fields = self
-            .document
-            .metadata_fields()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let fields = self.document.metadata_fields().map_err(failure)?;
         let Some(fields) = fields else {
             return Ok(JsValue::NULL);
         };
         let extras = self
             .document
             .metadata_extras()
-            .map_err(|error| JsError::new(&error.to_string()))?
+            .map_err(failure)?
             .unwrap_or_default();
         let object = js_sys::Object::new();
         for (key, value) in [

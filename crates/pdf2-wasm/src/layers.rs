@@ -18,11 +18,8 @@ use pdf2_render::{
 };
 
 use crate::editing::advanced::values::{MAX_ARRAY_ENTRIES, array_len};
+use crate::error::failure;
 use crate::{PdfDocument, report_json};
-
-fn failure(error: pdf2::Error) -> JsError {
-    JsError::new(&error.to_string())
-}
 
 fn set(object: &js_sys::Object, key: &str, value: JsValue) {
     let _ = Reflect::set(object, &JsValue::from_str(key), &value);

@@ -3,6 +3,7 @@
 use wasm_bindgen::prelude::*;
 
 use crate::PdfDocument;
+use crate::error::failure;
 
 fn set_optional(object: &js_sys::Object, key: &str, value: Option<&str>) {
     let value = value.map_or(JsValue::NULL, JsValue::from_str);
@@ -14,10 +15,7 @@ impl PdfDocument {
     /// Complete metadata for every AcroForm field.
     #[wasm_bindgen(js_name = formFieldMetadata)]
     pub fn form_field_metadata(&self) -> Result<JsValue, JsError> {
-        let fields = self
-            .document
-            .form_field_metadata()
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let fields = self.document.form_field_metadata().map_err(failure)?;
         let array = js_sys::Array::new();
         for field in fields {
             let object = js_sys::Object::new();

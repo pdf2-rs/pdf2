@@ -156,11 +156,7 @@ impl PdfDocument {
     /// A page's `/Group` transparency attributes, or null when absent.
     #[wasm_bindgen(js_name = pageGroup)]
     pub fn page_group(&self, index: usize) -> Result<JsValue, JsError> {
-        let Some(group) = self
-            .document
-            .page_group(index)
-            .map_err(|error| JsError::new(&error.to_string()))?
-        else {
+        let Some(group) = self.document.page_group(index).map_err(failure)? else {
             return Ok(JsValue::NULL);
         };
         let object = js_sys::Object::new();
@@ -197,7 +193,7 @@ impl PdfDocument {
         let Some(aa) = self
             .document
             .catalog_additional_actions()
-            .map_err(|error| JsError::new(&error.to_string()))?
+            .map_err(failure)?
         else {
             return Ok(JsValue::NULL);
         };
@@ -210,7 +206,7 @@ impl PdfDocument {
         let Some(aa) = self
             .document
             .page_additional_actions(index)
-            .map_err(|error| JsError::new(&error.to_string()))?
+            .map_err(failure)?
         else {
             return Ok(JsValue::NULL);
         };
@@ -220,11 +216,7 @@ impl PdfDocument {
     /// The catalog `/Collection` dictionary, or null when absent.
     #[wasm_bindgen(js_name = collection)]
     pub fn collection(&self) -> Result<JsValue, JsError> {
-        let Some(collection) = self
-            .document
-            .collection()
-            .map_err(|error| JsError::new(&error.to_string()))?
-        else {
+        let Some(collection) = self.document.collection().map_err(failure)? else {
             return Ok(JsValue::NULL);
         };
         let object = js_sys::Object::new();

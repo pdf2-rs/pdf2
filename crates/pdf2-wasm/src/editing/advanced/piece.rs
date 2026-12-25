@@ -5,6 +5,7 @@ use wasm_bindgen::prelude::*;
 
 use super::values::{js_to_pdf, optional_text, present_field};
 use crate::editing::failure;
+use crate::error::failure_with_message;
 
 /// Decode `setPagePiece`'s `data` argument into `lastModified` and `/Private`.
 ///
@@ -25,13 +26,13 @@ pub(crate) fn data_arg(value: &JsValue) -> Result<(Option<PdfDate>, Option<Objec
         return Ok((None, js_to_pdf(value, 0, "piece data")?));
     }
     let path = "piece data";
-    let last_modified =
-        match optional_text(value, "lastModified", path)? {
-            Some(text) => Some(PdfDate::parse(&text).map_err(|error| {
-                JsError::new(&format!("{path}: invalid `lastModified`: {error}"))
-            })?),
-            None => None,
-        };
+    let last_modified = match optional_text(value, "lastModified", path)? {
+        Some(text) => Some(PdfDate::parse(&text).map_err(|error| {
+            let message = format!("{path}: invalid `lastModified`: {error}");
+            failure_with_message(error, message)
+        })?),
+        None => None,
+    };
     let private = match present_field(value, "private")? {
         Some(private) => js_to_pdf(&private, 0, "piece data `private`")?,
         None => None,
