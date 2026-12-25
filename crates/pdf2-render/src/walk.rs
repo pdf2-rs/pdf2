@@ -492,6 +492,8 @@ fn paint_page(
         oc: crate::oc::OcState::from_document(document, overrides),
         oc_stack: Vec::new(),
         image_cache: image_cache.cloned(),
+        #[cfg(feature = "icc")]
+        output_intents: Rc::new(crate::icc::OutputIntentCache::default()),
         small_images: BTreeMap::new(),
         fonts: BTreeMap::new(),
         fill: FillScratch::default(),
@@ -656,6 +658,9 @@ struct Walker<'a> {
     oc_stack: Vec<bool>,
     /// The decoded images of a caller that renders the same page more than once.
     image_cache: Option<SharedImageCache>,
+    /// Catalog output-intent profiles shared by this page's nested walkers.
+    #[cfg(feature = "icc")]
+    output_intents: Rc<crate::icc::OutputIntentCache>,
     /// Decoded small images reused within a page.
     small_images: BTreeMap<SmallImageKey, (Rc<Image>, Rc<Dictionary>)>,
     /// Font programs loaded in this walk, keyed by object number; `None` marks an unloadable font.
@@ -2212,6 +2217,8 @@ impl Walker<'_> {
             oc: self.oc.clone(),
             oc_stack: self.oc_stack.clone(),
             image_cache: self.image_cache.clone(),
+            #[cfg(feature = "icc")]
+            output_intents: Rc::clone(&self.output_intents),
             small_images: self.small_images.clone(),
             fonts: BTreeMap::new(),
             fill: FillScratch::default(),
@@ -2278,6 +2285,7 @@ impl Walker<'_> {
                     self.document,
                     shading,
                     Some(resources.as_ref()),
+                    &self.output_profiles(),
                 ) {
                     let matrix = crate::matrix_util::resolved_matrix(self.document, &dict);
                     Some(PatternFill::Shading(std::rc::Rc::new(shading), matrix))
@@ -2375,10 +2383,14 @@ impl Walker<'_> {
                 self.document,
                 &entry,
                 Some(resources.as_ref()),
+                &self.output_profiles(),
             ),
-            Object::Dictionary(dict) => {
-                crate::shading::Shading::parse(self.document, dict, Some(resources.as_ref()))
-            }
+            Object::Dictionary(dict) => crate::shading::Shading::parse(
+                self.document,
+                dict,
+                Some(resources.as_ref()),
+                &self.output_profiles(),
+            ),
             _ => Err(pdf2::Error::malformed(
                 "a /Shading that is not a dictionary",
             )),

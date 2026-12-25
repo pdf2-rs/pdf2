@@ -8,12 +8,53 @@ impl Walker<'_> {
     /// `/DefaultGray`/`/DefaultRGB`/`/DefaultCMYK` when one is present (8.6.5.6),
     /// otherwise the device space itself.
     pub(super) fn device_space(&self, kind: crate::shading::DeviceKind) -> Space {
-        self.resources
-            .as_deref()
-            .and_then(|resources| {
-                crate::shading::default_device_space(self.document, resources, kind)
-            })
-            .unwrap_or_else(|| kind.space())
+        if let Some(space) = self.resources.as_deref().and_then(|resources| {
+            crate::shading::default_device_space(self.document, resources, kind)
+        }) {
+            return space;
+        }
+        #[cfg(feature = "icc")]
+        {
+            let output_space = match kind {
+                crate::shading::DeviceKind::Gray => crate::icc::Space::Gray,
+                crate::shading::DeviceKind::Rgb => crate::icc::Space::Rgb,
+                crate::shading::DeviceKind::Cmyk => crate::icc::Space::Cmyk,
+            };
+            if let Some(profile) = self.output_intents.resolve(self.document, output_space) {
+                return Space::Icc(profile);
+            }
+        }
+        kind.space()
+    }
+
+    #[cfg(feature = "icc")]
+    pub(super) fn output_profiles(&self) -> [Option<pdf2::ObjectId>; 3] {
+        [
+            self.output_intents
+                .resolve_id(self.document, crate::icc::Space::Gray),
+            self.output_intents
+                .resolve_id(self.document, crate::icc::Space::Rgb),
+            self.output_intents
+                .resolve_id(self.document, crate::icc::Space::Cmyk),
+        ]
+    }
+
+    #[cfg(not(feature = "icc"))]
+    pub(super) fn output_profiles(&self) -> [Option<pdf2::ObjectId>; 3] {
+        [None, None, None]
+    }
+
+    pub(super) fn remap_colour_space(
+        &self,
+        resources: Option<&Dictionary>,
+        object: &Object,
+    ) -> crate::Result<Object> {
+        crate::shading::remap_device_space_with_profiles(
+            self.document,
+            resources,
+            object,
+            &self.output_profiles(),
+        )
     }
 
     /// An image stream whose `/ColorSpace` names a device space remapped by
@@ -23,17 +64,24 @@ impl Walker<'_> {
         &self,
         stream: &pdf2::Stream,
     ) -> crate::Result<Option<pdf2::Stream>> {
-        let Some(resources) = self.resources.as_deref() else {
-            return Ok(None);
-        };
-        if !crate::shading::has_default_colour_spaces(self.document, resources) {
+        let resources = self.resources.as_deref();
+        let output_profiles = self.output_profiles();
+        if output_profiles.iter().all(Option::is_none)
+            && !resources.is_some_and(|resources| {
+                crate::shading::has_default_colour_spaces(self.document, resources)
+            })
+        {
             return Ok(None);
         }
         let Some(colour_space) = stream.dict().get(b"ColorSpace") else {
             return Ok(None);
         };
-        let remapped =
-            crate::shading::remap_device_space(self.document, Some(resources), colour_space)?;
+        let remapped = crate::shading::remap_device_space_with_profiles(
+            self.document,
+            resources,
+            colour_space,
+            &output_profiles,
+        )?;
         let mut dict = stream.dict().clone();
         dict.insert(b"ColorSpace".to_vec(), remapped);
         Ok(Some(pdf2::Stream::new(dict, stream.data().to_vec())))
@@ -92,8 +140,7 @@ impl Walker<'_> {
         // and concluding "not an array", which is how a legal `[/Pattern]` space got
         // reported as unresolvable.
         let value = resolve(self.document, Some(&entry))?;
-        let value =
-            crate::shading::remap_device_space(self.document, Some(resources.as_ref()), &value)?;
+        let value = self.remap_colour_space(Some(resources.as_ref()), &value)?;
         // A `/Pattern` colour space may be an array `[/Pattern /DeviceRGB]` whose
         // second element is the underlying space an uncoloured pattern's colour is
         // given in (8.7.3.3); anything else here is a tint space `scn` converts.

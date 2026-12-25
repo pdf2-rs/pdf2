@@ -19,11 +19,17 @@ use std::path::{Path, PathBuf};
 use pdf2::Document;
 use pdf2_render::{RenderOptions, RenderedPage, render_page_number};
 
-fn render(page: usize) -> RenderedPage {
-    let path: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/icc.pdf");
+fn render_fixture(fixture: &str, page: usize) -> RenderedPage {
+    let path: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures")
+        .join(fixture);
     let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     let document = Document::open(bytes).expect("open fixture");
     render_page_number(&document, page, &RenderOptions::default()).expect("render")
+}
+
+fn render(page: usize) -> RenderedPage {
+    render_fixture("icc.pdf", page)
 }
 
 fn pixel(rendered: &RenderedPage, x: u32, y: u32) -> [u8; 4] {
@@ -64,6 +70,53 @@ fn two_profiles_render_the_same_image_differently() {
         pixel(&control, 0, 3),
         grey_bottom_left,
         "the managed render must differ from the /DeviceRGB control"
+    );
+}
+
+#[test]
+fn pdf_a_output_intent_manages_the_device_rgb_swatch() {
+    let managed = render_fixture("output-intent.pdf", 0);
+    let explicit = render_fixture("output-intent.pdf", 1);
+    let control = render_fixture("output-intent-control.pdf", 0);
+    assert_eq!(pixel(&control, 0, 0), [128, 64, 191, 255]);
+    assert_ne!(
+        pixel(&control, 0, 0),
+        pixel(&explicit, 0, 0),
+        "the generated gamma profile must change the swatch"
+    );
+    assert_eq!(
+        pixel(&managed, 0, 0),
+        pixel(&explicit, 0, 0),
+        "the catalog destination profile must manage DeviceRGB like explicit ICCBased"
+    );
+}
+
+#[test]
+fn an_unusable_output_intent_keeps_the_unmanaged_swatch() {
+    let rendered = render_fixture("output-intent-unusable.pdf", 0);
+    assert_eq!(pixel(&rendered, 0, 0), [128, 64, 191, 255]);
+    assert_eq!(rendered.report.to_string(), "all operators supported");
+}
+
+#[test]
+fn output_intent_covers_gray_images_shadings_and_priority() {
+    for (device_page, explicit_page) in [(0, 1), (2, 3), (5, 6), (7, 8), (9, 10)] {
+        let device = render_fixture("output-intent.pdf", device_page);
+        let explicit = render_fixture("output-intent.pdf", explicit_page);
+        assert_eq!(
+            pixel(&device, 0, 0),
+            pixel(&explicit, 0, 0),
+            "device and explicit renders differ on pages {device_page} and {explicit_page}"
+        );
+    }
+    let named = render_fixture("output-intent.pdf", 11);
+    let direct = render_fixture("output-intent.pdf", 0);
+    assert_eq!(pixel(&named, 0, 0), pixel(&direct, 0, 0));
+    let cmyk = render_fixture("output-intent.pdf", 4);
+    assert_eq!(
+        pixel(&cmyk, 0, 0),
+        [138, 122, 107, 255],
+        "without a CMYK destination profile the naive DeviceCMYK output stays unchanged"
     );
 }
 
