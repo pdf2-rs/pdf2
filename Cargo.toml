@@ -34,7 +34,7 @@ default = ["std"]
 # as fast as `miniz_oxide` on image data, and is not a `no_std` crate, so the
 # `alloc` build keeps `miniz_oxide` for both attempts. Same output either way —
 # the filter tests run on both.
-std = ["dep:fdeflate"]
+std = ["dep:fdeflate", "ttf-parser/std"]
 # The `no_std` build: core + alloc, no file system, no standard library.
 alloc = []
 # The Adobe-GB1 `GBK-EUC-H` predefined CMap (Chinese text extraction).
@@ -67,6 +67,13 @@ cbc = { version = "0.1.2", default-features = false, features = ["block-padding"
 miniz_oxide = "0.9"
 # The fast path for zlib-wrapped Flate; see the `std` feature above.
 fdeflate = { version = "0.3", optional = true }
+# Type0 extraction uses the renderer's parser to invert embedded Unicode cmaps
+# and read glyph names. `no-std-float` keeps the alloc-only build no_std; the
+# transitive core_maths/libm crates are MIT and have MSRVs below 1.100.
+ttf-parser = { version = "0.25.1", default-features = false, features = [
+    "glyph-names",
+    "no-std-float",
+] }
 sha2 = { version = "0.10.9", default-features = false }
 
 # The repository root is both the `pdf2` package and the workspace root, so the

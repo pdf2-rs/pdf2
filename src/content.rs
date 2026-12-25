@@ -43,6 +43,7 @@ mod content_font;
 mod content_form;
 #[path = "content_search.rs"]
 mod content_search;
+mod font_mapping;
 use content_cid::Widths;
 use content_cmap::{CodeMap, VerticalMetrics};
 use content_search::{char_to_byte, fold_with_origin};
@@ -1107,14 +1108,12 @@ impl<'a> TextInterpreter<'a> {
         match dict.get(b"Encoding") {
             Some(Object::Name(name)) if name == b"Identity-H" || name == b"Identity-V" => {
                 let vertical = name == b"Identity-V";
-                let Some(map) =
-                    content_font::to_unicode_map(self.document, dict.get(b"ToUnicode"))?
-                else {
-                    return Err(Error::Unsupported {
-                        what: "composite (Type0) fonts without a /ToUnicode map",
-                    });
+                let map = match content_font::to_unicode_map(self.document, dict.get(b"ToUnicode"))?
+                {
+                    Some(map) => CodeMap::ToUnicode(map),
+                    None => CodeMap::recovered(font_mapping::identity(self.document, dict)?)?,
                 };
-                self.composite(dict, CodeMap::ToUnicode(map), vertical)
+                self.composite(dict, map, vertical)
             }
             Some(Object::Name(name)) => {
                 // A predefined CMap is data: when we ship it, the encoding is
@@ -1172,16 +1171,17 @@ impl<'a> TextInterpreter<'a> {
         let cmap = crate::cmap_encoding::EncodingCMap::parse(data)?;
         let vertical = cmap.vertical();
         let to_unicode = content_font::to_unicode_map(self.document, dict.get(b"ToUnicode"))?;
-        if to_unicode.is_none() && !cmap.has_text_table() {
-            return Err(Error::Unsupported {
-                what: "embedded CMap-encoded composite (Type0) fonts",
-            });
-        }
+        let recovered = if to_unicode.is_none() && !cmap.has_text_table() {
+            Some(font_mapping::embedded(self.document, dict)?)
+        } else {
+            None
+        };
         self.composite(
             dict,
             CodeMap::Encoding {
                 cmap: alloc::boxed::Box::new(cmap),
                 to_unicode,
+                recovered,
             },
             vertical,
         )

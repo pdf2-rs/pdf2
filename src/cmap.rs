@@ -238,11 +238,27 @@ impl Predefined {
         })
     }
 
+    pub(crate) fn from_generated(data: &'static [u8]) -> Self {
+        Self {
+            table: PredefinedTable::new(data),
+            lengths: &data[4..6],
+            vertical: false,
+        }
+    }
+
     /// The text a code stands for.
     pub(crate) fn text(&self, code: u32, length: u8) -> Option<char> {
         if !self.lengths.contains(&length) {
             return None;
         }
+        self.code_text_inner(code, Some(length))
+    }
+
+    pub(crate) fn code_text(&self, code: u32) -> Option<char> {
+        self.code_text_inner(code, None)
+    }
+
+    fn code_text_inner(&self, code: u32, length: Option<u8>) -> Option<char> {
         match &self.table {
             PredefinedTable::Ranges(ranges) => {
                 // A code this CMap covers stands for the character with that value.
@@ -254,7 +270,7 @@ impl Predefined {
                 let code = u16::try_from(code).ok()?;
                 // A one-byte code space holds codes below 0x100 and a two-byte
                 // one holds codes above it, so the width is part of the key.
-                if (length == 1) != (code < 0x100) {
+                if length.is_some_and(|length| (length == 1) != (code < 0x100)) {
                     return None;
                 }
                 entries

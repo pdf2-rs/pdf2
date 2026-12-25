@@ -14,6 +14,7 @@
 
 use std::process::{Command, ExitCode};
 
+mod cmap_cid;
 mod lines;
 
 const GATE_STEPS: &[&str] = &[
@@ -2347,7 +2348,7 @@ fn cmaps() -> Result<(), String> {
         ("UniCNS-UCS2-H", "src/data/cns1_unicns_ucs2.bin"),
         ("UniKS-UCS2-H", "src/data/korea1_uniks_ucs2.bin"),
     ] {
-        write_unicode_coverage(directory, unicode, output)?;
+        cmap_cid::write_unicode_coverage(directory, unicode, output)?;
     }
 
     // Additional encoding variants.
@@ -2628,25 +2629,6 @@ fn cmaps() -> Result<(), String> {
         "src/data/japan1_nwp_h.bin",
     )?;
 
-    Ok(())
-}
-
-/// Write a P2VR coverage table for a Unicode CMap (code == text for covered codes).
-fn write_unicode_coverage(
-    directory: &std::path::Path,
-    unicode_name: &str,
-    out_path: &str,
-) -> Result<(), String> {
-    let unicode = std::fs::read(directory.join(unicode_name))
-        .map_err(|error| format!("{}: {error}", directory.display()))?;
-    let back = parse_cid_cmap(&unicode);
-    if back.is_empty() {
-        return Err(format!("{unicode_name} CMap parsed to no ranges"));
-    }
-    let out = build_p2vr_table(&back, &[2, 2])?;
-    let path = std::path::Path::new(out_path);
-    std::fs::write(path, &out).map_err(|error| format!("{}: {error}", path.display()))?;
-    println!("{}: {} bytes", path.display(), out.len());
     Ok(())
 }
 
