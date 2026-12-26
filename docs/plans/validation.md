@@ -420,6 +420,13 @@ decoded by every other measurement.
    §12.2) in `validate_viewer_preferences.rs`, dispatched by
    `validate_wave25.rs`. Generated clean/damaged pairs behind
    `tests/fixtures/make_pdfa_validation15.py` and text/JSON tests in
-   `crates/pdf2-cli/tests/pdfa_validation_wave25.rs` pin them. **Deferred:**
-   full XMP-schema validation — it needs an XMP parser with extension schemas;
-   all PDF/A parts still owe per-profile veraPDF corpus slices beyond PDF/A-2b.
+   `crates/pdf2-cli/tests/pdfa_validation_wave25.rs` pin them. **Progress
+   2026-12-26 (wave 16):** `pdfa-xmp-syntax` checks well-formed XML in every
+   metadata stream and `pdfa-xmp-extension` checks PDF/A-1/2/3 extension-schema
+   containers, schemas, properties, types and fields through the shared bounded
+   `pdf2::xmp_xml` read model. PDF/A-4 dispatches syntax only, and PDF/A-1
+   metadata `/Filter` rejection now includes non-catalog streams. Generated
+   clean/damaged pairs behind `tests/fixtures/make_pdfa_validation16.py` and
+   text/JSON tests in `crates/pdf2-cli/tests/pdfa_validation_wave16.rs` pin them.
+   **Deferred:** property membership and value-type validation, plus per-profile
+   veraPDF corpus slices beyond PDF/A-2b.
