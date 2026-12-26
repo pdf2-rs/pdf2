@@ -71,7 +71,15 @@ Other legacy expectations updated for the same opt-in transform, with original t
 | Separation midpoint / full ink | `[255,127,127]` / `[255,7,7]` | `[247,150,121]` / `[238,39,39]` |
 | No-catalog-CMYK swatch | `[138,122,107]` | `[150,134,119]` |
 
-Tests whose purpose is specifically naive arithmetic use an explicit naive `/DefaultCMYK` control when the new feature is enabled; the managed DCT tests separately compare fallback output with a real explicit ICC stream. Remaining boundaries are explicit: four-component soft-mask `/BC` is naive for lack of colour-space context; non-CMYK DCT/JPX conversion is unchanged; YCCK+`/Matte` is unsupported; codestream-carried JPX ICC/unknown spaces are unsupported. Direct CMYK JPX samples have a managed sample-converter proof, but no dedicated CMYK codestream fixture.
+Tests whose purpose is specifically naive arithmetic use an explicit naive `/DefaultCMYK` control when the new feature is enabled; the managed DCT tests separately compare fallback output with a real explicit ICC stream. Remaining boundaries are explicit: four-component soft-mask `/BC` is naive for lack of colour-space context; non-CMYK DCT/JPX conversion is unchanged; YCCK+`/Matte` is unsupported; codestream-carried JPX ICC/unknown spaces are unsupported.
+
+### Focused profile-identity regressions (2026-12-26)
+
+Decoded-image caches now bypass explicit ICC spaces and default/output-profile contexts whose identity is absent from their keys. Stable naive images retain caching, and optional-content checks are unchanged. `icc_default_cache.rs` draws the same small DeviceCMYK XObject at the same target in both orders—page default A → Form bundled fallback and page fallback → Form default A—and checks explicit ICC A and explicit bundled controls.
+
+Header-only enumerated-CMYK JPX resolves the selected default/catalog/bundled space after its component count is known; dictionary `/ColorSpace` retains highest priority. `icc_default_jpx.rs` covers DefaultCMYK, catalog output intent, default-over-catalog precedence, dictionary-over-default precedence, bundled-only fallback and an explicit naive-default control. Direct and resource-aliased DeviceCMYK initialisation shares one device-origin helper, so `icc_default_initial.rs` proves Table 74 K=1 for both fill and stroke against direct-name controls.
+
+The mandated fixture dispatch generated `crates/pdf2-render/tests/fixtures/cmyk-header.jp2` twice with identical **234-byte** content, SHA-256 `1113de9d36cb59fc7b24380a9e2c46c9e4ac1a5bbfbe890e977220a312ecaad7`; `make_fixtures.py` remains at its frozen **2 767 lines**. Executed focused results: **3 new regressions**, **40 existing image/cache tests**, and **38 existing colour/ICC tests** passed. Focused default and `icc jpx` compatibility runs also passed **58** and **67 tests**. Modified-file rustfmt and Clippy for default, `icc`, and `icc-default-cmyk jpx` passed without warnings. No full gate or new oracle/wasm fidelity measurement was run.
 
 ## Oracles and tolerances
 

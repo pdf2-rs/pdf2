@@ -18,7 +18,7 @@ pub(crate) use space::{
 pub(crate) use space_defaults::has_default_colour_space;
 pub(crate) use space_defaults::{
     DeviceKind, bundled_cmyk_fallback, default_device_space, has_default_colour_spaces,
-    initial_colour, remap_device_space_with_profiles,
+    initial_device_colour, remap_device_space_with_profiles,
 };
 
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};

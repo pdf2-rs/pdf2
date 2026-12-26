@@ -46,6 +46,25 @@ fn resolve(document: &Document, object: &Object) -> Result<Object> {
     }
 }
 
+/// Convert the walker's selected device space into the image decoder's space.
+pub(super) fn from_shading_space(space: crate::shading::Space) -> super::ColourSpace {
+    use crate::shading::Space;
+    match space {
+        Space::Gray => super::ColourSpace::Gray,
+        Space::Rgb => super::ColourSpace::Rgb,
+        Space::Cmyk => super::ColourSpace::Cmyk,
+        Space::CalGray(cal) => super::ColourSpace::CalGray(cal),
+        Space::CalRgb(cal) => super::ColourSpace::CalRgb(cal),
+        Space::Lab { white, range } => super::ColourSpace::Lab { white, range },
+        #[cfg(feature = "icc")]
+        Space::Icc(profile) => super::ColourSpace::Icc { profile },
+        other @ (Space::Separation { .. }
+        | Space::DeviceN { .. }
+        | Space::Indexed { .. }
+        | Space::Pattern) => super::ColourSpace::Tint(other),
+    }
+}
+
 /// Decoded RGB pixels and, when present, their alpha soft mask.
 pub(super) type JpxPixels = (Vec<[u8; 3]>, Option<Vec<u8>>);
 
@@ -104,8 +123,8 @@ pub(super) fn pixels(
                     sample(colour[3]),
                 ];
                 match colours {
-                    Some(colours) if super::dct_convert::managed_cmyk(colours) => {
-                        super::dct_convert::cmyk_color(colours, &ink, &mut scratch)
+                    Some(colours) if colours.components() == 4 => {
+                        super::colour_at(colours, &ink, &mut scratch)
                     }
                     _ => Color::from_cmyk(ink[0], ink[1], ink[2], ink[3]),
                 }

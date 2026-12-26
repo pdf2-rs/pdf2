@@ -217,6 +217,18 @@ fn remap_at(
     }
 }
 
+/// The initial colour for a space reached from a device-space name. Preserve
+/// that origin through default/output remapping so DeviceCMYK starts at K=1.
+pub(crate) fn initial_device_colour(kind: Option<DeviceKind>, space: &Space) -> Color {
+    #[cfg(feature = "icc-default-cmyk")]
+    if kind == Some(DeviceKind::Cmyk) && matches!(space, Space::Icc(_)) {
+        return color_in(space, &[0.0, 0.0, 0.0, 1.0]);
+    }
+    #[cfg(not(feature = "icc-default-cmyk"))]
+    let _ = kind;
+    initial_colour(space)
+}
+
 /// The initial colour a colour space starts with when `cs`/`CS` selects it
 /// (`8.6.8` Table 74).
 pub(crate) fn initial_colour(space: &Space) -> Color {

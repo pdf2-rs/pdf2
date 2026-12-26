@@ -54,7 +54,7 @@ impl Image {
         stream: &Stream,
         id: Option<pdf2::ObjectId>,
     ) -> Result<Self> {
-        Self::from_stream_with_target(document, stream, id, None, 0, None)
+        Self::from_stream_with_target(document, stream, id, None, 0, None, None)
     }
     /// Decode an `/ImageMask` stencil (`8.9.6.1`): a 1-bit image with no colour
     /// space, painted in the current fill colour where its decoded sample maps
@@ -178,6 +178,7 @@ impl Image {
         target: Option<(u32, u32)>,
         depth: usize,
         fallback: crate::shading::CmykFallback,
+        selected: Option<crate::shading::Space>,
     ) -> Result<Self> {
         if depth > MAX_MASK_DEPTH {
             return Err(Error::malformed("image mask nesting"));
@@ -190,7 +191,7 @@ impl Image {
         // name there, because the alternative is a page that silently loses its
         // image.
         if is_jpx(dict) {
-            let mut image = Self::from_jpx(document, stream, id, fallback)?;
+            let mut image = Self::from_jpx(document, stream, id, fallback, selected)?;
             let native = (image.width(), image.height());
             image.apply_image_masks(document, dict, native, None, depth)?;
             return Ok(image);
@@ -878,6 +879,7 @@ impl Image {
         _stream: &Stream,
         _id: Option<pdf2::ObjectId>,
         _fallback: crate::shading::CmykFallback,
+        _selected: Option<crate::shading::Space>,
     ) -> Result<Self> {
         Err(Error::Unsupported {
             what: "/JPXDecode images (build with the `jpx` feature)",
@@ -892,6 +894,7 @@ impl Image {
         stream: &Stream,
         id: Option<pdf2::ObjectId>,
         fallback: crate::shading::CmykFallback,
+        selected: Option<crate::shading::Space>,
     ) -> Result<Self> {
         let Some(id) = id else {
             return Err(Error::malformed(
@@ -923,12 +926,12 @@ impl Image {
                 0,
                 fallback,
             )?),
-            None if components == 4 => fallback.map(|profile| ColourSpace::Icc { profile }),
+            None if components == 4 => selected.map(jpx_alpha::from_shading_space),
             None => None,
         };
         #[cfg(not(feature = "icc-default-cmyk"))]
         let colours: Option<ColourSpace> = {
-            let _ = fallback;
+            let _ = (fallback, selected);
             None
         };
         let width = image.width();
@@ -1836,7 +1839,7 @@ fn is_dct(dict: &Dictionary) -> bool {
 }
 
 /// Whether the stream's filter chain ends in `/JPXDecode` (7.4.9).
-fn is_jpx(dict: &Dictionary) -> bool {
+pub(crate) fn is_jpx(dict: &Dictionary) -> bool {
     ends_in(dict, b"JPXDecode")
 }
 
@@ -2123,6 +2126,7 @@ mod tests {
             Some((2, 2)),
             0,
             None,
+            None,
         )
         .expect("decode capped");
         assert_eq!((capped.width(), capped.height()), (2, 2));
@@ -2133,6 +2137,7 @@ mod tests {
             Some(pdf2::ObjectId::new(5, 0)),
             Some((16, 16)),
             0,
+            None,
             None,
         )
         .expect("decode unchanged");

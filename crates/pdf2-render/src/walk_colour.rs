@@ -76,6 +76,24 @@ impl Walker<'_> {
         }
     }
 
+    /// The selected DeviceCMYK space for a header-only JPX image. Dictionary
+    /// `/ColorSpace`, when present, still takes precedence in the decoder.
+    pub(super) fn selected_jpx_cmyk(&self, stream: &pdf2::Stream) -> Option<Space> {
+        #[cfg(feature = "icc-default-cmyk")]
+        {
+            if crate::image::is_jpx(stream.dict()) {
+                Some(self.device_space(crate::shading::DeviceKind::Cmyk))
+            } else {
+                None
+            }
+        }
+        #[cfg(not(feature = "icc-default-cmyk"))]
+        {
+            let _ = stream;
+            None
+        }
+    }
+
     pub(super) fn remap_colour_space(
         &self,
         resources: Option<&Dictionary>,
@@ -134,17 +152,7 @@ impl Walker<'_> {
             && let Some(kind) = crate::shading::DeviceKind::of_name(name)
         {
             let space = self.device_space(kind);
-            #[cfg(feature = "icc-default-cmyk")]
-            let colour =
-                if kind == crate::shading::DeviceKind::Cmyk && matches!(space, Space::Icc(_)) {
-                    // Table 74 starts DeviceCMYK at [0 0 0 1]. The managed space
-                    // must transform that initial ink, not an all-zero CMYK value.
-                    crate::shading::color_in(&space, &[0.0, 0.0, 0.0, 1.0])
-                } else {
-                    crate::shading::initial_colour(&space)
-                };
-            #[cfg(not(feature = "icc-default-cmyk"))]
-            let colour = crate::shading::initial_colour(&space);
+            let colour = crate::shading::initial_device_colour(Some(kind), &space);
             if stroke {
                 self.state.stroke_space = Some(space);
                 self.state.stroke = colour;
@@ -182,6 +190,10 @@ impl Walker<'_> {
         // and concluding "not an array", which is how a legal `[/Pattern]` space got
         // reported as unresolvable.
         let value = resolve(self.document, Some(&entry))?;
+        let device_kind = match &value {
+            Object::Name(name) => crate::shading::DeviceKind::of_name(name),
+            _ => None,
+        };
         let value = self.remap_colour_space(Some(resources.as_ref()), &value)?;
         // A `/Pattern` colour space may be an array `[/Pattern /DeviceRGB]` whose
         // second element is the underlying space an uncoloured pattern's colour is
@@ -218,7 +230,9 @@ impl Walker<'_> {
         };
         // `cs`/`CS` also set the current colour to the space's initial value
         // (8.6.8 Table 74), replacing whatever colour the previous space held.
-        let colour = parsed.as_ref().map(crate::shading::initial_colour);
+        let colour = parsed
+            .as_ref()
+            .map(|space| crate::shading::initial_device_colour(device_kind, space));
         if stroke {
             self.state.stroke_space = parsed;
             if let Some(colour) = colour {
