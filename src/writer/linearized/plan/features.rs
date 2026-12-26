@@ -1,0 +1,101 @@
+//! Refusal of features whose conditional Annex F hint tables are not written.
+
+use alloc::collections::BTreeMap;
+
+use crate::error::Result;
+use crate::object::{Dictionary, Object};
+
+use super::unsupported;
+
+pub(super) fn refuse(
+    objects: &BTreeMap<u32, Object>,
+    catalog: &Dictionary,
+    pages: &[u32],
+    info: Option<u32>,
+) -> Result<()> {
+    for (key, what) in [
+        (
+            b"Outlines".as_slice(),
+            "linearized output with outlines requires an outline hint table",
+        ),
+        (
+            b"Threads",
+            "linearized output with article threads requires a thread hint table",
+        ),
+        (
+            b"AcroForm",
+            "linearized output with an interactive form requires a form hint table",
+        ),
+        (
+            b"StructTreeRoot",
+            "linearized output with a logical structure hierarchy requires a structure hint table",
+        ),
+        (
+            b"PageLabels",
+            "linearized output with page labels requires a page-label hint table",
+        ),
+    ] {
+        if present(catalog.get(key)) {
+            return Err(unsupported(what));
+        }
+    }
+    if present(catalog.get(b"Dests")) {
+        return Err(unsupported(
+            "linearized output with named destinations requires a named-destination hint table",
+        ));
+    }
+    for (key, what) in [
+        (
+            b"Dests".as_slice(),
+            "linearized output with named destinations requires a named-destination hint table",
+        ),
+        (
+            b"Renditions",
+            "linearized output with renditions requires a renditions hint table",
+        ),
+        (
+            b"EmbeddedFiles",
+            "linearized output with embedded files requires an embedded-file hint table",
+        ),
+    ] {
+        if names_entry(objects, catalog, key)? {
+            return Err(unsupported(what));
+        }
+    }
+    if info.is_some() {
+        return Err(unsupported(
+            "linearized output with document information requires an information hint table",
+        ));
+    }
+    for id in pages {
+        let Some(Object::Dictionary(page)) = objects.get(id) else {
+            continue;
+        };
+        if present(page.get(b"Thumb")) {
+            return Err(unsupported(
+                "linearized output with thumbnails requires a thumbnail hint table",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn present(value: Option<&Object>) -> bool {
+    value.is_some_and(|value| !value.is_null())
+}
+
+fn names_entry(objects: &BTreeMap<u32, Object>, catalog: &Dictionary, key: &[u8]) -> Result<bool> {
+    let Some(value) = catalog.get(b"Names") else {
+        return Ok(false);
+    };
+    if value.is_null() {
+        return Ok(false);
+    }
+    let dictionary = match value {
+        Object::Dictionary(dict) => Some(dict),
+        Object::Reference(id) => objects.get(&id.number).and_then(Object::as_dict),
+        _ => None,
+    }
+    .ok_or_else(|| unsupported("linearized output with an invalid catalog /Names dictionary"))?;
+    Ok(present(dictionary.get(key)))
+}

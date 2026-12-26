@@ -27,6 +27,7 @@ pub(crate) use crate::writer_support::write_stream_object;
 
 mod authoring;
 mod import;
+mod linearized;
 mod text_page;
 
 /// A minimal XMP packet written when the caller does not supply one.
