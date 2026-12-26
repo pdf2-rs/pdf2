@@ -5,8 +5,11 @@
 //! black at radius 80 with `/Extend [false false]`, so outside the circle nothing
 //! is painted at all.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 
+use common::cmyk_expectations as expected;
 use pdf2::Document;
 use pdf2_render::{RenderOptions, RenderedPage, render_page_number};
 
@@ -136,13 +139,11 @@ fn a_separation_colour_space_tints_through_its_function() {
     );
     let middle = pixel(&rendered, 100, 100);
     assert!(
-        (i32::from(middle[0]) - 255).abs() <= 4
-            && (i32::from(middle[1]) - 128).abs() <= 6
-            && (i32::from(middle[2]) - 128).abs() <= 6,
+        close(middle, expected::SEPARATION_MIDDLE),
         "half ink at the middle: {middle:?}"
     );
     assert!(
-        close(pixel(&rendered, 194, 100), [255, 8, 8]),
+        close(pixel(&rendered, 194, 100), expected::SEPARATION_FULL),
         "full ink: {:?}",
         pixel(&rendered, 194, 100)
     );

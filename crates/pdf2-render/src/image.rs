@@ -11,7 +11,10 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 mod colour_key;
+mod dct_convert;
 mod dct_matte;
+#[cfg(feature = "dct")]
+mod dct_pixels;
 mod downscale;
 mod downscale_lut;
 mod fast;
@@ -51,7 +54,7 @@ impl Image {
         stream: &Stream,
         id: Option<pdf2::ObjectId>,
     ) -> Result<Self> {
-        Self::from_stream_with_target(document, stream, id, None, 0)
+        Self::from_stream_with_target(document, stream, id, None, 0, None, None)
     }
     /// Decode an `/ImageMask` stencil (`8.9.6.1`): a 1-bit image with no colour
     /// space, painted in the current fill colour where its decoded sample maps
@@ -174,6 +177,8 @@ impl Image {
         id: Option<pdf2::ObjectId>,
         target: Option<(u32, u32)>,
         depth: usize,
+        fallback: crate::shading::CmykFallback,
+        selected: Option<crate::shading::Space>,
     ) -> Result<Self> {
         if depth > MAX_MASK_DEPTH {
             return Err(Error::malformed("image mask nesting"));
@@ -186,7 +191,7 @@ impl Image {
         // name there, because the alternative is a page that silently loses its
         // image.
         if is_jpx(dict) {
-            let mut image = Self::from_jpx(document, stream, id)?;
+            let mut image = Self::from_jpx(document, stream, id, fallback, selected)?;
             let native = (image.width(), image.height());
             image.apply_image_masks(document, dict, native, None, depth)?;
             return Ok(image);
@@ -221,7 +226,7 @@ impl Image {
         // keeps a lying /Width from being paid for. Every component is one byte
         // here (8 bits per component is the only depth drawn), so the decoded
         // size is width × height × components.
-        let colours = ColourSpace::from_object(document, space, intent_of(dict), 0)?;
+        let colours = ColourSpace::from_object(document, space, intent_of(dict), 0, fallback)?;
         let indexed = matches!(&colours, ColourSpace::Indexed { .. });
         #[cfg(feature = "icc")]
         if matches!(&colours, ColourSpace::Icc { profile, .. } if profile.components() != 3)
@@ -287,6 +292,7 @@ impl Image {
                 smask_stream.as_ref(),
                 matte.as_deref(),
                 depth,
+                &colours,
             )?;
             image.apply_image_masks(document, dict, (width, height), target, depth)?;
             return Ok(image);
@@ -707,6 +713,7 @@ impl Image {
         smask: Option<&Stream>,
         matte: Option<&[f64]>,
         depth: usize,
+        colours: &ColourSpace,
     ) -> Result<Self> {
         let data = match id {
             Some(id) => document.image_stream_data(id)?,
@@ -816,6 +823,7 @@ impl Image {
                 &decode,
                 matte,
                 alpha,
+                colours,
             )?;
             return Ok(Self {
                 width: u32::from(out_width),
@@ -826,114 +834,16 @@ impl Image {
                 alpha: None,
             });
         }
-        let pixels: Vec<[u8; 3]> = if format == jpeg_decoder::PixelFormat::CMYK32 {
-            let stated_decode = stream.dict().get(b"Decode").is_some();
-            if adobe == Some(2) {
-                // YCCK (Adobe APP14 transform 2): jpeg-decoder hands back the
-                // converted RGB planes and the inverted K sample; the PDF
-                // /Decode inversion is expressed by the caller's ranges.
-                let inverted = decode[0].0 > decode[0].1;
-                pixels[..count]
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|pixel| {
-                        let k_sample = 255 - pixel[3];
-                        let factor = if inverted {
-                            f64::from(k_sample) / 255.0
-                        } else {
-                            f64::from(pixel[3]) / 255.0
-                        };
-                        let mut red = f64::from(pixel[0]) / 255.0;
-                        let mut green = f64::from(pixel[1]) / 255.0;
-                        let mut blue = f64::from(pixel[2]) / 255.0;
-                        if inverted {
-                            red = 1.0 - red;
-                            green = 1.0 - green;
-                            blue = 1.0 - blue;
-                        }
-                        Color::rgb(red * factor, green * factor, blue * factor).to_bytes()
-                    })
-                    .collect()
-            } else {
-                // jpeg-decoder un-inverts four-component CMYK data; PDF 7.4.8
-                // applies the Adobe inversion only when the writer did not state
-                // it as a /Decode array, so reconstruct the sample the PDF
-                // /Decode ranges act on.
-                let invert = adobe.is_some() && !stated_decode;
-                // The /Decode mapping of a sample byte depends only on the byte
-                // and the channel, so tabulate it once per image instead of
-                // dividing, multiplying and clamping four components per pixel.
-                let mut lut = [[0.0_f64; 256]; 4];
-                for (slot, table) in lut.iter_mut().enumerate() {
-                    let (from, to) = decode[slot.min(decode.len() - 1)];
-                    let span = to - from;
-                    for (byte, cell) in table.iter_mut().enumerate() {
-                        #[allow(clippy::cast_possible_truncation)]
-                        let sample = byte as u8;
-                        let post = if invert { sample } else { 255 - sample };
-                        let value = f64::from(post) / 255.0;
-                        *cell = (from + value * span).clamp(0.0, 1.0);
-                    }
-                }
-                pixels[..count]
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|pixel| {
-                        Color::from_cmyk(
-                            lut[0][usize::from(pixel[0])],
-                            lut[1][usize::from(pixel[1])],
-                            lut[2][usize::from(pixel[2])],
-                            lut[3][usize::from(pixel[3])],
-                        )
-                        .to_bytes()
-                    })
-                    .collect()
-            }
-        } else if components == 1 {
-            let (from, to) = decode[0];
-            let span = to - from;
-            let mut table = [0_u8; 256];
-            for (word, cell) in table.iter_mut().enumerate() {
-                #[allow(clippy::cast_possible_truncation)]
-                let byte = word as u8;
-                let value = f64::from(byte) / 255.0;
-                *cell = crate::canvas::component_to_byte((from + value * span).clamp(0.0, 1.0));
-            }
-            pixels[..count]
-                .iter()
-                .map(|pixel| {
-                    let grey = table[usize::from(*pixel)];
-                    [grey, grey, grey]
-                })
-                .collect()
-        } else {
-            // A sample's /Decode byte mapping depends only on the byte and
-            // channel, so tabulate it once per image instead of dividing,
-            // multiplying and clamping three components per pixel.
-            let mut tables = [[0_u8; 256]; 3];
-            for (slot, table) in tables.iter_mut().enumerate() {
-                let (from, to) = decode[slot.min(decode.len() - 1)];
-                let span = to - from;
-                for (word, cell) in table.iter_mut().enumerate() {
-                    #[allow(clippy::cast_possible_truncation)]
-                    let byte = word as u8;
-                    let value = f64::from(byte) / 255.0;
-                    *cell = crate::canvas::component_to_byte((from + value * span).clamp(0.0, 1.0));
-                }
-            }
-            pixels[..count]
-                .chunks_exact(components)
-                .map(|pixel| {
-                    [
-                        tables[0][usize::from(pixel[0])],
-                        tables[1][usize::from(pixel[1])],
-                        tables[2][usize::from(pixel[2])],
-                    ]
-                })
-                .collect()
-        };
+        let pixels = dct_pixels::pixels(
+            &pixels,
+            count,
+            components,
+            format,
+            adobe,
+            stream.dict().get(b"Decode").is_some(),
+            &decode,
+            colours,
+        );
         Ok(Self {
             width: u32::from(out_width),
             height: u32::from(out_height),
@@ -956,6 +866,7 @@ impl Image {
         _smask: Option<&Stream>,
         _matte: Option<&[f64]>,
         _depth: usize,
+        _colours: &ColourSpace,
     ) -> Result<Self> {
         Err(Error::Unsupported {
             what: "/DCTDecode images (build with the `dct` feature)",
@@ -967,6 +878,8 @@ impl Image {
         _document: &Document,
         _stream: &Stream,
         _id: Option<pdf2::ObjectId>,
+        _fallback: crate::shading::CmykFallback,
+        _selected: Option<crate::shading::Space>,
     ) -> Result<Self> {
         Err(Error::Unsupported {
             what: "/JPXDecode images (build with the `jpx` feature)",
@@ -976,7 +889,13 @@ impl Image {
     /// the colour space and the depth (7.4.9), so all three come from its header
     /// and the budget is checked before a pixel is decoded.
     #[cfg(feature = "jpx")]
-    fn from_jpx(document: &Document, stream: &Stream, id: Option<pdf2::ObjectId>) -> Result<Self> {
+    fn from_jpx(
+        document: &Document,
+        stream: &Stream,
+        id: Option<pdf2::ObjectId>,
+        fallback: crate::shading::CmykFallback,
+        selected: Option<crate::shading::Space>,
+    ) -> Result<Self> {
         let Some(id) = id else {
             return Err(Error::malformed(
                 "a /JPXDecode image without an object number",
@@ -998,6 +917,23 @@ impl Image {
             });
         }
         let components = jpx_components(image.color_space())?;
+        #[cfg(feature = "icc-default-cmyk")]
+        let colours = match stream.dict().get(b"ColorSpace") {
+            Some(_) => Some(ColourSpace::from_object(
+                document,
+                resolve(document, stream.dict().get(b"ColorSpace"))?,
+                intent_of(stream.dict()),
+                0,
+                fallback,
+            )?),
+            None if components == 4 => selected.map(jpx_alpha::from_shading_space),
+            None => None,
+        };
+        #[cfg(not(feature = "icc-default-cmyk"))]
+        let colours: Option<ColourSpace> = {
+            let _ = (fallback, selected);
+            None
+        };
         let width = image.width();
         let height = image.height();
         let count = (width as usize)
@@ -1036,8 +972,14 @@ impl Image {
             .decode(&mut context)
             .map_err(|_| Error::malformed("/JPXDecode payload"))?;
         let samples = decoded.data_u8();
-        let (pixels, alpha) =
-            jpx_alpha::pixels(&samples, components, cells, image.has_alpha(), alpha_mode)?;
+        let (pixels, alpha) = jpx_alpha::pixels(
+            &samples,
+            components,
+            cells,
+            image.has_alpha(),
+            alpha_mode,
+            colours.as_ref(),
+        )?;
         Ok(Self {
             width,
             height,
@@ -1613,7 +1555,7 @@ enum ColourSpace {
     /// through `moxcms` using the profile's `/Intent` (`8.6.5.8`).
     #[cfg(feature = "icc")]
     Icc {
-        profile: crate::icc::Icc,
+        profile: Rc<crate::icc::Icc>,
     },
     Indexed {
         base: Box<ColourSpace>,
@@ -1629,13 +1571,25 @@ impl ColourSpace {
     /// by the `icc` feature's arm — so with that feature off it is used in the
     /// recursion alone, which is what this allow names.
     #[allow(clippy::only_used_in_recursion)]
-    fn from_object(document: &Document, object: Object, intent: i64, depth: usize) -> Result<Self> {
+    fn from_object(
+        document: &Document,
+        object: Object,
+        intent: i64,
+        depth: usize,
+        fallback: crate::shading::CmykFallback,
+    ) -> Result<Self> {
         crate::shading::check_space_depth(depth)?;
         match object {
             Object::Name(name) => match name.as_slice() {
                 b"DeviceGray" | b"G" | b"CalGray" => Ok(Self::Gray),
                 b"DeviceRGB" | b"RGB" | b"CalRGB" => Ok(Self::Rgb),
-                b"DeviceCMYK" | b"CMYK" => Ok(Self::Cmyk),
+                b"DeviceCMYK" | b"CMYK" => {
+                    #[cfg(feature = "icc-default-cmyk")]
+                    if let Some(profile) = fallback {
+                        return Ok(Self::Icc { profile });
+                    }
+                    Ok(Self::Cmyk)
+                }
                 _ => Err(Error::malformed("unsupported image /ColorSpace")),
             },
             Object::Array(items) => {
@@ -1648,7 +1602,7 @@ impl ColourSpace {
                         let base = match items.get(1) {
                             Some(base) => {
                                 let base = resolve(document, Some(base))?;
-                                Self::from_object(document, base, intent, depth + 1)?
+                                Self::from_object(document, base, intent, depth + 1, fallback)?
                             }
                             None => return Err(Error::malformed("Indexed image without a base")),
                         };
@@ -1673,7 +1627,9 @@ impl ColourSpace {
                         // when it is a count this renderer cannot name.
                         #[cfg(feature = "icc")]
                         if let Some(profile) = crate::icc::parse(document, &items, intent)? {
-                            return Ok(Self::Icc { profile });
+                            return Ok(Self::Icc {
+                                profile: Rc::new(profile),
+                            });
                         }
                         match crate::shading::icc_components(document, &items)? {
                             crate::shading::Space::Gray => Ok(Self::Gray),
@@ -1697,13 +1653,22 @@ impl ColourSpace {
                         let (white, range) = crate::cie::lab_space(document, &items)?;
                         Ok(Self::Lab { white, range })
                     }
-                    b"Separation" | b"DeviceN" => Ok(Self::Tint(crate::shading::parse_space(
-                        document,
-                        &Object::Array(items.clone()),
-                    )?)),
+                    b"Separation" | b"DeviceN" => {
+                        Ok(Self::Tint(crate::shading::parse_space_with_fallback(
+                            document,
+                            &Object::Array(items.clone()),
+                            fallback,
+                        )?))
+                    }
                     b"DeviceRGB" | b"RGB" => Ok(Self::Rgb),
                     b"DeviceGray" | b"G" => Ok(Self::Gray),
-                    b"DeviceCMYK" | b"CMYK" => Ok(Self::Cmyk),
+                    b"DeviceCMYK" | b"CMYK" => {
+                        #[cfg(feature = "icc-default-cmyk")]
+                        if let Some(profile) = fallback {
+                            return Ok(Self::Icc { profile });
+                        }
+                        Ok(Self::Cmyk)
+                    }
                     _ => Err(Error::malformed("unsupported image /ColorSpace array")),
                 }
             }
@@ -1874,7 +1839,7 @@ fn is_dct(dict: &Dictionary) -> bool {
 }
 
 /// Whether the stream's filter chain ends in `/JPXDecode` (7.4.9).
-fn is_jpx(dict: &Dictionary) -> bool {
+pub(crate) fn is_jpx(dict: &Dictionary) -> bool {
     ends_in(dict, b"JPXDecode")
 }
 
@@ -2160,6 +2125,8 @@ mod tests {
             Some(pdf2::ObjectId::new(5, 0)),
             Some((2, 2)),
             0,
+            None,
+            None,
         )
         .expect("decode capped");
         assert_eq!((capped.width(), capped.height()), (2, 2));
@@ -2170,6 +2137,8 @@ mod tests {
             Some(pdf2::ObjectId::new(5, 0)),
             Some((16, 16)),
             0,
+            None,
+            None,
         )
         .expect("decode unchanged");
         assert_eq!((unchanged.width(), unchanged.height()), (8, 8));

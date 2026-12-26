@@ -6,7 +6,6 @@
 //! before converting.
 
 use super::matte::unmatte as unmatte_component;
-use crate::canvas::Color;
 use crate::{Error, Result};
 use pdf2::{Document, Stream};
 
@@ -28,6 +27,7 @@ pub(super) fn smask_alpha(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn unmatte(
     raw: &[u8],
     format: jpeg_decoder::PixelFormat,
@@ -36,6 +36,7 @@ pub(super) fn unmatte(
     decode: &[(f64, f64)],
     matte: &[f64],
     alpha: &[u8],
+    colours: &super::ColourSpace,
 ) -> Result<Vec<[u8; 3]>> {
     let components = format.pixel_bytes();
     if matte.len() != components {
@@ -102,6 +103,7 @@ pub(super) fn unmatte(
                 }
             }
             let (pixels, _) = raw[..cells * 4].as_chunks::<4>();
+            let mut scratch = crate::shading::ColorScratch::default();
             for (pixel, a) in pixels.iter().zip(alpha) {
                 let alpha = f64::from(*a) / 255.0;
                 let mut ink = [0.0_f64; 4];
@@ -109,7 +111,7 @@ pub(super) fn unmatte(
                     let base = lut[slot][usize::from(pixel[slot])];
                     *value = unmatte_component(base, matte[slot], alpha);
                 }
-                out.push(Color::from_cmyk(ink[0], ink[1], ink[2], ink[3]).to_bytes());
+                out.push(super::dct_convert::cmyk_color(colours, &ink, &mut scratch).to_bytes());
             }
         }
     }

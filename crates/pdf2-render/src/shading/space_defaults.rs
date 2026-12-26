@@ -2,7 +2,7 @@
 //! `/DefaultCMYK` remap device colour spaces in content streams, images,
 //! shadings and the bases of special colour spaces.
 
-use super::space::{Space, check_space_depth, color_in, parse_space};
+use super::space::{CmykFallback, Space, check_space_depth, color_in, parse_space};
 use crate::Result;
 use crate::canvas::Color;
 use pdf2::{Document, Object};
@@ -92,6 +92,42 @@ pub(crate) fn default_device_space(
     .then_some(space)
 }
 
+/// Whether the current resources name a default for one device space.
+#[cfg(feature = "icc-default-cmyk")]
+pub(crate) fn has_default_colour_space(
+    document: &Document,
+    resources: &pdf2::Dictionary,
+    kind: DeviceKind,
+) -> bool {
+    colour_space_resources(document, resources)
+        .is_some_and(|spaces| spaces.get(kind.default_key()).is_some())
+}
+
+/// Resolve the object-less CMYK fallback from the inputs already carried by a
+/// shading parser. An explicit default or catalog CMYK profile wins first.
+pub(crate) fn bundled_cmyk_fallback(
+    document: &Document,
+    resources: Option<&pdf2::Dictionary>,
+    output_profiles: &[Option<pdf2::ObjectId>; 3],
+) -> CmykFallback {
+    #[cfg(feature = "icc-default-cmyk")]
+    {
+        if output_profiles[2].is_some()
+            || resources.is_some_and(|resources| {
+                has_default_colour_space(document, resources, DeviceKind::Cmyk)
+            })
+        {
+            return None;
+        }
+        crate::icc::bundled_cmyk()
+    }
+    #[cfg(not(feature = "icc-default-cmyk"))]
+    {
+        let _ = (document, resources, output_profiles);
+        None
+    }
+}
+
 /// Whether the current resources remap any device colour space (8.6.5.6).
 pub(crate) fn has_default_colour_spaces(document: &Document, resources: &pdf2::Dictionary) -> bool {
     let Some(spaces) = colour_space_resources(document, resources) else {
@@ -179,6 +215,18 @@ fn remap_at(
         }
         other => Ok(other),
     }
+}
+
+/// The initial colour for a space reached from a device-space name. Preserve
+/// that origin through default/output remapping so DeviceCMYK starts at K=1.
+pub(crate) fn initial_device_colour(kind: Option<DeviceKind>, space: &Space) -> Color {
+    #[cfg(feature = "icc-default-cmyk")]
+    if kind == Some(DeviceKind::Cmyk) && matches!(space, Space::Icc(_)) {
+        return color_in(space, &[0.0, 0.0, 0.0, 1.0]);
+    }
+    #[cfg(not(feature = "icc-default-cmyk"))]
+    let _ = kind;
+    initial_colour(space)
 }
 
 /// The initial colour a colour space starts with when `cs`/`CS` selects it

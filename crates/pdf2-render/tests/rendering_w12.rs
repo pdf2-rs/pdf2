@@ -3,8 +3,11 @@
 //! `/DefaultGray` and `/DefaultRGB` remapping (8.6.5.6), zero-width hairline
 //! strokes (8.4.3.2), and Type 3 named base encodings (9.6.5).
 
+mod common;
+
 use std::path::{Path, PathBuf};
 
+use common::cmyk_expectations as expected;
 use pdf2::Document;
 use pdf2_render::{RenderOptions, RenderedPage, render_page_number};
 
@@ -35,7 +38,6 @@ const BLACK: [u8; 4] = [0, 0, 0, 255];
 const RED: [u8; 4] = [255, 0, 0, 255];
 const GREEN: [u8; 4] = [0, 255, 0, 255];
 const BLUE: [u8; 4] = [0, 0, 255, 255];
-const CYAN: [u8; 4] = [0, 255, 255, 255];
 const GRAY_64: [u8; 4] = [64, 64, 64, 255];
 const SRGB_HALF: [u8; 4] = [188, 188, 188, 255];
 
@@ -48,10 +50,18 @@ fn cs_direct_names_select_device_spaces_and_initialize_the_colour() {
     assert_eq!(pixel(&page, 10, 50), BLACK, "DeviceRGB initial colour");
     // `/DeviceGray cs 0.25 sc`: direct DeviceGray, then 0.25 in gray.
     assert_eq!(pixel(&page, 30, 50), GRAY_64, "DeviceGray 0.25");
-    // `/DeviceCMYK cs` initial colour is [0 0 0 1], black.
-    assert_eq!(pixel(&page, 50, 50), BLACK, "DeviceCMYK initial colour");
+    // `/DeviceCMYK cs` starts at [0 0 0 1], through the selected space.
+    assert_eq!(
+        pixel(&page, 50, 50),
+        expected::opaque(expected::BLACK),
+        "DeviceCMYK initial colour"
+    );
     // `/DeviceCMYK cs 1 0 0 0 sc`: full cyan ink.
-    assert_eq!(pixel(&page, 70, 50), CYAN, "DeviceCMYK 1 0 0 0");
+    assert_eq!(
+        pixel(&page, 70, 50),
+        expected::opaque(expected::CYAN),
+        "DeviceCMYK 1 0 0 0"
+    );
     // `/Pattern cs`: the initial pattern paints nothing — the previous blue
     // fill must not survive the space change.
     assert_eq!(pixel(&page, 90, 50), WHITE, "Pattern cs initial is blank");
@@ -78,8 +88,13 @@ fn default_colour_spaces_remap_operators_images_shadings_and_inline_images() {
     // DefaultRGB is a CalRGB whose matrix is the sRGB-to-XYZ one: 0.5 linear
     // per channel encodes to 188 instead of the unmanaged 128.
     assert_eq!(pixel(&operators, 30, 10), SRGB_HALF, "DefaultRGB rg");
-    // No DefaultCMYK: the same 0.5 ink through DeviceCMYK stays (1-.5)^2=0.25.
-    assert_eq!(pixel(&operators, 50, 10), GRAY_64, "DeviceCMYK unmanaged");
+    // Without DefaultCMYK, DeviceCMYK uses naive arithmetic or the opt-in
+    // bundled profile selected by the build features.
+    assert_eq!(
+        pixel(&operators, 50, 10),
+        expected::opaque(expected::DEVICE_HALF),
+        "DeviceCMYK without DefaultCMYK"
+    );
     assert_eq!(pixel(&operators, 70, 10), WHITE, "outside the fills");
 
     let image = render("default-device-spaces.pdf", 1);

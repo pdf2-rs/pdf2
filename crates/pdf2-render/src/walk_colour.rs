@@ -23,6 +23,12 @@ impl Walker<'_> {
             if let Some(profile) = self.output_intents.resolve(self.document, output_space) {
                 return Space::Icc(profile);
             }
+            #[cfg(feature = "icc-default-cmyk")]
+            if kind == crate::shading::DeviceKind::Cmyk
+                && let Some(profile) = self.cmyk_fallback()
+            {
+                return Space::Icc(profile);
+            }
         }
         kind.space()
     }
@@ -42,6 +48,50 @@ impl Walker<'_> {
     #[cfg(not(feature = "icc"))]
     pub(super) fn output_profiles(&self) -> [Option<pdf2::ObjectId>; 3] {
         [None, None, None]
+    }
+
+    /// The object-less bundled CMYK profile, only when neither an explicit
+    /// `/DefaultCMYK` nor a catalog CMYK output intent takes precedence.
+    pub(super) fn cmyk_fallback(&self) -> crate::shading::CmykFallback {
+        #[cfg(feature = "icc-default-cmyk")]
+        {
+            if self.resources.as_deref().is_some_and(|resources| {
+                crate::shading::has_default_colour_space(
+                    self.document,
+                    resources,
+                    crate::shading::DeviceKind::Cmyk,
+                )
+            }) || self
+                .output_intents
+                .resolve(self.document, crate::icc::Space::Cmyk)
+                .is_some()
+            {
+                return None;
+            }
+            crate::icc::bundled_cmyk()
+        }
+        #[cfg(not(feature = "icc-default-cmyk"))]
+        {
+            None
+        }
+    }
+
+    /// The selected DeviceCMYK space for a header-only JPX image. Dictionary
+    /// `/ColorSpace`, when present, still takes precedence in the decoder.
+    pub(super) fn selected_jpx_cmyk(&self, stream: &pdf2::Stream) -> Option<Space> {
+        #[cfg(feature = "icc-default-cmyk")]
+        {
+            if crate::image::is_jpx(stream.dict()) {
+                Some(self.device_space(crate::shading::DeviceKind::Cmyk))
+            } else {
+                None
+            }
+        }
+        #[cfg(not(feature = "icc-default-cmyk"))]
+        {
+            let _ = stream;
+            None
+        }
     }
 
     pub(super) fn remap_colour_space(
@@ -102,7 +152,7 @@ impl Walker<'_> {
             && let Some(kind) = crate::shading::DeviceKind::of_name(name)
         {
             let space = self.device_space(kind);
-            let colour = crate::shading::initial_colour(&space);
+            let colour = crate::shading::initial_device_colour(Some(kind), &space);
             if stroke {
                 self.state.stroke_space = Some(space);
                 self.state.stroke = colour;
@@ -140,14 +190,19 @@ impl Walker<'_> {
         // and concluding "not an array", which is how a legal `[/Pattern]` space got
         // reported as unresolvable.
         let value = resolve(self.document, Some(&entry))?;
+        let device_kind = match &value {
+            Object::Name(name) => crate::shading::DeviceKind::of_name(name),
+            _ => None,
+        };
         let value = self.remap_colour_space(Some(resources.as_ref()), &value)?;
         // A `/Pattern` colour space may be an array `[/Pattern /DeviceRGB]` whose
         // second element is the underlying space an uncoloured pattern's colour is
         // given in (8.7.3.3); anything else here is a tint space `scn` converts.
         let underlying = match &value {
-            Object::Array(items) => items
-                .get(1)
-                .and_then(|item| crate::shading::parse_space(self.document, item).ok()),
+            Object::Array(items) => items.get(1).and_then(|item| {
+                crate::shading::parse_space_with_fallback(self.document, item, self.cmyk_fallback())
+                    .ok()
+            }),
             _ => None,
         };
         if stroke {
@@ -160,7 +215,11 @@ impl Walker<'_> {
         let parsed = if is_pattern {
             Some(Space::Pattern)
         } else {
-            match crate::shading::parse_space(self.document, &value) {
+            match crate::shading::parse_space_with_fallback(
+                self.document,
+                &value,
+                self.cmyk_fallback(),
+            ) {
                 Ok(space) => Some(space),
                 Err(_) => {
                     self.report
@@ -171,7 +230,9 @@ impl Walker<'_> {
         };
         // `cs`/`CS` also set the current colour to the space's initial value
         // (8.6.8 Table 74), replacing whatever colour the previous space held.
-        let colour = parsed.as_ref().map(crate::shading::initial_colour);
+        let colour = parsed
+            .as_ref()
+            .map(|space| crate::shading::initial_device_colour(device_kind, space));
         if stroke {
             self.state.stroke_space = parsed;
             if let Some(colour) = colour {

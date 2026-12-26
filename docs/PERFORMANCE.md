@@ -1164,3 +1164,21 @@ cargo run --release -p pdf2-bench -- --write-baseline docs/performance-baseline.
 **Integrated three-feature budget correction (2026-12-25)**: with #1592 and #1595 merged at `48b5f09d`, local main measured **390 505 browser / 401 452 WASI / 3 327 728 npm / 3 473 407 demo gzip**, and the integrated core-GBK tree measured **456 568 / 468 074 / 3 399 913 / 3 538 691**. Runner main measured **392 574 / 403 305 / 3 358 552 / 3 508 354**, giving runner-normalized integrated estimates of **458 637 / 469 927 / 3 430 737 / 3 573 638**. Npm steps to **3360 KiB (3 440 640)** with **9 903 bytes** of headroom and demo to **3500 KiB (3 584 000)** with **10 362 bytes**. Browser stays **460 KiB** and WASI **470 KiB**, with **12 403 / 11 353 bytes** of headroom. These package ceilings supersede the preceding core-only values for the integrated tree; feature CI remains the gate for the actual runner artifacts.
 
 **CID-index integrated budget correction (2026-12-25)**: the rebased CID-index CI run `51822916679` measured **3 430 421 npm / 3 581 356 demo gzip** against **3 440 640 / 3 584 000** ceilings. Npm retains **10 219 bytes** of headroom, but demo had only **2 644 bytes**, so demo steps to **3508 KiB (3 592 192)**, restoring **10 836 bytes** over the actual runner measurement. Browser **457 140 / 471 040** and WASI **467 005 / 481 280** are unchanged, with **13 900 / 14 275 bytes** of headroom. This correction uses the actual integrated runner artifacts rather than another estimate.
+
+**Opt-in bundled CMYK fallback (2026-12-26)**: `icc-default-cmyk` is off by default and is not forwarded to wasm. The CC0 profile is **8 464 bytes raw / 7 920 bytes gzip -9**, SHA-256 `73e1ba37d2bad5bab2a964f40a9eed96209666efc067c3322626214bbef234a0`; it is a perceptual display fallback, not a universal SWOP replacement. Default and existing `icc` behavior remains unchanged.
+
+The preserved `cmykjpeg.pdf` oracle input at 4×4 blocks measured:
+
+| Metric | Before | After |
+| --- | ---: | ---: |
+| pdf2 mean | 8.457811 | 8.263982 |
+| pdf2 over | 0.060111 | 0.059748 |
+| Poppler–MuPDF spread mean | 0.358201 | 0.358201 |
+| Poppler–MuPDF spread over | 0.000248 | 0.000248 |
+| Single render | 122.8 ms | 223.6 ms |
+
+The after run added only `--features icc-default-cmyk` to the baseline command. Ghostscript was unavailable. The case remains **OVER** the 2.000 mean floor and 0.0100 over allowance and was **not** added to the oracle cases; the 2.000 value is an allowance, not the measured 0.358201 inter-engine spread. The single-render timing regressed, so no speed or fidelity claim is made.
+
+Default artifact measurements from isolated targets were **11 383 692 → 11 385 345 B raw wasm (+1 653)** and **9 290 998 → 9 289 892 B packaged npm wasm (−1 106)**, with packaged gzip -9 **3 441 735 → 3 441 523 B (−212)**. The final demo artifact was **9 815 766 B** without a before measurement. These are default-build deltas, not the cost of forwarding the feature. The final explicit isolated artifacts pass `check.mjs`. See `RENDERING.md` for the separate reviewed golden and every changed legacy expectation, including the remaining unmanaged paths.
+
+**Focused profile-identity verification (2026-12-26)**: two mandated fixture dispatches produced identical **234-byte** enumerated-CMYK JP2 content, SHA-256 `1113de9d36cb59fc7b24380a9e2c46c9e4ac1a5bbfbe890e977220a312ecaad7`. Three new cache/header-only-JPX/initial-ink regressions, **40 existing image/cache tests** and **38 existing colour/ICC tests** passed; focused default and `icc jpx` compatibility runs also passed **58** and **67 tests**. Modified-file rustfmt and default/`icc`/new-feature Clippy were clean. Cache bypass is limited to explicit ICC and default/output-profile contexts, so stable naive images retain reuse. This was focused correctness verification only: no full gate and no new oracle, timing or wasm measurement was run, and the historical numbers above are not represented as re-measured after these fixes.

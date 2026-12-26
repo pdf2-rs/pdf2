@@ -46,6 +46,41 @@ BLESS=1 cargo test -p pdf2-render --test calibration   # re-bless after an inten
 Re-blessing is a review event, not a repair: a golden that moves has to be
 explained by a probe or by the clause it implements.
 
+## Opt-in CMYK fallback and reviewed pixels (2026-12-26)
+
+The non-default `icc-default-cmyk` feature applies the bundled perceptual CMYK profile only after explicit `/ICCBased`, `/DefaultCMYK` and catalog CMYK output intents. Default and existing `icc` output is unchanged. The profile is not a universal SWOP replacement. Direct `/DeviceCMYK cs` now transforms the specified initial `[0 0 0 1]` under this feature; previously the managed fallback incorrectly used zero ink.
+
+The calibration page-1 golden was reviewed as a separate file, `tests/fixtures/golden/icc-default-cmyk/calibration-1.png`; the default `calibration-1.png` is untouched. Only three DeviceCMYK cell interiors change. Geometry, alpha, the rich-black cell and all other pixels are identical:
+
+| Cell | Default RGBA | Managed RGBA | Changed pixels | Mean absolute channel delta | Max |
+| --- | --- | --- | ---: | ---: | ---: |
+| Cyan `(1,0,0,0)` | `[0,255,255,255]` | `[0,174,239,255]` | 1 600 | 32.333333 | 81 |
+| Half K `(0,0,0,0.5)` | `[128,128,128,255]` | `[147,149,151,255]` | 1 600 | 21.000000 | 23 |
+| Red `(0,1,1,0)` | `[255,0,0,255]` | `[237,28,36,255]` | 1 600 | 27.333333 | 36 |
+| Rich black `(1,1,0,1)` | `[0,0,0,255]` | `[0,0,0,255]` | 0 | 0 | 0 |
+
+Across the 200×200 page, **4 800 of 40 000 pixels** change and **35 200 are byte-identical**. Mean absolute channel delta over changed pixels is **26.888889**, maximum **81**. Default golden SHA-256 is `335fe043f59f84e4ccf484ae7bbee11ce8e3346cc1531f5e833af8df40a4ca99`; the reviewed managed golden is `24c2553143dbd1ddd6c28264e09cf080c4bce8e47245229aaad34e9c110616a2` (1 082 → 1 102 bytes). Each changed pixel is justified by the profile transform of its exact CMYK input, not by a geometry or masking change.
+
+Other legacy expectations updated for the same opt-in transform, with original tolerances retained or tightened, are:
+
+| Fixture/probe | Default | Managed |
+| --- | --- | --- |
+| DCT cyan / red / K-only black | `[0,255,255]` / `[255,0,0]` / `[0,0,0]` | `[0,174,239]` / `[237,28,36]` / `[35,31,32]` |
+| YCCK green / blue | `[0,255,0]` / `[0,0,255]` | `[0,166,81]` / `[46,48,146]` |
+| Direct DeviceCMYK initial / half ink | `[0,0,0]` / `[64,64,64]` | `[35,31,32]` / `[82,73,71]` |
+| Separation midpoint / full ink | `[255,127,127]` / `[255,7,7]` | `[247,150,121]` / `[238,39,39]` |
+| No-catalog-CMYK swatch | `[138,122,107]` | `[150,134,119]` |
+
+Tests whose purpose is specifically naive arithmetic use an explicit naive `/DefaultCMYK` control when the new feature is enabled; the managed DCT tests separately compare fallback output with a real explicit ICC stream. Remaining boundaries are explicit: four-component soft-mask `/BC` is naive for lack of colour-space context; non-CMYK DCT/JPX conversion is unchanged; YCCK+`/Matte` is unsupported; codestream-carried JPX ICC/unknown spaces are unsupported.
+
+### Focused profile-identity regressions (2026-12-26)
+
+Decoded-image caches now bypass explicit ICC spaces and default/output-profile contexts whose identity is absent from their keys. Stable naive images retain caching, and optional-content checks are unchanged. `icc_default_cache.rs` draws the same small DeviceCMYK XObject at the same target in both orders—page default A → Form bundled fallback and page fallback → Form default A—and checks explicit ICC A and explicit bundled controls.
+
+Header-only enumerated-CMYK JPX resolves the selected default/catalog/bundled space after its component count is known; dictionary `/ColorSpace` retains highest priority. `icc_default_jpx.rs` covers DefaultCMYK, catalog output intent, default-over-catalog precedence, dictionary-over-default precedence, bundled-only fallback and an explicit naive-default control. Direct and resource-aliased DeviceCMYK initialisation shares one device-origin helper, so `icc_default_initial.rs` proves Table 74 K=1 for both fill and stroke against direct-name controls.
+
+The mandated fixture dispatch generated `crates/pdf2-render/tests/fixtures/cmyk-header.jp2` twice with identical **234-byte** content, SHA-256 `1113de9d36cb59fc7b24380a9e2c46c9e4ac1a5bbfbe890e977220a312ecaad7`; `make_fixtures.py` remains at its frozen **2 767 lines**. Executed focused results: **3 new regressions**, **40 existing image/cache tests**, and **38 existing colour/ICC tests** passed. Focused default and `icc jpx` compatibility runs also passed **58** and **67 tests**. Modified-file rustfmt and Clippy for default, `icc`, and `icc-default-cmyk jpx` passed without warnings. No full gate or new oracle/wasm fidelity measurement was run.
+
 ## Oracles and tolerances
 
 Hand-computable pages stop scaling once text layout, transparency and fonts are

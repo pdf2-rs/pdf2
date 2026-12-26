@@ -7,6 +7,11 @@ use crate::function::{EvalScratch, Function};
 use crate::{Error, Result};
 use pdf2::{Document, Object};
 
+#[cfg(feature = "icc")]
+pub(crate) type CmykFallback = Option<std::rc::Rc<crate::icc::Icc>>;
+#[cfg(not(feature = "icc"))]
+pub(crate) type CmykFallback = Option<()>;
+
 #[derive(Debug, Clone)]
 pub(crate) enum Space {
     Gray,
@@ -75,10 +80,25 @@ pub(crate) fn check_space_depth(depth: usize) -> Result<()> {
 
 /// Resolve a colour space object, including the array forms a shading may use.
 pub(crate) fn parse_space(document: &Document, object: &Object) -> Result<Space> {
-    parse_space_at(document, object, 0)
+    parse_space_at(document, object, 0, None)
 }
 
-fn parse_space_at(document: &Document, object: &Object, depth: usize) -> Result<Space> {
+/// Resolve a colour space with a direct, object-less fallback for DeviceCMYK.
+/// Explicit ICCBased arrays never consult this fallback.
+pub(crate) fn parse_space_with_fallback(
+    document: &Document,
+    object: &Object,
+    fallback: CmykFallback,
+) -> Result<Space> {
+    parse_space_at(document, object, 0, fallback)
+}
+
+fn parse_space_at(
+    document: &Document,
+    object: &Object,
+    depth: usize,
+    fallback: CmykFallback,
+) -> Result<Space> {
     check_space_depth(depth)?;
     let object = match object {
         Object::Reference(id) => document.get_object(*id)?,
@@ -88,7 +108,13 @@ fn parse_space_at(document: &Document, object: &Object, depth: usize) -> Result<
         Object::Name(name) => match name.as_slice() {
             b"DeviceGray" | b"CalGray" => Ok(Space::Gray),
             b"DeviceRGB" | b"CalRGB" => Ok(Space::Rgb),
-            b"DeviceCMYK" => Ok(Space::Cmyk),
+            b"DeviceCMYK" => {
+                #[cfg(feature = "icc-default-cmyk")]
+                if let Some(profile) = fallback {
+                    return Ok(Space::Icc(profile));
+                }
+                Ok(Space::Cmyk)
+            }
             _ => Err(Error::Unsupported {
                 what: "a colour space other than Gray, RGB, CMYK, Separation or DeviceN",
             }),
@@ -101,7 +127,9 @@ fn parse_space_at(document: &Document, object: &Object, depth: usize) -> Result<
                 .to_vec();
             match family.as_slice() {
                 b"ICCBased" => return icc_based(document, &items, depth),
-                b"Indexed" | b"I" => return parse_indexed(document, &items, depth),
+                b"Indexed" | b"I" => {
+                    return parse_indexed(document, &items, depth, fallback);
+                }
                 b"Lab" => {
                     let (white, range) = crate::cie::lab_space(document, &items)?;
                     return Ok(Space::Lab { white, range });
@@ -125,7 +153,7 @@ fn parse_space_at(document: &Document, object: &Object, depth: usize) -> Result<
                     "a colour space array without an alternate",
                 ));
             };
-            let alternate = Box::new(parse_space_at(document, alternate, depth + 1)?);
+            let alternate = Box::new(parse_space_at(document, alternate, depth + 1, fallback)?);
             let Some(tint_object) = items.last() else {
                 return Err(Error::malformed("a colour space array without a function"));
             };
@@ -181,7 +209,7 @@ fn icc_components_at(document: &Document, items: &[Object], depth: usize) -> Res
         Some(3) => Ok(Space::Rgb),
         Some(4) => Ok(Space::Cmyk),
         _ => match profile.dict().get(b"Alternate") {
-            Some(alternate) => parse_space_at(document, alternate, depth + 1),
+            Some(alternate) => parse_space_at(document, alternate, depth + 1, None),
             None => Err(Error::Unsupported {
                 what: "an /ICCBased colour space of a component count it cannot name",
             }),
@@ -305,11 +333,16 @@ pub(crate) fn indexed_hival(document: &Document, object: Option<&Object>) -> usi
 }
 
 /// Read an `/Indexed` colour table: a string or a stream (`8.6.6.3`).
-fn parse_indexed(document: &Document, items: &[Object], depth: usize) -> Result<Space> {
+fn parse_indexed(
+    document: &Document,
+    items: &[Object],
+    depth: usize,
+    fallback: CmykFallback,
+) -> Result<Space> {
     let Some(base_object) = items.get(1) else {
         return Err(Error::malformed("an /Indexed space without a base"));
     };
-    let base = parse_space_at(document, base_object, depth + 1)?;
+    let base = parse_space_at(document, base_object, depth + 1, fallback)?;
     if matches!(base, Space::Indexed { .. }) {
         return Err(Error::malformed(
             "an /Indexed space whose base is another /Indexed space",
