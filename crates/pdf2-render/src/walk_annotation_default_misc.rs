@@ -93,7 +93,9 @@ fn squiggly(
     height: f64,
 ) {
     let amplitude = (height * 0.08).clamp(0.5, 2.5);
-    let segments = ((length(sub(end, start)) / 4.0) as usize + 1).clamp(2, 512);
+    // Clamp the float before the integer cast: a huge but finite quad made the
+    // cast saturate to usize::MAX and the following `+ 1` panic in debug builds.
+    let segments = ((length(sub(end, start)) / 4.0).clamp(1.0, 511.0) as usize + 1).clamp(2, 512);
     path(out, &[start], (rect.x0, rect.y0), false);
     for segment in 1..=segments {
         let mut point = mix(start, end, segment as f64 / segments as f64);
