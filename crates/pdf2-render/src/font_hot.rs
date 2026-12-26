@@ -19,6 +19,7 @@ pub(crate) enum EmbeddedKind {
 struct EmbeddedKey {
     kind: EmbeddedKind,
     encoding: Encoding,
+    symbolic: bool,
     data: Vec<u8>,
 }
 
@@ -68,21 +69,25 @@ pub(crate) fn embedded_font(
     kind: EmbeddedKind,
     encoding: &Encoding,
     data: Vec<u8>,
+    symbolic: bool,
 ) -> Option<Rc<Font>> {
     EMBEDDED.with(|cache| {
         let mut cache = cache.borrow_mut();
         if let Some(entry) = cache.entries.iter().find(|entry| {
             entry.key.kind == kind
                 && &entry.key.encoding == encoding
+                && entry.key.symbolic == symbolic
                 && entry.key.data.as_slice() == data.as_slice()
         }) {
             return Some(Rc::clone(&entry.font));
         }
         let parsed = match kind {
             EmbeddedKind::OpenType => {
-                crate::font_program::open_type(encoding.clone(), data.clone())
+                crate::font_program::open_type(encoding.clone(), data.clone(), symbolic)
             }
-            EmbeddedKind::TrueType => Font::true_type(encoding.clone(), data.clone()),
+            EmbeddedKind::TrueType => {
+                Font::true_type_with_symbolic(encoding.clone(), data.clone(), symbolic)
+            }
             EmbeddedKind::Type1 => crate::type1::Program::parse(&data)
                 .and_then(|program| Font::type1(encoding.clone(), program)),
         }?;
@@ -98,6 +103,7 @@ pub(crate) fn embedded_font(
                 key: EmbeddedKey {
                     kind,
                     encoding: encoding.clone(),
+                    symbolic,
                     data,
                 },
                 font: Rc::clone(&font),
@@ -168,9 +174,14 @@ mod tests {
     #[test]
     fn embedded_fonts_and_their_glyph_caches_are_shared() {
         let data = include_bytes!("data/liberation/Pdf2Sans-Regular.ttf").to_vec();
-        let first = embedded_font(EmbeddedKind::TrueType, &Encoding::standard(), data.clone())
-            .expect("first parse");
-        let second = embedded_font(EmbeddedKind::TrueType, &Encoding::standard(), data)
+        let first = embedded_font(
+            EmbeddedKind::TrueType,
+            &Encoding::standard(),
+            data.clone(),
+            false,
+        )
+        .expect("first parse");
+        let second = embedded_font(EmbeddedKind::TrueType, &Encoding::standard(), data, false)
             .expect("cached parse");
         assert!(Rc::ptr_eq(&first, &second));
         let first_glyph = first.glyph_with_bounds(b'A').expect("first glyph");
@@ -182,18 +193,48 @@ mod tests {
     #[test]
     fn embedded_cache_keys_include_encoding_and_program_bytes() {
         let data = include_bytes!("data/liberation/Pdf2Sans-Regular.ttf").to_vec();
-        let standard = embedded_font(EmbeddedKind::TrueType, &Encoding::standard(), data.clone())
-            .expect("standard encoding");
-        let win_ansi = embedded_font(EmbeddedKind::TrueType, &Encoding::win_ansi(), data)
+        let standard = embedded_font(
+            EmbeddedKind::TrueType,
+            &Encoding::standard(),
+            data.clone(),
+            false,
+        )
+        .expect("standard encoding");
+        let win_ansi = embedded_font(EmbeddedKind::TrueType, &Encoding::win_ansi(), data, false)
             .expect("WinAnsi encoding");
         assert!(!Rc::ptr_eq(&standard, &win_ansi));
         let bold = embedded_font(
             EmbeddedKind::TrueType,
             &Encoding::standard(),
             include_bytes!("data/liberation/Pdf2Sans-Bold.ttf").to_vec(),
+            false,
         )
         .expect("different program");
         assert!(!Rc::ptr_eq(&standard, &bold));
+        EMBEDDED.with(|cache| cache.borrow_mut().clear());
+    }
+
+    #[test]
+    fn embedded_cache_keys_include_symbolic_flags() {
+        let data = include_bytes!("data/liberation/Pdf2Sans-Regular.ttf").to_vec();
+        let plain = embedded_font(
+            EmbeddedKind::TrueType,
+            &Encoding::standard(),
+            data.clone(),
+            false,
+        )
+        .expect("non-symbolic parse");
+        let symbolic = embedded_font(
+            EmbeddedKind::TrueType,
+            &Encoding::standard(),
+            data.clone(),
+            true,
+        )
+        .expect("symbolic parse");
+        let plain_again = embedded_font(EmbeddedKind::TrueType, &Encoding::standard(), data, false)
+            .expect("cached non-symbolic parse");
+        assert!(!Rc::ptr_eq(&plain, &symbolic));
+        assert!(Rc::ptr_eq(&plain, &plain_again));
         EMBEDDED.with(|cache| cache.borrow_mut().clear());
     }
 }

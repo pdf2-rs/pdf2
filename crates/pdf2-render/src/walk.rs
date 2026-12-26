@@ -2472,6 +2472,11 @@ impl Walker<'_> {
         if let Some(descriptor) = font.get(b"FontDescriptor") {
             let descriptor = resolve(self.document, Some(descriptor)).ok()?;
             if let Object::Dictionary(descriptor) = descriptor {
+                let flags = resolve(self.document, descriptor.get(b"Flags"))
+                    .ok()
+                    .and_then(|value| value.as_integer())
+                    .unwrap_or(0);
+                let symbolic = flags & 4 != 0;
                 // A simple CFF font (`/FontFile3`, `/Subtype /Type1C`) carries no
                 // `cmap`: its codes reach glyphs through the charset's names, so
                 // it draws once the name map is read. Other `/FontFile3`
@@ -2479,7 +2484,12 @@ impl Walker<'_> {
                 // programs (`/FontFile`, `eexec`) are still the fallback font.
                 if let Some(Object::Reference(id)) = descriptor.get(b"FontFile3")
                     && let Some(font) = self.document.stream_data(*id).ok().and_then(|data| {
-                        crate::font_hot::embedded_font(EmbeddedKind::OpenType, &encoding, data)
+                        crate::font_hot::embedded_font(
+                            EmbeddedKind::OpenType,
+                            &encoding,
+                            data,
+                            symbolic,
+                        )
                     })
                     && font.has_glyph_names()
                 {
@@ -2498,7 +2508,7 @@ impl Walker<'_> {
                 // encoding declares.
                 if let Some(Object::Reference(id)) = descriptor.get(b"FontFile")
                     && let Some(font) = self.document.stream_data(*id).ok().and_then(|data| {
-                        crate::font_hot::embedded_font(EmbeddedKind::Type1, &encoding, data)
+                        crate::font_hot::embedded_font(EmbeddedKind::Type1, &encoding, data, false)
                     })
                 {
                     return Some(LoadedFont {
@@ -2531,8 +2541,12 @@ impl Walker<'_> {
                         _ => None,
                     };
                     if let Some(data) = data
-                        && let Some(font) =
-                            crate::font_hot::embedded_font(EmbeddedKind::TrueType, &encoding, data)
+                        && let Some(font) = crate::font_hot::embedded_font(
+                            EmbeddedKind::TrueType,
+                            &encoding,
+                            data,
+                            symbolic,
+                        )
                     {
                         // A program with no `cmap` cannot be decoded from its
                         // codes; say so here, where the font is loaded, so the
