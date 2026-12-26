@@ -457,3 +457,11 @@ decoded by every other measurement.
    Extension-property membership and property-value correctness remain deferred,
    as do per-profile veraPDF corpus slices beyond PDF/A-2b; `ok:true` covers only
    the implemented checks.
+   **Info/XMP follow-up 2026-12-26:** PDF/A-1b §6.7.3 non-date comparisons use
+   the strict shared `pdf2::xmp_xml` tree and its expanded top-level property
+   view. Simple values and direct RDF container items retain decoded,
+   normalized, untrimmed text; nested wrappers are not flattened, and `/Info
+   /Author` requires one `dc:creator` item. Strict XML failures remain owned by
+   `pdfa-xmp-syntax`. `make_pdfa_info_whitespace.py` and the CLI/unit regressions
+   cover alternate prefixes, predefined/numeric entities, CDATA, comments,
+   nested markup, one-sided whitespace and creator cardinality.

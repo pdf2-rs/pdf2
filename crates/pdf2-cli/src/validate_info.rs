@@ -3,6 +3,7 @@
 use pdf2::{Document, Object};
 
 use crate::validate::Finding;
+use crate::validate_info_xmp::{DC, PDF, XMP};
 
 /// The standard document-information dictionary keys PDF/A-1b allows.
 const STANDARD_INFO_KEYS: &[&[u8]] = &[
@@ -44,8 +45,15 @@ pub(crate) fn pdfa1b_info_keys(document: &Document) -> Vec<Finding> {
     findings
 }
 
-/// The five tuple components of one `/Info`–XMP comparison.
-type FieldCheck<'a> = (&'a str, &'a str, Option<&'a str>, Option<&'a str>, bool);
+/// The value components and optional RDF entry count of one comparison.
+type FieldCheck<'a> = (
+    &'a str,
+    &'a str,
+    Option<&'a str>,
+    Option<&'a str>,
+    bool,
+    Option<usize>,
+);
 
 /// §6.7.3 (PDF/A-1b): standard `/Info` fields that are present shall match
 /// their analogous XMP properties (`Title` ↔ `dc:title`, `Author` ↔
@@ -55,6 +63,8 @@ type FieldCheck<'a> = (&'a str, &'a str, Option<&'a str>, Option<&'a str>, bool)
 /// `/Info` or absent `Info` fields produce no finding; a field present in
 /// `/Info` with no matching XMP property does (the properties are not
 /// equivalent). PDF/A-2, -3 and -4 do not carry this synchronization clause.
+/// Non-date values retain their significant leading and trailing whitespace;
+/// dates compare the instants they represent.
 pub(crate) fn pdfa1b_info_sync(document: &Document) -> Vec<Finding> {
     let Ok(Some(info)) = document.info_fields() else {
         return Vec::new();
@@ -62,55 +72,71 @@ pub(crate) fn pdfa1b_info_sync(document: &Document) -> Vec<Finding> {
     let Ok(Some(xmp)) = document.metadata_fields() else {
         return Vec::new();
     };
-    let packet = document.metadata().ok().flatten();
-    let xmp_keywords = packet
-        .as_deref()
-        .and_then(|packet| xmp_property(packet, b"pdf:Keywords"));
-    let xmp_creator_tool = packet
-        .as_deref()
-        .and_then(|packet| xmp_property(packet, b"xmp:CreatorTool"));
+    let Some(packet) = document.metadata().ok().flatten() else {
+        return Vec::new();
+    };
+    let Ok(xml) = pdf2::xmp_xml::parse(&packet) else {
+        return Vec::new();
+    };
+    let properties = pdf2::xmp_xml::properties(&xml);
+    let raw = |namespace: &str, local_name: &str| {
+        crate::validate_info_xmp::values(&properties, namespace, local_name)
+    };
+    let xmp_title = raw(DC, "title");
+    let xmp_creator = raw(DC, "creator");
+    let xmp_creator_entries = xmp_creator.present.then_some(xmp_creator.entry_count());
+    let xmp_description = raw(DC, "description");
+    let xmp_keywords = raw(PDF, "Keywords");
+    let xmp_creator_tool = raw(XMP, "CreatorTool");
+    let xmp_producer = raw(PDF, "Producer");
     let checks: [FieldCheck<'_>; 8] = [
         (
             "Title",
             "dc:title",
             info.title.as_deref(),
-            xmp.title.as_deref(),
+            xmp_title.first(),
             false,
+            None,
         ),
         (
             "Author",
             "dc:creator",
             info.author.as_deref(),
-            xmp.creator.as_deref(),
+            xmp_creator.first(),
             false,
+            xmp_creator_entries,
         ),
         (
             "Subject",
             "dc:description",
             info.subject.as_deref(),
-            xmp.description.as_deref(),
+            xmp_description.first(),
             false,
+            None,
         ),
         (
             "Keywords",
             "pdf:Keywords",
             info.keywords.as_deref(),
-            xmp_keywords.as_deref(),
+            xmp_keywords.first(),
             false,
+            None,
         ),
         (
             "Creator",
             "xmp:CreatorTool",
             info.creator.as_deref(),
-            xmp_creator_tool.as_deref(),
+            xmp_creator_tool.first(),
             false,
+            None,
         ),
         (
             "Producer",
             "pdf:Producer",
             info.producer.as_deref(),
-            xmp.producer.as_deref(),
+            xmp_producer.first(),
             false,
+            None,
         ),
         (
             "CreationDate",
@@ -118,6 +144,7 @@ pub(crate) fn pdfa1b_info_sync(document: &Document) -> Vec<Finding> {
             info.creation_date.as_deref(),
             xmp.creation_date.as_deref(),
             true,
+            None,
         ),
         (
             "ModDate",
@@ -125,13 +152,26 @@ pub(crate) fn pdfa1b_info_sync(document: &Document) -> Vec<Finding> {
             info.modification_date.as_deref(),
             xmp.modification_date.as_deref(),
             true,
+            None,
         ),
     ];
     let mut findings = Vec::new();
-    for (info_name, xmp_name, info_value, xmp_value, is_date) in checks {
+    for (info_name, xmp_name, info_value, xmp_value, is_date, entries) in checks {
         let Some(info_value) = info_value else {
             continue;
         };
+        if let Some(count) = entries
+            && count != 1
+        {
+            findings.push(Finding {
+                check: "pdfa-info-sync",
+                clause: "6.7.3",
+                detail: format!(
+                    "/Info /{info_name} requires exactly one XMP {xmp_name} entry; found {count}"
+                ),
+            });
+            continue;
+        }
         let matches = match xmp_value {
             Some(xmp_value) if is_date => dates_equivalent(info_value, xmp_value),
             Some(xmp_value) => info_value == xmp_value,
@@ -146,98 +186,13 @@ pub(crate) fn pdfa1b_info_sync(document: &Document) -> Vec<Finding> {
                         "/Info /{info_name} reads `{info_value}` but XMP {xmp_name} reads `{xmp_value}`"
                     ),
                     None => format!(
-                        "/Info /{info_name} reads `{info_value}` but the XMP packet has no {xmp_name}"
+                        "/Info /{info_name} reads `{info_value}` but the XMP packet has no readable {xmp_name} value"
                     ),
                 },
             });
         }
     }
     findings
-}
-
-/// Read simple XMP property `name` from an element `<name>value</name>` or an
-/// attribute `name="value"` in `packet`. Values are trimmed and copied; the
-/// packet is already bounded by the library metadata reader.
-fn xmp_property(packet: &[u8], name: &[u8]) -> Option<String> {
-    let mut index = 0;
-    while index + name.len() <= packet.len() {
-        if &packet[index..index + name.len()] == name {
-            let before_ok = index == 0 || !is_name_byte(packet[index - 1]);
-            let after = index + name.len();
-            let next = packet.get(after).copied().unwrap_or(b' ');
-            if before_ok && packet.get(index.wrapping_sub(1)) == Some(&b'<') {
-                let mut end = after;
-                while end < packet.len() && packet[end] != b'>' {
-                    end += 1;
-                }
-                if end < packet.len() && !packet[after..=end].ends_with(b"/>") {
-                    let content_start = end + 1;
-                    let closing = find_subsequence(&packet[content_start..], name)?;
-                    let name_start = content_start + closing;
-                    // Ensure the match starts a `</name>` closing tag.
-                    if name_start >= content_start + 2
-                        && packet[name_start - 2..name_start] == *b"</"
-                    {
-                        let value = trim_ascii(&packet[content_start..name_start - 2]);
-                        if !value.is_empty() {
-                            return Some(String::from_utf8_lossy(value).into_owned());
-                        }
-                    }
-                }
-            } else if before_ok && (next == b'=' || next.is_ascii_whitespace()) {
-                let mut cursor = after;
-                while cursor < packet.len() && packet[cursor].is_ascii_whitespace() {
-                    cursor += 1;
-                }
-                if packet.get(cursor) == Some(&b'=') {
-                    cursor += 1;
-                    while cursor < packet.len() && packet[cursor].is_ascii_whitespace() {
-                        cursor += 1;
-                    }
-                    if let Some(quote @ (b'"' | b'\'')) = packet.get(cursor).copied() {
-                        let value_start = cursor + 1;
-                        if let Some(offset) =
-                            packet[value_start..].iter().position(|byte| *byte == quote)
-                        {
-                            let value = trim_ascii(&packet[value_start..value_start + offset]);
-                            if !value.is_empty() {
-                                return Some(String::from_utf8_lossy(value).into_owned());
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        index += 1;
-    }
-    None
-}
-
-fn is_name_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'_' | b'-' | b'.')
-}
-
-fn trim_ascii(mut bytes: &[u8]) -> &[u8] {
-    while let [first, rest @ ..] = bytes
-        && first.is_ascii_whitespace()
-    {
-        bytes = rest;
-    }
-    while let [rest @ .., last] = bytes
-        && last.is_ascii_whitespace()
-    {
-        bytes = rest;
-    }
-    bytes
-}
-
-fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() {
-        return Some(0);
-    }
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
 }
 
 /// A parsed XMP date in the ISO 8601 form XMP uses.

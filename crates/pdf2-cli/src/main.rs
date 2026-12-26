@@ -80,6 +80,7 @@ mod validate_halftone;
 mod validate_icc;
 mod validate_icc_identity;
 mod validate_info;
+mod validate_info_xmp;
 mod validate_inline;
 mod validate_intent;
 mod validate_limits;
