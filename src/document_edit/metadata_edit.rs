@@ -18,12 +18,15 @@ impl MutableDocument {
     /// namespaces and namespace declarations retain their original bytes and
     /// ordering; replacement modeled properties use the canonical representation.
     ///
-    /// Preservation is bounded by the XMP byte limit, 128 levels of XML nesting,
-    /// 16,384 elements and 256 attributes per element. It requires valid UTF-8
-    /// XML without a DTD. Modeled names are recognized by their conventional
-    /// qualified names as direct children or attributes of `rdf:Description`;
-    /// this is not schema validation and does not reinterpret extension types.
-    /// Malformed or unsupported packets are refused before the overlay changes.
+    /// Preservation requires valid UTF-8 and usable source spans, refuses DTDs,
+    /// and applies the 1 MiB input, 128-depth, 16,384-element, 256-attribute /
+    /// element, 32,768-node, 65,536-total-attribute and 4 MiB decoded-tree
+    /// bounds. Legacy lexical and namespace leniency is intentional: acceptance
+    /// here does not claim strict XML conformance, which is available separately
+    /// through [`crate::xmp_xml::parse`]. Modeled names are recognized by their
+    /// conventional qualified names as direct children or attributes of
+    /// `rdf:Description`; this is not schema validation and does not reinterpret
+    /// extension types. Unsupported edits are refused before the overlay changes.
     /// Use [`MutableDocument::set_metadata`] to replace a raw packet wholesale.
     pub fn set_metadata_fields(&mut self, fields: &MetadataFields) -> Result<()> {
         let extras = match self.current_metadata_packet()? {

@@ -15,6 +15,11 @@ fn reads_shorthand_cdata_and_attribute_entities() {
         "en"
     );
     assert_eq!(description.children().len(), 2);
+    let Node::Element(a) = &description.children()[0] else {
+        panic!("attribute entity element")
+    };
+    assert_eq!(a.attribute("a").expect("decoded attribute").value(), "1&2");
+    assert_eq!(a.simple_text().as_deref(), Some("x<y"));
 }
 
 #[test]

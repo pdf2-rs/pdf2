@@ -7,8 +7,8 @@ use alloc::vec::Vec;
 use crate::error::{Error, Result};
 use crate::metadata_attr::attribute;
 
-/// How large an XMP packet this reader will scan.
-pub(crate) const MAX_XMP_BYTES: usize = 1 << 20;
+/// Maximum decoded byte length of an XMP packet (1 MiB).
+pub const MAX_XMP_BYTES: usize = 1 << 20;
 
 /// The document metadata fields read from the XMP packet.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

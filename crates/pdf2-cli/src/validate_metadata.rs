@@ -151,24 +151,27 @@ fn pdfa4_xmp_rules(document: &Document) -> Vec<Finding> {
     let Ok(Some(packet)) = document.metadata() else {
         return Vec::new();
     };
+    let Some(xml) = crate::validate_xmp_packet::parse(&packet) else {
+        return Vec::new(); // the syntax rule owns malformed packets
+    };
     let mut findings = Vec::new();
-    if !crate::validate::xmp_marker(&packet, b"pdfaid:rev", b"2020") {
+    if !crate::validate_xmp_packet::marker(&xml, "rev", b"2020") {
         findings.push(Finding {
             check: "pdfa-xmp",
             clause: "6.7.3",
             detail: "the PDF/A-4 XMP packet does not declare `pdfaid:rev` 2020".into(),
         });
     }
-    if xmp_has_property(&packet, b"pdfaid:conformance") {
+    if pdf2::xmp_xml::has_property(&xml, crate::validate_xmp_packet::PDFA_ID, "conformance") {
         findings.push(Finding {
             check: "pdfa-xmp",
             clause: "6.7.3",
             detail: "base PDF/A-4 must not declare `pdfaid:conformance` (only 4e and 4f do)".into(),
         });
     }
-    if !packet
-        .windows(b"http://www.aiim.org/pdfa/ns/id/".len())
-        .any(|window| window == b"http://www.aiim.org/pdfa/ns/id/")
+    if !crate::validate_xmp_packet::identification_properties(&xml)
+        .into_iter()
+        .any(|property| property.namespace() == Some(crate::validate_xmp_packet::PDFA_ID))
     {
         findings.push(Finding {
             check: "pdfa-xmp",
@@ -177,42 +180,4 @@ fn pdfa4_xmp_rules(document: &Document) -> Vec<Finding> {
         });
     }
     findings
-}
-
-/// Whether `packet` names property `name` in either an element `<name ...>` or
-/// an attribute `name=`, with a name boundary before it.
-fn xmp_has_property(packet: &[u8], name: &[u8]) -> bool {
-    if name.is_empty() || packet.len() < name.len() {
-        return false;
-    }
-    let mut index = 0;
-    while index + name.len() <= packet.len() {
-        if &packet[index..index + name.len()] == name {
-            let before_ok = index == 0 || !is_name_byte(packet[index - 1]);
-            let after = index + name.len();
-            let next = packet.get(after).copied().unwrap_or(b' ');
-            let after_ok = matches!(next, b'>' | b'/' | b'=' | b' ');
-            if before_ok && after_ok {
-                if next == b'=' {
-                    return true;
-                }
-                if next == b'>' || next == b'/' {
-                    return true;
-                }
-                let mut scan = after;
-                while scan < packet.len() && packet[scan].is_ascii_whitespace() {
-                    scan += 1;
-                }
-                if matches!(packet.get(scan), Some(b'=' | b'>' | b'/')) {
-                    return true;
-                }
-            }
-        }
-        index += 1;
-    }
-    false
-}
-
-fn is_name_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'_' | b'-' | b'.')
 }

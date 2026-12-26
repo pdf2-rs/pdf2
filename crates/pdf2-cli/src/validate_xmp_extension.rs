@@ -8,13 +8,22 @@ use pdf2::xmp_xml::Element;
 
 use crate::validate::Finding;
 
-use super::{metadata_stream_numbers, stream};
+use super::{metadata_walk, stream};
 
 #[path = "validate_xmp_extension/descriptions.rs"]
 mod descriptions;
 #[path = "validate_xmp_extension/rdf.rs"]
 mod rdf;
-use rdf::{Entry, array_items, candidates, elements, prefix, shown, structural_attribute};
+use rdf::{
+    Entry, array_items, candidates, elements, prefix, reserved_attribute, shown,
+    structural_attribute,
+};
+
+#[path = "validate_xmp_extension/types.rs"]
+mod types;
+#[path = "validate_xmp_extension/uri.rs"]
+mod uri;
+use uri::valid_uri;
 
 const EXTENSION: &str = "http://www.aiim.org/pdfa/ns/extension/";
 const SCHEMA: &str = "http://www.aiim.org/pdfa/ns/schema#";
@@ -22,35 +31,6 @@ const PROPERTY: &str = "http://www.aiim.org/pdfa/ns/property#";
 const TYPE: &str = "http://www.aiim.org/pdfa/ns/type#";
 const FIELD: &str = "http://www.aiim.org/pdfa/ns/field#";
 const MAX_FINDINGS: usize = 1024;
-const DEFINED_TYPES: &[&str] = &[
-    "Boolean",
-    "Choice",
-    "Date",
-    "Dimensions",
-    "Integer",
-    "Lang Alt",
-    "Locale",
-    "Real",
-    "MIMEType",
-    "ProperName",
-    "Text",
-    "Thumbnail",
-    "URI",
-    "URL",
-    "XPath",
-    "AgentName",
-    "RenditionClass",
-    "ResourceEvent",
-    "ResourceRef",
-    "Version",
-    "Job",
-    "Rational",
-    "GPSCoordinate",
-    "Flash",
-    "OECF/SFR",
-    "CFAPattern",
-    "DeviceSettings",
-];
 
 const PDFA1_CLAUSES: [&str; 19] = [
     "6.7.8-1", "6.7.8-2", "6.7.8-3", "6.7.8-4", "6.7.8-5", "6.7.8-6", "6.7.8-7", "6.7.8-8",
@@ -129,14 +109,18 @@ impl Validator<'_> {
     }
 
     fn walk(&mut self, element: &Element<'_>) {
-        if container_candidate(element.name(), element.namespace(), element.local_name()) {
-            self.container(Entry::Element(element));
+        let context = extension_context(element);
+        for child in elements(element) {
+            if container_candidate(child.name(), child.namespace(), child.local_name(), context) {
+                self.container(Entry::Element(child));
+            }
         }
         for attribute in element.attributes() {
             if container_candidate(
                 attribute.name(),
                 attribute.namespace(),
                 attribute.local_name(),
+                context,
             ) {
                 self.container(Entry::Attribute(attribute));
             }
@@ -307,8 +291,23 @@ impl Validator<'_> {
         );
     }
 
+    fn reserved_attributes(&mut self, element: &Element<'_>) {
+        for attribute in element.attributes() {
+            if reserved_attribute(attribute) && !structural_attribute(element, attribute) {
+                self.undefined(format!(
+                    "metadata stream object {} has undefined extension attribute {:?} in {:?}",
+                    self.number,
+                    attribute.name(),
+                    attribute.namespace()
+                ));
+            }
+        }
+    }
+
     fn check_undefined(&mut self, description: &Element<'_>, namespace: &str, allowed: &[&str]) {
+        self.reserved_attributes(description);
         for child in elements(description) {
+            self.reserved_attributes(child);
             if child.namespace() == Some(namespace) && allowed.contains(&child.local_name()) {
                 continue;
             }
@@ -319,9 +318,10 @@ impl Validator<'_> {
             ));
         }
         for attribute in description.attributes() {
-            if structural_attribute(attribute)
-                || attribute.namespace() == Some(namespace)
-                    && allowed.contains(&attribute.local_name())
+            if reserved_attribute(attribute) {
+                continue; // checked in context by reserved_attributes
+            }
+            if attribute.namespace() == Some(namespace) && allowed.contains(&attribute.local_name())
             {
                 continue;
             }
@@ -334,61 +334,34 @@ impl Validator<'_> {
     }
 
     fn defined_type(&self, value: &str) -> bool {
-        if let Some(base) = array_base(value) {
-            return !base.is_empty()
-                && !base.starts_with(' ')
-                && array_base(base).is_none()
-                && self.defined_simple_type(base);
-        }
-        self.defined_simple_type(value)
-    }
-
-    fn defined_simple_type(&self, value: &str) -> bool {
-        if self.custom_types.contains(value) || DEFINED_TYPES.contains(&value) {
-            return true;
-        }
-        for prefix in ["Open Choice of ", "Closed Choice of "] {
-            if let Some(base) = value.strip_prefix(prefix) {
-                return !base.starts_with(' ')
-                    && array_base(base).is_none()
-                    && self.defined_simple_type(base);
-            }
-        }
-        false
+        types::defined_type(self.part, self.custom_types, value)
     }
 }
 
-fn array_base(value: &str) -> Option<&str> {
-    let (container, base) = value.split_once(' ')?;
-    matches!(
-        container.to_ascii_lowercase().as_str(),
-        "seq" | "bag" | "alt"
-    )
-    .then_some(base)
+fn extension_namespace(namespace: Option<&str>) -> bool {
+    namespace
+        .is_some_and(|namespace| [EXTENSION, SCHEMA, PROPERTY, TYPE, FIELD].contains(&namespace))
 }
 
-fn container_candidate(name: &str, namespace: Option<&str>, local: &str) -> bool {
+fn extension_context(element: &Element<'_>) -> bool {
+    const XMLNS: &str = "http://www.w3.org/2000/xmlns/";
+    element.attributes().iter().any(|attribute| {
+        if attribute.namespace() == Some(XMLNS) {
+            [EXTENSION, SCHEMA, PROPERTY, TYPE, FIELD].contains(&attribute.value())
+        } else {
+            extension_namespace(attribute.namespace())
+        }
+    }) || elements(element).any(|child| extension_namespace(child.namespace()))
+}
+
+fn container_candidate(
+    name: &str,
+    namespace: Option<&str>,
+    local: &str,
+    extension_context: bool,
+) -> bool {
     local == "schemas"
-        && (prefix(name) == "pdfaExtension"
-            || namespace.is_some_and(|namespace| {
-                namespace == EXTENSION || namespace.contains("aiim.org/pdfa/ns/extension")
-            }))
-}
-
-fn valid_uri(value: &str) -> bool {
-    let Some((scheme, _)) = value.split_once(':') else {
-        return false;
-    };
-    let mut characters = scheme.chars();
-    characters
-        .next()
-        .is_some_and(|first| first.is_ascii_alphabetic())
-        && characters.all(|character| {
-            character.is_ascii_alphanumeric() || matches!(character, '+' | '-' | '.')
-        })
-        && !value
-            .chars()
-            .any(|character| character.is_whitespace() || character.is_control())
+        && (prefix(name) == "pdfaExtension" || namespace == Some(EXTENSION) || extension_context)
 }
 
 fn valid_prefix(value: &str) -> bool {
@@ -401,34 +374,26 @@ fn valid_prefix(value: &str) -> bool {
         && !matches!(value, "xml" | "xmlns")
 }
 
-fn collect_types(element: &Element<'_>, output: &mut BTreeSet<String>) {
-    for entry in candidates(element, "type") {
-        if entry.namespace() == Some(TYPE)
-            && let Some(value) = entry.literal()
-            && !value.trim().is_empty()
-        {
-            output.insert(value.trim().to_owned());
-        }
-    }
-    for child in elements(element) {
-        collect_types(child, output);
-    }
-}
-
 pub(super) fn extension_rules(document: &Document, part: &[u8]) -> Vec<Finding> {
-    let mut findings = Vec::new();
-    for number in metadata_stream_numbers(document) {
+    let walk = metadata_walk(document);
+    let clause = if part == b"1" {
+        "6.7.8-1"
+    } else {
+        "6.6.2.3.2-1"
+    };
+    let mut findings = walk.findings("pdfa-xmp-extension", clause);
+    for number in walk.numbers {
         let Some(stream) = stream(document, number) else {
             continue;
         };
-        let Ok(packet) = document.decode_stream(&stream) else {
-            continue;
+        let Ok(packet) = crate::validate_xmp_packet::decode(document, &stream) else {
+            continue; // the syntax rule owns decode and malformed-packet findings
         };
         let Ok(xml) = pdf2::xmp_xml::parse(&packet) else {
             continue; // the syntax rule owns malformed packets
         };
         let mut custom_types = BTreeSet::new();
-        collect_types(xml.root(), &mut custom_types);
+        types::collect_types(xml.root(), &mut custom_types);
         let mut validator = Validator {
             part,
             number,

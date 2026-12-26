@@ -421,12 +421,39 @@ decoded by every other measurement.
    `validate_wave25.rs`. Generated clean/damaged pairs behind
    `tests/fixtures/make_pdfa_validation15.py` and text/JSON tests in
    `crates/pdf2-cli/tests/pdfa_validation_wave25.rs` pin them. **Progress
-   2026-12-26 (wave 16):** `pdfa-xmp-syntax` checks well-formed XML in every
-   metadata stream and `pdfa-xmp-extension` checks PDF/A-1/2/3 extension-schema
-   containers, schemas, properties, types and fields through the shared bounded
-   `pdf2::xmp_xml` read model. PDF/A-4 dispatches syntax only, and PDF/A-1
-   metadata `/Filter` rejection now includes non-catalog streams. Generated
-   clean/damaged pairs behind `tests/fixtures/make_pdfa_validation16.py` and
-   text/JSON tests in `crates/pdf2-cli/tests/pdfa_validation_wave16.rs` pin them.
-   **Deferred:** property membership and value-type validation, plus per-profile
-   veraPDF corpus slices beyond PDF/A-2b.
+   2026-12-26 (wave 16):** `pdfa-xmp-syntax` checks XML and the implemented
+   XMP package shape, and `pdfa-xmp-extension` checks discovered PDF/A-1/2/3
+   extension-schema containers, schemas, properties, types and fields through
+   the shared bounded `pdf2::xmp_xml` read model. PDF/A-4 dispatches syntax only,
+   and PDF/A-1 metadata `/Filter` rejection includes non-catalog streams.
+   **Audit fixes 2026-12-26:** strict parsing now covers attribute separation,
+   QNames, XML 1.0 characters and names, XML-only whitespace, declarations,
+   entity decoding, line-end/attribute normalization and aggregate allocation
+   bounds. Public limits are 1 MiB input, 128 depth, 16,384 elements, 256
+   attributes/element, 32,768 total nodes (including comments/CDATA/PIs), 65,536
+   total attributes and 4 MiB decoded-tree bytes. Legacy preservation keeps its
+   lexical/namespace leniency; both modes share the resource bounds.
+   Identification uses parsed expanded properties and decoded namespace
+   declarations, not raw byte markers. Metadata object/stream exhaustion emits
+   findings in syntax, extension, encoding and PDF/A-1 filter rules, with the
+   catalog slot reserved. Every secondary XMP decode is capped at 1 MiB during
+   filtering. Extension candidates exclude namespace declarations and match the
+   extension URI exactly; damaged containers in extension context remain visible.
+   Standardized types are profile-specific, custom types come only from valid
+   `pdfaSchema:valueType` sequences, RDF shorthand/reserved attributes are
+   checked, and required URIs validate RFC 3986 characters, percent escapes and
+  IP-literal brackets (not scheme-specific semantics).
+   `properties`, `property_values`, `has_property` and `Element::simple_text`
+   expose decoded, normalized, untrimmed values for the Info/XMP comparison
+   follow-up. Reads are limited to attributes and direct child elements of
+   direct `rdf:Description` children of the top-level `rdf:RDF`; nested struct
+   fields are ignored. Identification prefix/namespace checks use those actual
+   properties, not unused declarations. Structured values remain in the tree.
+   Regressions live in `src/xmp_xml/conformance_tests.rs`,
+   `crates/pdf2-cli/tests/pdfa_validation_xmp_audit.rs` and generated fixtures
+   from `make_pdfa_xmp_audit.py`, called through `make_pdfa_validation16` and the
+   `make_pdfa_damaged(write)` chain used by `cargo fixtures`.
+   **Implemented boundary:** this is not full PDF/A or RDF Schema conformance.
+   Extension-property membership and property-value correctness remain deferred,
+   as do per-profile veraPDF corpus slices beyond PDF/A-2b; `ok:true` covers only
+   the implemented checks.

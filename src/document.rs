@@ -810,12 +810,9 @@ impl Document {
     }
 
     /// Decode a stream with an explicit byte ceiling, used by readers with a
-    /// tighter bound than the document-wide decode budget.
-    pub(crate) fn decode_stream_with_limit(
-        &self,
-        stream: &Stream,
-        limit: usize,
-    ) -> Result<Vec<u8>> {
+    /// tighter bound than the document-wide decode budget. Filter chains stop
+    /// with [`Error::Limit`] as soon as producing another byte would exceed it.
+    pub fn decode_stream_with_limit(&self, stream: &Stream, limit: usize) -> Result<Vec<u8>> {
         let dict = stream.dict();
         if self.encryption.is_none()
             && Self::stream_entries_are_direct(dict)

@@ -43,9 +43,18 @@ impl<'a, 'xml> Entry<'a, 'xml> {
 
     pub(super) fn uri(self) -> Option<String> {
         match self {
-            Self::Element(element) => attribute(element, RDF, "resource")
-                .map(str::to_owned)
-                .or_else(|| literal_element(element)),
+            Self::Element(element) => {
+                if let Some(resource) = attribute(element, RDF, "resource") {
+                    if !element.children().is_empty()
+                        || attribute(element, RDF, "parseType").is_some()
+                        || attribute(element, RDF, "datatype").is_some()
+                    {
+                        return None;
+                    }
+                    return Some(resource.to_owned());
+                }
+                literal_element(element)
+            }
             Self::Attribute(attribute) => Some(attribute.value().to_owned()),
         }
     }
@@ -93,7 +102,9 @@ pub(super) fn candidates<'a, 'xml>(
             description
                 .attributes()
                 .iter()
-                .filter(|attribute| attribute.local_name() == local)
+                .filter(|attribute| {
+                    attribute.namespace() != Some(XMLNS) && attribute.local_name() == local
+                })
                 .map(Entry::Attribute),
         )
         .collect()
@@ -116,22 +127,40 @@ fn literal_element(element: &Element<'_>) -> Option<String> {
     Some(text)
 }
 
+fn xml_whitespace(text: &str) -> bool {
+    text.chars()
+        .all(|character| matches!(character, ' ' | '\t' | '\r' | '\n'))
+}
+
 fn element_content(element: &Element<'_>) -> bool {
     element.children().iter().all(|node| match node {
-        Node::Text(text) | Node::CData(text) => text.trim().is_empty(),
+        Node::Text(text) | Node::CData(text) => xml_whitespace(text),
         Node::Element(_) => true,
     })
 }
 
+pub(super) fn valid_reserved_attributes(element: &Element<'_>) -> bool {
+    element
+        .attributes()
+        .iter()
+        .all(|attribute| !reserved_attribute(attribute) || structural_attribute(element, attribute))
+}
+
 /// Read an RDF container and its embedded descriptions. `rdf:li` may either
 /// contain one `rdf:Description` or use `rdf:parseType="Resource"` and carry
-/// the description's properties directly.
+/// the description's properties directly. Other parse types are not accepted
+/// as a fallback shorthand.
 pub(super) fn array_items<'a, 'xml>(
     entry: Entry<'a, 'xml>,
     array_name: &str,
 ) -> Option<Vec<&'a Element<'xml>>> {
     let element = entry.element()?;
-    if !element_content(element) {
+    if !element_content(element)
+        || !valid_reserved_attributes(element)
+        || attribute(element, RDF, "parseType").is_some()
+        || attribute(element, RDF, "resource").is_some()
+        || attribute(element, RDF, "datatype").is_some()
+    {
         return None;
     }
     let children: Vec<_> = elements(element).collect();
@@ -139,14 +168,28 @@ pub(super) fn array_items<'a, 'xml>(
         return None;
     }
     let array = children[0];
+    if !valid_reserved_attributes(array)
+        || attribute(array, RDF, "parseType").is_some()
+        || attribute(array, RDF, "resource").is_some()
+        || attribute(array, RDF, "datatype").is_some()
+    {
+        return None;
+    }
     let mut descriptions = Vec::new();
     for child in elements(array) {
-        if !is(child, RDF, "li") || !element_content(child) {
+        if !is(child, RDF, "li") || !element_content(child) || !valid_reserved_attributes(child) {
             return None;
         }
-        if attribute(child, RDF, "parseType") == Some("Resource") {
-            descriptions.push(child);
-            continue;
+        match attribute(child, RDF, "parseType") {
+            Some("Resource") => {
+                if attribute(child, RDF, "resource").is_some() {
+                    return None;
+                }
+                descriptions.push(child);
+                continue;
+            }
+            Some(_) => return None,
+            None => {}
         }
         let mut nodes = elements(child);
         let description = nodes.next()?;
@@ -158,9 +201,30 @@ pub(super) fn array_items<'a, 'xml>(
     Some(descriptions)
 }
 
-pub(super) fn structural_attribute(attribute: &Attribute<'_>) -> bool {
+pub(super) fn reserved_attribute(attribute: &Attribute<'_>) -> bool {
     matches!(attribute.namespace(), Some(XML) | Some(XMLNS) | Some(RDF))
         || attribute.namespace().is_none()
+}
+
+/// Whether a reserved attribute is known and valid on this element. Unknown
+/// RDF/XML names and every unnamespaced attribute remain validation findings.
+pub(super) fn structural_attribute(element: &Element<'_>, attribute: &Attribute<'_>) -> bool {
+    match attribute.namespace() {
+        Some(XMLNS) => true,
+        Some(XML) => matches!(attribute.local_name(), "lang" | "base"),
+        Some(RDF) => match attribute.local_name() {
+            "about" | "nodeID" => is(element, RDF, "Description"),
+            "ID" => !is(element, RDF, "RDF"),
+            "resource" | "datatype" => !is(element, RDF, "Description") && !is(element, RDF, "RDF"),
+            "parseType" => {
+                attribute.value() == "Resource"
+                    && !is(element, RDF, "Description")
+                    && !is(element, RDF, "RDF")
+            }
+            _ => false,
+        },
+        _ => false,
+    }
 }
 
 pub(super) fn shown(value: &str) -> String {
