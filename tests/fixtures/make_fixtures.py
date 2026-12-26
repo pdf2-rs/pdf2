@@ -2743,7 +2743,7 @@ if __name__ == "__main__":
     make_forms()
     make_forms_fill()
     make_form_cycle()
-    make_annotations()
+    make_annotations(); from make_annotation_defaults import make_annotation_defaults; make_annotation_defaults(Writer, classic_table, write)
     make_alpha()
     make_soft_mask()
     make_image_soft_mask()
