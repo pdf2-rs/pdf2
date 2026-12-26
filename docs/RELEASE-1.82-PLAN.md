@@ -11,11 +11,13 @@ green PR and post-merge `main` CI. The integrated final commit is
 bounded ringing (#1620)`). `cargo gate --full` passed on an exact fresh copy of
 `c4066e41`; the final bicubic PR `#1620` ran the full Gate, Benchmarks, no_std,
 wasm, wasm-package, oracle, Semver, Package and licence jobs, and post-merge
-`main` CI on `00a3337e` is green. The release remains **untagged**: a
-`scripts/release.sh 1.82.1 --dry-run` quota check now passes, but the 1.82.0
-release/tag sequence has not been run, and independent review nodes were
-unavailable so maintainer self-review took over for the final four PRs
-(#1615, #1616, #1617, #1620).
+`main` CI on `00a3337e` is green. **1.82.0 was released on 2026-12-26 at `1913f543`** by
+`scripts/release.sh 1.82.0 --theme features`; all five tags were pushed one per
+push and the script verified crates.io (`pdf2`, `pdf2-render`, `pdf2-cli`,
+`pdf2-wasm`), npm (`pdf2-wasm`) all at 1.82.0, all five GitHub releases,
+docs.rs, and the Pages deployment. Independent review nodes were unavailable,
+so maintainer self-review covered the final four PRs (#1615, #1616, #1617,
+#1620).
 
 ## Feature bundle
 
@@ -55,10 +57,9 @@ rewrite design and proof. Documentation and release-tooling PRs, including
 - [x] Changelog contains the feature bundle and the measured performance
       entries (borrowed page slices plus the dispatched opt-in feature cost
       notes); the measured generic performance PR is #1599.
-- [ ] Run the 1.82.0 release/tag sequence after the final gate; the
-      `scripts/release.sh 1.82.1 --dry-run` quota check passed for all four
-      crates on 2026-12-26, but no 1.82.0 tags exist yet. Do not tag until the
-      release run verifies publishing.
+- [x] Run the 1.82.0 release/tag sequence after the final gate: released and
+      verified from `1913f543` on 2026-12-26; all five artifacts and registries
+      report 1.82.0.
 
 ## Reserved maintenance window
 
@@ -71,4 +72,4 @@ ready fixes, the maintenance release waits rather than becoming thin.
 The `scripts/release.sh 1.82.1 --theme maintenance --dry-run` precondition and
 crates.io volume-quota check pass. No 1.82.1 maintenance batch is prepared yet:
 all three categories still need their required three-fix minimum, so 1.82.1
-waits after 1.82.0 rather than becoming thin.
+waits after the now-released 1.82.0 rather than becoming thin.
