@@ -201,6 +201,65 @@ identically to `/K false`, even with a translucent shape. The `gs` dictionary's
 soft masks, alpha constants, line parameters and sixteen blend modes are
 honoured, one shape at a time.
 
+## Image interpolation
+
+`RenderOptions` is unchanged. Existing render entry points keep their current
+nearest/bilinear behavior; four additive entry points select the image policy
+explicitly without breaking exhaustive struct literals:
+
+```rust
+pub fn render_page_with_interpolation(
+    document: &Document,
+    page: &Page,
+    options: &RenderOptions,
+    interpolation: ImageInterpolation,
+) -> crate::Result<RenderedPage>;
+
+pub fn render_page_cached_with_interpolation(
+    document: &Document,
+    page: &Page,
+    options: &RenderOptions,
+    cache: &SharedImageCache,
+    interpolation: ImageInterpolation,
+) -> crate::Result<RenderedPage>;
+
+pub fn render_page_number_with_interpolation(
+    document: &Document,
+    page_index: usize,
+    options: &RenderOptions,
+    interpolation: ImageInterpolation,
+) -> crate::Result<RenderedPage>;
+
+pub fn render_page_number_cached_with_interpolation(
+    document: &Document,
+    page_index: usize,
+    options: &RenderOptions,
+    cache: &SharedImageCache,
+    interpolation: ImageInterpolation,
+) -> crate::Result<RenderedPage>;
+```
+
+`ImageInterpolation::Bicubic` is opt-in and uses a separable four-tap
+Catmull-Rom kernel (`a = -0.5`) only when an opaque, unmasked `/Interpolate
+true` image is magnified on both axes relative to its **native** dimensions.
+Selection therefore does not depend on which cache tier an earlier render held.
+The held pixels can still differ by cache history because their grids differ.
+Streaming `/Interpolate false` images stay nearest; a mismatched cached grid may
+blend even when `/Interpolate` is false, which is existing cache behavior, not a
+bicubic override. Minification, soft masks and colour keys keep their existing
+paths. Rotated, sheared and clipped images use the generic sampler; the
+axis-aligned fast path caches horizontally interpolated source rows between
+output rows and returns before row slicing when either axis is empty.
+
+Catmull-Rom has negative lobes and can ring. The raw 4×1 step at 40 destination
+positions reaches **−18.8540625** and **273.8540625** (continuous kernel extrema
+approximately **−18.8888889** and **273.8888889**). Before byte conversion the
+paint path bounds the reconstructed sample to **[−8, 263]**, meeting the proposed
+8-level ringing bound; the unit test pins both the raw extrema and the bounded
+range. Final bytes clamp to 0…255. Bicubic remains slower than bilinear on the
+measured magnified cases and grows artifacts; exact numbers are in
+`docs/PERFORMANCE.md`, not presented as a performance win.
+
 ## Repeated renders
 
 `render_page` decodes a page and throws it away, which is right for a batch
@@ -323,9 +382,10 @@ These are the gaps that remain, and content using them is reported rather than
 silently guessed:
 
 - images above 16 bits per component. 16-bit samples are read big-endian and
-  normalised by 65535 (`8.9.5.2`), and `/Interpolate` is honoured — true blends
-  bilinearly, false takes the nearest sample (`8.9.5`) — but a sample wider than
-  16 bits, and `/Interpolate` as anything other than bilinear, are not.
+  normalised by 65535 (`8.9.5.2`). Nearest, bilinear and the opt-in Catmull-Rom
+  path above are implemented; other interpolation kernels and samples wider
+  than 16 bits are not. Streaming `/Interpolate false` is nearest, while the
+  existing mismatched-cache-grid blend exception is documented above.
 
 That is the next coverage candidate: it needs an implementation first, then a page
 in `calibration.pdf` whose right answer is a sentence, not a screenshot.

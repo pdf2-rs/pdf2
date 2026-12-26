@@ -100,6 +100,7 @@ impl Walker<'_> {
             oc: self.oc.clone(),
             oc_stack: self.oc_stack.clone(),
             image_cache: self.image_cache.clone(),
+            image_interpolation: self.image_interpolation,
             #[cfg(feature = "icc")]
             output_intents: Rc::clone(&self.output_intents),
             small_images: self.small_images.clone(),
@@ -174,6 +175,7 @@ impl Walker<'_> {
             oc: self.oc.clone(),
             oc_stack: self.oc_stack.clone(),
             image_cache: self.image_cache.clone(),
+            image_interpolation: self.image_interpolation,
             #[cfg(feature = "icc")]
             output_intents: Rc::clone(&self.output_intents),
             small_images: self.small_images.clone(),

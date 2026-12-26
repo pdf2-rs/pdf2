@@ -298,6 +298,65 @@ the combined wave-19 feature plus lexer performance batch. npm steps to
 **1372 KiB (1 404 928)** and demo to **1510 KiB (1 546 240)** with runner
 headroom; smoke budgets are unchanged.
 
+## Bicubic interpolation measurements
+
+Measured 2026-12-26 on macOS arm64 with release builds and the repository's
+counting allocator. Timings are medians of **7 alternating AB/BA pairs** after
+warming both paths. These are focused before/after measurements, not a claim
+that the final full gate has run; the temporary probe was deleted.
+
+### Quality and ringing
+
+| Case | Bilinear RMSE | Bilinear PSNR | Bicubic RMSE | Bicubic PSNR |
+| --- | ---: | ---: | ---: | ---: |
+| Smooth analytic signal (32 samples, 208 interior outputs) | 2.762103 | 39.306007 dB | 2.558172 | 39.972209 dB |
+| Step against ideal edge | 36.643553 | 16.850852 dB | 33.605803 | 17.602518 dB |
+
+The smooth probe uses 32 samples of `127.5 + 127.5·sin(2π(i+0.5)/16)` and 208
+interior outputs. The raw Catmull-Rom step extrema are **−18.8540625** and
+**273.8540625** (continuous kernel approximately **−18.8888889** and
+**273.8888889**); the paint path bounds the reconstructed sample to **[−8, 263]**
+before byte conversion, meeting the 8-level review bound, and final bytes clamp
+to 0…255. Neither final step response had a decreasing sample.
+
+### Wall time and allocations
+
+Each cell is **ms / allocation count / allocated bytes**. Bilinear uses the
+existing default entry point; bicubic uses the additive opt-in entry point.
+
+| Case | Bilinear | Bicubic | Wall-time delta |
+| --- | ---: | ---: | ---: |
+| Axis-aligned 64→512 magnification | 1.045125 / 107 / 868 504 B | 2.635750 / 105 / 1 216 168 B | +1.590625 ms |
+| Rotated 64→512 magnification | 3.080291 / 98 / 44 743 B | 7.165458 / 99 / 2 141 895 B | +4.085167 ms |
+| Minification control, 256→128 | 0.110417 / 113 / 465 383 B | 0.114166 / 114 / 530 919 B | +0.003749 ms |
+| `images.pdf`, scale 1, 200×200 | 0.049250 / 208 / 44 491 B | 0.064750 / 209 / 202 523 B | +0.015500 ms |
+| `images.pdf`, scale 2, 400×400 | 0.112209 / 208 / 66 251 B | 0.156666 / 209 / 702 363 B | +0.044457 ms |
+
+**Regression:** bicubic remains slower in every case above; the horizontal
+source-row cache cuts the axis-aligned magnification cost relative to the earlier
+4.954958 ms probe, but does not make it a speed win over bilinear. The minified
+output is byte-identical and slower by 0.004 ms; allocations are slightly higher
+throughout. These numbers do not offset the wall-time regression.
+
+### Wasm artifacts
+
+Fresh `cargo run -q -p xtask -- wasm-package` and direct
+`node --no-warnings crates/pdf2-wasm/check.mjs` both pass, including the imported
+`check-bicubic.mjs` smoke. Before/after sizes are:
+
+| Artefact | Before | After | Delta |
+| --- | ---: | ---: | ---: |
+| npm wasm raw | 9 339 593 B | 9 347 667 B | +8 074 B |
+| npm wasm gzip | 3 457 273 B | 3 463 222 B | +5 949 B |
+| npm total gzip (wasm + JS) | 3 491 518 B | 3 497 572 B | +6 054 B |
+| demo wasm raw | 9 864 505 B | 9 873 901 B | +9 396 B |
+| demo wasm gzip | 3 600 437 B | 3 605 288 B | +4 851 B |
+| demo total gzip (wasm + JS) | 3 634 655 B | 3 639 612 B | +4 957 B |
+
+Final total gzip remains within the **3 530 752 B npm** and **3 676 160 B demo**
+budgets (33 180 B and 36 548 B headroom). These are measured artifact sizes, not
+estimated thresholds.
+
 ## Reference numbers
 
 Measured 2026-11-17 with the committed baseline, release profile,

@@ -6,7 +6,7 @@ use crate::content_path::ContentPath;
 use crate::font::{Font, Glyph};
 use crate::font_hot::EmbeddedKind;
 use crate::geom::{Matrix, Point};
-use crate::image::{IMAGE_CACHE_MIN_DIM, Image, SharedImageCache, resolve};
+use crate::image::{IMAGE_CACHE_MIN_DIM, Image, ImageInterpolation, SharedImageCache, resolve};
 use crate::matrix_util::resolved_matrix;
 use crate::oc::OptionalContentOverride;
 use crate::path::{Cap, Dash, Join, stroke_outline};
@@ -54,6 +54,7 @@ const MAX_CANVAS_DIM: u32 = 16384;
 /// untraced render path keeps no such list and is unaffected.
 const MAX_TRACED_GLYPHS: usize = 65_536;
 type SmallImageKey = (pdf2::ObjectId, Option<(u32, u32)>);
+type SmallImageValue = (Rc<Image>, Rc<Dictionary>, Option<(u32, u32)>);
 /// A simple font's outline for one code with its local bounds.
 type ResolvedGlyph = (std::rc::Rc<crate::font::Glyph>, [f64; 4]);
 thread_local! {
@@ -201,6 +202,16 @@ pub fn render_page_number(
     let page = document.page(page_index)?;
     render_page(document, &page, options)
 }
+/// [`render_page_number`] with an explicit image sampling policy.
+pub fn render_page_number_with_interpolation(
+    document: &Document,
+    page_index: usize,
+    options: &RenderOptions,
+    interpolation: ImageInterpolation,
+) -> crate::Result<RenderedPage> {
+    let page = document.page(page_index)?;
+    render_page_with_interpolation(document, &page, options, interpolation)
+}
 /// [`render_page_number`], keeping what the walker painted: the raster and the
 /// page-space box of every glyph, for the text layer over it.
 pub fn render_page_number_traced(
@@ -217,7 +228,15 @@ pub fn render_page_traced(
     page: &Page,
     options: &RenderOptions,
 ) -> crate::Result<TracedPage> {
-    let (page, placed, base) = paint_page(document, page, options, None, true, None)?;
+    let (page, placed, base) = paint_page(
+        document,
+        page,
+        options,
+        None,
+        true,
+        None,
+        ImageInterpolation::Bilinear,
+    )?;
     traced_page(page, placed, base)
 }
 /// [`render_page_traced`], reusing decoded images across calls through `cache`.
@@ -232,7 +251,15 @@ pub fn render_page_traced_cached(
     options: &RenderOptions,
     cache: &SharedImageCache,
 ) -> crate::Result<TracedPage> {
-    let (page, placed, base) = paint_page(document, page, options, Some(cache), true, None)?;
+    let (page, placed, base) = paint_page(
+        document,
+        page,
+        options,
+        Some(cache),
+        true,
+        None,
+        ImageInterpolation::Bilinear,
+    )?;
     traced_page(page, placed, base)
 }
 /// [`render_page_number_traced`], reusing decoded images through `cache`.
@@ -349,7 +376,44 @@ pub fn render_page(
     page: &Page,
     options: &RenderOptions,
 ) -> crate::Result<RenderedPage> {
-    Ok(paint_page(document, page, options, None, false, None)?.0)
+    Ok(paint_page(
+        document,
+        page,
+        options,
+        None,
+        false,
+        None,
+        ImageInterpolation::Bilinear,
+    )?
+    .0)
+}
+/// [`render_page`] with an explicit image sampling policy.
+pub fn render_page_with_interpolation(
+    document: &Document,
+    page: &Page,
+    options: &RenderOptions,
+    interpolation: ImageInterpolation,
+) -> crate::Result<RenderedPage> {
+    Ok(paint_page(document, page, options, None, false, None, interpolation)?.0)
+}
+/// [`render_page_with_interpolation`], reusing decoded images through `cache`.
+pub fn render_page_cached_with_interpolation(
+    document: &Document,
+    page: &Page,
+    options: &RenderOptions,
+    cache: &SharedImageCache,
+    interpolation: ImageInterpolation,
+) -> crate::Result<RenderedPage> {
+    Ok(paint_page(
+        document,
+        page,
+        options,
+        Some(cache),
+        false,
+        None,
+        interpolation,
+    )?
+    .0)
 }
 /// [`render_page`] under explicit optional-content layer overrides (8.11).
 ///
@@ -362,7 +426,16 @@ pub fn render_page_with_override(
     options: &RenderOptions,
     overrides: &OptionalContentOverride,
 ) -> crate::Result<RenderedPage> {
-    Ok(paint_page(document, page, options, None, false, Some(overrides))?.0)
+    Ok(paint_page(
+        document,
+        page,
+        options,
+        None,
+        false,
+        Some(overrides),
+        ImageInterpolation::Bilinear,
+    )?
+    .0)
 }
 /// [`render_page_with_override`], reusing decoded images across calls through
 /// `cache`.
@@ -373,7 +446,16 @@ pub fn render_page_with_override_cached(
     overrides: &OptionalContentOverride,
     cache: &SharedImageCache,
 ) -> crate::Result<RenderedPage> {
-    Ok(paint_page(document, page, options, Some(cache), false, Some(overrides))?.0)
+    Ok(paint_page(
+        document,
+        page,
+        options,
+        Some(cache),
+        false,
+        Some(overrides),
+        ImageInterpolation::Bilinear,
+    )?
+    .0)
 }
 /// [`render_page_number`](crate::render_page_number), reusing decoded images across calls through
 /// `cache`; small images stay streaming and tier-ahead/an image cache limit apply.
@@ -384,7 +466,27 @@ pub fn render_page_number_cached(
     cache: &SharedImageCache,
 ) -> crate::Result<RenderedPage> {
     let page = document.page(page_index)?;
-    Ok(paint_page(document, &page, options, Some(cache), false, None)?.0)
+    Ok(paint_page(
+        document,
+        &page,
+        options,
+        Some(cache),
+        false,
+        None,
+        ImageInterpolation::Bilinear,
+    )?
+    .0)
+}
+/// [`render_page_number_cached`] with an explicit image sampling policy.
+pub fn render_page_number_cached_with_interpolation(
+    document: &Document,
+    page_index: usize,
+    options: &RenderOptions,
+    cache: &SharedImageCache,
+    interpolation: ImageInterpolation,
+) -> crate::Result<RenderedPage> {
+    let page = document.page(page_index)?;
+    render_page_cached_with_interpolation(document, &page, options, cache, interpolation)
 }
 /// [`render_page_number`] under explicit optional-content layer overrides
 /// (8.11).
@@ -429,6 +531,7 @@ fn paint_page(
     image_cache: Option<&SharedImageCache>,
     trace_glyphs: bool,
     overrides: Option<&OptionalContentOverride>,
+    image_interpolation: ImageInterpolation,
 ) -> crate::Result<(RenderedPage, Vec<PlacedGlyph>, Matrix)> {
     crate::glyph_edges::reset();
     let scale = if options.scale.is_finite() && options.scale > 0.0 {
@@ -498,6 +601,7 @@ fn paint_page(
         oc: crate::oc::OcState::from_document(document, overrides),
         oc_stack: Vec::new(),
         image_cache: image_cache.cloned(),
+        image_interpolation,
         #[cfg(feature = "icc")]
         output_intents: Rc::new(crate::icc::OutputIntentCache::default()),
         small_images: BTreeMap::new(),
@@ -666,11 +770,13 @@ struct Walker<'a> {
     oc_stack: Vec<bool>,
     /// The decoded images of a caller that renders the same page more than once.
     image_cache: Option<SharedImageCache>,
+    /// Image sampling policy selected for this page render.
+    image_interpolation: ImageInterpolation,
     /// Catalog output-intent profiles shared by this page's nested walkers.
     #[cfg(feature = "icc")]
     output_intents: Rc<crate::icc::OutputIntentCache>,
     /// Decoded small images reused within a page.
-    small_images: BTreeMap<SmallImageKey, (Rc<Image>, Rc<Dictionary>)>,
+    small_images: BTreeMap<SmallImageKey, SmallImageValue>,
     /// Font programs loaded in this walk, keyed by object number; `None` marks an unloadable font.
     fonts: BTreeMap<pdf2::ObjectId, Option<LoadedFont>>,
     /// Buffers reused by every fill in this walk: a page of prose fills a few
@@ -2240,6 +2346,7 @@ impl Walker<'_> {
             oc: self.oc.clone(),
             oc_stack: self.oc_stack.clone(),
             image_cache: self.image_cache.clone(),
+            image_interpolation: self.image_interpolation,
             #[cfg(feature = "icc")]
             output_intents: Rc::clone(&self.output_intents),
             small_images: self.small_images.clone(),

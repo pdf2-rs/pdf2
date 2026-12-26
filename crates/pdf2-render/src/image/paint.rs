@@ -4,14 +4,17 @@ use super::Image;
 use crate::canvas::{BYTE_VALUE, BlendMode, Canvas, ClipMask, component_to_byte};
 use crate::geom::{Matrix, Point};
 
+mod bicubic;
 mod interpolate;
 mod masked;
+
+pub use bicubic::ImageInterpolation;
 
 impl Image {
     /// [`Image::paint`], with the sampling rule overridden: `Some(true)` blends
     /// however `/Interpolate` reads, `None` keeps what the stream said.
     ///
-    /// The cache uses this because its grid is capped rather than matched to the
+    /// The cache uses the policy-aware variant because its grid is capped rather than matched to the
     /// device box: painting a 2 048-pixel grid into 700 pixels by nearest sample
     /// throws away every other pixel of a scan and aliases it, where blending
     /// the neighbourhood is what the box-filtered decode used to do.
@@ -23,6 +26,31 @@ impl Image {
         alpha: f64,
         mode: BlendMode,
         interpolate: Option<bool>,
+    ) {
+        self.paint_with_interpolation(
+            canvas,
+            mask,
+            ctm,
+            alpha,
+            mode,
+            interpolate,
+            ImageInterpolation::Bilinear,
+            None,
+        );
+    }
+
+    /// [`Image::paint_with`] with an explicit page sampling policy.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn paint_with_interpolation(
+        &self,
+        canvas: &mut Canvas,
+        mask: &ClipMask,
+        ctm: Matrix,
+        alpha: f64,
+        mode: BlendMode,
+        interpolate: Option<bool>,
+        interpolation: ImageInterpolation,
+        native: Option<(u32, u32)>,
     ) {
         let interpolate = interpolate.unwrap_or(self.interpolate);
         let Some(inverse) = ctm.invert() else {
@@ -54,6 +82,29 @@ impl Image {
             .fold(f64::NEG_INFINITY, |max, point| max.max(point.y))
             .ceil()
             .min(f64::from(canvas.height()));
+        // Native dimensions make filter selection independent of cache history.
+        // Short-circuiting keeps the default path from evaluating vector lengths.
+        let use_bicubic = interpolation == ImageInterpolation::Bicubic
+            && self.interpolate
+            && interpolate
+            && self.alpha.is_none()
+            && self.masked.is_none()
+            && bicubic::is_magnified(self, native, ctm);
+        if use_bicubic {
+            if inverse.b == 0.0
+                && inverse.c == 0.0
+                && mode == BlendMode::Normal
+                && alpha >= 1.0
+                && mask.covers_all(canvas.width(), canvas.height())
+            {
+                bicubic::paint(self, canvas, inverse, min_x, max_x, min_y, max_y);
+            } else {
+                bicubic::paint_generic(
+                    self, canvas, mask, inverse, alpha, mode, min_x, max_x, min_y, max_y,
+                );
+            }
+            return;
+        }
         if inverse.b == 0.0
             && inverse.c == 0.0
             && self.alpha.is_none()

@@ -6,7 +6,7 @@
 //   node crates/pdf2-wasm/check.mjs
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { createRequire } from 'node:module'; import './check-bicubic.mjs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
