@@ -70,7 +70,7 @@ jobs:
           mkdir verapdf-jar && (cd verapdf-jar && unzip -q "../$installer_jar")
           cli_pack=$(find verapdf-jar/resources/packs -name 'pack-veraPDF CLI' | head -1)
           mkdir verapdf-cli && (cd verapdf-cli && unzip -q "../$cli_pack")
-          echo "VERAPDF_CMD=java -cp $(pwd)/verapdf-cli org.verapdf.apps.GreenfieldCliWrapper --flavour 2b {file}" >> "$GITHUB_ENV"
+          echo "VERAPDF_CMD=java -cp $(pwd)/verapdf-cli org.verapdf.apps.GreenfieldCliWrapper --flavour {flavour} {file}" >> "$GITHUB_ENV"
 
       - name: Gate the PDF/A-2b clauses against the veraPDF corpus
         run: |
@@ -96,6 +96,19 @@ jobs:
             echo '### 6.2.9.3 PostScript XObjects'
             echo
             cat verapdf-agreement-ps.txt
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Gate the PDF/A-1b Info-XMP clause against the veraPDF corpus
+        run: |
+          # The CC BY 4.0 cases cover ISO 19005-1 §6.7.3 value equivalence,
+          # significant whitespace and the single-entry /Author mapping.
+          cargo run -q -p xtask -- verapdf-agreement --profile pdfa-1b "$VERAPDF/PDF_A-1b/6.7 Metadata/6.7.3 Document information dictionary" | tee verapdf-agreement-1b-673.txt
+          {
+            echo "## veraPDF agreement (PDF/A-1b §6.7.3)"
+            echo
+            echo '### 6.7.3 Document information dictionary'
+            echo
+            cat verapdf-agreement-1b-673.txt
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Measure and publish the histogram
