@@ -55,9 +55,10 @@ pub(super) struct Decoded {
     pub pages: Vec<Page>,
     pub groups: Vec<Group>,
     pub first_offset: u64,
+    pub logical: Vec<usize>,
 }
 
-fn adjusted(offset: u64, info: &Info) -> u64 {
+pub(super) fn adjusted(offset: u64, info: &Info) -> u64 {
     if offset >= info.hint_offset as u64 {
         offset + info.hint_length as u64
     } else {
@@ -79,14 +80,20 @@ fn decode(data: &[u8], shared_at: usize, first_page: u32, page_count: usize) -> 
     let shared_count_bits = bits.get(16) as u32;
     let id_bits = bits.get(16) as u32;
     let numerator_bits = bits.get(16) as u32;
-    let _denominator = bits.get(16);
+    let denominator = bits.get(16);
+    assert_eq!(denominator, 1);
+    assert_eq!(
+        numerator_bits, 0,
+        "accepted shares use content position zero"
+    );
 
     let object_deltas = bits.column(page_count, object_bits);
     let length_deltas = bits.column(page_count, length_bits);
     let shared_counts = bits.column(page_count, shared_count_bits);
     let shared_total: usize = shared_counts.iter().map(|value| *value as usize).sum();
     let identifiers = bits.column(shared_total, id_bits);
-    let _numerators = bits.column(shared_total, numerator_bits);
+    let numerators = bits.column(shared_total, numerator_bits);
+    assert!(numerators.iter().all(|numerator| *numerator == 0));
     let content_offsets = bits.column(page_count, content_offset_bits);
     let content_lengths = bits.column(page_count, content_length_bits);
     assert_eq!(bits.byte(), shared_at, "page table ends at /S");
@@ -146,6 +153,7 @@ fn decode(data: &[u8], shared_at: usize, first_page: u32, page_count: usize) -> 
         pages,
         groups,
         first_offset,
+        logical: Vec::new(),
     }
 }
 
@@ -166,46 +174,61 @@ pub(super) fn verify(bytes: &[u8], document: &Document, info: &Info) -> Decoded 
     let document_pages = document.pages().expect("pages");
     let first_page = document_pages[first_logical].id.expect("first page").number;
     let mut decoded = decode(&data, shared_at, first_page, document_pages.len());
+    decoded.logical = core::iter::once(first_logical)
+        .chain((0..document_pages.len()).filter(|index| *index != first_logical))
+        .collect();
 
-    // Reconstruct logical page offsets from the first-page end, skipping the
-    // selected page, exactly as Annex F specifies for a nonzero /P.
-    let selected_virtual = decoded.first_offset;
-    let mut accumulated = selected_virtual + decoded.pages[first_logical].length;
-    for index in 0..decoded.pages.len() {
-        if index == first_logical {
-            decoded.pages[index].offset = selected_virtual;
-        } else {
-            decoded.pages[index].offset = accumulated;
-            accumulated += decoded.pages[index].length;
-        }
+    // Annex F entries start with the linearized first page, followed by every
+    // remaining page in physical order. Locations accumulate in that same order.
+    decoded.pages[0].offset = decoded.first_offset;
+    let mut accumulated = decoded.first_offset + decoded.pages[0].length;
+    for page in decoded.pages.iter_mut().skip(1) {
+        page.offset = accumulated;
+        accumulated += page.length;
     }
 
-    for (index, page) in decoded.pages.iter().enumerate() {
-        let id = document_pages[index].id.expect("page id").number;
+    for (entry, page) in decoded.pages.iter().enumerate() {
+        let logical = decoded.logical[entry];
+        let id = document_pages[logical].id.expect("page id").number;
         assert_eq!(adjusted(page.offset, info), offset(document, id) as u64);
         let expected_length: usize = (id..id + page.objects as u32)
             .map(|number| object_length(bytes, document, number, info.main_xref))
             .sum();
-        assert_eq!(page.length, expected_length as u64, "page {index} length");
+        assert_eq!(
+            page.length, expected_length as u64,
+            "page entry {entry} length"
+        );
         let Object::Dictionary(dict) = document
-            .get_object(document_pages[index].id.expect("id"))
+            .get_object(document_pages[logical].id.expect("id"))
             .expect("page")
         else {
             panic!("page dictionary");
         };
-        let content = dict
-            .get(b"Contents")
-            .and_then(Object::as_reference)
-            .expect("single content stream")
-            .number;
-        assert_eq!(
-            page.content_offset,
-            (offset(document, content) - offset(document, id)) as u64
-        );
-        assert_eq!(
-            page.content_length,
-            object_length(bytes, document, content, info.main_xref) as u64
-        );
+        let check_single = |content: u32| {
+            assert_eq!(
+                page.content_offset,
+                (offset(document, content) - offset(document, id)) as u64
+            );
+            assert_eq!(
+                page.content_length,
+                object_length(bytes, document, content, info.main_xref) as u64
+            );
+        };
+        match dict.get(b"Contents") {
+            Some(Object::Reference(id)) => check_single(id.number),
+            Some(Object::Array(items)) if items.len() > 1 => {
+                assert_eq!(page.content_offset, 0, "whole-page multi-stream span");
+                assert_eq!(page.content_length, page.length);
+            }
+            Some(Object::Array(items)) => {
+                if let Some(content) = items.first().and_then(Object::as_reference) {
+                    check_single(content.number);
+                } else {
+                    assert_eq!((page.content_offset, page.content_length), (0, 0));
+                }
+            }
+            _ => assert_eq!((page.content_offset, page.content_length), (0, 0)),
+        }
         assert!(
             page.shared
                 .iter()
@@ -214,7 +237,7 @@ pub(super) fn verify(bytes: &[u8], document: &Document, info: &Info) -> Decoded 
     }
     assert_eq!(
         integer(&info.dict, b"E") as u64,
-        adjusted(decoded.pages[first_logical].offset, info) + decoded.pages[first_logical].length
+        adjusted(decoded.pages[0].offset, info) + decoded.pages[0].length
     );
     for group in &decoded.groups {
         assert_eq!(

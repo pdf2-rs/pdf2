@@ -2,7 +2,10 @@
 
 mod features;
 mod open_action;
+mod validate;
 
+#[cfg(test)]
+mod graph_tests;
 #[cfg(test)]
 mod tests;
 
@@ -24,6 +27,7 @@ pub(super) struct Plan {
     pub first: usize,
     pub open: Vec<u32>,
     pub first_page: Vec<u32>,
+    pub initial_objects: usize,
     pub remaining: Vec<Vec<u32>>,
     pub shared: Vec<u32>,
     pub other: Vec<u32>,
@@ -137,6 +141,7 @@ pub(super) fn prepare(builder: &DocumentBuilder) -> Result<Plan> {
         .copied()
         .filter(|id| !first_shared.contains(id))
         .collect();
+    let initial_objects = first_page.len();
     first_page.extend(
         first_candidates
             .iter()
@@ -169,6 +174,18 @@ pub(super) fn prepare(builder: &DocumentBuilder) -> Result<Plan> {
             }
         }
     }
+    validate::initial_group(&objects, &first_page[..initial_objects])?;
+    validate::contents(&objects, &pages, first, &first_page, &remaining)?;
+    validate::annotations(
+        &objects,
+        &pages,
+        &page_set,
+        &tree_set,
+        builder.catalog,
+        &first_shared,
+        &shared,
+    )?;
+    validate::shared_components(&objects, &first_shared, &shared)?;
     let placed: BTreeSet<u32> = open
         .iter()
         .chain(&first_page)
@@ -187,6 +204,7 @@ pub(super) fn prepare(builder: &DocumentBuilder) -> Result<Plan> {
         first,
         open,
         first_page,
+        initial_objects,
         remaining,
         shared,
         other,
@@ -207,6 +225,7 @@ fn finish_plan(
     first: usize,
     open: Vec<u32>,
     first_page: Vec<u32>,
+    initial_objects: usize,
     remaining: Vec<Vec<u32>>,
     shared: Vec<u32>,
     other: Vec<u32>,
@@ -250,6 +269,7 @@ fn finish_plan(
         first,
         open,
         first_page,
+        initial_objects,
         remaining,
         shared,
         other,

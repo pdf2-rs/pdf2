@@ -3,6 +3,9 @@
 mod hints;
 mod plan;
 
+#[cfg(test)]
+mod tests;
+
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::vec;
@@ -27,10 +30,13 @@ impl DocumentBuilder {
     /// conditional hint tables (thumbnails, outlines, article threads, named
     /// destinations, interactive forms, document information, logical structures,
     /// page labels, renditions, or embedded files) return [`Error::Unsupported`]
-    /// rather than being emitted with incomplete hint streams.
+    /// rather than being emitted with incomplete hint streams. Indirect
+    /// `/Contents` arrays, shared content streams, multi-level shared resources,
+    /// shared annotation/appearance objects, and external references into the
+    /// initial nonshared group are also refused as unrepresentable.
     pub fn save_linearized(&self) -> Result<Vec<u8>> {
         let plan = prepare(self)?;
-        let layout = layout(&plan);
+        let layout = layout(&plan)?;
         emit(plan, layout)
     }
 }
@@ -59,73 +65,87 @@ pub(super) struct HintPage {
 
 pub(super) struct HintGroup {
     pub length: usize,
+    pub objects: usize,
 }
 
 pub(super) struct HintData {
     pub pages: Vec<HintPage>,
-    pub first: usize,
     pub groups: Vec<HintGroup>,
     pub first_groups: usize,
     pub first_shared_number: u32,
     pub first_shared_offset: usize,
 }
 
-fn layout(plan: &Plan) -> Layout {
+fn checked_add(left: usize, right: usize) -> Result<usize> {
+    left.checked_add(right).ok_or(Error::Unsupported {
+        what: "linearized output exceeds addressable offsets",
+    })
+}
+
+fn serialized_len(plan: &Plan, order: &[u32]) -> Result<usize> {
+    order.iter().try_fold(0usize, |total, id| {
+        checked_add(total, plan.serialized[id].len())
+    })
+}
+
+fn layout(plan: &Plan) -> Result<Layout> {
     let linearization_len = linearization(plan, [0; 5]).len();
-    let first_xref = HEADER.len() + linearization_len;
+    let first_xref = checked_add(HEADER.len(), linearization_len)?;
     let first_xref_len = first_xref_table(plan, 0, &|_| 0).len();
     let mut offsets = BTreeMap::new();
-    let mut at = first_xref + first_xref_len;
-    let mut place = |order: &[u32], at: &mut usize| {
+    let mut at = checked_add(first_xref, first_xref_len)?;
+    let mut place = |order: &[u32], at: &mut usize| -> Result<()> {
         for id in order {
             offsets.insert(*id, *at);
-            *at += plan.serialized[id].len();
+            *at = checked_add(*at, plan.serialized[id].len())?;
         }
+        Ok(())
     };
-    place(&plan.open, &mut at);
+    place(&plan.open, &mut at)?;
     let hint_at = at;
-    place(&plan.first_page, &mut at);
+    place(&plan.first_page, &mut at)?;
     let first_end = at;
     for order in &plan.remaining {
-        place(order, &mut at);
+        place(order, &mut at)?;
     }
-    place(&plan.shared, &mut at);
-    place(&plan.other, &mut at);
+    place(&plan.shared, &mut at)?;
+    place(&plan.other, &mut at)?;
     let main_at = at;
     let main_header_len = format!("xref\n0 {}\n", plan.linearization).len();
     let main_len = main_xref_table(plan, first_xref, &|_| 0).len();
-    Layout {
+    Ok(Layout {
         offsets,
         hint_at,
         first_end,
         main_at,
-        total: main_at + main_len,
+        total: checked_add(main_at, main_len)?,
         first_xref,
         linearization_len,
         first_xref_len,
         main_len,
         main_header_len,
-    }
+    })
 }
 
-fn hint_data(plan: &Plan, layout: &Layout) -> HintData {
-    let group_old: Vec<u32> = plan
-        .first_page
-        .iter()
-        .chain(&plan.shared)
-        .copied()
-        .collect();
-    let indices: BTreeMap<u32, u32> = group_old
-        .iter()
-        .enumerate()
-        .map(|(index, id)| (*id, index as u32))
-        .collect();
-    let groups = group_old
-        .iter()
-        .map(|id| HintGroup {
+fn hint_data(plan: &Plan, layout: &Layout) -> Result<HintData> {
+    let (initial, first_shared) = plan.first_page.split_at(plan.initial_objects);
+    let mut indices = BTreeMap::new();
+    let mut groups = Vec::new();
+    for id in initial {
+        indices.insert(*id, 0);
+    }
+    groups.push(HintGroup {
+        length: serialized_len(plan, initial)?,
+        objects: initial.len(),
+    });
+    for id in first_shared.iter().chain(&plan.shared) {
+        indices.insert(*id, groups.len() as u32);
+        groups.push(HintGroup {
             length: plan.serialized[id].len(),
-        })
-        .collect();
+            objects: 1,
+        });
+    }
+
     let lengths: Vec<usize> = plan
         .pages
         .iter()
@@ -136,12 +156,16 @@ fn hint_data(plan: &Plan, layout: &Layout) -> HintData {
             } else {
                 &plan.remaining[index]
             };
-            order.iter().map(|id| plan.serialized[id].len()).sum()
+            serialized_len(plan, order)
         })
+        .collect::<Result<Vec<_>>>()?;
+    let physical: Vec<usize> = core::iter::once(plan.first)
+        .chain((0..plan.pages.len()).filter(|index| *index != plan.first))
         .collect();
-    let mut pages = Vec::with_capacity(plan.pages.len());
+    let mut pages = Vec::with_capacity(physical.len());
     let mut next_offset = layout.first_end;
-    for (index, &page) in plan.pages.iter().enumerate() {
+    for index in physical {
+        let page = plan.pages[index];
         let order = if index == plan.first {
             &plan.first_page
         } else {
@@ -151,10 +175,10 @@ fn hint_data(plan: &Plan, layout: &Layout) -> HintData {
             layout.offsets[&page]
         } else {
             let current = next_offset;
-            next_offset += lengths[index];
+            next_offset = checked_add(next_offset, lengths[index])?;
             current
         };
-        let (content_offset, content_length) = content_hint(plan, layout, page, offset, order);
+        let (content_offset, content_length) = content_hint(plan, layout, page, offset, order)?;
         let mut shared: Vec<u32> = if index == plan.first {
             Vec::new()
         } else {
@@ -174,14 +198,13 @@ fn hint_data(plan: &Plan, layout: &Layout) -> HintData {
             shared,
         });
     }
-    HintData {
+    Ok(HintData {
         pages,
-        first: plan.first,
         groups,
-        first_groups: plan.first_page.len(),
+        first_groups: checked_add(1, first_shared.len())?,
         first_shared_number: plan.shared.first().map_or(0, |id| plan.numbers[id]),
         first_shared_offset: plan.shared.first().map_or(0, |id| layout.offsets[id]),
-    }
+    })
 }
 
 fn content_hint(
@@ -190,12 +213,12 @@ fn content_hint(
     page: u32,
     page_offset: usize,
     order: &[u32],
-) -> (usize, usize) {
+) -> Result<(usize, usize)> {
     let Some(Object::Dictionary(dict)) = plan.objects.get(&page) else {
-        return (0, 0);
+        return Ok((0, 0));
     };
     let Some(contents) = dict.get(b"Contents") else {
-        return (0, 0);
+        return Ok((0, 0));
     };
     let ids: Vec<u32> = match contents {
         Object::Reference(id) => vec![id.number],
@@ -206,15 +229,25 @@ fn content_hint(
             .collect(),
         _ => Vec::new(),
     };
+    if ids.len() > 1 {
+        // A conservative whole-page span is valid even when resources separate
+        // the streams; summing only stream lengths would omit those resources.
+        return Ok((0, serialized_len(plan, order)?));
+    }
     let mut found: Vec<(usize, usize)> = ids
         .iter()
         .filter(|id| order.contains(id))
-        .map(|id| (layout.offsets[id] - page_offset, plan.serialized[id].len()))
-        .collect();
+        .map(|id| {
+            let relative = layout.offsets[id]
+                .checked_sub(page_offset)
+                .ok_or_else(|| Error::malformed("a content stream precedes its page object"))?;
+            Ok((relative, plan.serialized[id].len()))
+        })
+        .collect::<Result<Vec<_>>>()?;
     found.sort_by_key(|item| item.0);
     let offset = found.first().map_or(0, |item| item.0);
     let length = found.iter().map(|item| item.1).sum();
-    (offset, length)
+    Ok((offset, length))
 }
 
 fn linearization(plan: &Plan, values: [usize; 5]) -> Vec<u8> {
@@ -269,11 +302,17 @@ fn main_xref_table(plan: &Plan, first_xref: usize, offset: &dyn Fn(u32) -> usize
 }
 
 fn emit(plan: Plan, layout: Layout) -> Result<Vec<u8>> {
-    let data = hint_data(&plan, &layout);
+    let data = hint_data(&plan, &layout)?;
     let (table, shared_at) = hints::build(&data)?;
     let mut hint_dict = Dictionary::new();
     hint_dict.insert("S", Object::Integer(shared_at as i64));
     let hint = indirect(plan.hint, &Object::Stream(Stream::new(hint_dict, table)));
+    // Every shifted object lies at or before main_at, so these checked sums
+    // prove that the closure below cannot overflow.
+    let main_at = checked_add(layout.main_at, hint.len())?;
+    let first_end = checked_add(layout.first_end, hint.len())?;
+    let file_length = checked_add(layout.total, hint.len())?;
+    let main_t = checked_add(main_at, layout.main_header_len - 1)?;
     let shift = |offset: usize| {
         if offset >= layout.hint_at {
             offset + hint.len()
@@ -286,15 +325,7 @@ fn emit(plan: Plan, layout: Layout) -> Result<Vec<u8>> {
         number if number == plan.hint => layout.hint_at,
         number => shift(layout.offsets[&plan.reverse[&number]]),
     };
-    let main_at = shift(layout.main_at);
-    let main_t = main_at + layout.main_header_len - 1;
-    let values = [
-        layout.total + hint.len(),
-        layout.hint_at,
-        hint.len(),
-        shift(layout.first_end),
-        main_t,
-    ];
+    let values = [file_length, layout.hint_at, hint.len(), first_end, main_t];
     let linearization = linearization(&plan, values);
     let first_table = first_xref_table(&plan, main_at, &offset);
     let main_table = main_xref_table(&plan, layout.first_xref, &offset);
@@ -304,7 +335,11 @@ fn emit(plan: Plan, layout: Layout) -> Result<Vec<u8>> {
     {
         return Err(Error::malformed("the linearized layout changed size"));
     }
-    let mut out = Vec::with_capacity(values[0]);
+    let mut out = Vec::new();
+    out.try_reserve_exact(values[0])
+        .map_err(|_| Error::Unsupported {
+            what: "linearized output exceeds addressable offsets",
+        })?;
     out.extend_from_slice(HEADER);
     out.extend_from_slice(&linearization);
     out.extend_from_slice(&first_table);

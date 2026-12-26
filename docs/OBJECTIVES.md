@@ -33,8 +33,8 @@ disagree — `cargo run -q -p xtask -- objective` prints exactly this:
 ```text
 status rows: 201
   shipped              169
-  shipped (partial)    15
-  not applicable       4
+  shipped (partial)    16
+  not applicable       3
   deferred             1
   refused              7
   unplanned            5
@@ -44,7 +44,7 @@ deferred open: 2, refusals: 5
 plans: 10
 ```
 
-Read it as: **201 status rows** in `docs/FEATURES.md` (169 `shipped`, 15 `shipped (partial)`, 5
+Read it as: **201 status rows** in `docs/FEATURES.md` (169 `shipped`, 16 `shipped (partial)`, 3
 `not applicable`, 1 `deferred`, 7 `refused`, 0 `scheduled`, 5 `unplanned`), of which the
 **5 open** ones are listed below; **21 roadmap ranks, 2 open** (`10b, 13` — image decoders (9),
 painting (10) and annotations/forms (12) shipped); **2 deferred rows still open** in

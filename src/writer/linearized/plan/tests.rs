@@ -3,7 +3,7 @@
 use crate::writer::DocumentBuilder;
 use crate::{Dictionary, Document, Object, ObjectId, Parser, Rect, Stream, XrefEntry};
 
-fn builder(pages: usize) -> DocumentBuilder {
+pub(super) fn builder(pages: usize) -> DocumentBuilder {
     let mut builder = DocumentBuilder::new();
     for index in 0..pages {
         builder.add_page(
@@ -14,7 +14,7 @@ fn builder(pages: usize) -> DocumentBuilder {
     builder
 }
 
-fn catalog_mut(builder: &mut DocumentBuilder) -> &mut Dictionary {
+pub(super) fn catalog_mut(builder: &mut DocumentBuilder) -> &mut Dictionary {
     let catalog = builder.catalog;
     match builder.objects.get_mut(&catalog) {
         Some(Object::Dictionary(dict)) => dict,
@@ -22,7 +22,7 @@ fn catalog_mut(builder: &mut DocumentBuilder) -> &mut Dictionary {
     }
 }
 
-fn page_numbers(builder: &DocumentBuilder) -> Vec<u32> {
+pub(super) fn page_numbers(builder: &DocumentBuilder) -> Vec<u32> {
     let Some(Object::Dictionary(root)) = builder.objects.get(&builder.pages) else {
         panic!("page tree");
     };
@@ -34,7 +34,7 @@ fn page_numbers(builder: &DocumentBuilder) -> Vec<u32> {
         .collect()
 }
 
-fn assert_refusal(builder: &DocumentBuilder, expected: &str) {
+pub(super) fn assert_refusal(builder: &DocumentBuilder, expected: &str) {
     match builder.save_linearized() {
         Err(crate::Error::Unsupported { what }) => assert_eq!(what, expected),
         other => panic!("expected refusal, got {other:?}"),
@@ -125,6 +125,55 @@ fn embedded_files_require_their_hint_table() {
 }
 
 #[test]
+fn page_local_af_only_files_are_refused() {
+    let mut builder = builder(1);
+    let filespec = builder.add_object(Object::Dictionary(Dictionary::new()));
+    let page = page_numbers(&builder)[0];
+    match builder.objects.get_mut(&page) {
+        Some(Object::Dictionary(dict)) => {
+            dict.insert(
+                "AF",
+                Object::array([Object::reference(ObjectId::new(filespec, 0))]),
+            );
+        }
+        _ => panic!("page"),
+    }
+    assert_refusal(
+        &builder,
+        "linearized output with associated or embedded files requires an embedded-file hint table",
+    );
+}
+
+#[test]
+fn annotation_local_ef_streams_are_refused() {
+    let mut builder = builder(1);
+    let embedded = builder.add_object(Object::Stream(Stream::new(Dictionary::new(), Vec::new())));
+    let mut ef = Dictionary::new();
+    ef.insert("F", Object::reference(ObjectId::new(embedded, 0)));
+    let mut filespec = Dictionary::new();
+    filespec.insert("EF", Object::Dictionary(ef));
+    let filespec = builder.add_object(Object::Dictionary(filespec));
+    let mut annotation = Dictionary::new();
+    annotation.insert("Subtype", Object::name("FileAttachment"));
+    annotation.insert("FS", Object::reference(ObjectId::new(filespec, 0)));
+    let annotation = builder.add_object(Object::Dictionary(annotation));
+    let page = page_numbers(&builder)[0];
+    match builder.objects.get_mut(&page) {
+        Some(Object::Dictionary(dict)) => {
+            dict.insert(
+                "Annots",
+                Object::array([Object::reference(ObjectId::new(annotation, 0))]),
+            );
+        }
+        _ => panic!("page"),
+    }
+    assert_refusal(
+        &builder,
+        "linearized output with associated or embedded files requires an embedded-file hint table",
+    );
+}
+
+#[test]
 fn legacy_and_indirect_named_destinations_are_refused_before_ownership() {
     let mut legacy = builder(1);
     catalog_mut(&mut legacy).insert("Dests", Object::Dictionary(Dictionary::new()));
@@ -141,7 +190,7 @@ fn legacy_and_indirect_named_destinations_are_refused_before_ownership() {
     );
 }
 
-fn offset(document: &Document, number: u32) -> usize {
+pub(super) fn offset(document: &Document, number: u32) -> usize {
     match document.xref().get(&number).expect("xref entry") {
         XrefEntry::InUse { offset, .. } => *offset,
         other => panic!("not in use: {other:?}"),
@@ -156,9 +205,13 @@ fn indirect_open_action_and_destination_stay_in_part_four() {
         Object::reference(ObjectId::new(pages[1], 0)),
         Object::name("Fit"),
     ]));
+    let mut wrapper = Dictionary::new();
+    wrapper.insert("D", Object::reference(ObjectId::new(destination, 0)));
+    let wrapper = builder.add_object(Object::Dictionary(wrapper));
+    let go_to = builder.add_object(Object::name("GoTo"));
     let mut action = Dictionary::new();
-    action.insert("S", Object::name("GoTo"));
-    action.insert("D", Object::reference(ObjectId::new(destination, 0)));
+    action.insert("S", Object::reference(ObjectId::new(go_to, 0)));
+    action.insert("D", Object::reference(ObjectId::new(wrapper, 0)));
     let action = builder.add_object(Object::Dictionary(action));
     catalog_mut(&mut builder).insert("OpenAction", Object::reference(ObjectId::new(action, 0)));
 
@@ -208,7 +261,14 @@ fn indirect_open_action_and_destination_stay_in_part_four() {
     let Object::Dictionary(action) = document.get_object(action_id).expect("action") else {
         panic!("action dictionary");
     };
-    let destination_id = action
+    let wrapper_id = action
+        .get(b"D")
+        .and_then(Object::as_reference)
+        .expect("indirect destination wrapper");
+    let Object::Dictionary(wrapper) = document.get_object(wrapper_id).expect("wrapper") else {
+        panic!("destination wrapper");
+    };
+    let destination_id = wrapper
         .get(b"D")
         .and_then(Object::as_reference)
         .expect("indirect destination");
@@ -218,13 +278,15 @@ fn indirect_open_action_and_destination_stay_in_part_four() {
         .expect("page tree");
 
     assert!(action_id.number > first.id.number);
-    assert!(destination_id.number > action_id.number);
+    assert!(wrapper_id.number > action_id.number);
+    assert!(destination_id.number > wrapper_id.number);
     assert!(destination_id.number < first_page);
     assert!(
         page_tree_id.number < first.id.number,
         "page tree stays in part 9"
     );
-    assert!(offset(&document, action_id.number) < offset(&document, destination_id.number));
+    assert!(offset(&document, action_id.number) < offset(&document, wrapper_id.number));
+    assert!(offset(&document, wrapper_id.number) < offset(&document, destination_id.number));
     assert!(offset(&document, destination_id.number) < hint_offset);
     assert!(hint_offset < offset(&document, first_page));
     assert!(
@@ -237,4 +299,61 @@ fn indirect_open_action_and_destination_stay_in_part_four() {
             .expect("selected text"),
         "Page 1"
     );
+}
+
+#[test]
+fn cyclic_open_action_references_are_refused() {
+    let mut builder = builder(2);
+    let action = builder.add_object(Object::Dictionary(Dictionary::new()));
+    match builder.objects.get_mut(&action) {
+        Some(Object::Dictionary(dict)) => {
+            dict.insert("S", Object::name("GoTo"));
+            dict.insert("D", Object::reference(ObjectId::new(action, 0)));
+        }
+        _ => panic!("action"),
+    }
+    catalog_mut(&mut builder).insert("OpenAction", Object::reference(ObjectId::new(action, 0)));
+    assert_refusal(&builder, "a cyclic OpenAction reference chain");
+}
+
+#[test]
+fn open_action_reference_depth_is_bounded() {
+    let mut builder = builder(2);
+    let pages = page_numbers(&builder);
+    let mut next = builder.add_object(Object::array([
+        Object::reference(ObjectId::new(pages[1], 0)),
+        Object::name("Fit"),
+    ]));
+    for _ in 0..40 {
+        let mut wrapper = Dictionary::new();
+        wrapper.insert("D", Object::reference(ObjectId::new(next, 0)));
+        next = builder.add_object(Object::Dictionary(wrapper));
+    }
+    catalog_mut(&mut builder).insert("OpenAction", Object::reference(ObjectId::new(next, 0)));
+    assert_refusal(&builder, "an OpenAction chain exceeding 64 levels");
+}
+
+#[test]
+fn local_integer_open_action_destinations_are_refused() {
+    let mut builder = builder(2);
+    catalog_mut(&mut builder).insert(
+        "OpenAction",
+        Object::array([Object::Integer(1), Object::name("Fit")]),
+    );
+    assert_refusal(
+        &builder,
+        "a local OpenAction destination without an indirect page reference",
+    );
+}
+
+#[test]
+fn object_number_exhaustion_is_refused() {
+    let mut next = u32::MAX;
+    assert!(matches!(
+        super::advance(&mut next),
+        Err(crate::Error::TooMany {
+            what: "object numbers",
+            ..
+        })
+    ));
 }

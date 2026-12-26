@@ -62,6 +62,7 @@ pub(super) fn refuse(
             return Err(unsupported(what));
         }
     }
+    refuse_embedded_objects(objects)?;
     if info.is_some() {
         return Err(unsupported(
             "linearized output with document information requires an information hint table",
@@ -76,6 +77,42 @@ pub(super) fn refuse(
                 "linearized output with thumbnails requires a thumbnail hint table",
             ));
         }
+    }
+    Ok(())
+}
+
+fn refuse_embedded_objects(objects: &BTreeMap<u32, Object>) -> Result<()> {
+    fn walk_dict(dict: &Dictionary, depth: usize) -> Result<()> {
+        if depth > 128 {
+            return Err(unsupported(
+                "linearized output with an excessively nested associated-file graph",
+            ));
+        }
+        for (key, value) in dict.iter() {
+            if (key == b"AF" || key == b"EF") && present(Some(value)) {
+                return Err(unsupported(
+                    "linearized output with associated or embedded files requires an embedded-file hint table",
+                ));
+            }
+            walk(value, depth + 1)?;
+        }
+        Ok(())
+    }
+    fn walk(object: &Object, depth: usize) -> Result<()> {
+        match object {
+            Object::Dictionary(dict) => walk_dict(dict, depth),
+            Object::Array(items) => {
+                for item in items {
+                    walk(item, depth + 1)?;
+                }
+                Ok(())
+            }
+            Object::Stream(stream) => walk_dict(stream.dict(), depth),
+            _ => Ok(()),
+        }
+    }
+    for object in objects.values() {
+        walk(object, 0)?;
     }
     Ok(())
 }

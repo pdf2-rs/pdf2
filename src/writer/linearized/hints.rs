@@ -102,7 +102,7 @@ pub(super) fn build(data: &HintData) -> Result<(Vec<u8>, usize)> {
 
     let mut bits = Bits::default();
     bits.put(min_count, 32);
-    bits.put(u32_value(data.pages[data.first].offset)?, 32);
+    bits.put(u32_value(data.pages[0].offset)?, 32);
     bits.put(u64::from(count_bits), 16);
     bits.put(min_length, 32);
     bits.put(u64::from(length_bits), 16);
@@ -144,12 +144,18 @@ pub(super) fn build(data: &HintData) -> Result<(Vec<u8>, usize)> {
         .iter()
         .map(|group| u32_value(group.length))
         .collect::<Result<Vec<_>>>()?;
+    let group_objects = data
+        .groups
+        .iter()
+        .map(|group| u32_value(group.objects - 1))
+        .collect::<Result<Vec<_>>>()?;
+    let group_object_bits = width(group_objects.iter().copied().max().unwrap_or(0));
     let (min_group, group_bits) = span(&group_lengths);
     bits.put(u64::from(data.first_shared_number), 32);
     bits.put(u32_value(data.first_shared_offset)?, 32);
     bits.put(u32_value(data.first_groups)?, 32);
     bits.put(u32_value(data.groups.len())?, 32);
-    bits.put(0, 16); // Every group contains one object; count minus one is 0.
+    bits.put(u64::from(group_object_bits), 16);
     bits.put(min_group, 32);
     bits.put(u64::from(group_bits), 16);
     bits.column(
@@ -157,6 +163,6 @@ pub(super) fn build(data: &HintData) -> Result<(Vec<u8>, usize)> {
         group_bits,
     );
     bits.column(core::iter::repeat_n(0, data.groups.len()), 1); // No MD5s.
-    bits.column(core::iter::repeat_n(0, data.groups.len()), 0); // One object each.
+    bits.column(group_objects, group_object_bits);
     Ok((bits.bytes, shared_at))
 }

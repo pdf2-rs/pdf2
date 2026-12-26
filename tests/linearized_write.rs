@@ -287,7 +287,10 @@ fn numbering_ownership_and_shared_font_are_preserved() {
     }
     let decoded = hints::verify(&bytes, &document, &info);
     assert!(decoded.pages[0].shared.is_empty());
-    assert_eq!(decoded.pages[1].shared.len(), 1);
+    assert_eq!(decoded.pages[1].shared, vec![1]);
+    assert_eq!(decoded.groups[0].number, u64::from(first_page));
+    assert_eq!(decoded.groups[0].objects, 2, "initial page + content span");
+    assert_eq!(decoded.groups[1].objects, 1);
     let group = &decoded.groups[decoded.pages[1].shared[0] as usize];
     assert_eq!(group.number, u64::from(font));
 }
@@ -305,7 +308,16 @@ fn open_action_selects_the_first_physical_page_or_is_refused() {
         integer(&direct_info.dict, b"O"),
         i64::from(pages[1].id.expect("selected page").number)
     );
-    hints::verify(&bytes, &document, &direct_info);
+    let decoded = hints::verify(&bytes, &document, &direct_info);
+    assert_eq!(decoded.logical, vec![1, 0], "physical order for /P 1");
+    assert_eq!(
+        hints::adjusted(decoded.pages[0].offset, &direct_info),
+        offset(&document, pages[1].id.expect("selected page").number) as u64
+    );
+    assert_eq!(
+        hints::adjusted(decoded.pages[1].offset, &direct_info),
+        offset(&document, pages[0].id.expect("remaining page").number) as u64
+    );
     assert_eq!(
         document.extract_text(&pages[0]).expect("first text"),
         "First linearized page"
