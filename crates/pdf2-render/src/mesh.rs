@@ -113,8 +113,10 @@ pub(crate) fn decode(
     let components = if pairs.len() > 2 { &pairs[2..] } else { &[] };
     let component_pair = |index: usize| components.get(index).copied().unwrap_or((0.0, 1.0));
     let flag_bits = match crate::entries::integer(document, dict.get(b"BitsPerFlag"), 0)? {
-        Some(bits) if bits >= 1 => bits as u32,
-        Some(_) => return Err(Error::malformed("a mesh with a /BitsPerFlag below 1")),
+        Some(bits) if (1..=32).contains(&bits) => bits as u32,
+        Some(_) => {
+            return Err(Error::malformed("a mesh with a /BitsPerFlag outside 1..32"));
+        }
         None => 0,
     };
     let mut reader = BitReader::new(data);

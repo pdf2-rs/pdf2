@@ -116,6 +116,27 @@ fn a_type_7_mesh_with_a_huge_vertices_per_row_is_bounded_too() {
 }
 
 #[test]
+fn bits_per_flag_outside_the_bit_reader_range_is_refused() {
+    for flag_bits in ["4294967295", "33"] {
+        let bytes = pdf(
+            &format!(
+                "/ShadingType 6 /ColorSpace /DeviceRGB /BitsPerCoordinate 8 \
+                 /BitsPerComponent 8 /BitsPerFlag {flag_bits} \
+                 /Matrix [200 0 0 200 0 0]"
+            ),
+            &[0_u8; 8],
+        );
+        let rendered = render_with_timeout(bytes);
+        assert!(
+            rendered.report.to_string().contains("sh"),
+            "/BitsPerFlag {flag_bits} is reported: {}",
+            rendered.report
+        );
+        assert!(rendered.canvas.is_blank(), "nothing is painted");
+    }
+}
+
+#[test]
 fn a_valid_small_lattice_still_decodes_and_paints() {
     let mut data = Vec::new();
     for (x, y, colour) in [
