@@ -12,12 +12,12 @@ features waits; it is not tagged early to fill quota.
 | 1 | Borrowed page-slice iteration (`Document::with_pages`) | merged #1599; the release's single measured performance PR |
 | 2 | Common EUC predefined CMap rendering | merged #1602 |
 | 3 | Rendering mappings for all 47 predefined CMaps | merged #1603 |
-| 4 | XMP well-formedness and PDF/A extension schemas | in flight |
-| 5 | Linearised `DocumentBuilder` output with both hint tables | in flight |
+| 4 | XMP well-formedness and PDF/A extension schemas | merged #1606; post-merge audit fixes required before release |
+| 5 | Linearised `DocumentBuilder` output with both hint tables | audit corrections in flight; PR #1607 unmerged |
 | 6 | XMP property membership and value types | candidate |
-| 7 | veraPDF agreement beyond the existing PDF/A-2b slices | in flight; extend profiles and clause coverage with case-by-case reports |
-| 8 | Opt-in bundled CMYK profile with DCT plumbing and oracle measurement | in flight; CC0 profile identified, no default-bundle change |
-| 9 | Opt-in Catmull-Rom bicubic magnification with quality and performance measurements | in flight; bilinear default and minification paths unchanged |
+| 7 | Conditional linearised hint tables for outlines, threads, named destinations and forms | candidate; follows the builder writer |
+| 8 | Opt-in bundled CMYK profile with DCT plumbing and oracle measurement | implemented; feature-enabled expectations and full gate in flight |
+| 9 | Opt-in Catmull-Rom bicubic magnification with quality and performance measurements | audit corrections in flight; additive non-breaking API required |
 | 10 | Linearised rewriting of opened documents | candidate; follows the builder writer |
 
 Documentation and release-tooling PRs, including #1604, do not count as
@@ -43,3 +43,9 @@ entries and bundles 3–6 correctness, 3–6 performance and 3–6 security fixe
 each with focused proof and measured performance numbers where applicable.
 Feature work does not consume this slot. If a category has fewer than three
 ready fixes, the maintenance release waits rather than becoming thin.
+
+Correctness candidates already measured include raw `/Info`–XMP whitespace and
+`dc:creator` cardinality agreement: the public PDF/A-1b trailer regression moved
+from 3 agree / 1 disagree to 4 / 0, and the dedicated §6.7.3 directory remains
+17 / 0. This fix stays out of the feature bundle. Its integration is paused until
+the shared `xmp_xml` audit fix lands; the duplicate-scanner branch is not approved.
