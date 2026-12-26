@@ -10,7 +10,7 @@ fn luminosity_byte(pixel: [u8; 4]) -> u8 {
 }
 
 mod blend;
-mod convert;
+pub(crate) mod convert;
 mod pool;
 mod soft_mask;
 

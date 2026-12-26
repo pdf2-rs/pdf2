@@ -4,9 +4,13 @@ All notable changes to this crate are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+
+
 ## [1.82.0] — 2026-12-25
 
 ### Added
+
+- **Paint outline text with shading and tiling patterns**: pattern fill, stroke and fill+stroke now use anti-aliased glyph coverage with pattern transforms anchored to the content CTM. Empty `/Pattern` spaces no longer fall back to stale black; unrestricted constant patterns retain the solid edge-cache path, single-paint runs share tiling work, and Type 3 inherited-pattern behavior remains explicit. Added `make_pattern_text.py` and its embedded-font `pattern-text.pdf` generator entry, arithmetic renderer tests, and gradient-hue assertions for `ShowText-ShadingPattern.pdf`.
 
 - **Opt-in last-resort CMYK colour management** (`pdf2-render/icc-default-cmyk`): the CC0 `CGATS001Compat-v2-micro.icc` profile (8 464 bytes, SHA-256 `73e1ba37d2bad5bab2a964f40a9eed96209666efc067c3322626214bbef234a0`) is parsed once per thread without a document object number and applied only after explicit `/ICCBased`, `/DefaultCMYK` and catalog CMYK `/OutputIntents`. Content, images, shadings, plain DCT CMYK, YCCK and direct CMYK JPX samples use the selected profile without synthetic PDF objects; default and existing `icc` renders are unchanged, and wasm does not forward the feature. This is a perceptual display fallback, not a universal SWOP replacement or a claim of universal CMYK fidelity.
 - **Common EUC predefined CMap rendering**: `EUC-H`, `GB-EUC-H` (`gbk`), `CNS-EUC-H/V` (`cns`) and `KSC-EUC-H` (`korean`) now resolve direct and `usecmap`-inherited encodings through CIDs with `/W`, `/DW`, `/W2`, `/DW2`, `/CIDToGIDMap` and `/WMode`. Five generated tables gain 8 230 raw appendix bytes; default and all-feature Identity-H/V oracle suites pass. `cargo run -q -p xtask -- wasm-package` measures npm gzip **3 403 829 → 3 406 252 B (+2 423)** and demo gzip **3 545 512 → 3 546 050 B (+538)**, within the budgets then in force.

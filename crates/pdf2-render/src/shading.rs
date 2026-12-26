@@ -300,6 +300,14 @@ impl Shading {
         Some(self.color(&values))
     }
 
+    /// An unrestricted constant pattern is exactly a solid text paint.
+    pub(crate) fn constant_pattern_color(&self) -> Option<Color> {
+        if self.bbox.is_some() || self.background.is_some() {
+            return None;
+        }
+        self.constant_axial()
+    }
+
     /// The shading's `/Matrix`, mapping shading space to default space.
     pub(crate) fn matrix(&self) -> Matrix {
         self.matrix

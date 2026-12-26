@@ -26,7 +26,7 @@ pub(super) fn edges_of(polygons: &[Vec<Point>]) -> Vec<Edge> {
     edges_of_into(polygons, &mut edges);
     edges
 }
-fn edges_of_into(polygons: &[Vec<Point>], edges: &mut Vec<Edge>) {
+pub(super) fn edges_of_into(polygons: &[Vec<Point>], edges: &mut Vec<Edge>) {
     edges.clear();
     for polygon in polygons {
         for index in 0..polygon.len() {
@@ -111,7 +111,7 @@ fn push_row_crossings(
 }
 #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
 #[cfg_attr(target_arch = "wasm32", inline)]
-fn spans_row_into(
+pub(super) fn spans_row_into(
     edges: &[Edge],
     row_indices: Option<&[u32]>,
     y: f64,
@@ -153,7 +153,7 @@ pub(super) fn span_pixels(start: f64, end: f64) -> (i64, i64) {
 /// Sub-scanlines per device row: 1 would be no anti-aliasing, 4 is enough to
 /// take the staircase off a glyph edge at normal sizes, and the horizontal
 /// coverage is exact, so the error is vertical only.
-const AA_SUBROWS: usize = 4;
+pub(super) const AA_SUBROWS: usize = 4;
 /// Scratch buffers reused across fills.
 ///
 /// A page of prose fills a few thousand glyph outlines, and each fill wants an
@@ -179,7 +179,7 @@ pub(crate) struct FillScratch {
 /// addition over the coverage slice.
 #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
 #[cfg_attr(target_arch = "wasm32", inline)]
-fn accumulate_span(start: f64, end: f64, low_x: i64, high_x: i64, coverage: &mut [f64]) {
+pub(super) fn accumulate_span(start: f64, end: f64, low_x: i64, high_x: i64, coverage: &mut [f64]) {
     let (first, past) = span_pixels(start, end);
     let first = first.max(low_x);
     let past = past.min(high_x);
