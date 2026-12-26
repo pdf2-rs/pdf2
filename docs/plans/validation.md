@@ -465,3 +465,11 @@ decoded by every other measurement.
    `pdfa-xmp-syntax`. `make_pdfa_info_whitespace.py` and the CLI/unit regressions
    cover alternate prefixes, predefined/numeric entities, CDATA, comments,
    nested markup, one-sided whitespace and creator cardinality.
+
+   **Measured veraPDF agreement 2026-12-26:** the veraPDF corpus `staging`
+   tree and CLI 1.31.270 were run locally with `cargo xtask verapdf-agreement`
+   over the four gated slices. PDF/A-2b §6.1.2 File header: 10 agree, 0
+   disagree, 0 unparseable; §6.1.3 File trailer: 5/0/0; §6.2.9.3 PostScript
+   XObjects: 1/0/0; PDF/A-1b §6.7.3 Document information dictionary: 17/0/0;
+   total **33 agree, 0 disagree, 0 unparseable**. Other corpus clauses and
+   profiles remain outside these measured slices.
