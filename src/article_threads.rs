@@ -98,6 +98,10 @@ impl Document {
             }
         }
         let mut threads = Vec::with_capacity(entries.len());
+        // Cap the aggregate too: sharing one bead ring across many `/Threads`
+        // entries otherwise multiplies the retained output quadratically while
+        // each individual thread and bead walk stays under MAX_THREADS.
+        let mut total_beads = 0_usize;
         for entry in &entries {
             let id = entry.as_reference();
             let Some(Object::Dictionary(dict)) = self.resolve_shallow(Some(entry))? else {
@@ -129,7 +133,7 @@ impl Document {
             let mut seen = Vec::new();
             let mut current = first;
             loop {
-                if beads.len() >= MAX_THREADS {
+                if beads.len() >= MAX_THREADS || total_beads >= MAX_THREADS {
                     return Err(Error::TooMany {
                         what: "article thread beads",
                         limit: MAX_THREADS,
@@ -163,6 +167,7 @@ impl Document {
                     None => return Err(Error::malformed("an article bead needs an /R rectangle")),
                 };
                 beads.push(ArticleBead { page_index, rect });
+                total_beads += 1;
                 match bead.get(b"N") {
                     Some(Object::Reference(next)) => current = *next,
                     Some(Object::Null) | None => break,
