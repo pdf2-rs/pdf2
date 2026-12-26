@@ -88,6 +88,30 @@ fn an_indirect_form_subtype_extracts_its_text() {
 }
 
 #[test]
+fn indirect_form_bbox_entries_are_resolved() {
+    let body = "1 0 0 rg 0 0 90 90 re f";
+    let form = format!(
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 100 6 0 R] /Length {} >>\nstream\n{body}\nendstream",
+        body.len()
+    );
+    let rendered = render(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        PAGE,
+        &form,
+        &stream("q /F Do Q"),
+        "100",
+    ]);
+    assert_eq!(
+        rendered.canvas.pixel(50, 150).expect("pixel"),
+        [255, 0, 0, 255],
+        "the indirect `/BBox` top resolves and clips the form: {}",
+        rendered.report
+    );
+    assert_eq!(rendered.report.to_string(), "all operators supported");
+}
+
+#[test]
 fn indirect_form_matrix_entries_are_resolved() {
     let body = "1 0 0 rg 0 0 10 10 re f";
     let form = format!(

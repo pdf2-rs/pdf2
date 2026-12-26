@@ -69,8 +69,7 @@ impl Walker<'_> {
             {
                 continue;
             }
-            let rect_of_resolved =
-                |value: &Object| resolve_ref(self.document, value).as_ref().and_then(rect_of);
+            let rect_of_resolved = |value: &Object| rect_of(self.document, value);
             let Some(rect) = dict.get(b"Rect").and_then(rect_of_resolved) else {
                 continue;
             };

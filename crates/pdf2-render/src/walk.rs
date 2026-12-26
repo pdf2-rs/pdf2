@@ -2089,9 +2089,7 @@ impl Walker<'_> {
         }
         let bbox = match dict
             .get(b"BBox")
-            .and_then(|value| resolve_ref(self.document, value))
-            .as_ref()
-            .and_then(rect_of)
+            .and_then(|value| rect_of(self.document, value))
         {
             Some(bbox) => bbox,
             None => {
@@ -3028,20 +3026,43 @@ fn resolve_ref(document: &Document, object: &Object) -> Option<Object> {
     }
 }
 
-/// A `/BBox` (or any four-number rectangle) as a [`pdf2::Rect`].
-fn rect_of(object: &Object) -> Option<pdf2::Rect> {
-    let items = object.as_array()?;
+/// Resolve one numeric array entry, following an indirect reference.
+fn rect_number(document: &Document, item: &Object) -> Option<f64> {
+    match item {
+        Object::Reference(id) => document.get_object(*id).ok()?.as_real(),
+        other => other.as_real(),
+    }
+}
+
+fn rect_of_items(document: &Document, items: &[Object]) -> Option<pdf2::Rect> {
     if items.len() < 4 {
         return None;
     }
-    let value = |index: usize| items.get(index).and_then(|item| item.as_real());
-    let (x0, y0, x1, y1) = (value(0)?, value(1)?, value(2)?, value(3)?);
+    let (x0, y0, x1, y1) = (
+        rect_number(document, items.first()?)?,
+        rect_number(document, items.get(1)?)?,
+        rect_number(document, items.get(2)?)?,
+        rect_number(document, items.get(3)?)?,
+    );
     Some(pdf2::Rect::new(
         x0.min(x1),
         y0.min(y1),
         x0.max(x1),
         y0.max(y1),
     ))
+}
+
+/// A `/BBox` (or any four-number rectangle) as a [`pdf2::Rect`]. The array and
+/// each of its four numeric entries may be indirect (`7.3.10`).
+fn rect_of(document: &Document, object: &Object) -> Option<pdf2::Rect> {
+    match object {
+        Object::Array(items) => rect_of_items(document, items),
+        Object::Reference(id) => match document.get_object(*id).ok()? {
+            Object::Array(items) => rect_of_items(document, &items),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 fn matrix_operand(operands: &[Object]) -> Option<Matrix> {

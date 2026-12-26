@@ -21,9 +21,7 @@ pub(super) fn soft_mask_placement(
     if let Some(bbox) = stream
         .dict()
         .get(b"BBox")
-        .and_then(|value| resolve_ref(document, value))
-        .as_ref()
-        .and_then(rect_of)
+        .and_then(|value| rect_of(document, value))
     {
         let corners = [
             Point::new(bbox.x0, bbox.y0),
