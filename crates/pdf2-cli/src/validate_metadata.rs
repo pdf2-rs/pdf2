@@ -81,13 +81,6 @@ fn metadata_stream_rules(document: &Document, part: &[u8]) -> Vec<Finding> {
             ),
         });
     }
-    if part == b"1" && dict.contains_key(b"Filter") {
-        findings.push(Finding {
-            check: "pdfa-metadata-stream",
-            clause: "6.7.2",
-            detail: "the metadata stream carries a /Filter; PDF/A-1 requires the XMP stream uncompressed".into(),
-        });
-    }
     match document.metadata() {
         Ok(Some(packet)) => {
             let header_clause = xmp_header_clause(part);

@@ -88,6 +88,7 @@ mod optional_content_visibility;
 pub mod page_group;
 pub mod page_metadata;
 pub mod viewer_print;
+pub mod xmp_xml;
 
 mod outline_action;
 mod outline_author;
