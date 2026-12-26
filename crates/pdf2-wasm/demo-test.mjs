@@ -1824,8 +1824,7 @@ async function main() {
     await new Promise((done) => setTimeout(done, 400));
     check((await ink()) > 3_000, 'the Type 1 sample draws its glyphs');
 
-    // 1.4's samples: the tile is painted rather than reported, the key hides its
-    // samples, and the Type 3 page says `text-clip` while still drawing the rest.
+    // 1.4's samples: painting, colour keys, and Type 3 paint-versus-clip modes.
     await pick('/tiling pattern/');
     await waitFor(
       `document.querySelector('#factName').textContent === 'colorkeymask.pdf'`,
@@ -1869,18 +1868,19 @@ async function main() {
     const jbig2Status = await evaluate(`return document.querySelector('#status').textContent;`);
     check(!/Do×/.test(jbig2Status), `the JBIG2 sample reports no skipped image: ${jbig2Status}`);
 
-    await pick('/Type 3 glyph under/');
+    await pick('/Type 3 text rendering/');
     await waitFor(
-      `document.querySelector('#factName').textContent === 'tr-clip-type3.pdf'`,
-      'the Type 3 clip sample',
+      `document.querySelector('#factName').textContent === 'tr-clip-type3.pdf' &&
+       document.querySelector('#factPages').textContent === '5'`,
+      'the five-page Type 3 rendering-mode sample',
     );
     await new Promise((done) => setTimeout(done, 400));
-    const type3ClipStatus = await evaluate(`return document.querySelector('#status').textContent;`);
+    const type3ModeSkipped = await evaluate(`return document.querySelector('#factSkipped').textContent;`);
     check(
-      /text-clip/.test(type3ClipStatus),
-      `the Type 3 clip sample names what it cannot do: ${type3ClipStatus}`,
+      type3ModeSkipped === 'nothing',
+      `the Type 3 rendering-mode sample reports no skipped operators: ${type3ModeSkipped}`,
     );
-    check((await ink()) > 3_000, 'and still draws the rest of the page');
+    check((await ink()) > 3_000, 'the mode 4 page draws its charproc and partial rectangle');
 
     // --- the document inspector features --------------------------------
     //

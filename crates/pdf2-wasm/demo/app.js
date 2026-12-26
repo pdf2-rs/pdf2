@@ -31,11 +31,11 @@ const SAMPLES = [
   { file: 'samples/shading.pdf', title: 'Gradients: axial, radial, function-based' },
   { file: 'samples/blend-modes.pdf', title: 'The sixteen blend modes' },
   { file: 'samples/type1.pdf', title: 'A Type 1 font program, drawn' },
-  // 1.4's own samples: the three painting features, then a clip with no outline (reported).
+  // Painting samples, including outline and Type 3 text rendering modes.
   { file: 'samples/colorkeymask.pdf', title: 'A tiling pattern whose key hides its samples' },
   { file: 'samples/colour-key.pdf', title: 'An image /Mask that hides its own samples' },
   { file: 'samples/tr-clip.pdf', title: 'Clipped text: Tr modes 4 to 7' },
-  { file: 'samples/tr-clip-type3.pdf', title: 'A Type 3 glyph under a text clip (reported)' },
+  { file: 'samples/tr-clip-type3.pdf', title: 'Type 3 text rendering modes 3 to 7' },
   // 1.5's own samples: the two image codecs the site carries and the npm package does not (ADR 0007).
   { file: 'samples/jpx.pdf', title: 'JPEG 2000: a /JPXDecode image' },
   { file: 'samples/jbig2-scan.pdf', title: 'JBIG2: a bi-level scan' },

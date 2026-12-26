@@ -1881,35 +1881,35 @@ def colour_key_pixels():
 
 
 def make_tr_clip_type3():
-    """`Tr` 4–7 with a Type 3 glyph, which has no outline to clip to.
-
-    A Type 3 glyph is a content stream, so the clause's "as if they were a path"
-    has nothing to work with. The page must say `text-clip` and paint the rectangle
-    unclipped, rather than clipping to an empty mask and silently producing a blank
-    page. One page: the glyph is a filled square (100 pt at 0,0 in glyph space), the
-    text is `7 Tr`, and a blue rectangle covers the page.
+    """Type 3 modes 3–7 (ISO 32000-2 9.3.6); pages ordered 4, 5, 6, 3, 7 for the demo.
+    The charproc square is (20,20)–(120,120). A blue rectangle covers x=0–70
+    over the same y range, leaving the right half uncovered and extending 20 pt left.
+    Modes 4–6 retain black at (100,100); modes 3/7 leave white. Blue at x=10 proves no clip.
     """
     writer = Writer()
     writer.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
-    writer.obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+    writer.obj(2, b"<< /Type /Pages /Kids [3 0 R 5 0 R 7 0 R 9 0 R 11 0 R] /Count 5 >>")
+    for index, mode in enumerate((4, 5, 6, 3, 7)):
+        page = 3 + index * 2
+        writer.obj(
+            page,
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents %d 0 R "
+            b"/Resources << /Font << /F3 13 0 R >> >> >>" % (page + 1),
+        )
+        writer.stream(
+            page + 1,
+            b"",
+            b"BT /F3 100 Tf %d Tr 20 20 Td (a) Tj ET "
+            b"0 0 1 rg 0 20 70 100 re f" % mode,
+        )
     writer.obj(
-        3,
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R "
-        b"/Resources << /Font << /F3 5 0 R >> >> >>",
-    )
-    writer.stream(
-        4,
-        b"",
-        b"BT /F3 100 Tf 7 Tr 20 20 Td (a) Tj ET 0 0 1 rg 0 0 200 200 re f",
-    )
-    writer.obj(
-        5,
+        13,
         b"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 100 100]"
-        b" /FontMatrix [0.01 0 0 0.01 0 0] /CharProcs << /square 6 0 R >>"
+        b" /FontMatrix [0.01 0 0 0.01 0 0] /CharProcs << /square 14 0 R >>"
         b" /Encoding << /Type /Encoding /Differences [97 /square] >>"
         b" /FirstChar 97 /LastChar 97 /Widths [100] /Resources << >> >>",
     )
-    writer.stream(6, b"", b"0 0 0 100 100 re f")
+    writer.stream(14, b"", b"0 0 0 rg 0 0 100 100 re f")
     classic_table(writer.out, writer.offsets, b"/Root 1 0 R", len(writer.out))
     write("tr-clip-type3.pdf", bytes(writer.out))
 

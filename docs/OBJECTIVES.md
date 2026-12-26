@@ -107,7 +107,7 @@ rank is the key, because the line numbers this table used to carry were already 
 | 37 | ICC colour management (`10b`) | **shipped 2026-12-13** (`/ICCBased` behind the `icc` feature) | [plan](plans/icc.md), `crates/pdf2-render/src/icc.rs`, `crates/pdf2-render/tests/icc.rs`; a default CMYK profile remains a separate decision |
 | 38 | Tiling patterns (`/PatternType 1`) | **shipped 1.4.0**, row struck through in Q2 | `tests/tiling.rs`, `tests/pattern.rs` |
 | 39 | Colour-key `/Mask` and `/Mask` stencil | **shipped 1.4.0**, stencil added 2026-12-13 | `tests/colour_key.rs`; the colour-key array and the stream `/Mask` stencil are both drawn (`crates/pdf2-render/src/image.rs`) |
-| 40 | The clipping half of `Tr` modes 4-7 | **shipped 1.5.0**, row struck through in Q2 | `tests/tr_clip.rs`, `tests/tr_clip_type3.rs` |
+| 40 | The clipping half of `Tr` modes 4-7 | **shipped 1.5.0 for outline fonts; Type 3 correction 2026-12-26**, row struck through in Q2 | `tests/tr_clip.rs` pins outline clips; `tests/tr_clip_type3.rs` pins the Type 3 paint/no-paint and no-clip rules |
 | (mesh) | Mesh shadings `/ShadingType` 4-7 | **shipped 2026-12-13** | [plan](plans/mesh-shadings.md), decoded by `crates/pdf2-render/src/mesh.rs`, pinned by `crates/pdf2-render/tests/mesh_shading.rs` |
 | 24 | Editing an opened document | **shipped 1.6.0** | `src/edit.rs`, `tests/edit.rs` |
 | 25 | Forms filling and annotation authoring | **shipped 2026-12-20** (fill, authoring, flattening) | [plan](plans/forms.md), `src/forms.rs`, `src/document_edit/annotation_*.rs`, `crates/pdf2-render/tests/forms_fill.rs`, `tests/annotation_authoring.rs`, `crates/pdf2-render/tests/annotation_authoring.rs`; appearance regeneration and annotation authoring/flattening shipped |
@@ -133,7 +133,7 @@ rank is the key, because the line numbers this table used to carry were already 
 | [mesh-shadings.md](plans/mesh-shadings.md) | mesh shadings 4-7 | 10 |
 | [standard-14-fonts.md](plans/standard-14-fonts.md) | standard-14 fidelity (a verdict, not a plan) | — |
 | [tiling-patterns.md](plans/tiling-patterns.md) | tiling patterns (shipped 1.4.0) | 10 |
-| [tr-clipping.md](plans/tr-clipping.md) | `Tr` clipping half (shipped 1.5.0) | 10 |
+| [tr-clipping.md](plans/tr-clipping.md) | `Tr` clipping half (outline shipped 1.5.0; Type 3 modes corrected 2026-12-26) | 10 |
 | [validation.md](plans/validation.md) | conformance validation | 13 |
 
 ## Demand numbers: the 64-file construct scan
