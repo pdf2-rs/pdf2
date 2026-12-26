@@ -5,6 +5,10 @@ follows `RELEASE-STRATEGY.md`: 10–15 substantial features, one feature per PR,
 and no more than two measured performance PRs. A release smaller than ten
 features waits; it is not tagged early to fill quota.
 
+**Status at 2026-12-26 09:00 CET:** four features are merged. The release is
+untagged and blocked by the XMP audit, independent reviews, and the unmet
+10-feature minimum; the green local gates below are not release approval.
+
 ## Feature bundle
 
 | # | Feature | State |
@@ -12,13 +16,13 @@ features waits; it is not tagged early to fill quota.
 | 1 | Borrowed page-slice iteration (`Document::with_pages`) | merged #1599; the release's single measured performance PR |
 | 2 | Common EUC predefined CMap rendering | merged #1602 |
 | 3 | Rendering mappings for all 47 predefined CMaps | merged #1603 |
-| 4 | XMP well-formedness and PDF/A extension schemas | merged #1606; post-merge audit fixes required before release |
-| 5 | Linearised `DocumentBuilder` output with both hint tables | audit corrections in flight; PR #1607 unmerged |
+| 4 | XMP well-formedness and PDF/A extension schemas | merged #1606; audit fixes and wave-16 `cargo fixtures` dispatch required before release |
+| 5 | Linearised `DocumentBuilder` output with both hint tables | exact HEAD `05717134a4` gate green; independent review and PR #1607 CI pending |
 | 6 | XMP property membership and value types | candidate |
 | 7 | Conditional linearised hint tables for outlines, threads, named destinations and forms | candidate; follows the builder writer |
-| 8 | Opt-in bundled CMYK profile with DCT plumbing and oracle measurement | implemented; feature-enabled expectations and full gate in flight |
-| 9 | Opt-in Catmull-Rom bicubic magnification with quality and performance measurements | audit corrections in flight; additive non-breaking API required |
-| 10 | Linearised rewriting of opened documents | candidate; follows the builder writer |
+| 8 | Opt-in bundled CMYK profile with DCT plumbing and oracle measurement | exact HEAD `af6cd00d99` gate and 485 all-features tests green; independent review pending |
+| 9 | Opt-in Catmull-Rom bicubic magnification with quality and performance measurements | excluded; measured magnified slowdowns and ringing lack an approved tradeoff |
+| 10 | Linearised rewriting of opened documents | blocked; needs an arbitrary-graph rewrite design and independent proof |
 
 Documentation and release-tooling PRs, including #1604, do not count as
 features. Candidates are promoted only with a concrete failing case or user-
