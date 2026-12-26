@@ -168,6 +168,30 @@ cargo run --release -p pdf2-bench -- --check
 - `--tolerance <fraction>` overrides the tolerance for an experiment;
   `--runs <n>` changes the sample count.
 
+**Predefined vertical CMap override composition** (2026-12-26): 43 affected
+`-V` aliases now append their Adobe V CID ranges to the matching H table and
+check those ranges before the H fallback. Generated appendices grow from
+**461 460 → 467 413 raw bytes (+5 953)**: Japan1 **+3 732**, GB1 **+980**, CNS1
+**+730**, and Korea1 **+511**. The default-feature Japan1 + GB1-core bins grow
+**3 945 B**. `CNS2-H` and standalone `CNS-EUC-V` remain byte-identical; every
+original prefix, including P2CV/P2VR, and every H payload is unchanged. A second
+`cargo run -q -p xtask -- cmaps` left all **51** generated-file hashes unchanged.
+
+Clean HEAD and fixed source trees were each measured with
+`cargo run -q -p xtask -- wasm-package`, followed by
+`node --no-warnings crates/pdf2-wasm/check.mjs`; gzip is `gzipSync` level 9.
+A second clean fixed build reproduced every raw and gzip size below. JS glue is
+unchanged, so the total gzip delta is also the wasm gzip delta.
+
+| Artefact | Raw wasm HEAD → fixed | Raw delta | Gzip total HEAD → fixed | Gzip delta | Budget (fixed headroom) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| npm | 9 292 958 → 9 268 659 B | −24 299 B | 3 475 703 → 3 470 528 B | −5 175 B | 3 512 320 B (41 792 B) |
+| demo | 9 818 517 → 9 792 591 B | −25 926 B | 3 614 427 → 3 605 177 B | −9 250 B | 3 665 920 B (60 743 B) |
+
+All package checks pass. The **3430/3580 KiB budgets are unchanged**. These
+measurements cover npm and demo; browser and WASI smoke artifacts were not
+rebuilt for this focused fix.
+
 **Complete predefined CMap rendering appendices** (2026-12-25): all **47**
 vendored Adobe tables now carry code-space and code → CID data. The 37 newly
 covered tables pass literal Adobe-source CID spot-checks and Identity-H pixel

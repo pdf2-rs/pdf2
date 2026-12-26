@@ -28,7 +28,8 @@ struct CidRange {
 pub(crate) struct Cids {
     spaces: Vec<CodeSpace>,
     mappings: Vec<CidRange>,
-    lengths: Vec<u8>,
+    lengths: alloc::boxed::Box<[u8]>,
+    vertical_start: usize,
 }
 
 impl Cids {
@@ -37,10 +38,18 @@ impl Cids {
     }
 
     fn cid(&self, code: u32, length: u8) -> Option<u32> {
-        let index = self.mappings.partition_point(|range| {
+        Self::lookup(&self.mappings[..self.vertical_start], code, length)
+    }
+
+    fn vertical_cid(&self, code: u32, length: u8) -> Option<u32> {
+        Self::lookup(&self.mappings[self.vertical_start..], code, length)
+    }
+
+    fn lookup(mappings: &[CidRange], code: u32, length: u8) -> Option<u32> {
+        let index = mappings.partition_point(|range| {
             range.length < length || (range.length == length && range.low <= code)
         });
-        let range = index.checked_sub(1).map(|at| &self.mappings[at])?;
+        let range = index.checked_sub(1).map(|at| &mappings[at])?;
         (range.length == length && range.low <= code && code <= range.high)
             .then(|| range.first_cid + (code - range.low))
     }
@@ -95,6 +104,11 @@ impl Predefined {
 
     /// The CID a character code maps to at its code width.
     pub fn cid(&self, code: u32, length: u8) -> Option<u32> {
+        if self.vertical
+            && let Some(cid) = self.cids.vertical_cid(code, length)
+        {
+            return Some(cid);
+        }
         self.cids.cid(code, length)
     }
 
@@ -215,7 +229,9 @@ fn parse(data: &[u8]) -> Option<Cids> {
         spaces.push(CodeSpace { length, low, high });
         previous = low;
     }
-    let mut mappings = Vec::with_capacity(mapping_count);
+    let (mut mappings, after) = parse_ranges(data, position, mapping_count)?;
+    position = after;
+    let vertical_start = mappings.len();
     let mut lengths = Vec::with_capacity(space_count);
     for space in &spaces {
         if !lengths.contains(&space.length) {
@@ -223,9 +239,31 @@ fn parse(data: &[u8]) -> Option<Cids> {
         }
     }
     lengths.sort_unstable();
-    previous = 0;
+    if position < data.len() {
+        let count = usize::from(u16::from_be_bytes(
+            data.get(position..position + 2)?.try_into().ok()?,
+        ));
+        position += 2;
+        let (ranges, after) = parse_ranges(data, position, count)?;
+        mappings.extend(ranges);
+        position = after;
+    }
+    if position != data.len() {
+        return None;
+    }
+    Some(Cids {
+        spaces,
+        mappings,
+        lengths: lengths.into_boxed_slice(),
+        vertical_start,
+    })
+}
+
+fn parse_ranges(data: &[u8], mut position: usize, count: usize) -> Option<(Vec<CidRange>, usize)> {
+    let mut ranges = Vec::with_capacity(count);
+    let mut previous = 0_u32;
     let mut previous_cid = 0_u32;
-    for _ in 0..mapping_count {
+    for _ in 0..count {
         let length = *data.get(position)?;
         position += 1;
         let (delta, after) = read_varint(data, position)?;
@@ -240,7 +278,7 @@ fn parse(data: &[u8]) -> Option<Cids> {
         let first_cid = i64::from(previous_cid)
             .checked_add(cid_delta)
             .and_then(|value| u32::try_from(value).ok())?;
-        mappings.push(CidRange {
+        ranges.push(CidRange {
             length,
             low,
             high,
@@ -249,11 +287,7 @@ fn parse(data: &[u8]) -> Option<Cids> {
         previous = low;
         previous_cid = first_cid;
     }
-    Some(Cids {
-        spaces,
-        mappings,
-        lengths,
-    })
+    Some((ranges, position))
 }
 
 fn read_varint(data: &[u8], mut position: usize) -> Option<(u32, usize)> {

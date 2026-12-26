@@ -11,7 +11,9 @@
 //! neither decoder is on; what a build *with* the feature does lives in
 //! `tests/jpx.rs` and `tests/jbig2.rs`.
 
+#[cfg(any(not(feature = "jpx"), not(feature = "jbig2")))]
 use pdf2::{Document, ObjectId};
+#[cfg(any(not(feature = "jpx"), not(feature = "jbig2")))]
 use pdf2_render::Image;
 
 #[cfg(any(not(feature = "jpx"), not(feature = "jbig2")))]
