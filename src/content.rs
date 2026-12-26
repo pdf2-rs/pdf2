@@ -44,9 +44,11 @@ mod content_form;
 #[path = "content_search.rs"]
 mod content_search;
 mod font_mapping;
+mod operands;
 use content_cid::Widths;
 use content_cmap::{CodeMap, VerticalMetrics};
 use content_search::{char_to_byte, fold_with_origin};
+use operands::Operands;
 #[path = "content_state.rs"]
 mod state;
 /// A `TJ` adjustment larger than this (in thousandths of an em) is treated as
@@ -420,12 +422,12 @@ impl<'a> TextInterpreter<'a> {
     /// XObject can recurse with the parent's lines and reading order.
     fn run_content(&mut self, content: &[u8]) -> Result<()> {
         let mut parser = Parser::new(content);
-        let mut operands: Vec<Object> = Vec::with_capacity(8);
+        let mut operands = Operands::new();
         loop {
             match parser.next_content_item()? {
                 ContentItem::Eof => break,
                 ContentItem::Operator(keyword) => {
-                    self.execute(keyword, &mut operands, &mut parser)?;
+                    self.execute(keyword, operands.as_mut_slice(), &mut parser)?;
                     operands.clear();
                     continue;
                 }
@@ -436,7 +438,7 @@ impl<'a> TextInterpreter<'a> {
                             Token::Keyword(keyword) => keyword,
                             _ => return Err(Error::malformed("content-stream operator")),
                         };
-                        self.execute(&keyword, &mut operands, &mut parser)?;
+                        self.execute(&keyword, operands.as_mut_slice(), &mut parser)?;
                         operands.clear();
                         continue;
                     }
