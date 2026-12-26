@@ -1459,7 +1459,7 @@ impl Walker<'_> {
                     .get(usize::from(code))
                     .and_then(|name| name.as_deref())
                     .and_then(pdf2::encoding::glyph_name_character);
-                self.note_glyph(text, advance)?;
+                self.note_glyph(text, advance, false)?;
                 self.advance_text(advance);
             }
             return Ok(());
@@ -1561,7 +1561,7 @@ impl Walker<'_> {
             }
             let advance = advance * self.state.horizontal_scale;
             if self.trace_glyphs
-                && let Err(error) = self.note_glyph(font.character(code), advance)
+                && let Err(error) = self.note_glyph(font.character(code), advance, false)
             {
                 restore_glyph_run(glyphs);
                 return Err(error);
@@ -1652,7 +1652,7 @@ impl Walker<'_> {
             (em * self.state.font_size + spacing) * self.state.horizontal_scale
         };
         // A composite code has no encoding character; `/ToUnicode` supplies its text.
-        self.note_glyph(None, advance)?;
+        self.note_glyph(None, advance, cid.vertical)?;
         if cid.vertical {
             self.advance_text_vertical(advance);
         } else {
@@ -1811,16 +1811,24 @@ impl Walker<'_> {
             .apply(Point::new(0.0, 0.0))
     }
 
-    /// Where the pen stands after `advance` text-space units.
-    fn text_origin_after(&self, advance: f64) -> Point {
-        self.state
-            .text_matrix
-            .multiply(self.state.ctm)
-            .apply(Point::new(advance, 0.0))
+    /// Where the pen stands after `advance` text-space units, along the
+    /// horizontal or vertical writing axis.
+    fn text_origin_after(&self, advance: f64, vertical: bool) -> Point {
+        let delta = if vertical {
+            Point::new(0.0, -advance)
+        } else {
+            Point::new(advance, 0.0)
+        };
+        self.state.text_matrix.multiply(self.state.ctm).apply(delta)
     }
 
     /// Record one painted glyph for the text layer, before the pen moves.
-    fn note_glyph(&mut self, text: Option<char>, advance: f64) -> crate::Result<()> {
+    fn note_glyph(
+        &mut self,
+        text: Option<char>,
+        advance: f64,
+        vertical: bool,
+    ) -> crate::Result<()> {
         if !self.trace_glyphs {
             return Ok(());
         }
@@ -1831,7 +1839,7 @@ impl Walker<'_> {
             });
         }
         let start = self.text_origin();
-        let end = self.text_origin_after(advance);
+        let end = self.text_origin_after(advance, vertical);
         self.glyphs.push(PlacedGlyph {
             start,
             end,

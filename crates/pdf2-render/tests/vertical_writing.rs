@@ -211,6 +211,37 @@ fn a_vertical_font_advances_down() {
 }
 
 #[test]
+fn a_vertical_glyph_advance_follows_a_sheared_text_matrix_axis() {
+    // The vertical advance is down the text matrix's second column (`c`/`d`),
+    // not along its horizontal axis. Under `Tm 4 0 0 1` a 100-unit vertical
+    // advance is still 100 pixels downward, while `GlyphBox.advance` used to
+    // report 400 by applying `(advance, 0)` through the matrix.
+    let rendered = traced(pdf_with_content(
+        "BT /F1 100 Tf 4 0 0 1 40 160 Tm <00010002> Tj ET",
+        "/Identity-H",
+        1,
+        "[1 [600 600]]",
+    ));
+    assert_eq!(rendered.glyphs.len(), 2, "two glyphs drawn");
+    let (a, b) = (&rendered.glyphs[0], &rendered.glyphs[1]);
+    assert!(
+        (a.advance - 100.0).abs() < 0.01,
+        "vertical advance ignores the horizontal scale: {:?}",
+        a.advance
+    );
+    assert!(
+        (b.x - a.x).abs() < 0.5,
+        "vertical: same x under anisotropic Tm: {:?}",
+        (a.x, b.x)
+    );
+    assert!(
+        (a.y - b.y - 100.0).abs() < 0.5,
+        "vertical: B is one /DW2 em below A: {:?}",
+        (a.y, b.y)
+    );
+}
+
+#[test]
 fn identity_v_encoding_advances_down_without_descendant_wmode() {
     // /Identity-V is itself the vertical CMap (9.7.5.2, Table 116), so a font
     // whose descendant omits /WMode 1 still writes down the column.
