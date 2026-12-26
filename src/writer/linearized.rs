@@ -20,19 +20,20 @@ const HEADER: &[u8] = b"%PDF-2.0\n%\xE2\xE3\xCF\xD3\n";
 const NUMBER_WIDTH: usize = 20;
 
 impl DocumentBuilder {
-    /// Serialize as a classic-xref, Annex F linearized PDF 2.0 file.
+    /// Serialize a single-page or fully page-private multi-page builder as a
+    /// classic-xref linearized PDF 2.0 file.
     ///
-    /// Every object and reference is renumbered, the page selected by a page
-    /// `/OpenAction` is placed first, and the page-offset and shared-object hint
-    /// tables are written. Encrypted and empty builders, OpenAction targets that
-    /// do not resolve to one of the builder's pages, and documents requiring
-    /// conditional hint tables (thumbnails, outlines, article threads, named
-    /// destinations, interactive forms, document information, logical structures,
-    /// page labels, renditions, or embedded files) return [`Error::Unsupported`]
-    /// rather than being emitted with incomplete hint streams. Indirect
-    /// `/Contents` arrays, shared content streams, multi-level shared resources,
-    /// shared objects not used by page content operators, and external references
-    /// into the initial nonshared group are also refused as unrepresentable.
+    /// Objects and references are renumbered, a page `/OpenAction` can select
+    /// the first physical page, and page-offset and shared-object hint tables
+    /// are written. Every object shared by multiple page-owned graphs returns
+    /// [`Error::Unsupported`], including objects shared by the first and later
+    /// pages and objects shared only by later pages, because fractional shared
+    /// numerators are not implemented. Encrypted and empty builders, invalid
+    /// OpenAction targets, indirect `/Contents` arrays, and documents requiring
+    /// unimplemented conditional hint tables are also refused.
+    ///
+    /// This is a deliberately bounded writer, not a general Annex F
+    /// implementation.
     pub fn save_linearized(&self) -> Result<Vec<u8>> {
         let plan = prepare(self)?;
         let layout = layout(&plan)?;

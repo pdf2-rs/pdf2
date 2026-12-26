@@ -14,6 +14,17 @@ pub(super) fn builder(pages: usize) -> DocumentBuilder {
     builder
 }
 
+pub(super) fn private_builder(pages: usize) -> DocumentBuilder {
+    let source = Document::open(builder(pages).save().expect("source save")).expect("source open");
+    let mut target = DocumentBuilder::new();
+    for index in 0..pages {
+        target
+            .import_page(&source, index)
+            .expect("private page import");
+    }
+    target
+}
+
 pub(super) fn catalog_mut(builder: &mut DocumentBuilder) -> &mut Dictionary {
     let catalog = builder.catalog;
     match builder.objects.get_mut(&catalog) {
@@ -236,7 +247,7 @@ pub(super) fn offset(document: &Document, number: u32) -> usize {
 
 #[test]
 fn indirect_open_action_and_destination_stay_in_part_four() {
-    let mut builder = builder(2);
+    let mut builder = private_builder(2);
     let pages = page_numbers(&builder);
     let destination = builder.add_object(Object::array([
         Object::reference(ObjectId::new(pages[1], 0)),

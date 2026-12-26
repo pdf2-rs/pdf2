@@ -20,7 +20,7 @@ struct Info {
     lin_number: u32,
 }
 
-fn two_page() -> DocumentBuilder {
+fn shared_two_page() -> DocumentBuilder {
     let mut builder = Document::new();
     builder.add_page(
         Rect::new(0.0, 0.0, 200.0, 200.0),
@@ -30,6 +30,17 @@ fn two_page() -> DocumentBuilder {
         Rect::new(0.0, 0.0, 300.0, 300.0),
         "BT /F1 14 Tf 10 280 Td (Second linearized page) Tj ET",
     );
+    builder
+}
+
+fn private_two_page() -> DocumentBuilder {
+    let source =
+        Document::open(shared_two_page().save().expect("source save")).expect("source open");
+    let mut builder = Document::new();
+    builder.import_page(&source, 0).expect("first private page");
+    builder
+        .import_page(&source, 1)
+        .expect("second private page");
     builder
 }
 
@@ -219,12 +230,15 @@ fn minimal_linearized_document_round_trips() {
     );
     assert!(document.has_metadata().expect("metadata"));
     let info = info(&bytes, &document);
-    hints::verify(&bytes, &document, &info);
+    let decoded = hints::verify(&bytes, &document, &info);
+    assert_eq!(decoded.groups.len(), 1);
+    assert_eq!(decoded.groups[0].objects, 3, "page + content + font span");
+    assert!(decoded.pages[0].shared.is_empty());
 }
 
 #[test]
 fn dictionary_and_two_xref_sections_have_exact_geometry() {
-    let bytes = two_page().save_linearized().expect("save");
+    let bytes = private_two_page().save_linearized().expect("save");
     let document = Document::open(bytes.clone()).expect("open");
     assert!(!document.repaired());
     let info = info(&bytes, &document);
@@ -258,8 +272,8 @@ fn dictionary_and_two_xref_sections_have_exact_geometry() {
 }
 
 #[test]
-fn numbering_ownership_and_shared_font_are_preserved() {
-    let bytes = two_page().save_linearized().expect("save");
+fn numbering_ownership_and_page_private_resources_are_preserved() {
+    let bytes = private_two_page().save_linearized().expect("save");
     let document = Document::open(bytes.clone()).expect("open");
     let info = info(&bytes, &document);
     let pages = document.pages().expect("pages");
@@ -275,10 +289,10 @@ fn numbering_ownership_and_shared_font_are_preserved() {
         .collect();
     assert_eq!(physical_numbers(&bytes, &document), expected);
     assert_eq!(pages[1].id.expect("second page").number, 1);
-
-    let font = page_font(&document, &pages[0]);
-    assert_eq!(page_font(&document, &pages[1]), font);
-    assert!((first_page..info.hint_number).contains(&font));
+    assert_ne!(
+        page_font(&document, &pages[0]),
+        page_font(&document, &pages[1])
+    );
     for (page, expected) in pages
         .iter()
         .zip(["First linearized page", "Second linearized page"])
@@ -286,18 +300,27 @@ fn numbering_ownership_and_shared_font_are_preserved() {
         assert_eq!(document.extract_text(page).expect("text"), expected);
     }
     let decoded = hints::verify(&bytes, &document, &info);
-    assert!(decoded.pages[0].shared.is_empty());
-    assert_eq!(decoded.pages[1].shared, vec![1]);
+    assert!(decoded.pages.iter().all(|page| page.shared.is_empty()));
+    assert_eq!(decoded.groups.len(), 1);
     assert_eq!(decoded.groups[0].number, u64::from(first_page));
-    assert_eq!(decoded.groups[0].objects, 2, "initial page + content span");
-    assert_eq!(decoded.groups[1].objects, 1);
-    let group = &decoded.groups[decoded.pages[1].shared[0] as usize];
-    assert_eq!(group.number, u64::from(font));
+    assert_eq!(
+        decoded.groups[0].objects,
+        u64::from(info.hint_number - first_page),
+        "the initial group spans every first-page-private object"
+    );
+}
+
+#[test]
+fn cross_page_shared_font_is_refused() {
+    assert_refusal(
+        &shared_two_page(),
+        "linearized output with cross-page shared objects requires fractional shared numerators",
+    );
 }
 
 #[test]
 fn open_action_selects_the_first_physical_page_or_is_refused() {
-    let mut builder = two_page();
+    let mut builder = private_two_page();
     builder.set_open_action_page(1).expect("open action");
     let bytes = builder.save_linearized().expect("save");
     let document = Document::open(bytes.clone()).expect("open");
@@ -327,7 +350,7 @@ fn open_action_selects_the_first_physical_page_or_is_refused() {
         "Second linearized page"
     );
 
-    let mut uri = two_page();
+    let mut uri = shared_two_page();
     uri.set_open_action_uri("https://example.com")
         .expect("URI action");
     assert!(matches!(
@@ -345,7 +368,7 @@ fn assert_refusal(builder: &DocumentBuilder, expected: &str) {
 
 #[test]
 fn document_information_requires_its_hint_table() {
-    let mut builder = two_page();
+    let mut builder = shared_two_page();
     builder
         .set_info_fields(&pdf2::DocumentInfo {
             title: Some("Title".to_owned()),
@@ -360,7 +383,7 @@ fn document_information_requires_its_hint_table() {
 
 #[test]
 fn outlines_require_their_hint_table() {
-    let mut builder = two_page();
+    let mut builder = shared_two_page();
     builder
         .set_outlines(&[pdf2::OutlineEntry {
             title: "First".to_owned(),
@@ -382,7 +405,7 @@ fn outlines_require_their_hint_table() {
 
 #[test]
 fn named_destinations_require_their_hint_table() {
-    let mut builder = two_page();
+    let mut builder = shared_two_page();
     builder
         .set_named_destinations(&[pdf2::NamedDestinationEntry {
             name: "second".to_owned(),
@@ -403,7 +426,7 @@ fn named_destinations_require_their_hint_table() {
 
 #[test]
 fn page_labels_require_their_hint_table() {
-    let mut builder = two_page();
+    let mut builder = shared_two_page();
     builder
         .set_page_labels(&[pdf2::PageLabelRange {
             start: 0,
@@ -424,7 +447,7 @@ fn empty_and_encrypted_builders_are_refused() {
         Document::new().save_linearized(),
         Err(Error::Unsupported { .. })
     ));
-    let mut encrypted = two_page();
+    let mut encrypted = shared_two_page();
     encrypted.encrypt(b"user", b"owner", -1);
     assert!(matches!(
         encrypted.save_linearized(),

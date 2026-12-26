@@ -112,9 +112,8 @@ pub(super) fn build(data: &HintData) -> Result<(Vec<u8>, usize)> {
     bits.put(u64::from(content_length_bits), 16);
     bits.put(u64::from(shared_count_bits), 16);
     bits.put(u64::from(id_bits), 16);
-    // Planning accepts only shares used by content operators. Zero over a
-    // denominator of one covers the entire content stream; all non-content
-    // shares are refused rather than being assigned a false position.
+    // Cross-page shared graphs are refused during planning. Accepted files have
+    // no fractional shared references, so the numerator column is empty.
     bits.put(0, 16); // Numerator width.
     bits.put(1, 16); // Denominator.
     bits.column(counts.iter().map(|value| value - min_count), count_bits);

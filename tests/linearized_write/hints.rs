@@ -91,6 +91,10 @@ fn decode(data: &[u8], shared_at: usize, first_page: u32, page_count: usize) -> 
     let length_deltas = bits.column(page_count, length_bits);
     let shared_counts = bits.column(page_count, shared_count_bits);
     let shared_total: usize = shared_counts.iter().map(|value| *value as usize).sum();
+    assert_eq!(
+        shared_total, 0,
+        "accepted output has no cross-page shared references"
+    );
     let identifiers = bits.column(shared_total, id_bits);
     let numerators = bits.column(shared_total, numerator_bits);
     assert!(numerators.iter().all(|numerator| *numerator == 0));

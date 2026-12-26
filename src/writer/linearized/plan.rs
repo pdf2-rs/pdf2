@@ -1,14 +1,15 @@
 //! Object-graph ownership and renumbering for linearized output.
 
-mod content_use;
 mod features;
 mod open_action;
 mod validate;
 
-pub(super) use content_use::content_ids;
+pub(super) use validate::content_ids;
 
 #[cfg(test)]
 mod graph_tests;
+#[cfg(test)]
+mod shared_tests;
 #[cfg(test)]
 mod tests;
 
@@ -122,6 +123,18 @@ pub(super) fn prepare(builder: &DocumentBuilder) -> Result<Plan> {
             builder.catalog,
         )?);
     }
+    if pages.len() > 1 {
+        let mut page_objects = BTreeSet::new();
+        for use_ in &uses {
+            for id in use_ {
+                if !page_objects.insert(*id) {
+                    return Err(unsupported(
+                        "linearized output with cross-page shared objects requires fractional shared numerators",
+                    ));
+                }
+            }
+        }
+    }
     let first_set: BTreeSet<u32> = uses[first].iter().copied().collect();
     let mut claimed = open_set.clone();
     claimed.extend(first_set.iter().copied());
@@ -179,18 +192,6 @@ pub(super) fn prepare(builder: &DocumentBuilder) -> Result<Plan> {
     }
     validate::initial_group(&objects, &first_page[..initial_objects])?;
     validate::contents(&objects, &pages, first, &first_page, &remaining)?;
-    content_use::refuse_noncontent(
-        &objects,
-        &pages,
-        &uses,
-        first,
-        &page_set,
-        &tree_set,
-        builder.catalog,
-        &first_shared,
-        &shared,
-    )?;
-    validate::shared_components(&objects, &first_shared, &shared)?;
     let placed: BTreeSet<u32> = open
         .iter()
         .chain(&first_page)
