@@ -11,12 +11,12 @@ use pdf2::Encoding;
 use crate::font::Font;
 
 /// Parse any embedded OpenType, TrueType or bare CFF program.
-pub(crate) fn open_type(encoding: Encoding, data: Vec<u8>) -> Option<Font> {
+pub(crate) fn open_type(encoding: Encoding, data: Vec<u8>, symbolic: bool) -> Option<Font> {
     if data.starts_with(b"OTTO") {
         return Font::cff(encoding, data);
     }
     if data.starts_with(&[0, 1, 0, 0]) || data.starts_with(b"true") {
-        return Font::true_type(encoding, data);
+        return Font::true_type_with_symbolic(encoding, data, symbolic);
     }
     Font::cff(encoding, data)
 }

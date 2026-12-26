@@ -22,7 +22,7 @@ use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::pen::PathStyle;
 use skrifa::outline::{DrawSettings, OutlinePen};
 
-use crate::font_cmap::{is_unicode_cmap, map_cmap_subtable};
+use crate::font_cmap::{is_symbol_cmap, is_unicode_cmap, map_cmap_subtable};
 use crate::geom::Point;
 
 /// Parse the first face in an sfnt or TrueType collection.
@@ -43,6 +43,12 @@ pub struct Cache {
     pub(crate) cmap: BTreeMap<char, Option<u16>>,
     /// Code → glyph id through a Macintosh Roman `(1,0)` subtable, when there is one.
     pub(crate) mac: BTreeMap<u8, Option<u16>>,
+    /// Code → glyph id through a Windows symbolic `(3,0)` subtable.
+    pub(crate) symbol: BTreeMap<u8, Option<u16>>,
+    /// Descriptor `/Flags` Symbolic bit, which controls cmap precedence.
+    pub(crate) symbolic: bool,
+    /// Whether a Windows symbolic `(3,0)` subtable is present.
+    pub(crate) has_symbol_cmap: bool,
     /// Glyph id → outline and advance, shared by clones: a page asks for the
     /// same letter hundreds of times and a clone per draw was most of its allocations.
     pub(crate) glyphs: BTreeMap<u32, Option<Rc<Glyph>>>,
@@ -122,8 +128,8 @@ pub enum Font {
         /// The font program, still compressed in the PDF sense is not our
         /// business: this is the decoded `/FontFile2`.
         data: Vec<u8>,
-        /// Whether the program carries a `cmap` table at all: when it does not,
-        /// a simple font's code is the glyph id.
+        /// Whether the program carries a consultable Unicode, Mac Roman or
+        /// Windows symbolic `cmap` subtable.
         has_cmap: bool,
         /// Whether a Macintosh Roman `(1,0)` subtable is present, which is the one
         /// a writer's own codes can be looked up in when the Unicode map is absent.
@@ -326,7 +332,18 @@ impl Font {
     }
 
     /// An embedded TrueType program, rejected when it cannot be parsed.
+    /// Symbol cmaps remain a fallback; the public constructor is non-symbolic.
     pub fn true_type(encoding: Encoding, data: Vec<u8>) -> Option<Self> {
+        Self::true_type_with_symbolic(encoding, data, false)
+    }
+
+    /// Load TrueType with the descriptor's Symbolic bit kept out of the public
+    /// enum layout. The embedded cache keys this state alongside the bytes.
+    pub(crate) fn true_type_with_symbolic(
+        encoding: Encoding,
+        data: Vec<u8>,
+        symbolic: bool,
+    ) -> Option<Self> {
         let face = face(&data)?;
         if face.head().ok()?.units_per_em() == 0 {
             return None;
@@ -335,10 +352,11 @@ impl Font {
         // renderer was chasing carries one with a single **Mac Roman** (1,0)
         // subtable, and a Unicode-only lookup found nothing in it — every glyph
         // resolved to `None`, the page drew air, and no report fired because the
-        // table existed. Both flavours count as usable now; neither, and the font
-        // is reported (`font:TrueType-without-cmap`) rather than looking blank.
+        // table existed. Unicode, Mac Roman and symbol maps count as usable;
+        // without one, the font is reported rather than looking blank.
         let mut has_cmap = false;
         let mut has_mac_cmap = false;
+        let mut has_symbol_cmap = false;
         if let Ok(cmap) = face.cmap() {
             for record in cmap.encoding_records() {
                 let Ok(subtable) = record.subtable(cmap.offset_data()) else {
@@ -351,14 +369,23 @@ impl Font {
                     has_cmap = true;
                     has_mac_cmap = true;
                 }
+                if is_symbol_cmap(record.platform_id(), record.encoding_id()) {
+                    has_cmap = true;
+                    has_symbol_cmap = true;
+                }
             }
         }
+        let cache = Rc::new(RefCell::new(Cache {
+            symbolic,
+            has_symbol_cmap,
+            ..Cache::default()
+        }));
         Some(Self::TrueType {
             encoding,
             data,
             has_cmap,
             has_mac_cmap,
-            cache: GlyphCache::default(),
+            cache,
         })
     }
 
@@ -419,21 +446,34 @@ impl Font {
                 has_mac_cmap,
                 ..
             } => {
-                // The encoding gives a character, and the character the `cmap`
-                // a glyph. But a subset writer may put a glyph at a code the
-                // PDF encoding does not name — an undefined Mac Roman code,
-                // say — while the font's own Mac Roman `cmap` still maps that
-                // code to a glyph. So the encoding's character is a preference,
-                // not a gate: when it names nothing, a Mac Roman `cmap` is
-                // still consulted by code.
-                let id = encoding
-                    .character(code)
-                    .and_then(|character| glyph_id(data, cache, character))
-                    .or_else(|| {
-                        has_mac_cmap
-                            .then(|| mac_glyph_id(data, cache, code))
-                            .flatten()
-                    })?;
+                // Encoding/Unicode remains authoritative for ordinary fonts;
+                // Mac Roman and then symbol maps are fallbacks. A symbolic
+                // descriptor reverses that preference, without making the
+                // encoding a gate when the symbol map does not cover the code.
+                let (symbolic, has_symbol_cmap) = {
+                    let cache = cache.borrow();
+                    (cache.symbolic, cache.has_symbol_cmap)
+                };
+                let symbol = || {
+                    has_symbol_cmap
+                        .then(|| symbol_glyph_id(data, cache, code))
+                        .flatten()
+                };
+                let encoded = || {
+                    encoding
+                        .character(code)
+                        .and_then(|character| glyph_id(data, cache, character))
+                };
+                let mac = || {
+                    has_mac_cmap
+                        .then(|| mac_glyph_id(data, cache, code))
+                        .flatten()
+                };
+                let id = if symbolic {
+                    symbol().or_else(encoded).or_else(mac)
+                } else {
+                    encoded().or_else(mac).or_else(symbol)
+                }?;
                 cached_glyph(data, cache, id)
             }
             Self::Cff {
@@ -599,6 +639,34 @@ fn mac_glyph_id(data: &[u8], cache: &GlyphCache, code: u8) -> Option<GlyphId> {
         None
     });
     cache.borrow_mut().mac.insert(code, found);
+    found.map(GlyphId::from)
+}
+
+/// A glyph through a Windows symbolic `(3,0)` subtable. Every `0xF000`-biased
+/// record gets first chance; only then do direct, unbiased codes provide the
+/// fallback used by format-0 and direct-code symbol fonts.
+fn symbol_glyph_id(data: &[u8], cache: &GlyphCache, code: u8) -> Option<GlyphId> {
+    if let Some(cached) = cache.borrow().symbol.get(&code) {
+        return cached.map(GlyphId::from);
+    }
+    let face = face(data)?;
+    let found = face.cmap().ok().and_then(|cmap| {
+        for codepoint in [0xF000 | u32::from(code), u32::from(code)] {
+            for record in cmap.encoding_records() {
+                if !is_symbol_cmap(record.platform_id(), record.encoding_id()) {
+                    continue;
+                }
+                let Ok(subtable) = record.subtable(cmap.offset_data()) else {
+                    continue;
+                };
+                if let Some(id) = map_cmap_subtable(&subtable, codepoint) {
+                    return Some(id);
+                }
+            }
+        }
+        None
+    });
+    cache.borrow_mut().symbol.insert(code, found);
     found.map(GlyphId::from)
 }
 
@@ -1765,3 +1833,6 @@ mod cache_tests {
         assert!(super::is_standard14_symbol(b"ZapfDingbats"));
     }
 }
+
+#[cfg(test)]
+mod symbolic_tests;

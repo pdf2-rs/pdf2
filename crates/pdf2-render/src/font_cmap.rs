@@ -24,6 +24,13 @@ pub(crate) fn is_unicode_cmap(
     }
 }
 
+/// Whether a cmap record is a Windows symbolic `(3,0)` map. Symbol lookup is
+/// deliberately separate from Unicode lookup: its codes may need the `0xF000`
+/// bias, and descriptor `/Flags` decides whether it takes precedence.
+pub(crate) fn is_symbol_cmap(platform: PlatformId, encoding: u16) -> bool {
+    matches!(platform, PlatformId::Windows) && encoding == 0
+}
+
 /// Read-fonts uses a 32-bit glyph id; PDF's simple-font path uses 16-bit IDs.
 fn cmap_glyph(id: read_fonts::types::GlyphId) -> Option<u16> {
     u16::try_from(id.to_u32()).ok()

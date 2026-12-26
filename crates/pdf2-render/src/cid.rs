@@ -122,6 +122,7 @@ pub(crate) fn load(document: &Document, font: &Dictionary) -> Result<CidFont, &'
                         EmbeddedKind::OpenType,
                         &Encoding::standard(),
                         data,
+                        false,
                     )
                 })
             }
