@@ -94,8 +94,8 @@ fn a_simple_cff_font_draws_its_own_glyphs() {
         rendered.report
     );
     // Row 2 of the page is set in the embedded Arial subset, row 1 in a
-    // standard-14 Helvetica; both lines must have ink, and the shading swatch
-    // gives the page colour.
+    // standard-14 Helvetica. Both lines must have ink; the Arial row must also
+    // carry the blue-to-dark-red shading rather than the old solid black.
     let band = |top: usize, bottom: usize| {
         let mut painted = 0;
         for y in top..bottom {
@@ -111,4 +111,29 @@ fn a_simple_cff_font_draws_its_own_glyphs() {
     };
     assert!(band(410, 440) > 500, "the Arial row has ink");
     assert!(band(360, 390) > 500, "the Helvetica row has ink");
+
+    // The pattern function is C0 [0 0 1] → C1 [.5 0 0]. Counting both hue
+    // directions in only the Arial band proves a gradient crossed the glyphs;
+    // solid black, a stale solid colour, and neutral anti-aliasing all fail.
+    let mut blue_dominant = 0;
+    let mut red_dominant = 0;
+    for y in 410..440 {
+        for x in 0..rendered.canvas.width() {
+            let [r, g, b, _] = rendered.canvas.pixel(x, y).expect("in bounds");
+            if b > r && b > g {
+                blue_dominant += 1;
+            }
+            if r > b && r > g {
+                red_dominant += 1;
+            }
+        }
+    }
+    assert!(
+        blue_dominant > 20,
+        "the Arial row keeps its blue gradient end"
+    );
+    assert!(
+        red_dominant > 20,
+        "the Arial row reaches its red gradient end"
+    );
 }

@@ -357,6 +357,8 @@ impl Walker<'_> {
             fonts: BTreeMap::new(),
             fill: FillScratch::default(),
             glyph_polygons: Vec::new(),
+            pattern_run: None,
+            pattern_scratch: glyph_pattern::Scratch::default(),
             rect_coverage: Vec::new(),
             trace_glyphs: self.trace_glyphs,
         };

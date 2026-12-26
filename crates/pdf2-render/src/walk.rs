@@ -17,12 +17,16 @@ use crate::shading::Space;
 mod annotations;
 #[path = "walk_colour.rs"]
 mod colour;
+#[path = "walk_glyph_pattern.rs"]
+mod glyph_pattern;
 #[path = "walk_groups.rs"]
 mod groups;
 #[path = "walk_gstate.rs"]
 mod gstate;
 #[path = "walk_image.rs"]
 mod image_ops;
+#[path = "walk_pattern_bounds.rs"]
+mod pattern_bounds;
 use pdf2::{Dictionary, Document, Encoding, Error, Object, Page, Parser, Token};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -500,6 +504,8 @@ fn paint_page(
         fonts: BTreeMap::new(),
         fill: FillScratch::default(),
         glyph_polygons: Vec::new(),
+        pattern_run: None,
+        pattern_scratch: glyph_pattern::Scratch::default(),
         rect_coverage: Vec::new(),
         trace_glyphs,
     };
@@ -673,6 +679,9 @@ struct Walker<'a> {
     /// Device-space contours of the glyph being painted, reused per glyph so a
     /// page of prose does not allocate and free one vector per contour per glyph.
     glyph_polygons: Vec<Vec<Point>>,
+    /// One single-paint pattern run, and the coverage geometry it reuses.
+    pattern_run: Option<glyph_pattern::PatternRun>,
+    pattern_scratch: glyph_pattern::Scratch,
     /// Row coverage scratch for the axis-aligned rectangle fill fast path.
     rect_coverage: Vec<f64>,
     trace_glyphs: bool,
@@ -1303,7 +1312,7 @@ impl Walker<'_> {
         matrix.e += tx * matrix.a;
         matrix.f += tx * matrix.b;
     }
-    fn show_text(&mut self, bytes: &[u8]) -> crate::Result<()> {
+    fn show_text_inner(&mut self, bytes: &[u8]) -> crate::Result<()> {
         if let Some(cid) = self.state.cid.clone() {
             if let Some(encoding) = cid.encoding.as_ref() {
                 for (code, length) in encoding.decode(bytes) {
@@ -1431,9 +1440,9 @@ impl Walker<'_> {
                         (st_e * ctm.a + st_f * ctm.c) + ctm.e,
                         (st_e * ctm.b + st_f * ctm.d) + ctm.f,
                     );
-                    off_canvas = self.place_glyph_transformed(glyph, bounds, transform);
+                    off_canvas = self.place_glyph_transformed(glyph, bounds, transform)?;
                 } else {
-                    self.place_glyph(glyph, Some(bounds));
+                    self.place_glyph(glyph, Some(bounds))?;
                 }
             }
             let em = self.state.widths.as_ref().map_or_else(
@@ -1515,7 +1524,7 @@ impl Walker<'_> {
     /// `/W2`/`/DW2` displacement when the font writes vertically (9.7.4.2).
     fn paint_cid(&mut self, cid: &CidFont, value: u32, word_spacing: bool) -> crate::Result<()> {
         if let Some(glyph) = cid.font.glyph_by_id_shared(cid.glyph_id(value)) {
-            self.place_glyph(&glyph, None);
+            self.place_glyph(&glyph, None)?;
         }
         let em = if cid.vertical {
             cid.vertical_advance(value)
@@ -1546,10 +1555,14 @@ impl Walker<'_> {
         Ok(())
     }
 
-    /// Fill one glyph outline at the current text position.
-    fn place_glyph(&mut self, glyph: &Rc<Glyph>, cached_bounds: Option<[f64; 4]>) {
+    /// Paint one glyph outline at the current text position.
+    fn place_glyph(
+        &mut self,
+        glyph: &Rc<Glyph>,
+        cached_bounds: Option<[f64; 4]>,
+    ) -> crate::Result<()> {
         if glyph.contours.is_empty() || self.state.text_mode == 3 {
-            return;
+            return Ok(());
         }
         let scale = Matrix::new(
             self.state.font_size * self.state.horizontal_scale,
@@ -1563,7 +1576,8 @@ impl Walker<'_> {
             .multiply(self.state.text_matrix)
             .multiply(self.state.ctm);
         let bounds = cached_bounds.unwrap_or_else(|| crate::glyph_bounds::local(&glyph.contours));
-        let _ = self.place_glyph_transformed(glyph, bounds, transform);
+        self.place_glyph_transformed(glyph, bounds, transform)?;
+        Ok(())
     }
     /// Fill one glyph whose device transform is already composed. Returns
     /// `true` when the visibility test culled it as off-canvas.
@@ -1572,9 +1586,9 @@ impl Walker<'_> {
         glyph: &Rc<Glyph>,
         bounds: [f64; 4],
         transform: Matrix,
-    ) -> bool {
+    ) -> crate::Result<bool> {
         if glyph.contours.is_empty() || self.state.text_mode == 3 {
-            return false;
+            return Ok(false);
         }
         // Mode 3 paints nothing and clips nothing; modes 1/2/5/6 stroke outside the plain outline.
         let mode = self.state.text_mode;
@@ -1583,20 +1597,27 @@ impl Walker<'_> {
             f64::from(self.canvas.height()),
         );
         if !crate::glyph_bounds::visible(bounds, transform, w, h, mode) {
-            return true;
+            return Ok(true);
         }
-        if mode == 0 && crate::glyph_edges::eligible(glyph) {
+        let edge_fill = self.edge_fill_color(mode);
+        if let Some(color) = edge_fill
+            && crate::glyph_edges::eligible(glyph)
+        {
             crate::glyph_edges::fill_glyph(
                 self.canvas,
                 &self.mask,
                 glyph,
                 transform,
-                self.state.fill,
+                color,
                 self.state.fill_alpha,
                 self.state.blend,
                 &mut self.fill,
             );
-            return false;
+            return Ok(false);
+        }
+        if self.pattern_text_active(mode) {
+            self.place_pattern_glyph(glyph, transform, mode)?;
+            return Ok(false);
         }
         let count = glyph.contours.len();
         if self.glyph_polygons.len() < count {
@@ -1621,7 +1642,7 @@ impl Walker<'_> {
         }
         // Mode 7 clipped; it paints nothing.
         if mode == 7 {
-            return false;
+            return Ok(false);
         }
         let filled = matches!(mode, 0 | 2 | 4 | 6);
         if filled {
@@ -1672,7 +1693,7 @@ impl Walker<'_> {
                 );
             }
         }
-        false
+        Ok(false)
     }
 
     /// Move the text position by `advance` in unscaled text space.
@@ -2225,6 +2246,8 @@ impl Walker<'_> {
             fonts: BTreeMap::new(),
             fill: FillScratch::default(),
             glyph_polygons: Vec::new(),
+            pattern_run: None,
+            pattern_scratch: glyph_pattern::Scratch::default(),
             rect_coverage: Vec::new(),
             trace_glyphs: false,
         };
@@ -2671,6 +2694,9 @@ impl Walker<'_> {
         let saved_resources = self.resources.clone();
         let saved_path = core::mem::replace(&mut self.path, ContentPath::new());
 
+        // Type 3 keeps its explicit inherited-paint contract: a char procedure
+        // receives the parent's pattern, with glyph_ctm as its content CTM.
+        // Outline-run batching deliberately does not apply to these glyphs.
         self.state.ctm = glyph_ctm;
         // The procedure's own text runs in *its* scope, not in this font's:
         // `d0`/`d1` and any `Tf` inside belong to the glyph.
