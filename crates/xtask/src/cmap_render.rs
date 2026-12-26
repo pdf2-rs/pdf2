@@ -10,12 +10,21 @@ enum Token {
     Hex(u32, u8),
     Number(u32),
     Keyword(String),
+    Name(String),
 }
 
 #[derive(Debug, Default)]
 struct Parsed {
     spaces: BTreeSet<(u8, u32, u32)>,
     mappings: BTreeMap<(u8, u32), u32>,
+    usecmap: Option<String>,
+}
+
+#[derive(Debug)]
+struct Source {
+    key: String,
+    name: String,
+    parsed: Parsed,
 }
 
 /// Match each generated text table to its Adobe source and append its CID data.
@@ -32,12 +41,15 @@ pub(crate) fn generate(vendor: &Path, data: &Path) -> Result<(), String> {
         let name = path
             .file_name()
             .and_then(|name| name.to_str())
-            .ok_or_else(|| format!("{}: invalid name", path.display()))?;
-        let source = name.strip_suffix("-H").unwrap_or(name);
-        sources.push((
-            format!("{}{}", normalized(&ordering), normalized(source)),
-            bytes,
-        ));
+            .ok_or_else(|| format!("{}: invalid name", path.display()))?
+            .to_owned();
+        let parsed = parse(&bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+        let source = name.strip_suffix("-H").unwrap_or(&name);
+        sources.push(Source {
+            key: format!("{}{}", normalized(&ordering), normalized(source)),
+            name,
+            parsed,
+        });
     }
     let mut paths: Vec<PathBuf> = std::fs::read_dir(data)
         .map_err(|error| error.to_string())?
@@ -50,6 +62,7 @@ pub(crate) fn generate(vendor: &Path, data: &Path) -> Result<(), String> {
     paths.retain(|path| path.extension().is_some_and(|extension| extension == "bin"));
     paths.sort();
     let mut total = 0_usize;
+    let mut used_overrides = BTreeSet::new();
     for path in paths {
         let stem = path
             .file_stem()
@@ -64,11 +77,7 @@ pub(crate) fn generate(vendor: &Path, data: &Path) -> Result<(), String> {
         if key.ends_with("cid") {
             continue;
         }
-        let matches: Vec<&[u8]> = sources
-            .iter()
-            .filter(|(source, _)| *source == key)
-            .map(|(_, bytes)| bytes.as_slice())
-            .collect();
+        let matches: Vec<&Source> = sources.iter().filter(|source| source.key == key).collect();
         let [source] = matches.as_slice() else {
             return Err(format!(
                 "{}: expected one Adobe source for key {key}, found {}",
@@ -76,8 +85,39 @@ pub(crate) fn generate(vendor: &Path, data: &Path) -> Result<(), String> {
                 matches.len()
             ));
         };
-        let parsed = parse(source)?;
-        let payload = build(&parsed)?;
+        if source.parsed.usecmap.is_some() {
+            return Err(format!(
+                "{}: override source {} has no standalone table",
+                path.display(),
+                source.name
+            ));
+        }
+        let vertical = if source.name.ends_with("-H") {
+            let vertical_key = format!("{key}v");
+            let matches: Vec<&Source> = sources
+                .iter()
+                .filter(|source| source.key == vertical_key)
+                .collect();
+            match matches.as_slice() {
+                [] => None,
+                [vertical] if vertical.parsed.usecmap.is_some() => {
+                    validate_override(source, vertical)?;
+                    used_overrides.insert(vertical.name.clone());
+                    Some(&vertical.parsed)
+                }
+                [_] => None, // CNS-EUC-V is a standalone full mapping.
+                _ => {
+                    return Err(format!(
+                        "{}: expected at most one Adobe source for key {vertical_key}, found {}",
+                        path.display(),
+                        matches.len()
+                    ));
+                }
+            }
+        } else {
+            None
+        };
+        let payload = build(&source.parsed, vertical)?;
         let old = std::fs::read(&path).map_err(|error| error.to_string())?;
         let original = strip_appendix(&old).unwrap_or(old.as_slice());
         let mut appendix = vec![0x80; 5];
@@ -95,12 +135,24 @@ pub(crate) fn generate(vendor: &Path, data: &Path) -> Result<(), String> {
             std::fs::write(&path, out).map_err(|error| error.to_string())?;
         }
         println!(
-            "{}: {} code spaces, {} CID mappings, {} appendix bytes",
+            "{}: {} code spaces, {} CID mappings, {} vertical overrides, {} appendix bytes",
             path.display(),
-            parsed.spaces.len(),
-            parsed.mappings.len(),
+            source.parsed.spaces.len(),
+            source.parsed.mappings.len(),
+            vertical.map_or(0, |parsed| parsed.mappings.len()),
             appendix.len() + 8
         );
+    }
+    for source in sources
+        .iter()
+        .filter(|source| source.parsed.usecmap.is_some())
+    {
+        if !used_overrides.contains(&source.name) {
+            return Err(format!(
+                "{}: vertical override was not attached to its horizontal table",
+                source.name
+            ));
+        }
     }
     println!("predefined CMap rendering appendices: {total} bytes");
     Ok(())
@@ -136,12 +188,55 @@ fn strip_appendix(data: &[u8]) -> Option<&[u8]> {
     (data.get(start..start + 5)? == [0x80; 5]).then_some(&data[..start])
 }
 
+fn validate_override(horizontal: &Source, vertical: &Source) -> Result<(), String> {
+    if vertical.parsed.usecmap.as_deref().map(normalized) != Some(normalized(&horizontal.name)) {
+        return Err(format!(
+            "{}: usecmap does not name {}",
+            vertical.name, horizontal.name
+        ));
+    }
+    if vertical
+        .parsed
+        .spaces
+        .iter()
+        .any(|space| !horizontal.parsed.spaces.contains(space))
+    {
+        return Err(format!(
+            "{}: vertical CMap declares a new code space",
+            vertical.name
+        ));
+    }
+    for &(length, code) in vertical.parsed.mappings.keys() {
+        if !horizontal
+            .parsed
+            .spaces
+            .iter()
+            .any(|&(base_length, low, high)| base_length == length && low <= code && code <= high)
+        {
+            return Err(format!(
+                "{}: vertical override {code:x}/{length} is outside the inherited code space",
+                vertical.name
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn parse(data: &[u8]) -> Result<Parsed, String> {
     let tokens = lex(data)?;
     let mut parsed = Parsed::default();
     let mut position = 0_usize;
     while position < tokens.len() {
         match &tokens[position] {
+            Token::Name(name)
+                if matches!(
+                    tokens.get(position + 1),
+                    Some(Token::Keyword(keyword)) if keyword == "usecmap"
+                ) =>
+            {
+                parsed.usecmap = Some(name.clone());
+                position += 2;
+            }
             Token::Keyword(keyword) if keyword == "begincodespacerange" => {
                 position += 1;
                 while let (Some(Token::Hex(low, width)), Some(Token::Hex(high, high_width))) =
@@ -190,13 +285,13 @@ fn parse(data: &[u8]) -> Result<Parsed, String> {
             _ => position += 1,
         }
     }
-    if parsed.spaces.is_empty() || parsed.mappings.is_empty() {
+    if parsed.usecmap.is_none() && (parsed.spaces.is_empty() || parsed.mappings.is_empty()) {
         return Err("predefined CMap has no rendering mappings".to_owned());
     }
     Ok(parsed)
 }
 
-fn build(parsed: &Parsed) -> Result<Vec<u8>, String> {
+fn build(parsed: &Parsed, vertical: Option<&Parsed>) -> Result<Vec<u8>, String> {
     let ranges = compress(&parsed.mappings);
     let mut out = vec![
         u8::try_from(parsed.spaces.len()).map_err(|error| error.to_string())?,
@@ -214,22 +309,38 @@ fn build(parsed: &Parsed) -> Result<Vec<u8>, String> {
         push_varint(&mut out, *high - *low);
         previous = *low;
     }
-    previous = 0;
+    push_ranges(&mut out, &ranges)?;
+    if let Some(vertical) = vertical {
+        let ranges = compress(&vertical.mappings);
+        if !ranges.is_empty() {
+            out.extend_from_slice(
+                &u16::try_from(ranges.len())
+                    .map_err(|error| error.to_string())?
+                    .to_be_bytes(),
+            );
+            push_ranges(&mut out, &ranges)?;
+        }
+    }
+    Ok(out)
+}
+
+fn push_ranges(out: &mut Vec<u8>, ranges: &[(u8, u32, u32, u32)]) -> Result<(), String> {
+    let mut previous = 0_u32;
     let mut previous_cid = 0_u32;
-    for (length, low, high, cid) in ranges {
+    for &(length, low, high, cid) in ranges {
         out.push(length);
-        push_varint(&mut out, low - previous);
-        push_varint(&mut out, high - low);
+        push_varint(out, low - previous);
+        push_varint(out, high - low);
         let delta = i64::from(cid) - i64::from(previous_cid);
         let zigzag = ((delta << 1) ^ (delta >> 63)) as u64;
         push_varint(
-            &mut out,
+            out,
             u32::try_from(zigzag).map_err(|error| error.to_string())?,
         );
         previous = low;
         previous_cid = cid;
     }
-    Ok(out)
+    Ok(())
 }
 
 /// Merge adjacent codes whose CIDs advance together; later source entries win.
@@ -254,6 +365,22 @@ fn lex(data: &[u8]) -> Result<Vec<Token>, String> {
     let mut index = 0_usize;
     while index < data.len() {
         match data[index] {
+            b'/' => {
+                index += 1;
+                let start = index;
+                while index < data.len()
+                    && (data[index].is_ascii_alphanumeric() || data[index] == b'-')
+                {
+                    index += 1;
+                }
+                if index > start {
+                    tokens.push(Token::Name(
+                        std::str::from_utf8(&data[start..index])
+                            .map_err(|error| error.to_string())?
+                            .to_owned(),
+                    ));
+                }
+            }
             b'%' => {
                 while index < data.len() && data[index] != b'\n' {
                     index += 1;
