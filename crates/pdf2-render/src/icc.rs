@@ -198,35 +198,37 @@ fn parse_stream(document: &pdf2::Document, id: pdf2::ObjectId, intent: i64) -> R
     // compress it — `stream_data` decodes the filters, which is what the ICC
     // bytes must be.
     let bytes = document.stream_data(id)?;
-    let profile = match ColorProfile::new_from_slice(&bytes) {
-        Ok(profile) => profile,
-        Err(_) => return Ok(None),
-    };
-    let space = match profile.color_space {
-        moxcms::DataColorSpace::Gray => Space::Gray,
-        moxcms::DataColorSpace::Rgb => Space::Rgb,
-        moxcms::DataColorSpace::Cmyk => Space::Cmyk,
-        _ => return Ok(None),
+    let Some(profile) = parse_bytes(&bytes, intent) else {
+        return Ok(None);
     };
     // `/N` states the sample count (`8.6.5.5`); when it disagrees with the
     // profile's own component count the page is refused by name.
     let declared = profile_dict_n(document, id);
-    let stated = match space {
-        Space::Gray => 1,
-        Space::Rgb => 3,
-        Space::Cmyk => 4,
-    };
-    if declared != 0 && declared != i64::from(stated) {
+    let stated = profile.components();
+    if declared != 0 && declared != i64::try_from(stated).unwrap_or(0) {
         return Err(Error::Unsupported {
             what: "an /ICCBased space whose /N disagrees with its profile",
         });
     }
-    Ok(Some(Icc {
+    Ok(Some(profile))
+}
+
+/// Parse ICC bytes that do not belong to a document object, such as the bundled
+/// last-resort CMYK profile.
+fn parse_bytes(bytes: &[u8], intent: i64) -> Option<Icc> {
+    let profile = ColorProfile::new_from_slice(bytes).ok()?;
+    let space = match profile.color_space {
+        moxcms::DataColorSpace::Gray => Space::Gray,
+        moxcms::DataColorSpace::Rgb => Space::Rgb,
+        moxcms::DataColorSpace::Cmyk => Space::Cmyk,
+        _ => return None,
+    };
+    Some(Icc {
         profile: Rc::new(profile),
         space,
         intent,
         cache: RefCell::new(BTreeMap::new()),
-    }))
+    })
 }
 
 /// The `/N` the profile stream's dictionary states, when it states one.
@@ -252,6 +254,27 @@ struct OutputIntentEntry {
 #[derive(Default)]
 pub(crate) struct OutputIntentCache {
     entries: RefCell<BTreeMap<Space, Option<OutputIntentEntry>>>,
+}
+
+#[cfg(feature = "icc-default-cmyk")]
+std::thread_local! {
+    static BUNDLED_CMYK: std::cell::OnceCell<Option<Rc<Icc>>> = const {
+        std::cell::OnceCell::new()
+    };
+}
+
+/// The bundled perceptual CMYK profile, parsed once per thread without a
+/// document object number and shared across renders. It is only a last-resort
+/// display transform, not a SWOP replacement or a profile for conversion to CMYK.
+#[cfg(feature = "icc-default-cmyk")]
+pub(crate) fn bundled_cmyk() -> Option<Rc<Icc>> {
+    BUNDLED_CMYK.with(|cache| {
+        cache
+            .get_or_init(|| {
+                parse_bytes(include_bytes!("data/icc/CGATS001Compat-v2-micro.icc"), 0).map(Rc::new)
+            })
+            .clone()
+    })
 }
 
 impl OutputIntentCache {
@@ -304,5 +327,16 @@ impl OutputIntentCache {
             }
         }
         None
+    }
+}
+
+#[cfg(all(test, feature = "icc-default-cmyk"))]
+mod tests {
+    #[test]
+    fn bundled_profile_is_cached_across_calls() {
+        let first = super::bundled_cmyk().expect("bundled profile parses");
+        let second = super::bundled_cmyk().expect("cached profile remains available");
+        assert!(std::rc::Rc::ptr_eq(&first, &second));
+        assert_eq!(first.components(), 4);
     }
 }

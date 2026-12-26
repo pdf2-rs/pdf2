@@ -36,6 +36,10 @@ jbig2 = ["dep:hayro-jbig2"]
 # ~121 KiB gzip on the wasm bundle (docs/plans/icc.md), and `moxcms` needs
 # `std`, so the feature is incompatible with `no_std`.
 icc = ["dep:moxcms"]
+# Last-resort CMYK colour management for device spaces with no explicit default
+# or catalog output intent. The bundled CGATS001 profile is perceptual-only; this
+# is not a universal SWOP replacement. Implies `icc` and is off by default.
+icc-default-cmyk = ["icc"]
 
 [dependencies]
 hayro-jbig2 = { version = "0.4.0", optional = true, default-features = false, features = [

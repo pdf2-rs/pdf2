@@ -8,13 +8,17 @@ mod lab;
 mod space;
 mod space_defaults;
 
+#[cfg(test)]
+pub(crate) use space::parse_space;
 pub(crate) use space::{
-    ColorScratch, Space, check_space_depth, color_in, color_in_scratch, icc_components,
-    indexed_hival, parse_space,
+    CmykFallback, ColorScratch, Space, check_space_depth, color_in, color_in_scratch,
+    icc_components, indexed_hival, parse_space_with_fallback,
 };
+#[cfg(feature = "icc-default-cmyk")]
+pub(crate) use space_defaults::has_default_colour_space;
 pub(crate) use space_defaults::{
-    DeviceKind, default_device_space, has_default_colour_spaces, initial_colour,
-    remap_device_space_with_profiles,
+    DeviceKind, bundled_cmyk_fallback, default_device_space, has_default_colour_spaces,
+    initial_colour, remap_device_space_with_profiles,
 };
 
 use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
@@ -144,7 +148,8 @@ impl Shading {
             space_object.as_ref(),
             output_profiles,
         )?;
-        let space = parse_space(document, &space_object)?;
+        let fallback = bundled_cmyk_fallback(document, resources, output_profiles);
+        let space = parse_space_with_fallback(document, &space_object, fallback)?;
         let shading_type = crate::entries::integer(document, dict.get(b"ShadingType"), 0)?;
         let function = match shading_type {
             Some(4..=7) => parse_function(document, dict.get(b"Function")).ok(),

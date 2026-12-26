@@ -1,5 +1,8 @@
 //! Shared test fixtures: the generated TrueType program used by composite-font tests.
 
+pub mod cmyk_expectations;
+#[cfg(feature = "icc-default-cmyk")]
+pub mod icc_default_cmyk;
 pub mod predefined;
 
 /// The generated TrueType program: `A` and `B` as bitmap letters, units per em

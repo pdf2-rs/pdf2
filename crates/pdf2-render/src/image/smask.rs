@@ -49,6 +49,7 @@ impl Image {
             None,
             Some((out_width, out_height)),
             depth,
+            None,
         )?;
         let alpha = if mask_image.width == out_width && mask_image.height == out_height {
             mask_image.pixels.iter().map(|[r, _, _]| *r).collect()

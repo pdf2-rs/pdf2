@@ -36,8 +36,9 @@ impl Image {
             patched.remove(b"ImageMask");
             patched.insert(b"ColorSpace".to_vec(), Object::Name(b"DeviceGray".to_vec()));
             let view = Stream::new(patched, stream.data().to_vec());
-            return Self::from_stream_with_target(document, &view, id, target, depth + 1).map(Some);
+            return Self::from_stream_with_target(document, &view, id, target, depth + 1, None)
+                .map(Some);
         }
-        Self::from_stream_with_target(document, &stream, id, target, depth + 1).map(Some)
+        Self::from_stream_with_target(document, &stream, id, target, depth + 1, None).map(Some)
     }
 }

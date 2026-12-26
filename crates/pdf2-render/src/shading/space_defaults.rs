@@ -2,7 +2,7 @@
 //! `/DefaultCMYK` remap device colour spaces in content streams, images,
 //! shadings and the bases of special colour spaces.
 
-use super::space::{Space, check_space_depth, color_in, parse_space};
+use super::space::{CmykFallback, Space, check_space_depth, color_in, parse_space};
 use crate::Result;
 use crate::canvas::Color;
 use pdf2::{Document, Object};
@@ -90,6 +90,42 @@ pub(crate) fn default_device_space(
             Space::Pattern | Space::Indexed { .. } | Space::Lab { .. }
         ))
     .then_some(space)
+}
+
+/// Whether the current resources name a default for one device space.
+#[cfg(feature = "icc-default-cmyk")]
+pub(crate) fn has_default_colour_space(
+    document: &Document,
+    resources: &pdf2::Dictionary,
+    kind: DeviceKind,
+) -> bool {
+    colour_space_resources(document, resources)
+        .is_some_and(|spaces| spaces.get(kind.default_key()).is_some())
+}
+
+/// Resolve the object-less CMYK fallback from the inputs already carried by a
+/// shading parser. An explicit default or catalog CMYK profile wins first.
+pub(crate) fn bundled_cmyk_fallback(
+    document: &Document,
+    resources: Option<&pdf2::Dictionary>,
+    output_profiles: &[Option<pdf2::ObjectId>; 3],
+) -> CmykFallback {
+    #[cfg(feature = "icc-default-cmyk")]
+    {
+        if output_profiles[2].is_some()
+            || resources.is_some_and(|resources| {
+                has_default_colour_space(document, resources, DeviceKind::Cmyk)
+            })
+        {
+            return None;
+        }
+        crate::icc::bundled_cmyk()
+    }
+    #[cfg(not(feature = "icc-default-cmyk"))]
+    {
+        let _ = (document, resources, output_profiles);
+        None
+    }
 }
 
 /// Whether the current resources remap any device colour space (8.6.5.6).

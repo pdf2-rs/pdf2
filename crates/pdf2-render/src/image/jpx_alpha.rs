@@ -57,6 +57,7 @@ pub(super) fn pixels(
     cells: usize,
     has_alpha: bool,
     mode: u8,
+    colours: Option<&super::ColourSpace>,
 ) -> Result<JpxPixels> {
     let channels = components + usize::from(has_alpha);
     let needed = cells
@@ -74,6 +75,7 @@ pub(super) fn pixels(
     } else {
         Vec::new()
     };
+    let mut scratch = crate::shading::ColorScratch::default();
     for chunk in samples[..needed].chunks_exact(channels) {
         let mut colour = [0_u8; 4];
         colour[..components].copy_from_slice(&chunk[..components]);
@@ -94,12 +96,20 @@ pub(super) fn pixels(
                 let grey = sample(colour[0]);
                 Color::rgb(grey, grey, grey)
             }
-            4 => Color::from_cmyk(
-                sample(colour[0]),
-                sample(colour[1]),
-                sample(colour[2]),
-                sample(colour[3]),
-            ),
+            4 => {
+                let ink = [
+                    sample(colour[0]),
+                    sample(colour[1]),
+                    sample(colour[2]),
+                    sample(colour[3]),
+                ];
+                match colours {
+                    Some(colours) if super::dct_convert::managed_cmyk(colours) => {
+                        super::dct_convert::cmyk_color(colours, &ink, &mut scratch)
+                    }
+                    _ => Color::from_cmyk(ink[0], ink[1], ink[2], ink[3]),
+                }
+            }
             _ => Color::rgb(sample(colour[0]), sample(colour[1]), sample(colour[2])),
         };
         pixels.push(colour.to_bytes());
@@ -108,4 +118,31 @@ pub(super) fn pixels(
         }
     }
     Ok((pixels, keep_alpha.then_some(alphas)))
+}
+
+#[cfg(all(test, feature = "icc-default-cmyk"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn direct_cmyk_samples_use_the_selected_profile() {
+        let samples = [26, 51, 76, 102, 128];
+        let profile = crate::icc::bundled_cmyk().expect("bundled profile");
+        let colours = super::super::ColourSpace::Icc {
+            profile: std::rc::Rc::clone(&profile),
+        };
+        let (managed, alpha) =
+            pixels(&samples, 4, 1, true, 1, Some(&colours)).expect("managed JPX");
+        let expected = profile
+            .color(&[26.0 / 255.0, 51.0 / 255.0, 76.0 / 255.0, 102.0 / 255.0])
+            .to_bytes();
+        assert_eq!(managed, vec![expected]);
+        assert_eq!(alpha, Some(vec![128]));
+
+        let (naive, _) = pixels(&samples, 4, 1, true, 1, None).expect("naive JPX");
+        let expected =
+            Color::from_cmyk(26.0 / 255.0, 51.0 / 255.0, 76.0 / 255.0, 102.0 / 255.0).to_bytes();
+        assert_eq!(naive, vec![expected]);
+        assert_ne!(managed, naive);
+    }
 }

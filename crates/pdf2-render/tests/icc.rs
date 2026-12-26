@@ -14,27 +14,38 @@
 
 #![cfg(feature = "icc")]
 
+mod common;
+
 use std::path::{Path, PathBuf};
 
+use common::cmyk_expectations as expected;
+#[cfg(feature = "icc-default-cmyk")]
+use common::icc_default_cmyk as support;
 use pdf2::Document;
 use pdf2_render::{RenderOptions, RenderedPage, render_page_number};
+
+fn render_bytes(bytes: Vec<u8>, page: usize) -> RenderedPage {
+    let document = Document::open(bytes).expect("open fixture");
+    render_page_number(&document, page, &RenderOptions::default()).expect("render")
+}
 
 fn render_fixture(fixture: &str, page: usize) -> RenderedPage {
     let path: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures")
         .join(fixture);
     let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    let document = Document::open(bytes).expect("open fixture");
-    render_page_number(&document, page, &RenderOptions::default()).expect("render")
+    render_bytes(bytes, page)
 }
 
-fn render_proof_fixture(fixture: &str, page: usize) -> RenderedPage {
+fn proof_bytes(fixture: &str) -> Vec<u8> {
     let path: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures")
         .join(fixture);
-    let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-    let document = Document::open(bytes).expect("open proof fixture");
-    render_page_number(&document, page, &RenderOptions::default()).expect("render")
+    std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+fn render_proof_fixture(fixture: &str, page: usize) -> RenderedPage {
+    render_bytes(proof_bytes(fixture), page)
 }
 
 fn render(page: usize) -> RenderedPage {
@@ -126,7 +137,10 @@ fn output_intent_prefers_pdfa_over_an_earlier_distinct_profile() {
 fn output_intent_manages_cmyk_like_explicit_icc_based() {
     let managed = render_proof_fixture("output-intent-proof.pdf", 3);
     let explicit = render_proof_fixture("output-intent-proof.pdf", 4);
-    let naive = render_proof_fixture("output-intent-proof-control.pdf", 3);
+    let naive_bytes = proof_bytes("output-intent-proof-control.pdf");
+    #[cfg(feature = "icc-default-cmyk")]
+    let naive_bytes = support::naive_default(naive_bytes, 9);
+    let naive = render_bytes(naive_bytes, 3);
     assert_eq!(pixel(&naive, 0, 0), [138, 122, 107, 255]);
     assert_eq!(
         pixel(&managed, 0, 0),
@@ -164,8 +178,8 @@ fn output_intent_covers_gray_images_shadings_and_priority() {
     let cmyk = render_fixture("output-intent.pdf", 4);
     assert_eq!(
         pixel(&cmyk, 0, 0),
-        [138, 122, 107, 255],
-        "without a CMYK destination profile the naive DeviceCMYK output stays unchanged"
+        expected::opaque(expected::FALLBACK_SWATCH),
+        "without a catalog CMYK profile, the build's selected fallback applies"
     );
 }
 

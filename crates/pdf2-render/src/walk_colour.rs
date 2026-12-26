@@ -23,6 +23,12 @@ impl Walker<'_> {
             if let Some(profile) = self.output_intents.resolve(self.document, output_space) {
                 return Space::Icc(profile);
             }
+            #[cfg(feature = "icc-default-cmyk")]
+            if kind == crate::shading::DeviceKind::Cmyk
+                && let Some(profile) = self.cmyk_fallback()
+            {
+                return Space::Icc(profile);
+            }
         }
         kind.space()
     }
@@ -42,6 +48,32 @@ impl Walker<'_> {
     #[cfg(not(feature = "icc"))]
     pub(super) fn output_profiles(&self) -> [Option<pdf2::ObjectId>; 3] {
         [None, None, None]
+    }
+
+    /// The object-less bundled CMYK profile, only when neither an explicit
+    /// `/DefaultCMYK` nor a catalog CMYK output intent takes precedence.
+    pub(super) fn cmyk_fallback(&self) -> crate::shading::CmykFallback {
+        #[cfg(feature = "icc-default-cmyk")]
+        {
+            if self.resources.as_deref().is_some_and(|resources| {
+                crate::shading::has_default_colour_space(
+                    self.document,
+                    resources,
+                    crate::shading::DeviceKind::Cmyk,
+                )
+            }) || self
+                .output_intents
+                .resolve(self.document, crate::icc::Space::Cmyk)
+                .is_some()
+            {
+                return None;
+            }
+            crate::icc::bundled_cmyk()
+        }
+        #[cfg(not(feature = "icc-default-cmyk"))]
+        {
+            None
+        }
     }
 
     pub(super) fn remap_colour_space(
@@ -102,6 +134,16 @@ impl Walker<'_> {
             && let Some(kind) = crate::shading::DeviceKind::of_name(name)
         {
             let space = self.device_space(kind);
+            #[cfg(feature = "icc-default-cmyk")]
+            let colour =
+                if kind == crate::shading::DeviceKind::Cmyk && matches!(space, Space::Icc(_)) {
+                    // Table 74 starts DeviceCMYK at [0 0 0 1]. The managed space
+                    // must transform that initial ink, not an all-zero CMYK value.
+                    crate::shading::color_in(&space, &[0.0, 0.0, 0.0, 1.0])
+                } else {
+                    crate::shading::initial_colour(&space)
+                };
+            #[cfg(not(feature = "icc-default-cmyk"))]
             let colour = crate::shading::initial_colour(&space);
             if stroke {
                 self.state.stroke_space = Some(space);
@@ -145,9 +187,10 @@ impl Walker<'_> {
         // second element is the underlying space an uncoloured pattern's colour is
         // given in (8.7.3.3); anything else here is a tint space `scn` converts.
         let underlying = match &value {
-            Object::Array(items) => items
-                .get(1)
-                .and_then(|item| crate::shading::parse_space(self.document, item).ok()),
+            Object::Array(items) => items.get(1).and_then(|item| {
+                crate::shading::parse_space_with_fallback(self.document, item, self.cmyk_fallback())
+                    .ok()
+            }),
             _ => None,
         };
         if stroke {
@@ -160,7 +203,11 @@ impl Walker<'_> {
         let parsed = if is_pattern {
             Some(Space::Pattern)
         } else {
-            match crate::shading::parse_space(self.document, &value) {
+            match crate::shading::parse_space_with_fallback(
+                self.document,
+                &value,
+                self.cmyk_fallback(),
+            ) {
                 Ok(space) => Some(space),
                 Err(_) => {
                     self.report

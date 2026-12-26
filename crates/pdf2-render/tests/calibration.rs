@@ -31,8 +31,11 @@
 //! whole raster as a regression net, but it cannot tell a right answer from a
 //! wrong one; these probes can.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 
+use common::cmyk_expectations as expected;
 use pdf2::Document;
 use pdf2_render::{RenderOptions, RenderedPage, encode_png, render_page_number};
 
@@ -126,11 +129,12 @@ fn colour_operators_produce_the_arithmetic_byte_values() {
     expect_at(&page, 122, 76, BLUE, "rgb 0 0 1");
     expect_at(&page, 168, 76, [51, 102, 255], "rgb 0.2 0.4 1");
 
-    // DeviceCMYK with no colour space: R = (1-c)(1-k) per component.
-    expect_at(&page, 30, 122, CYAN, "cmyk 1 0 0 0");
-    expect_at(&page, 76, 122, [128, 128, 128], "cmyk 0 0 0 0.5");
-    expect_at(&page, 122, 122, RED, "cmyk 0 1 1 0");
-    expect_at(&page, 168, 122, BLACK, "cmyk 1 1 0 1");
+    // DeviceCMYK uses naive arithmetic by default and the opt-in bundled
+    // profile when `icc-default-cmyk` is enabled.
+    expect_at(&page, 30, 122, expected::CYAN, "cmyk 1 0 0 0");
+    expect_at(&page, 76, 122, expected::HALF_K, "cmyk 0 0 0 0.5");
+    expect_at(&page, 122, 122, expected::RED, "cmyk 0 1 1 0");
+    expect_at(&page, 168, 122, expected::CALIBRATION_BLACK, "cmyk 1 1 0 1");
 
     // The gutters stay background: the cells really are cells.
     expect_at(&page, 50, 30, WHITE, "gutter between cells");
@@ -451,15 +455,24 @@ fn every_calibration_page_uses_only_supported_operators() {
     }
 }
 
+fn golden_path(page: usize) -> PathBuf {
+    #[cfg(feature = "icc-default-cmyk")]
+    if page == 0 {
+        // Reviewed separately: only the three non-black CMYK cells change.
+        return repo("tests/fixtures/golden/icc-default-cmyk/calibration-1.png");
+    }
+    repo(&format!(
+        "tests/fixtures/golden/calibration-{}.png",
+        page + 1
+    ))
+}
+
 #[test]
 fn the_committed_goldens_match_the_renderer() {
     for page in 0..11 {
         let rendered = render(page);
         let png = encode_png(&rendered.canvas);
-        let golden_path = repo(&format!(
-            "tests/fixtures/golden/calibration-{}.png",
-            page + 1
-        ));
+        let golden_path = golden_path(page);
         if std::env::var_os("BLESS").is_some() {
             std::fs::write(&golden_path, &png).expect("bless golden");
             continue;

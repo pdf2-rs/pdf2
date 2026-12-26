@@ -19,6 +19,8 @@ decoders = ["pdf2-render/jpx", "pdf2-render/jbig2"]
 # the oracle measures the /ICCBased pages with profiles applied, so its build
 # turns the feature on through its own flag for the same unification reason.
 icc = ["pdf2-render/icc"]
+# Opt-in measurement of the bundled last-resort CMYK display profile.
+icc-default-cmyk = ["pdf2-render/icc-default-cmyk"]
 
 [dependencies]
 pdf2 = { path = "../..", version = "1.82.0" }

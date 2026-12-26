@@ -153,3 +153,20 @@ The profile is used only as generated test data outside the root benchmark
 corpus. The synthetic CMYK LUT profile in the same generator is original to
 this repository and needs no external licence. Generated fixture data is outside
 cargo-deny's dependency graph, so no licence allowance entry is required there.
+
+The same CC0 1.0 terms cover
+`crates/pdf2-render/src/data/icc/CGATS001Compat-v2-micro.icc`, vendored for the
+opt-in `icc-default-cmyk` renderer feature. The downloaded file is 8,464 bytes,
+SHA-256 `73e1ba37d2bad5bab2a964f40a9eed96209666efc067c3322626214bbef234a0`;
+the complete license is beside it in `LICENSE-CC0.txt`.
+
+- Profile: https://github.com/saucecontrol/Compact-ICC-Profiles/blob/master/profiles/CGATS001Compat-v2-micro.icc
+- Primary source and format notes: https://github.com/saucecontrol/Compact-ICC-Profiles#cmyk
+- License: https://github.com/saucecontrol/Compact-ICC-Profiles/blob/master/license
+- CC0 legal text: https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+This profile contains only the perceptual `A2B0` display mapping, modeled on
+CGATS TR 001-1995 and the appearance of U.S. Web Coated (SWOP) v2. It is a
+last-resort profile for viewing unmanaged CMYK, not a universal SWOP
+replacement, not a conversion-to-CMYK profile, and not an implementation of the
+other rendering intents.

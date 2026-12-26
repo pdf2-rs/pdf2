@@ -30,6 +30,41 @@ fn has_indirect(dict: &Dictionary) -> bool {
     dict.iter().any(|(_, object)| value(object))
 }
 
+/// Whether a cached decode is independent of the object-less CMYK fallback.
+/// Unknown or indirect spaces stay out of the cache while that fallback is active.
+fn cache_allows_fallback(dict: &Dictionary, active: bool) -> bool {
+    fn device_cmyk(object: &Object) -> Option<bool> {
+        match object {
+            Object::Name(name) => match name.as_slice() {
+                b"DeviceCMYK" | b"CMYK" => Some(true),
+                b"DeviceGray" | b"G" | b"DeviceRGB" | b"RGB" | b"CalGray" | b"CalRGB" => {
+                    Some(false)
+                }
+                _ => None,
+            },
+            Object::Array(items) => {
+                let family = items.first().and_then(Object::as_name)?;
+                match family {
+                    b"ICCBased" => Some(false),
+                    b"Indexed" | b"I" => items.get(1).and_then(device_cmyk),
+                    b"Separation" | b"DeviceN" => items.get(2).and_then(device_cmyk),
+                    b"Pattern" => items.get(1).and_then(device_cmyk),
+                    b"DeviceCMYK" | b"CMYK" => Some(true),
+                    b"DeviceGray" | b"G" | b"DeviceRGB" | b"RGB" | b"CalGray" | b"CalRGB"
+                    | b"Lab" => Some(false),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+    !active
+        || dict
+            .get(b"ColorSpace")
+            .and_then(device_cmyk)
+            .is_some_and(|cmyk| !cmyk)
+}
+
 /// Decode and store one cache tier. The lookup is deliberately separate: an
 /// early lookup may already have counted this miss before indirect metadata is
 /// resolved and the stream is materialised.
@@ -48,6 +83,7 @@ fn decode_cached(
         Some(id),
         Some(target),
         0,
+        None,
     )?);
     cache.borrow_mut().insert(id, Rc::clone(&image));
     Ok(image)
@@ -86,6 +122,9 @@ impl Walker<'_> {
                 || matches!(dict.get(b"ImageMask"), Some(Object::Reference(_)))
                 || matches!(dict.get(b"ImageMask"), Some(Object::Boolean(true)))
             {
+                return Ok(CacheOutcome::Skip);
+            }
+            if !cache_allows_fallback(dict, self.cmyk_fallback().is_some()) {
                 return Ok(CacheOutcome::Skip);
             }
             let dimension = |key: &[u8]| {
@@ -151,6 +190,7 @@ impl Walker<'_> {
         let target = image_device_target(self.state.ctm, self.canvas);
         if let Some(id) = object_id
             && let Some((image, dict)) = self.small_images.get(&(id, target)).cloned()
+            && cache_allows_fallback(&dict, self.cmyk_fallback().is_some())
         {
             if let Some(oc) = self.oc.as_ref()
                 && !oc.allows_xobject(self.document, self.resources.as_deref(), &dict)
@@ -223,7 +263,9 @@ impl Walker<'_> {
             }
             return Ok(());
         }
-        if let (Some(cache), Some(id)) = (self.image_cache.clone(), object_id) {
+        if cache_allows_fallback(stream.dict(), self.cmyk_fallback().is_some())
+            && let (Some(cache), Some(id)) = (self.image_cache.clone(), object_id)
+        {
             if let Some((native, need)) = cache_miss {
                 return self.draw_cached_image(stream, id, &cache, native, Some(need));
             }
@@ -234,12 +276,20 @@ impl Walker<'_> {
             }
         }
         // Cap the decode to the device box the image's unit square maps into.
-        match Image::from_stream_with_target(self.document, stream, object_id, target, 0) {
+        match Image::from_stream_with_target(
+            self.document,
+            stream,
+            object_id,
+            target,
+            0,
+            self.cmyk_fallback(),
+        ) {
             Ok(image) => {
                 let image = Rc::new(image);
                 if let Some(id) = object_id
                     && image.width().max(image.height()) <= IMAGE_CACHE_MIN_DIM
                     && self.small_images.len() < 256
+                    && cache_allows_fallback(stream.dict(), self.cmyk_fallback().is_some())
                 {
                     self.small_images.insert(
                         (id, target),
@@ -294,7 +344,14 @@ impl Walker<'_> {
         let decoded = if image_mask {
             Image::from_image_mask(self.document, &stream, target, self.state.fill)
         } else {
-            Image::from_stream_with_target(self.document, &stream, None, target, 0)
+            Image::from_stream_with_target(
+                self.document,
+                &stream,
+                None,
+                target,
+                0,
+                self.cmyk_fallback(),
+            )
         };
         match decoded {
             Ok(image) => image.paint(

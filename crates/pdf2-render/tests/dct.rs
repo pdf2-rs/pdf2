@@ -4,8 +4,11 @@
 //! requires and converted with the multiplicative rule, quadrants exact; and the
 //! corpus page whose image is CMYK draws its photograph instead of being reported.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 
+use common::cmyk_expectations as expected;
 use pdf2::{Document, MutableDocument, Object, ObjectId, Stream};
 use pdf2_render::{RenderOptions, RenderedPage, render_page_number};
 
@@ -49,10 +52,10 @@ fn a_cmyk_jpeg_is_uninverted_and_converted_per_ink() {
             .unwrap_or(0);
         assert!(off <= 8, "got {got:?}, want {want:?} (±8)");
     };
-    near(pixel(8, 8), [255, 255, 255]); // no ink
-    near(pixel(24, 8), [0, 255, 255]); // cyan
-    near(pixel(8, 24), [255, 0, 0]); // magenta and yellow
-    near(pixel(24, 24), [0, 0, 0]); // full black
+    near(pixel(8, 8), expected::WHITE); // no ink
+    near(pixel(24, 8), expected::CYAN); // cyan
+    near(pixel(8, 24), expected::RED); // magenta and yellow
+    near(pixel(24, 24), expected::BLACK); // full black
 }
 
 #[cfg(feature = "dct")]
@@ -75,10 +78,10 @@ fn a_colour_key_masks_dct_samples() {
             .unwrap_or(0);
         assert!(off <= 16, "at ({x},{y}) got {got:?}, want {want:?} (±16)");
     };
-    near(8, 8, [255, 255, 255]); // white quadrant stays
-    near(24, 8, [255, 255, 255]); // cyan quadrant is masked away
-    near(8, 24, [255, 0, 0]); // red remains
-    near(24, 24, [0, 0, 0]); // black remains
+    near(8, 8, expected::WHITE); // white quadrant stays
+    near(24, 8, expected::WHITE); // cyan quadrant is masked away
+    near(8, 24, expected::RED); // red remains
+    near(24, 24, expected::BLACK); // black remains
 }
 
 #[cfg(feature = "dct")]
@@ -95,7 +98,7 @@ fn a_dct_image_soft_mask_hides_black_samples() {
     );
     assert_eq!(
         unmasked.canvas.pixel(24, 24),
-        Some([0, 0, 0, 255]),
+        Some(expected::opaque(expected::BLACK)),
         "the black quadrant draws without a mask"
     );
     let base = Document::open(
@@ -147,7 +150,7 @@ fn a_dct_image_soft_mask_hides_black_samples() {
     );
     assert_eq!(
         masked.canvas.pixel(8, 24),
-        Some([255, 0, 0, 255]),
+        Some(expected::opaque(expected::RED)),
         "the white /SMask half keeps the red quadrant"
     );
 }
@@ -177,10 +180,10 @@ fn a_ycck_jpeg_draws_its_quadrants() {
             .unwrap_or(0);
         assert!(off <= 16, "at ({x},{y}) got {got:?}, want {want:?} (±16)");
     };
-    near(4, 4, [255, 0, 0]);
-    near(12, 4, [0, 255, 0]);
-    near(4, 12, [0, 0, 255]);
-    near(12, 12, [0, 0, 0]);
+    near(4, 4, expected::RED);
+    near(12, 4, expected::YCCK_GREEN);
+    near(4, 12, expected::YCCK_BLUE);
+    near(12, 12, expected::BLACK);
 }
 
 #[cfg(feature = "dct")]
@@ -214,10 +217,10 @@ fn an_oversized_dct_image_decodes_at_the_requested_scale() {
             .unwrap_or(0);
         assert!(off <= 16, "got {got:?}, want {want:?} (±16)");
     };
-    near(pixel(0, 0), [255, 255, 255]);
-    near(pixel(3, 0), [0, 255, 255]);
-    near(pixel(0, 3), [255, 0, 0]);
-    near(pixel(3, 3), [0, 0, 0]);
+    near(pixel(0, 0), expected::WHITE);
+    near(pixel(3, 0), expected::CYAN);
+    near(pixel(0, 3), expected::RED);
+    near(pixel(3, 3), expected::BLACK);
 }
 
 #[cfg(feature = "dct")]
