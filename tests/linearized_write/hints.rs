@@ -215,7 +215,13 @@ pub(super) fn verify(bytes: &[u8], document: &Document, info: &Info) -> Decoded 
             );
         };
         match dict.get(b"Contents") {
-            Some(Object::Reference(id)) => check_single(id.number),
+            Some(Object::Reference(id)) => {
+                match document.get_object(*id).expect("content target") {
+                    Object::Null => assert_eq!((page.content_offset, page.content_length), (0, 0)),
+                    Object::Stream(_) => check_single(id.number),
+                    _ => panic!("accepted non-stream content target"),
+                }
+            }
             Some(Object::Array(items)) if items.len() > 1 => {
                 assert_eq!(page.content_offset, 0, "whole-page multi-stream span");
                 assert_eq!(page.content_length, page.length);

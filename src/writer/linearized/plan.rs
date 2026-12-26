@@ -1,8 +1,11 @@
 //! Object-graph ownership and renumbering for linearized output.
 
+mod content_use;
 mod features;
 mod open_action;
 mod validate;
+
+pub(super) use content_use::content_ids;
 
 #[cfg(test)]
 mod graph_tests;
@@ -176,9 +179,11 @@ pub(super) fn prepare(builder: &DocumentBuilder) -> Result<Plan> {
     }
     validate::initial_group(&objects, &first_page[..initial_objects])?;
     validate::contents(&objects, &pages, first, &first_page, &remaining)?;
-    validate::annotations(
+    content_use::refuse_noncontent(
         &objects,
         &pages,
+        &uses,
+        first,
         &page_set,
         &tree_set,
         builder.catalog,

@@ -125,6 +125,43 @@ fn embedded_files_require_their_hint_table() {
 }
 
 #[test]
+fn type_only_embedded_file_stream_is_refused_without_references() {
+    let mut builder = builder(1);
+    let mut dict = Dictionary::new();
+    dict.insert("Type", Object::name("EmbeddedFile"));
+    builder.add_object(Object::Stream(Stream::new(dict, Vec::new())));
+    assert_refusal(
+        &builder,
+        "linearized output with associated or embedded files requires an embedded-file hint table",
+    );
+}
+
+#[test]
+fn page_reachable_embedded_file_type_is_refused() {
+    let mut builder = builder(1);
+    let type_name = builder.add_object(Object::name("EmbeddedFile"));
+    let mut dict = Dictionary::new();
+    dict.insert("Type", Object::reference(ObjectId::new(type_name, 0)));
+    let stream = builder.add_object(Object::Stream(Stream::new(dict, Vec::new())));
+    let page = page_numbers(&builder)[0];
+    match builder.objects.get_mut(&page) {
+        Some(Object::Dictionary(page)) => {
+            let Some(Object::Dictionary(resources)) = page.get_mut(b"Resources") else {
+                panic!("resources");
+            };
+            let mut xobjects = Dictionary::new();
+            xobjects.insert("Im1", Object::reference(ObjectId::new(stream, 0)));
+            resources.insert("XObject", Object::Dictionary(xobjects));
+        }
+        _ => panic!("page"),
+    }
+    assert_refusal(
+        &builder,
+        "linearized output with associated or embedded files requires an embedded-file hint table",
+    );
+}
+
+#[test]
 fn page_local_af_only_files_are_refused() {
     let mut builder = builder(1);
     let filespec = builder.add_object(Object::Dictionary(Dictionary::new()));

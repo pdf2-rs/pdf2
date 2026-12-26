@@ -8,14 +8,13 @@ mod tests;
 
 use alloc::collections::BTreeMap;
 use alloc::format;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, Stream};
 
 use super::DocumentBuilder;
-use plan::{Plan, indirect, prepare};
+use plan::{Plan, content_ids, indirect, prepare};
 
 const HEADER: &[u8] = b"%PDF-2.0\n%\xE2\xE3\xCF\xD3\n";
 const NUMBER_WIDTH: usize = 20;
@@ -32,8 +31,8 @@ impl DocumentBuilder {
     /// page labels, renditions, or embedded files) return [`Error::Unsupported`]
     /// rather than being emitted with incomplete hint streams. Indirect
     /// `/Contents` arrays, shared content streams, multi-level shared resources,
-    /// shared annotation/appearance objects, and external references into the
-    /// initial nonshared group are also refused as unrepresentable.
+    /// shared objects not used by page content operators, and external references
+    /// into the initial nonshared group are also refused as unrepresentable.
     pub fn save_linearized(&self) -> Result<Vec<u8>> {
         let plan = prepare(self)?;
         let layout = layout(&plan)?;
@@ -214,21 +213,7 @@ fn content_hint(
     page_offset: usize,
     order: &[u32],
 ) -> Result<(usize, usize)> {
-    let Some(Object::Dictionary(dict)) = plan.objects.get(&page) else {
-        return Ok((0, 0));
-    };
-    let Some(contents) = dict.get(b"Contents") else {
-        return Ok((0, 0));
-    };
-    let ids: Vec<u32> = match contents {
-        Object::Reference(id) => vec![id.number],
-        Object::Array(items) => items
-            .iter()
-            .filter_map(Object::as_reference)
-            .map(|id| id.number)
-            .collect(),
-        _ => Vec::new(),
-    };
+    let ids = content_ids(&plan.objects, page)?;
     if ids.len() > 1 {
         // A conservative whole-page span is valid even when resources separate
         // the streams; summing only stream lengths would omit those resources.

@@ -112,7 +112,10 @@ pub(super) fn build(data: &HintData) -> Result<(Vec<u8>, usize)> {
     bits.put(u64::from(content_length_bits), 16);
     bits.put(u64::from(shared_count_bits), 16);
     bits.put(u64::from(id_bits), 16);
-    bits.put(0, 16); // No fractional shared-object positions.
+    // Planning accepts only shares used by content operators. Zero over a
+    // denominator of one covers the entire content stream; all non-content
+    // shares are refused rather than being assigned a false position.
+    bits.put(0, 16); // Numerator width.
     bits.put(1, 16); // Denominator.
     bits.column(counts.iter().map(|value| value - min_count), count_bits);
     bits.column(lengths.iter().map(|value| value - min_length), length_bits);
@@ -124,7 +127,7 @@ pub(super) fn build(data: &HintData) -> Result<(Vec<u8>, usize)> {
             .map(|id| u64::from(*id)),
         id_bits,
     );
-    bits.column(core::iter::empty(), 0); // Shared-object numerators.
+    bits.column(core::iter::empty(), 0); // All accepted numerators are zero.
     bits.column(
         content_offsets
             .iter()

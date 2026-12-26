@@ -1,6 +1,6 @@
 //! Refusal of features whose conditional Annex F hint tables are not written.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 
 use crate::error::Result;
 use crate::object::{Dictionary, Object};
@@ -82,7 +82,30 @@ pub(super) fn refuse(
 }
 
 fn refuse_embedded_objects(objects: &BTreeMap<u32, Object>) -> Result<()> {
-    fn walk_dict(dict: &Dictionary, depth: usize) -> Result<()> {
+    fn embedded_type(objects: &BTreeMap<u32, Object>, dict: &Dictionary) -> Result<bool> {
+        let Some(mut value) = dict.get(b"Type") else {
+            return Ok(false);
+        };
+        let mut visited = BTreeSet::new();
+        for _ in 0..64 {
+            match value {
+                Object::Name(name) => return Ok(name == b"EmbeddedFile"),
+                Object::Reference(id) => {
+                    if !visited.insert(id.number) {
+                        return Err(unsupported("linearized output with a cyclic stream /Type"));
+                    }
+                    value = objects.get(&id.number).ok_or_else(|| {
+                        unsupported("linearized output with a missing stream /Type")
+                    })?;
+                }
+                _ => return Ok(false),
+            }
+        }
+        Err(unsupported(
+            "linearized output with an excessively indirect stream /Type",
+        ))
+    }
+    fn walk_dict(objects: &BTreeMap<u32, Object>, dict: &Dictionary, depth: usize) -> Result<()> {
         if depth > 128 {
             return Err(unsupported(
                 "linearized output with an excessively nested associated-file graph",
@@ -94,25 +117,32 @@ fn refuse_embedded_objects(objects: &BTreeMap<u32, Object>) -> Result<()> {
                     "linearized output with associated or embedded files requires an embedded-file hint table",
                 ));
             }
-            walk(value, depth + 1)?;
+            walk(objects, value, depth + 1)?;
         }
         Ok(())
     }
-    fn walk(object: &Object, depth: usize) -> Result<()> {
+    fn walk(objects: &BTreeMap<u32, Object>, object: &Object, depth: usize) -> Result<()> {
         match object {
-            Object::Dictionary(dict) => walk_dict(dict, depth),
+            Object::Dictionary(dict) => walk_dict(objects, dict, depth),
             Object::Array(items) => {
                 for item in items {
-                    walk(item, depth + 1)?;
+                    walk(objects, item, depth + 1)?;
                 }
                 Ok(())
             }
-            Object::Stream(stream) => walk_dict(stream.dict(), depth),
+            Object::Stream(stream) => {
+                if embedded_type(objects, stream.dict())? {
+                    return Err(unsupported(
+                        "linearized output with associated or embedded files requires an embedded-file hint table",
+                    ));
+                }
+                walk_dict(objects, stream.dict(), depth)
+            }
             _ => Ok(()),
         }
     }
     for object in objects.values() {
-        walk(object, 0)?;
+        walk(objects, object, 0)?;
     }
     Ok(())
 }
