@@ -552,8 +552,7 @@ fn wasm_package() -> Result<(), String> {
             "tests/fixtures/type1.pdf",
             "crates/pdf2-wasm/demo/samples/type1.pdf",
         ),
-        // The 1.4 samples: the three painting features, one page each, plus the
-        // Type 3 page that shows what happens when a clip has no outline to take.
+        // The painting samples, including five pages of Type 3 rendering modes.
         // The tiling showcase is the corpus page, not the crate's own fixture:
         // `tiling.pdf` paints a 15x20 pt lattice to keep its pixel assertions
         // exact, which is a nearly blank page in a 200 pt viewer, while

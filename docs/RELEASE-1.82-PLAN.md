@@ -23,6 +23,7 @@ untagged and blocked by the XMP audit, independent reviews, and the unmet
 | 8 | Opt-in bundled CMYK profile with DCT plumbing and oracle measurement | exact HEAD `af6cd00d99` gate and 485 all-features tests green; independent review pending |
 | 9 | Opt-in Catmull-Rom bicubic magnification with quality and performance measurements | excluded; measured magnified slowdowns and ringing lack an approved tradeoff |
 | 10 | Linearised rewriting of opened documents | blocked; needs an arbitrary-graph rewrite design and independent proof |
+| 11 | Type 3 text rendering modes 3–7 (ISO 32000-2 §9.3.6 correction) | candidate; local focused renderer and actual demo checks passed 2026-12-26; independent review and CI pending |
 
 Documentation and release-tooling PRs, including #1604, do not count as
 features. Candidates are promoted only with a concrete failing case or user-

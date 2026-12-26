@@ -2664,14 +2664,9 @@ impl Walker<'_> {
             self.report.note(b"Tj");
             return Ok(());
         }
-        // Text rendering mode 3 paints nothing (9.3.6); modes 4–7 also *clip* to
-        // the glyph outline, and a Type 3 glyph has no outline — it is a content
-        // stream — so the clip is reported by name instead of silently empty.
-        if matches!(self.state.text_mode, 4..=7) {
-            self.report.note(b"text-clip");
-            return Ok(());
-        }
-        if self.state.text_mode == 3 {
+        // ISO 32000-2 9.3.6: Type 3 text renders nothing in modes 3 and 7.
+        // Every other mode runs the glyph description; modes 4–7 add no clip.
+        if matches!(self.state.text_mode, 3 | 7) {
             return Ok(());
         }
 

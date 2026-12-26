@@ -1,5 +1,10 @@
 # The clipping half of `Tr` modes 4–7
 
+> **Status 2026-12-26:** the outline rounds shipped. The original Type 3 `text-clip`
+> round misread §9.3.6 and is superseded: Type 3 modes 3 and 7 render nothing, the
+> other modes run the charproc, and modes 4–7 add no clip. The design and acceptance
+> items below state that corrected rule; round 3 remains as marked history.
+
 Deferred item: **the clipping half of `Tr` modes 4–7** (`docs/DEFERRED.md` §1). The
 renderer already paints by mode — `crates/pdf2-render/src/walk.rs:821` reads
 `state.text_mode`, `place_glyph` fills for 0/2/4/6 and strokes for 1/2/5/6 — but it never
@@ -16,7 +21,12 @@ they were a path" — which means the non-zero winding rule of **`8.5.3.3` Filli
 and the clip **accumulates** across glyphs, text objects and later painting until the
 graphics state is restored.
 
-Both clauses are in `docs/SPEC-MAP.md`'s verified table (`9.3.6`) or long-standing in the
+The same section then states the Type 3 exception explicitly: modes 3 and 7 render no
+text; every other mode renders the Type 3 glyph description; modes 4, 5, 6 and 7 add
+nothing to the clipping path. A content-stream charproc is therefore painted as authored,
+not converted into an outline or an empty clip.
+
+These rules are in `docs/SPEC-MAP.md`'s verified table (`9.3.6`) or long-standing in the
 map (`8.5.3.3`).
 
 ## Verdict
@@ -48,17 +58,17 @@ oracle case to inherit and the fixture is the whole proof.
 3. **Keep paint and clip independent**: 4/5/6 continue to fill and/or stroke *and* clip —
    the existing `filled`/stroke branches stay, the clip is added beside them, so a mode-6
    glyph is painted and then contributes its outline.
-4. **Type 3 and bitmap glyphs**: a Type 3 glyph is a content stream, not contours, so its
-   `Glyph` has none and `place_glyph` returns before the clip. The plan **reports** that
-   (`text-clip`) rather than silently clipping to nothing, and leaves geometric clipping
-   for Type 3 to the round that gives Type 3 glyphs a path.
+4. **Type 3 glyphs**: `run_type3_glyph` returns before running the charproc only for modes
+   3 and 7. Modes 0–2 and 4–6 execute the content stream as authored, and no Type 3 mode
+   adds to `self.mask`; §9.3.6 requires no geometric Type 3 clip and no `text-clip` report.
 5. **Interaction with paths**: `W`/`W*` clips and text clips are the same mask, so a page
    that does both gets the intersection — which is what the clause's "added to the current
    clipping path" means, and needs no special case.
 
 ## Acceptance
 
-One generated fixture, `tests/fixtures/tr-clip.pdf`, with three pages:
+The generated outline fixture, `tests/fixtures/tr-clip.pdf`, has four pages;
+`tests/fixtures/tr-clip-type3.pdf` separately covers five Type 3 modes:
 
 - **Mode 7 clips**: `BT /F1 96 Tf 7 Tr 72 600 Td (A) Tj ET` followed by a filled
   `0 0 612 792 re f` in a known colour. Assertions are the glyph's shape, not "some ink":
@@ -73,8 +83,10 @@ One generated fixture, `tests/fixtures/tr-clip.pdf`, with three pages:
   the assertion that proves the clip is conditional on the mode.
 - **`Q` restores**: the clipping text inside `q … Q` must not affect a rectangle painted
   after `Q`, proving the clip lives in the state `walk.rs:405` already saves.
-- **Type 3**: a Type 3 glyph with `7 Tr` is reported `text-clip` and clips nothing, so the
-  gap is visible in a report instead of being a silent empty clip.
+- **Type 3 modes 3–7**: pages ordered 4, 5, 6, 3, 7 use the same black charproc square,
+  then a partial blue rectangle. Modes 4–6 leave the uncovered right half black; modes 3
+  and 7 leave it white. On every page the rectangle's strip outside the square stays blue,
+  proving that no Type 3 mode added a clip, and every page reports all operators supported.
 - **No oracle case**: the page joins `corpus/oracle-cases.txt` only if a corpus page with
   `Tr` 4–7 appears, which none does today; the fixture is the proof, and the plan says so
   rather than adding a case the engines would render identically-but-for-our-fonts.
@@ -86,5 +98,7 @@ One generated fixture, `tests/fixtures/tr-clip.pdf`, with three pages:
    change is a dozen lines.
 2. **Paint plus clip, and the state** — pages 2 and 4 (mode 4, `Q` restore), plus the
    committed golden if the fixture joins `tests/fixtures`' rendered set.
-3. **The Type 3 report** — `text-clip` for a glyph with no contours, its test, and the
-   `docs/FEATURES.md` row for `9.3` moving from `partial` to `done for geometric glyphs`.
+3. **The Type 3 report — superseded 2026-12-26** — the original round emitted `text-clip`
+   for a glyph with no contours. That contradicted §9.3.6's explicit Type 3 rule. The
+   replacement is the `run_type3_glyph` mode gate, its five-page paint/no-clip fixture and
+   the corrected `docs/FEATURES.md` evidence; outline clipping is unchanged.
