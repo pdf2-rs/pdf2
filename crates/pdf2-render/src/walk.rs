@@ -1097,33 +1097,48 @@ impl Walker<'_> {
             }
             b"Do" => {
                 if let Some(Object::Name(name)) = operands.first() {
-                    let name = name.clone();
-                    self.draw_image(&name)?;
+                    self.draw_image(name)?;
                 }
             }
             b"cs" | b"CS" => {
                 if let Some(Object::Name(name)) = operands.first() {
-                    let name = name.clone();
-                    self.select_colour_space(&name, operator == b"CS")?;
+                    self.select_colour_space(name, operator == b"CS")?;
                 }
             }
             b"sc" | b"SC" | b"scn" | b"SCN" => {
                 let stroke = operator == b"SC" || operator == b"SCN";
+                let mut stack = [0.0_f64; 16];
+                let mut heap = Vec::new();
+                let mut len = 0;
+                for value in operands.iter().filter_map(Object::as_real) {
+                    if len < stack.len() {
+                        stack[len] = value;
+                        len += 1;
+                    } else {
+                        if heap.is_empty() {
+                            heap.extend_from_slice(&stack);
+                        }
+                        heap.push(value);
+                    }
+                }
+                let values: &[f64] = if heap.is_empty() {
+                    &stack[..len]
+                } else {
+                    &heap
+                };
                 // `scn` names a pattern; for an uncoloured one the components come
                 // first and the name last (`0.30 0.75 0.21 /P2 scn`, 8.7.3.3).
                 if let Some(name) = operands.iter().find_map(|operand| match operand {
-                    Object::Name(name) => Some(name.clone()),
+                    Object::Name(name) => Some(name.as_slice()),
                     _ => None,
                 }) {
-                    let values: Vec<f64> = operands.iter().filter_map(Object::as_real).collect();
-                    self.select_pattern(&name, &values, stroke)?;
+                    self.select_pattern(name, values, stroke)?;
                 } else if let Some(space) = if stroke {
                     self.state.stroke_space.clone()
                 } else {
                     self.state.space.clone()
                 } {
-                    let values: Vec<f64> = operands.iter().filter_map(Object::as_real).collect();
-                    let colour = crate::shading::color_in(&space, &values);
+                    let colour = crate::shading::color_in(&space, values);
                     if stroke {
                         self.state.stroke_pattern = None;
                         self.state.stroke = colour;
@@ -1135,8 +1150,7 @@ impl Walker<'_> {
             }
             b"sh" => {
                 if let Some(Object::Name(name)) = operands.first() {
-                    let name = name.clone();
-                    self.paint_shading(&name)?;
+                    self.paint_shading(name)?;
                 }
             }
             b"BI" => self.draw_inline_image(parser)?,
