@@ -55,9 +55,12 @@ fn identifies_pdfa(bytes: &[u8], allowed: &[&[u8]]) -> bool {
     let Ok(Some(packet)) = nested.metadata() else {
         return false;
     };
+    let Some(xml) = crate::validate_xmp_packet::parse(&packet) else {
+        return false;
+    };
     allowed
         .iter()
-        .any(|part| crate::validate::xmp_marker(&packet, b"pdfaid:part", part))
+        .any(|part| crate::validate_xmp_packet::marker(&xml, "part", part))
 }
 
 /// Run the embedded-file compliance clause for the PDF/A part named by `part`.

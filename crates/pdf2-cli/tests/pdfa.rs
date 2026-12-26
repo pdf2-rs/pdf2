@@ -79,6 +79,21 @@ fn replace_once(bytes: &[u8], needle: &[u8], replacement: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Pad real description attributes with a comment so stream/xref offsets hold.
+fn attribute_identification(pdf: &[u8], part: char) -> Vec<u8> {
+    let needle = b"<rdf:Description rdf:about='' xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'><pdfaid:part>2</pdfaid:part><pdfaid:conformance>b</pdfaid:conformance></rdf:Description>";
+    let mut replacement = format!("<rdf:Description xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/' pdfaid:part='{part}' pdfaid:conformance='B'>").into_bytes();
+    let padding = needle
+        .len()
+        .checked_sub(replacement.len() + b"</rdf:Description>".len())
+        .expect("attribute replacement fits");
+    replacement.extend_from_slice(b"<!--");
+    replacement.resize(replacement.len() + padding - 7, b'x');
+    replacement.extend_from_slice(b"--></rdf:Description>");
+    assert_eq!(replacement.len(), needle.len());
+    replace_once(pdf, needle, &replacement)
+}
+
 /// A one-page PDF/A-2b document: header 1.7, a catalog with an `/OutputIntents`
 /// (referencing a `/DestOutputProfile`) and a `/Metadata` stream, then the page
 /// tree. `header` lets a case degrade the version; the rest is conforming.
@@ -377,10 +392,10 @@ fn a_missing_metadata_trips_its_clause() {
     let pdf = pdfa2b(b"%PDF-1.7", true, false);
     let (path, _guard) = temp_file("pdfa-no-meta.pdf", &pdf);
     let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    let text = stdout(&output);
     assert!(
-        stdout(&output).contains("pdfa-metadata") && stdout(&output).contains("6.2"),
-        "a missing /Metadata trips its clause: {}",
-        stdout(&output)
+        text.contains("pdfa-metadata") && text.contains("6.2"),
+        "{text}"
     );
 }
 
@@ -396,10 +411,10 @@ fn a_packet_without_pdfaid_part_trips_the_clause() {
     );
     let (path, _guard) = temp_file("pdfa-wrong-part.pdf", &weakened);
     let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    let text = stdout(&output);
     assert!(
-        stdout(&output).contains("pdfa-metadata") && stdout(&output).contains("6.2"),
-        "a packet without `pdfaid:part` 2 trips the clause: {}",
-        stdout(&output)
+        text.contains("pdfa-metadata") && text.contains("6.2"),
+        "{text}"
     );
 }
 
@@ -414,55 +429,33 @@ fn a_packet_without_conformance_trips_the_clause() {
     );
     let (path, _guard) = temp_file("pdfa-wrong-conf.pdf", &weakened);
     let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    let text = stdout(&output);
     assert!(
-        stdout(&output).contains("pdfa-metadata") && stdout(&output).contains("6.2"),
-        "a packet without `pdfaid:conformance` b trips the clause: {}",
-        stdout(&output)
+        text.contains("pdfa-metadata") && text.contains("6.2"),
+        "{text}"
     );
 }
 
 #[test]
 fn an_attribute_form_identification_is_accepted() {
-    // §6.2: XMP allows the identification as an element (`<pdfaid:part>2</…>`)
-    // or as an attribute on a description (`pdfaid:part="2"`). Most writers —
-    // and the whole veraPDF corpus — use the attribute form, so a reader that
-    // matched only the element form rejected every real PDF/A file. The
-    // attribute form must carry no metadata finding.
-    //
-    // The replacement is padded with an XML comment to the element form's byte
-    // length, so the stream's `/Length` stays correct and the packet still
-    // reads; the comment is ignored by every XMP parser.
     let pdf = pdfa2b(b"%PDF-1.7", true, true);
-    let attributed = replace_once(
-        &pdf,
-        b"<pdfaid:part>2</pdfaid:part><pdfaid:conformance>b</pdfaid:conformance>",
-        b"pdfaid:part=\"2\" pdfaid:conformance=\"B\"<!----------------------------->",
-    );
+    let attributed = attribute_identification(&pdf, '2');
     let (path, _guard) = temp_file("pdfa-attr-id.pdf", &attributed);
     let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
     let text = stdout(&output);
-    assert!(
-        !text.contains("pdfa-metadata"),
-        "an attribute-form identification is accepted: {text}"
-    );
+    assert!(!text.contains("pdfa-metadata"), "{text}");
 }
 
 #[test]
 fn an_attribute_form_wrong_part_still_trips_the_clause() {
-    // The attribute form is matched, but a wrong value still trips: the fix
-    // accepts the form, not any value.
     let pdf = pdfa2b(b"%PDF-1.7", true, true);
-    let attributed = replace_once(
-        &pdf,
-        b"<pdfaid:part>2</pdfaid:part><pdfaid:conformance>b</pdfaid:conformance>",
-        b"pdfaid:part=\"1\" pdfaid:conformance=\"B\"<!----------------------------->",
-    );
+    let attributed = attribute_identification(&pdf, '1');
     let (path, _guard) = temp_file("pdfa-attr-wrong.pdf", &attributed);
     let output = run(&["check", &case(&path), "--profile", "pdfa-2b"]);
+    let text = stdout(&output);
     assert!(
-        stdout(&output).contains("pdfa-metadata") && stdout(&output).contains("6.2"),
-        "a wrong attribute-form part trips the clause: {}",
-        stdout(&output)
+        text.contains("pdfa-metadata") && text.contains("6.2"),
+        "{text}"
     );
 }
 

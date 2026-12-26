@@ -1,10 +1,11 @@
 //! Start-tag scanner for the bounded XMP read model.
 
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 use super::{
-    Attribute, Error, MAX_ATTRIBUTES, Result, decoded_entities, malformed, space, valid_characters,
-    valid_name,
+    Attribute, Error, MAX_ATTRIBUTES_PER_ELEMENT, Result, budget::Budget, decoded_entities,
+    malformed, space, valid_characters, valid_name,
 };
 
 pub(super) struct Tag<'a> {
@@ -14,7 +15,12 @@ pub(super) struct Tag<'a> {
     pub(super) attributes: Vec<Attribute<'a>>,
 }
 
-pub(super) fn start_tag(text: &str, start: usize, strict: bool) -> Result<Tag<'_>> {
+pub(super) fn start_tag<'a>(
+    text: &'a str,
+    start: usize,
+    strict: bool,
+    budget: &mut Budget,
+) -> Result<Tag<'a>> {
     let bytes = text.as_bytes();
     let mut cursor = start + 1;
     let name_start = cursor;
@@ -22,10 +28,11 @@ pub(super) fn start_tag(text: &str, start: usize, strict: bool) -> Result<Tag<'_
         cursor += 1;
     }
     let name = &text[name_start..cursor];
-    if !valid_name(name) {
+    if !valid_name(name, strict) {
         return Err(malformed());
     }
     let mut attributes = Vec::new();
+    let mut names = BTreeSet::new();
     loop {
         while cursor < bytes.len() && space(bytes[cursor]) {
             cursor += 1;
@@ -50,12 +57,13 @@ pub(super) fn start_tag(text: &str, start: usize, strict: bool) -> Result<Tag<'_
             None => return Err(malformed()),
             _ => {}
         }
-        if attributes.len() >= MAX_ATTRIBUTES {
+        if attributes.len() >= MAX_ATTRIBUTES_PER_ELEMENT {
             return Err(Error::TooMany {
                 what: "XMP XML attributes per element",
-                limit: MAX_ATTRIBUTES,
+                limit: MAX_ATTRIBUTES_PER_ELEMENT,
             });
         }
+        budget.attribute()?;
         let attribute_start = cursor;
         while cursor < bytes.len()
             && !space(bytes[cursor])
@@ -64,11 +72,7 @@ pub(super) fn start_tag(text: &str, start: usize, strict: bool) -> Result<Tag<'_
             cursor += 1;
         }
         let attribute_name = &text[attribute_start..cursor];
-        if !valid_name(attribute_name)
-            || attributes
-                .iter()
-                .any(|attribute: &Attribute<'_>| attribute.name == attribute_name)
-        {
+        if !valid_name(attribute_name, strict) || !names.insert(attribute_name) {
             return Err(malformed());
         }
         while cursor < bytes.len() && space(bytes[cursor]) {
@@ -100,8 +104,16 @@ pub(super) fn start_tag(text: &str, start: usize, strict: bool) -> Result<Tag<'_
         if strict {
             valid_characters(raw_value)?;
         }
-        let value = decoded_entities(raw_value, strict)?;
+        budget.bytes(raw_value.len())?;
+        let value = decoded_entities(raw_value, strict, true)?;
         cursor += 1;
+        if strict
+            && bytes
+                .get(cursor)
+                .is_some_and(|byte| !space(*byte) && !matches!(*byte, b'/' | b'>'))
+        {
+            return Err(malformed());
+        }
         attributes.push(Attribute {
             name: attribute_name,
             value,

@@ -318,7 +318,7 @@ impl Document {
     /// The structured metadata fields read from the catalog's XMP packet.
     ///
     /// `None` when the document has no `/Metadata` stream; a packet larger
-    /// than the bounded reader limit is refused.
+    /// than [`crate::metadata::MAX_XMP_BYTES`] is refused during bounded decode.
     pub fn metadata_fields(&self) -> Result<Option<crate::metadata::XmpMetadata>> {
         let catalog = self.catalog_dict()?;
         let Some(metadata) = catalog.get(b"Metadata") else {
@@ -347,7 +347,9 @@ impl Document {
         crate::metadata::parse_extras(&packet).map(Some)
     }
 
-    /// The decoded XMP metadata packet, if the document has one.
+    /// The decoded XMP metadata packet, if the document has one. Decode stops
+    /// at [`crate::metadata::MAX_XMP_BYTES`] rather than materialising a larger
+    /// filtered payload.
     pub fn metadata(&self) -> Result<Option<Vec<u8>>> {
         let catalog = self.catalog_dict()?;
         let Some(metadata) = catalog.get(b"Metadata") else {

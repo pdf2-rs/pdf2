@@ -961,38 +961,39 @@ fn pdfa_identification(document: &Document, profile: PdfaProfile) -> Vec<Finding
     let Some(catalog) = catalog.as_dict() else {
         return Vec::new();
     };
-    let Some(Object::Reference(id)) = catalog.get(b"Metadata") else {
+    let Some(Object::Reference(_)) = catalog.get(b"Metadata") else {
         return vec![Finding::new(
             "pdfa-metadata",
             "6.2",
             "the catalog has no /Metadata stream carrying the XMP identification packet",
         )];
     };
-    // The packet must declare `pdfaid:part` 2 and `pdfaid:conformance` b. The
-    // full XMP schema is a later round; this reads the packet's bytes and checks
-    // the two identification markers, which is what tells a PDF/A-2b file from
-    // one that merely carries metadata.
-    let packet = match document.stream_bytes(*id) {
-        Ok(bytes) => bytes,
-        Err(_) => {
+    let packet = match document.metadata() {
+        Ok(Some(packet)) => packet,
+        _ => {
             return vec![Finding::new(
                 "pdfa-metadata",
                 "6.2",
-                "the catalog's /Metadata stream cannot be read",
+                "the catalog's /Metadata stream cannot be read within the 1 MiB XMP limit",
             )];
         }
     };
+    let xml = crate::validate_xmp_packet::parse(&packet);
     let mut findings = Vec::new();
     let part = String::from_utf8_lossy(profile.part);
-    if !xmp_marker(&packet, b"pdfaid:part", profile.part) {
+    if xml
+        .as_ref()
+        .is_none_or(|xml| !crate::validate_xmp_packet::marker(xml, "part", profile.part))
+    {
         findings.push(Finding::new(
             "pdfa-metadata",
             "6.2",
             format!("the XMP packet does not declare `pdfaid:part` {part}"),
         ));
     }
-    if !xmp_marker(&packet, b"pdfaid:conformance", b"b")
-        && !xmp_marker(&packet, b"pdfaid:conformance", b"B")
+    if xml
+        .as_ref()
+        .is_none_or(|xml| !crate::validate_xmp_packet::marker(xml, "conformance", b"b"))
     {
         findings.push(Finding::new(
             "pdfa-metadata",
@@ -1001,98 +1002,6 @@ fn pdfa_identification(document: &Document, profile: PdfaProfile) -> Vec<Finding
         ));
     }
     findings
-}
-
-/// Whether the XMP packet declares `name` to be `value`, in either of the two
-/// forms XMP allows: an element `<name>value</name>`, or an attribute
-/// `name="value"` (or `name='value'`) on some element. Both carry the same
-/// identification; the veraPDF corpus and most writers use the attribute form
-/// (`pdfaid:part="2"`), so matching only the element form missed every real
-/// file. The value is compared case-insensitively, so a conformance letter may
-/// be `b` or `B`.
-pub(crate) fn xmp_marker(packet: &[u8], name: &[u8], value: &[u8]) -> bool {
-    xmp_element(packet, name, value) || xmp_attribute(packet, name, value)
-}
-
-/// The element form: `<name>value</name>`, the body compared case-insensitively.
-fn xmp_element(packet: &[u8], name: &[u8], value: &[u8]) -> bool {
-    // The open tag is `<name>`; the body runs to the matching `</name>`.
-    let mut open: Vec<u8> = Vec::with_capacity(name.len() + 2);
-    open.push(b'<');
-    open.extend_from_slice(name);
-    open.push(b'>');
-    let close: Vec<u8> = [b"</", name, b">"].concat();
-    let Some(start) = find_subsequence(packet, &open) else {
-        return false;
-    };
-    let body = &packet[start + open.len()..];
-    let Some(end) = find_subsequence(body, &close) else {
-        return false;
-    };
-    body[..end].eq_ignore_ascii_case(value)
-}
-
-/// The attribute form: `name="value"` or `name='value'`, the value compared
-/// case-insensitively. The name must be a whole attribute, not a suffix of a
-/// longer one, so `pdfaid:part` does not match `xmpaid:part`.
-fn xmp_attribute(packet: &[u8], name: &[u8], value: &[u8]) -> bool {
-    let mut cursor = 0;
-    while let Some(found) = find_subsequence(&packet[cursor..], name) {
-        let start = cursor + found;
-        cursor = start + name.len();
-        // The name must begin at a token boundary: the byte before it is not
-        // part of an identifier (`:`, `-`, `.`, or an alphanumeric).
-        let preceded_by_boundary = match start.checked_sub(1) {
-            Some(previous) => {
-                let byte = packet[previous];
-                !byte.is_ascii_alphanumeric() && byte != b':' && byte != b'-' && byte != b'.'
-            }
-            None => true,
-        };
-        if !preceded_by_boundary {
-            continue;
-        }
-        // After the name comes optional whitespace, then `=`, then optional
-        // whitespace, then a quoted value.
-        let mut index = cursor;
-        while index < packet.len() && packet[index] == b' ' {
-            index += 1;
-        }
-        if index >= packet.len() || packet[index] != b'=' {
-            continue;
-        }
-        index += 1;
-        while index < packet.len() && packet[index] == b' ' {
-            index += 1;
-        }
-        if index >= packet.len() || (packet[index] != b'"' && packet[index] != b'\'') {
-            continue;
-        }
-        let quote = packet[index];
-        index += 1;
-        let value_start = index;
-        while index < packet.len() && packet[index] != quote {
-            index += 1;
-        }
-        if index >= packet.len() {
-            continue;
-        }
-        if packet[value_start..index].eq_ignore_ascii_case(value) {
-            return true;
-        }
-        cursor = index + 1;
-    }
-    false
-}
-
-/// The first occurrence of `needle` in `haystack`, as a byte offset.
-fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() || needle.len() > haystack.len() {
-        return None;
-    }
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
 }
 
 // ---------------------------------------------------------------------------
@@ -1364,24 +1273,27 @@ fn pdfa4_identification(document: &Document) -> Vec<Finding> {
     let Some(catalog) = catalog.as_dict() else {
         return Vec::new();
     };
-    let Some(Object::Reference(id)) = catalog.get(b"Metadata") else {
+    let Some(Object::Reference(_)) = catalog.get(b"Metadata") else {
         return vec![Finding::new(
             "pdfa4-metadata",
             "6.2",
             "the catalog has no /Metadata stream carrying the XMP identification packet",
         )];
     };
-    let packet = match document.stream_bytes(*id) {
-        Ok(bytes) => bytes,
-        Err(_) => {
+    let packet = match document.metadata() {
+        Ok(Some(packet)) => packet,
+        _ => {
             return vec![Finding::new(
                 "pdfa4-metadata",
                 "6.2",
-                "the catalog's /Metadata stream cannot be read",
+                "the catalog's /Metadata stream cannot be read within the 1 MiB XMP limit",
             )];
         }
     };
-    if xmp_marker(&packet, b"pdfaid:part", b"4") {
+    if crate::validate_xmp_packet::parse(&packet)
+        .as_ref()
+        .is_some_and(|xml| crate::validate_xmp_packet::marker(xml, "part", b"4"))
+    {
         return Vec::new();
     }
     vec![Finding::new(

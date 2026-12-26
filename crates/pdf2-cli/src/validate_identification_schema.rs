@@ -2,16 +2,15 @@
 //! 19005-2/3 §6.6.4; ISO 19005-4 §6.7.3).
 //!
 //! The PDF/A Identification namespace `http://www.aiim.org/pdfa/ns/id/` shall
-//! be bound to the `pdfaid` prefix. The core identification check reads the
-//! `pdfaid:part` and `pdfaid:conformance` markers; this check verifies that
-//! those markers are in the required namespace and prefix rather than a
-//! look-alike namespace or another prefix.
+//! be bound to the `pdfaid` prefix. Parsed expanded names and decoded namespace
+//! declarations are used, so comments, CDATA and attribute-looking text cannot
+//! manufacture a binding or identification property.
 
 use pdf2::Document;
+use pdf2::xmp_xml::{Document as XmlDocument, Element, Node};
 
 use crate::validate::Finding;
-
-const PDFA_NAMESPACE: &[u8] = b"http://www.aiim.org/pdfa/ns/id/";
+use crate::validate_xmp_packet::{NamespaceBinding, PDFA_ID};
 
 fn clause(part: &[u8]) -> &'static str {
     match part {
@@ -30,76 +29,35 @@ fn label(part: &[u8]) -> &'static str {
     }
 }
 
-/// A namespace declaration `xmlns:<prefix>="<uri>"` found in an XMP packet.
-struct Binding {
-    prefix: Vec<u8>,
-    uri: Vec<u8>,
+fn prefix(name: &str) -> &str {
+    name.split_once(':').map_or("", |(prefix, _)| prefix)
 }
 
-/// Collect the `xmlns:prefix="uri"` declarations in an XMP packet.
-///
-/// This is a bounded byte scan for XML namespace declarations, not an XML
-/// parser: the packet is already bounded by the library reader, and only the
-/// identification namespace bindings are needed.
-fn namespace_bindings(packet: &[u8]) -> Vec<Binding> {
-    let mut bindings = Vec::new();
-    let mut index = 0_usize;
-    while index + 6 <= packet.len() {
-        if &packet[index..index + 6] != b"xmlns:" {
-            index += 1;
-            continue;
+fn identification_name(name: &str, namespace: Option<&str>, local: &str) -> bool {
+    matches!(local, "part" | "conformance" | "rev")
+        && (namespace == Some(PDFA_ID) || prefix(name) == "pdfaid")
+}
+
+fn uses_identification(xml: &XmlDocument<'_>) -> bool {
+    fn walk(element: &Element<'_>) -> bool {
+        if identification_name(element.name(), element.namespace(), element.local_name()) {
+            return true;
         }
-        if index > 0 {
-            let previous = packet[index - 1];
-            if previous.is_ascii_alphanumeric() || matches!(previous, b'_' | b'-' | b'.' | b':') {
-                index += 1;
-                continue;
-            }
+        if element.attributes().iter().any(|attribute| {
+            identification_name(
+                attribute.name(),
+                attribute.namespace(),
+                attribute.local_name(),
+            )
+        }) {
+            return true;
         }
-        let mut cursor = index + 6;
-        let prefix_start = cursor;
-        while cursor < packet.len()
-            && (packet[cursor].is_ascii_alphanumeric()
-                || matches!(packet[cursor], b'_' | b'-' | b'.'))
-        {
-            cursor += 1;
-        }
-        if cursor == prefix_start {
-            index += 6;
-            continue;
-        }
-        let prefix = packet[prefix_start..cursor].to_vec();
-        while cursor < packet.len() && packet[cursor].is_ascii_whitespace() {
-            cursor += 1;
-        }
-        if packet.get(cursor) != Some(&b'=') {
-            index = cursor.max(index + 6);
-            continue;
-        }
-        cursor += 1;
-        while cursor < packet.len() && packet[cursor].is_ascii_whitespace() {
-            cursor += 1;
-        }
-        let quote = match packet.get(cursor) {
-            Some(&quote @ (b'\'' | b'"')) => quote,
-            _ => {
-                index = cursor.max(index + 6);
-                continue;
-            }
-        };
-        cursor += 1;
-        let uri_start = cursor;
-        while cursor < packet.len() && packet[cursor] != quote {
-            cursor += 1;
-        }
-        if cursor >= packet.len() {
-            break;
-        }
-        let uri = packet[uri_start..cursor].to_vec();
-        bindings.push(Binding { prefix, uri });
-        index = cursor + 1;
+        element.children().iter().any(|node| match node {
+            Node::Element(child) => walk(child),
+            Node::Text(_) | Node::CData(_) => false,
+        })
     }
-    bindings
+    walk(xml.root())
 }
 
 /// Run the identification-schema clause for the PDF/A part named by `part`.
@@ -107,19 +65,21 @@ pub(crate) fn identification_schema_rules(document: &Document, part: &[u8]) -> V
     let Ok(Some(packet)) = document.metadata() else {
         return Vec::new();
     };
-    let bindings = namespace_bindings(&packet);
+    let Some(xml) = crate::validate_xmp_packet::parse(&packet) else {
+        return Vec::new(); // the syntax rule owns malformed packets
+    };
+    let bindings = crate::validate_xmp_packet::namespace_bindings(&xml);
     let clause = clause(part);
     let mut findings = Vec::new();
-    let correct: Vec<&Binding> = bindings
+    let correct: Vec<&NamespaceBinding> = bindings
         .iter()
-        .filter(|binding| binding.uri == PDFA_NAMESPACE)
+        .filter(|binding| binding.uri == PDFA_ID)
         .collect();
-    let pdfaid = bindings.iter().find(|binding| binding.prefix == b"pdfaid");
-    let uses_identification =
-        panel_has_property(&packet, b"part") || panel_has_property(&packet, b"conformance");
+    let pdfaid = bindings.iter().find(|binding| binding.prefix == "pdfaid");
+    let uses_identification = uses_identification(&xml);
     if pdfaid.is_none() {
         if let Some(other) = correct.first()
-            && other.prefix != b"pdfaid"
+            && other.prefix != "pdfaid"
         {
             findings.push(Finding {
                 check: "pdfa-identification-schema",
@@ -127,7 +87,7 @@ pub(crate) fn identification_schema_rules(document: &Document, part: &[u8]) -> V
                 detail: format!(
                     "the {} XMP packet binds the PDF/A Identification namespace to prefix `{}` rather than `pdfaid`",
                     label(part),
-                    String::from_utf8_lossy(&other.prefix)
+                    other.prefix
                 ),
             });
         } else if uses_identification {
@@ -141,7 +101,7 @@ pub(crate) fn identification_schema_rules(document: &Document, part: &[u8]) -> V
             });
         }
     } else if let Some(binding) = pdfaid
-        && binding.uri != PDFA_NAMESPACE
+        && binding.uri != PDFA_ID
         && (uses_identification || !binding.uri.is_empty())
     {
         findings.push(Finding {
@@ -150,7 +110,7 @@ pub(crate) fn identification_schema_rules(document: &Document, part: &[u8]) -> V
             detail: format!(
                 "the {} XMP packet binds prefix `pdfaid` to namespace `{}` instead of http://www.aiim.org/pdfa/ns/id/",
                 label(part),
-                String::from_utf8_lossy(&binding.uri)
+                binding.uri
             ),
         });
     }
@@ -172,30 +132,4 @@ pub(crate) fn identification_schema_rules(document: &Document, part: &[u8]) -> V
         });
     }
     findings
-}
-
-/// Whether the packet mentions a PDF/A identification property (with any
-/// prefix) so a missing `pdfaid` binding is only reported on packets that try
-/// to identify themselves rather than on unrelated metadata.
-fn panel_has_property(packet: &[u8], name: &[u8]) -> bool {
-    let mut needle = b":".to_vec();
-    needle.extend_from_slice(name);
-    let mut cursor = 0;
-    while let Some(found) = packet[cursor..]
-        .windows(needle.len())
-        .position(|window| window == needle)
-    {
-        let start = cursor + found;
-        let after = start + needle.len();
-        let boundary = packet.get(after).is_none_or(|byte| !is_name_byte(*byte));
-        if start > 0 && boundary {
-            return true;
-        }
-        cursor = after;
-    }
-    false
-}
-
-fn is_name_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.')
 }

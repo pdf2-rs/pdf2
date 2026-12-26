@@ -227,6 +227,9 @@ def make_pdfa_validation16(write):
     _with_packet(objects, _packet(b"", b"1"))
     _pdf(write, "pdfa1b-damaged-xmp-filter.pdf", header, objects)
 
+    from make_pdfa_xmp_audit import make_pdfa_xmp_audit
+    make_pdfa_xmp_audit()
+
 
 if __name__ == "__main__":
     directory = Path(__file__).resolve().parent

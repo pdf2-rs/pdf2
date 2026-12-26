@@ -2,22 +2,40 @@
 //!
 //! The parser accepts one document element, processing instructions, comments
 //! and CDATA, but rejects DTDs, malformed entities, invalid UTF-8 and excessive
-//! nesting or element/attribute counts. Source offsets are retained for the
-//! metadata editor; validators use the element, attribute and text views.
+//! nesting, node, attribute or decoded-tree counts. Source offsets are retained
+//! for the metadata editor; validators use the namespace-aware property views.
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::error::{Error, Result};
-use crate::metadata::MAX_XMP_BYTES;
+pub use crate::metadata::MAX_XMP_BYTES;
 
+mod budget;
 mod ns;
+mod properties;
 mod tag;
+mod text;
+use budget::Budget;
+pub use properties::{has_property, property_values};
 use tag::start_tag;
+use text::{
+    decoded_entities, normalized_cdata, processing_instruction, space, trim_xml, valid_characters,
+    valid_name, valid_ncname,
+};
 
-const MAX_DEPTH: usize = 128;
-const MAX_ELEMENTS: usize = 16_384;
-const MAX_ATTRIBUTES: usize = 256;
+/// Maximum nesting depth of the document element tree.
+pub const MAX_DEPTH: usize = 128;
+/// Maximum number of elements in one packet.
+pub const MAX_ELEMENTS: usize = 16_384;
+/// Maximum number of attributes on one element.
+pub const MAX_ATTRIBUTES_PER_ELEMENT: usize = 256;
+/// Maximum total elements, text/CDATA segments, comments and processing instructions.
+pub const MAX_NODES: usize = 32_768;
+/// Maximum attributes across the whole packet.
+pub const MAX_TOTAL_ATTRIBUTES: usize = 65_536;
+/// Maximum decoded text, attribute and namespace bytes retained or created.
+pub const MAX_DECODED_BYTES: usize = 4 * MAX_XMP_BYTES;
 
 /// A parsed, bounded XMP XML document.
 #[derive(Debug)]
@@ -177,11 +195,21 @@ pub enum Node<'a> {
 }
 
 /// Parse one bounded XMP XML packet into a namespace-well-formed read-only tree.
+///
+/// Strict mode implements XML 1.0 names and characters, XML whitespace,
+/// declarations, entity expansion, line-end and attribute-value normalization.
+/// Limits are 1 MiB input ([`MAX_XMP_BYTES`]), 128 depth ([`MAX_DEPTH`]), 16,384
+/// elements ([`MAX_ELEMENTS`]), 256 attributes/element
+/// ([`MAX_ATTRIBUTES_PER_ELEMENT`]), 32,768 total nodes ([`MAX_NODES`]), 65,536
+/// total attributes ([`MAX_TOTAL_ATTRIBUTES`]) and 4 MiB decoded-tree bytes
+/// ([`MAX_DECODED_BYTES`]). Comments and processing instructions count as nodes
+/// even though they are not retained. DTDs and external entities are refused.
 pub fn parse(packet: &[u8]) -> Result<Document<'_>> {
     parse_bytes(packet, true)
 }
 
-/// Parse with the legacy preservation behavior. Validation uses [`parse`].
+/// Parse with legacy lexical and namespace leniency for metadata preservation.
+/// The same input and aggregate resource bounds apply; validation uses [`parse`].
 pub(crate) fn parse_for_preservation(packet: &[u8]) -> Result<Document<'_>> {
     parse_bytes(packet, false)
 }
@@ -198,11 +226,15 @@ fn parse_bytes(packet: &[u8], strict: bool) -> Result<Document<'_>> {
 }
 
 fn parse_str(text: &str, strict: bool) -> Result<Document<'_>> {
+    if strict {
+        valid_characters(text)?;
+    }
     let mut stack: Vec<Element<'_>> = Vec::new();
     let mut root = None;
     let mut position = 0;
     let mut roots = 0;
     let mut elements = 0;
+    let mut budget = Budget::default();
 
     while position < text.len() {
         let Some(relative) = text[position..].find('<') else {
@@ -210,7 +242,12 @@ fn parse_str(text: &str, strict: bool) -> Result<Document<'_>> {
             if stack.is_empty() {
                 outside_text(rest, position == 0 && roots == 0, strict)?;
             } else {
-                push_text(stack.last_mut().ok_or_else(malformed)?, rest, strict)?;
+                push_text(
+                    stack.last_mut().ok_or_else(malformed)?,
+                    rest,
+                    strict,
+                    &mut budget,
+                )?;
             }
             position = text.len();
             break;
@@ -220,11 +257,17 @@ fn parse_str(text: &str, strict: bool) -> Result<Document<'_>> {
         if stack.is_empty() {
             outside_text(content, position == 0 && roots == 0, strict)?;
         } else {
-            push_text(stack.last_mut().ok_or_else(malformed)?, content, strict)?;
+            push_text(
+                stack.last_mut().ok_or_else(malformed)?,
+                content,
+                strict,
+                &mut budget,
+            )?;
         }
 
         let rest = &text[start..];
         if rest.starts_with("<!--") {
+            budget.node()?;
             let end = after(text, start + 4, "-->")?;
             let comment = &text[start + 4..end - 3];
             if strict && (comment.contains("--") || comment.ends_with('-')) {
@@ -242,15 +285,18 @@ fn parse_str(text: &str, strict: bool) -> Result<Document<'_>> {
             if strict {
                 valid_characters(data)?;
             }
+            budget.node()?;
+            budget.bytes(data.len())?;
             stack
                 .last_mut()
                 .ok_or_else(malformed)?
                 .children
-                .push(Node::CData(String::from(data)));
+                .push(Node::CData(normalized_cdata(data, strict)));
             position = end;
             continue;
         }
         if rest.starts_with("<?") {
+            budget.node()?;
             let end = after(text, start + 2, "?>")?;
             if strict {
                 let bom = start == 3 && text.as_bytes().starts_with(&[0xef, 0xbb, 0xbf]);
@@ -263,7 +309,7 @@ fn parse_str(text: &str, strict: bool) -> Result<Document<'_>> {
             return Err(malformed());
         }
         if rest.starts_with("</") {
-            let (name, end) = end_tag(text, start)?;
+            let (name, end) = end_tag(text, start, strict)?;
             let mut element = stack.pop().ok_or_else(malformed)?;
             if element.name != name {
                 return Err(malformed());
@@ -274,7 +320,8 @@ fn parse_str(text: &str, strict: bool) -> Result<Document<'_>> {
             continue;
         }
 
-        let tag = start_tag(text, start, strict)?;
+        budget.node()?;
+        let tag = start_tag(text, start, strict, &mut budget)?;
         elements += 1;
         if elements > MAX_ELEMENTS {
             return Err(Error::TooMany {
@@ -311,7 +358,7 @@ fn parse_str(text: &str, strict: bool) -> Result<Document<'_>> {
     }
     let mut root = root.ok_or_else(malformed)?;
     if strict {
-        ns::resolve_root(&mut root)?;
+        ns::resolve_root(&mut root, &mut budget)?;
     }
     Ok(Document { root })
 }
@@ -337,26 +384,25 @@ fn attach<'a>(
     Ok(())
 }
 
-fn push_text(element: &mut Element<'_>, text: &str, strict: bool) -> Result<()> {
+fn push_text(
+    element: &mut Element<'_>,
+    text: &str,
+    strict: bool,
+    budget: &mut Budget,
+) -> Result<()> {
     if text.contains("]]>") {
         return Err(malformed());
     }
     if strict {
         valid_characters(text)?;
     }
-    let decoded = decoded_entities(text, strict)?;
+    if !text.is_empty() {
+        budget.node()?;
+        budget.bytes(text.len())?;
+    }
+    let decoded = decoded_entities(text, strict, false)?;
     if !decoded.is_empty() {
         element.children.push(Node::Text(decoded));
-    }
-    Ok(())
-}
-
-fn processing_instruction(text: &str, at_start: bool) -> Result<()> {
-    let split = text.find(char::is_whitespace).unwrap_or(text.len());
-    let target = &text[..split];
-    if !valid_name(target) || (target.eq_ignore_ascii_case("xml") && !(at_start && target == "xml"))
-    {
-        return Err(malformed());
     }
     Ok(())
 }
@@ -374,11 +420,12 @@ fn outside_text(text: &str, bom: bool, strict: bool) -> Result<()> {
     } else {
         text
     };
-    if text.trim().is_empty() {
-        Ok(())
+    let empty = if strict {
+        trim_xml(text).is_empty()
     } else {
-        Err(malformed())
-    }
+        text.trim().is_empty()
+    };
+    if empty { Ok(()) } else { Err(malformed()) }
 }
 
 fn after(text: &str, from: usize, close: &str) -> Result<usize> {
@@ -388,89 +435,31 @@ fn after(text: &str, from: usize, close: &str) -> Result<usize> {
         .ok_or_else(malformed)
 }
 
-fn end_tag(text: &str, start: usize) -> Result<(&str, usize)> {
+fn end_tag(text: &str, start: usize, strict: bool) -> Result<(&str, usize)> {
     let end = after(text, start + 2, ">")?;
     let inner = &text[start + 2..end - 1];
-    let name_end = inner.find(char::is_whitespace).unwrap_or(inner.len());
+    let name_end = inner
+        .find(|character| {
+            if strict {
+                matches!(character, ' ' | '\t' | '\r' | '\n')
+            } else {
+                character.is_whitespace()
+            }
+        })
+        .unwrap_or(inner.len());
     let (name, rest) = inner.split_at(name_end);
-    if !valid_name(name) || !rest.trim().is_empty() {
+    let rest_empty = if strict {
+        trim_xml(rest).is_empty()
+    } else {
+        rest.trim().is_empty()
+    };
+    if !valid_name(name, strict) || !rest_empty {
         return Err(malformed());
     }
     Ok((name, end))
 }
 
-fn space(byte: u8) -> bool {
-    matches!(byte, b' ' | b'\t' | b'\r' | b'\n')
-}
-
-fn valid_name(name: &str) -> bool {
-    let mut characters = name.chars();
-    let Some(first) = characters.next() else {
-        return false;
-    };
-    if !(first.is_alphabetic() || matches!(first, '_' | ':'))
-        || characters.clone().any(|character| {
-            !(character.is_alphanumeric() || matches!(character, '_' | ':' | '-' | '.' | '\u{b7}'))
-        })
-    {
-        return false;
-    }
-    !name.ends_with(':') && !name.contains("::")
-}
-
-fn valid_characters(text: &str) -> Result<()> {
-    if text
-        .chars()
-        .any(|character| !valid_xml_character(character as u32))
-    {
-        Err(malformed())
-    } else {
-        Ok(())
-    }
-}
-
-fn decoded_entities(text: &str, strict: bool) -> Result<String> {
-    let mut output = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(ampersand) = rest.find('&') {
-        output.push_str(&rest[..ampersand]);
-        rest = &rest[ampersand + 1..];
-        let end = rest.find(';').ok_or_else(malformed)?;
-        let entity = &rest[..end];
-        match entity {
-            "amp" => output.push('&'),
-            "lt" => output.push('<'),
-            "gt" => output.push('>'),
-            "apos" => output.push('\''),
-            "quot" => output.push('"'),
-            _ => {
-                let value = numeric_entity(entity, strict).ok_or_else(malformed)?;
-                if !valid_xml_character(value) {
-                    return Err(malformed());
-                }
-                output.push(char::from_u32(value).ok_or_else(malformed)?);
-            }
-        }
-        rest = &rest[end + 1..];
-    }
-    output.push_str(rest);
-    Ok(output)
-}
-
-fn numeric_entity(entity: &str, strict: bool) -> Option<u32> {
-    let digits = entity.strip_prefix('#')?;
-    let (digits, radix) = digits
-        .strip_prefix('x')
-        .map_or((digits, 10), |hex| (hex, 16));
-    if digits.is_empty() || strict && !digits.chars().all(|character| character.is_digit(radix)) {
-        return None;
-    }
-    u32::from_str_radix(digits, radix).ok()
-}
-
-fn valid_xml_character(value: u32) -> bool {
-    matches!(value, 0x9 | 0xa | 0xd | 0x20..=0xd7ff | 0xe000..=0xfffd | 0x10000..=0x10ffff)
-}
-
+#[cfg(test)]
+mod conformance_tests;
 #[cfg(test)]
 mod tests;

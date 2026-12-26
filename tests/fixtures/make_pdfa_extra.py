@@ -22,7 +22,7 @@ def make_pdfa_extra(write):
     xmp4_no_ns = (
         b"<?xpacket begin='\xef\xbb\xbf' id='W5M0MpCehiHzreSzNTczkc9d'?>"
         b"<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>"
-        b"<rdf:Description rdf:about=''>"
+        b"<rdf:Description rdf:about='' xmlns:pdfaid='urn:wrong'>"
         b"<pdfaid:part>4</pdfaid:part><pdfaid:rev>2020</pdfaid:rev>"
         b"</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end='w'?>"
     )
