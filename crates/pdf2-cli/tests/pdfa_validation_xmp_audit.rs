@@ -73,6 +73,41 @@ fn comments_cdata_and_text_cannot_spoof_identification() {
 }
 
 #[test]
+fn nested_struct_fields_cannot_spoof_identification() {
+    let text = findings("pdfa2b-audit-nested-wrapper.pdf", "pdfa-2b");
+    assert!(text.contains("`pdfaid:part` 2"), "{text}");
+    assert!(text.contains("`pdfaid:conformance` b"), "{text}");
+    assert!(!text.contains("pdfa-identification-schema"), "{text}");
+    assert!(!text.contains("pdfa-xmp-syntax"), "{text}");
+
+    let text = findings("pdfa4-audit-nested-identification.pdf", "pdfa-4");
+    assert!(
+        text.contains("does not declare `pdfaid:rev` 2020"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("must not declare `pdfaid:conformance`"),
+        "{text}"
+    );
+    assert!(!text.contains("pdfa-xmp-syntax"), "{text}");
+}
+
+#[test]
+fn identification_prefix_uses_actual_properties_not_unused_declarations() {
+    let text = findings("pdfa2b-audit-unused-pdfaid.pdf", "pdfa-2b");
+    assert!(
+        text.contains(
+            "binds the PDF/A Identification namespace to prefix `pdfa` rather than `pdfaid`"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("pdfa-metadata ("), "{text}");
+    for needle in ["pdfa-identification-schema", "pdfa-metadata ("] {
+        absent("pdfa2b-audit-bound-pdfaid.pdf", "pdfa-2b", needle);
+    }
+}
+
+#[test]
 fn namespace_declarations_and_substrings_are_not_extension_candidates() {
     for name in [
         "pdfa2b-audit-xmlns-name.pdf",

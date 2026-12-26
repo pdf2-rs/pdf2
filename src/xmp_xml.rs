@@ -17,7 +17,7 @@ mod properties;
 mod tag;
 mod text;
 use budget::Budget;
-pub use properties::{has_property, property_values};
+pub use properties::{Property, has_property, properties, property_values};
 use tag::start_tag;
 use text::{
     decoded_entities, normalized_cdata, processing_instruction, space, trim_xml, valid_characters,

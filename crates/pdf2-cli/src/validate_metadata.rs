@@ -169,9 +169,9 @@ fn pdfa4_xmp_rules(document: &Document) -> Vec<Finding> {
             detail: "base PDF/A-4 must not declare `pdfaid:conformance` (only 4e and 4f do)".into(),
         });
     }
-    if !crate::validate_xmp_packet::namespace_bindings(&xml)
-        .iter()
-        .any(|binding| binding.uri == crate::validate_xmp_packet::PDFA_ID)
+    if !crate::validate_xmp_packet::identification_properties(&xml)
+        .into_iter()
+        .any(|property| property.namespace() == Some(crate::validate_xmp_packet::PDFA_ID))
     {
         findings.push(Finding {
             check: "pdfa-xmp",

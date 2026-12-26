@@ -443,9 +443,12 @@ decoded by every other measurement.
    `pdfaSchema:valueType` sequences, RDF shorthand/reserved attributes are
    checked, and required URIs validate RFC 3986 characters, percent escapes and
   IP-literal brackets (not scheme-specific semantics).
-   `property_values`, `has_property` and `Element::simple_text` expose decoded,
-   normalized, untrimmed simple values for the Info/XMP comparison follow-up;
-   structured values remain available through the element tree.
+   `properties`, `property_values`, `has_property` and `Element::simple_text`
+   expose decoded, normalized, untrimmed values for the Info/XMP comparison
+   follow-up. Reads are limited to attributes and direct child elements of
+   direct `rdf:Description` children of the top-level `rdf:RDF`; nested struct
+   fields are ignored. Identification prefix/namespace checks use those actual
+   properties, not unused declarations. Structured values remain in the tree.
    Regressions live in `src/xmp_xml/conformance_tests.rs`,
    `crates/pdf2-cli/tests/pdfa_validation_xmp_audit.rs` and generated fixtures
    from `make_pdfa_xmp_audit.py`, called through `make_pdfa_validation16` and the

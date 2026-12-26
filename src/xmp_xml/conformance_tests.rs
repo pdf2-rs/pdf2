@@ -93,13 +93,19 @@ fn strict_values_apply_xml_normalization_after_entity_boundaries() {
     assert_eq!(cdata.root().simple_text().as_deref(), Some("a\nb\nc&amp;"));
 }
 
+fn property_packet(attributes: &str, body: &str) -> String {
+    format!(
+        "<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#' xmlns:i='urn:id' xmlns:id='urn:id' xmlns:x='urn:x'><rdf:Description {attributes}>{body}</rdf:Description></rdf:RDF></x:xmpmeta>"
+    )
+}
+
 #[test]
 fn property_reads_use_namespaces_entities_and_all_simple_forms() {
-    let document = parse(
-        b"<r xmlns:i='urn:id' xmlns:x='urn:x' i:conformance='&#x62;' i:note='A&amp;&#66;'>\n\
-         <i:part> &#50; </i:part><x:wrap><i:part>4</i:part></x:wrap></r>",
-    )
-    .expect("valid properties");
+    let packet = property_packet(
+        "i:conformance='&#x62;' i:note='A&amp;&#66;'",
+        "<i:part> &#50; </i:part><x:wrap><i:part>9</i:part></x:wrap><i:part>4</i:part>",
+    );
+    let document = parse(packet.as_bytes()).expect("valid properties");
     assert_eq!(property_values(&document, "urn:id", "part"), [" 2 ", "4"]);
     assert_eq!(property_values(&document, "urn:id", "conformance"), ["b"]);
     assert_eq!(property_values(&document, "urn:id", "note"), ["A&B"]);
@@ -108,27 +114,57 @@ fn property_reads_use_namespaces_entities_and_all_simple_forms() {
 }
 
 #[test]
-fn comments_cdata_and_attribute_looking_text_do_not_create_properties() {
-    let document = parse(
-        b"<r xmlns:i='urn:id' xmlns:x='urn:x'><!-- <i:part>4</i:part> -->\
-         <x:text><![CDATA[<i:part>4</i:part>]]></x:text>\
-         <x:text>i:part='4'</x:text><i:part><![CDATA[2]]></i:part></r>",
+fn alternating_prefixes_do_not_change_top_level_property_context() {
+    let packet = property_packet(
+        "i:part='2'",
+        "<i:conformance>b</i:conformance><x:wrapper rdf:parseType='Resource'><id:part>9</id:part></x:wrapper>",
     )
-    .expect("valid XML");
+    .replace(
+        "</rdf:RDF>",
+        "<rdf:Description><id:part>4</id:part></rdf:Description></rdf:RDF>",
+    );
+    let document = parse(packet.as_bytes()).expect("valid alternating prefixes");
+    assert_eq!(property_values(&document, "urn:id", "part"), ["2", "4"]);
+    assert_eq!(property_values(&document, "urn:id", "conformance"), ["b"]);
+}
+
+#[test]
+fn comments_cdata_and_attribute_looking_text_do_not_create_properties() {
+    let packet = property_packet(
+        "",
+        "<!-- <i:part>4</i:part> --><x:text><![CDATA[<i:part>4</i:part>]]></x:text><x:text>i:part='4'</x:text><i:part><![CDATA[2]]></i:part>",
+    );
+    let document = parse(packet.as_bytes()).expect("valid XML");
     assert_eq!(property_values(&document, "urn:id", "part"), ["2"]);
     assert!(!has_property(&document, "urn:id", "conformance"));
 }
 
 #[test]
+fn nested_struct_fields_are_not_top_level_properties() {
+    let packet = property_packet(
+        "",
+        "<x:wrapper rdf:parseType='Resource'><i:part>2</i:part><i:conformance>b</i:conformance></x:wrapper>",
+    );
+    let document = parse(packet.as_bytes()).expect("valid nested struct");
+    assert!(property_values(&document, "urn:id", "part").is_empty());
+    assert!(property_values(&document, "urn:id", "conformance").is_empty());
+    assert!(!has_property(&document, "urn:id", "part"));
+    let direct = properties(&document);
+    assert_eq!(direct.len(), 1);
+    assert_eq!(direct[0].local_name(), "wrapper");
+}
+
+#[test]
 fn nested_markup_is_present_but_not_flattened_into_a_simple_value() {
-    let document =
-        parse(b"<r xmlns:i='urn:id'><i:part>2<i:part>4</i:part></i:part></r>").expect("valid XML");
+    let packet = property_packet("", "<i:part>2<i:part>4</i:part></i:part>");
+    let document = parse(packet.as_bytes()).expect("valid XML");
     assert!(has_property(&document, "urn:id", "part"));
     assert!(property_values(&document, "urn:id", "part").is_empty());
-    let Node::Element(outer) = &document.root().children()[0] else {
-        panic!("property element")
-    };
-    assert_eq!(outer.simple_text(), None);
+    let outer = properties(&document)
+        .into_iter()
+        .find(|property| (*property).local_name() == "part")
+        .expect("direct property");
+    assert_eq!(outer.simple_value(), None);
 }
 
 #[test]

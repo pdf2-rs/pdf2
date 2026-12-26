@@ -70,6 +70,39 @@ def make_pdfa_xmp_audit():
     spoof = spoof.replace(b"<pdfaid:conformance>b</pdfaid:conformance>", b"<pdfaid:conformance>a</pdfaid:conformance>", 1)
     _write(write, "pdfa2b-audit-spoofed-identification.pdf", spoof)
 
+    nested = _packet(
+        b"<rdf:Description rdf:about='' xmlns:x='urn:x' "
+        b"xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'>"
+        b"<x:wrapper rdf:parseType='Resource'><pdfaid:part>2</pdfaid:part>"
+        b"<pdfaid:conformance>b</pdfaid:conformance></x:wrapper></rdf:Description>"
+    ).replace(
+        b"<pdfaid:part>2</pdfaid:part><pdfaid:conformance>b</pdfaid:conformance>",
+        b"",
+        1,
+    )
+    _write(write, "pdfa2b-audit-nested-wrapper.pdf", nested)
+
+    nested4 = _packet(
+        b"<rdf:Description rdf:about='' xmlns:x='urn:x' "
+        b"xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'>"
+        b"<x:wrapper rdf:parseType='Resource'><pdfaid:rev>2020</pdfaid:rev>"
+        b"<pdfaid:conformance>b</pdfaid:conformance></x:wrapper></rdf:Description>",
+        b"4",
+    ).replace(b"<pdfaid:rev>2020</pdfaid:rev>", b"", 1)
+    _write(write, "pdfa4-audit-nested-identification.pdf", nested4, b"4")
+
+    unused = _packet(b"").replace(b"pdfaid:part", b"pdfa:part").replace(
+        b"pdfaid:conformance", b"pdfa:conformance"
+    )
+    unused = unused.replace(
+        b"xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'",
+        b"xmlns:pdfa='http://www.aiim.org/pdfa/ns/id/' "
+        b"xmlns:pdfaid='http://www.aiim.org/pdfa/ns/id/'",
+        1,
+    )
+    _write(write, "pdfa2b-audit-unused-pdfaid.pdf", unused)
+    _write(write, "pdfa2b-audit-bound-pdfaid.pdf", _packet(b""))
+
     pdfa4 = _packet(b"<!-- <pdfaid:conformance>b</pdfaid:conformance> -->", b"4").replace(
         b"<pdfaid:rev>2020</pdfaid:rev>",
         b"<pdfaid:rev>&#50;&#48;&#50;&#48;</pdfaid:rev>",
