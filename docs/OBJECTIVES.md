@@ -33,20 +33,20 @@ disagree — `cargo run -q -p xtask -- objective` prints exactly this:
 ```text
 status rows: 201
   shipped              170
-  shipped (partial)    15
+  shipped (partial)    16
   not applicable       3
   deferred             1
   refused              7
-  unplanned            5
-open rows: 5 (0 scheduled, 5 unplanned)
+  unplanned            4
+open rows: 4 (0 scheduled, 4 unplanned)
 roadmap ranks: 21, open: 2
 deferred open: 2, refusals: 5
 plans: 10
 ```
 
-Read it as: **201 status rows** in `docs/FEATURES.md` (170 `shipped`, 15 `shipped (partial)`, 3
-`not applicable`, 1 `deferred`, 7 `refused`, 0 `scheduled`, 5 `unplanned`), of which the
-**5 open** ones are listed below; **21 roadmap ranks, 2 open** (`10b, 13` — image decoders (9),
+Read it as: **201 status rows** in `docs/FEATURES.md` (170 `shipped`, 16 `shipped (partial)`, 3
+`not applicable`, 1 `deferred`, 7 `refused`, 0 `scheduled`, 4 `unplanned`), of which the
+**4 open** ones are listed below; **21 roadmap ranks, 2 open** (`10b, 13` — image decoders (9),
 painting (10) and annotations/forms (12) shipped); **2 deferred rows still open** in
 `docs/DEFERRED.md` (ICC colour management, conformance validation) beside **5 refusals** with an ADR
 line; and **10 plans** in `docs/plans/`.
@@ -67,7 +67,7 @@ already was. The ten contradictions this inventory started with were corrected i
 | --- | --- | --- | --- |
 | 74 | Linearisation (write) | unplanned | — |
 | 80 | 7.12 Extensions dictionary | unplanned | — |
-| 100 | /Interpolate beyond bilinear | unplanned | — |
+| 100 | /Interpolate beyond bilinear | shipped (partial) | item 9 |
 | 109 | ICC colour management (profiles actually applied) | scheduled 10b | 10b |
 | 180 | 12.2 Viewer preferences | unplanned | — |
 | 183 | 12.5 Annotations — read, render, appearance streams | scheduled 12 | 12 |

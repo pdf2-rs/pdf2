@@ -7,7 +7,7 @@ enum CacheOutcome {
     /// The normal resolving path still has to run.
     Skip,
     /// A hit, or a direct stream decoded under the document's object borrow.
-    Ready(Rc<Image>, (u32, u32)),
+    Ready(Rc<Image>, (u32, u32), (u32, u32)),
     /// A miss whose indirect metadata must be resolved before decoding.
     Miss((u32, u32), (u32, u32)),
     /// Decoding failed; the caller reports the image operator.
@@ -191,16 +191,30 @@ impl Walker<'_> {
             let native = (width, height);
             let need = target.unwrap_or(native);
             if let Some(image) = cache.borrow_mut().get(id, need, native) {
-                return Ok(CacheOutcome::Ready(image, need));
+                return Ok(CacheOutcome::Ready(image, need, native));
             }
             if has_indirect(dict) {
                 return Ok(CacheOutcome::Miss(native, need));
             }
             match decode_cached(document, stream, id, &cache, native, need) {
-                Ok(image) => Ok(CacheOutcome::Ready(image, need)),
+                Ok(image) => Ok(CacheOutcome::Ready(image, need, native)),
                 Err(_) => Ok(CacheOutcome::DecodeError),
             }
         })
+    }
+
+    /// Paint through the page's selected image sampling policy.
+    fn paint_image(&mut self, image: &Image, native: Option<(u32, u32)>) {
+        image.paint_with_interpolation(
+            self.canvas,
+            &self.mask,
+            self.state.ctm,
+            self.state.fill_alpha,
+            self.state.blend,
+            None,
+            self.image_interpolation,
+            native,
+        );
     }
 
     pub(super) fn draw_image(&mut self, name: &[u8]) -> crate::Result<()> {
@@ -241,7 +255,7 @@ impl Walker<'_> {
         let cache_context = self.cache_context_is_stable();
         if cache_context
             && let Some(id) = object_id
-            && let Some((image, dict)) = self.small_images.get(&(id, target)).cloned()
+            && let Some((image, dict, native)) = self.small_images.get(&(id, target)).cloned()
             && cache_allows_fallback(&dict, self.cmyk_fallback().is_some())
         {
             if let Some(oc) = self.oc.as_ref()
@@ -249,20 +263,14 @@ impl Walker<'_> {
             {
                 return Ok(());
             }
-            image.paint(
-                self.canvas,
-                &self.mask,
-                self.state.ctm,
-                self.state.fill_alpha,
-                self.state.blend,
-            );
+            self.paint_image(&image, native);
             return Ok(());
         }
         let mut cache_miss = None;
         if let Some(id) = object_id {
             match self.cache_before_stream(id, target)? {
-                CacheOutcome::Ready(image, need) => {
-                    self.paint_cached(image, need);
+                CacheOutcome::Ready(image, need, native) => {
+                    self.paint_cached(image, need, native);
                     return Ok(());
                 }
                 CacheOutcome::Miss(native, need) => cache_miss = Some((native, need)),
@@ -303,14 +311,9 @@ impl Walker<'_> {
             Object::Boolean(true)
         );
         if image_mask {
+            let native = Image::native_size(self.document, stream);
             match Image::from_image_mask(self.document, stream, target, self.state.fill) {
-                Ok(image) => image.paint(
-                    self.canvas,
-                    &self.mask,
-                    self.state.ctm,
-                    self.state.fill_alpha,
-                    self.state.blend,
-                ),
+                Ok(image) => self.paint_image(&image, native),
                 Err(_) => self.report.note(b"Do"),
             }
             return Ok(());
@@ -328,6 +331,7 @@ impl Walker<'_> {
                 return self.draw_cached_image(stream, id, &cache, native, None);
             }
         }
+        let native = Image::native_size(self.document, stream);
         // Cap the decode to the device box the image's unit square maps into.
         match Image::from_stream_with_target(
             self.document,
@@ -348,16 +352,10 @@ impl Walker<'_> {
                 {
                     self.small_images.insert(
                         (id, target),
-                        (image.clone(), Rc::new(stream.dict().clone())),
+                        (image.clone(), Rc::new(stream.dict().clone()), native),
                     );
                 }
-                image.paint(
-                    self.canvas,
-                    &self.mask,
-                    self.state.ctm,
-                    self.state.fill_alpha,
-                    self.state.blend,
-                );
+                self.paint_image(&image, native);
             }
             Err(_) => self.report.note(b"Do"),
         }
@@ -396,6 +394,7 @@ impl Walker<'_> {
         }
         let image_mask = matches!(stream.dict().get(b"ImageMask"), Some(Object::Boolean(true)));
         let target = image_device_target(self.state.ctm, self.canvas);
+        let native = Image::native_size(self.document, &stream);
         let decoded = if image_mask {
             Image::from_image_mask(self.document, &stream, target, self.state.fill)
         } else {
@@ -410,13 +409,7 @@ impl Walker<'_> {
             )
         };
         match decoded {
-            Ok(image) => image.paint(
-                self.canvas,
-                &self.mask,
-                self.state.ctm,
-                self.state.fill_alpha,
-                self.state.blend,
-            ),
+            Ok(image) => self.paint_image(&image, native),
             Err(_) => self.report.note(b"BI"),
         }
         Ok(())
@@ -451,24 +444,26 @@ impl Walker<'_> {
                 }
             },
         };
-        self.paint_cached(image, need);
+        self.paint_cached(image, need, native);
         Ok(())
     }
 
     /// Sample a held grid. A different-scale render blends the neighbourhood
     /// instead of nearest-sampling what the box-filtered decode produced.
     #[inline]
-    fn paint_cached(&mut self, image: Rc<Image>, need: (u32, u32)) {
+    fn paint_cached(&mut self, image: Rc<Image>, need: (u32, u32), native: (u32, u32)) {
         let one_to_one =
             image.width().abs_diff(need.0) <= 1 && image.height().abs_diff(need.1) <= 1;
         let interpolate = (!one_to_one).then_some(true);
-        image.paint_with(
+        image.paint_with_interpolation(
             self.canvas,
             &self.mask,
             self.state.ctm,
             self.state.fill_alpha,
             self.state.blend,
             interpolate,
+            self.image_interpolation,
+            Some(native),
         );
     }
 }

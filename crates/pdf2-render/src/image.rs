@@ -24,6 +24,7 @@ mod matte;
 mod paint;
 mod smask;
 mod stencil;
+pub use paint::ImageInterpolation;
 const MAX_MASK_DEPTH: usize = 8;
 /// A decoded image: width, height and one colour per pixel, top row first.
 #[derive(Debug, Clone)]

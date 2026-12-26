@@ -31,8 +31,9 @@ use web_sys::HtmlCanvasElement;
 
 use pdf2::Document as Pdf2Document;
 use pdf2_render::{
-    IMAGE_CACHE_BUDGET_BYTES, ImageCache, RenderOptions, SharedImageCache,
-    render_page_number_cached, render_page_number_traced_cached,
+    IMAGE_CACHE_BUDGET_BYTES, ImageCache, ImageInterpolation, RenderOptions, SharedImageCache,
+    render_page_number_cached, render_page_number_cached_with_interpolation,
+    render_page_number_traced_cached,
 };
 mod action_value;
 mod annotation_details;
@@ -1306,6 +1307,20 @@ impl PdfDocument {
         u8_clamped_array(rendered.canvas.pixels())
     }
 
+    /// Render a page to RGBA8 pixels with opt-in Catmull-Rom image magnification.
+    ///
+    /// Existing `renderPage` behavior is unchanged; this separate entry point
+    /// leaves its JavaScript signature untouched.
+    #[wasm_bindgen(js_name = renderPageBicubic)]
+    pub fn render_page_bicubic(
+        &self,
+        index: usize,
+        scale: f64,
+    ) -> Result<Uint8ClampedArray, JsError> {
+        let rendered = self.render_with_interpolation(index, scale, ImageInterpolation::Bicubic)?;
+        u8_clamped_array(rendered.canvas.pixels())
+    }
+
     /// Render a page straight onto a canvas, resizing it to the page.
     ///
     /// Returns the report of what this renderer could not draw, as JSON: an
@@ -1332,6 +1347,25 @@ impl PdfDocument {
                 ..RenderOptions::default()
             },
             &self.cache,
+        )
+        .map_err(failure)
+    }
+
+    fn render_with_interpolation(
+        &self,
+        index: usize,
+        scale: f64,
+        image_interpolation: ImageInterpolation,
+    ) -> Result<pdf2_render::RenderedPage, JsError> {
+        render_page_number_cached_with_interpolation(
+            &self.document,
+            index,
+            &RenderOptions {
+                scale,
+                ..RenderOptions::default()
+            },
+            &self.cache,
+            image_interpolation,
         )
         .map_err(failure)
     }
