@@ -477,6 +477,7 @@ mod annotation_props;
 pub(crate) mod args;
 pub(crate) mod authoring;
 mod extras;
+mod text_page;
 pub(crate) mod wave11;
 mod wave11_args;
 pub(crate) mod wave12;

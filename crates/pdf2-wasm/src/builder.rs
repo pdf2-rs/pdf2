@@ -23,9 +23,9 @@ mod wave11;
 mod wave25;
 
 /// Default page width in points (US Letter, 8.5 in at 72 points per inch).
-const DEFAULT_PAGE_WIDTH: f64 = 612.0;
+pub(crate) const DEFAULT_PAGE_WIDTH: f64 = 612.0;
 /// Default page height in points (US Letter, 11 in at 72 points per inch).
-const DEFAULT_PAGE_HEIGHT: f64 = 792.0;
+pub(crate) const DEFAULT_PAGE_HEIGHT: f64 = 792.0;
 /// PDF 2.0's maximum page side: 14 400 units, or 200 inches.
 const MAX_PAGE_POINTS: f64 = 14_400.0;
 /// The largest XMP packet accepted, matching the reader's limit.
@@ -72,7 +72,7 @@ pub fn unicode_text_width(text: &str, size: f64) -> Result<f64, JsError> {
     Ok(pdf2::unicode_text_width(text, size))
 }
 
-fn page_dimension(value: Option<f64>, default: f64, name: &str) -> Result<f64, JsError> {
+pub(crate) fn page_dimension(value: Option<f64>, default: f64, name: &str) -> Result<f64, JsError> {
     let value = value.unwrap_or(default);
     if !value.is_finite() || value <= 0.0 {
         return Err(JsError::new(&format!(
@@ -85,6 +85,40 @@ fn page_dimension(value: Option<f64>, default: f64, name: &str) -> Result<f64, J
         )));
     }
     Ok(value)
+}
+
+/// Parse a JavaScript array of `{text, x, y, size}` text lines.
+pub(crate) fn parse_text_lines(items: JsValue) -> Result<Vec<TextLine>, JsError> {
+    let array = items
+        .dyn_into::<js_sys::Array>()
+        .map_err(|_| JsError::new("text page items must be an array"))?;
+    if array.length() > 10_000 {
+        return Err(JsError::new("text page has more than 10000 lines"));
+    }
+    let mut lines = Vec::with_capacity(array.length() as usize);
+    for item in array.iter() {
+        let object = item
+            .dyn_into::<js_sys::Object>()
+            .map_err(|_| JsError::new("each text line must be an object"))?;
+        let text = js_sys::Reflect::get(&object, &JsValue::from_str("text"))
+            .ok()
+            .and_then(|value| value.as_string())
+            .ok_or_else(|| JsError::new("text line `text` must be a string"))?;
+        let number = |name: &str| -> Result<f64, JsError> {
+            js_sys::Reflect::get(&object, &JsValue::from_str(name))
+                .ok()
+                .and_then(|value| value.as_f64())
+                .filter(|value| value.is_finite())
+                .ok_or_else(|| JsError::new(&format!("text line `{name}` must be a finite number")))
+        };
+        lines.push(TextLine {
+            text,
+            x: number("x")?,
+            y: number("y")?,
+            font_size: number("size")?,
+        });
+    }
+    Ok(lines)
 }
 
 fn checked_date(slot: Option<String>, name: &str) -> Result<Option<String>, JsError> {
@@ -191,37 +225,7 @@ impl PdfBuilder {
     ) -> Result<(), JsError> {
         let width = page_dimension(width, DEFAULT_PAGE_WIDTH, "width")?;
         let height = page_dimension(height, DEFAULT_PAGE_HEIGHT, "height")?;
-        let array = items
-            .dyn_into::<js_sys::Array>()
-            .map_err(|_| JsError::new("text page items must be an array"))?;
-        if array.length() > 10_000 {
-            return Err(JsError::new("text page has more than 10000 lines"));
-        }
-        let mut lines = Vec::with_capacity(array.length() as usize);
-        for item in array.iter() {
-            let object = item
-                .dyn_into::<js_sys::Object>()
-                .map_err(|_| JsError::new("each text line must be an object"))?;
-            let text = js_sys::Reflect::get(&object, &JsValue::from_str("text"))
-                .ok()
-                .and_then(|value| value.as_string())
-                .ok_or_else(|| JsError::new("text line `text` must be a string"))?;
-            let number = |name: &str| -> Result<f64, JsError> {
-                js_sys::Reflect::get(&object, &JsValue::from_str(name))
-                    .ok()
-                    .and_then(|value| value.as_f64())
-                    .filter(|value| value.is_finite())
-                    .ok_or_else(|| {
-                        JsError::new(&format!("text line `{name}` must be a finite number"))
-                    })
-            };
-            lines.push(TextLine {
-                text,
-                x: number("x")?,
-                y: number("y")?,
-                font_size: number("size")?,
-            });
-        }
+        let lines = parse_text_lines(items)?;
         self.builder
             .add_text_page(Rect::new(0.0, 0.0, width, height), &lines)
             .map_err(failure)?;

@@ -62,6 +62,7 @@ mod parts_edit;
 mod piece_edit;
 mod requirements_edit;
 mod stamp_annotation;
+mod text_page;
 mod threads_edit;
 pub(crate) mod transition_edit;
 mod viewer_boundary_edit;

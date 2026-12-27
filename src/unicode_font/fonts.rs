@@ -23,11 +23,17 @@ const CODES_PER_FONT: usize = 255;
 /// Appends a generated object to either a document edit or a new builder.
 pub(crate) trait GlyphSink {
     fn add_glyph_object(&mut self, object: Object) -> Result<ObjectId>;
+    /// Add the built-in Helvetica WinAnsi face if it is not already present.
+    fn ensure_helvetica(&mut self) -> Result<ObjectId>;
 }
 
 impl GlyphSink for crate::edit::MutableDocument {
     fn add_glyph_object(&mut self, object: Object) -> Result<ObjectId> {
         self.try_add_object(object)
+    }
+
+    fn ensure_helvetica(&mut self) -> Result<ObjectId> {
+        self.try_add_object(Object::Dictionary(super::text_page::helvetica_font()))
     }
 }
 
@@ -35,6 +41,10 @@ impl GlyphSink for crate::writer::DocumentBuilder {
     fn add_glyph_object(&mut self, object: Object) -> Result<ObjectId> {
         let number = self.add_object(object);
         Ok(ObjectId::new(number, 0))
+    }
+
+    fn ensure_helvetica(&mut self) -> Result<ObjectId> {
+        Ok(ObjectId::new(self.ensure_font(), 0))
     }
 }
 

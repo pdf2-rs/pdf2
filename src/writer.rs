@@ -339,12 +339,7 @@ impl DocumentBuilder {
         if let Some(font) = self.font {
             return font;
         }
-        let mut dict = Dictionary::new();
-        dict.insert("Type", Object::name("Font"));
-        dict.insert("Subtype", Object::name("Type1"));
-        dict.insert("BaseFont", Object::name("Helvetica"));
-        dict.insert("Encoding", Object::name("WinAnsiEncoding"));
-        let number = self.add_object(Object::Dictionary(dict));
+        let number = self.add_object(Object::Dictionary(crate::unicode_font::helvetica_font()));
         self.font = Some(number);
         number
     }
