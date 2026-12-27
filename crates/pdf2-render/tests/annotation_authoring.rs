@@ -354,6 +354,88 @@ fn a_widget_appearance_is_flattened_and_its_form_entry_pruned() {
 }
 
 #[test]
+fn flatten_uses_first_recognized_annotation_blend_mode() {
+    let source = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/annotation-bm-array.pdf"),
+    )
+    .expect("fixture");
+    let before = render(&source);
+    assert_eq!(
+        before.canvas.pixel(100, 100),
+        Some([0, 255, 0, 255]),
+        "rendered /BM [/Bogus /Multiply] is green over yellow"
+    );
+    let mut edit = MutableDocument::new(Document::open(source).expect("open"));
+    assert_eq!(edit.flatten_page_annotations(0).expect("flatten"), 1);
+    let flattened = edit.save_incremental().expect("save");
+    let reopened = Document::open(&flattened[..]).expect("reopen");
+    assert_eq!(reopened.annotations().expect("annotations").len(), 0);
+    let after = render(&flattened);
+    assert_eq!(
+        after.canvas.pixel(100, 100),
+        Some([0, 255, 0, 255]),
+        "flattened annotation keeps Multiply green"
+    );
+    assert_eq!(before.canvas.pixels(), after.canvas.pixels());
+}
+
+#[test]
+fn flatten_resolves_indirect_bm_array_entries_and_unknown_modes() {
+    let cyan = "0 1 1 rg 0 0 10 10 re f";
+    let mut pdf = Pdf::default();
+    pdf.obj("<< /Type /Catalog /Pages 2 0 R >>");
+    pdf.obj("<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    pdf.obj(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R \
+         /Annots [6 0 R 7 0 R 8 0 R] >>",
+    );
+    pdf.stream("", "1 1 0 rg 0 0 200 100 re f");
+    pdf.stream("/Type /XObject /Subtype /Form /BBox [0 0 10 10]", cyan);
+    pdf.obj(
+        "<< /Type /Annot /Subtype /Square /Rect [10 20 40 80] \
+         /BM [9 0 R 10 0 R] /AP << /N 5 0 R >> >>",
+    );
+    pdf.obj(
+        "<< /Type /Annot /Subtype /Square /Rect [80 20 110 80] \
+         /BM [/Normal /Multiply] /AP << /N 5 0 R >> >>",
+    );
+    pdf.obj(
+        "<< /Type /Annot /Subtype /Square /Rect [150 20 180 80] \
+         /BM [/Bogus] /AP << /N 5 0 R >> >>",
+    );
+    pdf.obj("/Bogus");
+    pdf.obj("/Multiply");
+    let source = pdf.finish();
+    let before = render(&source);
+    assert_eq!(
+        before.canvas.pixel(25, 50),
+        Some([0, 255, 0, 255]),
+        "indirect array entry /Multiply is recognized"
+    );
+    assert_eq!(
+        before.canvas.pixel(95, 50),
+        Some([0, 255, 255, 255]),
+        "first recognized mode /Normal stops the scan"
+    );
+    assert_eq!(
+        before.canvas.pixel(165, 50),
+        Some([0, 255, 255, 255]),
+        "an all-unknown array falls back to Normal"
+    );
+    let mut edit = MutableDocument::new(Document::open(source).expect("open"));
+    assert_eq!(edit.flatten_page_annotations(0).expect("flatten"), 3);
+    let flattened = edit.save_incremental().expect("save");
+    let after = render(&flattened);
+    assert_eq!(
+        after.canvas.pixel(25, 50),
+        Some([0, 255, 0, 255]),
+        "flattened indirect /Multiply stays green"
+    );
+    assert_eq!(after.canvas.pixels(), before.canvas.pixels());
+}
+
+#[test]
 fn flatten_preserves_annotation_opacity_and_blend_mode() {
     let red = "1 0 0 rg 0 0 10 10 re f";
     let cyan = "0 1 1 rg 0 0 10 10 re f";
