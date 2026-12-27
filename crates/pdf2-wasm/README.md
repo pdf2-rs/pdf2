@@ -181,6 +181,16 @@ doc.renderPageToCanvas(0, 1.5, canvasElement);
   complete PDF 2.0 file, including any Info fields, as a `Uint8Array`; a failed
   call leaves the builder intact and `PdfDocument` rendering or editing works
   on the returned bytes.
+- Encryption: `encrypt(userPassword, ownerPassword, permissions)` makes
+  `save()` write a PDF 2.0 `/V 5 /R 6` AES-256 file. Passwords are strings or
+  `Uint8Array`s (`null`, `undefined` or `''` are empty, and an empty user
+  password lets the file open without a password), and `permissions` is the
+  signed 32-bit `/P` mask (`4` print, `8` modify, `16` copy, `32` annotate,
+  `256` fill forms, `512` accessibility, `1024` assemble, `2048` high-quality
+  print; decoded by `doc.permissions()`). Open the result with
+  `open(bytes, password)` using either password; a wrong password or invalid
+  argument throws without changing the builder. Encrypted saves are
+  deterministic and the builder stays usable afterwards.
 
 ## Layers (optional content)
 

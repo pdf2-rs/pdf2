@@ -369,4 +369,92 @@ expect(
   'PdfBuilder clearDeveloperExtensions and clearOutputIntents remove both entries',
 );
 
+// Encryption on save: AES-256 passwords, /P permissions and reuse.
+const encryptedBuilder = new wasm.PdfBuilder();
+encryptedBuilder.addPage(200, 120, 'BT /F1 12 Tf 20 60 Td (Encrypted Builder) Tj ET');
+encryptedBuilder.encrypt('user', 'owner', -276);
+const encryptedBytes = encryptedBuilder.save();
+let wrongPasswordRejected = false;
+try {
+  wasm.open(encryptedBytes, 'wrong');
+} catch {
+  wrongPasswordRejected = true;
+}
+expect(wrongPasswordRejected, 'PdfBuilder encrypted file refuses a wrong password');
+const encryptedUser = wasm.open(encryptedBytes, 'user');
+const encryptedOwner = wasm.open(encryptedBytes, 'owner');
+expect(
+  encryptedUser.isEncrypted() &&
+    encryptedOwner.isEncrypted() &&
+    encryptedUser.text(0).includes('Encrypted Builder') &&
+    encryptedOwner.text(0).includes('Encrypted Builder'),
+  'PdfBuilder encrypted file opens with the user and owner passwords',
+);
+const encryptedPermissions = encryptedUser.permissions();
+expect(
+  encryptedPermissions !== null &&
+    encryptedPermissions.print === true &&
+    encryptedPermissions.modify === true &&
+    encryptedPermissions.copy === false &&
+    encryptedPermissions.annotate === true &&
+    encryptedPermissions.fillForms === false &&
+    encryptedPermissions.accessibility === true &&
+    encryptedPermissions.assemble === true &&
+    encryptedPermissions.highQualityPrint === true,
+  `PdfBuilder encrypted permissions round-trip: ${JSON.stringify(encryptedPermissions)}`,
+);
+expect(
+  Buffer.compare(Buffer.from(encryptedBuilder.save()), Buffer.from(encryptedBytes)) === 0,
+  'PdfBuilder encrypted saves are deterministic and reusable',
+);
+encryptedBuilder.addPage();
+expect(
+  wasm.open(encryptedBuilder.save(), 'user').pageCount() === 2,
+  'PdfBuilder remains usable after an encrypted save',
+);
+
+const emptyPasswordBuilder = new wasm.PdfBuilder();
+emptyPasswordBuilder.addPage();
+emptyPasswordBuilder.encrypt('', 'owner', -4);
+const openedWithoutPassword = wasm.open(emptyPasswordBuilder.save(), undefined);
+expect(
+  openedWithoutPassword.isEncrypted() &&
+    openedWithoutPassword.permissions() !== null &&
+    openedWithoutPassword.permissions().print === true,
+  'PdfBuilder with an empty user password opens without a password',
+);
+
+const binaryPasswordBuilder = new wasm.PdfBuilder();
+binaryPasswordBuilder.addPage();
+binaryPasswordBuilder.encrypt(bytes('user'), bytes('owner'), -4);
+expect(
+  wasm.open(binaryPasswordBuilder.save(), 'user').isEncrypted(),
+  'PdfBuilder encrypt accepts Uint8Array passwords',
+);
+
+const refusalEncryptBuilder = new wasm.PdfBuilder();
+refusalEncryptBuilder.addPage();
+refusalEncryptBuilder.encrypt('user', 'owner', -4);
+const stableEncrypted = refusalEncryptBuilder.save();
+for (const [label, action] of [
+  ['fractional permissions', () => refusalEncryptBuilder.encrypt('user', 'owner', 1.5)],
+  ['out-of-range permissions', () => refusalEncryptBuilder.encrypt('user', 'owner', 2147483648)],
+  ['non-numeric permissions', () => refusalEncryptBuilder.encrypt('user', 'owner', '4')],
+  ['non-string user password', () => refusalEncryptBuilder.encrypt(5, 'owner', -4)],
+  ['non-string owner password', () => refusalEncryptBuilder.encrypt('user', {}, -4)],
+]) {
+  refuses(action, `PdfBuilder refuses ${label}`);
+}
+const stableEncryptDoc = wasm.open(refusalEncryptBuilder.save(), 'user');
+expect(
+  stableEncryptDoc.isEncrypted() &&
+    stableEncryptDoc.permissions() !== null &&
+    stableEncryptDoc.permissions().copy === true &&
+    Buffer.compare(
+      Buffer.from(stableEncrypted),
+      Buffer.from(refusalEncryptBuilder.save()),
+    ) === 0,
+  'PdfBuilder refused encrypt calls leave the builder encryption unchanged',
+);
+
 console.log('builder PDF 2.0 checks passed');
