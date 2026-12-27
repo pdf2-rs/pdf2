@@ -47,6 +47,7 @@ fn resolve(document: &Document, object: &Object) -> Result<Object> {
 }
 
 /// Convert the walker's selected device space into the image decoder's space.
+#[cfg(feature = "icc-default-cmyk")]
 pub(super) fn from_shading_space(space: crate::shading::Space) -> super::ColourSpace {
     use crate::shading::Space;
     match space {
