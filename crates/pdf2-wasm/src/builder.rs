@@ -18,6 +18,7 @@ pub(crate) mod authoring_extra;
 mod authoring_extra2;
 mod authoring_pdf2;
 mod authoring_wave9;
+mod encryption;
 mod wave11;
 mod wave25;
 
