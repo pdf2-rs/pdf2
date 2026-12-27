@@ -152,12 +152,7 @@ impl Canvas {
         let is_group = self.group;
         let row_bytes = self.width as usize * 4;
         self.uniform = None;
-        let rows = if group.background[3] == 0 {
-            group.dirty_rows()
-        } else {
-            0..self.height
-        };
-        for y in rows {
+        for y in group.group_rows() {
             self.touch_row(y);
             let base = y as usize * row_bytes;
             let source_row = &group.pixels[base..base + row_bytes];

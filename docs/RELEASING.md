@@ -51,14 +51,14 @@ for a crate that already exists.
 
 <!-- release-state:start -->
 
-Current state (2026-12-25), read back from the registries after the release:
+Current state (2026-12-27), read back from the registries after the release:
 
 | Crate | Version | Published by | Tag |
 | --- | --- | --- | --- |
-| `pdf2` | `1.81.0` | trusted publishing | `pdf2-v1.81.0` |
-| `pdf2-render` | `1.81.0` | trusted publishing | `render-v1.81.0` |
-| `pdf2-cli` | `1.81.0` | trusted publishing | `cli-v1.81.0` |
-| `pdf2-wasm` | `1.81.0` (crate and npm) | trusted publishing | `wasm-v1.81.0`, `npm-v1.81.0` |
+| `pdf2` | `1.82.1` | trusted publishing | `pdf2-v1.82.1` |
+| `pdf2-render` | `1.82.1` | trusted publishing | `render-v1.82.1` |
+| `pdf2-cli` | `1.82.1` | trusted publishing | `cli-v1.82.1` |
+| `pdf2-wasm` | `1.82.1` (crate and npm) | trusted publishing | `wasm-v1.82.1`, `npm-v1.82.1` |
 <!-- release-state:end -->
 
 Every crate has a trusted publisher on crates.io now (same repository, workflow

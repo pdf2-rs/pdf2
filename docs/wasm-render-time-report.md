@@ -1,15 +1,15 @@
 # Wasm render time
 
-**Total render time: 52.6 ms** across 386 pages.
-_2026-12-25 · macos-aarch64 · commit 1.81.0 · Node v26.15.1 · wasm 9028507 B raw / 3293483 B gzip · load 8.05 ms_
+**Total render time: 759.8 ms** across 441 pages.
+_2026-12-27 · macos-aarch64 · commit 1.82.1 · Node v26.15.1 · wasm 9348643 B raw / 3460735 B gzip · load 5.83 ms_
 
-_Host: MacBook-Air.local Darwin/arm64 Apple M3_
+_Host: localhost Darwin/arm64 Apple M3_
 
 | Group | Pages | Render time (ms) |
 | --- | ---: | ---: |
-| fixtures | 359 | 27.6 |
-| corpus | 27 | 25.0 |
-| **Total** | **386** | **52.6** |
+| fixtures | 414 | 31.1 |
+| corpus | 27 | 728.7 |
+| **Total** | **441** | **759.8** |
 
 ## History
 
@@ -17,9 +17,9 @@ _Host: MacBook-Air.local Darwin/arm64 Apple M3_
 %%{init: {"theme":"base","xyChart":{"showDataLabel":true},"themeVariables":{"xyChart":{"plotColorPalette":"#1e40af","dataLabelColor":"#111827"}}}}%%
 xychart-beta
     title "Wasm total render time (ms)"
-    x-axis [1.62.2, 1.63.0, 1.63.1, 1.63.2, 1.64.0, 1.64.1, 1.64.2, 1.64.3, 1.64.4, 1.64.5, 1.65.0, 1.65.1, 1.65.2, 1.66.0, 1.66.1, 1.66.2, 1.67.0, 1.67.1, 1.67.2, 1.68.0, 1.68.1, 1.68.2, 1.69.0, 1.69.1, 1.69.2, 1.70.0, 1.70.1, 1.71.0, 1.71.1, 1.71.2, 1.72.0, 1.72.1, 1.81.0]
-    y-axis "Render time (ms)" 0 --> 100
-    line [66.2, 65.4, 61.9, 59.5, 57.2, 54.5, 55.2, 52.7, 51.6, 51.9, 53.0, 53.1, 51.5, 52.5, 51.3, 52.2, 53.6, 53.7, 53.3, 54.0, 52.6, 52.3, 51.8, 52.2, 51.8, 51.0, 51.1, 51.0, 50.8, 50.6, 50.4, 51.1, 52.6]
+    x-axis [1.59.1, 1.60.0, 1.60.1, 1.60.2, 1.61.0, 1.61.1, 1.61.2, 1.62.0, 1.62.1, 1.70.2, 1.70.3, 1.72.2, 1.73.0, 1.74.0, 1.75.0, 1.76.1, 1.77.0, 1.77.1, 1.78.0, 1.78.1, 1.79.0, 1.79.1, 1.80.0, 1.80.1, 1.82.1]
+    y-axis "Render time (ms)" 0 --> 1000
+    line [134.5, 99.8, 75.7, 70.5, 69.8, 66.8, 65.5, 72.6, 74.3, 50.8, 51.2, 48.5, 48.9, 50.2, 49.3, 50.2, 49.4, 49.9, 49.7, 50.7, 48.8, 50.7, 49.2, 51.7, 759.8]
 ```
 
 ## By group
@@ -29,6 +29,6 @@ xychart-beta
 xychart-beta
     title "Render time by group (ms)"
     x-axis [fixtures, corpus]
-    y-axis "Render time (ms)" 0 --> 50
-    bar [27.6, 25.0]
+    y-axis "Render time (ms)" 0 --> 1000
+    bar [31.1, 728.7]
 ```
