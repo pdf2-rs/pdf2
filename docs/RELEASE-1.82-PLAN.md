@@ -5,19 +5,16 @@ follows `RELEASE-STRATEGY.md`: 10–15 substantial features, one feature per PR,
 and no more than two measured performance PRs. A release smaller than ten
 features waits; it is not tagged early to fill quota.
 
-**Status at 2026-12-26 22:05 CET:** **fourteen features are merged**, each with
-green PR and post-merge `main` CI. The integrated final commit is
-`00a3337e` (`feat(render): add opt-in Catmull-Rom image interpolation with
-bounded ringing (#1620)`). `cargo gate --full` passed on an exact fresh copy of
-`c4066e41`; the final bicubic PR `#1620` ran the full Gate, Benchmarks, no_std,
-wasm, wasm-package, oracle, Semver, Package and licence jobs, and post-merge
-`main` CI on `00a3337e` is green. **1.82.0 was released on 2026-12-26 at `1913f543`** by
-`scripts/release.sh 1.82.0 --theme features`; all five tags were pushed one per
-push and the script verified crates.io (`pdf2`, `pdf2-render`, `pdf2-cli`,
-`pdf2-wasm`), npm (`pdf2-wasm`) all at 1.82.0, all five GitHub releases,
-docs.rs, and the Pages deployment. Independent review nodes were unavailable,
-so maintainer self-review covered the final four PRs (#1615, #1616, #1617,
-#1620).
+**Status at 2026-12-27 02:16 CET:** **fourteen 1.82.0 features and the 1.82.1
+maintenance bundle are released**, each with green PR and post-merge `main` CI.
+**1.82.0 was released on 2026-12-26 at `1913f543`** by
+`scripts/release.sh 1.82.0 --theme features`; **1.82.1 was released on
+2026-12-27 at `27ef5965`** (`chore: prepare the 1.82.1 release (#1632)`) by the
+maintenance flow and verified from crates.io, npm, all five GitHub releases,
+docs.rs, and Pages. The final 1.82.1 `cargo gate --full` passed; the release PR
+and post-merge `main` CI were green. Independent review nodes were unavailable,
+so maintainer self-review covered the final feature PRs (#1615, #1616, #1617,
+#1620) and the nine maintenance fixes.
 
 ## Feature bundle
 
@@ -69,7 +66,21 @@ each with focused proof and measured performance numbers where applicable.
 Feature work does not consume this slot. If a category has fewer than three
 ready fixes, the maintenance release waits rather than becoming thin.
 
-The `scripts/release.sh 1.82.1 --theme maintenance --dry-run` precondition and
-crates.io volume-quota check pass. No 1.82.1 maintenance batch is prepared yet:
-all three categories still need their required three-fix minimum, so 1.82.1
-waits after the now-released 1.82.0 rather than becoming thin.
+**1.82.1 shipped 2026-12-27 at `27ef5965`** with the full minimum bundle, one
+fix per PR, and no `Added` entries:
+
+- **Correctness (3)**: vertical traced glyph advances follow the text-matrix
+  column (#1623); indirect rectangle/BBox entries resolve (#1624); `Tr` modes
+  5/6 paint before adding the glyph clip (#1625).
+- **Performance (3)**: offscreen groups composite only dirty rows (#1629,
+  measured **6.295708 → 1.559730 ms/render** on a 3000×3000 annotation probe,
+  output hash unchanged); short text-extraction operands stay inline (#1630,
+  `pages-1000` allocations **29,976 → 28,976**, bytes **4,900,959 → 4,516,959**);
+  colour operators avoid per-operator allocations (#1631, probe **6.489308 →
+  5.458883 ms/render**, allocations **100,068 → 50,067**, output hash unchanged).
+- **Security (3)**: aggregate article-thread beads are capped at 4096 (#1626);
+  squiggly segment counts clamp before the `usize` cast (#1627); mesh
+  `/BitsPerFlag` is bounded to 1–32 (#1628).
+
+The maintenance release maintains the rule: the next maintenance window waits
+for three ready fixes in each category rather than cutting a thin release.
