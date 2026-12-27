@@ -24,10 +24,13 @@ struct Appearance {
     stream_id: Option<ObjectId>,
 }
 
+/// Recognised `/BM` names (11.3.5, Table 136), including the normal modes.
 fn is_blend_mode(name: &[u8]) -> bool {
     matches!(
         name,
-        b"Multiply"
+        b"Normal"
+            | b"Compatible"
+            | b"Multiply"
             | b"Screen"
             | b"Overlay"
             | b"Darken"
@@ -99,14 +102,30 @@ impl MutableDocument {
         };
         let (_, object) = self.resolve_with_id(value)?;
         let name = match object {
-            Object::Name(name) => Some(name),
-            Object::Array(items) => items.first().and_then(Object::as_name).map(<[u8]>::to_vec),
+            Object::Name(name) => is_blend_mode(&name).then_some(name),
+            // 11.6.3: an array names preferred modes in order; the first
+            // recognised one wins, following indirect array entries.
+            Object::Array(items) => {
+                let mut found = None;
+                for item in items {
+                    let Ok((_, resolved)) = self.resolve_with_id(&item) else {
+                        continue;
+                    };
+                    if let Object::Name(name) = resolved
+                        && is_blend_mode(&name)
+                    {
+                        found = Some(name);
+                        break;
+                    }
+                }
+                found
+            }
             _ => None,
         };
         let Some(name) = name else {
             return Ok(None);
         };
-        if matches!(name.as_slice(), b"Normal" | b"Compatible") || !is_blend_mode(&name) {
+        if matches!(name.as_slice(), b"Normal" | b"Compatible") {
             return Ok(None);
         }
         Ok(Some(name))
