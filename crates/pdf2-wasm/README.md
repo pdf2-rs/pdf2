@@ -36,6 +36,9 @@ it yourself, for example from a bundler asset or a `Uint8Array`.
 | `doc.isEncrypted()` | whether the file was encrypted (revisions 2–6 are read: RC4, AES-128 and AES-256) |
 | `doc.pageCount()` | number of pages |
 | `doc.pageSize(index)` | `[width, height]` in points, after `/Rotate` |
+| `doc.pageImages(index)` | image XObjects and inline images on a page as structured objects (see [Page inventory](#page-inventory)) |
+| `doc.pageFonts(index)` | font resources on a page as structured objects (see [Page inventory](#page-inventory)) |
+| `doc.pageInventory(index)` | one page's `{images, fonts}` inventory |
 | `doc.text(index)` | text on a page, in reading order; composite fonts decode through `/ToUnicode` or the predefined CMap the crate ships, and a font with no mapping throws an error naming what is missing |
 | `doc.metadata()` | the XMP packet as text, when the document has one |
 | `doc.renderPage(index, scale)` | RGBA8 `Uint8ClampedArray`; `scale` is device pixels per point |
@@ -44,6 +47,23 @@ it yourself, for example from a bundler asset or a `Uint8Array`.
 | `doc.layerConfiguration()` | the `/D` configuration metadata as `{baseState, on, off}`, or `null` when absent |
 | `doc.renderPageWithLayers(index, scale, overrides?)` | `renderPage` under per-call layer overrides |
 | `doc.renderPageToCanvasWithLayers(index, scale, canvas, overrides?)` | `renderPageToCanvas` under per-call layer overrides |
+
+## Page inventory
+
+`pageImages(index)` lists the page's `/Resources /XObject` image entries followed
+by inline images from its content streams. Each object carries `name`, `object`
+(`"<number> <generation>"` or `null`), `inline`, `width`, `height`,
+`bitsPerComponent`, `colorSpace`, `filters`, `mask`, `predictor` and
+`interpolate`. `pageFonts(index)` lists the page's `/Resources /Font` entries
+with `name`, `object`, `subtype`, `baseFont`, `encoding`, `embedded`,
+`toUnicode`, `widths`, `defaultWidth`, `firstChar`, `lastChar` and
+`descendants` (each with `object`, `subtype`, `baseFont`, `embedded`, `widths`
+and `defaultWidth`). `pageInventory(index)` returns both arrays as
+`{images, fonts}`. A page without the corresponding resources returns empty
+arrays; malformed or over-cap resource dictionaries throw a structured
+JavaScript error. The same readers back the crate's `Document::page_images`,
+`page_fonts` and `page_inventory` methods and the CLI's `images` and `fonts`
+commands.
 
 ## Links and actions
 

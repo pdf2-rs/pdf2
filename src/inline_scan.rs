@@ -1,25 +1,34 @@
-//! Inline image dictionary scanning for `pdf2 images`.
+//! Scanning inline images (`BI` / `ID` / `EI`) in a content stream.
+//!
+//! Inline images live entirely inside the content stream: an abridged
+//! dictionary after `BI`, one whitespace byte after `ID`, then image data up
+//! to the closing `EI` operator (§8.9.7). The scanner normalizes abbreviated
+//! dictionary keys and values to their full PDF names so callers can read the
+//! dictionary like any other image dictionary.
 
-use pdf2::{Dictionary, Object, Parser, Token};
+use alloc::vec::Vec;
 
-use crate::args::{Failure, Run};
-use crate::commands::{at, display};
+use crate::error::{Error, Result};
+use crate::lexer::Token;
+use crate::lexer::{is_delimiter, is_whitespace};
+use crate::object::{Dictionary, Object};
+use crate::parser::Parser;
 
-/// Scan a page's content stream for inline images and return their dictionaries
-/// with abbreviated keys and values normalized to their full PDF names.
-pub(crate) fn inline_dicts(
-    run: &Run,
-    content: &[u8],
-    page_number: usize,
-) -> Result<Vec<Dictionary>, Failure> {
+/// Scan a page's content stream for inline images.
+///
+/// Returns each inline image's dictionary with abbreviated keys and values
+/// normalized to their full PDF names. A malformed stream, an inline
+/// dictionary without `ID`, a dictionary key that is not a name, or an inline
+/// image without a closing `EI` is refused.
+pub fn inline_image_dicts(content: &[u8]) -> Result<Vec<Dictionary>> {
     let mut parser = Parser::new(content);
     let mut dicts = Vec::new();
     loop {
-        let token = parser.next_token().map_err(|error| at(run, error))?;
+        let token = parser.next_token()?;
         match token {
             Token::Eof => break,
             Token::Keyword(keyword) if keyword == b"BI" => {
-                dicts.push(scan_inline(&mut parser, run, page_number)?);
+                dicts.push(scan_inline(&mut parser)?);
             }
             _ => {}
         }
@@ -29,16 +38,16 @@ pub(crate) fn inline_dicts(
 
 /// Skip an inline image whose `BI` keyword was just consumed.
 ///
-/// Returns false when the dictionary or closing `EI` cannot be found; the
+/// Returns `false` when the dictionary or closing `EI` cannot be found; the
 /// caller abandons the scan rather than guessing at the data boundary.
-pub(crate) fn skip_inline_image(parser: &mut Parser<'_>) -> bool {
+pub fn skip_inline_image(parser: &mut Parser<'_>) -> bool {
     read_inline_image(parser).is_some()
 }
 
 /// Parse an inline image dictionary whose `BI` keyword was just consumed, skip
 /// its data to the closing `EI`, and return the normalized dictionary with the
 /// number of data bytes between `ID` and the whitespace before `EI`.
-pub(crate) fn read_inline_image(parser: &mut Parser<'_>) -> Option<(Dictionary, usize)> {
+pub fn read_inline_image(parser: &mut Parser<'_>) -> Option<(Dictionary, usize)> {
     let mut dict = Dictionary::new();
     loop {
         match parser.next_token() {
@@ -57,51 +66,41 @@ pub(crate) fn read_inline_image(parser: &mut Parser<'_>) -> Option<(Dictionary, 
     let (end, after) = inline_end(content, start, &dict)?;
     parser.seek(after);
     let mut data_end = end;
-    while data_end > start && pdf2::lexer::is_whitespace(content[data_end - 1]) {
+    while data_end > start && is_whitespace(content[data_end - 1]) {
         data_end -= 1;
     }
     Some((dict, data_end - start))
 }
 
 /// Parse one inline image's dictionary and skip its data to the closing `EI`.
-fn scan_inline(
-    parser: &mut Parser<'_>,
-    run: &Run,
-    page_number: usize,
-) -> Result<Dictionary, Failure> {
-    let what = format!("page {page_number} inline image");
+fn scan_inline(parser: &mut Parser<'_>) -> Result<Dictionary> {
     let mut dict = Dictionary::new();
     loop {
-        let token = parser.next_token().map_err(|error| at(run, error))?;
+        let token = parser.next_token()?;
         match token {
             Token::Eof => {
-                return Err(Failure::input(format!(
-                    "{}: {what} has no ID keyword",
-                    display(run)
-                )));
+                return Err(Error::malformed(
+                    "an inline image dictionary without an ID keyword",
+                ));
             }
             Token::Keyword(keyword) if keyword == b"ID" => break,
             Token::Name(key) => {
-                let value = parser.parse_object().map_err(|error| at(run, error))?;
+                let value = parser.parse_object()?;
                 let key = inline_key(&key).to_vec();
                 let value = normalize_inline_value(&key, value);
                 dict.insert(key, value);
             }
             _ => {
-                return Err(Failure::input(format!(
-                    "{}: {what} dictionary key is not a name",
-                    display(run)
-                )));
+                return Err(Error::malformed(
+                    "an inline image dictionary key that is not a name",
+                ));
             }
         }
     }
     let content = parser.content();
     let start = data_start(content, parser.raw_position());
     let Some((_end, after)) = inline_end(content, start, &dict) else {
-        return Err(Failure::input(format!(
-            "{}: {what} has no closing EI",
-            display(run)
-        )));
+        return Err(Error::malformed("an inline image without a closing EI"));
     };
     parser.seek(after);
     Ok(dict)
@@ -184,10 +183,7 @@ fn inline_filter(name: &[u8]) -> Vec<u8> {
 /// The data after `ID` starts after one whitespace byte (CRLF counts as one).
 fn data_start(content: &[u8], raw: usize) -> usize {
     let mut start = raw.min(content.len());
-    if content
-        .get(start)
-        .is_some_and(|byte| pdf2::lexer::is_whitespace(*byte))
-    {
+    if content.get(start).is_some_and(|byte| is_whitespace(*byte)) {
         let was_cr = content[start] == b'\r';
         start += 1;
         if was_cr && content.get(start) == Some(&b'\n') {
@@ -220,12 +216,12 @@ fn find_operator(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     while index + needle.len() <= haystack.len() {
         if &haystack[index..index + needle.len()] == needle {
             let before_ok = index == 0
-                || pdf2::lexer::is_whitespace(haystack[index - 1])
-                || pdf2::lexer::is_delimiter(haystack[index - 1]);
+                || is_whitespace(haystack[index - 1])
+                || is_delimiter(haystack[index - 1]);
             let after = index + needle.len();
             let after_ok = after >= haystack.len()
-                || pdf2::lexer::is_whitespace(haystack[after])
-                || pdf2::lexer::is_delimiter(haystack[after]);
+                || is_whitespace(haystack[after])
+                || is_delimiter(haystack[after]);
             if before_ok && after_ok {
                 return Some(index);
             }

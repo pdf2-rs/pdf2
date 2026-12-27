@@ -112,7 +112,7 @@ fn check_content(
         match token {
             Token::Eof => break,
             Token::Keyword(keyword) if keyword == b"BI" => {
-                if let Some((dict, _)) = crate::inspect_inline::read_inline_image(&mut parser) {
+                if let Some((dict, _)) = pdf2::inline_scan::read_inline_image(&mut parser) {
                     check_inline(document, &dict, part, findings, where_);
                 } else {
                     break;

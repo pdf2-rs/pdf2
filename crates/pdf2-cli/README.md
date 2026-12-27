@@ -333,7 +333,9 @@ described by `/W`; `defaultWidth` is `/MissingWidth` or `/DW`. Composite
 font, embedded program, width count and default width, and their first
 descendant's widths/default width are repeated on the parent. Missing pages are
 input errors (exit 2) and malformed or cyclic indirect resource references are
-refused rather than followed indefinitely.
+refused rather than followed indefinitely. Both commands use the core
+`Document::page_images` and `Document::page_fonts` readers, which the wasm
+binding also exposes as `pageImages`, `pageFonts` and `pageInventory`.
 
 A page dictionary written directly in its parent's `/Kids` array has no object
 id, so `object` is `null` in JSON and `-` in the human output.

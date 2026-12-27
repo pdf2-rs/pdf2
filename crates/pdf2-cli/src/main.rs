@@ -65,7 +65,6 @@ mod commands;
 mod inspect;
 mod inspect_fonts;
 mod inspect_images;
-mod inspect_inline;
 mod json;
 mod json_parse;
 mod metadata_edit;
