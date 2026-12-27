@@ -220,7 +220,7 @@ impl Walker<'_> {
         );
         let alpha_constant = self.state.fill_alpha;
         let blend = self.state.blend;
-        for y in 0..height {
+        for y in buffer.dirty_rows() {
             self.canvas.touch_row(y);
             let row = mask.row(y);
             for (x, &coverage) in row.iter().enumerate() {

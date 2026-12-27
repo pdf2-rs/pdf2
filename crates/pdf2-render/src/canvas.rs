@@ -11,6 +11,7 @@ fn luminosity_byte(pixel: [u8; 4]) -> u8 {
 
 mod blend;
 pub(crate) mod convert;
+mod dirty;
 mod pool;
 mod soft_mask;
 
@@ -151,7 +152,12 @@ impl Canvas {
         let is_group = self.group;
         let row_bytes = self.width as usize * 4;
         self.uniform = None;
-        for y in 0..self.height {
+        let rows = if group.background[3] == 0 {
+            group.dirty_rows()
+        } else {
+            0..self.height
+        };
+        for y in rows {
             self.touch_row(y);
             let base = y as usize * row_bytes;
             let source_row = &group.pixels[base..base + row_bytes];

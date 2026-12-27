@@ -237,7 +237,7 @@ impl Walker<'_> {
                 self.report.note(name.as_bytes());
             }
         }
-        for y in 0..height {
+        for y in buffer.dirty_rows() {
             self.canvas.touch_row(y);
             for x in 0..width {
                 let Some([r, g, b, a]) = buffer.pixel(x, y) else {
