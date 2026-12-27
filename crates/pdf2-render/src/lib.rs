@@ -53,6 +53,7 @@ mod raster;
 mod raster_clip;
 mod raster_rect;
 mod raster_spans;
+mod region;
 mod shading;
 mod text_run;
 mod type1;
@@ -71,6 +72,7 @@ pub use path::{Cap, Dash, Join, Path, Segment, Subpath};
 pub use pdf2::{Error, Rect, Result};
 pub use png::encode_png;
 pub use raster::{clip_mask, fill_polygons};
+pub use region::{RenderRegion, render_page_number_region, render_page_region};
 pub use walk::{
     GlyphBox, RenderOptions, RenderedPage, Report, TracedPage, render_page,
     render_page_cached_with_interpolation, render_page_number, render_page_number_cached,

@@ -21,6 +21,7 @@ mod args_page_content;
 mod args_page_labels;
 mod args_page_presentation;
 mod args_pdf2_catalog;
+mod args_render;
 mod args_text_page;
 mod args_wave11;
 mod args_wave12;
@@ -69,6 +70,7 @@ mod json;
 mod json_parse;
 mod metadata_edit;
 mod outlines_edit;
+mod render_command;
 mod text_page_edit;
 mod usage;
 mod validate;
@@ -283,8 +285,9 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
             run,
             page,
             scale,
+            region,
             out,
-        } => commands::render(&run, page, scale, &out),
+        } => render_command::render(&run, page, scale, region, &out),
         Command::Rotate {
             run,
             page,

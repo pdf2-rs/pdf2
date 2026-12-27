@@ -292,6 +292,48 @@ of a first render is the same picture as the uncached one, not the same bytes;
 cache is bounded by `IMAGE_CACHE_BUDGET_BYTES` (48 MiB), evicting the least
 recently used image when a page pushes it over.
 
+## Rendering a page region
+
+`RenderOptions` is unchanged. Two additive entry points crop the raster to an
+explicit rectangle in **device pixels** of the full-page image at the same
+`scale` (after `/CropBox`, `/Rotate` and `/UserUnit`):
+
+```rust
+pub struct RenderRegion { pub x0: u32, pub y0: u32, pub x1: u32, pub y1: u32 }
+pub fn render_page_region(
+    document: &Document,
+    page: &Page,
+    options: &RenderOptions,
+    region: RenderRegion,
+) -> crate::Result<RenderedPage>;
+pub fn render_page_number_region(
+    document: &Document,
+    page_index: usize,
+    options: &RenderOptions,
+    region: RenderRegion,
+) -> crate::Result<RenderedPage>;
+```
+
+The rectangle is half-open, `[x0, x1) × [y0, y1)`, with the origin at the
+top-left pixel of the full-page raster (`x` right, `y` down); the returned
+canvas is `(x1 - x0) × (y1 - y0)` and its `(0, 0)` is the full raster's
+`(x0, y0)`. The renderer shifts the page transform by that integer origin, so
+every pixel matches the corresponding pixel of `render_page` with the same
+scale, background, crop box and rotation, while only the region's canvas is
+allocated. A region that is empty (`x0 >= x1` or `y0 >= y1`) or reaches outside
+the full-page raster is refused with `Error::Malformed`; a whole-page region is
+equivalent to `render_page`. The proof is `crates/pdf2-render/tests/region.rs`,
+covering scale, background, rotation and crop box by pixel comparison.
+
+The CLI exposes the same rectangle as `pdf2 render --region x0,y0,x1,y1`, in
+whole non-negative device pixels of the full-page raster at `--scale`; the
+command line refuses non-finite, non-integer and empty rectangles with exit
+code 1, and the page refuses out-of-bounds rectangles with exit code 2.
+`--json` reports `file`, `page`, `scale`, `width`, `height`, `out`, `region`
+(`[x0, y0, x1, y1]` or `null`) and `report`; the PNG itself is deterministic
+because both entry points end in the same fixed encoder. Tests live in
+`crates/pdf2-cli/tests/render_region.rs`.
+
 ## Traced glyph output
 
 `render_page_traced` and the wasm `glyphs`/`glyph_texts` accessors retain at
