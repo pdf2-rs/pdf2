@@ -159,6 +159,10 @@ pub struct PdfDocument {
     /// traced render paints the page to place the glyphs. Cached with the
     /// image cache, the second call and the second accessor are free.
     glyphs: RefCell<BTreeMap<usize, Rc<PageGlyphs>>>,
+    /// The last page whose spans were extracted, shared by `spans`,
+    /// `spanTexts` and `spanDetails`: extracting re-runs the text interpreter
+    /// over the page, and the accessors are called back to back.
+    spans: RefCell<Option<(usize, Rc<Vec<pdf2::TextSpan>>)>>,
     password: Vec<u8>,
 }
 
@@ -194,6 +198,7 @@ impl PdfDocument {
                 document,
                 cache: Rc::new(RefCell::new(ImageCache::new(IMAGE_CACHE_BUDGET_BYTES))),
                 glyphs: RefCell::new(BTreeMap::new()),
+                spans: RefCell::new(None),
                 password,
             })
             .map_err(failure)
@@ -433,7 +438,7 @@ impl PdfDocument {
     pub fn spans(&self, index: usize) -> Result<Vec<f64>, JsError> {
         let spans = self.spans_of(index)?;
         let mut out = Vec::with_capacity(spans.len() * 4);
-        for span in spans {
+        for span in spans.iter() {
             out.extend_from_slice(&[
                 span.bounds.x0,
                 span.bounds.y0,
@@ -449,8 +454,8 @@ impl PdfDocument {
     pub fn span_texts(&self, index: usize) -> Result<Vec<String>, JsError> {
         Ok(self
             .spans_of(index)?
-            .into_iter()
-            .map(|span| span.text)
+            .iter()
+            .map(|span| span.text.clone())
             .collect())
     }
 
@@ -557,9 +562,16 @@ impl PdfDocument {
         Ok(entry)
     }
 
-    fn spans_of(&self, index: usize) -> Result<Vec<pdf2::TextSpan>, JsError> {
+    fn spans_of(&self, index: usize) -> Result<Rc<Vec<pdf2::TextSpan>>, JsError> {
+        if let Some((cached, spans)) = self.spans.borrow().as_ref()
+            && *cached == index
+        {
+            return Ok(Rc::clone(spans));
+        }
         let page = self.document.page(index).map_err(failure)?;
-        self.document.spans(&page).map_err(failure)
+        let spans = Rc::new(self.document.spans(&page).map_err(failure)?);
+        *self.spans.borrow_mut() = Some((index, Rc::clone(&spans)));
+        Ok(spans)
     }
 
     /// Resolve a URI fragment destination as `{page, kind}` or `null`.

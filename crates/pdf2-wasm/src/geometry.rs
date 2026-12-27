@@ -23,7 +23,7 @@ impl PdfDocument {
     #[wasm_bindgen(js_name = spanDetails)]
     pub fn span_details(&self, index: usize) -> Result<JsValue, JsError> {
         let array = js_sys::Array::new();
-        for span in self.spans_of(index)? {
+        for span in self.spans_of(index)?.iter() {
             let object = js_sys::Object::new();
             text(&object, &span.text);
             set(&object, "bounds", rect_value(span.bounds));
