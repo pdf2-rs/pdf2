@@ -59,6 +59,7 @@ pub mod filter;
 pub mod form_authoring;
 mod form_choice_options;
 pub mod form_create;
+mod form_data;
 mod form_field_count;
 mod form_field_names;
 mod form_metadata;
@@ -188,6 +189,7 @@ pub use form_create::{
     CheckboxFieldSpec, ChoiceFieldSpec, PushButtonSpec, RadioGroupSpec, RadioOption,
     SignatureFieldSpec, TextFieldSpec,
 };
+pub use form_data::{FormData, FormDataField};
 pub use form_metadata::FormFieldMetadata;
 pub use forms::{ChoiceOption, Field, FieldKind, FieldValue, Widget, field, fields};
 pub use geospatial::{CoordinateSystem, Geospatial};

@@ -60,6 +60,11 @@ expect(JSON.stringify(filled.formFields()).includes('"value":"Ada"'), 'fillText 
 expect(filled.pageCount() === 1, 'fillText keeps the document pages');
 const button = wasm.open(form.setButton('Agree', 'On'), undefined);
 expect(JSON.stringify(button.formFields()).includes('"value":"On"'), 'setButton chooses the button state');
+const formData = wasm.open(wasm.open(wasm.open(form.fillText('Name.First', 'Ada', true), undefined).setButton('Agree', 'On'), undefined).setChoice('Choice', 'alpha'), undefined).exportFormData();
+expect(Array.isArray(formData.fields) && formData.fields.find((field) => field.name === 'Name.First')?.value === 'Ada' && formData.fields.find((field) => field.name === 'Choice')?.choices?.some((choice) => choice.export === 'alpha'), 'exportFormData carries field values and choices');
+const importedForm = wasm.open(form.importFormData(formData), undefined);
+expect(importedForm.formFields().find((field) => field.name === 'Name.First')?.value === 'Ada' && importedForm.formFields().find((field) => field.name === 'Agree')?.value === 'On' && importedForm.formFields().find((field) => field.name === 'Choice')?.value === 'alpha', 'importFormData applies text, button and choice values');
+refuses(() => form.importFormData({ fields: [{ name: 'Missing', kind: 'Tx', value: 'x', values: [] }] }), 'importFormData refuses unknown fields');
 const info = wasm.open(
   original.setInfoFields({ title: 'Info Title', author: 'Ada', keywords: null }),
   undefined,
