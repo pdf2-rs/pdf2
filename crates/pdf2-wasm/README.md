@@ -211,6 +211,16 @@ doc.renderPageToCanvas(0, 1.5, canvasElement);
   `open(bytes, password)` using either password; a wrong password or invalid
   argument throws without changing the builder. Encrypted saves are
   deterministic and the builder stays usable afterwards.
+- Linearized output: `saveLinearized()` returns a classic-xref Annex F PDF 2.0
+  file as a `Uint8Array` with a `/Linearized` dictionary, applying the same XMP
+  metadata and `/Info` overlay as `save()`; `open(bytes).isLinearized()`
+  reports it and the builder stays usable afterwards. Only single-page
+  documents, or multi-page documents whose page-owned object graphs are fully
+  private, are written: an empty builder, cross-page shared objects (including
+  the shared `/F1` font after two `addPage()` calls) and features needing
+  conditional hint tables (Info fields, outlines, forms, attachments, page
+  labels, named destinations) throw a JavaScript error and leave the builder
+  unchanged.
 
 ## Layers (optional content)
 
