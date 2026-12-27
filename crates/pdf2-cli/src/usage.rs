@@ -64,7 +64,7 @@ Usage:
   pdf2 viewer <file> [--password <pw>] [--json]
   pdf2 set-info <file> [--title <s>] [--author <s>] [--subject <s>] [--keywords <s>] [--creator <s>] [--producer <s>] [--creation-date <d>] [--mod-date <d>] --out <path> [--password <pw>]
   pdf2 linearization <file> [--password <pw>] [--json]
-  pdf2 set-page-labels <file> --start <n> [--style <D|R|r|A|a>] [--prefix <text>] [--first <n>] --out <path> [--password <pw>]
+  pdf2 set-page-labels <file> (--start <n> [--style <D|R|r|A|a>] [--prefix <text>] [--first <n>] | --ranges <json-file>) --out <path> [--password <pw>] [--json]
   pdf2 requirements <file> [--password <pw>] [--json]
   pdf2 set-requirements <file> --requirements <json-file> --out <path> [--password <pw>] [--json]
   pdf2 clear-requirements <file> --out <path> [--password <pw>] [--json]
@@ -225,7 +225,7 @@ Commands:
   viewer  catalog /ViewerPreferences flags and display modes
   set-info  update trailer /Info fields and write an incremental copy to --out
   linearization  first-object /Linearized dictionary fields
-  set-page-labels  write one /PageLabels range and an incremental copy to --out
+  set-page-labels  write one /PageLabels range, or ranges from a JSON array, and an incremental copy to --out
   requirements  catalog /Requirements document requirement entries
   set-requirements  replace catalog /Requirements from a JSON array and write an incremental copy
   clear-requirements  remove catalog /Requirements and write an incremental copy

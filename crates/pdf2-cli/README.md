@@ -43,7 +43,7 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
 | `pdf2 set-outlines <file> --outlines <json-file> --out <path> [--json]` | replace the bookmark tree |
 | `pdf2 set-box <file> --page <n> --box <name> --rect <x0> <y0> <x1> <y1> --out <path>` | set one page box |
 | `pdf2 rotate <file> --page <n> --degrees <d> --out <path>` | set one page's `/Rotate` |
-| `pdf2 set-page-labels <file> --start <n> ... --out <path>` | write one `/PageLabels` range |
+| `pdf2 set-page-labels <file> (--start <n> [--style <D\|R\|r\|A\|a>] [--prefix <text>] [--first <n>] \| --ranges <json-file>) --out <path> [--json]` | write one `/PageLabels` range or a JSON array of ranges |
 | `pdf2 set-metadata <file> <xmp-file> --out <path>` | replace the catalog XMP packet |
 | `pdf2 set-metadata-fields <file> --title ... --out <path> [--json]` | update structured XMP fields |
 | `pdf2 set-info <file> --title ... --out <path>` | update trailer `/Info` fields |
@@ -133,6 +133,28 @@ one-based `page` shorthand for `/Fit`. Names must be unique within the call,
 pages must exist, and at most 4096 destinations may be written.
 `set-open-action --dest <name>` accepts an existing named destination, and
 `add-link --named-dest <name>` adds a link annotation targeting one.
+
+### `set-page-labels` JSON schema
+
+`--ranges` names a UTF-8 JSON file containing an array of `{start, style?,
+prefix?, first?}` objects matching the range entries `page-label-ranges --json`
+prints (and accepts no other fields). `start` is the zero-based first page
+index (required); `style` is `D`, `R`, `r`, `A` or `a`; `prefix` is the `/P`
+label prefix text; `first` is the positive `/St` first number (default `1` when
+omitted or `null`).
+An empty array, duplicate starts, starts past the last page, unknown fields or
+styles, duplicate fields, wrong types, a zero `first` and a prefix over 4096
+bytes are refused with exit code 2 and no output. `--ranges` cannot be combined
+with `--start`, `--style`, `--prefix` or `--first` (usage error, exit 1). The
+single-range flags remain unchanged, and `--json` prints
+`{"file":...,"out":...,"ranges":N}`.
+
+```json
+[
+  {"start": 0, "style": "D", "prefix": "Cover"},
+  {"start": 1, "style": "r", "prefix": "p-", "first": 3}
+]
+```
 
 ### `set-outlines` JSON schema
 
