@@ -2,6 +2,7 @@
 mod additional_actions_edit;
 mod annotation_appearance;
 mod annotation_author;
+pub(crate) mod annotation_build;
 mod annotation_edit;
 mod annotation_flatten;
 mod annotation_geometry;

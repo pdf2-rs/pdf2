@@ -33,10 +33,11 @@ workspace version; a fix to a font, a filter or a form rule reaches all of them.
   destinations, links, annotations and attachments are supported.
 - **Write**: `DocumentBuilder` creates clean PDF 2.0 files from scratch with
   pages, plain Unicode text (bundled GNU Unifont Type 3 fallback covering the
-  Unicode BMP), XMP metadata, outlines and other catalog features. New form
-  fields, annotations and form appearances can be authored with
-  `MutableDocument`; non-Latin text in form fields, free text, stamps and push
-  buttons uses the same embedded Unicode glyphs instead of mangling UTF-16
+  Unicode BMP), XMP metadata, outlines and other catalog features. Links,
+  markup and shape annotations can be authored on `DocumentBuilder` as well as
+  on `MutableDocument`, while new form fields and form appearances are authored
+  with `MutableDocument`; non-Latin text in form fields, free text, stamps and
+  push buttons uses the same embedded Unicode glyphs instead of mangling UTF-16
   bytes through WinAnsi.
 - **Targets**: `pdf2` builds with `core` + `alloc` (`--no-default-features
   --features alloc`) and the browser package is published on npm as

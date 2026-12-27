@@ -1,6 +1,9 @@
 //! Page annotation write helpers for the editing overlay.
 
 use crate::document::ObjectSource;
+use crate::document_edit::annotation_build::{page_link_annotation, uri_link_annotation};
+
+pub(super) use crate::document_edit::annotation_build::validated_link_rect;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId, PdfString};
@@ -102,42 +105,8 @@ impl MutableDocument {
         let target_id = target
             .id
             .ok_or_else(|| Error::malformed("the target page has no object to link to"))?;
-        let destination = link_destination(target_id, view)?;
-        let rect = validated_link_rect(rect)?;
-        let (page_id, mut page_dict) = self.editable_page(index)?;
-        let mut items = self.page_annotations(&page_dict)?;
-        if items.len() >= 4096 {
-            return Err(Error::TooMany {
-                what: "page annotation entries",
-                limit: 4096,
-            });
-        }
-        let mut annot = Dictionary::new();
-        annot.insert("Type", Object::name("Annot"));
-        annot.insert("Subtype", Object::name("Link"));
-        annot.insert(
-            "Rect",
-            Object::Array(alloc::vec![
-                Object::Real(rect.x0),
-                Object::Real(rect.y0),
-                Object::Real(rect.x1),
-                Object::Real(rect.y1),
-            ]),
-        );
-        annot.insert(
-            "Border",
-            Object::Array(alloc::vec![
-                Object::Integer(0),
-                Object::Integer(0),
-                Object::Integer(0),
-            ]),
-        );
-        annot.insert("Dest", destination);
-        let annot_id = self.try_add_object(Object::Dictionary(annot))?;
-        items.push(Object::Reference(annot_id));
-        page_dict.insert("Annots", Object::Array(items));
-        self.set_object(page_id, Object::Dictionary(page_dict));
-        Ok(annot_id)
+        let built = page_link_annotation(rect, target_id, view)?;
+        self.built_annotation(index, built)
     }
 
     /// Add a `/Link` annotation with a `/URI` action.
@@ -147,47 +116,8 @@ impl MutableDocument {
         rect: crate::Rect,
         uri: &str,
     ) -> Result<ObjectId> {
-        crate::caps::check_text(uri)?;
-        let rect = validated_link_rect(rect)?;
-        let (page_id, mut page_dict) = self.editable_page(index)?;
-        let mut items = self.page_annotations(&page_dict)?;
-        if items.len() >= 4096 {
-            return Err(Error::TooMany {
-                what: "page annotation entries",
-                limit: 4096,
-            });
-        }
-        let mut annot = Dictionary::new();
-        annot.insert("Type", Object::name("Annot"));
-        annot.insert("Subtype", Object::name("Link"));
-        annot.insert(
-            "Rect",
-            Object::Array(alloc::vec![
-                Object::Real(rect.x0),
-                Object::Real(rect.y0),
-                Object::Real(rect.x1),
-                Object::Real(rect.y1),
-            ]),
-        );
-        annot.insert(
-            "Border",
-            Object::Array(alloc::vec![
-                Object::Integer(0),
-                Object::Integer(0),
-                Object::Integer(0),
-            ]),
-        );
-        let mut action = Dictionary::new();
-        action.insert("S", Object::name("URI"));
-        let mut text = PdfString::literal(Vec::new());
-        text.set_text_value(uri);
-        action.insert("URI", Object::String(text));
-        annot.insert("A", Object::Dictionary(action));
-        let annot_id = self.try_add_object(Object::Dictionary(annot))?;
-        items.push(Object::Reference(annot_id));
-        page_dict.insert("Annots", Object::Array(items));
-        self.set_object(page_id, Object::Dictionary(page_dict));
-        Ok(annot_id)
+        let built = uri_link_annotation(rect, uri)?;
+        self.built_annotation(index, built)
     }
 
     /// Set or clear one annotation's hidden `/F` flag bit.
@@ -410,66 +340,4 @@ impl MutableDocument {
         self.set_object(page_id, Object::Dictionary(dict));
         Ok(())
     }
-}
-
-/// Normalise a link rectangle and refuse non-finite coordinates or extents
-/// before an annotation object is added to the overlay.
-pub(super) fn validated_link_rect(rect: crate::Rect) -> Result<crate::Rect> {
-    if ![rect.x0, rect.y0, rect.x1, rect.y1]
-        .iter()
-        .all(|value| value.is_finite())
-    {
-        return Err(Error::malformed("annotation coordinates must be finite"));
-    }
-    let rect = crate::Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
-    if !rect.width().is_finite() || !rect.height().is_finite() {
-        return Err(Error::malformed(
-            "annotation rectangle dimensions must be finite",
-        ));
-    }
-    Ok(rect)
-}
-
-/// Build the `/Dest` array `[page_ref, <view>...]` for a GoTo link.
-fn link_destination(page_id: ObjectId, view: &crate::DestinationView) -> Result<Object> {
-    use crate::DestinationView;
-    let mut items = alloc::vec![Object::Reference(page_id)];
-    match view {
-        DestinationView::Fit => items.push(Object::name("Fit")),
-        DestinationView::FitHorizontally(top) => {
-            items.push(Object::name("FitH"));
-            items.push(destination_number(*top)?);
-        }
-        DestinationView::FitVertically(left) => {
-            items.push(Object::name("FitV"));
-            items.push(destination_number(*left)?);
-        }
-        DestinationView::FitRectangle(rect) => {
-            items.push(Object::name("FitR"));
-            for &value in rect {
-                items.push(required_destination_number(value)?);
-            }
-        }
-        DestinationView::Xyz { left, top, zoom } => {
-            items.push(Object::name("XYZ"));
-            items.push(destination_number(*left)?);
-            items.push(destination_number(*top)?);
-            items.push(destination_number(*zoom)?);
-        }
-    }
-    Ok(Object::Array(items))
-}
-
-fn destination_number(value: Option<f64>) -> Result<Object> {
-    match value {
-        Some(value) => required_destination_number(value),
-        None => Ok(Object::Null),
-    }
-}
-
-fn required_destination_number(value: f64) -> Result<Object> {
-    if !value.is_finite() {
-        return Err(Error::malformed("a destination coordinate must be finite"));
-    }
-    Ok(Object::Real(value))
 }
