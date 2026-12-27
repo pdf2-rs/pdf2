@@ -2617,33 +2617,31 @@ impl Walker<'_> {
 
     fn load_font(&mut self, name: &[u8]) -> Option<LoadedFont> {
         let resources = self.resources.clone()?;
-        let fonts = match resolve(self.document, resources.get(b"Font")) {
-            Ok(Object::Dictionary(fonts)) => fonts,
-            _ => return None,
-        };
-        let entry = fonts.get(name)?.clone();
-        gstate::load_font_object(self, &entry)
+        gstate::load_font_resource(self, &resources, name)
     }
 
     /// Everything the walker needs from a font entry, with a note when the
     /// family is one this renderer cannot draw.
     fn font_entry_object(&mut self, entry: &Object) -> Option<LoadedFont> {
-        let font_object = resolve(self.document, Some(entry)).ok()?;
-        let Object::Dictionary(font) = font_object else {
-            return None;
-        };
-        let subtype = resolve(self.document, font.get(b"Subtype")).ok()?;
-        match subtype.as_name() {
-            Some(b"Type0") => return Some(self.cid_entry(&font)),
-            Some(b"Type3") => return Some(self.type3_entry(&font)),
+        let mut resolved = None;
+        let font = gstate::font_dictionary(self.document, entry, &mut resolved).ok()??;
+        let mut subtype_resolved = None;
+        let subtype =
+            gstate::font_name(self.document, font.get(b"Subtype"), &mut subtype_resolved).ok()?;
+        match subtype {
+            Some(b"Type0") => return Some(self.cid_entry(font)),
+            Some(b"Type3") => return Some(self.type3_entry(font)),
             _ => {}
         }
-        let encoding = self.encoding_for(&font);
-        let widths = self.widths_for(&font);
-        let kern = self.kern_for(&font);
-        if let Some(descriptor) = font.get(b"FontDescriptor") {
-            let descriptor = resolve(self.document, Some(descriptor)).ok()?;
-            if let Object::Dictionary(descriptor) = descriptor {
+        let encoding = self.encoding_for(font);
+        let widths = self.widths_for(font);
+        let kern = self.kern_for(font);
+        if let Some(descriptor_entry) = font.get(b"FontDescriptor") {
+            let mut resolved_descriptor = None;
+            let descriptor =
+                gstate::font_dictionary(self.document, descriptor_entry, &mut resolved_descriptor)
+                    .ok()?;
+            if let Some(descriptor) = descriptor {
                 let flags = resolve(self.document, descriptor.get(b"Flags"))
                     .ok()
                     .and_then(|value| value.as_integer())
@@ -2740,12 +2738,12 @@ impl Walker<'_> {
                 }
             }
         }
-        let base_font = font
-            .get(b"BaseFont")
-            .and_then(|value| resolve(self.document, Some(value)).ok())
-            .and_then(|value| value.as_name().map(<[u8]>::to_vec))
+        let mut base_resolved = None;
+        let base_font = gstate::font_name(self.document, font.get(b"BaseFont"), &mut base_resolved)
+            .ok()
+            .flatten()
             .unwrap_or_default();
-        if let Some(font) = Font::base14(encoding.clone(), &base_font) {
+        if let Some(font) = Font::base14(encoding.clone(), base_font) {
             return Some(LoadedFont {
                 font: Some(Rc::new(font)),
                 widths,
@@ -2755,7 +2753,7 @@ impl Walker<'_> {
                 note: None,
             });
         }
-        let note = if crate::font::is_standard14_symbol(&base_font) {
+        let note = if crate::font::is_standard14_symbol(base_font) {
             Some("font:base14-symbol")
         } else {
             None
@@ -2917,9 +2915,8 @@ impl Walker<'_> {
             .get(b"FirstChar")
             .and_then(|value| resolve(self.document, Some(value)).ok())
             .and_then(|value| value.as_integer())?;
-        let Object::Array(items) = resolve(self.document, font.get(b"Widths")).ok()? else {
-            return None;
-        };
+        let mut resolved = None;
+        let items = gstate::font_array(self.document, font.get(b"Widths"), &mut resolved)?;
         let widths: Vec<f64> = items
             .iter()
             .map(|item| number_of(self.document, Some(item)).unwrap_or(0.0))
@@ -2945,9 +2942,8 @@ impl Walker<'_> {
     /// `c1 c2 k c1 c2 k …` applied between adjacent glyphs. The rarer `/KW`
     /// two-column grid is not read: its row layout is ambiguous across readers.
     fn kern_for(&self, font: &Dictionary) -> Option<Rc<KernTable>> {
-        let Object::Array(items) = resolve(self.document, font.get(b"K")).ok()? else {
-            return None;
-        };
+        let mut resolved = None;
+        let items = gstate::font_array(self.document, font.get(b"K"), &mut resolved)?;
         // A trailing partial triple is ignored rather than guessed: the array is
         // read in whole `c1 c2 k` groups.
         let mut pairs = Vec::new();
@@ -2976,25 +2972,18 @@ impl Walker<'_> {
         let Some(encoding_object) = font.get(b"Encoding") else {
             return Encoding::standard();
         };
+        match encoding_object {
+            Object::Name(name) => return Encoding::from_name(name),
+            Object::Dictionary(dict) => return gstate::encoding_dict(self.document, dict),
+            _ => {}
+        }
         let Ok(encoding_object) = resolve(self.document, Some(encoding_object)) else {
             return Encoding::standard();
         };
         let Object::Dictionary(dict) = &encoding_object else {
             return Encoding::from_object(Some(&encoding_object)).unwrap_or_default();
         };
-        let mut encoding = match dict.get(b"BaseEncoding") {
-            Some(base) => match resolve(self.document, Some(base)) {
-                Ok(Object::Name(name)) => Encoding::from_name(&name),
-                _ => Encoding::standard(),
-            },
-            None => Encoding::standard(),
-        };
-        if let Some(differences) = dict.get(b"Differences")
-            && let Ok(Object::Array(items)) = resolve(self.document, Some(differences))
-        {
-            let _ = encoding.apply_differences(&items);
-        }
-        encoding
+        gstate::encoding_dict(self.document, dict)
     }
 
     fn apply_pending_clip(&mut self) {
@@ -3067,9 +3056,10 @@ fn integer(operands: &[Object], index: usize) -> i64 {
 }
 
 fn number_of(document: &Document, object: Option<&Object>) -> Option<f64> {
-    resolve(document, object)
-        .ok()
-        .and_then(|object| object.as_real())
+    match object? {
+        Object::Reference(id) => document.get_object(*id).ok()?.as_real(),
+        other => other.as_real(),
+    }
 }
 
 /// Whether an annotation's `/F` flags say a viewer hides it (12.5.3, table 165):
