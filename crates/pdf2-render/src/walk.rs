@@ -1003,7 +1003,7 @@ impl Walker<'_> {
             b"W" => self.pending_clip = Some(false),
             b"W*" => self.pending_clip = Some(true),
             b"n" => {
-                self.apply_pending_clip();
+                self.apply_pending_clip()?;
                 self.path = ContentPath::new();
             }
             // An uncoloured pattern's cell "shall not explicitly specify any
@@ -1298,7 +1298,7 @@ impl Walker<'_> {
         }
     }
     fn paint(&mut self, what: Paint, even_odd: bool) -> crate::Result<()> {
-        self.apply_pending_clip();
+        self.apply_pending_clip()?;
         let ctm = self.state.ctm;
         let fill_paints =
             !(matches!(self.state.space, Some(Space::Pattern)) && self.state.pattern.is_none());
@@ -1320,7 +1320,7 @@ impl Walker<'_> {
             return Ok(());
         }
         let scale = determinant_scale(ctm);
-        let polylines = self.path.flatten_with(ctm, self.state.flatness);
+        let polylines = self.path.flatten_cap(ctm, self.state.flatness)?;
         if matches!(what, Paint::Fill | Paint::Both) && fill_paints && !polylines.is_empty() {
             if let Some(pattern) = self.state.pattern.clone() {
                 // A pattern paints where the path fills: the path becomes the
@@ -2986,13 +2986,13 @@ impl Walker<'_> {
         gstate::encoding_dict(self.document, dict)
     }
 
-    fn apply_pending_clip(&mut self) {
+    fn apply_pending_clip(&mut self) -> crate::Result<()> {
         let Some(even_odd) = self.pending_clip.take() else {
-            return;
+            return Ok(());
         };
-        let polylines = self.path.flatten_with(self.state.ctm, self.state.flatness);
+        let polylines = self.path.flatten_cap(self.state.ctm, self.state.flatness)?;
         if clip_covers_canvas(&polylines, self.canvas.width(), self.canvas.height()) {
-            return;
+            return Ok(());
         }
         crate::raster_clip::clip_mask_in_place(
             &mut self.mask,
@@ -3001,6 +3001,7 @@ impl Walker<'_> {
             &polylines,
             even_odd,
         );
+        Ok(())
     }
 }
 

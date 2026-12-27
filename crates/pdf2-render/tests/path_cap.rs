@@ -113,6 +113,25 @@ fn repeated_rectangles_are_refused_at_the_segment_ceiling() {
     assert_cap("0 0 1 1 re ".repeat(LIMIT / 4 + 1) + "n", "path segments");
 }
 
+/// A tiny `/FL` (`i`) flatness tolerance must not turn the allowed segments
+/// into millions of flattened points before the raster limits apply.
+#[test]
+fn tiny_flatness_cannot_expand_curves_past_the_point_budget() {
+    let cubics = "0 0 10 10 20 0 c ".repeat(1024);
+    let content = format!("0.0001 i 0 0 m {cubics}f");
+    let error = render(&content).expect_err("tiny flatness past the point budget");
+    assert!(
+        matches!(
+            error,
+            Error::TooMany {
+                what: "flattened path points",
+                limit: 262_144
+            }
+        ),
+        "{error:?}"
+    );
+}
+
 #[test]
 fn paths_at_both_ceilings_remain_valid() {
     render(&("0 0 m ".repeat(LIMIT) + "n")).expect("subpaths at the ceiling");

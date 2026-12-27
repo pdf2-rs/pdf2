@@ -165,18 +165,38 @@ impl Path {
     /// Flatten to device-space polylines with the flatness tolerance in device
     /// pixels (`8.4.4`, ExtGState `/FL`); 0 keeps the 24-step default.
     pub fn flatten_with(&self, ctm: Matrix, flatness: f64) -> Vec<Vec<Point>> {
+        self.flatten_with_limit(ctm, flatness, usize::MAX)
+            .expect("an unbounded flatten stays within usize::MAX points")
+    }
+
+    /// Flatten to device-space polylines within the renderer's point cap.
+    pub(crate) fn flatten_cap(&self, ctm: Matrix, flatness: f64) -> crate::Result<Vec<Vec<Point>>> {
+        self.flatten_with_limit(ctm, flatness, crate::path_flat::MAX_FLAT_POINTS)
+    }
+
+    fn flatten_with_limit(
+        &self,
+        ctm: Matrix,
+        flatness: f64,
+        limit: usize,
+    ) -> crate::Result<Vec<Vec<Point>>> {
+        let mut total = 0usize;
         let mut polylines = Vec::with_capacity(self.subpaths.len());
         for subpath in &self.subpaths {
+            check_points(&mut total, 1, limit)?;
             let mut points = vec![ctm.apply(subpath.start)];
             let mut current = subpath.start;
             for segment in &subpath.segments {
                 match *segment {
                     Segment::Line(to) => {
+                        check_points(&mut total, 1, limit)?;
                         points.push(ctm.apply(to));
                         current = to;
                     }
                     Segment::Cubic { c1, c2, to } => {
                         let steps = crate::path_flat::steps(current, c1, c2, to, ctm, flatness);
+                        check_points(&mut total, steps, limit)?;
+                        points.reserve(steps);
                         for step in 1..=steps {
                             let t = step as f64 / steps as f64;
                             points.push(
@@ -193,6 +213,7 @@ impl Path {
                 if (first.x - last.x).abs() > f64::EPSILON
                     || (first.y - last.y).abs() > f64::EPSILON
                 {
+                    check_points(&mut total, 1, limit)?;
                     points.push(first);
                 }
             }
@@ -200,8 +221,22 @@ impl Path {
                 polylines.push(points);
             }
         }
-        polylines
+        Ok(polylines)
     }
+}
+
+/// Account for `additional` flattened points, refusing past `limit` before the
+/// points are allocated.
+fn check_points(total: &mut usize, additional: usize, limit: usize) -> crate::Result<()> {
+    let next = total
+        .checked_add(additional)
+        .filter(|next| *next <= limit)
+        .ok_or(crate::Error::TooMany {
+            what: "flattened path points",
+            limit,
+        })?;
+    *total = next;
+    Ok(())
 }
 
 /// Turn stroked polylines into filled polygons.
