@@ -40,6 +40,28 @@ pub fn run(command: &Wave20Command) -> Result<(), Failure> {
             new_name,
             out,
         } => rename_attachment(run, name, new_name, out),
+        Wave20Command::UpdateAttachment {
+            run,
+            name,
+            payload,
+            description,
+            relationship,
+            out,
+        } => update_attachment(
+            run,
+            name,
+            payload,
+            description.as_deref(),
+            relationship.as_deref(),
+            out,
+        ),
+        Wave20Command::RemoveAttachment { run, name, out } => remove_attachment(run, name, out),
+        Wave20Command::RemovePageAttachment {
+            run,
+            page,
+            name,
+            out,
+        } => remove_page_attachment(run, *page, name, out),
     }
 }
 
@@ -193,6 +215,80 @@ fn rename_attachment(run: &Run, name: &str, new_name: &str, out: &Path) -> Resul
     } else {
         println!(
             "wrote {}: renamed attachment `{name}` to `{new_name}`",
+            path_text(out)
+        );
+    }
+    Ok(())
+}
+
+fn update_attachment(
+    run: &Run,
+    name: &str,
+    payload: &Path,
+    description: Option<&str>,
+    relationship: Option<&str>,
+    out: &Path,
+) -> Result<(), Failure> {
+    let data = std::fs::read(payload)
+        .map_err(|error| Failure::input(format!("{}: {error}", path_text(payload))))?;
+    let mut edit = MutableDocument::new(open(run)?);
+    edit.update_attachment(name, &data, description, relationship)
+        .map_err(|error| at(run, error))?;
+    save_and_write(&edit, run, out)?;
+    if run.json {
+        println!(
+            "{{\"file\":{},\"out\":{},\"name\":{},\"description\":{},\"relationship\":{},\"bytes\":{}}}",
+            json::string(&display(run)),
+            json::string(&path_text(out)),
+            json::string(name),
+            option_json(description),
+            option_json(relationship),
+            data.len(),
+        );
+    } else {
+        println!(
+            "wrote {}: updated attachment `{name}` ({} bytes)",
+            path_text(out),
+            data.len()
+        );
+    }
+    Ok(())
+}
+
+fn remove_attachment(run: &Run, name: &str, out: &Path) -> Result<(), Failure> {
+    let mut edit = MutableDocument::new(open(run)?);
+    edit.remove_attachment(name)
+        .map_err(|error| at(run, error))?;
+    save_and_write(&edit, run, out)?;
+    if run.json {
+        println!(
+            "{{\"file\":{},\"out\":{},\"name\":{}}}",
+            json::string(&display(run)),
+            json::string(&path_text(out)),
+            json::string(name),
+        );
+    } else {
+        println!("wrote {}: removed attachment `{name}`", path_text(out));
+    }
+    Ok(())
+}
+
+fn remove_page_attachment(run: &Run, page: usize, name: &str, out: &Path) -> Result<(), Failure> {
+    let mut edit = MutableDocument::new(open(run)?);
+    edit.remove_page_attachment(page - 1, name)
+        .map_err(|error| at(run, error))?;
+    save_and_write(&edit, run, out)?;
+    if run.json {
+        println!(
+            "{{\"file\":{},\"out\":{},\"page\":{},\"name\":{}}}",
+            json::string(&display(run)),
+            json::string(&path_text(out)),
+            page,
+            json::string(name),
+        );
+    } else {
+        println!(
+            "wrote {}: removed page {page} attachment `{name}`",
             path_text(out)
         );
     }
