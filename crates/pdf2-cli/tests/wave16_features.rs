@@ -171,3 +171,118 @@ fn annotation_properties_command_sets_reads_clears_and_refuses() {
     assert!(!output.status.success());
     assert!(!refused.exists() || std::fs::read(&refused).expect("read").is_empty());
 }
+
+#[test]
+fn annotation_properties_command_sets_colours_and_refuses_invalid() {
+    let file = temp_file("colours.pdf", &fixture());
+    let spec = temp_file(
+        "colours-spec.json",
+        br#"{"color":[0.2,0.3,0.4],"interiorColor":[0.5,0.6,0.7]}"#,
+    );
+    let out = temp_file("colours-out.pdf", b"");
+    let output = run(&[
+        "set-annotation-properties",
+        file.to_str().expect("path"),
+        "--page",
+        "1",
+        "--annotation",
+        "1",
+        "--spec",
+        spec.to_str().expect("path"),
+        "--out",
+        out.to_str().expect("path"),
+        "--json",
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let doc = Document::open(std::fs::read(&out).expect("read")).expect("opens");
+    let details = doc.page_annotation_details(0).expect("details");
+    assert_eq!(details[0].colour, vec![0.2, 0.3, 0.4]);
+    assert!(details[1].colour.is_empty());
+    let interior = doc
+        .page_annotation_interior_colours(0)
+        .expect("interior colours");
+    assert_eq!(interior[0], vec![0.5, 0.6, 0.7]);
+    assert!(interior[1].is_empty());
+
+    let clear = temp_file("colours-clear.json", br#"{"interiorColor":null}"#);
+    let cleared = temp_file("colours-cleared.pdf", b"");
+    let output = run(&[
+        "set-annotation-properties",
+        out.to_str().expect("path"),
+        "--page",
+        "1",
+        "--annotation",
+        "1",
+        "--spec",
+        clear.to_str().expect("path"),
+        "--out",
+        cleared.to_str().expect("path"),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let doc = Document::open(std::fs::read(&cleared).expect("read")).expect("opens");
+    assert_eq!(
+        doc.page_annotation_details(0).expect("details")[0].colour,
+        vec![0.2, 0.3, 0.4]
+    );
+    assert!(
+        doc.page_annotation_interior_colours(0)
+            .expect("interior colours")[0]
+            .is_empty()
+    );
+
+    for (name, body) in [
+        ("colours-range.json", br#"{"color":[1.5,0,0]}"#.as_slice()),
+        (
+            "colours-length.json",
+            br#"{"interiorColor":[0.1,0.2]}"#.as_slice(),
+        ),
+        ("colours-null.json", br#"{"color":null}"#.as_slice()),
+        ("colours-type.json", br#"{"color":"red"}"#.as_slice()),
+    ] {
+        let bad = temp_file(name, body);
+        let refused = temp_file("colours-refused.pdf", b"unchanged");
+        let output = run(&[
+            "set-annotation-properties",
+            file.to_str().expect("path"),
+            "--page",
+            "1",
+            "--annotation",
+            "1",
+            "--spec",
+            bad.to_str().expect("path"),
+            "--out",
+            refused.to_str().expect("path"),
+        ]);
+        assert!(!output.status.success(), "{name} must be refused");
+        assert_eq!(
+            std::fs::read(&refused).expect("read"),
+            b"unchanged",
+            "{name} must leave --out untouched"
+        );
+    }
+
+    let valid = temp_file("colours-valid.json", br#"{"interiorColor":[0.1,0.2,0.3]}"#);
+    let refused = temp_file("colours-index-refused.pdf", b"unchanged");
+    let output = run(&[
+        "set-annotation-properties",
+        file.to_str().expect("path"),
+        "--page",
+        "1",
+        "--annotation",
+        "9",
+        "--spec",
+        valid.to_str().expect("path"),
+        "--out",
+        refused.to_str().expect("path"),
+    ]);
+    assert!(!output.status.success());
+    assert_eq!(std::fs::read(&refused).expect("read"), b"unchanged");
+}

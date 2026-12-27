@@ -90,6 +90,14 @@ fn set_properties(
         edit.set_page_annotation_quad_points(page, annotation, points.as_deref())
             .map_err(|error| at(run, error))?;
     }
+    if let Some(color) = parsed.color {
+        edit.set_page_annotation_color(page, annotation, color)
+            .map_err(|error| at(run, error))?;
+    }
+    if let Some(color) = parsed.interior_color {
+        edit.set_page_annotation_interior_color(page, annotation, color)
+            .map_err(|error| at(run, error))?;
+    }
     save_and_write(&edit, run, out)?;
     if run.json {
         println!(
