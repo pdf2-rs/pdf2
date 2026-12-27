@@ -5,8 +5,10 @@ use std::path::Path;
 use pdf2::MutableDocument;
 
 use crate::args::{Failure, Run};
+use crate::args_page_labels::{PageLabelRanges, SetPageLabels};
 use crate::authoring_edit::{load_json, save_and_write};
 use crate::authoring_json;
+use crate::authoring_page_labels;
 use crate::commands::{at, display, open, path_text};
 use crate::json;
 
@@ -88,6 +90,48 @@ pub(crate) fn clear_viewer_preferences(run: &Run, out: &Path) -> Result<(), Fail
         .map_err(|error| at(run, error))?;
     save_and_write(&edit, run, out)?;
     written(run, out, "viewer preferences cleared")
+}
+
+/// Replace the catalog `/PageLabels` number tree from `set-page-labels`.
+pub(crate) fn set_page_labels(command: &SetPageLabels) -> Result<(), Failure> {
+    let ranges = match &command.ranges {
+        PageLabelRanges::Single {
+            start,
+            style,
+            prefix,
+            first,
+        } => vec![pdf2::PageLabelRange {
+            start: *start,
+            style: style.clone(),
+            prefix: prefix.clone(),
+            first: *first,
+        }],
+        PageLabelRanges::Json(file) => load_json(file, authoring_page_labels::page_label_ranges)?,
+    };
+    let count = ranges.len();
+    let mut edit = MutableDocument::new(open(&command.run)?);
+    edit.set_page_labels(&ranges)
+        .map_err(|error| at(&command.run, error))?;
+    save_and_write(&edit, &command.run, &command.out)?;
+    if command.run.json {
+        println!(
+            "{{\"file\":{},\"out\":{},\"ranges\":{count}}}",
+            json::string(&display(&command.run)),
+            json::string(&path_text(&command.out)),
+        );
+    } else if let PageLabelRanges::Single { start, .. } = &command.ranges {
+        println!(
+            "wrote {}: page labels from page {}",
+            path_text(&command.out),
+            start + 1
+        );
+    } else {
+        println!(
+            "wrote {}: {count} page label range(s)",
+            path_text(&command.out)
+        );
+    }
+    Ok(())
 }
 
 /// Remove the catalog `/PageLabels` number tree.

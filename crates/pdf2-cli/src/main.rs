@@ -16,6 +16,7 @@ mod args_links;
 mod args_metadata;
 mod args_named_destinations;
 mod args_outlines;
+mod args_page_labels;
 mod args_page_presentation;
 mod args_pdf2_catalog;
 mod args_wave11;
@@ -36,6 +37,7 @@ mod authoring_command;
 mod authoring_document;
 mod authoring_edit;
 mod authoring_json;
+mod authoring_page_labels;
 mod authoring_pdf2_catalog;
 mod authoring_presentation;
 mod authoring_wave11;
@@ -219,21 +221,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Extra9(extra) => args_wave9::run(&extra),
         Command::SetInfo { run, info, out } => commands::set_info(&run, &info, &out),
         Command::Linearization(run) => commands::linearization(&run),
-        Command::SetPageLabels {
-            run,
-            start,
-            style,
-            prefix,
-            first,
-            out,
-        } => commands::set_page_labels(
-            &run,
-            start,
-            style.as_deref(),
-            prefix.as_deref(),
-            first,
-            &out,
-        ),
+        Command::SetPageLabels(command) => authoring_document::set_page_labels(&command),
         Command::Requirements(run) => commands::requirements(&run),
         Command::Xmp { run, out } => commands::xmp(&run, out.as_deref()),
         Command::MetadataFields(run) => commands::metadata_fields(&run),
