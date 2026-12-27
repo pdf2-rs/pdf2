@@ -151,6 +151,10 @@ Usage:
   pdf2 page-labels <file> [--password <pw>] [--json]
   pdf2 page-content <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 page-content-count <file> [--page <n> | --all] [--password <pw>] [--json]
+  pdf2 replace-page-content <file> --page <n> --content-file <path> --out <path> [--password <pw>] [--json]
+  pdf2 append-page-content <file> --page <n> --content-file <path> --out <path> [--password <pw>] [--json]
+  pdf2 prepend-page-content <file> --page <n> --content-file <path> --out <path> [--password <pw>] [--json]
+  pdf2 clear-page-content <file> --page <n> --out <path> [--password <pw>] [--json]
   pdf2 geospatial <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 set-box <file> --page <n> --box <media|crop|trim|bleed|art> --rect <x0> <y0> <x1> <y1> --out <path> [--password <pw>]
   pdf2 document-id <file> [--password <pw>] [--json]
@@ -296,6 +300,10 @@ Commands:
   page-labels  the page labels of every page
   page-content  decoded content streams of selected pages
   page-content-count  number of content streams on each selected page
+  replace-page-content  replace one page's /Contents with the raw bytes of --content-file
+  append-page-content  append one content stream to a page and write an incremental copy
+  prepend-page-content  prepend one content stream to a page and write an incremental copy
+  clear-page-content  remove one page's /Contents, keeping boxes and resources, and write an incremental copy
   geospatial  a page's /GEO measure bounds, coordinate systems and points
   set-box  set one page /MediaBox, /CropBox, /TrimBox, /BleedBox or /ArtBox and write an incremental copy to --out
   document-id  trailer /ID permanent and changing hex strings
