@@ -10,7 +10,7 @@ use super::{Font, SimpleWidths, TextInterpreter};
 use crate::document::Document;
 use crate::encoding::Encoding;
 use crate::error::{Error, Result};
-use crate::object::{Dictionary, Object};
+use crate::object::{Dictionary, Object, ObjectId};
 
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -228,6 +228,14 @@ impl Font {
     }
 }
 
+/// One `/Font` resource entry, parsed from a borrowed direct dictionary when it
+/// is a simple font and otherwise handed to the owned reader.
+enum FontEntry {
+    Borrowed(Arc<Font>),
+    Reference(ObjectId),
+    Owned(Dictionary),
+}
+
 impl TextInterpreter<'_> {
     pub(super) fn load_font(&mut self, name: Vec<u8>) -> Result<Arc<Font>> {
         if let Some((_, font)) = self
@@ -243,49 +251,35 @@ impl TextInterpreter<'_> {
     }
 
     fn read_font(&self, name: &[u8]) -> Result<Arc<Font>> {
-        let Some(font) = self.font_resource(name)? else {
+        let Some(entry) = self.font_resource(name)? else {
             return Err(Error::Malformed {
                 what: "content stream selects a font the page does not declare",
                 offset: None,
             });
         };
-        let id = match &font {
-            Object::Reference(id) => Some(*id),
-            _ => None,
-        };
-        if let Some(id) = id
-            && let Some(font) = self.document.font_cache().borrow().get(id)
-        {
-            return Ok(font);
-        }
-        let parsed = if let Some(font) = self.borrowed_simple_font(&font)? {
-            font
-        } else {
-            let font = self
-                .document
-                .resolve_shallow(Some(&font))?
-                .unwrap_or(Object::Null);
-            let Object::Dictionary(dict) = font else {
-                return Err(Error::Malformed {
-                    what: "font resource is not a dictionary",
-                    offset: None,
-                });
-            };
-            // A let-chain (`1.88`, edition 2024): the two conditions are one test.
-            if let Some(Object::Name(subtype)) =
-                self.document.resolve_shallow(dict.get(b"Subtype"))?
-                && subtype == b"Type0"
-            {
-                self.composite_font(&dict)?
-            } else {
-                Font::Simple {
-                    encoding: self.encoding_of(&dict)?,
-                    widths: self.simple_widths(&dict)?,
-                    to_unicode: self.simple_to_unicode(&dict)?,
+        let (id, font) = match entry {
+            FontEntry::Borrowed(font) => return Ok(font),
+            FontEntry::Owned(dict) => (None, Arc::new(self.owned_font(&dict)?)),
+            FontEntry::Reference(id) => {
+                if let Some(font) = self.document.font_cache().borrow().get(id) {
+                    return Ok(font);
                 }
+                let parsed = match self.document.with_object(id, |object| match object {
+                    Object::Dictionary(dict) => self.simple_font_dict_borrowed(dict),
+                    _ => Ok(None),
+                })? {
+                    Some(font) => font,
+                    None => {
+                        let font = self.document.get_object(id)?;
+                        let Object::Dictionary(dict) = font else {
+                            return Err(Error::malformed("font resource is not a dictionary"));
+                        };
+                        self.owned_font(&dict)?
+                    }
+                };
+                (Some(id), Arc::new(parsed))
             }
         };
-        let font = Arc::new(parsed);
         if let Some(id) = id {
             self.document
                 .font_cache()
@@ -295,9 +289,9 @@ impl TextInterpreter<'_> {
         Ok(font)
     }
 
-    /// The page's `/Font` resource named `name`, without cloning the resource
-    /// dictionary when it is a direct dictionary or already cached.
-    pub(super) fn font_resource(&self, name: &[u8]) -> Result<Option<Object>> {
+    /// The page's `/Font` resource named `name`: a direct simple font is parsed
+    /// in place and only unusual or indirect entries reach the owned reader.
+    fn font_resource(&self, name: &[u8]) -> Result<Option<FontEntry>> {
         let Some(fonts) = self
             .resources
             .as_deref()
@@ -305,35 +299,45 @@ impl TextInterpreter<'_> {
         else {
             return Ok(None);
         };
+        let found = |fonts: &Dictionary| match fonts.get(name) {
+            Some(entry) => self.font_entry(entry).map(Some),
+            None => Ok(None),
+        };
         match fonts {
-            Object::Dictionary(fonts) => Ok(fonts.get(name).cloned()),
+            Object::Dictionary(fonts) => found(fonts),
             Object::Reference(id) => self.document.with_object(*id, |object| match object {
-                Object::Dictionary(fonts) => Ok(fonts.get(name).cloned()),
-                _ => Ok(None),
-            }),
-            // Preserve the errors `resolve_shallow` reports for malformed dictionaries.
-            _ => match self
-                .document
-                .resolve_shallow(Some(fonts))?
-                .unwrap_or(Object::Null)
-            {
-                Object::Dictionary(fonts) => Ok(fonts.get(name).cloned()),
-                _ => Ok(None),
-            },
-        }
-    }
-
-    /// Parse `font` as a simple font from its borrowed dictionary. Returns
-    /// `None` when the font needs the general reader (composite fonts,
-    /// indirect fields, or malformed values that the reader reports).
-    pub(super) fn borrowed_simple_font(&self, font: &Object) -> Result<Option<Font>> {
-        match font {
-            Object::Dictionary(dict) => self.simple_font_dict_borrowed(dict),
-            Object::Reference(id) => self.document.with_object(*id, |object| match object {
-                Object::Dictionary(dict) => self.simple_font_dict_borrowed(dict),
+                Object::Dictionary(fonts) => found(fonts),
                 _ => Ok(None),
             }),
             _ => Ok(None),
+        }
+    }
+
+    /// Classify one `/Font` entry, borrowing a direct simple dictionary.
+    fn font_entry(&self, entry: &Object) -> Result<FontEntry> {
+        match entry {
+            Object::Reference(id) => Ok(FontEntry::Reference(*id)),
+            Object::Dictionary(dict) => Ok(match self.simple_font_dict_borrowed(dict)? {
+                Some(font) => FontEntry::Borrowed(Arc::new(font)),
+                None => FontEntry::Owned(dict.clone()),
+            }),
+            _ => Err(Error::malformed("font resource is not a dictionary")),
+        }
+    }
+
+    /// Parse an owned font dictionary with the general reader.
+    fn owned_font(&self, dict: &Dictionary) -> Result<Font> {
+        // A let-chain (`1.88`, edition 2024): the two conditions are one test.
+        if let Some(Object::Name(subtype)) = self.document.resolve_shallow(dict.get(b"Subtype"))?
+            && subtype == b"Type0"
+        {
+            self.composite_font(dict)
+        } else {
+            Ok(Font::Simple {
+                encoding: self.encoding_of(dict)?,
+                widths: self.simple_widths(dict)?,
+                to_unicode: self.simple_to_unicode(dict)?,
+            })
         }
     }
 
