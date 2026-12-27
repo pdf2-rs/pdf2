@@ -109,6 +109,8 @@ pub enum Command {
     RemoveAnnotation(crate::args_annotations::RemoveAnnotation),
     /// `clear-annotations`: clear every annotation on one page or all pages.
     ClearAnnotations(crate::args_annotations::ClearAnnotations),
+    /// `flatten-annotations`: fold visible annotation appearances into page content.
+    FlattenAnnotations(crate::args_flatten::FlattenAnnotations),
     /// `forms`: AcroForm fields.
     Forms(Run),
     /// `field-choices`: `/Opt` options of a choice field.
@@ -431,6 +433,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "add-annotation" => crate::args_annotations::parse_add_annotation(rest),
         "remove-annotation" => crate::args_annotations::parse_remove_annotation(rest),
         "clear-annotations" => crate::args_annotations::parse_clear_annotations(rest),
+        "flatten-annotations" => crate::args_flatten::parse_flatten_annotations(rest),
         name if crate::args_wave18::is_command(name) => crate::args_wave18::parse(name, rest),
         name if crate::args_wave19::is_command(name) => crate::args_wave19::parse(name, rest),
         name if crate::args_wave20::is_command(name) => crate::args_wave20::parse(name, rest),
@@ -1714,7 +1717,6 @@ mod tests {
     fn args(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| value.to_string()).collect()
     }
-
     fn run(file: &str) -> Run {
         Run {
             file: PathBuf::from(file),
@@ -1724,7 +1726,6 @@ mod tests {
             profiles: Vec::new(),
         }
     }
-
     #[test]
     fn help_and_version_are_flags() {
         assert_eq!(parse(&args(&["--help"])), Ok(Command::Help));
@@ -1733,7 +1734,6 @@ mod tests {
         assert_eq!(parse(&args(&["--version"])), Ok(Command::Version));
         assert_eq!(parse(&args(&["-V"])), Ok(Command::Version));
     }
-
     #[test]
     fn every_command_takes_a_file_password_and_json() {
         for name in ["info", "pages", "check"] {

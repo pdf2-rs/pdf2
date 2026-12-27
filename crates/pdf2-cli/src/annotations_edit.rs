@@ -1,4 +1,4 @@
-//! Annotation-authoring commands: add links, add annotations, remove and clear.
+//! Annotation-authoring commands: add links, add annotations, remove, clear and flatten.
 
 use std::path::Path;
 
@@ -6,6 +6,7 @@ use pdf2::{MutableDocument, ObjectId, Rect};
 
 use crate::args::{Failure, Run, Selection};
 use crate::args_annotations::{AddAnnotation, AnnotationKind, ClearAnnotations, RemoveAnnotation};
+use crate::args_flatten::FlattenAnnotations;
 use crate::args_links::{AddLink, LinkTarget};
 use crate::commands::{at, display, open, path_text};
 use crate::json;
@@ -276,6 +277,53 @@ pub fn clear_annotations(spec: &ClearAnnotations) -> Result<(), Failure> {
             ),
             Selection::All => println!(
                 "wrote {}: cleared annotations on {pages} page(s)",
+                path_text(&spec.out)
+            ),
+        }
+    }
+    Ok(())
+}
+
+/// `flatten-annotations`: fold visible annotation appearances into page content.
+pub fn flatten_annotations(spec: &FlattenAnnotations) -> Result<(), Failure> {
+    let mut edit = MutableDocument::new(open(&spec.run)?);
+    let (pages, flattened) = match spec.selection {
+        Selection::Page(page) => {
+            let flattened = edit
+                .flatten_page_annotations(page - 1)
+                .map_err(|error| at(&spec.run, error))?;
+            (1, flattened)
+        }
+        Selection::All => {
+            let pages = edit.page_count().map_err(|error| at(&spec.run, error))?;
+            let flattened = edit
+                .flatten_all_annotations()
+                .map_err(|error| at(&spec.run, error))?;
+            (pages, flattened)
+        }
+    };
+    save_and_write(&edit, &spec.run, &spec.out)?;
+    if spec.run.json {
+        match spec.selection {
+            Selection::Page(page) => println!(
+                "{{\"file\":{},\"out\":{},\"page\":{page},\"flattened\":{flattened}}}",
+                json::string(&display(&spec.run)),
+                json::string(&path_text(&spec.out)),
+            ),
+            Selection::All => println!(
+                "{{\"file\":{},\"out\":{},\"pages\":{pages},\"flattened\":{flattened}}}",
+                json::string(&display(&spec.run)),
+                json::string(&path_text(&spec.out)),
+            ),
+        }
+    } else {
+        match spec.selection {
+            Selection::Page(page) => println!(
+                "wrote {}: flattened {flattened} annotation(s) on page {page}",
+                path_text(&spec.out)
+            ),
+            Selection::All => println!(
+                "wrote {}: flattened {flattened} annotation(s) on {pages} page(s)",
                 path_text(&spec.out)
             ),
         }

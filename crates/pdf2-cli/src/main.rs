@@ -12,6 +12,7 @@ mod args_annotations;
 mod args_authoring;
 mod args_document_authoring;
 mod args_extra;
+mod args_flatten;
 mod args_links;
 mod args_metadata;
 mod args_named_destinations;
@@ -152,6 +153,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::AddAnnotation(spec) => annotations_edit::add_annotation(&spec),
         Command::RemoveAnnotation(spec) => annotations_edit::remove_annotation(&spec),
         Command::ClearAnnotations(spec) => annotations_edit::clear_annotations(&spec),
+        Command::FlattenAnnotations(spec) => annotations_edit::flatten_annotations(&spec),
         Command::Wave18(command) => wave18_edit::run(&command),
         Command::Wave19(command) => wave19_edit::run(&command),
         Command::Wave20(command) => wave20_edit::run(&command),

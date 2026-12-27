@@ -31,6 +31,7 @@ Usage:
   pdf2 clear-catalog-version <file> --out <path> [--password <pw>] [--json]
   pdf2 remove-annotation <file> --page <n> --index <n> --out <path> [--password <pw>] [--json]
   pdf2 clear-annotations <file> (--page <n> | --all) --out <path> [--password <pw>] [--json]
+  pdf2 flatten-annotations <file> (--page <n> | --all) --out <path> [--password <pw>] [--json]
   pdf2 forms <file> [--password <pw>] [--json]
   pdf2 field-choices <file> <name> [--password <pw>] [--json]
   pdf2 form-field <file> <name> [--password <pw>] [--json]
@@ -192,6 +193,7 @@ Commands:
   set-catalog-version  set the catalog /Version name and write an incremental copy to --out
   remove-annotation  remove one annotation by its one-based page index and write an incremental copy to --out
   clear-annotations  remove every annotation from one page or all pages and write an incremental copy to --out
+  flatten-annotations  fold visible annotation appearances into page content and write an incremental copy to --out
   forms   AcroForm fields: name, kind, value and flags
   field-choices  list /Opt options of a named choice field
   form-field  details of one named AcroForm field
