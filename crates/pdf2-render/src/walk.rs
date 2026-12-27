@@ -1734,22 +1734,6 @@ impl Walker<'_> {
             polygon.extend(contour.iter().map(|point| transform.apply(*point)));
         }
         let polygons = &self.glyph_polygons[..count];
-        // Modes 4–7 add the outlines to the *current* clip, as if they were a path
-        // filled by the non-zero winding rule (8.5.3.3). The clip accumulates and
-        // belongs to the graphics state, so `q`/`Q` already restores it.
-        if matches!(mode, 4..=7) {
-            crate::raster_clip::clip_mask_in_place(
-                &mut self.mask,
-                self.canvas.width(),
-                self.canvas.height(),
-                polygons,
-                false,
-            );
-        }
-        // Mode 7 clipped; it paints nothing.
-        if mode == 7 {
-            return Ok(false);
-        }
         let filled = matches!(mode, 0 | 2 | 4 | 6);
         if filled {
             fill_polygons_with(
@@ -1798,6 +1782,20 @@ impl Walker<'_> {
                     &mut self.fill,
                 );
             }
+        }
+        // Modes 4–7 add the outlines to the *current* clip for what follows
+        // (9.3.6), as a non-zero-winding path (8.5.3.3). Paint happens first:
+        // a mode 5/6 stroke is not confined to the glyph's fill interior, and
+        // mode 7 paints nothing before this clip. The clip accumulates and is
+        // restored by `q`/`Q` with the graphics state.
+        if matches!(mode, 4..=7) {
+            crate::raster_clip::clip_mask_in_place(
+                &mut self.mask,
+                self.canvas.width(),
+                self.canvas.height(),
+                polygons,
+                false,
+            );
         }
         Ok(false)
     }
