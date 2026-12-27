@@ -12,4 +12,14 @@ impl Canvas {
         let past = self.dirty_past.min(self.height).max(first);
         first..past
     }
+
+    /// Rows a group composite must visit: the dirty range for transparent
+    /// buffers, or the whole canvas when the background is not transparent.
+    pub(crate) fn group_rows(&self) -> Range<u32> {
+        if self.background[3] == 0 {
+            self.dirty_rows()
+        } else {
+            0..self.height
+        }
+    }
 }

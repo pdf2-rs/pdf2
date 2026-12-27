@@ -6,6 +6,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.82.1] — 2026-12-27
+
+This maintenance patch fixes outline and annotation geometry edge cases, bounds three untrusted-input paths, and reduces text extraction and group-rendering allocations without adding features or changing the public API.
+
+### Fixed
+
+- **Vertical traced glyphs report their column advance** (`#1623`): `GlyphBox.advance` for `/WMode 1` fonts now follows the text matrix's vertical axis instead of always applying the advance horizontally. Under an anisotropic `Tm 4 0 0 1` text matrix a 100-unit vertical advance previously reported 400 and now reports 100, matching the pen movement; covered by `vertical_writing.rs` (5 tests) and `glyph_boxes.rs` (13 tests).
+- **Indirect rectangle and BBox entries resolve** (`#1624`): Form `/BBox`, transparent-group `/BBox` and annotation `/Rect` now resolve both the array and each numeric entry, as required by ISO 32000-2 §7.3.10. A Form XObject with `/BBox [0 0 100 6 0 R]` previously reported `Do` and painted nothing; the new regression asserts the resolved clip and pixels, alongside indirect XObject/annotation/group tests (17 focused tests).
+- **Tr modes 5 and 6 paint before adding the glyph clip** (`#1625`): outline text now paints its fill/stroke under the prior clip and only then intersects its outline into the clip, so the centred mode 5/6 stroke keeps its outer half; mode 7 still paints nothing and clips. The pre-fix mode 5/6 pixel assertion failed at the outer stroke point and now passes with the clipping follow-up verified (7 focused tests), without changing outline or Type 3 mode behavior.
+
+### Performance
+
+- **Composite only dirty offscreen-group rows** (`#1629`): `Canvas` exposes its dirty row range and isolated transparency groups, soft-mask groups and annotation appearance buffers scan and touch only that range instead of the whole page. Reproducible macOS arm64 release probe (3000×3000 page, small 100×100 `/CA 0.5` annotation, 7 repetitions × 2 renders): median **6.295708 → 1.559730 ms/render (−75.2%)**; allocations and bytes unchanged; output hash `1261b4e9f3128645` identical. Focused transparency, blend, soft-mask, annotation, pattern and golden suites pass (53 tests).
+- **Keep short text-extraction content operands inline** (`#1630`): the interpreter keeps up to eight operands inline and spills to a heap vector only past eight, preserving the 4096-operand limit and parser behavior. Reproducible `cargo run --release -p pdf2-bench -- --runs 1 --json` on macOS arm64: `pages-1000` allocations **29,976 → 28,976 (−1,000)** and alloc bytes **4,900,959 → 4,516,959 (−384,000)**; `fixtures` allocations **28,604 → 28,169 (−435)** and bytes **3,975,343 → 3,808,303 (−167,040)**; `corpus` allocations **5,736 → 5,709** and bytes **3,346,919 → 3,336,551**. Text timing stayed flat within noise (**555,942 → 556,286 pages/s**); all content/text-focused suites passed (64 tests).
+- **Remove per-operator colour allocations** (`#1631`): `sc`/`SC`/`scn`/`SCN` use a 16-value stack buffer with heap spill only for longer component lists, and `Do`/`cs`/`sh`/pattern operands borrow names instead of cloning. Reproducible macOS arm64 release probe (50,000 DeviceRGB `scn` operators per page, 7 repetitions × 5 renders): median **6.489308 → 5.458883 ms/render (−15.9%)**, allocations **100,068 → 50,067 (−50,001)**, alloc bytes **3,556,762 → 1,956,753 (−1,600,009)**, output hash `569b9a4744e33025` identical. Shading, pattern, pattern-text, rendering-completeness, colour-space and rendering-gap suites passed (36 tests).
+
+### Security
+
+- **Cap aggregate article-thread beads** (`#1626`): thread and per-thread bead caps were independent, so repeating one 4095-bead ring across the allowed 4096 `/Threads` entries could retain ~16.7 million beads from a small file. A shared aggregate bead budget now refuses the second copy at the cap; a crafted two-thread PDF with a 4095-bead ring returns `Error::TooMany` instead of succeeding (63 lines of regression test plus existing authoring round trips).
+- **Clamp squiggly annotation segment counts** (`#1627`): a finite but huge `/QuadPoints` separation cast to `usize` saturated to `usize::MAX` and the `+ 1` panicked in debug builds (and wrapped to two segments in release). Segment counts are now clamped to 2–512 before allocation in both synthesized and authored annotation appearances; a 1e20-coordinate Squiggly regression panicked with `attempt to add with overflow` before the fix and renders cleanly after it.
+- **Bound mesh `/BitsPerFlag`** (`#1628`): mesh flag bits accepted any positive integer; `4294967295` overflowed the patch-bit sum in debug builds, while values above 32 made the reader silently return an empty mesh. `/BitsPerFlag` is now validated to `1..=32` like the coordinate/component widths; regressions assert both `4294967295` and `33` report `sh` and paint nothing (10 mesh tests pass).
+
 ## [1.82.0] — 2026-12-25
 
 ### Added
