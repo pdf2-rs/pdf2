@@ -47,6 +47,7 @@ mod form_fields;
 mod form_metadata;
 mod geometry;
 mod inspection;
+mod inventory;
 mod layers;
 mod readers;
 mod readers_more;

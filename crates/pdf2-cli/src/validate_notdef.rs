@@ -110,7 +110,7 @@ impl Walker<'_> {
                 Token::String(text) => strings.push(text.into_bytes()),
                 Token::Keyword(keyword) => {
                     if keyword == b"BI" {
-                        if !crate::inspect_inline::skip_inline_image(&mut parser) {
+                        if !pdf2::inline_scan::skip_inline_image(&mut parser) {
                             break;
                         }
                         pending_name = None;

@@ -87,7 +87,7 @@ fn check_content(content: &[u8], findings: &mut Vec<Finding>, part: &[u8], where
             Token::Keyword(keyword) => {
                 match keyword.as_slice() {
                     b"BI" => {
-                        if !crate::inspect_inline::skip_inline_image(&mut parser) {
+                        if !pdf2::inline_scan::skip_inline_image(&mut parser) {
                             break;
                         }
                     }

@@ -187,7 +187,7 @@ impl Walker<'_> {
                 }
                 Token::Keyword(keyword) => {
                     if keyword == b"BI" {
-                        if !crate::inspect_inline::skip_inline_image(&mut parser) {
+                        if !pdf2::inline_scan::skip_inline_image(&mut parser) {
                             break;
                         }
                         recent_names.clear();

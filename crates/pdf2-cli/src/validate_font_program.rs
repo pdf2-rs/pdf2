@@ -424,7 +424,7 @@ fn first_forbidden_operator(content: &[u8]) -> Option<Vec<u8>> {
                 if forbidden_glyph_operator(&keyword) {
                     return Some(keyword);
                 }
-                if keyword == b"BI" && !crate::inspect_inline::skip_inline_image(&mut parser) {
+                if keyword == b"BI" && !pdf2::inline_scan::skip_inline_image(&mut parser) {
                     break;
                 }
             }

@@ -147,8 +147,7 @@ impl Walker<'_> {
             match token {
                 Token::Eof => break,
                 Token::Keyword(keyword) if keyword == b"BI" => {
-                    let Some((dict, data_len)) =
-                        crate::inspect_inline::read_inline_image(&mut parser)
+                    let Some((dict, data_len)) = pdf2::inline_scan::read_inline_image(&mut parser)
                     else {
                         break;
                     };
