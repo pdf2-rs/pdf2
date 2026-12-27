@@ -124,7 +124,7 @@ pub(super) fn markup_appearance(
             let baseline = (thickness * 0.5).min(height * 0.1);
             let amplitude = (height * 0.08).clamp(0.5, 2.5);
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let segments = ((width / 4.0) as usize + 1).clamp(2, 512);
+            let segments = ((width / 4.0).clamp(1.0, 511.0) as usize + 1).clamp(2, 512);
             #[allow(clippy::cast_precision_loss)]
             let step = width / segments as f64;
             let mut content = format!(
