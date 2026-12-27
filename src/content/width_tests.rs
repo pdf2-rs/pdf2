@@ -32,7 +32,8 @@ fn a_simple_font_reports_one_advance_per_code_it_states() {
         widths: Some(widths(65, &[500.0, 600.0], 0.0)),
         to_unicode: None,
     };
-    let (text, pieces) = font.pieces(b"AB");
+    let mut budget = super::content_budget::TextBudget::new();
+    let (text, pieces) = font.pieces(b"AB", &mut budget).expect("pieces");
     assert_eq!(text, "AB");
     assert_eq!(pieces.len(), 2);
     assert_eq!(
@@ -42,7 +43,7 @@ fn a_simple_font_reports_one_advance_per_code_it_states() {
     );
     assert!((pieces[0].1 - 0.5).abs() < 1e-9);
     assert!((pieces[1].1 - 0.6).abs() < 1e-9);
-    let (text, advance, codes, spaces) = font.decode(b"AB");
+    let (text, advance, codes, spaces) = font.decode(b"AB", &mut budget).expect("decode");
     assert_eq!((text.as_str(), codes, spaces), ("AB", 2, 0));
     assert!(
         (advance - 1.1).abs() < 1e-9,
@@ -142,7 +143,8 @@ fn a_simple_font_without_widths_still_reads_its_text_and_no_advance() {
         widths: None,
         to_unicode: None,
     };
-    let (text, advance, codes, _) = font.decode(b"Hi");
+    let mut budget = super::content_budget::TextBudget::new();
+    let (text, advance, codes, _) = font.decode(b"Hi", &mut budget).expect("decode");
     assert_eq!((text.as_str(), codes), ("Hi", 2));
     assert_eq!(advance, 0.0, "the caller's estimate applies");
 }

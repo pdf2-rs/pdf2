@@ -33,6 +33,8 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
+#[path = "content_budget.rs"]
+mod content_budget;
 #[path = "content_cid.rs"]
 mod content_cid;
 #[path = "content_cmap.rs"]
@@ -41,10 +43,15 @@ mod content_cmap;
 mod content_font;
 #[path = "content_form.rs"]
 mod content_form;
+#[path = "content_line.rs"]
+mod content_line;
 #[path = "content_search.rs"]
 mod content_search;
+#[path = "content_text.rs"]
+mod content_text;
 mod font_mapping;
 mod operands;
+use content_budget::TextBudget;
 use content_cid::Widths;
 use content_cmap::{CodeMap, VerticalMetrics};
 use content_search::{char_to_byte, fold_with_origin};
@@ -338,6 +345,8 @@ struct TextInterpreter<'a> {
     /// `Document::search` only needs line bounds, so it computes the same width
     /// without building the vector.
     store_advances: bool,
+    /// Aggregate text budget for this page, checked before outputs grow.
+    budget: TextBudget,
     /// Form XObjects currently being followed, capped by `MAX_FORM_DEPTH`.
     form_depth: usize,
     /// The coordinate space lines are keyed in: page 0, each form distinct.
@@ -396,6 +405,7 @@ impl<'a> TextInterpreter<'a> {
             captures: Vec::new(),
             positions: false,
             store_advances: true,
+            budget: TextBudget::new(),
             form_depth: 0,
             space: 0,
             next_space: 1,
@@ -472,11 +482,6 @@ impl<'a> TextInterpreter<'a> {
                 .then(lx.partial_cmp(&rx).unwrap_or(core::cmp::Ordering::Equal))
         });
         self.lines
-    }
-    /// The line at the current text position, created on first use.
-    fn line(&mut self) -> Result<&mut Line> {
-        let index = self.line_index()?;
-        Ok(&mut self.lines[index])
     }
     /// The index of the line at the current text position, created on first use.
     fn line_index(&mut self) -> Result<usize> {
@@ -585,31 +590,34 @@ impl<'a> TextInterpreter<'a> {
             .any(|marked| matches!(marked, Marked::Text(_)))
     }
 
-    fn leave_marked(&mut self) {
+    fn leave_marked(&mut self) -> Result<()> {
         let Some(Marked::Text(capture)) = self.captures.pop() else {
-            return;
+            return Ok(());
         };
         // An `/ActualText` sequence inside `/Artifact` furniture is still
         // furniture (14.8.2.2.2): the enclosing artifact wins.
         if self.inside_artifact() {
-            return;
+            return Ok(());
         }
         let (index, at) = match capture.line {
             Some(index) => (index, capture.offset),
             None => {
                 let Ok(index) = self.line_index() else {
-                    return;
+                    return Ok(());
                 };
                 let end = self.lines.get(index).map_or(0, |line| line.characters);
                 (index, end)
             }
         };
+        let characters = capture.text.chars().count();
+        self.budget.charge_text(capture.text.len(), characters)?;
         let Some(line) = self.lines.get_mut(index) else {
-            return;
+            return Ok(());
         };
         let at = char_to_byte(&line.text, at);
         line.text.insert_str(at, &capture.text);
-        line.characters += capture.text.chars().count();
+        line.characters += characters;
+        Ok(())
     }
 
     fn execute(
@@ -761,7 +769,7 @@ impl<'a> TextInterpreter<'a> {
                 };
                 self.enter_marked(operands.first(), properties)?;
             }
-            b"EMC" => self.leave_marked(),
+            b"EMC" => self.leave_marked()?,
             b"Do" => {
                 if let Some(Object::Name(name)) = operands.first() {
                     let name = name.clone();
@@ -807,9 +815,10 @@ impl<'a> TextInterpreter<'a> {
             if adjustment >= WORD_GAP {
                 let space = (-forward).max(0.0);
                 let store = self.store_advances;
-                let line = self.line()?;
+                let index = self.line_index()?;
+                let line = &mut self.lines[index];
                 if !line.text.is_empty() && !line.text.ends_with(' ') {
-                    line.push_space(space, store);
+                    line.push_space(space, store, &mut self.budget)?;
                 }
             }
             if self.pen_tracked {
@@ -833,9 +842,10 @@ impl<'a> TextInterpreter<'a> {
         if -adjustment >= WORD_GAP {
             let space = (-shift).max(0.0);
             let store = self.store_advances;
-            let line = self.line()?;
+            let index = self.line_index()?;
+            let line = &mut self.lines[index];
             if !line.text.is_empty() && !line.text.ends_with(' ') {
-                line.push_space(space, store);
+                line.push_space(space, store, &mut self.budget)?;
             }
         }
         if self.pen_tracked {
@@ -846,9 +856,9 @@ impl<'a> TextInterpreter<'a> {
     }
 
     /// The pen advance of `bytes` in `show`, without creating a line's text.
-    fn run_width(&self, bytes: &[u8]) -> f64 {
-        let Some(font) = self.font.as_ref() else {
-            return 0.0;
+    fn run_width(&mut self, bytes: &[u8]) -> Result<f64> {
+        let Some(font) = self.font.clone() else {
+            return Ok(0.0);
         };
         let (size, char_spacing, word_spacing, scale) = (
             self.size,
@@ -858,7 +868,7 @@ impl<'a> TextInterpreter<'a> {
         );
         let vertical = self.vertical;
         if self.positions {
-            let (_, raw) = font.pieces(bytes);
+            let (_, raw) = font.pieces(bytes, &mut self.budget)?;
             let mut advance = 0.0;
             for (_, em, word) in raw {
                 let base = em * size + char_spacing + if word { word_spacing } else { 0.0 };
@@ -868,13 +878,16 @@ impl<'a> TextInterpreter<'a> {
                     advance += base * scale;
                 }
             }
-            advance
+            Ok(advance)
         } else {
-            let (_, em, codes, spaces) = font.decode(bytes);
+            let (_, em, codes, spaces) = font.decode(bytes, &mut self.budget)?;
             if vertical {
-                -(em * size + char_spacing * codes as f64 + word_spacing * spaces as f64)
+                Ok(-(em * size + char_spacing * codes as f64 + word_spacing * spaces as f64))
             } else {
-                (em * size + char_spacing * codes as f64 + word_spacing * spaces as f64) * scale
+                Ok(
+                    (em * size + char_spacing * codes as f64 + word_spacing * spaces as f64)
+                        * scale,
+                )
             }
         }
     }
@@ -924,7 +937,7 @@ impl<'a> TextInterpreter<'a> {
         // but no character is kept — and no line is created for a header that sits
         // above a page which would then look like it starts with a blank line.
         if self.inside_artifact() {
-            let width = self.run_width(bytes);
+            let width = self.run_width(bytes)?;
             if tracked {
                 if vertical {
                     self.pen_y = start - width;
@@ -945,7 +958,7 @@ impl<'a> TextInterpreter<'a> {
         let inside_has_line = active.is_some_and(|capture| capture.line.is_some());
         let capturing = active.is_some();
         if capturing {
-            let width = self.run_width(bytes);
+            let width = self.run_width(bytes)?;
             let index = self.line_index()?;
             let offset = self.lines[index].characters;
             if !inside_has_line
@@ -978,12 +991,12 @@ impl<'a> TextInterpreter<'a> {
         };
         let index = self.line_index()?;
         let (advance, pieces) = {
-            let Some(font) = self.font.as_ref() else {
+            let Some(font) = self.font.clone() else {
                 return Ok(());
             };
             let line = &mut self.lines[index];
             if gap && !line.text.is_empty() && !line.text.ends_with(' ') {
-                line.push_space(gap_width, store_advances);
+                line.push_space(gap_width, store_advances, &mut self.budget)?;
             }
             // Where this run's first character lands relative to the line origin:
             // the difference from the previous advances is kerning (or a position
@@ -1001,7 +1014,7 @@ impl<'a> TextInterpreter<'a> {
                 }
             }
             if positions {
-                let raw = font.pieces_into(bytes, &mut line.text);
+                let raw = font.pieces_into(bytes, &mut line.text, &mut self.budget)?;
                 let mut pieces = Vec::with_capacity(raw.len());
                 let mut advance = 0.0;
                 for (characters, em, word) in raw {
@@ -1019,7 +1032,8 @@ impl<'a> TextInterpreter<'a> {
                 (advance, Some(pieces))
             } else {
                 let before = line.text.len();
-                let (em, codes, spaces) = font.decode_into(bytes, &mut line.text);
+                let (em, codes, spaces) =
+                    font.decode_into(bytes, &mut line.text, &mut self.budget)?;
                 line.characters += line.text[before..].chars().count();
                 let advance = if vertical {
                     -(em * size + char_spacing * codes as f64 + word_spacing * spaces as f64)
@@ -1031,24 +1045,34 @@ impl<'a> TextInterpreter<'a> {
         };
         let width = advance;
         // One entry per character; a code's advance is shared among its characters.
-        if let Some(pieces) = &pieces
-            && let Some(line) = self.lines.get_mut(index)
-        {
-            for (characters, _) in pieces {
-                line.characters += *characters;
+        if let Some(pieces) = &pieces {
+            let advance_slots = if advance > 0.0 && store_advances {
+                pieces.iter().fold(0_usize, |total, (characters, _)| {
+                    total.saturating_add(*characters)
+                })
+            } else {
+                0
+            };
+            if advance_slots > 0 {
+                self.budget.charge_advances(advance_slots)?;
             }
-            if advance > 0.0 {
-                for (characters, step) in pieces {
-                    if *characters == 0 {
-                        if let Some(last) = line.advances.last_mut() {
-                            *last += *step;
-                        } else {
-                            line.leading += *step;
-                        }
-                    } else if store_advances {
-                        let each = step / *characters as f64;
-                        for _ in 0..*characters {
-                            line.push_advance(each);
+            if let Some(line) = self.lines.get_mut(index) {
+                for (characters, _) in pieces {
+                    line.characters += *characters;
+                }
+                if advance > 0.0 {
+                    for (characters, step) in pieces {
+                        if *characters == 0 {
+                            if let Some(last) = line.advances.last_mut() {
+                                *last += *step;
+                            } else {
+                                line.leading += *step;
+                            }
+                        } else if store_advances {
+                            let each = step / *characters as f64;
+                            for _ in 0..*characters {
+                                line.push_advance(each);
+                            }
                         }
                     }
                 }
@@ -1360,112 +1384,6 @@ pub struct SearchHit {
     /// advances, which extraction does not collect yet; a line box is honest about
     /// that and is what a find box highlights.
     pub bounds: Rect,
-}
-
-impl Line {
-    /// Append a synthetic space and, when asked, the advance that carries it.
-    fn push_space(&mut self, advance: f64, store_advance: bool) {
-        self.text.push(' ');
-        self.characters += 1;
-        if store_advance {
-            self.push_advance(advance);
-        }
-    }
-
-    /// Append an advance, keeping `advance_prefix` the left-fold sum of every
-    /// entry before the last.
-    fn push_advance(&mut self, advance: f64) {
-        if let Some(last) = self.advances.last() {
-            self.advance_prefix += *last;
-        }
-        self.advances.push(advance);
-    }
-
-    /// The line's box in page space, or `None` when it cannot be placed.
-    /// The rectangle the characters `[start, end)` occupy, in the page space the
-    /// line's matrix puts them in.
-    ///
-    /// The advances are the ones the document states (round 1); a font that states
-    /// none falls back to the half-em estimate, spread evenly, so the rectangle is
-    /// always inside the line's own box.
-    fn bounds_of(&self, start: usize, end: usize, advance_prefix: Option<&[f64]>) -> Rect {
-        let characters = self.characters;
-        let end = end.min(characters);
-        let start = start.min(end);
-        let total = if self.advance > 0.0 {
-            self.advance
-        } else {
-            self.size * 0.5 * characters as f64 * self.horizontal_scale
-        };
-        let x_at = |index: usize| -> f64 {
-            if self.advances.len() == characters && characters > 0 {
-                let sum = match advance_prefix {
-                    Some(prefix) => prefix[index],
-                    None => self.advances[..index].iter().sum::<f64>(),
-                };
-                self.leading + sum
-            } else if characters > 0 {
-                total * index as f64 / characters as f64
-            } else {
-                0.0
-            }
-        };
-        let matrix = self.matrix;
-        let left = x_at(start);
-        let right = x_at(end);
-        let (bottom, top) = if self.vertical {
-            (self.rise - right, self.rise - left)
-        } else {
-            (self.rise, self.rise + self.size)
-        };
-        let (a, b) = if self.vertical {
-            (-self.size * 0.5, self.size * 0.5)
-        } else {
-            (left, right)
-        };
-        let (x0, y0) = matrix.apply(a, bottom);
-        let (x1, y1) = matrix.apply(b, bottom);
-        let (x2, y2) = matrix.apply(a, top);
-        let (x3, y3) = matrix.apply(b, top);
-        Rect::new(
-            x0.min(x1).min(x2).min(x3),
-            y0.min(y1).min(y2).min(y3),
-            x0.max(x1).max(x2).max(x3),
-            y0.max(y1).max(y2).max(y3),
-        )
-    }
-
-    fn bounds(&self) -> Rect {
-        let matrix = self.matrix;
-        // A font that reports no advances leaves the pen where it started; half an
-        // em per character is the estimate the built-in alphabet uses, and it is
-        // stated here rather than hidden in a caller.
-        let advance = if self.advance > 0.0 {
-            self.advance
-        } else {
-            self.size * 0.5 * self.characters as f64 * self.horizontal_scale
-        };
-        let (bottom, top) = if self.vertical {
-            (self.rise - advance, self.rise)
-        } else {
-            (self.rise, self.rise + self.size)
-        };
-        let (a, b) = if self.vertical {
-            (-self.size * 0.5, self.size * 0.5)
-        } else {
-            (0.0, advance)
-        };
-        let (x0, y0) = matrix.apply(a, bottom);
-        let (x1, y1) = matrix.apply(b, bottom);
-        let (x2, y2) = matrix.apply(a, top);
-        let (x3, y3) = matrix.apply(b, top);
-        Rect::new(
-            x0.min(x1).min(x2).min(x3),
-            y0.min(y1).min(y2).min(y3),
-            x0.max(x1).max(x2).max(x3),
-            y0.max(y1).max(y2).max(y3),
-        )
-    }
 }
 
 impl Document {
