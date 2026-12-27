@@ -166,7 +166,7 @@ Usage:
   pdf2 page-at <file> <x> <y> [--password <pw>] [--json]
   pdf2 page-rotation <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 check <file> [--strict] [--profile pdf2|pdfa-1b|pdfa-2b|pdfa-3b|pdfa-4]... [--password <pw>] [--json]
-  pdf2 render <file> [--page <n>] [--scale <f>] --out <path> [--password <pw>]
+  pdf2 render <file> [--page <n>] [--scale <f>] [--region <x0,y0,x1,y1>] --out <path> [--password <pw>] [--json]
   pdf2 rotate <file> --page <n> --degrees <d> --out <path> [--password <pw>]
   pdf2 --help
   pdf2 --version
@@ -318,7 +318,9 @@ Commands:
   check   open, decode and extract every page, and report what fails
           (--strict adds the structural checks of docs/plans/validation.md)
   render  rasterise one page to a PNG (--page, default 1; --scale device
-          pixels per point, default 1.0; --out the PNG path, required)
+          pixels per point, default 1.0; --region x0,y0,x1,y1 crops to device
+          pixels of that scaled page raster, origin top-left; --out the PNG
+          path, required; --json reports size, region and report)
   rotate  set one page's /Rotate (a multiple of 90 degrees) and write an
           updated copy to --out
 
@@ -327,12 +329,16 @@ Options:
   --page <n>, -n <n>         page for page-selecting commands and `render`,
                              counting from 1
   --all, -a                  every page for page-selecting commands
-  --json                     machine-readable output
+  --json                     machine-readable output (`render`: file, page,
+                             scale, width, height, out, region and report)
   --strict                   `check` only: add the structural checks
   --profile <name>           `check` only: validate a conformance profile
                              (`pdfa-1b`, `pdfa-2b`, `pdfa-3b` or `pdfa-4`);
                              a wrong name is a usage error
   --scale <f>                `render` only: device pixels per PDF point (default 1.0)
+  --region <x0,y0,x1,y1>     `render` only: crop to device pixels [x0,x1) x
+                             [y0,y1) of the full-page raster at `--scale`
+                             (whole non-negative pixels, origin top-left)
   --out <path>               `render` only: where to write the PNG (required)
   --help, -h                 this help
   --version, -V              version

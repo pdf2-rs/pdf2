@@ -12,6 +12,7 @@ use crate::oc::OptionalContentOverride;
 use crate::path::{Cap, Dash, Join, stroke_outline};
 use crate::path_dash::{MAX_DASH_SEGMENTS, dash_polyline};
 use crate::raster::{FillScratch, clip_covers_canvas, fill_polygons_with};
+use crate::region::RenderRegion;
 use crate::shading::Space;
 #[path = "walk_annotations.rs"]
 mod annotations;
@@ -236,6 +237,7 @@ pub fn render_page_traced(
         true,
         None,
         ImageInterpolation::Bilinear,
+        None,
     )?;
     traced_page(page, placed, base)
 }
@@ -259,6 +261,7 @@ pub fn render_page_traced_cached(
         true,
         None,
         ImageInterpolation::Bilinear,
+        None,
     )?;
     traced_page(page, placed, base)
 }
@@ -384,6 +387,7 @@ pub fn render_page(
         false,
         None,
         ImageInterpolation::Bilinear,
+        None,
     )?
     .0)
 }
@@ -394,7 +398,17 @@ pub fn render_page_with_interpolation(
     options: &RenderOptions,
     interpolation: ImageInterpolation,
 ) -> crate::Result<RenderedPage> {
-    Ok(paint_page(document, page, options, None, false, None, interpolation)?.0)
+    Ok(paint_page(
+        document,
+        page,
+        options,
+        None,
+        false,
+        None,
+        interpolation,
+        None,
+    )?
+    .0)
 }
 /// [`render_page_with_interpolation`], reusing decoded images through `cache`.
 pub fn render_page_cached_with_interpolation(
@@ -412,6 +426,7 @@ pub fn render_page_cached_with_interpolation(
         false,
         None,
         interpolation,
+        None,
     )?
     .0)
 }
@@ -434,6 +449,7 @@ pub fn render_page_with_override(
         false,
         Some(overrides),
         ImageInterpolation::Bilinear,
+        None,
     )?
     .0)
 }
@@ -454,6 +470,7 @@ pub fn render_page_with_override_cached(
         false,
         Some(overrides),
         ImageInterpolation::Bilinear,
+        None,
     )?
     .0)
 }
@@ -474,6 +491,7 @@ pub fn render_page_number_cached(
         false,
         None,
         ImageInterpolation::Bilinear,
+        None,
     )?
     .0)
 }
@@ -516,7 +534,7 @@ pub fn render_page_number_with_override_cached(
 }
 /// One glyph the walker placed, in device pixels, with the pen's two ends: the
 /// page-space conversion happens once, at [`render_page_traced`].
-struct PlacedGlyph {
+pub(crate) struct PlacedGlyph {
     start: Point,
     end: Point,
     text: Option<char>,
@@ -524,7 +542,8 @@ struct PlacedGlyph {
 }
 /// Render a page and keep what it painted: the raster, its report, the glyphs
 /// the walker placed, and the page-to-device transform used.
-fn paint_page(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_page(
     document: &Document,
     page: &Page,
     options: &RenderOptions,
@@ -532,6 +551,7 @@ fn paint_page(
     trace_glyphs: bool,
     overrides: Option<&OptionalContentOverride>,
     image_interpolation: ImageInterpolation,
+    region: Option<RenderRegion>,
 ) -> crate::Result<(RenderedPage, Vec<PlacedGlyph>, Matrix)> {
     crate::glyph_edges::reset();
     let scale = if options.scale.is_finite() && options.scale > 0.0 {
@@ -562,10 +582,8 @@ fn paint_page(
     // front. Cap each dimension so a crafted page cannot ask for gigabytes
     // (or, past `u32`, overflow the product) from a handful of operands. The
     // cap is far above any real page at any sane zoom.
-    let width = clamp_canvas_dim(width_points * scale);
-    let height = clamp_canvas_dim(height_points * scale);
-    let mut canvas = Canvas::new(width, height, options.background);
-    let mut report = Report::default();
+    let full_width = clamp_canvas_dim(width_points * scale);
+    let full_height = clamp_canvas_dim(height_points * scale);
 
     // PDF user space to device space. Every case shifts the media box origin to
     // (0, 0); the y axis grows downwards in the raster, and `/Rotate` composes
@@ -578,6 +596,34 @@ fn paint_page(
         270 => Matrix::new(0.0, -scale, -scale, 0.0, media.y1 * scale, media.x1 * scale),
         _ => Matrix::new(scale, 0.0, 0.0, -scale, -media.x0 * scale, media.y1 * scale),
     };
+
+    // A region is a crop of the full-page raster: removing its integer origin
+    // from the base translation makes pixel centres coincide with the full
+    // render while allocating only the cropped canvas.
+    let (base, width, height) = match region {
+        Some(region) => {
+            if region.is_empty() {
+                return Err(pdf2::Error::malformed("the render region is empty"));
+            }
+            if region.x1 > full_width || region.y1 > full_height {
+                return Err(pdf2::Error::malformed(
+                    "the render region is outside the page",
+                ));
+            }
+            let shifted = Matrix::new(
+                base.a,
+                base.b,
+                base.c,
+                base.d,
+                base.e - f64::from(region.x0),
+                base.f - f64::from(region.y0),
+            );
+            (shifted, region.width(), region.height())
+        }
+        None => (base, full_width, full_height),
+    };
+    let mut canvas = Canvas::new(width, height, options.background);
+    let mut report = Report::default();
 
     let content = document.page_content(page)?;
     let mut walker = Walker {
@@ -638,7 +684,8 @@ fn paint_page(
     // "all operators supported" — it is a page that drew nothing, and a reader
     // deserves to know which. Silent blanks are the worst failure this renderer
     // has: 49 of 160 blank pages in a 300-file sample, measured 2026-11-15.
-    if report.painted > 0 && report.unsupported.is_empty() && canvas.is_blank() {
+    if region.is_none() && report.painted > 0 && report.unsupported.is_empty() && canvas.is_blank()
+    {
         report.note(b"drew-nothing");
     }
     Ok((RenderedPage { canvas, report }, glyphs, base))
