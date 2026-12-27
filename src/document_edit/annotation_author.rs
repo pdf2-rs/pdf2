@@ -5,99 +5,55 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::document_edit::annotation_appearance::{
-    MarkupKind, form_stream, free_text_appearance, line_appearance, markup_appearance,
-    note_appearance, shape_appearance,
+    MarkupKind, free_text_appearance, line_appearance, note_appearance,
+};
+use crate::document_edit::annotation_build::{
+    BuiltAnnotation, MAX_PAGE_ANNOTATIONS, form_stream, markup_annotation, shape_annotation,
 };
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId, PdfString};
 use crate::page::Rect;
 
-/// Ceiling on annotation entries one page may hold, matching the reader.
-const MAX_PAGE_ANNOTATIONS: usize = 4096;
-
-pub(super) fn validate_color(color: [f64; 3]) -> Result<()> {
-    if color
-        .iter()
-        .any(|component| !component.is_finite() || !(0.0..=1.0).contains(component))
-    {
-        return Err(Error::malformed(
-            "annotation colour components must be in 0..=1",
-        ));
-    }
-    Ok(())
-}
-
-pub(super) fn validate_rect(rect: Rect) -> Result<Rect> {
-    if ![rect.x0, rect.y0, rect.x1, rect.y1]
-        .iter()
-        .all(|value| value.is_finite())
-    {
-        return Err(Error::malformed("annotation coordinates must be finite"));
-    }
-    let rect = Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
-    if !rect.width().is_finite()
-        || !rect.height().is_finite()
-        || rect.width() <= 0.0
-        || rect.height() <= 0.0
-    {
-        return Err(Error::malformed(
-            "annotation rectangle must have finite dimensions and positive width and height",
-        ));
-    }
-    Ok(rect)
-}
-
-pub(super) fn validate_width(width: f64) -> Result<()> {
-    if !width.is_finite() || width <= 0.0 {
-        return Err(Error::malformed("annotation stroke width must be positive"));
-    }
-    Ok(())
-}
-
-fn rect_array(rect: Rect) -> Object {
-    Object::Array(vec![
-        Object::Real(rect.x0),
-        Object::Real(rect.y0),
-        Object::Real(rect.x1),
-        Object::Real(rect.y1),
-    ])
-}
-
-pub(super) fn color_array(color: [f64; 3]) -> Object {
-    Object::Array(vec![
-        Object::Real(color[0]),
-        Object::Real(color[1]),
-        Object::Real(color[2]),
-    ])
-}
-
-fn contents_object(text: &str) -> Result<Object> {
-    crate::caps::check_text(text)?;
-    let mut string = PdfString::literal(Vec::new());
-    string.set_text_value(text);
-    Ok(Object::String(string))
-}
-
-pub(super) fn base_annotation(
-    subtype: &str,
-    rect: Rect,
-    color: [f64; 3],
-    contents: Option<&str>,
-) -> Result<Dictionary> {
-    let mut dict = Dictionary::new();
-    dict.insert("Type", Object::name("Annot"));
-    dict.insert("Subtype", Object::name(subtype));
-    dict.insert("Rect", rect_array(rect));
-    dict.insert("C", color_array(color));
-    dict.insert("F", Object::Integer(4));
-    if let Some(text) = contents {
-        dict.insert("Contents", contents_object(text)?);
-    }
-    Ok(dict)
-}
+pub(super) use crate::document_edit::annotation_build::{
+    base_annotation, color_array, validate_color, validate_rect, validate_width,
+};
 
 impl MutableDocument {
+    pub(super) fn built_annotation(
+        &mut self,
+        index: usize,
+        built: BuiltAnnotation,
+    ) -> Result<ObjectId> {
+        match built.appearance {
+            Some(appearance) => self.form_annotation(
+                index,
+                built.dict,
+                appearance.width,
+                appearance.height,
+                appearance.content,
+                appearance.resources,
+            ),
+            None => self.plain_annotation(index, built.dict),
+        }
+    }
+
+    fn plain_annotation(&mut self, index: usize, annot: Dictionary) -> Result<ObjectId> {
+        let (page_id, mut page_dict) = self.editable_page(index)?;
+        let mut items = self.page_annotations(&page_dict)?;
+        if items.len() >= MAX_PAGE_ANNOTATIONS {
+            return Err(Error::TooMany {
+                what: "page annotation entries",
+                limit: MAX_PAGE_ANNOTATIONS,
+            });
+        }
+        let annot_id = self.try_add_object(Object::Dictionary(annot))?;
+        items.push(Object::Reference(annot_id));
+        page_dict.insert("Annots", Object::Array(items));
+        self.set_object(page_id, Object::Dictionary(page_dict));
+        Ok(annot_id)
+    }
+
     pub(super) fn form_annotation(
         &mut self,
         index: usize,
@@ -136,32 +92,8 @@ impl MutableDocument {
         subtype: &str,
         kind: MarkupKind,
     ) -> Result<ObjectId> {
-        let rect = validate_rect(rect)?;
-        validate_color(color)?;
-        let mut annot = base_annotation(subtype, rect, color, contents)?;
-        let (x0, y0, x1, y1) = (rect.x0, rect.y0, rect.x1, rect.y1);
-        annot.insert(
-            "QuadPoints",
-            Object::Array(vec![
-                Object::Real(x0),
-                Object::Real(y1),
-                Object::Real(x1),
-                Object::Real(y1),
-                Object::Real(x0),
-                Object::Real(y0),
-                Object::Real(x1),
-                Object::Real(y0),
-            ]),
-        );
-        let (content, resources) = markup_appearance(kind, rect.width(), rect.height(), color);
-        self.form_annotation(
-            index,
-            annot,
-            rect.width(),
-            rect.height(),
-            content,
-            resources,
-        )
+        let built = markup_annotation(rect, color, contents, subtype, kind)?;
+        self.built_annotation(index, built)
     }
 
     /// Add a `/Highlight` markup annotation over `rect`.
@@ -309,38 +241,8 @@ impl MutableDocument {
         width: f64,
         ellipse: bool,
     ) -> Result<ObjectId> {
-        let rect = validate_rect(rect)?;
-        validate_color(stroke)?;
-        validate_width(width)?;
-        if let Some(fill) = fill {
-            validate_color(fill)?;
-        }
-        let subtype = if ellipse { "Circle" } else { "Square" };
-        let mut annot = base_annotation(subtype, rect, stroke, Some(""))?;
-        if let Some(fill) = fill {
-            annot.insert("IC", color_array(fill));
-        }
-        annot.insert(
-            "Border",
-            Object::Array(vec![
-                Object::Integer(0),
-                Object::Integer(0),
-                Object::Real(width),
-            ]),
-        );
-        let mut bs = Dictionary::new();
-        bs.insert("W", Object::Real(width));
-        bs.insert("S", Object::name("S"));
-        annot.insert("BS", Object::Dictionary(bs));
-        let content = shape_appearance(ellipse, rect.width(), rect.height(), stroke, fill, width);
-        self.form_annotation(
-            index,
-            annot,
-            rect.width(),
-            rect.height(),
-            content,
-            Dictionary::new(),
-        )
+        let built = shape_annotation(rect, stroke, fill, width, ellipse)?;
+        self.built_annotation(index, built)
     }
 
     /// Add a `/Square` annotation with an optional interior fill.

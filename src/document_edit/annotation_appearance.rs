@@ -25,7 +25,7 @@ pub(super) const MAX_APPEARANCE_BYTES: usize = 1 << 20;
 
 /// Which markup appearance to draw inside the annotation rectangle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum MarkupKind {
+pub(crate) enum MarkupKind {
     /// A translucent fill over the whole quadrilateral.
     Highlight,
     /// A line under the text.
