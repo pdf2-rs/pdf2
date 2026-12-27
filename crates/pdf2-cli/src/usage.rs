@@ -127,6 +127,9 @@ Usage:
   pdf2 extensions <file> [--password <pw>] [--json]
   pdf2 attachments <file> [--extract <name> [--out <path>]] [--password <pw>] [--json]
   pdf2 attach <file> <name> <payload> [--description <text>] --out <path> [--password <pw>]
+  pdf2 update-attachment <file> <name> <payload> [--description <text>] [--relationship <name>] --out <path> [--password <pw>] [--json]
+  pdf2 remove-attachment <file> <name> --out <path> [--password <pw>] [--json]
+  pdf2 remove-page-attachment <file> --page <n> --name <name> --out <path> [--password <pw>] [--json]
   pdf2 reset-form-field <file> <field> --out <path> [--password <pw>] [--json]
   pdf2 reset-form <file> --out <path> [--password <pw>] [--json]
   pdf2 document-pieces <file> [--password <pw>] [--json]
@@ -277,6 +280,9 @@ Commands:
   extensions  catalog /Extensions developer extension entries
   attachments  list embedded files, or extract one with --extract
   attach  embed a file by name and write an incremental copy to --out
+  update-attachment  replace an embedded file's bytes, /Desc and /AFRelationship and write an incremental copy to --out
+  remove-attachment  remove an embedded file and its catalog/page /AF associations and write an incremental copy to --out
+  remove-page-attachment  remove one page's /AF association for an embedded file and write an incremental copy to --out
   images  image XObjects and inline images used by selected pages
   fonts   font resources: subtype, base font, encoding, program, widths and descendants
   text    extracted text; page 1 unless --page or --all is given

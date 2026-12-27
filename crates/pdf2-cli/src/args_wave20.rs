@@ -1,5 +1,6 @@
 //! Command-line parsers for the wave 20 authoring commands: form reset,
-//! document-level `/PieceInfo` and embedded-file renaming.
+//! document-level `/PieceInfo`, embedded-file renaming and the attachment
+//! lifecycle commands.
 
 use std::path::PathBuf;
 
@@ -62,15 +63,53 @@ pub enum Wave20Command {
         /// Where to write the updated document.
         out: PathBuf,
     },
+    /// Replace an embedded file's bytes and metadata in place.
+    UpdateAttachment {
+        /// Shared run options.
+        run: Run,
+        /// Attachment name to update.
+        name: String,
+        /// File whose bytes replace the payload.
+        payload: PathBuf,
+        /// Optional `/Desc` text; absent clears it.
+        description: Option<String>,
+        /// Optional `/AFRelationship` name; absent clears it.
+        relationship: Option<String>,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// Remove an embedded file and its catalog/page `/AF` associations.
+    RemoveAttachment {
+        /// Shared run options.
+        run: Run,
+        /// Attachment name to remove.
+        name: String,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
+    /// Remove one page's `/AF` association for an embedded file.
+    RemovePageAttachment {
+        /// Shared run options.
+        run: Run,
+        /// Page whose `/AF` array is edited, numbered from 1.
+        page: usize,
+        /// Attachment name to detach from the page.
+        name: String,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
 }
 
-const COMMANDS: [&str; 6] = [
+const COMMANDS: [&str; 9] = [
     "reset-form-field",
     "reset-form",
     "document-pieces",
     "set-document-piece",
     "clear-document-piece",
     "rename-attachment",
+    "update-attachment",
+    "remove-attachment",
+    "remove-page-attachment",
 ];
 
 /// Whether `name` is a wave 20 command.
@@ -87,6 +126,9 @@ pub fn parse(name: &str, args: &[String]) -> Result<Command, Failure> {
         "set-document-piece" => parse_set_piece(args)?,
         "clear-document-piece" => parse_clear_piece(args)?,
         "rename-attachment" => parse_rename_attachment(args)?,
+        "update-attachment" => parse_update_attachment(args)?,
+        "remove-attachment" => parse_remove_attachment(args)?,
+        "remove-page-attachment" => parse_remove_page_attachment(args)?,
         _ => return Err(Failure::usage(format!("unknown command `{name}`"))),
     };
     Ok(Command::Wave20(command))
@@ -229,5 +271,67 @@ fn parse_rename_attachment(args: &[String]) -> Result<Wave20Command, Failure> {
         name: name.clone(),
         new_name: new_name.clone(),
         out: require_out(&options, "rename-attachment")?,
+    })
+}
+
+fn parse_update_attachment(args: &[String]) -> Result<Wave20Command, Failure> {
+    let mut run = Run::default();
+    let (positionals, options) = take_positionals(
+        args,
+        &mut run,
+        &["--out", "--description", "--relationship"],
+    )?;
+    let [file, name, payload] = positionals.as_slice() else {
+        return Err(Failure::usage(
+            "`update-attachment` needs <file> <name> <payload>",
+        ));
+    };
+    run.file = PathBuf::from(file);
+    Ok(Wave20Command::UpdateAttachment {
+        run,
+        name: name.clone(),
+        payload: PathBuf::from(payload),
+        description: option(&options, "--description").map(str::to_owned),
+        relationship: option(&options, "--relationship").map(str::to_owned),
+        out: require_out(&options, "update-attachment")?,
+    })
+}
+
+fn parse_remove_attachment(args: &[String]) -> Result<Wave20Command, Failure> {
+    let mut run = Run::default();
+    let (positionals, options) = take_positionals(args, &mut run, &["--out"])?;
+    let [file, name] = positionals.as_slice() else {
+        return Err(Failure::usage("`remove-attachment` needs <file> <name>"));
+    };
+    run.file = PathBuf::from(file);
+    Ok(Wave20Command::RemoveAttachment {
+        run,
+        name: name.clone(),
+        out: require_out(&options, "remove-attachment")?,
+    })
+}
+
+fn parse_remove_page_attachment(args: &[String]) -> Result<Wave20Command, Failure> {
+    let mut run = Run::default();
+    let (positionals, options) = take_positionals(args, &mut run, &["--out", "--page", "--name"])?;
+    let [file] = positionals.as_slice() else {
+        return Err(Failure::usage("`remove-page-attachment` needs <file>"));
+    };
+    run.file = PathBuf::from(file);
+    let page = option(&options, "--page")
+        .ok_or_else(|| Failure::usage("`remove-page-attachment` needs `--page <n>`"))?;
+    let page: usize = page
+        .parse()
+        .map_err(|_| Failure::usage(format!("`--page` needs a page number, got `{page}`")))?;
+    if page == 0 {
+        return Err(Failure::usage("`--page` counts from 1"));
+    }
+    let name = option(&options, "--name")
+        .ok_or_else(|| Failure::usage("`remove-page-attachment` needs `--name <name>`"))?;
+    Ok(Wave20Command::RemovePageAttachment {
+        run,
+        page,
+        name: name.to_owned(),
+        out: require_out(&options, "remove-page-attachment")?,
     })
 }

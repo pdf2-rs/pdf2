@@ -37,6 +37,9 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
 | `pdf2 set-default <file> <field> <value> --out <path>` | set a field's default `/DV` value |
 | `pdf2 set-field-flag <file> <field> --flag <name> [--off] --out <path>` | set or clear one `/Ff` flag |
 | `pdf2 attach <file> <name> <payload> --out <path> [--description <text>]` | embed a file in `/EmbeddedFiles` |
+| `pdf2 update-attachment <file> <name> <payload> [--description <text>] [--relationship <name>] --out <path> [--json]` | replace an attachment's payload; absent metadata options clear `/Desc` or `/AFRelationship` |
+| `pdf2 remove-attachment <file> <name> --out <path> [--json]` | remove an embedded file and its catalog/page `/AF` associations |
+| `pdf2 remove-page-attachment <file> --page <n> --name <name> --out <path> [--json]` | remove one page's `/AF` association, keeping the embedded file |
 | `pdf2 set-outlines <file> --outlines <json-file> --out <path> [--json]` | replace the bookmark tree |
 | `pdf2 set-box <file> --page <n> --box <name> --rect <x0> <y0> <x1> <y1> --out <path>` | set one page box |
 | `pdf2 rotate <file> --page <n> --degrees <d> --out <path>` | set one page's `/Rotate` |
