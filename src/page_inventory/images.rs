@@ -13,6 +13,10 @@ use crate::page::Page;
 
 use super::{check_entries, dict_bool, dict_int, dict_name, name_text, resolve, resolve_subdict};
 
+/// Most colourants one `/DeviceN` colour space may name, matching the
+/// renderer's `MAX_DEVICEN_COMPONENTS` limit.
+const MAX_DEVICEN_COLOURANTS: usize = 32;
+
 /// One image discovered on a page: an image XObject resource or an inline
 /// image.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -210,6 +214,12 @@ fn color_space_label(
                     if let Some(value) = items.get(1)
                         && let Object::Array(list) = resolve(document, value)?
                     {
+                        if list.len() > MAX_DEVICEN_COLOURANTS {
+                            return Err(Error::TooMany {
+                                what: "a /DeviceN colourant array",
+                                limit: MAX_DEVICEN_COLOURANTS,
+                            });
+                        }
                         for item in &list {
                             if let Object::Name(name) = resolve(document, item)? {
                                 names.push(name_text(&name)?);

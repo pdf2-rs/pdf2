@@ -266,6 +266,54 @@ fn page_inventory_refuses_malformed_resources() {
 }
 
 #[test]
+fn page_images_summarizes_small_devicen_and_refuses_over_cap_colourants() {
+    let small = page_with(
+        "/XObject << /Im1 << /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace [/DeviceN [/C0 /C1] /DeviceRGB 5 0 R] >> >>",
+        "",
+    );
+    let images = small.page_images(0).expect("images");
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0].color_space.as_deref(), Some("DeviceN(C0,C1)"));
+
+    let long_name = format!("/{}", "C".repeat(4095));
+    let mut colourants = String::from("[");
+    for _ in 0..=32 {
+        colourants.push_str(" 5 0 R");
+    }
+    colourants.push(']');
+    let over_cap = open(&[
+        String::from("<< /Type /Catalog /Pages 2 0 R >>"),
+        String::from("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Resources << /XObject << /Im1 << /Type /XObject /Subtype /Image /ColorSpace [/DeviceN {colourants} /DeviceRGB 5 0 R] >> >> >> >>"
+        ),
+        stream("", b""),
+        long_name,
+    ]);
+    let error = over_cap
+        .page_images(0)
+        .expect_err("over-cap colourants refused");
+    assert!(
+        matches!(error, Error::TooMany { limit: 32, .. }) && error.to_string().contains("/DeviceN"),
+        "{error}"
+    );
+
+    let over_cap_cyclic = open(&[
+        String::from("<< /Type /Catalog /Pages 2 0 R >>"),
+        String::from("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Resources << /XObject << /Im1 << /Type /XObject /Subtype /Image /ColorSpace [/DeviceN {colourants} /DeviceRGB 5 0 R] >> >> >> >>"
+        ),
+        stream("", b""),
+        String::from("5 0 R"),
+    ]);
+    assert!(matches!(
+        over_cap_cyclic.page_images(0),
+        Err(Error::TooMany { limit: 32, .. })
+    ));
+}
+
+#[test]
 fn page_inventory_refuses_cycles_and_over_cap_resources() {
     let cyclic = open(&[
         String::from("<< /Type /Catalog /Pages 2 0 R >>"),

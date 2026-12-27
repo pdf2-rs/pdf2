@@ -8,8 +8,9 @@
 //!
 //! The readers are bounded like the rest of the crate: indirect reference
 //! chains are followed to at most 16 hops with cycle detection, resource,
-//! descendant and filter arrays are capped at 4096 entries, and names are
-//! capped at 4096 bytes. Absent resource dictionaries return empty lists;
+//! descendant and filter arrays are capped at 4096 entries, `/DeviceN`
+//! colourant arrays at 32 entries, and names are capped at 4096 bytes. Absent
+//! resource dictionaries return empty lists;
 //! malformed resource dictionaries and over-cap entries are refused with
 //! [`Error::Malformed`] and [`Error::TooMany`].
 
@@ -48,8 +49,9 @@ impl Document {
     /// skipped. An absent `/XObject` resource dictionary returns an empty
     /// list; a non-dictionary `/Resources /XObject`, more than 4096 resource
     /// entries, a cyclic or over-deep indirect reference, an over-cap filter
-    /// chain, a malformed inline image dictionary and an out-of-range page
-    /// index are refused.
+    /// chain, a `/DeviceN` colourant array with more than 32 entries, a
+    /// malformed inline image dictionary and an out-of-range page index are
+    /// refused.
     pub fn page_images(&self, index: usize) -> Result<Vec<PageImage>> {
         images::page_images(self, index)
     }
