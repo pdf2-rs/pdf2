@@ -129,15 +129,11 @@ impl<'a> PageImporter<'a> {
             page_dict.insert("MediaBox", rect_object(rect));
         }
         if !page_dict.contains_key(b"CropBox")
-            && let (Some(crop), Some(media)) = (page.crop_box, page.media_box)
-            && (crop.x0 != media.x0
-                || crop.y0 != media.y0
-                || crop.x1 != media.x1
-                || crop.y1 != media.y1)
+            && let Some(crop) = page.crop_box
         {
             page_dict.insert("CropBox", rect_object(crop));
         }
-        if !page_dict.contains_key(b"Rotate") && page.rotate != 0 {
+        if !page_dict.contains_key(b"Rotate") {
             page_dict.insert("Rotate", Object::Integer(page.rotate));
         }
         if !page_dict.contains_key(b"Resources")
