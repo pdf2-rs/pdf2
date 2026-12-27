@@ -31,6 +31,8 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
 | Command | Effect |
 | --- | --- |
 | `pdf2 fill <file> <field> <value> --out <path> [--need-appearances]` | set a text or choice field value |
+| `pdf2 export-form-data <file> [--out <json-file>] [--password <pw>] [--json]` | export form field names, kinds, values, defaults and choices as JSON |
+| `pdf2 import-form-data <file> <json-file> --out <path> [--need-appearances \| --no-appearances]` | import form field values from JSON atomically |
 | `pdf2 set-choice <file> <field> (--clear \| <value>...) [--need-appearances \| --no-appearances] --out <path> [--json]` | select choice field options, or clear the value |
 | `pdf2 regenerate-form-appearances <file> --out <path> [--json]` | rebuild text and choice widget appearances |
 | `pdf2 set-button <file> <field> <state> --out <path>` | choose a button appearance state |
@@ -209,6 +211,23 @@ Example:
 
 ```sh
 pdf2 set-outlines book.pdf --outlines bookmarks.json --out book-edited.pdf
+```
+
+### Form data
+
+`export-form-data` writes the stable JSON shape `{"fields":[...]}` whose
+objects carry `name`, `kind` (`Tx`, `Btn`, `Ch` or `Sig`), `value`, `values`
+(choice selections), `default` and `choices` (`export`/`display` pairs). Write
+it to a file with `--out <json-file>`, or print it with `--json`.
+`import-form-data` reads that shape and applies values by field name; a
+read-only field accepts its current value unchanged as a no-op and refuses any
+other value, and unknown names, wrong kinds or bad choices roll back the whole
+import. Usage errors exit 1; JSON and field refusals exit 2 and write no output.
+
+```sh
+pdf2 export-form-data form.pdf --out values.json
+# edit values in values.json
+pdf2 import-form-data form.pdf values.json --out filled.pdf
 ```
 
 ### Authoring commands

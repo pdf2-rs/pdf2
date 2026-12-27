@@ -62,6 +62,7 @@ mod authoring_wave22_json;
 mod authoring_wave24;
 mod authoring_wave25;
 mod commands;
+mod form_data;
 mod inspect;
 mod inspect_fonts;
 mod inspect_images;
@@ -139,6 +140,11 @@ fn main() -> ExitCode {
 }
 
 fn run(arguments: &[String]) -> Result<(), Failure> {
+    if let Some(name) = arguments.first()
+        && crate::form_data::is_command(name)
+    {
+        return crate::form_data::run(arguments);
+    }
     match args::parse(arguments)? {
         Command::Help => {
             print!("{USAGE}");
