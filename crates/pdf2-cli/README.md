@@ -62,6 +62,10 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
  | `pdf2 clear-geospatial <file> --page <n> --out <path> [--json]` | remove a page geospatial `/Measure` |
  | `pdf2 set-piece-info <file> --page <n> --application <name> --data-file <path> [--last-modified <date>] --out <path> [--json]` | write one `/PieceInfo` application entry |
  | `pdf2 clear-piece-info <file> --page <n> [--application <name>] --out <path> [--json]` | remove one `/PieceInfo` application, or all page entries |
+| `pdf2 replace-page-content <file> --page <n> --content-file <path> --out <path> [--json]` | replace a page's `/Contents` with one content stream read from `--content-file` |
+| `pdf2 append-page-content <file> --page <n> --content-file <path> --out <path> [--json]` | append one content stream from `--content-file` after a page's `/Contents` |
+| `pdf2 prepend-page-content <file> --page <n> --content-file <path> --out <path> [--json]` | prepend one content stream from `--content-file` before a page's `/Contents` |
+| `pdf2 clear-page-content <file> --page <n> --out <path> [--json]` | remove a page's `/Contents` while keeping its boxes and resources |
 | `pdf2 set-viewer-preferences <file> --preferences <json-file> --out <path> [--json]` | replace catalog `/ViewerPreferences` from JSON |
 | `pdf2 clear-viewer-preferences <file> --out <path> [--json]` | remove catalog `/ViewerPreferences` |
 | `pdf2 clear-page-labels <file> --out <path> [--json]` | remove the catalog `/PageLabels` tree |
@@ -248,6 +252,20 @@ types and values the library refuses are input errors (exit 2) and leave
   `clear-viewer-preferences` removes the dictionary. `clear-page-labels`
   removes `/PageLabels`, and `set-page-mode` / `set-page-layout` accept all
   PDF 2.0 names or `none` to clear the catalog entry.
+
+The page content commands select one 1-based page with `--page <n>`.
+`--content-file <path>` names a file whose raw bytes become the new content
+stream: the bytes are read verbatim (not required to be UTF-8 and not parsed as
+a CLI string) and written as an uncompressed stream. `replace-page-content`
+makes that stream the page's only `/Contents`; `append-page-content` and
+`prepend-page-content` add it after or before the existing streams (the
+4096-stream page cap still applies); `clear-page-content` removes `/Contents`
+without a content file. All four preserve the page dictionary, boxes and
+`/Resources`. A missing file, a non-numeric or zero `--page`, an unknown
+option or a missing `--content-file` is a usage error (exit 1); an unreadable
+content or input file, or a page past the end, is an input error (exit 2).
+`--out` is written only after the edit succeeds, so a refusal leaves it
+untouched.
 
 `pdf2 --help` prints the full usage, `pdf2 --version` the CLI version.
 

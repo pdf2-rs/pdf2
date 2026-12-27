@@ -51,10 +51,13 @@ pub(crate) enum Extra {
         out: PathBuf,
     },
     Wave25(crate::args_wave25::Wave25Command),
+    PageContent(crate::args_page_content::PageContentCommand),
 }
 
 pub(crate) fn is_command(name: &str) -> bool {
-    NAMES.contains(&name) || crate::args_wave25::is_command(name)
+    NAMES.contains(&name)
+        || crate::args_wave25::is_command(name)
+        || crate::args_page_content::is_command(name)
 }
 
 fn bool_value(text: &str) -> Result<bool, Failure> {
@@ -68,6 +71,10 @@ fn bool_value(text: &str) -> Result<bool, Failure> {
 }
 
 pub(crate) fn parse(name: &str, args: &[String]) -> Result<Command, Failure> {
+    if crate::args_page_content::is_command(name) {
+        let command = crate::args_page_content::parse(name, args)?;
+        return Ok(Command::Extra(Extra::PageContent(command)));
+    }
     if crate::args_wave25::is_command(name) {
         let command = crate::args_wave25::parse(name, args)?;
         return Ok(Command::Extra(Extra::Wave25(command)));
@@ -321,5 +328,6 @@ pub(crate) fn run(extra: &Extra) -> Result<(), Failure> {
             written(run, out, "page metadata cleared")
         }
         Extra::Wave25(command) => crate::authoring_wave25::run(command),
+        Extra::PageContent(command) => crate::authoring_page_content::run(command),
     }
 }
