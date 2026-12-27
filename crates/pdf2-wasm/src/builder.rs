@@ -2,9 +2,9 @@
 //!
 //! [`PdfBuilder`] wraps [`pdf2::DocumentBuilder`]: pages are appended with
 //! [`PdfBuilder::add_page`], Info and XMP metadata are collected on the
-//! builder, and [`PdfBuilder::save`] returns the complete PDF 2.0 file as a
-//! `Uint8Array`. Open those bytes with [`PdfDocument`](crate::PdfDocument) to
-//! render, inspect or edit the result.
+//! builder, and [`PdfBuilder::save`] or [`PdfBuilder::save_linearized`] return
+//! the complete PDF 2.0 file as a `Uint8Array`. Open those bytes with
+//! [`PdfDocument`](crate::PdfDocument) to render, inspect or edit the result.
 
 use pdf2::{DocumentBuilder, DocumentInfo, PdfDate, Rect, TextLine};
 use wasm_bindgen::JsCast;
@@ -135,6 +135,17 @@ fn metadata_error(bytes: usize) -> JsError {
     JsError::new(&format!(
         "XMP metadata is {bytes} bytes, over the {MAX_XMP_BYTES}-byte limit"
     ))
+}
+
+fn overlaid_builder(builder: &PdfBuilder) -> Result<DocumentBuilder, JsError> {
+    let mut overlaid = builder.builder.clone();
+    if let Some(metadata) = &builder.metadata {
+        overlaid.set_metadata(metadata.clone());
+    }
+    if builder.info != DocumentInfo::default() {
+        overlaid.set_info_fields(&builder.info).map_err(failure)?;
+    }
+    Ok(overlaid)
 }
 
 fn metadata_bytes(value: &JsValue) -> Result<Vec<u8>, JsError> {
@@ -381,14 +392,27 @@ impl PdfBuilder {
     /// dictionary.
     #[wasm_bindgen(js_name = save)]
     pub fn save(&self) -> Result<js_sys::Uint8Array, JsError> {
-        let mut builder = self.builder.clone();
-        if let Some(metadata) = &self.metadata {
-            builder.set_metadata(metadata.clone());
-        }
-        if self.info != DocumentInfo::default() {
-            builder.set_info_fields(&self.info).map_err(failure)?;
-        }
+        let builder = overlaid_builder(self)?;
         let bytes = builder.save().map_err(failure)?;
+        crate::u8_array(bytes.as_slice())
+    }
+
+    /// Serialize the document as a linearized (Annex F) PDF 2.0 file.
+    ///
+    /// Returns the complete file as a `Uint8Array`, applying the same XMP
+    /// metadata and `/Info` overlay as [`PdfBuilder::save`] before writing.
+    /// The builder stays usable, so `saveLinearized()` can be called again or
+    /// more pages added afterwards.
+    ///
+    /// Only single-page documents, or multi-page documents whose page-owned
+    /// object graphs are fully private, are written. Cross-page shared
+    /// objects, document information, outlines, forms, attachments, page
+    /// labels, named destinations and other features requiring conditional
+    /// hint tables throw a JavaScript error and leave the builder unchanged.
+    #[wasm_bindgen(js_name = saveLinearized)]
+    pub fn save_linearized(&self) -> Result<js_sys::Uint8Array, JsError> {
+        let builder = overlaid_builder(self)?;
+        let bytes = builder.save_linearized().map_err(failure)?;
         crate::u8_array(bytes.as_slice())
     }
 }

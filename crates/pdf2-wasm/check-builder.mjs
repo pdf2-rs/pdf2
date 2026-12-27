@@ -88,6 +88,16 @@ const secondSave = reusable.save();
 expect(wasm.open(firstSave, undefined).pageCount() === 1, 'an earlier save keeps its pages');
 expect(wasm.open(secondSave, undefined).pageCount() === 2, 'a later save sees added pages');
 
+// Linearized output: round trip, reuse and explicit refusals.
+const linearBuilder = new wasm.PdfBuilder();
+linearBuilder.addPage(200, 120, 'BT /F1 18 Tf 20 60 Td (Linear Builder) Tj ET');
+const linearDoc = wasm.open(linearBuilder.saveLinearized(), undefined);
+expect(linearDoc.isLinearized() && linearDoc.text(0).includes('Linear Builder'), 'saveLinearized round-trips');
+expect(!wasm.open(linearBuilder.save(), undefined).isLinearized(), 'saveLinearized leaves the builder reusable');
+refuses(() => new wasm.PdfBuilder().saveLinearized(), 'saveLinearized refuses an empty builder');
+const sharedLinear = new wasm.PdfBuilder(); sharedLinear.addPage(100, 100); sharedLinear.addPage(100, 100);
+refuses(() => sharedLinear.saveLinearized(), 'saveLinearized refuses cross-page shared objects');
+
 // Info fields: grouped object, individual setters, clearing, and date validation.
 const infoBuilder = new wasm.PdfBuilder();
 infoBuilder.addPage();
