@@ -53,6 +53,7 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
  | `pdf2 add-annotation <file> --page <n> --kind <kind> --rect <x0> <y0> <x1> <y1> [--contents <text>] [--color <r> <g> <b>] [--title <text>] [--subject <text>] [--opacity <f>] [--unique-name <text>] [--modified <date>] [--blend-mode <name>] [--interior-color <r> <g> <b>] [--border-style <S\|D\|B\|I>] [--border-width <f>] --out <path>` | add a markup, text, shape or line annotation |
  | `pdf2 remove-annotation <file> --page <n> --index <n> --out <path>` | remove one annotation by its one-based index |
  | `pdf2 clear-annotations <file> (--page <n> \| --all) --out <path>` | remove every annotation from one page or all pages |
+ | `pdf2 flatten-annotations <file> (--page <n> \| --all) --out <path>` | fold visible annotation appearances into page content |
  | `pdf2 set-requirements <file> --requirements <json-file> --out <path> [--json]` | replace catalog `/Requirements` from JSON |
  | `pdf2 clear-requirements <file> --out <path> [--json]` | remove catalog `/Requirements` |
  | `pdf2 set-measurement <file> --page <n> --measure <json-file> --out <path> [--json]` | write a page rectilinear `/Measure` |
@@ -104,6 +105,11 @@ order `pdf2 annotations` prints for that page.
   index that does not exist is an input error (exit 2).
 - `clear-annotations` takes either `--page <n>` or `--all` and removes the
   `/Annots` entry of the selected page(s).
+- `flatten-annotations` takes either `--page <n>` or `--all` and folds each
+  visible annotation's normal appearance into the selected page's content,
+  removing the flattened `/Annots` entries and reporting how many were
+  flattened; annotations without a usable appearance (such as bare links) are
+  left in place, and flattening the same pages again reports 0.
 
 Invalid rectangles, colours, opacity values, kinds, page numbers and unknown
 options are refused with exit 1 before the input is written; an unreadable or
@@ -251,8 +257,8 @@ types and values the library refuses are input errors (exit 2) and leave
   Wrong or missing passwords are reported, never guessed.
 -- `--json` — machine-readable output for the reading commands and the editing
   commands that report a result (`set-metadata-fields`, `set-outlines`,
-  `add-link`, `add-annotation`, `remove-annotation`, `clear-annotations`, and
-  the grouped authoring commands).
+  `add-link`, `add-annotation`, `remove-annotation`, `clear-annotations`,
+  `flatten-annotations`, and the grouped authoring commands).
 - `--page <n>` (`-n`) — page for page-selecting commands, counting from 1.
 - `--all` (`-a`) — every page for page-selecting commands.
 
@@ -277,6 +283,7 @@ on a malformed file.
 {"file":"a.pdf","pages":[{"page":1,"fonts":[{"name":"F1","object":"5 0","subtype":"TrueType","baseFont":"CrimsonText-Regular","encoding":"WinAnsiEncoding","embedded":"TrueType","toUnicode":false,"widths":224,"defaultWidth":500,"firstChar":32,"lastChar":255,"descendants":[]}]}]}
 {"file":"a.pdf","pages":3,"ok":true,"failures":[]}
 {"file":"a.pdf","out":"b.pdf","bookmarks":5}
+{"file":"a.pdf","out":"b.pdf","page":5,"flattened":2}
 ```
 
 `links` and `open-action` report `action` (`uri`, `goto`, `gotor`, `launch`,
