@@ -17,9 +17,13 @@ use crate::object::{Object, PdfString};
 mod fonts;
 mod glyphs;
 mod shape;
+mod text_page;
 
 pub(crate) use fonts::{FontSet, GlyphSink, write_text_line};
 pub(crate) use shape::{char_width, text_width, wrap_text};
+pub(crate) use text_page::{
+    build as build_text_page, helvetica_font, validate as validate_text_page,
+};
 
 /// One line of Unicode text placed on a new document page.
 ///

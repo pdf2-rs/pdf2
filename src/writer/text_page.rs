@@ -6,12 +6,10 @@
 
 use alloc::vec::Vec;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::object::{Dictionary, Object, ObjectId, Stream};
 use crate::page::Rect;
-use crate::unicode_font::{
-    TextLine, build_fonts, needs_unicode, win_ansi_bytes, write_text_line, write_win_ansi_line,
-};
+use crate::unicode_font::{TextLine, build_text_page, validate_text_page};
 use crate::writer_support::rect_object;
 
 use super::DocumentBuilder;
@@ -67,68 +65,8 @@ impl DocumentBuilder {
     /// non-positive font size, or text over the reader's text limit is
     /// refused before the builder is changed.
     pub fn add_text_page(&mut self, media_box: Rect, lines: &[TextLine]) -> Result<u32> {
-        if !media_box.x0.is_finite()
-            || !media_box.y0.is_finite()
-            || !media_box.x1.is_finite()
-            || !media_box.y1.is_finite()
-            || media_box.x1 <= media_box.x0
-            || media_box.y1 <= media_box.y0
-        {
-            return Err(Error::malformed(
-                "page media box must be finite and positive",
-            ));
-        }
-        for line in lines {
-            if !line.x.is_finite() || !line.y.is_finite() {
-                return Err(Error::malformed("text line coordinates must be finite"));
-            }
-            if !line.font_size.is_finite() || line.font_size <= 0.0 {
-                return Err(Error::malformed("text line font size must be positive"));
-            }
-            crate::caps::check_text(&line.text)?;
-        }
-        let unicode_line = |line: &TextLine| {
-            !line.text.is_empty()
-                && (needs_unicode(&line.text) || win_ansi_bytes(&line.text).is_none())
-        };
-        let texts: Vec<&str> = lines
-            .iter()
-            .filter(|line| unicode_line(line))
-            .map(|line| line.text.as_str())
-            .collect();
-        let fonts = build_fonts(self, &texts)?;
-        let has_win_ansi = lines
-            .iter()
-            .any(|line| !line.text.is_empty() && !unicode_line(line));
-        let mut resources = fonts.resources();
-        if has_win_ansi {
-            let font = self.ensure_font();
-            let mut font_entries = match resources.remove(b"Font") {
-                Some(Object::Dictionary(entries)) => entries,
-                _ => Dictionary::new(),
-            };
-            font_entries.insert("F1", Object::reference(ObjectId::new(font, 0)));
-            resources.insert("Font", Object::Dictionary(font_entries));
-        }
-        let mut content = Vec::new();
-        for line in lines {
-            if line.text.is_empty() {
-                continue;
-            }
-            if unicode_line(line) {
-                write_text_line(
-                    &mut content,
-                    &fonts,
-                    &line.text,
-                    line.x,
-                    line.y,
-                    line.font_size,
-                    true,
-                );
-            } else {
-                write_win_ansi_line(&mut content, &line.text, line.x, line.y, line.font_size);
-            }
-        }
+        validate_text_page(media_box, lines)?;
+        let (content, resources) = build_text_page(self, lines)?;
         Ok(self.add_page_with_resources(media_box, content, resources))
     }
 }

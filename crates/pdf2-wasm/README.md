@@ -232,6 +232,14 @@ edits or render the result.
 - Page content: `appendPageContent(index, content)`,
   `prependPageContent(index, content)`, `replacePageContent(index, content)`
   (content is a string or `Uint8Array`), and `clearPageContent(index)`.
+- Unicode text pages: `addTextPage(width, height, items)` appends a plain
+  Unicode text page to an opened document and returns updated PDF bytes.
+  `width`/`height` default to US Letter (`612 × 792`); `items` is an array of
+  `{ text, x, y, size }` objects (the same shape `PdfBuilder.addTextPage`
+  accepts). WinAnsi-only lines use Helvetica; other scripts embed generated
+  Type 3 glyph fonts with `/ToUnicode` and `/ActualText`. Malformed items,
+  non-finite coordinates, non-positive sizes or over-limit text throw, leaving
+  the receiver untouched.
 - Forms: `fillText(field, value, needAppearances?)` fills a text or choice
   field, `setChoice(field, values, needAppearances?)` selects one option from
   a string or an array of export/display strings (arrays need multi-select),

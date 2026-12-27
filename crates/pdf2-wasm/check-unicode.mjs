@@ -65,7 +65,19 @@ refuses(
   () => builder.addTextPage(612, 792, [{ text: 'x', x: Number.NaN, y: 0, size: 12 }]),
   'addTextPage refuses a non-finite coordinate',
 );
-
+const opened = wasm.open(readFileSync(join(fixtures, 'text.pdf')), undefined);
+const edited = wasm.open(opened.addTextPage(612, 792, lines), undefined);
+expect(edited.pageCount() === 2, 'addTextPage appends a page to an opened document');
+expect(edited.text(0).includes('Hello, PDF 2.0'), 'addTextPage preserves the original page');
+for (const line of lines) {
+  expect(edited.text(1).includes(line.text), `opened addTextPage extracts ${line.text}`);
+}
+expect(edited.text(1).includes('😀 𠀀 𐐀'), 'opened addTextPage extracts supplementary text');
+refuses(
+  () => opened.addTextPage(612, 792, [{ text: 'x', x: 0, y: 0, size: 0 }]),
+  'opened addTextPage refuses a non-positive font size',
+);
+refuses(() => opened.addTextPage(0, 792, []), 'opened addTextPage refuses a zero width');
 const form = wasm.open(readFileSync(join(fixtures, 'forms-fill.pdf')), undefined);
 const value = 'ййй 你好 مرحبا';
 const filled = wasm.open(form.fillText('Name.First', value, undefined), undefined);

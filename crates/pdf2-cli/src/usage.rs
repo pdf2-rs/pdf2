@@ -56,6 +56,7 @@ Usage:
   pdf2 page-units <file> [--password <pw>] [--json]
   pdf2 page-boxes <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 add-page <file> [--content <stream>] --out <path> [--password <pw>]
+  pdf2 add-text-page <file> (--text <string>... | --lines <json-file>) [--size <points>] [--width <points>] [--height <points>] --out <path> [--password <pw>]
   pdf2 associated-files <file> [--password <pw>] [--json]
   pdf2 associated-file-data <file> [--index <n>] --out <path> [--password <pw>] [--json]
   pdf2 intents <file> [--password <pw>] [--json]
@@ -222,6 +223,7 @@ Commands:
   page-units  each page's effective /UserUnit and media-box dimensions
   page-boxes  effective media, crop, trim, bleed and art boxes
   add-page  append a page (with optional content stream) and write an incremental copy to --out
+  add-text-page  append a Unicode text page (WinAnsi Helvetica, or generated Type 3 fonts with /ActualText) and write an incremental copy to --out
   associated-files  catalog and page /AF associated file specifications
   associated-file-data  extract one associated file /AF stream
   intents  catalog /OutputIntents with subtype, identifiers and profile
