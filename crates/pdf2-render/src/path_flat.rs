@@ -11,6 +11,11 @@ use crate::geom::{Matrix, Point};
 pub(crate) const DEFAULT_STEPS: usize = 24;
 /// The most segments one cubic can produce under a tiny tolerance.
 const MAX_STEPS: usize = 256;
+/// The most device-space points one renderer path may flatten into.
+///
+/// A tiny `/FL` (`i`) can expand the 65,536 allowed source segments into
+/// millions of points; this caps the flattened path before allocation.
+pub(crate) const MAX_FLAT_POINTS: usize = 1 << 18;
 
 /// How many line segments approximate this cubic to within `flatness` device
 /// pixels.
