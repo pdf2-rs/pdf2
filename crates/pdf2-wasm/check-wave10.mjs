@@ -72,6 +72,7 @@ const withAnnot = wasm.open(
 expect(withAnnot.pageAnnotationCount(0) === 1, 'square annotation added');
 let bytes = withAnnot.setAnnotationBlendMode(0, 0, 'Multiply');
 bytes = wasm.open(bytes, undefined).setAnnotationInteriorColor(0, 0, [0.1, 0.2, 0.3]);
+bytes = wasm.open(bytes, undefined).setAnnotationColor(0, 0, [0.2, 0.3, 0.4]);
 bytes = wasm.open(bytes, undefined).setAnnotationBorderStyle(0, 0, 2, 'D', [3, 1]);
 bytes = wasm.open(bytes, undefined).setAnnotationUniqueName(0, 0, 'note-7');
 bytes = wasm.open(bytes, undefined).setAnnotationModificationDate(0, 0, 'D:20261222120000Z');
@@ -82,8 +83,28 @@ expect(
     details[0].uniqueName === 'note-7' &&
     details[0].borderWidth === 2 &&
     details[0].borderDashes.length === 2 &&
-    details[0].borderDashes[0] === 3,
+    details[0].borderDashes[0] === 3 &&
+    details[0].colour.length === 3 &&
+    Math.abs(details[0].colour[0] - 0.2) < 1e-9 &&
+    Math.abs(details[0].colour[1] - 0.3) < 1e-9 &&
+    Math.abs(details[0].colour[2] - 0.4) < 1e-9,
   `annotation details: ${JSON.stringify(details)}`,
+);
+refuses(
+  () => styled.setAnnotationColor(0, 0, [1.5, 0, 0]),
+  'setAnnotationColor refuses an out-of-range component',
+);
+refuses(
+  () => styled.setAnnotationColor(0, 0, [0.1, 0.2]),
+  'setAnnotationColor refuses a short colour',
+);
+refuses(
+  () => styled.setAnnotationColor(0, 9, [0.1, 0.2, 0.3]),
+  'setAnnotationColor refuses an out-of-range annotation index',
+);
+refuses(
+  () => styled.setAnnotationInteriorColor(0, 0, [1.5, 0, 0]),
+  'setAnnotationInteriorColor refuses an out-of-range component',
 );
 const date = styled.pageAnnotationDates(0);
 expect(
@@ -110,3 +131,8 @@ expect(
 );
 const deselected = wasm.open(styled.setAnnotationBlendMode(0, 0, null), undefined);
 expect(deselected.pageAnnotationCount(0) === 1, 'clearing a property keeps the annotation');
+const deselectedInterior = wasm.open(styled.setAnnotationInteriorColor(0, 0, null), undefined);
+expect(
+  deselectedInterior.pageAnnotationCount(0) === 1,
+  'clearing the interior colour keeps the annotation',
+);

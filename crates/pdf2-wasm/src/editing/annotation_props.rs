@@ -6,6 +6,21 @@ use super::failure;
 use crate::PdfDocument;
 use crate::editing::advanced::values::{MAX_ARRAY_ENTRIES, array_len};
 
+fn colour_arg(color: &js_sys::Array, what: &str) -> Result<[f64; 3], JsError> {
+    if color.length() != 3 {
+        return Err(JsError::new(&format!("{what} needs three components")));
+    }
+    let mut values = [0.0; 3];
+    for (slot, item) in values.iter_mut().enumerate() {
+        *item = color
+            .get(slot as u32)
+            .as_f64()
+            .filter(|value| value.is_finite())
+            .ok_or_else(|| JsError::new(&format!("{what} needs three numbers")))?;
+    }
+    Ok(values)
+}
+
 #[wasm_bindgen]
 impl PdfDocument {
     /// Set or clear one annotation's `/NM` unique name and return the bytes.
@@ -51,6 +66,9 @@ impl PdfDocument {
     }
 
     /// Set or clear one annotation's `/IC` interior colour and return the bytes.
+    ///
+    /// `color` is an `[r, g, b]` array with components in `0..=1`; `null`
+    /// removes `/IC`.
     #[wasm_bindgen(js_name = setAnnotationInteriorColor)]
     pub fn set_annotation_interior_color(
         &self,
@@ -59,24 +77,30 @@ impl PdfDocument {
         color: Option<js_sys::Array>,
     ) -> Result<js_sys::Uint8Array, JsError> {
         let color = match color {
-            Some(array) => {
-                if array.length() != 3 {
-                    return Err(JsError::new("interior colour needs three components"));
-                }
-                let mut values = [0.0; 3];
-                for (slot, item) in values.iter_mut().enumerate() {
-                    *item = array
-                        .get(slot as u32)
-                        .as_f64()
-                        .filter(|value| value.is_finite())
-                        .ok_or_else(|| JsError::new("interior colour needs three numbers"))?;
-                }
-                Some(values)
-            }
+            Some(array) => Some(colour_arg(&array, "interior colour")?),
             None => None,
         };
         let mut edit = self.editable()?;
         edit.set_page_annotation_interior_color(index, annotation_index, color)
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
+    /// Set one annotation's `/C` stroke or fill colour and return the bytes.
+    ///
+    /// `color` is an `[r, g, b]` array with components in `0..=1`. Only the
+    /// annotation dictionary changes; an appearance stream already baked with
+    /// the old colour is left alone.
+    #[wasm_bindgen(js_name = setAnnotationColor)]
+    pub fn set_annotation_color(
+        &self,
+        index: usize,
+        annotation_index: usize,
+        color: js_sys::Array,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let color = colour_arg(&color, "colour")?;
+        let mut edit = self.editable()?;
+        edit.set_page_annotation_color(index, annotation_index, color)
             .map_err(failure)?;
         Self::saved(&edit)
     }

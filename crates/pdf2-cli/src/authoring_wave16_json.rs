@@ -18,6 +18,8 @@ pub(crate) struct AnnotationProperties {
     pub(crate) rotation: Option<Option<i64>>,
     pub(crate) appearance: Option<Option<AnnotationAppearanceCharacteristics>>,
     pub(crate) quad_points: Option<Option<Vec<(f64, f64)>>>,
+    pub(crate) color: Option<[f64; 3]>,
+    pub(crate) interior_color: Option<Option<[f64; 3]>>,
 }
 
 fn review_state(value: &Value, path: &str) -> Result<AnnotationReviewState, String> {
@@ -86,6 +88,29 @@ fn color_value(value: &Value, path: &str) -> Result<Vec<f64>, String> {
         match item {
             Value::Number(number) if number.is_finite() && (0.0..=1.0).contains(number) => {
                 out.push(*number);
+            }
+            _ => {
+                return Err(format!(
+                    "{path}[{index}]: colour components must be in 0..=1"
+                ));
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn annotation_colour(value: &Value, path: &str) -> Result<[f64; 3], String> {
+    let Value::Array(items) = value else {
+        return Err(format!("{path}: colour must be an array of three numbers"));
+    };
+    if items.len() != 3 {
+        return Err(format!("{path}: colour needs exactly three components"));
+    }
+    let mut out = [0.0; 3];
+    for (index, slot) in out.iter_mut().enumerate() {
+        match &items[index] {
+            Value::Number(number) if number.is_finite() && (0.0..=1.0).contains(number) => {
+                *slot = *number;
             }
             _ => {
                 return Err(format!(
@@ -169,6 +194,8 @@ pub(crate) fn properties(value: &Value) -> Result<AnnotationProperties, String> 
             "rotation",
             "appearance",
             "quadPoints",
+            "color",
+            "interiorColor",
         ],
         path,
     )?;
@@ -213,6 +240,15 @@ pub(crate) fn properties(value: &Value) -> Result<AnnotationProperties, String> 
         out.quad_points = Some(match value {
             Value::Null => None,
             value => Some(quad_points(value, &format!("{path}.quadPoints"))?),
+        });
+    }
+    if let Some(value) = field_value(fields, "color") {
+        out.color = Some(annotation_colour(value, &format!("{path}.color"))?);
+    }
+    if let Some(value) = field_value(fields, "interiorColor") {
+        out.interior_color = Some(match value {
+            Value::Null => None,
+            value => Some(annotation_colour(value, &format!("{path}.interiorColor"))?),
         });
     }
     Ok(out)
