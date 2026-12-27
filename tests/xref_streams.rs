@@ -10,7 +10,7 @@
 //! - `xref-stream-prev.pdf` — an incremental update that replaces object 4 and
 //!   adds a second xref stream whose `/Prev` reaches the first one.
 
-use pdf2::{Document, Object, ObjectId};
+use pdf2::{Document, Object, ObjectId, XrefEntry};
 use std::assert_matches;
 
 const XREF_STREAM: &[u8] = include_bytes!("fixtures/xref-stream.pdf");
@@ -23,6 +23,76 @@ const UPDATED_CONTENT: &[u8] = b"BT /F1 24 Tf 72 700 Td (Hello again) Tj ET";
 
 fn open(bytes: &[u8]) -> Document {
     Document::open(bytes).expect("fixture opens")
+}
+
+/// A minimal xref-stream PDF whose object 3 is labelled with entry type `kind`.
+/// Objects 1 and 2 are the catalog and pages tree; object 4 is the xref stream.
+fn pdf_with_entry_type(kind: u8) -> Vec<u8> {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let catalog = out.len();
+    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+    let pages = out.len();
+    out.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n");
+    let extra = out.len();
+    out.extend_from_slice(b"3 0 obj\n<< /Extra true >>\nendobj\n");
+    let xref = out.len();
+    assert!(
+        xref < usize::from(u16::MAX),
+        "fixture offsets fit /W [1 2 1]"
+    );
+    out.extend_from_slice(
+        b"4 0 obj\n<< /Type /XRef /Size 5 /Root 1 0 R /W [1 2 1] /Length 20 >>\nstream\n",
+    );
+    let rows = [
+        [0, 0, 0, 0],
+        [1, (catalog >> 8) as u8, catalog as u8, 0],
+        [1, (pages >> 8) as u8, pages as u8, 0],
+        [kind, (extra >> 8) as u8, extra as u8, 0],
+        [1, (xref >> 8) as u8, xref as u8, 0],
+    ];
+    for row in rows {
+        out.extend_from_slice(&row);
+    }
+    out.extend_from_slice(b"\nendstream\nendobj\n");
+    out.extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
+    out
+}
+
+#[test]
+fn unknown_xref_stream_entry_types_resolve_as_null() {
+    let document = Document::open(pdf_with_entry_type(3)).expect("unknown type is not an error");
+    assert!(
+        !document.repaired(),
+        "the readable xref stream is not repaired"
+    );
+    assert!(document.catalog().is_ok());
+    assert_eq!(
+        document.xref().get(&0),
+        Some(&XrefEntry::Free { generation: 0 }),
+        "type 0 stays free"
+    );
+    assert!(document.contains_object(1), "type 1 stays in use");
+    assert!(document.contains_object(2), "type 1 stays in use");
+    assert_eq!(
+        document.get_object(ObjectId::new(1, 0)).expect("catalog"),
+        document.catalog().expect("catalog"),
+        "type 1 entries still read their objects"
+    );
+    assert_eq!(
+        document.get_object(ObjectId::new(3, 0)).expect("null"),
+        Object::Null,
+        "Table 18: any other type is a reference to the null object"
+    );
+    assert!(!document.contains_object(3), "a null entry is not live");
+    assert!(
+        document.get_object_by_number(3).is_err(),
+        "the free-entry convention applies to number lookups"
+    );
+    assert_eq!(
+        document.xref().get(&3),
+        Some(&XrefEntry::Free { generation: 0 }),
+        "the unknown type is stored as a free entry"
+    );
 }
 
 #[test]

@@ -2140,6 +2140,44 @@ mod tests {
     }
 
     #[test]
+    fn unknown_cross_reference_stream_entry_types_are_free() {
+        // Four rows of /W [1 2 1]: free, in-use, compressed, unknown type 3.
+        let mut data =
+            b"%PDF-2.0\n7 0 obj\n<< /Type /XRef /Size 4 /Length 16 /W [1 2 1] >>\nstream\n"
+                .to_vec();
+        let offset = 9;
+        data.extend_from_slice(&[0, 0, 0, 0]);
+        data.extend_from_slice(&[1, 0x03, 0xE7, 5]);
+        data.extend_from_slice(&[2, 0x00, 0x07, 3]);
+        data.extend_from_slice(&[3, 0x03, 0xE7, 0]);
+        data.extend_from_slice(b"\nendstream\nendobj\n");
+        let (entries, _) = crate::xref_stream::parse_xref_stream(&data, offset).expect("section");
+        assert_eq!(
+            entries.get(&0),
+            Some(&super::XrefEntry::Free { generation: 0 })
+        );
+        assert_eq!(
+            entries.get(&1),
+            Some(&super::XrefEntry::InUse {
+                offset: 999,
+                generation: 5
+            })
+        );
+        assert_eq!(
+            entries.get(&2),
+            Some(&super::XrefEntry::Compressed {
+                stream: 7,
+                index: 3
+            })
+        );
+        assert_eq!(
+            entries.get(&3),
+            Some(&super::XrefEntry::Free { generation: 0 }),
+            "an unknown type denotes the null object (Table 18)"
+        );
+    }
+
+    #[test]
     fn a_cross_reference_stream_without_type_is_rejected() {
         let mut data = b"7 0 obj\n<< /Size 3 /Length 4 /W [1 2 1] >>\nstream\n".to_vec();
         let offset = 9;

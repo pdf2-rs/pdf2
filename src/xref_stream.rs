@@ -127,15 +127,11 @@ pub(crate) fn parse_xref_stream(
                         offset: Some(offset),
                     })?,
                 },
-                other => {
-                    return Err(Error::Malformed {
-                        what: match other {
-                            3.. => "unknown cross-reference stream entry type",
-                            _ => "cross-reference stream entry type",
-                        },
-                        offset: Some(offset),
-                    });
-                }
+                // Table 18 (7.5.8.3): an entry type other than 0, 1 or 2 is a
+                // reference to the null object. Store it as free so lookups
+                // resolve to `Object::Null` and the readable table is not
+                // rejected into repair scanning.
+                _ => XrefEntry::Free { generation: 0 },
             };
             entries.insert(number, entry);
         }
