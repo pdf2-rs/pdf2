@@ -129,6 +129,15 @@ doc.renderPageToCanvas(0, 1.5, canvasElement);
   **Multilingual** sample exercises five scripts on one page.
   `unicodeTextWidth(text, size)` returns the shaped advance width in points
   used by that authoring path (CJK and Devanagari full-em glyphs included).
+- `builder.addImagePage(format, width, height, data, pageWidth?, pageHeight?,
+  placement?)` appends a page drawing one image. `format` is `'rgb'`, `'gray'`
+  or `'jpeg'`; `width` and `height` are the image's pixel dimensions (required
+  for JPEG too); `data` is a `Uint8Array` of RGB8 pixels, Gray8 samples or an
+  encoded JPEG file. `pageWidth`/`pageHeight` default to US Letter and
+  `placement` is `[x0, y0, x1, y1]` in page user space (`null`/omitted fills
+  the page box). RGB8 and Gray8 data must be exactly `width × height × 3` or
+  `width × height` bytes; mismatches, bad dimensions, empty JPEG data and
+  non-finite boxes throw and leave the builder unchanged.
 - Info fields: `setInfoFields({title, author, subject, keywords, creator,
   producer, creationDate, modDate})` updates the trailer's `/Info` dictionary
   (`modificationDate` is accepted as an alias for `modDate`), and the matching
@@ -272,7 +281,7 @@ edits or render the result.
 - Page content: `appendPageContent(index, content)`,
   `prependPageContent(index, content)`, `replacePageContent(index, content)`
   (content is a string or `Uint8Array`), and `clearPageContent(index)`.
-- Unicode text pages: `addTextPage(width, height, items)` appends a plain
+ - Unicode text pages: `addTextPage(width, height, items)` appends a plain
   Unicode text page to an opened document and returns updated PDF bytes.
   `width`/`height` default to US Letter (`612 × 792`); `items` is an array of
   `{ text, x, y, size }` objects (the same shape `PdfBuilder.addTextPage`
@@ -280,6 +289,13 @@ edits or render the result.
   Type 3 glyph fonts with `/ToUnicode` and `/ActualText`. Malformed items,
   non-finite coordinates, non-positive sizes or over-limit text throw, leaving
   the receiver untouched.
+- Image pages: `addImagePage(format, width, height, data, pageWidth?,
+  pageHeight?, placement?)` appends an RGB8, Gray8 or JPEG image page to an
+  opened document and returns updated PDF bytes. It takes the same arguments as
+  `PdfBuilder.addImagePage`; `width`/`height` are image pixel dimensions and
+  `placement` is `[x0, y0, x1, y1]` (omitted fills the page box). Invalid
+  dimensions, mismatched RGB8/Gray8 lengths, empty JPEG bytes and non-finite
+  boxes throw, leaving the receiver untouched.
 - Forms: `fillText(field, value, needAppearances?)` fills a text or choice
   field, `setChoice(field, values, needAppearances?)` selects one option from
   a string or an array of export/display strings (arrays need multi-select),

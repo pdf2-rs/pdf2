@@ -46,6 +46,7 @@ mod extras_wave9;
 mod form_fields;
 mod form_metadata;
 mod geometry;
+mod image_page;
 mod inspection;
 mod inventory;
 mod layers;
