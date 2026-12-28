@@ -2,7 +2,7 @@
 
 use wasm_bindgen::prelude::*;
 
-use crate::{PdfDocument, failure, rect_value};
+use crate::{PdfDocument, rect_value};
 
 fn set(object: &js_sys::Object, key: &str, value: JsValue) {
     let _ = js_sys::Reflect::set(object, &JsValue::from_str(key), &value);
@@ -61,10 +61,10 @@ impl PdfDocument {
     /// indices into the line, with `end` exclusive. Pages are zero-based.
     #[wasm_bindgen(js_name = searchMatchDetails)]
     pub fn search_match_details(&self, needle: &str) -> Result<JsValue, JsError> {
-        let pages = self.document.search_matches(needle).map_err(failure)?;
+        let pages = self.search_matches_of(needle)?;
         let array = js_sys::Array::new();
-        for page_matches in pages {
-            for hit in page_matches.matches {
+        for page_matches in pages.iter() {
+            for hit in &page_matches.matches {
                 let object = js_sys::Object::new();
                 text(&object, &hit.text);
                 page(&object, page_matches.page);

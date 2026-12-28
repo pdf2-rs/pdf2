@@ -163,6 +163,13 @@ pub struct PdfDocument {
     /// `spanTexts` and `spanDetails`: extracting re-runs the text interpreter
     /// over the page, and the accessors are called back to back.
     spans: RefCell<Option<(usize, Rc<Vec<pdf2::TextSpan>>)>>,
+    /// The last search's hits, shared by `search` and `searchTexts`: the
+    /// accessors are called back to back with the same needle, and searching
+    /// re-runs the text interpreter over every page.
+    search: RefCell<Option<(String, Rc<Vec<pdf2::PageHits>>)>>,
+    /// The last `searchMatches` result, shared by `searchMatches` and
+    /// `searchMatchDetails`, which are likewise called back to back.
+    search_matches: RefCell<Option<(String, Rc<Vec<pdf2::PageMatches>>)>>,
     password: Vec<u8>,
 }
 
@@ -199,6 +206,8 @@ impl PdfDocument {
                 cache: Rc::new(RefCell::new(ImageCache::new(IMAGE_CACHE_BUDGET_BYTES))),
                 glyphs: RefCell::new(BTreeMap::new()),
                 spans: RefCell::new(None),
+                search: RefCell::new(None),
+                search_matches: RefCell::new(None),
                 password,
             })
             .map_err(failure)
@@ -488,8 +497,8 @@ impl PdfDocument {
     #[wasm_bindgen(js_name = searchMatches)]
     pub fn search_matches(&self, needle: &str) -> Result<Vec<f64>, JsError> {
         let mut out = Vec::new();
-        for page in self.document.search_matches(needle).map_err(failure)? {
-            for hit in page.matches {
+        for page in self.search_matches_of(needle)?.iter() {
+            for hit in &page.matches {
                 out.extend_from_slice(&[
                     hit.bounds.x0,
                     hit.bounds.y0,
@@ -510,8 +519,8 @@ impl PdfDocument {
     #[wasm_bindgen(js_name = search)]
     pub fn search(&self, needle: &str) -> Result<Vec<f64>, JsError> {
         let mut out = Vec::new();
-        for hits in self.document.search(needle).map_err(failure)? {
-            for hit in hits.hits {
+        for hits in self.search_of(needle)?.iter() {
+            for hit in &hits.hits {
                 out.extend_from_slice(&[
                     hits.page as f64,
                     hit.bounds.x0,
@@ -527,11 +536,36 @@ impl PdfDocument {
     /// The matched strings, parallel to `search(needle)`.
     #[wasm_bindgen(js_name = searchTexts)]
     pub fn search_texts(&self, needle: &str) -> Result<Vec<String>, JsError> {
-        let pages = self.document.search(needle).map_err(failure)?;
+        let pages = self.search_of(needle)?;
         Ok(pages
-            .into_iter()
-            .flat_map(|hits| hits.hits.into_iter().map(|hit| hit.text))
+            .iter()
+            .flat_map(|hits| hits.hits.iter().map(|hit| hit.text.clone()))
             .collect())
+    }
+
+    fn search_of(&self, needle: &str) -> Result<Rc<Vec<pdf2::PageHits>>, JsError> {
+        if let Some((cached, pages)) = self.search.borrow().as_ref()
+            && cached == needle
+        {
+            return Ok(Rc::clone(pages));
+        }
+        let pages = Rc::new(self.document.search(needle).map_err(failure)?);
+        *self.search.borrow_mut() = Some((needle.to_owned(), Rc::clone(&pages)));
+        Ok(pages)
+    }
+
+    pub(crate) fn search_matches_of(
+        &self,
+        needle: &str,
+    ) -> Result<Rc<Vec<pdf2::PageMatches>>, JsError> {
+        if let Some((cached, pages)) = self.search_matches.borrow().as_ref()
+            && cached == needle
+        {
+            return Ok(Rc::clone(pages));
+        }
+        let pages = Rc::new(self.document.search_matches(needle).map_err(failure)?);
+        *self.search_matches.borrow_mut() = Some((needle.to_owned(), Rc::clone(&pages)));
+        Ok(pages)
     }
 
     /// The painted glyphs of one page, at the render scale of `1.0` points,
