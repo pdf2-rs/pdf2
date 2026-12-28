@@ -52,6 +52,24 @@
         {"name": "pages-200", "pages": 200, "render_ms": 12.518451},
         {"name": "stream-1mb", "pages": 1, "render_ms": 3.695997333333333}
       ]
+    },
+    {
+      "date": "2026-12-28",
+      "commit": "de66659",
+      "platform": "linux-x86_64",
+      "host": "GitHub Actions 1000047071 Linux/X64 Intel(R) Xeon(R) 6975P-C",
+      "total_render_ms": 1527.994268893704,
+      "total_pages": 1742,
+      "groups": [
+        {"name": "corpus", "pages": 27, "render_ms": 1451.6045},
+        {"name": "fixtures", "pages": 412, "render_ms": 28.806721},
+        {"name": "objects-65000", "pages": 1, "render_ms": 2.4036893333333333},
+        {"name": "pages-1", "pages": 1, "render_ms": 0.036628181249999996},
+        {"name": "pages-100", "pages": 100, "render_ms": 3.0644545714285716},
+        {"name": "pages-1000", "pages": 1000, "render_ms": 34.203880999999996},
+        {"name": "pages-200", "pages": 200, "render_ms": 6.3043825},
+        {"name": "stream-1mb", "pages": 1, "render_ms": 1.5700123076923078}
+      ]
     }
   ]
 }

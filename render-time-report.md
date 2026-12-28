@@ -1,21 +1,21 @@
 # Corpus render time
 
-**Total render time: 200.7 ms** across 1411 pages.
-_2026-12-21 · linux-x86_64 · commit 416fd72_
+**Total render time: 1528.0 ms** across 1742 pages.
+_2026-12-28 · linux-x86_64 · commit de66659_
 
-_Host: GitHub Actions 1000030652 Linux/X64 INTEL(R) XEON(R) PLATINUM 8573C_
+_Host: GitHub Actions 1000047071 Linux/X64 Intel(R) Xeon(R) 6975P-C_
 
 | Group | Pages | Render time (ms) |
 | --- | ---: | ---: |
-| corpus | 27 | 67.2 |
-| fixtures | 81 | 38.4 |
-| objects-65000 | 1 | 6.7 |
-| pages-1 | 1 | 0.1 |
-| pages-100 | 100 | 6.3 |
-| pages-1000 | 1000 | 65.8 |
-| pages-200 | 200 | 12.5 |
-| stream-1mb | 1 | 3.7 |
-| **Total** | **1411** | **200.7** |
+| corpus | 27 | 1451.6 |
+| fixtures | 412 | 28.8 |
+| objects-65000 | 1 | 2.4 |
+| pages-1 | 1 | 0.0 |
+| pages-100 | 100 | 3.1 |
+| pages-1000 | 1000 | 34.2 |
+| pages-200 | 200 | 6.3 |
+| stream-1mb | 1 | 1.6 |
+| **Total** | **1742** | **1528.0** |
 
 ## History
 
@@ -23,9 +23,9 @@ _Host: GitHub Actions 1000030652 Linux/X64 INTEL(R) XEON(R) PLATINUM 8573C_
 %%{init: {"theme":"base","xyChart":{"showDataLabel":true},"themeVariables":{"xyChart":{"plotColorPalette":"#1e40af","dataLabelColor":"#111827"}}}}%%
 xychart-beta
     title "Corpus total render time (ms)"
-    x-axis [2026-12-21]
-    y-axis "Render time (ms)" 0 --> 500
-    line [200.7]
+    x-axis [2026-12-28]
+    y-axis "Render time (ms)" 0 --> 2000
+    line [1528.0]
 ```
 
 ## By group
@@ -35,6 +35,6 @@ xychart-beta
 xychart-beta
     title "Render time by group (ms)"
     x-axis [corpus, fixtures, objects-65000, pages-1, pages-100, pages-1000, pages-200, stream-1mb]
-    y-axis "Render time (ms)" 0 --> 100
-    bar [67.2, 38.4, 6.7, 0.1, 6.3, 65.8, 12.5, 3.7]
+    y-axis "Render time (ms)" 0 --> 2000
+    bar [1451.6, 28.8, 2.4, 0.0, 3.1, 34.2, 6.3, 1.6]
 ```
