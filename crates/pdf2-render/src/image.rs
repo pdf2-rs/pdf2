@@ -718,7 +718,7 @@ impl Image {
     ) -> Result<Self> {
         let data = match id {
             Some(id) => document.image_stream_data(id)?,
-            None => crate::inline_image::jpeg_data(document, stream)?,
+            None => crate::inline_image::codec_data(document, stream)?,
         };
         let mut decoder = jpeg_decoder::Decoder::new(&data[..]);
         let (out_width, out_height) = match target {
@@ -897,16 +897,20 @@ impl Image {
         fallback: crate::shading::CmykFallback,
         selected: Option<crate::shading::Space>,
     ) -> Result<Self> {
-        let Some(id) = id else {
-            return Err(Error::malformed(
-                "a /JPXDecode image without an object number",
-            ));
-        };
         let interpolate = matches!(
             resolve(document, stream.dict().get(b"Interpolate"))?,
             Object::Boolean(true)
         );
-        let data = document.image_stream_data(id)?;
+        let data = match id {
+            Some(id) => document.image_stream_data(id)?,
+            None => {
+                let data = crate::inline_image::codec_data(document, stream)?;
+                if !crate::inline_image::jpx_complete(&data) {
+                    return Err(Error::malformed("/JPXDecode codestream"));
+                }
+                data
+            }
+        };
         let image = hayro_jpeg2000::Image::new(&data, &hayro_jpeg2000::DecodeSettings::default())
             .map_err(|_| Error::malformed("/JPXDecode codestream"))?;
         let alpha_mode = jpx_alpha::mode(document, stream.dict())?;
@@ -1010,11 +1014,6 @@ impl Image {
         stream: &Stream,
         id: Option<pdf2::ObjectId>,
     ) -> Result<Self> {
-        let Some(id) = id else {
-            return Err(Error::malformed(
-                "a /JBIG2Decode image without an object number",
-            ));
-        };
         let interpolate = matches!(
             resolve(document, stream.dict().get(b"Interpolate"))?,
             Object::Boolean(true)
@@ -1030,7 +1029,16 @@ impl Image {
             ),
             None => None,
         };
-        let data = document.image_stream_data(id)?;
+        let data = match id {
+            Some(id) => document.image_stream_data(id)?,
+            None => {
+                let data = crate::inline_image::codec_data(document, stream)?;
+                if !crate::inline_image::jbig2_complete(&data) {
+                    return Err(Error::malformed("/JBIG2Decode page"));
+                }
+                data
+            }
+        };
         let page = hayro_jbig2::Page::new_embedded(&data, globals.as_ref(), &settings)
             .map_err(|_| Error::malformed("/JBIG2Decode page"))?;
         let width = page.width();
