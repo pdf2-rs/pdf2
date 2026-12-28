@@ -176,25 +176,20 @@ impl Walker<'_> {
         let Some(resources) = self.resources.clone() else {
             return Ok(());
         };
-        let Some(entry) = resources.get(b"ColorSpace").cloned() else {
-            return Ok(());
-        };
-        let Object::Dictionary(spaces) = resolve(self.document, Some(&entry))? else {
-            return Ok(());
-        };
-        let Some(entry) = spaces.get(name).cloned() else {
+        let Some(entry) = resource::entry(self.document, &resources, b"ColorSpace", name)? else {
             return Ok(());
         };
         // The dictionary's entry is usually a *reference* (`/Cs1 5 0 R`, `/R8 8 0 R`),
         // so it is resolved once here: the array checks below were reading a reference
         // and concluding "not an array", which is how a legal `[/Pattern]` space got
         // reported as unresolvable.
-        let value = resolve(self.document, Some(&entry))?;
-        let device_kind = match &value {
+        let mut resolved = None;
+        let entry = resource::value(self.document, entry.as_ref(), &mut resolved)?;
+        let device_kind = match entry {
             Object::Name(name) => crate::shading::DeviceKind::of_name(name),
             _ => None,
         };
-        let value = self.remap_colour_space(Some(resources.as_ref()), &value)?;
+        let value = self.remap_colour_space(Some(resources.as_ref()), entry)?;
         // A `/Pattern` colour space may be an array `[/Pattern /DeviceRGB]` whose
         // second element is the underlying space an uncoloured pattern's colour is
         // given in (8.7.3.3); anything else here is a tint space `scn` converts.
