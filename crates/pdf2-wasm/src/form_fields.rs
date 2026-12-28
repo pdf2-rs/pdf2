@@ -165,4 +165,28 @@ impl PdfDocument {
             .map_err(failure)?;
         Self::saved(&edit)
     }
+
+    /// Export every AcroForm field as bounded FDF 1.2 bytes, the subset
+    /// accepted by `importFormDataFdf`.
+    #[wasm_bindgen(js_name = exportFormDataFdf)]
+    pub fn export_form_data_fdf(&self) -> Result<js_sys::Uint8Array, JsError> {
+        let data = self.document.form_data().map_err(failure)?;
+        let bytes = data.to_fdf().map_err(failure)?;
+        crate::u8_array(&bytes)
+    }
+
+    /// Import field values from FDF bytes produced by `exportFormDataFdf`,
+    /// applying them atomically and returning updated bytes.
+    #[wasm_bindgen(js_name = importFormDataFdf)]
+    pub fn import_form_data_fdf(
+        &self,
+        bytes: &[u8],
+        need_appearances: Option<bool>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let data = FormData::from_fdf(bytes).map_err(failure)?;
+        let mut edit = self.editable()?;
+        edit.import_form_data_with_need_appearances(&data, need_appearances)
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
 }

@@ -193,3 +193,189 @@ fn import_refuses_bad_json_kinds_and_fields_without_writing() {
     assert_eq!(output.status.code(), Some(1));
     assert!(!out.0.exists());
 }
+
+fn fdf(fields: &str) -> Vec<u8> {
+    format!(
+        "%FDF-1.2\n1 0 obj\n<< /FDF << /Fields [{fields}] >> >>\nendobj\n\
+         trailer\n<< /Root 1 0 R >>\n%%EOF\n"
+    )
+    .into_bytes()
+}
+
+#[test]
+fn export_import_round_trips_through_fdf_files() {
+    let forms = fixture("forms-fill.pdf");
+    let forms_text = forms.to_str().expect("utf-8");
+    let filled_text = temp("fdf-filled-text.pdf");
+    assert_ok(&run(&[
+        "fill",
+        forms_text,
+        "Name.First",
+        "Ada (L.)",
+        "--out",
+        filled_text.0.to_str().expect("utf-8"),
+    ]));
+    let filled_button = temp("fdf-filled-button.pdf");
+    assert_ok(&run(&[
+        "set-button",
+        filled_text.0.to_str().expect("utf-8"),
+        "Agree",
+        "On",
+        "--out",
+        filled_button.0.to_str().expect("utf-8"),
+    ]));
+    let filled = temp("fdf-filled.pdf");
+    assert_ok(&run(&[
+        "set-choice",
+        filled_button.0.to_str().expect("utf-8"),
+        "Choice",
+        "alpha",
+        "--out",
+        filled.0.to_str().expect("utf-8"),
+    ]));
+
+    let default_json = assert_ok(&run(&["export-form-data", forms_text, "--json"]));
+    let explicit_json = assert_ok(&run(&[
+        "export-form-data",
+        forms_text,
+        "--format",
+        "json",
+        "--json",
+    ]));
+    assert_eq!(default_json, explicit_json, "default format stays JSON");
+
+    let data = temp("data.fdf");
+    let exported = assert_ok(&run(&[
+        "export-form-data",
+        filled.0.to_str().expect("utf-8"),
+        "--format",
+        "fdf",
+        "--out",
+        data.0.to_str().expect("utf-8"),
+    ]));
+    assert!(exported.contains("form fields"), "{exported}");
+    let bytes = std::fs::read(&data.0).expect("exported FDF");
+    assert!(
+        bytes.starts_with(b"%FDF-1.2\n1 0 obj\n<< /FDF << /Fields ["),
+        "{bytes:?}"
+    );
+    let text = String::from_utf8(bytes).expect("FDF is ASCII escaped");
+    assert!(
+        text.contains("/T (Name.First) /FT /Tx /V (Ada \\(L.\\))"),
+        "{text}"
+    );
+    assert!(text.contains("/T (Agree) /FT /Btn /V /On"), "{text}");
+    assert!(text.contains("/FT /Ch") && text.contains("/I ["), "{text}");
+
+    let imported = temp("fdf-imported.pdf");
+    let report = assert_ok(&run(&[
+        "import-form-data",
+        forms_text,
+        data.0.to_str().expect("utf-8"),
+        "--format",
+        "fdf",
+        "--out",
+        imported.0.to_str().expect("utf-8"),
+        "--json",
+    ]));
+    assert!(report.contains("\"fields\":7"), "{report}");
+    let reexported = temp("reexported.fdf");
+    assert_ok(&run(&[
+        "export-form-data",
+        imported.0.to_str().expect("utf-8"),
+        "--format",
+        "fdf",
+        "--out",
+        reexported.0.to_str().expect("utf-8"),
+    ]));
+    assert_eq!(
+        std::fs::read(&data.0).expect("data"),
+        std::fs::read(&reexported.0).expect("reexported"),
+        "imported form data must re-export as identical FDF"
+    );
+}
+
+#[test]
+fn import_fdf_refuses_malformed_truncated_unknown_and_over_cap_without_output() {
+    let forms = fixture("forms-fill.pdf");
+    let forms_text = forms.to_str().expect("utf-8");
+    let out = temp("fdf-refused.pdf");
+    let cases = vec![
+        (
+            write_temp(
+                "unknown-field.fdf",
+                &fdf("<< /T (Name.First) /FT /Tx /V (Changed) >> \
+                     << /T (Missing) /FT /Tx /V (x) >>"),
+            ),
+            "Missing",
+        ),
+        (
+            write_temp("truncated.fdf", b"%FDF-1.2\n1 0 obj\n<< /FDF << /Fields ["),
+            "unexpected end",
+        ),
+        (write_temp("header.fdf", b"%PDF-2.0\n"), "FDF header"),
+        (
+            write_temp(
+                "unknown-key.fdf",
+                &fdf("<< /T (Name.First) /FT /Tx /V (Changed) /Bogus 1 >>"),
+            ),
+            "unknown key /Bogus",
+        ),
+        (
+            write_temp(
+                "over-cap.fdf",
+                &fdf(&format!(
+                    "<< /T (Name.First) /FT /Tx /V ({}) >>",
+                    "a".repeat(4097)
+                )),
+            ),
+            "limit",
+        ),
+    ];
+    for (file, needle) in cases {
+        let output = run(&[
+            "import-form-data",
+            forms_text,
+            file.0.to_str().expect("utf-8"),
+            "--format",
+            "fdf",
+            "--out",
+            out.0.to_str().expect("utf-8"),
+        ]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "stderr: {stderr}");
+        assert!(stderr.contains(needle), "{needle}: {stderr}");
+        assert!(!out.0.exists(), "refused import wrote output");
+        assert!(
+            output.stdout.is_empty(),
+            "refused import printed stdout: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+    }
+
+    let valid = write_temp("valid.fdf", &fdf("<< /T (Name.First) /FT /Tx /V (Ada) >>"));
+    let output = run(&[
+        "import-form-data",
+        forms_text,
+        valid.0.to_str().expect("utf-8"),
+        "--format",
+        "xml",
+        "--out",
+        out.0.to_str().expect("utf-8"),
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!out.0.exists());
+    let output = run(&["export-form-data", forms_text, "--format", "fdf"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let output = run(&[
+        "export-form-data",
+        forms_text,
+        "--format",
+        "xml",
+        "--out",
+        out.0.to_str().expect("utf-8"),
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!out.0.exists());
+}

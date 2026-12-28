@@ -36,8 +36,8 @@ Usage:
   pdf2 field-choices <file> <name> [--password <pw>] [--json]
   pdf2 form-field <file> <name> [--password <pw>] [--json]
   pdf2 fill <file> <field> <value> --out <path> [--need-appearances] [--password <pw>]
-  pdf2 export-form-data <file> [--out <json-file>] [--password <pw>] [--json]
-  pdf2 import-form-data <file> <json-file> --out <path> [--need-appearances | --no-appearances] [--password <pw>] [--json]
+  pdf2 export-form-data <file> [--format json|fdf] [--out <data-file>] [--password <pw>] [--json]
+  pdf2 import-form-data <file> <data-file> [--format json|fdf] --out <path> [--need-appearances | --no-appearances] [--password <pw>] [--json]
   pdf2 set-choice <file> <field> (--clear | <value>...) [--need-appearances | --no-appearances] --out <path> [--password <pw>] [--json]
   pdf2 regenerate-form-appearances <file> --out <path> [--password <pw>] [--json]
   pdf2 links <file> [--password <pw>] [--json]
@@ -205,8 +205,8 @@ Commands:
   field-choices  list /Opt options of a named choice field
   form-field  details of one named AcroForm field
   fill    set a text or choice field value and write an incremental copy to --out
-  export-form-data  export AcroForm field names, kinds, values, defaults and choices as JSON
-  import-form-data  import form field values from JSON atomically and write an incremental copy
+  export-form-data  export AcroForm field names, kinds, values, defaults and choices as JSON or FDF
+  import-form-data  import form field values from JSON or FDF atomically and write an incremental copy
   set-choice  select one or more choice options, or clear the value, and write an incremental copy
   regenerate-form-appearances  rebuild text and choice appearances and write an incremental copy
   links   every link annotation: rectangle, action target and contents

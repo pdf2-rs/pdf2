@@ -1,9 +1,10 @@
-//! `export-form-data` and `import-form-data`: JSON form values at the command line.
+//! `export-form-data` and `import-form-data`: form values at the command line.
 //!
-//! The JSON shape is the stable one documented on [`pdf2::FormData`]:
-//! `{"fields":[{"name","kind","value","values","default","choices"}]}`.
-//! Import reuses the library's atomic [`MutableDocument::import_form_data`]
-//! transaction, so a refusal writes no output file.
+//! The default JSON shape is the stable one documented on [`pdf2::FormData`]:
+//! `{"fields":[{"name","kind","value","values","default","choices"}]}`;
+//! `--format fdf` uses the library's bounded FDF subset instead. Import reuses
+//! the library's atomic [`MutableDocument::import_form_data`] transaction, so a
+//! refusal writes no output file.
 
 use std::path::{Path, PathBuf};
 
@@ -19,6 +20,25 @@ use crate::outlines_edit::{object_fields, string_field};
 const MAX_ENTRIES: usize = 65_536;
 /// Largest `/Opt` choice list or selected-value list on one field.
 const MAX_OPTIONS: usize = 4096;
+
+/// The serialization selected by `--format`; JSON is the default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Format {
+    Json,
+    Fdf,
+}
+
+impl Format {
+    fn parse(text: &str) -> Result<Self, Failure> {
+        match text {
+            "json" => Ok(Self::Json),
+            "fdf" => Ok(Self::Fdf),
+            other => Err(Failure::usage(format!(
+                "unknown format `{other}` (expected json or fdf)"
+            ))),
+        }
+    }
+}
 
 /// Whether `name` is one of this module's commands.
 pub(crate) fn is_command(name: &str) -> bool {
@@ -49,6 +69,7 @@ fn export(args: &[String]) -> Result<(), Failure> {
     let mut run = Run::default();
     let mut file: Option<PathBuf> = None;
     let mut out: Option<PathBuf> = None;
+    let mut format = Format::Json;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
@@ -64,6 +85,10 @@ fn export(args: &[String]) -> Result<(), Failure> {
                 run.json = true;
                 index += 1;
             }
+            "--format" => {
+                format = Format::parse(value(args, index)?)?;
+                index += 2;
+            }
             option if option.starts_with('-') => {
                 return Err(Failure::usage(format!("unknown option `{option}`")));
             }
@@ -77,8 +102,35 @@ fn export(args: &[String]) -> Result<(), Failure> {
         }
     }
     run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
+    if format == Format::Fdf && out.is_none() {
+        return Err(Failure::usage(
+            "`export-form-data --format fdf` needs `--out <path>`",
+        ));
+    }
     let document = open(&run)?;
     let data = document.form_data().map_err(|error| at(&run, error))?;
+    if format == Format::Fdf {
+        let bytes = data.to_fdf().map_err(|error| at(&run, error))?;
+        let out = out.expect("checked above");
+        std::fs::write(&out, bytes).map_err(|error| {
+            Failure::input(format!("{}: {}: {error}", display(&run), path_text(&out)))
+        })?;
+        if run.json {
+            println!(
+                "{{\"file\":{},\"out\":{},\"fields\":{}}}",
+                json::string(&display(&run)),
+                json::string(&path_text(&out)),
+                data.fields.len()
+            );
+        } else {
+            println!(
+                "wrote {}: {} form fields",
+                path_text(&out),
+                data.fields.len()
+            );
+        }
+        return Ok(());
+    }
     let rendered = to_json(&data);
     if let Some(out) = out {
         std::fs::write(&out, format!("{rendered}\n")).map_err(|error| {
@@ -121,6 +173,7 @@ fn import(args: &[String]) -> Result<(), Failure> {
     let mut positional: Vec<String> = Vec::new();
     let mut out: Option<PathBuf> = None;
     let mut need_appearances = None;
+    let mut format = Format::Json;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
@@ -135,6 +188,10 @@ fn import(args: &[String]) -> Result<(), Failure> {
             "--json" => {
                 run.json = true;
                 index += 1;
+            }
+            "--format" => {
+                format = Format::parse(value(args, index)?)?;
+                index += 2;
             }
             "--need-appearances" => {
                 if need_appearances.is_some() {
@@ -165,13 +222,13 @@ fn import(args: &[String]) -> Result<(), Failure> {
     }
     if positional.len() != 2 {
         return Err(Failure::usage(
-            "`import-form-data` needs <file> <data-json>",
+            "`import-form-data` needs <file> <data-file>",
         ));
     }
     run.file = PathBuf::from(&positional[0]);
     let data_path = Path::new(&positional[1]);
     let out = out.ok_or_else(|| Failure::usage("`import-form-data` needs `--out <path>`"))?;
-    let data = read_data(data_path)?;
+    let data = read_data(data_path, format)?;
     let mut edit = MutableDocument::new(open(&run)?);
     edit.import_form_data_with_need_appearances(&data, need_appearances)
         .map_err(|error| at(&run, error))?;
@@ -201,12 +258,18 @@ fn import(args: &[String]) -> Result<(), Failure> {
     Ok(())
 }
 
-fn read_data(path: &Path) -> Result<FormData, Failure> {
+fn read_data(path: &Path, format: Format) -> Result<FormData, Failure> {
     let bytes = json_parse::read_bounded(path)
         .map_err(|error| Failure::input(format!("{}: {error}", path_text(path))))?;
-    let value = json_parse::parse(&bytes)
-        .map_err(|error| Failure::input(format!("{}: {error}", path_text(path))))?;
-    from_json(&value).map_err(|error| Failure::input(format!("{}: {error}", path_text(path))))
+    let context =
+        |error: &dyn std::fmt::Display| Failure::input(format!("{}: {error}", path_text(path)));
+    match format {
+        Format::Json => {
+            let value = json_parse::parse(&bytes).map_err(|error| context(&error))?;
+            from_json(&value).map_err(|error| context(&error))
+        }
+        Format::Fdf => FormData::from_fdf(&bytes).map_err(|error| context(&error)),
+    }
 }
 
 /// Render exported form data in the stable JSON shape.

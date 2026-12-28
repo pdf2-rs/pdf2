@@ -229,7 +229,9 @@ pdf2 check file.pdf                # decode and extract every page
 pdf2 check file.pdf --profile pdfa-2b  # clause-based PDF/A checks
 pdf2 fill form.pdf Name.First "Ada" --out filled.pdf
 pdf2 export-form-data form.pdf --out values.json
+pdf2 export-form-data form.pdf --format fdf --out values.fdf
 pdf2 import-form-data form.pdf values.json --out filled.pdf
+pdf2 import-form-data form.pdf values.fdf --format fdf --out filled.pdf
 pdf2 set-choice form.pdf Choice alpha --out filled.pdf
 pdf2 regenerate-form-appearances form.pdf --out filled.pdf
 pdf2 attach file.pdf note.bin note.txt --out edited.pdf
