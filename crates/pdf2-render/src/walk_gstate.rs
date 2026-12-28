@@ -12,94 +12,21 @@ pub(super) fn load_font_resource(
     resources: &Rc<Dictionary>,
     name: &[u8],
 ) -> Option<LoadedFont> {
-    match resources.get(b"Font")? {
-        Object::Dictionary(fonts) => load_font_object(walker, fonts.get(name)?),
-        Object::Reference(id) => {
-            let entry = walker
-                .document
-                .with_object(*id, |object| match object {
-                    Object::Dictionary(fonts) => Ok(fonts.get(name).cloned()),
-                    _ => Ok(None),
-                })
-                .ok()??;
-            load_font_object(walker, &entry)
-        }
-        _ => None,
-    }
-}
-
-/// Borrow the dictionary `entry` names. A direct dictionary is handed back
-/// as-is; an indirect reference is resolved into `resolved` so the caller can
-/// keep reading it without another clone. Resolution errors propagate.
-pub(super) fn font_dictionary<'a>(
-    document: &Document,
-    entry: &'a Object,
-    resolved: &'a mut Option<Object>,
-) -> crate::Result<Option<&'a Dictionary>> {
-    match entry {
-        Object::Dictionary(font) => Ok(Some(font)),
-        Object::Reference(id) => {
-            *resolved = Some(document.get_object(*id)?);
-            Ok(match resolved.as_ref() {
-                Some(Object::Dictionary(font)) => Some(font),
-                _ => None,
-            })
-        }
-        _ => Ok(None),
-    }
-}
-
-/// Borrow a font field that is an array: a direct array is read in place and
-/// an indirect one is resolved into `resolved`.
-pub(super) fn font_array<'a>(
-    document: &Document,
-    object: Option<&'a Object>,
-    resolved: &'a mut Option<Object>,
-) -> Option<&'a [Object]> {
-    match object? {
-        Object::Array(items) => Some(items),
-        value => {
-            *resolved = Some(resolve(document, Some(value)).ok()?);
-            match resolved.as_ref()? {
-                Object::Array(items) => Some(items),
-                _ => None,
-            }
-        }
-    }
-}
-
-/// Borrow a font field that is a name: a direct name is read in place and an
-/// indirect one is resolved into `resolved`. Resolution errors propagate.
-pub(super) fn font_name<'a>(
-    document: &Document,
-    object: Option<&'a Object>,
-    resolved: &'a mut Option<Object>,
-) -> crate::Result<Option<&'a [u8]>> {
-    match object {
-        None => Ok(None),
-        Some(Object::Name(name)) => Ok(Some(name)),
-        Some(Object::Reference(id)) => {
-            *resolved = Some(document.get_object(*id)?);
-            Ok(resolved.as_ref().and_then(Object::as_name))
-        }
-        Some(_) => Ok(None),
-    }
+    let entry = resource::entry(walker.document, resources, b"Font", name).ok()??;
+    load_font_object(walker, entry.as_ref())
 }
 
 /// Read a simple font's `/Encoding` dictionary, borrowing direct fields rather
 /// than cloning them on every load.
 pub(super) fn encoding_dict(document: &Document, dict: &Dictionary) -> Encoding {
-    let mut encoding = match dict.get(b"BaseEncoding") {
-        Some(Object::Name(name)) => Encoding::from_name(name),
-        Some(base) => match resolve(document, Some(base)) {
-            Ok(Object::Name(name)) => Encoding::from_name(&name),
-            _ => Encoding::standard(),
-        },
-        None => Encoding::standard(),
+    let mut resolved = None;
+    let mut encoding = match resource::name(document, dict.get(b"BaseEncoding"), &mut resolved) {
+        Ok(Some(name)) => Encoding::from_name(name),
+        _ => Encoding::standard(),
     };
     if let Some(differences) = dict.get(b"Differences") {
         let mut resolved = None;
-        if let Some(items) = font_array(document, Some(differences), &mut resolved) {
+        if let Some(items) = resource::array(document, Some(differences), &mut resolved) {
             let _ = encoding.apply_differences(items);
         }
     }

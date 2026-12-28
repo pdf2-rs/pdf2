@@ -28,6 +28,8 @@ mod gstate;
 mod image_ops;
 #[path = "walk_pattern_bounds.rs"]
 mod pattern_bounds;
+#[path = "walk_resource.rs"]
+mod resource;
 use pdf2::{Dictionary, Document, Encoding, Error, Object, Page, Parser, Token};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -923,8 +925,7 @@ impl Walker<'_> {
             }
             b"gs" => {
                 if let Some(Object::Name(name)) = operands.first() {
-                    let name = name.clone();
-                    self.apply_ext_gstate(&name)?;
+                    self.apply_ext_gstate(name)?;
                 }
             }
             b"w" => self.state.line_width = number(operands, 0),
@@ -2230,18 +2231,14 @@ impl Walker<'_> {
             self.report.note(b"gs");
             return Ok(());
         };
-        let states = match resolve(self.document, resources.get(b"ExtGState")) {
-            Ok(Object::Dictionary(states)) => states,
-            _ => {
-                self.report.note(b"gs");
-                return Ok(());
-            }
-        };
-        let Some(entry) = states.get(name).cloned() else {
+        let Ok(Some(entry)) = resource::entry(self.document, &resources, b"ExtGState", name) else {
             self.report.note(b"gs");
             return Ok(());
         };
-        let Object::Dictionary(dict) = resolve(self.document, Some(&entry))? else {
+        let mut resolved = None;
+        let Object::Dictionary(dict) =
+            resource::value(self.document, entry.as_ref(), &mut resolved)?
+        else {
             self.report.note(b"gs");
             return Ok(());
         };
@@ -2272,7 +2269,7 @@ impl Walker<'_> {
                 }
             }
         }
-        if let Some(blend) = self.gstate_value(&dict, b"BM")? {
+        if let Some(blend) = self.gstate_value(dict, b"BM")? {
             // An array uses the first blend mode this renderer recognizes
             // (11.6.3), entries may be indirect, and `/BM null` is absent.
             match gstate::ext_gstate_blend_mode(self.document, &blend)? {
@@ -2284,22 +2281,19 @@ impl Walker<'_> {
                 }
             }
         }
-        if let Some(alpha) = self.gstate_value(&dict, b"ca")?.and_then(|v| v.as_real()) {
+        if let Some(alpha) = self.gstate_value(dict, b"ca")?.and_then(|v| v.as_real()) {
             self.state.fill_alpha = alpha.clamp(0.0, 1.0);
         }
-        if let Some(alpha) = self.gstate_value(&dict, b"CA")?.and_then(|v| v.as_real()) {
+        if let Some(alpha) = self.gstate_value(dict, b"CA")?.and_then(|v| v.as_real()) {
             self.state.stroke_alpha = alpha.clamp(0.0, 1.0);
         }
-        if let Some(width) = self.gstate_value(&dict, b"LW")?.and_then(|v| v.as_real()) {
+        if let Some(width) = self.gstate_value(dict, b"LW")?.and_then(|v| v.as_real()) {
             self.state.line_width = width;
         }
-        if let Some(flatness) = self.gstate_value(&dict, b"FL")?.and_then(|v| v.as_real()) {
+        if let Some(flatness) = self.gstate_value(dict, b"FL")?.and_then(|v| v.as_real()) {
             self.state.flatness = flatness.clamp(0.0, 100.0);
         }
-        if let Some(cap) = self
-            .gstate_value(&dict, b"LC")?
-            .and_then(|v| v.as_integer())
-        {
+        if let Some(cap) = self.gstate_value(dict, b"LC")?.and_then(|v| v.as_integer()) {
             self.state.cap = if cap == 1 {
                 Cap::Round
             } else if cap == 2 {
@@ -2308,17 +2302,14 @@ impl Walker<'_> {
                 Cap::Butt
             };
         }
-        if let Some(join) = self
-            .gstate_value(&dict, b"LJ")?
-            .and_then(|v| v.as_integer())
-        {
+        if let Some(join) = self.gstate_value(dict, b"LJ")?.and_then(|v| v.as_integer()) {
             self.state.join = join_from_code(join);
         }
-        if let Some(limit) = self.gstate_value(&dict, b"ML")?.and_then(|v| v.as_real()) {
+        if let Some(limit) = self.gstate_value(dict, b"ML")?.and_then(|v| v.as_real()) {
             self.state.miter_limit = limit;
         }
         // `/D` is `[dashArray dashPhase]` (table 58), not a flat list.
-        if let Some(dash) = self.gstate_dash(&dict)? {
+        if let Some(dash) = self.gstate_dash(dict)? {
             self.state.dash = dash;
         }
         Ok(())
@@ -2452,21 +2443,16 @@ impl Walker<'_> {
         let Some(resources) = self.resources.clone() else {
             return Ok(());
         };
-        let Some(entry) = resources.get(b"Pattern").cloned() else {
-            return Ok(());
-        };
-        let Object::Dictionary(patterns) = resolve(self.document, Some(&entry))? else {
-            return Ok(());
-        };
-        let Some(pattern) = patterns.get(name).cloned() else {
+        let Some(entry) = resource::entry(self.document, &resources, b"Pattern", name)? else {
             return Ok(());
         };
         // A pattern object is a stream (its content paints the cell or nothing);
         // the type lives in its dictionary.
-        let object = resolve(self.document, Some(&pattern))?;
-        let dict = match &object {
-            Object::Stream(stream) => stream.dict().clone(),
-            Object::Dictionary(dict) => dict.clone(),
+        let mut resolved = None;
+        let object = resource::value(self.document, entry.as_ref(), &mut resolved)?;
+        let dict = match object {
+            Object::Stream(stream) => stream.dict(),
+            Object::Dictionary(dict) => dict,
             _ => {
                 self.report.note(b"pattern");
                 return Ok(());
@@ -2487,7 +2473,7 @@ impl Walker<'_> {
                     Some(resources.as_ref()),
                     &self.output_profiles(),
                 ) {
-                    let matrix = crate::matrix_util::resolved_matrix(self.document, &dict);
+                    let matrix = crate::matrix_util::resolved_matrix(self.document, dict);
                     Some(PatternFill::Shading(std::rc::Rc::new(shading), matrix))
                 } else {
                     self.report.note(b"pattern");
@@ -2498,7 +2484,7 @@ impl Walker<'_> {
             // an uncoloured one is a stencil poured with the colour `scn` gave —
             // "the entire pattern cell is painted with a separately specified
             // colour each time the pattern is used" (8.7.3.1).
-            Some(1) => match &object {
+            Some(1) => match object {
                 Object::Stream(stream) => {
                     match crate::pattern::Tile::from_stream(self.document, stream) {
                         Ok(tile) => {
@@ -2566,22 +2552,18 @@ impl Walker<'_> {
             self.report.note(b"sh");
             return Ok(());
         };
-        let Object::Dictionary(shadings) = resolve(self.document, resources.get(b"Shading"))?
-        else {
-            self.report.note(b"sh");
-            return Ok(());
-        };
-        let Some(entry) = shadings.get(name).cloned() else {
+        let Some(entry) = resource::entry(self.document, &resources, b"Shading", name)? else {
             self.report.note(b"sh");
             return Ok(());
         };
         // A mesh shading's bits live in the entry's stream, so it is read
         // through `from_object`, which keeps the stream's payload; the other
         // types are dictionaries and go through `parse`.
-        let shading = match &entry {
+        let entry = entry.as_ref();
+        let shading = match entry {
             Object::Reference(_) | Object::Stream(_) => crate::shading::Shading::from_object(
                 self.document,
-                &entry,
+                entry,
                 Some(resources.as_ref()),
                 &self.output_profiles(),
             ),
@@ -2624,10 +2606,10 @@ impl Walker<'_> {
     /// family is one this renderer cannot draw.
     fn font_entry_object(&mut self, entry: &Object) -> Option<LoadedFont> {
         let mut resolved = None;
-        let font = gstate::font_dictionary(self.document, entry, &mut resolved).ok()??;
+        let font = resource::dictionary(self.document, entry, &mut resolved).ok()??;
         let mut subtype_resolved = None;
         let subtype =
-            gstate::font_name(self.document, font.get(b"Subtype"), &mut subtype_resolved).ok()?;
+            resource::name(self.document, font.get(b"Subtype"), &mut subtype_resolved).ok()?;
         match subtype {
             Some(b"Type0") => return Some(self.cid_entry(font)),
             Some(b"Type3") => return Some(self.type3_entry(font)),
@@ -2639,7 +2621,7 @@ impl Walker<'_> {
         if let Some(descriptor_entry) = font.get(b"FontDescriptor") {
             let mut resolved_descriptor = None;
             let descriptor =
-                gstate::font_dictionary(self.document, descriptor_entry, &mut resolved_descriptor)
+                resource::dictionary(self.document, descriptor_entry, &mut resolved_descriptor)
                     .ok()?;
             if let Some(descriptor) = descriptor {
                 let flags = resolve(self.document, descriptor.get(b"Flags"))
@@ -2739,7 +2721,7 @@ impl Walker<'_> {
             }
         }
         let mut base_resolved = None;
-        let base_font = gstate::font_name(self.document, font.get(b"BaseFont"), &mut base_resolved)
+        let base_font = resource::name(self.document, font.get(b"BaseFont"), &mut base_resolved)
             .ok()
             .flatten()
             .unwrap_or_default();
@@ -2916,7 +2898,7 @@ impl Walker<'_> {
             .and_then(|value| resolve(self.document, Some(value)).ok())
             .and_then(|value| value.as_integer())?;
         let mut resolved = None;
-        let items = gstate::font_array(self.document, font.get(b"Widths"), &mut resolved)?;
+        let items = resource::array(self.document, font.get(b"Widths"), &mut resolved)?;
         let widths: Vec<f64> = items
             .iter()
             .map(|item| number_of(self.document, Some(item)).unwrap_or(0.0))
@@ -2943,7 +2925,7 @@ impl Walker<'_> {
     /// two-column grid is not read: its row layout is ambiguous across readers.
     fn kern_for(&self, font: &Dictionary) -> Option<Rc<KernTable>> {
         let mut resolved = None;
-        let items = gstate::font_array(self.document, font.get(b"K"), &mut resolved)?;
+        let items = resource::array(self.document, font.get(b"K"), &mut resolved)?;
         // A trailing partial triple is ignored rather than guessed: the array is
         // read in whole `c1 c2 k` groups.
         let mut pairs = Vec::new();

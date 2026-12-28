@@ -59,16 +59,36 @@ impl DeviceKind {
     }
 }
 
-/// The `/Resources /ColorSpace` subdictionary, when the resources carry one.
-fn colour_space_resources(
+/// Run `f` on the `/Resources /ColorSpace` subdictionary. A direct dictionary
+/// is borrowed and an indirect one is opened with `with_object`, so no whole
+/// subdictionary is cloned. `f` must not fetch other objects.
+fn with_colour_space<R>(
     document: &Document,
     resources: &pdf2::Dictionary,
-) -> Option<pdf2::Dictionary> {
-    let entry = crate::image::resolve(document, resources.get(b"ColorSpace")).ok()?;
-    match entry {
-        Object::Dictionary(spaces) => Some(spaces),
+    f: impl FnOnce(&pdf2::Dictionary) -> R,
+) -> Option<R> {
+    match resources.get(b"ColorSpace")? {
+        Object::Dictionary(spaces) => Some(f(spaces)),
+        Object::Reference(id) => document
+            .with_object(*id, |object| {
+                Ok(match object {
+                    Object::Dictionary(spaces) => Some(f(spaces)),
+                    _ => None,
+                })
+            })
+            .ok()
+            .flatten(),
         _ => None,
     }
+}
+
+/// Clone one named entry of the `/Resources /ColorSpace` subdictionary.
+fn colour_space_entry(
+    document: &Document,
+    resources: &pdf2::Dictionary,
+    key: &[u8],
+) -> Option<Object> {
+    with_colour_space(document, resources, |spaces| spaces.get(key).cloned()).flatten()
 }
 
 /// The default colour space for `kind` from the current resources (`8.6.5.6`),
@@ -80,9 +100,8 @@ pub(crate) fn default_device_space(
     resources: &pdf2::Dictionary,
     kind: DeviceKind,
 ) -> Option<Space> {
-    let spaces = colour_space_resources(document, resources)?;
-    let entry = spaces.get(kind.default_key())?;
-    let remapped = remap_at(document, Some(resources), entry, 0, &[None, None, None]).ok()?;
+    let entry = colour_space_entry(document, resources, kind.default_key())?;
+    let remapped = remap_at(document, Some(resources), &entry, 0, &[None, None, None]).ok()?;
     let space = parse_space(document, &remapped).ok()?;
     (space.components() == kind.components()
         && !matches!(
@@ -99,8 +118,10 @@ pub(crate) fn has_default_colour_space(
     resources: &pdf2::Dictionary,
     kind: DeviceKind,
 ) -> bool {
-    colour_space_resources(document, resources)
-        .is_some_and(|spaces| spaces.get(kind.default_key()).is_some())
+    with_colour_space(document, resources, |spaces| {
+        spaces.get(kind.default_key()).is_some()
+    })
+    .unwrap_or(false)
 }
 
 /// Resolve the object-less CMYK fallback from the inputs already carried by a
@@ -130,12 +151,12 @@ pub(crate) fn bundled_cmyk_fallback(
 
 /// Whether the current resources remap any device colour space (8.6.5.6).
 pub(crate) fn has_default_colour_spaces(document: &Document, resources: &pdf2::Dictionary) -> bool {
-    let Some(spaces) = colour_space_resources(document, resources) else {
-        return false;
-    };
-    [b"DefaultGray".as_slice(), b"DefaultRGB", b"DefaultCMYK"]
-        .iter()
-        .any(|key| spaces.get(key).is_some())
+    with_colour_space(document, resources, |spaces| {
+        [b"DefaultGray".as_slice(), b"DefaultRGB", b"DefaultCMYK"]
+            .iter()
+            .any(|key| spaces.get(key).is_some())
+    })
+    .unwrap_or(false)
 }
 
 /// Replace device colour spaces with the current resource dictionary's
@@ -169,10 +190,9 @@ fn remap_at(
         Object::Name(name) => {
             if let Some(kind) = DeviceKind::of_name(&name) {
                 if let Some(resources) = resources
-                    && let Some(spaces) = colour_space_resources(document, resources)
-                    && let Some(entry) = spaces.get(kind.default_key())
+                    && let Some(entry) = colour_space_entry(document, resources, kind.default_key())
                 {
-                    return Ok(entry.clone());
+                    return Ok(entry);
                 }
                 let slot = match kind {
                     DeviceKind::Gray => 0,
