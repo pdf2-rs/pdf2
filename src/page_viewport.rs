@@ -19,6 +19,154 @@ use crate::page::Rect;
 /// Ceiling on `/VP` entries and viewport dictionary entries.
 const MAX_ENTRIES: usize = 4096;
 
+/// Ceiling on the aggregate entries of all viewports on one page.
+///
+/// Each viewport is independently capped at 4,096 `/PtData` entries, 4,096
+/// `/Measure` entries, and 4,096 numbers in each geospatial array. This
+/// ceiling bounds their sum across a page's `/VP` array, so viewports that
+/// share one indirect `/PtData` or geospatial `/Measure` object cannot
+/// multiply those per-viewport caps across thousands of entries. The bound
+/// counts nested `/PtData` array and dictionary entries, `/Measure` entries,
+/// geospatial `/Bounds`, `/GPTS`, `/LPTS` and `/PCSM` numbers, and `/PDU`
+/// names.
+pub const MAX_PAGE_VIEWPORT_ENTRIES: usize = 65_536;
+
+const PT_DATA_WHAT: &str = "a page's viewport /PtData entries";
+const MEASURE_WHAT: &str = "a page's viewport /Measure entries";
+const GEOSPATIAL_WHAT: &str = "a page's viewport geospatial entries";
+
+/// Running total of entries charged against [`MAX_PAGE_VIEWPORT_ENTRIES`].
+#[derive(Default)]
+struct EntryBudget {
+    used: usize,
+}
+
+impl EntryBudget {
+    fn charge(&mut self, what: &'static str, entries: usize) -> Result<()> {
+        self.used = self.used.saturating_add(entries);
+        if self.used > MAX_PAGE_VIEWPORT_ENTRIES {
+            return Err(Error::TooMany {
+                what,
+                limit: MAX_PAGE_VIEWPORT_ENTRIES,
+            });
+        }
+        Ok(())
+    }
+}
+
+fn count_entries<'a>(roots: impl IntoIterator<Item = &'a Object>, mut total: usize) -> usize {
+    let mut pending: Vec<&Object> = roots.into_iter().collect();
+    while let Some(object) = pending.pop() {
+        match object {
+            Object::Array(items) => {
+                total = total.saturating_add(items.len());
+                pending.extend(items);
+            }
+            Object::Dictionary(dict) => {
+                total = total.saturating_add(dict.entries().len());
+                pending.extend(dict.entries().iter().map(|(_, value)| value));
+            }
+            Object::Stream(stream) => {
+                let entries = stream.dict().entries();
+                total = total.saturating_add(entries.len());
+                pending.extend(entries.iter().map(|(_, value)| value));
+            }
+            _ => {}
+        }
+    }
+    total
+}
+
+fn dictionary_entries(dict: &Dictionary) -> usize {
+    let entries = dict.entries();
+    count_entries(entries.iter().map(|(_, value)| value), entries.len())
+}
+
+fn geospatial_entries(geospatial: &Geospatial) -> usize {
+    geospatial
+        .bounds
+        .len()
+        .saturating_add(geospatial.gpts.len())
+        .saturating_add(geospatial.lpts.len())
+        .saturating_add(geospatial.pcsm.as_ref().map_or(0, Vec::len))
+        .saturating_add(geospatial.pdu.len())
+}
+
+fn geospatial_measure_entries(geospatial: &Geospatial) -> usize {
+    let mut total = 4; // /Type, /Subtype, /GCS and /GPTS
+    total += usize::from(!geospatial.bounds.is_empty());
+    total += usize::from(geospatial.dcs.is_some());
+    total += usize::from(!geospatial.pdu.is_empty());
+    total += usize::from(!geospatial.lpts.is_empty());
+    total += usize::from(geospatial.pcsm.is_some());
+    total
+}
+
+/// Count the entries one viewport contributes to a page's aggregate budget.
+///
+/// The count covers every `/PtData` dictionary entry and nested array or
+/// dictionary entry, the `/Measure` or geospatial measure dictionary entries
+/// that authoring emits, and the geospatial `/Bounds`, `/GPTS`, `/LPTS`,
+/// `/PCSM` numbers and `/PDU` names. It is comparable with
+/// [`MAX_PAGE_VIEWPORT_ENTRIES`] and lets the CLI and wasm bindings enforce
+/// the same ceiling before handing viewports to the library.
+pub fn page_viewport_entry_count(viewport: &Viewport) -> usize {
+    let mut total = 0usize;
+    if let Some(pt_data) = &viewport.pt_data {
+        total = total.saturating_add(dictionary_entries(pt_data));
+    }
+    if let Some(measure) = &viewport.measure {
+        total = total.saturating_add(2 + usize::from(measure.scale_ratio.is_some()));
+    }
+    if let Some(geospatial) = &viewport.geospatial {
+        total = total.saturating_add(geospatial_measure_entries(geospatial));
+        total = total.saturating_add(geospatial_entries(geospatial));
+    }
+    total
+}
+
+fn charge_model_viewport(budget: &mut EntryBudget, viewport: &Viewport) -> Result<()> {
+    if let Some(pt_data) = &viewport.pt_data {
+        budget.charge(PT_DATA_WHAT, dictionary_entries(pt_data))?;
+    }
+    if let Some(measure) = &viewport.measure {
+        budget.charge(MEASURE_WHAT, 2 + usize::from(measure.scale_ratio.is_some()))?;
+    }
+    if let Some(geospatial) = &viewport.geospatial {
+        budget.charge(MEASURE_WHAT, geospatial_measure_entries(geospatial))?;
+        budget.charge(GEOSPATIAL_WHAT, geospatial_entries(geospatial))?;
+    }
+    Ok(())
+}
+
+fn check_measure(object: &Object, budget: &mut EntryBudget) -> Result<()> {
+    match object {
+        Object::Dictionary(dict) => budget.charge(MEASURE_WHAT, dict.entries().len()),
+        Object::Null => Ok(()),
+        _ => Err(Error::malformed(
+            "a page viewport /Measure must be a dictionary",
+        )),
+    }
+}
+
+fn check_pt_data(object: &Object, budget: &mut EntryBudget) -> Result<()> {
+    match object {
+        Object::Dictionary(pt) => {
+            if pt.entries().len() > MAX_ENTRIES {
+                return Err(Error::TooMany {
+                    what: "a page viewport /PtData dictionary's entries",
+                    limit: MAX_ENTRIES,
+                });
+            }
+            budget.charge(PT_DATA_WHAT, dictionary_entries(pt))
+        }
+        Object::Null => Ok(()),
+        _ => Err(Error::malformed(
+            "a page viewport /PtData must be a dictionary",
+        )),
+    }
+}
+
 /// One page viewport dictionary from a page's `/VP` array (§12.9.1, Table 265).
 ///
 /// `bbox` is the required `/BBox` rectangle normalised to lower-left and
@@ -118,8 +266,10 @@ pub(crate) fn array(viewports: &[Viewport]) -> Result<Vec<Object>> {
             limit: MAX_ENTRIES,
         });
     }
+    let mut budget = EntryBudget::default();
     let mut items = Vec::with_capacity(viewports.len());
     for viewport in viewports {
+        charge_model_viewport(&mut budget, viewport)?;
         items.push(Object::Dictionary(dictionary(viewport)?));
     }
     Ok(items)
@@ -143,8 +293,11 @@ impl Document {
     /// non-dictionary viewport, a viewport with more than 4096 entries or a
     /// missing/wrong `/Type` (`Viewport`), a missing or non-finite `/BBox`,
     /// a non-string `/Name`, a non-dictionary `/Measure` or `/PtData`, or a
-    /// malformed geospatial `/Measure` is refused. `/PtData` is returned
-    /// verbatim without interpreting its entries.
+    /// malformed geospatial `/Measure` is refused. The aggregate entries of
+    /// all viewports on the page (see [`MAX_PAGE_VIEWPORT_ENTRIES`]) are also
+    /// capped at 65,536, so shared indirect `/PtData` or geospatial `/Measure`
+    /// objects cannot multiply the per-viewport ceilings. `/PtData` is
+    /// returned verbatim without interpreting its entries.
     pub fn page_viewports(&self, page_index: usize) -> Result<Vec<Viewport>> {
         let Some(page_id) = self.with_pages(|pages| pages.get(page_index).map(|page| page.id))?
         else {
@@ -187,14 +340,15 @@ impl Document {
                 limit: MAX_ENTRIES,
             });
         }
+        let mut budget = EntryBudget::default();
         let mut viewports = Vec::with_capacity(items.len());
         for item in &items {
-            viewports.push(self.parse_viewport(item)?);
+            viewports.push(self.parse_viewport(item, &mut budget)?);
         }
         Ok(viewports)
     }
 
-    fn parse_viewport(&self, value: &Object) -> Result<Viewport> {
+    fn parse_viewport(&self, value: &Object, budget: &mut EntryBudget) -> Result<Viewport> {
         let Some(Object::Dictionary(dict)) = self.resolve_shallow(Some(value))? else {
             return Err(Error::malformed("a page viewport must be a dictionary"));
         };
@@ -236,41 +390,51 @@ impl Document {
         };
         let (measure, geospatial) = match dict.get(b"Measure") {
             None => (None, None),
-            Some(value) => match self.resolve_shallow(Some(value))? {
-                Some(Object::Dictionary(measure)) => {
-                    if is_geo_subtype(self, &measure)? {
-                        (None, self.parse_geospatial(value)?)
-                    } else {
-                        (self.parse_measurement(value)?, None)
+            Some(value) => {
+                if let Object::Reference(id) = value {
+                    self.with_object(*id, |object| check_measure(object, budget))?;
+                } else {
+                    check_measure(value, budget)?;
+                }
+                match self.resolve_shallow(Some(value))? {
+                    Some(Object::Dictionary(measure_dict)) => {
+                        if is_geo_subtype(self, &measure_dict)? {
+                            let geospatial = self.parse_geospatial(value)?;
+                            if let Some(geo) = &geospatial {
+                                budget.charge(GEOSPATIAL_WHAT, geospatial_entries(geo))?;
+                            }
+                            (None, geospatial)
+                        } else {
+                            (self.parse_measurement(value)?, None)
+                        }
+                    }
+                    Some(Object::Null) | None => (None, None),
+                    _ => {
+                        return Err(Error::malformed(
+                            "a page viewport /Measure must be a dictionary",
+                        ));
                     }
                 }
-                Some(Object::Null) | None => (None, None),
-                _ => {
-                    return Err(Error::malformed(
-                        "a page viewport /Measure must be a dictionary",
-                    ));
-                }
-            },
+            }
         };
         let pt_data = match dict.get(b"PtData") {
             None => None,
-            Some(value) => match self.resolve_shallow(Some(value))? {
-                Some(Object::Dictionary(pt)) => {
-                    if pt.entries().len() > MAX_ENTRIES {
-                        return Err(Error::TooMany {
-                            what: "a page viewport /PtData dictionary's entries",
-                            limit: MAX_ENTRIES,
-                        });
+            Some(value) => {
+                if let Object::Reference(id) = value {
+                    self.with_object(*id, |object| check_pt_data(object, budget))?;
+                } else {
+                    check_pt_data(value, budget)?;
+                }
+                match self.resolve_shallow(Some(value))? {
+                    Some(Object::Dictionary(pt)) => Some(pt),
+                    Some(Object::Null) | None => None,
+                    _ => {
+                        return Err(Error::malformed(
+                            "a page viewport /PtData must be a dictionary",
+                        ));
                     }
-                    Some(pt)
                 }
-                Some(Object::Null) | None => None,
-                _ => {
-                    return Err(Error::malformed(
-                        "a page viewport /PtData must be a dictionary",
-                    ));
-                }
-            },
+            }
         };
         Ok(Viewport {
             bbox,

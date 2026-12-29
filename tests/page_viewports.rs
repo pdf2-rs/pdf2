@@ -443,3 +443,50 @@ fn builder_round_trips_viewports_and_refuses_atomically() {
     );
     assert!(builder.clear_page_viewports(1).is_err());
 }
+
+fn shared_pdf(viewport: &str, count: usize, shared: &str) -> Vec<u8> {
+    let refs = std::iter::repeat_n(viewport, count)
+        .collect::<Vec<_>>()
+        .join(" ");
+    pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /VP [{refs}] >>"),
+        shared.to_owned(),
+    ])
+}
+
+#[test]
+fn page_viewports_cap_aggregate_entries_across_shared_objects() {
+    let pt_dict = format!(
+        "<< {} >>",
+        (0..4096)
+            .map(|index| format!("/K{index} {index}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
+    let pt_vp = "<< /Type /Viewport /BBox [0 0 10 10] /PtData 4 0 R >>";
+    assert!(matches!(
+        open(&shared_pdf(pt_vp, 4096, &pt_dict)).page_viewports(0),
+        Err(pdf2::Error::TooMany { limit: 65_536, .. })
+    ));
+    let fits = open(&shared_pdf(pt_vp, 16, &pt_dict))
+        .page_viewports(0)
+        .expect("16 viewports of 4096 entries fit");
+    assert_eq!(fits.len(), 16);
+    assert!(fits.iter().all(|viewport| {
+        viewport
+            .pt_data
+            .as_ref()
+            .is_some_and(|dict| dict.len() == 4096)
+    }));
+    let numbers = std::iter::repeat_n("0", 4096).collect::<Vec<_>>().join(" ");
+    let geo_vp = "<< /Type /Viewport /BBox [0 0 10 10] /Measure 4 0 R >>";
+    let geo_dict = format!(
+        "<< /Type /Measure /Subtype /GEO /GCS << /Type /GEOGCS /EPSG 4326 >> /GPTS [{numbers}] >>"
+    );
+    assert!(matches!(
+        open(&shared_pdf(geo_vp, 4096, &geo_dict)).page_viewports(0),
+        Err(pdf2::Error::TooMany { limit: 65_536, .. })
+    ));
+}

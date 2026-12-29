@@ -1,5 +1,6 @@
 //! Annotation `/Measure` authoring and reading bindings (§12.9, §12.10).
 
+use pdf2::page_viewport::{MAX_PAGE_VIEWPORT_ENTRIES, page_viewport_entry_count};
 use pdf2::{Dictionary, Geospatial, Measurement, Object, Rect, Viewport};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
@@ -258,11 +259,16 @@ pub(crate) fn page_viewports_arg(value: &JsValue) -> Result<Vec<Viewport>, JsErr
         )));
     }
     let mut viewports = Vec::with_capacity(length);
+    let mut entries = 0usize;
     for index in 0..length {
-        viewports.push(viewport_arg(
-            &array.get(index as u32),
-            &format!("viewport {}", index + 1),
-        )?);
+        let viewport = viewport_arg(&array.get(index as u32), &format!("viewport {}", index + 1))?;
+        entries = entries.saturating_add(page_viewport_entry_count(&viewport));
+        if entries > MAX_PAGE_VIEWPORT_ENTRIES {
+            return Err(JsError::new(&format!(
+                "viewports: entries exceed {MAX_PAGE_VIEWPORT_ENTRIES}"
+            )));
+        }
+        viewports.push(viewport);
     }
     Ok(viewports)
 }
