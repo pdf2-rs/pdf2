@@ -257,28 +257,44 @@ impl Document {
     /// field references, reference an unknown object, repeat a field or exceed
     /// 4096 entries are refused.
     pub fn form_calculation_order(&self) -> Result<Vec<String>> {
-        let Some(acro) = crate::forms::acro_form(self)? else {
+        let Some(mut acro) = crate::forms::acro_form(self)? else {
             return Ok(Vec::new());
         };
-        let Some(value) = acro.get(b"CO") else {
+        let Some(value) = acro.remove(b"CO") else {
             return Ok(Vec::new());
         };
         let items = match value {
-            Object::Array(items) => items.clone(),
+            Object::Array(items) => {
+                if items.len() > MAX_FORM_AUTHORING_ENTRIES {
+                    return Err(Error::TooMany {
+                        what: "the /AcroForm /CO array",
+                        limit: MAX_FORM_AUTHORING_ENTRIES,
+                    });
+                }
+                items
+            }
             Object::Null => return Ok(Vec::new()),
-            Object::Reference(id) => match self.get_object(*id)? {
-                Object::Array(items) => items,
-                Object::Null => return Ok(Vec::new()),
-                _ => return Err(Error::malformed("/AcroForm /CO must be an array")),
-            },
+            Object::Reference(id) => {
+                let resolved = self.with_object(id, |object| match object {
+                    Object::Array(items) => {
+                        if items.len() > MAX_FORM_AUTHORING_ENTRIES {
+                            return Err(Error::TooMany {
+                                what: "the /AcroForm /CO array",
+                                limit: MAX_FORM_AUTHORING_ENTRIES,
+                            });
+                        }
+                        Ok(Some(items.clone()))
+                    }
+                    Object::Null => Ok(None),
+                    _ => Err(Error::malformed("/AcroForm /CO must be an array")),
+                })?;
+                match resolved {
+                    Some(items) => items,
+                    None => return Ok(Vec::new()),
+                }
+            }
             _ => return Err(Error::malformed("/AcroForm /CO must be an array")),
         };
-        if items.len() > MAX_FORM_AUTHORING_ENTRIES {
-            return Err(Error::TooMany {
-                what: "the /AcroForm /CO array",
-                limit: MAX_FORM_AUTHORING_ENTRIES,
-            });
-        }
         let fields = crate::forms::fields(self)?;
         let mut by_id: BTreeMap<u32, &str> = BTreeMap::new();
         for field in &fields {
