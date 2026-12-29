@@ -226,7 +226,7 @@ mod page_label_write;
 pub use page::{Page, PageBoxes, Rect};
 pub use page_annotation_fields::AnnotationDetail;
 pub use page_group::PageGroup;
-pub use page_inventory::{FontDescendant, PageFont, PageImage, PageInventory};
+pub use page_inventory::{FontDescendant, ImageData, PageFont, PageImage, PageInventory};
 pub use page_thumbnail::{MAX_THUMBNAIL_DIMENSION, PageThumbnail};
 pub use parser::{IndirectObject, Parser, parse_indirect_object, parse_object};
 pub use parts::DocumentPart;

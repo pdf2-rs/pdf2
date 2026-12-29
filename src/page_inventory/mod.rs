@@ -1,7 +1,9 @@
 //! Structured image and font inventory for a page.
 //!
 //! [`Document::page_images`] lists the image XObjects in a page's effective
-//! `/Resources /XObject` plus the inline images in its content streams.
+//! `/Resources /XObject` plus the inline images in its content streams, and
+//! [`Document::page_image_data`] extracts one of those images' bytes in the
+//! same order, decoding generic filters while preserving terminal image codecs.
 //! [`Document::page_fonts`] lists the font resources in `/Resources /Font`,
 //! including composite-font descendants and embedded program types.
 //! [`Document::page_font_program`] decodes one font resource's embedded
@@ -24,9 +26,11 @@ use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
 
 mod fonts;
+mod image_data;
 mod images;
 
 pub use fonts::{FontDescendant, PageFont};
+pub use image_data::ImageData;
 pub use images::PageImage;
 pub(crate) use images::{color_space_label, filter_names};
 
@@ -52,9 +56,9 @@ impl Document {
     /// skipped. An absent `/XObject` resource dictionary returns an empty
     /// list; a non-dictionary `/Resources /XObject`, more than 4096 resource
     /// entries, a cyclic or over-deep indirect reference, an over-cap filter
-    /// chain, a `/DeviceN` colourant array with more than 32 entries, a
-    /// malformed inline image dictionary and an out-of-range page index are
-    /// refused.
+    /// chain, a `/DeviceN` colourant array with more than 32 entries, more than
+    /// 4096 inline images, a malformed inline image dictionary and an
+    /// out-of-range page index are refused.
     pub fn page_images(&self, index: usize) -> Result<Vec<PageImage>> {
         images::page_images(self, index)
     }

@@ -139,6 +139,21 @@ impl Document {
             resolved_owned = reduced;
             resolved = &resolved_owned;
         }
+        self.decode_image_data(resolved, data)
+    }
+
+    /// Decode an image payload whose `/Filter` and `/DecodeParms` entries are
+    /// already resolved, leaving a terminal image codec encoded.
+    ///
+    /// Shared by resource images and inline images: generic filters before a
+    /// terminal `/DCTDecode`, `/JPXDecode`, `/JBIG2Decode` or
+    /// `/CCITTFaxDecode` are decoded in order, and a chain with no terminal
+    /// codec is decoded in full.
+    pub(crate) fn decode_image_data(
+        &self,
+        resolved: &Dictionary,
+        data: Vec<u8>,
+    ) -> Result<Vec<u8>> {
         let names: Vec<Vec<u8>> = match resolved.get(b"Filter") {
             None | Some(Object::Null) => return Ok(data),
             Some(Object::Name(name)) => vec![name.clone()],

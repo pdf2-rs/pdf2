@@ -14,6 +14,55 @@ use crate::lexer::{is_delimiter, is_whitespace};
 use crate::object::{Dictionary, Object};
 use crate::parser::Parser;
 
+/// Most inline images one content stream may carry before it is refused.
+pub const MAX_INLINE_IMAGES: usize = 4096;
+
+/// One inline image found in a content stream: its normalized dictionary and
+/// the byte range of its payload within that stream.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InlineImage {
+    /// The inline image dictionary with abbreviated keys and values
+    /// normalized to their full PDF names.
+    pub dict: Dictionary,
+    /// Offset of the first payload byte in the content stream.
+    pub start: usize,
+    /// Offset one past the payload bytes. For an unfiltered image this is the
+    /// computed sample length when the dictionary determines it, otherwise
+    /// trailing whitespace before `EI` is excluded; a filtered payload keeps
+    /// every byte up to the closing `EI`, because compressed data may end in
+    /// a whitespace byte.
+    pub end: usize,
+}
+
+/// Scan a page's content stream for inline images, returning each image's
+/// dictionary and payload range.
+///
+/// Dictionaries have abbreviated keys and values normalized to their full PDF
+/// names. A malformed stream, an inline dictionary without `ID`, a dictionary
+/// key that is not a name, an inline image without a closing `EI`, or more than
+/// [`MAX_INLINE_IMAGES`] inline images is refused.
+pub fn inline_images(content: &[u8]) -> Result<Vec<InlineImage>> {
+    let mut parser = Parser::new(content);
+    let mut images = Vec::new();
+    loop {
+        let token = parser.next_token()?;
+        match token {
+            Token::Eof => break,
+            Token::Keyword(keyword) if keyword == b"BI" => {
+                if images.len() >= MAX_INLINE_IMAGES {
+                    return Err(Error::TooMany {
+                        what: "inline images in a content stream",
+                        limit: MAX_INLINE_IMAGES,
+                    });
+                }
+                images.push(scan_inline(&mut parser)?);
+            }
+            _ => {}
+        }
+    }
+    Ok(images)
+}
+
 /// Scan a page's content stream for inline images.
 ///
 /// Returns each inline image's dictionary with abbreviated keys and values
@@ -21,19 +70,10 @@ use crate::parser::Parser;
 /// dictionary without `ID`, a dictionary key that is not a name, or an inline
 /// image without a closing `EI` is refused.
 pub fn inline_image_dicts(content: &[u8]) -> Result<Vec<Dictionary>> {
-    let mut parser = Parser::new(content);
-    let mut dicts = Vec::new();
-    loop {
-        let token = parser.next_token()?;
-        match token {
-            Token::Eof => break,
-            Token::Keyword(keyword) if keyword == b"BI" => {
-                dicts.push(scan_inline(&mut parser)?);
-            }
-            _ => {}
-        }
-    }
-    Ok(dicts)
+    Ok(inline_images(content)?
+        .into_iter()
+        .map(|image| image.dict)
+        .collect())
 }
 
 /// Skip an inline image whose `BI` keyword was just consumed.
@@ -72,8 +112,8 @@ pub fn read_inline_image(parser: &mut Parser<'_>) -> Option<(Dictionary, usize)>
     Some((dict, data_end - start))
 }
 
-/// Parse one inline image's dictionary and skip its data to the closing `EI`.
-fn scan_inline(parser: &mut Parser<'_>) -> Result<Dictionary> {
+/// Parse one inline image's dictionary and payload range.
+fn scan_inline(parser: &mut Parser<'_>) -> Result<InlineImage> {
     let mut dict = Dictionary::new();
     loop {
         let token = parser.next_token()?;
@@ -99,11 +139,11 @@ fn scan_inline(parser: &mut Parser<'_>) -> Result<Dictionary> {
     }
     let content = parser.content();
     let start = data_start(content, parser.raw_position());
-    let Some((_end, after)) = inline_end(content, start, &dict) else {
+    let Some((end, after)) = inline_end(content, start, &dict) else {
         return Err(Error::malformed("an inline image without a closing EI"));
     };
     parser.seek(after);
-    Ok(dict)
+    Ok(InlineImage { dict, start, end })
 }
 
 /// The inline image dictionary's abbreviated keys mapped to their full names.
@@ -193,21 +233,109 @@ fn data_start(content: &[u8], raw: usize) -> usize {
     start
 }
 
-/// The offset of the closing `EI` and of the token after it.
+/// The offset one past the payload and of the token after `EI`.
 fn inline_end(content: &[u8], start: usize, dict: &Dictionary) -> Option<(usize, usize)> {
     if let Some(Object::Integer(length)) = dict.get(b"Length")
         && *length >= 0
         && let Ok(length) = usize::try_from(*length)
         && let Some(candidate) = start.checked_add(length)
         && candidate <= content.len()
-        && let Some(offset) = find_operator(&content[candidate..], b"EI")
     {
-        let end = candidate + offset;
-        return Some((end, end + 2));
+        if let Some(after) = ei_after_whitespace(content, candidate) {
+            return Some((candidate, after));
+        }
+        if let Some(offset) = find_operator(&content[candidate..], b"EI") {
+            let end = candidate + offset;
+            return Some((end, end + 2));
+        }
+    }
+    if !has_filter(dict)
+        && let Some(expected) = expected_unfiltered_bytes(dict)
+        && let Some(end) = start.checked_add(expected)
+        && end <= content.len()
+        && let Some(after) = ei_after_whitespace(content, end)
+    {
+        return Some((end, after));
     }
     let offset = find_operator(content.get(start..)?, b"EI")?;
     let end = start + offset;
     Some((end, end + 2))
+}
+
+/// Whether the inline dictionary names a filter (even an empty array is not
+/// unfiltered; only an absent or null `/Filter` is).
+fn has_filter(dict: &Dictionary) -> bool {
+    matches!(
+        dict.get(b"Filter"),
+        Some(Object::Name(_) | Object::Array(_))
+    )
+}
+
+/// The unfiltered sample bytes the image dictionary declares, for the device
+/// direct and `/Indexed` colour spaces this scanner can size.
+fn expected_unfiltered_bytes(dict: &Dictionary) -> Option<usize> {
+    let mask = matches!(dict.get(b"ImageMask"), Some(Object::Boolean(true)));
+    let width = positive_integer(dict, b"Width")?;
+    let height = positive_integer(dict, b"Height")?;
+    let (components, bits) = if mask {
+        (1usize, 1usize)
+    } else {
+        let bits = dict
+            .get(b"BitsPerComponent")
+            .and_then(Object::as_integer)
+            .unwrap_or(8);
+        let bits = usize::try_from(bits).ok()?;
+        if !matches!(bits, 1 | 2 | 4 | 8 | 16) {
+            return None;
+        }
+        (components_of(dict.get(b"ColorSpace"))?, bits)
+    };
+    let row_bits = width.checked_mul(components)?.checked_mul(bits)?;
+    let row_bytes = row_bits.checked_add(7)? / 8;
+    row_bytes.checked_mul(height)
+}
+
+fn positive_integer(dict: &Dictionary, key: &[u8]) -> Option<usize> {
+    let value = dict.get(key)?.as_integer()?;
+    usize::try_from(value).ok().filter(|value| *value > 0)
+}
+
+fn components_of(object: Option<&Object>) -> Option<usize> {
+    match object? {
+        Object::Name(name) => match name.as_slice() {
+            b"DeviceGray" | b"G" | b"CalGray" => Some(1),
+            b"DeviceRGB" | b"RGB" | b"CalRGB" => Some(3),
+            b"DeviceCMYK" | b"CMYK" => Some(4),
+            b"Indexed" | b"I" | b"Lab" => Some(1),
+            _ => None,
+        },
+        Object::Array(items) => match items.first()?.as_name()? {
+            b"Indexed" | b"I" | b"Separation" => Some(1),
+            b"CalRGB" | b"DeviceRGB" | b"RGB" => Some(3),
+            b"CalGray" | b"DeviceGray" | b"G" => Some(1),
+            b"DeviceCMYK" | b"CMYK" => Some(4),
+            b"DeviceN" => items.get(1).and_then(Object::as_array).map(<[Object]>::len),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The offset just past `EI` when only whitespace separates it from `from`.
+fn ei_after_whitespace(content: &[u8], from: usize) -> Option<usize> {
+    let mut at = from;
+    while at < content.len() && is_whitespace(content[at]) {
+        at += 1;
+    }
+    if content.get(at) == Some(&b'E') && content.get(at + 1) == Some(&b'I') {
+        let after = at + 2;
+        let separated =
+            after >= content.len() || is_whitespace(content[after]) || is_delimiter(content[after]);
+        if separated {
+            return Some(after);
+        }
+    }
+    None
 }
 
 /// Find `needle` as a whole operator: bounded by whitespace or delimiters.

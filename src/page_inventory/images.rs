@@ -66,8 +66,8 @@ pub(super) fn page_images(document: &Document, index: usize) -> Result<Vec<PageI
     let page = document.page(index)?;
     let mut images = resource_images(document, &page)?;
     let content = document.page_content(&page)?;
-    for dict in inline_scan::inline_image_dicts(&content)? {
-        let details = extract_image(document, &dict)?;
+    for inline in inline_scan::inline_images(&content)? {
+        let details = extract_image(document, &inline.dict)?;
         images.push(PageImage {
             name: None,
             object: None,

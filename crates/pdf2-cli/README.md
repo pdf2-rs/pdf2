@@ -16,7 +16,7 @@ pdf2 info document.pdf
 | `pdf2 info <file>` | document version, page count, encryption-handler details (`--json`), and metadata state |
 | `pdf2 pages <file>` | every page: object id, media box, crop box, rotation, content stream ids |
 | `pdf2 layers <file>` | optional-content groups: id, name, intents, default visibility and `/Usage` states and metadata |
-| `pdf2 images <file> [--page <n> \| --all]` | image XObjects and inline images used by the selected pages |
+| `pdf2 images <file> [--page <n> \| --all] [--extract <index> --out <path>]` | image XObjects and inline images used by the selected pages, or one image's extracted bytes |
 | `pdf2 page-thumbnail <file> --page <n> [--out <path>] [--json]` | read a page `/Thumb` thumbnail's metadata, or extract its payload to `--out` |
 | `pdf2 fonts <file> [--page <n> \| --all] [--extract <name> [--out <path>]]` | font resources used by the selected pages, or one font's decoded embedded program |
 | `pdf2 text <file> [--page <n> \| --all]` | extracted text, page 1 unless told otherwise |
@@ -426,6 +426,7 @@ on a malformed file.
 {"file":"a.pdf","pages":[{"index":1,"object":"5 0","mediaBox":[0,0,200,300],"cropBox":[0,0,200,300],"rotate":90,"contents":["4 0"]}]}
 {"file":"a.pdf","pages":[{"index":1,"text":"Hello"}]}
 {"file":"a.pdf","pages":[{"page":1,"images":[{"name":"Im1","object":"5 0","inline":false,"width":8,"height":8,"bitsPerComponent":8,"colorSpace":"DeviceRGB","filters":["FlateDecode"],"mask":null,"predictor":null,"interpolate":false}]}]}
+{"file":"a.pdf","page":1,"index":0,"name":"Im1","inline":false,"bytes":1234,"encoded":true,"codec":"DCTDecode","out":"image.jpg"}
 {"file":"a.pdf","pages":[{"page":1,"fonts":[{"name":"F1","object":"5 0","subtype":"TrueType","baseFont":"CrimsonText-Regular","encoding":"WinAnsiEncoding","embedded":"TrueType","toUnicode":false,"widths":224,"defaultWidth":500,"firstChar":32,"lastChar":255,"descendants":[]}]}]}
 {"file":"a.pdf","page":1,"name":"F1","bytes":27888,"out":"font.ttf"}
 {"file":"a.pdf","page":1,"hasPageThumbnail":true,"width":8,"height":8,"bitsPerComponent":8,"colorSpace":"DeviceRGB","filters":["FlateDecode"],"bytes":192}
@@ -457,6 +458,15 @@ followed by inline images scanned from the page content streams. `mask` is
 `inline: true` entries have `name` and `object` as `null`; filter abbreviations
 are expanded to their full names.
 
+`images --extract <index> --out <path>` writes the selected image (zero-based
+index in `page_images` order, on page 1 unless `--page` names another) to
+`--out`. Generic filters and predictors are decoded; a terminal `/DCTDecode`,
+`/JPXDecode`, `/JBIG2Decode` or `/CCITTFaxDecode` is unwrapped from any earlier
+generic filters and written still encoded, with `encoded: true` and its `codec`
+in JSON (`codec: null` and `encoded: false` for decoded samples). An
+out-of-range index, a decode failure or an over-cap decode exits 2 without
+writing `--out`; `--extract` needs `--out` and one page (not `--all`).
+
 `fonts` lists each page's effective `/Resources /Font` entries (`object` is
 `null` for a font dictionary written directly in the resource dictionary).
 `encoding` summarizes a name, embedded CMap or dictionary encoding with its
@@ -469,8 +479,9 @@ font, embedded program, width count and default width, and their first
 descendant's widths/default width are repeated on the parent. Missing pages are
 input errors (exit 2) and malformed or cyclic indirect resource references are
 refused rather than followed indefinitely. Both commands use the core
-`Document::page_images` and `Document::page_fonts` readers, which the wasm
-binding also exposes as `pageImages`, `pageFonts` and `pageInventory`.
+`Document::page_images`, `Document::page_image_data` and `Document::page_fonts`
+readers, which the wasm binding also exposes as `pageImages`, `pageImageData`,
+`pageFonts` and `pageInventory`.
 
 `fonts --extract <name>` decodes one resource's embedded `/FontFile`,
 `/FontFile2` or `/FontFile3` program through `Document::page_font_program`
@@ -490,6 +501,7 @@ id, so `object` is `null` in JSON and `-` in the human output.
 pdf2 info report.pdf
 pdf2 pages report.pdf | head -20
 pdf2 images report.pdf --page 1 --json
+pdf2 images report.pdf --page 1 --extract 0 --out image.bin --json
 pdf2 fonts report.pdf --all --json
 pdf2 fonts report.pdf --page 1 --extract F1 --out font.ttf
 pdf2 text report.pdf --all > report.txt

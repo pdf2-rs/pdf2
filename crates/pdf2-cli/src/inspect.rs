@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use pdf2::{Document, ObjectId};
 
-use crate::args::{Command, Failure, Run, Selection, options, value};
+use crate::args::{Command, Failure, Run, Selection, value};
 use crate::commands::at;
 use crate::{inspect_fonts, inspect_images};
 
@@ -17,6 +17,10 @@ pub enum InspectCommand {
         run: Run,
         /// Selected page or every page.
         selection: Selection,
+        /// Zero-based image index to extract, when `--extract` was given.
+        extract: Option<usize>,
+        /// Output path for `--extract`.
+        out: Option<PathBuf>,
     },
     /// `fonts`: font resources used by selected pages, or extract one program.
     Fonts {
@@ -39,14 +43,88 @@ pub fn is_command(name: &str) -> bool {
 /// Parse a grouped inspection command line.
 pub fn parse(name: &str, args: &[String]) -> Result<Command, Failure> {
     match name {
-        "images" => {
-            let (run, selection) = options(args, true, false)?;
-            let selection = selection.unwrap_or(Selection::Page(1));
-            Ok(Command::Inspect(InspectCommand::Images { run, selection }))
-        }
+        "images" => parse_images(args),
         "fonts" => parse_fonts(args),
         _ => Err(Failure::usage(format!("unknown command `{name}`"))),
     }
+}
+
+/// `images` options: page selection plus `--extract <index> --out <path>`.
+fn parse_images(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut file: Option<PathBuf> = None;
+    let mut page: Option<usize> = None;
+    let mut all = false;
+    let mut extract: Option<usize> = None;
+    let mut out: Option<PathBuf> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--json" => {
+                run.json = true;
+                index += 1;
+            }
+            "--page" | "-n" => {
+                let text = value(args, index)?;
+                let number: usize = text.parse().map_err(|_| {
+                    Failure::usage(format!("`--page` needs a number, got `{text}`"))
+                })?;
+                if number == 0 {
+                    return Err(Failure::usage("`--page` counts from 1"));
+                }
+                page = Some(number);
+                index += 2;
+            }
+            "--all" | "-a" => {
+                all = true;
+                index += 1;
+            }
+            "--extract" => {
+                let text = value(args, index)?;
+                extract = Some(text.parse().map_err(|_| {
+                    Failure::usage(format!("`--extract` needs a number, got `{text}`"))
+                })?);
+                index += 2;
+            }
+            "--out" => {
+                out = Some(PathBuf::from(value(args, index)?));
+                index += 2;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_some() {
+                    return Err(Failure::usage("only one file may be given"));
+                }
+                file = Some(PathBuf::from(value));
+                index += 1;
+            }
+        }
+    }
+    run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
+    if all && page.is_some() {
+        return Err(Failure::usage("`--page` and `--all` cannot be combined"));
+    }
+    if all && extract.is_some() {
+        return Err(Failure::usage("`--extract` needs one page, not `--all`"));
+    }
+    if out.is_some() && extract.is_none() {
+        return Err(Failure::usage("`--out` needs `--extract <index>`"));
+    }
+    if extract.is_some() && out.is_none() {
+        return Err(Failure::usage("`--extract` needs `--out <path>`"));
+    }
+    Ok(Command::Inspect(InspectCommand::Images {
+        run,
+        selection: page.map_or(Selection::Page(1), Selection::Page),
+        extract,
+        out,
+    }))
 }
 
 /// `fonts` options: page selection plus optional `--extract <name> [--out]`.
@@ -129,7 +207,12 @@ fn parse_fonts(args: &[String]) -> Result<Command, Failure> {
 /// Run a parsed inspection command.
 pub fn run(command: &InspectCommand) -> Result<(), Failure> {
     match command {
-        InspectCommand::Images { run, selection } => inspect_images::run(run, *selection),
+        InspectCommand::Images {
+            run,
+            selection,
+            extract,
+            out,
+        } => inspect_images::run(run, *selection, *extract, out.as_deref()),
         InspectCommand::Fonts {
             run,
             selection,

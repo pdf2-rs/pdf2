@@ -283,3 +283,146 @@ fn fonts_reports_type0_descendants_and_corpus_cff() {
     assert!(json.contains("\"subtype\":\"Type0\""), "{json}");
     assert!(json.contains("\"embedded\":"), "{json}");
 }
+
+#[test]
+fn images_extract_writes_decoded_and_encoded_payloads() {
+    const JPEG: &[u8] = &[0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4, 0xFF, 0xD9];
+    const JPEG_ZLIB: &[u8] = &[
+        0x78, 0xda, 0xfb, 0x7f, 0xe3, 0xff, 0x03, 0x46, 0x26, 0x66, 0x96, 0xff, 0x37, 0x01, 0x22,
+        0xaf, 0x05, 0x99,
+    ];
+    const PIXEL_ZLIB: &[u8] = &[0x78, 0xda, 0xd3, 0x02, 0x00, 0x00, 0x2b, 0x00, 0x2b];
+    let mut content =
+        b"q /Im1 Do Q\nBI /W 1 /H 1 /BPC 8 /CS /G ID A EI\nBI /W 1 /H 1 /BPC 8 /CS /G /F /Fl ID "
+            .to_vec();
+    content.extend_from_slice(PIXEL_ZLIB);
+    content.extend_from_slice(b" EI\n");
+    let file = temp_file(
+        "extract.pdf",
+        &pdf(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources << /XObject << /Im1 5 0 R >> >> >>".to_vec(),
+            stream("", &content),
+            stream(
+                "/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter [/FlateDecode /DCTDecode]",
+                JPEG_ZLIB,
+            ),
+        ]),
+    );
+
+    let out = temp_file("extract-dct.bin", b"");
+    let json = assert_success(&run(&[
+        "images",
+        path(&file),
+        "--extract",
+        "0",
+        "--out",
+        path(&out),
+        "--json",
+    ]));
+    assert_eq!(std::fs::read(&out).expect("read output"), JPEG);
+    for expected in [
+        "\"page\":1",
+        "\"index\":0",
+        "\"inline\":false",
+        "\"bytes\":10",
+        "\"encoded\":true",
+        "\"codec\":\"DCTDecode\"",
+    ] {
+        assert!(json.contains(expected), "missing {expected:?} in {json}");
+    }
+
+    let out_inline = temp_file("extract-inline.bin", b"");
+    let text = assert_success(&run(&[
+        "images",
+        path(&file),
+        "--extract",
+        "1",
+        "--out",
+        path(&out_inline),
+    ]));
+    assert_eq!(std::fs::read(&out_inline).expect("read inline"), b"A");
+    assert!(text.contains("1 bytes, decoded"), "{text}");
+
+    let out_flate = temp_file("extract-flate.bin", b"");
+    let json = assert_success(&run(&[
+        "images",
+        path(&file),
+        "--extract",
+        "2",
+        "--out",
+        path(&out_flate),
+        "--json",
+    ]));
+    assert_eq!(std::fs::read(&out_flate).expect("read flate"), [42]);
+    assert!(json.contains("\"inline\":true"), "{json}");
+    assert!(json.contains("\"encoded\":false"), "{json}");
+    assert!(json.contains("\"codec\":null"), "{json}");
+
+    let refused_out = temp_file("extract-refused.bin", b"keep");
+    let output = run(&[
+        "images",
+        path(&file),
+        "--extract",
+        "3",
+        "--out",
+        path(&refused_out),
+    ]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("has no image 3"),
+        "{}",
+        stderr(&output)
+    );
+    assert_eq!(
+        std::fs::read(&refused_out).expect("read refused"),
+        b"keep",
+        "no output is written on refusal"
+    );
+
+    let bad_content = b"BI /W 1 /H 1 /BPC 8 /CS /G /F /Fl ID \xFF\xFF EI\n".to_vec();
+    let bad = temp_file(
+        "extract-bad.pdf",
+        &pdf(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R >>".to_vec(),
+            stream("", &bad_content),
+        ]),
+    );
+    let output = run(&[
+        "images",
+        path(&bad),
+        "--extract",
+        "0",
+        "--out",
+        path(&refused_out),
+    ]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        std::fs::read(&refused_out).expect("read refused flate"),
+        b"keep",
+        "no output is written when decoding fails"
+    );
+
+    for args in [
+        vec!["images", path(&file), "--out", path(&out)],
+        vec!["images", path(&file), "--extract", "0"],
+        vec![
+            "images",
+            path(&file),
+            "--extract",
+            "0",
+            "--all",
+            "--out",
+            path(&out),
+        ],
+    ] {
+        let output = run(&args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+    }
+    for path_to_remove in [&file, &out, &out_inline, &out_flate, &refused_out, &bad] {
+        let _ = std::fs::remove_file(path_to_remove);
+    }
+}

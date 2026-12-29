@@ -114,6 +114,27 @@ impl PdfDocument {
         Ok(array)
     }
 
+    /// One page image's bytes, indexed in the same order as `pageImages`.
+    ///
+    /// Generic filters and predictors are decoded; a terminal `/DCTDecode`,
+    /// `/JPXDecode`, `/JBIG2Decode` or `/CCITTFaxDecode` codec payload is
+    /// returned still encoded (the corresponding `pageImages` entry names the
+    /// filter). Inline images are decoded from their payload range in the page
+    /// content stream. An out-of-range page or image index and an over-cap
+    /// decode throw a structured JavaScript error.
+    #[wasm_bindgen(js_name = pageImageData)]
+    pub fn page_image_data(
+        &self,
+        index: usize,
+        image_index: usize,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let data = self
+            .document
+            .page_image_data(index, image_index)
+            .map_err(failure)?;
+        crate::u8_array(&data.bytes)
+    }
+
     /// Font resources used by a page, as objects with `name`, `object`,
     /// `subtype`, `baseFont`, `encoding`, `embedded`, `toUnicode`, `widths`,
     /// `defaultWidth`, `firstChar`, `lastChar` and `descendants` (each with
