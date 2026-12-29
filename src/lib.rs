@@ -60,6 +60,7 @@ pub mod form_authoring;
 mod form_choice_options;
 pub mod form_create;
 mod form_data;
+mod form_data_fdf;
 mod form_field_count;
 mod form_field_names;
 mod form_metadata;

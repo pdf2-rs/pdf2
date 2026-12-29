@@ -288,6 +288,10 @@ edits or render the result.
   appearance. `formFields()` reports every selected choice value in `values`
   (including multi-select) beside the first value in `value`, and button
   fields carry `states`, their `/AP /N` appearance state names.
+  `exportFormData()`/`importFormData(data, needAppearances?)` use the CLI JSON
+  shape; `exportFormDataFdf()` returns bounded FDF 1.2 bytes and
+  `importFormDataFdf(bytes, needAppearances?)` applies them atomically, refusing
+  malformed, truncated, unknown-key, unknown-field and over-limit input.
   `setOutlines(entries)` / `clearOutlines()` replace or remove the bookmark
   tree. `entries` follows the CLI `set-outlines` JSON schema:
   `title`, optional `destination` (`page` is one-based; `view` is `fit`,

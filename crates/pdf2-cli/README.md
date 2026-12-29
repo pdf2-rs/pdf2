@@ -31,8 +31,8 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
 | Command | Effect |
 | --- | --- |
 | `pdf2 fill <file> <field> <value> --out <path> [--need-appearances]` | set a text or choice field value |
-| `pdf2 export-form-data <file> [--out <json-file>] [--password <pw>] [--json]` | export form field names, kinds, values, defaults and choices as JSON |
-| `pdf2 import-form-data <file> <json-file> --out <path> [--need-appearances \| --no-appearances]` | import form field values from JSON atomically |
+| `pdf2 export-form-data <file> [--format json\|fdf] [--out <data-file>] [--password <pw>] [--json]` | export form field names, kinds, values, defaults and choices as JSON (default) or FDF |
+| `pdf2 import-form-data <file> <data-file> [--format json\|fdf] --out <path> [--need-appearances \| --no-appearances]` | import form field values from JSON or FDF atomically |
 | `pdf2 set-choice <file> <field> (--clear \| <value>...) [--need-appearances \| --no-appearances] --out <path> [--json]` | select choice field options, or clear the value |
 | `pdf2 regenerate-form-appearances <file> --out <path> [--json]` | rebuild text and choice widget appearances |
 | `pdf2 set-button <file> <field> <state> --out <path>` | choose a button appearance state |
@@ -218,16 +218,26 @@ pdf2 set-outlines book.pdf --outlines bookmarks.json --out book-edited.pdf
 `export-form-data` writes the stable JSON shape `{"fields":[...]}` whose
 objects carry `name`, `kind` (`Tx`, `Btn`, `Ch` or `Sig`), `value`, `values`
 (choice selections), `default` and `choices` (`export`/`display` pairs). Write
-it to a file with `--out <json-file>`, or print it with `--json`.
+it to a file with `--out <data-file>`, or print it with `--json`.
 `import-form-data` reads that shape and applies values by field name; a
 read-only field accepts its current value unchanged as a no-op and refuses any
 other value, and unknown names, wrong kinds or bad choices roll back the whole
 import. Usage errors exit 1; JSON and field refusals exit 2 and write no output.
 
+`--format fdf` (on both commands; default `json`) selects the bounded FDF 1.2
+subset: a `%FDF-1.2` document with one `/FDF /Fields` array whose field
+dictionaries carry `/T` (name), `/FT` (kind), optional `/V` (value; a name for
+buttons and a string array for multi-select choices), `/DV`, `/Opt` choices and
+`/I` selected indices. `export-form-data --format fdf` requires `--out`;
+`import-form-data --format fdf` refuses malformed, truncated, unknown-key,
+unknown-field and over-limit input atomically without writing `--out`.
+
 ```sh
 pdf2 export-form-data form.pdf --out values.json
 # edit values in values.json
 pdf2 import-form-data form.pdf values.json --out filled.pdf
+pdf2 export-form-data form.pdf --format fdf --out values.fdf
+pdf2 import-form-data form.pdf values.fdf --format fdf --out filled.pdf
 ```
 
 ### Authoring commands
