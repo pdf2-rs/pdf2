@@ -134,6 +134,8 @@ fn add_annotation_writes_identity_visual_and_border_properties() {
             "note-7",
             "--modified",
             "D:20261222120000Z",
+            "--created",
+            "D:20261221110000Z",
             "--blend-mode",
             "Multiply",
             "--interior-color",
@@ -175,6 +177,12 @@ fn add_annotation_writes_identity_visual_and_border_properties() {
         doc.page_annotation_dates(0).expect("reads"),
         vec![Some(
             pdf2::PdfDate::parse("D:20261222120000Z").expect("date")
+        )]
+    );
+    assert_eq!(
+        doc.page_annotation_creation_dates(0).expect("reads"),
+        vec![Some(
+            pdf2::PdfDate::parse("D:20261221110000Z").expect("date")
         )]
     );
 

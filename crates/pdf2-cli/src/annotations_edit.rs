@@ -60,6 +60,7 @@ pub fn add_annotation(spec: &AddAnnotation) -> Result<(), Failure> {
         || spec.opacity.is_some()
         || spec.unique_name.is_some()
         || spec.modified.is_some()
+        || spec.created.is_some()
         || spec.blend_mode.is_some()
         || spec.interior_color.is_some()
         || spec.border_style.is_some()
@@ -162,6 +163,10 @@ pub fn add_annotation(spec: &AddAnnotation) -> Result<(), Failure> {
         }
         if let Some(date) = spec.modified.as_deref() {
             edit.set_page_annotation_modification_date(page_index, index, Some(date))
+                .map_err(|error| at(&spec.run, error))?;
+        }
+        if let Some(date) = spec.created.as_deref() {
+            edit.set_page_annotation_creation_date(page_index, index, Some(date))
                 .map_err(|error| at(&spec.run, error))?;
         }
         if let Some(mode) = spec.blend_mode.as_deref() {

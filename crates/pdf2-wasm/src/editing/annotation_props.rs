@@ -51,6 +51,20 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Set or clear one annotation's `/CreationDate` creation date and return the bytes.
+    #[wasm_bindgen(js_name = setAnnotationCreationDate)]
+    pub fn set_annotation_creation_date(
+        &self,
+        index: usize,
+        annotation_index: usize,
+        date: Option<String>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_page_annotation_creation_date(index, annotation_index, date.as_deref())
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Set or clear one annotation's `/BM` blend mode and return the bytes.
     #[wasm_bindgen(js_name = setAnnotationBlendMode)]
     pub fn set_annotation_blend_mode(

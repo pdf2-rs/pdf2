@@ -76,6 +76,7 @@ bytes = wasm.open(bytes, undefined).setAnnotationColor(0, 0, [0.2, 0.3, 0.4]);
 bytes = wasm.open(bytes, undefined).setAnnotationBorderStyle(0, 0, 2, 'D', [3, 1]);
 bytes = wasm.open(bytes, undefined).setAnnotationUniqueName(0, 0, 'note-7');
 bytes = wasm.open(bytes, undefined).setAnnotationModificationDate(0, 0, 'D:20261222120000Z');
+bytes = wasm.open(bytes, undefined).setAnnotationCreationDate(0, 0, 'D:20261221110000Z');
 const styled = wasm.open(bytes, undefined);
 const details = styled.pageAnnotationDetails(0);
 expect(
@@ -110,6 +111,25 @@ const date = styled.pageAnnotationDates(0);
 expect(
   date.length === 1 && date[0] === 'D:20261222120000Z',
   `annotation modification date: ${JSON.stringify(date)}`,
+);
+const createdDates = styled.pageAnnotationCreationDates(0);
+expect(
+  createdDates.length === 1 && createdDates[0] === 'D:20261221110000Z',
+  `annotation creation date: ${JSON.stringify(createdDates)}`,
+);
+refuses(
+  () => styled.setAnnotationCreationDate(0, 0, 'nope'),
+  'setAnnotationCreationDate refuses a malformed date',
+);
+const recreated = wasm.open(styled.setAnnotationCreationDate(0, 0, null), undefined);
+expect(
+  recreated.pageAnnotationCreationDates(0).length === 1 &&
+    recreated.pageAnnotationCreationDates(0)[0] === '',
+  'setAnnotationCreationDate(null) clears /CreationDate',
+);
+expect(
+  recreated.pageAnnotationDates(0)[0] === 'D:20261222120000Z',
+  'clearing /CreationDate leaves /M untouched',
 );
 refuses(
   () => styled.setAnnotationBlendMode(0, 0, 'Vivid'),
