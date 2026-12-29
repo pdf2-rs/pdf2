@@ -65,6 +65,7 @@ mod page_group_edit;
 mod page_identity_edit;
 mod page_metadata_edit;
 mod page_thumbnail_edit;
+mod page_viewport_edit;
 mod parts_edit;
 mod piece_edit;
 mod requirements_edit;
@@ -74,6 +75,9 @@ mod text_page;
 mod threads_edit;
 pub(crate) mod transition_edit;
 mod viewer_boundary_edit;
+pub(crate) use authoring_text::text_object;
+pub(crate) use measure_edit::{geospatial_object, measurement_object};
+
 use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};

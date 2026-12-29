@@ -153,7 +153,7 @@ pub(super) fn strings_field(
 /// `undefined` becomes `None`; arrays become PDF arrays, objects PDF
 /// dictionaries, strings text strings, and byte arrays streams. Numbers must
 /// be finite; integral values become PDF integers, other reals.
-pub(super) fn js_to_pdf(
+pub(crate) fn js_to_pdf(
     value: &JsValue,
     depth: usize,
     path: &str,

@@ -14,7 +14,7 @@ use crate::object::{Dictionary, Object};
 /// matching the reader's limits (§12.10).
 const MAX_ENTRIES: usize = 4096;
 
-fn measurement_object(measurement: &Measurement) -> Result<Object> {
+pub(crate) fn measurement_object(measurement: &Measurement) -> Result<Object> {
     let mut dict = Dictionary::new();
     dict.insert("Type", Object::name("Measure"));
     dict.insert(
@@ -66,7 +66,7 @@ fn coordinate_system_object(system: &CoordinateSystem) -> Result<Object> {
     Ok(Object::Dictionary(dict))
 }
 
-fn geospatial_object(geospatial: &Geospatial) -> Result<Object> {
+pub(crate) fn geospatial_object(geospatial: &Geospatial) -> Result<Object> {
     let mut dict = Dictionary::new();
     dict.insert("Type", Object::name("Measure"));
     dict.insert("Subtype", Object::name("GEO"));

@@ -23,6 +23,7 @@ mod args_page_content;
 mod args_page_labels;
 mod args_page_presentation;
 mod args_page_thumbnail;
+mod args_page_viewports;
 mod args_pdf2_catalog;
 mod args_render;
 mod args_text_page;
@@ -241,6 +242,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Viewer(run) => commands::viewer(&run),
         Command::Extra(extra) => args_extra::run(&extra),
         Command::Extra9(extra) => args_wave9::run(&extra),
+        Command::PageViewports(command) => args_page_viewports::run(&command),
         Command::SetInfo { run, info, out } => commands::set_info(&run, &info, &out),
         Command::Linearization(run) => commands::linearization(&run),
         Command::SetPageLabels(command) => authoring_document::set_page_labels(&command),

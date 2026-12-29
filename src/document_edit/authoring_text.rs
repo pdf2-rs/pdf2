@@ -29,7 +29,7 @@ pub(super) fn name_object(value: &str, empty: &'static str) -> Result<Object> {
 }
 
 /// Build a bounded PDF text string object.
-pub(super) fn text_object(value: &str) -> Result<Object> {
+pub(crate) fn text_object(value: &str) -> Result<Object> {
     caps::check_text(value)?;
     let mut string = PdfString::literal(Vec::new());
     string.set_text_value(value);

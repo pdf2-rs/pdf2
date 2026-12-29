@@ -1,8 +1,10 @@
 //! Annotation `/Measure` authoring and reading bindings (§12.9, §12.10).
 
-use pdf2::{Geospatial, Measurement};
+use pdf2::{Dictionary, Geospatial, Measurement, Object, Rect, Viewport};
+use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
+use super::advanced::values::{MAX_ARRAY_ENTRIES, js_to_pdf};
 use super::advanced::{geospatial_arg, measurement_arg};
 use super::failure;
 use crate::PdfDocument;
@@ -71,8 +73,243 @@ pub(crate) fn geospatial_value(geo: &Geospatial) -> JsValue {
     object.into()
 }
 
+fn pdf_object_value(object: &Object, depth: usize) -> JsValue {
+    if depth > 64 {
+        return JsValue::NULL;
+    }
+    match object {
+        Object::Null => JsValue::NULL,
+        Object::Boolean(flag) => JsValue::from_bool(*flag),
+        Object::Integer(value) => JsValue::from_f64(*value as f64),
+        Object::Real(value) => JsValue::from_f64(*value),
+        Object::String(text) => JsValue::from_str(&text.text_value()),
+        Object::Name(name) => JsValue::from_str(&String::from_utf8_lossy(name)),
+        Object::Array(items) => {
+            let array = js_sys::Array::new();
+            for item in items {
+                array.push(&pdf_object_value(item, depth + 1));
+            }
+            array.into()
+        }
+        Object::Dictionary(dict) => dictionary_value(dict, depth + 1),
+        Object::Stream(_) | Object::Reference(_) => JsValue::NULL,
+    }
+}
+
+fn dictionary_value(dict: &Dictionary, depth: usize) -> JsValue {
+    let object = js_sys::Object::new();
+    for (key, value) in dict.iter() {
+        let key = String::from_utf8_lossy(key);
+        set(&object, &key, pdf_object_value(value, depth + 1));
+    }
+    object.into()
+}
+
+fn viewport_value(viewport: &Viewport) -> JsValue {
+    let object = js_sys::Object::new();
+    let bbox = js_sys::Array::new();
+    for value in [
+        viewport.bbox.x0,
+        viewport.bbox.y0,
+        viewport.bbox.x1,
+        viewport.bbox.y1,
+    ] {
+        bbox.push(&JsValue::from_f64(value));
+    }
+    set(&object, "bbox", bbox.into());
+    set(&object, "name", optional_string(viewport.name.as_deref()));
+    set(
+        &object,
+        "measure",
+        viewport
+            .measure
+            .as_ref()
+            .map_or(JsValue::NULL, measurement_value),
+    );
+    set(
+        &object,
+        "geospatial",
+        viewport
+            .geospatial
+            .as_ref()
+            .map_or(JsValue::NULL, geospatial_value),
+    );
+    set(
+        &object,
+        "ptData",
+        viewport
+            .pt_data
+            .as_ref()
+            .map_or(JsValue::NULL, |dict| dictionary_value(dict, 0)),
+    );
+    object.into()
+}
+
+fn field(value: &JsValue, key: &str, path: &str) -> Result<JsValue, JsError> {
+    js_sys::Reflect::get(value, &JsValue::from_str(key))
+        .map_err(|_| JsError::new(&format!("{path}: reading `{key}`")))
+}
+
+fn nullable_string(value: &JsValue, key: &str, path: &str) -> Result<Option<String>, JsError> {
+    let field = field(value, key, path)?;
+    if field.is_undefined() || field.is_null() {
+        return Ok(None);
+    }
+    field
+        .as_string()
+        .map(Some)
+        .ok_or_else(|| JsError::new(&format!("{path}: `{key}` must be a string or null")))
+}
+
+fn viewport_arg(value: &JsValue, path: &str) -> Result<Viewport, JsError> {
+    if !value.is_object() || value.is_array() {
+        return Err(JsError::new(&format!("{path} must be an object")));
+    }
+    let object: js_sys::Object = value
+        .clone()
+        .dyn_into()
+        .map_err(|_| JsError::new(&format!("{path} must be an object")))?;
+    for key in js_sys::Object::keys(&object).iter() {
+        let name = key.as_string().unwrap_or_default();
+        if !matches!(
+            name.as_str(),
+            "bbox" | "name" | "measure" | "geospatial" | "ptData"
+        ) {
+            return Err(JsError::new(&format!("{path}: unknown field `{name}`")));
+        }
+    }
+    let bbox_field = field(value, "bbox", path)?;
+    if bbox_field.is_undefined() {
+        return Err(JsError::new(&format!("{path}: missing `bbox`")));
+    }
+    let bbox_array: js_sys::Array = bbox_field
+        .dyn_into()
+        .map_err(|_| JsError::new(&format!("{path}: `bbox` must be four finite numbers")))?;
+    if bbox_array.length() != 4 {
+        return Err(JsError::new(&format!(
+            "{path}: `bbox` must be four finite numbers"
+        )));
+    }
+    let mut bbox_values = [0.0_f64; 4];
+    for (index, slot) in bbox_values.iter_mut().enumerate() {
+        *slot = bbox_array
+            .get(index as u32)
+            .as_f64()
+            .filter(|value| value.is_finite())
+            .ok_or_else(|| JsError::new(&format!("{path}: `bbox` must be four finite numbers")))?;
+    }
+    let bbox = Rect::new(
+        bbox_values[0],
+        bbox_values[1],
+        bbox_values[2],
+        bbox_values[3],
+    );
+    let name = nullable_string(value, "name", path)?;
+    let measure_field = field(value, "measure", path)?;
+    let measure = if measure_field.is_undefined() || measure_field.is_null() {
+        None
+    } else {
+        measurement_arg(&measure_field)?
+    };
+    let geospatial_field = field(value, "geospatial", path)?;
+    let geospatial = if geospatial_field.is_undefined() || geospatial_field.is_null() {
+        None
+    } else {
+        geospatial_arg(&geospatial_field)?
+    };
+    let pt_data_field = field(value, "ptData", path)?;
+    let pt_data = if pt_data_field.is_undefined() || pt_data_field.is_null() {
+        None
+    } else if !pt_data_field.is_object() || pt_data_field.is_array() {
+        return Err(JsError::new(&format!(
+            "{path}: `ptData` must be an object or null"
+        )));
+    } else {
+        match js_to_pdf(&pt_data_field, 0, &format!("{path}: `ptData`"))? {
+            Some(Object::Dictionary(dict)) => Some(dict),
+            _ => {
+                return Err(JsError::new(&format!(
+                    "{path}: `ptData` must be an object or null"
+                )));
+            }
+        }
+    };
+    Ok(Viewport {
+        bbox,
+        name,
+        measure,
+        geospatial,
+        pt_data,
+    })
+}
+
+pub(crate) fn page_viewports_arg(value: &JsValue) -> Result<Vec<Viewport>, JsError> {
+    if !value.is_array() {
+        return Err(JsError::new("viewports must be an array"));
+    }
+    let array: js_sys::Array = value
+        .clone()
+        .dyn_into()
+        .map_err(|_| JsError::new("viewports must be an array"))?;
+    let length = array.length() as usize;
+    if length > MAX_ARRAY_ENTRIES {
+        return Err(JsError::new(&format!(
+            "viewports: too many entries ({length}, limit {MAX_ARRAY_ENTRIES})"
+        )));
+    }
+    let mut viewports = Vec::with_capacity(length);
+    for index in 0..length {
+        viewports.push(viewport_arg(
+            &array.get(index as u32),
+            &format!("viewport {}", index + 1),
+        )?);
+    }
+    Ok(viewports)
+}
+
 #[wasm_bindgen]
 impl PdfDocument {
+    /// Page `index`'s `/VP` viewports as an array of
+    /// `{bbox, name, measure, geospatial, ptData}` objects.
+    ///
+    /// `/PtData` is returned as an opaque JSON-compatible object. Throws on
+    /// out-of-range pages and malformed viewport entries.
+    #[wasm_bindgen(js_name = pageViewports)]
+    pub fn page_viewports(&self, index: usize) -> Result<JsValue, JsError> {
+        let viewports = self.document.page_viewports(index).map_err(failure)?;
+        let array = js_sys::Array::new();
+        for viewport in &viewports {
+            array.push(&viewport_value(viewport));
+        }
+        Ok(array.into())
+    }
+
+    /// Replace page `index`'s `/VP` array and return the updated PDF bytes.
+    ///
+    /// `viewports` is an array of `{bbox, name?, measure?, geospatial?,
+    /// ptData?}` objects matching `pageViewports`; an empty array clears
+    /// `/VP`. Invalid bounds, unknown fields, malformed measures and
+    /// out-of-range pages throw without changing the receiver.
+    #[wasm_bindgen(js_name = setPageViewports)]
+    pub fn set_page_viewports(
+        &self,
+        index: usize,
+        viewports: JsValue,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let parsed = page_viewports_arg(&viewports)?;
+        let mut edit = self.editable()?;
+        edit.set_page_viewports(index, &parsed).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
+    /// Remove page `index`'s `/VP` array and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = clearPageViewports)]
+    pub fn clear_page_viewports(&self, index: usize) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.clear_page_viewports(index).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// One annotation's `/Measure` dictionary as `{subtype, scaleRatio?}`, or
     /// `null` when the annotation carries none.
     #[wasm_bindgen(js_name = annotationMeasure)]

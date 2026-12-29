@@ -122,7 +122,7 @@ impl Document {
         Ok(dictionary)
     }
 
-    fn parse_measurement(&self, object: &Object) -> Result<Option<Measurement>> {
+    pub(crate) fn parse_measurement(&self, object: &Object) -> Result<Option<Measurement>> {
         let Some(Object::Dictionary(dict)) = self.resolve_shallow(Some(object))? else {
             return Ok(None);
         };
