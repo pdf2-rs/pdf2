@@ -499,8 +499,6 @@ Shipped 2026-12-29 — `cargo test --test annotation_appearance_roles`, `cargo t
 
 
 
-## Release 1.86
-
 Shipped 2026-12-29 — `cargo test --test destination_view_detail`, `cargo test -p pdf2-cli --test destination_view_detail` and `node --no-warnings crates/pdf2-wasm/check.mjs` (including `crates/pdf2-wasm/check-destination-view.mjs`).
 
 | Feature | Status | Evidence / owner |
