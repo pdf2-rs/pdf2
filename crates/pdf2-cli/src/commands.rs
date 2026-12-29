@@ -6,7 +6,7 @@ use crate::{json, validate, validate_profiles};
 use pdf2::{DestinationKind, Document, ObjectId, OutlineActionNode, OutlineItem, Rect, XrefEntry};
 use pdf2_render::{RenderOptions, render_page_number_traced};
 mod actions;
-pub(crate) use actions::{action_detail_json_fields, action_json_fields};
+pub(crate) use actions::{action_detail_json_fields, action_json_fields, destination_view_json};
 pub use actions::{links, open_action};
 pub fn open(run: &Run) -> Result<Document, Failure> {
     let bytes = std::fs::read(&run.file).map_err(|error| at(run, error))?;
@@ -406,18 +406,22 @@ pub fn destinations(run: &Run) -> Result<(), Failure> {
     if run.json {
         let items: Vec<String> = entries
             .iter()
-            .map(|entry| {
+            .map(|entry| -> Result<String, Failure> {
                 let page = match entry.destination.page {
                     Some(index) => (index + 1).to_string(),
                     None => "null".to_owned(),
                 };
-                format!(
-                    "{{\"name\":{},\"page\":{page},\"kind\":{}}}",
+                let detail = document
+                    .named_destination_detail(&entry.name)
+                    .map_err(|error| at(run, error))?;
+                Ok(format!(
+                    "{{\"name\":{},\"page\":{page},\"kind\":{},\"view\":{}}}",
                     json::string(&entry.name),
                     json::string(destination_kind_name(entry.destination.kind)),
-                )
+                    destination_view_json(detail.as_ref().map(|detail| &detail.view)),
+                ))
             })
-            .collect();
+            .collect::<Result<Vec<_>, Failure>>()?;
         println!(
             "{{\"file\":{},\"destinations\":[{}]}}",
             json::string(&display(run)),
@@ -1152,6 +1156,9 @@ pub fn outlines(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
     let items = document.outlines().map_err(|error| at(run, error))?;
     let actions = document.outline_actions().map_err(|error| at(run, error))?;
+    let details = document
+        .outline_destinations_detail()
+        .map_err(|error| at(run, error))?;
     if run.json {
         println!(
             "{{\"file\":{},\"outlines\":[{}]}}",
@@ -1159,7 +1166,8 @@ pub fn outlines(run: &Run) -> Result<(), Failure> {
             items
                 .iter()
                 .zip(actions.iter())
-                .map(|(item, node)| outline_json(item, Some(node)))
+                .zip(details.iter())
+                .map(|((item, node), detail)| outline_json(item, Some(node), Some(detail)))
                 .collect::<Vec<_>>()
                 .join(",")
         );
@@ -1169,13 +1177,22 @@ pub fn outlines(run: &Run) -> Result<(), Failure> {
     Ok(())
 }
 
-fn outline_json(item: &OutlineItem, node: Option<&OutlineActionNode>) -> String {
+fn outline_json(
+    item: &OutlineItem,
+    node: Option<&OutlineActionNode>,
+    detail: Option<&pdf2::OutlineDestinationDetail>,
+) -> String {
     let destination = item.destination.as_ref().map(|destination| {
         let page = match destination.page {
             Some(index) => (index + 1).to_string(),
             None => "null".to_owned(),
         };
-        format!("{{\"page\":{page}}}")
+        let view = detail.and_then(|d| d.destination.as_ref()).map(|d| &d.view);
+        format!(
+            "{{\"page\":{page},\"kind\":{},\"view\":{}}}",
+            json::string(destination_kind_name(destination.kind)),
+            destination_view_json(view),
+        )
     });
     let action = node
         .and_then(|node| node.action.as_ref())
@@ -1191,7 +1208,11 @@ fn outline_json(item: &OutlineItem, node: Option<&OutlineActionNode>) -> String 
             .iter()
             .enumerate()
             .map(|(index, child)| {
-                outline_json(child, node.and_then(|node| node.children.get(index)))
+                outline_json(
+                    child,
+                    node.and_then(|node| node.children.get(index)),
+                    detail.and_then(|detail| detail.children.get(index)),
+                )
             })
             .collect::<Vec<_>>()
             .join(","),

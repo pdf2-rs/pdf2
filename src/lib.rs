@@ -45,6 +45,8 @@ pub mod content;
 mod crypt_filter;
 pub mod crypto;
 pub mod date;
+mod destination_detail;
+mod destination_detail_sources;
 mod destinations;
 pub mod document;
 mod document_decode_parms;
@@ -195,6 +197,9 @@ pub use collection::{Collection, CollectionField, CollectionSort};
 pub use content::{PageHits, PageMatches, SearchHit, SearchMatch, TextSpan};
 pub use crypto::{Encryption, EncryptionInfo};
 pub use date::PdfDate;
+pub use destination_detail::{
+    DestinationDetail, DestinationViewDetail, OutlineDestinationDetail, RemoteDestinationDetail,
+};
 pub use document::{
     DEFAULT_OBJECT_LIMIT, DEFAULT_PAGE_LIMIT, Document, DocumentId, Linearization, XrefEntry,
 };

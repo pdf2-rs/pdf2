@@ -18,6 +18,24 @@ fn set_optional(object: &js_sys::Object, key: &str, value: Option<&str>) {
     set(object, key, value.map_or(JsValue::NULL, JsValue::from_str));
 }
 
+pub(crate) fn view_object(view: &pdf2::DestinationViewDetail) -> JsValue {
+    let object = js_sys::Object::new();
+    set_optional(&object, "form", Some(&view.form));
+    let args = js_sys::Array::new();
+    for arg in &view.args {
+        args.push(&arg.map_or(JsValue::NULL, JsValue::from_f64));
+    }
+    set(&object, "args", args.into());
+    object.into()
+}
+
+/// Add the `view` field for a destination's exact view parameters when known.
+pub(crate) fn set_view_field(object: &js_sys::Object, view: Option<&pdf2::DestinationViewDetail>) {
+    if let Some(view) = view {
+        set(object, "view", view_object(view));
+    }
+}
+
 pub(crate) fn kind_name(kind: DestinationKind) -> &'static str {
     match kind {
         DestinationKind::Fit => "fit",

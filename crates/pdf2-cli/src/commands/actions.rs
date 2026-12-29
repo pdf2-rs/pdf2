@@ -2,7 +2,7 @@
 
 use std::io::Write as _;
 
-use pdf2::{Action, ActionDetail, DestinationKind, OcgStateChange};
+use pdf2::{Action, ActionDetail, DestinationKind, DestinationViewDetail, OcgStateChange};
 
 use super::{Failure, Run, at, display, json, object_text, open, option_json, rect_array};
 
@@ -19,6 +19,19 @@ fn kind_name(kind: DestinationKind) -> &'static str {
 
 fn page_number(page: Option<usize>) -> String {
     page.map_or_else(|| "null".to_owned(), |index| (index + 1).to_string())
+}
+
+/// JSON object for a destination's exact view parameters, or `null`.
+pub(crate) fn destination_view_json(view: Option<&DestinationViewDetail>) -> String {
+    let Some(view) = view else {
+        return "null".to_owned();
+    };
+    let args: Vec<String> = view.args.iter().map(|arg| json::number(*arg)).collect();
+    format!(
+        "{{\"form\":{},\"args\":[{}]}}",
+        json::string(&view.form),
+        args.join(",")
+    )
 }
 
 fn strings_json(values: &[String]) -> String {
@@ -215,6 +228,16 @@ pub fn links(run: &Run) -> Result<(), Failure> {
         .link_actions_detail()
         .map_err(|error| at(run, error))?;
     if run.json {
+        let mut local = document
+            .link_destinations_detail()
+            .map_err(|error| at(run, error))?
+            .into_iter()
+            .map(|(_, detail)| detail.view);
+        let mut remote = document
+            .link_remote_destinations_detail()
+            .map_err(|error| at(run, error))?
+            .into_iter()
+            .map(|(_, detail)| detail.view);
         let entries: Vec<String> = links
             .iter()
             .map(|(page, link)| {
@@ -223,8 +246,16 @@ pub fn links(run: &Run) -> Result<(), Failure> {
                     None => "null".to_owned(),
                 };
                 let contents = option_json(link.contents.as_deref());
+                let view = match &link.action {
+                    ActionDetail::Action(Action::GoTo(_)) => local.next(),
+                    ActionDetail::Action(Action::GoToR { .. }) => remote.next().flatten(),
+                    _ => None,
+                };
+                let view = view.map_or_else(String::new, |view| {
+                    format!(",\"view\":{}", destination_view_json(Some(&view)))
+                });
                 format!(
-                    "{{\"page\":{},\"object\":{object},\"rect\":{},{},\"contents\":{contents}}}",
+                    "{{\"page\":{},\"object\":{object},\"rect\":{},{},\"contents\":{contents}{view}}}",
                     page + 1,
                     json::numbers(Some(rect_array(link.rect))),
                     action_detail_json_fields(&link.action),
@@ -267,9 +298,23 @@ pub fn open_action(run: &Run) -> Result<(), Failure> {
         .open_action_detail()
         .map_err(|error| at(run, error))?;
     if run.json {
+        let view = match &action {
+            Some(Action::GoTo(_)) => document
+                .open_action_destination_detail()
+                .map_err(|error| at(run, error))?
+                .map(|detail| detail.view),
+            Some(Action::GoToR { .. }) => document
+                .open_action_remote_destination_detail()
+                .map_err(|error| at(run, error))?
+                .and_then(|detail| detail.view),
+            _ => None,
+        };
+        let view = view.map_or_else(String::new, |view| {
+            format!(",\"view\":{}", destination_view_json(Some(&view)))
+        });
         let value = action.as_ref().map_or_else(
             || "null".to_owned(),
-            |action| format!("{{{}}}", action_json_fields(action)),
+            |action| format!("{{{}{view}}}", action_json_fields(action)),
         );
         println!(
             "{{\"file\":{},\"openAction\":{value}}}",
