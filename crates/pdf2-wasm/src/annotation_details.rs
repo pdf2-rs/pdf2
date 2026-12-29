@@ -22,6 +22,26 @@ fn associated_file_value(file: &pdf2::AssociatedFile) -> JsValue {
     object.into()
 }
 
+fn appearance_value(appearance: &pdf2::AnnotationAppearance) -> Result<JsValue, JsError> {
+    let object = js_sys::Object::new();
+    set_optional(&object, "state", appearance.state.as_deref());
+    let stream = JsValue::from_str(&format!(
+        "{} {}",
+        appearance.stream.number, appearance.stream.generation
+    ));
+    let _ = js_sys::Reflect::set(&object, &JsValue::from_str("stream"), &stream);
+    let bbox = appearance.bbox.map_or(JsValue::NULL, crate::rect_value);
+    let _ = js_sys::Reflect::set(&object, &JsValue::from_str("bbox"), &bbox);
+    let matrix = js_sys::Array::new();
+    for value in appearance.matrix {
+        matrix.push(&JsValue::from_f64(value));
+    }
+    let _ = js_sys::Reflect::set(&object, &JsValue::from_str("matrix"), &matrix);
+    let data = crate::u8_array(&appearance.data)?.into();
+    let _ = js_sys::Reflect::set(&object, &JsValue::from_str("data"), &data);
+    Ok(object.into())
+}
+
 #[wasm_bindgen]
 impl PdfDocument {
     /// Complete annotation records for one page, in `/Annots` order.
@@ -119,5 +139,29 @@ impl PdfDocument {
         };
         let data = self.document.associated_file_data(file).map_err(failure)?;
         crate::u8_array(data.as_slice())
+    }
+
+    /// One annotation's selected normal appearance as `{state, stream, bbox,
+    /// matrix, data}`, or `null` when it has no selected `/AP /N` stream.
+    ///
+    /// `stream` is the appearance stream's object id as `"number generation"`,
+    /// `bbox` is `[x0, y0, x1, y1]` or `null`, `matrix` is six numbers and
+    /// `data` is the decoded stream payload as a `Uint8Array`. State selection
+    /// follows `/AS` from `/AP /N` state dictionaries; an out-of-range page or
+    /// annotation index and malformed `/AP` shapes throw a structured error.
+    #[wasm_bindgen(js_name = pageAnnotationAppearance)]
+    pub fn page_annotation_appearance(
+        &self,
+        page_index: usize,
+        annotation_index: usize,
+    ) -> Result<JsValue, JsError> {
+        match self
+            .document
+            .page_annotation_appearance(page_index, annotation_index)
+            .map_err(failure)?
+        {
+            Some(appearance) => appearance_value(&appearance),
+            None => Ok(JsValue::NULL),
+        }
     }
 }

@@ -114,8 +114,8 @@ pub enum Command {
         /// Where to write the updated document.
         out: PathBuf,
     },
-    /// `annotations`: one line per page annotation.
-    Annotations(Run),
+    /// `annotations`: one line per page annotation, or extract one normal appearance.
+    Annotations(crate::args_annotation_appearance::Annotations),
     /// `add-link`: add a URI or GoTo link annotation and write an incremental copy.
     AddLink(crate::args_links::AddLink),
     /// `add-annotation`: add a markup, text, shape or line annotation.
@@ -452,7 +452,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "remove-page" => parse_remove_page(rest),
         "declared-pages" => Ok(Command::DeclaredPages(run_options(rest, false)?)),
         "add-page" => parse_add_page(rest),
-        "annotations" => Ok(Command::Annotations(run_options(rest, false)?)),
+        "annotations" => crate::args_annotation_appearance::parse(rest),
         "add-link" => crate::args_links::parse_add_link(rest),
         "add-annotation" => crate::args_annotations::parse_add_annotation(rest),
         "remove-annotation" => crate::args_annotations::parse_remove_annotation(rest),
