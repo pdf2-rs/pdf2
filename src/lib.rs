@@ -64,6 +64,7 @@ pub mod fax;
 mod fax_params;
 pub mod file_attachment;
 mod file_counts;
+pub mod file_spec_details;
 pub mod filter;
 pub mod form_authoring;
 mod form_choice_options;
@@ -213,6 +214,7 @@ pub use encoding::Encoding;
 pub use error::{Error, Result};
 pub use extensions::DeveloperExtension;
 pub use file_attachment::FileAttachmentAnnotation;
+pub use file_spec_details::{FileSpecDetails, RelatedFileSpec};
 pub use filter::{Filter, FilterSpec, Predictor};
 pub use form_authoring::{FieldAdditionalActions, FormFieldAppearances, WidgetAppearance};
 pub use form_create::{

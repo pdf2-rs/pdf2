@@ -481,6 +481,7 @@ Shipped 2026-12-29 — `cargo test --test authoring_extra_features`, `cargo test
 | `14.3.2` Structured XMP fields for page `/Metadata` | shipped | `Document::page_metadata_fields`/`page_metadata_extras` (`src/page_metadata.rs`) parse a page's `/Metadata` packet through the bounded `metadata::parse`/`parse_extras` helpers, returning `None` when absent and refusing non-streams, packets over the decode bound and over-cap fields like catalog `metadata_fields`; CLI `page-metadata --fields` (`crates/pdf2-cli/src/args_extra.rs`) prints the same fields in text and JSON while keeping raw output unchanged, and wasm `pageMetadataFields` (`crates/pdf2-wasm/src/extras_authoring.rs`) returns the same object as `metadataFields` or `null`. Pinned by `tests/authoring_extra_features.rs#page_metadata_fields_parse_and_refuse_like_catalog_metadata`, `crates/pdf2-cli/tests/extra_features.rs#page_metadata_fields_prints_structured_fields` and `crates/pdf2-wasm/check-authoring-extra.mjs`. Owner: item 14.3 |
 
 
+
 ## Release 1.86
 
 
@@ -513,6 +514,9 @@ Shipped 2026-12-29 — `cargo test --test action_next`, `cargo test -p pdf2-cli 
 | `14.3.3` Info `/Trapped` and custom string entries | shipped | `Document::info_extras`/`info_trapped` and `InfoExtras`/`InfoTrapped` (`src/info.rs`) read `/Trapped` (`True`/`False`/`Unknown`, closed and refused otherwise) and custom text entries with 4096-entry, 4096-byte name and text caps; `MutableDocument` `set_info_trapped`/`set_info_entry`/`remove_info_entry`/`set_info_extras` and `DocumentBuilder` counterparts validate before mutation and preserve standard fields and extras, including `set_info_fields` preservation and encrypted builder round-trips (`src/writer/info_extras.rs`); CLI `info --json`/text exposes trapped/extras and `set-info` accepts `--trapped`/`--info-entry`/`--remove-info-entry`; wasm `infoFields`/`infoExtras` and `setInfoTrapped`/`setInfoEntry`/`removeInfoEntry` expose the same, pinned by `tests/info_extras.rs`, `crates/pdf2-cli/tests/info_extras.rs` and `crates/pdf2-wasm/check-info-extras.mjs` |
 
 
+
+
+| `7.11.2.2` Complete file-specification details | shipped | Parallel `FileSpecDetails` and `RelatedFileSpec` (`src/file_spec_details.rs`) read a `/Filespec`'s `/FS`, `/F`, `/UF`, `/DOS`, `/Mac`, `/Unix`, `/ID` two-string array, `/V` boolean and bounded `/RF` related file specifications with target object ids and malformed type/length refusals; `Document::{file_spec_detail, embedded_file_details, associated_file_details}` expose them without changing `EmbeddedFile`/`AssociatedFile`. `MutableDocument::{set_file_spec_details, set_embedded_file_details, set_associated_file_details}` (`src/document_edit/file_spec_edit.rs`) validate before mutating, preserve `/EF`, `/Desc`, `/AFRelationship` and filename entries, and replace `/FS`/`/ID`/`/V`/`/RF` atomically. Pinned by `tests/file_spec_details.rs`. Owner: item 4 |
 
 
 ## Decisions this ledger forces

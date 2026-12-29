@@ -24,6 +24,7 @@ mod authoring_text;
 mod catalog_edit;
 mod collection_edit;
 mod extensions_edit;
+mod file_spec_edit;
 mod form_actions_edit;
 mod form_appearance;
 mod form_choice;
