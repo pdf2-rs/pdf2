@@ -268,10 +268,11 @@ pub enum Command {
     MetadataFields(Run),
     /// `extensions`: catalog `/Extensions`.
     Extensions(Run),
-    /// `attachments`: list or extract embedded files.
+    /// `attachments`: list, extract or verify embedded files.
     Attachments {
         run: Run,
         extract: Option<String>,
+        verify: Option<String>,
         out: Option<PathBuf>,
     },
     /// `attach`: embed a file and write an incremental copy.
@@ -861,6 +862,7 @@ fn parse_attachments(args: &[String]) -> Result<Command, Failure> {
     let mut run = Run::default();
     let mut file: Option<PathBuf> = None;
     let mut extract: Option<String> = None;
+    let mut verify: Option<String> = None;
     let mut out: Option<PathBuf> = None;
     let mut index = 0;
     while index < args.len() {
@@ -875,6 +877,10 @@ fn parse_attachments(args: &[String]) -> Result<Command, Failure> {
             }
             "--extract" => {
                 extract = Some(value(args, index)?.to_owned());
+                index += 2;
+            }
+            "--verify" => {
+                verify = Some(value(args, index)?.to_owned());
                 index += 2;
             }
             "--out" => {
@@ -894,10 +900,20 @@ fn parse_attachments(args: &[String]) -> Result<Command, Failure> {
         }
     }
     run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
+    if extract.is_some() && verify.is_some() {
+        return Err(Failure::usage(
+            "`--extract` and `--verify` cannot be used together",
+        ));
+    }
     if out.is_some() && extract.is_none() {
         return Err(Failure::usage("`--out` needs `--extract <name>`"));
     }
-    Ok(Command::Attachments { run, extract, out })
+    Ok(Command::Attachments {
+        run,
+        extract,
+        verify,
+        out,
+    })
 }
 
 fn parse_fragment(args: &[String]) -> Result<Command, Failure> {

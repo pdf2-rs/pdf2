@@ -6,6 +6,8 @@ use alloc::vec::Vec;
 use crate::date::PdfDate;
 use crate::document::Document;
 use crate::error::{Error, Result};
+use crate::md5::md5;
+use crate::navigate::EmbeddedFile;
 use crate::object::Object;
 
 const MAX_PARAMETER_TEXT_BYTES: usize = 4096;
@@ -25,6 +27,26 @@ pub struct AttachmentParameters {
     pub modification_date: Option<PdfDate>,
     /// `/Params /CheckSum`, the raw digest bytes.
     pub checksum: Option<Vec<u8>>,
+}
+
+/// Verified integrity of an embedded file's decoded bytes against its
+/// `/Params /Size` and `/Params /CheckSum` entries (§7.11.4.2, Table 44).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttachmentIntegrity {
+    /// The stored `/Params /Size`, when present.
+    pub size: Option<i64>,
+    /// The decoded byte length of the embedded file stream.
+    pub computed_size: usize,
+    /// Whether the stored `/Params /Size` equals `computed_size`, `None` when
+    /// the entry is absent.
+    pub size_matches: Option<bool>,
+    /// The stored `/Params /CheckSum`, when present.
+    pub checksum: Option<Vec<u8>>,
+    /// The MD5 digest of the decoded embedded file bytes.
+    pub computed_checksum: [u8; 16],
+    /// Whether the stored `/Params /CheckSum` equals `computed_checksum`,
+    /// `None` when the entry is absent.
+    pub checksum_matches: Option<bool>,
 }
 
 fn date_value(document: &Document, value: Option<&Object>) -> Result<Option<PdfDate>> {
@@ -60,6 +82,47 @@ impl Document {
         else {
             return Ok(None);
         };
+        Ok(Some(self.embedded_file_parameters(&file)?))
+    }
+
+    /// Verify the embedded file named `name`'s `/Params /Size` and `/CheckSum`
+    /// against its decoded bytes (§7.11.4.2, Table 44).
+    ///
+    /// Computes the decoded size and MD5 digest and compares them with the
+    /// stored `/Params` entries when present; an absent entry leaves its match
+    /// flag `None`. Returns `None` when no embedded file has that name and
+    /// refuses malformed `/Params`, malformed embedded-file structure and
+    /// decoded-stream errors.
+    pub fn verify_attachment(&self, name: &str) -> Result<Option<AttachmentIntegrity>> {
+        let Some(file) = self
+            .embedded_files()?
+            .into_iter()
+            .find(|file| file.name == name)
+        else {
+            return Ok(None);
+        };
+        let parameters = self.embedded_file_parameters(&file)?;
+        let data = self.embedded_file_data(&file)?;
+        let computed_size = data.len();
+        let size_matches = parameters
+            .size
+            .map(|size| usize::try_from(size).is_ok_and(|stored| stored == computed_size));
+        let computed_checksum = md5(&data);
+        let checksum_matches = parameters
+            .checksum
+            .as_ref()
+            .map(|checksum| checksum.as_slice() == computed_checksum.as_slice());
+        Ok(Some(AttachmentIntegrity {
+            size: parameters.size,
+            computed_size,
+            size_matches,
+            checksum: parameters.checksum,
+            computed_checksum,
+            checksum_matches,
+        }))
+    }
+
+    fn embedded_file_parameters(&self, file: &EmbeddedFile) -> Result<AttachmentParameters> {
         let spec = match self.get_object(file.id)? {
             Object::Dictionary(spec) => spec,
             _ => {
@@ -159,12 +222,12 @@ impl Document {
                 };
             }
         }
-        Ok(Some(AttachmentParameters {
+        Ok(AttachmentParameters {
             subtype,
             size,
             creation_date,
             modification_date,
             checksum,
-        }))
+        })
     }
 }
