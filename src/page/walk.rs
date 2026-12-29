@@ -214,16 +214,19 @@ pub(super) fn collect_pages<S: ObjectSource + ?Sized>(
     }
     let (id, summary) = match node {
         Object::Reference(id) => {
+            // Generations that differ name the same object; canonicalising
+            // before the visited set makes each node count once.
+            let id = source.canonical_id(*id);
             // A node already on the walk path is a cycle. Recovery skips it
             // rather than refusing the whole tree: the pages reachable through
             // the rest of the tree are still readable, which is more than an
             // error would give. The `visited` set is what bounds the walk, so
             // skipping here cannot loop.
-            if !visited.insert(*id) {
+            if !visited.insert(id) {
                 return Ok(());
             }
-            let summary = source.node_summary(*id)?;
-            (Some(*id), summary)
+            let summary = source.node_summary(id)?;
+            (Some(id), summary)
         }
         Object::Dictionary(dict) => (None, summarize(dict)),
         _ => {

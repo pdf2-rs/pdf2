@@ -140,6 +140,10 @@ pub(crate) trait ObjectSource {
     /// Read the page-tree fields of object `id`, borrowing it when it is
     /// already cached so the walk does not clone every page dictionary.
     fn node_summary(&self, id: ObjectId) -> Result<crate::page::walk::NodeSummary>;
+    /// The canonical identity for `id`: the generation the source's
+    /// cross-reference records for its object number, so references that differ
+    /// only by generation name one node.
+    fn canonical_id(&self, id: ObjectId) -> ObjectId;
     /// The page-tree ceiling this source applies.
     fn page_limit(&self) -> usize;
     /// The catalog's object id, reached through the trailer's `/Root`.
@@ -190,12 +194,17 @@ impl ObjectSource for Document {
     }
 
     fn node_summary(&self, id: ObjectId) -> Result<crate::page::walk::NodeSummary> {
+        let id = self.canonical_id(id);
         self.ensure_cached(id)?;
         let cache = self.cache.borrow();
         let Some(object) = cache.get(&id) else {
             return Err(Error::malformed("object cache"));
         };
         crate::page::walk::summarize_object(object)
+    }
+
+    fn canonical_id(&self, id: ObjectId) -> ObjectId {
+        Document::canonical_id(self, id)
     }
 
     fn page_limit(&self) -> usize {
@@ -551,6 +560,23 @@ impl Document {
         self.repaired_xref.as_ref().unwrap_or(&self.xref)
     }
 
+    /// The identity the cross-reference records for `id`'s object number.
+    ///
+    /// Only the object number selects the entry, so references with a stale
+    /// generation all name the same object. Keying the cache and page-tree
+    /// visited sets by this identity stops `5 0 R` through `5 65535 R` from
+    /// each parsing and caching a copy, while still resolving any generation.
+    /// Compressed entries carry no generation, so they canonicalise to zero.
+    pub(crate) fn canonical_id(&self, id: ObjectId) -> ObjectId {
+        match self.lookup_xref().get(&id.number) {
+            Some(XrefEntry::InUse { generation, .. }) | Some(XrefEntry::Free { generation }) => {
+                ObjectId::new(id.number, *generation)
+            }
+            Some(XrefEntry::Compressed { .. }) => ObjectId::new(id.number, 0),
+            None => id,
+        }
+    }
+
     /// The cross-reference as it was read: every object number the file holds,
     /// free entries included.
     ///
@@ -607,8 +633,10 @@ impl Document {
     /// rely on. Use [`Document::get_object_by_number`] to fetch with the
     /// generation the cross-reference records.
     ///
-    /// Results are cached, so fetching the same object twice parses it once.
+    /// Results are cached by canonical id, so fetching the same object twice
+    /// parses it once, even through references with different generations.
     pub fn get_object(&self, id: ObjectId) -> Result<Object> {
+        let id = self.canonical_id(id);
         self.ensure_cached(id)?;
         let cache = self.cache.borrow();
         let Some(object) = cache.get(&id) else {
@@ -620,6 +648,7 @@ impl Document {
     /// Ensure `id` is in the cache, parsing it by move on a miss.
     #[inline(never)]
     fn ensure_cached(&self, id: ObjectId) -> Result<()> {
+        let id = self.canonical_id(id);
         if self.cache.borrow().contains_key(&id) {
             return Ok(());
         }
@@ -685,6 +714,7 @@ impl Document {
     /// is held while it runs.
     #[inline(never)]
     pub fn with_object<R>(&self, id: ObjectId, f: impl FnOnce(&Object) -> Result<R>) -> Result<R> {
+        let id = self.canonical_id(id);
         self.ensure_cached(id)?;
         let cache = self.cache.borrow();
         let Some(object) = cache.get(&id) else {
@@ -1952,281 +1982,4 @@ fn parse_xref_section_at(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{find_last, header_version, parse_xref_section, read_xref_chain, startxref_offset};
-
-    /// A minimal classic-xref PDF built with correct offsets.
-    fn minimal_pdf() -> Vec<u8> {
-        let mut out = Vec::new();
-        out.extend_from_slice(b"%PDF-2.0\n");
-        let first = out.len();
-        out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog >>\nendobj\n");
-        let xref = out.len();
-        out.extend_from_slice(b"xref\n0 2\n");
-        out.extend_from_slice(b"0000000000 65535 f \n");
-        out.extend_from_slice(format!("{first:010} 00000 n \n").as_bytes());
-        out.extend_from_slice(b"trailer\n<< /Size 2 /Root 1 0 R >>\n");
-        out.extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
-        out
-    }
-
-    #[test]
-    fn header_versions_are_sniffed() {
-        assert_eq!(header_version(b"%PDF-2.0\nrest").expect("header"), "2.0");
-        assert_eq!(
-            header_version(b"junk%PDF-2.0\r\nrest").expect("header"),
-            "2.0",
-            "the header may sit within the first 1024 bytes"
-        );
-        assert_eq!(
-            header_version(b"%PDF-1.7\n").expect("1.x header"),
-            "1.7",
-            "PDF 1.x is the format of almost every real file"
-        );
-        assert_eq!(header_version(b"%PDF-1.4\r\n").expect("1.x header"), "1.4");
-        assert!(header_version(b"%PDF-3.0\n").is_err());
-        assert!(header_version(b"%PDF-2.\n").is_err());
-        assert!(header_version(b"%PDF-x.0\n").is_err());
-        assert!(header_version(b"no header at all").is_err());
-        assert!(header_version(b"").is_err());
-    }
-
-    #[test]
-    fn startxref_is_found_after_the_tables() {
-        let pdf = minimal_pdf();
-        let offset = startxref_offset(&pdf).expect("startxref");
-        assert!(pdf[offset..].starts_with(b"xref"));
-        assert!(startxref_offset(b"%PDF-2.0\n%%EOF").is_err());
-        assert!(startxref_offset(b"%PDF-2.0\nstartxref\n999999\n%%EOF").is_err());
-    }
-
-    #[test]
-    fn cross_reference_sections_parse_subsections() {
-        let pdf = minimal_pdf();
-        let offset = startxref_offset(&pdf).expect("startxref");
-        let (entries, trailer) = parse_xref_section(&pdf, offset).expect("section");
-        assert_eq!(entries.len(), 2);
-        assert_eq!(trailer.get(b"Size"), Some(&crate::Object::Integer(2)));
-        let (merged, newest) = read_xref_chain(&pdf).expect("chain");
-        assert_eq!(merged.len(), 2);
-        assert_eq!(newest.get(b"Size"), Some(&crate::Object::Integer(2)));
-    }
-
-    fn dict_of(entries: &[(&str, crate::Object)]) -> crate::Dictionary {
-        let mut dict = crate::Dictionary::new();
-        for (name, value) in entries {
-            dict.insert(name.as_bytes(), value.clone());
-        }
-        dict
-    }
-
-    #[test]
-    fn xref_stream_widths_and_index_have_spec_defaults() {
-        let dict = dict_of(&[
-            ("Size", crate::Object::Integer(7)),
-            (
-                "W",
-                crate::Object::array([
-                    crate::Object::Integer(1),
-                    crate::Object::Integer(4),
-                    crate::Object::Integer(2),
-                ]),
-            ),
-        ]);
-        assert_eq!(
-            crate::xref_stream::xref_widths(&dict).expect("widths"),
-            [1, 4, 2]
-        );
-        assert_eq!(
-            crate::xref_stream::xref_index(&dict).expect("default index"),
-            vec![(0, 7)],
-            "/Index defaults to one subsection covering 0..Size"
-        );
-
-        let dict = dict_of(&[
-            (
-                "W",
-                crate::Object::array([
-                    crate::Object::Integer(1),
-                    crate::Object::Integer(4),
-                    crate::Object::Integer(2),
-                ]),
-            ),
-            (
-                "Index",
-                crate::Object::array([
-                    crate::Object::Integer(4),
-                    crate::Object::Integer(1),
-                    crate::Object::Integer(7),
-                    crate::Object::Integer(1),
-                ]),
-            ),
-        ]);
-        assert_eq!(
-            crate::xref_stream::xref_index(&dict).expect("explicit index"),
-            vec![(4, 1), (7, 1)]
-        );
-
-        let bad = dict_of(&[("Size", crate::Object::Integer(1))]);
-        assert!(
-            crate::xref_stream::xref_widths(&bad).is_err(),
-            "/W is required"
-        );
-        let bad = dict_of(&[
-            ("Size", crate::Object::Integer(1)),
-            ("W", crate::Object::array([crate::Object::Integer(9)])),
-        ]);
-        assert!(
-            crate::xref_stream::xref_widths(&bad).is_err(),
-            "/W larger than 8 bytes"
-        );
-        let bad = dict_of(&[
-            ("Size", crate::Object::Integer(1)),
-            ("W", crate::Object::array([crate::Object::Integer(0)])),
-        ]);
-        assert!(
-            crate::xref_stream::xref_widths(&bad).is_err(),
-            "/W must not be all zero"
-        );
-    }
-
-    #[test]
-    fn zero_width_fields_take_their_defaults() {
-        // `w0 = 0` means "type 1" and `w2 = 0` means "generation 0".
-        let row = [0x00, 0x00, 0x01];
-        let mut cursor = 0;
-        assert_eq!(
-            crate::xref_stream::read_xref_field(&row, &mut cursor, 0, 1).expect("default"),
-            1
-        );
-        assert_eq!(cursor, 0, "a zero-width field consumes nothing");
-        assert_eq!(
-            crate::xref_stream::read_xref_field(&row, &mut cursor, 2, 0).expect("value"),
-            0x0000
-        );
-        assert_eq!(
-            crate::xref_stream::read_xref_field(&row, &mut cursor, 1, 0).expect("value"),
-            1
-        );
-        assert_eq!(cursor, 3);
-        // Reading past the row is an error, not a panic.
-        assert!(crate::xref_stream::read_xref_field(&row, &mut cursor, 2, 0).is_err());
-    }
-
-    #[test]
-    fn cross_reference_streams_map_all_three_entry_types() {
-        // Three rows of /W [1 2 1]: free, in-use, compressed.
-        let mut data =
-            b"%PDF-2.0\n7 0 obj\n<< /Type /XRef /Size 3 /Length 12 /W [1 2 1] >>\nstream\n"
-                .to_vec();
-        let offset = 9;
-        data.extend_from_slice(&[0, 0, 0, 0]);
-        data.extend_from_slice(&[1, 0x03, 0xE7, 5]);
-        data.extend_from_slice(&[2, 0x00, 0x07, 3]);
-        data.extend_from_slice(b"\nendstream\nendobj\n");
-        let (entries, dict) =
-            crate::xref_stream::parse_xref_stream(&data, offset).expect("section");
-        assert_eq!(dict.get(b"Size"), Some(&crate::Object::Integer(3)));
-        assert_eq!(
-            entries.get(&0),
-            Some(&super::XrefEntry::Free { generation: 0 })
-        );
-        assert_eq!(
-            entries.get(&1),
-            Some(&super::XrefEntry::InUse {
-                offset: 999,
-                generation: 5
-            })
-        );
-        assert_eq!(
-            entries.get(&2),
-            Some(&super::XrefEntry::Compressed {
-                stream: 7,
-                index: 3
-            })
-        );
-    }
-
-    #[test]
-    fn unknown_cross_reference_stream_entry_types_are_free() {
-        // Four rows of /W [1 2 1]: free, in-use, compressed, unknown type 3.
-        let mut data =
-            b"%PDF-2.0\n7 0 obj\n<< /Type /XRef /Size 4 /Length 16 /W [1 2 1] >>\nstream\n"
-                .to_vec();
-        let offset = 9;
-        data.extend_from_slice(&[0, 0, 0, 0]);
-        data.extend_from_slice(&[1, 0x03, 0xE7, 5]);
-        data.extend_from_slice(&[2, 0x00, 0x07, 3]);
-        data.extend_from_slice(&[3, 0x03, 0xE7, 0]);
-        data.extend_from_slice(b"\nendstream\nendobj\n");
-        let (entries, _) = crate::xref_stream::parse_xref_stream(&data, offset).expect("section");
-        assert_eq!(
-            entries.get(&0),
-            Some(&super::XrefEntry::Free { generation: 0 })
-        );
-        assert_eq!(
-            entries.get(&1),
-            Some(&super::XrefEntry::InUse {
-                offset: 999,
-                generation: 5
-            })
-        );
-        assert_eq!(
-            entries.get(&2),
-            Some(&super::XrefEntry::Compressed {
-                stream: 7,
-                index: 3
-            })
-        );
-        assert_eq!(
-            entries.get(&3),
-            Some(&super::XrefEntry::Free { generation: 0 }),
-            "an unknown type denotes the null object (Table 18)"
-        );
-    }
-
-    #[test]
-    fn a_cross_reference_stream_without_type_is_rejected() {
-        let mut data = b"7 0 obj\n<< /Size 3 /Length 4 /W [1 2 1] >>\nstream\n".to_vec();
-        let offset = 9;
-        data.extend_from_slice(&[0, 0, 0, 0]);
-        data.extend_from_slice(b"\nendstream\nendobj\n");
-        assert!(crate::xref_stream::parse_xref_stream(&data, offset).is_err());
-    }
-
-    #[test]
-    fn object_stream_headers_parse_directly_only_when_canonical() {
-        let mut data = b"3 0 5 10 ".to_vec();
-        let first = data.len();
-        data.extend_from_slice(b"<< /A 1 >> << /B 2 >>");
-        assert_eq!(
-            super::parse_object_stream_header(&data, first, 2),
-            Some(vec![(3, 0), (5, 10)])
-        );
-
-        let mut commented = b"3 0 5 10 % note\n".to_vec();
-        let first = commented.len();
-        commented.extend_from_slice(b"<< >>");
-        assert_eq!(
-            super::parse_object_stream_header(&commented, first, 2),
-            None,
-            "a comment takes the token parser, which skips it"
-        );
-
-        let mut numeric = b"3 0 ".to_vec();
-        let first = numeric.len();
-        numeric.extend_from_slice(b"5 10 ");
-        assert_eq!(
-            super::parse_object_stream_header(&numeric, first, 1),
-            None,
-            "a numeric body token could continue the last header integer"
-        );
-    }
-
-    #[test]
-    fn find_last_returns_the_final_match() {
-        assert_eq!(find_last(b"abab", b"ab"), Some(2));
-        assert_eq!(find_last(b"abab", b"zz"), None);
-        assert_eq!(find_last(b"a", b"ab"), None);
-    }
-}
+mod tests;
