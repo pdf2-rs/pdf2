@@ -98,6 +98,9 @@ pub struct Document {
     /// object headers. `xref` keeps what the file said so the strict validator
     /// can report it; object fetches use this map instead.
     repaired_xref: Option<BTreeMap<u32, XrefEntry>>,
+    /// Canonical generation by object number, sorted for binary search on the
+    /// object-cache hot path; derived from the active cross-reference.
+    canonical_generations: Vec<(u32, u16)>,
     cache: RefCell<BTreeMap<ObjectId, Object>>,
     /// Where each file-backed stream's payload sits, by object number; a
     /// compressed stream's payload lives inside decoded object-stream data.
@@ -137,8 +140,9 @@ pub struct Document {
 pub(crate) trait ObjectSource {
     /// Fetch an object by id, through whatever overlay the source has.
     fn get_object(&self, id: ObjectId) -> Result<Object>;
-    /// Read the page-tree fields of object `id`, borrowing it when it is
-    /// already cached so the walk does not clone every page dictionary.
+    /// Read the page-tree fields of canonical object `id`, borrowing it when
+    /// it is already cached so the walk does not clone every page dictionary.
+    /// Callers canonicalise before calling.
     fn node_summary(&self, id: ObjectId) -> Result<crate::page::walk::NodeSummary>;
     /// The canonical identity for `id`: the generation the source's
     /// cross-reference records for its object number, so references that differ
@@ -194,7 +198,6 @@ impl ObjectSource for Document {
     }
 
     fn node_summary(&self, id: ObjectId) -> Result<crate::page::walk::NodeSummary> {
-        let id = self.canonical_id(id);
         self.ensure_cached(id)?;
         let cache = self.cache.borrow();
         let Some(object) = cache.get(&id) else {
@@ -288,12 +291,27 @@ impl Document {
                 });
             }
         }
+        let canonical_generations = repaired_xref
+            .as_ref()
+            .unwrap_or(&xref)
+            .iter()
+            .map(|(&number, entry)| {
+                let generation = match entry {
+                    XrefEntry::InUse { generation, .. } | XrefEntry::Free { generation } => {
+                        *generation
+                    }
+                    XrefEntry::Compressed { .. } => 0,
+                };
+                (number, generation)
+            })
+            .collect();
         let mut document = Self {
             data,
             version,
             trailer,
             xref,
             repaired_xref,
+            canonical_generations,
             cache: RefCell::new(BTreeMap::new()),
             payload_offsets: RefCell::new(BTreeMap::new()),
             object_streams: RefCell::new(BTreeMap::new()),
@@ -568,12 +586,12 @@ impl Document {
     /// each parsing and caching a copy, while still resolving any generation.
     /// Compressed entries carry no generation, so they canonicalise to zero.
     pub(crate) fn canonical_id(&self, id: ObjectId) -> ObjectId {
-        match self.lookup_xref().get(&id.number) {
-            Some(XrefEntry::InUse { generation, .. }) | Some(XrefEntry::Free { generation }) => {
-                ObjectId::new(id.number, *generation)
-            }
-            Some(XrefEntry::Compressed { .. }) => ObjectId::new(id.number, 0),
-            None => id,
+        match self
+            .canonical_generations
+            .binary_search_by_key(&id.number, |&(number, _)| number)
+        {
+            Ok(index) => ObjectId::new(id.number, self.canonical_generations[index].1),
+            Err(_) => id,
         }
     }
 
@@ -636,6 +654,9 @@ impl Document {
     /// Results are cached by canonical id, so fetching the same object twice
     /// parses it once, even through references with different generations.
     pub fn get_object(&self, id: ObjectId) -> Result<Object> {
+        if let Some(object) = self.cache.borrow().get(&id) {
+            return Ok(object.clone());
+        }
         let id = self.canonical_id(id);
         self.ensure_cached(id)?;
         let cache = self.cache.borrow();
@@ -645,10 +666,9 @@ impl Document {
         Ok(object.clone())
     }
 
-    /// Ensure `id` is in the cache, parsing it by move on a miss.
+    /// Ensure canonical `id` is in the cache, parsing it by move on a miss.
     #[inline(never)]
     fn ensure_cached(&self, id: ObjectId) -> Result<()> {
-        let id = self.canonical_id(id);
         if self.cache.borrow().contains_key(&id) {
             return Ok(());
         }
@@ -714,6 +734,12 @@ impl Document {
     /// is held while it runs.
     #[inline(never)]
     pub fn with_object<R>(&self, id: ObjectId, f: impl FnOnce(&Object) -> Result<R>) -> Result<R> {
+        {
+            let cache = self.cache.borrow();
+            if let Some(object) = cache.get(&id) {
+                return f(object);
+            }
+        }
         let id = self.canonical_id(id);
         self.ensure_cached(id)?;
         let cache = self.cache.borrow();

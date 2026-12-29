@@ -130,9 +130,12 @@ const FILES = {
 // runner measured 403 305 WASI gzip, 1 897 over the 392 KiB budget. The complete
 // local matrix measured 387 656 browser, 394 849 WASI, 3 297 595 npm and
 // 3 434 654 demo gzip. WASI steps to 400 KiB; other budgets are unchanged.
+// Raised on 2026-12-29 for #1689 (canonical generation lookup table): CI
+// measured 537 084 browser and 548 020 WASI gzip; browser steps to 530 KiB and
+// WASI to 540 KiB with runner headroom (docs/PERFORMANCE.md).
 const BUDGET_GZIP = {
-  browser: 525 * 1024, // all 47 CMaps: CI 526 821; headroom 10 779 B
-  wasi: 535 * 1024, // CI 537 673; headroom 10 167 B
+  browser: 530 * 1024, // CI 537 084; headroom 5 636 B
+  wasi: 540 * 1024, // CI 548 020; headroom 4 940 B
 };
 
 
