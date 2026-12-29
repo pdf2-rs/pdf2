@@ -2,7 +2,9 @@
 
 use std::io::Write as _;
 
-use pdf2::{Action, ActionDetail, DestinationKind, DestinationViewDetail, OcgStateChange};
+use pdf2::{
+    Action, ActionDetail, ActionStep, DestinationKind, DestinationViewDetail, OcgStateChange,
+};
 
 use super::{Failure, Run, at, display, json, object_text, open, option_json, rect_array};
 
@@ -196,6 +198,20 @@ pub(crate) fn action_detail_json_fields(action: &ActionDetail) -> String {
     }
 }
 
+/// JSON fields for one action step, including a non-empty `next` array.
+pub(crate) fn action_step_json_fields(step: &ActionStep) -> String {
+    let base = action_detail_json_fields(&step.action);
+    if step.next.is_empty() {
+        return base;
+    }
+    let next: Vec<String> = step
+        .next
+        .iter()
+        .map(|child| format!("{{{}}}", action_step_json_fields(child)))
+        .collect();
+    format!("{base},\"next\":[{}]", next.join(","))
+}
+
 fn action_detail_text(action: &ActionDetail) -> String {
     match action {
         ActionDetail::Action(action) => action_text(action),
@@ -225,7 +241,7 @@ fn action_detail_text(action: &ActionDetail) -> String {
 pub fn links(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
     let links = document
-        .link_actions_detail()
+        .link_actions_with_next()
         .map_err(|error| at(run, error))?;
     if run.json {
         let mut local = document
@@ -246,7 +262,7 @@ pub fn links(run: &Run) -> Result<(), Failure> {
                     None => "null".to_owned(),
                 };
                 let contents = option_json(link.contents.as_deref());
-                let view = match &link.action {
+                let view = match &link.action.action {
                     ActionDetail::Action(Action::GoTo(_)) => local.next(),
                     ActionDetail::Action(Action::GoToR { .. }) => remote.next().flatten(),
                     _ => None,
@@ -258,7 +274,7 @@ pub fn links(run: &Run) -> Result<(), Failure> {
                     "{{\"page\":{},\"object\":{object},\"rect\":{},{},\"contents\":{contents}{view}}}",
                     page + 1,
                     json::numbers(Some(rect_array(link.rect))),
-                    action_detail_json_fields(&link.action),
+                    action_step_json_fields(&link.action),
                 )
             })
             .collect();
@@ -271,7 +287,7 @@ pub fn links(run: &Run) -> Result<(), Failure> {
         let mut out = json::buffer_stdout();
         for (page, link) in &links {
             let object = link.id.map_or_else(|| "-".to_owned(), object_text);
-            let target = action_detail_text(&link.action);
+            let target = action_detail_text(&link.action.action);
             let contents = link
                 .contents
                 .as_deref()
@@ -295,15 +311,15 @@ pub fn links(run: &Run) -> Result<(), Failure> {
 pub fn open_action(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
     let action = document
-        .open_action_detail()
+        .open_action_with_next()
         .map_err(|error| at(run, error))?;
     if run.json {
-        let view = match &action {
-            Some(Action::GoTo(_)) => document
+        let view = match action.as_ref().map(|step| &step.action) {
+            Some(ActionDetail::Action(Action::GoTo(_))) => document
                 .open_action_destination_detail()
                 .map_err(|error| at(run, error))?
                 .map(|detail| detail.view),
-            Some(Action::GoToR { .. }) => document
+            Some(ActionDetail::Action(Action::GoToR { .. })) => document
                 .open_action_remote_destination_detail()
                 .map_err(|error| at(run, error))?
                 .and_then(|detail| detail.view),
@@ -314,7 +330,7 @@ pub fn open_action(run: &Run) -> Result<(), Failure> {
         });
         let value = action.as_ref().map_or_else(
             || "null".to_owned(),
-            |action| format!("{{{}{view}}}", action_json_fields(action)),
+            |action| format!("{{{}{view}}}", action_step_json_fields(action)),
         );
         println!(
             "{{\"file\":{},\"openAction\":{value}}}",
@@ -322,7 +338,7 @@ pub fn open_action(run: &Run) -> Result<(), Failure> {
         );
     } else {
         match &action {
-            Some(action) => println!("{}", action_text(action)),
+            Some(action) => println!("{}", action_detail_text(&action.action)),
             None => println!("none"),
         }
     }

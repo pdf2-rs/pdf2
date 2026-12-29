@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use pdf2::{ActionOutlineEntry, DestinationView, OutlineDestination};
+use pdf2::{ActionStepOutlineEntry, DestinationView, OutlineDestination};
 
 use crate::args::{Failure, Run};
 use crate::commands::{at, display, open, path_text};
@@ -21,7 +21,7 @@ pub fn set_outlines(run: &Run, outlines: &Path, out: &Path) -> Result<(), Failur
     let entries = entries_from_json(&value)
         .map_err(|error| Failure::input(format!("{}: {error}", path_text(outlines))))?;
     let mut edit = pdf2::MutableDocument::new(open(run)?);
-    edit.set_outlines_with_actions(&entries)
+    edit.set_outlines_with_action_steps(&entries)
         .map_err(|error| at(run, error))?;
     let saved = edit.save_incremental().map_err(|error| at(run, error))?;
     std::fs::write(out, saved).map_err(|error| {
@@ -42,7 +42,7 @@ pub fn set_outlines(run: &Run, outlines: &Path, out: &Path) -> Result<(), Failur
     Ok(())
 }
 
-fn count_entries(entries: &[ActionOutlineEntry]) -> usize {
+fn count_entries(entries: &[ActionStepOutlineEntry]) -> usize {
     entries
         .iter()
         .map(|entry| 1 + count_entries(&entry.children))
@@ -50,7 +50,7 @@ fn count_entries(entries: &[ActionOutlineEntry]) -> usize {
 }
 
 /// Convert the documented outline JSON array into library entries.
-fn entries_from_json(value: &Value) -> Result<Vec<ActionOutlineEntry>, String> {
+fn entries_from_json(value: &Value) -> Result<Vec<ActionStepOutlineEntry>, String> {
     let Value::Array(items) = value else {
         return Err("the outline tree must be a JSON array".to_owned());
     };
@@ -61,7 +61,7 @@ fn entries_from_json(value: &Value) -> Result<Vec<ActionOutlineEntry>, String> {
         .collect()
 }
 
-fn entry_from_json(value: &Value, path: &str) -> Result<ActionOutlineEntry, String> {
+fn entry_from_json(value: &Value, path: &str) -> Result<ActionStepOutlineEntry, String> {
     let fields = object_fields(value, path)?;
     let mut title: Option<String> = None;
     let mut destination: Option<OutlineDestination> = None;
@@ -99,7 +99,7 @@ fn entry_from_json(value: &Value, path: &str) -> Result<ActionOutlineEntry, Stri
             "action" => {
                 action = match value {
                     Value::Null => None,
-                    _ => Some(crate::action_detail_json::action_detail_from_json(
+                    _ => Some(crate::action_detail_json::action_step_from_json(
                         value,
                         &format!("{path} > action"),
                     )?),
@@ -124,7 +124,7 @@ fn entry_from_json(value: &Value, path: &str) -> Result<ActionOutlineEntry, Stri
         }
     }
     let title = title.ok_or_else(|| format!("{path}: missing `title`"))?;
-    Ok(ActionOutlineEntry {
+    Ok(ActionStepOutlineEntry {
         title,
         destination,
         action,

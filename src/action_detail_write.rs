@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 use crate::action_detail::{
     ActionDetail, OcgStateChange, RESET_FORM_FLAG_MASK, SUBMIT_FORM_FLAG_MASK,
 };
+use crate::action_next::{ACTION_NEXT_MAX_DEPTH, ACTION_NEXT_MAX_ENTRIES, ActionStep};
 use crate::action_write::{PageTarget, action_object};
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId, PdfString};
@@ -153,4 +154,62 @@ where
         } => return ocg_state_object(changes, *preserve_radio_buttons, group),
     }
     Ok(Object::Dictionary(dict))
+}
+
+fn step_object<F, G>(
+    step: &ActionStep,
+    depth: usize,
+    entries: &mut usize,
+    page: &F,
+    group: &G,
+) -> Result<Object>
+where
+    F: Fn(usize) -> Result<PageTarget>,
+    G: Fn(ObjectId) -> bool,
+{
+    if depth > ACTION_NEXT_MAX_DEPTH {
+        return Err(Error::malformed(
+            "an action /Next chain is nested too deeply",
+        ));
+    }
+    *entries += 1;
+    if *entries > ACTION_NEXT_MAX_ENTRIES {
+        return Err(Error::TooMany {
+            what: "action /Next chain entries",
+            limit: ACTION_NEXT_MAX_ENTRIES,
+        });
+    }
+    let mut object = action_detail_object(&step.action, page, group)?;
+    if !step.next.is_empty() {
+        let mut next = Vec::with_capacity(step.next.len());
+        for child in &step.next {
+            next.push(step_object(child, depth + 1, entries, page, group)?);
+        }
+        let value = if next.len() == 1 {
+            next.pop().unwrap_or(Object::Null)
+        } else {
+            Object::Array(next)
+        };
+        if let Object::Dictionary(dict) = &mut object {
+            dict.insert("Next", value);
+        }
+    }
+    Ok(object)
+}
+
+/// Serialize an [`ActionStep`] and its `/Next` chain into an action
+/// dictionary (§12.6.2).
+///
+/// A single follow-up action is written as one dictionary and several as an
+/// array. Unsupported actions, invalid destinations, reserved form flags,
+/// undeclared optional-content groups, chains deeper than
+/// [`ACTION_NEXT_MAX_DEPTH`] and chains with more than
+/// [`ACTION_NEXT_MAX_ENTRIES`] steps are refused.
+pub(crate) fn action_step_object<F, G>(step: &ActionStep, page: F, group: G) -> Result<Object>
+where
+    F: Fn(usize) -> Result<PageTarget>,
+    G: Fn(ObjectId) -> bool,
+{
+    let mut entries = 0;
+    step_object(step, 1, &mut entries, &page, &group)
 }

@@ -8,7 +8,7 @@
 
 use wasm_bindgen::prelude::*;
 
-use pdf2::{Action, ActionDetail, DestinationKind, OcgStateChange};
+use pdf2::{Action, ActionDetail, ActionStep, DestinationKind, OcgStateChange};
 
 fn set(object: &js_sys::Object, key: &str, value: JsValue) {
     let _ = js_sys::Reflect::set(object, &JsValue::from_str(key), &value);
@@ -192,7 +192,28 @@ pub(crate) fn set_action_detail_fields(object: &js_sys::Object, action: &ActionD
     }
 }
 
-/// Build a JavaScript action object for the complete-model action.
+/// Add the fields of an action step and its non-empty `/Next` chain to
+/// `object`.
+pub(crate) fn set_action_step_fields(object: &js_sys::Object, step: &ActionStep) {
+    set_action_detail_fields(object, &step.action);
+    if step.next.is_empty() {
+        return;
+    }
+    let next = js_sys::Array::new();
+    for child in &step.next {
+        next.push(&action_step_object(child));
+    }
+    set(object, "next", next.into());
+}
+
+/// Build a JavaScript action object for a step in a `/Next` chain.
+pub(crate) fn action_step_object(step: &ActionStep) -> JsValue {
+    let object = js_sys::Object::new();
+    set_action_step_fields(&object, step);
+    object.into()
+}
+
+/// Build a JavaScript action object for a complete-model action without `/Next`.
 pub(crate) fn action_detail_object(action: &ActionDetail) -> JsValue {
     let object = js_sys::Object::new();
     set_action_detail_fields(&object, action);

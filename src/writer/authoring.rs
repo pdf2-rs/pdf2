@@ -11,6 +11,7 @@ use crate::info::DocumentInfo;
 use crate::labels::PageLabelRange;
 use crate::object::{Dictionary, Object, ObjectId};
 use crate::outline_author::{ActionOutlineEntry, OutlinePage, action_entries, build_outline_tree};
+use crate::outline_entry::{ActionStepOutlineEntry, OutlineEntryLike};
 use crate::page::Rect;
 use crate::viewer::ViewerPreferences;
 
@@ -262,6 +263,25 @@ impl DocumentBuilder {
     /// an undeclared optional-content group and every constraint of
     /// [`DocumentBuilder::set_outlines`].
     pub fn set_outlines_with_actions(&mut self, entries: &[ActionOutlineEntry]) -> Result<()> {
+        self.write_outline_entries(entries)
+    }
+
+    /// Replace the catalog's `/Outlines` tree, allowing `/A` actions with
+    /// `/Next` chains on items (§12.3.3, §12.6.2).
+    ///
+    /// Like [`DocumentBuilder::set_outlines_with_actions`], but each entry's
+    /// action is an [`ActionStep`](crate::ActionStep) whose `/Next` follow-ups
+    /// are serialized as one dictionary or an array. An entry giving both a
+    /// destination and an action, and an invalid action, page, optional-content
+    /// group or chain, are refused before the builder changes.
+    pub fn set_outlines_with_action_steps(
+        &mut self,
+        entries: &[ActionStepOutlineEntry],
+    ) -> Result<()> {
+        self.write_outline_entries(entries)
+    }
+
+    fn write_outline_entries<T: OutlineEntryLike>(&mut self, entries: &[T]) -> Result<()> {
         if entries.is_empty() {
             self.catalog_dictionary_mut()?.remove(b"Outlines");
             self.remove_outline_objects();

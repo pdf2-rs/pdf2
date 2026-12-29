@@ -5,8 +5,11 @@ use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::vec::Vec;
 
-use super::additional_actions_edit::{action_detail_object_for_edit, entries_dictionary};
+use super::additional_actions_edit::{
+    action_detail_object_for_edit, action_step_object_for_edit, entries_dictionary,
+};
 use crate::action_detail::ActionDetail;
+use crate::action_next::ActionStep;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::form_authoring::{FieldAdditionalActions, MAX_FORM_AUTHORING_ENTRIES};
@@ -152,6 +155,21 @@ impl MutableDocument {
     /// Form actions and `/SetOCGState` use [`crate::ActionDetail`].
     pub fn set_field_action(&mut self, name: &str, action: &ActionDetail) -> Result<()> {
         let value = action_detail_object_for_edit(self, action)?;
+        self.set_field_action_value(name, value)
+    }
+
+    /// Set the field `name`'s `/A` action with its `/Next` chain (§12.6.2).
+    ///
+    /// The chain is serialized and validated before the field changes, with
+    /// the same refusals as [`MutableDocument::set_field_action`] plus chains
+    /// deeper than the reader accepts or past the entry cap and malformed
+    /// `/Next` shape. A missing field is [`Error::Form`].
+    pub fn set_field_action_with_next(&mut self, name: &str, action: &ActionStep) -> Result<()> {
+        let value = action_step_object_for_edit(self, action)?;
+        self.set_field_action_value(name, value)
+    }
+
+    fn set_field_action_value(&mut self, name: &str, value: Object) -> Result<()> {
         let id = field_write_id(self, name)?;
         let mut dict =
             self.get_object(id)?.as_dict().cloned().ok_or_else(|| {

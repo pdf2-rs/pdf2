@@ -200,7 +200,7 @@ impl Document {
         self.action_full_detail(Some(value)).map(Some)
     }
 
-    fn action_full_detail(&self, action: Option<&Object>) -> Result<ActionDetail> {
+    pub(crate) fn action_full_detail(&self, action: Option<&Object>) -> Result<ActionDetail> {
         let Some(Object::Dictionary(dict)) = action else {
             return Ok(ActionDetail::Action(Action::Other("none")));
         };

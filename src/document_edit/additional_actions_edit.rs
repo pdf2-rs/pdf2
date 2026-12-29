@@ -4,7 +4,8 @@ use alloc::vec::Vec;
 
 use crate::action::Action;
 use crate::action_detail::ActionDetail;
-use crate::action_detail_write::action_detail_object;
+use crate::action_detail_write::{action_detail_object, action_step_object};
+use crate::action_next::ActionStep;
 use crate::action_write::{PageTarget, action_object};
 use crate::additional_actions::{
     AnnotationAdditionalActions, CatalogAdditionalActions, PageAdditionalActions,
@@ -49,6 +50,20 @@ pub(super) fn action_detail_object_for_edit(
     let groups = declared_oc_groups(edit)?;
     action_detail_object(
         action,
+        |index| page_target(edit, index),
+        |id| groups.iter().any(|group| group.number == id.number),
+    )
+}
+
+/// Serialize a complete-model action chain for an overlay, resolving pages and
+/// checking declared optional-content groups before anything changes.
+pub(super) fn action_step_object_for_edit(
+    edit: &MutableDocument,
+    step: &ActionStep,
+) -> Result<Object> {
+    let groups = declared_oc_groups(edit)?;
+    action_step_object(
+        step,
         |index| page_target(edit, index),
         |id| groups.iter().any(|group| group.number == id.number),
     )

@@ -2,9 +2,10 @@
 
 use alloc::vec::Vec;
 
-use super::additional_actions_edit::action_detail_object_for_edit;
+use super::additional_actions_edit::{action_detail_object_for_edit, action_step_object_for_edit};
 use super::annotation_edit::validated_link_rect;
 use crate::action_detail::ActionDetail;
+use crate::action_next::ActionStep;
 use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
@@ -67,6 +68,34 @@ impl MutableDocument {
         action: &ActionDetail,
     ) -> Result<ObjectId> {
         let action = action_detail_object_for_edit(self, action)?;
+        self.add_link_with_action_object(index, rect, action)
+    }
+
+    /// Add a `/Link` annotation carrying an [`ActionStep`] and its `/Next`
+    /// chain (§12.6.2).
+    ///
+    /// The chain is serialized and validated before the page changes, so an
+    /// unsupported action, out-of-range destination page, reserved form flag
+    /// bit, undeclared optional-content group, chain deeper than the reader
+    /// accepts or chain past the entry cap leaves the overlay unchanged. A
+    /// single `/Next` action is written as a dictionary and several as an
+    /// array.
+    pub fn add_link_annotation_with_next(
+        &mut self,
+        index: usize,
+        rect: Rect,
+        action: &ActionStep,
+    ) -> Result<ObjectId> {
+        let action = action_step_object_for_edit(self, action)?;
+        self.add_link_with_action_object(index, rect, action)
+    }
+
+    fn add_link_with_action_object(
+        &mut self,
+        index: usize,
+        rect: Rect,
+        action: Object,
+    ) -> Result<ObjectId> {
         let rect = validated_link_rect(rect)?;
         let (page_id, mut page_dict) = self.editable_page(index)?;
         let mut items = self.page_annotations(&page_dict)?;
@@ -116,6 +145,32 @@ impl MutableDocument {
         action: &ActionDetail,
     ) -> Result<()> {
         let value = action_detail_object_for_edit(self, action)?;
+        self.set_link_with_action_object(index, annotation_index, value)
+    }
+
+    /// Replace one `/Link` annotation's `/A` action with an [`ActionStep`] and
+    /// its `/Next` chain (§12.6.2).
+    ///
+    /// Validation happens before the annotation changes, with the same
+    /// refusals as [`MutableDocument::add_link_annotation_with_next`] plus the
+    /// requirement that the target is a `/Link`. The older `/Dest` entry is
+    /// removed so the new chain is the only target.
+    pub fn set_link_action_with_next(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        action: &ActionStep,
+    ) -> Result<()> {
+        let value = action_step_object_for_edit(self, action)?;
+        self.set_link_with_action_object(index, annotation_index, value)
+    }
+
+    fn set_link_with_action_object(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        value: Object,
+    ) -> Result<()> {
         let (page_id, mut page_dict, mut items) =
             link_annotation_index(self, index, annotation_index)?;
         match items[annotation_index].clone() {
