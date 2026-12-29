@@ -2,86 +2,92 @@
 
 Window: **10 hours**, stopping on the local clock at **09:00 CET**. Last release:
 `1.83.1` (maintenance, 2026-12-27 14:40 CET). The open release is `1.84.0` on the
-**Features** theme: at least ten substantial additive features, one capability
-per PR, at most two measured performance PRs, and clean-code consolidation.
-After `1.84.0`, the loop returns to **correctness → clean code → performance**,
-then the next feature release, repeating without merging mixed themes.
+**Features** theme: additive features (one capability per PR), two measured
+performance PRs and clean-code consolidation. After `1.84.0`, the loop returns to
+**correctness → clean code → performance**, then the next feature release,
+repeating without merging mixed themes.
 
 ## State at start
 
-- `main` is clean at `de666594`, version `1.83.1`; all five `1.83.0`/`1.83.1`
-  artefacts are verified.
-- Stale draft PR `#1576` (OpenType Arabic/Devanagari) is closed: it conflicted
-  with main, measured 3,954,626 B npm gzip over the current 3,624,960 B budget,
-  and stayed correctness-blocked on multiword RTL. Its branch was removed;
-  clean stale worktrees and patch-equivalent local branches were pruned.
+- `main` was clean at `de666594`, version `1.83.1`; all five `1.83.0`/`1.83.1`
+  artefacts were verified.
+- Stale draft PR `#1576` (OpenType Arabic/Devanagari) was closed: it conflicted
+  with main, measured 3,954,626 B npm gzip over the then-current 3,624,960 B
+  budget, and stayed correctness-blocked on multiword RTL. Its branch was
+  removed; clean stale worktrees and patch-equivalent local branches were pruned.
 
-## `1.84.0` feature queue
+## `1.84.0` feature queue — twelve shipped
 
-All candidates are additive and absent on `de666594`; each ships with focused
-tests and docs/FEATURES evidence. `#1576` is not revived in this window.
+All shipped features were additive and absent on `de666594`; each has focused
+tests and docs/FEATURES evidence.
 
-1. Inline `/JPXDecode` and `/JBIG2Decode` images through the existing inline
-   image path, feature-gated by `jpx`/`jbig2` with pixel parity against XObject
-   decodes.
-2. FDF form-data export/import: `FormData::to_fdf`/`from_fdf`, CLI
-   `export-form-data --format fdf` / `import-form-data --format fdf`, wasm
-   counterparts, bounded strict subset with atomic refusals.
-3. Image-page authoring: RGB8, Gray8 and JPEG image pages on `DocumentBuilder`
-   and `MutableDocument`, CLI `add-image-page`, and wasm builder/document
-   bindings.
-4. Annotation `/Measure` authoring: rectilinear and geospatial measures on
-   annotations, shared object builders, CLI and wasm setters/readers.
-5. Optional-content group `/Usage` dictionary read and authoring (View/Print/
-   Export states, creator/language/page-element metadata) with renderer
-   visibility unchanged.
-6. Optional-content configuration `/Order`, `/RBGroups`, `/ListMode` and
-   `/Locked` layout entries, bounded recursive model, CLI and wasm parity.
-7. Page `/Thumb` thumbnail read/extract and RGB authoring/clear with CLI and
-   wasm bindings; linearized refusal for thumbnails stays explicit.
-8. `/GoToE` and `/GoToDp` actions in the shared action model, reader, writer,
-   CLI JSON and wasm action objects.
-9. `MacExpertEncoding` (Annex D.4) table and named-encoding selection for
-   extraction/rendering.
-10. Embedded font-program extraction from `/FontFile`/`/FontFile2`/
-    `/FontFile3` including composite descendants, with CLI and wasm extraction.
-11. Page-wide image data extraction including inline images, indexed to match
-    `page_images`, with encoded/decoded distinction, CLI and wasm parity.
-12. Document encryption-handler details (version, revision, key length,
-    `/EncryptMetadata`, cipher names, crypt-filter names) via core/CLI/wasm.
-13. Text-annotation icon (`/Name`) and `/Open` state read/write, CLI and wasm
-    parity, preserving existing annotation content/appearance.
+1. Inline `/JPXDecode` and `/JBIG2Decode` images, feature-gated by `jpx`/`jbig2`,
+   with codec-completion `EI` scanning (`#1664`).
+2. FDF form-data export/import (`FormData::to_fdf`/`from_fdf`), CLI
+   `export-form-data`/`import-form-data --format fdf`, and wasm bindings
+   (`#1663`).
+3. Image-page authoring (RGB8, Gray8, JPEG) on `DocumentBuilder` and
+   `MutableDocument`, CLI `add-image-page`, and wasm bindings (`#1665`).
+4. Annotation `/Measure` and geospatial read/authoring, CLI and wasm parity
+   (`#1666`).
+5. Document encryption-handler details (`EncryptionInfo`), CLI `info --json`
+   and wasm `encryptionInfo()` (`#1667`).
+6. Optional-content group `/Usage` read/authoring, CLI and wasm parity
+   (`#1668`).
+7. `MacExpertEncoding` (Annex D.4) with expert Adobe Glyph List names (`#1671`).
+8. Optional-content configuration `/Order`, `/RBGroups`, `/ListMode` and
+   `/Locked` read/authoring (`#1669`).
+9. Embedded font-program extraction (`page_font_program`, CLI `fonts --extract`,
+   wasm `pageFontProgram`) (`#1673`).
+10. Page `/Thumb` read/extract and RGB authoring/clear in core, CLI and wasm
+    (`#1672`).
+11. Page image-data extraction including inline images, CLI
+    `images --extract`, wasm `pageImageData` (`#1674`).
+12. Text-annotation icon (`/Name`) and `/Open` state read/authoring (`#1675`).
 
-Stretch, only if the queue above is integrated and verified: ExtGState
-`/TR`/`/TR2` transfer functions, scheduled last because it touches rendering
-hot paths.
+**Deferred:** PR `#1676` (`/GoToE` and `/GoToDp` actions) was closed before the
+cut: adding variants to the exhaustive public `ActionDetail` enum (or marking it
+`#[non_exhaustive]`) is a semver breaking change rejected by `cargo-semver-checks`,
+so it needs a planned major/enum-extension line rather than the 1.84 minor. The
+worker's branch was removed with the PR; no mixed semver break entered 1.84.0.
 
 ## Measured performance PRs (the two allowed)
 
-1. `perf(wasm): cache search results for search/searchTexts` — one-entry `Rc`
-   cache on the immutable `PdfDocument`, sharing search work between `search`
-   and `searchTexts` (and optionally `searchMatches`).
-2. `perf(render): borrow resource sub-dictionaries in cs/gs/scn/sh handlers` —
-   stop cloning `/ColorSpace`, `/ExtGState`, `/Pattern` and `/Shading`
-   dictionaries per operator; share borrowed resource helpers with the 1.83.1
-   font lookup. Both report measured before/after numbers, workload, host and
-   repetitions in PR and changelog; output must be byte-identical.
+1. `#1661` — wasm `search`/`searchTexts` share one-entry `Rc` caches (and
+   `searchMatches`/`searchMatchDetails` separately): paired `book.pdf` `"the"`
+   **0.118 → 0.011 ms**, `text.pdf` `"line"` **0.020 → 0.002 ms**, outputs
+   identical; npm +370 B gzip, demo −2,437 B; budgets unchanged at that point.
+2. `#1662` — renderer resource sub-dictionary borrowing for `cs`/`gs`/pattern/
+   shading: combined 20,000-op probe **17,052,676 → 362,676 allocations** and
+   **423.460 → 15.222 ms**, RGBA hash unchanged; indirect variants identical.
 
 ## Clean-code pass
 
-Fold clean-code fixes into the feature/performance PRs where they touch the
-same code, and keep a small dedicated chore if needed: remove stale
-`#[allow(dead_code)]` suppressions and dummy code, normalise stale doc claims,
-and de-duplicate repeated page-label/search helpers without changing output.
-Every file stays within its `docs/file-lengths.tsv` allowance.
+`#1670` removed stale `#[allow(dead_code)]` suppressions and dummy code, refreshed
+cached page-limit docs, and shared page-label rule loading and search match
+slicing with exact output preserved (234 lib tests + 113 focused tests). The same
+increase in `docs/OBJECTIVES.md` status rows was kept in sync with every feature
+PR (211 status rows / 180 shipped at the final 1.84.0 tree).
 
-## Release and continuation
+## Release outcome
 
-- Integrate each PR green, run the focused tests plus `cargo gate --full` on the
-  integrated tree, prepare and merge the `1.84.0` release PR, then run
-  `scripts/release.sh 1.84.0 --theme features --notes …` and verify all five
-  registries/artefacts plus docs.rs and Pages from the released state.
-- After the feature cut, the next cycle runs **correctness → clean code →
-  performance** (the maintenance discipline with measured numbers wherever a
-  performance claim is made), then the next feature window; repeat. Record the
-  queue and verified outcomes in the next plan before starting.
+`1.84.0` was released from `9126c94de8dac2fc636ad321e4fe5dbe75856610`
+(`chore: prepare the 1.84.0 release (#1677)`) through `scripts/release.sh` after
+a green `cargo gate --full`, green release PR and post-merge `main` CI, and the
+five tagged publish workflows. The release script verified all four crates on
+crates.io, npm `pdf2-wasm`, all five GitHub releases, docs.rs and the live Pages
+`build.json`.
+
+The full gate measured the npm bundle at **3,631,687 B gzip** (ceiling
+**3,665,920**, 34,233 B headroom) and the demo at **3,773,602 B gzip** (ceiling
+**3,819,520**, 45,918 B headroom); the two 1.84 wasm features had stepped the
+ceilings from 3540/3690 KiB to **3580/3730 KiB** in `#1668` after the OC-usage CI
+measured 3,626,130 B npm gzip. Smoke budgets remained 525/535 KiB with measured
+browser **534,965** and WASI **545,332** gzip bytes.
+
+## Next cycle
+
+After this cut the window rotates back to **correctness → clean code →
+performance**, then a new feature window, repeating. Each performance claim
+carries measured before/after numbers; each release keeps the group version and
+semver-clean API rule intact.
