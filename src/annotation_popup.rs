@@ -1,5 +1,6 @@
 //! Annotation popup links (`/Popup` and `/Parent`, §12.5.3 Table 166).
 
+use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
 use crate::document::Document;
@@ -50,6 +51,7 @@ impl Document {
     pub fn page_annotation_popups(&self, index: usize) -> Result<Vec<Option<AnnotationPopup>>> {
         let entries = self.annotation_dicts(index)?;
         let mut out = Vec::with_capacity(entries.len());
+        let mut indices: Option<BTreeMap<ObjectId, usize>> = None;
         for (_, dict) in &entries {
             let popup = popup_reference(
                 dict,
@@ -73,19 +75,20 @@ impl Document {
                 out.push(None);
                 continue;
             }
+            let indices = indices.get_or_insert_with(|| {
+                let mut map = BTreeMap::new();
+                for (position, (entry_id, _)) in entries.iter().enumerate() {
+                    if let Some(id) = entry_id {
+                        map.entry(*id).or_insert(position);
+                    }
+                }
+                map
+            });
             out.push(Some(AnnotationPopup {
                 popup,
-                popup_index: popup.and_then(|id| {
-                    entries
-                        .iter()
-                        .position(|(entry_id, _)| *entry_id == Some(id))
-                }),
+                popup_index: popup.and_then(|id| indices.get(&id).copied()),
                 parent,
-                parent_index: parent.and_then(|id| {
-                    entries
-                        .iter()
-                        .position(|(entry_id, _)| *entry_id == Some(id))
-                }),
+                parent_index: parent.and_then(|id| indices.get(&id).copied()),
             }));
         }
         Ok(out)
