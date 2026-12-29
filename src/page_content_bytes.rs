@@ -7,7 +7,7 @@ impl Document {
     /// Decoded byte length of the page's joined content streams.
     pub fn page_content_byte_count(&self, index: usize) -> Result<usize> {
         let page = self.page(index)?;
-        Ok(self.page_content(&page)?.len())
+        self.with_page_content(&page, |content| Ok(content.len()))
     }
 
     /// Number of content streams listed in the page's `/Contents`.
