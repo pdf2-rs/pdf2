@@ -13,7 +13,7 @@ pdf2 info document.pdf
 
 | Command | Prints |
 | --- | --- |
-| `pdf2 info <file>` | document version, page count, encryption and metadata state |
+| `pdf2 info <file>` | document version, page count, encryption-handler details (`--json`), and metadata state |
 | `pdf2 pages <file>` | every page: object id, media box, crop box, rotation, content stream ids |
 | `pdf2 images <file> [--page <n> \| --all]` | image XObjects and inline images used by the selected pages |
 | `pdf2 fonts <file> [--page <n> \| --all]` | font resources used by the selected pages |
@@ -333,7 +333,8 @@ on a malformed file.
 ## JSON shapes
 
 ```json
-{"file":"a.pdf","version":"2.0","pages":3,"encrypted":false,"metadata":true}
+{"file":"a.pdf","version":"2.0","pages":3,"encrypted":false,"permissions":null,"encryption":null,"metadata":true}
+{"file":"secret.pdf","version":"2.0","pages":1,"encrypted":true,"permissions":-1,"encryption":{"version":5,"revision":6,"keyLength":256,"encryptMetadata":true,"stringCipher":"AES-256","streamCipher":"AES-256","embeddedCipher":"AES-256","cryptFilters":{"StdCF":"AES-256"}},"metadata":true}
 {"file":"a.pdf","pages":[{"index":1,"object":"5 0","mediaBox":[0,0,200,300],"cropBox":[0,0,200,300],"rotate":90,"contents":["4 0"]}]}
 {"file":"a.pdf","pages":[{"index":1,"text":"Hello"}]}
 {"file":"a.pdf","pages":[{"page":1,"images":[{"name":"Im1","object":"5 0","inline":false,"width":8,"height":8,"bitsPerComponent":8,"colorSpace":"DeviceRGB","filters":["FlateDecode"],"mask":null,"predictor":null,"interpolate":false}]}]}
@@ -342,6 +343,12 @@ on a malformed file.
 {"file":"a.pdf","out":"b.pdf","bookmarks":5}
 {"file":"a.pdf","out":"b.pdf","page":5,"flattened":2}
 ```
+
+`encryption` is `null` for an unencrypted document; for an encrypted one it
+names the handler `/V` and `/R`, the key length in bits, `/EncryptMetadata`,
+the string, stream and embedded-file ciphers (`Identity`, `RC4`, `AES-128` or
+`AES-256`) and each `/CF` crypt filter by name, with no key material. The
+human-readable `info` output is unchanged.
 
 `links` and `open-action` report `action` (`uri`, `goto`, `gotor`, `launch`,
 `thread`, `hide`, `named` or `other`) and `target`; structured fields follow

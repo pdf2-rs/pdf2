@@ -152,6 +152,9 @@ fn truncated_payloads_are_errors() {
         encrypt_metadata: true,
         permissions: 0,
         crypt_filters: alloc::collections::BTreeMap::new(),
+        version: 5,
+        revision: 6,
+        key_length: 256,
     };
     assert!(encryption.decrypt_string(b"short").is_err());
     assert!(encryption.decrypt_string(&[0; 47]).is_err());

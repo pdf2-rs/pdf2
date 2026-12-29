@@ -1,7 +1,7 @@
 //! Opening a PDF 2.0 file through its cross-reference data (§7.5), with
 //! objects fetched and cached lazily, including those inside `/ObjStm` streams.
 use crate::crypt_filter::{decrypt_eager_stream, decrypt_stream_data, split_crypt};
-use crate::crypto::Encryption;
+use crate::crypto::{Encryption, EncryptionInfo};
 use crate::error::{Error, Result};
 use crate::filter::{self, FilterSpec, MAX_FILTER_CHAIN};
 use crate::lexer::Token;
@@ -362,6 +362,15 @@ impl Document {
     /// document is encrypted.
     pub fn permissions(&self) -> Option<i64> {
         self.encryption.as_ref().map(Encryption::permissions)
+    }
+
+    /// Non-secret details of the document's security handler.
+    ///
+    /// Returns `None` for an unencrypted document. The returned
+    /// [`EncryptionInfo`] names the handler version, revision, key length,
+    /// selected ciphers and crypt filters without exposing key material.
+    pub fn encryption_info(&self) -> Result<Option<EncryptionInfo>> {
+        Ok(self.encryption.as_ref().map(Encryption::info))
     }
 
     /// Whether the cross-reference had to be rebuilt by scanning the file.

@@ -236,6 +236,35 @@ impl PdfDocument {
         self.document.is_encrypted()
     }
 
+    /// Non-secret security-handler details, or `null` when unencrypted.
+    #[wasm_bindgen(js_name = encryptionInfo)]
+    pub fn encryption_info(&self) -> Result<JsValue, JsError> {
+        let Some(info) = self.document.encryption_info().map_err(failure)? else {
+            return Ok(JsValue::NULL);
+        };
+        let object = js_sys::Object::new();
+        let set = |key: &str, value: JsValue| {
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str(key), &value);
+        };
+        set("version", JsValue::from_f64(info.version as f64));
+        set("revision", JsValue::from_f64(info.revision as f64));
+        set("keyLength", JsValue::from_f64(info.key_length as f64));
+        set("encryptMetadata", JsValue::from_bool(info.encrypt_metadata));
+        set("stringCipher", JsValue::from_str(&info.string_cipher));
+        set("streamCipher", JsValue::from_str(&info.stream_cipher));
+        set("embeddedCipher", JsValue::from_str(&info.embedded_cipher));
+        let filters = js_sys::Object::new();
+        for (name, cipher) in &info.crypt_filters {
+            let _ = js_sys::Reflect::set(
+                &filters,
+                &JsValue::from_str(name),
+                &JsValue::from_str(cipher),
+            );
+        }
+        set("cryptFilters", filters.into());
+        Ok(object.into())
+    }
+
     /// Whether the first object carries a `/Linearized` dictionary.
     #[wasm_bindgen(js_name = isLinearized)]
     pub fn is_linearized(&self) -> Result<bool, JsError> {

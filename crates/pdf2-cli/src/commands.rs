@@ -20,11 +20,13 @@ pub fn info(run: &Run) -> Result<(), Failure> {
     let extras = document.metadata_extras().map_err(|error| at(run, error))?;
     let info = document.info_fields().map_err(|error| at(run, error))?;
     let permissions = document.permissions();
+    let encryption = document.encryption_info().map_err(|error| at(run, error))?;
     if run.json {
         let permissions = match permissions {
             Some(value) => value.to_string(),
             None => "null".to_owned(),
         };
+        let encryption = crate::encryption_json::encryption_json(encryption.as_ref());
         let info = match &info {
             Some(fields) => format!(
                 "{{\"title\":{},\"author\":{},\"subject\":{},\"keywords\":{},\"creator\":{},\"producer\":{},\"creationDate\":{},\"modificationDate\":{}}}",
@@ -63,7 +65,7 @@ pub fn info(run: &Run) -> Result<(), Failure> {
             None => "null".to_owned(),
         };
         println!(
-            "{{\"file\":{},\"version\":{},\"pages\":{pages},\"encrypted\":{},\"permissions\":{permissions},\"metadata\":{metadata},\"info\":{info},\"xmp\":{xmp}}}",
+            "{{\"file\":{},\"version\":{},\"pages\":{pages},\"encrypted\":{},\"permissions\":{permissions},\"encryption\":{encryption},\"metadata\":{metadata},\"info\":{info},\"xmp\":{xmp}}}",
             json::string(&display(run)),
             json::string(document.version()),
             document.is_encrypted(),

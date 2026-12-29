@@ -25,6 +25,7 @@
 //! the corpus uses it.
 
 use alloc::collections::BTreeMap;
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use aes::cipher::{
@@ -67,6 +68,38 @@ pub struct Encryption {
     permissions: i64,
     /// Named `/CF` entries, for per-stream `/Crypt` filters.
     pub(crate) crypt_filters: BTreeMap<Vec<u8>, CryptFilter>,
+    /// The `/V` security handler version from the encryption dictionary.
+    version: i64,
+    /// The `/R` standard security handler revision.
+    revision: i64,
+    /// The declared file-key length in bits.
+    key_length: u32,
+}
+
+/// Non-secret details of a document's standard security handler.
+///
+/// Returned by [`crate::Document::encryption_info`] for encrypted documents.
+/// The cipher names are `"Identity"`, `"RC4"`, `"AES-128"` or `"AES-256"` and
+/// the crypt-filter map holds each `/CF` entry's name and declared cipher; no
+/// key material or password-derived bytes are exposed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EncryptionInfo {
+    /// The security handler version (`/V`), for example `5`.
+    pub version: i64,
+    /// The standard security handler revision (`/R`), for example `6`.
+    pub revision: i64,
+    /// The declared file-key length in bits, for example `256`.
+    pub key_length: u32,
+    /// Whether the XMP `/Metadata` stream is encrypted (`/EncryptMetadata`).
+    pub encrypt_metadata: bool,
+    /// The cipher selected for strings (`/StrF`).
+    pub string_cipher: String,
+    /// The cipher selected for streams (`/StmF`).
+    pub stream_cipher: String,
+    /// The cipher selected for embedded files (`/EFF`).
+    pub embedded_cipher: String,
+    /// The `/CF` crypt filters by name, with the cipher each declares.
+    pub crypt_filters: BTreeMap<String, String>,
 }
 
 /// The cipher a document's strings and streams use.
@@ -126,7 +159,7 @@ impl Encryption {
         };
         let crypt_filters = parse_cf(dict)?;
         let mut encryption = match version {
-            1 | 2 => Self::new_legacy(dict, password, id, encrypt_metadata, false),
+            1 | 2 => Self::new_legacy(dict, password, id, encrypt_metadata, false, version),
             4 => Self::new_version_4(dict, password, id, encrypt_metadata, &crypt_filters),
             5 => Self::new_aes256(dict, password, encrypt_metadata, &crypt_filters),
             _ => {
@@ -165,6 +198,9 @@ impl Encryption {
                 encrypt_metadata,
                 permissions: 0,
                 crypt_filters: BTreeMap::new(),
+                version: 4,
+                revision: dict.get(b"R").and_then(Object::as_integer).unwrap_or(4),
+                key_length: legacy_key_bits(dict),
             });
         }
         if streams == CryptFilter::Aes256
@@ -182,6 +218,7 @@ impl Encryption {
             id,
             encrypt_metadata,
             streams == CryptFilter::Aes128,
+            4,
         )?;
         encryption.set_classes(streams, strings, embedded)?;
         Ok(encryption)
@@ -194,6 +231,7 @@ impl Encryption {
         id: &[u8],
         encrypt_metadata: bool,
         aes: bool,
+        version: i64,
     ) -> Result<Self> {
         let revision = integer(dict, b"R")?;
         if !matches!(revision, 2..=4) {
@@ -215,9 +253,12 @@ impl Encryption {
                 offset: None,
             })?,
         };
-        let length = match bits {
-            40 => 5,
-            48..=128 if bits % 8 == 0 => usize::try_from(bits / 8).unwrap_or(16),
+        let (length, key_length) = match bits {
+            40 => (5, 40),
+            48..=128 if bits % 8 == 0 => (
+                usize::try_from(bits / 8).unwrap_or(16),
+                u32::try_from(bits).unwrap_or(16),
+            ),
             _ => {
                 return Err(Error::Malformed {
                     what: "revision 2 to 4 keys are 40 to 128 bits, in whole bytes",
@@ -275,6 +316,9 @@ impl Encryption {
                 encrypt_metadata,
                 permissions: 0,
                 crypt_filters: BTreeMap::new(),
+                version,
+                revision,
+                key_length,
             });
         }
         let kind = Kind::Legacy { file_key: key, aes };
@@ -286,6 +330,9 @@ impl Encryption {
             encrypt_metadata,
             permissions: 0,
             crypt_filters: BTreeMap::new(),
+            version,
+            revision,
+            key_length,
         })
     }
 
@@ -325,6 +372,9 @@ impl Encryption {
                 encrypt_metadata,
                 permissions: 0,
                 crypt_filters: BTreeMap::new(),
+                version: 5,
+                revision,
+                key_length: 256,
             });
         }
         if matches!(streams, CryptFilter::Rc4 | CryptFilter::Aes128)
@@ -372,6 +422,9 @@ impl Encryption {
             encrypt_metadata,
             permissions: 0,
             crypt_filters: BTreeMap::new(),
+            version: 5,
+            revision,
+            key_length: 256,
         };
         encryption.set_classes(streams, strings, embedded)?;
         if let Some(perms) = dict.get(b"Perms") {
@@ -392,6 +445,45 @@ impl Encryption {
     /// The `/P` permission bits from the encryption dictionary.
     pub fn permissions(&self) -> i64 {
         self.permissions
+    }
+
+    /// Non-secret details of the security handler.
+    ///
+    /// Names the handler version, revision, key length, `/EncryptMetadata`
+    /// value, selected string/stream/embedded ciphers and `/CF` crypt filters.
+    /// No key material or password-derived bytes are included.
+    pub fn info(&self) -> EncryptionInfo {
+        let cipher = |kind: &Kind| match kind {
+            Kind::Identity => "Identity",
+            Kind::Aes256 { .. } => "AES-256",
+            Kind::Legacy { aes: true, .. } => "AES-128",
+            Kind::Legacy { aes: false, .. } => "RC4",
+        };
+        let filter_cipher = |filter: CryptFilter| match filter {
+            CryptFilter::Identity => "Identity",
+            CryptFilter::Rc4 => "RC4",
+            CryptFilter::Aes128 => "AES-128",
+            CryptFilter::Aes256 => "AES-256",
+        };
+        EncryptionInfo {
+            version: self.version,
+            revision: self.revision,
+            key_length: self.key_length,
+            encrypt_metadata: self.encrypt_metadata,
+            string_cipher: String::from(cipher(&self.string_kind)),
+            stream_cipher: String::from(cipher(&self.stream_kind)),
+            embedded_cipher: String::from(cipher(&self.embedded_kind)),
+            crypt_filters: self
+                .crypt_filters
+                .iter()
+                .map(|(name, filter)| {
+                    (
+                        String::from_utf8_lossy(name).into_owned(),
+                        String::from(filter_cipher(*filter)),
+                    )
+                })
+                .collect(),
+        }
     }
 
     /// Whether this document's strings and streams carry no ciphertext.
@@ -1086,6 +1178,16 @@ fn resolve_classes(
         streams
     };
     Ok((streams, strings, embedded))
+}
+
+/// The declared legacy key length in bits, defaulting to 40 like the standard.
+fn legacy_key_bits(dict: &Dictionary) -> u32 {
+    match dict.get(b"Length").and_then(Object::as_integer) {
+        Some(bits) if bits == 40 || ((48..=128).contains(&bits) && bits % 8 == 0) => {
+            u32::try_from(bits).unwrap_or(40)
+        }
+        _ => 40,
+    }
 }
 
 fn integer(dict: &Dictionary, key: &[u8]) -> Result<i64> {
