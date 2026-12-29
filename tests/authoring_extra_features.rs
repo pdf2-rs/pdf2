@@ -301,3 +301,105 @@ fn encrypted_builder_round_trips_new_catalog_and_page_fields() {
             .ends_with(b"encrypted-page-meta/>")
     );
 }
+
+#[test]
+fn page_metadata_fields_parse_and_refuse_like_catalog_metadata() {
+    let xmp = concat!(
+        "<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>",
+        "<rdf:Description xmlns:dc='http://purl.org/dc/elements/1.1/' xmlns:pdf='http://ns.adobe.com/pdf/1.3/' xmlns:xmp='http://ns.adobe.com/xap/1.0/'>",
+        "<dc:title><rdf:Alt><rdf:li xml:lang='x-default'>Page &amp; Title</rdf:li></rdf:Alt></dc:title>",
+        "<dc:creator><rdf:Seq><rdf:li>Page Author</rdf:li></rdf:Seq></dc:creator>",
+        "<dc:description><rdf:Alt><rdf:li xml:lang='x-default'>Page description</rdf:li></rdf:Alt></dc:description>",
+        "<pdf:Producer>pdf2-page</pdf:Producer>",
+        "<xmp:CreateDate>2026-12-29T10:00:00Z</xmp:CreateDate>",
+        "<xmp:ModifyDate>2026-12-29T11:00:00Z</xmp:ModifyDate>",
+        "<dc:subject><rdf:Bag><rdf:li>page-tag</rdf:li><rdf:li>second</rdf:li></rdf:Bag></dc:subject>",
+        "<dc:language><rdf:Bag><rdf:li>en-US</rdf:li></rdf:Bag></dc:language>",
+        "</rdf:Description></rdf:RDF></x:xmpmeta>"
+    );
+    let opened = Document::open(built_document().save().expect("saves")).expect("opens");
+    let mut edit = MutableDocument::new(opened);
+    edit.set_metadata_fields(&pdf2::MetadataFields {
+        title: Some("Catalog title".into()),
+        ..Default::default()
+    })
+    .expect("writes catalog metadata");
+    edit.set_page_metadata(0, xmp.as_bytes())
+        .expect("writes page metadata");
+    let document = Document::open(edit.save_incremental().expect("saves")).expect("opens edited");
+
+    let fields = document
+        .page_metadata_fields(0)
+        .expect("reads fields")
+        .expect("page has metadata");
+    assert_eq!(fields.title.as_deref(), Some("Page & Title"));
+    assert_eq!(fields.creator.as_deref(), Some("Page Author"));
+    assert_eq!(fields.description.as_deref(), Some("Page description"));
+    assert_eq!(fields.producer.as_deref(), Some("pdf2-page"));
+    assert_eq!(
+        fields.creation_date.as_deref(),
+        Some("2026-12-29T10:00:00Z")
+    );
+    assert_eq!(
+        fields.modification_date.as_deref(),
+        Some("2026-12-29T11:00:00Z")
+    );
+    let extras = document
+        .page_metadata_extras(0)
+        .expect("reads extras")
+        .expect("page has metadata");
+    assert_eq!(extras.keywords, vec!["page-tag", "second"]);
+    assert_eq!(extras.language.as_deref(), Some("en-US"));
+
+    assert_eq!(document.page_metadata_fields(1).expect("reads"), None);
+    assert_eq!(document.page_metadata_extras(1).expect("reads"), None);
+
+    let catalog = document
+        .metadata_fields()
+        .expect("reads catalog")
+        .expect("catalog has metadata");
+    assert_eq!(catalog.title.as_deref(), Some("Catalog title"));
+    assert_eq!(catalog.creator, None);
+    assert_eq!(
+        document.metadata_extras().expect("reads catalog extras"),
+        Some(pdf2::MetadataExtras::default())
+    );
+
+    let malformed = Document::open(pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Metadata 42 >>",
+    ]))
+    .expect("opens");
+    assert!(malformed.page_metadata_fields(0).is_err());
+    assert!(malformed.page_metadata_extras(0).is_err());
+    assert!(malformed.page_metadata_fields(1).is_err());
+
+    let big = "a".repeat((1 << 20) + 1);
+    let stream = format!(
+        "<< /Type /Metadata /Subtype /XML /Length {} >>\nstream\n{}\nendstream",
+        big.len(),
+        big
+    );
+    let oversized = Document::open(pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Metadata 4 0 R >>",
+        stream.as_str(),
+    ]))
+    .expect("opens");
+    let error = oversized
+        .page_metadata_fields(0)
+        .expect_err("oversized page metadata refused");
+    assert!(
+        matches!(error, pdf2::Error::Limit { limit, .. } if limit == 1 << 20),
+        "{error:?}"
+    );
+    let error = oversized
+        .page_metadata_extras(0)
+        .expect_err("oversized page metadata refused");
+    assert!(
+        matches!(error, pdf2::Error::Limit { limit, .. } if limit == 1 << 20),
+        "{error:?}"
+    );
+}

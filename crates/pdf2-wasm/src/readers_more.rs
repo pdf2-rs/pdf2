@@ -2,8 +2,8 @@
 
 use wasm_bindgen::prelude::*;
 
+use crate::PdfDocument;
 use crate::error::failure;
-use crate::{PdfDocument, set_optional};
 
 #[wasm_bindgen]
 impl PdfDocument {
@@ -184,23 +184,8 @@ impl PdfDocument {
             .metadata_extras()
             .map_err(failure)?
             .unwrap_or_default();
-        let object = js_sys::Object::new();
-        for (key, value) in [
-            ("title", fields.title.as_deref()),
-            ("creator", fields.creator.as_deref()),
-            ("description", fields.description.as_deref()),
-            ("producer", fields.producer.as_deref()),
-            ("creationDate", fields.creation_date.as_deref()),
-            ("modificationDate", fields.modification_date.as_deref()),
-            ("language", extras.language.as_deref()),
-        ] {
-            set_optional(&object, key, value);
-        }
-        let keywords = js_sys::Array::new();
-        for keyword in &extras.keywords {
-            keywords.push(&JsValue::from_str(keyword));
-        }
-        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("keywords"), &keywords.into());
-        Ok(object.into())
+        Ok(crate::extras_authoring::metadata_fields_value(
+            &fields, &extras,
+        ))
     }
 }

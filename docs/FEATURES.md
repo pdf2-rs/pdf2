@@ -444,6 +444,14 @@ Shipped 2026-12-24 — `cargo test --test authoring_wave25_features`, `cargo tes
 | Page import and assembly wasm bindings | shipped | `PdfDocument::importPageAt`/`importPages`/`mergeDocument`/`extractPages` and `PdfBuilder::importPage`/`importPages` live in `crates/pdf2-wasm/src/editing/wave25.rs` and `crates/pdf2-wasm/src/builder/wave25.rs`; pinned by `tests/authoring_wave25_features.rs`, `crates/pdf2-cli/tests/wave25_features.rs` and `crates/pdf2-wasm/check-wave25.mjs`. Owner: item 11 |
 | Wave 25 CLI and wasm parity | shipped | CLI `import-page`/`import-pages`/`import-document`/`merge`/`extract-pages` and wasm document/builder methods share the same refusal rules; `crates/pdf2-wasm/check.mjs` runs `crates/pdf2-wasm/check-wave25.mjs` and carries the measured npm/demo budgets in `docs/PERFORMANCE.md`. Owner: item 11 |
 
+## Release 1.85
+
+Shipped 2026-12-29 — `cargo test --test authoring_extra_features`, `cargo test -p pdf2-cli --test extra_features` and `node --no-warnings crates/pdf2-wasm/check-authoring-extra.mjs`.
+
+| Feature | Status | Evidence / owner |
+| --- | --- | --- |
+| `14.3.2` Structured XMP fields for page `/Metadata` | shipped | `Document::page_metadata_fields`/`page_metadata_extras` (`src/page_metadata.rs`) parse a page's `/Metadata` packet through the bounded `metadata::parse`/`parse_extras` helpers, returning `None` when absent and refusing non-streams, packets over the decode bound and over-cap fields like catalog `metadata_fields`; CLI `page-metadata --fields` (`crates/pdf2-cli/src/args_extra.rs`) prints the same fields in text and JSON while keeping raw output unchanged, and wasm `pageMetadataFields` (`crates/pdf2-wasm/src/extras_authoring.rs`) returns the same object as `metadataFields` or `null`. Pinned by `tests/authoring_extra_features.rs#page_metadata_fields_parse_and_refuse_like_catalog_metadata`, `crates/pdf2-cli/tests/extra_features.rs#page_metadata_fields_prints_structured_fields` and `crates/pdf2-wasm/check-authoring-extra.mjs`. Owner: item 14.3 |
+
 ## Decisions this ledger forces
 
 1. **Text render modes and Type 3** are in the "still unproven" list with no

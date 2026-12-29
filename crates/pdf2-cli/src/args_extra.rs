@@ -38,6 +38,7 @@ pub(crate) enum Extra {
         run: Run,
         page: usize,
         out: Option<PathBuf>,
+        fields: bool,
     },
     SetPageMetadata {
         run: Run,
@@ -104,6 +105,7 @@ pub(crate) fn parse(name: &str, args: &[String]) -> Result<Command, Failure> {
     let mut page: Option<usize> = None;
     let mut files: Vec<PathBuf> = Vec::new();
     let mut info = MarkInfo::default();
+    let mut fields = false;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
@@ -113,6 +115,10 @@ pub(crate) fn parse(name: &str, args: &[String]) -> Result<Command, Failure> {
             }
             "--json" => {
                 run.json = true;
+                index += 1;
+            }
+            "--fields" => {
+                fields = true;
                 index += 1;
             }
             "--out" => {
@@ -172,6 +178,7 @@ pub(crate) fn parse(name: &str, args: &[String]) -> Result<Command, Failure> {
             run,
             page: page.ok_or_else(|| Failure::usage("`page-metadata` needs `--page <n>`"))?,
             out,
+            fields,
         },
         "set-page-metadata" => {
             let xmp = files.get(1).cloned().ok_or_else(|| {
@@ -289,8 +296,74 @@ pub(crate) fn run(extra: &Extra) -> Result<(), Failure> {
             }
             Ok(())
         }
-        Extra::PageMetadata { run, page, out } => {
+        Extra::PageMetadata {
+            run,
+            page,
+            out,
+            fields,
+        } => {
             let document = open(run)?;
+            if *fields {
+                if out.is_some() {
+                    return Err(Failure::usage(
+                        "`page-metadata --fields` cannot be combined with `--out`",
+                    ));
+                }
+                let parsed = document
+                    .page_metadata_fields(*page)
+                    .map_err(|error| at(run, error))?;
+                let extras = document
+                    .page_metadata_extras(*page)
+                    .map_err(|error| at(run, error))?
+                    .unwrap_or_default();
+                if run.json {
+                    match parsed {
+                        Some(fields) => println!(
+                            "{{\"file\":{},\"page\":{},\"fields\":{{\"title\":{},\"creator\":{},\"description\":{},\"producer\":{},\"creationDate\":{},\"modificationDate\":{},\"keywords\":[{}],\"language\":{}}}}}",
+                            json::string(&display(run)),
+                            page + 1,
+                            option_json(fields.title.as_deref()),
+                            option_json(fields.creator.as_deref()),
+                            option_json(fields.description.as_deref()),
+                            option_json(fields.producer.as_deref()),
+                            option_json(fields.creation_date.as_deref()),
+                            option_json(fields.modification_date.as_deref()),
+                            extras
+                                .keywords
+                                .iter()
+                                .map(|keyword| json::string(keyword))
+                                .collect::<Vec<_>>()
+                                .join(","),
+                            option_json(extras.language.as_deref()),
+                        ),
+                        None => println!(
+                            "{{\"file\":{},\"page\":{},\"fields\":null}}",
+                            json::string(&display(run)),
+                            page + 1,
+                        ),
+                    }
+                } else if let Some(fields) = parsed {
+                    for (label, value) in [
+                        ("title", fields.title.as_deref()),
+                        ("creator", fields.creator.as_deref()),
+                        ("description", fields.description.as_deref()),
+                        ("producer", fields.producer.as_deref()),
+                        ("creation date", fields.creation_date.as_deref()),
+                        ("modification date", fields.modification_date.as_deref()),
+                        ("language", extras.language.as_deref()),
+                    ] {
+                        if let Some(value) = value {
+                            println!("{label}: {value}");
+                        }
+                    }
+                    if !extras.keywords.is_empty() {
+                        println!("keywords: {}", extras.keywords.join(", "));
+                    }
+                } else {
+                    println!("none");
+                }
+                return Ok(());
+            }
             let packet = document
                 .page_metadata(*page)
                 .map_err(|error| at(run, error))?;

@@ -19,6 +19,32 @@ fn optional_string(object: &js_sys::Object, key: &str, value: Option<&str>) {
     set_field(object, key, &value);
 }
 
+/// Render structured XMP fields and extras as the shared JavaScript object
+/// returned by `metadataFields` and `pageMetadataFields`.
+pub(crate) fn metadata_fields_value(
+    fields: &pdf2::XmpMetadata,
+    extras: &MetadataExtras,
+) -> JsValue {
+    let object = js_sys::Object::new();
+    for (key, value) in [
+        ("title", fields.title.as_deref()),
+        ("creator", fields.creator.as_deref()),
+        ("description", fields.description.as_deref()),
+        ("producer", fields.producer.as_deref()),
+        ("creationDate", fields.creation_date.as_deref()),
+        ("modificationDate", fields.modification_date.as_deref()),
+        ("language", extras.language.as_deref()),
+    ] {
+        crate::set_optional(&object, key, value);
+    }
+    let keywords = js_sys::Array::new();
+    for keyword in &extras.keywords {
+        keywords.push(&JsValue::from_str(keyword));
+    }
+    let _ = js_sys::Reflect::set(&object, &JsValue::from_str("keywords"), &keywords.into());
+    object.into()
+}
+
 fn metadata_fields_arg(
     fields: &mut MetadataFields,
     extras: &mut MetadataExtras,
@@ -117,6 +143,21 @@ impl PdfDocument {
             Some(bytes) => Ok(crate::u8_array(&bytes)?.into()),
             None => Ok(JsValue::NULL),
         }
+    }
+
+    /// Page `index`'s structured XMP metadata fields as an object, or `null`
+    /// when the page has no `/Metadata` stream.
+    #[wasm_bindgen(js_name = pageMetadataFields)]
+    pub fn page_metadata_fields(&self, index: usize) -> Result<JsValue, JsError> {
+        let Some(fields) = self.document.page_metadata_fields(index).map_err(failure)? else {
+            return Ok(JsValue::NULL);
+        };
+        let extras = self
+            .document
+            .page_metadata_extras(index)
+            .map_err(failure)?
+            .unwrap_or_default();
+        Ok(metadata_fields_value(&fields, &extras))
     }
 
     /// The document's structured `/PageLabels` rules as objects:

@@ -84,6 +84,35 @@ expect(
   `page metadata round-trip: ${pageXmp}`,
 );
 
+expect(built.pageMetadataFields(1) === null, 'a page without metadata has no structured fields');
+expect(
+  built.pageMetadataFields(0) !== null &&
+    built.pageMetadataFields(0).title === null &&
+    Array.isArray(built.pageMetadataFields(0).keywords),
+  'structured page metadata fields have the catalog shape',
+);
+const structuredPageXmp =
+  "<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>" +
+  "<rdf:Description xmlns:dc='http://purl.org/dc/elements/1.1/' xmlns:pdf='http://ns.adobe.com/pdf/1.3/'>" +
+  "<dc:title><rdf:Alt><rdf:li xml:lang='x-default'>Wasm Page Title</rdf:li></rdf:Alt></dc:title>" +
+  "<dc:creator><rdf:Seq><rdf:li>Ada</rdf:li></rdf:Seq></dc:creator>" +
+  "<pdf:Producer>pdf2</pdf:Producer>" +
+  "<dc:subject><rdf:Bag><rdf:li>wasm-tag</rdf:li></rdf:Bag></dc:subject>" +
+  '</rdf:Description></rdf:RDF></x:xmpmeta>';
+const structuredPage = wasm.open(
+  built.setPageMetadata(0, bytes(structuredPageXmp)),
+  undefined,
+);
+const structuredFields = structuredPage.pageMetadataFields(0);
+expect(
+  structuredFields &&
+    structuredFields.title === 'Wasm Page Title' &&
+    structuredFields.creator === 'Ada' &&
+    structuredFields.producer === 'pdf2' &&
+    JSON.stringify(structuredFields.keywords) === '["wasm-tag"]',
+  `structured page metadata fields: ${JSON.stringify(structuredFields)}`,
+);
+
 const ranges = built.pageLabelRanges();
 expect(
   Array.isArray(ranges) &&
