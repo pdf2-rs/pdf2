@@ -23,7 +23,7 @@ use alloc::vec::Vec;
 
 use crate::document::Document;
 use crate::error::{Error, Result};
-use crate::object::{Dictionary, Object, ObjectId};
+use crate::object::{Dictionary, Object};
 
 mod fonts;
 mod image_data;
@@ -35,7 +35,6 @@ pub use images::PageImage;
 pub(crate) use images::{color_space_label, filter_names};
 
 const MAX_RESOURCE_ENTRIES: usize = 4096;
-const MAX_INDIRECT_DEPTH: usize = 16;
 
 /// The image and font resources used by one page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,23 +112,7 @@ impl Document {
 /// Follow indirect references to their final value, refusing cycles and deep
 /// chains instead of looping or recursing without bound.
 pub(super) fn resolve(document: &Document, value: &Object) -> Result<Object> {
-    let mut current = value.clone();
-    let mut seen: Vec<ObjectId> = Vec::new();
-    loop {
-        let Object::Reference(id) = current else {
-            return Ok(current);
-        };
-        if seen.contains(&id) {
-            return Err(Error::malformed("a cyclic indirect reference"));
-        }
-        if seen.len() >= MAX_INDIRECT_DEPTH {
-            return Err(Error::malformed(
-                "an indirect reference chain deeper than 16",
-            ));
-        }
-        seen.push(id);
-        current = document.get_object(id)?;
-    }
+    Ok(crate::indirect::resolve_chain_with_id(document, value)?.1)
 }
 
 /// Resolve a `/Resources` sub-dictionary such as `/XObject` or `/Font`.

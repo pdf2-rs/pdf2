@@ -364,3 +364,37 @@ fn malformed_ap_shapes_and_entries_are_refused() {
         }
     );
 }
+
+#[test]
+fn appearance_chains_refuse_cycles_and_over_deep_references() {
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [4 0 R 5 0 R] >>".to_vec(),
+        b"<< /Type /Annot /Rect [0 0 10 10] /AP << /N 6 0 R >> >>".to_vec(),
+        b"<< /Type /Annot /Rect [0 0 10 10] /AP << /N 8 0 R >> >>".to_vec(),
+        b"7 0 R".to_vec(),
+        b"6 0 R".to_vec(),
+    ];
+    for number in 8..24 {
+        objects.push(format!("{} 0 R", number + 1).into_bytes());
+    }
+    objects.push(stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 5 5]",
+        b"ok",
+    ));
+    let document = Document::open(pdf(&objects)).expect("opens");
+
+    match document.page_annotation_appearance(0, 0) {
+        Err(Error::Malformed { what, .. }) => {
+            assert_eq!(what, "a cyclic indirect reference");
+        }
+        other => panic!("expected cyclic refusal, got {other:?}"),
+    }
+    match document.page_annotation_appearance(0, 1) {
+        Err(Error::Malformed { what, .. }) => {
+            assert_eq!(what, "an indirect reference chain deeper than 16");
+        }
+        other => panic!("expected depth refusal, got {other:?}"),
+    }
+}

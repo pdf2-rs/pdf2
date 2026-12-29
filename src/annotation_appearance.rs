@@ -11,11 +11,9 @@ use alloc::vec::Vec;
 
 use crate::document::Document;
 use crate::error::{Error, Result};
+use crate::indirect::resolve_chain_with_id;
 use crate::object::{Dictionary, Object, ObjectId, Stream};
 use crate::page::Rect;
-
-/// Deepest indirect reference chain followed while resolving `/AP` entries.
-const MAX_INDIRECT_DEPTH: usize = 16;
 
 /// The identity matrix used when an appearance has no usable `/Matrix`.
 const IDENTITY_MATRIX: [f64; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
@@ -81,30 +79,6 @@ pub struct AnnotationAppearance {
     pub data: Vec<u8>,
 }
 
-/// Follow indirect references, remembering the last reference so the object id
-/// of an appearance stream can be returned.
-fn resolve_with_id(document: &Document, value: &Object) -> Result<(Option<ObjectId>, Object)> {
-    let mut current = value.clone();
-    let mut id = None;
-    let mut seen: Vec<ObjectId> = Vec::new();
-    loop {
-        let Object::Reference(next) = current else {
-            return Ok((id, current));
-        };
-        if seen.contains(&next) {
-            return Err(Error::malformed("a cyclic indirect reference"));
-        }
-        if seen.len() >= MAX_INDIRECT_DEPTH {
-            return Err(Error::malformed(
-                "an indirect reference chain deeper than 16",
-            ));
-        }
-        seen.push(next);
-        id = Some(next);
-        current = document.get_object(next)?;
-    }
-}
-
 fn indirect_stream(id: Option<ObjectId>, stream: Stream) -> Result<(ObjectId, Stream)> {
     let Some(id) = id else {
         return Err(Error::malformed(
@@ -116,13 +90,13 @@ fn indirect_stream(id: Option<ObjectId>, stream: Stream) -> Result<(ObjectId, St
 
 impl Document {
     fn appearance_number(&self, item: &Object) -> Option<f64> {
-        let (_, object) = resolve_with_id(self, item).ok()?;
+        let (_, object) = resolve_chain_with_id(self, item).ok()?;
         object.as_real().filter(|value| value.is_finite())
     }
 
     fn appearance_bbox(&self, dict: &Dictionary) -> Option<Rect> {
         let value = dict.get(b"BBox")?;
-        let (_, resolved) = resolve_with_id(self, value).ok()?;
+        let (_, resolved) = resolve_chain_with_id(self, value).ok()?;
         let Object::Array(items) = resolved else {
             return None;
         };
@@ -140,7 +114,7 @@ impl Document {
         let Some(value) = dict.get(b"Matrix") else {
             return IDENTITY_MATRIX;
         };
-        let Ok((_, resolved)) = resolve_with_id(self, value) else {
+        let Ok((_, resolved)) = resolve_chain_with_id(self, value) else {
             return IDENTITY_MATRIX;
         };
         let Object::Array(items) = resolved else {
@@ -227,14 +201,14 @@ impl Document {
                 "annotation index is past the last annotation",
             ));
         };
-        let (_, annotation) = resolve_with_id(self, entry)?;
+        let (_, annotation) = resolve_chain_with_id(self, entry)?;
         let Object::Dictionary(dict) = annotation else {
             return Err(Error::malformed("annotation is not a dictionary"));
         };
         let Some(ap_value) = dict.get(b"AP") else {
             return Ok(None);
         };
-        let (_, ap) = resolve_with_id(self, ap_value)?;
+        let (_, ap) = resolve_chain_with_id(self, ap_value)?;
         let ap = match ap {
             Object::Null => return Ok(None),
             Object::Dictionary(ap) => ap,
@@ -243,7 +217,7 @@ impl Document {
         let Some(role_value) = ap.get(role.entry()) else {
             return Ok(None);
         };
-        let (role_id, role_object) = resolve_with_id(self, role_value)?;
+        let (role_id, role_object) = resolve_chain_with_id(self, role_value)?;
         let (stream_id, stream, state) = match role_object {
             Object::Null => return Ok(None),
             Object::Stream(stream) => {
@@ -256,7 +230,7 @@ impl Document {
                 }
                 let requested = match dict.get(b"AS") {
                     None => None,
-                    Some(value) => match resolve_with_id(self, value)?.1 {
+                    Some(value) => match resolve_chain_with_id(self, value)?.1 {
                         Object::Name(name) => Some(name),
                         // A null or non-name `/AS` is ignored, as in the
                         // renderer's state selection.
@@ -277,7 +251,7 @@ impl Document {
                     return Ok(None);
                 };
                 let state = crate::caps::bytes(&state)?;
-                let (entry_id, entry) = resolve_with_id(self, &value)?;
+                let (entry_id, entry) = resolve_chain_with_id(self, &value)?;
                 match entry {
                     Object::Null => return Ok(None),
                     Object::Stream(stream) => {

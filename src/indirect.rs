@@ -9,30 +9,43 @@ use crate::object::{Object, ObjectId};
 /// Deepest indirect reference chain followed while resolving catalog entries.
 const MAX_INDIRECT_DEPTH: usize = 16;
 
+/// Follow indirect references to their final value, remembering the last
+/// reference followed and refusing cycles and deep chains instead of looping.
+/// A chain that ends at null resolves to `Object::Null`; an absent object is
+/// an error.
+pub(crate) fn resolve_chain_with_id(
+    document: &Document,
+    value: &Object,
+) -> Result<(Option<ObjectId>, Object)> {
+    let mut current = value.clone();
+    let mut id = None;
+    let mut seen: Vec<ObjectId> = Vec::new();
+    loop {
+        let Object::Reference(next) = current else {
+            return Ok((id, current));
+        };
+        if seen.contains(&next) {
+            return Err(Error::malformed("a cyclic indirect reference"));
+        }
+        if seen.len() >= MAX_INDIRECT_DEPTH {
+            return Err(Error::malformed(
+                "an indirect reference chain deeper than 16",
+            ));
+        }
+        seen.push(next);
+        id = Some(next);
+        current = document.get_object(next)?;
+    }
+}
+
 /// Follow indirect references to their final value, refusing cycles and deep
 /// chains instead of looping. A chain that ends at null or an absent object
 /// resolves to `None`.
 pub(crate) fn resolve_chain(document: &Document, value: &Object) -> Result<Option<Object>> {
-    let mut current = value.clone();
-    let mut seen: Vec<ObjectId> = Vec::new();
-    loop {
-        match current {
-            Object::Reference(id) => {
-                if seen.contains(&id) {
-                    return Err(Error::malformed("a cyclic indirect reference"));
-                }
-                if seen.len() >= MAX_INDIRECT_DEPTH {
-                    return Err(Error::malformed(
-                        "an indirect reference chain deeper than 16",
-                    ));
-                }
-                seen.push(id);
-                current = document.get_object(id)?;
-            }
-            Object::Null => return Ok(None),
-            other => return Ok(Some(other)),
-        }
-    }
+    Ok(match resolve_chain_with_id(document, value)?.1 {
+        Object::Null => None,
+        other => Some(other),
+    })
 }
 
 /// Whether a catalog entry exists and resolves to a stream.
