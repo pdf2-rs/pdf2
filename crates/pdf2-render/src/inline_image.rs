@@ -3,7 +3,15 @@
 use pdf2::lexer::{is_delimiter, is_whitespace};
 use pdf2::{Dictionary, Document, Error, Object, Parser, Stream, Token};
 
+mod codec;
 mod support;
+use codec::codec_candidate;
+#[cfg(any(feature = "dct", feature = "jpx", feature = "jbig2"))]
+pub(crate) use codec::codec_data;
+#[cfg(feature = "jbig2")]
+pub(crate) use codec::jbig2_complete;
+#[cfg(feature = "jpx")]
+pub(crate) use codec::jpx_complete;
 use support::{canonicalize_filter, filter_names, resolve_resource_colour_space};
 
 /// What [`parse_inline_image`] found between `BI` and `EI`.
@@ -55,47 +63,6 @@ pub(crate) fn parse_inline_image(
         .unwrap_or_default()
         .to_vec();
     Ok(InlineOutcome::Image(Stream::new(dict, data)))
-}
-
-/// The filter-decoded bytes of an inline `/DCTDecode` image: the non-image
-/// prefix filters (`/ASCIIHexDecode` and friends) unwound before the JPEG.
-#[cfg(feature = "dct")]
-pub(crate) fn jpeg_data(document: &Document, stream: &Stream) -> crate::Result<Vec<u8>> {
-    let dict = stream.dict();
-    let names = filter_names(dict)?;
-    let Some((terminal, prefix)) = names.split_last() else {
-        return Ok(stream.data().to_vec());
-    };
-    if terminal.as_slice() != b"DCTDecode" || prefix.is_empty() {
-        return Ok(stream.data().to_vec());
-    }
-    let parms = dict.get(b"DecodeParms");
-    let mut chain = Vec::with_capacity(prefix.len());
-    for (index, name) in prefix.iter().enumerate() {
-        chain.push(pdf2::FilterSpec {
-            filter: pdf2::Filter::from_name(name)?,
-            parms: decode_parms_at(parms, index)?,
-        });
-    }
-    pdf2::filter::decode_chain_with_limit(stream.data(), &chain, document.decoded_limit())
-}
-
-#[cfg(feature = "dct")]
-fn decode_parms_at(parms: Option<&Object>, index: usize) -> crate::Result<Option<Dictionary>> {
-    match parms {
-        None | Some(Object::Null) => Ok(None),
-        Some(Object::Dictionary(dict)) => Ok((index == 0).then(|| dict.clone())),
-        Some(Object::Array(items)) => match items.get(index) {
-            None | Some(Object::Null) => Ok(None),
-            Some(Object::Dictionary(dict)) => Ok(Some(dict.clone())),
-            _ => Err(Error::malformed(
-                "/DecodeParms array entries must be dictionaries or null",
-            )),
-        },
-        Some(_) => Err(Error::malformed(
-            "/DecodeParms must be a dictionary or an array",
-        )),
-    }
 }
 
 fn parse_dictionary(parser: &mut Parser<'_>) -> crate::Result<Dictionary> {
@@ -164,6 +131,8 @@ enum Shape {
     RunLength,
     Flate,
     Dct,
+    Jpx,
+    Jbig2,
     Other,
     Unsupported,
 }
@@ -189,7 +158,20 @@ fn classify(filters: &[Vec<u8>]) -> Shape {
         return Shape::Unfiltered;
     };
     match terminal.as_slice() {
-        b"JPXDecode" | b"JBIG2Decode" => return Shape::Unsupported,
+        b"JPXDecode" => {
+            return if cfg!(feature = "jpx") && prefix.iter().all(|name| is_generic(name)) {
+                Shape::Jpx
+            } else {
+                Shape::Unsupported
+            };
+        }
+        b"JBIG2Decode" => {
+            return if cfg!(feature = "jbig2") && prefix.iter().all(|name| is_generic(name)) {
+                Shape::Jbig2
+            } else {
+                Shape::Unsupported
+            };
+        }
         b"DCTDecode" => {
             return if cfg!(feature = "dct") && prefix.iter().all(|name| is_generic(name)) {
                 Shape::Dct
@@ -359,10 +341,19 @@ fn locate(
             trimmed.ends_with(&[0xFF, 0xD9])
         })
         .ok_or_else(|| Error::malformed("inline image without a closing EI")),
+        Shape::Jpx | Shape::Jbig2 => scan_for_ei(content, data_start, |end| {
+            codec_candidate(
+                document,
+                dict,
+                shape == Shape::Jpx,
+                &content[data_start..end],
+            )
+        })
+        .ok_or_else(|| Error::malformed("inline image without a closing EI")),
         Shape::Unsupported => Err(Error::malformed("unsupported inline image filter")),
     }
 }
-fn trim_whitespace_end(data: &[u8]) -> &[u8] {
+pub(super) fn trim_whitespace_end(data: &[u8]) -> &[u8] {
     let mut end = data.len();
     while end > 0 && is_whitespace(data[end - 1]) {
         end -= 1;
