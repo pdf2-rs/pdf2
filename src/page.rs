@@ -225,11 +225,7 @@ impl Document {
         if index == 0 {
             return page_first::first_page(self);
         }
-        self.with_pages(|pages| pages.get(index).cloned())?
-            .ok_or(Error::Malformed {
-                what: "page index is past the last page",
-                offset: None,
-            })
+        self.with_page(index, |page| Ok(page.clone()))
     }
 
     /// The page's `/UserUnit`, defaulting to `1.0` (7.7.3.4).

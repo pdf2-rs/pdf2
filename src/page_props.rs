@@ -6,7 +6,6 @@ use alloc::vec::Vec;
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
-use crate::page::Page;
 
 const MAX_PAGE_PROP_NAME_BYTES: usize = 4096;
 
@@ -26,20 +25,6 @@ pub struct PageTransition {
 }
 
 impl Document {
-    /// Run `f` over the page at `index`, borrowed from the cached page tree.
-    fn with_page<R>(&self, index: usize, f: impl FnOnce(&Page) -> Result<R>) -> Result<R> {
-        self.with_pages(|pages| {
-            let page = pages.get(index).ok_or_else(|| {
-                Error::malformed(if index == 0 && pages.is_empty() {
-                    "page tree has no pages"
-                } else {
-                    "page index is past the last page"
-                })
-            })?;
-            f(page)
-        })?
-    }
-
     fn page_writer_dict(&self, index: usize) -> Result<Option<Dictionary>> {
         let Some(id) = self.with_page(index, |page| Ok(page.id))? else {
             return Ok(None);

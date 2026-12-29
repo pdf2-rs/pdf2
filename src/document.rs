@@ -224,13 +224,6 @@ impl ObjectSource for Document {
         }
     }
 
-    fn resolve_shallow(&self, object: Option<&Object>) -> Result<Option<Object>> {
-        Document::resolve_shallow(self, object)
-    }
-
-    fn resolve(&self, object: Option<&Object>) -> Result<Option<Object>> {
-        Document::resolve(self, object)
-    }
     fn contents_array(&self, id: ObjectId) -> Result<Option<Vec<ObjectId>>> {
         self.with_object(id, |object| match object {
             Object::Array(items) => crate::page::content_refs(items).map(Some),
@@ -862,6 +855,28 @@ impl Document {
             Some(pages) => Ok(f(pages)),
             None => Ok(f(&[])),
         }
+    }
+
+    /// Run `f` over the page at `index`, borrowed from the cached page tree.
+    ///
+    /// A miss reports `"page tree has no pages"` for page 0 of an empty tree
+    /// and `"page index is past the last page"` otherwise, matching
+    /// [`Document::page`] and the wasm page accessors.
+    pub(crate) fn with_page<R>(
+        &self,
+        index: usize,
+        f: impl FnOnce(&crate::page::Page) -> Result<R>,
+    ) -> Result<R> {
+        self.with_pages(|pages| {
+            let page = pages.get(index).ok_or_else(|| {
+                Error::malformed(if index == 0 && pages.is_empty() {
+                    "page tree has no pages"
+                } else {
+                    "page index is past the last page"
+                })
+            })?;
+            f(page)
+        })?
     }
 
     /// Decode a stream's payload through its filter chain.
