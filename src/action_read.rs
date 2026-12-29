@@ -4,6 +4,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::action::{Action, RemoteDestination};
+use crate::action_detail::ActionBudget;
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::navigate::DestinationKind;
@@ -15,6 +16,15 @@ const MAX_ACTION_ENTRIES: usize = 4096;
 impl Document {
     /// Read a `/A` action dictionary as a [`Action`].
     pub(crate) fn action_detail(&self, action: Option<&Object>) -> Result<Action> {
+        let mut budget = ActionBudget::new();
+        self.action_detail_budget(action, &mut budget)
+    }
+
+    pub(crate) fn action_detail_budget(
+        &self,
+        action: Option<&Object>,
+        budget: &mut ActionBudget,
+    ) -> Result<Action> {
         let Some(Object::Dictionary(dict)) = action else {
             return Ok(Action::Other("none"));
         };
@@ -30,7 +40,7 @@ impl Document {
             Some(name) if name == b"GoToR" => self.goto_r_action(dict),
             Some(name) if name == b"Launch" => self.launch_action(dict),
             Some(name) if name == b"Thread" => self.thread_action(dict),
-            Some(name) if name == b"Hide" => self.hide_action(dict),
+            Some(name) if name == b"Hide" => self.hide_action(dict, budget),
             Some(name) if name == b"Named" => self.named_action(dict),
             Some(_) => Ok(Action::Other("other")),
             None => Ok(Action::Other("none")),
@@ -112,9 +122,9 @@ impl Document {
         Ok(Action::Thread { file, thread })
     }
 
-    fn hide_action(&self, dict: &Dictionary) -> Result<Action> {
+    fn hide_action(&self, dict: &Dictionary, budget: &mut ActionBudget) -> Result<Action> {
         let fields = match dict.get(b"T") {
-            Some(value) => match self.hide_fields(value)? {
+            Some(value) => match self.hide_fields(value, budget)? {
                 Some(fields) => fields,
                 None => return Ok(Action::Other("hide")),
             },
@@ -241,14 +251,29 @@ impl Document {
         }
     }
 
-    fn hide_fields(&self, value: &Object) -> Result<Option<Vec<String>>> {
+    fn hide_fields(
+        &self,
+        value: &Object,
+        budget: &mut ActionBudget,
+    ) -> Result<Option<Vec<String>>> {
         // Borrow a direct /T array and check its entry ceiling before resolving
         // anything; resolving the array eagerly would clone every referenced
-        // object before the cap ran.
+        // object before the cap ran. An indirect array is measured through the
+        // cached object before it is cloned.
         let owned;
         let value = match value {
-            Object::Reference(_) => {
-                owned = self.resolve(Some(value))?.unwrap_or(Object::Null);
+            Object::Reference(id) => {
+                owned = self.with_object(*id, |object| {
+                    if let Object::Array(items) = object
+                        && items.len() > MAX_ACTION_ENTRIES
+                    {
+                        return Err(Error::TooMany {
+                            what: "a /Hide action's /T entries",
+                            limit: MAX_ACTION_ENTRIES,
+                        });
+                    }
+                    Ok(object.clone())
+                })?;
                 &owned
             }
             other => other,
@@ -274,7 +299,10 @@ impl Document {
                         other => other,
                     };
                     match item {
-                        Object::String(string) => fields.push(crate::caps::text(string)?),
+                        Object::String(string) => {
+                            fields.push(crate::caps::text(string)?);
+                            budget.charge(1)?;
+                        }
                         _ => return Ok(None),
                     }
                 }

@@ -7,11 +7,45 @@ use alloc::vec::Vec;
 use crate::action::Action;
 use crate::document::Document;
 use crate::error::{Error, Result};
-use crate::object::{Dictionary, Object, ObjectId};
+use crate::object::{Object, ObjectId};
 use crate::page::{Page, Rect};
 
 /// Most field names one form action may carry.
-const MAX_ACTION_ENTRIES: usize = 4096;
+pub(crate) const MAX_ACTION_ENTRIES: usize = 4096;
+
+/// Most action steps and fields one bulk action read may retain in total.
+///
+/// Bulk readers — link and outline collections and annotation `/AA` triggers —
+/// charge every retained action step, form field and optional-content state
+/// change to this ceiling on each occurrence. A single document can therefore
+/// reference one long `/Next` chain or one many-field form action from many
+/// links, outline nodes or annotations without multiplying the retained work
+/// without bound. Exceeding it is [`Error::TooMany`].
+pub const ACTION_AGGREGATE_MAX_ENTRIES: usize = 65_536;
+
+/// Shared entry budget threaded through action readers.
+#[derive(Debug, Default)]
+pub(crate) struct ActionBudget {
+    entries: usize,
+}
+
+impl ActionBudget {
+    pub(crate) fn new() -> Self {
+        Self { entries: 0 }
+    }
+
+    pub(crate) fn charge(&mut self, entries: usize) -> Result<()> {
+        self.entries = self
+            .entries
+            .checked_add(entries)
+            .filter(|entries| *entries <= ACTION_AGGREGATE_MAX_ENTRIES)
+            .ok_or(Error::TooMany {
+                what: "action entries across a bulk read",
+                limit: ACTION_AGGREGATE_MAX_ENTRIES,
+            })?;
+        Ok(())
+    }
+}
 
 /// Submit-form flag bit 1: include/exclude the listed fields (§12.7.5.2).
 pub const SUBMIT_FORM_INCLUDE_EXCLUDE: u32 = 1 << 0;
@@ -147,14 +181,18 @@ impl Document {
     }
 
     /// Every link annotation's action using the complete action model (§12.6).
+    ///
+    /// Retained steps and fields share the
+    /// [`ACTION_AGGREGATE_MAX_ENTRIES`] budget across all pages.
     pub fn link_actions_detail(&self) -> Result<Vec<(usize, LinkActionDetail)>> {
         self.with_pages(|pages| {
             let mut links = Vec::with_capacity(pages.len());
+            let mut budget = ActionBudget::new();
             for (index, page) in pages.iter().enumerate() {
                 crate::annotation_cap::extend_indexed(
                     &mut links,
                     index,
-                    self.link_actions_detail_on(page)?,
+                    self.link_actions_detail_on_budget(page, &mut budget)?,
                 )?;
             }
             Ok(links)
@@ -162,7 +200,19 @@ impl Document {
     }
 
     /// One page's link annotations with the complete action model (§12.6).
+    ///
+    /// Retained steps and fields share the [`ACTION_AGGREGATE_MAX_ENTRIES`]
+    /// budget across the page's links.
     pub fn link_actions_detail_on(&self, page: &Page) -> Result<Vec<LinkActionDetail>> {
+        let mut budget = ActionBudget::new();
+        self.link_actions_detail_on_budget(page, &mut budget)
+    }
+
+    fn link_actions_detail_on_budget(
+        &self,
+        page: &Page,
+        budget: &mut ActionBudget,
+    ) -> Result<Vec<LinkActionDetail>> {
         let entries = self.annotation_entries(page)?;
         let mut links = Vec::with_capacity(entries.len());
         for entry in &entries {
@@ -170,7 +220,7 @@ impl Document {
                 Object::Reference(id) => Some(*id),
                 _ => None,
             };
-            if let Some(link) = self.link_detail_full_of(entry, id)? {
+            if let Some(link) = self.link_detail_full_of(entry, id, budget)? {
                 links.push(link);
             }
         }
@@ -182,6 +232,15 @@ impl Document {
     pub(crate) fn action_detail_entry(
         &self,
         value: Option<&Object>,
+    ) -> Result<Option<ActionDetail>> {
+        let mut budget = ActionBudget::new();
+        self.action_detail_entry_budget(value, &mut budget)
+    }
+
+    pub(crate) fn action_detail_entry_budget(
+        &self,
+        value: Option<&Object>,
+        budget: &mut ActionBudget,
     ) -> Result<Option<ActionDetail>> {
         let Some(value) = value else {
             return Ok(None);
@@ -197,10 +256,15 @@ impl Document {
         if matches!(value, Object::Null) {
             return Ok(None);
         }
-        self.action_full_detail(Some(value)).map(Some)
+        self.action_full_detail_budget(Some(value), budget)
+            .map(Some)
     }
 
-    pub(crate) fn action_full_detail(&self, action: Option<&Object>) -> Result<ActionDetail> {
+    pub(crate) fn action_full_detail_budget(
+        &self,
+        action: Option<&Object>,
+        budget: &mut ActionBudget,
+    ) -> Result<ActionDetail> {
         let Some(Object::Dictionary(dict)) = action else {
             return Ok(ActionDetail::Action(Action::Other("none")));
         };
@@ -211,10 +275,10 @@ impl Document {
             None => None,
         };
         match kind.as_deref() {
-            Some(name) if name == b"SubmitForm" => self.submit_form_action(dict),
-            Some(name) if name == b"ResetForm" => self.reset_form_action(dict),
+            Some(name) if name == b"SubmitForm" => self.submit_form_action(dict, budget),
+            Some(name) if name == b"ResetForm" => self.reset_form_action(dict, budget),
             Some(name) if name == b"ImportData" => self.import_data_action(dict),
-            Some(name) if name == b"SetOCGState" => self.set_ocg_state_action(dict),
+            Some(name) if name == b"SetOCGState" => self.set_ocg_state_action(dict, budget),
             _ => self.action_detail(action).map(ActionDetail::Action),
         }
     }
@@ -223,6 +287,7 @@ impl Document {
         &self,
         value: &Object,
         id: Option<ObjectId>,
+        budget: &mut ActionBudget,
     ) -> Result<Option<LinkActionDetail>> {
         let resolved = self.resolve_shallow(Some(value))?;
         let Some(Object::Dictionary(dict)) = resolved else {
@@ -245,7 +310,7 @@ impl Document {
             } else {
                 None
             };
-            self.action_full_detail(Some(resolved.as_ref().unwrap_or(object)))?
+            self.action_full_detail_budget(Some(resolved.as_ref().unwrap_or(object)), budget)?
         } else if let Some(dest) = dict.get(b"Dest") {
             let resolved = if matches!(dest, Object::Reference(_)) {
                 Some(self.resolve_shallow(Some(dest))?.unwrap_or(Object::Null))
@@ -271,192 +336,5 @@ impl Document {
             action,
             contents,
         }))
-    }
-
-    fn action_file_name(&self, value: Option<&Object>) -> Result<Option<String>> {
-        let Some(value) = value else {
-            return Ok(None);
-        };
-        let Some(resolved) = self.resolve_shallow(Some(value))? else {
-            return Ok(None);
-        };
-        match resolved {
-            Object::String(string) => Ok(Some(crate::caps::text(&string)?)),
-            Object::Dictionary(dict) => {
-                let Some(entry) = dict.get(b"UF").or_else(|| dict.get(b"F")) else {
-                    return Ok(None);
-                };
-                match self.resolve_shallow(Some(entry))? {
-                    Some(Object::String(string)) => Ok(Some(crate::caps::text(&string)?)),
-                    _ => Ok(None),
-                }
-            }
-            _ => Ok(None),
-        }
-    }
-
-    fn action_flags(&self, dict: &Dictionary) -> Result<Option<u32>> {
-        match dict.get(b"Flags") {
-            None | Some(Object::Null) => Ok(Some(0)),
-            Some(value) => match self.resolve_shallow(Some(value))? {
-                Some(Object::Integer(value)) => Ok(u32::try_from(value).ok()),
-                Some(Object::Null) | None => Ok(Some(0)),
-                Some(_) => Ok(None),
-            },
-        }
-    }
-
-    fn form_fields(&self, value: Option<&Object>) -> Result<Option<Vec<String>>> {
-        let Some(value) = value else {
-            return Ok(Some(Vec::new()));
-        };
-        let owned;
-        let value = match value {
-            Object::Reference(_) => {
-                owned = self.resolve(Some(value))?.unwrap_or(Object::Null);
-                &owned
-            }
-            other => other,
-        };
-        let Object::Array(items) = value else {
-            if matches!(value, Object::Null) {
-                return Ok(Some(Vec::new()));
-            }
-            return Ok(None);
-        };
-        if items.len() > MAX_ACTION_ENTRIES {
-            return Err(Error::TooMany {
-                what: "a form action's /Fields entries",
-                limit: MAX_ACTION_ENTRIES,
-            });
-        }
-        let mut fields = Vec::with_capacity(items.len());
-        let mut known: Option<Vec<crate::forms::Field>> = None;
-        for item in items {
-            match item {
-                Object::String(string) => fields.push(crate::caps::text(string)?),
-                Object::Reference(id) => match self.resolve_shallow(Some(item))? {
-                    Some(Object::String(string)) => fields.push(crate::caps::text(&string)?),
-                    Some(Object::Dictionary(_)) => {
-                        if known.is_none() {
-                            known = Some(crate::forms::fields(self)?);
-                        }
-                        let name = known.as_ref().and_then(|entries| {
-                            entries
-                                .iter()
-                                .find(|field| {
-                                    crate::forms::field_write_id(field, None)
-                                        .is_ok_and(|target| target == Some(*id))
-                                        || field.widgets.iter().any(|widget| widget.id == Some(*id))
-                                })
-                                .map(|field| field.name.clone())
-                        });
-                        match name {
-                            Some(name) => fields.push(name),
-                            None => return Ok(None),
-                        }
-                    }
-                    _ => return Ok(None),
-                },
-                _ => return Ok(None),
-            }
-        }
-        Ok(Some(fields))
-    }
-
-    fn submit_form_action(&self, dict: &Dictionary) -> Result<ActionDetail> {
-        let Some(file) = self.action_file_name(dict.get(b"F"))? else {
-            return Ok(ActionDetail::Action(Action::Other("other")));
-        };
-        let Some(fields) = self.form_fields(dict.get(b"Fields"))? else {
-            return Ok(ActionDetail::Action(Action::Other("other")));
-        };
-        let Some(flags) = self.action_flags(dict)? else {
-            return Ok(ActionDetail::Action(Action::Other("other")));
-        };
-        Ok(ActionDetail::SubmitForm {
-            file,
-            fields,
-            flags,
-        })
-    }
-
-    fn reset_form_action(&self, dict: &Dictionary) -> Result<ActionDetail> {
-        let Some(fields) = self.form_fields(dict.get(b"Fields"))? else {
-            return Ok(ActionDetail::Action(Action::Other("other")));
-        };
-        let Some(flags) = self.action_flags(dict)? else {
-            return Ok(ActionDetail::Action(Action::Other("other")));
-        };
-        Ok(ActionDetail::ResetForm { fields, flags })
-    }
-
-    fn import_data_action(&self, dict: &Dictionary) -> Result<ActionDetail> {
-        match self.action_file_name(dict.get(b"F"))? {
-            Some(file) => Ok(ActionDetail::ImportData { file }),
-            None => Ok(ActionDetail::Action(Action::Other("other"))),
-        }
-    }
-
-    fn set_ocg_state_action(&self, dict: &Dictionary) -> Result<ActionDetail> {
-        let Some(state) = dict.get(b"State") else {
-            return Ok(ActionDetail::Action(Action::Other("other")));
-        };
-        let owned;
-        let state = match state {
-            Object::Reference(_) => {
-                owned = self.resolve(Some(state))?.unwrap_or(Object::Null);
-                &owned
-            }
-            other => other,
-        };
-        let Object::Array(items) = state else {
-            return Ok(ActionDetail::Action(Action::Other("other")));
-        };
-        if items.len() > MAX_ACTION_ENTRIES {
-            return Err(Error::TooMany {
-                what: "a /SetOCGState action's /State entries",
-                limit: MAX_ACTION_ENTRIES,
-            });
-        }
-        let mut changes = Vec::new();
-        let mut current: Option<u8> = None;
-        for item in items {
-            match item {
-                Object::Name(name) => match name.as_slice() {
-                    b"ON" => current = Some(0),
-                    b"OFF" => current = Some(1),
-                    b"Toggle" => current = Some(2),
-                    _ => return Ok(ActionDetail::Action(Action::Other("other"))),
-                },
-                Object::Reference(id) => {
-                    let Some(state) = current else {
-                        return Ok(ActionDetail::Action(Action::Other("other")));
-                    };
-                    let id = *id;
-                    changes.push(match state {
-                        0 => OcgStateChange::On(id),
-                        1 => OcgStateChange::Off(id),
-                        _ => OcgStateChange::Toggle(id),
-                    });
-                }
-                _ => return Ok(ActionDetail::Action(Action::Other("other"))),
-            }
-        }
-        if changes.is_empty() {
-            return Ok(ActionDetail::Action(Action::Other("other")));
-        }
-        let preserve_radio_buttons = match dict.get(b"PreserveRB") {
-            None | Some(Object::Null) => true,
-            Some(value) => match self.resolve_shallow(Some(value))? {
-                Some(Object::Boolean(value)) => value,
-                Some(Object::Null) | None => true,
-                Some(_) => return Ok(ActionDetail::Action(Action::Other("other"))),
-            },
-        };
-        Ok(ActionDetail::SetOcgState {
-            changes,
-            preserve_radio_buttons,
-        })
     }
 }

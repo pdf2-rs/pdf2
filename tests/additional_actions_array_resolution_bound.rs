@@ -146,3 +146,46 @@ fn annotation_action_dictionary_entry_cap_is_refused() {
     let document = with_annotation_actions(&aa);
     assert!(document.page_annotation_additional_actions(0).is_err());
 }
+
+fn shared_submit_form_annotations(annotations: usize) -> Document {
+    let annots = "4 0 R ".repeat(annotations);
+    let fields: String = (0..4096).map(|index| format!("(f{index}) ")).collect();
+    Document::open(pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Annots [{annots}] >>"),
+        "<< /Type /Annot /Subtype /Widget /Rect [0 0 5 5] /AA << /E 5 0 R /X 5 0 R /D 5 0 R /U 5 0 R /Fo 5 0 R /Bl 5 0 R >> >>".into(),
+        format!("<< /S /SubmitForm /F (https://submit.example) /Fields [{fields}] >>"),
+    ]))
+    .expect("opens")
+}
+
+#[test]
+fn shared_form_action_fields_are_charged_to_the_aggregate_budget() {
+    // Two annotations × six triggers × 4096 fields = 49,152 retained names.
+    let small = shared_submit_form_annotations(2);
+    let actions = small
+        .page_annotation_additional_actions(0)
+        .expect("two shared annotations read");
+    assert_eq!(actions.len(), 2);
+    assert!(matches!(
+        actions[0].as_ref().and_then(|actions| actions.enter.as_ref()),
+        Some(pdf2::ActionDetail::SubmitForm { fields, .. }) if fields.len() == 4096
+    ));
+
+    // Three annotations need 73,728 entries, so the aggregate cap refuses.
+    let over = shared_submit_form_annotations(3);
+    let error = over
+        .page_annotation_additional_actions(0)
+        .expect_err("aggregate cap refused");
+    assert!(
+        matches!(
+            error,
+            Error::TooMany {
+                what: "action entries across a bulk read",
+                limit,
+            } if limit == pdf2::ACTION_AGGREGATE_MAX_ENTRIES
+        ),
+        "{error:?}"
+    );
+}
