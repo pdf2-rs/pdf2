@@ -1,5 +1,5 @@
 use pdf2::{
-    Action, Destination, DestinationKind, Document, FieldAdditionalActions, MutableDocument,
+    Action, Destination, DestinationKind, Document, Error, FieldAdditionalActions, MutableDocument,
     ObjectId, OptionalContentBaseState, OptionalContentDefault, WidgetAppearance,
 };
 
@@ -156,6 +156,65 @@ fn form_calculation_order_round_trips_clears_and_refuses() {
         .cloned()
         .expect("dict");
     assert_eq!(acro.get(b"CO"), None);
+}
+
+#[test]
+fn form_calculation_order_refuses_more_than_4096_inline_entries() {
+    let entries = "5 0 R ".repeat(4097);
+    let acro = format!("<< /Fields [5 0 R 6 0 R] /CO [{entries}] >>");
+    let bytes = pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm 7 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [5 0 R 6 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (A) /Rect [0 0 50 20] >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (B) /Rect [0 40 50 60] >>",
+        acro.as_str(),
+    ]);
+    let doc = Document::open(bytes).expect("opens");
+    let error = doc
+        .form_calculation_order()
+        .expect_err("oversized inline /CO");
+    assert!(
+        matches!(
+            error,
+            Error::TooMany {
+                what: "the /AcroForm /CO array",
+                limit: 4096
+            }
+        ),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn form_calculation_order_refuses_more_than_4096_indirect_entries() {
+    let entries = "5 0 R ".repeat(4097);
+    let co = format!("[{entries}]");
+    let bytes = pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm 7 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [5 0 R 6 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (A) /Rect [0 0 50 20] >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (B) /Rect [0 40 50 60] >>",
+        "<< /Fields [5 0 R 6 0 R] /CO 8 0 R >>",
+        co.as_str(),
+    ]);
+    let doc = Document::open(bytes).expect("opens");
+    let error = doc
+        .form_calculation_order()
+        .expect_err("oversized indirect /CO");
+    assert!(
+        matches!(
+            error,
+            Error::TooMany {
+                what: "the /AcroForm /CO array",
+                limit: 4096
+            }
+        ),
+        "{error:?}"
+    );
 }
 
 #[test]
