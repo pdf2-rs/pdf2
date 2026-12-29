@@ -154,6 +154,23 @@ impl Document {
         Ok(out)
     }
 
+    /// The `/CreationDate` creation dates of the page's annotations, parsed; a
+    /// malformed date reads as `None` rather than failing the page.
+    pub fn page_annotation_creation_dates(&self, index: usize) -> Result<Vec<Option<PdfDate>>> {
+        let mut out = Vec::new();
+        for (_, dict) in self.annotation_dicts(index)? {
+            let date = match dict.get(b"CreationDate") {
+                Some(value) => match self.resolve_shallow(Some(value))? {
+                    Some(Object::String(text)) => PdfDate::parse(&crate::caps::text(&text)?).ok(),
+                    _ => None,
+                },
+                None => None,
+            };
+            out.push(date);
+        }
+        Ok(out)
+    }
+
     /// Complete details of the page's annotations, in `/Annots` order.
     pub fn page_annotation_details(&self, index: usize) -> Result<Vec<AnnotationDetail>> {
         let mut out = Vec::new();

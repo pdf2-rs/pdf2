@@ -101,6 +101,8 @@ pub struct AddAnnotation {
     pub unique_name: Option<String>,
     /// Optional `/M` modification date (PDF date string).
     pub modified: Option<String>,
+    /// Optional `/CreationDate` creation date (PDF date string).
+    pub created: Option<String>,
     /// Optional `/BM` blend mode name.
     pub blend_mode: Option<String>,
     /// Optional `/IC` interior colour components in `0..=1`.
@@ -153,6 +155,7 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
     let mut opacity: Option<f64> = None;
     let mut unique_name: Option<String> = None;
     let mut modified: Option<String> = None;
+    let mut created: Option<String> = None;
     let mut blend_mode: Option<String> = None;
     let mut interior_color: Option<[f64; 3]> = None;
     let mut border_style: Option<String> = None;
@@ -221,6 +224,10 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
             }
             "--modified" => {
                 modified = Some(value(args, index)?.to_owned());
+                index += 2;
+            }
+            "--created" => {
+                created = Some(value(args, index)?.to_owned());
                 index += 2;
             }
             "--blend-mode" => {
@@ -298,6 +305,7 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
         opacity,
         unique_name,
         modified,
+        created,
         blend_mode,
         interior_color,
         border_style,

@@ -1,8 +1,8 @@
 //! JSON shape for the wave 16 `set-annotation-properties` command.
 
 use pdf2::{
-    AnnotationAppearanceCharacteristics, AnnotationReviewState, LineEndings, TEXT_ANNOTATION_ICONS,
-    TextAnnotationState,
+    AnnotationAppearanceCharacteristics, AnnotationReviewState, LineEndings, PdfDate,
+    TEXT_ANNOTATION_ICONS, TextAnnotationState,
 };
 
 use crate::authoring_wave11_json::{check_keys, field_value, optional_string};
@@ -24,6 +24,7 @@ pub(crate) struct AnnotationProperties {
     pub(crate) color: Option<[f64; 3]>,
     pub(crate) interior_color: Option<Option<[f64; 3]>>,
     pub(crate) text_state: Option<Option<TextAnnotationState>>,
+    pub(crate) creation_date: Option<Option<String>>,
 }
 
 fn review_state(value: &Value, path: &str) -> Result<AnnotationReviewState, String> {
@@ -222,6 +223,7 @@ pub(crate) fn properties(value: &Value) -> Result<AnnotationProperties, String> 
             "color",
             "interiorColor",
             "textState",
+            "creationDate",
         ],
         path,
     )?;
@@ -282,6 +284,16 @@ pub(crate) fn properties(value: &Value) -> Result<AnnotationProperties, String> 
             Value::Null => None,
             value => Some(text_state(value, &format!("{path}.textState"))?),
         });
+    }
+    if field_value(fields, "creationDate").is_some() {
+        out.creation_date = match optional_string(fields, "creationDate", path)? {
+            None => Some(None),
+            Some(text) => {
+                PdfDate::parse(&text)
+                    .map_err(|_| format!("{path}: `creationDate` is not a valid PDF date"))?;
+                Some(Some(text))
+            }
+        };
     }
     Ok(out)
 }

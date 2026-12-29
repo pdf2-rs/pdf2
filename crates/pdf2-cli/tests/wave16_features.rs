@@ -286,3 +286,102 @@ fn annotation_properties_command_sets_colours_and_refuses_invalid() {
     assert!(!output.status.success());
     assert_eq!(std::fs::read(&refused).expect("read"), b"unchanged");
 }
+
+#[test]
+fn annotation_properties_command_sets_and_clears_creation_date() {
+    let file = temp_file(
+        "creation-date.pdf",
+        &pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>",
+            "<< /Type /Annot /Subtype /Text /Rect [10 10 50 50] /M (D:20260102030405Z) >>",
+        ]),
+    );
+    let spec = temp_file(
+        "creation-date.json",
+        br#"{"creationDate":"D:20261222120000Z"}"#,
+    );
+    let out = temp_file("creation-date-out.pdf", b"");
+    let output = run(&[
+        "set-annotation-properties",
+        file.to_str().expect("path"),
+        "--page",
+        "1",
+        "--annotation",
+        "1",
+        "--spec",
+        spec.to_str().expect("path"),
+        "--out",
+        out.to_str().expect("path"),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let doc = Document::open(std::fs::read(&out).expect("read")).expect("opens");
+    assert_eq!(
+        doc.page_annotation_creation_dates(0).expect("dates"),
+        vec![Some(
+            pdf2::PdfDate::parse("D:20261222120000Z").expect("date")
+        )]
+    );
+    assert_eq!(
+        doc.page_annotation_dates(0).expect("dates"),
+        vec![Some(
+            pdf2::PdfDate::parse("D:20260102030405Z").expect("date")
+        )]
+    );
+
+    let clear = temp_file("creation-date-clear.json", br#"{"creationDate":null}"#);
+    let cleared = temp_file("creation-date-cleared.pdf", b"");
+    let output = run(&[
+        "set-annotation-properties",
+        out.to_str().expect("path"),
+        "--page",
+        "1",
+        "--annotation",
+        "1",
+        "--spec",
+        clear.to_str().expect("path"),
+        "--out",
+        cleared.to_str().expect("path"),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let doc = Document::open(std::fs::read(&cleared).expect("read")).expect("opens");
+    assert_eq!(
+        doc.page_annotation_creation_dates(0).expect("dates"),
+        vec![None]
+    );
+    assert_eq!(
+        doc.page_annotation_dates(0).expect("dates"),
+        vec![Some(
+            pdf2::PdfDate::parse("D:20260102030405Z").expect("date")
+        )]
+    );
+
+    let bad = temp_file(
+        "creation-date-bad.json",
+        br#"{"creationDate":"not-a-date"}"#,
+    );
+    let refused = temp_file("creation-date-refused.pdf", b"unchanged");
+    let output = run(&[
+        "set-annotation-properties",
+        file.to_str().expect("path"),
+        "--page",
+        "1",
+        "--annotation",
+        "1",
+        "--spec",
+        bad.to_str().expect("path"),
+        "--out",
+        refused.to_str().expect("path"),
+    ]);
+    assert!(!output.status.success());
+    assert_eq!(std::fs::read(&refused).expect("read"), b"unchanged");
+}

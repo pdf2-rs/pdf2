@@ -102,6 +102,10 @@ fn set_properties(
         edit.set_text_annotation_state(page, annotation, state.as_ref())
             .map_err(|error| at(run, error))?;
     }
+    if let Some(date) = &parsed.creation_date {
+        edit.set_page_annotation_creation_date(page, annotation, date.as_deref())
+            .map_err(|error| at(run, error))?;
+    }
     save_and_write(&edit, run, out)?;
     if run.json {
         println!(

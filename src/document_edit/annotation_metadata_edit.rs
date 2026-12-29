@@ -9,13 +9,13 @@ use crate::object::{Object, PdfString};
 
 const MAX_DATE_BYTES: usize = 64;
 
-fn date_object(value: Option<&str>) -> Result<Option<Object>> {
+fn date_object(value: Option<&str>, what: &'static str) -> Result<Option<Object>> {
     let Some(text) = value else {
         return Ok(None);
     };
     if text.len() > MAX_DATE_BYTES {
         return Err(Error::TooMany {
-            what: "an annotation /M date",
+            what,
             limit: MAX_DATE_BYTES,
         });
     }
@@ -36,13 +36,35 @@ impl MutableDocument {
         annotation_index: usize,
         date: Option<&str>,
     ) -> Result<()> {
-        let object = date_object(date)?;
+        let object = date_object(date, "an annotation /M date")?;
         self.update_annotation(index, annotation_index, |dict| match &object {
             Some(value) => {
                 dict.insert("M", value.clone());
             }
             None => {
                 dict.remove(b"M");
+            }
+        })
+    }
+
+    /// Set or clear one annotation's `/CreationDate` creation date (§12.5.2
+    /// Table 164).
+    ///
+    /// The date must be a valid PDF date (§7.9.4); `None` removes
+    /// `/CreationDate`. Validation happens before the annotation changes.
+    pub fn set_page_annotation_creation_date(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        date: Option<&str>,
+    ) -> Result<()> {
+        let object = date_object(date, "an annotation /CreationDate date")?;
+        self.update_annotation(index, annotation_index, |dict| match &object {
+            Some(value) => {
+                dict.insert("CreationDate", value.clone());
+            }
+            None => {
+                dict.remove(b"CreationDate");
             }
         })
     }

@@ -325,6 +325,18 @@ impl PdfDocument {
             .collect())
     }
 
+    /// Annotation /CreationDate creation dates as PDF date strings, empty when absent.
+    #[wasm_bindgen(js_name = pageAnnotationCreationDates)]
+    pub fn page_annotation_creation_dates(&self, index: usize) -> Result<Vec<String>, JsError> {
+        Ok(self
+            .document
+            .page_annotation_creation_dates(index)
+            .map_err(failure)?
+            .into_iter()
+            .map(|date| date.map(|date| date.format()).unwrap_or_default())
+            .collect())
+    }
+
     /// Number of output intents.
     #[wasm_bindgen(js_name = outputIntentCount)]
     pub fn output_intent_count(&self) -> Result<usize, JsError> {
