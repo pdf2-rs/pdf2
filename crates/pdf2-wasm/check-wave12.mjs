@@ -159,6 +159,42 @@ expect(
     config.off.length === 1,
   `setOptionalContentDefault round-trip: ${JSON.stringify(config)} ${JSON.stringify(readLayers)}`,
 );
+const layoutIds = withLayers.layers().map((layer) => layer.id);
+const withDefaultLayout = wasm.open(
+  doc.setOptionalContentDefault({
+    baseState: 'ON',
+    on: ['Layer B'],
+    off: ['Layer A'],
+    order: [['Layer B'], 'Layer A'],
+    rbgroups: [['Layer A', 'Layer B']],
+    locked: ['Layer A'],
+    listMode: 'VisiblePages',
+  }),
+  undefined,
+);
+const layoutConfig = withDefaultLayout.layerConfiguration();
+expect(
+  layoutConfig.listMode === 'VisiblePages' &&
+    layoutConfig.order.length === 2 &&
+    Array.isArray(layoutConfig.order[0]) &&
+    layoutConfig.order[0][0] === layoutIds[1] &&
+    layoutConfig.order[1] === layoutIds[0] &&
+    layoutConfig.rbgroups[0][0] === layoutIds[0] &&
+    layoutConfig.rbgroups[0][1] === layoutIds[1] &&
+    layoutConfig.locked[0] === layoutIds[0],
+  `setOptionalContentDefault layout: ${JSON.stringify(layoutConfig)}`,
+);
+const preservedLayout = wasm.open(
+  withDefaultLayout.setOptionalContentDefault({ baseState: 'OFF', on: ['Layer B'] }),
+  undefined,
+);
+const preservedConfig = preservedLayout.layerConfiguration();
+expect(
+  preservedConfig.baseState === 'OFF' &&
+    JSON.stringify(preservedConfig.order) === JSON.stringify(layoutConfig.order) &&
+    preservedConfig.listMode === 'VisiblePages',
+  `setOptionalContentDefault preserves omitted layout: ${JSON.stringify(preservedConfig)}`,
+);
 refuses(
   () => doc.setOptionalContentDefault({ on: ['Layer A'], off: ['Layer A'] }),
   'setOptionalContentDefault refuses an overlapping group',
@@ -166,4 +202,16 @@ refuses(
 refuses(
   () => doc.setOptionalContentDefault({ on: ['Missing'] }),
   'setOptionalContentDefault refuses an unknown group',
+);
+refuses(
+  () => doc.setOptionalContentDefault({ on: ['Layer A'], listMode: 'Odd' }),
+  'setOptionalContentDefault refuses an unknown listMode',
+);
+refuses(
+  () => doc.setOptionalContentDefault({ on: ['Layer A'], order: ['Layer A', ['Layer A']] }),
+  'setOptionalContentDefault refuses duplicate order ids',
+);
+refuses(
+  () => doc.setOptionalContentDefault({ on: ['Layer A'], locked: ['Layer A', 'Layer A'] }),
+  'setOptionalContentDefault refuses duplicate locked ids',
 );

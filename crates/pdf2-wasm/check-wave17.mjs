@@ -173,7 +173,9 @@ expect(
     configs[0].name === 'Light' &&
     configs[0].baseState === 'ON' &&
     configs[0].off[0] === addedId &&
-    configs[1].name === 'Dark',
+    configs[1].name === 'Dark' &&
+    configs[0].listMode === 'AllPages' &&
+    configs[0].order.length === 0,
   `setOptionalContentConfigurations: ${JSON.stringify(configs)}`,
 );
 expect(withConfigs.optionalContentSelectedConfiguration() === 'Light', 'selected configuration');
@@ -181,6 +183,77 @@ expect(withConfigs.layerConfiguration().baseState === 'ON', 'selected configurat
 refuses(
   () => updated.setOptionalContentConfigurations([{ name: 'Bad', on: ['99 0'] }], null),
   'setOptionalContentConfigurations refuses an undeclared group',
+);
+const withLayout = wasm.open(
+  updated.setOptionalContentConfigurations(
+    [
+      {
+        name: 'Layout',
+        baseState: 'ON',
+        on: ['5 0'],
+        off: [],
+        order: [[['5 0']], addedId],
+        rbgroups: [[addedId, '5 0']],
+        locked: ['5 0'],
+        listMode: 'VisiblePages',
+      },
+    ],
+    null,
+  ),
+  undefined,
+);
+const layoutConfigs = withLayout.optionalContentConfigurations();
+expect(
+  layoutConfigs.length === 1 &&
+    layoutConfigs[0].name === 'Layout' &&
+    layoutConfigs[0].on[0] === '5 0' &&
+    layoutConfigs[0].order.length === 2 &&
+    layoutConfigs[0].order[0][0][0] === '5 0' &&
+    layoutConfigs[0].order[1] === addedId &&
+    layoutConfigs[0].rbgroups[0][0] === addedId &&
+    layoutConfigs[0].locked[0] === '5 0' &&
+    layoutConfigs[0].listMode === 'VisiblePages',
+  `setOptionalContentConfigurations layout: ${JSON.stringify(layoutConfigs)}`,
+);
+refuses(
+  () =>
+    updated.setOptionalContentConfigurations(
+      [{ name: 'Bad', on: ['5 0'], listMode: 'Odd' }],
+      null,
+    ),
+  'setOptionalContentConfigurations refuses an unknown listMode',
+);
+refuses(
+  () =>
+    updated.setOptionalContentConfigurations(
+      [{ name: 'Bad', on: ['5 0'], locked: ['5 0', '5 0'] }],
+      null,
+    ),
+  'setOptionalContentConfigurations refuses duplicate locked ids',
+);
+refuses(
+  () =>
+    updated.setOptionalContentConfigurations(
+      [{ name: 'Bad', on: ['5 0'], order: ['5 0', ['5 0']] }],
+      null,
+    ),
+  'setOptionalContentConfigurations refuses duplicate order ids',
+);
+refuses(
+  () =>
+    updated.setOptionalContentConfigurations(
+      [{ name: 'Bad', on: ['5 0'], rbgroups: [[addedId], [addedId]] }],
+      null,
+    ),
+  'setOptionalContentConfigurations refuses overlapping radio groups',
+);
+refuses(
+  () =>
+    updated.setOptionalContentConfigurations(
+      [{ name: 'Bad', on: ['5 0'], locked: ['99 0'] }],
+      null,
+    ),
+  'setOptionalContentConfigurations refuses an undeclared layout group',
 );
 expect(
   wasm.open(withConfigs.clearOptionalContentConfigurations(), undefined).optionalContentConfigurations().length === 0,

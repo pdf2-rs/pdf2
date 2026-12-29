@@ -1,8 +1,8 @@
 //! Argument parsing for the wave 12 authoring bindings.
 
 use pdf2::{
-    FieldAdditionalActions, ObjectId, OptionalContent, OptionalContentBaseState,
-    OptionalContentDefault, WidgetAppearance,
+    FieldAdditionalActions, ObjectId, OcOrderEntry, OptionalContent, OptionalContentBaseState,
+    OptionalContentDefault, OptionalContentLayout, OptionalContentListMode, WidgetAppearance,
 };
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
@@ -139,13 +139,169 @@ fn group_id(item: &JsValue, content: &OptionalContent, path: &str) -> Result<Obj
     Ok(ObjectId::new(number, generation))
 }
 
+const MAX_LAYOUT_ENTRIES: usize = 4096;
+
+/// The default configuration plus its optional layout fields.
+pub(crate) struct OptionalContentDefaultArg {
+    pub(crate) configuration: OptionalContentDefault,
+    pub(crate) layout: OptionalContentLayout,
+    pub(crate) has_layout: bool,
+}
+
+fn take_layout_entry(budget: &mut usize, path: &str) -> Result<(), JsError> {
+    if *budget == 0 {
+        return Err(JsError::new(&format!(
+            "{path} has more than {MAX_LAYOUT_ENTRIES} layout entries"
+        )));
+    }
+    *budget -= 1;
+    Ok(())
+}
+
+fn order_array(
+    value: &JsValue,
+    path: &str,
+    depth: usize,
+    content: &OptionalContent,
+    budget: &mut usize,
+) -> Result<Vec<OcOrderEntry>, JsError> {
+    if depth > 64 {
+        return Err(JsError::new(&format!(
+            "{path} is nested deeper than 64 levels"
+        )));
+    }
+    let items = array(value, path)?;
+    let mut out = Vec::with_capacity(items.length() as usize);
+    for index in 0..items.length() {
+        take_layout_entry(budget, path)?;
+        let item = items.get(index);
+        let item_path = format!("{path}[{index}]");
+        if js_sys::Array::is_array(&item) {
+            out.push(OcOrderEntry::Array(order_array(
+                &item,
+                &item_path,
+                depth + 1,
+                content,
+                budget,
+            )?));
+        } else {
+            out.push(OcOrderEntry::Group(group_id(&item, content, &item_path)?));
+        }
+    }
+    Ok(out)
+}
+
+fn layout_ids(
+    value: &JsValue,
+    path: &str,
+    content: &OptionalContent,
+    budget: &mut usize,
+) -> Result<Vec<ObjectId>, JsError> {
+    let items = array(value, path)?;
+    let mut ids = Vec::with_capacity(items.length() as usize);
+    for index in 0..items.length() {
+        take_layout_entry(budget, path)?;
+        ids.push(group_id(
+            &items.get(index),
+            content,
+            &format!("{path}[{index}]"),
+        )?);
+    }
+    Ok(ids)
+}
+
+fn layout_groups(
+    value: &JsValue,
+    path: &str,
+    content: &OptionalContent,
+    budget: &mut usize,
+) -> Result<Vec<Vec<ObjectId>>, JsError> {
+    let groups = array(value, path)?;
+    let mut out = Vec::with_capacity(groups.length() as usize);
+    for group_index in 0..groups.length() {
+        let group = groups.get(group_index);
+        let group_path = format!("{path}[{group_index}]");
+        out.push(layout_ids(&group, &group_path, content, budget)?);
+    }
+    Ok(out)
+}
+
+fn layout_arg(
+    value: &JsValue,
+    path: &str,
+    content: &OptionalContent,
+) -> Result<OptionalContentLayout, JsError> {
+    let list_mode = match optional_text(value, "listMode", path)?.as_deref() {
+        None | Some("AllPages") => OptionalContentListMode::AllPages,
+        Some("VisiblePages") => OptionalContentListMode::VisiblePages,
+        Some(other) => {
+            return Err(JsError::new(&format!(
+                "{path}: `listMode` must be AllPages or VisiblePages, got `{other}`"
+            )));
+        }
+    };
+    let mut budget = MAX_LAYOUT_ENTRIES;
+    let order_entry = field(value, "order", path)?;
+    let order = if order_entry.is_undefined() || order_entry.is_null() {
+        Vec::new()
+    } else {
+        order_array(
+            &order_entry,
+            &format!("{path}.order"),
+            1,
+            content,
+            &mut budget,
+        )?
+    };
+    let groups_entry = field(value, "rbgroups", path)?;
+    let rbgroups = if groups_entry.is_undefined() || groups_entry.is_null() {
+        Vec::new()
+    } else {
+        layout_groups(
+            &groups_entry,
+            &format!("{path}.rbgroups"),
+            content,
+            &mut budget,
+        )?
+    };
+    let locked_entry = field(value, "locked", path)?;
+    let locked = if locked_entry.is_undefined() || locked_entry.is_null() {
+        Vec::new()
+    } else {
+        layout_ids(
+            &locked_entry,
+            &format!("{path}.locked"),
+            content,
+            &mut budget,
+        )?
+    };
+    Ok(OptionalContentLayout {
+        order,
+        rbgroups,
+        locked,
+        list_mode,
+    })
+}
+
 pub(crate) fn optional_content_default_arg(
     value: &JsValue,
     content: Option<&OptionalContent>,
-) -> Result<OptionalContentDefault, JsError> {
+) -> Result<OptionalContentDefaultArg, JsError> {
     let path = "optionalContentDefault";
     require_object(value, path)?;
-    check_keys(value, &["baseState", "on", "off"], path)?;
+    check_keys(
+        value,
+        &[
+            "baseState",
+            "on",
+            "off",
+            "order",
+            "rbgroups",
+            "locked",
+            "listMode",
+        ],
+        path,
+    )?;
     let Some(content) = content else {
         return Err(JsError::new(
             "the document declares no optional content groups",
@@ -172,9 +328,20 @@ pub(crate) fn optional_content_default_arg(
         }
         Ok(out)
     };
-    Ok(OptionalContentDefault {
-        base_state,
-        on: collect("on")?,
-        off: collect("off")?,
+    let mut has_layout = false;
+    for key in ["order", "rbgroups", "locked", "listMode"] {
+        if !field(value, key, path)?.is_undefined() {
+            has_layout = true;
+        }
+    }
+    let layout = layout_arg(value, path, content)?;
+    Ok(OptionalContentDefaultArg {
+        configuration: OptionalContentDefault {
+            base_state,
+            on: collect("on")?,
+            off: collect("off")?,
+        },
+        layout,
+        has_layout,
     })
 }

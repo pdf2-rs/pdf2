@@ -3,11 +3,12 @@
 use pdf2::{
     ArticleBeadEntry, ArticleThreadEntry, DocumentPartEntry, ObjectId, OptionalContentBaseState,
     OptionalContentConfiguration, OptionalContentCreatorInfo, OptionalContentGroupSpec,
-    OptionalContentUsage, OptionalContentUsageState, Rect,
+    OptionalContentLayout, OptionalContentUsage, OptionalContentUsageState, Rect,
 };
 
 use crate::authoring_wave11_json::{check_keys, field_value, optional_string};
 use crate::json_parse::Value;
+use crate::oc_layout_json;
 use crate::outlines_edit::{object_fields, page_number, string_field};
 
 /// Optional content group changes applied in declaration order.
@@ -22,6 +23,7 @@ pub(crate) struct GroupOps {
 #[derive(Debug)]
 pub(crate) struct ConfigurationsSpec {
     pub(crate) configurations: Vec<OptionalContentConfiguration>,
+    pub(crate) layouts: Vec<OptionalContentLayout>,
     pub(crate) selected: Option<String>,
 }
 
@@ -202,10 +204,24 @@ fn configurations_spec(value: &Value, path: &str) -> Result<ConfigurationsSpec, 
         return Err(format!("{path}: too many configurations"));
     }
     let mut configurations = Vec::with_capacity(items.len());
+    let mut layouts = Vec::with_capacity(items.len());
     for (index, item) in items.iter().enumerate() {
         let item_path = format!("{path}.configurations[{index}]");
         let fields = object_fields(item, &item_path)?;
-        check_keys(fields, &["name", "baseState", "on", "off"], &item_path)?;
+        check_keys(
+            fields,
+            &[
+                "name",
+                "baseState",
+                "on",
+                "off",
+                "order",
+                "rbgroups",
+                "locked",
+                "listMode",
+            ],
+            &item_path,
+        )?;
         let name =
             field_value(fields, "name").ok_or_else(|| format!("{item_path}: missing `name`"))?;
         configurations.push(OptionalContentConfiguration {
@@ -214,10 +230,17 @@ fn configurations_spec(value: &Value, path: &str) -> Result<ConfigurationsSpec, 
             on: id_array(fields, "on", &item_path)?,
             off: id_array(fields, "off", &item_path)?,
         });
+        let raw_layout = oc_layout_json::parse_layout(fields, &item_path)?;
+        layouts.push(oc_layout_json::resolve_layout(
+            &raw_layout,
+            &item_path,
+            id_value,
+        )?);
     }
     let selected = optional_string(fields, "selected", path)?;
     Ok(ConfigurationsSpec {
         configurations,
+        layouts,
         selected,
     })
 }

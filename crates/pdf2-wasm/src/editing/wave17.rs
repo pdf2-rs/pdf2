@@ -1,12 +1,13 @@
 //! Wave 17 document organization bindings: document parts, article threads,
 //! optional content groups and named configurations.
 
-use pdf2::OptionalContentBaseState;
+use pdf2::{OptionalContentBaseState, OptionalContentConfiguration, OptionalContentLayout};
 use wasm_bindgen::prelude::*;
 
 use super::failure;
 use super::wave17_args;
 use crate::PdfDocument;
+use crate::layers::set_layout_fields;
 
 fn set(object: &js_sys::Object, key: &str, value: JsValue) {
     let _ = js_sys::Reflect::set(object, &JsValue::from_str(key), &value);
@@ -126,7 +127,9 @@ impl PdfDocument {
     }
 
     /// Named optional content configurations as objects with `name`,
-    /// `baseState` (`ON`, `OFF` or `Unchanged`), `on` and `off` id arrays.
+    /// `baseState` (`ON`, `OFF` or `Unchanged`), `on` and `off` id arrays,
+    /// plus layout `order` (nested id arrays), `rbgroups`, `locked` and
+    /// `listMode` (`AllPages` or `VisiblePages`).
     #[wasm_bindgen(js_name = optionalContentConfigurations)]
     pub fn optional_content_configurations(&self) -> Result<JsValue, JsError> {
         let configs = self
@@ -152,6 +155,11 @@ impl PdfDocument {
             }
             set(&object, "on", on.into());
             set(&object, "off", off.into());
+            let layout = self
+                .document
+                .optional_content_configuration_layout(&config.name)
+                .map_err(failure)?;
+            set_layout_fields(&object, &layout);
             array.push(&object);
         }
         Ok(array.into())
@@ -237,6 +245,11 @@ impl PdfDocument {
     /// Replace the named optional content configurations and selected name
     /// (`/D /AS`), returning the updated PDF bytes. `selected` may be `null`
     /// or omitted to clear the selection.
+    ///
+    /// Each configuration may also carry layout `order` (nested id arrays),
+    /// `rbgroups` (arrays of id arrays), `locked` (id array) and `listMode`
+    /// (`AllPages` or `VisiblePages`); invalid layouts throw and leave the
+    /// document unchanged.
     #[wasm_bindgen(js_name = setOptionalContentConfigurations)]
     pub fn set_optional_content_configurations(
         &self,
@@ -245,9 +258,22 @@ impl PdfDocument {
     ) -> Result<js_sys::Uint8Array, JsError> {
         let parsed = wave17_args::configurations(&configurations)?;
         let selected = wave17_args::selected(&selected)?;
+        let configs: Vec<OptionalContentConfiguration> = parsed
+            .iter()
+            .map(|entry| entry.configuration.clone())
+            .collect();
         let mut edit = self.editable()?;
-        edit.set_optional_content_configurations(&parsed, selected.as_deref())
+        edit.set_optional_content_configurations(&configs, selected.as_deref())
             .map_err(failure)?;
+        for entry in &parsed {
+            if entry.layout != OptionalContentLayout::default() {
+                edit.set_optional_content_configuration_layout(
+                    &entry.configuration.name,
+                    &entry.layout,
+                )
+                .map_err(failure)?;
+            }
+        }
         Self::saved(&edit)
     }
 

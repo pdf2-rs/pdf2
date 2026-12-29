@@ -53,6 +53,7 @@ mod named_destination_edit;
 mod named_link;
 mod oc_config_edit;
 mod oc_group_edit;
+mod oc_layout_edit;
 mod oc_properties;
 mod oc_usage_edit;
 mod optional_content_edit;

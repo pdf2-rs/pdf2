@@ -6,6 +6,7 @@ use pdf2::{FieldAdditionalActions, OptionalContentBaseState, WidgetAppearance};
 
 use crate::authoring_wave11_json::{action_from_json, field_value, optional_string};
 use crate::json_parse::Value;
+use crate::oc_layout_json::{self, RawLayout};
 use crate::outlines_edit::{object_fields, string_field};
 
 const MAX_ARRAY_ENTRIES: usize = 4096;
@@ -123,6 +124,7 @@ pub(crate) struct OptionalContentConfigArgs {
     pub(crate) base_state: Option<OptionalContentBaseState>,
     pub(crate) on: Vec<String>,
     pub(crate) off: Vec<String>,
+    pub(crate) layout: RawLayout,
 }
 
 fn group_list(fields: &[(String, Value)], key: &str, path: &str) -> Result<Vec<String>, String> {
@@ -148,7 +150,19 @@ fn group_list(fields: &[(String, Value)], key: &str, path: &str) -> Result<Vec<S
 pub(crate) fn optional_content_config(value: &Value) -> Result<OptionalContentConfigArgs, String> {
     let path = "optionalContentDefault";
     let fields = object_fields(value, path)?;
-    check_keys(fields, &["baseState", "on", "off"], path)?;
+    check_keys(
+        fields,
+        &[
+            "baseState",
+            "on",
+            "off",
+            "order",
+            "rbgroups",
+            "locked",
+            "listMode",
+        ],
+        path,
+    )?;
     let base_state = match optional_string(fields, "baseState", path)?.as_deref() {
         None => None,
         Some("ON") => Some(OptionalContentBaseState::On),
@@ -164,5 +178,6 @@ pub(crate) fn optional_content_config(value: &Value) -> Result<OptionalContentCo
         base_state,
         on: group_list(fields, "on", path)?,
         off: group_list(fields, "off", path)?,
+        layout: oc_layout_json::parse_layout(fields, path)?,
     })
 }

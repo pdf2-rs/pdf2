@@ -1,9 +1,10 @@
 //! JavaScript argument parsers for the wave 17 wasm bindings.
 
 use pdf2::{
-    ArticleBeadEntry, ArticleThreadEntry, DocumentPartEntry, ObjectId, OptionalContentBaseState,
-    OptionalContentConfiguration, OptionalContentCreatorInfo, OptionalContentGroupSpec,
-    OptionalContentUsage, OptionalContentUsageState, Rect,
+    ArticleBeadEntry, ArticleThreadEntry, DocumentPartEntry, ObjectId, OcOrderEntry,
+    OptionalContentBaseState, OptionalContentConfiguration, OptionalContentCreatorInfo,
+    OptionalContentGroupSpec, OptionalContentLayout, OptionalContentListMode, OptionalContentUsage,
+    OptionalContentUsageState, Rect,
 };
 use wasm_bindgen::prelude::*;
 
@@ -226,9 +227,114 @@ fn base_state(value: &JsValue, key: &str) -> Result<OptionalContentBaseState, Js
     }
 }
 
-pub(crate) fn configurations(
+/// One named configuration with its optional layout entries.
+pub(crate) struct ConfigurationArg {
+    pub(crate) configuration: OptionalContentConfiguration,
+    pub(crate) layout: OptionalContentLayout,
+}
+
+fn take_layout_entry(budget: &mut usize, path: &str) -> Result<(), JsError> {
+    if *budget == 0 {
+        return Err(JsError::new(&format!(
+            "{path} has more than {MAX_ENTRIES} layout entries"
+        )));
+    }
+    *budget -= 1;
+    Ok(())
+}
+
+fn order_array(
     value: &JsValue,
-) -> Result<Vec<OptionalContentConfiguration>, JsError> {
+    path: &str,
+    depth: usize,
+    budget: &mut usize,
+) -> Result<Vec<OcOrderEntry>, JsError> {
+    if depth > 64 {
+        return Err(JsError::new(&format!(
+            "{path} is nested deeper than 64 levels"
+        )));
+    }
+    let items = array(value, path)?;
+    let mut out = Vec::with_capacity(items.length() as usize);
+    for index in 0..items.length() {
+        take_layout_entry(budget, path)?;
+        let item = items.get(index);
+        let item_path = format!("{path}[{index}]");
+        if js_sys::Array::is_array(&item) {
+            out.push(OcOrderEntry::Array(order_array(
+                &item,
+                &item_path,
+                depth + 1,
+                budget,
+            )?));
+        } else {
+            out.push(OcOrderEntry::Group(object_id(&item, &item_path)?));
+        }
+    }
+    Ok(out)
+}
+
+fn layout_ids(value: &JsValue, path: &str, budget: &mut usize) -> Result<Vec<ObjectId>, JsError> {
+    let items = array(value, path)?;
+    let mut ids = Vec::with_capacity(items.length() as usize);
+    for index in 0..items.length() {
+        take_layout_entry(budget, path)?;
+        ids.push(object_id(&items.get(index), &format!("{path}[{index}]"))?);
+    }
+    Ok(ids)
+}
+
+fn layout_groups(
+    value: &JsValue,
+    path: &str,
+    budget: &mut usize,
+) -> Result<Vec<Vec<ObjectId>>, JsError> {
+    let groups = array(value, path)?;
+    let mut out = Vec::with_capacity(groups.length() as usize);
+    for group_index in 0..groups.length() {
+        let group = groups.get(group_index);
+        let group_path = format!("{path}[{group_index}]");
+        out.push(layout_ids(&group, &group_path, budget)?);
+    }
+    Ok(out)
+}
+
+fn layout(value: &JsValue) -> Result<OptionalContentLayout, JsError> {
+    let list_mode = match optional_string(value, "listMode")?.as_deref() {
+        None | Some("AllPages") => OptionalContentListMode::AllPages,
+        Some("VisiblePages") => OptionalContentListMode::VisiblePages,
+        Some(other) => {
+            return Err(JsError::new(&format!("unknown `listMode` value `{other}`")));
+        }
+    };
+    let mut budget = MAX_ENTRIES;
+    let order_field = get(value, "order")?;
+    let order = if absent(&order_field) {
+        Vec::new()
+    } else {
+        order_array(&order_field, "order", 1, &mut budget)?
+    };
+    let rbgroups_field = get(value, "rbgroups")?;
+    let rbgroups = if absent(&rbgroups_field) {
+        Vec::new()
+    } else {
+        layout_groups(&rbgroups_field, "rbgroups", &mut budget)?
+    };
+    let locked_field = get(value, "locked")?;
+    let locked = if absent(&locked_field) {
+        Vec::new()
+    } else {
+        layout_ids(&locked_field, "locked", &mut budget)?
+    };
+    Ok(OptionalContentLayout {
+        order,
+        rbgroups,
+        locked,
+        list_mode,
+    })
+}
+
+pub(crate) fn configurations(value: &JsValue) -> Result<Vec<ConfigurationArg>, JsError> {
     let items = array(value, "configurations")?;
     let mut out = Vec::with_capacity(items.length() as usize);
     for index in 0..items.length() {
@@ -238,11 +344,14 @@ pub(crate) fn configurations(
                 "each optional content configuration must be an object",
             ));
         }
-        out.push(OptionalContentConfiguration {
-            name: required_string(&item, "name")?,
-            base_state: base_state(&item, "baseState")?,
-            on: id_array(&item, "on")?,
-            off: id_array(&item, "off")?,
+        out.push(ConfigurationArg {
+            configuration: OptionalContentConfiguration {
+                name: required_string(&item, "name")?,
+                base_state: base_state(&item, "baseState")?,
+                on: id_array(&item, "on")?,
+                off: id_array(&item, "off")?,
+            },
+            layout: layout(&item)?,
         });
     }
     Ok(out)

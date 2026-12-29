@@ -87,6 +87,8 @@ mod named_destination_write;
 pub mod navigate;
 pub mod object;
 mod oc_config;
+mod oc_config_layout;
+mod oc_config_layout_rules;
 mod oc_usage;
 pub mod optional_content;
 mod optional_content_visibility;
@@ -211,6 +213,7 @@ pub use navigate::{
 };
 pub use object::{Dictionary, Object, ObjectId, PdfString, Stream, StringFormat};
 pub use oc_config::{OptionalContentConfiguration, OptionalContentGroupSpec};
+pub use oc_config_layout::{OcOrderEntry, OptionalContentLayout, OptionalContentListMode};
 pub use oc_usage::{OptionalContentCreatorInfo, OptionalContentUsage, OptionalContentUsageState};
 pub use optional_content::{
     OptionalContent, OptionalContentBaseState, OptionalContentDefault, OptionalContentGroup,

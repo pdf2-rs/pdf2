@@ -365,3 +365,112 @@ fn set_usage_refuses_unknown_groups_states_and_oversized_text() {
         "{stdout}"
     );
 }
+
+#[test]
+fn document_organization_command_edits_configuration_layouts() {
+    let file = temp_file(
+        "layout-doc.pdf",
+        &pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R /OCProperties 7 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] >>",
+            "<< /Type /OCG /Name (Existing) >>",
+            "<< /Type /OCG /Name (Second) >>",
+            "<< /Type /OCG /Name (Third) >>",
+            "<< /OCGs [4 0 R 5 0 R 6 0 R] /D << /BaseState /ON /ON [4 0 R] >> /Configs [] >>",
+        ]),
+    );
+    let before = Document::open(std::fs::read(&file).expect("read")).expect("opens");
+    let before_content = before.optional_content().expect("content");
+    let spec = temp_file(
+        "layout.json",
+        br#"{
+            "optionalContentConfigurations": {
+                "configurations": [{
+                    "name": "Light",
+                    "baseState": "OFF",
+                    "on": ["4 0"],
+                    "off": ["5 0"],
+                    "order": [["4 0", ["6 0"]], "5 0"],
+                    "rbgroups": [["4 0", "6 0"]],
+                    "locked": ["5 0"],
+                    "listMode": "VisiblePages"
+                }]
+            }
+        }"#,
+    );
+    let out = temp_file("layout-out.pdf", b"");
+    let output = run(&[
+        "edit-document-organization",
+        file.to_str().expect("path"),
+        "--spec",
+        spec.to_str().expect("path"),
+        "--out",
+        out.to_str().expect("path"),
+        "--json",
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let doc = Document::open(std::fs::read(&out).expect("read")).expect("opens output");
+    let id4 = pdf2::ObjectId::new(4, 0);
+    let id5 = pdf2::ObjectId::new(5, 0);
+    let id6 = pdf2::ObjectId::new(6, 0);
+    assert_eq!(
+        doc.optional_content_configuration_layout("Light")
+            .expect("layout"),
+        pdf2::OptionalContentLayout {
+            order: vec![
+                pdf2::OcOrderEntry::Array(vec![
+                    pdf2::OcOrderEntry::Group(id4),
+                    pdf2::OcOrderEntry::Array(vec![pdf2::OcOrderEntry::Group(id6)]),
+                ]),
+                pdf2::OcOrderEntry::Group(id5),
+            ],
+            rbgroups: vec![vec![id4, id6]],
+            locked: vec![id5],
+            list_mode: pdf2::OptionalContentListMode::VisiblePages,
+        }
+    );
+    let configs = doc.optional_content_configurations().expect("configs");
+    assert_eq!(configs.len(), 1);
+    assert_eq!(configs[0].name, "Light");
+    assert_eq!(configs[0].base_state, OptionalContentBaseState::Off);
+    assert_eq!(
+        doc.optional_content_selected_configuration()
+            .expect("selected"),
+        None
+    );
+    assert_eq!(
+        doc.optional_content().expect("content"),
+        before_content,
+        "/D visibility unchanged"
+    );
+}
+
+#[test]
+fn document_organization_command_refuses_bad_configuration_layouts() {
+    let file = temp_file("layout-bad-doc.pdf", &fixture());
+    let cases = [
+        r#"{"optionalContentConfigurations":{"configurations":[{"name":"Bad","on":["5 0"],"listMode":"Odd"}]}}"#,
+        r#"{"optionalContentConfigurations":{"configurations":[{"name":"Bad","on":["5 0"],"locked":["5 0","5 0"]}]}}"#,
+        r#"{"optionalContentConfigurations":{"configurations":[{"name":"Bad","on":["5 0"],"order":["99 0"]}]}}"#,
+        r#"{"optionalContentConfigurations":{"configurations":[{"name":"Bad","on":["5 0"],"rbgroups":[["5 0"],["5 0"]]}]}}"#,
+    ];
+    for (index, body) in cases.iter().enumerate() {
+        let spec = temp_file(&format!("layout-bad-{index}.json"), body.as_bytes());
+        let out = temp_file(&format!("layout-bad-out-{index}.pdf"), b"");
+        let output = run(&[
+            "edit-document-organization",
+            file.to_str().expect("path"),
+            "--spec",
+            spec.to_str().expect("path"),
+            "--out",
+            out.to_str().expect("path"),
+        ]);
+        assert!(!output.status.success(), "case {index} should fail");
+        assert!(!out.exists() || std::fs::read(&out).expect("read").is_empty());
+    }
+}

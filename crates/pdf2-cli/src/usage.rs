@@ -272,7 +272,7 @@ Commands:
   clear-form-calculation-order  remove /AcroForm /CO and write an incremental copy
   set-field-appearance  set one widget /MK appearance characteristics and write an incremental copy
   clear-field-appearance  remove one widget /MK dictionary and write an incremental copy
-  set-optional-content-default  replace the /OCProperties /D default configuration and write an incremental copy
+  set-optional-content-default  replace the /OCProperties /D default configuration (including /Order, /RBGroups, /Locked and /ListMode layout entries) and write an incremental copy
   set-optional-content-group-usage  set or clear one optional-content group's /Usage dictionary and write an incremental copy
   add-text-field  create a text field widget with an appearance and write an incremental copy
   add-checkbox-field  create a checkbox field widget with appearances and write an incremental copy
@@ -283,7 +283,7 @@ Commands:
   remove-form-field  remove a form field, its widgets and calculation-order entries and write an incremental copy
   set-annotation-properties  set or clear annotation review state, highlight mode, line endings, popup link, layer, rotation, appearance characteristics or stroke/interior colours
   set-annotation-details  set annotation rectangle differences, FreeText details, or rectilinear/geospatial /Measure from JSON and write an incremental copy
-  edit-document-organization  write document parts, article threads, optional-content groups and named configurations from JSON
+  edit-document-organization  write document parts, article threads, optional-content groups and named configurations with /Order, /RBGroups, /Locked and /ListMode layout entries from JSON
   set-viewer-preferences  write catalog /ViewerPreferences from a JSON file and write an incremental copy
   clear-viewer-preferences  remove catalog /ViewerPreferences and write an incremental copy
   clear-page-labels  remove the catalog /PageLabels tree and write an incremental copy

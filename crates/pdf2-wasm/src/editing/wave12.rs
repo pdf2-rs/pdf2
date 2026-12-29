@@ -190,7 +190,10 @@ impl PdfDocument {
     ///
     /// Entries of `on` and `off` may be group names, object numbers or the
     /// `"<number> <generation>"` id strings `layers()` hands out; an omitted
-    /// `baseState` keeps the document's current one.
+    /// `baseState` keeps the document's current one. Optional layout fields
+    /// `order` (nested id arrays), `rbgroups` (id arrays), `locked` (id array)
+    /// and `listMode` (`AllPages` or `VisiblePages`) replace `/D`'s layout
+    /// when any is given and are preserved otherwise.
     #[wasm_bindgen(js_name = setOptionalContentDefault)]
     pub fn set_optional_content_default(
         &self,
@@ -199,8 +202,12 @@ impl PdfDocument {
         let content = self.document.optional_content().map_err(failure)?;
         let parsed = optional_content_default_arg(&configuration, content.as_ref())?;
         let mut edit = self.editable()?;
-        edit.set_optional_content_default(&parsed)
+        edit.set_optional_content_default(&parsed.configuration)
             .map_err(failure)?;
+        if parsed.has_layout {
+            edit.set_optional_content_default_layout(&parsed.layout)
+                .map_err(failure)?;
+        }
         Self::saved(&edit)
     }
 }

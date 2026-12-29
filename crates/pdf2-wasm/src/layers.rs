@@ -13,8 +13,9 @@ use wasm_bindgen::{Clamped, JsCast};
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, ImageData};
 
 use pdf2::{
-    ObjectId, OptionalContent, OptionalContentBaseState, OptionalContentCreatorInfo,
-    OptionalContentUsage, OptionalContentUsageState,
+    ObjectId, OcOrderEntry, OptionalContent, OptionalContentBaseState, OptionalContentCreatorInfo,
+    OptionalContentLayout, OptionalContentListMode, OptionalContentUsage,
+    OptionalContentUsageState,
 };
 use pdf2_render::{
     OptionalContentOverride, RenderOptions, RenderedPage, render_page_number_with_override_cached,
@@ -30,6 +31,46 @@ fn set(object: &js_sys::Object, key: &str, value: JsValue) {
 
 fn id_string(id: ObjectId) -> String {
     format!("{} {}", id.number, id.generation)
+}
+
+fn order_value(entries: &[OcOrderEntry]) -> Array {
+    let array = Array::new();
+    for entry in entries {
+        match entry {
+            OcOrderEntry::Group(id) => {
+                array.push(&JsValue::from_str(&id_string(*id)));
+            }
+            OcOrderEntry::Array(nested) => {
+                array.push(&order_value(nested).into());
+            }
+        }
+    }
+    array
+}
+
+fn ids_value(ids: &[ObjectId]) -> Array {
+    let array = Array::new();
+    for id in ids {
+        array.push(&JsValue::from_str(&id_string(*id)));
+    }
+    array
+}
+
+/// Add the layout fields (`order`, `rbgroups`, `locked`, `listMode`) to an
+/// optional content configuration object.
+pub(crate) fn set_layout_fields(object: &js_sys::Object, layout: &OptionalContentLayout) {
+    set(object, "order", order_value(&layout.order).into());
+    let groups = Array::new();
+    for group in &layout.rbgroups {
+        groups.push(&ids_value(group).into());
+    }
+    set(object, "rbgroups", groups.into());
+    set(object, "locked", ids_value(&layout.locked).into());
+    let list_mode = match layout.list_mode {
+        OptionalContentListMode::AllPages => "AllPages",
+        OptionalContentListMode::VisiblePages => "VisiblePages",
+    };
+    set(object, "listMode", JsValue::from_str(list_mode));
 }
 
 fn set_optional(object: &js_sys::Object, key: &str, value: Option<&str>) {
@@ -305,9 +346,11 @@ impl PdfDocument {
     /// The document's `/OCProperties` configuration metadata, or `null` when
     /// the catalog declares no `/OCProperties`.
     ///
-    /// Returns `{ baseState, on, off }`: `baseState` is `"ON"`, `"OFF"` or
-    /// `"Unchanged"`, and `on`/`off` list the object ids the selected
-    /// configuration names. Use `layers()` for the groups themselves.
+    /// Returns `{ baseState, on, off }` where `baseState` is `"ON"`, `"OFF"`
+    /// or `"Unchanged"` and `on`/`off` list the object ids the selected
+    /// configuration names, plus the selected layout `order` (nested id
+    /// arrays), `rbgroups`, `locked` and `listMode` (`AllPages` or
+    /// `VisiblePages`). Use `layers()` for the groups themselves.
     #[wasm_bindgen(js_name = layerConfiguration)]
     pub fn layer_configuration(&self) -> Result<JsValue, JsError> {
         let content = self.document.optional_content().map_err(failure)?;
@@ -328,6 +371,11 @@ impl PdfDocument {
             }
             set(&object, key, array.into());
         }
+        let layout = self
+            .document
+            .optional_content_default_layout()
+            .map_err(failure)?;
+        set_layout_fields(&object, &layout);
         Ok(object.into())
     }
 

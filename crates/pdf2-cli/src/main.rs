@@ -73,6 +73,7 @@ mod json;
 mod json_parse;
 mod layers;
 mod metadata_edit;
+mod oc_layout_json;
 mod outlines_edit;
 mod render_command;
 mod text_page_edit;

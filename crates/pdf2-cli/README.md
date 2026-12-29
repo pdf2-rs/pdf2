@@ -81,6 +81,8 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
 | `pdf2 clear-language <file> --out <path> [--json]` | remove catalog `/Lang` |
 | `pdf2 set-marked <file> [--off] --out <path> [--json]` | set or clear `/MarkInfo /Marked` |
 | `pdf2 set-named-destinations <file> --destinations <json-file> --out <path> [--json]` | replace catalog named destinations from JSON |
+| `pdf2 set-optional-content-default <file> --configuration <json-file> --out <path> [--json]` | replace the `/OCProperties /D` configuration (optionally its layout entries) |
+| `pdf2 edit-document-organization <file> --spec <json-file> --out <path> [--json]` | write document parts, threads, optional-content groups and named configurations with layout entries |
 | `pdf2 clear-named-destinations <file> --out <path> [--json]` | remove catalog named destinations |
 | `pdf2 set-open-action <file> (--uri <uri> \| --page <n> \| --dest <name>) --out <path> [--json]` | point `/OpenAction` at a URI, page or named destination |
 | `pdf2 set-optional-content-group-usage <file> --id <id> (--usage <json-file> \| --clear) --out <path> [--json]` | set or clear one declared optional-content group's `/Usage` dictionary |
@@ -337,6 +339,44 @@ of the group dictionary; an undeclared group, unknown state, missing
 with exit 2 and leaves `--out` untouched. Screen rendering and
 `visibleByDefault` only consult `/View /ViewState`: `Print` and `Export`
 states do not hide a group from viewing.
+
+### Optional-content configuration layout (`edit-document-organization`)
+
+`edit-document-organization --spec <json-file>` accepts `documentParts`,
+`threads`, `optionalContentGroups` and `optionalContentConfigurations`; `null`
+clears the matching entry. Each object in
+`optionalContentConfigurations.configurations` carries `name`, `baseState`,
+`on` and `off`, and may also carry the Table 100 layout entries:
+
+```json
+{
+  "optionalContentConfigurations": {
+    "configurations": [{
+      "name": "Light",
+      "baseState": "ON",
+      "on": ["4 0"],
+      "off": ["5 0"],
+      "order": ["4 0", ["5 0"]],
+      "rbgroups": [["4 0", "5 0"]],
+      "locked": ["5 0"],
+      "listMode": "VisiblePages"
+    }],
+    "selected": "Light"
+  }
+}
+```
+
+`order` is an array of `"number generation"` group ids or nested arrays (up to
+64 levels), `rbgroups` is an array of id arrays, `locked` is an id array and
+`listMode` is `AllPages` (the default when omitted) or `VisiblePages`. The
+written layout entries preserve the configuration's other fields and the `/D`
+default configuration. Undeclared group ids, duplicate `/Order` or `/Locked`
+ids, ids repeated or overlapping in `/RBGroups`, unknown list modes and more
+than 4096 layout entries are refused with exit code 2 and no output.
+`set-optional-content-default` accepts the same optional layout keys inside its
+`--configuration` JSON object (with layer names or ids for `on`, `off` and
+layout entries); when all layout keys are omitted an existing `/D` layout is
+preserved.
 
 `pdf2 --help` prints the full usage, `pdf2 --version` the CLI version.
 
