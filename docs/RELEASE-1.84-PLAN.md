@@ -85,9 +85,35 @@ ceilings from 3540/3690 KiB to **3580/3730 KiB** in `#1668` after the OC-usage C
 measured 3,626,130 B npm gzip. Smoke budgets remained 525/535 KiB with measured
 browser **534,965** and WASI **545,332** gzip bytes.
 
+## `1.84.1` maintenance outcome
+
+The maintenance cycle landed eleven PRs after `1.84.0` — correctness `#1684`
+(URI fragment parameters), `#1681` (`/EFF` identity shortcuts) and `#1685`
+(optional-content layout pruning); clean code `#1688` (borrowed page-property
+readers); performance `#1679` (report notes/merges), `#1680` (wasm page
+accessors), `#1686` (solid-dash strokes) and `#1689` (canonical generation
+lookups); security `#1682` (CID width bounds), `#1683` (canonical cache
+generations) and `#1687` (recovery object-stream decode budget). The first
+1.84.1 gate caught a real `pages-1000` regression from `#1683` (duplicate
+`canonical_id` BTreeMap lookups); `#1689` fixed it with a raw-id cache-hit fast
+path, single canonicalisation per fetch and a sorted generation table.
+
+`1.84.1` was released from `c10b8c0fab0ee55302ae9240ad5e632a1c11a0af`
+(`chore: prepare the 1.84.1 release (#1690)`) through `scripts/release.sh` after
+a green `cargo gate --full`, green release PR and post-merge `main` CI, and the
+five tagged publish workflows. The release script verified all four crates on
+crates.io, npm `pdf2-wasm`, all five GitHub releases, docs.rs and the live Pages
+`build.json`. The final gate measured npm **3,646,034 B gzip** (ceiling
+**3,696,640**, 50,606 B headroom), demo **3,784,424 B gzip** (ceiling
+**3,840,000**, 55,576 B headroom), browser smoke **536,846 B gzip** (ceiling
+**542,720**) and WASI smoke **547,264 B gzip** (ceiling **552,960**), with
+benchmarks within the 10% gate (`pages-1000.pages_s` 654,940; `read_mb_s` 57.4;
+`text_pages_s` 558,061).
+
 ## Next cycle
 
-After this cut the window rotates back to **correctness → clean code →
-performance**, then a new feature window, repeating. Each performance claim
-carries measured before/after numbers; each release keeps the group version and
-semver-clean API rule intact.
+The maintenance rotation (correctness → clean code → performance, plus the
+security batch) is complete; the next window is a **feature** release, then the
+loop returns to correctness → clean code → performance, repeating. Each
+performance claim carries measured before/after numbers; each release keeps the
+group version and semver-clean API rule intact.
