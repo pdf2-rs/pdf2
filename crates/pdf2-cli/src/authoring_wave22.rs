@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use pdf2::{FreeTextProperties, MutableDocument};
+use pdf2::{FreeTextProperties, MutableDocument, RedactProperties};
 
 use crate::args::{Failure, Run};
 use crate::args_wave22::Wave22Command;
@@ -83,6 +83,11 @@ fn set_annotation_details(
     if let Some(free_text) = spec.free_text {
         let properties = free_text.unwrap_or_else(FreeTextProperties::default);
         edit.set_free_text_annotation(page, annotation, &properties)
+            .map_err(|error| at(run, error))?;
+    }
+    if let Some(redact) = spec.redact {
+        let properties = redact.unwrap_or_else(RedactProperties::default);
+        edit.set_redact_annotation(page, annotation, &properties)
             .map_err(|error| at(run, error))?;
     }
     if let Some(measure) = spec.measure {
