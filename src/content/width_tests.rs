@@ -115,7 +115,7 @@ fn offsets_survive_a_character_whose_lowercase_is_longer() {
     // not one in the original: the map is what keeps a match on the right
     // characters. No fixture can carry such a character, so this is the
     // function's own test.
-    let (folded, origin) = super::fold_with_origin("İstanbul");
+    let (folded, origin) = super::content_search::fold_with_origin("İstanbul");
     assert!(folded.starts_with("i\u{307}stanbul"), "folded: {folded}");
     let at = folded.find("stan").expect("the needle folds in");
     let first = origin[at];

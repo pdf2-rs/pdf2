@@ -63,21 +63,9 @@ impl Document {
     /// An empty vector when the document has no `/PageLabels`; a number tree
     /// is bounded in depth and total rules like the other walks.
     pub fn page_labels(&self) -> Result<Vec<String>> {
-        let catalog = self.catalog_dict()?;
-        let Some(labels) = catalog.get(b"PageLabels") else {
+        let Some(rules) = self.label_rule_list()? else {
             return Ok(Vec::new());
         };
-        let resolved = self.resolve_shallow(Some(labels))?.unwrap_or(Object::Null);
-        let Object::Dictionary(tree) = resolved else {
-            if matches!(resolved, Object::Null) {
-                return Ok(Vec::new());
-            }
-            return Err(Error::malformed("/PageLabels is not a dictionary"));
-        };
-        let mut rules = Vec::new();
-        let mut nodes = 0;
-        self.label_rules(&tree, &mut rules, &mut nodes, 0)?;
-        rules.sort_by_key(|rule| rule.start);
         let pages = self.page_count()?;
         let mut out = Vec::with_capacity(pages);
         let mut active: Option<&Rule> = None;
@@ -118,21 +106,9 @@ impl Document {
     /// name, `/P` prefix and `/St` first number (default 1); an absent tree
     /// returns an empty vector.
     pub fn page_label_ranges(&self) -> Result<Vec<PageLabelRange>> {
-        let catalog = self.catalog_dict()?;
-        let Some(labels) = catalog.get(b"PageLabels") else {
+        let Some(rules) = self.label_rule_list()? else {
             return Ok(Vec::new());
         };
-        let resolved = self.resolve_shallow(Some(labels))?.unwrap_or(Object::Null);
-        let Object::Dictionary(tree) = resolved else {
-            if matches!(resolved, Object::Null) {
-                return Ok(Vec::new());
-            }
-            return Err(Error::malformed("/PageLabels is not a dictionary"));
-        };
-        let mut rules = Vec::new();
-        let mut nodes = 0;
-        self.label_rules(&tree, &mut rules, &mut nodes, 0)?;
-        rules.sort_by_key(|rule| rule.start);
         Ok(rules
             .into_iter()
             .map(|rule| PageLabelRange {
@@ -148,6 +124,27 @@ impl Document {
                 first: rule.first,
             })
             .collect())
+    }
+
+    /// The document's page-label rules, sorted by first page; `None` when the
+    /// catalogue has no `/PageLabels` or it resolves to null.
+    fn label_rule_list(&self) -> Result<Option<Vec<Rule>>> {
+        let catalog = self.catalog_dict()?;
+        let Some(labels) = catalog.get(b"PageLabels") else {
+            return Ok(None);
+        };
+        let resolved = self.resolve_shallow(Some(labels))?.unwrap_or(Object::Null);
+        let Object::Dictionary(tree) = resolved else {
+            if matches!(resolved, Object::Null) {
+                return Ok(None);
+            }
+            return Err(Error::malformed("/PageLabels is not a dictionary"));
+        };
+        let mut rules = Vec::new();
+        let mut nodes = 0;
+        self.label_rules(&tree, &mut rules, &mut nodes, 0)?;
+        rules.sort_by_key(|rule| rule.start);
+        Ok(Some(rules))
     }
 
     fn label_rules(

@@ -54,7 +54,7 @@ mod operands;
 use content_budget::TextBudget;
 use content_cid::Widths;
 use content_cmap::{CodeMap, VerticalMetrics};
-use content_search::{char_to_byte, fold_with_origin};
+use content_search::{char_to_byte, for_each_match};
 use operands::Operands;
 #[path = "content_state.rs"]
 mod state;
@@ -1449,29 +1449,12 @@ impl Document {
                     self.spans_with_positions(content, page.resources.as_ref())
                 })?;
                 for span in spans {
-                    let (haystack, origin) = fold_with_origin(&span.text);
-                    // ASCII characters are one byte each, so the character range
-                    // is already a byte range and need not be re-walked from
-                    // the start of the line for every hit.
-                    let ascii = span.text.is_ascii();
-                    let mut from = 0;
-                    while let Some(at) = haystack[from..].find(&folded) {
-                        let start = from + at;
-                        let end = start + folded.len();
-                        // The matched slice of the *original* text, which keeps its case.
-                        let first = origin[start];
-                        let last = origin[end - 1] + 1;
-                        let text = if ascii {
-                            String::from(&span.text[first..last])
-                        } else {
-                            span.text.chars().skip(first).take(last - first).collect()
-                        };
+                    for_each_match(&span.text, &folded, |_, _, text| {
                         hits.push(SearchHit {
                             text,
                             bounds: span.bounds,
                         });
-                        from = end;
-                    }
+                    });
                 }
                 if !hits.is_empty() {
                     found.push(PageHits { page: index, hits });
@@ -1523,10 +1506,6 @@ impl Document {
                 })?;
                 let mut matches = Vec::new();
                 for line in &lines {
-                    let (folded, origin) = fold_with_origin(&line.text);
-                    // ASCII characters are one byte each, so the character range
-                    // is already a byte range and is sliced directly.
-                    let ascii = line.text.is_ascii();
                     // Every match's rectangle sums the advances before its
                     // characters. A line with many matches would re-sum the
                     // same prefix for each one, so build the exact left-fold
@@ -1534,12 +1513,7 @@ impl Document {
                     let use_advances =
                         line.advances.len() == line.characters && line.characters > 0;
                     let mut advance_prefix: Option<Vec<f64>> = None;
-                    let mut from = 0;
-                    while let Some(at) = folded[from..].find(&folded_needle) {
-                        let start = from + at;
-                        let end = start + folded_needle.len();
-                        let first = origin[start];
-                        let last = origin[end - 1] + 1;
+                    for_each_match(&line.text, &folded_needle, |first, last, text| {
                         let bounds = if use_advances {
                             let prefix = advance_prefix.get_or_insert_with(|| {
                                 let mut prefix = Vec::with_capacity(line.advances.len() + 1);
@@ -1555,11 +1529,6 @@ impl Document {
                         } else {
                             line.bounds_of(first, last, None)
                         };
-                        let text = if ascii {
-                            String::from(&line.text[first..last])
-                        } else {
-                            line.text.chars().skip(first).take(last - first).collect()
-                        };
                         matches.push(SearchMatch {
                             text,
                             line: line.bounds(),
@@ -1567,8 +1536,7 @@ impl Document {
                             start: first,
                             end: last,
                         });
-                        from = end;
-                    }
+                    });
                 }
                 if !matches.is_empty() {
                     found.push(PageMatches {
