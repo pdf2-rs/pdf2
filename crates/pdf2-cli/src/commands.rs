@@ -715,55 +715,6 @@ pub fn associated_file_data(run: &Run, index: usize, out: &Path) -> Result<(), F
     Ok(())
 }
 
-/// `intents`: the catalog's `/OutputIntents` array.
-pub fn intents(run: &Run) -> Result<(), Failure> {
-    let document = open(run)?;
-    let entries = document.output_intents().map_err(|error| at(run, error))?;
-    if run.json {
-        let items: Vec<String> = entries
-            .iter()
-            .map(|intent| {
-                let profile = match intent.destination_profile {
-                    Some(id) => json::string(&object_text(id)),
-                    None => "null".to_owned(),
-                };
-                format!(
-                    "{{\"subtype\":{},\"outputConditionIdentifier\":{},\"outputCondition\":{},\"registryName\":{},\"info\":{},\"destinationProfile\":{profile}}}",
-                    json::string(&intent.subtype),
-                    option_json(intent.output_condition_identifier.as_deref()),
-                    option_json(intent.output_condition.as_deref()),
-                    option_json(intent.registry_name.as_deref()),
-                    option_json(intent.info.as_deref()),
-                )
-            })
-            .collect();
-        println!(
-            "{{\"file\":{},\"intents\":[{}]}}",
-            json::string(&display(run)),
-            items.join(",")
-        );
-    } else {
-        let mut out = json::buffer_stdout();
-        for intent in &entries {
-            let mut parts = vec![intent.subtype.clone()];
-            for (label, value) in [
-                ("identifier", intent.output_condition_identifier.as_deref()),
-                ("condition", intent.output_condition.as_deref()),
-                ("registry", intent.registry_name.as_deref()),
-                ("info", intent.info.as_deref()),
-            ] {
-                if let Some(value) = value {
-                    parts.push(format!("{label}: {value}"));
-                }
-            }
-            if let Some(profile) = intent.destination_profile {
-                parts.push(format!("profile: {}", object_text(profile)));
-            }
-            let _ = writeln!(out, "{}", parts.join(", "));
-        }
-    }
-    Ok(())
-}
 /// `set-metadata`: replace the catalog XMP packet and write the incremental update.
 pub fn set_metadata(run: &Run, xmp: &Path, out: &Path) -> Result<(), Failure> {
     let data = std::fs::read(xmp)

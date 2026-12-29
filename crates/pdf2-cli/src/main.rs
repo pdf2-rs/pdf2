@@ -77,6 +77,7 @@ mod info_extras;
 mod inspect;
 mod inspect_fonts;
 mod inspect_images;
+mod intents_command;
 mod json;
 mod json_parse;
 mod layers;
@@ -241,7 +242,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::AssociatedFileData { run, index, out } => {
             commands::associated_file_data(&run, index, &out)
         }
-        Command::Intents(run) => commands::intents(&run),
+        Command::Intents(run) => intents_command::intents(&run),
         Command::OutputProfile { run, index, out } => commands::output_profile(&run, index, &out),
         Command::SetMetadata { run, xmp, out } => commands::set_metadata(&run, &xmp, &out),
         Command::SetMetadataFields {
