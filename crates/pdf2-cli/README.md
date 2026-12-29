@@ -51,6 +51,7 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
 | `pdf2 set-info <file> --title ... --out <path>` | update trailer `/Info` fields |
  | `pdf2 add-page <file> [--content <stream>] --out <path>` | append a page |
  | `pdf2 add-text-page <file> (--text <string>... \| --lines <json-file>) [--size <points>] [--width <points>] [--height <points>] --out <path>` | append a Unicode text page (WinAnsi Helvetica, or generated Type 3 fonts with `/ActualText`) |
+ | `pdf2 add-image-page <file> --image <path> --format <rgb\|gray\|jpeg> --width <n> --height <n> [--rect x,y,w,h] --out <path>` | append a page drawing one RGB8, Gray8 or JPEG image (`--rect` places it at `x,y` with size `w,h`; omitted fills the inherited page box) |
  | `pdf2 remove-page <file> --page <n> --out <path>` | delete a page |
  | `pdf2 add-link <file> --page <n> --rect <x0> <y0> <x1> <y1> (--uri <uri> \| --dest-page <n> [--fit \| --xyz <left> <top> <zoom>] \| --named-dest <name>) --out <path>` | add a URI, GoTo or named-destination link annotation |
  | `pdf2 add-annotation <file> --page <n> --kind <kind> --rect <x0> <y0> <x1> <y1> [--contents <text>] [--color <r> <g> <b>] [--title <text>] [--subject <text>] [--opacity <f>] [--unique-name <text>] [--modified <date>] [--blend-mode <name>] [--interior-color <r> <g> <b>] [--border-style <S\|D\|B\|I>] [--border-width <f>] --out <path>` | add a markup, text, shape or line annotation |

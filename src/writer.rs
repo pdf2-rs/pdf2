@@ -26,6 +26,7 @@ use crate::writer_support::{XREF_WIDTHS, deflate, pack_object_stream, xref_rows}
 pub(crate) use crate::writer_support::write_stream_object;
 
 mod authoring;
+mod image_page;
 mod import;
 mod linearized;
 mod text_page;

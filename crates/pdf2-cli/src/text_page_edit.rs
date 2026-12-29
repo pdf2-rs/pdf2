@@ -66,7 +66,11 @@ fn text_lines(value: &Value) -> Result<Vec<TextLine>, String> {
     Ok(lines)
 }
 
-fn page_size(document: &Document, width: Option<f64>, height: Option<f64>) -> (f64, f64) {
+pub(crate) fn page_size(
+    document: &Document,
+    width: Option<f64>,
+    height: Option<f64>,
+) -> (f64, f64) {
     let inherited = document
         .page(0)
         .ok()

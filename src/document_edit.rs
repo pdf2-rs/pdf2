@@ -41,6 +41,7 @@ mod form_style;
 mod form_text;
 mod form_widget_appearance_edit;
 mod free_text_edit;
+mod image_page;
 mod import_page;
 mod link_action_edit;
 
