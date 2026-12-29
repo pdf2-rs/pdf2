@@ -1195,14 +1195,23 @@ pub(crate) fn rect_from_array(document: &Document, value: &Object) -> Result<Rec
             Object::Reference(id) => document.with_object(*id, |object| Ok(object.as_real()))?,
             other => other.as_real(),
         };
-        *slot = value.ok_or_else(|| Error::malformed("/Rect holds a number that is not"))?;
+        let coordinate =
+            value.ok_or_else(|| Error::malformed("/Rect holds a number that is not"))?;
+        if !coordinate.is_finite() {
+            return Err(Error::malformed("/Rect must have finite coordinates"));
+        }
+        *slot = coordinate;
     }
-    Ok(Rect::new(
+    let rect = Rect::new(
         coordinates[0],
         coordinates[1],
         coordinates[2],
         coordinates[3],
-    ))
+    );
+    if !rect.width().is_finite() || !rect.height().is_finite() {
+        return Err(Error::malformed("/Rect must have finite extents"));
+    }
+    Ok(rect)
 }
 
 /// Decode `%XX` escapes in a URI fragment component.

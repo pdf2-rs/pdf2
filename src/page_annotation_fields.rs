@@ -120,19 +120,27 @@ impl Document {
         Ok(out)
     }
 
+    /// A finite `/CA` constant opacity, defaulting to 1.0 when absent or not a
+    /// number.
+    fn annotation_opacity(&self, dict: &Dictionary) -> Result<f64> {
+        let Some(value) = dict.get(b"CA") else {
+            return Ok(1.0);
+        };
+        match self.resolve_shallow(Some(value))? {
+            Some(Object::Integer(value)) => Ok(value as f64),
+            Some(Object::Real(value)) if value.is_finite() => Ok(value),
+            Some(Object::Real(_)) => Err(crate::Error::malformed(
+                "an annotation /CA must be a finite number",
+            )),
+            _ => Ok(1.0),
+        }
+    }
+
     /// The `/CA` constant opacities of the page's annotations, defaulting to 1.0.
     pub fn page_annotation_opacities(&self, index: usize) -> Result<Vec<f64>> {
         let mut out = Vec::new();
         for (_, dict) in self.annotation_dicts(index)? {
-            let opacity = match dict.get(b"CA") {
-                Some(value) => match self.resolve_shallow(Some(value))? {
-                    Some(Object::Integer(value)) => value as f64,
-                    Some(Object::Real(value)) => value,
-                    _ => 1.0,
-                },
-                None => 1.0,
-            };
-            out.push(opacity);
+            out.push(self.annotation_opacity(&dict)?);
         }
         Ok(out)
     }
@@ -209,14 +217,7 @@ impl Document {
                     .unwrap_or(0),
                 None => 0,
             };
-            let opacity = match dict.get(b"CA") {
-                Some(value) => match self.resolve_shallow(Some(value))? {
-                    Some(Object::Integer(value)) => value as f64,
-                    Some(Object::Real(value)) => value,
-                    _ => 1.0,
-                },
-                None => 1.0,
-            };
+            let opacity = self.annotation_opacity(&dict)?;
             let modification_date = match dict.get(b"M") {
                 Some(value) => match self.resolve_shallow(Some(value))? {
                     Some(Object::String(text)) => PdfDate::parse(&crate::caps::text(&text)?).ok(),
@@ -295,6 +296,12 @@ impl Document {
                     what: "annotation number array entries must be numbers",
                     offset: None,
                 })?;
+            if !value.is_finite() {
+                return Err(crate::Error::Malformed {
+                    what: "annotation number array entries must be finite numbers",
+                    offset: None,
+                });
+            }
             out.push(value);
         }
         Ok(out)
