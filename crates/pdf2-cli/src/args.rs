@@ -111,8 +111,12 @@ pub enum Command {
     ClearAnnotations(crate::args_annotations::ClearAnnotations),
     /// `flatten-annotations`: fold visible annotation appearances into page content.
     FlattenAnnotations(crate::args_flatten::FlattenAnnotations),
-    /// `forms`: AcroForm fields.
-    Forms(Run),
+    /// `forms`: AcroForm fields, or `/AcroForm` settings with `--settings`.
+    Forms {
+        run: Run,
+        /// Print `/NeedAppearances` and `/SigFlags` instead of fields.
+        settings: bool,
+    },
     /// `field-choices`: `/Opt` options of a choice field.
     FieldChoices {
         run: Run,
@@ -443,7 +447,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         name if crate::args_wave20::is_command(name) => crate::args_wave20::parse(name, rest),
         name if crate::args_wave22::is_command(name) => crate::args_wave22::parse(name, rest),
         name if crate::args_wave24::is_command(name) => crate::args_wave24::parse(name, rest),
-        "forms" => Ok(Command::Forms(run_options(rest, false)?)),
+        "forms" => parse_forms(rest),
         "field-choices" => parse_field_choices(rest),
         "form-field" => parse_form_field(rest),
         "fill" => parse_fill(rest),
@@ -513,6 +517,42 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         other => Err(Failure::usage(format!("unknown command `{other}`"))),
     }
 }
+/// `forms` options: shared run flags plus `--settings`.
+fn parse_forms(args: &[String]) -> Result<Command, Failure> {
+    let mut run = Run::default();
+    let mut settings = false;
+    let mut file: Option<PathBuf> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--password" | "-p" => {
+                run.password = value(args, index)?.as_bytes().to_vec();
+                index += 2;
+            }
+            "--json" => {
+                run.json = true;
+                index += 1;
+            }
+            "--settings" => {
+                settings = true;
+                index += 1;
+            }
+            option if option.starts_with('-') => {
+                return Err(Failure::usage(format!("unknown option `{option}`")));
+            }
+            value => {
+                if file.is_some() {
+                    return Err(Failure::usage("only one file may be given"));
+                }
+                file = Some(PathBuf::from(value));
+                index += 1;
+            }
+        }
+    }
+    run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
+    Ok(Command::Forms { run, settings })
+}
+
 /// `rotate` options: one page, a multiple of 90 degrees, and an output path.
 fn parse_rotate(args: &[String]) -> Result<Command, Failure> {
     let mut run = Run::default();

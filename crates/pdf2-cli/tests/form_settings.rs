@@ -1,0 +1,92 @@
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
+fn binary() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_pdf2"))
+}
+
+fn temp_file(name: &str, bytes: &[u8]) -> PathBuf {
+    let mut path = std::env::temp_dir();
+    path.push(format!("pdf2-form-settings-{}-{name}", std::process::id()));
+    std::fs::write(&path, bytes).expect("write fixture");
+    path
+}
+
+fn pdf(acroform: &str) -> Vec<u8> {
+    let objects = [
+        String::from("<< /Type /Catalog /Pages 2 0 R /AcroForm 3 0 R >>"),
+        String::from("<< /Type /Pages /Kids [] /Count 0 >>"),
+        acroform.to_owned(),
+    ];
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
+    out.extend_from_slice(b"0000000000 65535 f \n");
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+fn run(args: &[&str]) -> Output {
+    binary().args(args).output().expect("spawn pdf2")
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+#[test]
+fn forms_settings_reports_defaults_in_text_and_json() {
+    let file = temp_file("defaults.pdf", &pdf("<< /Fields [] >>"));
+    let path = file.to_str().expect("path");
+
+    let output = run(&["forms", path, "--settings"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let text = stdout(&output);
+    assert!(text.contains("need appearances: false"), "{text}");
+    assert!(text.contains("signature flags: 0"), "{text}");
+
+    let output = run(&["forms", path, "--settings", "--json"]);
+    assert!(output.status.success());
+    let json = stdout(&output);
+    assert!(json.contains("\"needAppearances\":false"), "{json}");
+    assert!(json.contains("\"signatureFlags\":0"), "{json}");
+}
+
+#[test]
+fn forms_settings_reports_present_values_and_refuses_malformed() {
+    let file = temp_file(
+        "values.pdf",
+        &pdf("<< /Fields [] /NeedAppearances true /SigFlags 3 >>"),
+    );
+    let path = file.to_str().expect("path");
+    let output = run(&["forms", path, "--settings"]);
+    assert!(output.status.success());
+    let text = stdout(&output);
+    assert!(text.contains("need appearances: true"), "{text}");
+    assert!(text.contains("signature flags: 3"), "{text}");
+
+    let bad = temp_file(
+        "bad.pdf",
+        &pdf("<< /Fields [] /NeedAppearances 1 /SigFlags 3 >>"),
+    );
+    let output = run(&["forms", bad.to_str().expect("path"), "--settings"]);
+    assert_eq!(output.status.code(), Some(2));
+}
