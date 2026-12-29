@@ -4,6 +4,7 @@ use alloc::vec::Vec;
 
 use crate::document::Document;
 use crate::error::{Error, Result};
+use crate::metadata::{MetadataExtras, XmpMetadata};
 use crate::object::Object;
 
 impl Document {
@@ -34,5 +35,26 @@ impl Document {
             Some(Object::Null) | None => Ok(None),
             _ => Err(Error::malformed("page /Metadata must be a stream")),
         }
+    }
+
+    /// The structured metadata fields parsed from page `index`'s XMP packet.
+    ///
+    /// `None` when the page has no `/Metadata` stream; a malformed packet, a
+    /// packet over [`crate::metadata::MAX_XMP_BYTES`] and a field over the text
+    /// cap are refused like [`Document::metadata_fields`].
+    pub fn page_metadata_fields(&self, index: usize) -> Result<Option<XmpMetadata>> {
+        let Some(packet) = self.page_metadata(index)? else {
+            return Ok(None);
+        };
+        crate::metadata::parse(&packet).map(Some)
+    }
+
+    /// The `dc:subject` keywords and `dc:language` read from page `index`'s
+    /// XMP packet; `None` when the page has no `/Metadata` stream.
+    pub fn page_metadata_extras(&self, index: usize) -> Result<Option<MetadataExtras>> {
+        let Some(packet) = self.page_metadata(index)? else {
+            return Ok(None);
+        };
+        crate::metadata::parse_extras(&packet).map(Some)
     }
 }

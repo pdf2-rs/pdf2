@@ -84,7 +84,7 @@ Usage:
   pdf2 set-mark-info <file> [--marked <true|false>] [--suspects <true|false>] [--user-properties <true|false>] --out <path> [--password <pw>] [--json]
   pdf2 clear-mark-info <file> --out <path> [--password <pw>] [--json]
   pdf2 page-label-ranges <file> [--password <pw>] [--json]
-  pdf2 page-metadata <file> --page <n> [--out <path>] [--password <pw>] [--json]
+  pdf2 page-metadata <file> --page <n> [--fields] [--out <path>] [--password <pw>] [--json]
   pdf2 set-page-metadata <file> --page <n> <xmp-file> --out <path> [--password <pw>] [--json]
   pdf2 clear-page-metadata <file> --page <n> --out <path> [--password <pw>] [--json]
   pdf2 page-thumbnail <file> --page <n> [--out <path>] [--password <pw>] [--json]
@@ -259,7 +259,7 @@ Commands:
   set-mark-info  write catalog /MarkInfo flags and write an incremental copy
   clear-mark-info  remove catalog /MarkInfo and write an incremental copy
   page-label-ranges  structured catalog /PageLabels rules (start, style, prefix, first)
-  page-metadata  print or extract one page's XMP metadata stream
+  page-metadata  print or extract one page's XMP metadata stream (--fields parses it)
   set-page-metadata  attach an XMP metadata stream to one page and write an incremental copy
   clear-page-metadata  remove one page's XMP metadata stream and write an incremental copy
   page-thumbnail  read a page's /Thumb thumbnail metadata or extract its image bytes

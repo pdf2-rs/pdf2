@@ -244,3 +244,95 @@ fn page_label_ranges_reports_structured_rules() {
         "{json}"
     );
 }
+
+#[test]
+fn page_metadata_fields_prints_structured_fields() {
+    let file = temp_file("meta-fields.pdf", &sample());
+    let xmp = temp_file(
+        "page-fields.xmp",
+        concat!(
+            "<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>",
+            "<rdf:Description xmlns:dc='http://purl.org/dc/elements/1.1/' xmlns:pdf='http://ns.adobe.com/pdf/1.3/'>",
+            "<dc:title><rdf:Alt><rdf:li xml:lang='x-default'>CLI Page Title</rdf:li></rdf:Alt></dc:title>",
+            "<dc:creator><rdf:Seq><rdf:li>Ada</rdf:li></rdf:Seq></dc:creator>",
+            "<pdf:Producer>pdf2</pdf:Producer>",
+            "<dc:subject><rdf:Bag><rdf:li>tag</rdf:li></rdf:Bag></dc:subject>",
+            "</rdf:Description></rdf:RDF></x:xmpmeta>"
+        )
+        .as_bytes(),
+    );
+    let out = temp_file("meta-fields-out.pdf", b"");
+    let output = binary()
+        .args([
+            "set-page-metadata",
+            file.to_str().expect("path"),
+            "--page",
+            "1",
+            xmp.to_str().expect("path"),
+            "--out",
+            out.to_str().expect("path"),
+        ])
+        .output()
+        .expect("spawn");
+    assert!(output.status.success(), "{}", stdout(&output));
+
+    let output = binary()
+        .args([
+            "page-metadata",
+            out.to_str().expect("path"),
+            "--page",
+            "1",
+            "--fields",
+            "--json",
+        ])
+        .output()
+        .expect("spawn");
+    assert!(output.status.success(), "{}", stdout(&output));
+    let json = stdout(&output);
+    assert!(json.contains("\"fields\":{"), "{json}");
+    assert!(json.contains("\"title\":\"CLI Page Title\""), "{json}");
+    assert!(json.contains("\"creator\":\"Ada\""), "{json}");
+    assert!(json.contains("\"producer\":\"pdf2\""), "{json}");
+    assert!(json.contains("\"keywords\":[\"tag\"]"), "{json}");
+
+    let output = binary()
+        .args([
+            "page-metadata",
+            out.to_str().expect("path"),
+            "--page",
+            "2",
+            "--fields",
+            "--json",
+        ])
+        .output()
+        .expect("spawn");
+    assert!(output.status.success(), "{}", stdout(&output));
+    assert!(stdout(&output).contains("\"fields\":null"));
+
+    let output = binary()
+        .args([
+            "page-metadata",
+            out.to_str().expect("path"),
+            "--page",
+            "1",
+            "--fields",
+        ])
+        .output()
+        .expect("spawn");
+    assert!(output.status.success(), "{}", stdout(&output));
+    assert!(stdout(&output).contains("title: CLI Page Title"));
+
+    let output = binary()
+        .args([
+            "page-metadata",
+            out.to_str().expect("path"),
+            "--page",
+            "1",
+            "--fields",
+            "--out",
+            out.to_str().expect("path"),
+        ])
+        .output()
+        .expect("spawn");
+    assert!(!output.status.success());
+}
