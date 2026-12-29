@@ -50,6 +50,7 @@ mod image_page;
 mod inspection;
 mod inventory;
 mod layers;
+mod page_access;
 mod readers;
 mod readers_more;
 mod thumbnail;
@@ -353,11 +354,12 @@ impl PdfDocument {
     /// `[width, height]` of a page in PDF points, counting from 0.
     #[wasm_bindgen(js_name = pageSize)]
     pub fn page_size(&self, index: usize) -> Result<Vec<f64>, JsError> {
-        let page = self.document.page(index).map_err(failure)?;
-        let rect = page
-            .media_box
-            .ok_or_else(|| JsError::new("page has no media box"))?;
-        Ok(vec![rect.width(), rect.height()])
+        page_access::with_page(&self.document, index, |page| {
+            let rect = page
+                .media_box
+                .ok_or_else(|| JsError::new("page has no media box"))?;
+            Ok(vec![rect.width(), rect.height()])
+        })
     }
 
     /// The zero-based page index carrying a label, or -1 when no page does.
@@ -373,36 +375,40 @@ impl PdfDocument {
     /// Decoded content stream bytes of a page as a Uint8Array.
     #[wasm_bindgen(js_name = pageContent)]
     pub fn page_content(&self, index: usize) -> Result<JsValue, JsError> {
-        let page = self.document.page(index).map_err(failure)?;
-        let content = self.document.page_content(&page).map_err(failure)?;
+        let content = page_access::with_page(&self.document, index, |page| {
+            self.document.page_content(page).map_err(failure)
+        })?;
         Ok(u8_array(content.as_slice())?.into())
     }
 
     /// Number of content streams attached to a page, in painting order.
     #[wasm_bindgen(js_name = pageContentCount)]
     pub fn page_content_count(&self, index: usize) -> Result<usize, JsError> {
-        let page = self.document.page(index).map_err(failure)?;
-        Ok(page.contents.len())
+        page_access::with_page(&self.document, index, |page| Ok(page.contents.len()))
     }
 
     /// Zero-based indexes of pages whose media box contains a point.
     #[wasm_bindgen(js_name = pagesAt)]
     pub fn pages_at(&self, x: f64, y: f64) -> Result<Vec<u32>, JsError> {
-        let pages = self.document.pages().map_err(failure)?;
-        Ok(pages
-            .iter()
-            .enumerate()
-            .filter(|(_, page)| page.contains(x, y))
-            .map(|(index, _)| index as u32)
-            .collect())
+        self.document
+            .with_pages(|pages| {
+                pages
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, page)| page.contains(x, y))
+                    .map(|(index, _)| index as u32)
+                    .collect::<Vec<u32>>()
+            })
+            .map_err(failure)
     }
 
     /// Effective page boxes as `{mediaBox, cropBox, trimBox, bleedBox, artBox}`,
     /// each a four-number array or null.
     #[wasm_bindgen(js_name = pageBoxes)]
     pub fn page_boxes(&self, index: usize) -> Result<JsValue, JsError> {
-        let page = self.document.page(index).map_err(failure)?;
-        let boxes = self.document.page_boxes(&page).map_err(failure)?;
+        let boxes = page_access::with_page(&self.document, index, |page| {
+            self.document.page_boxes(page).map_err(failure)
+        })?;
         let object = js_sys::Object::new();
         for (key, rect) in [
             ("mediaBox", boxes.media_box),
@@ -420,15 +426,15 @@ impl PdfDocument {
     /// The page's effective `/UserUnit`, defaulting to `1.0`.
     #[wasm_bindgen(js_name = pageUserUnit)]
     pub fn page_user_unit(&self, index: usize) -> Result<f64, JsError> {
-        let page = self.document.page(index).map_err(failure)?;
-        self.document.page_user_unit(&page).map_err(failure)
+        page_access::with_page(&self.document, index, |page| {
+            self.document.page_user_unit(page).map_err(failure)
+        })
     }
 
     /// The page's effective `/Rotate`, in degrees clockwise (0, 90, 180 or 270).
     #[wasm_bindgen(js_name = pageRotation)]
     pub fn page_rotation(&self, index: usize) -> Result<f64, JsError> {
-        let page = self.document.page(index).map_err(failure)?;
-        Ok(page.rotate as f64)
+        page_access::with_page(&self.document, index, |page| Ok(page.rotate as f64))
     }
 
     /// The file offset of a stream object's payload, when all bytes are in the file.
@@ -464,8 +470,9 @@ impl PdfDocument {
     /// Extracted text of a page.
     #[wasm_bindgen(js_name = text)]
     pub fn text(&self, index: usize) -> Result<String, JsError> {
-        let page = self.document.page(index).map_err(failure)?;
-        self.document.extract_text(&page).map_err(failure)
+        page_access::with_page(&self.document, index, |page| {
+            self.document.extract_text(page).map_err(failure)
+        })
     }
 
     /// The page's lines as page-space boxes, four numbers per span in reading
@@ -633,8 +640,9 @@ impl PdfDocument {
         {
             return Ok(Rc::clone(spans));
         }
-        let page = self.document.page(index).map_err(failure)?;
-        let spans = Rc::new(self.document.spans(&page).map_err(failure)?);
+        let spans = Rc::new(page_access::with_page(&self.document, index, |page| {
+            self.document.spans(page).map_err(failure)
+        })?);
         *self.spans.borrow_mut() = Some((index, Rc::clone(&spans)));
         Ok(spans)
     }
@@ -782,8 +790,9 @@ impl PdfDocument {
     /// The page's annotations as objects with subtype, rect, contents and flags.
     #[wasm_bindgen(js_name = annotations)]
     pub fn annotations(&self, index: usize) -> Result<JsValue, JsError> {
-        let page = self.document.page(index).map_err(failure)?;
-        let annotations = self.document.annotations_on(&page).map_err(failure)?;
+        let annotations = page_access::with_page(&self.document, index, |page| {
+            self.document.annotations_on(page).map_err(failure)
+        })?;
         let array = js_sys::Array::new();
         for annotation in annotations {
             let object = js_sys::Object::new();
@@ -1022,11 +1031,9 @@ impl PdfDocument {
     /// reason). See the README's actions section for the exact fields.
     #[wasm_bindgen(js_name = links)]
     pub fn links(&self, index: usize) -> Result<JsValue, JsError> {
-        let page = self.document.page(index).map_err(failure)?;
-        let links = self
-            .document
-            .link_actions_detail_on(&page)
-            .map_err(failure)?;
+        let links = page_access::with_page(&self.document, index, |page| {
+            self.document.link_actions_detail_on(page).map_err(failure)
+        })?;
         let array = js_sys::Array::new();
         for link in links {
             let object = js_sys::Object::new();
