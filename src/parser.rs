@@ -12,7 +12,7 @@ use crate::error::{Error, Result};
 use crate::lexer::{Lexer, Token};
 use crate::object::{Dictionary, Object, ObjectId, Stream};
 
-mod stream;
+pub mod stream;
 
 use stream::{
     StreamLength, checked_end, endstream_after, scan_endstream, stream_data_start, stream_length,

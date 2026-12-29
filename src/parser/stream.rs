@@ -1,4 +1,4 @@
-//! Stream payload delimiters for the object parser.
+//! Stream payload delimiters and the borrowed content-stream token step.
 
 use crate::error::{Error, Result};
 use crate::lexer::Token;
@@ -6,6 +6,26 @@ use crate::lexer::reference::{ContentItem, Leading};
 use crate::object::{Dictionary, Object, ObjectId};
 
 use super::Parser;
+
+/// One step of a content-stream token loop.
+///
+/// A regular-character run that does not start a number is reported as a
+/// borrowed operator instead of allocating a keyword token; anything else is
+/// left for [`Parser::parse_object`]. When lookahead tokens are already
+/// buffered the step is [`ContentToken::Buffered`], and the caller falls back
+/// to [`Parser::peek_token`] and [`Parser::next_token`] exactly as the
+/// content-stream reader does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContentToken<'a> {
+    /// An operator borrowed from the content stream.
+    Operator(&'a [u8]),
+    /// End of the content stream.
+    Eof,
+    /// An operand, which the caller parses as an object with [`Parser::parse_object`].
+    Operand,
+    /// Tokens were already buffered; fall back to [`Parser::peek_token`] and [`Parser::next_token`].
+    Buffered,
+}
 
 impl<'a> Parser<'a> {
     /// Consume the next token when it is exactly `expected`, without
@@ -28,16 +48,34 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Advance one step through a content stream, borrowing operators from
+    /// the input slice.
+    ///
+    /// [`ContentToken::Operator`] is a regular-character run that does not
+    /// start a number; [`ContentToken::Operand`] leaves the cursor for
+    /// [`Parser::parse_object`]. [`ContentToken::Buffered`] means tokens are
+    /// already buffered, so the caller must consume them with
+    /// [`Parser::peek_token`] and [`Parser::next_token`]. Errors and cursor
+    /// positions match the token-based path.
+    pub fn next_content_token(&mut self) -> Result<ContentToken<'a>> {
+        if self.buffered_len > 0 {
+            return Ok(ContentToken::Buffered);
+        }
+        Ok(match self.lexer.leading()? {
+            Leading::Keyword(word) => ContentToken::Operator(word),
+            Leading::Eof => ContentToken::Eof,
+            Leading::Other => ContentToken::Operand,
+        })
+    }
+
     /// The next content-stream item: a borrowed operator, EOF, or an operand
     /// left for [`Parser::parse_object`].
     pub(crate) fn next_content_item(&mut self) -> Result<ContentItem<'a>> {
-        if self.buffered_len > 0 {
-            return Ok(ContentItem::Buffered);
-        }
-        Ok(match self.lexer.leading()? {
-            Leading::Keyword(word) => ContentItem::Operator(word),
-            Leading::Eof => ContentItem::Eof,
-            Leading::Other => ContentItem::Operand,
+        Ok(match self.next_content_token()? {
+            ContentToken::Operator(word) => ContentItem::Operator(word),
+            ContentToken::Eof => ContentItem::Eof,
+            ContentToken::Operand => ContentItem::Operand,
+            ContentToken::Buffered => ContentItem::Buffered,
         })
     }
 }
@@ -150,4 +188,36 @@ pub(super) fn scan_endstream(input: &[u8], start: usize) -> Result<(usize, usize
         data_end -= 1;
     }
     Ok((data_end, found + ENDSTREAM.len()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ContentToken, Parser};
+    use crate::lexer::Token;
+    use crate::object::Object;
+
+    #[test]
+    fn content_tokens_borrow_operators_and_report_buffered_lookahead() {
+        let input = b"10 20 cm Q";
+        let mut parser = Parser::new(input);
+        for _ in 0..2 {
+            assert_eq!(parser.next_content_token().unwrap(), ContentToken::Operand);
+            assert!(matches!(parser.parse_object().unwrap(), Object::Integer(_)));
+        }
+        let ContentToken::Operator(operator) = parser.next_content_token().unwrap() else {
+            panic!("expected a borrowed operator");
+        };
+        assert_eq!(operator, b"cm");
+        assert!(input.as_ptr_range().contains(&operator.as_ptr()));
+        assert_eq!(
+            parser.next_content_token().unwrap(),
+            ContentToken::Operator(b"Q")
+        );
+        assert_eq!(parser.next_content_token().unwrap(), ContentToken::Eof);
+
+        let mut parser = Parser::new(b"cm");
+        assert!(matches!(parser.peek_token().unwrap(), Token::Keyword(_)));
+        assert_eq!(parser.next_content_token().unwrap(), ContentToken::Buffered);
+        assert!(matches!(parser.next_token().unwrap(), Token::Keyword(_)));
+    }
 }
