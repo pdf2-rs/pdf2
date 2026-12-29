@@ -152,11 +152,10 @@ impl MutableDocument {
                 let state = match dict.get(b"AS") {
                     Some(value) => match self.resolve_with_id(value)?.1 {
                         Object::Name(name) => states.get(name.as_slice()).cloned(),
-                        _ => None,
+                        _ => states.iter().next().map(|(_, value)| value.clone()),
                     },
-                    None => None,
-                }
-                .or_else(|| states.iter().next().map(|(_, value)| value.clone()));
+                    None => states.iter().next().map(|(_, value)| value.clone()),
+                };
                 let Some(state) = state else {
                     return Ok(None);
                 };
