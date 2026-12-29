@@ -79,16 +79,13 @@ mod text_page;
 mod threads_edit;
 pub(crate) mod transition_edit;
 mod viewer_boundary_edit;
-pub(crate) use authoring_text::text_object;
-pub(crate) use measure_edit::{geospatial_object, measurement_object};
-
-use crate::document::ObjectSource;
-use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId, PdfString, Stream};
+use crate::{document::ObjectSource, edit::MutableDocument};
 use alloc::vec;
 use alloc::vec::Vec;
-
+pub(crate) use authoring_text::text_object;
+pub(crate) use measure_edit::{geospatial_object, measurement_object};
 /// Resolve one indirect reference through the overlay without expanding arrays.
 pub(crate) fn shallow(edit: &MutableDocument, object: Option<&Object>) -> Result<Option<Object>> {
     match object {
