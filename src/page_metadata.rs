@@ -5,7 +5,6 @@ use alloc::vec::Vec;
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::metadata::{MetadataExtras, XmpMetadata};
-use crate::object::Object;
 
 impl Document {
     /// The decoded XMP metadata packet attached to page `index`, if any.
@@ -23,11 +22,11 @@ impl Document {
         else {
             return Ok(None);
         };
-        match self.resolve_shallow(Some(&metadata))? {
-            Some(Object::Stream(stream)) => Ok(Some(
+        match crate::indirect::resolve_chain(self, &metadata)? {
+            Some(crate::object::Object::Stream(stream)) => Ok(Some(
                 self.decode_stream_with_limit(&stream, crate::metadata::MAX_XMP_BYTES)?,
             )),
-            Some(Object::Null) | None => Ok(None),
+            None => Ok(None),
             _ => Err(Error::malformed("page /Metadata must be a stream")),
         }
     }

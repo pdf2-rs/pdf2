@@ -320,9 +320,9 @@ impl Document {
         let Some(metadata) = catalog.get(b"Metadata") else {
             return Ok(None);
         };
-        let stream = match self.resolve_shallow(Some(metadata))? {
+        let stream = match crate::indirect::resolve_chain(self, metadata)? {
             Some(Object::Stream(stream)) => stream,
-            Some(Object::Null) | None => return Ok(None),
+            None => return Ok(None),
             _ => {
                 return Err(Error::Malformed {
                     what: "/Metadata must be a stream",
@@ -351,11 +351,11 @@ impl Document {
         let Some(metadata) = catalog.get(b"Metadata") else {
             return Ok(None);
         };
-        match self.resolve_shallow(Some(metadata))? {
+        match crate::indirect::resolve_chain(self, metadata)? {
             Some(Object::Stream(stream)) => Ok(Some(
                 self.decode_stream_with_limit(&stream, crate::metadata::MAX_XMP_BYTES)?,
             )),
-            Some(Object::Null) | None => Ok(None),
+            None => Ok(None),
             _ => Err(Error::Malformed {
                 what: "/Metadata must be a stream",
                 offset: None,
