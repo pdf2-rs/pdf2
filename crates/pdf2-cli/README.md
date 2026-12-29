@@ -68,7 +68,7 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
 | `pdf2 clear-geospatial <file> --page <n> --out <path> [--json]` | remove a page geospatial `/Measure` |
 | `pdf2 set-page-viewports <file> --page <n> --viewports <json-file> --out <path> [--json]` | replace a page's `/VP` viewport array from JSON |
 | `pdf2 clear-page-viewports <file> --page <n> --out <path> [--json]` | remove a page's `/VP` viewport array |
-| `pdf2 set-annotation-details <file> --page <n> --index <m> --spec <json-file> --out <path> [--json]` | set annotation `/RD`, FreeText details, or rectilinear/geospatial `/Measure` from JSON |
+| `pdf2 set-annotation-details <file> --page <n> --index <m> --spec <json-file> --out <path> [--json]` | set annotation `/RD`, FreeText or Redact details, or rectilinear/geospatial `/Measure` from JSON |
  | `pdf2 set-piece-info <file> --page <n> --application <name> --data-file <path> [--last-modified <date>] --out <path> [--json]` | write one `/PieceInfo` application entry |
  | `pdf2 clear-piece-info <file> --page <n> [--application <name>] --out <path> [--json]` | remove one `/PieceInfo` application, or all page entries |
 | `pdf2 replace-page-content <file> --page <n> --content-file <path> --out <path> [--json]` | replace a page's `/Contents` with one content stream read from `--content-file` |
@@ -290,9 +290,11 @@ types and values the library refuses are input errors (exit 2) and leave
   `lpts` and `pcsm` (12 numbers or `null`). A coordinate-system object carries
   optional `type`, `epsg` and `wkt`:
   `{"type":"GEOGCS","epsg":4326,"wkt":"WGS 84"}`.
-- `set-annotation-details` accepts `measure` (a measurement object or `null`)
-  and `geospatial` (a geospatial object or `null`) beside `rectDifferences`
-  and `freeText` for the selected one-based annotation. `measure: null`
+- `set-annotation-details` accepts `measure` (a measurement object or `null`),
+  `geospatial` (a geospatial object or `null`), `redact` (a Redact details object
+  or `null`) beside `rectDifferences` and `freeText` for the selected one-based
+  annotation. A `redact` object carries `overlayText`, `defaultAppearance`,
+  `quadding` (`0..=2`), `fillColor` (three `0..=1` components) and `repeat`. `measure: null`
   removes either `/Measure` kind; `geospatial: null` removes only a `/GEO`
   measure; `measure` and `geospatial` cannot both appear in one spec. The
   page's own `/Measure` and unrelated annotation keys are preserved, and a

@@ -1,6 +1,6 @@
 //! JSON shapes for the wave 22 authoring commands.
 
-use pdf2::{FreeTextProperties, Geospatial, Measurement, PushButtonSpec, Rect};
+use pdf2::{FreeTextProperties, Geospatial, Measurement, PushButtonSpec, Rect, RedactProperties};
 
 use crate::authoring_wave11_json::{check_keys, field_value, optional_string};
 use crate::json_parse::Value;
@@ -121,6 +121,7 @@ pub(crate) fn form_defaults(value: &Value) -> Result<FormDefaults, String> {
 pub(crate) struct AnnotationDetails {
     pub rect_differences: Option<Option<[f64; 4]>>,
     pub free_text: Option<Option<FreeTextProperties>>,
+    pub redact: Option<Option<RedactProperties>>,
     pub measure: Option<Option<Measurement>>,
     pub geospatial: Option<Option<Geospatial>>,
 }
@@ -174,12 +175,78 @@ fn free_text_properties(value: &Value) -> Result<FreeTextProperties, String> {
     })
 }
 
+fn redact_properties(value: &Value) -> Result<RedactProperties, String> {
+    let path = "redact";
+    let fields = object_fields(value, path)?;
+    check_keys(
+        fields,
+        &[
+            "overlayText",
+            "defaultAppearance",
+            "quadding",
+            "fillColor",
+            "repeat",
+        ],
+        path,
+    )?;
+    let quadding = match field_value(fields, "quadding") {
+        None | Some(Value::Null) => None,
+        Some(Value::Number(number))
+            if number.is_finite() && number.fract() == 0.0 && (0.0..=2.0).contains(number) =>
+        {
+            Some(*number as i64)
+        }
+        Some(_) => return Err(format!("{path}: `quadding` must be 0, 1, 2 or null")),
+    };
+    let fill_color = match field_value(fields, "fillColor") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(items)) if items.is_empty() => Vec::new(),
+        Some(Value::Array(items)) if items.len() == 3 => {
+            let mut out = Vec::with_capacity(3);
+            for (index, item) in items.iter().enumerate() {
+                match item {
+                    Value::Number(number) if number.is_finite() && (0.0..=1.0).contains(number) => {
+                        out.push(*number);
+                    }
+                    _ => {
+                        return Err(format!("{path}: `fillColor`[{index}] must be in 0..=1"));
+                    }
+                }
+            }
+            out
+        }
+        Some(_) => {
+            return Err(format!(
+                "{path}: `fillColor` must be an array of three numbers or null"
+            ));
+        }
+    };
+    let repeat = match field_value(fields, "repeat") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(flag)) => Some(*flag),
+        Some(_) => return Err(format!("{path}: `repeat` must be true, false or null")),
+    };
+    Ok(RedactProperties {
+        overlay_text: optional_string(fields, "overlayText", path)?,
+        default_appearance: optional_string(fields, "defaultAppearance", path)?,
+        quadding,
+        fill_color,
+        repeat,
+    })
+}
+
 pub(crate) fn annotation_details(value: &Value) -> Result<AnnotationDetails, String> {
     let path = "annotationDetails";
     let fields = object_fields(value, path)?;
     check_keys(
         fields,
-        &["rectDifferences", "freeText", "measure", "geospatial"],
+        &[
+            "rectDifferences",
+            "freeText",
+            "redact",
+            "measure",
+            "geospatial",
+        ],
         path,
     )?;
     let rect_differences = match field_value(fields, "rectDifferences") {
@@ -194,6 +261,11 @@ pub(crate) fn annotation_details(value: &Value) -> Result<AnnotationDetails, Str
         None => None,
         Some(Value::Null) => Some(None),
         Some(value) => Some(Some(free_text_properties(value)?)),
+    };
+    let redact = match field_value(fields, "redact") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(value) => Some(Some(redact_properties(value)?)),
     };
     let measure = match field_value(fields, "measure") {
         None => None,
@@ -212,16 +284,18 @@ pub(crate) fn annotation_details(value: &Value) -> Result<AnnotationDetails, Str
     }
     if rect_differences.is_none()
         && free_text.is_none()
+        && redact.is_none()
         && measure.is_none()
         && geospatial.is_none()
     {
         return Err(format!(
-            "{path}: at least one of `rectDifferences`, `freeText`, `measure` or `geospatial` is required"
+            "{path}: at least one of `rectDifferences`, `freeText`, `redact`, `measure` or `geospatial` is required"
         ));
     }
     Ok(AnnotationDetails {
         rect_differences,
         free_text,
+        redact,
         measure,
         geospatial,
     })

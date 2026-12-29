@@ -50,6 +50,40 @@ expect(withCaret.annotations(0)[1].subtype === 'Caret', 'caret subtype');
 const withRedact = wasm.open(withCaret.addRedactAnnotation(0, [10, 60, 80, 80], [0, 0, 0], 'REDACTED'), undefined);
 expect(withRedact.annotations(0)[2].subtype === 'Redact', 'redact subtype');
 refuses(() => doc.addRedactAnnotation(0, [0, 0, 10, 10], [0, 0, 0], ''), 'redact refuses empty overlay');
+const redacts = withRedact.redactAnnotations(0);
+expect(
+  redacts.length === 1 &&
+    redacts[0].overlayText === 'REDACTED' &&
+    redacts[0].quadding === 0 &&
+    redacts[0].fillColor.join(',') === '0,0,0' &&
+    redacts[0].repeat === null,
+  `redactAnnotations: ${JSON.stringify(redacts)}`,
+);
+const updatedRedact = wasm.open(
+  withRedact.setRedactAnnotation(0, 2, {
+    overlayText: 'Updated',
+    defaultAppearance: '/Helv 14 Tf 0 g',
+    quadding: 2,
+    fillColor: [1, 1, 1],
+    repeat: true,
+  }),
+  undefined,
+);
+const updatedRedactItem = updatedRedact.redactAnnotations(0)[0];
+expect(
+  updatedRedactItem &&
+    updatedRedactItem.overlayText === 'Updated' &&
+    updatedRedactItem.defaultAppearance === '/Helv 14 Tf 0 g' &&
+    updatedRedactItem.quadding === 2 &&
+    updatedRedactItem.fillColor.join(',') === '1,1,1' &&
+    updatedRedactItem.repeat === true,
+  `setRedactAnnotation: ${JSON.stringify(updatedRedactItem)}`,
+);
+expect(updatedRedact.annotations(0)[2].subtype === 'Redact', 'setRedactAnnotation keeps subtype');
+refuses(() => withRedact.setRedactAnnotation(0, 2, { overlayText: '' }), 'setRedactAnnotation refuses empty overlay');
+refuses(() => withRedact.setRedactAnnotation(0, 2, { quadding: 4 }), 'setRedactAnnotation quadding must be 0..=2');
+refuses(() => withRedact.setRedactAnnotation(0, 2, { fillColor: [2, 0, 0] }), 'setRedactAnnotation colour must be 0..=1');
+refuses(() => withRedact.setRedactAnnotation(0, 0, { quadding: 1 }), 'setRedactAnnotation refuses non-Redact');
 refuses(() => doc.addCaretAnnotation(0, [0, 0, 10, 10], [2, 0, 0], null), 'caret refuses bad colour');
 
 const form = wasm.open(
