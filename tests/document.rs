@@ -684,7 +684,7 @@ fn embedded_file_data_decodes_the_attachment_stream() {
 #[test]
 fn embedded_files_read_the_name_tree() {
     let bytes = std::fs::read("corpus/tier-a/encrypted-attachment.pdf").expect("read");
-    let document = pdf2::Document::open(bytes).expect("open");
+    let document = pdf2::Document::open_with_password(bytes, b"000000").expect("open");
     let files = document.embedded_files().expect("embedded files");
     assert_eq!(files.len(), 1, "the document carries one attachment");
     let file = &files[0];

@@ -44,7 +44,7 @@ const SAMPLES = [
   { file: 'samples/forms.pdf', title: 'AcroForm fields and choices' },
   { file: 'samples/tagged.pdf', title: 'Tagged PDF with a structure tree' },
   { file: 'samples/alphatrans.pdf', title: 'Links, metadata and alpha transparency' },
-  { file: 'samples/attachment.pdf', title: 'An encrypted file with an attachment' },
+  { file: 'samples/attachment.pdf', title: 'An encrypted file with an attachment', password: '000000' },
   { file: 'samples/optional-content.pdf', title: 'Optional-content layers' },
   { generated: 'multilingual', title: 'Multilingual: Russian, Chinese, Japanese, Arabic, Hindi' },
 ];

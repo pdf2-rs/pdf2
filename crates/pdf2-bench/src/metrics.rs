@@ -14,6 +14,14 @@ use pdf2_render::{RenderOptions, render_page};
 /// encrypted with this password (`tests/fixtures/encrypted-r4-*.pdf`), and the
 /// benchmark is meant to measure reading them, not to route around them.
 const FIXTURE_PASSWORD: &[u8] = b"user";
+/// The corpus `encrypted-attachment.pdf` is attachment-only encrypted with
+/// this pdf.js test password; strings and streams stay clear.
+const CORPUS_ATTACHMENT_PASSWORD: &[u8] = b"000000";
+
+fn open_fixture(bytes: &[u8]) -> Result<Document, pdf2::Error> {
+    Document::open_with_password(bytes.to_vec(), FIXTURE_PASSWORD)
+        .or_else(|_| Document::open_with_password(bytes.to_vec(), CORPUS_ATTACHMENT_PASSWORD))
+}
 
 use crate::alloc;
 use crate::corpus::Group;
@@ -124,8 +132,7 @@ fn for_each_page(
 fn unsupported_pages(group: &Group) -> Result<usize, String> {
     let mut skipped = 0;
     for file in &group.files {
-        let document = Document::open_with_password(file.clone(), FIXTURE_PASSWORD)
-            .map_err(|error| error.to_string())?;
+        let document = open_fixture(file).map_err(|error| error.to_string())?;
         for_each_page(&document, |page| {
             match document.extract_text(page) {
                 Ok(_) => {}
@@ -151,8 +158,7 @@ fn measure_group(group: &Group, runs: usize) -> Result<GroupMeasurement, String>
     let (page_count, allocations, alloc_bytes) = allocation_pass(group)?;
     let read = median_timing(runs, || {
         for file in &group.files {
-            let document = Document::open_with_password(file.clone(), FIXTURE_PASSWORD)
-                .map_err(|error| error.to_string())?;
+            let document = open_fixture(file).map_err(|error| error.to_string())?;
             for_each_page(&document, |page| {
                 document
                     .page_content(page)
@@ -170,8 +176,7 @@ fn measure_group(group: &Group, runs: usize) -> Result<GroupMeasurement, String>
     })?;
     let walk = median_timing(runs, || {
         for file in &group.files {
-            let document = Document::open_with_password(file.clone(), FIXTURE_PASSWORD)
-                .map_err(|error| error.to_string())?;
+            let document = open_fixture(file).map_err(|error| error.to_string())?;
             for_each_page(&document, |page| {
                 document
                     .page_content(page)
@@ -183,8 +188,7 @@ fn measure_group(group: &Group, runs: usize) -> Result<GroupMeasurement, String>
     })?;
     let extraction = median_timing(runs, || {
         for file in &group.files {
-            let document = Document::open_with_password(file.clone(), FIXTURE_PASSWORD)
-                .map_err(|error| error.to_string())?;
+            let document = open_fixture(file).map_err(|error| error.to_string())?;
             for_each_page(&document, |page| {
                 if let Err(error) = document.extract_text(page)
                     && !matches!(error, pdf2::Error::Unsupported { .. })
@@ -198,8 +202,7 @@ fn measure_group(group: &Group, runs: usize) -> Result<GroupMeasurement, String>
     })?;
     let render = median_timing(runs, || {
         for file in &group.files {
-            let document = Document::open_with_password(file.clone(), FIXTURE_PASSWORD)
-                .map_err(|error| error.to_string())?;
+            let document = open_fixture(file).map_err(|error| error.to_string())?;
             for_each_page(&document, |page| {
                 let options = RenderOptions {
                     scale: RENDER_SCALE,
@@ -230,8 +233,7 @@ fn allocation_pass(group: &Group) -> Result<(u64, u64, u64), String> {
     alloc::reset();
     let mut pages = 0_u64;
     for file in &group.files {
-        let document = Document::open_with_password(file.clone(), FIXTURE_PASSWORD)
-            .map_err(|error| error.to_string())?;
+        let document = open_fixture(file).map_err(|error| error.to_string())?;
         for_each_page(&document, |page| {
             pages += 1;
             document

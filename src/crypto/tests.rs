@@ -132,6 +132,25 @@ fn unsupported_versions_are_rejected() {
 }
 
 #[test]
+fn all_identity_classes_still_skip_password_checks() {
+    for (version, revision) in [(4, 4), (5, 6)] {
+        let mut dict = encrypt_dict(-1);
+        dict.insert("V", Object::Integer(version));
+        dict.insert("R", Object::Integer(revision));
+        dict.insert("StmF", Object::name("Identity"));
+        dict.insert("StrF", Object::name("Identity"));
+        dict.insert("EFF", Object::name("Identity"));
+        let identity = Encryption::new(&dict, b"wrong").expect("identity ignores the password");
+        assert!(identity.is_identity());
+        let info = identity.info();
+        assert_eq!(info.string_cipher, "Identity");
+        assert_eq!(info.stream_cipher, "Identity");
+        assert_eq!(info.embedded_cipher, "Identity");
+        assert_eq!(identity.decrypt_string(b"plain").expect("plain"), b"plain");
+    }
+}
+
+#[test]
 fn a_wrong_password_is_an_error_without_parsing_anything_else() {
     let dict = encrypt_dict(-1);
     let error = Encryption::new(&dict, b"password").expect_err("wrong password");

@@ -9,6 +9,8 @@ use pdf2::{Document, MutableDocument, Object, ObjectId, Stream};
 
 const R6: &[u8] = include_bytes!("fixtures/crypt-classes-r6.pdf");
 const R4: &[u8] = include_bytes!("fixtures/crypt-classes-r4.pdf");
+const EFF_R6: &[u8] = include_bytes!("fixtures/crypt-eff-r6.pdf");
+const EFF_R4: &[u8] = include_bytes!("fixtures/crypt-eff-r4.pdf");
 const PASSWORD: &[u8] = b"user";
 const CONTENT: &[u8] = b"BT /F1 24 Tf 72 700 Td (Crypt hello) Tj ET";
 const EMBEDDED: &[u8] = b"embedded\x00payload";
@@ -73,6 +75,46 @@ fn revision_4_mixed_classes_decrypt_strings_streams_and_eff() {
     assert!(contains(R4, b"/StmF /StdCF /StrF /Identity /EFF /Rc4CF"));
     assert_round_trip(R4, "1.7");
     assert!(!contains(R4, EMBEDDED), "RC4 EFF ciphertext");
+}
+
+#[test]
+fn identity_strings_and_streams_still_verify_and_decrypt_eff() {
+    for (bytes, version, embedded_cipher) in
+        [(EFF_R6, "2.0", "AES-256"), (EFF_R4, "1.7", "AES-128")]
+    {
+        assert!(contains(
+            bytes,
+            b"/StmF /Identity /StrF /Identity /EFF /StdCF"
+        ));
+        assert!(!contains(bytes, EMBEDDED), "EFF ciphertext");
+
+        let document = open(bytes);
+        assert_eq!(document.version(), version);
+        let info = document
+            .encryption_info()
+            .expect("info")
+            .expect("encrypted document has encryption info");
+        assert_eq!(info.string_cipher, "Identity");
+        assert_eq!(info.stream_cipher, "Identity");
+        assert_eq!(info.embedded_cipher, embedded_cipher);
+
+        let page = document.page(0).expect("page");
+        assert_eq!(document.page_content(&page).expect("content"), CONTENT);
+        assert_eq!(document.extract_text(&page).expect("text"), "Crypt hello");
+        assert_eq!(document.metadata().expect("metadata").expect("XMP"), XMP);
+        let files = document.embedded_files().expect("embedded files");
+        assert_eq!(files.len(), 1);
+        assert_eq!(
+            document
+                .embedded_file_data(&files[0])
+                .expect("embedded data"),
+            EMBEDDED
+        );
+
+        let error = Document::open_with_password(bytes, b"wrong")
+            .expect_err("wrong password must not open identity strings/streams");
+        assert!(error.to_string().contains("password"), "{error}");
+    }
 }
 
 fn replace_same_length(bytes: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
