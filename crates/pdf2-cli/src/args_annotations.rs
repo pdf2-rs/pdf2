@@ -33,6 +33,8 @@ pub enum AnnotationKind {
     Caret,
     /// `/Redact` annotation.
     Redact,
+    /// `/Popup` annotation linked to a parent annotation.
+    Popup,
 }
 
 impl AnnotationKind {
@@ -50,6 +52,7 @@ impl AnnotationKind {
             "squiggly" => Some(Self::Squiggly),
             "caret" => Some(Self::Caret),
             "redact" => Some(Self::Redact),
+            "popup" => Some(Self::Popup),
             _ => None,
         }
     }
@@ -68,6 +71,7 @@ impl AnnotationKind {
             Self::Squiggly => "Squiggly",
             Self::Caret => "Caret",
             Self::Redact => "Redact",
+            Self::Popup => "Popup",
         }
     }
 }
@@ -87,8 +91,10 @@ pub struct AddAnnotation {
     pub contents: Option<String>,
     /// Optional `/Name` standard icon for a `/Text` annotation.
     pub icon: Option<String>,
-    /// Whether a `/Text` annotation starts open (`/Open true`).
+    /// Whether a `/Text` annotation or `/Popup` starts open (`/Open true`).
     pub open: bool,
+    /// One-based position of the parent annotation for `--kind popup`.
+    pub parent: Option<usize>,
     /// Optional `/C` colour components in `0..=1`.
     pub color: Option<[f64; 3]>,
     /// Optional `/T` title.
@@ -149,6 +155,7 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
     let mut contents: Option<String> = None;
     let mut icon: Option<String> = None;
     let mut open = false;
+    let mut parent: Option<usize> = None;
     let mut color: Option<[f64; 3]> = None;
     let mut title: Option<String> = None;
     let mut subject: Option<String> = None;
@@ -180,8 +187,8 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
                 let text = value(args, index)?;
                 kind = Some(AnnotationKind::parse(text).ok_or_else(|| {
                     Failure::usage(format!(
-                        "unknown annotation kind `{text}` (use highlight, underline, strikeout, \
-                         text, freetext, square, circle, line, squiggly, caret or redact)"
+                            "unknown annotation kind `{text}` (use highlight, underline, strikeout, \
+                             text, freetext, square, circle, line, squiggly, caret, redact or popup)"
                     ))
                 })?);
                 index += 2;
@@ -201,6 +208,17 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
             "--open" => {
                 open = true;
                 index += 1;
+            }
+            "--parent" => {
+                let text = value(args, index)?;
+                let number: usize = text.parse().map_err(|_| {
+                    Failure::usage(format!("`--parent` needs a number, got `{text}`"))
+                })?;
+                if number == 0 {
+                    return Err(Failure::usage("`--parent` counts from 1"));
+                }
+                parent = Some(number);
+                index += 2;
             }
             "--color" => {
                 color = Some(color_value(args, index)?);
@@ -280,15 +298,24 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
     let page = page.ok_or_else(|| Failure::usage("`add-annotation` needs `--page <n>`"))?;
     let kind = kind.ok_or_else(|| {
         Failure::usage(
-            "`add-annotation` needs `--kind <highlight|underline|strikeout|squiggly|text|freetext|square|circle|line|caret|redact>`",
+            "`add-annotation` needs `--kind <highlight|underline|strikeout|squiggly|text|freetext|square|circle|line|caret|redact|popup>`",
         )
     })?;
     let rect = rect.ok_or_else(|| Failure::usage("`add-annotation` needs `--rect x0 y0 x1 y1`"))?;
     check_rect(rect, kind == AnnotationKind::Line)?;
-    if (icon.is_some() || open) && kind != AnnotationKind::Text {
+    if icon.is_some() && kind != AnnotationKind::Text {
+        return Err(Failure::usage("`--icon` applies only to `--kind text`"));
+    }
+    if open && !matches!(kind, AnnotationKind::Text | AnnotationKind::Popup) {
         return Err(Failure::usage(
-            "`--icon` and `--open` apply only to `--kind text`",
+            "`--open` applies only to `--kind text` and `--kind popup`",
         ));
+    }
+    if kind == AnnotationKind::Popup && parent.is_none() {
+        return Err(Failure::usage("`--kind popup` needs `--parent <n>`"));
+    }
+    if parent.is_some() && kind != AnnotationKind::Popup {
+        return Err(Failure::usage("`--parent` applies only to `--kind popup`"));
     }
     let out = out.ok_or_else(|| Failure::usage("`add-annotation` needs `--out <path>`"))?;
     Ok(Command::AddAnnotation(AddAnnotation {
@@ -299,6 +326,7 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
         contents,
         icon,
         open,
+        parent,
         color,
         title,
         subject,

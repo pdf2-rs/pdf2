@@ -198,6 +198,39 @@ expect(
   'clears both popup links',
 );
 
+const popupBytes = doc.addPopupAnnotation(0, 0, [60, 10, 160, 80], true);
+const popupDoc = wasm.open(popupBytes, undefined);
+const createdLinks = popupDoc.pageAnnotationPopups(0);
+expect(
+  createdLinks.length === 4 &&
+    createdLinks[0].popupIndex === 3 &&
+    createdLinks[0].popup === '9 0' &&
+    createdLinks[3].parentIndex === 0 &&
+    createdLinks[3].parent === '4 0',
+  `addPopupAnnotation links reciprocally: ${JSON.stringify(createdLinks)}`,
+);
+expect(
+  popupDoc.annotations(0)[3].subtype === 'Popup' &&
+    new TextDecoder().decode(popupBytes).includes('/Open true'),
+  'addPopupAnnotation writes /Subtype /Popup and /Open true',
+);
+refuses(
+  () => popupDoc.addPopupAnnotation(0, 0, [60, 10, 160, 80], false),
+  'addPopupAnnotation refuses a parent that already has /Popup',
+);
+refuses(
+  () => popupDoc.addPopupAnnotation(0, 3, [60, 10, 160, 80], false),
+  'addPopupAnnotation refuses a Popup parent',
+);
+refuses(
+  () => doc.addPopupAnnotation(0, 9, [60, 10, 160, 80], false),
+  'addPopupAnnotation refuses an out-of-range parent',
+);
+refuses(
+  () => doc.addPopupAnnotation(0, 0, [0, 0, 0, 0], false),
+  'addPopupAnnotation refuses a zero-size rectangle',
+);
+
 const withLayer = wasm.open(doc.setAnnotationOptionalContent(0, 0, 'Layer A'), undefined);
 expect(
   withLayer.pageAnnotationOptionalContent(0)[0] === '8 0',

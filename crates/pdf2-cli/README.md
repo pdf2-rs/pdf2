@@ -56,7 +56,7 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
  | `pdf2 add-image-page <file> --image <path> --format <rgb\|gray\|jpeg> --width <n> --height <n> [--rect x,y,w,h] --out <path>` | append a page drawing one RGB8, Gray8 or JPEG image (`--rect` places it at `x,y` with size `w,h`; omitted fills the inherited page box) |
  | `pdf2 remove-page <file> --page <n> --out <path>` | delete a page |
  | `pdf2 add-link <file> --page <n> --rect <x0> <y0> <x1> <y1> (--uri <uri> \| --dest-page <n> [--fit \| --xyz <left> <top> <zoom>] \| --named-dest <name>) --out <path>` | add a URI, GoTo or named-destination link annotation |
- | `pdf2 add-annotation <file> --page <n> --kind <kind> --rect <x0> <y0> <x1> <y1> [--contents <text>] [--icon <Comment\|Key\|Note\|Help\|NewParagraph\|Paragraph\|Insert>] [--open] [--color <r> <g> <b>] [--title <text>] [--subject <text>] [--opacity <f>] [--unique-name <text>] [--modified <date>] [--created <date>] [--blend-mode <name>] [--interior-color <r> <g> <b>] [--border-style <S\|D\|B\|I>] [--border-width <f>] --out <path>` | add a markup, text, shape or line annotation |
+ | `pdf2 add-annotation <file> --page <n> --kind <kind> --rect <x0> <y0> <x1> <y1> [--contents <text>] [--icon <Comment\|Key\|Note\|Help\|NewParagraph\|Paragraph\|Insert>] [--open] [--parent <n>] [--color <r> <g> <b>] [--title <text>] [--subject <text>] [--opacity <f>] [--unique-name <text>] [--modified <date>] [--created <date>] [--blend-mode <name>] [--interior-color <r> <g> <b>] [--border-style <S\|D\|B\|I>] [--border-width <f>] --out <path>` | add a markup, text, shape, line or popup annotation |
  | `pdf2 remove-annotation <file> --page <n> --index <n> --out <path>` | remove one annotation by its one-based index |
  | `pdf2 clear-annotations <file> (--page <n> \| --all) --out <path>` | remove every annotation from one page or all pages |
  | `pdf2 flatten-annotations <file> (--page <n> \| --all) --out <path>` | fold visible annotation appearances into page content |
@@ -107,7 +107,8 @@ order `pdf2 annotations` prints for that page.
   `--dest-page` and cannot be combined. `--named-dest` writes the name as the
   link's `/Dest` string and needs no view options.
 - `add-annotation` takes `--kind` one of `highlight`, `underline`,
-  `strikeout`, `text`, `freetext`, `square`, `circle` or `line`, and
+  `strikeout`, `text`, `freetext`, `square`, `circle`, `line`, `caret`,
+  `redact` or `popup`, and
   `--rect x0 y0 x1 y1`. For every kind except `line` the rectangle must have
   positive width and height after normalising (inverted corners are accepted);
   for `line`, `(x0, y0)` and `(x1, y1)` are the endpoints and must differ.
@@ -123,7 +124,9 @@ order `pdf2 annotations` prints for that page.
   For `--kind text`, `--icon <name>` sets the `/Name` icon (`Comment`, `Key`,
   `Note`, `Help`, `NewParagraph`, `Paragraph` or `Insert`, default `Note`) and
   `--open` sets `/Open true` (default `false`); other kinds refuse both
-  options.
+  options. `--kind popup` needs `--parent <n>` naming one-based annotation
+  position on the page, writes the reciprocal `/Popup` and `/Parent` links,
+  and accepts `--open` (default `false`).
 - `remove-annotation` removes one entry from a page's `/Annots`; a page or
   index that does not exist is an input error (exit 2).
 - `clear-annotations` takes either `--page <n>` or `--all` and removes the

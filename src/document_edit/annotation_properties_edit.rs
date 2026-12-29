@@ -10,6 +10,7 @@ use crate::annotation_review::{
 };
 use crate::document::ObjectSource;
 use crate::document_edit::MutableDocument;
+use crate::document_edit::annotation_build::{MAX_PAGE_ANNOTATIONS, validate_rect};
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
 
@@ -145,6 +146,87 @@ impl MutableDocument {
         popup_index: usize,
     ) -> Result<()> {
         self.atomic(|edit| edit.set_popup_inner(index, annotation_index, popup_index))
+    }
+
+    /// Create a `/Subtype /Popup` annotation for the parent annotation at
+    /// `parent_annotation_index` on page `index` and append it to the page's
+    /// `/Annots` (§12.5.6.14 Table 166).
+    ///
+    /// The popup carries `/Rect`, `/Open` and `/Parent`, while the parent gets
+    /// the reciprocal `/Popup`. The page and parent must exist, the parent
+    /// must be an indirect non-popup annotation with no `/Popup` yet, and
+    /// `rect` must have finite coordinates and positive dimensions; every
+    /// refusal leaves the document unchanged.
+    pub fn add_popup_annotation(
+        &mut self,
+        index: usize,
+        parent_annotation_index: usize,
+        rect: crate::Rect,
+        open: bool,
+    ) -> Result<ObjectId> {
+        self.atomic(|edit| edit.add_popup_inner(index, parent_annotation_index, rect, open))
+    }
+
+    fn add_popup_inner(
+        &mut self,
+        index: usize,
+        parent_annotation_index: usize,
+        rect: crate::Rect,
+        open: bool,
+    ) -> Result<ObjectId> {
+        let rect = validate_rect(rect)?;
+        let (page_id, mut page_dict) = self.editable_page(index)?;
+        let mut items = self.page_annotations(&page_dict)?;
+        if items.len() >= MAX_PAGE_ANNOTATIONS {
+            return Err(Error::TooMany {
+                what: "page annotation entries",
+                limit: MAX_PAGE_ANNOTATIONS,
+            });
+        }
+        let (parent_id, mut parent) = read_annotation(self, &items, parent_annotation_index)?;
+        let parent_id = parent_id
+            .ok_or_else(|| Error::malformed("the parent annotation is not an indirect object"))?;
+        let subtype = match parent.get(b"Subtype") {
+            Some(value) => match self.resolve(Some(value))? {
+                Some(Object::Name(name)) => Some(name),
+                _ => None,
+            },
+            None => None,
+        };
+        if subtype.as_deref() == Some(b"Popup".as_slice()) {
+            return Err(Error::malformed(
+                "the parent annotation cannot be a Popup annotation",
+            ));
+        }
+        match parent.get(b"Popup") {
+            None | Some(Object::Null) => {}
+            Some(_) => {
+                return Err(Error::form(
+                    "the annotation already has a popup; clear it first",
+                ));
+            }
+        }
+        let mut popup = Dictionary::new();
+        popup.insert("Type", Object::name("Annot"));
+        popup.insert("Subtype", Object::name("Popup"));
+        popup.insert(
+            "Rect",
+            Object::Array(vec![
+                Object::Real(rect.x0),
+                Object::Real(rect.y0),
+                Object::Real(rect.x1),
+                Object::Real(rect.y1),
+            ]),
+        );
+        popup.insert("Parent", Object::Reference(parent_id));
+        popup.insert("Open", Object::Boolean(open));
+        let popup_id = self.try_add_object(Object::Dictionary(popup))?;
+        parent.insert("Popup", Object::Reference(popup_id));
+        self.set_object(parent_id, Object::Dictionary(parent));
+        items.push(Object::Reference(popup_id));
+        page_dict.insert("Annots", Object::Array(items));
+        self.set_object(page_id, Object::Dictionary(page_dict));
+        Ok(popup_id)
     }
 
     fn set_popup_inner(
