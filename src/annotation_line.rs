@@ -119,16 +119,7 @@ impl Document {
     pub fn page_line_annotations(&self, index: usize) -> Result<Vec<LineAnnotation>> {
         let mut out = Vec::new();
         for (id, dict) in self.annotation_dicts(index)? {
-            let Some(value) = dict.get(b"Subtype") else {
-                continue;
-            };
-            let Some(subtype) = self.resolve_shallow(Some(value))? else {
-                continue;
-            };
-            let Some(name) = subtype.as_name() else {
-                continue;
-            };
-            if name != b"Line".as_slice() {
+            if dict.subtype() != "Line" {
                 continue;
             }
             let rect = self.line_rect(&dict)?;

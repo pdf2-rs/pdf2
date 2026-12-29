@@ -300,3 +300,51 @@ fn watermark_authoring_refuses_bad_input_atomically() {
     let document = reopened(edit);
     assert!(document.watermark_annotations(0).expect("reads").is_empty());
 }
+
+#[test]
+fn shared_annotation_dictionary_is_not_amplified() {
+    let mut shared = String::from(
+        "<< /Type /Annot /Subtype /Watermark /Rect [0 0 10 10] \
+         /FixedPrint << /H 1 /V 2 >> /AP << >>",
+    );
+    for index in 0..16 {
+        shared.push_str(&format!(" /Extra{index} ({})", "x".repeat(2048)));
+    }
+    shared.push_str(" >>");
+    let refs = "4 0 R ".repeat(4096);
+    let page = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Annots [{refs}] >>");
+    let bytes = pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        &page,
+        &shared,
+    ]);
+    let document = Document::open(&bytes[..]).expect("opens");
+    let watermarks = document.watermark_annotations(0).expect("watermarks read");
+    assert_eq!(watermarks.len(), 4096);
+    assert!(watermarks.iter().all(|annotation| {
+        annotation.id == Some(ObjectId::new(4, 0))
+            && annotation.horizontal == 1.0
+            && annotation.vertical == 2.0
+    }));
+    let actions = document
+        .page_annotation_additional_actions(0)
+        .expect("actions read");
+    assert_eq!(actions.len(), 4096);
+    assert!(actions.iter().all(Option::is_none));
+}
+
+#[test]
+fn oversized_annotation_subtype_is_refused() {
+    let name = "x".repeat(4097);
+    let document = annotated(&format!(
+        "<< /Type /Annot /Subtype /{name} /Rect [0 0 10 10] >>"
+    ));
+    match document.watermark_annotations(0) {
+        Err(Error::TooMany {
+            what: "a name-key string",
+            limit: 4096,
+        }) => {}
+        other => panic!("unexpected result: {other:?}"),
+    }
+}

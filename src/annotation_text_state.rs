@@ -51,14 +51,7 @@ impl Document {
     ) -> Result<Vec<Option<TextAnnotationState>>> {
         let mut out = Vec::new();
         for (_, dict) in self.annotation_dicts(index)? {
-            let subtype = match dict.get(b"Subtype") {
-                Some(value) => match self.resolve_shallow(Some(value))? {
-                    Some(Object::Name(name)) => Some(crate::caps::bytes(&name)?),
-                    _ => None,
-                },
-                None => None,
-            };
-            if subtype.as_deref() != Some("Text") {
+            if dict.subtype() != "Text" {
                 out.push(None);
                 continue;
             }

@@ -48,12 +48,7 @@ impl Document {
     pub fn redact_annotations(&self, index: usize) -> Result<Vec<RedactAnnotation>> {
         let mut out = Vec::new();
         for (id, dict) in self.annotation_dicts(index)? {
-            let subtype = dict
-                .get(b"Subtype")
-                .and_then(|value| self.resolve_shallow(Some(value)).ok().flatten())
-                .and_then(|value| value.as_name().map(|name| name.to_vec()))
-                .unwrap_or_default();
-            if subtype.as_slice() != b"Redact" {
+            if dict.subtype() != "Redact" {
                 continue;
             }
             let rect = match dict.get(b"Rect") {
