@@ -7,6 +7,7 @@ use wasm_bindgen::prelude::*;
 
 use super::PdfBuilder;
 use crate::editing::advanced::{geospatial_arg, measurement_arg, piece, requirements_arg};
+use crate::editing::annotation_measure::page_viewports_arg;
 use crate::editing::failure;
 
 #[wasm_bindgen]
@@ -123,6 +124,26 @@ impl PdfBuilder {
     #[wasm_bindgen(js_name = clearPageGeospatial)]
     pub fn clear_page_geospatial(&mut self, index: usize) -> Result<(), JsError> {
         self.builder.clear_page_geospatial(index).map_err(failure)
+    }
+
+    /// Replace page `index`'s `/VP` viewport array.
+    ///
+    /// `viewports` is an array of `{bbox, name?, measure?, geospatial?,
+    /// ptData?}` objects matching `pageViewports`; an empty array removes
+    /// `/VP`. Invalid bounds, unknown fields and malformed measures throw
+    /// without changing the builder.
+    #[wasm_bindgen(js_name = setPageViewports)]
+    pub fn set_page_viewports(&mut self, index: usize, viewports: JsValue) -> Result<(), JsError> {
+        let parsed = page_viewports_arg(&viewports)?;
+        self.builder
+            .set_page_viewports(index, &parsed)
+            .map_err(failure)
+    }
+
+    /// Remove page `index`'s `/VP` viewport array, if present.
+    #[wasm_bindgen(js_name = clearPageViewports)]
+    pub fn clear_page_viewports(&mut self, index: usize) -> Result<(), JsError> {
+        self.builder.clear_page_viewports(index).map_err(failure)
     }
 
     /// Set one application entry in page `index`'s `/PieceInfo` dictionary.

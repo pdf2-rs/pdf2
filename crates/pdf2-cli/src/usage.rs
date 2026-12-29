@@ -96,6 +96,9 @@ Usage:
   pdf2 page-group <file> --page <n> [--password <pw>] [--json]
   pdf2 set-page-group <file> --page <n> [--color-space <name>] [--isolated] [--knockout] --out <path> [--password <pw>] [--json]
   pdf2 clear-page-group <file> --page <n> --out <path> [--password <pw>] [--json]
+  pdf2 page-viewports <file> --page <n> [--password <pw>] [--json]
+  pdf2 set-page-viewports <file> --page <n> --viewports <json-file> --out <path> [--password <pw>] [--json]
+  pdf2 clear-page-viewports <file> --page <n> --out <path> [--password <pw>] [--json]
   pdf2 set-transition-effect <file> --page <n> [--dimension H|V] [--motion I|O] [--direction <degrees>] --out <path> [--password <pw>] [--json]
   pdf2 set-field-metadata <file> <field> [--tooltip <text>] [--mapping-name <text>] [--rich-text <text>] [--default-style <text>] [--clear-tooltip|--clear-mapping-name|--clear-rich-text|--clear-default-style] --out <path> [--password <pw>] [--json]
   pdf2 set-viewer-preferences <file> --preferences <json-file> --out <path> [--password <pw>] [--json]
@@ -272,6 +275,9 @@ Commands:
   page-group  page /Group transparency group attributes
   set-page-group  set a page /Group dictionary and write an incremental copy
   clear-page-group  remove a page /Group dictionary and write an incremental copy
+  page-viewports  page /VP viewport array: bounding boxes, names, measures and opaque PtData
+  set-page-viewports  replace a page /VP viewport array from JSON and write an incremental copy
+  clear-page-viewports  remove a page /VP viewport array and write an incremental copy
   set-transition-effect  set /Dm, /M and /Di on a page transition and write an incremental copy
   set-field-metadata  set or clear a form field /TU, /TM, /RV or /DS and write an incremental copy
   set-field-actions  set or clear a form field /AA additional actions and write an incremental copy

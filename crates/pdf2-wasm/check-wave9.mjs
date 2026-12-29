@@ -152,4 +152,66 @@ expect(
 );
 expect(read.pageGroup(0) === null, 'a page without /Group returns null');
 
+// Page viewports (/VP) through PdfBuilder and PdfDocument.
+builder.setPageViewports(0, [
+  {
+    bbox: [10, 20, 110, 220],
+    name: 'plot',
+    measure: { subtype: 'RL', scaleRatio: '1:50' },
+    ptData: { Type: 'PtData', Custom: 42 },
+  },
+  {
+    bbox: [0, 0, 100, 100],
+    geospatial: { gcs: { type: 'GEOGCS', epsg: 4326, wkt: 'WGS 84' }, gpts: [1, 2] },
+  },
+]);
+const builtViewports = wasm.open(builder.save(), undefined);
+const viewports = builtViewports.pageViewports(0);
+expect(Array.isArray(viewports) && viewports.length === 2, `page viewports length: ${JSON.stringify(viewports)}`);
+expect(
+  viewports[0].bbox.length === 4 &&
+    viewports[0].bbox[0] === 10 &&
+    viewports[0].name === 'plot' &&
+    viewports[0].measure.subtype === 'RL' &&
+    viewports[0].measure.scaleRatio === '1:50' &&
+    viewports[0].ptData.Custom === 42 &&
+    viewports[0].geospatial === null,
+  `rectilinear viewport: ${JSON.stringify(viewports[0])}`,
+);
+expect(
+  viewports[1].name === null &&
+    viewports[1].measure === null &&
+    viewports[1].geospatial.gcs.epsg === 4326 &&
+    viewports[1].geospatial.gpts.length === 2 &&
+    viewports[1].ptData === null,
+  `geospatial viewport: ${JSON.stringify(viewports[1])}`,
+);
+refuses(() => builder.setPageViewports(0, [{ name: 'missing bbox' }]), 'setPageViewports requires bbox');
+refuses(
+  () => builder.setPageViewports(0, [{ bbox: [0, 0, 1, 2], bogus: true }]),
+  'setPageViewports refuses an unknown field',
+);
+refuses(
+  () => builder.setPageViewports(0, [{ bbox: [0, 0, 1, NaN] }]),
+  'setPageViewports refuses a non-finite bbox',
+);
+const editedViewports = wasm.open(
+  builtViewports.setPageViewports(0, [{ bbox: [1, 2, 3, 4], name: 'updated' }]),
+  undefined,
+);
+expect(
+  editedViewports.pageViewports(0).length === 1 &&
+    editedViewports.pageViewports(0)[0].name === 'updated',
+  'setPageViewports edits an opened document',
+);
+expect(
+  wasm.open(editedViewports.clearPageViewports(0), undefined).pageViewports(0).length === 0,
+  'clearPageViewports removes /VP',
+);
+expect(
+  builder.clearPageViewports(0) === undefined &&
+    wasm.open(builder.save(), undefined).pageViewports(0).length === 0,
+  'PdfBuilder.clearPageViewports removes /VP',
+);
+
 console.log('wave9 checks passed');

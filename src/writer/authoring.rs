@@ -29,6 +29,7 @@ mod page_identity;
 mod page_metadata;
 mod page_presentation;
 mod page_thumbnail;
+mod page_viewport;
 mod pdf2;
 mod transition_effect;
 mod viewer_boundary;

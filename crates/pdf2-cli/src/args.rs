@@ -264,6 +264,8 @@ pub enum Command {
     /// `mark-info`, page metadata and page-label range commands.
     Extra(crate::args_extra::Extra),
     Extra9(crate::args_wave9::Extra9),
+    /// Page viewports `/VP` read, set and clear commands.
+    PageViewports(crate::args_page_viewports::PageViewportsCommand),
     /// `set-info`: update trailer `/Info` fields and write an incremental copy.
     SetInfo {
         run: Run,
@@ -528,6 +530,9 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "rotate" => parse_rotate(rest),
         name if crate::args_extra::is_command(name) => crate::args_extra::parse(name, rest),
         name if crate::args_wave9::is_command(name) => crate::args_wave9::parse(name, rest),
+        name if crate::args_page_viewports::is_command(name) => {
+            crate::args_page_viewports::parse(name, rest)
+        }
         name if crate::inspect::is_command(name) => crate::inspect::parse(name, rest),
         name if crate::args_authoring::is_command(name) => crate::args_authoring::parse(name, rest),
         other => Err(Failure::usage(format!("unknown command `{other}`"))),

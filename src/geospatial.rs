@@ -82,7 +82,7 @@ impl Document {
         self.parse_geospatial(measure)
     }
 
-    fn parse_geospatial(&self, value: &Object) -> Result<Option<Geospatial>> {
+    pub(crate) fn parse_geospatial(&self, value: &Object) -> Result<Option<Geospatial>> {
         let Some(Object::Dictionary(measure)) = self.resolve_shallow(Some(value))? else {
             return Ok(None);
         };

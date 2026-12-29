@@ -66,6 +66,8 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
  | `pdf2 clear-measurement <file> --page <n> --out <path> [--json]` | remove a page `/Measure` |
  | `pdf2 set-geospatial <file> --page <n> --geospatial <json-file> --out <path> [--json]` | write a page geospatial `/GEO` measure |
 | `pdf2 clear-geospatial <file> --page <n> --out <path> [--json]` | remove a page geospatial `/Measure` |
+| `pdf2 set-page-viewports <file> --page <n> --viewports <json-file> --out <path> [--json]` | replace a page's `/VP` viewport array from JSON |
+| `pdf2 clear-page-viewports <file> --page <n> --out <path> [--json]` | remove a page's `/VP` viewport array |
 | `pdf2 set-annotation-details <file> --page <n> --index <m> --spec <json-file> --out <path> [--json]` | set annotation `/RD`, FreeText details, or rectilinear/geospatial `/Measure` from JSON |
  | `pdf2 set-piece-info <file> --page <n> --application <name> --data-file <path> [--last-modified <date>] --out <path> [--json]` | write one `/PieceInfo` application entry |
  | `pdf2 clear-piece-info <file> --page <n> [--application <name>] --out <path> [--json]` | remove one `/PieceInfo` application, or all page entries |
