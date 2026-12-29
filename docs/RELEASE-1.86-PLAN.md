@@ -100,3 +100,35 @@ window; no mixed themes with feature PRs.
    live Pages `build.json` from the registries, not logs.
 4. Update `docs/RELEASE-1.86-PLAN.md` and `docs/PERFORMANCE.md` in a docs PR
    with measured budgets and outcome.
+
+## Outcome (2026-12-29)
+
+Released **1.86.0** at commit
+`3b7590f4e1b92a36d51bf25841928e99e5c5288e` (prep PR `#1737`), from ten
+feature PRs:
+
+| # | Feature | PR |
+| --- | --- | --- |
+| 1 | Destination view-parameter detail | `#1728` |
+| 2 | Annotation `/AA` additional actions | `#1726` |
+| 3 | Annotation `/AP` rollover and down roles | `#1725` |
+| 4 | Action `/Next` chains | `#1727` |
+| 5 | AcroForm `/DR` default resources | `#1731` |
+| 6 | Info `/Trapped` and custom entries | `#1729` |
+| 7 | Watermark annotations | `#1732` |
+| 8 | Page `/BoxColorInfo` and `/SeparationInfo` | `#1733` |
+| 9 | Complete file-specification details | `#1734` |
+| 10 | Output-intent `/DestOutputProfileRef` | `#1735` |
+
+Outline item `/C` title colour (`#1730`) was deferred rather than forced: after
+`/Next` chains merged, integrating its outline authoring touched ten files and
+72 conflict markers; it is a later-window candidate. The optional ExtGState
+prepress entry and separate measured performance/clean-code PRs were not
+needed to keep the window at ten features. Wasm ceilings stepped to **3840 KiB
+npm / 4000 KiB demo** in `#1732` after CI measured 3,812,430 B npm.
+
+The exact 1.86.0 full gate passed: npm **3,763,012 / 3,932,160** gzip, demo
+**3,905,539 / 4,096,000** gzip, browser **527,024 / 542,720**, WASI
+**537,842 / 552,960**, and benchmarks within the 10% tolerance. A pre-release
+file-length gate failure (`src/document_edit.rs` 503 > 500 lines after the
+feature merges) was fixed in `#1736` before the release rerun.
