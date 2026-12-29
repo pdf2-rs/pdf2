@@ -337,3 +337,39 @@ fn invalid_fs_oversized_and_bad_related_refs_refuse_atomically() {
     );
     assert!(edit.changes().is_empty());
 }
+
+#[test]
+fn related_id_copies_hit_the_aggregate_byte_budget() {
+    let id = format!("<{}>", "AB".repeat(64 * 1024));
+    let refs = "2 0 R ".repeat(4096);
+    let bytes = pdf(&[
+        format!("<< /Type /Filespec /F (root.txt) /RF << /F [{refs}] >> >>"),
+        format!("<< /Type /Filespec /F (big.txt) /ID [{id} {id}] >>"),
+    ]);
+    let document = Document::open(&bytes[..]).expect("opens");
+    let error = document
+        .file_spec_detail(ObjectId::new(1, 0))
+        .expect_err("4096 related specs with two 64 KiB /ID strings exceed the byte budget");
+    assert!(
+        matches!(
+            error,
+            pdf2::Error::TooMany { what, .. } if what == "the copied file specification bytes"
+        ),
+        "unexpected error: {error:?}"
+    );
+}
+
+#[test]
+fn large_id_within_the_per_string_cap_is_read() {
+    let id = format!("<{}>", "00".repeat(64 * 1024));
+    let bytes = pdf(&[format!(
+        "<< /Type /Filespec /F (big.txt) /ID [{id} {id}] >>"
+    )]);
+    let document = Document::open(&bytes[..]).expect("opens");
+    let details = document
+        .file_spec_detail(ObjectId::new(1, 0))
+        .expect("a 64 KiB /ID string fits both caps");
+    let id = details.id.expect("id");
+    assert_eq!(id[0].len(), 64 * 1024);
+    assert_eq!(id[1].len(), 64 * 1024);
+}
