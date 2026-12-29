@@ -45,12 +45,7 @@ impl Document {
     pub fn free_text_annotations(&self, index: usize) -> Result<Vec<FreeTextAnnotation>> {
         let mut out = Vec::new();
         for (id, dict) in self.annotation_dicts(index)? {
-            let subtype = dict
-                .get(b"Subtype")
-                .and_then(|value| self.resolve_shallow(Some(value)).ok().flatten())
-                .and_then(|value| value.as_name().map(|name| name.to_vec()))
-                .unwrap_or_default();
-            if subtype.as_slice() != b"FreeText" {
+            if dict.subtype() != "FreeText" {
                 continue;
             }
             let rect = match dict.get(b"Rect") {

@@ -11,6 +11,7 @@ use crate::xref_stream::parse_xref_stream;
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 /// The header every file of this crate must start with.
@@ -101,7 +102,7 @@ pub struct Document {
     /// Canonical generation by object number, sorted for binary search on the
     /// object-cache hot path; derived from the active cross-reference.
     canonical_generations: Vec<(u32, u16)>,
-    cache: RefCell<BTreeMap<ObjectId, Object>>,
+    cache: RefCell<BTreeMap<ObjectId, Arc<Object>>>,
     /// Where each file-backed stream's payload sits, by object number; a
     /// compressed stream's payload lives inside decoded object-stream data.
     payload_offsets: RefCell<BTreeMap<u32, usize>>,
@@ -652,8 +653,13 @@ impl Document {
     /// Results are cached by canonical id, so fetching the same object twice
     /// parses it once, even through references with different generations.
     pub fn get_object(&self, id: ObjectId) -> Result<Object> {
+        Ok((*self.get_object_shared(id)?).clone())
+    }
+
+    /// Fetch an object as a shared handle, cloning only the reference.
+    pub(crate) fn get_object_shared(&self, id: ObjectId) -> Result<Arc<Object>> {
         if let Some(object) = self.cache.borrow().get(&id) {
-            return Ok(object.clone());
+            return Ok(Arc::clone(object));
         }
         let id = self.canonical_id(id);
         self.ensure_cached(id)?;
@@ -661,7 +667,7 @@ impl Document {
         let Some(object) = cache.get(&id) else {
             return Err(Error::malformed("object cache"));
         };
-        Ok(object.clone())
+        Ok(Arc::clone(object))
     }
 
     /// Ensure canonical `id` is in the cache, parsing it by move on a miss.
@@ -722,7 +728,7 @@ impl Document {
                 limit: self.object_limit.get(),
             });
         }
-        cache.insert(id, object);
+        cache.insert(id, Arc::new(object));
         Ok(())
     }
 
@@ -1240,7 +1246,7 @@ impl Document {
         self.cache
             .borrow()
             .get(&ObjectId::new(number, 0))
-            .cloned()
+            .map(|object| (**object).clone())
             .ok_or_else(|| Error::malformed("object missing from its object stream"))
     }
 
@@ -1360,7 +1366,7 @@ impl Document {
             .collect();
         let mut cache = self.cache.borrow_mut();
         for (number, object) in members {
-            cache.insert(ObjectId::new(number, 0), object);
+            cache.insert(ObjectId::new(number, 0), Arc::new(object));
         }
         drop(cache);
         self.object_streams

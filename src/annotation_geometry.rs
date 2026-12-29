@@ -89,16 +89,7 @@ impl Document {
         let _ = self.page(page_index)?;
         let mut out = Vec::new();
         for (id, dict) in self.annotation_dicts(page_index)? {
-            let Some(subtype) = dict.get(b"Subtype") else {
-                continue;
-            };
-            let Some(subtype) = self.resolve_shallow(Some(subtype))? else {
-                continue;
-            };
-            let Some(subtype_name) = subtype.as_name() else {
-                continue;
-            };
-            let subtype = crate::caps::bytes(subtype_name)?;
+            let subtype = String::from(dict.subtype());
             let Some(rect_value) = dict.get(b"Rect") else {
                 continue;
             };

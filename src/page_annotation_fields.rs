@@ -1,13 +1,40 @@
 //! Page annotation title strings.
 
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::ops::Deref;
 
 use crate::date::PdfDate;
 use crate::document::Document;
 use crate::error::Result;
 use crate::object::{Dictionary, Object, ObjectId};
 use crate::page::Rect;
+
+/// A validated annotation dictionary shared across repeated `/Annots` entries.
+#[derive(Debug, Clone)]
+pub(crate) struct AnnotationDictionary {
+    object: Arc<Object>,
+    subtype: String,
+}
+
+impl AnnotationDictionary {
+    /// The capped `/Subtype` name this entry was filtered by.
+    pub(crate) fn subtype(&self) -> &str {
+        &self.subtype
+    }
+}
+
+impl Deref for AnnotationDictionary {
+    type Target = Dictionary;
+
+    fn deref(&self) -> &Dictionary {
+        match &*self.object {
+            Object::Dictionary(dict) => dict,
+            _ => unreachable!("annotation dictionaries wrap a dictionary"),
+        }
+    }
+}
 
 /// One annotation's complete read model (§12.5).
 #[derive(Debug, Clone, PartialEq)]
@@ -46,30 +73,45 @@ impl Document {
     pub(crate) fn annotation_dicts(
         &self,
         index: usize,
-    ) -> Result<Vec<(Option<ObjectId>, Dictionary)>> {
+    ) -> Result<Vec<(Option<ObjectId>, AnnotationDictionary)>> {
         let page = self.page(index)?;
         let entries = self.annotation_entries(&page)?;
         let mut out = Vec::with_capacity(entries.len());
-        for entry in &entries {
-            let Some(Object::Dictionary(dict)) = self.resolve_shallow(Some(entry))? else {
+        for entry in entries {
+            let id = entry.as_reference();
+            let object = match entry {
+                Object::Dictionary(dict) => Arc::new(Object::Dictionary(dict)),
+                Object::Reference(id) => self.get_object_shared(id)?,
+                _ => continue,
+            };
+            let Some(dict) = object.as_dict() else {
                 continue;
             };
-            let Some(subtype_value) = dict.get(b"Subtype") else {
+            let Some(subtype) = self.annotation_subtype(dict)? else {
                 continue;
             };
-            let Some(subtype) = self.resolve_shallow(Some(subtype_value))? else {
-                continue;
-            };
-            if subtype.as_name().is_none() {
-                continue;
-            }
             let Some(rect_value) = dict.get(b"Rect") else {
                 continue;
             };
             crate::navigate::rect_from_array(self, rect_value)?;
-            out.push((entry.as_reference(), dict));
+            out.push((id, AnnotationDictionary { object, subtype }));
         }
         Ok(out)
+    }
+
+    /// A dictionary's `/Subtype` name, bounded by the crate's name cap.
+    pub(crate) fn annotation_subtype(&self, dict: &Dictionary) -> Result<Option<String>> {
+        let Some(value) = dict.get(b"Subtype") else {
+            return Ok(None);
+        };
+        match value {
+            Object::Reference(id) => match self.get_object_shared(*id)?.as_name() {
+                Some(name) => crate::caps::bytes(name).map(Some),
+                None => Ok(None),
+            },
+            Object::Name(name) => crate::caps::bytes(name).map(Some),
+            _ => Ok(None),
+        }
     }
 
     /// The `/T` title strings of the page's annotations, `None` when absent.
@@ -183,16 +225,7 @@ impl Document {
     pub fn page_annotation_details(&self, index: usize) -> Result<Vec<AnnotationDetail>> {
         let mut out = Vec::new();
         for (id, dict) in self.annotation_dicts(index)? {
-            let Some(subtype_value) = dict.get(b"Subtype") else {
-                continue;
-            };
-            let Some(subtype_object) = self.resolve_shallow(Some(subtype_value))? else {
-                continue;
-            };
-            let Some(subtype_name) = subtype_object.as_name() else {
-                continue;
-            };
-            let subtype = crate::caps::bytes(subtype_name)?;
+            let subtype = String::from(dict.subtype());
             let rect = match dict.get(b"Rect") {
                 Some(value) => crate::navigate::rect_from_array(self, value)?,
                 None => continue,
