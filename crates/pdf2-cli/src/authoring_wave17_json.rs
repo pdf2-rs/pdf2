@@ -2,7 +2,8 @@
 
 use pdf2::{
     ArticleBeadEntry, ArticleThreadEntry, DocumentPartEntry, ObjectId, OptionalContentBaseState,
-    OptionalContentConfiguration, OptionalContentGroupSpec, Rect,
+    OptionalContentConfiguration, OptionalContentCreatorInfo, OptionalContentGroupSpec,
+    OptionalContentUsage, OptionalContentUsageState, Rect,
 };
 
 use crate::authoring_wave11_json::{check_keys, field_value, optional_string};
@@ -312,6 +313,63 @@ fn threads_array(value: &Value, path: &str) -> Result<Vec<ArticleThreadEntry>, S
         });
     }
     Ok(threads)
+}
+
+fn usage_state(
+    fields: &[(String, Value)],
+    key: &str,
+    path: &str,
+) -> Result<OptionalContentUsageState, String> {
+    match optional_string(fields, key, path)?.as_deref() {
+        None | Some("ON") => Ok(OptionalContentUsageState::On),
+        Some("OFF") => Ok(OptionalContentUsageState::Off),
+        Some(other) => Err(format!("{path}: `{key}` must be ON or OFF, got `{other}`")),
+    }
+}
+
+fn creator_info(value: &Value, path: &str) -> Result<OptionalContentCreatorInfo, String> {
+    let fields = object_fields(value, path)?;
+    check_keys(fields, &["creator", "producer", "creationDate"], path)?;
+    let creator =
+        field_value(fields, "creator").ok_or_else(|| format!("{path}: missing `creator`"))?;
+    Ok(OptionalContentCreatorInfo {
+        creator: string_field(creator, path, "creator")?.to_owned(),
+        producer: optional_string(fields, "producer", path)?,
+        creation_date: optional_string(fields, "creationDate", path)?,
+    })
+}
+
+/// Convert an optional content group usage JSON object; `null` clears it.
+pub(crate) fn usage(value: &Value) -> Result<Option<OptionalContentUsage>, String> {
+    if matches!(value, Value::Null) {
+        return Ok(None);
+    }
+    let path = "optionalContentUsage";
+    let fields = object_fields(value, path)?;
+    check_keys(
+        fields,
+        &[
+            "viewState",
+            "printState",
+            "exportState",
+            "creatorInfo",
+            "language",
+            "pageElement",
+        ],
+        path,
+    )?;
+    let creator_info = match field_value(fields, "creatorInfo") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(creator_info(value, &format!("{path}.creatorInfo"))?),
+    };
+    Ok(Some(OptionalContentUsage {
+        view_state: usage_state(fields, "viewState", path)?,
+        print_state: usage_state(fields, "printState", path)?,
+        export_state: usage_state(fields, "exportState", path)?,
+        creator_info,
+        language: optional_string(fields, "language", path)?,
+        page_element: optional_string(fields, "pageElement", path)?,
+    }))
 }
 
 /// Convert a document organization JSON object.

@@ -53,6 +53,7 @@ Usage:
   pdf2 fragment <file> <uri> [--password <pw>] [--json]
   pdf2 open-action <file> [--password <pw>] [--json]
   pdf2 parts <file> [--password <pw>] [--json]
+  pdf2 layers <file> [--password <pw>] [--json]
   pdf2 stream-data <file> <object> [--password <pw>] [--json]
   pdf2 pieces <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 page-units <file> [--password <pw>] [--json]
@@ -109,6 +110,7 @@ Usage:
   pdf2 set-field-appearance <file> <field> --widget <n> --appearance <json-file> --out <path> [--password <pw>] [--json]
   pdf2 clear-field-appearance <file> <field> --widget <n> --out <path> [--password <pw>] [--json]
   pdf2 set-optional-content-default <file> --configuration <json-file> --out <path> [--password <pw>] [--json]
+  pdf2 set-optional-content-group-usage <file> --id <id> (--usage <json-file> | --clear) --out <path> [--password <pw>] [--json]
   pdf2 add-text-field <file> --page <n> --spec <json-file> --out <path> [--password <pw>] [--json]
   pdf2 add-checkbox-field <file> --page <n> --spec <json-file> --out <path> [--password <pw>] [--json]
   pdf2 add-choice-field <file> --page <n> --spec <json-file> --out <path> [--password <pw>] [--json]
@@ -223,6 +225,7 @@ Commands:
   fragment  resolve a URI fragment destination (#page= or nameddest=)
   open-action  the catalog /OpenAction destination or action
   parts   PDF 2.0 document part hierarchy: id, parent and children
+  layers  optional-content groups with names, intents, visibility and /Usage dictionaries
   stream-data  decoded bytes of one object stream
   pieces  /PieceInfo application entries for selected pages
   page-units  each page's effective /UserUnit and media-box dimensions
@@ -270,6 +273,7 @@ Commands:
   set-field-appearance  set one widget /MK appearance characteristics and write an incremental copy
   clear-field-appearance  remove one widget /MK dictionary and write an incremental copy
   set-optional-content-default  replace the /OCProperties /D default configuration and write an incremental copy
+  set-optional-content-group-usage  set or clear one optional-content group's /Usage dictionary and write an incremental copy
   add-text-field  create a text field widget with an appearance and write an incremental copy
   add-checkbox-field  create a checkbox field widget with appearances and write an incremental copy
   add-choice-field  create a choice field widget with options and an appearance and write an incremental copy

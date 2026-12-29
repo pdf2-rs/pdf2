@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use pdf2::MutableDocument;
+use pdf2::{MutableDocument, ObjectId};
 
 use crate::args::{Failure, Run};
 use crate::args_wave17::Wave17Command;
@@ -22,7 +22,59 @@ pub(crate) fn run(command: &AuthoringCommand) -> Option<Result<(), Failure>> {
         Wave17Command::EditDocumentOrganization { run, spec, out } => {
             edit_organization(run, spec, out)
         }
+        Wave17Command::SetOptionalContentGroupUsage {
+            run,
+            id,
+            usage,
+            clear,
+            out,
+        } => set_group_usage(run, *id, usage.as_deref(), *clear, out),
     })
+}
+
+fn set_group_usage(
+    run: &Run,
+    id: ObjectId,
+    usage_file: Option<&Path>,
+    clear: bool,
+    out: &Path,
+) -> Result<(), Failure> {
+    let usage = if clear {
+        None
+    } else {
+        let path = usage_file.ok_or_else(|| {
+            Failure::usage(
+                "`set-optional-content-group-usage` needs `--usage <json-file>` or `--clear`",
+            )
+        })?;
+        load_json(path, shapes::usage)?
+    };
+    let mut edit = MutableDocument::new(open(run)?);
+    edit.set_optional_content_group_usage(id, usage.as_ref())
+        .map_err(|error| at(run, error))?;
+    save_and_write(&edit, run, out)?;
+    if run.json {
+        println!(
+            "{{\"file\":{},\"out\":{},\"id\":{},\"usage\":{}}}",
+            json::string(&display(run)),
+            json::string(&path_text(out)),
+            json::string(&format!("{} {}", id.number, id.generation)),
+            usage.is_some(),
+        );
+    } else {
+        println!(
+            "wrote {}: optional content group {} {} {}",
+            path_text(out),
+            id.number,
+            id.generation,
+            if usage.is_some() {
+                "usage updated"
+            } else {
+                "usage cleared"
+            },
+        );
+    }
+    Ok(())
 }
 
 fn edit_organization(run: &Run, spec_file: &Path, out: &Path) -> Result<(), Failure> {

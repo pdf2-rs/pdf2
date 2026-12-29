@@ -212,22 +212,7 @@ impl Document {
         let Ok(Object::Dictionary(dict)) = self.get_object(id) else {
             return false;
         };
-        let Some(usage) = dict.get(b"Usage") else {
-            return false;
-        };
-        let Ok(Object::Dictionary(usage)) = self.resolve_oc(usage) else {
-            return false;
-        };
-        let Some(view) = usage.get(b"View") else {
-            return false;
-        };
-        let Ok(Object::Dictionary(view)) = self.resolve_oc(view) else {
-            return false;
-        };
-        let Some(state) = view.get(b"ViewState") else {
-            return false;
-        };
-        matches!(self.resolve_oc(state), Ok(Object::Name(name)) if name.as_slice() == b"OFF")
+        crate::oc_usage::hides_view(self, &dict)
     }
 
     /// Parse `/OCGs` into groups; visibility is filled in after the

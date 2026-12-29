@@ -44,7 +44,7 @@ it yourself, for example from a bundler asset or a `Uint8Array`.
 | `doc.metadata()` | the XMP packet as text, when the document has one |
 | `doc.renderPage(index, scale)` | RGBA8 `Uint8ClampedArray`; `scale` is device pixels per point |
 | `doc.renderPageToCanvas(index, scale, canvas)` | the same, drawn straight onto a canvas |
-| `doc.layers()` | optional-content groups (layers) in `/OCGs` order as `{id, objectNumber, name, intent, visibleByDefault}` objects; empty when the document has none |
+| `doc.layers()` | optional-content groups (layers) in `/OCGs` order as `{id, objectNumber, name, intent, visibleByDefault, usage}` objects; empty when the document has none |
 | `doc.layerConfiguration()` | the `/D` configuration metadata as `{baseState, on, off}`, or `null` when absent |
 | `doc.renderPageWithLayers(index, scale, overrides?)` | `renderPage` under per-call layer overrides |
 | `doc.renderPageToCanvasWithLayers(index, scale, canvas, overrides?)` | `renderPageToCanvas` under per-call layer overrides |
@@ -237,7 +237,12 @@ doc.renderPageToCanvas(0, 1.5, canvasElement);
 `layers()` lists the optional-content groups the document declares; each entry's
 `visibleByDefault` is the group's visibility under the document's default `/D`
 configuration. `id` is `"<object number> <generation>"` and `objectNumber` is
-the number alone.
+the number alone. `usage` is `null` when the group carries no `/Usage`
+dictionary, otherwise `{viewState, printState, exportState, creatorInfo,
+language, pageElement}`: each state is `"ON"` or `"OFF"` (absent states read as
+`"ON"`), and `creatorInfo` is `null` or `{creator, producer, creationDate}`.
+Only `/View /ViewState` affects `visibleByDefault` and screen rendering;
+`Print` and `Export` states do not hide a layer from viewing.
 
 The two `…WithLayers` render calls accept `overrides` as `null`, `undefined`, or
 an ordered array of rules. Each rule gives exactly one of `name` (a declared
@@ -315,6 +320,15 @@ edits or render the result.
   `fit-h`, `fit-v`, `fit-r` or `xyz` with `top`/`left`/`zoom`/`rect`),
   `open`, `bold`, `italic` and nested `children`; a flat one-based `page` is
   accepted as shorthand for a `fit` destination.
+- Optional-content usage: `setOptionalContentGroupUsage(id, usage)` sets or
+  clears one declared group's `/Usage` dictionary and returns updated PDF
+  bytes. `id` is an `"<object number> <generation>"` string or object number;
+  `usage` has optional `viewState`/`printState`/`exportState` (`"ON"` default
+  or `"OFF"`), `creatorInfo` (`{creator, producer?, creationDate?}`),
+  `language` and `pageElement`, or is `null`/`undefined` to clear `/Usage`.
+  Other keys of the group dictionary are preserved; an undeclared group,
+  unknown state, missing `creatorInfo.creator`, non-string value or text past
+  4096 bytes throws and leaves the document unchanged.
 - PDF 2.0 metadata: `setPageMeasurement(index, measurement)` /
   `clearPageMeasurement(index)` (measurement is `{subtype, scaleRatio?}`),
   `setPageGeospatial(index, geospatial)` / `clearPageGeospatial(index)`

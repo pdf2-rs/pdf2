@@ -12,7 +12,10 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen::{Clamped, JsCast};
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, ImageData};
 
-use pdf2::{ObjectId, OptionalContent, OptionalContentBaseState};
+use pdf2::{
+    ObjectId, OptionalContent, OptionalContentBaseState, OptionalContentCreatorInfo,
+    OptionalContentUsage, OptionalContentUsageState,
+};
 use pdf2_render::{
     OptionalContentOverride, RenderOptions, RenderedPage, render_page_number_with_override_cached,
 };
@@ -32,6 +35,54 @@ fn id_string(id: ObjectId) -> String {
 fn set_optional(object: &js_sys::Object, key: &str, value: Option<&str>) {
     let value = value.map_or(JsValue::NULL, JsValue::from_str);
     set(object, key, value);
+}
+
+fn usage_state_name(state: OptionalContentUsageState) -> &'static str {
+    match state {
+        OptionalContentUsageState::On => "ON",
+        OptionalContentUsageState::Off => "OFF",
+    }
+}
+
+fn creator_info_value(info: &OptionalContentCreatorInfo) -> JsValue {
+    let object = js_sys::Object::new();
+    set(&object, "creator", JsValue::from_str(&info.creator));
+    set_optional(&object, "producer", info.producer.as_deref());
+    set_optional(&object, "creationDate", info.creation_date.as_deref());
+    object.into()
+}
+
+fn usage_value(usage: Option<&OptionalContentUsage>) -> JsValue {
+    let Some(usage) = usage else {
+        return JsValue::NULL;
+    };
+    let object = js_sys::Object::new();
+    set(
+        &object,
+        "viewState",
+        JsValue::from_str(usage_state_name(usage.view_state)),
+    );
+    set(
+        &object,
+        "printState",
+        JsValue::from_str(usage_state_name(usage.print_state)),
+    );
+    set(
+        &object,
+        "exportState",
+        JsValue::from_str(usage_state_name(usage.export_state)),
+    );
+    set(
+        &object,
+        "creatorInfo",
+        usage
+            .creator_info
+            .as_ref()
+            .map_or(JsValue::NULL, creator_info_value),
+    );
+    set_optional(&object, "language", usage.language.as_deref());
+    set_optional(&object, "pageElement", usage.page_element.as_deref());
+    object.into()
 }
 
 fn validate_scale(scale: f64) -> Result<(), JsError> {
@@ -204,12 +255,17 @@ impl PdfDocument {
     /// Optional-content groups (layers) declared by the document, in `/OCGs`
     /// order.
     ///
-    /// Each entry is `{ id, objectNumber, name, intent, visibleByDefault }`:
-    /// `id` is the `"<object number> <generation>"` string, `name` is `/Name`
-    /// or `null`, `intent` is the `/Intent` names (defaulting to `["View"]`),
-    /// and `visibleByDefault` says whether the document's `/D` configuration
-    /// shows the group. Returns an empty array when the document declares no
-    /// optional content; throws when `/OCProperties` is malformed.
+    /// Each entry is `{ id, objectNumber, name, intent, visibleByDefault,
+    /// usage }`: `id` is the `"<object number> <generation>"` string, `name`
+    /// is `/Name` or `null`, `intent` is the `/Intent` names (defaulting to
+    /// `["View"]`), and `visibleByDefault` says whether the document's `/D`
+    /// configuration shows the group. `usage` is `null` when the group has no
+    /// `/Usage` dictionary, otherwise `{ viewState, printState, exportState,
+    /// creatorInfo, language, pageElement }` with `ON`/`OFF` states and
+    /// `creatorInfo` either `null` or `{ creator, producer, creationDate }`.
+    /// Returns an empty array when the document declares no optional
+    /// content; throws when `/OCProperties` or a `/Usage` dictionary is
+    /// malformed.
     #[wasm_bindgen(js_name = layers)]
     pub fn layers(&self) -> Result<JsValue, JsError> {
         let content = self.document.optional_content().map_err(failure)?;
@@ -236,6 +292,11 @@ impl PdfDocument {
                 "visibleByDefault",
                 JsValue::from_bool(group.visible_by_default),
             );
+            let usage = self
+                .document
+                .optional_content_group_usage(group.id)
+                .map_err(failure)?;
+            set(&object, "usage", usage_value(usage.as_ref()));
             array.push(&object);
         }
         Ok(array.into())

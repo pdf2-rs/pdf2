@@ -225,6 +225,7 @@ clippy, tests, `no_std`, wasm, docs, package checks and benchmark budgets.
 cargo install pdf2-cli
 pdf2 info file.pdf                 # version, pages, encryption, metadata
 pdf2 text file.pdf --all           # extracted text
+pdf2 layers file.pdf --json        # optional-content groups and /Usage dictionaries
 pdf2 check file.pdf                # decode and extract every page
 pdf2 check file.pdf --profile pdfa-2b  # clause-based PDF/A checks
 pdf2 fill form.pdf Name.First "Ada" --out filled.pdf
