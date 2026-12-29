@@ -10,7 +10,7 @@ Usage:
   pdf2 remove-page <file> --page <n> --out <path> [--password <pw>]
   pdf2 declared-pages <file> [--password <pw>] [--json]
   pdf2 annotations <file> [--password <pw>] [--json]
-  pdf2 annotations <file> [--page <n>] --extract-appearance <n> [--out <path>] [--password <pw>] [--json]
+  pdf2 annotations <file> [--page <n>] --extract-appearance <n> [--role normal|rollover|down] [--out <path>] [--password <pw>] [--json]
   pdf2 add-link <file> --page <n> --rect <x0> <y0> <x1> <y1> (--uri <uri> | --dest-page <n> [--fit | --xyz <left> <top> <zoom>] | --named-dest <name>) --out <path> [--password <pw>] [--json]
   pdf2 add-annotation <file> --page <n> --kind <highlight|underline|strikeout|squiggly|text|freetext|square|circle|line|caret|redact|popup> --rect <x0> <y0> <x1> <y1> [--contents <text>] [--icon <Comment|Key|Note|Help|NewParagraph|Paragraph|Insert>] [--open] [--parent <n>] [--color <r> <g> <b>] [--title <text>] [--subject <text>] [--opacity <f>] [--unique-name <text>] [--modified <date>] [--created <date>] [--blend-mode <name>] [--interior-color <r> <g> <b>] [--border-style <S|D|B|I>] [--border-width <f>] --out <path> [--password <pw>] [--json]
   pdf2 add-file-attachment <file> --page <n> --rect <x0> <y0> <x1> <y1> --name <name> --data <path> [--description <text>] [--color <r> <g> <b>] --out <path> [--password <pw>] [--json]
@@ -190,7 +190,7 @@ Commands:
   pages   every page: object id, media box, crop box, rotation, content ids, label
   remove-page  delete one page and write an incremental copy to --out
   declared-pages  declared /Pages /Count and actual page count
-  annotations  every page annotation: subtype, rectangle, contents and flags (--extract-appearance extracts one normal appearance)
+  annotations  every page annotation: subtype, rectangle, contents and flags (--extract-appearance extracts one normal, rollover or down appearance)
   add-link  add a URI, GoTo or named-destination link annotation and write an incremental copy to --out
   add-annotation  add a markup, text, shape, line or popup annotation and write an incremental copy to --out
   add-file-attachment  embed a file and add a FileAttachment annotation

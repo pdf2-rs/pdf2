@@ -1,4 +1,4 @@
-//! `annotations`: list page annotations or extract one normal appearance.
+//! `annotations`: list page annotations or extract one annotation appearance.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -15,18 +15,21 @@ pub struct Annotations {
     pub run: Run,
     /// Zero-based page holding the extracted annotation.
     pub page: usize,
-    /// Zero-based `/Annots` index whose normal appearance is extracted.
+    /// Zero-based `/Annots` index whose appearance is extracted.
     pub extract_appearance: Option<usize>,
+    /// Appearance role to extract: `/AP /N`, `/AP /R` or `/AP /D`.
+    pub role: pdf2::AppearanceRole,
     /// Where to write the extracted decoded stream; stdout when absent.
     pub out: Option<PathBuf>,
 }
 
-/// Parse `annotations` options: listing, or extraction of one normal appearance.
+/// Parse `annotations` options: listing, or extraction of one annotation appearance.
 pub(crate) fn parse(args: &[String]) -> Result<Command, Failure> {
     let mut run = Run::default();
     let mut file: Option<PathBuf> = None;
     let mut page: Option<usize> = None;
     let mut extract: Option<usize> = None;
+    let mut role: Option<pdf2::AppearanceRole> = None;
     let mut out: Option<PathBuf> = None;
     let mut index = 0;
     while index < args.len() {
@@ -56,6 +59,20 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, Failure> {
                 extract = Some(number);
                 index += 2;
             }
+            "--role" => {
+                let text = value(args, index)?;
+                role = Some(match text {
+                    "normal" => pdf2::AppearanceRole::Normal,
+                    "rollover" => pdf2::AppearanceRole::Rollover,
+                    "down" => pdf2::AppearanceRole::Down,
+                    _ => {
+                        return Err(Failure::usage(format!(
+                            "`--role` must be normal, rollover or down, got `{text}`"
+                        )));
+                    }
+                });
+                index += 2;
+            }
             "--out" => {
                 out = Some(PathBuf::from(value(args, index)?));
                 index += 2;
@@ -80,11 +97,15 @@ pub(crate) fn parse(args: &[String]) -> Result<Command, Failure> {
         if out.is_some() {
             return Err(Failure::usage("`--out` needs `--extract-appearance <n>`"));
         }
+        if role.is_some() {
+            return Err(Failure::usage("`--role` needs `--extract-appearance <n>`"));
+        }
     }
     Ok(Command::Annotations(Annotations {
         run,
         page: page.unwrap_or(1) - 1,
         extract_appearance: extract.map(|number| number - 1),
+        role: role.unwrap_or(pdf2::AppearanceRole::Normal),
         out,
     }))
 }
@@ -96,14 +117,15 @@ pub(crate) fn run(spec: &Annotations) -> Result<(), Failure> {
     };
     let document = open(&spec.run)?;
     let Some(appearance) = document
-        .page_annotation_appearance(spec.page, index)
+        .page_annotation_appearance_role(spec.page, index, spec.role)
         .map_err(|error| at(&spec.run, error))?
     else {
         return Err(Failure::input(format!(
-            "{}: annotation {} on page {} has no normal appearance",
+            "{}: annotation {} on page {} has no {} appearance",
             display(&spec.run),
             index + 1,
-            spec.page + 1
+            spec.page + 1,
+            role_word(spec.role)
         )));
     };
     if let Some(path) = &spec.out {
@@ -134,12 +156,24 @@ pub(crate) fn run(spec: &Annotations) -> Result<(), Failure> {
         .map_err(|error| Failure::input(error.to_string()))
 }
 
+fn role_word(role: pdf2::AppearanceRole) -> &'static str {
+    match role {
+        pdf2::AppearanceRole::Normal => "normal",
+        pdf2::AppearanceRole::Rollover => "rollover",
+        pdf2::AppearanceRole::Down => "down",
+    }
+}
+
 fn summary_json(
     spec: &Annotations,
     index: usize,
     appearance: &pdf2::AnnotationAppearance,
     out: Option<&Path>,
 ) -> String {
+    let role = match spec.role {
+        pdf2::AppearanceRole::Normal => String::new(),
+        role => format!(",\"role\":{}", json::string(role_word(role))),
+    };
     let state = option_json(appearance.state.as_deref());
     let stream = format!(
         "{} {}",
@@ -164,7 +198,7 @@ fn summary_json(
         ),
     };
     format!(
-        "{{\"file\":{},\"page\":{},\"annotation\":{},\"state\":{state},\"stream\":{},\"bbox\":{bbox},\"matrix\":[{matrix}],\"bytes\":{}{tail}}}",
+        "{{\"file\":{},\"page\":{},\"annotation\":{}{role},\"state\":{state},\"stream\":{},\"bbox\":{bbox},\"matrix\":[{matrix}],\"bytes\":{}{tail}}}",
         json::string(&display(&spec.run)),
         spec.page + 1,
         index + 1,

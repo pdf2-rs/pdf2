@@ -1,9 +1,10 @@
-//! Annotation normal appearance extraction (§12.5.5, Table 166).
+//! Annotation appearance extraction (§12.5.5, Table 166).
 //!
-//! [`Document::page_annotation_appearance`] resolves one annotation's
-//! `/AP /N` entry, selecting the `/AS` state from a state dictionary exactly as
-//! the renderer and the flattening path do, and decodes the selected stream
-//! through [`Document::stream_data`].
+//! [`Document::page_annotation_appearance`] and
+//! [`Document::page_annotation_appearance_role`] resolve one annotation's
+//! `/AP /N`, `/AP /R` or `/AP /D` entry, selecting the `/AS` state from a
+//! state dictionary exactly as the renderer and the flattening path do, and
+//! decode the selected stream through [`Document::stream_data`].
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -19,11 +20,53 @@ const MAX_INDIRECT_DEPTH: usize = 16;
 /// The identity matrix used when an appearance has no usable `/Matrix`.
 const IDENTITY_MATRIX: [f64; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
-/// One annotation's selected normal appearance stream.
+/// The annotation appearance roles defined by the `/AP` dictionary (§12.5.5,
+/// Table 166).
+///
+/// Each role names one entry of an annotation's `/AP` dictionary. A state
+/// dictionary under any role is selected through `/AS` exactly like `/N`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppearanceRole {
+    /// Normal appearance (`/AP /N`).
+    Normal,
+    /// Rollover appearance shown while the cursor enters the annotation
+    /// (`/AP /R`).
+    Rollover,
+    /// Down appearance shown while the button is pressed (`/AP /D`).
+    Down,
+}
+
+impl AppearanceRole {
+    fn entry(self) -> &'static [u8] {
+        match self {
+            Self::Normal => b"N",
+            Self::Rollover => b"R",
+            Self::Down => b"D",
+        }
+    }
+
+    fn shape_error(self) -> &'static str {
+        match self {
+            Self::Normal => "annotation /AP /N must be a stream or a dictionary",
+            Self::Rollover => "annotation /AP /R must be a stream or a dictionary",
+            Self::Down => "annotation /AP /D must be a stream or a dictionary",
+        }
+    }
+
+    fn state_error(self) -> &'static str {
+        match self {
+            Self::Normal => "annotation /AP /N state entry must be a stream",
+            Self::Rollover => "annotation /AP /R state entry must be a stream",
+            Self::Down => "annotation /AP /D state entry must be a stream",
+        }
+    }
+}
+
+/// One annotation's selected appearance stream for a requested [`AppearanceRole`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnnotationAppearance {
-    /// The appearance state selected from an `/AP /N` state dictionary, or
-    /// `None` when `/AP /N` is a direct stream.
+    /// The appearance state selected from the role's `/AP` state dictionary, or
+    /// `None` when the role entry is a direct stream.
     pub state: Option<String>,
     /// The object id of the selected appearance stream.
     pub stream: ObjectId,
@@ -148,6 +191,35 @@ impl Document {
         page_index: usize,
         annotation_index: usize,
     ) -> Result<Option<AnnotationAppearance>> {
+        self.page_annotation_appearance_role(page_index, annotation_index, AppearanceRole::Normal)
+    }
+
+    /// Extract one annotation's appearance stream for `role` from its `/AP`
+    /// dictionary (§12.5.5, Table 166).
+    ///
+    /// [`AppearanceRole::Normal`] reads `/AP /N`, [`AppearanceRole::Rollover`]
+    /// reads `/AP /R` and [`AppearanceRole::Down`] reads `/AP /D`. The entry
+    /// may be a form stream (returned with `state` `None`) or a dictionary of
+    /// streams keyed by state names, selected through `/AS` with the same
+    /// rules as [`Document::page_annotation_appearance`]: an absent or
+    /// non-name `/AS` selects the first entry, and an `/AS` naming no state
+    /// returns `None`. A direct role stream must be indirect so its
+    /// [`AnnotationAppearance::stream`] id is meaningful.
+    ///
+    /// The selected stream's bytes, `/BBox` and `/Matrix` follow the same
+    /// decoding and normalisation as [`Document::page_annotation_appearance`].
+    /// Returns `None` when `/AP`, the requested role entry, or its target is
+    /// absent or `null`, a state dictionary is empty, or `/AS` names no
+    /// state. Malformed `/AP` shapes and selected state entries that are not
+    /// streams are refused with [`Error::Malformed`], naming the role entry;
+    /// out-of-range indices, non-dictionary annotations, cyclic or over-deep
+    /// indirect references and stream decode failures are refused too.
+    pub fn page_annotation_appearance_role(
+        &self,
+        page_index: usize,
+        annotation_index: usize,
+        role: AppearanceRole,
+    ) -> Result<Option<AnnotationAppearance>> {
         let page = self.page(page_index)?;
         let entries = self.annotation_entries(&page)?;
         let Some(entry) = entries.get(annotation_index) else {
@@ -168,14 +240,14 @@ impl Document {
             Object::Dictionary(ap) => ap,
             _ => return Err(Error::malformed("annotation /AP must be a dictionary")),
         };
-        let Some(normal_value) = ap.get(b"N") else {
+        let Some(role_value) = ap.get(role.entry()) else {
             return Ok(None);
         };
-        let (normal_id, normal) = resolve_with_id(self, normal_value)?;
-        let (stream_id, stream, state) = match normal {
+        let (role_id, role_object) = resolve_with_id(self, role_value)?;
+        let (stream_id, stream, state) = match role_object {
             Object::Null => return Ok(None),
             Object::Stream(stream) => {
-                let (id, stream) = indirect_stream(normal_id, stream)?;
+                let (id, stream) = indirect_stream(role_id, stream)?;
                 (id, stream, None)
             }
             Object::Dictionary(states) => {
@@ -212,18 +284,10 @@ impl Document {
                         let (id, stream) = indirect_stream(entry_id, stream)?;
                         (id, stream, Some(state))
                     }
-                    _ => {
-                        return Err(Error::malformed(
-                            "annotation /AP /N state entry must be a stream",
-                        ));
-                    }
+                    _ => return Err(Error::malformed(role.state_error())),
                 }
             }
-            _ => {
-                return Err(Error::malformed(
-                    "annotation /AP /N must be a stream or a dictionary",
-                ));
-            }
+            _ => return Err(Error::malformed(role.shape_error())),
         };
         let bbox = self.appearance_bbox(stream.dict());
         let matrix = self.appearance_matrix(stream.dict());

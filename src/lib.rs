@@ -170,7 +170,7 @@ pub use action_detail::{
     SUBMIT_FORM_XFDF,
 };
 pub use additional_actions::{CatalogAdditionalActions, PageAdditionalActions};
-pub use annotation_appearance::AnnotationAppearance;
+pub use annotation_appearance::{AnnotationAppearance, AppearanceRole};
 pub use annotation_free_text::{FreeTextAnnotation, FreeTextProperties};
 pub use annotation_geometry::AnnotationGeometry;
 pub use annotation_line::{LINE_CAPTION_POSITIONS, LineAnnotation, LineAnnotationProperties};

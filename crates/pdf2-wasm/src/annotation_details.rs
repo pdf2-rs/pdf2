@@ -22,6 +22,21 @@ fn associated_file_value(file: &pdf2::AssociatedFile) -> JsValue {
     object.into()
 }
 
+fn appearance_for_role(
+    document: &pdf2::Document,
+    page_index: usize,
+    annotation_index: usize,
+    role: pdf2::AppearanceRole,
+) -> Result<JsValue, JsError> {
+    match document
+        .page_annotation_appearance_role(page_index, annotation_index, role)
+        .map_err(failure)?
+    {
+        Some(appearance) => appearance_value(&appearance),
+        None => Ok(JsValue::NULL),
+    }
+}
+
 fn appearance_value(appearance: &pdf2::AnnotationAppearance) -> Result<JsValue, JsError> {
     let object = js_sys::Object::new();
     set_optional(&object, "state", appearance.state.as_deref());
@@ -155,13 +170,39 @@ impl PdfDocument {
         page_index: usize,
         annotation_index: usize,
     ) -> Result<JsValue, JsError> {
-        match self
-            .document
-            .page_annotation_appearance(page_index, annotation_index)
-            .map_err(failure)?
-        {
-            Some(appearance) => appearance_value(&appearance),
-            None => Ok(JsValue::NULL),
-        }
+        appearance_for_role(
+            &self.document,
+            page_index,
+            annotation_index,
+            pdf2::AppearanceRole::Normal,
+        )
+    }
+
+    /// One annotation's selected appearance for `role` as `{state, stream,
+    /// bbox, matrix, data}`, or `null` when the annotation has no selected
+    /// stream for that role.
+    ///
+    /// `role` is `"normal"` for `/AP /N`, `"rollover"` for `/AP /R` or
+    /// `"down"` for `/AP /D`; any other string throws. State selection and
+    /// malformed `/AP` refusals match `pageAnnotationAppearance`, and
+    /// `"normal"` returns the same object as that method.
+    #[wasm_bindgen(js_name = pageAnnotationAppearanceRole)]
+    pub fn page_annotation_appearance_role(
+        &self,
+        page_index: usize,
+        annotation_index: usize,
+        role: &str,
+    ) -> Result<JsValue, JsError> {
+        let role = match role {
+            "normal" => pdf2::AppearanceRole::Normal,
+            "rollover" => pdf2::AppearanceRole::Rollover,
+            "down" => pdf2::AppearanceRole::Down,
+            _ => {
+                return Err(JsError::new(&format!(
+                    "appearance role must be normal, rollover or down, got {role:?}"
+                )));
+            }
+        };
+        appearance_for_role(&self.document, page_index, annotation_index, role)
     }
 }
