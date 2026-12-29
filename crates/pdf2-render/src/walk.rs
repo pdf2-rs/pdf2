@@ -26,6 +26,8 @@ mod groups;
 mod gstate;
 #[path = "walk_image.rs"]
 mod image_ops;
+#[path = "walk_operators.rs"]
+mod operators;
 #[path = "walk_pattern_bounds.rs"]
 mod pattern_bounds;
 #[path = "walk_resource.rs"]
@@ -866,26 +868,22 @@ impl Walker<'_> {
         let mut parser = Parser::new(content);
         let mut operands: Vec<Object> = Vec::new();
         loop {
-            match parser.peek_token()? {
-                Token::Eof => break,
-                Token::Keyword(_) => {
-                    let operator = match parser.next_token()? {
-                        Token::Keyword(operator) => operator,
-                        _ => return Err(crate::Error::malformed("content-stream operator")),
-                    };
+            match operators::next_step(&mut parser)? {
+                operators::Step::Eof => break,
+                operators::Step::Operator(operator) => {
                     self.execute(&operator, &mut operands, &mut parser)?;
                     operands.clear();
+                    continue;
                 }
-                _ => {
-                    if operands.len() >= MAX_CONTENT_OPERANDS {
-                        return Err(crate::Error::TooMany {
-                            what: "content operands",
-                            limit: MAX_CONTENT_OPERANDS,
-                        });
-                    }
-                    operands.push(parser.parse_object()?);
-                }
+                operators::Step::Operand => {}
             }
+            if operands.len() >= MAX_CONTENT_OPERANDS {
+                return Err(Error::TooMany {
+                    what: "content operands",
+                    limit: MAX_CONTENT_OPERANDS,
+                });
+            }
+            operands.push(parser.parse_object()?);
         }
         self.stream_starts.pop();
         self.compat = outer_compat;

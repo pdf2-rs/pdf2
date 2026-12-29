@@ -239,6 +239,7 @@ pub use page_group::PageGroup;
 pub use page_inventory::{FontDescendant, ImageData, PageFont, PageImage, PageInventory};
 pub use page_thumbnail::{MAX_THUMBNAIL_DIMENSION, PageThumbnail};
 pub use page_viewport::Viewport;
+pub use parser::stream::ContentToken;
 pub use parser::{IndirectObject, Parser, parse_indirect_object, parse_object};
 pub use parts::DocumentPart;
 pub use piece::PagePiece;
