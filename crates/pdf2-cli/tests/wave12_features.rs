@@ -275,6 +275,79 @@ fn optional_content_default_cli_sets_and_refuses() {
     assert!(!content.groups[0].visible_by_default);
     assert!(content.groups[1].visible_by_default);
 
+    let layout_spec = temp_file(
+        "layers-layout.json",
+        br#"{"baseState":"ON","order":[["Layer B"],"Layer A"],"rbgroups":[["Layer A","Layer B"]],"locked":["Layer A"],"listMode":"VisiblePages"}"#,
+    );
+    let layout_out = temp_file("layers-layout-out.pdf", b"");
+    let output = run(&[
+        "set-optional-content-default",
+        file.to_str().expect("path"),
+        "--configuration",
+        layout_spec.to_str().expect("path"),
+        "--out",
+        layout_out.to_str().expect("path"),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let doc = Document::open(std::fs::read(&layout_out).expect("read")).expect("opens");
+    let layout = doc.optional_content_default_layout().expect("reads layout");
+    let id_a = pdf2::ObjectId::new(9, 0);
+    let id_b = pdf2::ObjectId::new(10, 0);
+    assert_eq!(
+        layout,
+        pdf2::OptionalContentLayout {
+            order: vec![
+                pdf2::OcOrderEntry::Array(vec![pdf2::OcOrderEntry::Group(id_b)]),
+                pdf2::OcOrderEntry::Group(id_a),
+            ],
+            rbgroups: vec![vec![id_a, id_b]],
+            locked: vec![id_a],
+            list_mode: pdf2::OptionalContentListMode::VisiblePages,
+        }
+    );
+    let plain = temp_file(
+        "layers-plain.json",
+        br#"{"baseState":"ON","on":["Layer A"]}"#,
+    );
+    let preserved = temp_file("layers-preserved.pdf", b"");
+    let output = run(&[
+        "set-optional-content-default",
+        layout_out.to_str().expect("path"),
+        "--configuration",
+        plain.to_str().expect("path"),
+        "--out",
+        preserved.to_str().expect("path"),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let doc = Document::open(std::fs::read(&preserved).expect("read")).expect("opens");
+    assert_eq!(
+        doc.optional_content_default_layout().expect("layout"),
+        layout
+    );
+    let unknown_mode = temp_file(
+        "layers-mode-bad.json",
+        br#"{"on":["Layer A"],"listMode":"Odd"}"#,
+    );
+    let refused_mode = temp_file("layers-mode-refused.pdf", b"");
+    let output = run(&[
+        "set-optional-content-default",
+        file.to_str().expect("path"),
+        "--configuration",
+        unknown_mode.to_str().expect("path"),
+        "--out",
+        refused_mode.to_str().expect("path"),
+    ]);
+    assert!(!output.status.success());
+    assert!(!refused_mode.exists() || std::fs::read(&refused_mode).expect("read").is_empty());
+
     let bad = temp_file(
         "layers-bad.json",
         br#"{"on":["Layer A"],"off":["Layer A"]}"#,

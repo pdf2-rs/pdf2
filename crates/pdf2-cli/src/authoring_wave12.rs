@@ -12,6 +12,7 @@ use crate::authoring_edit::{load_json, save_and_write};
 use crate::authoring_wave12_json as shapes;
 use crate::commands::{at, display, open, path_text};
 use crate::json;
+use crate::oc_layout_json;
 
 /// Run a wave 12 authoring command, or `None` when `command` is another
 /// grouped command handled elsewhere.
@@ -195,6 +196,10 @@ fn set_optional_content_default(
     for text in &parsed.off {
         off.push(group_id(text, &content, run)?);
     }
+    let layout =
+        oc_layout_json::resolve_layout(&parsed.layout, "optionalContentDefault", |text, _, _| {
+            group_id(text, &content, run)
+        })?;
     let configuration = OptionalContentDefault {
         base_state: parsed.base_state.unwrap_or(content.base_state),
         on,
@@ -203,6 +208,10 @@ fn set_optional_content_default(
     let mut edit = MutableDocument::new(document);
     edit.set_optional_content_default(&configuration)
         .map_err(|error| at(run, error))?;
+    if parsed.layout.present {
+        edit.set_optional_content_default_layout(&layout)
+            .map_err(|error| at(run, error))?;
+    }
     save_and_write(&edit, run, out)?;
     written(run, out, "optional content default set")
 }

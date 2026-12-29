@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use pdf2::{MutableDocument, ObjectId};
+use pdf2::{MutableDocument, ObjectId, OptionalContentLayout};
 
 use crate::args::{Failure, Run};
 use crate::args_wave17::Wave17Command;
@@ -132,9 +132,19 @@ fn edit_organization(run: &Run, spec_file: &Path, out: &Path) -> Result<(), Fail
     }
     if let Some(configurations) = &parsed.configurations {
         match configurations {
-            Some(spec) => edit
-                .set_optional_content_configurations(&spec.configurations, spec.selected.as_deref())
-                .map_err(|error| at(run, error))?,
+            Some(spec) => {
+                edit.set_optional_content_configurations(
+                    &spec.configurations,
+                    spec.selected.as_deref(),
+                )
+                .map_err(|error| at(run, error))?;
+                for (configuration, layout) in spec.configurations.iter().zip(&spec.layouts) {
+                    if layout != &OptionalContentLayout::default() {
+                        edit.set_optional_content_configuration_layout(&configuration.name, layout)
+                            .map_err(|error| at(run, error))?;
+                    }
+                }
+            }
             None => edit
                 .clear_optional_content_configurations()
                 .map_err(|error| at(run, error))?,

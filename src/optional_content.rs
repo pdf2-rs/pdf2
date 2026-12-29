@@ -315,7 +315,7 @@ impl Document {
 
     /// The configuration a reader starts from: `/D`, or the `/Configs` entry
     /// named by `/D`'s `/AS` when one matches.
-    fn oc_config(&self, properties: &Dictionary) -> Result<Option<Dictionary>> {
+    pub(crate) fn oc_config(&self, properties: &Dictionary) -> Result<Option<Dictionary>> {
         let default = match properties.get(b"D") {
             Some(value) => match self.resolve_oc(value)? {
                 Object::Dictionary(dict) => Some(dict),
