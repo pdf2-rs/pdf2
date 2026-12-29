@@ -7,8 +7,7 @@ use crate::date::PdfDate;
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::md5::md5;
-use crate::navigate::EmbeddedFile;
-use crate::object::Object;
+use crate::object::{Dictionary, Object, ObjectId};
 
 const MAX_PARAMETER_TEXT_BYTES: usize = 4096;
 const MAX_CHECKSUM_BYTES: usize = 64;
@@ -75,14 +74,11 @@ impl Document {
     /// The embedded file named `name`'s `/Subtype` and `/Params` metadata,
     /// `None` when no embedded file has that name.
     pub fn attachment_parameters(&self, name: &str) -> Result<Option<AttachmentParameters>> {
-        let Some(file) = self
-            .embedded_files()?
-            .into_iter()
-            .find(|file| file.name == name)
-        else {
+        let Some((_, spec)) = self.embedded_file_spec(name)? else {
             return Ok(None);
         };
-        Ok(Some(self.embedded_file_parameters(&file)?))
+        let (_, parameters) = self.attachment_stream_and_parameters(&spec)?;
+        Ok(Some(parameters))
     }
 
     /// Verify the embedded file named `name`'s `/Params /Size` and `/CheckSum`
@@ -94,20 +90,16 @@ impl Document {
     /// refuses malformed `/Params`, malformed embedded-file structure and
     /// decoded-stream errors.
     pub fn verify_attachment(&self, name: &str) -> Result<Option<AttachmentIntegrity>> {
-        let Some(file) = self
-            .embedded_files()?
-            .into_iter()
-            .find(|file| file.name == name)
-        else {
+        let Some((_, spec)) = self.embedded_file_spec(name)? else {
             return Ok(None);
         };
-        let parameters = self.embedded_file_parameters(&file)?;
-        let data = self.embedded_file_data(&file)?;
-        let computed_size = data.len();
+        let (stream_id, parameters) = self.attachment_stream_and_parameters(&spec)?;
+        let limit = self.decoded_limit();
+        let (computed_size, computed_checksum) =
+            self.visit_stream_data(stream_id, limit, |data| (data.len(), md5(data)))?;
         let size_matches = parameters
             .size
             .map(|size| usize::try_from(size).is_ok_and(|stored| stored == computed_size));
-        let computed_checksum = md5(&data);
         let checksum_matches = parameters
             .checksum
             .as_ref()
@@ -122,15 +114,13 @@ impl Document {
         }))
     }
 
-    fn embedded_file_parameters(&self, file: &EmbeddedFile) -> Result<AttachmentParameters> {
-        let spec = match self.get_object(file.id)? {
-            Object::Dictionary(spec) => spec,
-            _ => {
-                return Err(Error::malformed(
-                    "an attachment /Filespec is not a dictionary",
-                ));
-            }
-        };
+    /// Resolve a `/Filespec`'s `/EF` stream id and read its `/Subtype` and
+    /// `/Params` metadata in one pass, borrowing the stream dictionary instead
+    /// of cloning its payload.
+    fn attachment_stream_and_parameters(
+        &self,
+        spec: &Dictionary,
+    ) -> Result<(ObjectId, AttachmentParameters)> {
         let ef = match spec.get(b"EF") {
             Some(value) => match self.resolve_shallow(Some(value))? {
                 None | Some(Object::Null) => {
@@ -148,11 +138,24 @@ impl Document {
         let stream_id = stream_ref
             .as_reference()
             .ok_or_else(|| Error::malformed("an attachment stream is not indirect"))?;
-        let stream = match self.get_object(stream_id)? {
-            Object::Stream(stream) => stream,
-            _ => return Err(Error::malformed("an attachment /EF entry is not a stream")),
-        };
-        let subtype = match stream.dict().get(b"Subtype") {
+        let (subtype, params) = self.with_object(stream_id, |object| {
+            let Object::Stream(stream) = object else {
+                return Err(Error::malformed("an attachment /EF entry is not a stream"));
+            };
+            let dict = stream.dict();
+            Ok((dict.get(b"Subtype").cloned(), dict.get(b"Params").cloned()))
+        })?;
+        let parameters = self.attachment_parameters_of(subtype.as_ref(), params.as_ref())?;
+        Ok((stream_id, parameters))
+    }
+
+    /// Read `/Subtype` and `/Params` metadata from a stream's entries.
+    fn attachment_parameters_of(
+        &self,
+        subtype_value: Option<&Object>,
+        params_value: Option<&Object>,
+    ) -> Result<AttachmentParameters> {
+        let subtype = match subtype_value {
             None => None,
             Some(value) => match self.resolve_shallow(Some(value))? {
                 None | Some(Object::Null) => None,
@@ -174,7 +177,7 @@ impl Document {
         let mut creation_date = None;
         let mut modification_date = None;
         let mut checksum = None;
-        if let Some(params) = stream.dict().get(b"Params") {
+        if let Some(params) = params_value {
             let params = match self.resolve_shallow(Some(params))? {
                 None | Some(Object::Null) => None,
                 Some(Object::Dictionary(dict)) => Some(dict),

@@ -17,7 +17,12 @@ use alloc::vec::Vec;
 impl Document {
     /// Fetch a stream by id and decode its payload in one step.
     pub fn stream_data(&self, id: ObjectId) -> Result<Vec<u8>> {
-        let limit = self.decoded_limit();
+        self.stream_data_with_limit(id, self.decoded_limit())
+    }
+
+    /// Fetch a stream by id and decode its payload under an explicit byte
+    /// ceiling.
+    pub(crate) fn stream_data_with_limit(&self, id: ObjectId, limit: usize) -> Result<Vec<u8>> {
         if !self.is_encrypted()
             && let Some(result) = self.with_object(id, |object| match object {
                 Object::Stream(stream)
@@ -49,7 +54,53 @@ impl Document {
         if stream.dict().get(b"Filter").is_some() || self.is_encrypted() {
             return self.decode_stream_owned(stream, limit);
         }
-        self.decode_stream(&stream)
+        self.decode_stream_with_limit(&stream, limit)
+    }
+
+    /// Decode a stream by id and hand its payload to `f` under an explicit
+    /// byte ceiling.
+    ///
+    /// An unfiltered cleartext stream is borrowed from the object cache while
+    /// `f` runs, so a caller that only consumes the bytes does not allocate a
+    /// copy of the payload first. The cache borrow is held while `f` runs on
+    /// that path, so `f` must not fetch other objects.
+    pub(crate) fn visit_stream_data<R>(
+        &self,
+        id: ObjectId,
+        limit: usize,
+        f: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R> {
+        let mut visitor = Some(f);
+        if !self.is_encrypted()
+            && let Some(result) = self.with_object(id, |object| match object {
+                Object::Stream(stream)
+                    if stream.dict().get(b"Filter").is_none()
+                        && stream.dict().get(b"DecodeParms").is_none() =>
+                {
+                    let data = stream.data();
+                    Ok(Some(if data.len() > limit {
+                        Err(Error::Limit {
+                            what: "the unfiltered stream",
+                            limit,
+                        })
+                    } else {
+                        let visitor = visitor.take().expect("stream data visitor");
+                        Ok(visitor(data))
+                    }))
+                }
+                Object::Stream(stream) if Document::stream_entries_are_direct(stream.dict()) => {
+                    let decoded = self.decode_stream_with_limit(stream, limit)?;
+                    let visitor = visitor.take().expect("stream data visitor");
+                    Ok(Some(Ok(visitor(&decoded))))
+                }
+                _ => Ok(None),
+            })?
+        {
+            return result;
+        }
+        let decoded = self.stream_data_with_limit(id, limit)?;
+        let visitor = visitor.take().expect("stream data visitor");
+        Ok(visitor(&decoded))
     }
 
     /// Fetch a stream's payload with decryption applied and its filters left alone.
