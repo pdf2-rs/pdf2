@@ -1,19 +1,28 @@
 //! `fonts`: font resources used by selected pages.
 
 use std::io::Write as _;
+use std::path::Path;
 
 use pdf2::PageFont;
 
 use crate::args::{Failure, Run, Selection};
-use crate::commands::{at, display, open};
+use crate::commands::{at, display, open, path_text};
 use crate::inspect::{
     count_text, int_text, object_label, selected_pages, write_count, write_int, yes_no,
 };
 use crate::json;
 
-/// Run `fonts` for the selected pages.
-pub fn run(run: &Run, selection: Selection) -> Result<(), Failure> {
+/// Run `fonts` for the selected pages, or extract one font's embedded program.
+pub fn run(
+    run: &Run,
+    selection: Selection,
+    extract: Option<&str>,
+    out: Option<&Path>,
+) -> Result<(), Failure> {
     let document = open(run)?;
+    if let Some(name) = extract {
+        return extract_program(run, &document, selection, name, out);
+    }
     let pages = selected_pages(&document, run, selection)?;
     let mut rows = Vec::with_capacity(pages.len());
     for page_number in pages {
@@ -26,6 +35,60 @@ pub fn run(run: &Run, selection: Selection) -> Result<(), Failure> {
         write_json(run, &rows);
     } else {
         write_text(&rows);
+    }
+    Ok(())
+}
+
+fn extract_program(
+    run: &Run,
+    document: &pdf2::Document,
+    selection: Selection,
+    name: &str,
+    out: Option<&Path>,
+) -> Result<(), Failure> {
+    let Selection::Page(page) = selection else {
+        return Err(Failure::usage("`--extract` needs one page"));
+    };
+    selected_pages(document, run, Selection::Page(page))?;
+    let Some(data) = document
+        .page_font_program(page - 1, name)
+        .map_err(|error| at(run, error))?
+    else {
+        return Err(Failure::input(format!(
+            "{}: no embedded font program for /{name} on page {page}",
+            display(run)
+        )));
+    };
+    if let Some(path) = out {
+        std::fs::write(path, &data).map_err(|error| {
+            Failure::input(format!("{}: {}: {error}", display(run), path_text(path)))
+        })?;
+        if run.json {
+            println!(
+                "{{\"file\":{},\"page\":{page},\"name\":{},\"bytes\":{},\"out\":{}}}",
+                json::string(&display(run)),
+                json::string(name),
+                data.len(),
+                json::string(&path_text(path)),
+            );
+        } else {
+            println!("wrote {} ({} bytes)", path_text(path), data.len());
+        }
+        return Ok(());
+    }
+    if run.json {
+        println!(
+            "{{\"file\":{},\"page\":{page},\"name\":{},\"bytes\":{},\"data\":{}}}",
+            json::string(&display(run)),
+            json::string(name),
+            data.len(),
+            json::string(&String::from_utf8_lossy(&data)),
+        );
+    } else {
+        use std::io::Write;
+        std::io::stdout()
+            .write_all(&data)
+            .map_err(|error| Failure::input(error.to_string()))?;
     }
     Ok(())
 }

@@ -4,6 +4,8 @@
 //! `/Resources /XObject` plus the inline images in its content streams.
 //! [`Document::page_fonts`] lists the font resources in `/Resources /Font`,
 //! including composite-font descendants and embedded program types.
+//! [`Document::page_font_program`] decodes one font resource's embedded
+//! `/FontFile`/`/FontFile2`/`/FontFile3` program (or its composite descendant's).
 //! [`Document::page_inventory`] returns both lists together.
 //!
 //! The readers are bounded like the rest of the crate: indirect reference
@@ -68,6 +70,27 @@ impl Document {
     /// out-of-range page index are refused.
     pub fn page_fonts(&self, index: usize) -> Result<Vec<PageFont>> {
         fonts::page_fonts(self, index)
+    }
+
+    /// Decoded embedded font program bytes for one page font resource.
+    ///
+    /// `resource_name` is the name in the page's effective `/Resources /Font`
+    /// (for example `F1`, without the leading slash). Simple fonts are
+    /// followed through `/FontDescriptor` to `/FontFile`, `/FontFile2` or
+    /// `/FontFile3`; a composite (`Type0`) font is followed through
+    /// `/DescendantFonts` in array order to the first descendant with an
+    /// embedded program. The stream is decoded through the document's
+    /// decryption and filter pipeline and bounded by
+    /// [`Document::decoded_limit`], returning [`Error::Limit`] or a malformed
+    /// filter error when decoding fails.
+    ///
+    /// Returns `None` when the page has no `/Font` resources, the name is
+    /// absent or null, or the font and its descendants have no embedded
+    /// program. A non-dictionary `/Resources /Font` or entry, more than 4096
+    /// resource or descendant entries, a cyclic or over-deep indirect
+    /// reference and an out-of-range page index are refused.
+    pub fn page_font_program(&self, index: usize, resource_name: &str) -> Result<Option<Vec<u8>>> {
+        fonts::page_font_program(self, index, resource_name)
     }
 
     /// The image and font resources used by one page.
