@@ -245,7 +245,6 @@ fn profile_dict_n(document: &pdf2::Document, id: pdf2::ObjectId) -> i64 {
 /// PDF/A's `GTS_PDFA1` intent wins over other subtypes. A missing, malformed or
 /// unusable profile is cached as `None`, leaving the unmanaged device space in
 /// place rather than making an otherwise renderable page fail.
-#[derive(Clone)]
 struct OutputIntentEntry {
     id: pdf2::ObjectId,
     profile: Rc<Icc>,
@@ -279,7 +278,35 @@ pub(crate) fn bundled_cmyk() -> Option<Rc<Icc>> {
 
 impl OutputIntentCache {
     pub(crate) fn resolve(&self, document: &pdf2::Document, space: Space) -> Option<Rc<Icc>> {
-        self.entry(document, space).map(|entry| entry.profile)
+        if let Some(cached) = self.entries.borrow().get(&space) {
+            return cached.as_ref().map(|entry| Rc::clone(&entry.profile));
+        }
+        let resolved = self.resolve_uncached(document, space);
+        let profile = resolved.as_ref().map(|entry| Rc::clone(&entry.profile));
+        self.entries.borrow_mut().insert(space, resolved);
+        profile
+    }
+
+    /// The profile references for all three device spaces, resolved under a
+    /// single borrow once they are cached.
+    pub(crate) fn resolve_ids(&self, document: &pdf2::Document) -> [Option<pdf2::ObjectId>; 3] {
+        let spaces = [Space::Gray, Space::Rgb, Space::Cmyk];
+        let cached: [Option<Option<pdf2::ObjectId>>; 3] = {
+            let entries = self.entries.borrow();
+            spaces.map(|space| {
+                entries
+                    .get(&space)
+                    .map(|entry| entry.as_ref().map(|entry| entry.id))
+            })
+        };
+        let mut ids = [None; 3];
+        for (index, space) in spaces.into_iter().enumerate() {
+            ids[index] = match cached[index] {
+                Some(id) => id,
+                None => self.resolve_id(document, space),
+            };
+        }
+        ids
     }
 
     /// The profile reference for object-level image and shading remapping.
@@ -288,16 +315,13 @@ impl OutputIntentCache {
         document: &pdf2::Document,
         space: Space,
     ) -> Option<pdf2::ObjectId> {
-        self.entry(document, space).map(|entry| entry.id)
-    }
-
-    fn entry(&self, document: &pdf2::Document, space: Space) -> Option<OutputIntentEntry> {
-        if let Some(cached) = self.entries.borrow().get(&space).cloned() {
-            return cached;
+        if let Some(cached) = self.entries.borrow().get(&space) {
+            return cached.as_ref().map(|entry| entry.id);
         }
         let resolved = self.resolve_uncached(document, space);
-        self.entries.borrow_mut().insert(space, resolved.clone());
-        resolved
+        let id = resolved.as_ref().map(|entry| entry.id);
+        self.entries.borrow_mut().insert(space, resolved);
+        id
     }
 
     fn resolve_uncached(

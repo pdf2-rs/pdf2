@@ -149,14 +149,39 @@ pub(crate) fn bundled_cmyk_fallback(
     }
 }
 
-/// Whether the current resources remap any device colour space (8.6.5.6).
-pub(crate) fn has_default_colour_spaces(document: &Document, resources: &pdf2::Dictionary) -> bool {
-    with_colour_space(document, resources, |spaces| {
-        [b"DefaultGray".as_slice(), b"DefaultRGB", b"DefaultCMYK"]
-            .iter()
-            .any(|key| spaces.get(key).is_some())
+/// Which device colour spaces the current resources remap (8.6.5.6).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct DefaultColourSpaces {
+    gray: bool,
+    rgb: bool,
+    cmyk: bool,
+}
+
+impl DefaultColourSpaces {
+    /// Whether any device colour space is remapped.
+    pub(crate) fn any(self) -> bool {
+        self.gray || self.rgb || self.cmyk
+    }
+
+    /// Whether `/DefaultCMYK` is present.
+    #[cfg(feature = "icc-default-cmyk")]
+    pub(crate) fn cmyk(self) -> bool {
+        self.cmyk
+    }
+}
+
+/// Probe the current resources' `/DefaultGray`, `/DefaultRGB` and
+/// `/DefaultCMYK` entries in one pass.
+pub(crate) fn default_colour_spaces(
+    document: &Document,
+    resources: &pdf2::Dictionary,
+) -> DefaultColourSpaces {
+    with_colour_space(document, resources, |spaces| DefaultColourSpaces {
+        gray: spaces.get(b"DefaultGray").is_some(),
+        rgb: spaces.get(b"DefaultRGB").is_some(),
+        cmyk: spaces.get(b"DefaultCMYK").is_some(),
     })
-    .unwrap_or(false)
+    .unwrap_or_default()
 }
 
 /// Replace device colour spaces with the current resource dictionary's

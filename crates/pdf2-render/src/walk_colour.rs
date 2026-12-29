@@ -3,6 +3,44 @@
 
 use super::*;
 
+/// The colour state one image draw consults repeatedly: catalog output-intent
+/// profiles, resource default colour spaces, and the object-less CMYK fallback
+/// selected from both.
+pub(super) struct ImageColourContext {
+    output_profiles: [Option<pdf2::ObjectId>; 3],
+    has_default_colour_spaces: bool,
+    cmyk_fallback: crate::shading::CmykFallback,
+}
+
+impl ImageColourContext {
+    /// The catalog output-intent profile references for device spaces.
+    pub(super) fn output_profiles(&self) -> &[Option<pdf2::ObjectId>; 3] {
+        &self.output_profiles
+    }
+
+    /// Whether an image `/ColorSpace` needs default or output-intent remapping.
+    pub(super) fn needs_remap(&self) -> bool {
+        self.output_profiles.iter().any(Option::is_some) || self.has_default_colour_spaces
+    }
+
+    /// The precomputed object-less CMYK fallback.
+    #[cfg(feature = "icc")]
+    pub(super) fn cmyk_fallback(&self) -> crate::shading::CmykFallback {
+        self.cmyk_fallback.clone()
+    }
+
+    /// The precomputed object-less CMYK fallback.
+    #[cfg(not(feature = "icc"))]
+    pub(super) fn cmyk_fallback(&self) -> crate::shading::CmykFallback {
+        self.cmyk_fallback
+    }
+
+    /// Whether [`Self::cmyk_fallback`] is active.
+    pub(super) fn has_cmyk_fallback(&self) -> bool {
+        self.cmyk_fallback.is_some()
+    }
+}
+
 impl Walker<'_> {
     /// The space a device operator names: the current resources'
     /// `/DefaultGray`/`/DefaultRGB`/`/DefaultCMYK` when one is present (8.6.5.6),
@@ -35,19 +73,36 @@ impl Walker<'_> {
 
     #[cfg(feature = "icc")]
     pub(super) fn output_profiles(&self) -> [Option<pdf2::ObjectId>; 3] {
-        [
-            self.output_intents
-                .resolve_id(self.document, crate::icc::Space::Gray),
-            self.output_intents
-                .resolve_id(self.document, crate::icc::Space::Rgb),
-            self.output_intents
-                .resolve_id(self.document, crate::icc::Space::Cmyk),
-        ]
+        self.output_intents.resolve_ids(self.document)
     }
 
     #[cfg(not(feature = "icc"))]
     pub(super) fn output_profiles(&self) -> [Option<pdf2::ObjectId>; 3] {
         [None, None, None]
+    }
+
+    /// Probe the colour decisions one image draw needs once: output-intent
+    /// profile references, resource default colour spaces and the CMYK fallback
+    /// derived from both.
+    pub(super) fn image_colour_context(&self) -> ImageColourContext {
+        let resources = self.resources.as_deref();
+        let default_spaces = resources
+            .map(|resources| crate::shading::default_colour_spaces(self.document, resources))
+            .unwrap_or_default();
+        let output_profiles = self.output_profiles();
+        #[cfg(feature = "icc-default-cmyk")]
+        let cmyk_fallback = if output_profiles[2].is_some() || default_spaces.cmyk() {
+            None
+        } else {
+            crate::icc::bundled_cmyk()
+        };
+        #[cfg(not(feature = "icc-default-cmyk"))]
+        let cmyk_fallback = None;
+        ImageColourContext {
+            output_profiles,
+            has_default_colour_spaces: default_spaces.any(),
+            cmyk_fallback,
+        }
     }
 
     /// The object-less bundled CMYK profile, only when neither an explicit
@@ -78,18 +133,36 @@ impl Walker<'_> {
 
     /// The selected DeviceCMYK space for a header-only JPX image. Dictionary
     /// `/ColorSpace`, when present, still takes precedence in the decoder.
-    pub(super) fn selected_jpx_cmyk(&self, stream: &pdf2::Stream) -> Option<Space> {
+    pub(super) fn selected_jpx_cmyk(
+        &self,
+        stream: &pdf2::Stream,
+        colour: &ImageColourContext,
+    ) -> Option<Space> {
         #[cfg(feature = "icc-default-cmyk")]
         {
-            if crate::image::is_jpx(stream.dict()) {
-                Some(self.device_space(crate::shading::DeviceKind::Cmyk))
-            } else {
-                None
+            if !crate::image::is_jpx(stream.dict()) {
+                return None;
             }
+            if let Some(resources) = self.resources.as_deref()
+                && let Some(space) = crate::shading::default_device_space(
+                    self.document,
+                    resources,
+                    crate::shading::DeviceKind::Cmyk,
+                )
+            {
+                return Some(space);
+            }
+            if let Some(profile) = self
+                .output_intents
+                .resolve(self.document, crate::icc::Space::Cmyk)
+            {
+                return Some(Space::Icc(profile));
+            }
+            Some(colour.cmyk_fallback().map_or(Space::Cmyk, Space::Icc))
         }
         #[cfg(not(feature = "icc-default-cmyk"))]
         {
-            let _ = stream;
+            let _ = (stream, colour);
             None
         }
     }
@@ -113,14 +186,9 @@ impl Walker<'_> {
     pub(super) fn remapped_image_stream(
         &self,
         stream: &pdf2::Stream,
+        colour: &ImageColourContext,
     ) -> crate::Result<Option<pdf2::Stream>> {
-        let resources = self.resources.as_deref();
-        let output_profiles = self.output_profiles();
-        if output_profiles.iter().all(Option::is_none)
-            && !resources.is_some_and(|resources| {
-                crate::shading::has_default_colour_spaces(self.document, resources)
-            })
-        {
+        if !colour.needs_remap() {
             return Ok(None);
         }
         let Some(colour_space) = stream.dict().get(b"ColorSpace") else {
@@ -128,9 +196,9 @@ impl Walker<'_> {
         };
         let remapped = crate::shading::remap_device_space_with_profiles(
             self.document,
-            resources,
+            self.resources.as_deref(),
             colour_space,
-            &output_profiles,
+            colour.output_profiles(),
         )?;
         let mut dict = stream.dict().clone();
         dict.insert(b"ColorSpace".to_vec(), remapped);

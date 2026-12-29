@@ -1,5 +1,6 @@
 //! Image XObjects and inline images, including the cross-render decoded cache.
 
+use super::colour::ImageColourContext;
 use super::*;
 
 /// The result of consulting the decoded-image cache before cloning a stream.
@@ -126,17 +127,32 @@ impl Walker<'_> {
     /// Whether image pixels can be reused without their resource/profile identity.
     /// Explicit defaults and output intents bypass every tier under the opt-in
     /// feature; explicit ICC image spaces are rejected by `cache_allows_fallback`.
-    fn cache_context_is_stable(&self) -> bool {
+    fn cache_context_is_stable(&self, colour: &mut Option<ImageColourContext>) -> bool {
         #[cfg(feature = "icc-default-cmyk")]
         {
-            self.output_profiles().iter().all(Option::is_none)
-                && !self.resources.as_deref().is_some_and(|resources| {
-                    crate::shading::has_default_colour_spaces(self.document, resources)
-                })
+            !colour
+                .get_or_insert_with(|| self.image_colour_context())
+                .needs_remap()
         }
         #[cfg(not(feature = "icc-default-cmyk"))]
         {
+            let _ = colour;
             true
+        }
+    }
+
+    /// Whether the object-less CMYK fallback applies in this resource context.
+    fn cmyk_fallback_active(&self, colour: &mut Option<ImageColourContext>) -> bool {
+        #[cfg(feature = "icc-default-cmyk")]
+        {
+            colour
+                .get_or_insert_with(|| self.image_colour_context())
+                .has_cmyk_fallback()
+        }
+        #[cfg(not(feature = "icc-default-cmyk"))]
+        {
+            let _ = colour;
+            false
         }
     }
 
@@ -150,15 +166,12 @@ impl Walker<'_> {
         &self,
         id: pdf2::ObjectId,
         target: Option<(u32, u32)>,
+        colour: &ImageColourContext,
     ) -> crate::Result<CacheOutcome> {
         let Some(cache) = self.image_cache.clone() else {
             return Ok(CacheOutcome::Skip);
         };
-        if self.output_profiles().iter().any(Option::is_some)
-            || self.resources.as_deref().is_some_and(|resources| {
-                crate::shading::has_default_colour_spaces(self.document, resources)
-            })
-        {
+        if colour.needs_remap() {
             return Ok(CacheOutcome::Skip);
         }
         let document = self.document;
@@ -174,7 +187,7 @@ impl Walker<'_> {
             {
                 return Ok(CacheOutcome::Skip);
             }
-            if !cache_allows_fallback(dict, self.cmyk_fallback().is_some()) {
+            if !cache_allows_fallback(dict, colour.has_cmyk_fallback()) {
                 return Ok(CacheOutcome::Skip);
             }
             let dimension = |key: &[u8]| {
@@ -252,11 +265,12 @@ impl Walker<'_> {
             _ => None,
         };
         let target = image_device_target(self.state.ctm, self.canvas);
-        let cache_context = self.cache_context_is_stable();
+        let mut colour = None;
+        let cache_context = self.cache_context_is_stable(&mut colour);
         if cache_context
             && let Some(id) = object_id
             && let Some((image, dict, native)) = self.small_images.get(&(id, target)).cloned()
-            && cache_allows_fallback(&dict, self.cmyk_fallback().is_some())
+            && self.cmyk_fallback_active(&mut colour)
         {
             if let Some(oc) = self.oc.as_ref()
                 && !oc.allows_xobject(self.document, self.resources.as_deref(), &dict)
@@ -267,8 +281,11 @@ impl Walker<'_> {
             return Ok(());
         }
         let mut cache_miss = None;
-        if let Some(id) = object_id {
-            match self.cache_before_stream(id, target)? {
+        if let Some(id) = object_id
+            && self.image_cache.is_some()
+        {
+            let colour = colour.get_or_insert_with(|| self.image_colour_context());
+            match self.cache_before_stream(id, target, colour)? {
                 CacheOutcome::Ready(image, need, native) => {
                     self.paint_cached(image, need, native);
                     return Ok(());
@@ -301,7 +318,8 @@ impl Walker<'_> {
                 return Ok(());
             }
         }
-        let remapped = self.remapped_image_stream(&stream)?;
+        let colour = colour.get_or_insert_with(|| self.image_colour_context());
+        let remapped = self.remapped_image_stream(&stream, colour)?;
         let stream = match &remapped {
             Some(stream) => stream,
             None => &stream,
@@ -319,7 +337,7 @@ impl Walker<'_> {
             return Ok(());
         }
         if cache_context
-            && cache_allows_fallback(stream.dict(), self.cmyk_fallback().is_some())
+            && cache_allows_fallback(stream.dict(), colour.has_cmyk_fallback())
             && let (Some(cache), Some(id)) = (self.image_cache.clone(), object_id)
         {
             if let Some((native, need)) = cache_miss {
@@ -339,8 +357,8 @@ impl Walker<'_> {
             object_id,
             target,
             0,
-            self.cmyk_fallback(),
-            self.selected_jpx_cmyk(stream),
+            colour.cmyk_fallback(),
+            self.selected_jpx_cmyk(stream, colour),
         ) {
             Ok(image) => {
                 let image = Rc::new(image);
@@ -348,7 +366,7 @@ impl Walker<'_> {
                     && let Some(id) = object_id
                     && image.width().max(image.height()) <= IMAGE_CACHE_MIN_DIM
                     && self.small_images.len() < 256
-                    && cache_allows_fallback(stream.dict(), self.cmyk_fallback().is_some())
+                    && cache_allows_fallback(stream.dict(), colour.has_cmyk_fallback())
                 {
                     self.small_images.insert(
                         (id, target),
@@ -375,24 +393,21 @@ impl Walker<'_> {
                 return Ok(());
             }
         };
-        if let Some(colour_space) = stream.dict().get(b"ColorSpace").cloned() {
-            let resources = self.resources.as_deref();
-            let output_profiles = self.output_profiles();
-            if output_profiles.iter().any(Option::is_some)
-                || resources.is_some_and(|resources| {
-                    crate::shading::has_default_colour_spaces(self.document, resources)
-                })
-            {
-                let remapped = crate::shading::remap_device_space_with_profiles(
-                    self.document,
-                    resources,
-                    &colour_space,
-                    &output_profiles,
-                )?;
-                stream.dict_mut().insert(b"ColorSpace".to_vec(), remapped);
-            }
-        }
         let image_mask = matches!(stream.dict().get(b"ImageMask"), Some(Object::Boolean(true)));
+        let colour = (stream.dict().get(b"ColorSpace").is_some() || !image_mask)
+            .then(|| self.image_colour_context());
+        if let Some(colour) = colour.as_ref()
+            && colour.needs_remap()
+            && let Some(colour_space) = stream.dict().get(b"ColorSpace").cloned()
+        {
+            let remapped = crate::shading::remap_device_space_with_profiles(
+                self.document,
+                self.resources.as_deref(),
+                &colour_space,
+                colour.output_profiles(),
+            )?;
+            stream.dict_mut().insert(b"ColorSpace".to_vec(), remapped);
+        }
         let target = image_device_target(self.state.ctm, self.canvas);
         let native = Image::native_size(self.document, &stream);
         let decoded = if image_mask {
@@ -404,8 +419,10 @@ impl Walker<'_> {
                 None,
                 target,
                 0,
-                self.cmyk_fallback(),
-                self.selected_jpx_cmyk(&stream),
+                colour.as_ref().and_then(ImageColourContext::cmyk_fallback),
+                colour
+                    .as_ref()
+                    .and_then(|colour| self.selected_jpx_cmyk(&stream, colour)),
             )
         };
         match decoded {
