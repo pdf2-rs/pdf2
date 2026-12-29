@@ -39,10 +39,11 @@ fn walk(
     }
     let dict = match node {
         Object::Reference(id) => {
-            if !visited.insert(*id) {
+            let id = document.canonical_id(*id);
+            if !visited.insert(id) {
                 return Ok(());
             }
-            match document.get_object(*id)? {
+            match document.get_object(id)? {
                 Object::Dictionary(dict) => dict,
                 _ => return Err(Error::malformed("page tree node is not a dictionary")),
             }

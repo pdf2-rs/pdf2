@@ -51,11 +51,12 @@ fn find(
     }
     let (mut dict, id) = match node {
         Object::Reference(id) => {
-            if !visited.insert(*id) {
+            let id = document.canonical_id(*id);
+            if !visited.insert(id) {
                 return Ok(None);
             }
-            match document.get_object(*id)? {
-                Object::Dictionary(dict) => (dict, Some(*id)),
+            match document.get_object(id)? {
+                Object::Dictionary(dict) => (dict, Some(id)),
                 _ => return Err(Error::malformed("page tree node is not a dictionary")),
             }
         }

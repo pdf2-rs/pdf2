@@ -276,6 +276,23 @@ fn rotations_are_normalised_on_the_way_out() {
 }
 
 #[test]
+fn kids_differing_only_in_generation_are_one_page() {
+    let document = open(&[
+        (1, "<< /Type /Catalog /Pages 2 0 R >>"),
+        (2, "<< /Type /Pages /Kids [5 1 R 5 0 R 5 2 R] /Count 1 >>"),
+        (5, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>"),
+    ]);
+    let pages = document.pages().expect("pages");
+    assert_eq!(pages.len(), 1, "stale generations are one page node");
+    assert_eq!(pages[0].id, Some(ObjectId::new(5, 0)));
+    assert_eq!(document.page_count().expect("page count"), 1);
+    assert_eq!(
+        document.page(0).expect("first page").id,
+        Some(ObjectId::new(5, 0))
+    );
+}
+
+#[test]
 fn a_cyclic_page_tree_is_skipped_not_refused() {
     // A node that points back at itself is a cycle. Recovery skips it rather
     // than refusing the whole tree: the walk is bounded by the visited set, so

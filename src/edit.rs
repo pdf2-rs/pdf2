@@ -1171,6 +1171,10 @@ impl ObjectSource for MutableDocument {
         }
     }
 
+    fn canonical_id(&self, id: ObjectId) -> ObjectId {
+        self.base.canonical_id(id)
+    }
+
     fn page_limit(&self) -> usize {
         self.base.page_limit()
     }
