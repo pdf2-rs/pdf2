@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
+use crate::page::Page;
 
 const MAX_PAGE_PROP_NAME_BYTES: usize = 4096;
 
@@ -25,9 +26,22 @@ pub struct PageTransition {
 }
 
 impl Document {
+    /// Run `f` over the page at `index`, borrowed from the cached page tree.
+    fn with_page<R>(&self, index: usize, f: impl FnOnce(&Page) -> Result<R>) -> Result<R> {
+        self.with_pages(|pages| {
+            let page = pages.get(index).ok_or_else(|| {
+                Error::malformed(if index == 0 && pages.is_empty() {
+                    "page tree has no pages"
+                } else {
+                    "page index is past the last page"
+                })
+            })?;
+            f(page)
+        })?
+    }
+
     fn page_writer_dict(&self, index: usize) -> Result<Option<Dictionary>> {
-        let page = self.page(index)?;
-        let Some(id) = page.id else {
+        let Some(id) = self.with_page(index, |page| Ok(page.id))? else {
             return Ok(None);
         };
         match self.get_object(id)? {
@@ -46,20 +60,19 @@ impl Document {
 
     /// Whether the page has an effective `/Resources` dictionary.
     pub fn page_has_resources(&self, index: usize) -> Result<bool> {
-        Ok(self.page(index)?.resources.is_some())
+        self.with_page(index, |page| Ok(page.resources.is_some()))
     }
 
     /// Number of entries in the page's effective `/Resources` dictionary.
     pub fn page_resource_count(&self, index: usize) -> Result<usize> {
-        Ok(self
-            .page(index)?
-            .resources
-            .map_or(0, |resources| resources.entries().len()))
+        self.with_page(index, |page| {
+            Ok(page.resources.as_ref().map_or(0, |r| r.entries().len()))
+        })
     }
 
     /// Whether the page has at least one content stream.
     pub fn page_has_content(&self, index: usize) -> Result<bool> {
-        Ok(!self.page(index)?.contents.is_empty())
+        self.with_page(index, |page| Ok(!page.contents.is_empty()))
     }
 
     /// Whether the page has a `/Dur` automatic-advance duration.
@@ -190,86 +203,89 @@ impl Document {
 
     /// Count the link annotations on the page.
     pub fn page_link_count(&self, index: usize) -> Result<usize> {
-        let page = self.page(index)?;
-        Ok(self.links_on(&page)?.len())
+        self.with_page(index, |page| Ok(self.links_on(page)?.len()))
     }
 
     /// URI targets of the page's URI links, in declaration order.
     pub fn page_link_uris(&self, index: usize) -> Result<Vec<String>> {
-        let page = self.page(index)?;
-        Ok(self
-            .links_on(&page)?
-            .into_iter()
-            .filter_map(|link| match link.action {
-                crate::navigate::LinkAction::Uri(uri) => Some(uri),
-                _ => None,
-            })
-            .collect())
+        self.with_page(index, |page| {
+            Ok(self
+                .links_on(page)?
+                .into_iter()
+                .filter_map(|link| match link.action {
+                    crate::navigate::LinkAction::Uri(uri) => Some(uri),
+                    _ => None,
+                })
+                .collect())
+        })
     }
 
     /// Destination page of each link on the page, or `None` for non-GoTo links.
     pub fn page_link_pages(&self, index: usize) -> Result<Vec<Option<usize>>> {
-        let page = self.page(index)?;
-        Ok(self
-            .links_on(&page)?
-            .into_iter()
-            .map(|link| match link.action {
-                crate::navigate::LinkAction::GoTo(destination) => destination.page,
-                _ => None,
-            })
-            .collect())
+        self.with_page(index, |page| {
+            Ok(self
+                .links_on(page)?
+                .into_iter()
+                .map(|link| match link.action {
+                    crate::navigate::LinkAction::GoTo(destination) => destination.page,
+                    _ => None,
+                })
+                .collect())
+        })
     }
 
     /// Whether the page has any link annotations.
     pub fn page_has_links(&self, index: usize) -> Result<bool> {
-        let page = self.page(index)?;
-        Ok(!self.links_on(&page)?.is_empty())
+        self.with_page(index, |page| Ok(!self.links_on(page)?.is_empty()))
     }
 
     /// Whether the page has any annotations.
     pub fn page_has_annotations(&self, index: usize) -> Result<bool> {
-        let page = self.page(index)?;
-        Ok(!self.annotations_on(&page)?.is_empty())
+        self.with_page(index, |page| Ok(!self.annotations_on(page)?.is_empty()))
     }
 
     /// The rectangles of the page's annotations, in declaration order.
     pub fn page_annotation_rects(&self, index: usize) -> Result<Vec<crate::Rect>> {
-        let page = self.page(index)?;
-        Ok(self
-            .annotations_on(&page)?
-            .into_iter()
-            .map(|annotation| annotation.rect)
-            .collect())
+        self.with_page(index, |page| {
+            Ok(self
+                .annotations_on(page)?
+                .into_iter()
+                .map(|a| a.rect)
+                .collect())
+        })
     }
 
     /// The contents strings of the page's annotations, in declaration order.
     pub fn page_annotation_contents(&self, index: usize) -> Result<Vec<Option<String>>> {
-        let page = self.page(index)?;
-        Ok(self
-            .annotations_on(&page)?
-            .into_iter()
-            .map(|annotation| annotation.contents)
-            .collect())
+        self.with_page(index, |page| {
+            Ok(self
+                .annotations_on(page)?
+                .into_iter()
+                .map(|a| a.contents)
+                .collect())
+        })
     }
 
     /// The subtypes of the page's annotations, in declaration order.
     pub fn page_annotation_subtypes(&self, index: usize) -> Result<Vec<String>> {
-        let page = self.page(index)?;
-        Ok(self
-            .annotations_on(&page)?
-            .into_iter()
-            .map(|annotation| annotation.subtype)
-            .collect())
+        self.with_page(index, |page| {
+            Ok(self
+                .annotations_on(page)?
+                .into_iter()
+                .map(|a| a.subtype)
+                .collect())
+        })
     }
 
     /// The page's widget annotations in declaration order.
     pub fn page_widgets(&self, index: usize) -> Result<Vec<crate::navigate::Annotation>> {
-        let page = self.page(index)?;
-        Ok(self
-            .annotations_on(&page)?
-            .into_iter()
-            .filter(|annotation| annotation.subtype == "Widget")
-            .collect())
+        self.with_page(index, |page| {
+            Ok(self
+                .annotations_on(page)?
+                .into_iter()
+                .filter(|a| a.subtype == "Widget")
+                .collect())
+        })
     }
 
     /// Whether the page has any widget annotations.
@@ -279,18 +295,18 @@ impl Document {
 
     /// Count the widget annotations on the page.
     pub fn page_widget_count(&self, index: usize) -> Result<usize> {
-        let page = self.page(index)?;
-        Ok(self
-            .annotations_on(&page)?
-            .iter()
-            .filter(|annotation| annotation.subtype == "Widget")
-            .count())
+        self.with_page(index, |page| {
+            Ok(self
+                .annotations_on(page)?
+                .iter()
+                .filter(|a| a.subtype == "Widget")
+                .count())
+        })
     }
 
     /// Count the annotations on the page using the bounded annotation traversal.
     pub fn page_annotation_count(&self, index: usize) -> Result<usize> {
-        let page = self.page(index)?;
-        Ok(self.annotations_on(&page)?.len())
+        self.with_page(index, |page| Ok(self.annotations_on(page)?.len()))
     }
 
     /// Read the page's `/Dur` automatic-advance duration in seconds.
@@ -317,15 +333,10 @@ impl Document {
 mod tests {
     use super::*;
     use alloc::format;
+    use alloc::string::String;
     use alloc::vec::Vec;
 
-    #[test]
-    fn non_numeric_duration_is_refused() {
-        let objects = [
-            "<< /Type /Catalog /Pages 2 0 R >>",
-            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Dur (slow) >>",
-        ];
+    fn open_objects(objects: &[String]) -> Document {
         let mut out = b"%PDF-2.0\n".to_vec();
         let mut offsets = Vec::new();
         for (index, body) in objects.iter().enumerate() {
@@ -346,7 +357,20 @@ mod tests {
             )
             .as_bytes(),
         );
-        let document = Document::open(out).expect("opens");
+        Document::open(out).expect("opens")
+    }
+
+    fn open_page(page_extra: &str) -> Document {
+        open_objects(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] {page_extra} >>"),
+        ])
+    }
+
+    #[test]
+    fn non_numeric_duration_is_refused() {
+        let document = open_page("/Dur (slow)");
         assert!(matches!(
             document.page_duration(0),
             Err(Error::Malformed { .. })
@@ -355,32 +379,7 @@ mod tests {
 
     #[test]
     fn non_name_transition_style_is_refused() {
-        let objects = [
-            "<< /Type /Catalog /Pages 2 0 R >>",
-            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Trans << /S (bad) >> >>",
-        ];
-        let mut out = b"%PDF-2.0\n".to_vec();
-        let mut offsets = Vec::new();
-        for (index, body) in objects.iter().enumerate() {
-            offsets.push(out.len());
-            out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
-        }
-        let xref = out.len();
-        out.extend_from_slice(
-            format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
-        );
-        for offset in offsets {
-            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
-        }
-        out.extend_from_slice(
-            format!(
-                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
-                objects.len() + 1
-            )
-            .as_bytes(),
-        );
-        let document = Document::open(out).expect("opens");
+        let document = open_page("/Trans << /S (bad) >>");
         assert!(matches!(
             document.page_transition(0),
             Err(Error::Malformed { .. })
@@ -389,31 +388,7 @@ mod tests {
 
     #[test]
     fn transition_reads_numeric_direction() {
-        let objects = [
-            "<< /Type /Catalog /Pages 2 0 R >>",
-            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Trans << /S /Wipe /D 1 /Di 90 >> >>",
-        ];
-        let mut out = b"%PDF-2.0\n".to_vec();
-        let mut offsets = Vec::new();
-        for (index, body) in objects.iter().enumerate() {
-            offsets.push(out.len());
-            out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
-        }
-        let xref = out.len();
-        out.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
-        out.extend_from_slice(b"0000000000 65535 f \n");
-        for offset in offsets {
-            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
-        }
-        out.extend_from_slice(
-            format!(
-                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
-                objects.len() + 1
-            )
-            .as_bytes(),
-        );
-        let document = Document::open(out).expect("opens");
+        let document = open_page("/Trans << /S /Wipe /D 1 /Di 90 >>");
         let transition = document
             .page_transition(0)
             .expect("reads")
@@ -423,34 +398,7 @@ mod tests {
 
     #[test]
     fn oversized_page_tabs_name_is_refused() {
-        let objects = [
-            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
-            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
-            format!(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Tabs /{} >>",
-                "x".repeat(4097)
-            ),
-        ];
-        let mut out = b"%PDF-2.0\n".to_vec();
-        let mut offsets = Vec::new();
-        for (index, body) in objects.iter().enumerate() {
-            offsets.push(out.len());
-            out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
-        }
-        let xref = out.len();
-        out.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
-        out.extend_from_slice(b"0000000000 65535 f \n");
-        for offset in offsets {
-            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
-        }
-        out.extend_from_slice(
-            format!(
-                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
-                objects.len() + 1
-            )
-            .as_bytes(),
-        );
-        let document = Document::open(out).expect("opens");
+        let document = open_page(&format!("/Tabs /{}", "x".repeat(4097)));
         assert!(matches!(
             document.page_tab_order(0),
             Err(Error::TooMany { limit: 4096, .. })
@@ -463,37 +411,62 @@ mod tests {
             .map(|index| format!("/K{index} 0"))
             .collect::<Vec<_>>()
             .join(" ");
-        let objects = [
-            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
-            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
-            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Tabs /R {entries} >>"),
-        ];
-        let mut out = b"%PDF-2.0\n".to_vec();
-        let mut offsets = Vec::new();
-        for (index, body) in objects.iter().enumerate() {
-            offsets.push(out.len());
-            out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
-        }
-        let xref = out.len();
-        out.extend_from_slice(format!("xref\n0 {}\n", objects.len() + 1).as_bytes());
-        out.extend_from_slice(b"0000000000 65535 f \n");
-        for offset in offsets {
-            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
-        }
-        out.extend_from_slice(
-            format!(
-                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
-                objects.len() + 1
-            )
-            .as_bytes(),
-        );
-        let document = Document::open(out).expect("opens");
+        let document = open_page(&format!("/Tabs /R {entries}"));
         assert!(matches!(
             document.page_tab_order(0),
             Err(Error::TooMany {
                 what: "page dictionary entries",
                 limit: 4096
             })
+        ));
+    }
+
+    #[test]
+    fn borrowed_page_readers_keep_index_errors_and_absence() {
+        let document = open_objects(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Resources << /X 1 >> /Contents 5 0 R >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>".to_owned(),
+            "<< /Length 0 >>\nstream\n\nendstream".to_owned(),
+        ]);
+        assert!(document.page_has_resources(0).expect("first resources"));
+        assert_eq!(document.page_resource_count(0).expect("first count"), 1);
+        assert!(document.page_has_content(0).expect("first content"));
+        assert!(!document.page_has_resources(1).expect("second resources"));
+        assert_eq!(document.page_resource_count(1).expect("second count"), 0);
+        assert!(!document.page_has_content(1).expect("second content"));
+        assert!(!document.page_has_links(1).expect("second links"));
+        assert_eq!(document.page_annotation_count(1).expect("annots"), 0);
+        for error in [
+            document
+                .page_has_resources(2)
+                .expect_err("past end resources"),
+            document.page_resource_count(2).expect_err("past end count"),
+            document.page_has_content(2).expect_err("past end content"),
+            document
+                .page_annotation_count(2)
+                .expect_err("past end annots"),
+        ] {
+            assert!(matches!(
+                error,
+                Error::Malformed {
+                    what: "page index is past the last page",
+                    ..
+                }
+            ));
+        }
+        let empty = open_objects(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            "<< /Type /Pages /Kids [] /Count 0 >>".to_owned(),
+        ]);
+        let error = empty.page_has_resources(0).expect_err("empty tree");
+        assert!(matches!(
+            error,
+            Error::Malformed {
+                what: "page tree has no pages",
+                ..
+            }
         ));
     }
 }
