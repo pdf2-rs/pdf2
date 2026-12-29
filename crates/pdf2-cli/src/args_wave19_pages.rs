@@ -293,7 +293,3 @@ pub(crate) fn parse_move_page(args: &[String]) -> Result<Wave19Command, Failure>
         out: require_out(out, "move-page")?,
     })
 }
-
-// Keep `OutlineDestination` referenced for callers reading the JSON shape note.
-#[allow(dead_code)]
-fn _view_type(_: OutlineDestination) {}

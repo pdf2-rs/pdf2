@@ -27,6 +27,36 @@ pub(super) fn fold_with_origin(text: &str) -> (String, Vec<usize>) {
     (folded, origin)
 }
 
+/// Call `visit` for every occurrence of the non-empty lowercased `folded` in
+/// `text`, with the matched characters' range in the original text and their
+/// original-case slice.
+///
+/// ASCII characters are one byte each, so their range is already a byte range;
+/// other text maps the folded bytes back through the origin table and walks the
+/// characters.
+pub(super) fn for_each_match(
+    text: &str,
+    folded: &str,
+    mut visit: impl FnMut(usize, usize, String),
+) {
+    let (haystack, origin) = fold_with_origin(text);
+    let ascii = text.is_ascii();
+    let mut from = 0;
+    while let Some(at) = haystack[from..].find(folded) {
+        let start = from + at;
+        let end = start + folded.len();
+        let first = origin[start];
+        let last = origin[end - 1] + 1;
+        let matched = if ascii {
+            String::from(&text[first..last])
+        } else {
+            text.chars().skip(first).take(last - first).collect()
+        };
+        visit(first, last, matched);
+        from = end;
+    }
+}
+
 /// The byte offset of a character position in `text`.
 pub(super) fn char_to_byte(text: &str, characters: usize) -> usize {
     text.char_indices()

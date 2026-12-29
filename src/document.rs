@@ -536,7 +536,6 @@ impl Document {
     /// The offset the newest section's `startxref` names.
     ///
     /// An appended trailer carries this as its `/Prev`.
-    #[allow(dead_code)] // The appended trailer names it as `/Prev`; `edit` reads it.
     pub(crate) fn base_startxref(&self) -> Result<usize> {
         startxref_offset(&self.data)
     }
@@ -581,7 +580,6 @@ impl Document {
     ///
     /// An appended object must be encrypted with the same handler and the same
     /// per-object key the base used (§7.6.4).
-    #[allow(dead_code)] // The save encrypts with it; `edit` reads it.
     pub(crate) fn base_encryption(&self) -> Option<&Encryption> {
         self.encryption.as_ref()
     }
@@ -775,9 +773,9 @@ impl Document {
 
     /// How many pages a page tree may list.
     ///
-    /// Defaults to [`DEFAULT_PAGE_LIMIT`]. Every [`pages`](crate::Document::pages)
-    /// call walks the tree, so this bounds the work a crafted `/Pages` can ask
-    /// for.
+    /// Defaults to [`DEFAULT_PAGE_LIMIT`]. It bounds the work a crafted `/Pages`
+    /// can ask for on the first [`with_pages`](Self::with_pages) walk; that walk
+    /// is cached until [`set_page_limit`](Self::set_page_limit) invalidates it.
     pub fn page_limit(&self) -> usize {
         self.page_limit.get()
     }
@@ -785,7 +783,8 @@ impl Document {
     /// Set the page ceiling; `usize::MAX` lifts it.
     ///
     /// A document that legitimately has more pages than the default raises it,
-    /// and a caller rendering one page at a time can lower it.
+    /// and a caller rendering one page at a time can lower it. The cached page
+    /// walk is dropped, so the next [`with_pages`](Self::with_pages) walks again.
     pub fn set_page_limit(&self, pages: usize) {
         self.page_limit.set(pages);
         // The cached walk was made under the old ceiling.

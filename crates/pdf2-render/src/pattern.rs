@@ -3,9 +3,8 @@
 //! A tiling pattern replicates one **cell** over the filled area. Its stream
 //! dictionary (Table 73) names the cell's box, the step between copies, how the
 //! cell's colour is decided, and the content stream that paints one instance.
-//! This module reads that dictionary, so the walker can say `pattern` — the page
-//! reports the operator instead of painting the previous fill colour — while the
-//! lattice that replicates the cell is the next round's work.
+//! This module reads that dictionary so the walker can paint the cell across
+//! its lattice, or report `pattern` when the dictionary is rejected.
 //!
 //! Three things the clause is explicit about and this parser keeps separate:
 //! `/BBox` clips the cell and `/XStep`/`/YStep` are the lattice vectors, which
@@ -13,10 +12,6 @@
 //! paints with the cell's own colour while 2 is a stencil poured with the colour
 //! given at use time; and `/TilingType` is a device-pixel spacing hint, not a
 //! geometry change.
-
-// The cell's keys are read here and the lattice that uses them lands in the next
-// round; the fields are kept from the parse rather than re-derived later.
-#![allow(dead_code)]
 
 use pdf2::{Dictionary, Document, Object, Stream};
 
@@ -56,9 +51,8 @@ pub(crate) struct Tile {
 impl Tile {
     /// Read a pattern stream's dictionary (Table 73) and decode its content.
     ///
-    /// A dictionary missing a required key, or with a zero step, is an error:
-    /// the caller reports `pattern` either way, but the reason is real and the
-    /// lattice round must not have to guess which of the two it is.
+    /// A dictionary missing a required key, or with a zero step, is an error;
+    /// the walker reports `pattern` when this returns one.
     pub(crate) fn from_stream(document: &Document, stream: &Stream) -> Result<Self> {
         let dict = stream.dict();
         let bbox = dict

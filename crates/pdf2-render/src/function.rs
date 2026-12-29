@@ -1,5 +1,4 @@
 //! `/Function` objects (`7.10`), with bounded calculator evaluation.
-#![allow(dead_code)]
 #[path = "function_exponential.rs"]
 pub(crate) mod exponential;
 #[path = "function_fast.rs"]
