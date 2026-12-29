@@ -250,8 +250,8 @@ const appearancePdf = simplePdf([
   '<< /Type /Catalog /Pages 2 0 R >>',
   '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
   '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R 5 0 R] >>',
-  '<< /Type /Annot /Subtype /Square /Rect [10 10 50 50] /AS /On /AP << /N << /On 6 0 R /Off 7 0 R >> >> >>',
-  '<< /Type /Annot /Subtype /Square /Rect [60 10 100 50] /AP << /N 6 0 R >> >>',
+  '<< /Type /Annot /Subtype /Square /Rect [10 10 50 50] /AS /On /AP << /N << /On 6 0 R /Off 7 0 R >> /R << /On 7 0 R /Off 6 0 R >> /D << /On 6 0 R >> >> >>',
+  '<< /Type /Annot /Subtype /Square /Rect [60 10 100 50] /AP << /N 6 0 R /R 7 0 R >> >>',
   '<< /Length 23 /Type /XObject /Subtype /Form /BBox [0 0 10 10] >>\nstream\n0 1 0 rg 0 0 10 10 re f\nendstream',
   '<< /Length 23 /Type /XObject /Subtype /Form /BBox [0 0 10 10] >>\nstream\n1 0 0 rg 0 0 10 10 re f\nendstream',
 ]);
@@ -280,4 +280,57 @@ expect(
   wasm.open(withAppearanceState.setAnnotationAppearanceState(0, 0, null), undefined)
     .pageAnnotationAppearanceStates(0)[0] === null,
   'clears the appearance state',
+);
+
+const normalAppearance = appearanceDoc.pageAnnotationAppearance(0, 0);
+expect(
+  normalAppearance &&
+    normalAppearance.state === 'On' &&
+    normalAppearance.stream === '6 0' &&
+    new TextDecoder().decode(normalAppearance.data) === '0 1 0 rg 0 0 10 10 re f',
+  `pageAnnotationAppearance: ${JSON.stringify(normalAppearance)}`,
+);
+const normalRole = appearanceDoc.pageAnnotationAppearanceRole(0, 0, 'normal');
+expect(
+  normalRole &&
+    normalRole.state === normalAppearance.state &&
+    normalRole.stream === normalAppearance.stream,
+  `pageAnnotationAppearanceRole normal matches pageAnnotationAppearance: ${JSON.stringify(normalRole)}`,
+);
+const rolloverAppearance = appearanceDoc.pageAnnotationAppearanceRole(0, 0, 'rollover');
+expect(
+  rolloverAppearance &&
+    rolloverAppearance.state === 'On' &&
+    rolloverAppearance.stream === '7 0' &&
+    new TextDecoder().decode(rolloverAppearance.data) === '1 0 0 rg 0 0 10 10 re f',
+  `pageAnnotationAppearanceRole rollover: ${JSON.stringify(rolloverAppearance)}`,
+);
+const downAppearance = appearanceDoc.pageAnnotationAppearanceRole(0, 0, 'down');
+expect(
+  downAppearance &&
+    downAppearance.state === 'On' &&
+    downAppearance.stream === '6 0' &&
+    new TextDecoder().decode(downAppearance.data) === '0 1 0 rg 0 0 10 10 re f',
+  `pageAnnotationAppearanceRole down: ${JSON.stringify(downAppearance)}`,
+);
+expect(
+  appearanceDoc.pageAnnotationAppearanceRole(0, 1, 'rollover').stream === '7 0',
+  'pageAnnotationAppearanceRole reads a direct role stream',
+);
+expect(
+  appearanceDoc.pageAnnotationAppearanceRole(0, 1, 'down') === null,
+  'pageAnnotationAppearanceRole returns null for an absent role',
+);
+const offRollover = withAppearanceState.pageAnnotationAppearanceRole(0, 0, 'rollover');
+expect(
+  offRollover && offRollover.state === 'Off' && offRollover.stream === '6 0',
+  `pageAnnotationAppearanceRole follows /AS: ${JSON.stringify(offRollover)}`,
+);
+expect(
+  withAppearanceState.pageAnnotationAppearanceRole(0, 0, 'down') === null,
+  'pageAnnotationAppearanceRole returns null when /AS misses a role state',
+);
+refuses(
+  () => appearanceDoc.pageAnnotationAppearanceRole(0, 0, 'sideways'),
+  'pageAnnotationAppearanceRole refuses an unknown role',
 );
