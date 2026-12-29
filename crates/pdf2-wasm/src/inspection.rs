@@ -3,7 +3,7 @@
 use wasm_bindgen::prelude::*;
 
 use crate::error::failure;
-use crate::{PdfDocument, rect_value, set_optional};
+use crate::{PdfDocument, page_access::with_page, rect_value, set_optional};
 
 #[wasm_bindgen]
 impl PdfDocument {
@@ -29,11 +29,14 @@ impl PdfDocument {
     /// or -1 when no page contains it.
     #[wasm_bindgen(js_name = pageAt)]
     pub fn page_at(&self, x: f64, y: f64) -> Result<i32, JsError> {
-        let pages = self.document.pages().map_err(failure)?;
-        Ok(pages
-            .iter()
-            .position(|page| page.contains(x, y))
-            .map_or(-1, |index| index as i32))
+        self.document
+            .with_pages(|pages| {
+                pages
+                    .iter()
+                    .position(|page| page.contains(x, y))
+                    .map_or(-1, |index| index as i32)
+            })
+            .map_err(failure)
     }
 
     /// Active reader limits and recovery state as `{decoded, objects, pages, repaired}`.
@@ -463,9 +466,9 @@ impl PdfDocument {
     /// Page content streams as `{object, length}` entries in paint order.
     #[wasm_bindgen(js_name = pageContentStreams)]
     pub fn page_content_streams(&self, index: usize) -> Result<js_sys::Array, JsError> {
-        let page = self.document.page(index).map_err(failure)?;
+        let contents = with_page(&self.document, index, |page| Ok(page.contents.clone()))?;
         let streams = js_sys::Array::new();
-        for id in page.contents {
+        for id in contents {
             let bytes = self.document.stream_data(id).map_err(failure)?;
             let entry = js_sys::Object::new();
             let _ = js_sys::Reflect::set(

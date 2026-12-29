@@ -1,5 +1,6 @@
 use super::{authoring::content_bytes, failure, rect_arg};
 use crate::PdfDocument;
+use crate::page_access::with_page;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
@@ -432,33 +433,39 @@ impl PdfDocument {
     /// Return the indirect object id of page `index` as `"N G"`, or null.
     #[wasm_bindgen(js_name = pageObjectId)]
     pub fn page_object_id(&self, index: usize) -> Result<Option<String>, JsError> {
-        let page = self.document.page(index).map_err(failure)?;
-        Ok(page.id.map(|id| format!("{} {}", id.number, id.generation)))
+        with_page(&self.document, index, |page| {
+            Ok(page.id.map(|id| format!("{} {}", id.number, id.generation)))
+        })
     }
 
     /// Return a compact object with a page's geometry and metadata.
     #[wasm_bindgen(js_name = pageSummary)]
     pub fn page_summary(&self, index: usize) -> Result<JsValue, JsError> {
-        let page = self.document.page(index).map_err(failure)?;
+        let (id, width, height, rotation, content_count, unit) =
+            with_page(&self.document, index, |page| {
+                let unit = self.document.page_user_unit(page).map_err(failure)?;
+                let (width, height) = page
+                    .media_box
+                    .map_or((0.0, 0.0), |rect| (rect.width(), rect.height()));
+                Ok((
+                    page.id,
+                    width,
+                    height,
+                    page.rotate,
+                    page.contents.len(),
+                    unit,
+                ))
+            })?;
         let object = js_sys::Object::new();
         let set = |key: &str, value: JsValue| {
             let _ = js_sys::Reflect::set(&object, &JsValue::from_str(key), &value);
         };
-        let id = page
-            .id
-            .map(|id| JsValue::from_str(&format!("{} {}", id.number, id.generation)));
+        let id = id.map(|id| JsValue::from_str(&format!("{} {}", id.number, id.generation)));
         set("object", id.unwrap_or(JsValue::NULL));
-        let (width, height) = page
-            .media_box
-            .map_or((0.0, 0.0), |rect| (rect.width(), rect.height()));
         set("width", JsValue::from_f64(width));
         set("height", JsValue::from_f64(height));
-        set("rotation", JsValue::from_f64(page.rotate as f64));
-        set(
-            "contentCount",
-            JsValue::from_f64(page.contents.len() as f64),
-        );
-        let unit = self.document.page_user_unit(&page).map_err(failure)?;
+        set("rotation", JsValue::from_f64(rotation as f64));
+        set("contentCount", JsValue::from_f64(content_count as f64));
         set("userUnit", JsValue::from_f64(unit));
         Ok(object.into())
     }
