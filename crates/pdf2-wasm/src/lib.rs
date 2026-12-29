@@ -65,7 +65,7 @@ pub(crate) fn rect_value(rect: pdf2::Rect) -> JsValue {
     array.into()
 }
 fn outline_value(
-    item: &pdf2::OutlineItem,
+    item: &pdf2::StyledOutlineEntry,
     node: Option<&pdf2::OutlineActionNode>,
     detail: Option<&pdf2::OutlineDestinationDetail>,
 ) -> JsValue {
@@ -86,6 +86,14 @@ fn outline_value(
         &JsValue::from_str("italic"),
         &JsValue::from_bool(item.italic),
     );
+    let colour = item.colour.map_or(JsValue::NULL, |colour| {
+        let array = js_sys::Array::new();
+        for value in colour {
+            array.push(&JsValue::from_f64(value));
+        }
+        array.into()
+    });
+    let _ = js_sys::Reflect::set(&object, &JsValue::from_str("colour"), &colour);
     let page = item
         .destination
         .as_ref()
@@ -1012,7 +1020,7 @@ impl PdfDocument {
     /// The document outline (bookmark tree) as an array of objects.
     #[wasm_bindgen(js_name = outlines)]
     pub fn outlines(&self) -> Result<JsValue, JsError> {
-        let items = self.document.outlines().map_err(failure)?;
+        let items = self.document.outlines_styled().map_err(failure)?;
         let actions = self.document.outline_actions().map_err(failure)?;
         let details = self
             .document

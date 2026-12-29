@@ -123,6 +123,56 @@ cyclicOutline.children = [cyclicOutline];
 refuses(() => pages.setOutlines([cyclicOutline]), 'setOutlines refuses a cyclic outline tree');
 expect(!pages.hasOutlines(), 'refused outline edits leave the receiver unchanged');
 
+// Outline title colours.
+const colouredBytes = pages.setOutlines([
+  {
+    title: 'Coloured',
+    page: 1,
+    colour: [1, 0, 0],
+    children: [{ title: 'Child', page: 2, colour: [0, 0.5, 1] }],
+  },
+  { title: 'Plain', page: 2 },
+]);
+const coloured = wasm.open(colouredBytes, undefined);
+const colouredItems = coloured.outlines();
+expect(
+  colouredItems.length === 2 &&
+    colouredItems[0].colour.length === 3 &&
+    colouredItems[0].colour[0] === 1 &&
+    colouredItems[0].colour[1] === 0 &&
+    colouredItems[0].colour[2] === 0 &&
+    colouredItems[0].children[0].colour[0] === 0 &&
+    colouredItems[0].children[0].colour[1] === 0.5 &&
+    colouredItems[0].children[0].colour[2] === 1 &&
+    colouredItems[1].colour === null,
+  `setOutlines colours: ${JSON.stringify(colouredItems)}`,
+);
+const clearedColour = wasm.open(
+  coloured.setOutlines([{ title: 'Coloured', page: 1 }]),
+  undefined,
+);
+expect(
+  clearedColour.outlines()[0].colour === null,
+  'setOutlines clears a title colour when it is omitted',
+);
+refuses(
+  () => pages.setOutlines([{ title: 'X', page: 1, colour: [1, 2, 0] }]),
+  'setOutlines refuses an out-of-range outline colour',
+);
+refuses(
+  () => pages.setOutlines([{ title: 'X', page: 1, colour: [1, 0] }]),
+  'setOutlines refuses an outline colour with the wrong length',
+);
+refuses(
+  () => pages.setOutlines([{ title: 'X', page: 1, colour: 'red' }]),
+  'setOutlines refuses a non-array outline colour',
+);
+refuses(
+  () => pages.setOutlines([{ title: 'X', page: 1, colour: [1, Number.NaN, 0] }]),
+  'setOutlines refuses a non-finite outline colour',
+);
+expect(!pages.hasOutlines(), 'refused colour outline edits leave the receiver unchanged');
+
 // Rectilinear measurements.
 const measuredBytes = original.setPageMeasurement(0, { subtype: 'RL', scaleRatio: '1 in = 1 ft' });
 expect(measuredBytes instanceof Uint8Array, 'setPageMeasurement returns updated PDF bytes');

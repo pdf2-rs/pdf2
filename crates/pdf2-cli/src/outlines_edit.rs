@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use pdf2::{ActionOutlineEntry, DestinationView, OutlineDestination};
+use pdf2::{DestinationView, OutlineDestination, StyledActionOutlineEntry};
 
 use crate::args::{Failure, Run};
 use crate::commands::{at, display, open, path_text};
@@ -21,7 +21,7 @@ pub fn set_outlines(run: &Run, outlines: &Path, out: &Path) -> Result<(), Failur
     let entries = entries_from_json(&value)
         .map_err(|error| Failure::input(format!("{}: {error}", path_text(outlines))))?;
     let mut edit = pdf2::MutableDocument::new(open(run)?);
-    edit.set_outlines_with_actions(&entries)
+    edit.set_outlines_styled(&entries)
         .map_err(|error| at(run, error))?;
     let saved = edit.save_incremental().map_err(|error| at(run, error))?;
     std::fs::write(out, saved).map_err(|error| {
@@ -42,7 +42,7 @@ pub fn set_outlines(run: &Run, outlines: &Path, out: &Path) -> Result<(), Failur
     Ok(())
 }
 
-fn count_entries(entries: &[ActionOutlineEntry]) -> usize {
+fn count_entries(entries: &[StyledActionOutlineEntry]) -> usize {
     entries
         .iter()
         .map(|entry| 1 + count_entries(&entry.children))
@@ -50,7 +50,7 @@ fn count_entries(entries: &[ActionOutlineEntry]) -> usize {
 }
 
 /// Convert the documented outline JSON array into library entries.
-fn entries_from_json(value: &Value) -> Result<Vec<ActionOutlineEntry>, String> {
+fn entries_from_json(value: &Value) -> Result<Vec<StyledActionOutlineEntry>, String> {
     let Value::Array(items) = value else {
         return Err("the outline tree must be a JSON array".to_owned());
     };
@@ -61,7 +61,7 @@ fn entries_from_json(value: &Value) -> Result<Vec<ActionOutlineEntry>, String> {
         .collect()
 }
 
-fn entry_from_json(value: &Value, path: &str) -> Result<ActionOutlineEntry, String> {
+fn entry_from_json(value: &Value, path: &str) -> Result<StyledActionOutlineEntry, String> {
     let fields = object_fields(value, path)?;
     let mut title: Option<String> = None;
     let mut destination: Option<OutlineDestination> = None;
@@ -71,6 +71,7 @@ fn entry_from_json(value: &Value, path: &str) -> Result<ActionOutlineEntry, Stri
     let mut open = false;
     let mut bold = false;
     let mut italic = false;
+    let mut colour = None;
     let mut children = Vec::new();
     for (key, value) in fields {
         match key.as_str() {
@@ -108,6 +109,7 @@ fn entry_from_json(value: &Value, path: &str) -> Result<ActionOutlineEntry, Stri
             "open" => open = bool_field(value, path, "open")?,
             "bold" => bold = bool_field(value, path, "bold")?,
             "italic" => italic = bool_field(value, path, "italic")?,
+            "colour" => colour = colour_field(value, &format!("{path} > colour"))?,
             "children" => {
                 let Value::Array(items) = value else {
                     return Err(format!("{path}: `children` must be an array"));
@@ -124,13 +126,14 @@ fn entry_from_json(value: &Value, path: &str) -> Result<ActionOutlineEntry, Stri
         }
     }
     let title = title.ok_or_else(|| format!("{path}: missing `title`"))?;
-    Ok(ActionOutlineEntry {
+    Ok(StyledActionOutlineEntry {
         title,
         destination,
         action,
         open,
         bold,
         italic,
+        colour,
         children,
     })
 }
@@ -257,6 +260,36 @@ pub(crate) fn page_number(value: &Value, path: &str) -> Result<usize, String> {
         return Err(format!("{path}: `page` must be a positive integer"));
     }
     Ok(*number as usize)
+}
+
+fn colour_field(value: &Value, path: &str) -> Result<Option<[f64; 3]>, String> {
+    match value {
+        Value::Null => Ok(None),
+        Value::Array(items) => {
+            if items.len() != 3 {
+                return Err(format!(
+                    "{path}: `colour` must be an array of three numbers"
+                ));
+            }
+            let mut out = [0.0; 3];
+            for (index, slot) in out.iter_mut().enumerate() {
+                *slot = match &items[index] {
+                    Value::Number(number) if number.is_finite() && (0.0..=1.0).contains(number) => {
+                        *number
+                    }
+                    _ => {
+                        return Err(format!(
+                            "{path}: `colour[{index}]` must be a finite number in 0..=1"
+                        ));
+                    }
+                };
+            }
+            Ok(Some(out))
+        }
+        _ => Err(format!(
+            "{path}: `colour` must be an array of three numbers or null"
+        )),
+    }
 }
 
 fn rect_field(value: &Value, path: &str) -> Result<[f64; 4], String> {

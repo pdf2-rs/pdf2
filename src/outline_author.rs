@@ -7,6 +7,7 @@ use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::navigate::{MAX_OUTLINE_DEPTH, MAX_OUTLINE_NODES};
 use crate::object::{Dictionary, Object, ObjectId, PdfString};
+use crate::outline_colour::{OutlineEntryLike, outline_colour_object, validate_outline_colour};
 use crate::page::Rect;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
@@ -82,12 +83,6 @@ pub struct ActionOutlineEntry {
     pub children: Vec<ActionOutlineEntry>,
 }
 
-impl ActionOutlineEntry {
-    fn flags(&self) -> i64 {
-        (i64::from(self.bold) << 1) | i64::from(self.italic)
-    }
-}
-
 fn convert_entry(entry: &OutlineEntry) -> ActionOutlineEntry {
     ActionOutlineEntry {
         title: entry.title.clone(),
@@ -111,7 +106,7 @@ pub(crate) struct OutlinePage {
     pub(crate) media_box: Option<Rect>,
 }
 
-struct Builder<'a> {
+pub(crate) struct Builder<'a> {
     next: u32,
     page_limit: usize,
     pages: &'a [OutlinePage],
@@ -136,7 +131,7 @@ impl Builder<'_> {
         })
     }
 
-    fn action_object(&self, action: &ActionDetail) -> Result<Object> {
+    pub(crate) fn action_object(&self, action: &ActionDetail) -> Result<Object> {
         action_detail_object(
             action,
             |index| self.page_target(index),
@@ -155,7 +150,7 @@ impl Builder<'_> {
         Ok(id)
     }
 
-    fn validate_entry(&mut self, entry: &ActionOutlineEntry, depth: usize) -> Result<()> {
+    fn validate_entry<T: OutlineEntryLike>(&mut self, entry: &T, depth: usize) -> Result<()> {
         if depth > MAX_OUTLINE_DEPTH {
             return Err(Error::malformed("the outline tree is nested too deeply"));
         }
@@ -166,16 +161,16 @@ impl Builder<'_> {
                 limit: MAX_OUTLINE_NODES,
             });
         }
-        if self.require_title && entry.title.is_empty() {
+        if self.require_title && entry.title().is_empty() {
             return Err(Error::malformed("an outline title must not be empty"));
         }
-        crate::caps::check_text(&entry.title)?;
-        if entry.destination.is_some() && entry.action.is_some() {
+        crate::caps::check_text(entry.title())?;
+        if entry.destination().is_some() && entry.has_action() {
             return Err(Error::malformed(
                 "an outline entry gives both a destination and an action",
             ));
         }
-        if let Some(destination) = &entry.destination {
+        if let Some(destination) = entry.destination() {
             let page = self
                 .pages
                 .get(destination.page)
@@ -185,17 +180,20 @@ impl Builder<'_> {
             }
             validate_view(&destination.view)?;
         }
-        if let Some(action) = &entry.action {
-            let _ = self.action_object(action)?;
+        if entry.has_action() {
+            let _ = entry.action(self)?;
+        }
+        if let Some(colour) = entry.colour() {
+            validate_outline_colour(colour)?;
         }
         Ok(())
     }
 
     /// Build one sibling level, returning its first id, last id and total
     /// subtree item count.
-    fn build_level(
+    fn build_level<T: OutlineEntryLike>(
         &mut self,
-        entries: &[ActionOutlineEntry],
+        entries: &[T],
         parent: ObjectId,
         depth: usize,
     ) -> Result<(Option<ObjectId>, Option<ObjectId>, usize)> {
@@ -216,10 +214,10 @@ impl Builder<'_> {
         let mut total = 0usize;
         for (index, entry) in entries.iter().enumerate() {
             let id = ids[index];
-            let (first, last, children) = self.build_level(&entry.children, id, depth + 1)?;
+            let (first, last, children) = self.build_level(entry.children(), id, depth + 1)?;
             let mut dict = Dictionary::new();
             let mut title = PdfString::literal(Vec::new());
-            title.set_text_value(&entry.title);
+            title.set_text_value(entry.title());
             dict.insert("Title", Object::String(title));
             dict.insert("Parent", Object::Reference(parent));
             if index > 0 {
@@ -231,7 +229,7 @@ impl Builder<'_> {
             if let (Some(first), Some(last)) = (first, last) {
                 dict.insert("First", Object::Reference(first));
                 dict.insert("Last", Object::Reference(last));
-                let signed = if entry.open {
+                let signed = if entry.open() {
                     children as i64
                 } else {
                     -(children as i64)
@@ -239,14 +237,17 @@ impl Builder<'_> {
                 dict.insert("Count", Object::Integer(signed));
             }
             dict.insert("F", Object::Integer(entry.flags()));
-            if let Some(destination) = &entry.destination {
+            if let Some(destination) = entry.destination() {
                 let page_id = self.pages[destination.page]
                     .id
                     .ok_or_else(|| Error::malformed("a direct page has no object to reference"))?;
                 dict.insert("Dest", destination_object(page_id, &destination.view)?);
             }
-            if let Some(action) = &entry.action {
-                dict.insert("A", self.action_object(action)?);
+            if let Some(action) = entry.action(self)? {
+                dict.insert("A", action);
+            }
+            if let Some(colour) = entry.colour() {
+                dict.insert("C", outline_colour_object(colour));
             }
             self.nodes.insert(id, dict);
             total += 1 + children;
@@ -338,8 +339,8 @@ pub(crate) struct OutlineTree {
 /// out-of-range pages, non-finite view values, titles past the text cap,
 /// and (when `require_title`) empty titles, trees deeper than the reader
 /// accepts and trees past the node cap.
-pub(crate) fn build_outline_tree(
-    entries: &[ActionOutlineEntry],
+pub(crate) fn build_outline_tree<T: OutlineEntryLike>(
+    entries: &[T],
     pages: &[OutlinePage],
     oc_groups: &[ObjectId],
     base: u32,
@@ -380,6 +381,51 @@ pub(crate) fn build_outline_tree(
     })
 }
 
+/// Build and install an outline tree from any entry type the outline builder
+/// understands, leaving the overlay unchanged on failure.
+pub(crate) fn write_outline_tree<T: OutlineEntryLike>(
+    edit: &mut MutableDocument,
+    entries: &[T],
+) -> Result<()> {
+    if entries.is_empty() {
+        return edit.clear_outlines();
+    }
+    let root_catalog_id = match edit.base().trailer().get(b"Root") {
+        Some(Object::Reference(id)) => *id,
+        _ => return Err(Error::malformed("/Root must be an indirect object")),
+    };
+    let mut catalog = edit
+        .get_object(root_catalog_id)?
+        .as_dict()
+        .cloned()
+        .ok_or_else(|| Error::malformed("the catalog is not a dictionary"))?;
+    let pages = edit.pages()?;
+    let outline_pages: Vec<OutlinePage> = pages
+        .iter()
+        .map(|page| OutlinePage {
+            id: page.id,
+            media_box: page.media_box,
+        })
+        .collect();
+    let oc_groups = crate::document_edit::declared_oc_groups(edit)?;
+    let base = edit.next_object();
+    let tree = build_outline_tree(
+        entries,
+        &outline_pages,
+        &oc_groups,
+        base,
+        edit.base().page_limit(),
+        false,
+    )?;
+    for (id, dict) in tree.nodes {
+        edit.set_object(id, Object::Dictionary(dict));
+    }
+    edit.set_object(tree.root_id, Object::Dictionary(tree.root));
+    catalog.insert("Outlines", Object::Reference(tree.root_id));
+    edit.set_object(root_catalog_id, Object::Dictionary(catalog));
+    Ok(())
+}
+
 impl MutableDocument {
     /// Replace the catalog's `/Outlines` tree (§12.3.3).
     ///
@@ -406,43 +452,7 @@ impl MutableDocument {
     /// an undeclared optional-content group, and every constraint of
     /// [`MutableDocument::set_outlines`]. An empty slice removes `/Outlines`.
     pub fn set_outlines_with_actions(&mut self, entries: &[ActionOutlineEntry]) -> Result<()> {
-        if entries.is_empty() {
-            return self.clear_outlines();
-        }
-        let root_catalog_id = match self.base().trailer().get(b"Root") {
-            Some(Object::Reference(id)) => *id,
-            _ => return Err(Error::malformed("/Root must be an indirect object")),
-        };
-        let mut catalog = self
-            .get_object(root_catalog_id)?
-            .as_dict()
-            .cloned()
-            .ok_or_else(|| Error::malformed("the catalog is not a dictionary"))?;
-        let pages = self.pages()?;
-        let outline_pages: Vec<OutlinePage> = pages
-            .iter()
-            .map(|page| OutlinePage {
-                id: page.id,
-                media_box: page.media_box,
-            })
-            .collect();
-        let oc_groups = crate::document_edit::declared_oc_groups(self)?;
-        let base = self.next_object();
-        let tree = build_outline_tree(
-            entries,
-            &outline_pages,
-            &oc_groups,
-            base,
-            self.base().page_limit(),
-            false,
-        )?;
-        for (id, dict) in tree.nodes {
-            self.set_object(id, Object::Dictionary(dict));
-        }
-        self.set_object(tree.root_id, Object::Dictionary(tree.root));
-        catalog.insert("Outlines", Object::Reference(tree.root_id));
-        self.set_object(root_catalog_id, Object::Dictionary(catalog));
-        Ok(())
+        write_outline_tree(self, entries)
     }
 
     /// Remove the catalog's `/Outlines` entry, leaving the old tree in the

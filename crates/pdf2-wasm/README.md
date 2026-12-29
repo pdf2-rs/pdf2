@@ -190,8 +190,8 @@ doc.renderPageToCanvas(0, 1.5, canvasElement);
 - Outlines: `setOutlines(entries)` builds the catalog's `/Outlines` tree using
   the same JSON shape as the editing `setOutlines` and the CLI `set-outlines`
   command (one-based `page`, optional `destination` views, `open`/`bold`/
-  `italic` flags and nested `children`); an empty array or `clearOutlines()`
-  removes it. Out-of-range pages and malformed trees throw without changing the
+  `italic` flags, `colour` and nested `children`); an empty array or
+  `clearOutlines()` removes it. Out-of-range pages and malformed trees throw without changing the
   builder.
 - Page geometry and catalog modes: `setPageRotation(index, degrees)` sets a
   page's clockwise `/Rotate` (a multiple of 90, normalised into `0..360`), and
@@ -345,8 +345,9 @@ edits or render the result.
   tree. `entries` follows the CLI `set-outlines` JSON schema:
   `title`, optional `destination` (`page` is one-based; `view` is `fit`,
   `fit-h`, `fit-v`, `fit-r` or `xyz` with `top`/`left`/`zoom`/`rect`),
-  `open`, `bold`, `italic` and nested `children`; a flat one-based `page` is
-  accepted as shorthand for a `fit` destination.
+  `open`, `bold`, `italic`, `colour` (`[r, g, b]` in `0..=1`) and nested
+  `children`; a flat one-based `page` is accepted as shorthand for a `fit`
+  destination. `outlines()` reports each item's `colour` array or `null`.
 - Optional-content usage: `setOptionalContentGroupUsage(id, usage)` sets or
   clears one declared group's `/Usage` dictionary and returns updated PDF
   bytes. `id` is an `"<object number> <generation>"` string or object number;

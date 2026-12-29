@@ -236,6 +236,9 @@ wrong types are refused with exit code 2 and no output file.
   giving both `page` and `destination` is refused.
 - `open`, `bold` and `italic` (booleans, default `false`) map to the bookmark's
   `/F` flags; `children` (array, default `[]`) nests the same object shape.
+- `colour` (array of three numbers in `0..=1`, or `null`) writes the item's
+  `/C` title colour; omitting it or giving `null` leaves the viewer default
+  black without a `/C` entry.
 
 Example:
 

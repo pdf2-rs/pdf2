@@ -479,6 +479,7 @@ Shipped 2026-12-29 — `cargo test --test authoring_extra_features`, `cargo test
 | `14.3.2` Structured XMP fields for page `/Metadata` | shipped | `Document::page_metadata_fields`/`page_metadata_extras` (`src/page_metadata.rs`) parse a page's `/Metadata` packet through the bounded `metadata::parse`/`parse_extras` helpers, returning `None` when absent and refusing non-streams, packets over the decode bound and over-cap fields like catalog `metadata_fields`; CLI `page-metadata --fields` (`crates/pdf2-cli/src/args_extra.rs`) prints the same fields in text and JSON while keeping raw output unchanged, and wasm `pageMetadataFields` (`crates/pdf2-wasm/src/extras_authoring.rs`) returns the same object as `metadataFields` or `null`. Pinned by `tests/authoring_extra_features.rs#page_metadata_fields_parse_and_refuse_like_catalog_metadata`, `crates/pdf2-cli/tests/extra_features.rs#page_metadata_fields_prints_structured_fields` and `crates/pdf2-wasm/check-authoring-extra.mjs`. Owner: item 14.3 |
 
 
+
 ## Release 1.86
 
 Shipped 2026-12-29 — `cargo test --test annotation_appearance_roles`, `cargo test -p pdf2-cli --test annotation_appearance` and `node --no-warnings crates/pdf2-wasm/check-wave16.mjs`.
@@ -496,6 +497,15 @@ Shipped 2026-12-29 — `cargo test --test destination_view_detail`, `cargo test 
 | Feature | Status | Evidence / owner |
 | --- | --- | --- |
 | `12.3.2.2` Destination view-parameter detail | shipped | `DestinationViewDetail`, `DestinationDetail`, `OutlineDestinationDetail`, `RemoteDestinationDetail` and `Document::named_destination_detail`, `outline_destinations_detail`, `link_destinations_detail`/`link_destinations_detail_on`, `link_remote_destinations_detail`/`link_remote_destinations_detail_on`, `open_action_destination_detail` and `open_action_remote_destination_detail` (`src/destination_detail.rs`) read explicit `/XYZ`, `/Fit`, `/FitB`, `/FitH`, `/FitBH`, `/FitV`, `/FitBV` and `/FitR` views with exact form names, argument counts and `null` handling, refusing malformed counts/types while leaving existing `Destination`/`DestinationKind` unchanged; CLI `destinations`/`outlines`/`links`/`open-action --json` add a `view` object and wasm `namedDestinations`/`outlines`/`links`/`openAction` add the same field. Pinned by `tests/destination_view_detail.rs`, `crates/pdf2-cli/tests/destination_view_detail.rs` and `crates/pdf2-wasm/check-destination-view.mjs`. Owner: item 12 |
+
+## Release 1.86
+
+Shipped 2026-12-29 — `cargo test --test outline_colour`, `cargo test -p pdf2-cli --test set_outlines` and `node --no-warnings crates/pdf2-wasm/check-advanced.mjs`.
+
+| Feature | Status | Evidence / owner |
+| --- | --- | --- |
+| `12.3.3` Outline item `/C` title colour | shipped | `StyledOutlineEntry` and `Document::{outlines_styled, outline_colours}` (`src/outline_colour.rs`, re-exported from `src/lib.rs`) read each item's `/C` DeviceRGB array (three finite components in `0..=1`, missing or null as `None`) with the same depth/node bounds as `Document::outlines`, refusing malformed arrays; `StyledActionOutlineEntry` and `MutableDocument::set_outlines_styled`/`DocumentBuilder::set_outlines_styled` (`src/outline_colour.rs`, `src/outline_author.rs`, `src/writer/authoring.rs`) author colours atomically, preserve titles, actions, destinations and children, and omit `/C` when `None`; CLI `outlines --json`/`set-outlines` (`crates/pdf2-cli/src/commands.rs`, `crates/pdf2-cli/src/outlines_edit.rs`) and wasm `outlines`/`setOutlines` (`crates/pdf2-wasm/src/lib.rs`, `crates/pdf2-wasm/src/editing/advanced/outline.rs`) expose the colour. Pinned by `tests/outline_colour.rs`, `crates/pdf2-cli/tests/set_outlines.rs` and `crates/pdf2-wasm/check-advanced.mjs`. |
+
 
 ## Decisions this ledger forces
 

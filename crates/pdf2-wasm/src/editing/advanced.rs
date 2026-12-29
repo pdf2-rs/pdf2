@@ -190,13 +190,14 @@ impl PdfDocument {
     /// `set-outlines` JSON schema: `title` (required), optional `destination`
     /// with one-based `page` and a `view` (`fit`, `fit-h`, `fit-v`, `fit-r` or
     /// `xyz`) plus its coordinates or `rect`, optional `open`, `bold`,
-    /// `italic`, and `children`. A flat one-based `page` is accepted as a
-    /// shorthand for a `/Fit` destination. An empty array clears `/Outlines`.
+    /// `italic`, `colour` (`[r, g, b]` in `0..=1`) and `children`. A flat
+    /// one-based `page` is accepted as a shorthand for a `/Fit` destination.
+    /// An empty array clears `/Outlines`.
     #[wasm_bindgen(js_name = setOutlines)]
     pub fn set_outlines(&self, entries: JsValue) -> Result<js_sys::Uint8Array, JsError> {
         let parsed = outline::entries_arg(&entries)?;
         let mut edit = self.editable()?;
-        edit.set_outlines_with_actions(&parsed).map_err(failure)?;
+        edit.set_outlines_styled(&parsed).map_err(failure)?;
         Self::saved(&edit)
     }
 

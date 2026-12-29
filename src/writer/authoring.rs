@@ -11,6 +11,7 @@ use crate::info::DocumentInfo;
 use crate::labels::PageLabelRange;
 use crate::object::{Dictionary, Object, ObjectId};
 use crate::outline_author::{ActionOutlineEntry, OutlinePage, action_entries, build_outline_tree};
+use crate::outline_colour::{OutlineEntryLike, StyledActionOutlineEntry};
 use crate::page::Rect;
 use crate::viewer::ViewerPreferences;
 
@@ -262,6 +263,22 @@ impl DocumentBuilder {
     /// an undeclared optional-content group and every constraint of
     /// [`DocumentBuilder::set_outlines`].
     pub fn set_outlines_with_actions(&mut self, entries: &[ActionOutlineEntry]) -> Result<()> {
+        self.write_outline_tree(entries)
+    }
+
+    /// Replace the catalog's `/Outlines` tree, allowing `/A` actions and `/C`
+    /// title colours on items (§12.3.3, Table 154).
+    ///
+    /// Like [`DocumentBuilder::set_outlines_with_actions`], but each entry may
+    /// also carry a `/C` title colour. A colour must be three finite
+    /// components in `0..=1`; `None` writes no `/C` entry. Every refusal of
+    /// [`DocumentBuilder::set_outlines`] applies and leaves the builder
+    /// unchanged.
+    pub fn set_outlines_styled(&mut self, entries: &[StyledActionOutlineEntry]) -> Result<()> {
+        self.write_outline_tree(entries)
+    }
+
+    fn write_outline_tree<T: OutlineEntryLike>(&mut self, entries: &[T]) -> Result<()> {
         if entries.is_empty() {
             self.catalog_dictionary_mut()?.remove(b"Outlines");
             self.remove_outline_objects();

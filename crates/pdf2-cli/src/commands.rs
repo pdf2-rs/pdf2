@@ -3,7 +3,9 @@ use std::{io::Write as _, path::Path};
 
 use crate::args::{AttachTarget, Failure, Run, Selection};
 use crate::{json, validate, validate_profiles};
-use pdf2::{DestinationKind, Document, ObjectId, OutlineActionNode, OutlineItem, Rect, XrefEntry};
+use pdf2::{
+    DestinationKind, Document, ObjectId, OutlineActionNode, Rect, StyledOutlineEntry, XrefEntry,
+};
 use pdf2_render::{RenderOptions, render_page_number_traced};
 mod actions;
 pub(crate) use actions::{action_detail_json_fields, action_json_fields, destination_view_json};
@@ -1154,7 +1156,7 @@ pub fn set_default(run: &Run, field: &str, value: &str, out: &Path) -> Result<()
 /// `outlines`: the bookmark tree, in document order.
 pub fn outlines(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
-    let items = document.outlines().map_err(|error| at(run, error))?;
+    let items = document.outlines_styled().map_err(|error| at(run, error))?;
     let actions = document.outline_actions().map_err(|error| at(run, error))?;
     let details = document
         .outline_destinations_detail()
@@ -1178,7 +1180,7 @@ pub fn outlines(run: &Run) -> Result<(), Failure> {
 }
 
 fn outline_json(
-    item: &OutlineItem,
+    item: &StyledOutlineEntry,
     node: Option<&OutlineActionNode>,
     detail: Option<&pdf2::OutlineDestinationDetail>,
 ) -> String {
@@ -1194,11 +1196,15 @@ fn outline_json(
             destination_view_json(view),
         )
     });
+    let colour = item.colour.map_or_else(
+        || "null".to_owned(),
+        |colour| format!("[{},{},{}]", colour[0], colour[1], colour[2]),
+    );
     let action = node
         .and_then(|node| node.action.as_ref())
         .map_or_else(|| "null".to_owned(), action_detail_json_fields);
     format!(
-        "{{\"title\":{},\"open\":{},\"bold\":{},\"italic\":{},\"destination\":{},\"action\":{action},\"children\":[{}]}}",
+        "{{\"title\":{},\"open\":{},\"bold\":{},\"italic\":{},\"colour\":{colour},\"destination\":{},\"action\":{action},\"children\":[{}]}}",
         json::string(&item.title),
         item.open,
         item.bold,
@@ -1219,7 +1225,7 @@ fn outline_json(
     )
 }
 
-fn outline_lines(items: &[OutlineItem], depth: usize, out: &mut impl std::io::Write) {
+fn outline_lines(items: &[StyledOutlineEntry], depth: usize, out: &mut impl std::io::Write) {
     for item in items {
         let destination = item
             .destination

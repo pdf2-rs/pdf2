@@ -276,6 +276,12 @@ fn set_outlines_refuses_malformed_input_without_writing() {
         r#"[{"title":"A","page":1,"destination":null}]"#,
         r#"[{"title":"A","destination":{"page":2},"page":1}]"#,
         r#"[{"title":"A","children":"no"}]"#,
+        r#"[{"title":"A","page":1,"colour":[1,2,0]}]"#,
+        r#"[{"title":"A","page":1,"colour":[-0.1,0,0]}]"#,
+        r#"[{"title":"A","page":1,"colour":[1,0]}]"#,
+        r#"[{"title":"A","page":1,"colour":"red"}]"#,
+        r#"[{"title":"A","page":1,"colour":[1,"x",0]}]"#,
+        r#"[{"title":"A","page":1,"colour":[1,1e999,0]}]"#,
     ] {
         let json = write_json(bad);
         let out = temp("refused.pdf");
@@ -337,4 +343,85 @@ fn set_outlines_round_trips_an_encrypted_document_with_password() {
     ]);
     assert_eq!(output.status.code(), Some(2));
     assert!(!refused.0.exists());
+}
+
+#[test]
+fn set_outlines_round_trips_and_clears_title_colours() {
+    let input = input_pdf();
+    let json = write_json(
+        r#"[
+            {"title":"Red","destination":{"page":1,"view":"fit"},"colour":[1,0,0],
+             "children":[
+                {"title":"Blue","page":2,"colour":[0,0.5,1]},
+                {"title":"Plain","page":3,"colour":null}
+             ]}
+        ]"#,
+    );
+    let out = temp("coloured.pdf");
+    let output = run(&[
+        "set-outlines",
+        input.0.to_str().expect("utf-8"),
+        "--outlines",
+        json.0.to_str().expect("utf-8"),
+        "--out",
+        out.0.to_str().expect("utf-8"),
+        "--json",
+    ]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("\"bookmarks\":3"));
+
+    let saved = std::fs::read(&out.0).expect("read output");
+    let document = pdf2::Document::open(&saved[..]).expect("reopen");
+    let styled = document.outlines_styled().expect("styled outlines");
+    assert_eq!(styled.len(), 1);
+    assert_eq!(styled[0].title, "Red");
+    assert_eq!(styled[0].colour, Some([1.0, 0.0, 0.0]));
+    assert_eq!(styled[0].children.len(), 2);
+    assert_eq!(styled[0].children[0].title, "Blue");
+    assert_eq!(styled[0].children[0].colour, Some([0.0, 0.5, 1.0]));
+    assert_eq!(styled[0].children[1].title, "Plain");
+    assert_eq!(styled[0].children[1].colour, None);
+    assert_eq!(
+        document.outline_colours().expect("colours"),
+        vec![Some([1.0, 0.0, 0.0]), Some([0.0, 0.5, 1.0]), None,]
+    );
+
+    let listed = run(&["outlines", out.0.to_str().expect("utf-8"), "--json"]);
+    assert!(listed.status.success());
+    let text = String::from_utf8_lossy(&listed.stdout);
+    assert!(text.contains("\"colour\":[1,0,0]"), "{text}");
+    assert!(text.contains("\"colour\":[0,0.5,1]"), "{text}");
+    assert!(text.contains("\"colour\":null"), "{text}");
+
+    let plain = write_json(
+        r#"[
+            {"title":"Red","destination":{"page":1,"view":"fit"},
+             "children":[{"title":"Blue","page":2},{"title":"Plain","page":3}]}
+        ]"#,
+    );
+    let cleared = temp("colour-cleared.pdf");
+    let output = run(&[
+        "set-outlines",
+        out.0.to_str().expect("utf-8"),
+        "--outlines",
+        plain.0.to_str().expect("utf-8"),
+        "--out",
+        cleared.0.to_str().expect("utf-8"),
+    ]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let saved = std::fs::read(&cleared.0).expect("read cleared output");
+    let document = pdf2::Document::open(&saved[..]).expect("reopen cleared");
+    assert_eq!(
+        document.outline_colours().expect("colours"),
+        vec![None, None, None]
+    );
+    assert_eq!(document.outlines().expect("outlines")[0].children.len(), 2);
 }

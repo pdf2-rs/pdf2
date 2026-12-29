@@ -118,16 +118,15 @@ impl PdfBuilder {
     /// `entries` follows the same array schema as the editing `setOutlines`:
     /// nested bookmark objects with `title`, optional `destination`
     /// (one-based `page` and a `view` of `fit`, `fit-h`, `fit-v`, `fit-r` or
-    /// `xyz` with its coordinates), optional `open`, `bold`, `italic` and
-    /// `children`, or a flat one-based `page` shorthand for `/Fit`. An empty
-    /// array removes `/Outlines`. Out-of-range pages, empty titles and
-    /// malformed trees throw and leave the builder unchanged.
+    /// `xyz` with its coordinates), optional `open`, `bold`, `italic`,
+    /// `colour` (`[r, g, b]` in `0..=1`) and `children`, or a flat one-based
+    /// `page` shorthand for `/Fit`. An empty array removes `/Outlines`.
+    /// Out-of-range pages, empty titles and malformed trees throw and leave
+    /// the builder unchanged.
     #[wasm_bindgen(js_name = setOutlines)]
     pub fn set_outlines(&mut self, entries: JsValue) -> Result<(), JsError> {
         let parsed = outline::entries_arg(&entries)?;
-        self.builder
-            .set_outlines_with_actions(&parsed)
-            .map_err(failure)
+        self.builder.set_outlines_styled(&parsed).map_err(failure)
     }
 
     /// Remove the catalog's `/Outlines` tree, if present.
