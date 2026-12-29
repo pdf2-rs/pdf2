@@ -93,3 +93,37 @@ and is recorded in the PR body and `CHANGELOG.md` notes at release.
    live Pages `build.json` from the registries, not the logs.
 4. Update `docs/RELEASE-1.85-PLAN.md` and `docs/PERFORMANCE.md` in a docs PR
    with measured budgets and outcome.
+
+## Release outcome
+
+`1.85.0` was released from `e80651dd890e693d63f11128f239a7ce21e4693a`
+(`chore: prepare the 1.85.0 release (#1709)`) through `scripts/release.sh` after
+a green `cargo gate --full`, green release PR, post-merge `main` CI, Pages
+deploy and the five tagged publish workflows. The release script verified all
+four crates on crates.io, npm `pdf2-wasm`, all five GitHub releases, docs.rs and
+the live Pages `build.json`.
+
+Twelve feature PRs shipped: AcroForm settings read (`#1693`), attachment
+`/Params` verification (`#1694`), annotation `/CreationDate` (`#1695`), page
+`/Metadata` XMP fields (`#1697`), line annotation geometry/captions (`#1698`),
+annotation `/AF` associated files (`#1699`), annotation normal appearance
+extraction (`#1700`), redact details (`#1701`), popup creation (`#1702`),
+annotation `/AS` state (`#1703`), page viewports `/VP` (`#1705`), and catalog
+`/Perms` read model (`#1704`). Two measured performance PRs (`#1706` ASCII
+search origin allocations, `#1708` borrowed renderer operators) and one
+clean-code consolidation (`#1707` page-index lookup/error sharing) landed in
+the same window.
+
+The full gate measured npm **3,692,314 B gzip** (ceiling **3,788,800**, 96,486 B
+headroom), demo **3,830,266 B gzip** (ceiling **3,942,400**, 112,134 B headroom),
+browser smoke **535,972 B gzip** (ceiling **542,720**) and WASI smoke
+**546,745 B gzip** (ceiling **552,960**). The feature batch stepped the npm/demo
+ceilings from 3610/3750 KiB to **3640/3790 KiB** in `#1698`/`#1700` and then to
+**3700/3850 KiB** in `#1703`. Benchmarks passed within the 10% gate
+(`pages-1000.pages_s` 666,207; `read_mb_s` 58.3; `text_pages_s` 554,867).
+
+## Next cycle
+
+The feature window is complete; the loop returns to **correctness → clean code
+→ performance** (with the security batch) as the next maintenance cycle, then a
+new feature window.
