@@ -8,6 +8,7 @@
 mod action_detail_json;
 mod annotations_edit;
 mod args;
+mod args_annotation_appearance;
 mod args_annotations;
 mod args_authoring;
 mod args_document_authoring;
@@ -166,7 +167,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Pages(run) => commands::pages(&run),
         Command::RemovePage { run, page, out } => commands::remove_page(&run, page, &out),
         Command::DeclaredPages(run) => commands::declared_pages(&run),
-        Command::Annotations(run) => commands::annotations(&run),
+        Command::Annotations(spec) => crate::args_annotation_appearance::run(&spec),
         Command::AddLink(spec) => annotations_edit::add_link(&spec),
         Command::AddAnnotation(spec) => annotations_edit::add_annotation(&spec),
         Command::RemoveAnnotation(spec) => annotations_edit::remove_annotation(&spec),

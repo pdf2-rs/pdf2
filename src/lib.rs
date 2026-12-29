@@ -17,6 +17,7 @@ mod action_read;
 mod action_write;
 pub mod additional_actions;
 mod aes_fast;
+pub mod annotation_appearance;
 mod annotation_cap;
 pub mod annotation_free_text;
 pub mod annotation_geometry;
@@ -165,6 +166,7 @@ pub use action_detail::{
     SUBMIT_FORM_XFDF,
 };
 pub use additional_actions::{CatalogAdditionalActions, PageAdditionalActions};
+pub use annotation_appearance::AnnotationAppearance;
 pub use annotation_free_text::{FreeTextAnnotation, FreeTextProperties};
 pub use annotation_geometry::AnnotationGeometry;
 pub use annotation_line_ends::{LINE_ENDINGS, LineEndings};
