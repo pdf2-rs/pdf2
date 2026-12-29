@@ -1378,15 +1378,20 @@ impl Walker<'_> {
             && self.state.stroke_pattern.is_none());
         if matches!(what, Paint::Stroke | Paint::Both) && stroke_paints {
             let mut stroked: Vec<Vec<Point>> = Vec::new();
-            let mut dash_budget = MAX_DASH_SEGMENTS;
-            for polyline in &polylines {
-                stroked.extend(dash_polyline(
-                    polyline,
-                    &self.state.dash,
-                    scale,
-                    &mut dash_budget,
-                )?);
-            }
+            let polylines: &[Vec<Point>] = if self.state.dash.is_solid() {
+                &polylines
+            } else {
+                let mut dash_budget = MAX_DASH_SEGMENTS;
+                for polyline in &polylines {
+                    stroked.extend(dash_polyline(
+                        polyline,
+                        &self.state.dash,
+                        scale,
+                        &mut dash_budget,
+                    )?);
+                }
+                &stroked
+            };
             // 8.4.3.2: a line width of zero denotes the thinnest line the device
             // can draw — one device pixel.
             let width = if self.state.line_width == 0.0 {
@@ -1395,7 +1400,7 @@ impl Walker<'_> {
                 self.state.line_width * scale
             };
             let outline = stroke_outline(
-                &stroked,
+                polylines,
                 width,
                 self.state.cap,
                 self.state.join,
