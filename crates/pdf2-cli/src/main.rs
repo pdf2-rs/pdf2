@@ -66,6 +66,7 @@ mod authoring_wave22;
 mod authoring_wave22_json;
 mod authoring_wave24;
 mod authoring_wave25;
+mod catalog_permissions_json;
 mod commands;
 mod encryption_json;
 mod form_data;

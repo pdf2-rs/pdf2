@@ -39,6 +39,7 @@ mod action_value;
 mod annotation_details;
 mod attachment_info;
 mod builder;
+mod catalog_permissions;
 mod editing;
 mod error;
 mod extras_authoring;
