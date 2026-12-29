@@ -121,7 +121,7 @@ impl Document {
 
     /// Read an image stream's bytes from a borrowed stream, with its filter
     /// entries already known to be direct.
-    fn image_stream_data_of(&self, stream: &Stream) -> Result<Vec<u8>> {
+    pub(crate) fn image_stream_data_of(&self, stream: &Stream) -> Result<Vec<u8>> {
         let dict = stream.dict();
         let direct = self.base_encryption().is_none()
             && Self::stream_entries_are_direct(dict)

@@ -52,6 +52,7 @@ mod inventory;
 mod layers;
 mod readers;
 mod readers_more;
+mod thumbnail;
 pub(crate) use error::failure;
 pub(crate) fn rect_value(rect: pdf2::Rect) -> JsValue {
     let array = js_sys::Array::new();

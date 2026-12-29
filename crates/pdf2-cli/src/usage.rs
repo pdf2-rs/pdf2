@@ -87,6 +87,9 @@ Usage:
   pdf2 page-metadata <file> --page <n> [--out <path>] [--password <pw>] [--json]
   pdf2 set-page-metadata <file> --page <n> <xmp-file> --out <path> [--password <pw>] [--json]
   pdf2 clear-page-metadata <file> --page <n> --out <path> [--password <pw>] [--json]
+  pdf2 page-thumbnail <file> --page <n> [--out <path>] [--password <pw>] [--json]
+  pdf2 set-page-thumbnail <file> --page <n> --width <n> --height <n> <rgb-file> --out <path> [--password <pw>] [--json]
+  pdf2 clear-page-thumbnail <file> --page <n> --out <path> [--password <pw>] [--json]
   pdf2 additional-actions <file> [--page <n>] [--password <pw>] [--json]
   pdf2 collection <file> [--password <pw>] [--json]
   pdf2 page-group <file> --page <n> [--password <pw>] [--json]
@@ -259,6 +262,9 @@ Commands:
   page-metadata  print or extract one page's XMP metadata stream
   set-page-metadata  attach an XMP metadata stream to one page and write an incremental copy
   clear-page-metadata  remove one page's XMP metadata stream and write an incremental copy
+  page-thumbnail  read a page's /Thumb thumbnail metadata or extract its image bytes
+  set-page-thumbnail  attach a Flate /DeviceRGB /Thumb image from raw RGB8 bytes and write an incremental copy
+  clear-page-thumbnail  remove one page's /Thumb thumbnail and write an incremental copy
   additional-actions  catalog or page /AA additional actions
   collection  catalog /Collection portfolio view, sort and schema fields
   page-group  page /Group transparency group attributes

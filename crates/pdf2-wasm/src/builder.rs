@@ -20,6 +20,7 @@ mod authoring_pdf2;
 mod authoring_wave9;
 mod encryption;
 mod image_page;
+mod thumbnail;
 mod wave11;
 mod wave25;
 

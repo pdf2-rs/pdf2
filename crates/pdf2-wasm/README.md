@@ -41,6 +41,8 @@ it yourself, for example from a bundler asset or a `Uint8Array`.
 | `doc.pageFonts(index)` | font resources on a page as structured objects (see [Page inventory](#page-inventory)) |
 | `doc.pageInventory(index)` | one page's `{images, fonts}` inventory |
 | `doc.pageFontProgram(index, name)` | decoded embedded font program bytes as a `Uint8Array`, or `null` when absent |
+| `doc.pageThumbnail(index)` | a page `/Thumb` thumbnail's `{width, height, bitsPerComponent, colorSpace, filters, bytes}` metadata, or `null` |
+| `doc.pageThumbnailData(index)` | a page `/Thumb` payload as a `Uint8Array`, or `null`; non-image filters are decoded and the terminal codec kept |
 | `doc.text(index)` | text on a page, in reading order; composite fonts decode through `/ToUnicode` or the predefined CMap the crate ships, and a font with no mapping throws an error naming what is missing |
 | `doc.metadata()` | the XMP packet as text, when the document has one |
 | `doc.renderPage(index, scale)` | RGBA8 `Uint8ClampedArray`; `scale` is device pixels per point |
@@ -71,7 +73,11 @@ resources returns empty arrays; malformed or over-cap resource dictionaries
 throw a structured JavaScript error. The same readers back the crate's
 `Document::page_images`, `Document::page_fonts`, `Document::page_font_program`
 and `Document::page_inventory` methods and the CLI's `images` and `fonts`
-commands.
+commands. `pageThumbnail(index)` and `pageThumbnailData(index)` expose a page's
+`/Thumb` image metadata and payload; `doc.setPageThumbnail(index, width, height,
+rgb)` / `doc.clearPageThumbnail(index)` and the matching `PdfBuilder` methods
+author or remove a Flate `/DeviceRGB` 8-bit thumbnail from a `Uint8Array` of raw
+RGB8 samples and return the updated bytes.
 
 ## Links and actions
 

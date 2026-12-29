@@ -28,6 +28,7 @@ mod images;
 
 pub use fonts::{FontDescendant, PageFont};
 pub use images::PageImage;
+pub(crate) use images::{color_space_label, filter_names};
 
 const MAX_RESOURCE_ENTRIES: usize = 4096;
 const MAX_INDIRECT_DEPTH: usize = 16;
