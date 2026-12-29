@@ -98,6 +98,10 @@ fn set_properties(
         edit.set_page_annotation_interior_color(page, annotation, color)
             .map_err(|error| at(run, error))?;
     }
+    if let Some(state) = &parsed.text_state {
+        edit.set_text_annotation_state(page, annotation, state.as_ref())
+            .map_err(|error| at(run, error))?;
+    }
     save_and_write(&edit, run, out)?;
     if run.json {
         println!(

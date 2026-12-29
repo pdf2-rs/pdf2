@@ -56,7 +56,7 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
  | `pdf2 add-image-page <file> --image <path> --format <rgb\|gray\|jpeg> --width <n> --height <n> [--rect x,y,w,h] --out <path>` | append a page drawing one RGB8, Gray8 or JPEG image (`--rect` places it at `x,y` with size `w,h`; omitted fills the inherited page box) |
  | `pdf2 remove-page <file> --page <n> --out <path>` | delete a page |
  | `pdf2 add-link <file> --page <n> --rect <x0> <y0> <x1> <y1> (--uri <uri> \| --dest-page <n> [--fit \| --xyz <left> <top> <zoom>] \| --named-dest <name>) --out <path>` | add a URI, GoTo or named-destination link annotation |
- | `pdf2 add-annotation <file> --page <n> --kind <kind> --rect <x0> <y0> <x1> <y1> [--contents <text>] [--color <r> <g> <b>] [--title <text>] [--subject <text>] [--opacity <f>] [--unique-name <text>] [--modified <date>] [--blend-mode <name>] [--interior-color <r> <g> <b>] [--border-style <S\|D\|B\|I>] [--border-width <f>] --out <path>` | add a markup, text, shape or line annotation |
+ | `pdf2 add-annotation <file> --page <n> --kind <kind> --rect <x0> <y0> <x1> <y1> [--contents <text>] [--icon <Comment\|Key\|Note\|Help\|NewParagraph\|Paragraph\|Insert>] [--open] [--color <r> <g> <b>] [--title <text>] [--subject <text>] [--opacity <f>] [--unique-name <text>] [--modified <date>] [--blend-mode <name>] [--interior-color <r> <g> <b>] [--border-style <S\|D\|B\|I>] [--border-width <f>] --out <path>` | add a markup, text, shape or line annotation |
  | `pdf2 remove-annotation <file> --page <n> --index <n> --out <path>` | remove one annotation by its one-based index |
  | `pdf2 clear-annotations <file> (--page <n> \| --all) --out <path>` | remove every annotation from one page or all pages |
  | `pdf2 flatten-annotations <file> (--page <n> \| --all) --out <path>` | fold visible annotation appearances into page content |
@@ -117,15 +117,22 @@ order `pdf2 annotations` prints for that page.
   `/M` (a valid PDF date), `--blend-mode` sets `/BM` (one of the 16 standard
   blend mode names), `--interior-color r g b` sets `/IC`, and
   `--border-style S|D|B|I` / `--border-width f` set `/BS /S` and `/BS /W`.
+  For `--kind text`, `--icon <name>` sets the `/Name` icon (`Comment`, `Key`,
+  `Note`, `Help`, `NewParagraph`, `Paragraph` or `Insert`, default `Note`) and
+  `--open` sets `/Open true` (default `false`); other kinds refuse both
+  options.
 - `remove-annotation` removes one entry from a page's `/Annots`; a page or
   index that does not exist is an input error (exit 2).
 - `clear-annotations` takes either `--page <n>` or `--all` and removes the
   `/Annots` entry of the selected page(s).
-- `flatten-annotations` takes either `--page <n>` or `--all` and folds each
-  visible annotation's normal appearance into the selected page's content,
-  removing the flattened `/Annots` entries and reporting how many were
-  flattened; annotations without a usable appearance (such as bare links) are
-  left in place, and flattening the same pages again reports 0.
+ - `flatten-annotations` takes either `--page <n>` or `--all` and folds each
+   visible annotation's normal appearance into the selected page's content,
+   removing the flattened `/Annots` entries and reporting how many were
+   flattened; annotations without a usable appearance (such as bare links) are
+   left in place, and flattening the same pages again reports 0.
+- `set-annotation-properties` accepts `"textState": {"icon": "<name>", "open":
+  <bool>}` (or `null` to clear) for a Text annotation; unknown icons, non-Text
+  targets and bad fields are refused with exit 2 and no output.
 
 Invalid rectangles, colours, opacity values, kinds, page numbers and unknown
 options are refused with exit 1 before the input is written; an unreadable or

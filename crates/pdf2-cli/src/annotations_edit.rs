@@ -64,6 +64,8 @@ pub fn add_annotation(spec: &AddAnnotation) -> Result<(), Failure> {
         || spec.interior_color.is_some()
         || spec.border_style.is_some()
         || spec.border_width.is_some()
+        || spec.icon.is_some()
+        || spec.open
         || {
             spec.contents.is_some()
                 && matches!(
@@ -186,6 +188,14 @@ pub fn add_annotation(spec: &AddAnnotation) -> Result<(), Failure> {
             )
         {
             edit.set_page_annotation_contents(page_index, index, Some(contents))
+                .map_err(|error| at(&spec.run, error))?;
+        }
+        if spec.icon.is_some() || spec.open {
+            let state = pdf2::TextAnnotationState {
+                icon: spec.icon.clone().unwrap_or_else(|| "Note".to_owned()),
+                open: spec.open,
+            };
+            edit.set_text_annotation_state(page_index, index, Some(&state))
                 .map_err(|error| at(&spec.run, error))?;
         }
     }

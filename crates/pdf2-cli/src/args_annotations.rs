@@ -2,12 +2,11 @@
 
 use std::path::PathBuf;
 
-use pdf2::DestinationView;
-
 use crate::args::{Command, Failure, Run, Selection, value};
 
 mod values;
-use values::{color_value, opacity_value};
+pub(crate) use values::{check_rect, page_value, rect_value, xyz_value};
+use values::{color_value, icon_value, opacity_value};
 
 /// Annotation subtype authored by `add-annotation`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,6 +85,10 @@ pub struct AddAnnotation {
     pub rect: [f64; 4],
     /// Optional `/Contents` text.
     pub contents: Option<String>,
+    /// Optional `/Name` standard icon for a `/Text` annotation.
+    pub icon: Option<String>,
+    /// Whether a `/Text` annotation starts open (`/Open true`).
+    pub open: bool,
     /// Optional `/C` colour components in `0..=1`.
     pub color: Option<[f64; 3]>,
     /// Optional `/T` title.
@@ -142,6 +145,8 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
     let mut kind: Option<AnnotationKind> = None;
     let mut rect: Option<[f64; 4]> = None;
     let mut contents: Option<String> = None;
+    let mut icon: Option<String> = None;
+    let mut open = false;
     let mut color: Option<[f64; 3]> = None;
     let mut title: Option<String> = None;
     let mut subject: Option<String> = None;
@@ -185,6 +190,14 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
             "--contents" => {
                 contents = Some(value(args, index)?.to_owned());
                 index += 2;
+            }
+            "--icon" => {
+                icon = Some(icon_value(args, index)?);
+                index += 2;
+            }
+            "--open" => {
+                open = true;
+                index += 1;
             }
             "--color" => {
                 color = Some(color_value(args, index)?);
@@ -265,6 +278,11 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
     })?;
     let rect = rect.ok_or_else(|| Failure::usage("`add-annotation` needs `--rect x0 y0 x1 y1`"))?;
     check_rect(rect, kind == AnnotationKind::Line)?;
+    if (icon.is_some() || open) && kind != AnnotationKind::Text {
+        return Err(Failure::usage(
+            "`--icon` and `--open` apply only to `--kind text`",
+        ));
+    }
     let out = out.ok_or_else(|| Failure::usage("`add-annotation` needs `--out <path>`"))?;
     Ok(Command::AddAnnotation(AddAnnotation {
         run,
@@ -272,6 +290,8 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
         kind,
         rect,
         contents,
+        icon,
+        open,
         color,
         title,
         subject,
@@ -415,81 +435,4 @@ pub(crate) fn parse_clear_annotations(args: &[String]) -> Result<Command, Failur
         selection,
         out,
     }))
-}
-
-pub(crate) fn page_value(args: &[String], index: usize, option: &str) -> Result<usize, Failure> {
-    let text = value(args, index)?;
-    let number: usize = text
-        .parse()
-        .map_err(|_| Failure::usage(format!("`{option}` needs a page number, got `{text}`")))?;
-    if number == 0 {
-        return Err(Failure::usage(format!("`{option}` counts from 1")));
-    }
-    Ok(number)
-}
-
-fn next_number(args: &[String], at: usize, message: &str) -> Result<f64, Failure> {
-    let text = args
-        .get(at)
-        .ok_or_else(|| Failure::usage(message.to_owned()))?;
-    let number: f64 = text
-        .parse()
-        .map_err(|_| Failure::usage(message.to_owned()))?;
-    if !number.is_finite() {
-        return Err(Failure::usage(message.to_owned()));
-    }
-    Ok(number)
-}
-
-pub(crate) fn rect_value(args: &[String], index: usize) -> Result<[f64; 4], Failure> {
-    let message = "`--rect` needs four finite numbers";
-    let mut rect = [0.0; 4];
-    for (offset, slot) in rect.iter_mut().enumerate() {
-        *slot = next_number(args, index + 1 + offset, message)?;
-    }
-    Ok(rect)
-}
-
-pub(crate) fn xyz_value(args: &[String], index: usize) -> Result<DestinationView, Failure> {
-    let message = "`--xyz` needs three numbers or `null` (left top zoom)";
-    let mut values = [None; 3];
-    for (offset, slot) in values.iter_mut().enumerate() {
-        let text = args
-            .get(index + 1 + offset)
-            .ok_or_else(|| Failure::usage(message.to_owned()))?;
-        if text.eq_ignore_ascii_case("null") {
-            continue;
-        }
-        let number: f64 = text
-            .parse()
-            .map_err(|_| Failure::usage(message.to_owned()))?;
-        if !number.is_finite() {
-            return Err(Failure::usage(message.to_owned()));
-        }
-        *slot = Some(number);
-    }
-    Ok(DestinationView::Xyz {
-        left: values[0],
-        top: values[1],
-        zoom: values[2],
-    })
-}
-
-pub(crate) fn check_rect(rect: [f64; 4], line: bool) -> Result<(), Failure> {
-    if line {
-        if rect[0] == rect[2] && rect[1] == rect[3] {
-            return Err(Failure::usage("line endpoints must differ"));
-        }
-        return Ok(());
-    }
-    let normalized = pdf2::Rect::new(rect[0], rect[1], rect[2], rect[3]);
-    if !normalized.width().is_finite() || !normalized.height().is_finite() {
-        return Err(Failure::usage("`--rect` must have finite dimensions"));
-    }
-    if normalized.width() <= 0.0 || normalized.height() <= 0.0 {
-        return Err(Failure::usage(
-            "`--rect` must have positive width and height",
-        ));
-    }
-    Ok(())
 }

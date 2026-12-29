@@ -11,7 +11,7 @@ Usage:
   pdf2 declared-pages <file> [--password <pw>] [--json]
   pdf2 annotations <file> [--password <pw>] [--json]
   pdf2 add-link <file> --page <n> --rect <x0> <y0> <x1> <y1> (--uri <uri> | --dest-page <n> [--fit | --xyz <left> <top> <zoom>] | --named-dest <name>) --out <path> [--password <pw>] [--json]
-  pdf2 add-annotation <file> --page <n> --kind <highlight|underline|strikeout|squiggly|text|freetext|square|circle|line|caret|redact> --rect <x0> <y0> <x1> <y1> [--contents <text>] [--color <r> <g> <b>] [--title <text>] [--subject <text>] [--opacity <f>] [--unique-name <text>] [--modified <date>] [--blend-mode <name>] [--interior-color <r> <g> <b>] [--border-style <S|D|B|I>] [--border-width <f>] --out <path> [--password <pw>] [--json]
+  pdf2 add-annotation <file> --page <n> --kind <highlight|underline|strikeout|squiggly|text|freetext|square|circle|line|caret|redact> --rect <x0> <y0> <x1> <y1> [--contents <text>] [--icon <Comment|Key|Note|Help|NewParagraph|Paragraph|Insert>] [--open] [--color <r> <g> <b>] [--title <text>] [--subject <text>] [--opacity <f>] [--unique-name <text>] [--modified <date>] [--blend-mode <name>] [--interior-color <r> <g> <b>] [--border-style <S|D|B|I>] [--border-width <f>] --out <path> [--password <pw>] [--json]
   pdf2 add-file-attachment <file> --page <n> --rect <x0> <y0> <x1> <y1> --name <name> --data <path> [--description <text>] [--color <r> <g> <b>] --out <path> [--password <pw>] [--json]
   pdf2 attachment-annotations <file> --page <n> [--password <pw>] [--json]
   pdf2 add-stamp <file> --page <n> --rect <x0> <y0> <x1> <y1> --name <stamp> [--contents <text>] [--color <r> <g> <b>] --out <path> [--password <pw>] [--json]
@@ -287,7 +287,7 @@ Commands:
   add-signature-field  create a signature field widget and write an incremental copy
   set-attachment-params  write an embedded file's /Subtype and /Params metadata and write an incremental copy
   remove-form-field  remove a form field, its widgets and calculation-order entries and write an incremental copy
-  set-annotation-properties  set or clear annotation review state, highlight mode, line endings, popup link, layer, rotation, appearance characteristics or stroke/interior colours
+  set-annotation-properties  set or clear annotation review state, highlight mode, line endings, popup link, layer, rotation, appearance characteristics, text state or stroke/interior colours
   set-annotation-details  set annotation rectangle differences, FreeText details, or rectilinear/geospatial /Measure from JSON and write an incremental copy
   edit-document-organization  write document parts, article threads, optional-content groups and named configurations with /Order, /RBGroups, /Locked and /ListMode layout entries from JSON
   set-viewer-preferences  write catalog /ViewerPreferences from a JSON file and write an incremental copy
