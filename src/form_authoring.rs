@@ -1,9 +1,10 @@
 //! Form authoring read model: field `/AA` additional actions, the `/AcroForm`
-//! `/CO` calculation order and widget `/MK` appearance characteristics
-//! (§12.7.2, §12.7.3, §12.5.2).
+//! `/CO` calculation order, `/NeedAppearances` and `/SigFlags` settings and
+//! widget `/MK` appearance characteristics (§12.7.2, §12.7.3, §12.5.2).
 //!
 //! The corresponding write methods live on [`crate::MutableDocument`]:
-//! `set_field_additional_actions`, `set_form_calculation_order` and
+//! `set_field_additional_actions`, `set_form_calculation_order`,
+//! `set_form_need_appearances`, `set_form_signature_flags` and
 //! `set_field_widget_appearance`.
 
 use alloc::collections::BTreeMap;
@@ -166,6 +167,48 @@ impl Document {
             Some(Object::Integer(value)) if (0..=2).contains(&value) => Ok(Some(value)),
             Some(Object::Null) | None => Ok(None),
             _ => Err(Error::malformed("/AcroForm /Q must be 0, 1 or 2")),
+        }
+    }
+
+    /// Read `/AcroForm /NeedAppearances` (§12.7.2).
+    ///
+    /// Returns `false` when the document has no `/AcroForm` or no
+    /// `/NeedAppearances` entry, and treats `null` as absent. A present value
+    /// that is not a boolean is refused as malformed.
+    pub fn form_need_appearances(&self) -> Result<bool> {
+        let Some(acro) = crate::forms::acro_form(self)? else {
+            return Ok(false);
+        };
+        let Some(value) = acro.get(b"NeedAppearances") else {
+            return Ok(false);
+        };
+        match self.resolve_shallow(Some(value))? {
+            Some(Object::Boolean(value)) => Ok(value),
+            Some(Object::Null) | None => Ok(false),
+            Some(_) => Err(Error::malformed(
+                "/AcroForm /NeedAppearances must be a boolean",
+            )),
+        }
+    }
+
+    /// Read `/AcroForm /SigFlags` (§12.7.2).
+    ///
+    /// Returns `0` when the document has no `/AcroForm` or no `/SigFlags`
+    /// entry, and treats `null` as absent. The value is validated to
+    /// `0..=3` like [`crate::MutableDocument::set_form_signature_flags`]:
+    /// bit 1 records existing signatures and bit 2 append-only mode. A
+    /// non-integer or out-of-range value is refused as malformed.
+    pub fn form_signature_flags(&self) -> Result<i64> {
+        let Some(acro) = crate::forms::acro_form(self)? else {
+            return Ok(0);
+        };
+        let Some(value) = acro.get(b"SigFlags") else {
+            return Ok(0);
+        };
+        match self.resolve_shallow(Some(value))? {
+            Some(Object::Integer(value)) if (0..=3).contains(&value) => Ok(value),
+            Some(Object::Null) | None => Ok(0),
+            _ => Err(Error::malformed("/AcroForm /SigFlags must be 0, 1, 2 or 3")),
         }
     }
 

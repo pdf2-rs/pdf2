@@ -1,4 +1,5 @@
-//! Complete AcroForm field metadata objects for the wasm API.
+//! Complete AcroForm field metadata objects and document-level settings for
+//! the wasm API.
 
 use wasm_bindgen::prelude::*;
 
@@ -12,6 +13,21 @@ fn set_optional(object: &js_sys::Object, key: &str, value: Option<&str>) {
 
 #[wasm_bindgen]
 impl PdfDocument {
+    /// Whether `/AcroForm /NeedAppearances` asks viewers to build appearances.
+    #[wasm_bindgen(js_name = formNeedAppearances)]
+    pub fn form_need_appearances(&self) -> Result<bool, JsError> {
+        self.document.form_need_appearances().map_err(failure)
+    }
+
+    /// `/AcroForm /SigFlags` (0..=3: bit 1 signatures exist, bit 2 append only).
+    #[wasm_bindgen(js_name = formSignatureFlags)]
+    pub fn form_signature_flags(&self) -> Result<i32, JsError> {
+        self.document
+            .form_signature_flags()
+            .map(|value| value as i32)
+            .map_err(failure)
+    }
+
     /// Complete metadata for every AcroForm field.
     #[wasm_bindgen(js_name = formFieldMetadata)]
     pub fn form_field_metadata(&self) -> Result<JsValue, JsError> {

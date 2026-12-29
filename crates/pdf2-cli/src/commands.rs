@@ -269,9 +269,28 @@ pub fn form_field(run: &Run, name: &str) -> Result<(), Failure> {
     Ok(())
 }
 
-/// `forms`: AcroForm fields with their current values and flags.
-pub fn forms(run: &Run) -> Result<(), Failure> {
+/// `forms`: AcroForm fields with their current values and flags, or the
+/// document's `/NeedAppearances` and `/SigFlags` settings with `--settings`.
+pub fn forms(run: &Run, settings: bool) -> Result<(), Failure> {
     let document = open(run)?;
+    if settings {
+        let need_appearances = document
+            .form_need_appearances()
+            .map_err(|error| at(run, error))?;
+        let signature_flags = document
+            .form_signature_flags()
+            .map_err(|error| at(run, error))?;
+        if run.json {
+            println!(
+                "{{\"file\":{},\"needAppearances\":{need_appearances},\"signatureFlags\":{signature_flags}}}",
+                json::string(&display(run))
+            );
+        } else {
+            println!("need appearances: {need_appearances}");
+            println!("signature flags: {signature_flags}");
+        }
+        return Ok(());
+    }
     let fields = pdf2::fields(&document).map_err(|error| at(run, error))?;
     if run.json {
         let mut out = json::buffer_stdout();

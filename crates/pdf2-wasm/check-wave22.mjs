@@ -93,6 +93,25 @@ expect(defaults.formDefaultAppearance() === '/Helv 14 Tf 0 g', 'setFormDefaultAp
 expect(defaults.formDefaultQuadding() === 1, 'setFormDefaultQuadding');
 refuses(() => form.setFormDefaultQuadding(3), 'quadding must be 0..=2');
 
+// AcroForm document settings.
+expect(form.formNeedAppearances() === false, 'initial formNeedAppearances is false');
+expect(form.formSignatureFlags() === 0, 'initial formSignatureFlags is 0');
+const settings = wasm.open(
+  wasm.open(form.setFormNeedAppearances(true), undefined).setFormSignatureFlags(3),
+  undefined,
+);
+expect(settings.formNeedAppearances() === true, 'setFormNeedAppearances round-trip');
+expect(settings.formSignatureFlags() === 3, 'setFormSignatureFlags round-trip');
+const badSettings = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R /AcroForm 3 0 R >>',
+    '<< /Type /Pages /Kids [] /Count 0 >>',
+    '<< /Fields [] /NeedAppearances 1 >>',
+  ]),
+  undefined,
+);
+refuses(() => badSettings.formNeedAppearances(), 'formNeedAppearances refuses a non-boolean');
+
 // Annotation rectangle differences and FreeText details.
 const annotated = simplePdf([
   '<< /Type /Catalog /Pages 2 0 R >>',

@@ -32,7 +32,7 @@ Usage:
   pdf2 remove-annotation <file> --page <n> --index <n> --out <path> [--password <pw>] [--json]
   pdf2 clear-annotations <file> (--page <n> | --all) --out <path> [--password <pw>] [--json]
   pdf2 flatten-annotations <file> (--page <n> | --all) --out <path> [--password <pw>] [--json]
-  pdf2 forms <file> [--password <pw>] [--json]
+  pdf2 forms <file> [--settings] [--password <pw>] [--json]
   pdf2 field-choices <file> <name> [--password <pw>] [--json]
   pdf2 form-field <file> <name> [--password <pw>] [--json]
   pdf2 fill <file> <field> <value> --out <path> [--need-appearances] [--password <pw>]
@@ -207,7 +207,7 @@ Commands:
   remove-annotation  remove one annotation by its one-based page index and write an incremental copy to --out
   clear-annotations  remove every annotation from one page or all pages and write an incremental copy to --out
   flatten-annotations  fold visible annotation appearances into page content and write an incremental copy to --out
-  forms   AcroForm fields: name, kind, value and flags
+  forms   AcroForm fields: name, kind, value and flags (--settings for /NeedAppearances and /SigFlags)
   field-choices  list /Opt options of a named choice field
   form-field  details of one named AcroForm field
   fill    set a text or choice field value and write an incremental copy to --out
