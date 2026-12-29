@@ -222,7 +222,7 @@ pub use form_metadata::FormFieldMetadata;
 pub use forms::{ChoiceOption, Field, FieldKind, FieldValue, Widget, field, fields};
 pub use geospatial::{CoordinateSystem, Geospatial};
 pub use image_page::{ImageFormat, ImagePage, MAX_IMAGE_DIMENSION};
-pub use info::DocumentInfo;
+pub use info::{DocumentInfo, InfoExtras, InfoTrapped};
 pub use intents::{OutputIntent, OutputIntentEntry};
 pub use labels::PageLabelRange;
 pub use lexer::{Lexer, Token};

@@ -7,7 +7,6 @@ use alloc::vec::Vec;
 use crate::OutlineEntry;
 use crate::document::DEFAULT_PAGE_LIMIT;
 use crate::error::{Error, Result};
-use crate::info::DocumentInfo;
 use crate::labels::PageLabelRange;
 use crate::object::{Dictionary, Object, ObjectId};
 use crate::outline_author::{ActionOutlineEntry, OutlinePage, action_entries, build_outline_tree};
@@ -36,26 +35,6 @@ mod transition_effect;
 mod viewer_boundary;
 
 impl DocumentBuilder {
-    /// Author the trailer's `/Info` dictionary (§14.3.3).
-    ///
-    /// Only present fields are written, encoded as text strings capped at the
-    /// reader's text limit; `/CreationDate` and `/ModDate` are validated with
-    /// [`PdfDate::parse`](crate::PdfDate::parse). Calling it again replaces
-    /// the dictionary in place. [`DocumentBuilder::save`] carries the `/Info`
-    /// reference in the cross-reference stream dictionary (the PDF 2.0
-    /// trailer) and keeps the dictionary encrypted with the other non-stream
-    /// objects when [`DocumentBuilder::encrypt`] is active.
-    pub fn set_info_fields(&mut self, info: &DocumentInfo) -> Result<()> {
-        let dict = crate::info::dictionary(info)?;
-        if let Some(number) = self.info {
-            self.objects.insert(number, Object::Dictionary(dict));
-        } else {
-            let number = self.add_object(Object::Dictionary(dict));
-            self.info = Some(number);
-        }
-        Ok(())
-    }
-
     /// Write the catalog's `/ViewerPreferences` dictionary (§12.2).
     ///
     /// Writes the modeled flags and name modes, omitting false flags and

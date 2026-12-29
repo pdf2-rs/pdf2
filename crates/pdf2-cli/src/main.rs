@@ -71,6 +71,7 @@ mod commands;
 mod encryption_json;
 mod form_data;
 mod image_page_edit;
+mod info_extras;
 mod inspect;
 mod inspect_fonts;
 mod inspect_images;
@@ -244,7 +245,13 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Extra(extra) => args_extra::run(&extra),
         Command::Extra9(extra) => args_wave9::run(&extra),
         Command::PageViewports(command) => args_page_viewports::run(&command),
-        Command::SetInfo { run, info, out } => commands::set_info(&run, &info, &out),
+        Command::SetInfo {
+            run,
+            info,
+            trapped,
+            entries,
+            out,
+        } => commands::set_info(&run, &info, trapped, &entries, &out),
         Command::Linearization(run) => commands::linearization(&run),
         Command::SetPageLabels(command) => authoring_document::set_page_labels(&command),
         Command::Requirements(run) => commands::requirements(&run),

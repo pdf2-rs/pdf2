@@ -29,7 +29,6 @@
 //! never modified.
 use crate::document::{Document, ObjectSource, XrefEntry};
 use crate::error::{Error, Result};
-use crate::info::DocumentInfo;
 use crate::object::{Dictionary, Object, ObjectId, PdfString, Stream};
 use crate::page::Page;
 use alloc::collections::{BTreeMap, BTreeSet};
@@ -131,6 +130,18 @@ impl MutableDocument {
     /// The number the next added object will take.
     pub fn next_object(&self) -> u32 {
         self.next_object
+    }
+    /// The trailer's `/Info` entry as the overlay leaves it: the object this
+    /// edit assigned, or the base trailer's entry.
+    pub(crate) fn current_info_entry(&self) -> Option<Object> {
+        match self.info {
+            Some(id) => Some(Object::Reference(id)),
+            None => self.base.trailer().get(b"Info").cloned(),
+        }
+    }
+    /// Point the trailer's `/Info` entry at `id` on save.
+    pub(crate) fn set_current_info(&mut self, id: ObjectId) {
+        self.info = Some(id);
     }
     /// Fetch an object, through the overlay first and the base second.
     ///
@@ -290,17 +301,6 @@ impl MutableDocument {
             self.try_add_object(Object::Stream(Stream::new(stream_dict, xmp.to_vec())))?;
         catalog.insert("Metadata", Object::Reference(stream_id));
         self.set_object(root_id, Object::Dictionary(catalog));
-        Ok(())
-    }
-    /// Write the trailer's `/Info` dictionary (§14.3.3) through the overlay.
-    ///
-    /// Only present fields are written; `/CreationDate` and `/ModDate` are
-    /// validated with [`crate::PdfDate::parse`] before being stored. The new
-    /// `/Info` reference is carried by the incremental trailer and replaces any
-    /// base `/Info` on reopen.
-    pub fn set_info_fields(&mut self, info: &DocumentInfo) -> Result<()> {
-        let id = self.try_add_object(Object::Dictionary(crate::info::dictionary(info)?))?;
-        self.info = Some(id);
         Ok(())
     }
     /// Delete an object.

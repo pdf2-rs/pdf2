@@ -271,6 +271,10 @@ pub enum Command {
         run: Run,
         /// Updated trailer `/Info` fields.
         info: pdf2::DocumentInfo,
+        /// `/Trapped` value to write, when supplied.
+        trapped: Option<pdf2::InfoTrapped>,
+        /// Custom string entries to set (`Some`) or remove (`None`).
+        entries: Vec<(String, Option<String>)>,
         /// Where to write the updated document.
         out: PathBuf,
     },

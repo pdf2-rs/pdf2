@@ -49,6 +49,7 @@ mod form_fields;
 mod form_metadata;
 mod geometry;
 mod image_page;
+mod info_extras;
 mod inspection;
 mod inventory;
 mod layers;
@@ -913,6 +914,7 @@ impl PdfDocument {
         let Some(fields) = fields else {
             return Ok(JsValue::NULL);
         };
+        let extras = self.document.info_extras().map_err(failure)?;
         let object = js_sys::Object::new();
         for (key, value) in [
             ("title", fields.title.as_deref()),
@@ -926,6 +928,7 @@ impl PdfDocument {
         ] {
             set_optional(&object, key, value);
         }
+        crate::info_extras::set_info_extras(&object, extras.as_ref());
         Ok(object.into())
     }
 

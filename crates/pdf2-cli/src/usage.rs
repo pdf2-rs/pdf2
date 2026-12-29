@@ -69,7 +69,7 @@ Usage:
   pdf2 set-metadata <file> <xmp-file> --out <path> [--password <pw>]
   pdf2 set-metadata-fields <file> [--title <s>] [--creator <s>] [--description <s>] [--producer <s>] [--create-date <d>] [--modify-date <d>] --out <path> [--password <pw>] [--json]
   pdf2 viewer <file> [--password <pw>] [--json]
-  pdf2 set-info <file> [--title <s>] [--author <s>] [--subject <s>] [--keywords <s>] [--creator <s>] [--producer <s>] [--creation-date <d>] [--mod-date <d>] --out <path> [--password <pw>]
+  pdf2 set-info <file> [--title <s>] [--author <s>] [--subject <s>] [--keywords <s>] [--creator <s>] [--producer <s>] [--creation-date <d>] [--mod-date <d>] [--trapped <True|False|Unknown>] [--info-entry <name>=<value>] [--remove-info-entry <name>] --out <path> [--password <pw>]
   pdf2 linearization <file> [--password <pw>] [--json]
   pdf2 set-page-labels <file> (--start <n> [--style <D|R|r|A|a>] [--prefix <text>] [--first <n>] | --ranges <json-file>) --out <path> [--password <pw>] [--json]
   pdf2 requirements <file> [--password <pw>] [--json]
