@@ -479,6 +479,7 @@ Shipped 2026-12-29 — `cargo test --test authoring_extra_features`, `cargo test
 | `14.3.2` Structured XMP fields for page `/Metadata` | shipped | `Document::page_metadata_fields`/`page_metadata_extras` (`src/page_metadata.rs`) parse a page's `/Metadata` packet through the bounded `metadata::parse`/`parse_extras` helpers, returning `None` when absent and refusing non-streams, packets over the decode bound and over-cap fields like catalog `metadata_fields`; CLI `page-metadata --fields` (`crates/pdf2-cli/src/args_extra.rs`) prints the same fields in text and JSON while keeping raw output unchanged, and wasm `pageMetadataFields` (`crates/pdf2-wasm/src/extras_authoring.rs`) returns the same object as `metadataFields` or `null`. Pinned by `tests/authoring_extra_features.rs#page_metadata_fields_parse_and_refuse_like_catalog_metadata`, `crates/pdf2-cli/tests/extra_features.rs#page_metadata_fields_prints_structured_fields` and `crates/pdf2-wasm/check-authoring-extra.mjs`. Owner: item 14.3 |
 
 
+
 ## Release 1.86
 
 
@@ -505,6 +506,9 @@ Shipped 2026-12-29 — `cargo test --test action_next`, `cargo test -p pdf2-cli 
 | --- | --- | --- |
 | `12.6.2` Action `/Next` chains | shipped | `ActionStep` and `ActionStepOutlineEntry` (`src/action_next.rs`, `src/outline_entry.rs`) read and author `/Next` single action dictionaries or arrays on link, field, outline and open actions through `Document::{link_actions_with_next, link_actions_with_next_on, field_action_with_next, outline_actions_with_next, open_action_with_next}` and `MutableDocument::{set_link_action_with_next, add_link_annotation_with_next, set_field_action_with_next, set_outlines_with_action_steps, set_open_action_with_next}` plus `DocumentBuilder::set_outlines_with_action_steps`, refusing cycles, chains deeper than `ACTION_NEXT_MAX_DEPTH` (16) and chains over `ACTION_NEXT_MAX_ENTRIES` (4096) before mutation; CLI and wasm action JSON expose `next`. Pinned by `tests/action_next.rs`, `crates/pdf2-cli/tests/action_next.rs` and `crates/pdf2-wasm/check-action-next.mjs`. Owner: item 12.6 |
 
+
+
+| `7.11.2.2` Complete file-specification details | shipped | Parallel `FileSpecDetails` and `RelatedFileSpec` (`src/file_spec_details.rs`) read a `/Filespec`'s `/FS`, `/F`, `/UF`, `/DOS`, `/Mac`, `/Unix`, `/ID` two-string array, `/V` boolean and bounded `/RF` related file specifications with target object ids and malformed type/length refusals; `Document::{file_spec_detail, embedded_file_details, associated_file_details}` expose them without changing `EmbeddedFile`/`AssociatedFile`. `MutableDocument::{set_file_spec_details, set_embedded_file_details, set_associated_file_details}` (`src/document_edit/file_spec_edit.rs`) validate before mutating, preserve `/EF`, `/Desc`, `/AFRelationship` and filename entries, and replace `/FS`/`/ID`/`/V`/`/RF` atomically. Pinned by `tests/file_spec_details.rs`. Owner: item 4 |
 
 
 ## Decisions this ledger forces

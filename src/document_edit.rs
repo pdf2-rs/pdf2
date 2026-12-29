@@ -24,6 +24,7 @@ mod authoring_text;
 mod catalog_edit;
 mod collection_edit;
 mod extensions_edit;
+mod file_spec_edit;
 mod form_actions_edit;
 mod form_appearance;
 mod form_choice;
@@ -46,7 +47,6 @@ mod image_page;
 mod import_page;
 mod line_annotation_edit;
 mod link_action_edit;
-
 pub(crate) use additional_actions_edit::declared_oc_groups;
 mod mark_info_edit;
 mod measure_edit;
