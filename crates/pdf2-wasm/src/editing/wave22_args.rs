@@ -1,6 +1,6 @@
 //! Argument parsing for the wave 22 bindings.
 
-use pdf2::{FreeTextProperties, PushButtonSpec, Rect};
+use pdf2::{FreeTextProperties, PushButtonSpec, Rect, WatermarkProperties};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
@@ -111,6 +111,72 @@ pub(crate) fn free_text_arg(value: &JsValue) -> Result<FreeTextProperties, JsErr
         intent: optional_text(value, "intent", path)?,
         callout,
     })
+}
+
+pub(crate) fn color_arg(value: &JsValue) -> Result<[f64; 3], JsError> {
+    let array: js_sys::Array = value
+        .clone()
+        .dyn_into()
+        .map_err(|_| JsError::new("`color` must be [r, g, b]"))?;
+    if array.length() != 3 {
+        return Err(JsError::new("`color` needs three colour components"));
+    }
+    let mut color = [0.0; 3];
+    for (index, slot) in color.iter_mut().enumerate() {
+        *slot = array
+            .get(index as u32)
+            .as_f64()
+            .filter(|value| value.is_finite())
+            .ok_or_else(|| JsError::new("`color` components must be finite numbers"))?;
+    }
+    Ok(color)
+}
+
+pub(crate) fn watermark_arg(value: &JsValue) -> Result<WatermarkProperties, JsError> {
+    if value.is_null() || value.is_undefined() {
+        return Ok(WatermarkProperties::default());
+    }
+    let path = "watermark";
+    require_object(value, path)?;
+    check_keys(
+        value,
+        &["matrix", "horizontal", "vertical", "opacity"],
+        path,
+    )?;
+    let mut properties = WatermarkProperties::default();
+    let matrix = field(value, "matrix", path)?;
+    if !matrix.is_undefined() && !matrix.is_null() {
+        let items = array(&matrix, &format!("{path}.matrix"))?;
+        if items.length() != 6 {
+            return Err(JsError::new(&format!(
+                "{path}: `matrix` must hold six finite numbers"
+            )));
+        }
+        for (index, slot) in properties.matrix.iter_mut().enumerate() {
+            *slot = items
+                .get(index as u32)
+                .as_f64()
+                .filter(|value| value.is_finite())
+                .ok_or_else(|| {
+                    JsError::new(&format!("{path}: `matrix` must hold six finite numbers"))
+                })?;
+        }
+    }
+    for (key, slot) in [
+        ("horizontal", &mut properties.horizontal),
+        ("vertical", &mut properties.vertical),
+        ("opacity", &mut properties.opacity),
+    ] {
+        let entry = field(value, key, path)?;
+        if entry.is_undefined() || entry.is_null() {
+            continue;
+        }
+        *slot = entry
+            .as_f64()
+            .filter(|value| value.is_finite())
+            .ok_or_else(|| JsError::new(&format!("{path}: `{key}` must be a finite number")))?;
+    }
+    Ok(properties)
 }
 
 pub(crate) fn four_numbers(value: &JsValue, path: &str) -> Result<[f64; 4], JsError> {

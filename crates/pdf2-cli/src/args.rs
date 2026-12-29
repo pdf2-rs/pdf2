@@ -116,6 +116,8 @@ pub enum Command {
     },
     /// `annotations`: one line per page annotation, or extract one normal appearance.
     Annotations(crate::args_annotation_appearance::Annotations),
+    /// `watermark-annotations`: list a page's `/Watermark` annotations.
+    WatermarkAnnotations(crate::args_watermark::WatermarkAnnotations),
     /// `add-link`: add a URI or GoTo link annotation and write an incremental copy.
     AddLink(crate::args_links::AddLink),
     /// `add-annotation`: add a markup, text, shape or line annotation.
@@ -462,6 +464,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "declared-pages" => Ok(Command::DeclaredPages(run_options(rest, false)?)),
         "add-page" => parse_add_page(rest),
         "annotations" => crate::args_annotation_appearance::parse(rest),
+        name if crate::args_watermark::is_command(name) => crate::args_watermark::parse(rest),
         "add-link" => crate::args_links::parse_add_link(rest),
         "add-annotation" => crate::args_annotations::parse_add_annotation(rest),
         "remove-annotation" => crate::args_annotations::parse_remove_annotation(rest),

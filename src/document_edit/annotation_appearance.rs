@@ -68,7 +68,7 @@ pub(super) fn form_stream(
 }
 
 /// `r g b` formatted for a content-stream colour operator.
-fn rgb(color: [f64; 3]) -> String {
+pub(super) fn rgb(color: [f64; 3]) -> String {
     format!("{:.4} {:.4} {:.4}", color[0], color[1], color[2])
 }
 
@@ -190,7 +190,7 @@ pub(super) fn helvetica_resources() -> Dictionary {
 
 /// Single-byte WinAnsi codes for Helvetica text, replacing unmapped characters
 /// with `?` rather than mis-encoding them.
-fn win_ansi_bytes(text: &str) -> Vec<u8> {
+pub(super) fn win_ansi_bytes(text: &str) -> Vec<u8> {
     let encoding = Encoding::win_ansi();
     let mut out = Vec::with_capacity(text.len());
     for character in text.chars() {
