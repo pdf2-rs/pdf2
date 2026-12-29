@@ -1094,6 +1094,8 @@ Budget: **260 KiB gzip** for the pair, ~30% above the measured size, so a
 normal change fits and a deliberate jump has to update both the budget here and
 the constant in `check.mjs`.
 
+**1.86 wasm feature batch (2026-12-29)**: the ten 1.86 features stepped the npm/demo ceilings to **3840 KiB (3,932,160)** and **4000 KiB (4,096,000)** in `#1732` after feature PR CI measured **3,812,430** B npm gzip over the 3700 KiB 1.85 ceiling; the smoke ceilings stayed 530/540 KiB. The exact 1.86.0 full gate measured **3,763,012** B npm gzip (169,148 B headroom), **3,905,539** B demo (190,461 B headroom), **527,024** B browser (542,720) and **537,842** B WASI (552,960); package, smoke and demo suites passed and benchmarks stayed within the 10% tolerance. No budget change was made after the 1.86 feature step.
+
 ## Budgets
 
 - Allocation counts and bytes: **no growth** is expected; anything above 10% is
