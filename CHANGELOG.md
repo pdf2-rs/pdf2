@@ -6,6 +6,34 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.84.1] — 2026-12-29
+
+This maintenance patch fixes encryption, optional-content and URI fragment correctness, bounds three untrusted-input paths, and removes repeated report and page-accessor allocations; page-property readers and report merging were also consolidated without changing output.
+
+### Fixed
+
+- **Honour `/EFF` in identity crypt-filter shortcuts** (`#1681`): `/V 4` and `/V 5` took an all-`Identity` shortcut when `/StmF`/`/StrF` were identity, ignoring `/EFF` and skipping password verification. Embedded-file streams with `/EFF /StdCF` (`AESV2`/`AESV3`) now decrypt correctly with the password and reject wrong passwords; generated `crypt-eff-r4.pdf`/`crypt-eff-r6.pdf` fixtures cover embedded plaintext round-trip, cipher reporting, identity streams/strings and wrong-password rejection, with corpus/test/bench/demo callers supplying the attachment-only corpus password.
+- **Prune removed optional-content groups from layouts** (`#1685`): removing a group from `/OCGs` and `/D`/`/Configs` `/ON`/`/OFF` left it in `/Order`, `/RBGroups` and `/Locked`, so the saved document failed its own layout reader. Removal now recursively strips nested `/Order`, empties `/RBGroups` and `/Locked` in `/D` and named configurations while preserving indirect configs and unrelated keys; tests cover nested orders, singleton radio groups and removal without layout.
+- **Split URI named destinations at `&`** (`#1684`): `#nameddest=Intro&zoom=100`, `#dest=Intro&view=Fit` and bare `#Intro&zoom=100` previously looked up the whole trailing parameter string. Fragments now split at `&` before prefix stripping and only the first parameter value is percent-decoded (so `A%26B` still resolves `A&B`); `page=` and parameter-only fragments keep prior behavior.
+
+### Performance
+
+- **Avoid repeated renderer report allocations** (`#1679`): `Report::note` borrowed valid UTF-8 with `get_mut` and allocated only for a missing key; `Report::merge` replaced four child-report merge loops with one lookup per distinct operator. Counting-allocator probe on macOS arm64 Apple M3 (release, median of 7 warm renders): 50,000 unknown `Zz` page **100,036 → 50,037 allocations**, **353,354 → 253,356 bytes**, 4.616 → 3.606 ms; transparency-group 50,000-op report **250,061 → 150,063 allocations**, **657,263 → 457,267 bytes**, 6.000 → 4.514 ms; pixel hash `f88c9322f765c645` unchanged and report counts/Display identical. 95 focused renderer tests pass.
+- **Borrow cached wasm pages in accessors** (`#1680`): `pageSize`/`pageRotation`/`pageBoxes`/`pageContentCount`/`pageAt`/`pagesAt` and related accessors use `Document::with_pages` helpers instead of deep-cloning `Page`/`Resources`. Node probe on macOS arm64 Apple M3 (release wasm32, `pattern-text.pdf`, 2000 calls × 9 trials, median ms): `pageSize(0)` **2.0328 → 0.2791**, `pageRotation(0)` **1.6485 → 0.0534**, `pageContentCount(0)` **1.6431 → 0.0510**, `pagesAt` **8.1876 → 0.3216**, `pageAt` **7.8714 → 0.0548**, `pagesAtLoop` **65.5788 → 2.1601**, `pageAtLoop` **63.9751 → 0.3092**; all accessor outputs and error strings matched byte-for-byte. The wasm ceilings stepped from 3580/3730 KiB to **3600/3730 KiB** in `#1680` after CI measured 3,670,938 B npm, and then to **3610/3750 KiB** in `#1688` after CI measured 3,681,191 B npm and 3,821,882 B demo gzip.
+- **Borrow solid-dash stroke polylines** (`#1686`): solid default-dash strokes skipped `dash_polyline`'s per-polyline copies (`polyline.to_vec()`), passing flattened polylines straight to `stroke_outline`; dashed patterns/budget/geometry unchanged. Counting probe on macOS arm64 Apple M3 (release, 7 warm renders): 50,000 solid subpaths **400,084 → 300,069 allocations** (per-render 350,042 → 250,041), **36,574,713 → 30,629,081 bytes**, pixel hash `06e82dea46fa8a25` unchanged; 50,000-segment path **23,026,273 → 22,226,137 bytes**, hash `44a12e6b0dff7925`; dashed long path allocations/bytes/hash unchanged. Timing stayed within noise.
+
+- **Avoid cross-reference lookups on cached object fetches** (`#1689`): the generation canonicalisation used raw-id cache hits first (stale generations fall back to canonical), removed duplicate canonicalisation from `ensure_cached` and `node_summary`, and binary-searches a sorted `(number, generation)` table built once from the active xref instead of a BTreeMap lookup per fetch. Benchmark (macOS arm64 Apple M3, `pdf2-bench --check`, two runs): `pages-1000.pages_s` **584,642 → 673,763–679,656** (baseline 703,980; gate floor 633,582), `read_mb_s` **50.0 → 56.7–56.9** (baseline 58.4), `text_pages_s` **508,238 → 536,109–556,765** (baseline 569,168); allocations unchanged apart from one small table per document open. The smoke ceilings stepped to 530/540 KiB browser/WASI after CI measured 537,084 B / 548,020 B gzip.
+
+### Security
+
+- **Bound renderer CID width tables** (`#1682`): `/W`, `/W2` and `/DW2` now borrow direct arrays, resolve indirect top-level arrays once via `with_object`, cap top-level entries at 4,096 and nested/aggregate width values at 65,536 with `checked_add`, and resolve scalars without cloning whole objects; `/CIDToGIDMap` is capped at 65,536 entries before conversion. Oversized/malformed shapes return `Error::TooMany`/`Error::Malformed`; 118 focused CID/CJK/golden tests and two oracle calibration CID pages pass.
+- **Canonicalise object cache generations** (`#1683`): cache identity now comes from the xref record (recorded generation for InUse/Free, 0 for Compressed), so stale references `5 0 R`..`5 65535 R` resolve permissively to one cached object and one page-tree node instead of parsing/caching 65,536 copies; encryption and `Page.id` use the canonical id. New tests pin shared entry and one-page generation variants.
+- **Bound recovery object-stream decode budget** (`#1687`): recovery `register_object_stream_contents` now shares one 256 MiB decode budget across all `/Type /ObjStm` streams (remaining bytes passed to `decode_chain_with_limit`, decoded output subtracted, stop once spent/fit fails), skipping `/N <= 0` and impossible `/First` streams before decoding; normal object-stream loading is unchanged. Unit tests cover shared-budget cutoff, `/N 0` and impossible `/First`.
+
+### Clean code
+
+- **Borrow page properties** (`#1688`): `src/page_props.rs` scalar page helpers read through `Document::with_page`/`with_pages` instead of cloning `Page`/`Resources` per call, preserving exact lookup errors; report merging and wasm page lookup also share helpers. No output or API changes.
+
 ## [1.84.0] — 2026-12-29
 
 This feature release expands rendering, inspection, authoring and action coverage across the library, CLI and wasm, and cuts wasm search and renderer resource-allocation costs measured below.
