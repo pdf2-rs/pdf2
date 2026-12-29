@@ -131,6 +131,26 @@ impl PdfDocument {
         Ok(array)
     }
 
+    /// Decoded embedded `/FontFile`/`/FontFile2`/`/FontFile3` bytes for one
+    /// page font resource (simple or composite descendant), as a `Uint8Array`,
+    /// or `null` when the name is absent or the font has no embedded program.
+    ///
+    /// `name` is the `/Resources /Font` resource name without the leading
+    /// slash. Decoding is bounded by the document's decoded limit; malformed
+    /// or over-cap resources and decode failures throw a structured JavaScript
+    /// error.
+    #[wasm_bindgen(js_name = pageFontProgram)]
+    pub fn page_font_program(&self, index: usize, name: &str) -> Result<JsValue, JsError> {
+        match self
+            .document
+            .page_font_program(index, name)
+            .map_err(failure)?
+        {
+            Some(bytes) => Ok(crate::u8_array(bytes.as_slice())?.into()),
+            None => Ok(JsValue::NULL),
+        }
+    }
+
     /// One page's image and font inventory as `{images, fonts}` objects.
     ///
     /// Equivalent to calling `pageImages(index)` and `pageFonts(index)`, with

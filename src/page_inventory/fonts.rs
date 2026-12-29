@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 use crate::document::Document;
 use crate::error::{Error, Result};
-use crate::object::{Dictionary, Object, ObjectId};
+use crate::object::{Dictionary, Object, ObjectId, Stream};
 
 use super::{check_entries, dict_int, dict_name, name_text, resolve, resolve_subdict};
 
@@ -134,6 +134,84 @@ fn font_entry(
         last_char,
         descendants,
     })
+}
+
+/// The decoded embedded font program for one page font resource.
+pub(super) fn page_font_program(
+    document: &Document,
+    index: usize,
+    resource_name: &str,
+) -> Result<Option<Vec<u8>>> {
+    let page = document.page(index)?;
+    let Some(fonts) = resolve_subdict(
+        document,
+        page.resources.as_ref(),
+        b"Font",
+        "a page /Resources /Font dictionary",
+    )?
+    else {
+        return Ok(None);
+    };
+    check_entries(fonts.len(), "page /Font resource entries")?;
+    let Some(value) = fonts
+        .iter()
+        .find_map(|(name, value)| (name == resource_name.as_bytes()).then_some(value))
+    else {
+        return Ok(None);
+    };
+    let dict = match resolve(document, value)? {
+        Object::Dictionary(dict) => dict,
+        Object::Null => return Ok(None),
+        _ => {
+            return Err(Error::malformed(
+                "a page /Resources /Font entry that is not a dictionary",
+            ));
+        }
+    };
+    let Some(stream) = font_program_stream(document, &dict)? else {
+        return Ok(None);
+    };
+    document.decode_stream(&stream).map(Some)
+}
+
+/// A descriptor's `/FontFile`, `/FontFile2` or `/FontFile3` stream.
+fn descriptor_program(document: &Document, descriptor: &Dictionary) -> Result<Option<Stream>> {
+    for key in [&b"FontFile"[..], b"FontFile2", b"FontFile3"] {
+        let Some(value) = descriptor.get(key) else {
+            continue;
+        };
+        if let Object::Stream(stream) = resolve(document, value)? {
+            return Ok(Some(stream));
+        }
+    }
+    Ok(None)
+}
+
+/// A simple font's own program or the first descendant's embedded program.
+fn font_program_stream(document: &Document, dict: &Dictionary) -> Result<Option<Stream>> {
+    if let Some(descriptor) = resolve_descriptor(document, dict)?
+        && let Some(stream) = descriptor_program(document, &descriptor)?
+    {
+        return Ok(Some(stream));
+    }
+    let Some(value) = dict.get(b"DescendantFonts") else {
+        return Ok(None);
+    };
+    let Object::Array(items) = resolve(document, value)? else {
+        return Ok(None);
+    };
+    check_entries(items.len(), "a font's /DescendantFonts entries")?;
+    for item in &items {
+        let Object::Dictionary(font) = resolve(document, item)? else {
+            continue;
+        };
+        if let Some(descriptor) = resolve_descriptor(document, &font)?
+            && let Some(stream) = descriptor_program(document, &descriptor)?
+        {
+            return Ok(Some(stream));
+        }
+    }
+    Ok(None)
 }
 
 /// `/Encoding`: a name, an embedded CMap stream, or a dictionary with a base

@@ -111,6 +111,58 @@ expect(
     text.pageFonts(0).map((font) => font.name).join(',') === 'F1,F2',
   'text.pdf lists its two page fonts',
 );
+const inventoryProgram = inventoryDoc.pageFontProgram(0, 'F1');
+expect(
+  inventoryProgram instanceof Uint8Array &&
+    inventoryProgram.length === 4 &&
+    new TextDecoder().decode(inventoryProgram) === 'ttf!',
+  `pageFontProgram bytes: ${inventoryProgram}`,
+);
+expect(
+  inventoryDoc.pageFontProgram(0, 'F2') === null,
+  'pageFontProgram returns null for an unknown resource name',
+);
+const compositeFontDoc = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /Font << /F1 4 0 R >> >> >>',
+    '<< /Type /Font /Subtype /Type0 /BaseFont /Fixture /Encoding /Identity-H /DescendantFonts [5 0 R] >>',
+    '<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Fixture /FontDescriptor 6 0 R >>',
+    '<< /Type /FontDescriptor /FontName /Fixture /FontFile3 7 0 R >>',
+    '<< /Length 4 /Subtype /OpenType >>\nstream\notf!\nendstream',
+  ]),
+  undefined,
+);
+const compositeProgram = compositeFontDoc.pageFontProgram(0, 'F1');
+expect(
+  compositeProgram instanceof Uint8Array &&
+    new TextDecoder().decode(compositeProgram) === 'otf!',
+  `pageFontProgram composite descendant: ${compositeProgram}`,
+);
+let programLimitRefused = false;
+compositeFontDoc.setDecodedLimit(2);
+try {
+  compositeFontDoc.pageFontProgram(0, 'F1');
+} catch (error) {
+  programLimitRefused = error instanceof Error && error.code === 'limit';
+}
+expect(programLimitRefused, 'pageFontProgram refuses an over-limit program');
+const badProgramDoc = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << /Font (name) >> >>',
+  ]),
+  undefined,
+);
+let programMalformedRefused = false;
+try {
+  badProgramDoc.pageFontProgram(0, 'F1');
+} catch (error) {
+  programMalformedRefused = error instanceof Error && error.code === 'malformed';
+}
+expect(programMalformedRefused, 'pageFontProgram refuses a malformed font resource');
 const badInventory = wasm.open(
   simplePdf([
     '<< /Type /Catalog /Pages 2 0 R >>',

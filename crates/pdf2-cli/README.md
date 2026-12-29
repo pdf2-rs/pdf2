@@ -17,7 +17,7 @@ pdf2 info document.pdf
 | `pdf2 pages <file>` | every page: object id, media box, crop box, rotation, content stream ids |
 | `pdf2 layers <file>` | optional-content groups: id, name, intents, default visibility and `/Usage` states and metadata |
 | `pdf2 images <file> [--page <n> \| --all]` | image XObjects and inline images used by the selected pages |
-| `pdf2 fonts <file> [--page <n> \| --all]` | font resources used by the selected pages |
+| `pdf2 fonts <file> [--page <n> \| --all] [--extract <name> [--out <path>]]` | font resources used by the selected pages, or one font's decoded embedded program |
 | `pdf2 text <file> [--page <n> \| --all]` | extracted text, page 1 unless told otherwise |
 | `pdf2 check <file>` | opens, decodes and extracts every page and reports what failed |
 
@@ -411,6 +411,7 @@ on a malformed file.
 {"file":"a.pdf","pages":[{"index":1,"text":"Hello"}]}
 {"file":"a.pdf","pages":[{"page":1,"images":[{"name":"Im1","object":"5 0","inline":false,"width":8,"height":8,"bitsPerComponent":8,"colorSpace":"DeviceRGB","filters":["FlateDecode"],"mask":null,"predictor":null,"interpolate":false}]}]}
 {"file":"a.pdf","pages":[{"page":1,"fonts":[{"name":"F1","object":"5 0","subtype":"TrueType","baseFont":"CrimsonText-Regular","encoding":"WinAnsiEncoding","embedded":"TrueType","toUnicode":false,"widths":224,"defaultWidth":500,"firstChar":32,"lastChar":255,"descendants":[]}]}]}
+{"file":"a.pdf","page":1,"name":"F1","bytes":27888,"out":"font.ttf"}
 {"file":"a.pdf","pages":3,"ok":true,"failures":[]}
 {"file":"a.pdf","out":"b.pdf","bookmarks":5}
 {"file":"a.pdf","out":"b.pdf","page":5,"flattened":2}
@@ -454,6 +455,15 @@ refused rather than followed indefinitely. Both commands use the core
 `Document::page_images` and `Document::page_fonts` readers, which the wasm
 binding also exposes as `pageImages`, `pageFonts` and `pageInventory`.
 
+`fonts --extract <name>` decodes one resource's embedded `/FontFile`,
+`/FontFile2` or `/FontFile3` program through `Document::page_font_program`
+(following `/FontDescriptor` entries and composite `/DescendantFonts`); raw
+program bytes go to `--out <path>` or stdout, and `--json` reports
+`{page, name, bytes, out}` when `--out` is given or `{page, name, bytes, data}`
+on stdout. An unknown resource or a font without an embedded program is an
+input error (exit 2); decode failures and the document decoded limit are
+refused, not truncated.
+
 A page dictionary written directly in its parent's `/Kids` array has no object
 id, so `object` is `null` in JSON and `-` in the human output.
 
@@ -464,6 +474,7 @@ pdf2 info report.pdf
 pdf2 pages report.pdf | head -20
 pdf2 images report.pdf --page 1 --json
 pdf2 fonts report.pdf --all --json
+pdf2 fonts report.pdf --page 1 --extract F1 --out font.ttf
 pdf2 text report.pdf --all > report.txt
 pdf2 check report.pdf || echo "the file has unreadable pages"
 pdf2 info secret.pdf --password user --json
