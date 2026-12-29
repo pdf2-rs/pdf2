@@ -66,7 +66,7 @@ pub fn add_annotation(spec: &AddAnnotation) -> Result<(), Failure> {
         || spec.border_style.is_some()
         || spec.border_width.is_some()
         || spec.icon.is_some()
-        || spec.open
+        || (spec.open && spec.kind == AnnotationKind::Text)
         || {
             spec.contents.is_some()
                 && matches!(
@@ -142,6 +142,12 @@ pub fn add_annotation(spec: &AddAnnotation) -> Result<(), Failure> {
             color,
             spec.contents.as_deref(),
         ),
+        AnnotationKind::Popup => {
+            let parent = spec
+                .parent
+                .ok_or_else(|| Failure::usage("`--kind popup` needs `--parent <n>`"))?;
+            edit.add_popup_annotation(page_index, parent - 1, rect_of(spec.rect), spec.open)
+        }
     };
     let id = result.map_err(|error| at(&spec.run, error))?;
     if let Some(index) = annotation_index {
@@ -195,7 +201,7 @@ pub fn add_annotation(spec: &AddAnnotation) -> Result<(), Failure> {
             edit.set_page_annotation_contents(page_index, index, Some(contents))
                 .map_err(|error| at(&spec.run, error))?;
         }
-        if spec.icon.is_some() || spec.open {
+        if spec.kind == AnnotationKind::Text && (spec.icon.is_some() || spec.open) {
             let state = pdf2::TextAnnotationState {
                 icon: spec.icon.clone().unwrap_or_else(|| "Note".to_owned()),
                 open: spec.open,
@@ -387,7 +393,8 @@ fn default_color(kind: AnnotationKind) -> [f64; 3] {
         | AnnotationKind::Circle
         | AnnotationKind::Line
         | AnnotationKind::Caret
-        | AnnotationKind::Redact => [0.0, 0.0, 0.0],
+        | AnnotationKind::Redact
+        | AnnotationKind::Popup => [0.0, 0.0, 0.0],
     }
 }
 

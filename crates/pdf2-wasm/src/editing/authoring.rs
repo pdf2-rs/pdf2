@@ -197,6 +197,22 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Add a `/Popup` annotation linked to parent annotation `parentIndex`
+    /// with `rect` and the `/Open` state, and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = addPopupAnnotation)]
+    pub fn add_popup_annotation(
+        &self,
+        page_index: usize,
+        parent_annotation_index: usize,
+        rect: js_sys::Array,
+        open: bool,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.add_popup_annotation(page_index, parent_annotation_index, rect_arg(&rect)?, open)
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Add a `/Circle` annotation stroked in `stroke`, optionally filled with
     /// `fill`, and return the updated PDF bytes.
     #[wasm_bindgen(js_name = addCircleAnnotation)]
