@@ -176,7 +176,7 @@ Usage:
 
 Commands:
   permissions  decoded /P permission bits, or unencrypted
-  info    document version, page count, encryption and metadata state
+  info    document version, page count, encryption handler details and metadata state
   pages   every page: object id, media box, crop box, rotation, content ids, label
   remove-page  delete one page and write an incremental copy to --out
   declared-pages  declared /Pages /Count and actual page count

@@ -16,6 +16,13 @@ fn encryption_adds_the_iv_and_padding_the_cipher_needs() {
         let string_kind = kind.clone();
         let stream_kind = kind.clone();
         let embedded_kind = kind.clone();
+        let (version, revision, key_length) = match &kind {
+            super::Kind::Aes256 { .. } => (5, 6, 256),
+            super::Kind::Legacy { file_key, .. } => {
+                (4, 4, u32::try_from(file_key.len() * 8).unwrap_or(128))
+            }
+            super::Kind::Identity => (0, 0, 0),
+        };
         super::Encryption {
             kind,
             string_kind,
@@ -24,6 +31,9 @@ fn encryption_adds_the_iv_and_padding_the_cipher_needs() {
             encrypt_metadata: true,
             permissions: 0,
             crypt_filters: alloc::collections::BTreeMap::new(),
+            version,
+            revision,
+            key_length,
         }
     };
     let id = crate::object::ObjectId::new(42, 0);
@@ -78,6 +88,9 @@ fn the_same_payload_encrypts_to_the_same_bytes() {
         encrypt_metadata: true,
         permissions: 0,
         crypt_filters: alloc::collections::BTreeMap::new(),
+        version: 5,
+        revision: 6,
+        key_length: 256,
     };
     let id = crate::object::ObjectId::new(3, 0);
     let first = handler

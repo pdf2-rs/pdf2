@@ -31,8 +31,8 @@ The numbers below come from one command, and `cargo gate` fails when this block 
 disagree — `cargo run -q -p xtask -- objective` prints exactly this:
 
 ```text
-status rows: 204
-  shipped              173
+status rows: 205
+  shipped              174
   shipped (partial)    16
   not applicable       3
   deferred             1

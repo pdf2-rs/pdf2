@@ -34,6 +34,7 @@ it yourself, for example from a bundler asset or a `Uint8Array`.
 | `open(bytes, password?)` | parse a document; throws on a malformed file or a wrong password |
 | `doc.version()` | header version, e.g. `"2.0"` |
 | `doc.isEncrypted()` | whether the file was encrypted (revisions 2–6 are read: RC4, AES-128 and AES-256) |
+| `doc.encryptionInfo()` | non-secret security-handler details (`version`, `revision`, `keyLength`, `encryptMetadata`, `stringCipher`, `streamCipher`, `embeddedCipher`, `cryptFilters`), or `null` when unencrypted |
 | `doc.pageCount()` | number of pages |
 | `doc.pageSize(index)` | `[width, height]` in points, after `/Rotate` |
 | `doc.pageImages(index)` | image XObjects and inline images on a page as structured objects (see [Page inventory](#page-inventory)) |

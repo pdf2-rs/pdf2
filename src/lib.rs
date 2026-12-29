@@ -175,7 +175,7 @@ pub use cmap::{Predefined as PredefinedCMap, render::Codes as PredefinedCMapCode
 pub use cmap_encoding::{DecodedCodes, EncodingCMap};
 pub use collection::{Collection, CollectionField, CollectionSort};
 pub use content::{PageHits, PageMatches, SearchHit, SearchMatch, TextSpan};
-pub use crypto::Encryption;
+pub use crypto::{Encryption, EncryptionInfo};
 pub use date::PdfDate;
 pub use document::{
     DEFAULT_OBJECT_LIMIT, DEFAULT_PAGE_LIMIT, Document, DocumentId, Linearization, XrefEntry,

@@ -63,6 +63,7 @@ mod authoring_wave22_json;
 mod authoring_wave24;
 mod authoring_wave25;
 mod commands;
+mod encryption_json;
 mod form_data;
 mod image_page_edit;
 mod inspect;
