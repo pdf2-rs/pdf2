@@ -645,7 +645,6 @@ pub(crate) fn paint_page(
     let mut canvas = Canvas::new(width, height, options.background);
     let mut report = Report::default();
 
-    let content = document.page_content(page)?;
     let mut walker = Walker {
         canvas: &mut canvas,
         report: &mut report,
@@ -679,7 +678,7 @@ pub(crate) fn paint_page(
         rect_coverage: Vec::new(),
         trace_glyphs,
     };
-    walker.run(&content)?;
+    document.with_page_content(page, |content| walker.run(content))?;
     // Annotation appearance streams follow page content (12.5.5) and can draw on
     // empty pages, but they are separate streams: an unbalanced clip, transform
     // or text/graphics state left by page content must not leak into them.

@@ -109,9 +109,16 @@ impl Document {
         }
     }
 
-    /// Run `f` on the decoded content of `page`, sharing the cache when the
-    /// content is cacheable so a second caller does not decode it again.
-    pub(crate) fn with_page_content<R>(
+    /// Run `f` on the decoded content of a page, borrowing it from the cache.
+    ///
+    /// This is the zero-copy counterpart of [`Document::page_content`]: the
+    /// slice passed to `f` is only valid for the call. Cacheable pages populate
+    /// and share the same decoded-content cache as `page_content`, so repeated
+    /// renders and reads decode a filtered stream once; unfiltered single-stream
+    /// pages are decoded on every call, as `page_content` does. Decoding errors
+    /// and the decoded-byte limit are reported exactly as `page_content`
+    /// reports them.
+    pub fn with_page_content<R>(
         &self,
         page: &Page,
         f: impl FnOnce(&[u8]) -> Result<R>,
@@ -208,6 +215,25 @@ mod tests {
             document.page_content(&page),
             Err(Error::Limit { .. })
         ));
+    }
+
+    #[test]
+    fn with_page_content_borrows_the_same_cached_bytes() {
+        let content = b"q 1 0 0 1 0 0 cm Q";
+        let document = Document::open(filtered_page(content)).expect("opens");
+        let page = document.page(0).expect("page");
+        let first = document
+            .with_page_content(&page, |bytes| Ok(bytes.as_ptr()))
+            .expect("first");
+        let second = document
+            .with_page_content(&page, |bytes| Ok(bytes.as_ptr()))
+            .expect("cached");
+        assert_eq!(first, second, "the cache borrows the same buffer");
+        assert_eq!(document.page_content(&page).expect("public"), content);
+        let third = document
+            .with_page_content(&page, |bytes| Ok(bytes.as_ptr()))
+            .expect("still cached");
+        assert_eq!(first, third, "a public clone leaves the cache intact");
     }
 
     #[test]

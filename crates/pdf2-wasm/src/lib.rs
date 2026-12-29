@@ -390,10 +390,12 @@ impl PdfDocument {
     /// Decoded content stream bytes of a page as a Uint8Array.
     #[wasm_bindgen(js_name = pageContent)]
     pub fn page_content(&self, index: usize) -> Result<JsValue, JsError> {
-        let content = page_access::with_page(&self.document, index, |page| {
-            self.document.page_content(page).map_err(failure)
+        let array = page_access::with_page(&self.document, index, |page| {
+            self.document
+                .with_page_content(page, |content| Ok(u8_array(content)))
+                .map_err(failure)?
         })?;
-        Ok(u8_array(content.as_slice())?.into())
+        Ok(array.into())
     }
 
     /// Number of content streams attached to a page, in painting order.
