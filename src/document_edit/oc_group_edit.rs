@@ -323,3 +323,146 @@ impl MutableDocument {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::MutableDocument;
+    use crate::document::Document;
+    use crate::object::{Object, ObjectId};
+    use crate::oc_config_layout::OcOrderEntry;
+    use alloc::format;
+    use alloc::string::String;
+    use alloc::vec::Vec;
+
+    fn build_pdf(objects: &[String]) -> Vec<u8> {
+        let mut out = b"%PDF-2.0\n".to_vec();
+        let mut offsets = Vec::with_capacity(objects.len());
+        for (index, body) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
+        }
+        let xref = out.len();
+        out.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+        );
+        for offset in offsets {
+            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .as_bytes(),
+        );
+        out
+    }
+
+    fn layout_fixture() -> Vec<u8> {
+        build_pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R /OCProperties 7 0 R >>".into(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] >>".into(),
+            "<< /Type /OCG /Name (Keep) >>".into(),
+            "<< /Type /OCG /Name (Remove) >>".into(),
+            "<< /Type /OCG /Name (AlsoKeep) >>".into(),
+            "<< /OCGs [4 0 R 5 0 R 6 0 R] /D 8 0 R /Configs [9 0 R] >>".into(),
+            "<< /BaseState /ON /ON [5 0 R] /OFF [6 0 R] \
+             /Order [4 0 R [5 0 R] [5 0 R 6 0 R]] \
+             /RBGroups [[5 0 R] [4 0 R 5 0 R]] /Locked [5 0 R 6 0 R] >>"
+                .into(),
+            "<< /Name (Light) /BaseState /ON /ON [5 0 R] /OFF [6 0 R] /Creator (Keep) \
+             /Order [4 0 R [5 0 R [6 0 R]]] \
+             /RBGroups [[5 0 R 6 0 R]] /Locked [5 0 R] >>"
+                .into(),
+        ])
+    }
+
+    fn contains_id(entries: &[OcOrderEntry], id: ObjectId) -> bool {
+        entries.iter().any(|entry| match entry {
+            OcOrderEntry::Group(group) => group.number == id.number,
+            OcOrderEntry::Array(nested) => contains_id(nested, id),
+        })
+    }
+
+    #[test]
+    fn removing_a_group_prunes_configuration_layouts() {
+        let mut edit = MutableDocument::new(Document::open(&layout_fixture()[..]).expect("opens"));
+        let removed = ObjectId::new(5, 0);
+        edit.remove_optional_content_group(removed)
+            .expect("removes group");
+        let saved = edit.save_incremental().expect("saves");
+        let reopened = Document::open(&saved[..]).expect("reopens");
+
+        let default = reopened
+            .optional_content_default_layout()
+            .expect("default layout");
+        assert_eq!(
+            default.order,
+            vec![
+                OcOrderEntry::Group(ObjectId::new(4, 0)),
+                OcOrderEntry::Array(vec![OcOrderEntry::Group(ObjectId::new(6, 0))]),
+            ]
+        );
+        assert_eq!(default.rbgroups, vec![vec![ObjectId::new(4, 0)]]);
+        assert_eq!(default.locked, vec![ObjectId::new(6, 0)]);
+        assert!(!contains_id(&default.order, removed));
+
+        let named = reopened
+            .optional_content_configuration_layout("Light")
+            .expect("named layout");
+        assert_eq!(
+            named.order,
+            vec![
+                OcOrderEntry::Group(ObjectId::new(4, 0)),
+                OcOrderEntry::Array(vec![OcOrderEntry::Array(vec![OcOrderEntry::Group(
+                    ObjectId::new(6, 0)
+                )])]),
+            ]
+        );
+        assert_eq!(named.rbgroups, vec![vec![ObjectId::new(6, 0)]]);
+        assert!(named.locked.is_empty());
+        assert!(!contains_id(&named.order, removed));
+
+        let groups = reopened.optional_content_groups().expect("groups");
+        assert_eq!(groups.len(), 2);
+        assert!(
+            groups
+                .iter()
+                .all(|group| group.name.as_deref() != Some("Remove"))
+        );
+        let Object::Dictionary(named_config) = reopened
+            .get_object(ObjectId::new(9, 0))
+            .expect("named config object")
+        else {
+            panic!("named config is a dictionary");
+        };
+        assert!(named_config.get(b"Creator").is_some());
+    }
+
+    #[test]
+    fn removing_a_group_without_layout_succeeds() {
+        let pdf = build_pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R /OCProperties 6 0 R >>".into(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] >>".into(),
+            "<< /Type /OCG /Name (Keep) >>".into(),
+            "<< /Type /OCG /Name (Remove) >>".into(),
+            "<< /OCGs [4 0 R 5 0 R] /D << /BaseState /ON /ON [5 0 R] >> >>".into(),
+        ]);
+        let mut edit = MutableDocument::new(Document::open(&pdf[..]).expect("opens"));
+        edit.remove_optional_content_group(ObjectId::new(5, 0))
+            .expect("removes group");
+        let saved = edit.save_incremental().expect("saves");
+        let reopened = Document::open(&saved[..]).expect("reopens");
+        let groups = reopened.optional_content_groups().expect("groups");
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].name.as_deref(), Some("Keep"));
+        let layout = reopened
+            .optional_content_default_layout()
+            .expect("default layout");
+        assert!(layout.order.is_empty());
+        assert!(layout.rbgroups.is_empty());
+        assert!(layout.locked.is_empty());
+    }
+}
