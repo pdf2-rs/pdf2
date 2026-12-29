@@ -122,8 +122,32 @@ ceilings from 3610/3750 KiB to **3640/3790 KiB** in `#1698`/`#1700` and then to
 **3700/3850 KiB** in `#1703`. Benchmarks passed within the 10% gate
 (`pages-1000.pages_s` 666,207; `read_mb_s` 58.3; `text_pages_s` 554,867).
 
+## `1.85.1` maintenance outcome
+
+Eleven maintenance PRs landed after `1.85.0`: correctness `#1711` (flatten `/AS`
+misses stay unflattened), `#1713` (exact finite appearance `/Matrix`/`/BBox`),
+`#1714` (bounded indirect chains in permissions/metadata) and `#1712` (reject
+non-finite annotation geometry/colours/opacity); performance `#1715` (ASCII
+search scans originals without lowercase allocations), `#1721` (single-fetch
+attachment verification with bounded borrowed stream data) and `#1719`
+(BTreeMap popup lookup); security `#1716` (annotation `/AF` name-tree entry
+budget and borrowed children), `#1718` (aggregate page-viewport entry cap) and
+`#1717` (form `/CO` length checked before copy); clean code `#1720` (shared form
+field write-target lookup).
+
+`1.85.1` was released from `9497a8aefc868b66f559b6f0ab99810e7a777550`
+(`chore: prepare the 1.85.1 release (#1722)`) through `scripts/release.sh` after
+a green `cargo gate --full`, green release PR and post-merge main CI/Pages, and
+the five tagged publish workflows. The release script verified four crates on
+crates.io, npm `pdf2-wasm`, all five GitHub releases, docs.rs and live Pages
+`build.json`. The final gate measured npm **3,697,261 B gzip** (ceiling
+**3,788,800**, 91,539 B headroom), demo **3,831,638 B gzip** (ceiling
+**3,942,400**, 110,762 B headroom), browser smoke **533,542 B gzip** (ceiling
+**542,720**) and WASI smoke **544,168 B gzip** (ceiling **552,960**), with
+benchmarks within the 10% gate (`pages-1000.pages_s` 665,111; `read_mb_s` 57.0;
+`text_pages_s` 565,163).
+
 ## Next cycle
 
-The feature window is complete; the loop returns to **correctness → clean code
-→ performance** (with the security batch) as the next maintenance cycle, then a
-new feature window.
+The 1.85 feature window and 1.85.1 maintenance cycle are complete; the 1.86
+feature window is planned in `docs/RELEASE-1.86-PLAN.md`.
