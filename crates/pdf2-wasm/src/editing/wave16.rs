@@ -1,7 +1,9 @@
 //! Wave 16 annotation property bindings: review state, highlight mode, line
-//! endings, popup links and optional-content assignment.
+//! endings, popup links, optional-content assignment and additional actions.
 
-use pdf2::{AnnotationReviewState, LineEndings, ObjectId};
+use pdf2::{
+    ActionDetail, AnnotationAdditionalActions, AnnotationReviewState, LineEndings, ObjectId,
+};
 use wasm_bindgen::prelude::*;
 
 use super::failure;
@@ -21,6 +23,42 @@ fn optional_id(id: Option<ObjectId>) -> JsValue {
 
 fn optional_index(index: Option<usize>) -> JsValue {
     index.map_or(JsValue::NULL, |index| JsValue::from_f64(index as f64))
+}
+
+fn action_trigger(value: &JsValue, key: &str, path: &str) -> Result<Option<ActionDetail>, JsError> {
+    let entry = super::wave11_args::field(value, key, path)?;
+    if entry.is_undefined() || entry.is_null() {
+        return Ok(None);
+    }
+    super::action_detail_args::action_detail_arg(&entry, &format!("{path}.{key}")).map(Some)
+}
+
+fn annotation_actions_arg(
+    value: &JsValue,
+    path: &str,
+) -> Result<AnnotationAdditionalActions, JsError> {
+    super::wave11_args::require_object(value, path)?;
+    super::wave11_args::check_keys(
+        value,
+        &["enter", "exit", "mouseDown", "mouseUp", "focus", "blur"],
+        path,
+    )?;
+    Ok(AnnotationAdditionalActions {
+        enter: action_trigger(value, "enter", path)?,
+        exit: action_trigger(value, "exit", path)?,
+        mouse_down: action_trigger(value, "mouseDown", path)?,
+        mouse_up: action_trigger(value, "mouseUp", path)?,
+        focus: action_trigger(value, "focus", path)?,
+        blur: action_trigger(value, "blur", path)?,
+    })
+}
+
+fn set_action(object: &js_sys::Object, key: &str, action: Option<&ActionDetail>) {
+    set(
+        object,
+        key,
+        action.map_or(JsValue::NULL, crate::action_value::action_detail_object),
+    );
 }
 
 fn layer_id(text: &str, content: &pdf2::OptionalContent) -> Result<ObjectId, JsError> {
@@ -290,6 +328,54 @@ impl PdfDocument {
         let mut edit = self.editable()?;
         edit.set_page_annotation_appearance_state(index, annotation_index, state.as_deref())
             .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
+    /// Annotation `/AA` additional actions in `/Annots` order; entries
+    /// without `/AA` are `null`, and each action is an action object.
+    #[wasm_bindgen(js_name = pageAnnotationAdditionalActions)]
+    pub fn page_annotation_additional_actions(&self, index: usize) -> Result<JsValue, JsError> {
+        let entries = self
+            .document
+            .page_annotation_additional_actions(index)
+            .map_err(failure)?;
+        let array = js_sys::Array::new();
+        for entry in entries {
+            let Some(actions) = entry else {
+                array.push(&JsValue::NULL);
+                continue;
+            };
+            let object = js_sys::Object::new();
+            set_action(&object, "enter", actions.enter.as_ref());
+            set_action(&object, "exit", actions.exit.as_ref());
+            set_action(&object, "mouseDown", actions.mouse_down.as_ref());
+            set_action(&object, "mouseUp", actions.mouse_up.as_ref());
+            set_action(&object, "focus", actions.focus.as_ref());
+            set_action(&object, "blur", actions.blur.as_ref());
+            array.push(&object.into());
+        }
+        Ok(array.into())
+    }
+
+    /// Replace one annotation's `/AA` triggers, or pass `null` to clear
+    /// `/AA`; `/Fo` and `/Bl` require a `/Subtype /Widget` target. Returns the
+    /// incrementally updated bytes.
+    #[wasm_bindgen(js_name = setAnnotationAdditionalActions)]
+    pub fn set_annotation_additional_actions(
+        &self,
+        index: usize,
+        annotation_index: usize,
+        actions: JsValue,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        if actions.is_null() || actions.is_undefined() {
+            edit.clear_page_annotation_additional_actions(index, annotation_index)
+                .map_err(failure)?;
+        } else {
+            let parsed = annotation_actions_arg(&actions, "additionalActions")?;
+            edit.set_page_annotation_additional_actions(index, annotation_index, &parsed)
+                .map_err(failure)?;
+        }
         Self::saved(&edit)
     }
 }

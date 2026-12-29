@@ -96,3 +96,53 @@ fn page_action_trigger_direct_array_is_refused_without_resolving_entries() {
         "an /AA entry must be an action dictionary",
     );
 }
+
+fn with_annotation_actions(aa: &str) -> Document {
+    Document::open(pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Annots [4 0 R] >>".into(),
+        format!("<< /Type /Annot /Subtype /Widget /Rect [0 0 5 5] /AA {aa} >>"),
+    ]))
+    .expect("opens")
+}
+
+#[test]
+fn annotation_actions_direct_array_is_refused_without_resolving_entries() {
+    let document = with_annotation_actions("[99 0 R]");
+    refusal(
+        document
+            .page_annotation_additional_actions(0)
+            .expect_err("must refuse"),
+        "/AA must be a dictionary",
+    );
+}
+
+#[test]
+fn annotation_action_trigger_direct_array_is_refused_without_resolving_entries() {
+    let document = with_annotation_actions("<< /E [99 0 R] >>");
+    refusal(
+        document
+            .page_annotation_additional_actions(0)
+            .expect_err("must refuse"),
+        "an /AA entry must be an action dictionary",
+    );
+}
+
+#[test]
+fn annotation_action_uri_over_cap_is_refused() {
+    let uri = "x".repeat(4097);
+    let document = with_annotation_actions(&format!("<< /E << /S /URI /URI ({uri}) >> >>"));
+    assert!(document.page_annotation_additional_actions(0).is_err());
+}
+
+#[test]
+fn annotation_action_dictionary_entry_cap_is_refused() {
+    let mut aa = String::from("<<");
+    for index in 0..4097 {
+        aa.push_str(&format!(" /K{index} 1"));
+    }
+    aa.push_str(" >>");
+    let document = with_annotation_actions(&aa);
+    assert!(document.page_annotation_additional_actions(0).is_err());
+}
