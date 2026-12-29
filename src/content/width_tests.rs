@@ -160,6 +160,25 @@ fn matches_use_original_case_and_character_offsets() {
         [(1, 5, String::from("stan"))],
         "non-ASCII offsets stay in original characters through the origin map"
     );
+
+    let mut overlapping = Vec::new();
+    super::content_search::for_each_match("aaaa", "aa", |first, last, text| {
+        overlapping.push((first, last, text));
+    });
+    assert_eq!(
+        overlapping,
+        [(0, 2, String::from("aa")), (2, 4, String::from("aa"))],
+        "a match advances past its end, so the next starts there without overlapping"
+    );
+
+    let mut non_ascii_needle = Vec::new();
+    super::content_search::for_each_match("ABC", "İ", |first, last, text| {
+        non_ascii_needle.push((first, last, text));
+    });
+    assert!(
+        non_ascii_needle.is_empty(),
+        "a folded needle with a non-ASCII byte cannot match ASCII text"
+    );
 }
 
 #[test]
