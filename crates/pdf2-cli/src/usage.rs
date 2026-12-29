@@ -149,7 +149,7 @@ Usage:
   pdf2 add-push-button-field <file> --page <n> --spec <json-file> --out <path> [--password <pw>] [--json]
   pdf2 set-form-defaults <file> --spec <json-file> --out <path> [--password <pw>] [--json]
   pdf2 set-annotation-details <file> --page <n> --index <m> --spec <json-file> --out <path> [--password <pw>] [--json]
-  pdf2 images <file> [--page <n> | --all] [--password <pw>] [--json]
+  pdf2 images <file> [--page <n> | --all] [--extract <index> --out <path>] [--password <pw>] [--json]
   pdf2 fonts <file> [--page <n> | --all] [--extract <name> [--out <path>]] [--password <pw>] [--json]
   pdf2 text <file> [--page <n> | --all] [--password <pw>] [--json]
   pdf2 spans <file> [--page <n> | --all] [--password <pw>] [--json]
@@ -308,7 +308,7 @@ Commands:
   update-attachment  replace an embedded file's bytes, /Desc and /AFRelationship and write an incremental copy to --out
   remove-attachment  remove an embedded file and its catalog/page /AF associations and write an incremental copy to --out
   remove-page-attachment  remove one page's /AF association for an embedded file and write an incremental copy to --out
-  images  image XObjects and inline images used by selected pages
+  images  image XObjects and inline images used by selected pages; --extract writes one image's bytes to --out
   fonts   font resources: subtype, base font, encoding, program, widths and descendants; --extract writes one program
   text    extracted text; page 1 unless --page or --all is given
   spans   extracted text lines with page-space bounding boxes

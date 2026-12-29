@@ -2,6 +2,7 @@
 // that legacy file within its file-length allowance.
 
 import { readFileSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -178,3 +179,110 @@ try {
   inventoryRefused = error instanceof Error && error.code === 'malformed';
 }
 expect(inventoryRefused, 'pageImages refuses a malformed resource dictionary');
+
+function binaryPdf(objects) {
+  const out = [];
+  const offsets = [];
+  let length = 0;
+  const push = (chunk) => {
+    const bytes = typeof chunk === 'string' ? Buffer.from(chunk, 'latin1') : Buffer.from(chunk);
+    out.push(bytes);
+    length += bytes.length;
+  };
+  push('%PDF-2.0\n');
+  objects.forEach((body, index) => {
+    offsets.push(length);
+    push(`${index + 1} 0 obj\n`);
+    push(body);
+    push('\nendobj\n');
+  });
+  const xref = length;
+  push(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`);
+  for (const offset of offsets) {
+    push(`${String(offset).padStart(10, '0')} 00000 n \n`);
+  }
+  push(`trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Uint8Array(Buffer.concat(out));
+}
+
+function streamBytes(dict, data) {
+  const body = typeof data === 'string' ? Buffer.from(data, 'latin1') : Buffer.from(data);
+  return Buffer.concat([
+    Buffer.from(`<< /Length ${body.length} ${dict} >>\nstream\n`, 'latin1'),
+    body,
+    Buffer.from('\nendstream', 'latin1'),
+  ]);
+}
+
+function errorCode(action) {
+  try {
+    action();
+  } catch (error) {
+    return error?.code;
+  }
+  return null;
+}
+
+const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 0xff, 0xd9]);
+const pixelFlate = deflateSync(Buffer.from([42]));
+const dataContent = Buffer.concat([
+  Buffer.from('q /Im1 Do Q\nBI /W 1 /H 1 /BPC 8 /CS /G ID A EI\nBI /W 1 /H 1 /BPC 8 /CS /G /F /Fl ID ', 'latin1'),
+  pixelFlate,
+  Buffer.from(' EI\n', 'latin1'),
+]);
+const dataDoc = wasm.open(
+  binaryPdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R /Resources << /XObject << /Im1 5 0 R >> >> >>',
+    streamBytes('', dataContent),
+    streamBytes(
+      '/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter [/FlateDecode /DCTDecode]',
+      deflateSync(jpeg),
+    ),
+  ]),
+  undefined,
+);
+expect(dataDoc.pageImages(0).length === 3, 'pageImageData fixture has three images');
+const dctData = dataDoc.pageImageData(0, 0);
+expect(
+  dctData instanceof Uint8Array && Buffer.compare(Buffer.from(dctData), jpeg) === 0,
+  `pageImageData unwraps Flate and keeps the JPEG encoded: ${Array.from(dctData).slice(0, 8)}`,
+);
+const inlineUnfiltered = dataDoc.pageImageData(0, 1);
+expect(
+  inlineUnfiltered instanceof Uint8Array && inlineUnfiltered.length === 1 && inlineUnfiltered[0] === 65,
+  `pageImageData returns inline unfiltered pixels: ${Array.from(inlineUnfiltered)}`,
+);
+const inlineFlate = dataDoc.pageImageData(0, 2);
+expect(
+  inlineFlate instanceof Uint8Array && inlineFlate.length === 1 && inlineFlate[0] === 42,
+  `pageImageData decodes inline Flate pixels: ${Array.from(inlineFlate)}`,
+);
+expect(
+  errorCode(() => dataDoc.pageImageData(0, 3)) === 'malformed',
+  'pageImageData refuses an out-of-range image index',
+);
+expect(
+  errorCode(() => dataDoc.pageImageData(1, 0)) === 'malformed',
+  'pageImageData refuses an out-of-range page index',
+);
+
+const badDataContent = Buffer.concat([
+  Buffer.from('BI /W 1 /H 1 /BPC 8 /CS /G /F /Fl ID ', 'latin1'),
+  Buffer.from([0xff, 0xff]),
+  Buffer.from(' EI\n', 'latin1'),
+]);
+const badDataDoc = wasm.open(
+  binaryPdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R >>',
+    streamBytes('', badDataContent),
+  ]),
+  undefined,
+);
+expect(
+  errorCode(() => badDataDoc.pageImageData(0, 0)) === 'malformed',
+  'pageImageData throws a structured error on a bad Flate payload',
+);

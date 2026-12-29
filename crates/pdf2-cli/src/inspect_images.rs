@@ -1,18 +1,46 @@
 //! `images`: image XObjects and inline images used by selected pages.
 
 use std::io::Write as _;
+use std::path::Path;
 
-use pdf2::PageImage;
+use pdf2::{ImageData, PageImage};
 
 use crate::args::{Failure, Run, Selection};
-use crate::commands::{at, display, open};
+use crate::commands::{at, display, open, path_text};
 use crate::inspect::{int_text, object_label, selected_pages, write_int};
 use crate::json;
 
-/// Run `images` for the selected pages.
-pub fn run(run: &Run, selection: Selection) -> Result<(), Failure> {
+/// Run `images` for the selected pages, or extract one image with `--extract`.
+pub fn run(
+    run: &Run,
+    selection: Selection,
+    extract: Option<usize>,
+    out: Option<&Path>,
+) -> Result<(), Failure> {
     let document = open(run)?;
     let pages = selected_pages(&document, run, selection)?;
+    if let Some(index) = extract {
+        let page_number = pages[0];
+        let images = document
+            .page_images(page_number - 1)
+            .map_err(|error| at(run, error))?;
+        let Some(image) = images.get(index) else {
+            return Err(Failure::input(format!(
+                "{}: page {page_number} has no image {index} (the page has {})",
+                display(run),
+                images.len()
+            )));
+        };
+        let data = document
+            .page_image_data(page_number - 1, index)
+            .map_err(|error| at(run, error))?;
+        let path = out.expect("parser requires --out with --extract");
+        std::fs::write(path, &data.bytes).map_err(|error| {
+            Failure::input(format!("{}: {}: {error}", display(run), path_text(path)))
+        })?;
+        write_extracted(run, page_number, index, image, &data, path);
+        return Ok(());
+    }
     let mut rows = Vec::with_capacity(pages.len());
     for page_number in pages {
         let images = document
@@ -26,6 +54,45 @@ pub fn run(run: &Run, selection: Selection) -> Result<(), Failure> {
         write_text(&rows);
     }
     Ok(())
+}
+
+fn write_extracted(
+    run: &Run,
+    page: usize,
+    index: usize,
+    image: &PageImage,
+    data: &ImageData,
+    path: &Path,
+) {
+    let codec = data.codec.as_deref();
+    if run.json {
+        let mut out = json::buffer_stdout();
+        let _ = write!(
+            out,
+            "{{\"file\":{},\"page\":{page},\"index\":{index},\"name\":",
+            json::string(&display(run))
+        );
+        json::write_string_option(&mut out, image.name.as_deref());
+        let _ = write!(
+            out,
+            ",\"inline\":{},\"bytes\":{},\"encoded\":{},\"codec\":",
+            image.inline,
+            data.bytes.len(),
+            data.is_encoded()
+        );
+        json::write_string_option(&mut out, codec);
+        let _ = writeln!(out, ",\"out\":{}}}", json::string(&path_text(path)));
+    } else {
+        let form = match codec {
+            Some(codec) => format!("{codec} encoded"),
+            None => "decoded".to_owned(),
+        };
+        println!(
+            "wrote {} ({} bytes, {form})",
+            path_text(path),
+            data.bytes.len()
+        );
+    }
 }
 
 fn write_json(run: &Run, rows: &[(usize, Vec<PageImage>)]) {

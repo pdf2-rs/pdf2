@@ -38,6 +38,7 @@ it yourself, for example from a bundler asset or a `Uint8Array`.
 | `doc.pageCount()` | number of pages |
 | `doc.pageSize(index)` | `[width, height]` in points, after `/Rotate` |
 | `doc.pageImages(index)` | image XObjects and inline images on a page as structured objects (see [Page inventory](#page-inventory)) |
+| `doc.pageImageData(index, imageIndex)` | one page image's bytes as a `Uint8Array`, in `pageImages` order; terminal codecs stay encoded |
 | `doc.pageFonts(index)` | font resources on a page as structured objects (see [Page inventory](#page-inventory)) |
 | `doc.pageInventory(index)` | one page's `{images, fonts}` inventory |
 | `doc.pageFontProgram(index, name)` | decoded embedded font program bytes as a `Uint8Array`, or `null` when absent |
@@ -68,11 +69,18 @@ embedded `/FontFile`, `/FontFile2` or `/FontFile3` program (following a
 composite font's `/DescendantFonts` to its first embedded program) and returns
 the bytes as a `Uint8Array`, or `null` when the name is absent or the font has
 no program; decoding is bounded by the document's decoded limit and failures
-throw a structured JavaScript error. A page without the corresponding
-resources returns empty arrays; malformed or over-cap resource dictionaries
-throw a structured JavaScript error. The same readers back the crate's
-`Document::page_images`, `Document::page_fonts`, `Document::page_font_program`
-and `Document::page_inventory` methods and the CLI's `images` and `fonts`
+throw a structured JavaScript error. `pageImageData(index, imageIndex)` returns
+the selected image's bytes as a `Uint8Array`: generic filters and predictors
+are decoded, while a terminal `/DCTDecode`, `/JPXDecode`, `/JBIG2Decode` or
+`/CCITTFaxDecode` payload is unwrapped from any earlier generic filters and
+returned still encoded (the matching `pageImages` entry names the filter);
+inline images are decoded from the page content stream. An out-of-range page or
+image index and an over-cap decode throw a structured JavaScript error. A page
+without the corresponding resources returns empty arrays; malformed or
+over-cap resource dictionaries throw a structured JavaScript error. The same
+readers back the crate's `Document::page_images`, `Document::page_image_data`,
+`page_fonts`, `page_font_program` and `page_inventory` methods and the CLI's
+`images` and `fonts`
 commands. `pageThumbnail(index)` and `pageThumbnailData(index)` expose a page's
 `/Thumb` image metadata and payload; `doc.setPageThumbnail(index, width, height,
 rgb)` / `doc.clearPageThumbnail(index)` and the matching `PdfBuilder` methods
@@ -94,6 +102,7 @@ structured action types add fields beside `action` and `target`:
 - `"other"`: `target` names why an unknown or malformed action was not modelled
 
 ```js
+const imageBytes = doc.pageImageData(0, 0);
 const [link] = doc.links(0);
 if (link.action === 'hide') {
   console.log(link.fields, link.hidden);
