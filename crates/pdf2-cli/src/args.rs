@@ -65,6 +65,21 @@ pub enum Selection {
     /// Every page, in order.
     All,
 }
+/// Where `attach` associates the new embedded file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttachTarget {
+    /// Only in `/Names /EmbeddedFiles`.
+    Embedded,
+    /// Also in the catalog's `/AF` array.
+    Document,
+    /// Also in one annotation's `/AF` array; both indices count from zero.
+    Annotation {
+        /// Zero-based page index.
+        page: usize,
+        /// Zero-based position in the page's `/Annots` array.
+        annotation: usize,
+    },
+}
 /// A parsed command line.
 // `PartialEq` but not `Eq`: the `render` command carries an `f64` scale, and
 // `f64` is `PartialEq` but not `Eq`. The tests compare parsed commands with
@@ -290,8 +305,8 @@ pub enum Command {
         description: Option<String>,
         /// Optional /AFRelationship name.
         relationship: Option<String>,
-        /// Associate the file with the catalog `/AF` array.
-        document: bool,
+        /// Where the file is associated.
+        target: AttachTarget,
         /// Where to write the updated document.
         out: PathBuf,
     },
@@ -818,6 +833,8 @@ fn parse_attach(args: &[String]) -> Result<Command, Failure> {
     let mut description: Option<String> = None;
     let mut relationship: Option<String> = None;
     let mut document = false;
+    let mut page: Option<usize> = None;
+    let mut annotation: Option<usize> = None;
     let mut out: Option<PathBuf> = None;
     let mut index = 0;
     while index < args.len() {
@@ -838,6 +855,28 @@ fn parse_attach(args: &[String]) -> Result<Command, Failure> {
                 document = true;
                 index += 1;
             }
+            "--page" | "-n" => {
+                let text = value(args, index)?;
+                let number: usize = text.parse().map_err(|_| {
+                    Failure::usage(format!("`--page` needs a page number, got `{text}`"))
+                })?;
+                if number == 0 {
+                    return Err(Failure::usage("`--page` counts from 1"));
+                }
+                page = Some(number - 1);
+                index += 2;
+            }
+            "--annotation" => {
+                let text = value(args, index)?;
+                let number: usize = text.parse().map_err(|_| {
+                    Failure::usage(format!("`--annotation` needs a number, got `{text}`"))
+                })?;
+                if number == 0 {
+                    return Err(Failure::usage("`--annotation` counts from 1"));
+                }
+                annotation = Some(number - 1);
+                index += 2;
+            }
             "--out" => {
                 out = Some(PathBuf::from(value(args, index)?));
                 index += 2;
@@ -856,13 +895,23 @@ fn parse_attach(args: &[String]) -> Result<Command, Failure> {
     }
     run.file = PathBuf::from(&positional[0]);
     let out = out.ok_or_else(|| Failure::usage("`attach` needs `--out <path>`"))?;
+    let target = match (document, page, annotation) {
+        (true, None, None) => AttachTarget::Document,
+        (false, None, None) => AttachTarget::Embedded,
+        (false, Some(page), Some(annotation)) => AttachTarget::Annotation { page, annotation },
+        _ => {
+            return Err(Failure::usage(
+                "`attach` needs `--page <n>` and `--annotation <m>` together, or `--document` alone",
+            ));
+        }
+    };
     Ok(Command::Attach {
         run,
         name: positional[1].clone(),
         payload: PathBuf::from(&positional[2]),
         description,
         relationship,
-        document,
+        target,
         out,
     })
 }

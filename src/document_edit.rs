@@ -1,6 +1,7 @@
 //! Catalog, page and form write helpers that build on the public overlay API.
 mod additional_actions_edit;
 mod annotation_appearance;
+mod annotation_attachment_api;
 mod annotation_author;
 pub(crate) mod annotation_build;
 mod annotation_edit;

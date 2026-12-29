@@ -10,6 +10,18 @@ fn set_optional(object: &js_sys::Object, key: &str, value: Option<&str>) {
     let _ = js_sys::Reflect::set(object, &JsValue::from_str(key), &value);
 }
 
+fn associated_file_value(file: &pdf2::AssociatedFile) -> JsValue {
+    let object = js_sys::Object::new();
+    set_optional(&object, "filename", file.filename.as_deref());
+    set_optional(&object, "description", file.description.as_deref());
+    set_optional(&object, "relationship", file.relationship.as_deref());
+    let stream = file.stream.map_or(JsValue::NULL, |id| {
+        JsValue::from_str(&format!("{} {}", id.number, id.generation))
+    });
+    let _ = js_sys::Reflect::set(&object, &JsValue::from_str("stream"), &stream);
+    object.into()
+}
+
 #[wasm_bindgen]
 impl PdfDocument {
     /// Complete annotation records for one page, in `/Annots` order.
@@ -67,5 +79,45 @@ impl PdfDocument {
             array.push(&object);
         }
         Ok(array.into())
+    }
+
+    /// Associated files of annotation `annotation` on zero-based page `index`
+    /// as objects with filename, description, relationship and stream.
+    #[wasm_bindgen(js_name = pageAnnotationAssociatedFiles)]
+    pub fn page_annotation_associated_files(
+        &self,
+        index: usize,
+        annotation: usize,
+    ) -> Result<js_sys::Array, JsError> {
+        let files = self
+            .document
+            .page_annotation_associated_files(index, annotation)
+            .map_err(failure)?;
+        let array = js_sys::Array::new();
+        for file in &files {
+            array.push(&associated_file_value(file));
+        }
+        Ok(array)
+    }
+
+    /// Decoded bytes of one annotation associated file as a Uint8Array.
+    #[wasm_bindgen(js_name = pageAnnotationAssociatedFileData)]
+    pub fn page_annotation_associated_file_data(
+        &self,
+        index: usize,
+        annotation: usize,
+        file_index: usize,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let files = self
+            .document
+            .page_annotation_associated_files(index, annotation)
+            .map_err(failure)?;
+        let Some(file) = files.get(file_index) else {
+            return Err(JsError::new(&format!(
+                "no annotation associated file at index {file_index}"
+            )));
+        };
+        let data = self.document.associated_file_data(file).map_err(failure)?;
+        crate::u8_array(data.as_slice())
     }
 }
