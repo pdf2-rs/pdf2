@@ -49,7 +49,7 @@ pub struct OutputIntentEntry {
     pub profile_components: Option<i64>,
 }
 
-fn check_authoring_name(value: &str, what: &'static str) -> Result<()> {
+pub(crate) fn check_authoring_name(value: &str, what: &'static str) -> Result<()> {
     if value.is_empty() || value.as_bytes().contains(&0) {
         return Err(Error::malformed(what));
     }
@@ -121,16 +121,18 @@ pub(crate) fn validate_output_intents(entries: &[OutputIntentEntry]) -> Result<(
     Ok(())
 }
 
-fn text_object(value: &str) -> Object {
+pub(crate) fn text_object(value: &str) -> Object {
     let mut string = PdfString::literal(Vec::new());
     string.set_text_value(value);
     Object::String(string)
 }
 
-/// Build one `/OutputIntent` dictionary with an optional profile reference.
+/// Build one `/OutputIntent` dictionary with an optional embedded profile
+/// stream and optional `/DestOutputProfileRef` dictionary.
 pub(crate) fn output_intent_dictionary(
     entry: &OutputIntentEntry,
     profile: Option<ObjectId>,
+    profile_ref: Option<&crate::intents_ref_write::OutputIntentProfileRefEntry>,
 ) -> Object {
     let mut dict = Dictionary::new();
     dict.insert("Type", Object::name("OutputIntent"));
@@ -149,6 +151,12 @@ pub(crate) fn output_intent_dictionary(
     }
     if let Some(id) = profile {
         dict.insert("DestOutputProfile", Object::reference(id));
+    }
+    if let Some(reference) = profile_ref {
+        dict.insert(
+            "DestOutputProfileRef",
+            crate::intents_ref_write::output_intent_profile_ref_dictionary(reference),
+        );
     }
     Object::Dictionary(dict)
 }

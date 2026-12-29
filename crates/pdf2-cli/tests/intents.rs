@@ -47,7 +47,7 @@ fn intents_lists_output_intent_fields() {
             "<< /Type /Catalog /Pages 2 0 R /OutputIntents [4 0 R] >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
-            "<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (FOGRA39) /OutputCondition (Coated) /RegistryName (http://example.test) /Info (Coated FOGRA39) /DestOutputProfile 5 0 R >>",
+            "<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (FOGRA39) /OutputCondition (Coated) /RegistryName (http://example.test) /Info (Coated FOGRA39) /DestOutputProfile 5 0 R /DestOutputProfileRef << /CheckSum <00112233445566778899AABBCCDDEEFF> /ColorantTable [/Cyan /Magenta /Yellow /Black] /ICCVersion <04300000> /ProfileCS (CMYK) /ProfileName (Coated FOGRA39) /URLs [<< /FS /URL /F (https://example.test/fogra39.icc) >>] >> >>",
             "<< /Length 3 >>\nstream\nICC\nendstream",
         ]),
     );
@@ -60,6 +60,10 @@ fn intents_lists_output_intent_fields() {
     assert!(text.contains("GTS_PDFA1"), "{text}");
     assert!(text.contains("identifier: FOGRA39"), "{text}");
     assert!(text.contains("profile: 5 0"), "{text}");
+    assert!(
+        text.contains("profileRef: https://example.test/fogra39.icc"),
+        "{text}"
+    );
 
     let output = binary()
         .args(["intents", file.to_str().expect("path"), "--json"])
@@ -72,5 +76,16 @@ fn intents_lists_output_intent_fields() {
         json.contains("\"registryName\":\"http://example.test\""),
         "{json}"
     );
+    for needle in [
+        "\"profileRef\":{",
+        "\"checksum\":\"00112233445566778899aabbccddeeff\"",
+        "\"colorantTable\":[\"Cyan\",\"Magenta\",\"Yellow\",\"Black\"]",
+        "\"iccVersion\":\"04300000\"",
+        "\"profileCS\":\"CMYK\"",
+        "\"profileName\":\"Coated FOGRA39\"",
+        "\"urls\":[\"https://example.test/fogra39.icc\"]",
+    ] {
+        assert!(json.contains(needle), "missing {needle} in {json}");
+    }
     let _ = std::fs::remove_file(file);
 }
