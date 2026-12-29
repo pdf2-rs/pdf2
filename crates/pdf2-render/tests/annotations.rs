@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use pdf2::Document;
+use pdf2::{Document, MutableDocument};
 use pdf2_render::{RenderOptions, RenderedPage, render_page_number};
 
 fn repo(relative: &str) -> PathBuf {
@@ -81,6 +81,32 @@ fn a_state_dictionary_picks_the_as_entry() {
     // `/AP /N << /On 6 0 R /Off 7 0 R >> /AS /On`: green, not the grey `/Off`.
     let rendered = render("annotations.pdf");
     assert_eq!(pixel(&rendered, 145, 125), GREEN);
+}
+
+#[test]
+fn authored_appearance_state_changes_the_rendered_state() {
+    // The fixture's first annotation starts on `/AS /Missing`, which draws
+    // nothing; authoring `/On` selects the green state and painting follows.
+    let bytes =
+        std::fs::read(repo("tests/fixtures/annotation-missing-state.pdf")).expect("fixture");
+    let document = Document::open(bytes).expect("open");
+    let rendered = render_page_number(&document, 0, &RenderOptions::default()).expect("render");
+    assert_eq!(
+        pixel(&rendered, 40, 160),
+        WHITE,
+        "/AS /Missing draws nothing"
+    );
+    let mut edit = MutableDocument::new(document);
+    edit.set_page_annotation_appearance_state(0, 0, Some("On"))
+        .expect("select /On");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopen");
+    let rendered = render_page_number(&reopened, 0, &RenderOptions::default()).expect("render");
+    assert_eq!(
+        pixel(&rendered, 40, 160),
+        GREEN,
+        "the authored /AS /On appearance is drawn"
+    );
 }
 
 #[test]

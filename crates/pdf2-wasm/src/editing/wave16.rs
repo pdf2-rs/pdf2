@@ -262,4 +262,34 @@ impl PdfDocument {
             .map_err(failure)?;
         Self::saved(&edit)
     }
+
+    /// Annotation `/AS` appearance state names in `/Annots` order; absent
+    /// entries are `null`.
+    #[wasm_bindgen(js_name = pageAnnotationAppearanceStates)]
+    pub fn page_annotation_appearance_states(&self, index: usize) -> Result<JsValue, JsError> {
+        let states = self
+            .document
+            .page_annotation_appearance_states(index)
+            .map_err(failure)?;
+        let array = js_sys::Array::new();
+        for state in states {
+            array.push(&state.as_deref().map_or(JsValue::NULL, JsValue::from_str));
+        }
+        Ok(array.into())
+    }
+
+    /// Set or clear one annotation's `/AS` appearance state. Returns the
+    /// incrementally updated PDF bytes.
+    #[wasm_bindgen(js_name = setAnnotationAppearanceState)]
+    pub fn set_annotation_appearance_state(
+        &self,
+        index: usize,
+        annotation_index: usize,
+        state: Option<String>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_page_annotation_appearance_state(index, annotation_index, state.as_deref())
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
 }

@@ -222,7 +222,11 @@ Checked 2026-11-15 — no shipped row in this table; the absences were re-confir
 
 | `12.5.6.23` Redact annotation details | shipped | `RedactAnnotation` and `Document::redact_annotations` (`src/annotation_redact.rs`) read each `/Redact` annotation's `/OverlayText`, `/DA`, `/Q`, `/IC` and `/Repeat` with malformed quadding or repeat values refused; `RedactProperties` and `MutableDocument::set_redact_annotation` (`src/document_edit/redact_edit.rs`) replace them, refusing non-Redact annotations, bad quadding, non-finite or wrong-length colours, empty or oversized overlay text and text caps atomically while preserving unrelated keys. Pinned by `tests/redact_annotation.rs`, CLI `set-annotation-details` (`redact`) and wasm `redactAnnotations`/`setRedactAnnotation`. Owner: item 8 |
 
+
 | `12.5.6.14` Popup annotation creation | shipped | `MutableDocument::add_popup_annotation` (`src/document_edit/annotation_properties_edit.rs`) appends a `/Subtype /Popup` annotation with `/Rect`, `/Open` and reciprocal `/Parent`/`/Popup` links atomically, refusing a missing, non-indirect, popup or already-linked parent, invalid rectangles, and page/index bounds without mutating the document. Pinned by `tests/popup_authoring.rs`, CLI `add-annotation --kind popup --parent` (`crates/pdf2-cli/tests/popup_annotation.rs`) and wasm `addPopupAnnotation` (`crates/pdf2-wasm/check-wave16.mjs`). Owner: item 6 |
+
+| `12.5.2` Annotation appearance state (`/AS`) | shipped | `Document::page_annotation_appearance_states` (`src/annotation_style.rs`) reads each annotation's `/AS` name object or `None` when absent, refusing non-name values and reading `/AS null` as absent; `MutableDocument::set_page_annotation_appearance_state` (`src/document_edit/annotation_properties_edit.rs`) selects a stream entry of the `/AP /N` state dictionary or clears `/AS`, refusing direct-stream `/N`, missing `/AP`, unknown states, non-stream entries and invalid names atomically while preserving unrelated keys. Pinned by `tests/annotation_appearance_state.rs`, `crates/pdf2-render/tests/annotations.rs`, CLI `set-annotation-properties` (`appearanceState`) and wasm `pageAnnotationAppearanceStates`/`setAnnotationAppearanceState`. Owner: item 8 |
+
 
 
 

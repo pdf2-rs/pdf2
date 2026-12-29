@@ -245,3 +245,39 @@ expect(
     .pageAnnotationOptionalContent(0)[0] === null,
   'clears the optional-content assignment',
 );
+
+const appearancePdf = simplePdf([
+  '<< /Type /Catalog /Pages 2 0 R >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R 5 0 R] >>',
+  '<< /Type /Annot /Subtype /Square /Rect [10 10 50 50] /AS /On /AP << /N << /On 6 0 R /Off 7 0 R >> >> >>',
+  '<< /Type /Annot /Subtype /Square /Rect [60 10 100 50] /AP << /N 6 0 R >> >>',
+  '<< /Length 23 /Type /XObject /Subtype /Form /BBox [0 0 10 10] >>\nstream\n0 1 0 rg 0 0 10 10 re f\nendstream',
+  '<< /Length 23 /Type /XObject /Subtype /Form /BBox [0 0 10 10] >>\nstream\n1 0 0 rg 0 0 10 10 re f\nendstream',
+]);
+const appearanceDoc = wasm.open(appearancePdf, undefined);
+expect(
+  JSON.stringify(appearanceDoc.pageAnnotationAppearanceStates(0)) === JSON.stringify(['On', null]),
+  `initial appearance states: ${JSON.stringify(appearanceDoc.pageAnnotationAppearanceStates(0))}`,
+);
+const withAppearanceState = wasm.open(
+  appearanceDoc.setAnnotationAppearanceState(0, 0, 'Off'),
+  undefined,
+);
+expect(
+  withAppearanceState.pageAnnotationAppearanceStates(0)[0] === 'Off',
+  'setAnnotationAppearanceState round-trip',
+);
+refuses(
+  () => appearanceDoc.setAnnotationAppearanceState(0, 0, 'Missing'),
+  'setAnnotationAppearanceState refuses an absent state',
+);
+refuses(
+  () => appearanceDoc.setAnnotationAppearanceState(0, 1, 'On'),
+  'setAnnotationAppearanceState refuses a direct stream /N',
+);
+expect(
+  wasm.open(withAppearanceState.setAnnotationAppearanceState(0, 0, null), undefined)
+    .pageAnnotationAppearanceStates(0)[0] === null,
+  'clears the appearance state',
+);

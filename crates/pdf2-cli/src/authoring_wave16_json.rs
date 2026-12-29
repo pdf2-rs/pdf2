@@ -26,6 +26,7 @@ pub(crate) struct AnnotationProperties {
     pub(crate) text_state: Option<Option<TextAnnotationState>>,
     pub(crate) creation_date: Option<Option<String>>,
     pub(crate) line: Option<LineAnnotationProperties>,
+    pub(crate) appearance_state: Option<Option<String>>,
 }
 
 fn review_state(value: &Value, path: &str) -> Result<AnnotationReviewState, String> {
@@ -315,6 +316,7 @@ pub(crate) fn properties(value: &Value) -> Result<AnnotationProperties, String> 
             "textState",
             "creationDate",
             "line",
+            "appearanceState",
         ],
         path,
     )?;
@@ -388,6 +390,9 @@ pub(crate) fn properties(value: &Value) -> Result<AnnotationProperties, String> 
     }
     if let Some(value) = field_value(fields, "line") {
         out.line = Some(line_properties(value, &format!("{path}.line"))?);
+    }
+    if field_value(fields, "appearanceState").is_some() {
+        out.appearance_state = Some(optional_string(fields, "appearanceState", path)?);
     }
     Ok(out)
 }

@@ -228,4 +228,26 @@ impl Document {
         }
         Ok(out)
     }
+
+    /// The `/AS` appearance state names of the page's annotations, `None` when
+    /// absent (§12.5.2 Table 166).
+    ///
+    /// A present `/AS` must be a name object; `/AS null` reads as absent and
+    /// any other value is refused as malformed. The name is returned even when
+    /// the annotation's `/AP /N` is a direct appearance stream or does not
+    /// define the named state; those are renderer concerns.
+    pub fn page_annotation_appearance_states(&self, index: usize) -> Result<Vec<Option<String>>> {
+        let entries = self.annotation_dicts(index)?;
+        let mut out = Vec::with_capacity(entries.len());
+        for (_, dict) in entries {
+            let state = crate::annotation_review::annotation_name(
+                self,
+                &dict,
+                b"AS",
+                "an annotation /AS must be a name",
+            )?;
+            out.push(state);
+        }
+        Ok(out)
+    }
 }
