@@ -222,6 +222,9 @@ Checked 2026-11-15 — no shipped row in this table; the absences were re-confir
 
 | `12.5.6.23` Redact annotation details | shipped | `RedactAnnotation` and `Document::redact_annotations` (`src/annotation_redact.rs`) read each `/Redact` annotation's `/OverlayText`, `/DA`, `/Q`, `/IC` and `/Repeat` with malformed quadding or repeat values refused; `RedactProperties` and `MutableDocument::set_redact_annotation` (`src/document_edit/redact_edit.rs`) replace them, refusing non-Redact annotations, bad quadding, non-finite or wrong-length colours, empty or oversized overlay text and text caps atomically while preserving unrelated keys. Pinned by `tests/redact_annotation.rs`, CLI `set-annotation-details` (`redact`) and wasm `redactAnnotations`/`setRedactAnnotation`. Owner: item 8 |
 
+| `12.8.6` Catalog `/Perms` permissions dictionary read model | shipped | `CatalogPermissions` and `Document::catalog_permissions` (`src/catalog_permissions.rs`) read the catalog `/Perms` dictionary's raw `/DocMDP`, `/UR3`, `/UR` and `/CR` entries as direct dictionaries or indirect references, returning `None` when absent and refusing non-dictionary `/Perms`, malformed entries and more than 4096 entries; pinned by `tests/catalog_permissions.rs`, CLI `info --json` (`crates/pdf2-cli/tests/catalog_permissions.rs`) and wasm `catalogPermissions`. Owner: item 12 |
+
+
 
 | `12.5.6.14` Popup annotation creation | shipped | `MutableDocument::add_popup_annotation` (`src/document_edit/annotation_properties_edit.rs`) appends a `/Subtype /Popup` annotation with `/Rect`, `/Open` and reciprocal `/Parent`/`/Popup` links atomically, refusing a missing, non-indirect, popup or already-linked parent, invalid rectangles, and page/index bounds without mutating the document. Pinned by `tests/popup_authoring.rs`, CLI `add-annotation --kind popup --parent` (`crates/pdf2-cli/tests/popup_annotation.rs`) and wasm `addPopupAnnotation` (`crates/pdf2-wasm/check-wave16.mjs`). Owner: item 6 |
 

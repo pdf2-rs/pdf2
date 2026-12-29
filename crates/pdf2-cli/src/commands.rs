@@ -21,11 +21,16 @@ pub fn info(run: &Run) -> Result<(), Failure> {
     let info = document.info_fields().map_err(|error| at(run, error))?;
     let permissions = document.permissions();
     let encryption = document.encryption_info().map_err(|error| at(run, error))?;
+    let catalog_permissions = document
+        .catalog_permissions()
+        .map_err(|error| at(run, error))?;
     if run.json {
         let permissions = match permissions {
             Some(value) => value.to_string(),
             None => "null".to_owned(),
         };
+        let catalog_permissions =
+            crate::catalog_permissions_json::catalog_permissions_json(catalog_permissions.as_ref());
         let encryption = crate::encryption_json::encryption_json(encryption.as_ref());
         let info = match &info {
             Some(fields) => format!(
@@ -65,7 +70,7 @@ pub fn info(run: &Run) -> Result<(), Failure> {
             None => "null".to_owned(),
         };
         println!(
-            "{{\"file\":{},\"version\":{},\"pages\":{pages},\"encrypted\":{},\"permissions\":{permissions},\"encryption\":{encryption},\"metadata\":{metadata},\"info\":{info},\"xmp\":{xmp}}}",
+            "{{\"file\":{},\"version\":{},\"pages\":{pages},\"encrypted\":{},\"permissions\":{permissions},\"catalogPermissions\":{catalog_permissions},\"encryption\":{encryption},\"metadata\":{metadata},\"info\":{info},\"xmp\":{xmp}}}",
             json::string(&display(run)),
             json::string(document.version()),
             document.is_encrypted(),
