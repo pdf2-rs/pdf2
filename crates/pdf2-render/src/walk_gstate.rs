@@ -11,8 +11,13 @@ pub(super) fn load_font_resource(
     walker: &mut Walker<'_>,
     resources: &Rc<Dictionary>,
     name: &[u8],
-) -> Option<LoadedFont> {
-    let entry = resource::entry(walker.document, resources, b"Font", name).ok()??;
+) -> crate::Result<Option<LoadedFont>> {
+    let Some(entry) = resource::entry(walker.document, resources, b"Font", name)
+        .ok()
+        .flatten()
+    else {
+        return Ok(None);
+    };
     load_font_object(walker, entry.as_ref())
 }
 
@@ -34,7 +39,10 @@ pub(super) fn encoding_dict(document: &Document, dict: &Dictionary) -> Encoding 
 }
 
 /// Load and cache a font entry, reporting any family note once.
-pub(super) fn load_font_object(walker: &mut Walker<'_>, entry: &Object) -> Option<LoadedFont> {
+pub(super) fn load_font_object(
+    walker: &mut Walker<'_>,
+    entry: &Object,
+) -> crate::Result<Option<LoadedFont>> {
     let key = match entry {
         Object::Reference(id) => Some(*id),
         _ => None,
@@ -42,16 +50,16 @@ pub(super) fn load_font_object(walker: &mut Walker<'_>, entry: &Object) -> Optio
     if let Some(id) = key
         && let Some(cached) = walker.fonts.get(&id)
     {
-        return cached.clone();
+        return Ok(cached.clone());
     }
-    let loaded = walker.font_entry_object(entry);
+    let loaded = walker.font_entry_object(entry)?;
     if let Some(note) = loaded.as_ref().and_then(|loaded| loaded.note) {
         walker.report.note(note.as_bytes());
     }
     if let Some(id) = key {
         walker.fonts.insert(id, loaded.clone());
     }
-    loaded
+    Ok(loaded)
 }
 
 impl Walker<'_> {
@@ -118,7 +126,7 @@ impl Walker<'_> {
             return Ok(false);
         }
         let entry = items.first().cloned().unwrap_or(Object::Null);
-        let loaded = load_font_object(self, &entry);
+        let loaded = load_font_object(self, &entry)?;
         self.state.font_size = size;
         self.state.font = loaded.as_ref().and_then(|loaded| loaded.font.clone());
         self.state.widths = loaded.as_ref().and_then(|loaded| loaded.widths.clone());

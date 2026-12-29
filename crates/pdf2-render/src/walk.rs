@@ -1075,7 +1075,7 @@ impl Walker<'_> {
                     _ => return Err(crate::Error::malformed("/Tf needs a font name")),
                 };
                 self.state.font_size = number(operands, 1);
-                let loaded = self.load_font(name);
+                let loaded = self.load_font(name)?;
                 self.state.font = loaded.as_ref().and_then(|loaded| loaded.font.clone());
                 self.state.widths = loaded.as_ref().and_then(|loaded| loaded.widths.clone());
                 self.state.cid = loaded.as_ref().and_then(|loaded| loaded.cid.clone());
@@ -2609,22 +2609,30 @@ impl Walker<'_> {
         Ok(())
     }
 
-    fn load_font(&mut self, name: &[u8]) -> Option<LoadedFont> {
-        let resources = self.resources.clone()?;
+    fn load_font(&mut self, name: &[u8]) -> crate::Result<Option<LoadedFont>> {
+        let Some(resources) = self.resources.clone() else {
+            return Ok(None);
+        };
         gstate::load_font_resource(self, &resources, name)
     }
 
     /// Everything the walker needs from a font entry, with a note when the
     /// family is one this renderer cannot draw.
-    fn font_entry_object(&mut self, entry: &Object) -> Option<LoadedFont> {
+    fn font_entry_object(&mut self, entry: &Object) -> crate::Result<Option<LoadedFont>> {
         let mut resolved = None;
-        let font = resource::dictionary(self.document, entry, &mut resolved).ok()??;
+        let Some(font) = resource::dictionary(self.document, entry, &mut resolved)
+            .ok()
+            .flatten()
+        else {
+            return Ok(None);
+        };
         let mut subtype_resolved = None;
-        let subtype =
-            resource::name(self.document, font.get(b"Subtype"), &mut subtype_resolved).ok()?;
+        let subtype = resource::name(self.document, font.get(b"Subtype"), &mut subtype_resolved)
+            .ok()
+            .flatten();
         match subtype {
-            Some(b"Type0") => return Some(self.cid_entry(font)),
-            Some(b"Type3") => return Some(self.type3_entry(font)),
+            Some(b"Type0") => return self.cid_entry(font).map(Some),
+            Some(b"Type3") => return Ok(Some(self.type3_entry(font))),
             _ => {}
         }
         let encoding = self.encoding_for(font);
@@ -2634,7 +2642,8 @@ impl Walker<'_> {
             let mut resolved_descriptor = None;
             let descriptor =
                 resource::dictionary(self.document, descriptor_entry, &mut resolved_descriptor)
-                    .ok()?;
+                    .ok()
+                    .flatten();
             if let Some(descriptor) = descriptor {
                 let flags = resolve(self.document, descriptor.get(b"Flags"))
                     .ok()
@@ -2657,14 +2666,14 @@ impl Walker<'_> {
                     })
                     && font.has_glyph_names()
                 {
-                    return Some(LoadedFont {
+                    return Ok(Some(LoadedFont {
                         font: Some(font),
                         widths,
                         kern,
                         cid: None,
                         type3: None,
                         note: None,
-                    });
+                    }));
                 }
                 // A Type 1 program (`/FontFile`) is a PostScript program with
                 // charstrings, which `skrifa` does not read here: `crate::type1` does,
@@ -2675,28 +2684,28 @@ impl Walker<'_> {
                         crate::font_hot::embedded_font(EmbeddedKind::Type1, &encoding, data, false)
                     })
                 {
-                    return Some(LoadedFont {
+                    return Ok(Some(LoadedFont {
                         font: Some(font),
                         widths,
                         kern,
                         cid: None,
                         type3: None,
                         note: None,
-                    });
+                    }));
                 }
                 for (key, kind) in [
                     (&b"FontFile3"[..], "font:FontFile3"),
                     (&b"FontFile"[..], "font:FontFile"),
                 ] {
                     if descriptor.get(key).is_some() {
-                        return Some(LoadedFont {
+                        return Ok(Some(LoadedFont {
                             font: Some(Rc::new(Font::builtin(encoding))),
                             widths,
                             kern,
                             cid: None,
                             type3: None,
                             note: Some(kind),
-                        });
+                        }));
                     }
                 }
                 if let Some(font_file) = descriptor.get(b"FontFile2") {
@@ -2720,14 +2729,14 @@ impl Walker<'_> {
                         } else {
                             Some("font:TrueType-without-cmap")
                         };
-                        return Some(LoadedFont {
+                        return Ok(Some(LoadedFont {
                             font: Some(font),
                             widths,
                             kern,
                             cid: None,
                             type3: None,
                             note,
-                        });
+                        }));
                     }
                 }
             }
@@ -2738,28 +2747,28 @@ impl Walker<'_> {
             .flatten()
             .unwrap_or_default();
         if let Some(font) = Font::base14(encoding.clone(), base_font) {
-            return Some(LoadedFont {
+            return Ok(Some(LoadedFont {
                 font: Some(Rc::new(font)),
                 widths,
                 kern,
                 cid: None,
                 type3: None,
                 note: None,
-            });
+            }));
         }
         let note = if crate::font::is_standard14_symbol(base_font) {
             Some("font:base14-symbol")
         } else {
             None
         };
-        Some(LoadedFont {
+        Ok(Some(LoadedFont {
             font: Some(Rc::new(Font::builtin(encoding))),
             widths,
             kern,
             cid: None,
             type3: None,
             note,
-        })
+        }))
     }
 
     /// A Type 0 font: a descendant CIDFontType2 with an embedded program and an
@@ -2889,16 +2898,17 @@ impl Walker<'_> {
         result
     }
 
-    fn cid_entry(&mut self, font: &Dictionary) -> LoadedFont {
+    fn cid_entry(&mut self, font: &Dictionary) -> crate::Result<LoadedFont> {
         match crate::cid::load(self.document, font) {
-            Ok(cid) => LoadedFont {
+            Ok(cid) => Ok(LoadedFont {
                 cid: Some(Rc::new(cid)),
                 ..LoadedFont::default()
-            },
-            Err(note) => LoadedFont {
+            }),
+            Err(crate::cid::LoadError::Note(note)) => Ok(LoadedFont {
                 note: Some(note),
                 ..LoadedFont::default()
-            },
+            }),
+            Err(crate::cid::LoadError::Fatal(error)) => Err(error),
         }
     }
 
