@@ -1,7 +1,10 @@
 //! JSON parsing for the complete action model, including form actions and
 //! `/SetOCGState` alongside the base action kinds.
 
-use pdf2::{ActionDetail, ObjectId, OcgStateChange};
+use pdf2::{
+    ACTION_NEXT_MAX_DEPTH, ACTION_NEXT_MAX_ENTRIES, ActionDetail, ActionStep, ObjectId,
+    OcgStateChange,
+};
 
 use crate::authoring_wave11_json::action_from_json;
 use crate::json_parse::Value;
@@ -196,4 +199,73 @@ pub(crate) fn action_detail_from_json(value: &Value, path: &str) -> Result<Actio
         }),
         _ => unreachable!("kind checked above"),
     }
+}
+
+/// Parse one action object and its optional `next` chain into [`ActionStep`].
+///
+/// `next` is one action object or an array of them, matching the `/Next`
+/// dictionary or array (§12.6.2). Chains deeper than [`ACTION_NEXT_MAX_DEPTH`]
+/// or with more than [`ACTION_NEXT_MAX_ENTRIES`] steps are refused.
+pub(crate) fn action_step_from_json(value: &Value, path: &str) -> Result<ActionStep, String> {
+    let mut entries = 0;
+    action_step_inner(value, path, 1, &mut entries)
+}
+
+fn action_step_inner(
+    value: &Value,
+    path: &str,
+    depth: usize,
+    entries: &mut usize,
+) -> Result<ActionStep, String> {
+    if depth > ACTION_NEXT_MAX_DEPTH {
+        return Err(format!(
+            "{path}: action /Next chain is nested deeper than {ACTION_NEXT_MAX_DEPTH} levels"
+        ));
+    }
+    *entries += 1;
+    if *entries > ACTION_NEXT_MAX_ENTRIES {
+        return Err(format!(
+            "{path}: action /Next chain exceeds the {ACTION_NEXT_MAX_ENTRIES}-entry limit"
+        ));
+    }
+    let fields = object_fields(value, path)?;
+    let next_value = fields
+        .iter()
+        .find(|(key, _)| key == "next")
+        .map(|(_, value)| value);
+    let filtered = Value::Object(
+        fields
+            .iter()
+            .filter(|(key, _)| key != "next")
+            .cloned()
+            .collect(),
+    );
+    let action = action_detail_from_json(&filtered, path)?;
+    let next = match next_value {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Object(_)) => vec![action_step_inner(
+            next_value.expect("checked above"),
+            &format!("{path}.next"),
+            depth + 1,
+            entries,
+        )?],
+        Some(Value::Array(items)) => {
+            let mut out = Vec::with_capacity(items.len().min(ACTION_NEXT_MAX_ENTRIES));
+            for (index, item) in items.iter().enumerate() {
+                out.push(action_step_inner(
+                    item,
+                    &format!("{path}.next[{index}]"),
+                    depth + 1,
+                    entries,
+                )?);
+            }
+            out
+        }
+        Some(_) => {
+            return Err(format!(
+                "{path}: `next` must be an action object or an array of action objects"
+            ));
+        }
+    };
+    Ok(ActionStep { action, next })
 }

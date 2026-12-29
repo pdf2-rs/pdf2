@@ -1,11 +1,14 @@
 //! JavaScript argument parsing for the complete action model, including form
 //! actions and `/SetOCGState`.
 
-use pdf2::{ActionDetail, OcgStateChange};
+use pdf2::{
+    ACTION_NEXT_MAX_DEPTH, ACTION_NEXT_MAX_ENTRIES, ActionDetail, ActionStep, OcgStateChange,
+};
 use wasm_bindgen::prelude::*;
 
 use super::wave11_args::{
-    action_arg, array, check_keys, field, optional_bool, require_object, string_list,
+    action_arg, action_arg_with_next, array, check_keys, field, optional_bool, require_object,
+    string_list,
 };
 
 fn required_text(value: &JsValue, key: &str, path: &str) -> Result<String, JsError> {
@@ -81,14 +84,31 @@ fn ocg_changes(value: &JsValue, path: &str) -> Result<Vec<OcgStateChange>, JsErr
     Ok(changes)
 }
 
-/// Parse one action object into the complete [`ActionDetail`] model.
-pub(crate) fn action_detail_arg(value: &JsValue, path: &str) -> Result<ActionDetail, JsError> {
+fn action_keys(
+    value: &JsValue,
+    allow_next: bool,
+    keys: &[&str],
+    path: &str,
+) -> Result<(), JsError> {
+    let mut allowed = keys.to_vec();
+    if allow_next {
+        allowed.push("next");
+    }
+    check_keys(value, &allowed, path)
+}
+
+fn action_detail_inner(
+    value: &JsValue,
+    path: &str,
+    allow_next: bool,
+) -> Result<ActionDetail, JsError> {
     require_object(value, path)?;
     let kind = required_text(value, "action", path)?;
     match kind.as_str() {
         "submitform" => {
-            check_keys(
+            action_keys(
                 value,
+                allow_next,
                 &["action", "file", "target", "fields", "flags"],
                 path,
             )?;
@@ -99,25 +119,94 @@ pub(crate) fn action_detail_arg(value: &JsValue, path: &str) -> Result<ActionDet
             })
         }
         "resetform" => {
-            check_keys(value, &["action", "fields", "flags"], path)?;
+            action_keys(value, allow_next, &["action", "fields", "flags"], path)?;
             Ok(ActionDetail::ResetForm {
                 fields: string_list(&field(value, "fields", path)?, &format!("{path}.fields"))?,
                 flags: action_flags(value, path)?,
             })
         }
         "importdata" => {
-            check_keys(value, &["action", "file", "target"], path)?;
+            action_keys(value, allow_next, &["action", "file", "target"], path)?;
             Ok(ActionDetail::ImportData {
                 file: file_text(value, path)?,
             })
         }
         "setocgstate" => {
-            check_keys(value, &["action", "changes", "preserveRadioButtons"], path)?;
+            action_keys(
+                value,
+                allow_next,
+                &["action", "changes", "preserveRadioButtons"],
+                path,
+            )?;
             Ok(ActionDetail::SetOcgState {
                 changes: ocg_changes(value, path)?,
                 preserve_radio_buttons: optional_bool(value, "preserveRadioButtons", true, path)?,
             })
         }
-        _ => action_arg(value, path).map(ActionDetail::Action),
+        _ => if allow_next {
+            action_arg_with_next(value, path)
+        } else {
+            action_arg(value, path)
+        }
+        .map(ActionDetail::Action),
     }
+}
+
+/// Parse one action object and its optional `next` chain into [`ActionStep`].
+pub(crate) fn action_step_arg(value: &JsValue, path: &str) -> Result<ActionStep, JsError> {
+    let mut entries = 0;
+    action_step_inner(value, path, 1, &mut entries)
+}
+
+/// Parse one action object into [`ActionDetail`], ignoring `/Next` follow-ups.
+pub(crate) fn action_detail_arg(value: &JsValue, path: &str) -> Result<ActionDetail, JsError> {
+    Ok(action_step_arg(value, path)?.action)
+}
+
+fn action_step_inner(
+    value: &JsValue,
+    path: &str,
+    depth: usize,
+    entries: &mut usize,
+) -> Result<ActionStep, JsError> {
+    if depth > ACTION_NEXT_MAX_DEPTH {
+        return Err(JsError::new(&format!(
+            "{path}: action /Next chain is nested deeper than {ACTION_NEXT_MAX_DEPTH} levels"
+        )));
+    }
+    *entries += 1;
+    if *entries > ACTION_NEXT_MAX_ENTRIES {
+        return Err(JsError::new(&format!(
+            "{path}: action /Next chain exceeds the {ACTION_NEXT_MAX_ENTRIES}-entry limit"
+        )));
+    }
+    let action = action_detail_inner(value, path, true)?;
+    let next_value = field(value, "next", path)?;
+    let next = if next_value.is_undefined() || next_value.is_null() {
+        Vec::new()
+    } else if next_value.is_array() {
+        let items = array(&next_value, &format!("{path}.next"))?;
+        let mut out = Vec::with_capacity((items.length() as usize).min(ACTION_NEXT_MAX_ENTRIES));
+        for index in 0..items.length() {
+            out.push(action_step_inner(
+                &items.get(index),
+                &format!("{path}.next[{index}]"),
+                depth + 1,
+                entries,
+            )?);
+        }
+        out
+    } else if next_value.is_object() {
+        vec![action_step_inner(
+            &next_value,
+            &format!("{path}.next"),
+            depth + 1,
+            entries,
+        )?]
+    } else {
+        return Err(JsError::new(&format!(
+            "{path}: `next` must be an action object or an array of action objects"
+        )));
+    };
+    Ok(ActionStep { action, next })
 }

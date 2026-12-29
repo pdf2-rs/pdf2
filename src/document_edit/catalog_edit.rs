@@ -410,4 +410,26 @@ impl MutableDocument {
             }
         }
     }
+
+    /// Point the catalog's `/OpenAction` at an [`ActionStep`](crate::ActionStep) chain
+    /// (§12.3.2, §12.6.2).
+    ///
+    /// The action uses the complete [`ActionDetail`](crate::ActionDetail)
+    /// model and its optional `/Next` follow-up actions, written as one
+    /// dictionary for a single follow-up or an array for several. Validation
+    /// happens before the catalog changes: unsupported actions, invalid
+    /// destinations, reserved form flags, undeclared optional-content groups,
+    /// malformed `/Next` shapes and chains past the depth or entry caps leave
+    /// the overlay unchanged.
+    pub fn set_open_action_with_next(
+        &mut self,
+        action: &crate::action_next::ActionStep,
+    ) -> Result<()> {
+        let value = super::additional_actions_edit::action_step_object_for_edit(self, action)?;
+        let root_id = catalog_id(self)?;
+        let mut catalog = catalog_dictionary(self, root_id)?;
+        catalog.insert("OpenAction", value);
+        self.set_object(root_id, Object::Dictionary(catalog));
+        Ok(())
+    }
 }

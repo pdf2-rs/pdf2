@@ -126,7 +126,7 @@ impl PdfBuilder {
     pub fn set_outlines(&mut self, entries: JsValue) -> Result<(), JsError> {
         let parsed = outline::entries_arg(&entries)?;
         self.builder
-            .set_outlines_with_actions(&parsed)
+            .set_outlines_with_action_steps(&parsed)
             .map_err(failure)
     }
 

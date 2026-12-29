@@ -3,7 +3,7 @@
 
 use wasm_bindgen::prelude::*;
 
-use super::action_detail_args::action_detail_arg;
+use super::action_detail_args::action_step_arg;
 use super::{failure, rect_arg};
 use crate::PdfDocument;
 
@@ -12,10 +12,13 @@ impl PdfDocument {
     /// Read a form field's `/A` action object, or null when absent.
     #[wasm_bindgen(js_name = formFieldAction)]
     pub fn form_field_action(&self, name: &str) -> Result<JsValue, JsError> {
-        let action = self.document.form_field_action(name).map_err(failure)?;
+        let action = self
+            .document
+            .field_action_with_next(name)
+            .map_err(failure)?;
         Ok(action
             .as_ref()
-            .map_or(JsValue::NULL, crate::action_value::action_detail_object))
+            .map_or(JsValue::NULL, crate::action_value::action_step_object))
     }
 
     /// Set a form field's `/A` action and return the updated PDF bytes.
@@ -29,9 +32,10 @@ impl PdfDocument {
         name: &str,
         action: JsValue,
     ) -> Result<js_sys::Uint8Array, JsError> {
-        let action = action_detail_arg(&action, "action")?;
+        let action = action_step_arg(&action, "action")?;
         let mut edit = self.editable()?;
-        edit.set_field_action(name, &action).map_err(failure)?;
+        edit.set_field_action_with_next(name, &action)
+            .map_err(failure)?;
         Self::saved(&edit)
     }
 
@@ -51,9 +55,9 @@ impl PdfDocument {
         rect: js_sys::Array,
         action: JsValue,
     ) -> Result<js_sys::Uint8Array, JsError> {
-        let action = action_detail_arg(&action, "action")?;
+        let action = action_step_arg(&action, "action")?;
         let mut edit = self.editable()?;
-        edit.add_link_annotation_with_action(index, rect_arg(&rect)?, &action)
+        edit.add_link_annotation_with_next(index, rect_arg(&rect)?, &action)
             .map_err(failure)?;
         Self::saved(&edit)
     }
@@ -66,9 +70,9 @@ impl PdfDocument {
         annotation_index: usize,
         action: JsValue,
     ) -> Result<js_sys::Uint8Array, JsError> {
-        let action = action_detail_arg(&action, "action")?;
+        let action = action_step_arg(&action, "action")?;
         let mut edit = self.editable()?;
-        edit.set_link_action(index, annotation_index, &action)
+        edit.set_link_action_with_next(index, annotation_index, &action)
             .map_err(failure)?;
         Self::saved(&edit)
     }

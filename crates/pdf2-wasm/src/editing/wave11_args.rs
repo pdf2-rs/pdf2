@@ -149,23 +149,32 @@ fn file_text(value: &JsValue, path: &str) -> Result<String, JsError> {
 
 /// Parse one action object in the shape `links()` and `openAction()` return.
 pub(crate) fn action_arg(value: &JsValue, path: &str) -> Result<Action, JsError> {
+    action_arg_inner(value, path, false)
+}
+
+/// Parse one action object, accepting a `next` chain key for [`ActionStep`].
+pub(crate) fn action_arg_with_next(value: &JsValue, path: &str) -> Result<Action, JsError> {
+    action_arg_inner(value, path, true)
+}
+
+fn action_arg_inner(value: &JsValue, path: &str, allow_next: bool) -> Result<Action, JsError> {
     require_object(value, path)?;
-    check_keys(
-        value,
-        &[
-            "action",
-            "target",
-            "page",
-            "kind",
-            "file",
-            "newWindow",
-            "name",
-            "fields",
-            "hidden",
-            "thread",
-        ],
-        path,
-    )?;
+    let mut allowed = vec![
+        "action",
+        "target",
+        "page",
+        "kind",
+        "file",
+        "newWindow",
+        "name",
+        "fields",
+        "hidden",
+        "thread",
+    ];
+    if allow_next {
+        allowed.push("next");
+    }
+    check_keys(value, &allowed, path)?;
     let kind = required_text(value, "action", path)?;
     match kind.as_str() {
         "uri" => {

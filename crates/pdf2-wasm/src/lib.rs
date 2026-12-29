@@ -66,7 +66,7 @@ pub(crate) fn rect_value(rect: pdf2::Rect) -> JsValue {
 }
 fn outline_value(
     item: &pdf2::OutlineItem,
-    node: Option<&pdf2::OutlineActionNode>,
+    node: Option<&pdf2::OutlineActionStepNode>,
     detail: Option<&pdf2::OutlineDestinationDetail>,
 ) -> JsValue {
     let object = js_sys::Object::new();
@@ -94,7 +94,7 @@ fn outline_value(
     let _ = js_sys::Reflect::set(&object, &JsValue::from_str("page"), &page);
     let action = node
         .and_then(|node| node.action.as_ref())
-        .map_or(JsValue::NULL, action_value::action_detail_object);
+        .map_or(JsValue::NULL, action_value::action_step_object);
     let _ = js_sys::Reflect::set(&object, &JsValue::from_str("action"), &action);
     action_value::set_view_field(
         &object,
@@ -1013,7 +1013,7 @@ impl PdfDocument {
     #[wasm_bindgen(js_name = outlines)]
     pub fn outlines(&self) -> Result<JsValue, JsError> {
         let items = self.document.outlines().map_err(failure)?;
-        let actions = self.document.outline_actions().map_err(failure)?;
+        let actions = self.document.outline_actions_with_next().map_err(failure)?;
         let details = self
             .document
             .outline_destinations_detail()
@@ -1056,7 +1056,7 @@ impl PdfDocument {
         let (links, local, remote) = page_access::with_page(&self.document, index, |page| {
             Ok((
                 self.document
-                    .link_actions_detail_on(page)
+                    .link_actions_with_next_on(page)
                     .map_err(failure)?,
                 self.document
                     .link_destinations_detail_on(page)
@@ -1076,14 +1076,14 @@ impl PdfDocument {
                 rect.push(&JsValue::from_f64(value));
             }
             let _ = js_sys::Reflect::set(&object, &JsValue::from_str("rect"), &rect);
-            let view = match &link.action {
+            let view = match &link.action.action {
                 ActionDetail::Action(Action::GoTo(_)) => local.next(),
                 ActionDetail::Action(Action::GoToR { .. }) => {
                     remote.next().and_then(|detail| detail.view)
                 }
                 _ => None,
             };
-            action_value::set_action_detail_fields(&object, &link.action);
+            action_value::set_action_step_fields(&object, &link.action);
             action_value::set_view_field(&object, view.as_ref());
             set_optional(&object, "contents", link.contents.as_deref());
             array.push(&object);
@@ -1108,17 +1108,17 @@ impl PdfDocument {
     /// the structured fields documented on `links(index)`.
     #[wasm_bindgen(js_name = openAction)]
     pub fn open_action(&self) -> Result<JsValue, JsError> {
-        let action = self.document.open_action_detail().map_err(failure)?;
+        let action = self.document.open_action_with_next().map_err(failure)?;
         let Some(action) = action else {
             return Ok(JsValue::NULL);
         };
-        let view = match &action {
-            Action::GoTo(_) => self
+        let view = match &action.action {
+            ActionDetail::Action(Action::GoTo(_)) => self
                 .document
                 .open_action_destination_detail()
                 .map_err(failure)?
                 .map(|detail| detail.view),
-            Action::GoToR { .. } => self
+            ActionDetail::Action(Action::GoToR { .. }) => self
                 .document
                 .open_action_remote_destination_detail()
                 .map_err(failure)?
@@ -1126,7 +1126,7 @@ impl PdfDocument {
             _ => None,
         };
         let object = js_sys::Object::new();
-        action_value::set_action_detail_fields(&object, &ActionDetail::Action(action));
+        action_value::set_action_step_fields(&object, &action);
         action_value::set_view_field(&object, view.as_ref());
         Ok(object.into())
     }

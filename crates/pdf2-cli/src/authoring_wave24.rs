@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
-use pdf2::{ActionDetail, MutableDocument};
+use pdf2::{ActionStep, MutableDocument};
 
-use crate::action_detail_json::action_detail_from_json;
+use crate::action_detail_json::action_step_from_json;
 use crate::args::{Failure, Run};
 use crate::args_wave24::Wave24Command;
 use crate::authoring_edit::{load_json, save_and_write};
@@ -13,9 +13,9 @@ use crate::commands::{at, display, open, path_text};
 use crate::json;
 use crate::json_parse::Value;
 
-/// Parse one action object from a JSON spec file.
-pub(crate) fn action_spec(value: &Value) -> Result<ActionDetail, String> {
-    action_detail_from_json(value, "action")
+/// Parse one action object and its optional `next` chain from a JSON spec file.
+pub(crate) fn action_spec(value: &Value) -> Result<ActionStep, String> {
+    action_step_from_json(value, "action")
 }
 
 /// Run one parsed wave 24 command.
@@ -67,7 +67,7 @@ fn written(run: &Run, out: &Path, action: &str) -> Result<(), Failure> {
 fn set_field_action(run: &Run, field: &str, spec_file: &Path, out: &Path) -> Result<(), Failure> {
     let action = load_json(spec_file, action_spec)?;
     let mut edit = MutableDocument::new(open(run)?);
-    edit.set_field_action(field, &action)
+    edit.set_field_action_with_next(field, &action)
         .map_err(|error| at(run, error))?;
     save_and_write(&edit, run, out)?;
     written(run, out, "field action set")
@@ -91,7 +91,7 @@ fn add_link_action(
     let action = load_json(spec_file, action_spec)?;
     let rect = pdf2::Rect::new(rect[0], rect[1], rect[2], rect[3]);
     let mut edit = MutableDocument::new(open(run)?);
-    edit.add_link_annotation_with_action(page, rect, &action)
+    edit.add_link_annotation_with_next(page, rect, &action)
         .map_err(|error| at(run, error))?;
     save_and_write(&edit, run, out)?;
     written(run, out, "link action added")
@@ -106,7 +106,7 @@ fn set_link_action(
 ) -> Result<(), Failure> {
     let action = load_json(spec_file, action_spec)?;
     let mut edit = MutableDocument::new(open(run)?);
-    edit.set_link_action(page, index, &action)
+    edit.set_link_action_with_next(page, index, &action)
         .map_err(|error| at(run, error))?;
     save_and_write(&edit, run, out)?;
     written(run, out, "link action set")

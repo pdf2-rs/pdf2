@@ -5,7 +5,7 @@
 //! `left`, `zoom`, `rect`), `open`, `bold`, `italic` and `children`. A flat
 //! one-based `page` is accepted as shorthand for `{"page": n, "view": "fit"}`.
 
-use pdf2::{ActionOutlineEntry, DestinationView, NamedDestinationEntry, OutlineDestination};
+use pdf2::{ActionStepOutlineEntry, DestinationView, NamedDestinationEntry, OutlineDestination};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
@@ -30,7 +30,7 @@ const ENTRY_FIELDS: &[&str] = &[
 const DESTINATION_FIELDS: &[&str] = &["page", "view", "top", "left", "zoom", "rect"];
 
 /// Decode the outer array of bookmark objects.
-pub(crate) fn entries_arg(value: &JsValue) -> Result<Vec<ActionOutlineEntry>, JsError> {
+pub(crate) fn entries_arg(value: &JsValue) -> Result<Vec<ActionStepOutlineEntry>, JsError> {
     let array: js_sys::Array = value
         .clone()
         .dyn_into()
@@ -65,7 +65,7 @@ fn entry_arg(
     path: &str,
     depth: usize,
     nodes: &mut usize,
-) -> Result<ActionOutlineEntry, JsError> {
+) -> Result<ActionStepOutlineEntry, JsError> {
     if depth > MAX_OUTLINE_DEPTH {
         return Err(JsError::new(&format!(
             "{path}: bookmark tree is nested deeper than {MAX_OUTLINE_DEPTH} levels"
@@ -119,7 +119,7 @@ fn entry_arg(
     let action = match present_field(value, "action")? {
         None => None,
         Some(action) if action.is_null() => None,
-        Some(action) => Some(crate::editing::action_detail_args::action_detail_arg(
+        Some(action) => Some(crate::editing::action_detail_args::action_step_arg(
             &action,
             &format!("{path} > action"),
         )?),
@@ -148,7 +148,7 @@ fn entry_arg(
         }
     };
 
-    Ok(ActionOutlineEntry {
+    Ok(ActionStepOutlineEntry {
         title,
         destination,
         action,

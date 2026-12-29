@@ -3,10 +3,12 @@ use std::{io::Write as _, path::Path};
 
 use crate::args::{AttachTarget, Failure, Run, Selection};
 use crate::{json, validate, validate_profiles};
-use pdf2::{DestinationKind, Document, ObjectId, OutlineActionNode, OutlineItem, Rect, XrefEntry};
+use pdf2::{
+    DestinationKind, Document, ObjectId, OutlineActionStepNode, OutlineItem, Rect, XrefEntry,
+};
 use pdf2_render::{RenderOptions, render_page_number_traced};
 mod actions;
-pub(crate) use actions::{action_detail_json_fields, action_json_fields, destination_view_json};
+pub(crate) use actions::{action_json_fields, destination_view_json};
 pub use actions::{links, open_action};
 pub fn open(run: &Run) -> Result<Document, Failure> {
     let bytes = std::fs::read(&run.file).map_err(|error| at(run, error))?;
@@ -1155,7 +1157,9 @@ pub fn set_default(run: &Run, field: &str, value: &str, out: &Path) -> Result<()
 pub fn outlines(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
     let items = document.outlines().map_err(|error| at(run, error))?;
-    let actions = document.outline_actions().map_err(|error| at(run, error))?;
+    let actions = document
+        .outline_actions_with_next()
+        .map_err(|error| at(run, error))?;
     let details = document
         .outline_destinations_detail()
         .map_err(|error| at(run, error))?;
@@ -1179,7 +1183,7 @@ pub fn outlines(run: &Run) -> Result<(), Failure> {
 
 fn outline_json(
     item: &OutlineItem,
-    node: Option<&OutlineActionNode>,
+    node: Option<&OutlineActionStepNode>,
     detail: Option<&pdf2::OutlineDestinationDetail>,
 ) -> String {
     let destination = item.destination.as_ref().map(|destination| {
@@ -1196,7 +1200,7 @@ fn outline_json(
     });
     let action = node
         .and_then(|node| node.action.as_ref())
-        .map_or_else(|| "null".to_owned(), action_detail_json_fields);
+        .map_or_else(|| "null".to_owned(), actions::action_step_json_fields);
     format!(
         "{{\"title\":{},\"open\":{},\"bold\":{},\"italic\":{},\"destination\":{},\"action\":{action},\"children\":[{}]}}",
         json::string(&item.title),
