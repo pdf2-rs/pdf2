@@ -111,11 +111,7 @@ impl Walker<'_> {
             trace_glyphs: false,
         };
         walker.run(content)?;
-        for (name, count) in &group_report.unsupported {
-            for _ in 0..*count {
-                self.report.note(name.as_bytes());
-            }
-        }
+        self.report.merge(&group_report);
         // The group composites onto the backdrop at its own accumulated alpha:
         // the content's paint alpha is already in the buffer, so the pour is at
         // full opacity. A `/Group` dictionary's `/ca`/`/CA` is *not* the group's
@@ -198,11 +194,7 @@ impl Walker<'_> {
             });
         }
         self.glyphs.extend(group_glyphs);
-        for (name, count) in &group_report.unsupported {
-            for _ in 0..*count {
-                self.report.note(name.as_bytes());
-            }
-        }
+        self.report.merge(&group_report);
         let corners = [
             Point::new(bbox.x0, bbox.y0),
             Point::new(bbox.x1, bbox.y0),

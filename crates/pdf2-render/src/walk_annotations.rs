@@ -232,11 +232,7 @@ impl Walker<'_> {
             });
         }
         self.glyphs.extend(annotation_glyphs);
-        for (name, count) in &group_report.unsupported {
-            for _ in 0..*count {
-                self.report.note(name.as_bytes());
-            }
-        }
+        self.report.merge(&group_report);
         for y in buffer.dirty_rows() {
             self.canvas.touch_row(y);
             for x in 0..width {

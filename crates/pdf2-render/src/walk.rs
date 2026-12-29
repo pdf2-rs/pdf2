@@ -144,8 +144,24 @@ impl Report {
         self.unsupported.values().sum()
     }
     fn note(&mut self, operator: &[u8]) {
-        let name = String::from_utf8_lossy(operator).into_owned();
-        *self.unsupported.entry(name).or_insert(0) += 1;
+        self.note_count(operator, 1);
+    }
+    fn note_count(&mut self, operator: &[u8], count: usize) {
+        if count == 0 {
+            return;
+        }
+        let name = String::from_utf8_lossy(operator);
+        match self.unsupported.get_mut(name.as_ref()) {
+            Some(existing) => *existing += count,
+            None => {
+                self.unsupported.insert(name.into_owned(), count);
+            }
+        }
+    }
+    fn merge(&mut self, other: &Report) {
+        for (name, count) in &other.unsupported {
+            self.note_count(name.as_bytes(), *count);
+        }
     }
 }
 impl fmt::Display for Report {
@@ -2417,11 +2433,7 @@ impl Walker<'_> {
         walker.run(&content)?;
         // A `Do` inside the mask group is the page's business too: merging the
         // counts keeps the report honest about what was not drawn.
-        for (name, count) in &group_report.unsupported {
-            for _ in 0..*count {
-                self.report.note(name.as_bytes());
-            }
-        }
+        self.report.merge(&group_report);
         gstate::multiply_soft_mask(
             &mut self.mask,
             kind == b"Alpha",
