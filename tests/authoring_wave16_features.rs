@@ -1,4 +1,7 @@
-use pdf2::{AnnotationReviewState, Document, LineEndings, MutableDocument, ObjectId};
+use pdf2::{
+    Action, AnnotationAdditionalActions, AnnotationReviewState, Destination, DestinationKind,
+    Document, LineEndings, MutableDocument, ObjectId,
+};
 
 fn pdf(objects: &[&str]) -> Vec<u8> {
     let mut out = b"%PDF-2.0\n".to_vec();
@@ -298,4 +301,193 @@ fn malformed_annotation_properties_are_refused_on_read() {
     assert!(doc.page_annotation_review_states(0).is_err());
     assert!(doc.page_annotation_line_endings(0).is_err());
     assert!(doc.page_annotation_optional_content(0).is_err());
+}
+
+fn additional_actions_pdf() -> Vec<u8> {
+    pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R 5 0 R] >>",
+        "<< /Type /Annot /Subtype /Highlight /Rect [10 10 50 30] /Contents (keep) >>",
+        "<< /Type /Annot /Subtype /Widget /Rect [60 10 160 30] /T (Field) /FT /Tx >>",
+    ])
+}
+
+fn annotation_actions() -> AnnotationAdditionalActions {
+    AnnotationAdditionalActions {
+        enter: Some(Action::Uri("https://example.com/enter".into()).into()),
+        exit: Some(
+            Action::GoTo(Destination {
+                page: Some(0),
+                page_ref: Some(ObjectId::new(3, 0)),
+                kind: DestinationKind::Fit,
+            })
+            .into(),
+        ),
+        mouse_down: Some(
+            Action::Hide {
+                fields: vec!["Field".into()],
+                hidden: false,
+            }
+            .into(),
+        ),
+        mouse_up: Some(Action::Named("NextPage".into()).into()),
+        focus: Some(Action::Uri("https://example.com/focus".into()).into()),
+        blur: Some(
+            Action::Hide {
+                fields: vec!["Field".into()],
+                hidden: true,
+            }
+            .into(),
+        ),
+    }
+}
+
+#[test]
+fn annotation_additional_actions_round_trip_clear_and_refuse() {
+    let base = additional_actions_pdf();
+    let doc = Document::open(base.clone()).expect("opens");
+    assert_eq!(
+        doc.page_annotation_additional_actions(0).expect("reads"),
+        vec![None, None]
+    );
+
+    let general = AnnotationAdditionalActions {
+        focus: None,
+        blur: None,
+        ..annotation_actions()
+    };
+    let widget = annotation_actions();
+    let mut edit = MutableDocument::new(Document::open(base.clone()).expect("opens"));
+    edit.set_page_annotation_additional_actions(0, 0, &general)
+        .expect("sets general");
+    edit.set_page_annotation_additional_actions(0, 1, &widget)
+        .expect("sets widget");
+    let doc = reopened(edit);
+    assert_eq!(
+        doc.page_annotation_additional_actions(0).expect("reads"),
+        vec![Some(general.clone()), Some(widget.clone())]
+    );
+    // Unrelated keys stay intact on both annotations.
+    let details = doc.page_annotation_details(0).expect("details");
+    assert_eq!(details[0].contents.as_deref(), Some("keep"));
+    assert_eq!(details[1].subtype, "Widget");
+
+    // Clearing one annotation leaves the other /AA in place.
+    let mut edit = MutableDocument::new(Document::open(base.clone()).expect("opens"));
+    edit.set_page_annotation_additional_actions(0, 0, &general)
+        .expect("sets");
+    edit.set_page_annotation_additional_actions(0, 1, &widget)
+        .expect("sets");
+    edit.clear_page_annotation_additional_actions(0, 1)
+        .expect("clears");
+    assert_eq!(
+        reopened(edit)
+            .page_annotation_additional_actions(0)
+            .expect("reads"),
+        vec![Some(general.clone()), None]
+    );
+
+    // An all-None struct removes /AA as well.
+    let mut edit = MutableDocument::new(Document::open(base.clone()).expect("opens"));
+    edit.set_page_annotation_additional_actions(0, 0, &general)
+        .expect("sets");
+    edit.set_page_annotation_additional_actions(0, 0, &AnnotationAdditionalActions::default())
+        .expect("removes");
+    assert_eq!(
+        reopened(edit)
+            .page_annotation_additional_actions(0)
+            .expect("reads"),
+        vec![None, None]
+    );
+
+    // Refusals happen before anything changes.
+    let mut edit = MutableDocument::new(Document::open(base.clone()).expect("opens"));
+    let before = edit.save_incremental().expect("saves");
+    let focus_only = AnnotationAdditionalActions {
+        focus: Some(Action::Uri("https://example.com".into()).into()),
+        ..AnnotationAdditionalActions::default()
+    };
+    assert!(
+        edit.set_page_annotation_additional_actions(0, 0, &focus_only)
+            .is_err()
+    );
+    let bad_destination = AnnotationAdditionalActions {
+        enter: Some(
+            Action::GoTo(Destination {
+                page: Some(9),
+                page_ref: None,
+                kind: DestinationKind::Fit,
+            })
+            .into(),
+        ),
+        ..AnnotationAdditionalActions::default()
+    };
+    assert!(
+        edit.set_page_annotation_additional_actions(0, 1, &bad_destination)
+            .is_err()
+    );
+    let unsupported = AnnotationAdditionalActions {
+        enter: Some(Action::Other("javascript").into()),
+        ..AnnotationAdditionalActions::default()
+    };
+    assert!(
+        edit.set_page_annotation_additional_actions(0, 1, &unsupported)
+            .is_err()
+    );
+    let oversized_action = AnnotationAdditionalActions {
+        enter: Some(
+            Action::Hide {
+                fields: vec![String::from("Field"); 4097],
+                hidden: true,
+            }
+            .into(),
+        ),
+        ..AnnotationAdditionalActions::default()
+    };
+    assert!(
+        edit.set_page_annotation_additional_actions(0, 1, &oversized_action)
+            .is_err()
+    );
+    let oversized_text = AnnotationAdditionalActions {
+        enter: Some(Action::Uri("x".repeat(4097)).into()),
+        ..AnnotationAdditionalActions::default()
+    };
+    assert!(
+        edit.set_page_annotation_additional_actions(0, 1, &oversized_text)
+            .is_err()
+    );
+    assert!(
+        edit.set_page_annotation_additional_actions(0, 9, &general)
+            .is_err()
+    );
+    assert!(
+        edit.set_page_annotation_additional_actions(9, 0, &general)
+            .is_err()
+    );
+    assert_eq!(edit.save_incremental().expect("saves"), before);
+}
+
+#[test]
+fn annotation_additional_actions_refuse_non_annotation_targets() {
+    let base = pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R 5 0 R 6 0 R] >>",
+        "<< /Type /Annot /Subtype /Highlight /Rect [10 10 50 30] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        "(not-an-annotation)",
+    ]);
+    let mut edit = MutableDocument::new(Document::open(base).expect("opens"));
+    let actions = AnnotationAdditionalActions::default();
+    assert!(
+        edit.set_page_annotation_additional_actions(0, 1, &actions)
+            .is_err()
+    );
+    assert!(edit.clear_page_annotation_additional_actions(0, 1).is_err());
+    assert!(
+        edit.set_page_annotation_additional_actions(0, 2, &actions)
+            .is_err()
+    );
+    assert!(edit.clear_page_annotation_additional_actions(0, 2).is_err());
 }

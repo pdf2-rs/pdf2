@@ -1,10 +1,12 @@
 //! JSON shape for the wave 16 `set-annotation-properties` command.
 
 use pdf2::{
-    AnnotationAppearanceCharacteristics, AnnotationReviewState, LineAnnotationProperties,
-    LineEndings, PdfDate, TEXT_ANNOTATION_ICONS, TextAnnotationState,
+    ActionDetail, AnnotationAdditionalActions, AnnotationAppearanceCharacteristics,
+    AnnotationReviewState, LineAnnotationProperties, LineEndings, PdfDate, TEXT_ANNOTATION_ICONS,
+    TextAnnotationState,
 };
 
+use crate::action_detail_json::action_detail_from_json;
 use crate::authoring_wave11_json::{check_keys, field_value, optional_string};
 use crate::json_parse::Value;
 use crate::outlines_edit::{object_fields, string_field};
@@ -27,6 +29,7 @@ pub(crate) struct AnnotationProperties {
     pub(crate) creation_date: Option<Option<String>>,
     pub(crate) line: Option<LineAnnotationProperties>,
     pub(crate) appearance_state: Option<Option<String>>,
+    pub(crate) additional_actions: Option<Option<AnnotationAdditionalActions>>,
 }
 
 fn review_state(value: &Value, path: &str) -> Result<AnnotationReviewState, String> {
@@ -297,6 +300,34 @@ fn quad_points(value: &Value, path: &str) -> Result<Vec<(f64, f64)>, String> {
     Ok(out)
 }
 
+fn annotation_trigger(
+    fields: &[(String, Value)],
+    key: &str,
+    path: &str,
+) -> Result<Option<ActionDetail>, String> {
+    match field_value(fields, key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(item) => action_detail_from_json(item, &format!("{path}.{key}")).map(Some),
+    }
+}
+
+fn annotation_actions(value: &Value, path: &str) -> Result<AnnotationAdditionalActions, String> {
+    let fields = object_fields(value, path)?;
+    check_keys(
+        fields,
+        &["enter", "exit", "mouseDown", "mouseUp", "focus", "blur"],
+        path,
+    )?;
+    Ok(AnnotationAdditionalActions {
+        enter: annotation_trigger(fields, "enter", path)?,
+        exit: annotation_trigger(fields, "exit", path)?,
+        mouse_down: annotation_trigger(fields, "mouseDown", path)?,
+        mouse_up: annotation_trigger(fields, "mouseUp", path)?,
+        focus: annotation_trigger(fields, "focus", path)?,
+        blur: annotation_trigger(fields, "blur", path)?,
+    })
+}
+
 pub(crate) fn properties(value: &Value) -> Result<AnnotationProperties, String> {
     let path = "annotationProperties";
     let fields = object_fields(value, path)?;
@@ -317,6 +348,7 @@ pub(crate) fn properties(value: &Value) -> Result<AnnotationProperties, String> 
             "creationDate",
             "line",
             "appearanceState",
+            "additionalActions",
         ],
         path,
     )?;
@@ -393,6 +425,15 @@ pub(crate) fn properties(value: &Value) -> Result<AnnotationProperties, String> 
     }
     if field_value(fields, "appearanceState").is_some() {
         out.appearance_state = Some(optional_string(fields, "appearanceState", path)?);
+    }
+    if let Some(value) = field_value(fields, "additionalActions") {
+        out.additional_actions = Some(match value {
+            Value::Null => None,
+            _ => Some(annotation_actions(
+                value,
+                &format!("{path}.additionalActions"),
+            )?),
+        });
     }
     Ok(out)
 }

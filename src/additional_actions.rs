@@ -1,9 +1,11 @@
 //! Additional-actions dictionaries `/AA` (§12.6.3).
 
 use crate::action::Action;
+use crate::action_detail::ActionDetail;
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
+use alloc::vec::Vec;
 
 const MAX_ACTIONS_ENTRIES: usize = 4096;
 
@@ -29,6 +31,26 @@ pub struct PageAdditionalActions {
     pub open: Option<Action>,
     /// `/C`: when the page is closed.
     pub close: Option<Action>,
+}
+
+/// Annotation `/AA` additional actions (§12.5.3 Table 166, §12.6.3).
+///
+/// The `/Fo` and `/Bl` triggers apply to widget annotations only; the other
+/// triggers apply to every annotation subtype.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AnnotationAdditionalActions {
+    /// `/E`: when the cursor enters the annotation's active area.
+    pub enter: Option<ActionDetail>,
+    /// `/X`: when the cursor exits the annotation's active area.
+    pub exit: Option<ActionDetail>,
+    /// `/D`: when the mouse button is pressed inside the active area.
+    pub mouse_down: Option<ActionDetail>,
+    /// `/U`: when the mouse button is released inside the active area.
+    pub mouse_up: Option<ActionDetail>,
+    /// `/Fo`: when the annotation receives the input focus (widgets only).
+    pub focus: Option<ActionDetail>,
+    /// `/Bl`: when the annotation loses the input focus (widgets only).
+    pub blur: Option<ActionDetail>,
 }
 
 fn aa_dictionary(
@@ -77,6 +99,29 @@ pub(crate) fn trigger(
     }
 }
 
+pub(crate) fn trigger_detail(
+    document: &Document,
+    dict: &Dictionary,
+    key: &[u8],
+) -> Result<Option<ActionDetail>> {
+    let Some(value) = dict.get(key) else {
+        return Ok(None);
+    };
+    let resolved = match document.resolve_shallow(Some(value))? {
+        Some(Object::Null) | None => return Ok(None),
+        Some(Object::Dictionary(dict)) => Object::Dictionary(dict),
+        _ => {
+            return Err(Error::malformed(
+                "an /AA entry must be an action dictionary",
+            ));
+        }
+    };
+    match document.action_detail_entry(Some(&resolved))? {
+        Some(ActionDetail::Action(Action::Other("none"))) | None => Ok(None),
+        action => Ok(action),
+    }
+}
+
 impl Document {
     /// Read the catalog's `/AA` additional-actions dictionary (§12.6.3).
     ///
@@ -113,5 +158,36 @@ impl Document {
             open: trigger(self, &aa, b"O")?,
             close: trigger(self, &aa, b"C")?,
         }))
+    }
+
+    /// The `/AA` additional actions of page `index`'s annotations, in
+    /// `/Annots` order (§12.5.3 Table 166, §12.6.3).
+    ///
+    /// Each entry is `None` when the annotation has no `/AA` dictionary.
+    /// A non-dictionary `/AA`, a non-dictionary trigger value, more than 4096
+    /// `/AA` entries and action-model errors are refused like the catalog and
+    /// page readers.
+    pub fn page_annotation_additional_actions(
+        &self,
+        index: usize,
+    ) -> Result<Vec<Option<AnnotationAdditionalActions>>> {
+        let entries = self.annotation_dicts(index)?;
+        let mut out = Vec::with_capacity(entries.len());
+        for (_, dict) in entries {
+            let Some(aa) = aa_dictionary(self, &dict, "an annotation /AA dictionary's entries")?
+            else {
+                out.push(None);
+                continue;
+            };
+            out.push(Some(AnnotationAdditionalActions {
+                enter: trigger_detail(self, &aa, b"E")?,
+                exit: trigger_detail(self, &aa, b"X")?,
+                mouse_down: trigger_detail(self, &aa, b"D")?,
+                mouse_up: trigger_detail(self, &aa, b"U")?,
+                focus: trigger_detail(self, &aa, b"Fo")?,
+                blur: trigger_detail(self, &aa, b"Bl")?,
+            }));
+        }
+        Ok(out)
     }
 }

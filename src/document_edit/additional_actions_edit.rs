@@ -6,7 +6,9 @@ use crate::action::Action;
 use crate::action_detail::ActionDetail;
 use crate::action_detail_write::action_detail_object;
 use crate::action_write::{PageTarget, action_object};
-use crate::additional_actions::{CatalogAdditionalActions, PageAdditionalActions};
+use crate::additional_actions::{
+    AnnotationAdditionalActions, CatalogAdditionalActions, PageAdditionalActions,
+};
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
@@ -70,6 +72,64 @@ pub(super) fn entries_dictionary(
     } else {
         Ok(Some(dict))
     }
+}
+
+pub(super) fn detail_entries_dictionary(
+    edit: &MutableDocument,
+    entries: &[(&str, Option<&ActionDetail>)],
+) -> Result<Option<Dictionary>> {
+    let mut dict = Dictionary::new();
+    for (key, action) in entries {
+        if let Some(action) = action {
+            dict.insert(
+                key.as_bytes().to_vec(),
+                action_detail_object_for_edit(edit, action)?,
+            );
+        }
+    }
+    if dict.entries().is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(dict))
+    }
+}
+
+fn annotation_target(
+    edit: &MutableDocument,
+    index: usize,
+    annotation_index: usize,
+) -> Result<(Dictionary, bool)> {
+    let page = edit.page(index)?;
+    let page_id = page
+        .id
+        .ok_or_else(|| Error::malformed("a direct page has no object to edit"))?;
+    let page_dict = edit
+        .get_object(page_id)?
+        .as_dict()
+        .cloned()
+        .ok_or_else(|| Error::malformed("the page object is not a dictionary"))?;
+    let items = edit.page_annotations(&page_dict)?;
+    let Some(entry) = items.get(annotation_index) else {
+        return Err(Error::malformed(
+            "annotation index is past the last annotation",
+        ));
+    };
+    let object = match entry {
+        Object::Reference(id) => edit.get_object(*id)?,
+        other => other.clone(),
+    };
+    let dict = object
+        .as_dict()
+        .cloned()
+        .ok_or_else(|| Error::malformed("annotation is not a dictionary"))?;
+    let subtype = match dict.get(b"Subtype") {
+        Some(value) => match super::shallow(edit, Some(value))? {
+            Some(Object::Name(name)) => name,
+            _ => return Err(Error::malformed("annotation has no /Subtype name")),
+        },
+        None => return Err(Error::malformed("annotation has no /Subtype name")),
+    };
+    Ok((dict, subtype.as_slice() == b"Widget"))
 }
 
 impl MutableDocument {
@@ -151,5 +211,60 @@ impl MutableDocument {
     /// Remove page `index`'s `/AA` additional-actions dictionary.
     pub fn clear_page_additional_actions(&mut self, index: usize) -> Result<()> {
         self.set_page_additional_actions(index, &PageAdditionalActions::default())
+    }
+
+    /// Replace one annotation's `/AA` additional-actions dictionary
+    /// (§12.5.3 Table 166, §12.6.3).
+    ///
+    /// `/E`, `/X`, `/D`, `/U`, `/Fo` and `/Bl` are written from the modeled
+    /// triggers; a trigger that is `None` is omitted and an all-`None` struct
+    /// removes `/AA`, preserving the annotation's unrelated keys. The target
+    /// must be an annotation dictionary with a `/Subtype` name; `/Fo` and
+    /// `/Bl` are refused for non-widget annotations. Actions are serialized
+    /// and validated through [`ActionDetail`], so unsupported, malformed or
+    /// oversized actions and invalid destinations are refused before anything
+    /// changes.
+    pub fn set_page_annotation_additional_actions(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        actions: &AnnotationAdditionalActions,
+    ) -> Result<()> {
+        let (_, is_widget) = annotation_target(self, index, annotation_index)?;
+        if !is_widget && (actions.focus.is_some() || actions.blur.is_some()) {
+            return Err(Error::malformed(
+                "annotation /Fo and /Bl triggers apply only to widget annotations",
+            ));
+        }
+        let entries = [
+            ("E", actions.enter.as_ref()),
+            ("X", actions.exit.as_ref()),
+            ("D", actions.mouse_down.as_ref()),
+            ("U", actions.mouse_up.as_ref()),
+            ("Fo", actions.focus.as_ref()),
+            ("Bl", actions.blur.as_ref()),
+        ];
+        let aa = detail_entries_dictionary(self, &entries)?;
+        self.update_annotation(index, annotation_index, |dict| match aa {
+            Some(aa) => {
+                dict.insert("AA", Object::Dictionary(aa));
+            }
+            None => {
+                dict.remove(b"AA");
+            }
+        })
+    }
+
+    /// Remove one annotation's `/AA` additional-actions dictionary.
+    pub fn clear_page_annotation_additional_actions(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+    ) -> Result<()> {
+        self.set_page_annotation_additional_actions(
+            index,
+            annotation_index,
+            &AnnotationAdditionalActions::default(),
+        )
     }
 }

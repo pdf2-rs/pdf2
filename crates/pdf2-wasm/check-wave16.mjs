@@ -334,3 +334,69 @@ refuses(
   () => appearanceDoc.pageAnnotationAppearanceRole(0, 0, 'sideways'),
   'pageAnnotationAppearanceRole refuses an unknown role',
 );
+
+// Annotation /AA additional actions.
+const aaPdf = simplePdf([
+  '<< /Type /Catalog /Pages 2 0 R >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R 5 0 R] >>',
+  '<< /Type /Annot /Subtype /Highlight /Rect [10 10 50 30] /Contents (keep) >>',
+  '<< /Type /Annot /Subtype /Widget /Rect [60 10 160 30] /T (Field) /FT /Tx >>',
+]);
+const aaDoc = wasm.open(aaPdf, undefined);
+expect(
+  aaDoc.pageAnnotationAdditionalActions(0).every((value) => value === null),
+  'initial additional actions',
+);
+const aaSet = wasm.open(
+  aaDoc.setAnnotationAdditionalActions(0, 1, {
+    enter: { action: 'uri', target: 'https://example.com/enter' },
+    exit: { action: 'goto', page: 1 },
+    mouseDown: { action: 'hide', fields: ['Field'], hidden: false },
+    focus: { action: 'uri', target: 'https://example.com/focus' },
+    blur: { action: 'hide', fields: ['Field'], hidden: true },
+  }),
+  undefined,
+);
+const aa = aaSet.pageAnnotationAdditionalActions(0);
+expect(aa[0] === null, 'highlight /AA remains null');
+expect(
+  aa[1] &&
+    aa[1].enter?.action === 'uri' &&
+    aa[1].enter?.target === 'https://example.com/enter' &&
+    aa[1].exit?.action === 'goto' &&
+    aa[1].exit?.page === 1 &&
+    aa[1].mouseDown?.action === 'hide' &&
+    aa[1].mouseDown?.hidden === false &&
+    aa[1].focus?.action === 'uri' &&
+    aa[1].blur?.action === 'hide' &&
+    aa[1].blur?.hidden === true,
+  `setAnnotationAdditionalActions: ${JSON.stringify(aa)}`,
+);
+expect(
+  aaSet.annotations(0)[0].contents === 'keep',
+  'additional actions preserve unrelated annotation keys',
+);
+refuses(
+  () =>
+    aaDoc.setAnnotationAdditionalActions(0, 0, {
+      focus: { action: 'uri', target: 'https://example.com' },
+    }),
+  'setAnnotationAdditionalActions refuses focus on a non-widget annotation',
+);
+refuses(
+  () => aaDoc.setAnnotationAdditionalActions(0, 1, { exit: { action: 'goto', page: 99 } }),
+  'setAnnotationAdditionalActions refuses an out-of-range destination',
+);
+refuses(
+  () =>
+    aaDoc.setAnnotationAdditionalActions(0, 1, {
+      enter: { action: 'javascript', target: 'x' },
+    }),
+  'setAnnotationAdditionalActions refuses an unmodelled action',
+);
+const aaCleared = wasm.open(aaSet.setAnnotationAdditionalActions(0, 1, null), undefined);
+expect(
+  aaCleared.pageAnnotationAdditionalActions(0).every((value) => value === null),
+  'setAnnotationAdditionalActions(null) clears /AA',
+);
