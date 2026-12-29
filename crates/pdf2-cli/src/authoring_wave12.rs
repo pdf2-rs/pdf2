@@ -77,7 +77,7 @@ fn set_field_actions(
 ) -> Result<(), Failure> {
     let actions = load_json(actions_file, shapes::field_actions)?;
     let mut edit = MutableDocument::new(open(run)?);
-    edit.set_field_additional_actions(field, &actions)
+    edit.set_field_additional_actions_detail(field, &actions)
         .map_err(|error| at(run, error))?;
     save_and_write(&edit, run, out)?;
     written(run, out, "field actions set")
@@ -85,7 +85,7 @@ fn set_field_actions(
 
 fn clear_field_actions(run: &Run, field: &str, out: &Path) -> Result<(), Failure> {
     let mut edit = MutableDocument::new(open(run)?);
-    edit.clear_field_additional_actions(field)
+    edit.clear_field_additional_actions_detail(field)
         .map_err(|error| at(run, error))?;
     save_and_write(&edit, run, out)?;
     written(run, out, "field actions cleared")

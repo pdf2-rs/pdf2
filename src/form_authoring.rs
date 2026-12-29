@@ -11,7 +11,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::action::Action;
-use crate::additional_actions::trigger;
+use crate::action_detail::ActionDetail;
+use crate::additional_actions::{trigger, trigger_detail};
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::forms::Field;
@@ -31,6 +32,20 @@ pub struct FieldAdditionalActions {
     pub validate: Option<Action>,
     /// `/C`: when another field's value changes and this field is in `/CO`.
     pub calculate: Option<Action>,
+}
+
+/// A field's `/AA` additional-actions dictionary with every structured action
+/// kind (§12.7.3, Table 222).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FieldAdditionalActionsDetail {
+    /// `/K`: when the user changes a field's value.
+    pub keystroke: Option<ActionDetail>,
+    /// `/F`: before the field's value is displayed.
+    pub format: Option<ActionDetail>,
+    /// `/V`: when the field's value changes.
+    pub validate: Option<ActionDetail>,
+    /// `/C`: when another field's value changes and this field is in `/CO`.
+    pub calculate: Option<ActionDetail>,
 }
 
 /// One widget's `/MK` appearance characteristics (§12.5.2, Table 189).
@@ -204,6 +219,43 @@ impl Document {
             format: trigger(self, &aa, b"F")?,
             validate: trigger(self, &aa, b"V")?,
             calculate: trigger(self, &aa, b"C")?,
+        }))
+    }
+
+    /// Read the `/AA` dictionary of field `name` with every structured action
+    /// kind.
+    pub fn field_additional_actions_detail(
+        &self,
+        name: &str,
+    ) -> Result<Option<FieldAdditionalActionsDetail>> {
+        let field = crate::forms::field(self, name)?
+            .ok_or_else(|| Error::form(alloc::format!("no field named `{name}`")))?;
+        let Some(id) = field_write_id(&field) else {
+            return Ok(None);
+        };
+        let object = self.get_object(id)?;
+        let dict = object
+            .as_dict()
+            .ok_or_else(|| Error::malformed("the field's object is not a dictionary"))?;
+        let Some(value) = dict.get(b"AA") else {
+            return Ok(None);
+        };
+        let aa = match self.resolve_shallow(Some(value))? {
+            Some(Object::Dictionary(dict)) => dict,
+            Some(Object::Null) | None => return Ok(None),
+            _ => return Err(Error::malformed("/AA must be a dictionary")),
+        };
+        if aa.entries().len() > MAX_FORM_AUTHORING_ENTRIES {
+            return Err(Error::TooMany {
+                what: "a field /AA dictionary's entries",
+                limit: MAX_FORM_AUTHORING_ENTRIES,
+            });
+        }
+        Ok(Some(FieldAdditionalActionsDetail {
+            keystroke: trigger_detail(self, &aa, b"K")?,
+            format: trigger_detail(self, &aa, b"F")?,
+            validate: trigger_detail(self, &aa, b"V")?,
+            calculate: trigger_detail(self, &aa, b"C")?,
         }))
     }
 

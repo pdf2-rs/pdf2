@@ -1,6 +1,9 @@
 //! Formatting helpers for the wave9 CLI read commands.
 
-use pdf2::{Action, CatalogAdditionalActions, Collection, DestinationKind, PageAdditionalActions};
+use pdf2::{
+    Action, ActionDetail, CatalogAdditionalActionsDetail, Collection, DestinationKind,
+    PageAdditionalActionsDetail,
+};
 
 use crate::args::{Failure, Run};
 use crate::commands::{display, path_text};
@@ -17,12 +20,19 @@ pub(super) fn kind_name(kind: DestinationKind) -> &'static str {
     }
 }
 
-pub(super) fn action_json(action: &Action) -> String {
-    format!("{{{}}}", crate::commands::action_json_fields(action))
+fn action_detail_json(action: &ActionDetail) -> String {
+    format!("{{{}}}", crate::commands::action_detail_json_fields(action))
 }
 
-pub(super) fn option_action_json(action: Option<&Action>) -> String {
-    action.map_or_else(|| "null".to_owned(), action_json)
+fn option_action_detail_json(action: Option<&ActionDetail>) -> String {
+    action.map_or_else(|| "null".to_owned(), action_detail_json)
+}
+
+pub(super) fn action_detail_text(action: &ActionDetail) -> String {
+    match action {
+        ActionDetail::Action(action) => action_text(action),
+        other => crate::commands::action_detail_text(other),
+    }
 }
 
 pub(super) fn action_text(action: &Action) -> String {
@@ -64,22 +74,22 @@ pub(super) fn written(run: &Run, out: &std::path::Path, action: &str) -> Result<
     Ok(())
 }
 
-pub(super) fn catalog_actions_json(aa: &CatalogAdditionalActions) -> String {
+pub(super) fn catalog_actions_json(aa: &CatalogAdditionalActionsDetail) -> String {
     format!(
         "{{\"willClose\":{},\"willSave\":{},\"didSave\":{},\"willPrint\":{},\"didPrint\":{}}}",
-        option_action_json(aa.will_close.as_ref()),
-        option_action_json(aa.will_save.as_ref()),
-        option_action_json(aa.did_save.as_ref()),
-        option_action_json(aa.will_print.as_ref()),
-        option_action_json(aa.did_print.as_ref()),
+        option_action_detail_json(aa.will_close.as_ref()),
+        option_action_detail_json(aa.will_save.as_ref()),
+        option_action_detail_json(aa.did_save.as_ref()),
+        option_action_detail_json(aa.will_print.as_ref()),
+        option_action_detail_json(aa.did_print.as_ref()),
     )
 }
 
-pub(super) fn page_actions_json(aa: &PageAdditionalActions) -> String {
+pub(super) fn page_actions_json(aa: &PageAdditionalActionsDetail) -> String {
     format!(
         "{{\"open\":{},\"close\":{}}}",
-        option_action_json(aa.open.as_ref()),
-        option_action_json(aa.close.as_ref()),
+        option_action_detail_json(aa.open.as_ref()),
+        option_action_detail_json(aa.close.as_ref()),
     )
 }
 

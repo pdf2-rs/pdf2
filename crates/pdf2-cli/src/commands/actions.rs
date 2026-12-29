@@ -2,7 +2,10 @@
 
 use std::io::Write as _;
 
-use pdf2::{Action, ActionDetail, DestinationKind, OcgStateChange};
+use pdf2::{
+    Action, ActionDetail, DestinationKind, GoToERelationship, GoToETarget, GoToETargetAnnotation,
+    GoToETargetPage, OcgStateChange,
+};
 
 use super::{Failure, Run, at, display, json, object_text, open, option_json, rect_array};
 
@@ -150,6 +153,62 @@ fn detail_ocg_changes_json(changes: &[OcgStateChange]) -> String {
     format!("[{}]", items.join(","))
 }
 
+fn goto_e_target_json(target: &GoToETarget) -> String {
+    let (page, page_name) = match &target.page {
+        Some(GoToETargetPage::Page(index)) => ((index + 1).to_string(), "null".to_owned()),
+        Some(GoToETargetPage::Named(name)) => ("null".to_owned(), json::string(name)),
+        None => ("null".to_owned(), "null".to_owned()),
+    };
+    let (annotation, annotation_name) = match &target.annotation {
+        Some(GoToETargetAnnotation::Index(index)) => ((index + 1).to_string(), "null".to_owned()),
+        Some(GoToETargetAnnotation::Name(name)) => ("null".to_owned(), json::string(name)),
+        None => ("null".to_owned(), "null".to_owned()),
+    };
+    let relationship = match target.relationship {
+        GoToERelationship::Parent => "parent",
+        GoToERelationship::Child => "child",
+    };
+    let name = target
+        .name
+        .as_deref()
+        .map_or_else(|| "null".to_owned(), json::string);
+    let nested = target
+        .target
+        .as_ref()
+        .map_or_else(|| "null".to_owned(), |target| goto_e_target_json(target));
+    format!(
+        "{{\"relationship\":{},\"name\":{name},\"page\":{page},\"pageName\":{page_name},\"annotation\":{annotation},\"annotationName\":{annotation_name},\"target\":{nested}}}",
+        json::string(relationship)
+    )
+}
+
+fn goto_e_target_text(target: &GoToETarget) -> String {
+    let mut out = match target.relationship {
+        GoToERelationship::Parent => "parent".to_owned(),
+        GoToERelationship::Child => match (&target.name, &target.page, &target.annotation) {
+            (Some(name), _, _) => format!("child {name}"),
+            (_, Some(GoToETargetPage::Page(page)), Some(GoToETargetAnnotation::Index(index))) => {
+                format!("child page {} annotation {}", page + 1, index + 1)
+            }
+            (_, Some(GoToETargetPage::Page(page)), Some(GoToETargetAnnotation::Name(name))) => {
+                format!("child page {} annotation {name}", page + 1)
+            }
+            (_, Some(GoToETargetPage::Named(dest)), Some(GoToETargetAnnotation::Index(index))) => {
+                format!("child dest {dest} annotation {}", index + 1)
+            }
+            (_, Some(GoToETargetPage::Named(dest)), Some(GoToETargetAnnotation::Name(name))) => {
+                format!("child dest {dest} annotation {name}")
+            }
+            _ => "child".to_owned(),
+        },
+    };
+    if let Some(nested) = &target.target {
+        out.push_str(" -> ");
+        out.push_str(&goto_e_target_text(nested));
+    }
+    out
+}
+
 /// JSON fields for one complete-model action.
 pub(crate) fn action_detail_json_fields(action: &ActionDetail) -> String {
     match action {
@@ -180,10 +239,34 @@ pub(crate) fn action_detail_json_fields(action: &ActionDetail) -> String {
             "\"action\":\"setocgstate\",\"target\":null,\"changes\":{},\"preserveRadioButtons\":{preserve_radio_buttons}",
             detail_ocg_changes_json(changes)
         ),
+        ActionDetail::GoToE {
+            file,
+            destination,
+            new_window,
+            target,
+        } => {
+            let file = json::string(file);
+            let named = destination
+                .name
+                .as_deref()
+                .map_or_else(|| "null".to_owned(), json::string);
+            let target = target
+                .as_ref()
+                .map_or_else(|| "null".to_owned(), goto_e_target_json);
+            format!(
+                "\"action\":\"gotoe\",\"target\":{file},\"file\":{file},\"page\":{},\"kind\":{},\"name\":{named},\"newWindow\":{new_window},\"targetChain\":{target}",
+                page_number(destination.page),
+                json::string(kind_name(destination.kind)),
+            )
+        }
+        ActionDetail::GoToDp { part } => {
+            let id = json::string(&format!("{} {}", part.number, part.generation));
+            format!("\"action\":\"gotodp\",\"target\":{id},\"part\":{id}")
+        }
     }
 }
 
-fn action_detail_text(action: &ActionDetail) -> String {
+pub(crate) fn action_detail_text(action: &ActionDetail) -> String {
     match action {
         ActionDetail::Action(action) => action_text(action),
         ActionDetail::SubmitForm {
@@ -205,6 +288,36 @@ fn action_detail_text(action: &ActionDetail) -> String {
             "set-ocg-state {} change(s) preserve-rb {preserve_radio_buttons}",
             changes.len()
         ),
+        ActionDetail::GoToE {
+            file,
+            destination,
+            new_window,
+            target,
+        } => {
+            let mut out = format!("gotoe {file} ");
+            if let Some(index) = destination.page {
+                out.push_str(&format!(
+                    "page {} ({})",
+                    index + 1,
+                    kind_name(destination.kind)
+                ));
+            } else if let Some(name) = &destination.name {
+                out.push_str(&format!("named {name}"));
+            } else {
+                out.push_str("unresolved");
+            }
+            if *new_window {
+                out.push_str(" new-window");
+            }
+            if let Some(target) = target {
+                out.push_str(" target ");
+                out.push_str(&goto_e_target_text(target));
+            }
+            out
+        }
+        ActionDetail::GoToDp { part } => {
+            format!("gotodp {} {}", part.number, part.generation)
+        }
     }
 }
 
@@ -264,12 +377,12 @@ pub fn links(run: &Run) -> Result<(), Failure> {
 pub fn open_action(run: &Run) -> Result<(), Failure> {
     let document = open(run)?;
     let action = document
-        .open_action_detail()
+        .open_action_full_detail()
         .map_err(|error| at(run, error))?;
     if run.json {
         let value = action.as_ref().map_or_else(
             || "null".to_owned(),
-            |action| format!("{{{}}}", action_json_fields(action)),
+            |action| format!("{{{}}}", action_detail_json_fields(action)),
         );
         println!(
             "{{\"file\":{},\"openAction\":{value}}}",
@@ -277,7 +390,7 @@ pub fn open_action(run: &Run) -> Result<(), Failure> {
         );
     } else {
         match &action {
-            Some(action) => println!("{}", action_text(action)),
+            Some(action) => println!("{}", action_detail_text(action)),
             None => println!("none"),
         }
     }

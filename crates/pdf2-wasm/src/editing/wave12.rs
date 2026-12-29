@@ -2,12 +2,13 @@
 //! calculation order, widget `/MK` appearance characteristics and the
 //! optional content default configuration.
 
-use pdf2::{FieldAdditionalActions, FormFieldAppearances, WidgetAppearance};
+use pdf2::{FieldAdditionalActionsDetail, FormFieldAppearances, WidgetAppearance};
 use wasm_bindgen::prelude::*;
 
+use super::action_detail_args::field_actions_detail_arg;
 use super::failure;
 use super::wave12_args::{
-    calculation_order_arg, field_actions_arg, optional_content_default_arg, widget_appearance_arg,
+    calculation_order_arg, optional_content_default_arg, widget_appearance_arg,
 };
 use crate::PdfDocument;
 
@@ -19,7 +20,7 @@ fn optional_text(object: &js_sys::Object, key: &str, value: Option<&str>) {
     set(object, key, value.map_or(JsValue::NULL, JsValue::from_str));
 }
 
-fn field_actions_value(aa: &FieldAdditionalActions) -> JsValue {
+fn field_actions_value(aa: &FieldAdditionalActionsDetail) -> JsValue {
     let object = js_sys::Object::new();
     for (key, action) in [
         ("keystroke", aa.keystroke.as_ref()),
@@ -30,7 +31,7 @@ fn field_actions_value(aa: &FieldAdditionalActions) -> JsValue {
         set(
             &object,
             key,
-            action.map_or(JsValue::NULL, crate::action_value::action_object),
+            action.map_or(JsValue::NULL, crate::action_value::action_detail_object),
         );
     }
     object.into()
@@ -84,7 +85,7 @@ impl PdfDocument {
     pub fn field_additional_actions(&self, field: &str) -> Result<JsValue, JsError> {
         let Some(aa) = self
             .document
-            .field_additional_actions(field)
+            .field_additional_actions_detail(field)
             .map_err(failure)?
         else {
             return Ok(JsValue::NULL);
@@ -99,9 +100,9 @@ impl PdfDocument {
         field: &str,
         actions: JsValue,
     ) -> Result<js_sys::Uint8Array, JsError> {
-        let parsed = field_actions_arg(&actions)?;
+        let parsed = field_actions_detail_arg(&actions)?;
         let mut edit = self.editable()?;
-        edit.set_field_additional_actions(field, &parsed)
+        edit.set_field_additional_actions_detail(field, &parsed)
             .map_err(failure)?;
         Self::saved(&edit)
     }
@@ -113,7 +114,7 @@ impl PdfDocument {
         field: &str,
     ) -> Result<js_sys::Uint8Array, JsError> {
         let mut edit = self.editable()?;
-        edit.clear_field_additional_actions(field)
+        edit.clear_field_additional_actions_detail(field)
             .map_err(failure)?;
         Self::saved(&edit)
     }

@@ -4,14 +4,14 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::action::Action;
+use crate::action::{Action, GoToETarget, RemoteDestination};
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
 use crate::page::{Page, Rect};
 
 /// Most field names one form action may carry.
-const MAX_ACTION_ENTRIES: usize = 4096;
+pub(crate) const MAX_ACTION_ENTRIES: usize = 4096;
 
 /// Submit-form flag bit 1: include/exclude the listed fields (§12.7.5.2).
 pub const SUBMIT_FORM_INCLUDE_EXCLUDE: u32 = 1 << 0;
@@ -106,6 +106,22 @@ pub enum ActionDetail {
         changes: Vec<OcgStateChange>,
         /// `/PreserveRB`: preserve radio-button relationships (default `true`).
         preserve_radio_buttons: bool,
+    },
+    /// A `/GoToE` action: a destination in an embedded file (§12.6.4.4).
+    GoToE {
+        /// `/F`: the root document file specification name.
+        file: String,
+        /// `/D`: the destination in the target document.
+        destination: RemoteDestination,
+        /// `/NewWindow`: open the target in a new window.
+        new_window: bool,
+        /// `/T`: the optional bounded target dictionary chain.
+        target: Option<GoToETarget>,
+    },
+    /// A `/GoToDp` action: jump to a document part (§12.6.4.5).
+    GoToDp {
+        /// `/Dp`: the declared, `/Type /DPart` object id.
+        part: ObjectId,
     },
 }
 
@@ -206,7 +222,7 @@ impl Document {
         self.action_full_detail(Some(value)).map(Some)
     }
 
-    fn action_full_detail(&self, action: Option<&Object>) -> Result<ActionDetail> {
+    pub(crate) fn action_full_detail(&self, action: Option<&Object>) -> Result<ActionDetail> {
         let Some(Object::Dictionary(dict)) = action else {
             return Ok(ActionDetail::Action(Action::Other("none")));
         };
@@ -221,6 +237,8 @@ impl Document {
             Some(name) if name == b"ResetForm" => self.reset_form_action(dict),
             Some(name) if name == b"ImportData" => self.import_data_action(dict),
             Some(name) if name == b"SetOCGState" => self.set_ocg_state_action(dict),
+            Some(name) if name == b"GoToE" => self.goto_e_action(dict),
+            Some(name) if name == b"GoToDp" => self.goto_dp_action(dict),
             _ => self.action_detail(action).map(ActionDetail::Action),
         }
     }

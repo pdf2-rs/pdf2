@@ -12,7 +12,9 @@ extern crate alloc;
 
 mod action;
 mod action_detail;
+mod action_detail_extra;
 mod action_detail_write;
+mod action_open;
 mod action_read;
 mod action_write;
 pub mod additional_actions;
@@ -154,6 +156,7 @@ mod writer_support;
 mod xref_stream;
 mod xref_table;
 
+pub use action::{GoToERelationship, GoToETarget, GoToETargetAnnotation, GoToETargetPage};
 pub use action_detail::{
     ActionDetail, LinkActionDetail, OcgStateChange, RESET_FORM_FLAG_MASK,
     RESET_FORM_INCLUDE_EXCLUDE, SUBMIT_FORM_CANONICAL_FORMAT, SUBMIT_FORM_EMBED_FORM,
@@ -163,7 +166,10 @@ pub use action_detail::{
     SUBMIT_FORM_INCLUDE_NO_VALUE_FIELDS, SUBMIT_FORM_SUBMIT_COORDINATES, SUBMIT_FORM_SUBMIT_PDF,
     SUBMIT_FORM_XFDF,
 };
-pub use additional_actions::{CatalogAdditionalActions, PageAdditionalActions};
+pub use additional_actions::{
+    CatalogAdditionalActions, CatalogAdditionalActionsDetail, PageAdditionalActions,
+    PageAdditionalActionsDetail,
+};
 pub use annotation_free_text::{FreeTextAnnotation, FreeTextProperties};
 pub use annotation_geometry::AnnotationGeometry;
 pub use annotation_line_ends::{LINE_ENDINGS, LineEndings};
@@ -192,7 +198,9 @@ pub use error::{Error, Result};
 pub use extensions::DeveloperExtension;
 pub use file_attachment::FileAttachmentAnnotation;
 pub use filter::{Filter, FilterSpec, Predictor};
-pub use form_authoring::{FieldAdditionalActions, FormFieldAppearances, WidgetAppearance};
+pub use form_authoring::{
+    FieldAdditionalActions, FieldAdditionalActionsDetail, FormFieldAppearances, WidgetAppearance,
+};
 pub use form_create::{
     CheckboxFieldSpec, ChoiceFieldSpec, PushButtonSpec, RadioGroupSpec, RadioOption,
     SignatureFieldSpec, TextFieldSpec,

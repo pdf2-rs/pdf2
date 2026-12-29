@@ -448,14 +448,29 @@ the string, stream and embedded-file ciphers (`Identity`, `RC4`, `AES-128` or
 `AES-256`) and each `/CF` crypt filter by name, with no key material. The
 human-readable `info` output is unchanged.
 
-`links` and `open-action` report `action` (`uri`, `goto`, `gotor`, `launch`,
-`thread`, `hide`, `named` or `other`) and `target`; structured fields follow
-the action: `page` (1-based) and `kind` for destinations, `file`/`name`/
-`newWindow` for `gotor`, `file` for `launch`, `file`/`thread` for `thread`,
+`links`, `open-action`, `outlines` and `additional-actions` report `action`
+(`uri`, `goto`, `gotor`, `gotoe`, `gotodp`, `launch`, `thread`, `hide`, `named`,
+`submitform`, `resetform`, `importdata`, `setocgstate` or `other`) and `target`;
+structured fields follow the action: `page` (1-based) and `kind` for
+destinations, `file`/`name`/`newWindow` for `gotor`, `file`, 1-based `page` or
+`name`, `kind`, `newWindow` and `targetChain` for `gotoe`, an object id string
+in `part` for `gotodp`, `file` for `launch`, `file`/`thread` for `thread`,
 `fields`/`hidden` for `hide`, and `name` for `named`. Human output spells the
 same values (`gotor remote.pdf page 3 (fitHorizontally) new-window`,
-`launch app.exe`, `thread article.pdf thread-7`, `show Field.A,Field.B`,
-`named NextPage`).
+`gotoe embedded.pdf page 3 (fitHorizontally) new-window target child Embedded`,
+`gotodp 4 0`, `launch app.exe`, `thread article.pdf thread-7`,
+`show Field.A,Field.B`, `named NextPage`).
+
+A `gotoe` `targetChain` is `null` or a target dictionary object with
+`relationship` (`"parent"` or `"child"`), optional `/N` `name`, a 1-based
+`page` or `pageName` named destination, a 1-based annotation `annotation` or
+`annotationName` `/NM` string, and an optional nested `target` continuing the
+chain (bounded to 64 levels, refusing cycles). The authoring commands
+`set-field-action`, `add-link-action`, `set-link-action`, `set-outlines`,
+`set-additional-actions` and `set-field-actions` accept the same action objects
+as `--spec`/JSON input, including `gotoe`/`gotodp`; a `gotodp` part must be a
+declared `/Type /DPart` object in the document's `/DPartRoot` hierarchy, and a
+refused action leaves `--out` untouched.
 
 `images` lists each page's `/Resources /XObject` entries whose `/Subtype` is
 `/Image` (including indirect `/Resources`, `/XObject` dictionaries and entries),

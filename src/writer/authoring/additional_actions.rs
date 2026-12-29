@@ -4,8 +4,13 @@
 use alloc::vec::Vec;
 
 use crate::action::Action;
+use crate::action_detail::ActionDetail;
+use crate::action_detail_write::action_detail_object;
 use crate::action_write::{PageTarget, action_object};
-use crate::additional_actions::{CatalogAdditionalActions, PageAdditionalActions};
+use crate::additional_actions::{
+    CatalogAdditionalActions, CatalogAdditionalActionsDetail, PageAdditionalActions,
+    PageAdditionalActionsDetail,
+};
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
 use crate::page::Rect;
@@ -53,6 +58,35 @@ fn entries_dictionary(
     }
 }
 
+fn detail_entries_dictionary(
+    builder: &DocumentBuilder,
+    entries: &[(&str, Option<&ActionDetail>)],
+) -> Result<Option<Dictionary>> {
+    let mut dict = Dictionary::new();
+    for (key, action) in entries {
+        if let Some(action) = action {
+            dict.insert(
+                key.as_bytes().to_vec(),
+                action_detail_object(
+                    action,
+                    |index| page_target(builder, index),
+                    |_| false,
+                    |_| {
+                        Err(Error::malformed(
+                            "a /GoToDp action names an undeclared document part",
+                        ))
+                    },
+                )?,
+            );
+        }
+    }
+    if dict.entries().is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(dict))
+    }
+}
+
 impl DocumentBuilder {
     /// Replace the catalog's `/AA` additional-actions dictionary (§12.6.3).
     ///
@@ -82,10 +116,40 @@ impl DocumentBuilder {
         Ok(())
     }
 
+    /// Replace the catalog's `/AA` dictionary using the complete action model.
+    pub fn set_catalog_additional_actions_detail(
+        &mut self,
+        actions: &CatalogAdditionalActionsDetail,
+    ) -> Result<()> {
+        let entries = [
+            ("WC", actions.will_close.as_ref()),
+            ("WS", actions.will_save.as_ref()),
+            ("DS", actions.did_save.as_ref()),
+            ("WP", actions.will_print.as_ref()),
+            ("DP", actions.did_print.as_ref()),
+        ];
+        let aa = detail_entries_dictionary(self, &entries)?;
+        let catalog = self.catalog_dictionary_mut()?;
+        match aa {
+            Some(dict) => {
+                catalog.insert("AA", Object::Dictionary(dict));
+            }
+            None => {
+                catalog.remove(b"AA");
+            }
+        }
+        Ok(())
+    }
+
     /// Remove the catalog's `/AA` additional-actions dictionary.
     pub fn clear_catalog_additional_actions(&mut self) -> Result<()> {
         self.catalog_dictionary_mut()?.remove(b"AA");
         Ok(())
+    }
+
+    /// Remove the catalog's `/AA` additional-actions dictionary.
+    pub fn clear_catalog_additional_actions_detail(&mut self) -> Result<()> {
+        self.set_catalog_additional_actions_detail(&CatalogAdditionalActionsDetail::default())
     }
 
     /// Write page `index`'s `/AA` additional-actions dictionary (§12.6.3).
@@ -112,9 +176,35 @@ impl DocumentBuilder {
         Ok(())
     }
 
+    /// Write page `index`'s `/AA` dictionary using the complete action model.
+    pub fn set_page_additional_actions_detail(
+        &mut self,
+        index: usize,
+        actions: &PageAdditionalActionsDetail,
+    ) -> Result<()> {
+        let _ = page_target(self, index)?;
+        let entries = [("O", actions.open.as_ref()), ("C", actions.close.as_ref())];
+        let aa = detail_entries_dictionary(self, &entries)?;
+        let page = self.page_dictionary_mut(index)?;
+        match aa {
+            Some(dict) => {
+                page.insert("AA", Object::Dictionary(dict));
+            }
+            None => {
+                page.remove(b"AA");
+            }
+        }
+        Ok(())
+    }
+
     /// Remove page `index`'s `/AA` additional-actions dictionary.
     pub fn clear_page_additional_actions(&mut self, index: usize) -> Result<()> {
         self.page_dictionary_mut(index)?.remove(b"AA");
         Ok(())
+    }
+
+    /// Remove page `index`'s `/AA` additional-actions dictionary.
+    pub fn clear_page_additional_actions_detail(&mut self, index: usize) -> Result<()> {
+        self.set_page_additional_actions_detail(index, &PageAdditionalActionsDetail::default())
     }
 }

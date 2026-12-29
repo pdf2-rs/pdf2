@@ -247,7 +247,7 @@ pub(crate) fn run(extra: &Extra9) -> Result<(), Failure> {
             let document = open(run)?;
             if let Some(page) = page {
                 let aa = document
-                    .page_additional_actions(*page)
+                    .page_additional_actions_detail(*page)
                     .map_err(|error| at(run, error))?;
                 let value = aa
                     .as_ref()
@@ -261,7 +261,7 @@ pub(crate) fn run(extra: &Extra9) -> Result<(), Failure> {
                 } else if let Some(aa) = aa {
                     for (label, action) in [("open", &aa.open), ("close", &aa.close)] {
                         if let Some(action) = action {
-                            println!("{label}: {}", action_text(action));
+                            println!("{label}: {}", action_detail_text(action));
                         }
                     }
                 } else {
@@ -269,7 +269,7 @@ pub(crate) fn run(extra: &Extra9) -> Result<(), Failure> {
                 }
             } else {
                 let aa = document
-                    .catalog_additional_actions()
+                    .catalog_additional_actions_detail()
                     .map_err(|error| at(run, error))?;
                 let value = aa
                     .as_ref()
@@ -288,7 +288,7 @@ pub(crate) fn run(extra: &Extra9) -> Result<(), Failure> {
                         ("did print", &aa.did_print),
                     ] {
                         if let Some(action) = action {
-                            println!("{label}: {}", action_text(action));
+                            println!("{label}: {}", action_detail_text(action));
                         }
                     }
                 } else {

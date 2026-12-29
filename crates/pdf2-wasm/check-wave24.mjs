@@ -186,4 +186,216 @@ expect(
   `builder outline action: ${JSON.stringify(builtItem)}`,
 );
 
+// GoToE and GoToDp actions across links, OpenAction, AA and form field
+// actions, including the bounded target chain.
+const gotoeDpPdf = simplePdf([
+  '<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R /DPartRoot << /DPartRootNode 8 0 R >> /OpenAction << /S /GoToE /F (start.pdf) /D 0 /NewWindow true /T << /R /C /N (child) >> >> /AA << /WC << /S /GoToDp /Dp 8 0 R >> >> >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [5 0 R 6 0 R 7 0 R] /AA << /O << /S /GoToE /F (page.pdf) /D [1 /Fit] /T << /R /C /N (pagechild) >> >> >> >>',
+  '<< /Fields [5 0 R] >>',
+  '<< /Type /Annot /Subtype /Widget /FT /Tx /T (Name) /Rect [10 10 100 30] /P 3 0 R >>',
+  '<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /A << /S /GoToE /F (embedded.pdf) /D [2 /FitH 0] /NewWindow true /T << /R /C /N (Embedded) /T << /R /P >> >> >> >>',
+  '<< /Type /Annot /Subtype /Link /Rect [10 0 20 10] /A << /S /GoToDp /Dp 8 0 R >> >>',
+  '<< /Type /DPart /DParts [9 0 R] >>',
+  '<< /Type /DPart /Parent 8 0 R >>',
+]);
+const gotoeDp = wasm.open(gotoeDpPdf, undefined);
+const gotoeLinks = gotoeDp.links(0);
+expect(
+  gotoeLinks.length === 2 &&
+    gotoeLinks[0].action === 'gotoe' &&
+    gotoeLinks[0].target === 'embedded.pdf' &&
+    gotoeLinks[0].file === 'embedded.pdf' &&
+    gotoeLinks[0].page === 3 &&
+    gotoeLinks[0].kind === 'fitHorizontally' &&
+    gotoeLinks[0].newWindow === true &&
+    gotoeLinks[0].targetChain.relationship === 'child' &&
+    gotoeLinks[0].targetChain.name === 'Embedded' &&
+    gotoeLinks[0].targetChain.page === null &&
+    gotoeLinks[0].targetChain.target.relationship === 'parent' &&
+    gotoeLinks[0].targetChain.target.target === null,
+  `GoToE link fields: ${JSON.stringify(gotoeLinks[0])}`,
+);
+expect(
+  gotoeLinks[1].action === 'gotodp' &&
+    gotoeLinks[1].target === '8 0' &&
+    gotoeLinks[1].part === '8 0',
+  `GoToDp link fields: ${JSON.stringify(gotoeLinks[1])}`,
+);
+const gotoeOpen = gotoeDp.openAction();
+expect(
+  gotoeOpen &&
+    gotoeOpen.action === 'gotoe' &&
+    gotoeOpen.file === 'start.pdf' &&
+    gotoeOpen.page === 1 &&
+    gotoeOpen.newWindow === true &&
+    gotoeOpen.targetChain.relationship === 'child' &&
+    gotoeOpen.targetChain.name === 'child',
+  `GoToE openAction fields: ${JSON.stringify(gotoeOpen)}`,
+);
+const gotoeCatalogAA = gotoeDp.catalogAdditionalActions();
+expect(
+  gotoeCatalogAA &&
+    gotoeCatalogAA.willClose.action === 'gotodp' &&
+    gotoeCatalogAA.willClose.part === '8 0',
+  `catalog AA GoToDp: ${JSON.stringify(gotoeCatalogAA)}`,
+);
+const gotoePageAA = gotoeDp.pageAdditionalActions(0);
+expect(
+  gotoePageAA &&
+    gotoePageAA.open.action === 'gotoe' &&
+    gotoePageAA.open.file === 'page.pdf' &&
+    gotoePageAA.open.targetChain.name === 'pagechild',
+  `page AA GoToE: ${JSON.stringify(gotoePageAA)}`,
+);
+
+const gotoeField = wasm.open(
+  gotoeDp.setFieldAction('Name', { action: 'gotodp', part: '8 0' }),
+  undefined,
+);
+expect(
+  gotoeField.formFieldAction('Name').action === 'gotodp' &&
+    gotoeField.formFieldAction('Name').part === '8 0',
+  `setFieldAction gotodp: ${JSON.stringify(gotoeField.formFieldAction('Name'))}`,
+);
+const gotoeAdded = wasm.open(
+  gotoeDp.addLinkWithAction(0, [10, 10, 70, 30], {
+    action: 'gotoe',
+    file: 'emb.pdf',
+    page: 2,
+    kind: 'fit',
+    newWindow: true,
+    targetChain: {
+      relationship: 'child',
+      name: 'Embedded',
+      target: { relationship: 'parent' },
+    },
+  }),
+  undefined,
+);
+const gotoeAddedLink = gotoeAdded
+  .links(0)
+  .find((entry) => entry.file === 'emb.pdf');
+expect(
+  gotoeAddedLink &&
+    gotoeAddedLink.action === 'gotoe' &&
+    gotoeAddedLink.page === 2 &&
+    gotoeAddedLink.kind === 'fit' &&
+    gotoeAddedLink.newWindow === true &&
+    gotoeAddedLink.targetChain.relationship === 'child' &&
+    gotoeAddedLink.targetChain.name === 'Embedded' &&
+    gotoeAddedLink.targetChain.target.relationship === 'parent',
+  `addLinkWithAction gotoe: ${JSON.stringify(gotoeAddedLink)}`,
+);
+const gotoeOutlined = wasm.open(
+  gotoeDp.setOutlines([
+    { title: 'Part', action: { action: 'gotodp', part: '8 0' } },
+    {
+      title: 'Embed',
+      action: {
+        action: 'gotoe',
+        file: 'x.pdf',
+        name: 'Start',
+        targetChain: { relationship: 'child', name: 'Embedded' },
+      },
+    },
+  ]),
+  undefined,
+);
+const gotoeOutlineItems = gotoeOutlined.outlines();
+expect(
+  gotoeOutlineItems[0].action.action === 'gotodp' &&
+    gotoeOutlineItems[0].action.part === '8 0' &&
+    gotoeOutlineItems[1].action.action === 'gotoe' &&
+    gotoeOutlineItems[1].action.targetChain.name === 'Embedded',
+  `setOutlines gotoe/gotodp: ${JSON.stringify(gotoeOutlineItems)}`,
+);
+const gotoeAA = wasm.open(
+  gotoeDp.setPageAdditionalActions(0, {
+    open: { action: 'gotodp', part: '8 0' },
+  }),
+  undefined,
+);
+expect(
+  gotoeAA.pageAdditionalActions(0).open.action === 'gotodp' &&
+    gotoeAA.pageAdditionalActions(0).open.part === '8 0',
+  `setPageAdditionalActions gotodp: ${JSON.stringify(gotoeAA.pageAdditionalActions(0))}`,
+);
+const gotoeFieldAA = wasm.open(
+  gotoeDp.setFieldAdditionalActions('Name', {
+    validate: { action: 'gotoe', file: 'x.pdf', page: 1 },
+  }),
+  undefined,
+);
+expect(
+  gotoeFieldAA.fieldAdditionalActions('Name').validate.action === 'gotoe' &&
+    gotoeFieldAA.fieldAdditionalActions('Name').validate.file === 'x.pdf',
+  `setFieldAdditionalActions gotoe: ${JSON.stringify(gotoeFieldAA.fieldAdditionalActions('Name'))}`,
+);
+
+refuses(
+  () => gotoeDp.setFieldAction('Name', { action: 'gotodp', part: '99 0' }),
+  'GoToDp refuses an undeclared part',
+);
+refuses(
+  () => gotoeDp.setFieldAction('Name', { action: 'gotoe', file: 'x.pdf' }),
+  'GoToE refuses a missing destination',
+);
+refuses(
+  () =>
+    gotoeDp.setFieldAction('Name', {
+      action: 'gotoe',
+      file: 'x.pdf',
+      page: 1,
+      targetChain: { relationship: 'parent', name: 'bad' },
+    }),
+  'GoToE refuses a parent target with a name',
+);
+const deepChain = { relationship: 'parent' };
+let cursor = deepChain;
+for (let index = 0; index < 65; index += 1) {
+  cursor.target = { relationship: 'parent' };
+  cursor = cursor.target;
+}
+refuses(
+  () =>
+    gotoeDp.setFieldAction('Name', {
+      action: 'gotoe',
+      file: 'x.pdf',
+      page: 1,
+      targetChain: deepChain,
+    }),
+  'GoToE refuses a deep target chain',
+);
+const cyclicChain = { relationship: 'parent' };
+cyclicChain.target = cyclicChain;
+refuses(
+  () =>
+    gotoeDp.setFieldAction('Name', {
+      action: 'gotoe',
+      file: 'x.pdf',
+      page: 1,
+      targetChain: cyclicChain,
+    }),
+  'GoToE refuses a cyclic target chain',
+);
+const gotoeBuilder = new wasm.PdfBuilder();
+gotoeBuilder.addPage();
+gotoeBuilder.setCatalogAdditionalActions({
+  willClose: { action: 'gotoe', file: 'x.pdf', page: 1 },
+});
+const gotoeBuilt = wasm.open(gotoeBuilder.save(), undefined);
+expect(
+  gotoeBuilt.catalogAdditionalActions().willClose.action === 'gotoe' &&
+    gotoeBuilt.catalogAdditionalActions().willClose.file === 'x.pdf',
+  `builder GoToE AA: ${JSON.stringify(gotoeBuilt.catalogAdditionalActions())}`,
+);
+refuses(
+  () =>
+    gotoeBuilder.setCatalogAdditionalActions({
+      willClose: { action: 'gotodp', part: '8 0' },
+    }),
+  'builder refuses an undeclared GoToDp part',
+);
+
 console.log('wave24: all checks passed');

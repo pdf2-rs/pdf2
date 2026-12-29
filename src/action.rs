@@ -1,5 +1,6 @@
 //! Link actions (§12.6): where a link or `/OpenAction` goes.
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -17,6 +18,57 @@ pub struct RemoteDestination {
     /// The named destination in the remote document, when `/D` is a name or
     /// string.
     pub name: Option<String>,
+}
+
+/// Deepest `/GoToE` target dictionary chain accepted, matching the other
+/// action and tree depth bounds.
+pub(crate) const MAX_GOTOE_TARGET_DEPTH: usize = 64;
+
+/// How a `/GoToE` target dictionary relates the current document to the target
+/// (§12.6.4.4, Table 205).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GoToERelationship {
+    /// `/P`: the target is the parent of the current document.
+    Parent,
+    /// `/C`: the target is a child of the current document.
+    Child,
+}
+
+/// The `/P` locator of a `/GoToE` child target: a zero-based page number or a
+/// named destination.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GoToETargetPage {
+    /// An integer page number (zero-based).
+    Page(usize),
+    /// A named destination in the current document.
+    Named(String),
+}
+
+/// The `/A` locator of a `/GoToE` child target: a zero-based annotation index
+/// or the annotation's `/NM` name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GoToETargetAnnotation {
+    /// An annotation index (zero-based) in the page's `/Annots` array.
+    Index(usize),
+    /// The annotation's `/NM` name.
+    Name(String),
+}
+
+/// One target dictionary in a `/GoToE` action's `/T` chain (§12.6.4.4,
+/// Table 205).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GoToETarget {
+    /// `/R`: the relationship between the current document and the target.
+    pub relationship: GoToERelationship,
+    /// `/N`: the embedded-file name tree key, for a `/C` target located there.
+    pub name: Option<String>,
+    /// `/P`: the page or named destination of a `/C` file attachment target.
+    pub page: Option<GoToETargetPage>,
+    /// `/A`: the annotation index or `/NM` name of a `/C` file attachment
+    /// target.
+    pub annotation: Option<GoToETargetAnnotation>,
+    /// `/T`: an optional nested target dictionary continuing the chain.
+    pub target: Option<Box<GoToETarget>>,
 }
 
 /// Where a link annotation or `/OpenAction` points (§12.6).

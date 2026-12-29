@@ -116,6 +116,7 @@ struct Builder<'a> {
     page_limit: usize,
     pages: &'a [OutlinePage],
     oc_groups: &'a [ObjectId],
+    parts: &'a [ObjectId],
     nodes: BTreeMap<ObjectId, Dictionary>,
     count: usize,
     require_title: bool,
@@ -141,6 +142,15 @@ impl Builder<'_> {
             action,
             |index| self.page_target(index),
             |id| self.oc_groups.iter().any(|group| group.number == id.number),
+            |id| {
+                if self.parts.contains(&id) {
+                    Ok(())
+                } else {
+                    Err(Error::malformed(
+                        "a /GoToDp action names an undeclared document part",
+                    ))
+                }
+            },
         )
     }
 }
@@ -342,6 +352,7 @@ pub(crate) fn build_outline_tree(
     entries: &[ActionOutlineEntry],
     pages: &[OutlinePage],
     oc_groups: &[ObjectId],
+    parts: &[ObjectId],
     base: u32,
     page_limit: usize,
     require_title: bool,
@@ -356,6 +367,7 @@ pub(crate) fn build_outline_tree(
         page_limit,
         pages,
         oc_groups,
+        parts,
         nodes: BTreeMap::new(),
         count: 0,
         require_title,
@@ -427,11 +439,13 @@ impl MutableDocument {
             })
             .collect();
         let oc_groups = crate::document_edit::declared_oc_groups(self)?;
+        let parts = crate::parts::declared_go_to_dp_parts(self)?;
         let base = self.next_object();
         let tree = build_outline_tree(
             entries,
             &outline_pages,
             &oc_groups,
+            &parts,
             base,
             self.base().page_limit(),
             false,

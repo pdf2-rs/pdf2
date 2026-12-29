@@ -143,7 +143,7 @@ impl Document {
 
     /// A file specification's display name (§7.11.2): `/UF` when present, else
     /// `/F`, from a string or a file-specification dictionary.
-    fn file_spec_name(&self, value: Option<&Object>) -> Result<Option<String>> {
+    pub(crate) fn file_spec_name(&self, value: Option<&Object>) -> Result<Option<String>> {
         let Some(value) = value else {
             return Ok(None);
         };
@@ -168,7 +168,10 @@ impl Document {
 
     /// Read a `/GoToR` destination: a remote page number, a destination array,
     /// or a named destination.
-    fn remote_destination(&self, value: Option<&Object>) -> Result<Option<RemoteDestination>> {
+    pub(crate) fn remote_destination(
+        &self,
+        value: Option<&Object>,
+    ) -> Result<Option<RemoteDestination>> {
         let Some(value) = value else {
             return Ok(None);
         };

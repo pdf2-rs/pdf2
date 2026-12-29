@@ -95,17 +95,33 @@ same shape. Beyond `"uri"` and `"goto"` (1-based `page` plus `kind`), the
 structured action types add fields beside `action` and `target`:
 
 - `"gotor"`: `file`, 1-based `page` or `name`, `kind`, `newWindow`
+- `"gotoe"`: `file`, 1-based `page` or `name`, `kind`, `newWindow`, and
+  `targetChain` (a nested `{relationship, name, page, pageName, annotation,
+  annotationName, target}` object chain, or `null`)
+- `"gotodp"`: `part` (the `"<number> <generation>"` `/DPart` object id) and the
+  same id in `target`
 - `"launch"`: `file`
 - `"thread"`: `file` and `thread` (either may be `null`)
 - `"hide"`: `fields` (an array of field names; empty means all) and `hidden`
 - `"named"`: `name` (e.g. `"NextPage"`)
 - `"other"`: `target` names why an unknown or malformed action was not modelled
 
+`openAction()`, `outlines()` and `catalogAdditionalActions()`/
+`pageAdditionalActions()`/`fieldAdditionalActions()` expose the same complete
+action objects, and `setFieldAction`, `addLinkWithAction`, `setLinkAction`,
+`setOutlines`, `setCatalogAdditionalActions`, `setPageAdditionalActions` and
+`setFieldAdditionalActions` accept them. A `gotoe` target chain is bounded to
+64 levels and a JavaScript cycle is refused; a `gotodp` part must be a declared,
+`/Type /DPart` object of the document.
+
 ```js
 const imageBytes = doc.pageImageData(0, 0);
 const [link] = doc.links(0);
 if (link.action === 'hide') {
   console.log(link.fields, link.hidden);
+}
+if (link.action === 'gotoe') {
+  console.log(link.file, link.targetChain?.relationship);
 }
 doc.openAction(); // { action: 'named', target: 'NextPage', name: 'NextPage' }
 ```

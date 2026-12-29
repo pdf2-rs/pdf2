@@ -69,7 +69,7 @@ fn destination_items(target: PageTarget, kind: DestinationKind) -> Result<Vec<Ob
     Ok(items)
 }
 
-fn remote_destination(destination: &RemoteDestination) -> Result<Object> {
+pub(crate) fn remote_destination(destination: &RemoteDestination) -> Result<Object> {
     match (destination.page, destination.name.as_deref()) {
         (Some(page), None) => {
             let page = i64::try_from(page)

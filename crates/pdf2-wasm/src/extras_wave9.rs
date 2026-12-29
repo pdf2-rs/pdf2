@@ -1,7 +1,7 @@
 //! Form metadata, transition effects, page groups, additional actions and
 //! collections on the wasm boundary.
 
-use pdf2::{CatalogAdditionalActions, PageAdditionalActions, PageGroup};
+use pdf2::{CatalogAdditionalActionsDetail, PageAdditionalActionsDetail, PageGroup};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
@@ -16,8 +16,8 @@ fn optional(object: &js_sys::Object, key: &str, value: Option<&str>) {
     set(object, key, value.map_or(JsValue::NULL, JsValue::from_str));
 }
 
-fn action_value(action: Option<&pdf2::Action>) -> JsValue {
-    action.map_or(JsValue::NULL, crate::action_value::action_object)
+fn action_value(action: Option<&pdf2::ActionDetail>) -> JsValue {
+    action.map_or(JsValue::NULL, crate::action_value::action_detail_object)
 }
 
 fn page_group_arg(value: &JsValue) -> Result<PageGroup, JsError> {
@@ -192,7 +192,7 @@ impl PdfDocument {
     pub fn catalog_additional_actions(&self) -> Result<JsValue, JsError> {
         let Some(aa) = self
             .document
-            .catalog_additional_actions()
+            .catalog_additional_actions_detail()
             .map_err(failure)?
         else {
             return Ok(JsValue::NULL);
@@ -205,7 +205,7 @@ impl PdfDocument {
     pub fn page_additional_actions(&self, index: usize) -> Result<JsValue, JsError> {
         let Some(aa) = self
             .document
-            .page_additional_actions(index)
+            .page_additional_actions_detail(index)
             .map_err(failure)?
         else {
             return Ok(JsValue::NULL);
@@ -256,7 +256,7 @@ impl PdfDocument {
     }
 }
 
-fn catalog_actions_value(aa: &CatalogAdditionalActions) -> JsValue {
+fn catalog_actions_value(aa: &CatalogAdditionalActionsDetail) -> JsValue {
     let object = js_sys::Object::new();
     set(&object, "willClose", action_value(aa.will_close.as_ref()));
     set(&object, "willSave", action_value(aa.will_save.as_ref()));
@@ -266,7 +266,7 @@ fn catalog_actions_value(aa: &CatalogAdditionalActions) -> JsValue {
     object.into()
 }
 
-fn page_actions_value(aa: &PageAdditionalActions) -> JsValue {
+fn page_actions_value(aa: &PageAdditionalActionsDetail) -> JsValue {
     let object = js_sys::Object::new();
     set(&object, "open", action_value(aa.open.as_ref()));
     set(&object, "close", action_value(aa.close.as_ref()));

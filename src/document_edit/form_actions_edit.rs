@@ -5,11 +5,15 @@ use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::vec::Vec;
 
-use super::additional_actions_edit::{action_detail_object_for_edit, entries_dictionary};
+use super::additional_actions_edit::{
+    action_detail_object_for_edit, detail_entries_dictionary, entries_dictionary,
+};
 use crate::action_detail::ActionDetail;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
-use crate::form_authoring::{FieldAdditionalActions, MAX_FORM_AUTHORING_ENTRIES};
+use crate::form_authoring::{
+    FieldAdditionalActions, FieldAdditionalActionsDetail, MAX_FORM_AUTHORING_ENTRIES,
+};
 use crate::object::{Dictionary, Object, ObjectId};
 
 fn field_write_id(edit: &MutableDocument, name: &str) -> Result<ObjectId> {
@@ -51,6 +55,26 @@ impl MutableDocument {
             ("C", actions.calculate.as_ref()),
         ];
         let aa = entries_dictionary(self, &entries)?;
+        self.replace_field_aa(name, aa)
+    }
+
+    /// Replace one field's `/AA` dictionary using the complete action model.
+    pub fn set_field_additional_actions_detail(
+        &mut self,
+        name: &str,
+        actions: &FieldAdditionalActionsDetail,
+    ) -> Result<()> {
+        let entries = [
+            ("K", actions.keystroke.as_ref()),
+            ("F", actions.format.as_ref()),
+            ("V", actions.validate.as_ref()),
+            ("C", actions.calculate.as_ref()),
+        ];
+        let aa = detail_entries_dictionary(self, &entries)?;
+        self.replace_field_aa(name, aa)
+    }
+
+    fn replace_field_aa(&mut self, name: &str, aa: Option<Dictionary>) -> Result<()> {
         let id = field_write_id(self, name)?;
         let mut dict =
             self.get_object(id)?.as_dict().cloned().ok_or_else(|| {
@@ -71,6 +95,11 @@ impl MutableDocument {
     /// Remove one field's `/AA` additional-actions dictionary.
     pub fn clear_field_additional_actions(&mut self, name: &str) -> Result<()> {
         self.set_field_additional_actions(name, &FieldAdditionalActions::default())
+    }
+
+    /// Remove one field's `/AA` additional-actions dictionary.
+    pub fn clear_field_additional_actions_detail(&mut self, name: &str) -> Result<()> {
+        self.set_field_additional_actions_detail(name, &FieldAdditionalActionsDetail::default())
     }
 
     /// Replace the `/AcroForm /CO` calculation order (§12.7.2).

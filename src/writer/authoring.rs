@@ -276,7 +276,7 @@ impl DocumentBuilder {
             });
         }
         let base = self.next_number;
-        let tree = build_outline_tree(entries, &pages, &[], base, DEFAULT_PAGE_LIMIT, true)?;
+        let tree = build_outline_tree(entries, &pages, &[], &[], base, DEFAULT_PAGE_LIMIT, true)?;
         self.remove_outline_objects();
         let mut owned = Vec::with_capacity(tree.nodes.len() + 1);
         self.objects

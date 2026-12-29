@@ -1,9 +1,12 @@
 //! JSON parsing for the complete action model, including form actions and
 //! `/SetOCGState` alongside the base action kinds.
 
-use pdf2::{ActionDetail, ObjectId, OcgStateChange};
+use pdf2::{
+    ActionDetail, GoToERelationship, GoToETarget, GoToETargetAnnotation, GoToETargetPage, ObjectId,
+    OcgStateChange,
+};
 
-use crate::authoring_wave11_json::action_from_json;
+use crate::authoring_wave11_json::{action_from_json, optional_page, remote_destination_from_json};
 use crate::json_parse::Value;
 use crate::outlines_edit::{object_fields, string_field};
 
@@ -155,11 +158,186 @@ fn file_name(fields: &[(String, Value)], path: &str) -> Result<String, String> {
     required_string(fields, "target", path)
 }
 
+const MAX_GOTOE_TARGET_DEPTH: usize = 64;
+
+fn positive_index(
+    fields: &[(String, Value)],
+    key: &str,
+    path: &str,
+) -> Result<Option<usize>, String> {
+    match fields.iter().find(|(name, _)| name == key).map(|(_, v)| v) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(number))
+            if number.is_finite()
+                && number.fract() == 0.0
+                && *number >= 1.0
+                && *number <= usize::MAX as f64 =>
+        {
+            Ok(Some(*number as usize - 1))
+        }
+        Some(_) => Err(format!("{path}: `{key}` must be a positive integer")),
+    }
+}
+
+fn target_page(fields: &[(String, Value)], path: &str) -> Result<Option<GoToETargetPage>, String> {
+    let page = optional_page(fields, "page", path)?;
+    let page_name = optional_string(fields, "pageName", path)?;
+    if let Some(name) = &page_name
+        && name.is_empty()
+    {
+        return Err(format!("{path}: `pageName` must not be empty"));
+    }
+    match (page, page_name) {
+        (None, None) => Ok(None),
+        (Some(page), None) => Ok(Some(GoToETargetPage::Page(page))),
+        (None, Some(name)) => Ok(Some(GoToETargetPage::Named(name))),
+        (Some(_), Some(_)) => Err(format!(
+            "{path}: a target gives either `page` or `pageName`, not both"
+        )),
+    }
+}
+
+fn target_annotation(
+    fields: &[(String, Value)],
+    path: &str,
+) -> Result<Option<GoToETargetAnnotation>, String> {
+    let index = positive_index(fields, "annotation", path)?;
+    let name = optional_string(fields, "annotationName", path)?;
+    if let Some(name) = &name
+        && name.is_empty()
+    {
+        return Err(format!("{path}: `annotationName` must not be empty"));
+    }
+    match (index, name) {
+        (None, None) => Ok(None),
+        (Some(index), None) => Ok(Some(GoToETargetAnnotation::Index(index))),
+        (None, Some(name)) => Ok(Some(GoToETargetAnnotation::Name(name))),
+        (Some(_), Some(_)) => Err(format!(
+            "{path}: a target gives either `annotation` or `annotationName`, not both"
+        )),
+    }
+}
+
+fn goto_e_target(value: &Value, path: &str, depth: usize) -> Result<GoToETarget, String> {
+    if depth >= MAX_GOTOE_TARGET_DEPTH {
+        return Err(format!("{path}: target chain is nested too deeply"));
+    }
+    let fields = object_fields(value, path)?;
+    check_keys(
+        fields,
+        &[
+            "relationship",
+            "name",
+            "page",
+            "pageName",
+            "annotation",
+            "annotationName",
+            "target",
+        ],
+        path,
+    )?;
+    let relationship = match required_string(fields, "relationship", path)?.as_str() {
+        "parent" | "P" => GoToERelationship::Parent,
+        "child" | "C" => GoToERelationship::Child,
+        other => {
+            return Err(format!(
+                "{path}: unknown relationship `{other}` (expected parent or child)"
+            ));
+        }
+    };
+    let name = optional_string(fields, "name", path)?;
+    if let Some(name) = &name
+        && name.is_empty()
+    {
+        return Err(format!("{path}: `name` must not be empty"));
+    }
+    let page = target_page(fields, path)?;
+    let annotation = target_annotation(fields, path)?;
+    let consistent = match relationship {
+        GoToERelationship::Parent => name.is_none() && page.is_none() && annotation.is_none(),
+        GoToERelationship::Child => {
+            (name.is_some() && page.is_none() && annotation.is_none())
+                || (name.is_none() && page.is_some() && annotation.is_some())
+        }
+    };
+    if !consistent {
+        return Err(format!(
+            "{path}: a parent target takes no locators and a child target takes either `name` or both page and annotation"
+        ));
+    }
+    let target = match fields
+        .iter()
+        .find(|(key, _)| key == "target")
+        .map(|(_, v)| v)
+    {
+        None | Some(Value::Null) => None,
+        Some(item) => Some(Box::new(goto_e_target(
+            item,
+            &format!("{path}.target"),
+            depth + 1,
+        )?)),
+    };
+    Ok(GoToETarget {
+        relationship,
+        name,
+        page,
+        annotation,
+        target,
+    })
+}
+
+fn goto_e_from_json(fields: &[(String, Value)], path: &str) -> Result<ActionDetail, String> {
+    let file = file_name(fields, path)?;
+    let destination = remote_destination_from_json(fields, path)?;
+    let new_window = optional_bool(fields, "newWindow", false, path)?;
+    let target = match fields
+        .iter()
+        .find(|(key, _)| key == "targetChain")
+        .map(|(_, v)| v)
+    {
+        None | Some(Value::Null) => None,
+        Some(item) => Some(goto_e_target(item, &format!("{path}.targetChain"), 0)?),
+    };
+    Ok(ActionDetail::GoToE {
+        file,
+        destination,
+        new_window,
+        target,
+    })
+}
+
 /// Parse one action object into the complete [`ActionDetail`] model.
 pub(crate) fn action_detail_from_json(value: &Value, path: &str) -> Result<ActionDetail, String> {
     let fields = object_fields(value, path)?;
     let kind = required_string(fields, "action", path)?;
     match kind.as_str() {
+        "gotoe" => {
+            check_keys(
+                fields,
+                &[
+                    "action",
+                    "target",
+                    "file",
+                    "page",
+                    "kind",
+                    "name",
+                    "newWindow",
+                    "targetChain",
+                ],
+                path,
+            )?;
+            return goto_e_from_json(fields, path);
+        }
+        "gotodp" => {
+            check_keys(fields, &["action", "target", "part"], path)?;
+            let part = match optional_string(fields, "part", path)? {
+                Some(part) if !part.is_empty() => part,
+                _ => required_string(fields, "target", path)?,
+            };
+            return Ok(ActionDetail::GoToDp {
+                part: object_id(&part, path, "part")?,
+            });
+        }
         "submitform" | "resetform" | "importdata" | "setocgstate" => {
             check_keys(
                 fields,

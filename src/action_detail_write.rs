@@ -3,10 +3,13 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::action::{
+    GoToERelationship, GoToETarget, GoToETargetAnnotation, GoToETargetPage, MAX_GOTOE_TARGET_DEPTH,
+};
 use crate::action_detail::{
     ActionDetail, OcgStateChange, RESET_FORM_FLAG_MASK, SUBMIT_FORM_FLAG_MASK,
 };
-use crate::action_write::{PageTarget, action_object};
+use crate::action_write::{PageTarget, action_object, remote_destination};
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId, PdfString};
 
@@ -91,15 +94,86 @@ where
     Ok(Object::Dictionary(dict))
 }
 
+fn target_integer(value: usize, what: &'static str) -> Result<Object> {
+    let value = i64::try_from(value).map_err(|_| Error::malformed(what))?;
+    Ok(Object::Integer(value))
+}
+
+fn goto_e_target_object(target: &GoToETarget, depth: usize) -> Result<Object> {
+    if depth >= MAX_GOTOE_TARGET_DEPTH {
+        return Err(Error::malformed(
+            "a /GoToE action's /T chain is nested too deeply",
+        ));
+    }
+    let mut dict = Dictionary::new();
+    match target.relationship {
+        GoToERelationship::Parent => {
+            if target.name.is_some() || target.page.is_some() || target.annotation.is_some() {
+                return Err(Error::malformed(
+                    "a parent /GoToE target dictionary takes no /N, /P or /A",
+                ));
+            }
+            dict.insert("R", Object::name("P"));
+        }
+        GoToERelationship::Child => {
+            dict.insert("R", Object::name("C"));
+            match (&target.name, &target.page, &target.annotation) {
+                (Some(name), None, None) => {
+                    dict.insert(
+                        "N",
+                        checked_non_empty(name, "a /GoToE target name is empty")?,
+                    );
+                }
+                (None, Some(page), Some(annotation)) => {
+                    let page = match page {
+                        GoToETargetPage::Page(page) => {
+                            target_integer(*page, "a /GoToE target page is too large")?
+                        }
+                        GoToETargetPage::Named(name) => {
+                            checked_non_empty(name, "a /GoToE target page name is empty")?
+                        }
+                    };
+                    let annotation = match annotation {
+                        GoToETargetAnnotation::Index(index) => {
+                            target_integer(*index, "a /GoToE target annotation index is too large")?
+                        }
+                        GoToETargetAnnotation::Name(name) => {
+                            checked_non_empty(name, "a /GoToE target annotation name is empty")?
+                        }
+                    };
+                    dict.insert("P", page);
+                    dict.insert("A", annotation);
+                }
+                _ => {
+                    return Err(Error::malformed(
+                        "a child /GoToE target needs either /N or both /P and /A",
+                    ));
+                }
+            }
+        }
+    }
+    if let Some(nested) = &target.target {
+        dict.insert("T", goto_e_target_object(nested, depth + 1)?);
+    }
+    Ok(Object::Dictionary(dict))
+}
+
 /// Serialize an [`ActionDetail`] into an action dictionary (§12.6, §12.7.5).
 ///
-/// Base actions are written through [`action_object`]; form and
-/// `/SetOCGState` actions validate their fields, flags and declared
-/// optional-content groups before producing a dictionary.
-pub(crate) fn action_detail_object<F, G>(action: &ActionDetail, page: F, group: G) -> Result<Object>
+/// Base actions are written through [`action_object`]; form, `/SetOCGState`,
+/// `/GoToE` and `/GoToDp` actions validate their fields, flags, declared
+/// optional-content groups, bounded target chains and declared `/DPart`
+/// object ids before producing a dictionary.
+pub(crate) fn action_detail_object<F, G, P>(
+    action: &ActionDetail,
+    page: F,
+    group: G,
+    part: P,
+) -> Result<Object>
 where
     F: Fn(usize) -> Result<PageTarget>,
     G: Fn(ObjectId) -> bool,
+    P: Fn(ObjectId) -> Result<()>,
 {
     let mut dict = Dictionary::new();
     match action {
@@ -151,6 +225,30 @@ where
             changes,
             preserve_radio_buttons,
         } => return ocg_state_object(changes, *preserve_radio_buttons, group),
+        ActionDetail::GoToE {
+            file,
+            destination,
+            new_window,
+            target,
+        } => {
+            dict.insert("S", Object::name("GoToE"));
+            dict.insert(
+                "F",
+                checked_non_empty(file, "a /GoToE action needs a file name")?,
+            );
+            dict.insert("D", remote_destination(destination)?);
+            if *new_window {
+                dict.insert("NewWindow", Object::Boolean(true));
+            }
+            if let Some(target) = target {
+                dict.insert("T", goto_e_target_object(target, 0)?);
+            }
+        }
+        ActionDetail::GoToDp { part: part_id } => {
+            part(*part_id)?;
+            dict.insert("S", Object::name("GoToDp"));
+            dict.insert("Dp", Object::Reference(*part_id));
+        }
     }
     Ok(Object::Dictionary(dict))
 }

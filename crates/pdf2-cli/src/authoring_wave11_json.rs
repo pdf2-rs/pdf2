@@ -5,8 +5,9 @@
 //! `{export, display}` objects.
 
 use pdf2::{
-    Action, CatalogAdditionalActions, ChoiceOption, Collection, CollectionField, CollectionSort,
-    Destination, DestinationKind, PageAdditionalActions, RemoteDestination,
+    Action, ActionDetail, CatalogAdditionalActionsDetail, ChoiceOption, Collection,
+    CollectionField, CollectionSort, Destination, DestinationKind, PageAdditionalActionsDetail,
+    RemoteDestination,
 };
 
 use crate::json_parse::Value;
@@ -50,7 +51,7 @@ pub(crate) fn optional_string(
     }
 }
 
-fn optional_bool(
+pub(crate) fn optional_bool(
     fields: &[(String, Value)],
     key: &str,
     default: bool,
@@ -91,7 +92,7 @@ fn page_index(value: &Value, path: &str, key: &str) -> Result<usize, String> {
     }
 }
 
-fn optional_page(
+pub(crate) fn optional_page(
     fields: &[(String, Value)],
     key: &str,
     path: &str,
@@ -102,7 +103,10 @@ fn optional_page(
     }
 }
 
-fn destination_kind(fields: &[(String, Value)], path: &str) -> Result<DestinationKind, String> {
+pub(crate) fn destination_kind(
+    fields: &[(String, Value)],
+    path: &str,
+) -> Result<DestinationKind, String> {
     match optional_string(fields, "kind", path)?.as_deref() {
         None | Some("fit") => Ok(DestinationKind::Fit),
         Some("fitHorizontally") => Ok(DestinationKind::FitHorizontally),
@@ -114,13 +118,39 @@ fn destination_kind(fields: &[(String, Value)], path: &str) -> Result<Destinatio
     }
 }
 
-fn file_name(fields: &[(String, Value)], path: &str) -> Result<String, String> {
+pub(crate) fn file_name(fields: &[(String, Value)], path: &str) -> Result<String, String> {
     if let Some(item) = field_value(fields, "file")
         && !matches!(item, Value::Null)
     {
         return string_field(item, path, "file").map(str::to_owned);
     }
     required_string(fields, "target", path)
+}
+
+pub(crate) fn remote_destination_from_json(
+    fields: &[(String, Value)],
+    path: &str,
+) -> Result<RemoteDestination, String> {
+    let page = optional_page(fields, "page", path)?;
+    let name = optional_string(fields, "name", path)?;
+    match (page, name) {
+        (Some(page), None) => Ok(RemoteDestination {
+            page: Some(page),
+            kind: destination_kind(fields, path)?,
+            name: None,
+        }),
+        (None, Some(name)) => Ok(RemoteDestination {
+            page: None,
+            kind: DestinationKind::Unknown,
+            name: Some(name),
+        }),
+        (None, None) => Err(format!(
+            "{path}: a remote destination needs `page` or `name`"
+        )),
+        (Some(_), Some(_)) => Err(format!(
+            "{path}: a remote destination cannot name both `page` and `name`"
+        )),
+    }
 }
 
 pub(crate) fn action_from_json(value: &Value, path: &str) -> Result<Action, String> {
@@ -154,38 +184,11 @@ pub(crate) fn action_from_json(value: &Value, path: &str) -> Result<Action, Stri
                 kind: destination_kind(fields, path)?,
             }))
         }
-        "gotor" => {
-            let file = file_name(fields, path)?;
-            let page = optional_page(fields, "page", path)?;
-            let name = optional_string(fields, "name", path)?;
-            let destination = match (page, name) {
-                (Some(page), None) => RemoteDestination {
-                    page: Some(page),
-                    kind: destination_kind(fields, path)?,
-                    name: None,
-                },
-                (None, Some(name)) => RemoteDestination {
-                    page: None,
-                    kind: DestinationKind::Unknown,
-                    name: Some(name),
-                },
-                (None, None) => {
-                    return Err(format!(
-                        "{path}: a remote destination needs `page` or `name`"
-                    ));
-                }
-                (Some(_), Some(_)) => {
-                    return Err(format!(
-                        "{path}: a remote destination cannot name both `page` and `name`"
-                    ));
-                }
-            };
-            Ok(Action::GoToR {
-                file,
-                destination,
-                new_window: optional_bool(fields, "newWindow", false, path)?,
-            })
-        }
+        "gotor" => Ok(Action::GoToR {
+            file: file_name(fields, path)?,
+            destination: remote_destination_from_json(fields, path)?,
+            new_window: optional_bool(fields, "newWindow", false, path)?,
+        }),
         "launch" => Ok(Action::Launch {
             file: file_name(fields, path)?,
         }),
@@ -226,15 +229,22 @@ pub(crate) fn action_from_json(value: &Value, path: &str) -> Result<Action, Stri
     }
 }
 
-fn trigger(fields: &[(String, Value)], key: &str, path: &str) -> Result<Option<Action>, String> {
+fn trigger(
+    fields: &[(String, Value)],
+    key: &str,
+    path: &str,
+) -> Result<Option<ActionDetail>, String> {
     match field_value(fields, key) {
         None | Some(Value::Null) => Ok(None),
-        Some(item) => action_from_json(item, &format!("{path}.{key}")).map(Some),
+        Some(item) => {
+            crate::action_detail_json::action_detail_from_json(item, &format!("{path}.{key}"))
+                .map(Some)
+        }
     }
 }
 
-/// Convert a catalog `/AA` JSON object to [`CatalogAdditionalActions`].
-pub(crate) fn catalog_actions(value: &Value) -> Result<CatalogAdditionalActions, String> {
+/// Convert a catalog `/AA` JSON object to [`CatalogAdditionalActionsDetail`].
+pub(crate) fn catalog_actions(value: &Value) -> Result<CatalogAdditionalActionsDetail, String> {
     let path = "additionalActions";
     let fields = object_fields(value, path)?;
     check_keys(
@@ -242,7 +252,7 @@ pub(crate) fn catalog_actions(value: &Value) -> Result<CatalogAdditionalActions,
         &["willClose", "willSave", "didSave", "willPrint", "didPrint"],
         path,
     )?;
-    Ok(CatalogAdditionalActions {
+    Ok(CatalogAdditionalActionsDetail {
         will_close: trigger(fields, "willClose", path)?,
         will_save: trigger(fields, "willSave", path)?,
         did_save: trigger(fields, "didSave", path)?,
@@ -251,12 +261,12 @@ pub(crate) fn catalog_actions(value: &Value) -> Result<CatalogAdditionalActions,
     })
 }
 
-/// Convert a page `/AA` JSON object to [`PageAdditionalActions`].
-pub(crate) fn page_actions(value: &Value) -> Result<PageAdditionalActions, String> {
+/// Convert a page `/AA` JSON object to [`PageAdditionalActionsDetail`].
+pub(crate) fn page_actions(value: &Value) -> Result<PageAdditionalActionsDetail, String> {
     let path = "pageAdditionalActions";
     let fields = object_fields(value, path)?;
     check_keys(fields, &["open", "close"], path)?;
-    Ok(PageAdditionalActions {
+    Ok(PageAdditionalActionsDetail {
         open: trigger(fields, "open", path)?,
         close: trigger(fields, "close", path)?,
     })

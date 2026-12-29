@@ -2,9 +2,9 @@
 //! calculation order, widget `/MK` appearance characteristics and the
 //! optional content default configuration.
 
-use pdf2::{FieldAdditionalActions, OptionalContentBaseState, WidgetAppearance};
+use pdf2::{FieldAdditionalActionsDetail, OptionalContentBaseState, WidgetAppearance};
 
-use crate::authoring_wave11_json::{action_from_json, field_value, optional_string};
+use crate::authoring_wave11_json::{field_value, optional_string};
 use crate::json_parse::Value;
 use crate::oc_layout_json::{self, RawLayout};
 use crate::outlines_edit::{object_fields, string_field};
@@ -24,15 +24,18 @@ fn trigger(
     fields: &[(String, Value)],
     key: &str,
     path: &str,
-) -> Result<Option<pdf2::Action>, String> {
+) -> Result<Option<pdf2::ActionDetail>, String> {
     match field_value(fields, key) {
         None | Some(Value::Null) => Ok(None),
-        Some(item) => action_from_json(item, &format!("{path}.{key}")).map(Some),
+        Some(item) => {
+            crate::action_detail_json::action_detail_from_json(item, &format!("{path}.{key}"))
+                .map(Some)
+        }
     }
 }
 
-/// Convert a field `/AA` JSON object to [`FieldAdditionalActions`].
-pub(crate) fn field_actions(value: &Value) -> Result<FieldAdditionalActions, String> {
+/// Convert a field `/AA` JSON object to [`FieldAdditionalActionsDetail`].
+pub(crate) fn field_actions(value: &Value) -> Result<FieldAdditionalActionsDetail, String> {
     let path = "fieldAdditionalActions";
     let fields = object_fields(value, path)?;
     check_keys(
@@ -40,7 +43,7 @@ pub(crate) fn field_actions(value: &Value) -> Result<FieldAdditionalActions, Str
         &["keystroke", "format", "validate", "calculate"],
         path,
     )?;
-    Ok(FieldAdditionalActions {
+    Ok(FieldAdditionalActionsDetail {
         keystroke: trigger(fields, "keystroke", path)?,
         format: trigger(fields, "format", path)?,
         validate: trigger(fields, "validate", path)?,

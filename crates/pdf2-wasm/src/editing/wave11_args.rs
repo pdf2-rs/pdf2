@@ -2,8 +2,8 @@
 //! replies and choice-field options.
 
 use pdf2::{
-    Action, CatalogAdditionalActions, ChoiceOption, Collection, CollectionField, CollectionSort,
-    Destination, DestinationKind, PageAdditionalActions, RemoteDestination,
+    Action, ChoiceOption, Collection, CollectionField, CollectionSort, Destination,
+    DestinationKind, RemoteDestination,
 };
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
@@ -106,7 +106,11 @@ pub(crate) fn string_list(value: &JsValue, path: &str) -> Result<Vec<String>, Js
     Ok(out)
 }
 
-fn page_number(value: &JsValue, key: &str, path: &str) -> Result<Option<usize>, JsError> {
+pub(crate) fn page_number(
+    value: &JsValue,
+    key: &str,
+    path: &str,
+) -> Result<Option<usize>, JsError> {
     let entry = field(value, key, path)?;
     if entry.is_undefined() || entry.is_null() {
         return Ok(None);
@@ -120,7 +124,7 @@ fn page_number(value: &JsValue, key: &str, path: &str) -> Result<Option<usize>, 
     Ok(Some(page - 1))
 }
 
-fn destination_kind(value: &JsValue, path: &str) -> Result<DestinationKind, JsError> {
+pub(crate) fn destination_kind(value: &JsValue, path: &str) -> Result<DestinationKind, JsError> {
     match optional_text(value, "kind", path)?.as_deref() {
         None | Some("fit") => Ok(DestinationKind::Fit),
         Some("fitHorizontally") => Ok(DestinationKind::FitHorizontally),
@@ -130,6 +134,32 @@ fn destination_kind(value: &JsValue, path: &str) -> Result<DestinationKind, JsEr
         Some("unknown") => Ok(DestinationKind::Unknown),
         Some(other) => Err(JsError::new(&format!(
             "{path}: unknown destination kind `{other}`"
+        ))),
+    }
+}
+
+pub(crate) fn remote_destination_arg(
+    value: &JsValue,
+    path: &str,
+) -> Result<RemoteDestination, JsError> {
+    let page = page_number(value, "page", path)?;
+    let name = optional_text(value, "name", path)?;
+    match (page, name) {
+        (Some(page), None) => Ok(RemoteDestination {
+            page: Some(page),
+            kind: destination_kind(value, path)?,
+            name: None,
+        }),
+        (None, Some(name)) => Ok(RemoteDestination {
+            page: None,
+            kind: DestinationKind::Unknown,
+            name: Some(name),
+        }),
+        (None, None) => Err(JsError::new(&format!(
+            "{path}: a remote destination needs `page` or `name`"
+        ))),
+        (Some(_), Some(_)) => Err(JsError::new(&format!(
+            "{path}: a remote destination cannot name both `page` and `name`"
         ))),
     }
 }
@@ -185,38 +215,11 @@ pub(crate) fn action_arg(value: &JsValue, path: &str) -> Result<Action, JsError>
                 kind: destination_kind(value, path)?,
             }))
         }
-        "gotor" => {
-            let file = file_text(value, path)?;
-            let page = page_number(value, "page", path)?;
-            let name = optional_text(value, "name", path)?;
-            let destination = match (page, name) {
-                (Some(page), None) => RemoteDestination {
-                    page: Some(page),
-                    kind: destination_kind(value, path)?,
-                    name: None,
-                },
-                (None, Some(name)) => RemoteDestination {
-                    page: None,
-                    kind: DestinationKind::Unknown,
-                    name: Some(name),
-                },
-                (None, None) => {
-                    return Err(JsError::new(&format!(
-                        "{path}: a remote destination needs `page` or `name`"
-                    )));
-                }
-                (Some(_), Some(_)) => {
-                    return Err(JsError::new(&format!(
-                        "{path}: a remote destination cannot name both `page` and `name`"
-                    )));
-                }
-            };
-            Ok(Action::GoToR {
-                file,
-                destination,
-                new_window: optional_bool(value, "newWindow", false, path)?,
-            })
-        }
+        "gotor" => Ok(Action::GoToR {
+            file: file_text(value, path)?,
+            destination: remote_destination_arg(value, path)?,
+            new_window: optional_bool(value, "newWindow", false, path)?,
+        }),
         "launch" => Ok(Action::Launch {
             file: file_text(value, path)?,
         }),
@@ -253,45 +256,6 @@ pub(crate) fn action_arg(value: &JsValue, path: &str) -> Result<Action, JsError>
             "{path}: unsupported action kind `{other}`"
         ))),
     }
-}
-
-pub(crate) fn trigger(value: &JsValue, key: &str, path: &str) -> Result<Option<Action>, JsError> {
-    let entry = field(value, key, path)?;
-    if entry.is_undefined() || entry.is_null() {
-        return Ok(None);
-    }
-    action_arg(&entry, &format!("{path}.{key}")).map(Some)
-}
-
-pub(crate) fn catalog_actions_arg(
-    value: &JsValue,
-    path: &str,
-) -> Result<CatalogAdditionalActions, JsError> {
-    require_object(value, path)?;
-    check_keys(
-        value,
-        &["willClose", "willSave", "didSave", "willPrint", "didPrint"],
-        path,
-    )?;
-    Ok(CatalogAdditionalActions {
-        will_close: trigger(value, "willClose", path)?,
-        will_save: trigger(value, "willSave", path)?,
-        did_save: trigger(value, "didSave", path)?,
-        will_print: trigger(value, "willPrint", path)?,
-        did_print: trigger(value, "didPrint", path)?,
-    })
-}
-
-pub(crate) fn page_actions_arg(
-    value: &JsValue,
-    path: &str,
-) -> Result<PageAdditionalActions, JsError> {
-    require_object(value, path)?;
-    check_keys(value, &["open", "close"], path)?;
-    Ok(PageAdditionalActions {
-        open: trigger(value, "open", path)?,
-        close: trigger(value, "close", path)?,
-    })
 }
 
 pub(crate) fn collection_arg(value: &JsValue) -> Result<Collection, JsError> {

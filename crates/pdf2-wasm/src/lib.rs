@@ -1017,9 +1017,11 @@ impl PdfDocument {
     /// Each object has `rect`, `contents`, and an action described by
     /// `action` plus `target`: `"uri"` (target the URI), `"goto"` (1-based
     /// `page` and `kind`), `"gotor"` (`file`, 1-based `page` or `name`, `kind`,
-    /// `newWindow`), `"launch"` (`file`), `"thread"` (`file`, `thread`),
-    /// `"hide"` (`fields`, `hidden`), `"named"` (`name`) or `"other"` (the
-    /// reason). See the README's actions section for the exact fields.
+    /// `newWindow`), `"gotoe"` (`file`, destination, `newWindow`,
+    /// `targetChain`), `"gotodp"` (`part`), `"launch"` (`file`), `"thread"`
+    /// (`file`, `thread`), `"hide"` (`fields`, `hidden`), `"named"` (`name`),
+    /// structured form/OCG actions, or `"other"` (the reason). See the README's
+    /// actions section for the exact fields.
     #[wasm_bindgen(js_name = links)]
     pub fn links(&self, index: usize) -> Result<JsValue, JsError> {
         let page = self.document.page(index).map_err(failure)?;
@@ -1055,14 +1057,15 @@ impl PdfDocument {
     /// The catalog `/OpenAction` as an object, or `null` when absent.
     ///
     /// Uses the same `action`/`target` shape as `links(index)`, including
-    /// `"gotor"`, `"launch"`, `"thread"`, `"hide"` and `"named"` actions with
-    /// the structured fields documented on `links(index)`.
+    /// `"gotor"`, `"gotoe"`, `"gotodp"`, `"launch"`, `"thread"`, `"hide"`,
+    /// `"named"` and structured form actions with the fields documented on
+    /// `links(index)`.
     #[wasm_bindgen(js_name = openAction)]
     pub fn open_action(&self) -> Result<JsValue, JsError> {
-        let action = self.document.open_action_detail().map_err(failure)?;
+        let action = self.document.open_action_full_detail().map_err(failure)?;
         Ok(action
             .as_ref()
-            .map_or(JsValue::NULL, action_value::action_object))
+            .map_or(JsValue::NULL, action_value::action_detail_object))
     }
 
     /// The trailer `/ID` pair as `{ permanent, changing }` hex strings, or `null`.

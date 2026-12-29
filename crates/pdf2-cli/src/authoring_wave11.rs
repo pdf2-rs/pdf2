@@ -84,12 +84,12 @@ pub(crate) fn set_additional_actions(
     match page {
         None => {
             let actions = load_json(actions_file, shapes::catalog_actions)?;
-            edit.set_catalog_additional_actions(&actions)
+            edit.set_catalog_additional_actions_detail(&actions)
                 .map_err(|error| at(run, error))?;
         }
         Some(page) => {
             let actions = load_json(actions_file, shapes::page_actions)?;
-            edit.set_page_additional_actions(page, &actions)
+            edit.set_page_additional_actions_detail(page, &actions)
                 .map_err(|error| at(run, error))?;
         }
     }

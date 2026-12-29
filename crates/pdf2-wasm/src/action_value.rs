@@ -8,7 +8,10 @@
 
 use wasm_bindgen::prelude::*;
 
-use pdf2::{Action, ActionDetail, DestinationKind, OcgStateChange};
+use pdf2::{
+    Action, ActionDetail, DestinationKind, GoToERelationship, GoToETarget, GoToETargetAnnotation,
+    GoToETargetPage, OcgStateChange,
+};
 
 fn set(object: &js_sys::Object, key: &str, value: JsValue) {
     let _ = js_sys::Reflect::set(object, &JsValue::from_str(key), &value);
@@ -102,12 +105,6 @@ pub(crate) fn set_action_fields(object: &js_sys::Object, action: &Action) {
     }
 }
 
-pub(crate) fn action_object(action: &Action) -> JsValue {
-    let object = js_sys::Object::new();
-    set_action_fields(&object, action);
-    object.into()
-}
-
 fn string_array(values: &[String]) -> js_sys::Array {
     let array = js_sys::Array::new();
     for value in values {
@@ -118,6 +115,50 @@ fn string_array(values: &[String]) -> js_sys::Array {
 
 fn object_id_text(id: pdf2::ObjectId) -> String {
     format!("{} {}", id.number, id.generation)
+}
+
+fn goto_e_target_value(target: &GoToETarget) -> JsValue {
+    let object = js_sys::Object::new();
+    let relationship = match target.relationship {
+        GoToERelationship::Parent => "parent",
+        GoToERelationship::Child => "child",
+    };
+    set_optional(&object, "relationship", Some(relationship));
+    set_optional(&object, "name", target.name.as_deref());
+    match &target.page {
+        Some(GoToETargetPage::Page(page)) => {
+            set(&object, "page", JsValue::from_f64((page + 1) as f64));
+            set(&object, "pageName", JsValue::NULL);
+        }
+        Some(GoToETargetPage::Named(name)) => {
+            set(&object, "page", JsValue::NULL);
+            set(&object, "pageName", JsValue::from_str(name));
+        }
+        None => {
+            set(&object, "page", JsValue::NULL);
+            set(&object, "pageName", JsValue::NULL);
+        }
+    }
+    match &target.annotation {
+        Some(GoToETargetAnnotation::Index(index)) => {
+            set(&object, "annotation", JsValue::from_f64((index + 1) as f64));
+            set(&object, "annotationName", JsValue::NULL);
+        }
+        Some(GoToETargetAnnotation::Name(name)) => {
+            set(&object, "annotation", JsValue::NULL);
+            set(&object, "annotationName", JsValue::from_str(name));
+        }
+        None => {
+            set(&object, "annotation", JsValue::NULL);
+            set(&object, "annotationName", JsValue::NULL);
+        }
+    }
+    let nested = target
+        .target
+        .as_ref()
+        .map_or(JsValue::NULL, |target| goto_e_target_value(target));
+    set(&object, "target", nested);
+    object.into()
 }
 
 /// Add the fields of a complete-model action to `object`.
@@ -145,6 +186,31 @@ pub(crate) fn set_action_detail_fields(object: &js_sys::Object, action: &ActionD
             set_optional(object, "action", Some("importdata"));
             set_optional(object, "target", Some(file));
             set_optional(object, "file", Some(file));
+        }
+        ActionDetail::GoToE {
+            file,
+            destination,
+            new_window,
+            target,
+        } => {
+            set_optional(object, "action", Some("gotoe"));
+            set_optional(object, "target", Some(file));
+            set_optional(object, "file", Some(file));
+            set_page(object, destination.page);
+            set_optional(object, "kind", Some(kind_name(destination.kind)));
+            set_optional(object, "name", destination.name.as_deref());
+            set(object, "newWindow", JsValue::from_bool(*new_window));
+            set(
+                object,
+                "targetChain",
+                target.as_ref().map_or(JsValue::NULL, goto_e_target_value),
+            );
+        }
+        ActionDetail::GoToDp { part } => {
+            set_optional(object, "action", Some("gotodp"));
+            let id = object_id_text(*part);
+            set_optional(object, "target", Some(&id));
+            set_optional(object, "part", Some(&id));
         }
         ActionDetail::SetOcgState {
             changes,

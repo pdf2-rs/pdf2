@@ -301,6 +301,16 @@ impl MutableDocument {
         Ok(())
     }
 
+    /// Point the catalog's `/OpenAction` at a structured [`crate::ActionDetail`].
+    pub fn set_open_action_detail(&mut self, action: &crate::ActionDetail) -> Result<()> {
+        let value = super::additional_actions_edit::action_detail_object_for_edit(self, action)?;
+        let root_id = catalog_id(self)?;
+        let mut catalog = catalog_dictionary(self, root_id)?;
+        catalog.insert("OpenAction", value);
+        self.set_object(root_id, Object::Dictionary(catalog));
+        Ok(())
+    }
+
     /// Point the catalog's `/OpenAction` at a URI action.
     pub fn set_open_action_uri(&mut self, uri: &str) -> Result<()> {
         crate::caps::check_text(uri)?;

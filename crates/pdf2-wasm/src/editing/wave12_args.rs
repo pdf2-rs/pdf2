@@ -7,9 +7,7 @@ use pdf2::{
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
-use super::wave11_args::{
-    array, check_keys, field, optional_text, require_object, string_list, trigger,
-};
+use super::wave11_args::{array, check_keys, field, optional_text, require_object, string_list};
 
 fn number_list(value: &JsValue, key: &str, path: &str) -> Result<Option<[f64; 3]>, JsError> {
     let entry = field(value, key, path)?;
@@ -34,22 +32,6 @@ fn number_list(value: &JsValue, key: &str, path: &str) -> Result<Option<[f64; 3]
             .ok_or_else(|| JsError::new(&format!("{path}: `{key}` needs finite numbers")))?;
     }
     Ok(Some(out))
-}
-
-pub(crate) fn field_actions_arg(value: &JsValue) -> Result<FieldAdditionalActions, JsError> {
-    let path = "fieldAdditionalActions";
-    require_object(value, path)?;
-    check_keys(
-        value,
-        &["keystroke", "format", "validate", "calculate"],
-        path,
-    )?;
-    Ok(FieldAdditionalActions {
-        keystroke: trigger(value, "keystroke", path)?,
-        format: trigger(value, "format", path)?,
-        validate: trigger(value, "validate", path)?,
-        calculate: trigger(value, "calculate", path)?,
-    })
 }
 
 pub(crate) fn calculation_order_arg(value: &JsValue) -> Result<Vec<String>, JsError> {

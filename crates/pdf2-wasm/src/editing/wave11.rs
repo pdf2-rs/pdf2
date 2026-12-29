@@ -7,9 +7,8 @@ use wasm_bindgen::prelude::*;
 use super::failure;
 use crate::PdfDocument;
 
-pub(crate) use super::wave11_args::{
-    catalog_actions_arg, collection_arg, field_options_arg, page_actions_arg,
-};
+use super::action_detail_args::{catalog_actions_detail_arg, page_actions_detail_arg};
+pub(crate) use super::wave11_args::{collection_arg, field_options_arg};
 
 fn set(object: &js_sys::Object, key: &str, value: JsValue) {
     let _ = js_sys::Reflect::set(object, &JsValue::from_str(key), &value);
@@ -106,9 +105,9 @@ impl PdfDocument {
         &self,
         actions: JsValue,
     ) -> Result<js_sys::Uint8Array, JsError> {
-        let parsed = catalog_actions_arg(&actions, "additionalActions")?;
+        let parsed = catalog_actions_detail_arg(&actions, "additionalActions")?;
         let mut edit = self.editable()?;
-        edit.set_catalog_additional_actions(&parsed)
+        edit.set_catalog_additional_actions_detail(&parsed)
             .map_err(failure)?;
         Self::saved(&edit)
     }
@@ -128,9 +127,9 @@ impl PdfDocument {
         index: usize,
         actions: JsValue,
     ) -> Result<js_sys::Uint8Array, JsError> {
-        let parsed = page_actions_arg(&actions, "pageAdditionalActions")?;
+        let parsed = page_actions_detail_arg(&actions, "pageAdditionalActions")?;
         let mut edit = self.editable()?;
-        edit.set_page_additional_actions(index, &parsed)
+        edit.set_page_additional_actions_detail(index, &parsed)
             .map_err(failure)?;
         Self::saved(&edit)
     }

@@ -471,7 +471,7 @@ impl PdfDocument {
     }
 }
 
-mod action_detail_args;
+pub(crate) mod action_detail_args;
 pub(crate) mod advanced;
 pub(crate) mod annotation_measure;
 mod annotation_props;
