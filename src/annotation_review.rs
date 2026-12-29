@@ -38,7 +38,7 @@ pub(crate) fn valid_state(model: &str, state: &str) -> bool {
     }
 }
 
-fn annotation_name(
+pub(crate) fn annotation_name(
     document: &Document,
     dict: &Dictionary,
     key: &[u8],

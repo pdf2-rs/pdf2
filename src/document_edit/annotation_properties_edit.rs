@@ -393,4 +393,78 @@ impl MutableDocument {
             }
         })
     }
+
+    /// Set or clear one annotation's `/AS` appearance state (§12.5.2
+    /// Table 166, §12.5.5).
+    ///
+    /// A present `state` must name a stream entry of the annotation's
+    /// `/AP /N` state dictionary: a missing or non-dictionary `/AP`, a direct
+    /// stream `/N`, an absent state name and a state entry that does not
+    /// resolve to a stream are refused before the annotation changes. The
+    /// state name is written as a name object and unrelated keys are
+    /// preserved. `None` removes `/AS` without consulting `/AP`, so a direct
+    /// stream `/N` can still be cleared.
+    pub fn set_page_annotation_appearance_state(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        state: Option<&str>,
+    ) -> Result<()> {
+        if let Some(name) = state {
+            appearance_state_name(name)?;
+            let (_, page_dict) = self.editable_page(index)?;
+            let items = self.page_annotations(&page_dict)?;
+            let (_, dict) = read_annotation(self, &items, annotation_index)?;
+            let Some(ap_value) = dict.get(b"AP") else {
+                return Err(Error::malformed("the annotation has no /AP dictionary"));
+            };
+            let (_, ap) = self.resolve_with_id(ap_value)?;
+            let Object::Dictionary(ap) = ap else {
+                return Err(Error::malformed("the annotation /AP must be a dictionary"));
+            };
+            let Some(normal_value) = ap.get(b"N") else {
+                return Err(Error::malformed("the annotation /AP has no /N appearance"));
+            };
+            let (_, normal) = self.resolve_with_id(normal_value)?;
+            let Object::Dictionary(states) = normal else {
+                return Err(Error::malformed(
+                    "the annotation /AP /N is not a state dictionary",
+                ));
+            };
+            let Some(entry) = states.get(name.as_bytes()) else {
+                return Err(Error::form(format!(
+                    "annotation /AP /N has no state `{name}`"
+                )));
+            };
+            let (_, appearance) = self.resolve_with_id(entry)?;
+            if !matches!(appearance, Object::Stream(_)) {
+                return Err(Error::form(format!(
+                    "annotation /AP /N state `{name}` is not a stream"
+                )));
+            }
+        }
+        self.update_annotation(index, annotation_index, |dict| match state {
+            Some(name) => {
+                dict.insert("AS", Object::name(name));
+            }
+            None => {
+                dict.remove(b"AS");
+            }
+        })
+    }
+}
+
+fn appearance_state_name(name: &str) -> Result<()> {
+    if name.is_empty() || name.as_bytes().contains(&0) {
+        return Err(Error::malformed(
+            "an annotation /AS must be a non-empty name without NUL bytes",
+        ));
+    }
+    if name.len() > crate::caps::MAX_TEXT_BYTES {
+        return Err(Error::TooMany {
+            what: "an annotation /AS name",
+            limit: crate::caps::MAX_TEXT_BYTES,
+        });
+    }
+    Ok(())
 }

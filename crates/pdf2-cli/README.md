@@ -143,8 +143,10 @@ order `pdf2 annotations` prints for that page.
   "leaderExtension": <n>, "leaderOffset": <n>, "caption": <bool>,
   "captionPosition": "Inline"|"Top", "captionOffset": [x, y]}` for a Line
   annotation's `/L` geometry and Table 178 options (omitted options clear their
-  keys); unknown icons, non-Text/non-Line targets, malformed dates, invalid line
-  values and bad fields are refused with exit 2 and no output.
+  keys), plus `"appearanceState": "<name>"` (or `null` to clear) to select a
+  stream entry of the annotation's `/AP /N` state dictionary; unknown icons,
+  non-Text/non-Line targets, malformed dates, missing appearance states, invalid
+  line values and bad fields are refused with exit 2 and no output.
 
 Invalid rectangles, colours, opacity values, kinds, page numbers and unknown
 options are refused with exit 1 before the input is written; an unreadable or
