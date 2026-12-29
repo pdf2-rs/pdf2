@@ -28,6 +28,7 @@ pub(crate) use crate::writer_support::write_stream_object;
 mod authoring;
 mod image_page;
 mod import;
+mod info_extras;
 mod linearized;
 mod text_page;
 

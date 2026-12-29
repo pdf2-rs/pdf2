@@ -136,6 +136,8 @@ pub(crate) fn parse_set_metadata_fields(args: &[String]) -> Result<Command, Fail
 pub(crate) fn parse_set_info(args: &[String]) -> Result<Command, Failure> {
     let mut run = Run::default();
     let mut info = pdf2::DocumentInfo::default();
+    let mut trapped = None;
+    let mut entries = Vec::new();
     let mut file: Option<PathBuf> = None;
     let mut out: Option<PathBuf> = None;
     let mut any_field = false;
@@ -190,6 +192,29 @@ pub(crate) fn parse_set_info(args: &[String]) -> Result<Command, Failure> {
                 any_field = true;
                 index += 2;
             }
+            "--trapped" => {
+                let text = value(args, index)?;
+                trapped =
+                    Some(pdf2::InfoTrapped::from_name(text).ok_or_else(|| {
+                        Failure::usage("--trapped must be True, False or Unknown")
+                    })?);
+                any_field = true;
+                index += 2;
+            }
+            "--info-entry" => {
+                let text = value(args, index)?;
+                let (name, value) = text
+                    .split_once('=')
+                    .ok_or_else(|| Failure::usage("--info-entry needs <name>=<value>"))?;
+                entries.push((name.to_owned(), Some(value.to_owned())));
+                any_field = true;
+                index += 2;
+            }
+            "--remove-info-entry" => {
+                entries.push((value(args, index)?.to_owned(), None));
+                any_field = true;
+                index += 2;
+            }
             option if option.starts_with('-') => {
                 return Err(Failure::usage(format!("unknown option `{option}`")));
             }
@@ -207,5 +232,11 @@ pub(crate) fn parse_set_info(args: &[String]) -> Result<Command, Failure> {
         return Err(Failure::usage("`set-info` needs at least one field option"));
     }
     let out = out.ok_or_else(|| Failure::usage("`set-info` needs `--out <path>`"))?;
-    Ok(Command::SetInfo { run, info, out })
+    Ok(Command::SetInfo {
+        run,
+        info,
+        trapped,
+        entries,
+        out,
+    })
 }

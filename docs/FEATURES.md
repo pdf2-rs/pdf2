@@ -499,11 +499,17 @@ Shipped 2026-12-29 — `cargo test --test destination_view_detail`, `cargo test 
 | --- | --- | --- |
 | `12.3.2.2` Destination view-parameter detail | shipped | `DestinationViewDetail`, `DestinationDetail`, `OutlineDestinationDetail`, `RemoteDestinationDetail` and `Document::named_destination_detail`, `outline_destinations_detail`, `link_destinations_detail`/`link_destinations_detail_on`, `link_remote_destinations_detail`/`link_remote_destinations_detail_on`, `open_action_destination_detail` and `open_action_remote_destination_detail` (`src/destination_detail.rs`) read explicit `/XYZ`, `/Fit`, `/FitB`, `/FitH`, `/FitBH`, `/FitV`, `/FitBV` and `/FitR` views with exact form names, argument counts and `null` handling, refusing malformed counts/types while leaving existing `Destination`/`DestinationKind` unchanged; CLI `destinations`/`outlines`/`links`/`open-action --json` add a `view` object and wasm `namedDestinations`/`outlines`/`links`/`openAction` add the same field. Pinned by `tests/destination_view_detail.rs`, `crates/pdf2-cli/tests/destination_view_detail.rs` and `crates/pdf2-wasm/check-destination-view.mjs`. Owner: item 12 |
 
+
 Shipped 2026-12-29 — `cargo test --test action_next`, `cargo test -p pdf2-cli --test action_next` and `node --no-warnings crates/pdf2-wasm/check.mjs`.
 
 | Feature | Status | Evidence / owner |
 | --- | --- | --- |
 | `12.6.2` Action `/Next` chains | shipped | `ActionStep` and `ActionStepOutlineEntry` (`src/action_next.rs`, `src/outline_entry.rs`) read and author `/Next` single action dictionaries or arrays on link, field, outline and open actions through `Document::{link_actions_with_next, link_actions_with_next_on, field_action_with_next, outline_actions_with_next, open_action_with_next}` and `MutableDocument::{set_link_action_with_next, add_link_annotation_with_next, set_field_action_with_next, set_outlines_with_action_steps, set_open_action_with_next}` plus `DocumentBuilder::set_outlines_with_action_steps`, refusing cycles, chains deeper than `ACTION_NEXT_MAX_DEPTH` (16) and chains over `ACTION_NEXT_MAX_ENTRIES` (4096) before mutation; CLI and wasm action JSON expose `next`. Pinned by `tests/action_next.rs`, `crates/pdf2-cli/tests/action_next.rs` and `crates/pdf2-wasm/check-action-next.mjs`. Owner: item 12.6 |
+
+| Feature | Status | Evidence / owner |
+| --- | --- | --- |
+| `14.3.3` Info `/Trapped` and custom string entries | shipped | `Document::info_extras`/`info_trapped` and `InfoExtras`/`InfoTrapped` (`src/info.rs`) read `/Trapped` (`True`/`False`/`Unknown`, closed and refused otherwise) and custom text entries with 4096-entry, 4096-byte name and text caps; `MutableDocument` `set_info_trapped`/`set_info_entry`/`remove_info_entry`/`set_info_extras` and `DocumentBuilder` counterparts validate before mutation and preserve standard fields and extras, including `set_info_fields` preservation and encrypted builder round-trips (`src/writer/info_extras.rs`); CLI `info --json`/text exposes trapped/extras and `set-info` accepts `--trapped`/`--info-entry`/`--remove-info-entry`; wasm `infoFields`/`infoExtras` and `setInfoTrapped`/`setInfoEntry`/`removeInfoEntry` expose the same, pinned by `tests/info_extras.rs`, `crates/pdf2-cli/tests/info_extras.rs` and `crates/pdf2-wasm/check-info-extras.mjs` |
+
 
 
 

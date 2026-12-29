@@ -21,6 +21,7 @@ pub fn info(run: &Run) -> Result<(), Failure> {
     let xmp = document.metadata_fields().map_err(|error| at(run, error))?;
     let extras = document.metadata_extras().map_err(|error| at(run, error))?;
     let info = document.info_fields().map_err(|error| at(run, error))?;
+    let info_extras = document.info_extras().map_err(|error| at(run, error))?;
     let permissions = document.permissions();
     let encryption = document.encryption_info().map_err(|error| at(run, error))?;
     let catalog_permissions = document
@@ -36,7 +37,7 @@ pub fn info(run: &Run) -> Result<(), Failure> {
         let encryption = crate::encryption_json::encryption_json(encryption.as_ref());
         let info = match &info {
             Some(fields) => format!(
-                "{{\"title\":{},\"author\":{},\"subject\":{},\"keywords\":{},\"creator\":{},\"producer\":{},\"creationDate\":{},\"modificationDate\":{}}}",
+                "{{\"title\":{},\"author\":{},\"subject\":{},\"keywords\":{},\"creator\":{},\"producer\":{},\"creationDate\":{},\"modificationDate\":{},\"trapped\":{},\"extras\":{}}}",
                 option_json(fields.title.as_deref()),
                 option_json(fields.author.as_deref()),
                 option_json(fields.subject.as_deref()),
@@ -45,6 +46,8 @@ pub fn info(run: &Run) -> Result<(), Failure> {
                 option_json(fields.producer.as_deref()),
                 option_json(fields.creation_date.as_deref()),
                 option_json(fields.modification_date.as_deref()),
+                crate::info_extras::trapped_json(info_extras.as_ref()),
+                crate::info_extras::entries_json(info_extras.as_ref()),
             ),
             None => "null".to_owned(),
         };
@@ -105,6 +108,7 @@ pub fn info(run: &Run) -> Result<(), Failure> {
                 }
             }
         }
+        crate::info_extras::print_text(info_extras.as_ref());
         if let Some(fields) = &xmp {
             if let Some(title) = &fields.title {
                 println!("title: {title}");
@@ -819,7 +823,13 @@ pub fn output_profile(run: &Run, index: usize, out: &Path) -> Result<(), Failure
 }
 
 /// `set-info`: update trailer `/Info` fields and write the incremental update.
-pub fn set_info(run: &Run, changes: &pdf2::DocumentInfo, out: &Path) -> Result<(), Failure> {
+pub fn set_info(
+    run: &Run,
+    changes: &pdf2::DocumentInfo,
+    trapped: Option<pdf2::InfoTrapped>,
+    entries: &[(String, Option<String>)],
+    out: &Path,
+) -> Result<(), Failure> {
     let document = open(run)?;
     let mut info = document
         .info_fields()
@@ -852,6 +862,8 @@ pub fn set_info(run: &Run, changes: &pdf2::DocumentInfo, out: &Path) -> Result<(
     }
     let mut edit = pdf2::MutableDocument::new(document);
     edit.set_info_fields(&info)
+        .map_err(|error| at(run, error))?;
+    crate::info_extras::apply_set_info_extras(&mut edit, trapped, entries)
         .map_err(|error| at(run, error))?;
     let saved = edit.save_incremental().map_err(|error| at(run, error))?;
     std::fs::write(out, saved).map_err(|error| {
