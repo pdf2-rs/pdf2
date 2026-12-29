@@ -17,7 +17,7 @@ pub(crate) use space::{
 #[cfg(feature = "icc-default-cmyk")]
 pub(crate) use space_defaults::has_default_colour_space;
 pub(crate) use space_defaults::{
-    DeviceKind, bundled_cmyk_fallback, default_device_space, has_default_colour_spaces,
+    DeviceKind, bundled_cmyk_fallback, default_colour_spaces, default_device_space,
     initial_device_colour, remap_device_space_with_profiles,
 };
 
