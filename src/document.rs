@@ -1700,7 +1700,7 @@ fn rebuild_xref(data: &[u8]) -> Option<(BTreeMap<u32, XrefEntry>, Dictionary)> {
     // An `/ObjStm` holds the compressed objects, which the byte scan cannot
     // see. Decode each one found, register its objects as compressed entries,
     // and synthesise the trailer in the same object pass.
-    let trailer = register_object_stream_contents(data, &mut xref)?;
+    let trailer = register_object_stream_contents(data, &mut xref, filter::DEFAULT_DECODE_LIMIT)?;
     Some((xref, trailer))
 }
 
@@ -1720,9 +1720,15 @@ fn rebuild_xref(data: &[u8]) -> Option<(BTreeMap<u32, XrefEntry>, Dictionary)> {
 ///
 /// A stream that cannot be decoded or whose header is malformed is skipped
 /// rather than aborting the rebuild: recovery keeps whatever it can read.
+/// Decoding shares `decode_budget` across every object stream — each stream
+/// is capped by the bytes still left and its output subtracted — so a crafted
+/// file cannot expand each `/ObjStm` under a fresh 256 MiB limit. Streams with
+/// `/N <= 0` or a `/First` past the remaining budget are skipped before
+/// decoding.
 fn register_object_stream_contents(
     data: &[u8],
     xref: &mut BTreeMap<u32, XrefEntry>,
+    mut decode_budget: usize,
 ) -> Option<Dictionary> {
     // Collect the object-stream numbers, the first catalog, and the first
     // cross-reference stream's `/Root` first: borrowing `xref` immutably to
@@ -1764,6 +1770,9 @@ fn register_object_stream_contents(
         }
     }
     for stream_number in streams {
+        if decode_budget == 0 {
+            break;
+        }
         let Some(XrefEntry::InUse { offset, .. }) = xref.get(&stream_number) else {
             continue;
         };
@@ -1785,6 +1794,9 @@ fn register_object_stream_contents(
         let (Ok(count), Ok(first)) = (usize::try_from(count), usize::try_from(first)) else {
             continue;
         };
+        if count == 0 || first > decode_budget {
+            continue;
+        }
         if check_object_stream_count(count, first, xref.len(), DEFAULT_OBJECT_LIMIT).is_err() {
             continue;
         }
@@ -1792,9 +1804,19 @@ fn register_object_stream_contents(
         let Ok(chain) = FilterSpec::from_dict(stream.dict()) else {
             continue;
         };
-        let Ok(decoded) = filter::decode_chain(stream.data(), &chain) else {
+        if chain.is_empty() && first > stream.data().len() {
             continue;
+        }
+        let decoded = match filter::decode_chain_with_limit(stream.data(), &chain, decode_budget) {
+            Ok(decoded) => decoded,
+            Err(Error::Limit { .. }) => {
+                // The bytes left could not hold this stream's output, so the
+                // recovery budget is spent: no later object stream can decode.
+                break;
+            }
+            Err(_) => continue,
         };
+        decode_budget -= decoded.len();
         if first > decoded.len() {
             continue;
         }

@@ -1,4 +1,9 @@
-use super::{find_last, header_version, parse_xref_section, read_xref_chain, startxref_offset};
+use alloc::collections::BTreeMap;
+
+use super::{
+    XrefEntry, find_last, header_version, parse_xref_section, read_xref_chain,
+    register_object_stream_contents, startxref_offset,
+};
 
 /// A minimal classic-xref PDF built with correct offsets.
 fn minimal_pdf() -> Vec<u8> {
@@ -327,4 +332,151 @@ fn stale_generations_share_one_cache_entry() {
         assert_eq!(cache.len(), 1, "stale generations share one entry");
         assert!(cache.contains_key(&crate::ObjectId::new(5, xref_generation)));
     }
+}
+
+fn append_object(
+    data: &mut Vec<u8>,
+    xref: &mut BTreeMap<u32, XrefEntry>,
+    number: u32,
+    body: &[u8],
+) {
+    let offset = data.len();
+    data.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+    data.extend_from_slice(body);
+    data.extend_from_slice(b"\nendobj\n");
+    xref.insert(
+        number,
+        XrefEntry::InUse {
+            offset,
+            generation: 0,
+        },
+    );
+}
+
+fn append_objstm(
+    data: &mut Vec<u8>,
+    xref: &mut BTreeMap<u32, XrefEntry>,
+    number: u32,
+    count: i64,
+    first: i64,
+    decoded: &[u8],
+) {
+    let payload = miniz_oxide::deflate::compress_to_vec_zlib(decoded, 6);
+    let mut body = format!(
+        "<< /Type /ObjStm /N {count} /First {first} /Filter /FlateDecode /Length {} >>\nstream\n",
+        payload.len()
+    )
+    .into_bytes();
+    body.extend_from_slice(&payload);
+    body.extend_from_slice(b"\nendstream");
+    append_object(data, xref, number, &body);
+}
+
+fn object_stream_payload(number: u32, body: &str) -> (i64, Vec<u8>) {
+    let header = format!("{number} 0 ");
+    let first = header.len() as i64;
+    let mut decoded = header.into_bytes();
+    decoded.extend_from_slice(body.as_bytes());
+    (first, decoded)
+}
+
+#[test]
+fn recovery_decode_budget_is_shared_across_object_streams() {
+    let mut data = Vec::new();
+    let mut xref = BTreeMap::new();
+    append_object(&mut data, &mut xref, 1, b"<< /Type /Catalog >>");
+    let body = "x".repeat(19);
+    let (first, payload) = object_stream_payload(10, &body);
+    let budget = payload.len() * 2 + payload.len() / 2;
+    append_objstm(&mut data, &mut xref, 2, 1, first, &payload);
+    let (first, payload) = object_stream_payload(11, &body);
+    append_objstm(&mut data, &mut xref, 3, 1, first, &payload);
+    let (first, payload) = object_stream_payload(12, &body);
+    append_objstm(&mut data, &mut xref, 4, 1, first, &payload);
+
+    let trailer = register_object_stream_contents(&data, &mut xref, budget).expect("trailer");
+    assert_eq!(
+        xref.get(&10),
+        Some(&XrefEntry::Compressed {
+            stream: 2,
+            index: 0
+        })
+    );
+    assert_eq!(
+        xref.get(&11),
+        Some(&XrefEntry::Compressed {
+            stream: 3,
+            index: 0
+        })
+    );
+    assert_eq!(
+        xref.get(&12),
+        None,
+        "the third stream would exceed the shared recovery budget"
+    );
+    assert_eq!(
+        trailer.get(b"Root"),
+        Some(&crate::Object::Reference(crate::ObjectId::new(1, 0)))
+    );
+}
+
+#[test]
+fn recovery_skips_zero_count_object_streams_before_decoding() {
+    let mut data = Vec::new();
+    let mut xref = BTreeMap::new();
+    append_object(&mut data, &mut xref, 1, b"<< /Type /Catalog >>");
+    let zero_stream = vec![b'x'; 48];
+    append_objstm(&mut data, &mut xref, 2, 0, 0, &zero_stream);
+    let (first, payload) = object_stream_payload(10, &"x".repeat(19));
+    append_objstm(&mut data, &mut xref, 3, 1, first, &payload);
+
+    let trailer = register_object_stream_contents(&data, &mut xref, 60).expect("trailer");
+    assert_eq!(
+        xref.get(&10),
+        Some(&XrefEntry::Compressed {
+            stream: 3,
+            index: 0
+        }),
+        "/N 0 must not consume the recovery decode budget"
+    );
+    assert_eq!(
+        trailer.get(b"Root"),
+        Some(&crate::Object::Reference(crate::ObjectId::new(1, 0)))
+    );
+}
+
+#[test]
+fn recovery_skips_impossible_first_before_decoding() {
+    let mut data = Vec::new();
+    let mut xref = BTreeMap::new();
+    append_object(&mut data, &mut xref, 1, b"<< /Type /Catalog >>");
+    let body = "x".repeat(19);
+    let (_, payload) = object_stream_payload(10, &body);
+    append_objstm(&mut data, &mut xref, 2, 1, 1000, &payload);
+    let (first, payload) = object_stream_payload(11, &body);
+    append_objstm(&mut data, &mut xref, 3, 1, first, &payload);
+    let (first, payload) = object_stream_payload(12, &body);
+    append_objstm(&mut data, &mut xref, 4, 1, first, &payload);
+
+    let trailer = register_object_stream_contents(&data, &mut xref, 50).expect("trailer");
+    assert_eq!(xref.get(&10), None);
+    assert_eq!(
+        xref.get(&11),
+        Some(&XrefEntry::Compressed {
+            stream: 3,
+            index: 0
+        })
+    );
+    assert_eq!(
+        xref.get(&12),
+        Some(&XrefEntry::Compressed {
+            stream: 4,
+            index: 0
+        }),
+        "the impossible /First stream must not consume the decode budget"
+    );
+    assert_eq!(
+        trailer.get(b"Root"),
+        Some(&crate::Object::Reference(crate::ObjectId::new(1, 0)))
+    );
 }
