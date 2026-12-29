@@ -62,7 +62,28 @@ impl Document {
         let Some(measure) = dict.get(b"Measure") else {
             return Ok(None);
         };
-        let Some(Object::Dictionary(measure)) = self.resolve_shallow(Some(measure))? else {
+        self.parse_geospatial(measure)
+    }
+
+    /// Read one annotation's geospatial `/Measure` dictionary (§12.10).
+    ///
+    /// Returns `None` when the annotation carries no `/Measure` or its subtype
+    /// is not `/GEO`. A malformed required `/GCS`, `/GPTS` or oversized array
+    /// is an error, and so is an index or target that is not an annotation.
+    pub fn annotation_geospatial(
+        &self,
+        page_index: usize,
+        annotation_index: usize,
+    ) -> Result<Option<Geospatial>> {
+        let dictionary = self.annotation_dictionary_at(page_index, annotation_index)?;
+        let Some(measure) = dictionary.get(b"Measure") else {
+            return Ok(None);
+        };
+        self.parse_geospatial(measure)
+    }
+
+    fn parse_geospatial(&self, value: &Object) -> Result<Option<Geospatial>> {
+        let Some(Object::Dictionary(measure)) = self.resolve_shallow(Some(value))? else {
             return Ok(None);
         };
         if measure.entries().len() > MAX_ENTRIES {

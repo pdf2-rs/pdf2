@@ -1,6 +1,6 @@
 //! JSON shapes for the wave 22 authoring commands.
 
-use pdf2::{FreeTextProperties, PushButtonSpec, Rect};
+use pdf2::{FreeTextProperties, Geospatial, Measurement, PushButtonSpec, Rect};
 
 use crate::authoring_wave11_json::{check_keys, field_value, optional_string};
 use crate::json_parse::Value;
@@ -121,6 +121,8 @@ pub(crate) fn form_defaults(value: &Value) -> Result<FormDefaults, String> {
 pub(crate) struct AnnotationDetails {
     pub rect_differences: Option<Option<[f64; 4]>>,
     pub free_text: Option<Option<FreeTextProperties>>,
+    pub measure: Option<Option<Measurement>>,
+    pub geospatial: Option<Option<Geospatial>>,
 }
 
 fn free_text_properties(value: &Value) -> Result<FreeTextProperties, String> {
@@ -175,7 +177,11 @@ fn free_text_properties(value: &Value) -> Result<FreeTextProperties, String> {
 pub(crate) fn annotation_details(value: &Value) -> Result<AnnotationDetails, String> {
     let path = "annotationDetails";
     let fields = object_fields(value, path)?;
-    check_keys(fields, &["rectDifferences", "freeText"], path)?;
+    check_keys(
+        fields,
+        &["rectDifferences", "freeText", "measure", "geospatial"],
+        path,
+    )?;
     let rect_differences = match field_value(fields, "rectDifferences") {
         None => None,
         Some(Value::Null) => Some(None),
@@ -189,13 +195,34 @@ pub(crate) fn annotation_details(value: &Value) -> Result<AnnotationDetails, Str
         Some(Value::Null) => Some(None),
         Some(value) => Some(Some(free_text_properties(value)?)),
     };
-    if rect_differences.is_none() && free_text.is_none() {
+    let measure = match field_value(fields, "measure") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(value) => Some(Some(crate::authoring_json::measurement(value)?)),
+    };
+    let geospatial = match field_value(fields, "geospatial") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(value) => Some(Some(crate::authoring_json::geospatial(value)?)),
+    };
+    if measure.is_some() && geospatial.is_some() {
         return Err(format!(
-            "{path}: at least one of `rectDifferences` or `freeText` is required"
+            "{path}: `measure` and `geospatial` cannot both be set"
+        ));
+    }
+    if rect_differences.is_none()
+        && free_text.is_none()
+        && measure.is_none()
+        && geospatial.is_none()
+    {
+        return Err(format!(
+            "{path}: at least one of `rectDifferences`, `freeText`, `measure` or `geospatial` is required"
         ));
     }
     Ok(AnnotationDetails {
         rect_differences,
         free_text,
+        measure,
+        geospatial,
     })
 }
