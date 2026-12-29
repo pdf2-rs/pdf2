@@ -41,15 +41,28 @@ pub(super) fn for_each_match(
 ) {
     // Search runs over every line of every page. ASCII folds one byte to one
     // byte at the same position, so folded byte offsets already are the
-    // original character offsets; skip the per-byte origin table.
+    // original character offsets; skip the per-byte origin table. Comparing
+    // lowercased bytes on the fly avoids allocating a folded copy per line.
     if text.is_ascii() {
-        let haystack = text.to_ascii_lowercase();
+        // A folded needle with a non-ASCII byte cannot occur in ASCII text.
+        if !folded.is_ascii() {
+            return;
+        }
+        let haystack = text.as_bytes();
+        let needle = folded.as_bytes();
         let mut from = 0;
-        while let Some(at) = haystack[from..].find(folded) {
-            let start = from + at;
-            let end = start + folded.len();
-            visit(start, end, String::from(&text[start..end]));
-            from = end;
+        while from + needle.len() <= haystack.len() {
+            let matches = haystack[from..from + needle.len()]
+                .iter()
+                .zip(needle)
+                .all(|(&byte, &expected)| byte.to_ascii_lowercase() == expected);
+            if matches {
+                let end = from + needle.len();
+                visit(from, end, String::from(&text[from..end]));
+                from = end;
+            } else {
+                from += 1;
+            }
         }
         return;
     }
