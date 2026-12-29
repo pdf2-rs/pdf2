@@ -478,6 +478,7 @@ Shipped 2026-12-29 — `cargo test --test authoring_extra_features`, `cargo test
 | --- | --- | --- |
 | `14.3.2` Structured XMP fields for page `/Metadata` | shipped | `Document::page_metadata_fields`/`page_metadata_extras` (`src/page_metadata.rs`) parse a page's `/Metadata` packet through the bounded `metadata::parse`/`parse_extras` helpers, returning `None` when absent and refusing non-streams, packets over the decode bound and over-cap fields like catalog `metadata_fields`; CLI `page-metadata --fields` (`crates/pdf2-cli/src/args_extra.rs`) prints the same fields in text and JSON while keeping raw output unchanged, and wasm `pageMetadataFields` (`crates/pdf2-wasm/src/extras_authoring.rs`) returns the same object as `metadataFields` or `null`. Pinned by `tests/authoring_extra_features.rs#page_metadata_fields_parse_and_refuse_like_catalog_metadata`, `crates/pdf2-cli/tests/extra_features.rs#page_metadata_fields_prints_structured_fields` and `crates/pdf2-wasm/check-authoring-extra.mjs`. Owner: item 14.3 |
 
+
 ## Release 1.86
 
 Shipped 2026-12-29 — `cargo test --test annotation_appearance_roles`, `cargo test -p pdf2-cli --test annotation_appearance` and `node --no-warnings crates/pdf2-wasm/check-wave16.mjs`.
@@ -485,6 +486,16 @@ Shipped 2026-12-29 — `cargo test --test annotation_appearance_roles`, `cargo t
 | Feature | Status | Evidence / owner |
 | --- | --- | --- |
 | `12.5.5` Annotation rollover and down appearances | shipped | `AppearanceRole::{Normal, Rollover, Down}` and `Document::page_annotation_appearance_role` (`src/annotation_appearance.rs`, re-exported from `src/lib.rs`) resolve `/AP /R` and `/AP /D` with the same direct-stream, `/AS` state-dictionary selection, missing-state `None`, malformed `/AP` refusal and `/BBox`/`/Matrix` rules as `/AP /N`, while `Document::page_annotation_appearance` delegates to `Normal` unchanged; CLI `annotations --extract-appearance --role` (`normal`, `rollover` or `down`; `crates/pdf2-cli/src/args_annotation_appearance.rs`) preserves normal output and wasm `pageAnnotationAppearanceRole` (`crates/pdf2-wasm/src/annotation_details.rs`) accepts the same role strings beside the unchanged `pageAnnotationAppearance`. Pinned by `tests/annotation_appearance_roles.rs`, `crates/pdf2-cli/tests/annotation_appearance.rs` and `crates/pdf2-wasm/check-wave16.mjs`. Owner: item 12 |
+
+
+
+## Release 1.86
+
+Shipped 2026-12-29 — `cargo test --test destination_view_detail`, `cargo test -p pdf2-cli --test destination_view_detail` and `node --no-warnings crates/pdf2-wasm/check.mjs` (including `crates/pdf2-wasm/check-destination-view.mjs`).
+
+| Feature | Status | Evidence / owner |
+| --- | --- | --- |
+| `12.3.2.2` Destination view-parameter detail | shipped | `DestinationViewDetail`, `DestinationDetail`, `OutlineDestinationDetail`, `RemoteDestinationDetail` and `Document::named_destination_detail`, `outline_destinations_detail`, `link_destinations_detail`/`link_destinations_detail_on`, `link_remote_destinations_detail`/`link_remote_destinations_detail_on`, `open_action_destination_detail` and `open_action_remote_destination_detail` (`src/destination_detail.rs`) read explicit `/XYZ`, `/Fit`, `/FitB`, `/FitH`, `/FitBH`, `/FitV`, `/FitBV` and `/FitR` views with exact form names, argument counts and `null` handling, refusing malformed counts/types while leaving existing `Destination`/`DestinationKind` unchanged; CLI `destinations`/`outlines`/`links`/`open-action --json` add a `view` object and wasm `namedDestinations`/`outlines`/`links`/`openAction` add the same field. Pinned by `tests/destination_view_detail.rs`, `crates/pdf2-cli/tests/destination_view_detail.rs` and `crates/pdf2-wasm/check-destination-view.mjs`. Owner: item 12 |
 
 ## Decisions this ledger forces
 

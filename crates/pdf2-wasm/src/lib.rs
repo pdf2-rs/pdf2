@@ -30,6 +30,7 @@ use wasm_bindgen::prelude::*;
 use web_sys::HtmlCanvasElement;
 
 use pdf2::Document as Pdf2Document;
+use pdf2::{Action, ActionDetail};
 use pdf2_render::{
     IMAGE_CACHE_BUDGET_BYTES, ImageCache, ImageInterpolation, RenderOptions, SharedImageCache,
     render_page_number_cached, render_page_number_cached_with_interpolation,
@@ -63,7 +64,11 @@ pub(crate) fn rect_value(rect: pdf2::Rect) -> JsValue {
     }
     array.into()
 }
-fn outline_value(item: &pdf2::OutlineItem, node: Option<&pdf2::OutlineActionNode>) -> JsValue {
+fn outline_value(
+    item: &pdf2::OutlineItem,
+    node: Option<&pdf2::OutlineActionNode>,
+    detail: Option<&pdf2::OutlineDestinationDetail>,
+) -> JsValue {
     let object = js_sys::Object::new();
     set_optional(&object, "title", Some(&item.title));
     let _ = js_sys::Reflect::set(
@@ -91,11 +96,18 @@ fn outline_value(item: &pdf2::OutlineItem, node: Option<&pdf2::OutlineActionNode
         .and_then(|node| node.action.as_ref())
         .map_or(JsValue::NULL, action_value::action_detail_object);
     let _ = js_sys::Reflect::set(&object, &JsValue::from_str("action"), &action);
+    action_value::set_view_field(
+        &object,
+        detail
+            .and_then(|detail| detail.destination.as_ref())
+            .map(|detail| &detail.view),
+    );
     let children = js_sys::Array::new();
     for (index, child) in item.children.iter().enumerate() {
         children.push(&outline_value(
             child,
             node.and_then(|node| node.children.get(index)),
+            detail.and_then(|detail| detail.children.get(index)),
         ));
     }
     let _ = js_sys::Reflect::set(&object, &JsValue::from_str("children"), &children);
@@ -864,6 +876,11 @@ impl PdfDocument {
                 &JsValue::from_str("kind"),
                 &JsValue::from_str(kind),
             );
+            let view = self
+                .document
+                .named_destination_detail(&entry.name)
+                .map_err(failure)?;
+            action_value::set_view_field(&object, view.as_ref().map(|detail| &detail.view));
             array.push(&object);
         }
         Ok(array.into())
@@ -997,9 +1014,13 @@ impl PdfDocument {
     pub fn outlines(&self) -> Result<JsValue, JsError> {
         let items = self.document.outlines().map_err(failure)?;
         let actions = self.document.outline_actions().map_err(failure)?;
+        let details = self
+            .document
+            .outline_destinations_detail()
+            .map_err(failure)?;
         let array = js_sys::Array::new();
         for (index, item) in items.iter().enumerate() {
-            array.push(&outline_value(item, actions.get(index)));
+            array.push(&outline_value(item, actions.get(index), details.get(index)));
         }
         Ok(array.into())
     }
@@ -1032,9 +1053,21 @@ impl PdfDocument {
     /// reason). See the README's actions section for the exact fields.
     #[wasm_bindgen(js_name = links)]
     pub fn links(&self, index: usize) -> Result<JsValue, JsError> {
-        let links = page_access::with_page(&self.document, index, |page| {
-            self.document.link_actions_detail_on(page).map_err(failure)
+        let (links, local, remote) = page_access::with_page(&self.document, index, |page| {
+            Ok((
+                self.document
+                    .link_actions_detail_on(page)
+                    .map_err(failure)?,
+                self.document
+                    .link_destinations_detail_on(page)
+                    .map_err(failure)?,
+                self.document
+                    .link_remote_destinations_detail_on(page)
+                    .map_err(failure)?,
+            ))
         })?;
+        let mut local = local.into_iter().map(|detail| detail.view);
+        let mut remote = remote.into_iter();
         let array = js_sys::Array::new();
         for link in links {
             let object = js_sys::Object::new();
@@ -1043,7 +1076,15 @@ impl PdfDocument {
                 rect.push(&JsValue::from_f64(value));
             }
             let _ = js_sys::Reflect::set(&object, &JsValue::from_str("rect"), &rect);
+            let view = match &link.action {
+                ActionDetail::Action(Action::GoTo(_)) => local.next(),
+                ActionDetail::Action(Action::GoToR { .. }) => {
+                    remote.next().and_then(|detail| detail.view)
+                }
+                _ => None,
+            };
             action_value::set_action_detail_fields(&object, &link.action);
+            action_value::set_view_field(&object, view.as_ref());
             set_optional(&object, "contents", link.contents.as_deref());
             array.push(&object);
         }
@@ -1068,9 +1109,26 @@ impl PdfDocument {
     #[wasm_bindgen(js_name = openAction)]
     pub fn open_action(&self) -> Result<JsValue, JsError> {
         let action = self.document.open_action_detail().map_err(failure)?;
-        Ok(action
-            .as_ref()
-            .map_or(JsValue::NULL, action_value::action_object))
+        let Some(action) = action else {
+            return Ok(JsValue::NULL);
+        };
+        let view = match &action {
+            Action::GoTo(_) => self
+                .document
+                .open_action_destination_detail()
+                .map_err(failure)?
+                .map(|detail| detail.view),
+            Action::GoToR { .. } => self
+                .document
+                .open_action_remote_destination_detail()
+                .map_err(failure)?
+                .and_then(|detail| detail.view),
+            _ => None,
+        };
+        let object = js_sys::Object::new();
+        action_value::set_action_detail_fields(&object, &ActionDetail::Action(action));
+        action_value::set_view_field(&object, view.as_ref());
+        Ok(object.into())
     }
 
     /// The trailer `/ID` pair as `{ permanent, changing }` hex strings, or `null`.

@@ -1,0 +1,245 @@
+//! Exact destination view parameters (§12.3.2.2, Table 149).
+//!
+//! [`Destination`] collapses `/FitH` and `/FitBH` into one kind and drops the
+//! view's numeric arguments. The parallel [`DestinationDetail`] keeps the
+//! resolved destination together with a [`DestinationViewDetail`] that names
+//! the exact fit type and preserves each argument (`None` for a PDF `null`),
+//! so a reader can reconstruct the save/restore zoom coordinates and tell
+//! the bounding-box forms apart from their page forms.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use crate::action::RemoteDestination;
+use crate::document::Document;
+use crate::error::{Error, Result};
+use crate::navigate::{Destination, DestinationKind, MAX_DESTINATION_DEPTH, destination_kind};
+use crate::object::Object;
+
+/// The exact view parameters of an explicit destination (§12.3.2.2, Table 149).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DestinationViewDetail {
+    /// The exact fit type name as the destination array states it, such as
+    /// `Fit`, `FitB`, `FitH`, `FitBH`, `FitV`, `FitBV`, `FitR` or `XYZ`, or an
+    /// unmodelled name kept verbatim. Non-array destinations report `Unknown`.
+    pub form: String,
+    /// The trailing view arguments in array order. Each entry is the number
+    /// the destination gives, or `None` for a PDF `null`; the count matches
+    /// the form's argument syntax.
+    pub args: Vec<Option<f64>>,
+}
+
+/// A resolved destination together with its exact view parameters.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DestinationDetail {
+    /// The destination resolved through the same rules as [`Destination`].
+    pub destination: Destination,
+    /// The destination's exact view form and arguments.
+    pub view: DestinationViewDetail,
+}
+
+/// One bookmark's destination detail and its children, in the same tree shape
+/// as [`Document::outlines`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct OutlineDestinationDetail {
+    /// The item's destination detail, or `None` when it carries no destination.
+    pub destination: Option<DestinationDetail>,
+    /// Child items' destination details, in document order.
+    pub children: Vec<OutlineDestinationDetail>,
+}
+
+/// A remote `/GoToR` destination together with its explicit view parameters
+/// when `/D` is an explicit destination array (§12.6.4.2).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemoteDestinationDetail {
+    /// The remote destination as [`Action::GoToR`](crate::Action::GoToR) resolves it.
+    pub destination: RemoteDestination,
+    /// The remote destination array's view form and arguments, or `None` when
+    /// `/D` is a page number, a named destination, or not an explicit array.
+    pub view: Option<DestinationViewDetail>,
+}
+
+impl Document {
+    /// Resolve one named destination with its exact view parameters.
+    ///
+    /// Returns `None` when no named destination has this exact name. Malformed
+    /// view argument counts or types are refused with [`Error::Malformed`],
+    /// like every other destination resolution error.
+    pub fn named_destination_detail(&self, name: &str) -> Result<Option<DestinationDetail>> {
+        let Some(value) = self.named_destination_object(name.as_bytes())? else {
+            return Ok(None);
+        };
+        Ok(Some(self.resolve_destination_detail(&value)?))
+    }
+
+    /// Read the view parameters of a remote `/GoToR` destination `/D` array.
+    pub(crate) fn remote_destination_view(
+        &self,
+        value: Option<&Object>,
+    ) -> Result<Option<DestinationViewDetail>> {
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        let owned;
+        let value = match value {
+            Object::Reference(_) => {
+                owned = self.resolve_shallow(Some(value))?.unwrap_or(Object::Null);
+                &owned
+            }
+            other => other,
+        };
+        match value {
+            Object::Array(items) => Ok(Some(self.view_from_array(items)?)),
+            _ => Ok(None),
+        }
+    }
+
+    pub(crate) fn resolve_destination_detail(&self, dest: &Object) -> Result<DestinationDetail> {
+        self.resolve_destination_detail_depth(dest, 0)
+    }
+
+    fn resolve_destination_detail_depth(
+        &self,
+        dest: &Object,
+        depth: usize,
+    ) -> Result<DestinationDetail> {
+        if depth > MAX_DESTINATION_DEPTH {
+            return Err(Error::malformed("a destination chain is nested too deeply"));
+        }
+        match dest {
+            Object::Reference(_) => {
+                let resolved = self.resolve_shallow(Some(dest))?.unwrap_or(Object::Null);
+                self.resolve_destination_detail_depth(&resolved, depth + 1)
+            }
+            Object::Array(items) => {
+                let page_ref = items.first().and_then(|item| match item {
+                    Object::Reference(id) => Some(*id),
+                    _ => None,
+                });
+                let kind = match items.get(1) {
+                    Some(value) => self
+                        .resolve_shallow(Some(value))?
+                        .and_then(|value| value.as_name().map(destination_kind))
+                        .unwrap_or(DestinationKind::Unknown),
+                    None => DestinationKind::Unknown,
+                };
+                Ok(DestinationDetail {
+                    destination: Destination {
+                        page: self.page_index_of(page_ref)?,
+                        page_ref,
+                        kind,
+                    },
+                    view: self.view_from_array(items)?,
+                })
+            }
+            Object::String(name) => {
+                let named = crate::caps::text(name)?.into_bytes();
+                let dest_obj = self.named_destination_object(&named)?;
+                self.resolve_named_destination_detail(dest_obj, depth + 1)
+            }
+            Object::Name(name) => {
+                let named = crate::caps::bytes(name)?;
+                let dest_obj = self.named_destination_object(named.as_bytes())?;
+                self.resolve_named_destination_detail(dest_obj, depth + 1)
+            }
+            _ => Ok(unknown_detail()),
+        }
+    }
+
+    fn resolve_named_destination_detail(
+        &self,
+        dest_obj: Option<Object>,
+        depth: usize,
+    ) -> Result<DestinationDetail> {
+        match dest_obj {
+            Some(Object::Array(items)) => {
+                self.resolve_destination_detail_depth(&Object::Array(items), depth + 1)
+            }
+            Some(Object::Dictionary(dict)) => match dict.get(b"D") {
+                Some(destination) => self.resolve_destination_detail_depth(destination, depth + 1),
+                None => Ok(unknown_detail()),
+            },
+            Some(value @ (Object::Reference(_) | Object::String(_))) => {
+                self.resolve_destination_detail_depth(&value, depth + 1)
+            }
+            Some(_) | None => Ok(unknown_detail()),
+        }
+    }
+
+    fn view_from_array(&self, items: &[Object]) -> Result<DestinationViewDetail> {
+        let Some(second) = items.get(1) else {
+            return Ok(unknown_view());
+        };
+        let Some(Object::Name(name)) = self.resolve_shallow(Some(second))? else {
+            return Ok(unknown_view());
+        };
+        let form = crate::caps::bytes(&name)?;
+        let expected = match form.as_str() {
+            "XYZ" => Some(3usize),
+            "Fit" | "FitB" => Some(0),
+            "FitH" | "FitBH" | "FitV" | "FitBV" => Some(1),
+            "FitR" => Some(4),
+            _ => None,
+        };
+        let arguments = &items[2..];
+        let Some(expected) = expected else {
+            return Ok(DestinationViewDetail {
+                args: self.parse_view_arguments(arguments, true)?,
+                form,
+            });
+        };
+        if arguments.len() != expected {
+            return Err(Error::malformed(
+                "a destination view has the wrong number of arguments",
+            ));
+        }
+        let allow_null = form != "FitR";
+        Ok(DestinationViewDetail {
+            args: self.parse_view_arguments(arguments, allow_null)?,
+            form,
+        })
+    }
+
+    fn parse_view_arguments(
+        &self,
+        arguments: &[Object],
+        allow_null: bool,
+    ) -> Result<Vec<Option<f64>>> {
+        let mut args = Vec::with_capacity(arguments.len());
+        for argument in arguments {
+            let resolved = self
+                .resolve_shallow(Some(argument))?
+                .unwrap_or(Object::Null);
+            let value = match resolved {
+                Object::Integer(value) => Some(value as f64),
+                Object::Real(value) => Some(value),
+                Object::Null if allow_null => None,
+                _ => {
+                    return Err(Error::malformed(
+                        "a destination view argument is not a number or null",
+                    ));
+                }
+            };
+            args.push(value);
+        }
+        Ok(args)
+    }
+}
+
+fn unknown_view() -> DestinationViewDetail {
+    DestinationViewDetail {
+        form: String::from("Unknown"),
+        args: Vec::new(),
+    }
+}
+
+fn unknown_detail() -> DestinationDetail {
+    DestinationDetail {
+        destination: Destination {
+            page: None,
+            page_ref: None,
+            kind: DestinationKind::Unknown,
+        },
+        view: unknown_view(),
+    }
+}

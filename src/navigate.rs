@@ -46,7 +46,7 @@ pub(crate) const MAX_OUTLINE_NODES: usize = 65_536;
 /// Depth alone does not bound a tree whose `/Kids` repeat a shared child.
 const MAX_NAME_TREE_NODES: usize = 65_536;
 /// How many reference, string and name links one destination may follow.
-const MAX_DESTINATION_DEPTH: usize = 32;
+pub(crate) const MAX_DESTINATION_DEPTH: usize = 32;
 const MAX_EMBEDDED_FILES: usize = 4096;
 /// Where a destination lands: a page, and the view into it.
 #[derive(Debug, Clone, PartialEq)]
@@ -1196,7 +1196,7 @@ impl Document {
     }
 
     /// The index of the page whose object id is `page_ref`, or `None`.
-    fn page_index_of(&self, page_ref: Option<ObjectId>) -> Result<Option<usize>> {
+    pub(crate) fn page_index_of(&self, page_ref: Option<ObjectId>) -> Result<Option<usize>> {
         let Some(page_ref) = page_ref else {
             return Ok(None);
         };
@@ -1205,7 +1205,7 @@ impl Document {
 }
 
 /// Map a destination's third array element to a [`DestinationKind`].
-fn destination_kind(name: &[u8]) -> DestinationKind {
+pub(crate) fn destination_kind(name: &[u8]) -> DestinationKind {
     match name {
         b"Fit" => DestinationKind::Fit,
         b"FitH" | b"FitBH" => DestinationKind::FitHorizontally,
