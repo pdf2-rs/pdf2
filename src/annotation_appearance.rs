@@ -83,7 +83,7 @@ impl Document {
         let Object::Array(items) = resolved else {
             return None;
         };
-        if items.len() < 4 {
+        if items.len() != 4 {
             return None;
         }
         let x0 = self.appearance_number(items.first()?)?;
@@ -103,16 +103,17 @@ impl Document {
         let Object::Array(items) = resolved else {
             return IDENTITY_MATRIX;
         };
-        if items.len() < 6 {
+        if items.len() != 6 {
             return IDENTITY_MATRIX;
         }
-        let value = |index: usize| {
-            items
-                .get(index)
-                .and_then(|item| self.appearance_number(item))
-                .unwrap_or_default()
-        };
-        [value(0), value(1), value(2), value(3), value(4), value(5)]
+        let mut matrix = [0.0; 6];
+        for (slot, item) in matrix.iter_mut().zip(&items) {
+            let Some(value) = self.appearance_number(item) else {
+                return IDENTITY_MATRIX;
+            };
+            *slot = value;
+        }
+        matrix
     }
 
     /// Extract one annotation's normal appearance stream from its `/AP /N`
@@ -130,10 +131,10 @@ impl Document {
     ///
     /// The selected stream's bytes are decoded through
     /// [`Document::stream_data`], so decryption, filters and the document's
-    /// decoded-byte limit apply. `/BBox` is returned normalised when it is a
-    /// four-number array (indirect entries resolved) and `None` when absent or
-    /// malformed; `/Matrix` is returned when it has six numeric entries and
-    /// the identity matrix otherwise.
+    /// decoded-byte limit apply. `/BBox` is returned normalised when it has
+    /// exactly four finite numeric entries (indirect entries resolved) and
+    /// `None` when absent or malformed; `/Matrix` is returned when it has
+    /// exactly six finite numeric entries and the identity matrix otherwise.
     ///
     /// Returns `None` when the annotation has no `/AP`, `/AP /N` is absent or
     /// `null`, a state dictionary is empty, or `/AS` names no state. An

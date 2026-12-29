@@ -217,6 +217,90 @@ fn appearance_reads_matrix_indirect_bbox_and_decoded_filters() {
 }
 
 #[test]
+fn malformed_matrix_and_bbox_shapes_fall_back() {
+    // A PDF real literal whose decimal magnitude overflows `f64` parses to
+    // infinity, reaching the appearance dictionary as a non-finite number.
+    let inf = format!("{}.0", "9".repeat(400));
+    let valid_matrix = [2.0, 0.0, 0.0, 2.0, 1.0, 1.0];
+    let valid_bbox = Some(Rect::new(0.0, 0.0, 5.0, 5.0));
+    let cases = [
+        (
+            "five-entry /Matrix",
+            "/BBox [0 0 5 5] /Matrix [1 0 0 1 5]".to_string(),
+            IDENTITY,
+            valid_bbox,
+        ),
+        (
+            "seven-entry /Matrix",
+            "/BBox [0 0 5 5] /Matrix [1 0 0 1 5 6 7]".to_string(),
+            IDENTITY,
+            valid_bbox,
+        ),
+        (
+            "string /Matrix entry",
+            "/BBox [0 0 5 5] /Matrix [1 0 0 1 (x) 0]".to_string(),
+            IDENTITY,
+            valid_bbox,
+        ),
+        (
+            "infinite /Matrix entry",
+            format!("/BBox [0 0 5 5] /Matrix [1 0 0 1 {inf} 0]"),
+            IDENTITY,
+            valid_bbox,
+        ),
+        (
+            "five-entry /BBox",
+            "/BBox [0 0 5 5 9] /Matrix [2 0 0 2 1 1]".to_string(),
+            valid_matrix,
+            None,
+        ),
+        (
+            "infinite /BBox entry",
+            format!("/BBox [0 0 5 {inf}] /Matrix [2 0 0 2 1 1]"),
+            valid_matrix,
+            None,
+        ),
+    ];
+    let first_stream = 4 + cases.len();
+    let annotations = (0..cases.len())
+        .map(|index| {
+            format!(
+                "<< /Type /Annot /Rect [0 0 10 10] /AP << /N {} 0 R >> >>",
+                first_stream + index
+            )
+        })
+        .collect::<Vec<_>>();
+    let annotation_refs = (0..cases.len())
+        .map(|index| format!("{} 0 R", index + 4))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [{annotation_refs}] >>"
+        )
+        .into_bytes(),
+    ];
+    objects.extend(annotations.into_iter().map(String::into_bytes));
+    objects.extend(
+        cases.iter().map(|(_, extra, _, _)| {
+            stream(&format!("/Type /XObject /Subtype /Form {extra}"), b"ok")
+        }),
+    );
+    let document = Document::open(pdf(&objects)).expect("opens");
+
+    for (index, (label, _, expected_matrix, expected_bbox)) in cases.iter().enumerate() {
+        let appearance = document
+            .page_annotation_appearance(0, index)
+            .unwrap_or_else(|error| panic!("{label}: {error}"))
+            .unwrap_or_else(|| panic!("{label}: no appearance"));
+        assert_eq!(appearance.matrix, *expected_matrix, "{label} /Matrix");
+        assert_eq!(appearance.bbox, *expected_bbox, "{label} /BBox");
+    }
+}
+
+#[test]
 fn malformed_ap_shapes_and_entries_are_refused() {
     let document = Document::open(pdf(&[
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
