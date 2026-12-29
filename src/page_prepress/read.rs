@@ -1,6 +1,5 @@
 //! Page prepress readers for `/BoxColorInfo` and `/SeparationInfo`.
 
-use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -11,22 +10,27 @@ use super::{
 };
 use crate::document::Document;
 use crate::error::{Error, Result};
-use crate::object::{Dictionary, Object, ObjectId};
+use crate::object::{Dictionary, Object};
 
 impl Document {
     fn page_dict_entry(&self, index: usize, key: &[u8]) -> Result<Option<Object>> {
-        let page = self.page(index)?;
-        let Some(id) = page.id else {
+        let Some(id) = self.page_object_id(index)? else {
             return Ok(None);
         };
-        let object = self.get_object(id)?;
-        let Some(dict) = object.as_dict() else {
-            return Err(Error::malformed("the page object is not a dictionary"));
-        };
-        let Some(value) = dict.get(key) else {
-            return Ok(None);
-        };
-        self.resolve_shallow(Some(value))
+        let value = self.with_object(id, |object| {
+            let Some(dict) = object.as_dict() else {
+                return Err(Error::malformed("the page object is not a dictionary"));
+            };
+            Ok(match dict.get(key) {
+                None => None,
+                Some(Object::Reference(id)) => Some(Object::Reference(*id)),
+                Some(value) => Some(value.clone()),
+            })
+        })?;
+        match value {
+            Some(Object::Reference(id)) => Ok(Some(self.get_object(id)?)),
+            other => Ok(other),
+        }
     }
 
     fn parse_box_style(&self, dict: &Dictionary) -> Result<BoxStyle> {
@@ -229,26 +233,23 @@ impl Document {
                 limit: MAX_PREPRESS_ENTRIES,
             });
         }
-        let page_list = self.pages()?;
-        let index_of: BTreeMap<ObjectId, usize> = page_list
-            .iter()
-            .enumerate()
-            .filter_map(|(position, page)| page.id.map(|id| (id, position)))
-            .collect();
-        let mut page_indices = Vec::with_capacity(pages.len());
-        for item in &pages {
-            let Object::Reference(id) = item else {
-                return Err(Error::malformed(
-                    "a separation /Pages entry must be an indirect page reference",
-                ));
-            };
-            let Some(position) = index_of.get(id) else {
-                return Err(Error::malformed(
-                    "a separation /Pages entry does not reference an existing page",
-                ));
-            };
-            page_indices.push(*position);
-        }
+        let page_indices = self.with_page_indices(|index_of| {
+            let mut page_indices = Vec::with_capacity(pages.len());
+            for item in &pages {
+                let Object::Reference(id) = item else {
+                    return Err(Error::malformed(
+                        "a separation /Pages entry must be an indirect page reference",
+                    ));
+                };
+                let Some(position) = index_of.get(id) else {
+                    return Err(Error::malformed(
+                        "a separation /Pages entry does not reference an existing page",
+                    ));
+                };
+                page_indices.push(*position);
+            }
+            Ok(page_indices)
+        })?;
         let colorant_value = dict.get(b"DeviceColorant").ok_or_else(|| {
             Error::malformed("a separation dictionary is missing /DeviceColorant")
         })?;

@@ -110,6 +110,10 @@ pub struct Document {
     /// The page tree walked once on the first [`Document::pages`] or
     /// [`Document::page`] call; cleared when the page ceiling changes.
     pages: RefCell<Option<Vec<crate::page::Page>>>,
+    /// Indirect page ids mapped to zero-based indices, built from the cached
+    /// page walk when prepress separation entries need it; cleared with the
+    /// page tree.
+    page_indices: RefCell<Option<BTreeMap<ObjectId, usize>>>,
     /// Decoded page contents, shared by repeated renders and extractions;
     /// cleared when the decoded-byte ceiling changes.
     pub(crate) content_cache: RefCell<crate::page_content_cache::PageContentCache>,
@@ -309,6 +313,7 @@ impl Document {
             payload_offsets: RefCell::new(BTreeMap::new()),
             object_streams: RefCell::new(BTreeMap::new()),
             pages: RefCell::new(None),
+            page_indices: RefCell::new(None),
             content_cache: RefCell::new(crate::page_content_cache::PageContentCache::default()),
             font_cache: RefCell::new(crate::content::FontCache::new()),
             encryption: None,
@@ -838,6 +843,7 @@ impl Document {
         self.page_limit.set(pages);
         // The cached walk was made under the old ceiling.
         *self.pages.borrow_mut() = None;
+        *self.page_indices.borrow_mut() = None;
     }
 
     /// Run `f` over the document's pages, walking the page tree on the first
@@ -877,6 +883,32 @@ impl Document {
             })?;
             f(page)
         })?
+    }
+
+    /// Run `f` over the map from each indirect page's canonical id to its
+    /// zero-based page index.
+    ///
+    /// The map is built from the borrowed cached page walk once and reused
+    /// after that, so repeated lookups do not clone pages or rebuild the map.
+    pub(crate) fn with_page_indices<R>(
+        &self,
+        f: impl FnOnce(&BTreeMap<ObjectId, usize>) -> Result<R>,
+    ) -> Result<R> {
+        if self.page_indices.borrow().is_none() {
+            let indices = self.with_pages(|pages| {
+                pages
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(position, page)| page.id.map(|id| (id, position)))
+                    .collect()
+            })?;
+            *self.page_indices.borrow_mut() = Some(indices);
+        }
+        let indices = self.page_indices.borrow();
+        match indices.as_ref() {
+            Some(indices) => f(indices),
+            None => Err(Error::malformed("page index cache")),
+        }
     }
 
     /// Decode a stream's payload through its filter chain.
