@@ -5,7 +5,7 @@ use pdf2::FreeTextProperties;
 use wasm_bindgen::prelude::*;
 
 use super::failure;
-use super::wave22_args::{four_numbers, free_text_arg, push_button_arg};
+use super::wave22_args::{color_arg, four_numbers, free_text_arg, push_button_arg, watermark_arg};
 use crate::PdfDocument;
 
 fn set(object: &js_sys::Object, key: &str, value: JsValue) {
@@ -236,6 +236,68 @@ impl PdfDocument {
         let mut edit = self.editable()?;
         edit.set_free_text_annotation(index, annotation_index, &properties)
             .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
+    /// Every `/Watermark` annotation's `/FixedPrint` entries and appearance
+    /// presence on one page.
+    #[wasm_bindgen(js_name = watermarkAnnotations)]
+    pub fn watermark_annotations(&self, index: usize) -> Result<js_sys::Array, JsError> {
+        let items = self
+            .document
+            .watermark_annotations(index)
+            .map_err(failure)?;
+        let array = js_sys::Array::new();
+        for item in items {
+            let object = js_sys::Object::new();
+            let id = item.id.map_or(JsValue::NULL, |id| {
+                JsValue::from_str(&format!("{} {}", id.number, id.generation))
+            });
+            set(&object, "id", id);
+            let rect = js_sys::Array::new();
+            for value in [item.rect.x0, item.rect.y0, item.rect.x1, item.rect.y1] {
+                rect.push(&JsValue::from_f64(value));
+            }
+            set(&object, "rect", rect.into());
+            let matrix = js_sys::Array::new();
+            for value in item.matrix {
+                matrix.push(&JsValue::from_f64(value));
+            }
+            set(&object, "matrix", matrix.into());
+            set(&object, "horizontal", JsValue::from_f64(item.horizontal));
+            set(&object, "vertical", JsValue::from_f64(item.vertical));
+            set(
+                &object,
+                "hasAppearance",
+                JsValue::from_bool(item.has_appearance),
+            );
+            array.push(&object);
+        }
+        Ok(array)
+    }
+
+    /// Add a `/Watermark` annotation drawing `text` in `color` over `rect`
+    /// with a generated `/AP /N`; `properties` may set `matrix`, `horizontal`,
+    /// `vertical` and `opacity`. Returns the updated PDF bytes.
+    #[wasm_bindgen(js_name = addWatermarkAnnotation)]
+    pub fn add_watermark_annotation(
+        &self,
+        index: usize,
+        rect: js_sys::Array,
+        text: &str,
+        color: JsValue,
+        properties: JsValue,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let properties = watermark_arg(&properties)?;
+        let mut edit = self.editable()?;
+        edit.add_watermark_annotation(
+            index,
+            super::rect_arg(&rect)?,
+            text,
+            color_arg(&color)?,
+            &properties,
+        )
+        .map_err(failure)?;
         Self::saved(&edit)
     }
 }

@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use pdf2::{MutableDocument, ObjectId, Rect};
+use pdf2::{MutableDocument, ObjectId, Rect, WatermarkProperties};
 
 use crate::args::{Failure, Run, Selection};
 use crate::args_annotations::{AddAnnotation, AnnotationKind, ClearAnnotations, RemoveAnnotation};
@@ -147,6 +147,19 @@ pub fn add_annotation(spec: &AddAnnotation) -> Result<(), Failure> {
                 .parent
                 .ok_or_else(|| Failure::usage("`--kind popup` needs `--parent <n>`"))?;
             edit.add_popup_annotation(page_index, parent - 1, rect_of(spec.rect), spec.open)
+        }
+        AnnotationKind::Watermark => {
+            let properties = WatermarkProperties {
+                opacity: spec.opacity.unwrap_or(1.0),
+                ..WatermarkProperties::default()
+            };
+            edit.add_watermark_annotation(
+                page_index,
+                rect_of(spec.rect),
+                contents,
+                color,
+                &properties,
+            )
         }
     };
     let id = result.map_err(|error| at(&spec.run, error))?;
@@ -395,6 +408,7 @@ fn default_color(kind: AnnotationKind) -> [f64; 3] {
         | AnnotationKind::Caret
         | AnnotationKind::Redact
         | AnnotationKind::Popup => [0.0, 0.0, 0.0],
+        AnnotationKind::Watermark => [0.8, 0.0, 0.0],
     }
 }
 

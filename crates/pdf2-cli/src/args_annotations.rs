@@ -35,6 +35,8 @@ pub enum AnnotationKind {
     Redact,
     /// `/Popup` annotation linked to a parent annotation.
     Popup,
+    /// `/Watermark` annotation with `/FixedPrint` and a generated appearance.
+    Watermark,
 }
 
 impl AnnotationKind {
@@ -53,6 +55,7 @@ impl AnnotationKind {
             "caret" => Some(Self::Caret),
             "redact" => Some(Self::Redact),
             "popup" => Some(Self::Popup),
+            "watermark" => Some(Self::Watermark),
             _ => None,
         }
     }
@@ -72,6 +75,7 @@ impl AnnotationKind {
             Self::Caret => "Caret",
             Self::Redact => "Redact",
             Self::Popup => "Popup",
+            Self::Watermark => "Watermark",
         }
     }
 }
@@ -187,8 +191,9 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
                 let text = value(args, index)?;
                 kind = Some(AnnotationKind::parse(text).ok_or_else(|| {
                     Failure::usage(format!(
-                            "unknown annotation kind `{text}` (use highlight, underline, strikeout, \
-                             text, freetext, square, circle, line, squiggly, caret, redact or popup)"
+                        "unknown annotation kind `{text}` (use highlight, underline, strikeout, \
+                             text, freetext, square, circle, line, squiggly, caret, redact, popup \
+                             or watermark)"
                     ))
                 })?);
                 index += 2;
@@ -298,7 +303,7 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
     let page = page.ok_or_else(|| Failure::usage("`add-annotation` needs `--page <n>`"))?;
     let kind = kind.ok_or_else(|| {
         Failure::usage(
-            "`add-annotation` needs `--kind <highlight|underline|strikeout|squiggly|text|freetext|square|circle|line|caret|redact|popup>`",
+            "`add-annotation` needs `--kind <highlight|underline|strikeout|squiggly|text|freetext|square|circle|line|caret|redact|popup|watermark>`",
         )
     })?;
     let rect = rect.ok_or_else(|| Failure::usage("`add-annotation` needs `--rect x0 y0 x1 y1`"))?;
@@ -316,6 +321,11 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
     }
     if parent.is_some() && kind != AnnotationKind::Popup {
         return Err(Failure::usage("`--parent` applies only to `--kind popup`"));
+    }
+    if kind == AnnotationKind::Watermark && contents.is_none() {
+        return Err(Failure::usage(
+            "`--kind watermark` needs `--contents <text>`",
+        ));
     }
     let out = out.ok_or_else(|| Failure::usage("`add-annotation` needs `--out <path>`"))?;
     Ok(Command::AddAnnotation(AddAnnotation {

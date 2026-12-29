@@ -33,6 +33,7 @@ pub mod annotation_review;
 pub mod annotation_rotation;
 pub mod annotation_style;
 pub mod annotation_text_state;
+pub mod annotation_watermark;
 pub mod article_threads;
 mod associated_files;
 pub mod attachment_params;
@@ -193,6 +194,7 @@ pub use annotation_review::{
 };
 pub use annotation_style::{AnnotationBorderStyle, BLEND_MODES, BORDER_STYLES};
 pub use annotation_text_state::{TEXT_ANNOTATION_ICONS, TextAnnotationState};
+pub use annotation_watermark::{WatermarkAnnotation, WatermarkProperties};
 pub use article_threads::{ArticleBead, ArticleBeadEntry, ArticleThread, ArticleThreadEntry};
 pub use attachment_params::{AttachmentIntegrity, AttachmentParameters};
 pub use catalog_permissions::CatalogPermissions;

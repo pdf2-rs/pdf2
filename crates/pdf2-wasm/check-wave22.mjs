@@ -357,3 +357,78 @@ expect(
   clearedTextState && clearedTextState.icon === 'Note' && clearedTextState.open === false,
   `cleared text annotation state: ${JSON.stringify(clearedTextState)}`,
 );
+
+// Watermark annotations.
+const watermarkAppearance = '0 0 1 rg 0 0 10 10 re f\n';
+const watermarkPdf = simplePdf([
+  '<< /Type /Catalog /Pages 2 0 R >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R] >>',
+  '<< /Type /Annot /Subtype /Watermark /Rect [10 20 110 80] /FixedPrint << /Matrix [0 1 -1 0 5 7] /H 3 /V -2 >> /AP << /N 5 0 R >> >>',
+  `<< /Type /XObject /Subtype /Form /BBox [0 0 10 10] /Length ${watermarkAppearance.length} >>\nstream\n${watermarkAppearance}endstream`,
+]);
+const watermarkDoc = wasm.open(watermarkPdf, undefined);
+const watermarks = watermarkDoc.watermarkAnnotations(0);
+expect(
+  watermarks.length === 1 &&
+    watermarks[0].hasAppearance === true &&
+    watermarks[0].matrix.join(',') === '0,1,-1,0,5,7' &&
+    watermarks[0].horizontal === 3 &&
+    watermarks[0].vertical === -2,
+  `watermarkAnnotations: ${JSON.stringify(watermarks)}`,
+);
+const blankPagePdf = simplePdf([
+  '<< /Type /Catalog /Pages 2 0 R >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] >>',
+]);
+const blankPageDoc = wasm.open(blankPagePdf, undefined);
+const addedWatermark = wasm.open(
+  blankPageDoc.addWatermarkAnnotation(
+    0,
+    [20, 30, 220, 130],
+    'CONFIDENTIAL',
+    [0.9, 0.1, 0.1],
+    { opacity: 0.5, matrix: [0, 1, -1, 0, 5, 7], horizontal: 3, vertical: -2 },
+  ),
+  undefined,
+);
+const addedWatermarks = addedWatermark.watermarkAnnotations(0);
+expect(
+  addedWatermarks.length === 1 &&
+    addedWatermarks[0].hasAppearance === true &&
+    addedWatermarks[0].matrix.join(',') === '0,1,-1,0,5,7' &&
+    addedWatermarks[0].horizontal === 3 &&
+    addedWatermarks[0].vertical === -2,
+  `addWatermarkAnnotation: ${JSON.stringify(addedWatermarks)}`,
+);
+const defaultWatermark = wasm.open(
+  blankPageDoc.addWatermarkAnnotation(0, [20, 30, 220, 130], 'DRAFT', [1, 0, 0]),
+  undefined,
+);
+const defaultWatermarks = defaultWatermark.watermarkAnnotations(0);
+expect(
+  defaultWatermarks.length === 1 &&
+    defaultWatermarks[0].matrix.join(',') === '1,0,0,1,0,0' &&
+    defaultWatermarks[0].horizontal === 0 &&
+    defaultWatermarks[0].vertical === 0,
+  `default watermark FixedPrint: ${JSON.stringify(defaultWatermarks)}`,
+);
+refuses(
+  () => blankPageDoc.addWatermarkAnnotation(0, [20, 30, 220, 130], '', [1, 0, 0]),
+  'addWatermarkAnnotation refuses empty text',
+);
+refuses(
+  () =>
+    blankPageDoc.addWatermarkAnnotation(0, [20, 30, 220, 130], 'DRAFT', [1, 0, 0], {
+      opacity: 2,
+    }),
+  'addWatermarkAnnotation refuses opacity outside 0..=1',
+);
+refuses(
+  () =>
+    blankPageDoc.addWatermarkAnnotation(0, [20, 30, 220, 130], 'DRAFT', [1, 0, 0], {
+      matrix: [1, 0, 0, 1, 0],
+    }),
+  'addWatermarkAnnotation refuses a short matrix',
+);

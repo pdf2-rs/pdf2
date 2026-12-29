@@ -27,6 +27,7 @@ mod args_page_viewports;
 mod args_pdf2_catalog;
 mod args_render;
 mod args_text_page;
+mod args_watermark;
 mod args_wave11;
 mod args_wave12;
 mod args_wave13;
@@ -130,6 +131,7 @@ mod validate_wave25;
 mod validate_xmp;
 mod validate_xmp_encoding;
 mod validate_xmp_packet;
+mod watermark_edit;
 mod wave18_edit;
 mod wave19_edit;
 mod wave20_edit;
@@ -173,6 +175,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::RemovePage { run, page, out } => commands::remove_page(&run, page, &out),
         Command::DeclaredPages(run) => commands::declared_pages(&run),
         Command::Annotations(spec) => crate::args_annotation_appearance::run(&spec),
+        Command::WatermarkAnnotations(spec) => watermark_edit::watermark_annotations(&spec),
         Command::AddLink(spec) => annotations_edit::add_link(&spec),
         Command::AddAnnotation(spec) => annotations_edit::add_annotation(&spec),
         Command::RemoveAnnotation(spec) => annotations_edit::remove_annotation(&spec),
