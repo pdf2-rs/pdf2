@@ -98,9 +98,22 @@ pub enum Wave20Command {
         /// Where to write the updated document.
         out: PathBuf,
     },
+    /// Remove one annotation's `/AF` association for an embedded file.
+    RemoveAnnotationAttachment {
+        /// Shared run options.
+        run: Run,
+        /// Page holding the annotation, numbered from 1.
+        page: usize,
+        /// Annotation whose `/AF` array is edited, numbered from 1.
+        annotation: usize,
+        /// Attachment name to detach from the annotation.
+        name: String,
+        /// Where to write the updated document.
+        out: PathBuf,
+    },
 }
 
-const COMMANDS: [&str; 9] = [
+const COMMANDS: [&str; 10] = [
     "reset-form-field",
     "reset-form",
     "document-pieces",
@@ -110,6 +123,7 @@ const COMMANDS: [&str; 9] = [
     "update-attachment",
     "remove-attachment",
     "remove-page-attachment",
+    "remove-annotation-attachment",
 ];
 
 /// Whether `name` is a wave 20 command.
@@ -129,6 +143,7 @@ pub fn parse(name: &str, args: &[String]) -> Result<Command, Failure> {
         "update-attachment" => parse_update_attachment(args)?,
         "remove-attachment" => parse_remove_attachment(args)?,
         "remove-page-attachment" => parse_remove_page_attachment(args)?,
+        "remove-annotation-attachment" => parse_remove_annotation_attachment(args)?,
         _ => return Err(Failure::usage(format!("unknown command `{name}`"))),
     };
     Ok(Command::Wave20(command))
@@ -333,5 +348,45 @@ fn parse_remove_page_attachment(args: &[String]) -> Result<Wave20Command, Failur
         page,
         name: name.to_owned(),
         out: require_out(&options, "remove-page-attachment")?,
+    })
+}
+
+fn parse_remove_annotation_attachment(args: &[String]) -> Result<Wave20Command, Failure> {
+    let mut run = Run::default();
+    let (positionals, options) = take_positionals(
+        args,
+        &mut run,
+        &["--out", "--page", "--annotation", "--name"],
+    )?;
+    let [file] = positionals.as_slice() else {
+        return Err(Failure::usage(
+            "`remove-annotation-attachment` needs <file>",
+        ));
+    };
+    run.file = PathBuf::from(file);
+    let page = option(&options, "--page")
+        .ok_or_else(|| Failure::usage("`remove-annotation-attachment` needs `--page <n>`"))?;
+    let page: usize = page
+        .parse()
+        .map_err(|_| Failure::usage(format!("`--page` needs a page number, got `{page}`")))?;
+    if page == 0 {
+        return Err(Failure::usage("`--page` counts from 1"));
+    }
+    let annotation = option(&options, "--annotation")
+        .ok_or_else(|| Failure::usage("`remove-annotation-attachment` needs `--annotation <n>`"))?;
+    let annotation: usize = annotation.parse().map_err(|_| {
+        Failure::usage(format!("`--annotation` needs a number, got `{annotation}`"))
+    })?;
+    if annotation == 0 {
+        return Err(Failure::usage("`--annotation` counts from 1"));
+    }
+    let name = option(&options, "--name")
+        .ok_or_else(|| Failure::usage("`remove-annotation-attachment` needs `--name <name>`"))?;
+    Ok(Wave20Command::RemoveAnnotationAttachment {
+        run,
+        page,
+        annotation,
+        name: name.to_owned(),
+        out: require_out(&options, "remove-annotation-attachment")?,
     })
 }

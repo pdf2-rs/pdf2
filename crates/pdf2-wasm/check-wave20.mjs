@@ -87,6 +87,61 @@ expect(files.length === 1 && files[0].name === 'new.txt', 'renameAttachment rena
 refuses(() => renamed.renameAttachment('old.txt', 'other.txt'), 'renameAttachment refuses unknown source');
 refuses(() => renamed.renameAttachment('new.txt', '../bad'), 'renameAttachment refuses path separator');
 
+const annotated = wasm.open(
+  simplePdf([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [4 0 R] >>',
+    '<< /Type /Annot /Subtype /Square /Rect [10 10 40 40] >>',
+  ]),
+  undefined,
+);
+const annotationAttached = wasm.open(
+  annotated.attachFileToAnnotation(
+    0,
+    0,
+    'ann.txt',
+    new TextEncoder().encode('annotation payload'),
+    'Annotation file',
+    'Data',
+  ),
+  undefined,
+);
+const annotationFiles = annotationAttached.pageAnnotationAssociatedFiles(0, 0);
+expect(
+  annotationFiles.length === 1 &&
+    annotationFiles[0].filename === 'ann.txt' &&
+    annotationFiles[0].description === 'Annotation file' &&
+    annotationFiles[0].relationship === 'Data',
+  `pageAnnotationAssociatedFiles: ${JSON.stringify(annotationFiles)}`,
+);
+expect(
+  new TextDecoder().decode(annotationAttached.pageAnnotationAssociatedFileData(0, 0, 0)) ===
+    'annotation payload',
+  'pageAnnotationAssociatedFileData decodes the stream',
+);
+refuses(
+  () => annotationAttached.attachFileToAnnotation(0, 0, 'ann.txt', new Uint8Array([120]), undefined, undefined),
+  'attachFileToAnnotation refuses a duplicate name',
+);
+refuses(
+  () => annotated.attachFileToAnnotation(0, 1, 'x.txt', new Uint8Array([120]), undefined, undefined),
+  'attachFileToAnnotation refuses a missing annotation',
+);
+refuses(
+  () => annotationAttached.removeAnnotationAttachment(0, 0, 'missing.txt'),
+  'removeAnnotationAttachment refuses a missing name',
+);
+const annotationDetached = wasm.open(
+  annotationAttached.removeAnnotationAttachment(0, 0, 'ann.txt'),
+  undefined,
+);
+expect(
+  annotationDetached.pageAnnotationAssociatedFiles(0, 0).length === 0 &&
+    annotationDetached.attachments().length === 1,
+  'removeAnnotationAttachment keeps the embedded file and drops the annotation association',
+);
+
 const metadata = wasm.open(
   doc.setMetadataFields({ title: 'Title', keywords: ['alpha', 'beta'], language: 'en-GB' }),
   undefined,

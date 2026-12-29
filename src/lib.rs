@@ -30,6 +30,7 @@ pub mod annotation_rotation;
 pub mod annotation_style;
 pub mod annotation_text_state;
 pub mod article_threads;
+mod associated_files;
 pub mod attachment_params;
 mod caps;
 mod cmap;

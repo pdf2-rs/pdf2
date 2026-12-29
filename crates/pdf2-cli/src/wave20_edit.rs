@@ -62,6 +62,13 @@ pub fn run(command: &Wave20Command) -> Result<(), Failure> {
             name,
             out,
         } => remove_page_attachment(run, *page, name, out),
+        Wave20Command::RemoveAnnotationAttachment {
+            run,
+            page,
+            annotation,
+            name,
+            out,
+        } => remove_annotation_attachment(run, *page, *annotation, name, out),
     }
 }
 
@@ -289,6 +296,35 @@ fn remove_page_attachment(run: &Run, page: usize, name: &str, out: &Path) -> Res
     } else {
         println!(
             "wrote {}: removed page {page} attachment `{name}`",
+            path_text(out)
+        );
+    }
+    Ok(())
+}
+
+fn remove_annotation_attachment(
+    run: &Run,
+    page: usize,
+    annotation: usize,
+    name: &str,
+    out: &Path,
+) -> Result<(), Failure> {
+    let mut edit = MutableDocument::new(open(run)?);
+    edit.remove_annotation_attachment(page - 1, annotation - 1, name)
+        .map_err(|error| at(run, error))?;
+    save_and_write(&edit, run, out)?;
+    if run.json {
+        println!(
+            "{{\"file\":{},\"out\":{},\"page\":{},\"annotation\":{},\"name\":{}}}",
+            json::string(&display(run)),
+            json::string(&path_text(out)),
+            page,
+            annotation,
+            json::string(name),
+        );
+    } else {
+        println!(
+            "wrote {}: removed page {page} annotation {annotation} attachment `{name}`",
             path_text(out)
         );
     }

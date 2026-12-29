@@ -296,6 +296,32 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Attach an embedded file, associate it with annotation `annotation` on
+    /// zero-based page `index` through the annotation's `/AF` array, and
+    /// return the updated PDF bytes.
+    #[wasm_bindgen(js_name = attachFileToAnnotation)]
+    pub fn attach_file_to_annotation(
+        &self,
+        index: usize,
+        annotation: usize,
+        name: &str,
+        data: &[u8],
+        description: Option<String>,
+        relationship: Option<String>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.attach_file_to_annotation(
+            index,
+            annotation,
+            name,
+            data,
+            description.as_deref(),
+            relationship.as_deref(),
+        )
+        .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Replace an existing attachment's data and metadata and return the
     /// updated PDF bytes.
     #[wasm_bindgen(js_name = updateAttachment)]
@@ -323,6 +349,23 @@ impl PdfDocument {
     ) -> Result<js_sys::Uint8Array, JsError> {
         let mut edit = self.editable()?;
         edit.remove_page_attachment(index, name).map_err(failure)?;
+        Self::saved(&edit)
+    }
+
+    /// Remove the association between annotation `annotation` on zero-based
+    /// page `index` and the file named `name` from the annotation's `/AF`
+    /// array, keeping the embedded file itself, and return the updated PDF
+    /// bytes.
+    #[wasm_bindgen(js_name = removeAnnotationAttachment)]
+    pub fn remove_annotation_attachment(
+        &self,
+        index: usize,
+        annotation: usize,
+        name: &str,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.remove_annotation_attachment(index, annotation, name)
+            .map_err(failure)?;
         Self::saved(&edit)
     }
 }

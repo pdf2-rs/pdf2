@@ -259,7 +259,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
             payload,
             description,
             relationship,
-            document,
+            target,
             out,
         } => commands::attach(
             &run,
@@ -267,7 +267,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
             &payload,
             description.as_deref(),
             relationship.as_deref(),
-            document,
+            &target,
             &out,
         ),
         Command::Text { run, selection } => commands::text(&run, selection),

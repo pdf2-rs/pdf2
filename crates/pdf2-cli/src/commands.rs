@@ -1,7 +1,7 @@
 //! File commands return [`Failure`] instead of printing errors; the exit code is decided in one place.
 use std::{io::Write as _, path::Path};
 
-use crate::args::{Failure, Run, Selection};
+use crate::args::{AttachTarget, Failure, Run, Selection};
 use crate::{json, validate, validate_profiles};
 use pdf2::{DestinationKind, Document, ObjectId, OutlineActionNode, OutlineItem, Rect, XrefEntry};
 use pdf2_render::{RenderOptions, render_page_number_traced};
@@ -1213,21 +1213,36 @@ pub fn attach(
     payload: &Path,
     description: Option<&str>,
     relationship: Option<&str>,
-    document: bool,
+    target: &AttachTarget,
     out: &Path,
 ) -> Result<(), Failure> {
     let data = std::fs::read(payload)
         .map_err(|error| Failure::input(format!("{}: {error}", path_text(payload))))?;
     let mut edit = pdf2::MutableDocument::new(open(run)?);
-    if document {
-        edit.attach_file_to_document(name, &data, description, relationship)
+    match target {
+        AttachTarget::Document => {
+            edit.attach_file_to_document(name, &data, description, relationship)
+                .map_err(|error| at(run, error))?;
+        }
+        AttachTarget::Annotation { page, annotation } => {
+            edit.attach_file_to_annotation(
+                *page,
+                *annotation,
+                name,
+                &data,
+                description,
+                relationship,
+            )
             .map_err(|error| at(run, error))?;
-    } else if relationship.is_some() {
-        edit.attach_file_with_relationship(name, &data, description, relationship)
-            .map_err(|error| at(run, error))?;
-    } else {
-        edit.attach_file(name, &data, description)
-            .map_err(|error| at(run, error))?;
+        }
+        AttachTarget::Embedded if relationship.is_some() => {
+            edit.attach_file_with_relationship(name, &data, description, relationship)
+                .map_err(|error| at(run, error))?;
+        }
+        AttachTarget::Embedded => {
+            edit.attach_file(name, &data, description)
+                .map_err(|error| at(run, error))?;
+        }
     }
     let saved = edit.save_incremental().map_err(|error| at(run, error))?;
     std::fs::write(out, saved).map_err(|error| {

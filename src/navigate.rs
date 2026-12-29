@@ -24,6 +24,7 @@
 //! # }
 //! ```
 
+use crate::associated_files::MAX_AF_ENTRIES as MAX_ASSOCIATED_FILES;
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
@@ -46,10 +47,6 @@ pub(crate) const MAX_OUTLINE_NODES: usize = 65_536;
 const MAX_NAME_TREE_NODES: usize = 65_536;
 /// How many reference, string and name links one destination may follow.
 const MAX_DESTINATION_DEPTH: usize = 32;
-/// How many associated-file entries one document may declare across the
-/// catalog and every page. The per-array cap alone lets a page tree multiply
-/// it by the page count.
-const MAX_ASSOCIATED_FILES: usize = 4096;
 const MAX_EMBEDDED_FILES: usize = 4096;
 /// Where a destination lands: a page, and the view into it.
 #[derive(Debug, Clone, PartialEq)]
@@ -590,79 +587,14 @@ impl Document {
         page: Option<usize>,
         files: &mut Vec<(Option<usize>, AssociatedFile)>,
     ) -> Result<()> {
-        let Some(value) = dict.get(b"AF") else {
-            return Ok(());
-        };
-        if let Object::Array(items) = value
-            && items.len() > 4096
-        {
-            return Err(Error::TooMany {
-                what: "/AF entries",
-                limit: 4096,
-            });
-        }
-        let Some(resolved) = self.resolve_shallow(Some(value))? else {
-            return Ok(());
-        };
-        let Object::Array(items) = resolved else {
-            if matches!(resolved, Object::Null) {
-                return Ok(());
-            }
-            return Err(Error::malformed("/AF must be an array"));
-        };
-        if items.len() > 4096 {
-            return Err(Error::TooMany {
-                what: "/AF entries",
-                limit: 4096,
-            });
-        }
-        let text = |dict: &Dictionary, key: &[u8]| -> Result<Option<String>> {
-            let Some(value) = dict.get(key) else {
-                return Ok(None);
-            };
-            Ok(match self.resolve_shallow(Some(value))? {
-                Some(Object::String(string)) => Some(crate::caps::text(&string)?),
-                Some(Object::Name(name)) => Some(crate::caps::bytes(&name)?),
-                _ => None,
-            })
-        };
-        for item in items {
-            let id = item.as_reference();
-            let Some(Object::Dictionary(spec)) = self.resolve_shallow(Some(&item))? else {
-                return Err(Error::malformed(
-                    "an /AF entry must be a file specification dictionary",
-                ));
-            };
-            let filename = match text(&spec, b"UF")? {
-                Some(name) => Some(name),
-                None => text(&spec, b"F")?,
-            };
-            let stream = match spec.get(b"EF") {
-                Some(ef) => match self.resolve_shallow(Some(ef))? {
-                    Some(Object::Dictionary(ef)) => ef
-                        .get(b"F")
-                        .or_else(|| ef.get(b"UF"))
-                        .and_then(Object::as_reference),
-                    _ => None,
-                },
-                None => None,
-            };
+        for file in crate::associated_files::read_af(self, dict, false)? {
             if files.len() >= MAX_ASSOCIATED_FILES {
                 return Err(Error::TooMany {
                     what: "/AF entries",
                     limit: MAX_ASSOCIATED_FILES,
                 });
             }
-            files.push((
-                page,
-                AssociatedFile {
-                    id,
-                    filename,
-                    description: text(&spec, b"Desc")?,
-                    relationship: text(&spec, b"AFRelationship")?,
-                    stream,
-                },
-            ));
+            files.push((page, file));
         }
         Ok(())
     }
