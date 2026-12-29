@@ -6,6 +6,33 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.85.1] — 2026-12-29
+
+This maintenance patch fixes annotation flattening/appearance and indirect-reference correctness, bounds three crafted-input paths, and removes repeated search, attachment and popup allocations; it also consolidates form field target lookup without changing output.
+
+### Fixed
+
+- **Leave `/AS` misses unflattened** (`#1711`): when an annotation has a name `/AS` that is absent from its `/AP /N` state dictionary, flattening previously fell back to the first state and baked a synthetic appearance; it now selects no appearance and leaves the annotation in `/Annots`, matching the renderer and `page_annotation_appearance` (`annotation-missing-state.pdf` pins count 2 and byte-identical pixels).
+- **Require exact finite appearance `/Matrix` and `/BBox`** (`#1713`): `AnnotationAppearance` now treats `/Matrix` as identity unless it is exactly six finite numbers and `/BBox` as `None` unless exactly four finite numbers, matching the documented malformed fallback instead of zero-filling or accepting extra entries.
+- **Follow bounded indirect chains in permissions and metadata** (`#1714`): catalog `/Perms` and entries, page/catalog `/Metadata` and metadata presence now follow bounded indirect-reference chains (16-hop cap, cycle/depth refusals, terminal null -> None) instead of stopping after one hop, matching other readers.
+- **Reject non-finite annotation geometry and opacity** (`#1712`): annotation readers now return `Error::Malformed` for non-finite `/Rect`, `/QuadPoints`, `/C`, `/IC`, `/CL` and `/CA` values (including oversized dotted literals) instead of returning infinity; valid range/absent behavior is unchanged.
+
+### Performance
+
+- **Avoid ASCII search lowercase allocations** (`#1715`): ASCII `search`/`search_matches` scan original bytes case-insensitively instead of allocating a lowercased `String` per line; non-ASCII folding/origin mapping and advance semantics are unchanged. Counting probe (release, temporary, identical result hashes): `book.pdf` `search("the")` **157→135 allocations / 81,417→80,161 bytes**, `search_matches("the")` **285→263 / 124,073→122,817** and 0.0383→0.0313 ms; `search("PDF")` **131→109 / 75,599→74,343** and 0.0165→0.0149 ms; `search_matches("PDF")` **246→224 / 106,303→105,047** and 0.0229→0.0204 ms; `text.pdf` drops 4 allocations/call.
+- **Resolve attachment Filespec and stream once** (`#1721`): `verify_attachment`/`attachment_parameters` resolve the named filespec and stream id once, borrow dictionary metadata via `with_object`, and hash unfiltered cleartext directly from the cache via bounded `stream_data_with_limit`/`visit_stream_data` without cloning the encoded payload; `embedded_file_data` decodes indirect `/EF` entries by id. Probe on an 8 MiB attachment (Apple M3 release, temporary): raw **25,169,398 → 1,519 allocated bytes**, 21.25→20.31 ms; Flate **34,070,866 → 17,288,755 bytes**, 21.77→21.23 ms; integrity output identical.
+- **Index popup links with a `BTreeMap`** (`#1719`): `page_annotation_popups` builds one first-occurrence annotation id map per call and uses `get` instead of linear scans per link. Release probe on 4,096 linked popups (temporary): median minimum **6.15 → 2.59 ms** (5-run range 16.42–6.15 → 11.19–2.59), identical result hash `bd71b5d4861f5000`.
+
+### Security
+
+- **Bound annotation `/AF` name-tree entries** (`#1716`): annotation `/AF` name-tree walks charge an aggregate 65,536-entry budget across node dictionaries, `/Names` and `/Kids`, return documented `Error::TooMany { what: "name tree entries", limit: 65536 }` on overflow, and borrow child node `/Names`/`/Kids` through a `with_object`-style source instead of cloning full child dictionaries; repeated shared child references can no longer amplify memory.
+- **Cap aggregate page viewport entries** (`#1718`): page `/VP` reads enforce a 65,536-entry aggregate per page across viewports for `/PtData`, `/Measure` and geospatial bounds/points/numbers, preflighting indirect measures/PtData via `with_object` before cloning; authoring and wasm viewport conversion enforce the same aggregate cap while retaining per-viewport 4,096 caps.
+- **Bound form `/CO` before copying** (`#1717`): `form_calculation_order` checks direct `/CO` length before cloning and length-checks indirect references under `with_object` before copying the bounded array, preserving the 4096 limit and error text.
+
+### Clean code
+
+- **Consolidate form field write-target lookup** (`#1720`): one crate-private `forms::field_write_id(field, widget_index)` shares field write-id lookup, first indirect-widget fallback and exact widget-index/inline errors across form authoring, field actions, widget appearance and the read-side action helper; traversal order, errors, borrows and public APIs unchanged.
+
 ## [1.85.0] — 2026-12-29
 
 This feature release adds twelve additive annotation, form, metadata, attachment, viewport and catalog capabilities with core, CLI and wasm parity, plus two measured performance improvements and a behavior-preserving page-lookup consolidation.
