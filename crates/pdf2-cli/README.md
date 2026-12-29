@@ -132,10 +132,14 @@ order `pdf2 annotations` prints for that page.
    flattened; annotations without a usable appearance (such as bare links) are
    left in place, and flattening the same pages again reports 0.
 - `set-annotation-properties` accepts `"textState": {"icon": "<name>", "open":
-  <bool>}` (or `null` to clear) for a Text annotation and `"creationDate":
-  "<date>"` (or `null` to clear) for any annotation's `/CreationDate`; unknown
-  icons, non-Text targets, malformed dates and bad fields are refused with exit
-  2 and no output.
+  <bool>}` (or `null` to clear) for a Text annotation, `"creationDate":
+  "<date>"` (or `null` to clear) for any annotation's `/CreationDate`, and
+  `"line": {"start": [x, y], "end": [x, y], "leaderLength": <n>,
+  "leaderExtension": <n>, "leaderOffset": <n>, "caption": <bool>,
+  "captionPosition": "Inline"|"Top", "captionOffset": [x, y]}` for a Line
+  annotation's `/L` geometry and Table 178 options (omitted options clear their
+  keys); unknown icons, non-Text/non-Line targets, malformed dates, invalid line
+  values and bad fields are refused with exit 2 and no output.
 
 Invalid rectangles, colours, opacity values, kinds, page numbers and unknown
 options are refused with exit 1 before the input is written; an unreadable or

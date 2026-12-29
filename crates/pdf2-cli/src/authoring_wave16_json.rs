@@ -1,8 +1,8 @@
 //! JSON shape for the wave 16 `set-annotation-properties` command.
 
 use pdf2::{
-    AnnotationAppearanceCharacteristics, AnnotationReviewState, LineEndings, PdfDate,
-    TEXT_ANNOTATION_ICONS, TextAnnotationState,
+    AnnotationAppearanceCharacteristics, AnnotationReviewState, LineAnnotationProperties,
+    LineEndings, PdfDate, TEXT_ANNOTATION_ICONS, TextAnnotationState,
 };
 
 use crate::authoring_wave11_json::{check_keys, field_value, optional_string};
@@ -25,6 +25,7 @@ pub(crate) struct AnnotationProperties {
     pub(crate) interior_color: Option<Option<[f64; 3]>>,
     pub(crate) text_state: Option<Option<TextAnnotationState>>,
     pub(crate) creation_date: Option<Option<String>>,
+    pub(crate) line: Option<LineAnnotationProperties>,
 }
 
 fn review_state(value: &Value, path: &str) -> Result<AnnotationReviewState, String> {
@@ -176,6 +177,95 @@ fn text_state(value: &Value, path: &str) -> Result<TextAnnotationState, String> 
     Ok(TextAnnotationState { icon, open })
 }
 
+fn line_number(fields: &[(String, Value)], key: &str, path: &str) -> Result<Option<f64>, String> {
+    match field_value(fields, key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(number)) if number.is_finite() => Ok(Some(*number)),
+        Some(_) => Err(format!("{path}: `{key}` must be a finite number or null")),
+    }
+}
+
+fn line_point(fields: &[(String, Value)], key: &str, path: &str) -> Result<(f64, f64), String> {
+    let item = field_value(fields, key).ok_or_else(|| format!("{path}: missing `{key}`"))?;
+    let Value::Array(items) = item else {
+        return Err(format!(
+            "{path}: `{key}` must be an array of two finite numbers"
+        ));
+    };
+    if items.len() != 2 {
+        return Err(format!(
+            "{path}: `{key}` must be an array of two finite numbers"
+        ));
+    }
+    let mut coordinates = [0.0; 2];
+    for (slot, item) in coordinates.iter_mut().zip(items) {
+        *slot = match item {
+            Value::Number(number) if number.is_finite() => *number,
+            _ => {
+                return Err(format!(
+                    "{path}: `{key}` must be an array of two finite numbers"
+                ));
+            }
+        };
+    }
+    Ok((coordinates[0], coordinates[1]))
+}
+
+fn line_properties(value: &Value, path: &str) -> Result<LineAnnotationProperties, String> {
+    let fields = object_fields(value, path)?;
+    check_keys(
+        fields,
+        &[
+            "start",
+            "end",
+            "leaderLength",
+            "leaderExtension",
+            "leaderOffset",
+            "caption",
+            "captionPosition",
+            "captionOffset",
+        ],
+        path,
+    )?;
+    let caption = match field_value(fields, "caption") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(flag)) => Some(*flag),
+        Some(_) => return Err(format!("{path}: `caption` must be true, false or null")),
+    };
+    let caption_offset = match field_value(fields, "captionOffset") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(items)) if items.len() == 2 => {
+            let mut offset = [0.0; 2];
+            for (slot, item) in offset.iter_mut().zip(items) {
+                *slot = match item {
+                    Value::Number(number) if number.is_finite() => *number,
+                    _ => {
+                        return Err(format!(
+                            "{path}: `captionOffset` must be an array of two finite numbers or null"
+                        ));
+                    }
+                };
+            }
+            Some(offset)
+        }
+        Some(_) => {
+            return Err(format!(
+                "{path}: `captionOffset` must be an array of two finite numbers or null"
+            ));
+        }
+    };
+    Ok(LineAnnotationProperties {
+        start: line_point(fields, "start", path)?,
+        end: line_point(fields, "end", path)?,
+        leader_length: line_number(fields, "leaderLength", path)?,
+        leader_extension: line_number(fields, "leaderExtension", path)?,
+        leader_offset: line_number(fields, "leaderOffset", path)?,
+        caption,
+        caption_position: optional_string(fields, "captionPosition", path)?,
+        caption_offset,
+    })
+}
+
 fn quad_points(value: &Value, path: &str) -> Result<Vec<(f64, f64)>, String> {
     let Value::Array(items) = value else {
         return Err(format!(
@@ -224,6 +314,7 @@ pub(crate) fn properties(value: &Value) -> Result<AnnotationProperties, String> 
             "interiorColor",
             "textState",
             "creationDate",
+            "line",
         ],
         path,
     )?;
@@ -294,6 +385,9 @@ pub(crate) fn properties(value: &Value) -> Result<AnnotationProperties, String> 
                 Some(Some(text))
             }
         };
+    }
+    if let Some(value) = field_value(fields, "line") {
+        out.line = Some(line_properties(value, &format!("{path}.line"))?);
     }
     Ok(out)
 }
