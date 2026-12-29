@@ -2,9 +2,9 @@
 //!
 //! Text extraction and rendering both need the same mapping, so it lives here
 //! instead of inside the content-stream interpreter: `StandardEncoding`,
-//! `WinAnsiEncoding`, a font's `/Encoding` name or dictionary with
-//! `/BaseEncoding` and `/Differences`, and glyph-name lookup for the
-//! differences array.
+//! `WinAnsiEncoding`, `MacRomanEncoding`, `MacExpertEncoding`, a font's
+//! `/Encoding` name or dictionary with `/BaseEncoding` and `/Differences`,
+//! and glyph-name lookup for the differences array.
 
 #[path = "encoding/glyph_names.rs"]
 mod glyph_names;
@@ -100,12 +100,23 @@ impl Encoding {
         }
     }
 
+    /// `MacExpertEncoding`: the expert character set for Type 1 expert
+    /// fonts — small caps, old-style figures, inferiors, superiors and
+    /// ligatures (§D.4).
+    pub fn mac_expert() -> Self {
+        Self {
+            table: EncodingTable::Static(&encoding_tables::MAC_EXPERT),
+            ascii_printable_identity: false,
+        }
+    }
+
     /// A base encoding by its `/Encoding` name; unknown names fall back to
     /// `StandardEncoding`.
     pub fn from_name(name: &[u8]) -> Self {
         let (table, ascii_printable_identity) = match name {
             b"WinAnsiEncoding" => (&encoding_tables::WIN_ANSI, true),
             b"MacRomanEncoding" => (&encoding_tables::MAC_ROMAN, true),
+            b"MacExpertEncoding" => (&encoding_tables::MAC_EXPERT, false),
             b"PDFDocEncoding" => (&encoding_tables::PDFDOC, true),
             _ => (&encoding_tables::STANDARD, false),
         };
@@ -560,6 +571,51 @@ mod tests {
         assert_eq!(encoding.character(0xDB), Some('\u{00A4}'), "currency");
         assert_eq!(encoding.character(0xDE), Some('\u{FB01}'), "fi");
         assert_eq!(encoding.character(0xFF), Some('\u{02C7}'), "caron");
+    }
+
+    #[test]
+    fn mac_expert_encoding_maps_the_annex_d4_table() {
+        let encoding = Encoding::from_name(b"MacExpertEncoding");
+        assert_eq!(encoding, Encoding::mac_expert());
+        assert_eq!(encoding.character(0x20), Some(' '), "space");
+        assert_eq!(encoding.character(0x21), Some('\u{F721}'), "exclamsmall");
+        assert_eq!(encoding.character(0x2C), Some(','), "comma");
+        assert_eq!(encoding.character(0x2F), Some('\u{2044}'), "fraction");
+        assert_eq!(encoding.character(0x30), Some('\u{F730}'), "zerooldstyle");
+        assert_eq!(encoding.character(0x47), Some('\u{00BC}'), "onequarter");
+        assert_eq!(encoding.character(0x57), Some('\u{FB01}'), "fi");
+        assert_eq!(encoding.character(0x61), Some('\u{F761}'), "Asmall");
+        assert_eq!(encoding.character(0x7B), Some('\u{20A1}'), "colonmonetary");
+        assert_eq!(encoding.character(0xDA), Some('\u{00B9}'), "onesuperior");
+        assert_eq!(encoding.character(0xFB), Some('\u{F6FC}'), "Ringsmall");
+        assert_eq!(encoding.character(0x00), None, "undefined");
+        assert_eq!(encoding.character(0x41), None, "undefined capital A");
+        assert_eq!(encoding.character(0xFF), None, "undefined last code");
+    }
+
+    #[test]
+    fn mac_expert_differences_override_the_base_table() {
+        let mut dict = crate::object::Dictionary::new();
+        dict.insert("BaseEncoding", Object::name("MacExpertEncoding"));
+        dict.insert(
+            "Differences",
+            Object::array([
+                Object::Integer(0x20),
+                Object::name("bullet"),
+                Object::name("A"),
+                Object::name("Asmall"),
+            ]),
+        );
+        let encoding = Encoding::from_object(Some(&Object::Dictionary(dict))).expect("encoding");
+        assert_eq!(encoding.character(0x20), Some('\u{2022}'), "bullet");
+        assert_eq!(encoding.character(0x21), Some('A'), "capital A");
+        assert_eq!(encoding.character(0x22), Some('\u{F761}'), "Asmall");
+        assert_eq!(
+            encoding.character(0x23),
+            Some('\u{F7A2}'),
+            "centoldstyle after the differences"
+        );
+        assert_eq!(encoding.character(0x30), Some('\u{F730}'), "zerooldstyle");
     }
 
     #[test]
