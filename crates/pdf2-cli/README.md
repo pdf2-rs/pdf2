@@ -15,6 +15,7 @@ pdf2 info document.pdf
 | --- | --- |
 | `pdf2 info <file>` | document version, page count, encryption-handler details (`--json`), and metadata state |
 | `pdf2 pages <file>` | every page: object id, media box, crop box, rotation, content stream ids |
+| `pdf2 layers <file>` | optional-content groups: id, name, intents, default visibility and `/Usage` states and metadata |
 | `pdf2 images <file> [--page <n> \| --all]` | image XObjects and inline images used by the selected pages |
 | `pdf2 fonts <file> [--page <n> \| --all]` | font resources used by the selected pages |
 | `pdf2 text <file> [--page <n> \| --all]` | extracted text, page 1 unless told otherwise |
@@ -82,6 +83,7 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
 | `pdf2 set-named-destinations <file> --destinations <json-file> --out <path> [--json]` | replace catalog named destinations from JSON |
 | `pdf2 clear-named-destinations <file> --out <path> [--json]` | remove catalog named destinations |
 | `pdf2 set-open-action <file> (--uri <uri> \| --page <n> \| --dest <name>) --out <path> [--json]` | point `/OpenAction` at a URI, page or named destination |
+| `pdf2 set-optional-content-group-usage <file> --id <id> (--usage <json-file> \| --clear) --out <path> [--json]` | set or clear one declared optional-content group's `/Usage` dictionary |
 | `pdf2 clear-open-action <file> --out <path> [--json]` | remove catalog `/OpenAction` |
 
 #### Annotation commands
@@ -305,6 +307,36 @@ option or a missing `--content-file` is a usage error (exit 1); an unreadable
 content or input file, or a page past the end, is an input error (exit 2).
 `--out` is written only after the edit succeeds, so a refusal leaves it
 untouched.
+
+### Optional-content group `/Usage`
+
+`pdf2 layers <file>` lists every group in `/OCProperties /OCGs` with its name,
+intent, default visibility under `/D` and its `/Usage` dictionary (8.11.4.4).
+`--json` reports `{"file":...,"layers":[{"id":"5 0","objectNumber":5,"name":...,
+"intent":[...],"visibleByDefault":true,"usage":{...}}]}` where `usage` is
+`null` when the group carries no `/Usage`, otherwise:
+
+```json
+{
+  "viewState": "OFF",
+  "printState": "ON",
+  "exportState": "OFF",
+  "creatorInfo": {"creator": "Author App", "producer": "PDF Maker", "creationDate": "D:20261229120000Z"},
+  "language": "en-US",
+  "pageElement": "Figure 1"
+}
+```
+
+Omitted states default to `ON`; `creatorInfo`, `language` and `pageElement`
+may be `null` or omitted. `set-optional-content-group-usage` takes `--id` as
+`"<number> <generation>"` (or an object number) and either `--usage
+<json-file>` holding that object (or JSON `null`) or `--clear`. It writes the
+`/Usage` dictionary on a group declared in `/OCGs`, preserving every other key
+of the group dictionary; an undeclared group, unknown state, missing
+`creatorInfo.creator`, non-string value or text past 4096 bytes is refused
+with exit 2 and leaves `--out` untouched. Screen rendering and
+`visibleByDefault` only consult `/View /ViewState`: `Print` and `Export`
+states do not hide a group from viewing.
 
 `pdf2 --help` prints the full usage, `pdf2 --version` the CLI version.
 

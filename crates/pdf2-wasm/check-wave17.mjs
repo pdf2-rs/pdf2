@@ -112,6 +112,50 @@ const updated = wasm.open(
 );
 layers = updated.layers();
 expect(layers[1].name === 'Layer A2' && layers[1].visibleByDefault, `updateOptionalContentGroup: ${JSON.stringify(layers)}`);
+expect(layers[1].usage === null, `a group without /Usage reports null: ${JSON.stringify(layers[1])}`);
+
+const usageSpec = {
+  viewState: 'OFF',
+  printState: 'ON',
+  exportState: 'OFF',
+  creatorInfo: { creator: 'Author App', producer: 'PDF Maker', creationDate: 'D:20261229120000Z' },
+  language: 'en-US',
+  pageElement: 'Figure 1',
+};
+const withUsage = wasm.open(updated.setOptionalContentGroupUsage(addedId, usageSpec), undefined);
+let layer = withUsage.layers().find((entry) => entry.id === addedId);
+expect(
+  layer &&
+    layer.usage !== null &&
+    layer.usage.viewState === 'OFF' &&
+    layer.usage.printState === 'ON' &&
+    layer.usage.exportState === 'OFF' &&
+    layer.usage.creatorInfo.creator === 'Author App' &&
+    layer.usage.creatorInfo.producer === 'PDF Maker' &&
+    layer.usage.creatorInfo.creationDate === 'D:20261229120000Z' &&
+    layer.usage.language === 'en-US' &&
+    layer.usage.pageElement === 'Figure 1',
+  `setOptionalContentGroupUsage: ${JSON.stringify(layer)}`,
+);
+expect(!layer.visibleByDefault, 'View OFF hides the group from the default configuration');
+const clearedUsage = wasm.open(withUsage.setOptionalContentGroupUsage(addedId, null), undefined);
+layer = clearedUsage.layers().find((entry) => entry.id === addedId);
+expect(
+  layer && layer.usage === null && layer.visibleByDefault,
+  `clearOptionalContentGroupUsage: ${JSON.stringify(layer)}`,
+);
+refuses(
+  () => updated.setOptionalContentGroupUsage(addedId, { viewState: 'MAYBE' }),
+  'setOptionalContentGroupUsage refuses an unknown state',
+);
+refuses(
+  () => updated.setOptionalContentGroupUsage('99 0', { viewState: 'ON' }),
+  'setOptionalContentGroupUsage refuses an undeclared group',
+);
+refuses(
+  () => updated.setOptionalContentGroupUsage(addedId, { creatorInfo: { creator: 'x'.repeat(5000) } }),
+  'setOptionalContentGroupUsage refuses oversized text',
+);
 
 const withConfigs = wasm.open(
   updated.setOptionalContentConfigurations(

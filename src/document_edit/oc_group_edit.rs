@@ -95,7 +95,7 @@ fn check_unique_name(
     Ok(())
 }
 
-fn find_group(groups: &[ObjectId], id: ObjectId) -> Result<ObjectId> {
+pub(super) fn find_group(groups: &[ObjectId], id: ObjectId) -> Result<ObjectId> {
     groups
         .iter()
         .copied()

@@ -413,6 +413,8 @@ pub enum Command {
     Authoring(crate::authoring_command::AuthoringCommand),
     /// Grouped read-only inspection commands (`images`, `fonts`).
     Inspect(crate::inspect::InspectCommand),
+    /// `layers`: optional-content groups and their `/Usage` dictionaries.
+    Layers(Run),
 }
 
 /// Parse the arguments following the program name.
@@ -456,6 +458,7 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         "fragment" => parse_fragment(rest),
         "open-action" => Ok(Command::OpenAction(run_options(rest, false)?)),
         "parts" => Ok(Command::Parts(run_options(rest, false)?)),
+        "layers" => Ok(Command::Layers(run_options(rest, false)?)),
         "stream-data" => parse_stream_data(rest),
         "limits" => Ok(Command::Limits(run_options(rest, false)?)),
         "contains-object" => parse_contains_object(rest),

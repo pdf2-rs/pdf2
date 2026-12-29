@@ -195,6 +195,30 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Set or clear one optional content group's `/Usage` dictionary and
+    /// return the updated PDF bytes. `id` is an id string (`"number
+    /// generation"`) or object number; `usage` is
+    /// `{viewState?, printState?, exportState?, creatorInfo?, language?,
+    /// pageElement?}` or `null`/`undefined` to clear `/Usage`.
+    ///
+    /// States are `"ON"` (default) or `"OFF"`; `creatorInfo` is
+    /// `{creator, producer?, creationDate?}`. An undeclared group, malformed
+    /// field, missing `creatorInfo.creator` or text past the 4096-byte cap
+    /// throws and leaves the document unchanged.
+    #[wasm_bindgen(js_name = setOptionalContentGroupUsage)]
+    pub fn set_optional_content_group_usage(
+        &self,
+        id: JsValue,
+        usage: JsValue,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let id = wave17_args::object_id(&id, "id")?;
+        let parsed = wave17_args::usage(&usage)?;
+        let mut edit = self.editable()?;
+        edit.set_optional_content_group_usage(id, parsed.as_ref())
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Remove an optional content group and return the updated PDF bytes.
     ///
     /// A group still referenced by an annotation `/OC` throws and leaves the

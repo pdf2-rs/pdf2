@@ -71,6 +71,7 @@ mod inspect_fonts;
 mod inspect_images;
 mod json;
 mod json_parse;
+mod layers;
 mod metadata_edit;
 mod outlines_edit;
 mod render_command;
@@ -212,6 +213,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Fragment { run, uri } => commands::fragment(&run, &uri),
         Command::OpenAction(run) => commands::open_action(&run),
         Command::Parts(run) => commands::parts(&run),
+        Command::Layers(run) => layers::layers(&run),
         Command::StreamData { run, number } => commands::stream_data(&run, number),
         Command::Pieces { run, selection } => commands::pieces(&run, selection),
         Command::PageUnits(run) => commands::page_units(&run),

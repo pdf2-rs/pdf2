@@ -2,7 +2,8 @@
 
 use pdf2::{
     ArticleBeadEntry, ArticleThreadEntry, DocumentPartEntry, ObjectId, OptionalContentBaseState,
-    OptionalContentConfiguration, OptionalContentGroupSpec, Rect,
+    OptionalContentConfiguration, OptionalContentCreatorInfo, OptionalContentGroupSpec,
+    OptionalContentUsage, OptionalContentUsageState, Rect,
 };
 use wasm_bindgen::prelude::*;
 
@@ -255,4 +256,52 @@ pub(crate) fn selected(value: &JsValue) -> Result<Option<String>, JsError> {
         .as_string()
         .map(Some)
         .ok_or_else(|| JsError::new("`selected` must be a string or null"))
+}
+
+fn usage_state(value: &JsValue, key: &str) -> Result<OptionalContentUsageState, JsError> {
+    match optional_string(value, key)?.as_deref() {
+        None | Some("ON") => Ok(OptionalContentUsageState::On),
+        Some("OFF") => Ok(OptionalContentUsageState::Off),
+        Some(other) => Err(JsError::new(&format!(
+            "`{key}` must be ON or OFF, got `{other}`"
+        ))),
+    }
+}
+
+fn creator_info(value: &JsValue) -> Result<OptionalContentCreatorInfo, JsError> {
+    if !value.is_object() || js_sys::Array::is_array(value) {
+        return Err(JsError::new("`creatorInfo` must be an object or null"));
+    }
+    let creator = get(value, "creator")?;
+    let creator = creator
+        .as_string()
+        .ok_or_else(|| JsError::new("`creatorInfo.creator` must be a string"))?;
+    Ok(OptionalContentCreatorInfo {
+        creator,
+        producer: optional_string(value, "producer")?,
+        creation_date: optional_string(value, "creationDate")?,
+    })
+}
+
+pub(crate) fn usage(value: &JsValue) -> Result<Option<OptionalContentUsage>, JsError> {
+    if absent(value) {
+        return Ok(None);
+    }
+    if !value.is_object() || js_sys::Array::is_array(value) {
+        return Err(JsError::new("`usage` must be an object or null"));
+    }
+    let creator_info_value = get(value, "creatorInfo")?;
+    let creator_info = if absent(&creator_info_value) {
+        None
+    } else {
+        Some(creator_info(&creator_info_value)?)
+    };
+    Ok(Some(OptionalContentUsage {
+        view_state: usage_state(value, "viewState")?,
+        print_state: usage_state(value, "printState")?,
+        export_state: usage_state(value, "exportState")?,
+        creator_info,
+        language: optional_string(value, "language")?,
+        page_element: optional_string(value, "pageElement")?,
+    }))
 }

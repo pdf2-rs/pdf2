@@ -1,7 +1,10 @@
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
-use pdf2::{Document, OptionalContentBaseState};
+use pdf2::{
+    Document, ObjectId, OptionalContentBaseState, OptionalContentCreatorInfo, OptionalContentUsage,
+    OptionalContentUsageState,
+};
 
 fn binary() -> Command {
     Command::new(env!("CARGO_BIN_EXE_pdf2"))
@@ -187,4 +190,178 @@ fn document_organization_command_refuses_bad_specs_without_output() {
         out.to_str().expect("path"),
     ]);
     assert!(!output.status.success());
+}
+#[test]
+fn layers_and_set_usage_round_trip_and_clear_usage() {
+    let file = temp_file("usage-doc.pdf", &fixture());
+    let output = run(&["layers", file.to_str().expect("path"), "--json"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("\"layers\""), "{stdout}");
+    assert!(stdout.contains("\"id\":\"5 0\""), "{stdout}");
+    assert!(stdout.contains("\"name\":\"Existing\""), "{stdout}");
+    assert!(stdout.contains("\"usage\":null"), "{stdout}");
+
+    let spec = temp_file(
+        "usage.json",
+        br#"{
+            "viewState": "OFF",
+            "printState": "ON",
+            "exportState": "OFF",
+            "creatorInfo": {"creator": "Author App", "producer": "PDF Maker", "creationDate": "D:20261229120000Z"},
+            "language": "en-US",
+            "pageElement": "Figure 1"
+        }"#,
+    );
+    let out = temp_file("usage-out.pdf", b"");
+    let output = run(&[
+        "set-optional-content-group-usage",
+        file.to_str().expect("path"),
+        "--id",
+        "5 0",
+        "--usage",
+        spec.to_str().expect("path"),
+        "--out",
+        out.to_str().expect("path"),
+        "--json",
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("\"usage\":true"), "{stdout}");
+    let doc = Document::open(std::fs::read(&out).expect("read")).expect("opens");
+    let expected = OptionalContentUsage {
+        view_state: OptionalContentUsageState::Off,
+        print_state: OptionalContentUsageState::On,
+        export_state: OptionalContentUsageState::Off,
+        creator_info: Some(OptionalContentCreatorInfo {
+            creator: "Author App".into(),
+            producer: Some("PDF Maker".into()),
+            creation_date: Some("D:20261229120000Z".into()),
+        }),
+        language: Some("en-US".into()),
+        page_element: Some("Figure 1".into()),
+    };
+    assert_eq!(
+        doc.optional_content_group_usage(ObjectId::new(5, 0))
+            .expect("read usage"),
+        Some(expected)
+    );
+    let groups = doc.optional_content_groups().expect("groups");
+    assert_eq!(groups[0].name.as_deref(), Some("Existing"));
+    assert!(!groups[0].visible_by_default, "View OFF hides the group");
+    let dict = doc
+        .get_object(ObjectId::new(5, 0))
+        .expect("group")
+        .as_dict()
+        .cloned()
+        .expect("dict");
+    assert_eq!(
+        dict.get(b"Type").and_then(pdf2::Object::as_name),
+        Some(&b"OCG"[..])
+    );
+
+    let output = run(&["layers", out.to_str().expect("path"), "--json"]);
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("\"viewState\":\"OFF\""), "{stdout}");
+    assert!(stdout.contains("\"creator\":\"Author App\""), "{stdout}");
+    assert!(stdout.contains("\"language\":\"en-US\""), "{stdout}");
+    assert!(stdout.contains("\"pageElement\":\"Figure 1\""), "{stdout}");
+    assert!(stdout.contains("\"visibleByDefault\":false"), "{stdout}");
+
+    let output = run(&["layers", out.to_str().expect("path")]);
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("layer 5 0: Existing"), "{stdout}");
+    assert!(
+        stdout.contains("usage: view=OFF print=ON export=OFF"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(
+            "creatorInfo: creator=Author App producer=PDF Maker creationDate=D:20261229120000Z"
+        ),
+        "{stdout}"
+    );
+    assert!(stdout.contains("language: en-US"), "{stdout}");
+    assert!(stdout.contains("pageElement: Figure 1"), "{stdout}");
+
+    let cleared = temp_file("usage-cleared.pdf", b"");
+    let output = run(&[
+        "set-optional-content-group-usage",
+        out.to_str().expect("path"),
+        "--id",
+        "5 0",
+        "--clear",
+        "--out",
+        cleared.to_str().expect("path"),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let doc = Document::open(std::fs::read(&cleared).expect("read")).expect("opens");
+    assert_eq!(
+        doc.optional_content_group_usage(ObjectId::new(5, 0))
+            .expect("read cleared"),
+        None
+    );
+    let groups = doc.optional_content_groups().expect("groups");
+    assert_eq!(groups[0].name.as_deref(), Some("Existing"));
+    assert!(groups[0].visible_by_default);
+}
+
+#[test]
+fn set_usage_refuses_unknown_groups_states_and_oversized_text() {
+    let file = temp_file("usage-bad.pdf", &fixture());
+    let out = temp_file("usage-bad-out.pdf", b"");
+    let usage = temp_file("usage-bad.json", br#"{"viewState":"ON"}"#);
+    let bad_state = temp_file("usage-state.json", br#"{"viewState":"MAYBE"}"#);
+    let oversized = temp_file(
+        "usage-long.json",
+        format!("{{\"language\":\"{}\"}}", "a".repeat(4097)).as_bytes(),
+    );
+    for (id, spec) in [("99 0", &usage), ("5 0", &bad_state), ("5 0", &oversized)] {
+        let output = run(&[
+            "set-optional-content-group-usage",
+            file.to_str().expect("path"),
+            "--id",
+            id,
+            "--usage",
+            spec.to_str().expect("path"),
+            "--out",
+            out.to_str().expect("path"),
+        ]);
+        assert!(!output.status.success(), "id {id} spec {}", spec.display());
+        assert!(!out.exists() || std::fs::read(&out).expect("read").is_empty());
+    }
+    let output = run(&[
+        "set-optional-content-group-usage",
+        file.to_str().expect("path"),
+        "--id",
+        "5 0",
+        "--usage",
+        usage.to_str().expect("path"),
+        "--clear",
+        "--out",
+        out.to_str().expect("path"),
+    ]);
+    assert!(!output.status.success());
+    let output = run(&["--help"]);
+    assert!(output.status.success());
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("pdf2 layers <file>"), "{stdout}");
+    assert!(
+        stdout.contains("set-optional-content-group-usage"),
+        "{stdout}"
+    );
 }
