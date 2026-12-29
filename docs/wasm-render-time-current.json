@@ -1,24 +1,24 @@
 {
   "date": "2026-12-29",
-  "commit": "1.84.1",
+  "commit": "1.85.0",
   "platform": "macos-aarch64",
   "host": "localhost Darwin/arm64 Apple M3",
   "node": "v26.15.1",
-  "total_render_ms": 793.9034170000004,
+  "total_render_ms": 795.4819590000002,
   "total_pages": 443,
-  "load_ms": 6.3440839999999525,
-  "wasm_bytes": 9736082,
-  "wasm_gzip_bytes": 3606793,
+  "load_ms": 7.121040999999991,
+  "wasm_bytes": 9858159,
+  "wasm_gzip_bytes": 3651499,
   "groups": [
     {
       "name": "fixtures",
       "pages": 416,
-      "render_ms": 33.923917000000074
+      "render_ms": 35.155709000000115
     },
     {
       "name": "corpus",
       "pages": 27,
-      "render_ms": 759.9795000000004
+      "render_ms": 760.3262500000001
     }
   ]
 }
