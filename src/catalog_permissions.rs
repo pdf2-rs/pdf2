@@ -37,9 +37,9 @@ fn resolve_entry(
     let Some(value) = perms.get(key) else {
         return Ok(None);
     };
-    match document.resolve_shallow(Some(value))? {
+    match crate::indirect::resolve_chain(document, value)? {
         Some(Object::Dictionary(_)) => Ok(Some(value.clone())),
-        Some(Object::Null) | None => Ok(None),
+        None => Ok(None),
         _ => Err(Error::malformed(what)),
     }
 }
@@ -59,16 +59,14 @@ impl Document {
         let owned;
         let perms: &Dictionary = match value {
             Object::Dictionary(dict) => dict,
-            Object::Reference(id) => {
-                owned = match self.get_object(*id)? {
-                    Object::Dictionary(dict) => dict,
-                    Object::Null => return Ok(None),
-                    _ => return Err(Error::malformed("/Perms must be a dictionary")),
-                };
-                &owned
-            }
-            Object::Null => return Ok(None),
-            _ => return Err(Error::malformed("/Perms must be a dictionary")),
+            _ => match crate::indirect::resolve_chain(self, value)? {
+                Some(Object::Dictionary(dict)) => {
+                    owned = dict;
+                    &owned
+                }
+                None => return Ok(None),
+                _ => return Err(Error::malformed("/Perms must be a dictionary")),
+            },
         };
         if perms.entries().len() > MAX_ENTRIES {
             return Err(Error::TooMany {

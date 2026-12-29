@@ -172,3 +172,42 @@ fn catalog_permissions_refuses_more_than_4096_entries() {
         ));
     }
 }
+
+#[test]
+fn catalog_permissions_follows_indirect_reference_chains() {
+    let document = open(
+        "<< /Type /Catalog /Pages 2 0 R /Perms 4 0 R >>",
+        &["5 0 R", "<< /DocMDP 6 0 R >>", "7 0 R", "<< /Type /Sig >>"],
+    );
+    let perms = document
+        .catalog_permissions()
+        .expect("permissions")
+        .expect("present");
+    assert_eq!(perms.doc_mdp, Some(Object::Reference(ObjectId::new(6, 0))));
+    assert_eq!(perms.usage_rights, None);
+    assert_eq!(perms.usage_rights_pdf15, None);
+    assert_eq!(perms.certification, None);
+}
+
+#[test]
+fn catalog_permissions_refuses_cyclic_and_over_deep_reference_chains() {
+    let perms_cycle = open(
+        "<< /Type /Catalog /Pages 2 0 R /Perms 4 0 R >>",
+        &["5 0 R", "4 0 R"],
+    );
+    malformed(&perms_cycle, "a cyclic indirect reference");
+
+    let entry_cycle = open(
+        "<< /Type /Catalog /Pages 2 0 R /Perms << /DocMDP 4 0 R >> >>",
+        &["5 0 R", "4 0 R"],
+    );
+    malformed(&entry_cycle, "a cyclic indirect reference");
+
+    let mut extra: Vec<String> = (4..=20)
+        .map(|number| format!("{} 0 R", number + 1))
+        .collect();
+    extra.push("<< /DocMDP << /Type /Sig >> >>".to_owned());
+    let refs: Vec<&str> = extra.iter().map(String::as_str).collect();
+    let over_deep = open("<< /Type /Catalog /Pages 2 0 R /Perms 4 0 R >>", &refs);
+    malformed(&over_deep, "an indirect reference chain deeper than 16");
+}
