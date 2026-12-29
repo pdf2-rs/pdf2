@@ -46,7 +46,6 @@ mod image_page;
 mod import_page;
 mod line_annotation_edit;
 mod link_action_edit;
-
 pub(crate) use additional_actions_edit::declared_oc_groups;
 mod mark_info_edit;
 mod measure_edit;
@@ -64,6 +63,7 @@ mod page_edit;
 mod page_group_edit;
 mod page_identity_edit;
 mod page_metadata_edit;
+mod page_prepress_edit;
 mod page_thumbnail_edit;
 mod page_viewport_edit;
 mod parts_edit;

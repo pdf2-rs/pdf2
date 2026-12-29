@@ -91,4 +91,38 @@ impl PdfBuilder {
     pub fn clear_page_group(&mut self, index: usize) -> Result<(), JsError> {
         self.builder.clear_page_group(index).map_err(failure)
     }
+
+    /// Set page `index`'s `/BoxColorInfo` styles.
+    #[wasm_bindgen(js_name = setPageBoxColorInfo)]
+    pub fn set_page_box_color_info(&mut self, index: usize, info: JsValue) -> Result<(), JsError> {
+        let parsed = crate::page_prepress::box_color_info_arg(&info)?;
+        self.builder
+            .set_page_box_color_info(index, &parsed)
+            .map_err(failure)
+    }
+
+    /// Remove page `index`'s `/BoxColorInfo`, if present.
+    #[wasm_bindgen(js_name = clearPageBoxColorInfo)]
+    pub fn clear_page_box_color_info(&mut self, index: usize) -> Result<(), JsError> {
+        self.builder
+            .clear_page_box_color_info(index)
+            .map_err(failure)
+    }
+
+    /// Set page `index`'s `/SeparationInfo`.
+    #[wasm_bindgen(js_name = setPageSeparationInfo)]
+    pub fn set_page_separation_info(&mut self, index: usize, info: JsValue) -> Result<(), JsError> {
+        let parsed = crate::page_prepress::separation_info_arg(&info)?;
+        self.builder
+            .set_page_separation_info(index, &parsed)
+            .map_err(failure)
+    }
+
+    /// Remove page `index`'s `/SeparationInfo`, if present.
+    #[wasm_bindgen(js_name = clearPageSeparationInfo)]
+    pub fn clear_page_separation_info(&mut self, index: usize) -> Result<(), JsError> {
+        self.builder
+            .clear_page_separation_info(index)
+            .map_err(failure)
+    }
 }
