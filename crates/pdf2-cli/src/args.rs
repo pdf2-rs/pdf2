@@ -126,11 +126,14 @@ pub enum Command {
     ClearAnnotations(crate::args_annotations::ClearAnnotations),
     /// `flatten-annotations`: fold visible annotation appearances into page content.
     FlattenAnnotations(crate::args_flatten::FlattenAnnotations),
-    /// `forms`: AcroForm fields, or `/AcroForm` settings with `--settings`.
+    /// `forms`: AcroForm fields, `/AcroForm` defaults with `--defaults`, or
+    /// settings with `--settings`.
     Forms {
         run: Run,
         /// Print `/NeedAppearances` and `/SigFlags` instead of fields.
         settings: bool,
+        /// Print `/AcroForm /DR` default resources instead of fields.
+        defaults: bool,
     },
     /// `field-choices`: `/Opt` options of a choice field.
     FieldChoices {
@@ -538,10 +541,11 @@ pub fn parse(args: &[String]) -> Result<Command, Failure> {
         other => Err(Failure::usage(format!("unknown command `{other}`"))),
     }
 }
-/// `forms` options: shared run flags plus `--settings`.
+/// `forms` options: shared run flags plus `--settings` or `--defaults`.
 fn parse_forms(args: &[String]) -> Result<Command, Failure> {
     let mut run = Run::default();
     let mut settings = false;
+    let mut defaults = false;
     let mut file: Option<PathBuf> = None;
     let mut index = 0;
     while index < args.len() {
@@ -558,6 +562,10 @@ fn parse_forms(args: &[String]) -> Result<Command, Failure> {
                 settings = true;
                 index += 1;
             }
+            "--defaults" => {
+                defaults = true;
+                index += 1;
+            }
             option if option.starts_with('-') => {
                 return Err(Failure::usage(format!("unknown option `{option}`")));
             }
@@ -571,7 +579,14 @@ fn parse_forms(args: &[String]) -> Result<Command, Failure> {
         }
     }
     run.file = file.ok_or_else(|| Failure::usage("missing <file>"))?;
-    Ok(Command::Forms { run, settings })
+    if settings && defaults {
+        return Err(Failure::usage("choose one of --settings or --defaults"));
+    }
+    Ok(Command::Forms {
+        run,
+        settings,
+        defaults,
+    })
 }
 
 /// `rotate` options: one page, a multiple of 90 degrees, and an output path.

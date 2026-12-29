@@ -23,6 +23,7 @@ mod attachments;
 mod collection;
 mod destinations;
 mod extensions;
+mod form_default_resources;
 mod mark_info;
 mod output_intents;
 mod page_group;

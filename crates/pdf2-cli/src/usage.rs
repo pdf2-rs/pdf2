@@ -212,7 +212,7 @@ Commands:
   remove-annotation  remove one annotation by its one-based page index and write an incremental copy to --out
   clear-annotations  remove every annotation from one page or all pages and write an incremental copy to --out
   flatten-annotations  fold visible annotation appearances into page content and write an incremental copy to --out
-  forms   AcroForm fields: name, kind, value and flags (--settings for /NeedAppearances and /SigFlags)
+  forms   AcroForm fields: name, kind, value and flags (--settings for /NeedAppearances and /SigFlags, --defaults for /DR default resources)
   field-choices  list /Opt options of a named choice field
   form-field  details of one named AcroForm field
   fill    set a text or choice field value and write an incremental copy to --out

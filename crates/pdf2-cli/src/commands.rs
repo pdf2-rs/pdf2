@@ -276,10 +276,14 @@ pub fn form_field(run: &Run, name: &str) -> Result<(), Failure> {
     Ok(())
 }
 
-/// `forms`: AcroForm fields with their current values and flags, or the
-/// document's `/NeedAppearances` and `/SigFlags` settings with `--settings`.
-pub fn forms(run: &Run, settings: bool) -> Result<(), Failure> {
+/// `forms`: AcroForm fields with their current values and flags, the
+/// document's `/AcroForm /DR` default resources with `--defaults`, or its
+/// `/NeedAppearances` and `/SigFlags` settings with `--settings`.
+pub fn forms(run: &Run, settings: bool, defaults: bool) -> Result<(), Failure> {
     let document = open(run)?;
+    if defaults {
+        return crate::form_defaults::forms_defaults(run, &document);
+    }
     if settings {
         let need_appearances = document
             .form_need_appearances()

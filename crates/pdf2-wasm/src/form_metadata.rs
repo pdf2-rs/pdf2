@@ -28,6 +28,35 @@ impl PdfDocument {
             .map_err(failure)
     }
 
+    /// `/AcroForm /DR` default resources (Table 218): `/DR /Font` aliases with
+    /// their object ids, subtypes, base fonts and encodings, and
+    /// `/DR /ColorSpace` names.
+    #[wasm_bindgen(js_name = formDefaultResources)]
+    pub fn form_default_resources(&self) -> Result<JsValue, JsError> {
+        let resources = self.document.form_default_resources().map_err(failure)?;
+        let object = js_sys::Object::new();
+        let fonts = js_sys::Array::new();
+        for font in resources.fonts {
+            let entry = js_sys::Object::new();
+            set_optional(&entry, "alias", Some(&font.alias));
+            let object_id = font.object_id.map_or(JsValue::NULL, |id| {
+                JsValue::from_str(&format!("{} {}", id.number, id.generation))
+            });
+            let _ = js_sys::Reflect::set(&entry, &JsValue::from_str("objectId"), &object_id);
+            set_optional(&entry, "subtype", font.subtype.as_deref());
+            set_optional(&entry, "baseFont", font.base_font.as_deref());
+            set_optional(&entry, "encoding", font.encoding.as_deref());
+            fonts.push(&entry);
+        }
+        let color_spaces = js_sys::Array::new();
+        for name in resources.color_spaces {
+            color_spaces.push(&JsValue::from_str(&name));
+        }
+        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("fonts"), &fonts);
+        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("colorSpaces"), &color_spaces);
+        Ok(object.into())
+    }
+
     /// Complete metadata for every AcroForm field.
     #[wasm_bindgen(js_name = formFieldMetadata)]
     pub fn form_field_metadata(&self) -> Result<JsValue, JsError> {
