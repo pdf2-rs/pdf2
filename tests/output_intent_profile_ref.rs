@@ -426,3 +426,73 @@ fn document_builder_authors_replaces_and_clears_profile_ref() {
         .clear_output_intent_profile_ref(0)
         .expect("absent clear");
 }
+
+#[test]
+fn output_intent_profile_ref_aggregate_budget_bounds_shared_refs() {
+    let names: String = (0..4096).map(|i| format!("/C{i} ")).collect();
+    let intent = format!(
+        "<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfileRef << /ColorantTable [{names}] >> >>"
+    );
+    let shared = vec!["4 0 R"; 17].join(" ");
+    let catalog = format!("<< /Type /Catalog /Pages 2 0 R /OutputIntents [{shared}] >>");
+    let document = Document::open(pdf(&[
+        &catalog,
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+        &intent,
+    ]))
+    .expect("opens");
+    let error = document
+        .output_intent_profile_refs()
+        .expect_err("aggregate");
+    match error {
+        Error::TooMany { what, limit } => {
+            assert_eq!(what, "all /DestOutputProfileRef /ColorantTable entries");
+            assert_eq!(limit, 65_536);
+        }
+        other => panic!("unexpected error: {other:?}"),
+    }
+    let selected = document.output_intent_profile_ref(0).expect("entry");
+    assert_eq!(selected.expect("ref").colorant_table.len(), 4096);
+    let large = format!("{names}/Extra");
+    let error = Document::open(with_ref_entry(&format!("<< /ColorantTable [{large}] >>")))
+        .expect("opens")
+        .output_intent_profile_ref(0)
+        .expect_err("oversized direct array");
+    match error {
+        Error::TooMany { what, limit } => {
+            assert_eq!(what, "/DestOutputProfileRef /ColorantTable entries");
+            assert_eq!(limit, 4096);
+        }
+        other => panic!("unexpected error: {other:?}"),
+    }
+}
+
+#[test]
+fn output_intent_profile_ref_index_parses_only_selected_entry() {
+    let doc = Document::open(pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R /OutputIntents [4 0 R 5 0 R] >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+        "<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfileRef << /ColorantTable [/Cyan] >> >>",
+        "<< /Type /OutputIntent /S /GTS_PDFA1 /DestOutputProfileRef << /ColorantTable [/Magenta] >> >>",
+    ]))
+    .expect("opens");
+    let refs = doc.output_intent_profile_refs().expect("refs");
+    let first = refs[0].as_ref().expect("first");
+    let second = refs[1].as_ref().expect("second");
+    assert_eq!(first.colorant_table, ["Cyan"]);
+    assert_eq!(second.colorant_table, ["Magenta"]);
+    for (index, reference) in refs.iter().enumerate() {
+        let selected = doc.output_intent_profile_ref(index).expect("index");
+        assert_eq!(selected.as_ref(), reference.as_ref());
+    }
+    assert!(
+        doc.output_intent_profile_ref(2)
+            .expect("past end")
+            .is_none()
+    );
+    assert_eq!(open_mutable().output_intent_profile_ref(0).unwrap(), None);
+    let malformed = Document::open(with_ref_entry("<< /CheckSum (short) >>")).expect("opens");
+    assert!(malformed.output_intent_profile_ref(0).is_err());
+}
