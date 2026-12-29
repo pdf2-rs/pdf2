@@ -480,6 +480,7 @@ pub(crate) mod authoring;
 mod extras;
 mod image_page;
 mod text_page;
+mod text_state;
 pub(crate) mod wave11;
 mod wave11_args;
 pub(crate) mod wave12;

@@ -28,6 +28,7 @@ pub mod annotation_reply;
 pub mod annotation_review;
 pub mod annotation_rotation;
 pub mod annotation_style;
+pub mod annotation_text_state;
 pub mod article_threads;
 pub mod attachment_params;
 mod caps;
@@ -173,6 +174,7 @@ pub use annotation_review::{
     ANNOTATION_STATE_MODELS, AnnotationReviewState, HIGHLIGHT_MODES, MARKED_STATES, REVIEW_STATES,
 };
 pub use annotation_style::{AnnotationBorderStyle, BLEND_MODES, BORDER_STYLES};
+pub use annotation_text_state::{TEXT_ANNOTATION_ICONS, TextAnnotationState};
 pub use article_threads::{ArticleBead, ArticleBeadEntry, ArticleThread, ArticleThreadEntry};
 pub use attachment_params::AttachmentParameters;
 pub use cmap::{Predefined as PredefinedCMap, render::Codes as PredefinedCMapCodes};

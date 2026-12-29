@@ -237,3 +237,52 @@ refuses(
   () => measureDoc.clearAnnotationMeasure(0, 2),
   'clearAnnotationMeasure refuses a non-annotation target',
 );
+
+// Text annotation icon and open state.
+const textAnnotated = simplePdf([
+  '<< /Type /Catalog /Pages 2 0 R >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R 5 0 R] >>',
+  '<< /Type /Annot /Subtype /Text /Rect [10 10 50 50] /Contents (Sticky) >>',
+  '<< /Type /Annot /Subtype /Square /Rect [150 10 220 80] >>',
+]);
+const textStateDoc = wasm.open(textAnnotated, undefined);
+const textStates = textStateDoc.pageTextAnnotationStates(0);
+expect(
+  textStates.length === 2 &&
+    textStates[0] &&
+    textStates[0].icon === 'Note' &&
+    textStates[0].open === false &&
+    textStates[1] === null,
+  `pageTextAnnotationStates defaults: ${JSON.stringify(textStates)}`,
+);
+const textStateUpdated = wasm.open(
+  textStateDoc.setTextAnnotationState(0, 0, { icon: 'Comment', open: true }),
+  undefined,
+);
+const updatedTextState = textStateUpdated.pageTextAnnotationStates(0)[0];
+expect(
+  updatedTextState && updatedTextState.icon === 'Comment' && updatedTextState.open === true,
+  `setTextAnnotationState: ${JSON.stringify(updatedTextState)}`,
+);
+expect(
+  textStateUpdated.annotations(0)[0].contents === 'Sticky',
+  'setTextAnnotationState preserves /Contents',
+);
+refuses(
+  () => textStateDoc.setTextAnnotationState(0, 0, { icon: 'Bogus', open: true }),
+  'setTextAnnotationState refuses an unknown icon',
+);
+refuses(
+  () => textStateDoc.setTextAnnotationState(0, 1, { icon: 'Comment', open: true }),
+  'setTextAnnotationState refuses a non-Text annotation',
+);
+const textStateCleared = wasm.open(
+  textStateUpdated.setTextAnnotationState(0, 0, null),
+  undefined,
+);
+const clearedTextState = textStateCleared.pageTextAnnotationStates(0)[0];
+expect(
+  clearedTextState && clearedTextState.icon === 'Note' && clearedTextState.open === false,
+  `cleared text annotation state: ${JSON.stringify(clearedTextState)}`,
+);

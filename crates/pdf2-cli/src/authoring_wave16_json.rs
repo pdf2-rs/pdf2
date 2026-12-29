@@ -1,6 +1,9 @@
 //! JSON shape for the wave 16 `set-annotation-properties` command.
 
-use pdf2::{AnnotationAppearanceCharacteristics, AnnotationReviewState, LineEndings};
+use pdf2::{
+    AnnotationAppearanceCharacteristics, AnnotationReviewState, LineEndings, TEXT_ANNOTATION_ICONS,
+    TextAnnotationState,
+};
 
 use crate::authoring_wave11_json::{check_keys, field_value, optional_string};
 use crate::json_parse::Value;
@@ -20,6 +23,7 @@ pub(crate) struct AnnotationProperties {
     pub(crate) quad_points: Option<Option<Vec<(f64, f64)>>>,
     pub(crate) color: Option<[f64; 3]>,
     pub(crate) interior_color: Option<Option<[f64; 3]>>,
+    pub(crate) text_state: Option<Option<TextAnnotationState>>,
 }
 
 fn review_state(value: &Value, path: &str) -> Result<AnnotationReviewState, String> {
@@ -150,6 +154,27 @@ fn appearance(value: &Value, path: &str) -> Result<AnnotationAppearanceCharacter
     })
 }
 
+fn text_state(value: &Value, path: &str) -> Result<TextAnnotationState, String> {
+    let fields = object_fields(value, path)?;
+    check_keys(fields, &["icon", "open"], path)?;
+    let icon = match field_value(fields, "icon") {
+        None | Some(Value::Null) => String::from("Note"),
+        Some(item) => string_field(item, path, "icon")?.to_owned(),
+    };
+    if !TEXT_ANNOTATION_ICONS.contains(&icon.as_str()) {
+        return Err(format!(
+            "{path}: `icon` must be one of {}",
+            TEXT_ANNOTATION_ICONS.join(", ")
+        ));
+    }
+    let open = match field_value(fields, "open") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(flag)) => *flag,
+        Some(_) => return Err(format!("{path}: `open` must be true or false")),
+    };
+    Ok(TextAnnotationState { icon, open })
+}
+
 fn quad_points(value: &Value, path: &str) -> Result<Vec<(f64, f64)>, String> {
     let Value::Array(items) = value else {
         return Err(format!(
@@ -196,6 +221,7 @@ pub(crate) fn properties(value: &Value) -> Result<AnnotationProperties, String> 
             "quadPoints",
             "color",
             "interiorColor",
+            "textState",
         ],
         path,
     )?;
@@ -249,6 +275,12 @@ pub(crate) fn properties(value: &Value) -> Result<AnnotationProperties, String> 
         out.interior_color = Some(match value {
             Value::Null => None,
             value => Some(annotation_colour(value, &format!("{path}.interiorColor"))?),
+        });
+    }
+    if let Some(value) = field_value(fields, "textState") {
+        out.text_state = Some(match value {
+            Value::Null => None,
+            value => Some(text_state(value, &format!("{path}.textState"))?),
         });
     }
     Ok(out)

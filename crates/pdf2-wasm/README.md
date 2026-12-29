@@ -304,8 +304,13 @@ edits or render the result.
   `addLineAnnotation(index, start, end, color, width)`,
   `removePageAnnotation(index, annotationIndex)`,
   `clearPageAnnotations(index)`, and `flattenPageAnnotations(index)`.
-  Rectangles are `[x0, y0, x1, y1]`, points are `[x, y]`, colours are
-  `[r, g, b]` in `0..=1`, and `fill` is `null` or a colour.
+  `pageTextAnnotationStates(index)` reads each Text annotation's `/Name` icon
+  and `/Open` state as `{icon, open}` (`null` for non-Text annotations), and
+  `setTextAnnotationState(index, annotationIndex, state)` sets an allowed
+  icon from `Comment`, `Key`, `Note`, `Help`, `NewParagraph`, `Paragraph` or
+  `Insert` with `open`, or clears both entries with `null`. Rectangles are
+  `[x0, y0, x1, y1]`, points are `[x, y]`, colours are `[r, g, b]` in
+  `0..=1`, and `fill` is `null` or a colour.
 - Page content: `appendPageContent(index, content)`,
   `prependPageContent(index, content)`, `replacePageContent(index, content)`
   (content is a string or `Uint8Array`), and `clearPageContent(index)`.
