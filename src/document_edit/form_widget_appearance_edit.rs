@@ -46,13 +46,7 @@ fn color_array(color: [f64; 3]) -> Object {
 fn widget_write_id(edit: &MutableDocument, name: &str, widget_index: usize) -> Result<ObjectId> {
     let field = crate::forms::field(edit.base(), name)?
         .ok_or_else(|| Error::form(format!("no field named `{name}`")))?;
-    let widget = field.widgets.get(widget_index).ok_or_else(|| {
-        Error::form(format!(
-            "field `{name}` has no widget at index {widget_index}"
-        ))
-    })?;
-    widget
-        .id
+    crate::forms::field_write_id(&field, Some(widget_index))?
         .ok_or_else(|| Error::form(format!("field `{name}` widget {widget_index} is inline")))
 }
 

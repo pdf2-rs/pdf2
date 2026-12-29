@@ -15,8 +15,7 @@ use crate::action::Action;
 use crate::additional_actions::trigger;
 use crate::document::Document;
 use crate::error::{Error, Result};
-use crate::forms::Field;
-use crate::object::{Dictionary, Object, ObjectId};
+use crate::object::{Dictionary, Object};
 
 /// Most entries the form authoring readers accept in one dictionary or array.
 pub const MAX_FORM_AUTHORING_ENTRIES: usize = 4096;
@@ -54,12 +53,6 @@ pub struct FormFieldAppearances {
     pub name: String,
     /// One entry per widget annotation, in document order.
     pub widgets: Vec<WidgetAppearance>,
-}
-
-fn field_write_id(field: &Field) -> Option<ObjectId> {
-    field
-        .write_id()
-        .or_else(|| field.widgets.iter().find_map(|widget| widget.id))
 }
 
 fn color_from_array(document: &Document, value: &Object) -> Result<Option<[f64; 3]>> {
@@ -221,7 +214,7 @@ impl Document {
     pub fn field_additional_actions(&self, name: &str) -> Result<Option<FieldAdditionalActions>> {
         let field = crate::forms::field(self, name)?
             .ok_or_else(|| Error::form(alloc::format!("no field named `{name}`")))?;
-        let Some(id) = field_write_id(&field) else {
+        let Some(id) = crate::forms::field_write_id(&field, None)? else {
             return Ok(None);
         };
         let object = self.get_object(id)?;

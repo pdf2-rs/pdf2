@@ -15,9 +15,7 @@ use crate::object::{Dictionary, Object, ObjectId};
 fn field_write_id(edit: &MutableDocument, name: &str) -> Result<ObjectId> {
     let field = crate::forms::field(edit.base(), name)?
         .ok_or_else(|| Error::form(format!("no field named `{name}`")))?;
-    field
-        .write_id()
-        .or_else(|| field.widgets.iter().find_map(|widget| widget.id))
+    crate::forms::field_write_id(&field, None)?
         .ok_or_else(|| Error::form(format!("field `{name}` has no object to write")))
 }
 

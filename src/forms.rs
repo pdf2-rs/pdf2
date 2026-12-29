@@ -27,6 +27,7 @@
 //! # }
 //! ```
 
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -325,6 +326,30 @@ pub struct Widget {
     pub id: Option<ObjectId>,
     /// The annotation rectangle in page user space.
     pub rect: Rect,
+}
+
+/// The object id a write to `field` targets: its own dictionary, else its
+/// first widget annotation with an object id. With `widget_index`, targets
+/// that widget instead, refusing a missing widget and returning `None` for an
+/// inline one.
+pub(crate) fn field_write_id(
+    field: &Field,
+    widget_index: Option<usize>,
+) -> Result<Option<ObjectId>> {
+    match widget_index {
+        None => Ok(field
+            .write_id()
+            .or_else(|| field.widgets.iter().find_map(|widget| widget.id))),
+        Some(index) => {
+            let widget = field.widgets.get(index).ok_or_else(|| {
+                Error::form(format!(
+                    "field `{}` has no widget at index {index}",
+                    field.name
+                ))
+            })?;
+            Ok(widget.id)
+        }
+    }
 }
 
 /// Every field of the document's `/AcroForm`, in document order, with the
