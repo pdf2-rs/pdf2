@@ -156,10 +156,56 @@ pub(super) const SINGLE: [(&str, char); 586] = [
     ("zero", '0'), ("zeta", 'ζ'),
 ];
 
+/// Expert names (Annex D.4) from the Adobe Glyph List that are absent from
+/// the new-font subset above: small caps, old-style figures, inferiors,
+/// superiors and the expert punctuation. Sorted by name for binary search.
+#[rustfmt::skip]
+const EXPERT: [(&str, char); 145] = [
+    ("AEsmall", '\u{F7E6}'), ("Aacutesmall", '\u{F7E1}'), ("Acircumflexsmall", '\u{F7E2}'), ("Acutesmall", '\u{F7B4}'),
+    ("Adieresissmall", '\u{F7E4}'), ("Agravesmall", '\u{F7E0}'), ("Aringsmall", '\u{F7E5}'), ("Asmall", '\u{F761}'),
+    ("Atildesmall", '\u{F7E3}'), ("Brevesmall", '\u{F6F4}'), ("Bsmall", '\u{F762}'), ("Caronsmall", '\u{F6F5}'),
+    ("Ccedillasmall", '\u{F7E7}'), ("Cedillasmall", '\u{F7B8}'), ("Circumflexsmall", '\u{F6F6}'), ("Csmall", '\u{F763}'),
+    ("Dieresissmall", '\u{F7A8}'), ("Dotaccentsmall", '\u{F6F7}'), ("Dsmall", '\u{F764}'), ("Eacutesmall", '\u{F7E9}'),
+    ("Ecircumflexsmall", '\u{F7EA}'), ("Edieresissmall", '\u{F7EB}'), ("Egravesmall", '\u{F7E8}'), ("Esmall", '\u{F765}'),
+    ("Ethsmall", '\u{F7F0}'), ("Fsmall", '\u{F766}'), ("Gravesmall", '\u{F760}'), ("Gsmall", '\u{F767}'),
+    ("Hsmall", '\u{F768}'), ("Hungarumlautsmall", '\u{F6F8}'), ("Iacutesmall", '\u{F7ED}'), ("Icircumflexsmall", '\u{F7EE}'),
+    ("Idieresissmall", '\u{F7EF}'), ("Igravesmall", '\u{F7EC}'), ("Ismall", '\u{F769}'), ("Jsmall", '\u{F76A}'),
+    ("Ksmall", '\u{F76B}'), ("Lslashsmall", '\u{F6F9}'), ("Lsmall", '\u{F76C}'), ("Macronsmall", '\u{F7AF}'),
+    ("Msmall", '\u{F76D}'), ("Nsmall", '\u{F76E}'), ("Ntildesmall", '\u{F7F1}'), ("OEsmall", '\u{F6FA}'),
+    ("Oacutesmall", '\u{F7F3}'), ("Ocircumflexsmall", '\u{F7F4}'), ("Odieresissmall", '\u{F7F6}'), ("Ogoneksmall", '\u{F6FB}'),
+    ("Ogravesmall", '\u{F7F2}'), ("Oslashsmall", '\u{F7F8}'), ("Osmall", '\u{F76F}'), ("Otildesmall", '\u{F7F5}'),
+    ("Psmall", '\u{F770}'), ("Qsmall", '\u{F771}'), ("Ringsmall", '\u{F6FC}'), ("Rsmall", '\u{F772}'),
+    ("Scaronsmall", '\u{F6FD}'), ("Ssmall", '\u{F773}'), ("Thornsmall", '\u{F7FE}'), ("Tildesmall", '\u{F6FE}'),
+    ("Tsmall", '\u{F774}'), ("Uacutesmall", '\u{F7FA}'), ("Ucircumflexsmall", '\u{F7FB}'), ("Udieresissmall", '\u{F7FC}'),
+    ("Ugravesmall", '\u{F7F9}'), ("Usmall", '\u{F775}'), ("Vsmall", '\u{F776}'), ("Wsmall", '\u{F777}'),
+    ("Xsmall", '\u{F778}'), ("Yacutesmall", '\u{F7FD}'), ("Ydieresissmall", '\u{F7FF}'), ("Ysmall", '\u{F779}'),
+    ("Zcaronsmall", '\u{F6FF}'), ("Zsmall", '\u{F77A}'), ("ampersandsmall", '\u{F726}'), ("asuperior", '\u{F6E9}'),
+    ("bsuperior", '\u{F6EA}'), ("centinferior", '\u{F6DF}'), ("centoldstyle", '\u{F7A2}'), ("centsuperior", '\u{F6E0}'),
+    ("commainferior", '\u{F6E1}'), ("commasuperior", '\u{F6E2}'), ("dollarinferior", '\u{F6E3}'), ("dollaroldstyle", '\u{F724}'),
+    ("dollarsuperior", '\u{F6E4}'), ("dsuperior", '\u{F6EB}'), ("eightinferior", '\u{2088}'), ("eightoldstyle", '\u{F738}'),
+    ("eightsuperior", '\u{2078}'), ("esuperior", '\u{F6EC}'), ("exclamdownsmall", '\u{F7A1}'), ("exclamsmall", '\u{F721}'),
+    ("ff", '\u{FB00}'), ("ffi", '\u{FB03}'), ("ffl", '\u{FB04}'), ("fi", '\u{FB01}'),
+    ("fiveinferior", '\u{2085}'), ("fiveoldstyle", '\u{F735}'), ("fivesuperior", '\u{2075}'), ("fl", '\u{FB02}'),
+    ("fourinferior", '\u{2084}'), ("fouroldstyle", '\u{F734}'), ("foursuperior", '\u{2074}'), ("hypheninferior", '\u{F6E5}'),
+    ("hyphensuperior", '\u{F6E6}'), ("isuperior", '\u{F6ED}'), ("lsuperior", '\u{F6EE}'), ("msuperior", '\u{F6EF}'),
+    ("nineinferior", '\u{2089}'), ("nineoldstyle", '\u{F739}'), ("ninesuperior", '\u{2079}'), ("nsuperior", '\u{207F}'),
+    ("onefitted", '\u{F6DC}'), ("oneinferior", '\u{2081}'), ("oneoldstyle", '\u{F731}'), ("onesuperior", '\u{00B9}'),
+    ("osuperior", '\u{F6F0}'), ("parenleftinferior", '\u{208D}'), ("parenleftsuperior", '\u{207D}'), ("parenrightinferior", '\u{208E}'),
+    ("parenrightsuperior", '\u{207E}'), ("periodinferior", '\u{F6E7}'), ("periodsuperior", '\u{F6E8}'), ("questiondownsmall", '\u{F7BF}'),
+    ("questionsmall", '\u{F73F}'), ("rsuperior", '\u{F6F1}'), ("rupiah", '\u{F6DD}'), ("seveninferior", '\u{2087}'),
+    ("sevenoldstyle", '\u{F737}'), ("sevensuperior", '\u{2077}'), ("sixinferior", '\u{2086}'), ("sixoldstyle", '\u{F736}'),
+    ("sixsuperior", '\u{2076}'), ("ssuperior", '\u{F6F2}'), ("threeinferior", '\u{2083}'), ("threeoldstyle", '\u{F733}'),
+    ("threequartersemdash", '\u{F6DE}'), ("threesuperior", '\u{00B3}'), ("tsuperior", '\u{F6F3}'), ("twoinferior", '\u{2082}'),
+    ("twooldstyle", '\u{F732}'), ("twosuperior", '\u{00B2}'), ("zeroinferior", '\u{2080}'), ("zerooldstyle", '\u{F730}'),
+    ("zerosuperior", '\u{2070}'),
+];
+
 /// The Unicode character for a single-character AGL name.
 pub(super) fn character(name: &str) -> Option<char> {
-    SINGLE
-        .binary_search_by_key(&name, |entry| entry.0)
-        .ok()
-        .map(|index| SINGLE[index].1)
+    for table in [&SINGLE[..], &EXPERT[..]] {
+        if let Ok(index) = table.binary_search_by_key(&name, |entry| entry.0) {
+            return Some(table[index].1);
+        }
+    }
+    None
 }
