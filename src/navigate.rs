@@ -616,6 +616,16 @@ impl Document {
                 "an embedded file /EF has no /F or /UF stream",
             ));
         };
+        // An indirect entry is decoded by id from the cache borrow: resolving
+        // the reference would clone the stream payload before decoding it.
+        if let Some(id) = entry.as_reference() {
+            if !self.with_object(id, |object| Ok(matches!(object, Object::Stream(_))))? {
+                return Err(Error::malformed(
+                    "an embedded file /EF entry is not a stream",
+                ));
+            }
+            return self.stream_data(id);
+        }
         let Some(Object::Stream(stream)) = self.resolve_shallow(Some(entry))? else {
             return Err(Error::malformed(
                 "an embedded file /EF entry is not a stream",
@@ -624,28 +634,60 @@ impl Document {
         self.decode_stream(&stream)
     }
 
-    /// The files in the catalog's `/Names` `/EmbeddedFiles` name tree (§7.11), empty when absent.
-    pub fn embedded_files(&self) -> Result<Vec<EmbeddedFile>> {
+    /// The catalog's `/Names` `/EmbeddedFiles` name tree (§7.11), when present.
+    fn embedded_files_tree(&self) -> Result<Option<Dictionary>> {
         let catalog = self.catalog_dict()?;
         let Some(names) = catalog.get(b"Names") else {
-            return Ok(Vec::new());
+            return Ok(None);
         };
         let names = self.resolve_shallow(Some(names))?;
         let Some(Object::Dictionary(dict)) = names else {
             if matches!(names, Some(Object::Null)) {
-                return Ok(Vec::new());
+                return Ok(None);
             }
             return Err(Error::malformed("the catalog /Names is not a dictionary"));
         };
         let Some(embedded) = dict.get(b"EmbeddedFiles") else {
-            return Ok(Vec::new());
+            return Ok(None);
         };
         let embedded = self.resolve_shallow(Some(embedded))?;
         let Some(Object::Dictionary(tree)) = embedded else {
             if matches!(embedded, Some(Object::Null)) {
-                return Ok(Vec::new());
+                return Ok(None);
             }
             return Err(Error::malformed("/EmbeddedFiles is not a name tree"));
+        };
+        Ok(Some(tree))
+    }
+
+    /// The `/Filespec` id and dictionary of the embedded file named `name`.
+    ///
+    /// Looks the name up in the tree instead of reading and cloning every
+    /// entry, so a metadata or verification read of one attachment does not
+    /// materialise the whole `/EmbeddedFiles` tree.
+    pub(crate) fn embedded_file_spec(&self, name: &str) -> Result<Option<(ObjectId, Dictionary)>> {
+        let Some(tree) = self.embedded_files_tree()? else {
+            return Ok(None);
+        };
+        let mut nodes = 0;
+        let Some(value) = self.name_tree_lookup(&tree, name.as_bytes(), 0, &mut nodes)? else {
+            return Ok(None);
+        };
+        let Object::Reference(id) = value else {
+            return Err(Error::malformed(
+                "an /EmbeddedFiles name-tree entry is not an indirect reference",
+            ));
+        };
+        match self.get_object(id)? {
+            Object::Dictionary(dict) => Ok(Some((id, dict))),
+            _ => Ok(None),
+        }
+    }
+
+    /// The files in the catalog's `/Names` `/EmbeddedFiles` name tree (§7.11), empty when absent.
+    pub fn embedded_files(&self) -> Result<Vec<EmbeddedFile>> {
+        let Some(tree) = self.embedded_files_tree()? else {
+            return Ok(Vec::new());
         };
         let mut files = Vec::new();
         let mut nodes = 0;
