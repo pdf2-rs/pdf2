@@ -128,12 +128,6 @@ pub struct LinkActionDetail {
     pub contents: Option<String>,
 }
 
-fn field_write_id(field: &crate::forms::Field) -> Option<ObjectId> {
-    field
-        .write_id()
-        .or_else(|| field.widgets.iter().find_map(|widget| widget.id))
-}
-
 impl Document {
     /// Read the field `name`'s `/A` action (§12.5.2, §12.6).
     ///
@@ -142,7 +136,7 @@ impl Document {
     pub fn form_field_action(&self, name: &str) -> Result<Option<ActionDetail>> {
         let field = crate::forms::field(self, name)?
             .ok_or_else(|| Error::form(alloc::format!("no field named `{name}`")))?;
-        let Some(id) = field_write_id(&field) else {
+        let Some(id) = crate::forms::field_write_id(&field, None)? else {
             return Ok(None);
         };
         let object = self.get_object(id)?;
@@ -351,7 +345,8 @@ impl Document {
                             entries
                                 .iter()
                                 .find(|field| {
-                                    field_write_id(field) == Some(*id)
+                                    crate::forms::field_write_id(field, None)
+                                        .is_ok_and(|target| target == Some(*id))
                                         || field.widgets.iter().any(|widget| widget.id == Some(*id))
                                 })
                                 .map(|field| field.name.clone())
