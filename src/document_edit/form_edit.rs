@@ -402,7 +402,7 @@ fn pdf_string(text: &str) -> Object {
 }
 
 /// Reach the catalog's `/AcroForm` without adding default resources or `/DA`.
-fn editable_acro_form(edit: &mut MutableDocument) -> Result<(ObjectId, Dictionary)> {
+pub(super) fn editable_acro_form(edit: &mut MutableDocument) -> Result<(ObjectId, Dictionary)> {
     let root_id = match edit.base().trailer().get(b"Root") {
         Some(Object::Reference(id)) => *id,
         _ => return Err(Error::malformed("/Root must be an indirect object")),

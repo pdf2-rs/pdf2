@@ -93,6 +93,58 @@ expect(defaults.formDefaultAppearance() === '/Helv 14 Tf 0 g', 'setFormDefaultAp
 expect(defaults.formDefaultQuadding() === 1, 'setFormDefaultQuadding');
 refuses(() => form.setFormDefaultQuadding(3), 'quadding must be 0..=2');
 
+// AcroForm default resources (/DR).
+const resourcePdf = simplePdf([
+  '<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>',
+  '<< /Type /Pages /Kids [] /Count 0 >>',
+  '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+  '<< /Fields [] /DR << /Font << /Helv 3 0 R >> /ColorSpace << /CS0 /DeviceRGB >> >> >>',
+]);
+const resourceDoc = wasm.open(resourcePdf, undefined);
+const resourceDefaults = resourceDoc.formDefaultResources();
+expect(
+  resourceDefaults.fonts.length === 1 &&
+    resourceDefaults.fonts[0].alias === 'Helv' &&
+    resourceDefaults.fonts[0].objectId === '3 0' &&
+    resourceDefaults.fonts[0].subtype === 'Type1' &&
+    resourceDefaults.fonts[0].baseFont === 'Helvetica' &&
+    resourceDefaults.fonts[0].encoding === 'WinAnsiEncoding' &&
+    resourceDefaults.colorSpaces[0] === 'CS0',
+  `formDefaultResources: ${JSON.stringify(resourceDefaults)}`,
+);
+const authoredDefaults = wasm.open(
+  resourceDoc.setFormDefaultFontAlias('Body', 'Courier'),
+  undefined,
+);
+const afterAuthor = authoredDefaults.formDefaultResources();
+expect(
+  afterAuthor.fonts.some(
+    (font) =>
+      font.alias === 'Body' &&
+      font.subtype === 'Type1' &&
+      font.baseFont === 'Courier' &&
+      font.encoding === 'WinAnsiEncoding',
+  ) && afterAuthor.colorSpaces[0] === 'CS0',
+  `setFormDefaultFontAlias: ${JSON.stringify(afterAuthor)}`,
+);
+const removedDefaults = wasm.open(
+  authoredDefaults.removeFormDefaultFontAlias('Helv'),
+  undefined,
+);
+const afterRemove = removedDefaults.formDefaultResources();
+expect(
+  afterRemove.fonts.length === 1 && afterRemove.fonts[0].alias === 'Body',
+  `removeFormDefaultFontAlias: ${JSON.stringify(afterRemove)}`,
+);
+refuses(
+  () => resourceDoc.setFormDefaultFontAlias('', 'Helvetica'),
+  'setFormDefaultFontAlias refuses an empty alias',
+);
+refuses(
+  () => resourceDoc.setFormDefaultFontAlias('Body', 'Unknown'),
+  'setFormDefaultFontAlias refuses an unknown standard font',
+);
+
 // AcroForm document settings.
 expect(form.formNeedAppearances() === false, 'initial formNeedAppearances is false');
 expect(form.formSignatureFlags() === 0, 'initial formSignatureFlags is 0');

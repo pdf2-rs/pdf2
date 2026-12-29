@@ -59,6 +59,32 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
+    /// Set or replace `/AcroForm /DR /Font` `alias` with a standard Type 1
+    /// base font and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = setFormDefaultFontAlias)]
+    pub fn set_form_default_font_alias(
+        &self,
+        alias: &str,
+        base_font: &str,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_form_default_font_alias(alias, base_font)
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
+    /// Remove one `/AcroForm /DR /Font` alias and return the updated PDF bytes.
+    #[wasm_bindgen(js_name = removeFormDefaultFontAlias)]
+    pub fn remove_form_default_font_alias(
+        &self,
+        alias: &str,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.remove_form_default_font_alias(alias)
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Set or clear `/AcroForm /Q` and return the updated PDF bytes.
     #[wasm_bindgen(js_name = setFormDefaultQuadding)]
     pub fn set_form_default_quadding(

@@ -70,6 +70,7 @@ mod catalog_permissions_json;
 mod commands;
 mod encryption_json;
 mod form_data;
+mod form_defaults;
 mod image_page_edit;
 mod info_extras;
 mod inspect;
@@ -181,7 +182,11 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Wave20(command) => wave20_edit::run(&command),
         Command::Wave22(command) => authoring_wave22::run(&command),
         Command::Wave24(command) => authoring_wave24::run(&command),
-        Command::Forms { run, settings } => commands::forms(&run, settings),
+        Command::Forms {
+            run,
+            settings,
+            defaults,
+        } => commands::forms(&run, settings, defaults),
         Command::FieldChoices { run, name } => commands::field_choices(&run, &name),
         Command::FormField { run, name } => commands::form_field(&run, &name),
         Command::Fill {

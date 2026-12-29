@@ -70,6 +70,7 @@ mod form_choice_options;
 pub mod form_create;
 mod form_data;
 mod form_data_fdf;
+mod form_default_resources;
 mod form_field_count;
 mod form_field_names;
 mod form_metadata;
@@ -218,6 +219,7 @@ pub use form_create::{
     SignatureFieldSpec, TextFieldSpec,
 };
 pub use form_data::{FormData, FormDataField};
+pub use form_default_resources::{FormDefaultResources, FormFontResource};
 pub use form_metadata::FormFieldMetadata;
 pub use forms::{ChoiceOption, Field, FieldKind, FieldValue, Widget, field, fields};
 pub use geospatial::{CoordinateSystem, Geospatial};
