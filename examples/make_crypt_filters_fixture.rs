@@ -7,7 +7,7 @@ use aes::{Aes128, Aes256};
 use sha2::{Digest, Sha256, Sha384, Sha512};
 
 mod crypt_fixture_support;
-use crypt_fixture_support::{hex, hex_string, md5};
+use crypt_fixture_support::{Builder, hex, hex_string, md5};
 
 const USER_PASSWORD: &[u8] = b"user";
 const OWNER_PASSWORD: &[u8] = b"owner";
@@ -186,63 +186,6 @@ fn deflate(data: &[u8]) -> Vec<u8> {
     miniz_oxide::deflate::compress_to_vec_zlib(data, 6)
 }
 
-struct Builder {
-    out: Vec<u8>,
-    offsets: Vec<(u32, usize)>,
-}
-
-impl Builder {
-    fn new(header: &str) -> Self {
-        let mut out = Vec::new();
-        out.extend_from_slice(format!("{header}\n").as_bytes());
-        Self {
-            out,
-            offsets: Vec::new(),
-        }
-    }
-
-    fn obj(&mut self, number: u32, body: &[u8]) {
-        self.offsets.push((number, self.out.len()));
-        self.out
-            .extend_from_slice(format!("{number} 0 obj\n").as_bytes());
-        self.out.extend_from_slice(body);
-        self.out.extend_from_slice(b"\nendobj\n");
-    }
-
-    fn stream(&mut self, number: u32, entries: &str, data: &[u8]) {
-        self.offsets.push((number, self.out.len()));
-        self.out
-            .extend_from_slice(format!("{number} 0 obj\n").as_bytes());
-        self.out.extend_from_slice(
-            format!("<< /Length {} {entries} >>\nstream\n", data.len()).as_bytes(),
-        );
-        self.out.extend_from_slice(data);
-        self.out.extend_from_slice(b"\nendstream\nendobj\n");
-    }
-
-    fn finish(mut self, trailer_extra: &str) -> Vec<u8> {
-        let xref = self.out.len();
-        let size = self.offsets.len() + 1;
-        self.out
-            .extend_from_slice(format!("xref\n0 {size}\n").as_bytes());
-        self.out.extend_from_slice(b"0000000000 65535 f \n");
-        for (_, offset) in &self.offsets {
-            self.out
-                .extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
-        }
-        self.out.extend_from_slice(
-            format!(
-                "trailer\n<< /Size {size} /Root 1 0 R {trailer_extra} /ID \
-                 [<00112233445566778899AABBCCDDEEFF><00112233445566778899AABBCCDDEEFF>] >>\n"
-            )
-            .as_bytes(),
-        );
-        self.out
-            .extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
-        self.out
-    }
-}
-
 fn page_objects(builder: &mut Builder, catalog: &str) {
     builder.obj(1, catalog.as_bytes());
     builder.obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
@@ -409,6 +352,29 @@ fn main() -> std::io::Result<()> {
         &mixed_metadata_r6,
         b"embedded\x00payload",
     )?;
+    // `/StmF` and `/StrF` `/Identity` with an encrypted `/EFF` still verifies
+    // the password and decodes the embedded file.
+    let identity_eff_r6 = format!(
+        "<< /Filter /Standard /V 5 /R 6 /Length 256 \
+         /CF << /StdCF << /CFM /AESV3 /Length 32 >> >> \
+         /StmF /Identity /StrF /Identity /EFF /StdCF \
+         /U <{u}> /O <{o}> /UE <{ue}> /OE <{oe}> /Perms <{p}> /P -1 \
+         /EncryptMetadata true >>",
+        u = hex_string(&user),
+        o = hex_string(&owner),
+        ue = hex_string(&user_encrypted_key),
+        oe = hex_string(&owner_encrypted_key),
+        p = hex_string(&perms_block),
+    );
+    let identity_eff_embedded_r6 = encrypt_payload(&file_key, &iv(0x90), b"embedded\x00payload");
+    write_mixed_fixture(
+        "%PDF-2.0",
+        "tests/fixtures/crypt-eff-r6.pdf",
+        &identity_eff_r6,
+        &deflate(CONTENT),
+        XMP,
+        &identity_eff_embedded_r6,
+    )?;
 
     // --- revision 4: default AESV2, named RC4 and None --------------------
     let id0 = hex("00112233445566778899AABBCCDDEEFF");
@@ -495,6 +461,28 @@ fn main() -> std::io::Result<()> {
         &mixed_content_r4,
         &mixed_metadata_r4,
         &mixed_embedded_r4,
+    )?;
+    let identity_eff_r4 = format!(
+        "<< /Filter /Standard /V 4 /R 4 /Length 128 \
+         /CF << /StdCF << /CFM /AESV2 /Length 16 >> >> \
+         /StmF /Identity /StrF /Identity /EFF /StdCF \
+         /U <{u}> /O <{o}> /P -3904 /EncryptMetadata true >>",
+        u = hex_string(&user_value_r4),
+        o = hex_string(&owner_value_r4),
+    );
+    let identity_eff_embedded_r4 = encrypt_legacy(
+        &object_key(&legacy_key, 8, true),
+        b"embedded\x00payload",
+        true,
+        &iv(0x90),
+    );
+    write_mixed_fixture(
+        "%PDF-1.7",
+        "tests/fixtures/crypt-eff-r4.pdf",
+        &identity_eff_r4,
+        &deflate(CONTENT),
+        XMP,
+        &identity_eff_embedded_r4,
     )?;
     Ok(())
 }

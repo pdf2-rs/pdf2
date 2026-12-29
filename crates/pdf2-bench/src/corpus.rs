@@ -57,6 +57,8 @@ fn fixture_files() -> Result<Vec<Vec<u8>>, String> {
                     name != "encrypted-r6.pdf"
                         && name != "crypt-r6.pdf"
                         && name != "crypt-classes-r6.pdf"
+                        && name != "crypt-eff-r4.pdf"
+                        && name != "crypt-eff-r6.pdf"
                 })
         })
         .collect();

@@ -33,6 +33,18 @@ const README_END = '<!-- wasm-render-history:end -->';
 const MAX_HISTORY = 520;
 const RENDER_SCALE = 1.0;
 const PASSWORD = 'user';
+// `corpus/tier-a/encrypted-attachment.pdf` is attachment-only encrypted with
+// the pdf.js test password; its strings and streams stay clear.
+const ATTACHMENT_PASSWORD = '000000';
+
+function openFixture(open, bytes) {
+  try {
+    return open(bytes, PASSWORD);
+  } catch (error) {
+    if (!String(error?.message ?? error).includes('wrong password')) throw error;
+    return open(bytes, ATTACHMENT_PASSWORD);
+  }
+}
 
 function parseArgs(argv) {
   const options = { runs: 7, json: false, report: null, readme: null };
@@ -272,7 +284,7 @@ async function main() {
       const start = performance.now();
       let pages = 0;
       for (const file of group.files) {
-        const doc = open(file.bytes, PASSWORD);
+        const doc = openFixture(open, file.bytes);
         try {
           const count = doc.pageCount();
           pages += count;

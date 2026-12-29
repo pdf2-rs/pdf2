@@ -189,7 +189,10 @@ impl Encryption {
         crypt_filters: &BTreeMap<Vec<u8>, CryptFilter>,
     ) -> Result<Self> {
         let (streams, strings, embedded) = resolve_classes(dict, crypt_filters)?;
-        if streams == CryptFilter::Identity && strings == CryptFilter::Identity {
+        if streams == CryptFilter::Identity
+            && strings == CryptFilter::Identity
+            && embedded == CryptFilter::Identity
+        {
             return Ok(Self {
                 kind: Kind::Identity,
                 string_kind: Kind::Identity,
@@ -363,7 +366,10 @@ impl Encryption {
             }
         }
         let (streams, strings, embedded) = resolve_classes(dict, crypt_filters)?;
-        if streams == CryptFilter::Identity && strings == CryptFilter::Identity {
+        if streams == CryptFilter::Identity
+            && strings == CryptFilter::Identity
+            && embedded == CryptFilter::Identity
+        {
             return Ok(Self {
                 kind: Kind::Identity,
                 string_kind: Kind::Identity,

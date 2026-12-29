@@ -9,6 +9,63 @@ pub(crate) fn hex_string(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02X}")).collect()
 }
 
+pub(crate) struct Builder {
+    out: Vec<u8>,
+    offsets: Vec<(u32, usize)>,
+}
+
+impl Builder {
+    pub(crate) fn new(header: &str) -> Self {
+        let mut out = Vec::new();
+        out.extend_from_slice(format!("{header}\n").as_bytes());
+        Self {
+            out,
+            offsets: Vec::new(),
+        }
+    }
+
+    pub(crate) fn obj(&mut self, number: u32, body: &[u8]) {
+        self.offsets.push((number, self.out.len()));
+        self.out
+            .extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+        self.out.extend_from_slice(body);
+        self.out.extend_from_slice(b"\nendobj\n");
+    }
+
+    pub(crate) fn stream(&mut self, number: u32, entries: &str, data: &[u8]) {
+        self.offsets.push((number, self.out.len()));
+        self.out
+            .extend_from_slice(format!("{number} 0 obj\n").as_bytes());
+        self.out.extend_from_slice(
+            format!("<< /Length {} {entries} >>\nstream\n", data.len()).as_bytes(),
+        );
+        self.out.extend_from_slice(data);
+        self.out.extend_from_slice(b"\nendstream\nendobj\n");
+    }
+
+    pub(crate) fn finish(mut self, trailer_extra: &str) -> Vec<u8> {
+        let xref = self.out.len();
+        let size = self.offsets.len() + 1;
+        self.out
+            .extend_from_slice(format!("xref\n0 {size}\n").as_bytes());
+        self.out.extend_from_slice(b"0000000000 65535 f \n");
+        for (_, offset) in &self.offsets {
+            self.out
+                .extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        self.out.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {size} /Root 1 0 R {trailer_extra} /ID \
+                 [<00112233445566778899AABBCCDDEEFF><00112233445566778899AABBCCDDEEFF>] >>\n"
+            )
+            .as_bytes(),
+        );
+        self.out
+            .extend_from_slice(format!("startxref\n{xref}\n%%EOF\n").as_bytes());
+        self.out
+    }
+}
+
 pub(crate) fn md5(data: &[u8]) -> [u8; 16] {
     const SHIFTS: [u32; 64] = [
         7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5,
