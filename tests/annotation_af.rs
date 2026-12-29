@@ -282,6 +282,42 @@ fn annotation_af_authoring_refuses_invalid_targets_and_malformed_af_atomically()
 }
 
 #[test]
+fn annotation_af_name_tree_bounds_shared_child_entries() {
+    let kids = "5 0 R ".repeat(4096);
+    let filler = (0..16)
+        .map(|index| format!("/F{index} 0"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let bytes = pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [4 0 R] >>".into(),
+        format!("<< /Type /Annot /Subtype /Square /Rect [10 10 40 40] /AF << /Kids [{kids}] >> >>"),
+        format!("<< /Names [] {filler} >>"),
+    ]);
+    let document = Document::open(&bytes[..]).expect("open shared name tree");
+    assert!(matches!(
+        document.page_annotation_associated_files(0, 0),
+        Err(Error::TooMany {
+            what: "name tree entries",
+            limit: 65_536
+        })
+    ));
+    let mut edit = MutableDocument::new(Document::open(&bytes[..]).expect("reopen"));
+    assert!(matches!(
+        edit.attach_file_to_annotation(0, 0, "new.txt", b"x", None, None),
+        Err(Error::TooMany {
+            what: "name tree entries",
+            limit: 65_536
+        })
+    ));
+    assert!(
+        edit.changes().is_empty(),
+        "the aggregate cap refusal is atomic"
+    );
+}
+
+#[test]
 fn annotation_af_refuses_direct_pages_and_non_dictionary_annotations() {
     let bytes = pdf(&[
         "<< /Type /Catalog /Pages 2 0 R >>".into(),
