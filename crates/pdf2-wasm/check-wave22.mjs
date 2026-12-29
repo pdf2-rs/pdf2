@@ -145,3 +145,95 @@ refuses(
   () => annotationDoc.setFreeTextAnnotation(0, 0, { quadding: 4 }),
   'FreeText quadding must be 0..=2',
 );
+// Annotation /Measure authoring (rectilinear and geospatial).
+const measuredPdf = simplePdf([
+  '<< /Type /Catalog /Pages 2 0 R >>',
+  '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+  '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Measure << /Type /Measure /Subtype /RL /R (page ratio) >> /Annots [4 0 R 5 0 R 6 0 R] >>',
+  '<< /Type /Annot /Subtype /Square /Rect [10 10 60 60] /Contents (keep) >>',
+  '<< /Type /Annot /Subtype /FreeText /Rect [10 80 120 120] /Contents (Note) >>',
+  '<< /Type /Annot /Rect [120 120 140 140] >>',
+]);
+const measureDoc = wasm.open(measuredPdf, undefined);
+expect(measureDoc.annotationMeasure(0, 0) === null, 'initial annotation measure is null');
+expect(measureDoc.annotationGeospatial(0, 0) === null, 'initial annotation geospatial is null');
+const measured = wasm.open(
+  measureDoc.setAnnotationMeasure(0, 0, { subtype: 'RL', scaleRatio: '1 in = 1 ft' }),
+  undefined,
+);
+const annotationMeasure = measured.annotationMeasure(0, 0);
+expect(
+  annotationMeasure &&
+    annotationMeasure.subtype === 'RL' &&
+    annotationMeasure.scaleRatio === '1 in = 1 ft',
+  `setAnnotationMeasure: ${JSON.stringify(annotationMeasure)}`,
+);
+expect(
+  measured.measurements(0).length === 2 &&
+    measured.measurements(0)[0].scaleRatio === 'page ratio',
+  `annotation measure preserves the page measure: ${JSON.stringify(measured.measurements(0))}`,
+);
+const geoSet = wasm.open(
+  measured.setAnnotationGeospatial(0, 1, {
+    gcs: { type: 'GEOGCS', epsg: 4326, wkt: 'WGS 84' },
+    gpts: [1, 2, 3, 4],
+    bounds: [0, 0, 1, 1],
+    lpts: [0, 0, 1, 1],
+    pdu: ['M'],
+  }),
+  undefined,
+);
+const geoItem = geoSet.annotationGeospatial(0, 1);
+expect(
+  geoItem &&
+    geoItem.gcs.epsg === 4326 &&
+    geoItem.gcs.type === 'GEOGCS' &&
+    geoItem.gpts.join(',') === '1,2,3,4' &&
+    geoItem.bounds.join(',') === '0,0,1,1' &&
+    geoItem.lpts.join(',') === '0,0,1,1' &&
+    geoItem.pdu.join(',') === 'M' &&
+    geoItem.pcsm === null,
+  `setAnnotationGeospatial: ${JSON.stringify(geoItem)}`,
+);
+expect(
+  geoSet.annotationMeasure(0, 1).subtype === 'GEO' &&
+    geoSet.measurements(0).length === 3,
+  'geospatial annotation measure is visible to the measurement readers',
+);
+const clearedGeo = wasm.open(geoSet.clearAnnotationMeasure(0, 1), undefined);
+expect(
+  clearedGeo.annotationMeasure(0, 1) === null &&
+    clearedGeo.annotationGeospatial(0, 1) === null &&
+    clearedGeo.measurements(0).length === 2,
+  'clearAnnotationMeasure removes only the selected annotation measure',
+);
+const keptRectilinear = wasm.open(
+  measured.setAnnotationGeospatial(0, 0, null),
+  undefined,
+);
+expect(
+  keptRectilinear.annotationMeasure(0, 0).scaleRatio === '1 in = 1 ft',
+  'setAnnotationGeospatial null leaves a rectilinear annotation measure',
+);
+const cleared = wasm.open(measured.setAnnotationMeasure(0, 0, null), undefined);
+expect(cleared.annotationMeasure(0, 0) === null, 'setAnnotationMeasure null clears');
+refuses(
+  () => measureDoc.setAnnotationMeasure(0, 2, { subtype: 'RL' }),
+  'setAnnotationMeasure refuses a non-annotation target',
+);
+refuses(
+  () => measureDoc.setAnnotationMeasure(0, 0, { subtype: 'GEO' }),
+  'setAnnotationMeasure refuses the GEO subtype as rectilinear',
+);
+refuses(
+  () => measureDoc.setAnnotationGeospatial(0, 0, { gcs: {}, gpts: [Number.NaN] }),
+  'setAnnotationGeospatial refuses non-finite numbers',
+);
+refuses(
+  () => measureDoc.setAnnotationGeospatial(0, 0, { gcs: {}, gpts: [1, 2], pcsm: [1, 2, 3] }),
+  'setAnnotationGeospatial requires a 12-number pcsm',
+);
+refuses(
+  () => measureDoc.clearAnnotationMeasure(0, 2),
+  'clearAnnotationMeasure refuses a non-annotation target',
+);

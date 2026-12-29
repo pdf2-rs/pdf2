@@ -705,10 +705,9 @@ impl PdfDocument {
         let entries = self.document.measurements(index).map_err(failure)?;
         let array = js_sys::Array::new();
         for entry in entries {
-            let object = js_sys::Object::new();
-            set_optional(&object, "subtype", Some(&entry.subtype));
-            set_optional(&object, "scaleRatio", entry.scale_ratio.as_deref());
-            array.push(&object);
+            array.push(&crate::editing::annotation_measure::measurement_value(
+                &entry,
+            ));
         }
         Ok(array.into())
     }
@@ -1017,51 +1016,10 @@ impl PdfDocument {
     #[wasm_bindgen(js_name = geospatial)]
     pub fn geospatial(&self, index: usize) -> Result<JsValue, JsError> {
         let geo = self.document.geospatial(index).map_err(failure)?;
-        let Some(geo) = geo else {
-            return Ok(JsValue::NULL);
-        };
-        let object = js_sys::Object::new();
-        let coordinate = |cs: &pdf2::CoordinateSystem| {
-            let object = js_sys::Object::new();
-            set_optional(&object, "type", cs.kind.as_deref());
-            let epsg = cs
-                .epsg
-                .map_or(JsValue::NULL, |value| JsValue::from_f64(value as f64));
-            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("epsg"), &epsg);
-            set_optional(&object, "wkt", cs.wkt.as_deref());
-            object
-        };
-        let numbers = |values: &[f64]| {
-            let array = js_sys::Array::new();
-            for value in values {
-                array.push(&JsValue::from_f64(*value));
-            }
-            array
-        };
-        let bounds = numbers(&geo.bounds);
-        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("bounds"), &bounds);
-        let gcs = coordinate(&geo.gcs);
-        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("gcs"), &gcs);
-        let dcs = geo
-            .dcs
-            .as_ref()
-            .map_or(JsValue::NULL, |cs| coordinate(cs).into());
-        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("dcs"), &dcs);
-        let pdu = js_sys::Array::new();
-        for name in &geo.pdu {
-            pdu.push(&JsValue::from_str(name));
-        }
-        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("pdu"), &pdu);
-        let gpts = numbers(&geo.gpts);
-        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("gpts"), &gpts);
-        let lpts = numbers(&geo.lpts);
-        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("lpts"), &lpts);
-        let pcsm = geo
-            .pcsm
-            .as_ref()
-            .map_or(JsValue::NULL, |values| numbers(values).into());
-        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("pcsm"), &pcsm);
-        Ok(object.into())
+        Ok(geo.as_ref().map_or(
+            JsValue::NULL,
+            crate::editing::annotation_measure::geospatial_value,
+        ))
     }
 
     /// The catalog `/OpenAction` as an object, or `null` when absent.

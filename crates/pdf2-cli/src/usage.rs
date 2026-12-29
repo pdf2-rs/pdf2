@@ -278,6 +278,7 @@ Commands:
   set-attachment-params  write an embedded file's /Subtype and /Params metadata and write an incremental copy
   remove-form-field  remove a form field, its widgets and calculation-order entries and write an incremental copy
   set-annotation-properties  set or clear annotation review state, highlight mode, line endings, popup link, layer, rotation, appearance characteristics or stroke/interior colours
+  set-annotation-details  set annotation rectangle differences, FreeText details, or rectilinear/geospatial /Measure from JSON and write an incremental copy
   edit-document-organization  write document parts, article threads, optional-content groups and named configurations from JSON
   set-viewer-preferences  write catalog /ViewerPreferences from a JSON file and write an incremental copy
   clear-viewer-preferences  remove catalog /ViewerPreferences and write an incremental copy

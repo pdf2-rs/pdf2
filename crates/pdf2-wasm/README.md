@@ -318,6 +318,14 @@ edits or render the result.
   `clearPageMeasurement(index)` (measurement is `{subtype, scaleRatio?}`),
   `setPageGeospatial(index, geospatial)` / `clearPageGeospatial(index)`
   (geospatial matches the `geospatial` getter),
+  `annotationMeasure(index, annotationIndex)` /
+  `annotationGeospatial(index, annotationIndex)` read one annotation's
+  `/Measure`, and `setAnnotationMeasure(index, annotationIndex, measurement)` /
+  `clearAnnotationMeasure(index, annotationIndex)` /
+  `setAnnotationGeospatial(index, annotationIndex, geospatial)` write or clear
+  it using the same object shapes (`null` clears an annotation measure, or
+  only its `/GEO` kind for `setAnnotationGeospatial`), preserving the page
+  measure and unrelated annotation keys,
   `setRequirements(requirements)` / `clearRequirements()` (an array of
   `{requirementType?, subtype, version?, info?}`), and
   `setPagePiece(index, application, data)` /

@@ -85,6 +85,14 @@ fn set_annotation_details(
         edit.set_free_text_annotation(page, annotation, &properties)
             .map_err(|error| at(run, error))?;
     }
+    if let Some(measure) = spec.measure {
+        edit.set_page_annotation_measure(page, annotation, measure.as_ref())
+            .map_err(|error| at(run, error))?;
+    }
+    if let Some(geospatial) = spec.geospatial {
+        edit.set_page_annotation_geospatial(page, annotation, geospatial.as_ref())
+            .map_err(|error| at(run, error))?;
+    }
     save_and_write(&edit, run, out)?;
     written(run, out, "annotation details set")
 }

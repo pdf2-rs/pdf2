@@ -108,6 +108,39 @@ fn geospatial_object(geospatial: &Geospatial) -> Result<Object> {
     Ok(Object::Dictionary(dict))
 }
 
+/// Resolve one annotation dictionary and require that it is an annotation:
+/// a dictionary with `/Type /Annot` when `/Type` is stated and a `/Subtype`
+/// name. All measure authoring validates the target through this helper
+/// before changing anything.
+fn annotation_measure_target(
+    edit: &MutableDocument,
+    index: usize,
+    annotation_index: usize,
+) -> Result<Dictionary> {
+    let (_, page_dict) = edit.editable_page(index)?;
+    let items = edit.page_annotations(&page_dict)?;
+    let entry = items
+        .get(annotation_index)
+        .ok_or_else(|| Error::malformed("annotation index is past the last annotation"))?;
+    let Some(Object::Dictionary(dictionary)) = edit.resolve_shallow(Some(entry))? else {
+        return Err(Error::malformed("annotation is not a dictionary"));
+    };
+    if let Some(kind) = dictionary.get(b"Type")
+        && let Some(Object::Name(name)) = edit.resolve_shallow(Some(kind))?
+        && name != b"Annot"
+    {
+        return Err(Error::malformed("the target is not an annotation"));
+    }
+    let subtype = match dictionary.get(b"Subtype") {
+        Some(value) => edit.resolve_shallow(Some(value))?,
+        None => None,
+    };
+    if !matches!(subtype, Some(Object::Name(_))) {
+        return Err(Error::malformed("the target is not an annotation"));
+    }
+    Ok(dictionary)
+}
+
 impl MutableDocument {
     /// Set or clear a page's rectilinear `/Measure` dictionary (§12.9).
     ///
@@ -166,6 +199,108 @@ impl MutableDocument {
             }
             None => self.clear_page_geospatial(index),
         }
+    }
+
+    /// Set or clear one annotation's rectilinear `/Measure` dictionary
+    /// (§12.9).
+    ///
+    /// `Some` writes `/Type /Measure`, the measurement's `/Subtype` name and,
+    /// when present, its `/R` scale-ratio text string using the page
+    /// builder; the target must be an annotation dictionary and a `/GEO`
+    /// subtype is refused here (use
+    /// [`set_page_annotation_geospatial`](Self::set_page_annotation_geospatial)).
+    /// `None` clears the annotation's `/Measure` dictionary of either kind.
+    /// The page's own `/Measure` and unrelated annotation entries are
+    /// preserved; validation happens before the overlay changes.
+    pub fn set_page_annotation_measure(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        measurement: Option<&Measurement>,
+    ) -> Result<()> {
+        match measurement {
+            Some(value) => {
+                annotation_measure_target(self, index, annotation_index)?;
+                if value.subtype == "GEO" {
+                    return Err(Error::malformed(
+                        "a rectilinear annotation /Measure must not use the /GEO subtype",
+                    ));
+                }
+                let object = measurement_object(value)?;
+                self.update_annotation(index, annotation_index, move |dict| {
+                    dict.insert("Measure", object);
+                })
+            }
+            None => self.clear_page_annotation_measure(index, annotation_index),
+        }
+    }
+
+    /// Set or clear one annotation's geospatial `/Measure` dictionary
+    /// (§12.10).
+    ///
+    /// `Some` writes `/Type /Measure`, `/Subtype /GEO` and the modeled
+    /// entries using the page builder; the target must be an annotation
+    /// dictionary. `None` clears the annotation's `/Measure` only when its
+    /// subtype is `/GEO`, leaving a rectilinear annotation measure and every
+    /// page measure untouched. Validation happens before the overlay changes.
+    pub fn set_page_annotation_geospatial(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        geospatial: Option<&Geospatial>,
+    ) -> Result<()> {
+        match geospatial {
+            Some(value) => {
+                annotation_measure_target(self, index, annotation_index)?;
+                let object = geospatial_object(value)?;
+                self.update_annotation(index, annotation_index, move |dict| {
+                    dict.insert("Measure", object);
+                })
+            }
+            None => self.clear_annotation_geospatial(index, annotation_index),
+        }
+    }
+
+    /// Remove one annotation's `/Measure` dictionary of either kind (§12.9,
+    /// §12.10).
+    ///
+    /// The annotation object and its unrelated keys are preserved, as is the
+    /// page's own `/Measure`; a target that is not an annotation is refused.
+    pub fn clear_page_annotation_measure(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+    ) -> Result<()> {
+        let dictionary = annotation_measure_target(self, index, annotation_index)?;
+        if dictionary.get(b"Measure").is_none() {
+            return Ok(());
+        }
+        self.update_annotation(index, annotation_index, |dict| {
+            dict.remove(b"Measure");
+        })
+    }
+
+    fn clear_annotation_geospatial(&mut self, index: usize, annotation_index: usize) -> Result<()> {
+        let dictionary = annotation_measure_target(self, index, annotation_index)?;
+        let is_geospatial = match dictionary.get(b"Measure") {
+            Some(measure) => match self.resolve_shallow(Some(measure))? {
+                Some(Object::Dictionary(measure)) => match measure.get(b"Subtype") {
+                    Some(subtype) => self
+                        .resolve_shallow(Some(subtype))?
+                        .and_then(|value| value.as_name().map(|name| name == b"GEO"))
+                        .unwrap_or(false),
+                    None => false,
+                },
+                _ => false,
+            },
+            None => false,
+        };
+        if !is_geospatial {
+            return Ok(());
+        }
+        self.update_annotation(index, annotation_index, |dict| {
+            dict.remove(b"Measure");
+        })
     }
 
     /// Remove a page's geospatial `/Measure` dictionary, preserving any
