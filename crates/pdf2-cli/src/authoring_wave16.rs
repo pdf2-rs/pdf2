@@ -67,6 +67,10 @@ fn set_properties(
         edit.set_page_annotation_line_endings(page, annotation, endings.as_ref())
             .map_err(|error| at(run, error))?;
     }
+    if let Some(line) = &parsed.line {
+        edit.set_page_annotation_line_properties(page, annotation, line)
+            .map_err(|error| at(run, error))?;
+    }
     if let Some(popup) = &parsed.popup {
         match popup {
             Some(popup_index) => edit.set_page_annotation_popup(page, annotation, *popup_index),

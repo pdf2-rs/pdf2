@@ -42,7 +42,7 @@ function fixture() {
     '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R 5 0 R 6 0 R] >>',
     '<< /Type /Annot /Subtype /Highlight /Rect [10 10 50 30] >>',
     '<< /Type /Annot /Subtype /Popup /Rect [60 10 160 80] >>',
-    '<< /Type /Annot /Subtype /Line /Rect [10 50 80 80] >>',
+    '<< /Type /Annot /Subtype /Line /Rect [10 50 80 80] /L [10 50 80 80] >>',
     '<< /OCGs [8 0 R] /D << /BaseState /ON /ON [8 0 R] >> >>',
     '<< /Type /OCG /Name (Layer A) >>',
   ]);
@@ -75,6 +75,81 @@ const clearedState = wasm.open(
   undefined,
 );
 expect(clearedState.pageAnnotationReviewStates(0)[0] === null, 'clears the review state');
+
+// Line annotation geometry and caption options.
+const initialLine = doc.pageLineAnnotations(0);
+expect(
+  initialLine.length === 1 &&
+    initialLine[0].start[0] === 10 &&
+    initialLine[0].start[1] === 50 &&
+    initialLine[0].end[0] === 80 &&
+    initialLine[0].end[1] === 80 &&
+    initialLine[0].leaderLength === null &&
+    initialLine[0].leaderExtension === null &&
+    initialLine[0].leaderOffset === null &&
+    initialLine[0].caption === false &&
+    initialLine[0].captionPosition === null &&
+    initialLine[0].captionOffset === null,
+  `pageLineAnnotations defaults: ${JSON.stringify(initialLine)}`,
+);
+const withLine = wasm.open(
+  doc.setLineAnnotationProperties(0, 2, {
+    start: [20, 30],
+    end: [180, 170],
+    leaderLength: 10,
+    leaderExtension: 5,
+    leaderOffset: 2,
+    caption: true,
+    captionPosition: 'Top',
+    captionOffset: [1, -2],
+  }),
+  undefined,
+);
+const line = withLine.pageLineAnnotations(0)[0];
+expect(
+  line &&
+    line.start[0] === 20 &&
+    line.start[1] === 30 &&
+    line.end[0] === 180 &&
+    line.end[1] === 170 &&
+    line.leaderLength === 10 &&
+    line.leaderExtension === 5 &&
+    line.leaderOffset === 2 &&
+    line.caption === true &&
+    line.captionPosition === 'Top' &&
+    line.captionOffset[0] === 1 &&
+    line.captionOffset[1] === -2,
+  `setLineAnnotationProperties: ${JSON.stringify(line)}`,
+);
+refuses(
+  () => doc.setLineAnnotationProperties(0, 0, { start: [1, 2], end: [3, 4] }),
+  'setLineAnnotationProperties refuses a non-Line annotation',
+);
+refuses(
+  () => doc.setLineAnnotationProperties(0, 2, { start: [1, 2], end: [3, 4], captionPosition: 'Center' }),
+  'setLineAnnotationProperties refuses an unknown caption position',
+);
+refuses(
+  () => doc.setLineAnnotationProperties(0, 2, { start: [1, 2], end: [3, 4], leaderExtension: 2 }),
+  'setLineAnnotationProperties requires leaderLength with leaderExtension',
+);
+const clearedLine = wasm.open(
+  withLine.setLineAnnotationProperties(0, 2, { start: [25, 35], end: [175, 165] }),
+  undefined,
+);
+const clearedLineItem = clearedLine.pageLineAnnotations(0)[0];
+expect(
+  clearedLineItem &&
+    clearedLineItem.start[0] === 25 &&
+    clearedLineItem.end[1] === 165 &&
+    clearedLineItem.leaderLength === null &&
+    clearedLineItem.leaderExtension === null &&
+    clearedLineItem.leaderOffset === null &&
+    clearedLineItem.caption === false &&
+    clearedLineItem.captionPosition === null &&
+    clearedLineItem.captionOffset === null,
+  `cleared line annotation: ${JSON.stringify(clearedLineItem)}`,
+);
 
 const withMode = wasm.open(doc.setAnnotationHighlightMode(0, 0, 'I'), undefined);
 expect(withMode.pageAnnotationHighlightModes(0)[0] === 'I', 'setAnnotationHighlightMode round-trip');

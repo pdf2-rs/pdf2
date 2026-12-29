@@ -44,7 +44,7 @@ fn fixture() -> Vec<u8> {
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R 5 0 R 6 0 R] >>",
         "<< /Type /Annot /Subtype /Highlight /Rect [10 10 50 30] >>",
         "<< /Type /Annot /Subtype /Popup /Rect [60 10 160 80] >>",
-        "<< /Type /Annot /Subtype /Line /Rect [10 50 80 80] >>",
+        "<< /Type /Annot /Subtype /Line /Rect [10 50 80 80] /L [10 50 80 80] >>",
         "<< /OCGs [8 0 R] /D << /BaseState /ON /ON [8 0 R] >> >>",
         "<< /Type /OCG /Name (Layer A) >>",
     ])
@@ -379,6 +379,118 @@ fn annotation_properties_command_sets_and_clears_creation_date() {
         "1",
         "--spec",
         bad.to_str().expect("path"),
+        "--out",
+        refused.to_str().expect("path"),
+    ]);
+    assert!(!output.status.success());
+    assert_eq!(std::fs::read(&refused).expect("read"), b"unchanged");
+}
+
+#[test]
+fn annotation_properties_command_sets_and_clears_line_geometry_and_caption() {
+    let file = temp_file("line.pdf", &fixture());
+    let spec = temp_file(
+        "line.json",
+        br#"{"line":{"start":[20,30],"end":[180,170],"leaderLength":10,"leaderExtension":5,"leaderOffset":2,"caption":true,"captionPosition":"Top","captionOffset":[1,-2]}}"#,
+    );
+    let out = temp_file("line-out.pdf", b"");
+    let output = run(&[
+        "set-annotation-properties",
+        file.to_str().expect("path"),
+        "--page",
+        "1",
+        "--annotation",
+        "3",
+        "--spec",
+        spec.to_str().expect("path"),
+        "--out",
+        out.to_str().expect("path"),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let document = Document::open(std::fs::read(&out).expect("read")).expect("opens");
+    let lines = document.page_line_annotations(0).expect("lines");
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].start, (20.0, 30.0));
+    assert_eq!(lines[0].end, (180.0, 170.0));
+    assert_eq!(lines[0].leader_length, Some(10.0));
+    assert_eq!(lines[0].leader_extension, Some(5.0));
+    assert_eq!(lines[0].leader_offset, Some(2.0));
+    assert!(lines[0].caption);
+    assert_eq!(lines[0].caption_position.as_deref(), Some("Top"));
+    assert_eq!(lines[0].caption_offset, Some([1.0, -2.0]));
+    assert_eq!(lines[0].rect, pdf2::Rect::new(10.0, 50.0, 80.0, 80.0));
+
+    let clear = temp_file(
+        "line-clear.json",
+        br#"{"line":{"start":[25,35],"end":[175,165]}}"#,
+    );
+    let cleared = temp_file("line-cleared.pdf", b"");
+    let output = run(&[
+        "set-annotation-properties",
+        out.to_str().expect("path"),
+        "--page",
+        "1",
+        "--annotation",
+        "3",
+        "--spec",
+        clear.to_str().expect("path"),
+        "--out",
+        cleared.to_str().expect("path"),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let document = Document::open(std::fs::read(&cleared).expect("read")).expect("opens");
+    let lines = document.page_line_annotations(0).expect("lines");
+    assert_eq!(lines[0].start, (25.0, 35.0));
+    assert_eq!(lines[0].end, (175.0, 165.0));
+    assert_eq!(lines[0].leader_length, None);
+    assert_eq!(lines[0].leader_extension, None);
+    assert_eq!(lines[0].leader_offset, None);
+    assert!(!lines[0].caption);
+    assert_eq!(lines[0].caption_position, None);
+    assert_eq!(lines[0].caption_offset, None);
+
+    let bad = temp_file(
+        "line-bad.json",
+        br#"{"line":{"start":[10,10],"end":[10,10]}}"#,
+    );
+    let refused = temp_file("line-refused.pdf", b"unchanged");
+    let output = run(&[
+        "set-annotation-properties",
+        file.to_str().expect("path"),
+        "--page",
+        "1",
+        "--annotation",
+        "3",
+        "--spec",
+        bad.to_str().expect("path"),
+        "--out",
+        refused.to_str().expect("path"),
+    ]);
+    assert!(!output.status.success());
+    assert_eq!(std::fs::read(&refused).expect("read"), b"unchanged");
+
+    let valid = temp_file(
+        "line-valid.json",
+        br#"{"line":{"start":[20,30],"end":[180,170]}}"#,
+    );
+    let refused = temp_file("line-non-line.pdf", b"unchanged");
+    let output = run(&[
+        "set-annotation-properties",
+        file.to_str().expect("path"),
+        "--page",
+        "1",
+        "--annotation",
+        "1",
+        "--spec",
+        valid.to_str().expect("path"),
         "--out",
         refused.to_str().expect("path"),
     ]);
