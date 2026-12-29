@@ -28,6 +28,7 @@ mod output_intents;
 mod page_group;
 mod page_identity;
 mod page_metadata;
+mod page_prepress;
 mod page_presentation;
 mod page_thumbnail;
 mod page_viewport;

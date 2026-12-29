@@ -54,6 +54,7 @@ mod inspection;
 mod inventory;
 mod layers;
 mod page_access;
+mod page_prepress;
 mod readers;
 mod readers_more;
 mod thumbnail;

@@ -214,4 +214,108 @@ expect(
   'PdfBuilder.clearPageViewports removes /VP',
 );
 
+// Page prepress (/BoxColorInfo and /SeparationInfo) through PdfBuilder and PdfDocument.
+const prepressBuilder = new wasm.PdfBuilder();
+prepressBuilder.addPage();
+prepressBuilder.addPage();
+prepressBuilder.setPageBoxColorInfo(0, {
+  cropBox: { color: [1, 0, 0], width: 2, style: 'D', dash: [4, 2] },
+  trimBox: { color: [0, 1, 0] },
+});
+prepressBuilder.setPageSeparationInfo(0, {
+  pages: [0, 1],
+  deviceColorant: 'Cyan',
+  colorSpace: ['Separation', 'Cyan', 'DeviceCMYK', { FunctionType: 2, Domain: [0, 1], N: 1 }],
+});
+const builtPrepress = wasm.open(prepressBuilder.save(), undefined);
+const boxColors = builtPrepress.pageBoxColorInfo(0);
+expect(
+  boxColors &&
+    boxColors.mediaBox === null &&
+    boxColors.cropBox.color.length === 3 &&
+    boxColors.cropBox.color[0] === 1 &&
+    boxColors.cropBox.width === 2 &&
+    boxColors.cropBox.style === 'D' &&
+    boxColors.cropBox.dash[1] === 2 &&
+    boxColors.trimBox.color[1] === 1 &&
+    boxColors.bleedBox === null &&
+    boxColors.artBox === null,
+  `box color info round-trip: ${JSON.stringify(boxColors)}`,
+);
+const separationInfo = builtPrepress.pageSeparationInfo(0);
+expect(
+  separationInfo &&
+    separationInfo.pages.length === 2 &&
+    separationInfo.pages[1] === 1 &&
+    separationInfo.deviceColorant === 'Cyan' &&
+    separationInfo.colorSpace[0] === 'Separation' &&
+    separationInfo.colorSpace[1] === 'Cyan' &&
+    separationInfo.colorSpace[2] === 'DeviceCMYK' &&
+    separationInfo.colorSpace[3].FunctionType === 2,
+  `separation info round-trip: ${JSON.stringify(separationInfo)}`,
+);
+expect(
+  builtPrepress.pageBoxColorInfo(1) === null && builtPrepress.pageSeparationInfo(1) === null,
+  'pages without prepress entries return null',
+);
+refuses(
+  () => prepressBuilder.setPageBoxColorInfo(0, { bogus: true }),
+  'setPageBoxColorInfo refuses an unknown field',
+);
+refuses(
+  () => prepressBuilder.setPageBoxColorInfo(0, { cropBox: { color: [1, 0] } }),
+  'setPageBoxColorInfo refuses a wrong-length color',
+);
+refuses(
+  () => prepressBuilder.setPageBoxColorInfo(0, { cropBox: { color: [1, 0, NaN] } }),
+  'setPageBoxColorInfo refuses a non-finite color',
+);
+refuses(
+  () => prepressBuilder.setPageSeparationInfo(0, { pages: [0, 5], deviceColorant: 'Cyan' }),
+  'setPageSeparationInfo refuses a page index past the last page',
+);
+refuses(
+  () =>
+    prepressBuilder.setPageSeparationInfo(0, {
+      pages: [0],
+      deviceColorant: 'Cyan',
+      colorSpace: ['Separation', 'Cyan', 'DeviceCMYK'],
+    }),
+  'setPageSeparationInfo refuses a wrong-length colorSpace',
+);
+const editedBoxColors = wasm.open(
+  builtPrepress.setPageBoxColorInfo(0, { artBox: { color: [0, 0, 1] } }),
+  undefined,
+);
+expect(
+  editedBoxColors.pageBoxColorInfo(0).cropBox === null &&
+    editedBoxColors.pageBoxColorInfo(0).artBox.color[2] === 1,
+  'setPageBoxColorInfo replaces the entry on an opened document',
+);
+expect(
+  wasm.open(editedBoxColors.clearPageBoxColorInfo(0), undefined).pageBoxColorInfo(0) === null,
+  'clearPageBoxColorInfo removes /BoxColorInfo',
+);
+const editedSeparation = wasm.open(
+  builtPrepress.setPageSeparationInfo(0, { pages: [1], deviceColorant: 'Magenta' }),
+  undefined,
+);
+expect(
+  editedSeparation.pageSeparationInfo(0).pages.length === 1 &&
+    editedSeparation.pageSeparationInfo(0).pages[0] === 1 &&
+    editedSeparation.pageSeparationInfo(0).deviceColorant === 'Magenta' &&
+    editedSeparation.pageSeparationInfo(0).colorSpace === null,
+  'setPageSeparationInfo updates an opened document',
+);
+expect(
+  wasm.open(editedSeparation.clearPageSeparationInfo(0), undefined).pageSeparationInfo(0) === null,
+  'clearPageSeparationInfo removes /SeparationInfo',
+);
+expect(
+  prepressBuilder.clearPageBoxColorInfo(0) === undefined &&
+    prepressBuilder.clearPageSeparationInfo(0) === undefined &&
+    wasm.open(prepressBuilder.save(), undefined).pageBoxColorInfo(0) === null,
+  'PdfBuilder clear methods remove prepress entries',
+);
+
 console.log('wave9 checks passed');

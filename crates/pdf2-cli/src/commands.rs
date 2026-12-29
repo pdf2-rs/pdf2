@@ -1398,6 +1398,20 @@ pub fn pages(run: &Run) -> Result<(), Failure> {
             .filter(|label| !label.is_empty())
     };
     if run.json {
+        let box_colors: Vec<_> = (0..pages.len())
+            .map(|index| {
+                document
+                    .page_box_color_info(index)
+                    .map_err(|error| at(run, error))
+            })
+            .collect::<Result<_, _>>()?;
+        let separations: Vec<_> = (0..pages.len())
+            .map(|index| {
+                document
+                    .page_separation_info(index)
+                    .map_err(|error| at(run, error))
+            })
+            .collect::<Result<_, _>>()?;
         let mut out = json::buffer_stdout();
         let file = json::string(&display(run));
         let _ = write!(out, "{{\"file\":{file},\"pages\":[");
@@ -1427,6 +1441,12 @@ pub fn pages(run: &Run) -> Result<(), Failure> {
             }
             let _ = write!(out, "],\"label\":");
             json::write_string_option(&mut out, label_of(index));
+            let _ = write!(
+                out,
+                ",\"boxColorInfo\":{},\"separationInfo\":{}",
+                crate::page_prepress_json::box_color_info(box_colors[index].as_ref()),
+                crate::page_prepress_json::separation_info(separations[index].as_ref())
+            );
             let _ = write!(out, "}}");
         }
         let _ = writeln!(out, "]}}");
