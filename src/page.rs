@@ -228,6 +228,18 @@ impl Document {
         self.with_page(index, |page| Ok(page.clone()))
     }
 
+    /// The object id of page `index`, without materializing a full page.
+    ///
+    /// Page 0 keeps the first-page walk's semantics — it does not walk the
+    /// rest of the tree or enforce the page ceiling — while later pages come
+    /// borrowed from the cached page tree.
+    pub(crate) fn page_object_id(&self, index: usize) -> Result<Option<ObjectId>> {
+        if index == 0 {
+            return page_first::first_page_id(self);
+        }
+        self.with_page(index, |page| Ok(page.id))
+    }
+
     /// The page's `/UserUnit`, defaulting to `1.0` (7.7.3.4).
     ///
     /// Unlike `/MediaBox` and `/CropBox`, `/UserUnit` is not inheritable: only
