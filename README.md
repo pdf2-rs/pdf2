@@ -239,6 +239,7 @@ pdf2 attach file.pdf note.bin note.txt --out edited.pdf
 pdf2 set-outlines file.pdf --outlines bookmarks.json --out edited.pdf
 pdf2 add-page file.pdf --out edited.pdf
 pdf2 add-image-page file.pdf --image scan.jpg --format jpeg --width 1600 --height 1200 --out edited.pdf
+pdf2 page-thumbnail file.pdf --page 1 --out thumb.bin
 ```
 
 Every command accepts `--password <pw>` for encrypted files; reading commands

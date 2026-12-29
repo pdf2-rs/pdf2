@@ -21,6 +21,7 @@ mod args_outlines;
 mod args_page_content;
 mod args_page_labels;
 mod args_page_presentation;
+mod args_page_thumbnail;
 mod args_pdf2_catalog;
 mod args_render;
 mod args_text_page;

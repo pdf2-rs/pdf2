@@ -95,6 +95,7 @@ mod optional_content_visibility;
 pub mod page_group;
 pub mod page_inventory;
 pub mod page_metadata;
+pub mod page_thumbnail;
 pub mod viewer_print;
 pub mod xmp_xml;
 
@@ -226,6 +227,7 @@ pub use page::{Page, PageBoxes, Rect};
 pub use page_annotation_fields::AnnotationDetail;
 pub use page_group::PageGroup;
 pub use page_inventory::{FontDescendant, PageFont, PageImage, PageInventory};
+pub use page_thumbnail::{MAX_THUMBNAIL_DIMENSION, PageThumbnail};
 pub use parser::{IndirectObject, Parser, parse_indirect_object, parse_object};
 pub use parts::DocumentPart;
 pub use piece::PagePiece;

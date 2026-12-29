@@ -17,6 +17,7 @@ pdf2 info document.pdf
 | `pdf2 pages <file>` | every page: object id, media box, crop box, rotation, content stream ids |
 | `pdf2 layers <file>` | optional-content groups: id, name, intents, default visibility and `/Usage` states and metadata |
 | `pdf2 images <file> [--page <n> \| --all]` | image XObjects and inline images used by the selected pages |
+| `pdf2 page-thumbnail <file> --page <n> [--out <path>] [--json]` | read a page `/Thumb` thumbnail's metadata, or extract its payload to `--out` |
 | `pdf2 fonts <file> [--page <n> \| --all] [--extract <name> [--out <path>]]` | font resources used by the selected pages, or one font's decoded embedded program |
 | `pdf2 text <file> [--page <n> \| --all]` | extracted text, page 1 unless told otherwise |
 | `pdf2 check <file>` | opens, decodes and extracts every page and reports what failed |
@@ -72,6 +73,8 @@ only original. Encrypted inputs use `--password <pw>` like the read commands.
 | `pdf2 append-page-content <file> --page <n> --content-file <path> --out <path> [--json]` | append one content stream from `--content-file` after a page's `/Contents` |
 | `pdf2 prepend-page-content <file> --page <n> --content-file <path> --out <path> [--json]` | prepend one content stream from `--content-file` before a page's `/Contents` |
 | `pdf2 clear-page-content <file> --page <n> --out <path> [--json]` | remove a page's `/Contents` while keeping its boxes and resources |
+| `pdf2 set-page-thumbnail <file> --page <n> --width <n> --height <n> <rgb-file> --out <path> [--json]` | attach a Flate `/DeviceRGB` 8-bit `/Thumb` thumbnail from raw RGB8 bytes |
+| `pdf2 clear-page-thumbnail <file> --page <n> --out <path> [--json]` | remove a page's `/Thumb` thumbnail |
 | `pdf2 set-viewer-preferences <file> --preferences <json-file> --out <path> [--json]` | replace catalog `/ViewerPreferences` from JSON |
 | `pdf2 clear-viewer-preferences <file> --out <path> [--json]` | remove catalog `/ViewerPreferences` |
 | `pdf2 clear-page-labels <file> --out <path> [--json]` | remove the catalog `/PageLabels` tree |
@@ -378,6 +381,19 @@ than 4096 layout entries are refused with exit code 2 and no output.
 layout entries); when all layout keys are omitted an existing `/D` layout is
 preserved.
 
+The page thumbnail commands select one 1-based page with `--page <n>`.
+`page-thumbnail` reports the `/Thumb` image's width, height, bits per
+component, colour space, filters and payload size; `--json` adds
+`hasPageThumbnail`, and `--out <path>` writes the payload with non-image
+filters decoded and the terminal image codec (for example `/DCTDecode` left as
+the JPEG) in place. `set-page-thumbnail` reads `<rgb-file>` as raw 8-bit RGB
+samples (`width × height × 3` bytes; `--rgb-file <path>` is an alias) and
+writes a Flate-compressed `/DeviceRGB` 8-bit `/Thumb` stream; `--width` and
+`--height` are positive integers up to 65535. `clear-page-thumbnail` removes
+`/Thumb`. Invalid dimensions or a mismatched length are input errors (exit 2)
+and leave `--out` untouched; a missing thumbnail is an input error with
+`--out` and prints `none` otherwise.
+
 `pdf2 --help` prints the full usage, `pdf2 --version` the CLI version.
 
 ## Options
@@ -412,6 +428,7 @@ on a malformed file.
 {"file":"a.pdf","pages":[{"page":1,"images":[{"name":"Im1","object":"5 0","inline":false,"width":8,"height":8,"bitsPerComponent":8,"colorSpace":"DeviceRGB","filters":["FlateDecode"],"mask":null,"predictor":null,"interpolate":false}]}]}
 {"file":"a.pdf","pages":[{"page":1,"fonts":[{"name":"F1","object":"5 0","subtype":"TrueType","baseFont":"CrimsonText-Regular","encoding":"WinAnsiEncoding","embedded":"TrueType","toUnicode":false,"widths":224,"defaultWidth":500,"firstChar":32,"lastChar":255,"descendants":[]}]}]}
 {"file":"a.pdf","page":1,"name":"F1","bytes":27888,"out":"font.ttf"}
+{"file":"a.pdf","page":1,"hasPageThumbnail":true,"width":8,"height":8,"bitsPerComponent":8,"colorSpace":"DeviceRGB","filters":["FlateDecode"],"bytes":192}
 {"file":"a.pdf","pages":3,"ok":true,"failures":[]}
 {"file":"a.pdf","out":"b.pdf","bookmarks":5}
 {"file":"a.pdf","out":"b.pdf","page":5,"flattened":2}

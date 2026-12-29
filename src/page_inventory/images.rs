@@ -158,7 +158,7 @@ fn extract_image(document: &Document, dict: &Dictionary) -> Result<ImageDetails>
 
 /// `/ColorSpace` as a readable summary such as `DeviceRGB` or
 /// `Indexed(DeviceRGB)`.
-fn color_space_label(
+pub(crate) fn color_space_label(
     document: &Document,
     value: Option<&Object>,
     depth: usize,
@@ -240,7 +240,7 @@ fn color_space_label(
 }
 
 /// The `/Filter` names, with abbreviated inline filter names expanded.
-fn filter_names(document: &Document, value: Option<&Object>) -> Result<Vec<String>> {
+pub(crate) fn filter_names(document: &Document, value: Option<&Object>) -> Result<Vec<String>> {
     let Some(value) = value else {
         return Ok(Vec::new());
     };
