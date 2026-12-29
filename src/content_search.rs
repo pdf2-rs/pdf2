@@ -9,9 +9,9 @@ use alloc::vec::Vec;
 /// `to_lowercase` can change length (`İ` is two code points), so a byte found in
 /// the folded string cannot be used as an offset into the original without a map.
 pub(super) fn fold_with_origin(text: &str) -> (String, Vec<usize>) {
-    // Search runs this over every line of every page. ASCII folds one byte
-    // to one byte at the same position, so both buffers are built directly
-    // instead of walking char/lowercase iterators and extending per byte.
+    // ASCII folds one byte to one byte at the same position, so both buffers
+    // are built directly instead of walking char/lowercase iterators and
+    // extending per byte.
     if text.is_ascii() {
         return (text.to_ascii_lowercase(), (0..text.len()).collect());
     }
@@ -39,19 +39,28 @@ pub(super) fn for_each_match(
     folded: &str,
     mut visit: impl FnMut(usize, usize, String),
 ) {
+    // Search runs over every line of every page. ASCII folds one byte to one
+    // byte at the same position, so folded byte offsets already are the
+    // original character offsets; skip the per-byte origin table.
+    if text.is_ascii() {
+        let haystack = text.to_ascii_lowercase();
+        let mut from = 0;
+        while let Some(at) = haystack[from..].find(folded) {
+            let start = from + at;
+            let end = start + folded.len();
+            visit(start, end, String::from(&text[start..end]));
+            from = end;
+        }
+        return;
+    }
     let (haystack, origin) = fold_with_origin(text);
-    let ascii = text.is_ascii();
     let mut from = 0;
     while let Some(at) = haystack[from..].find(folded) {
         let start = from + at;
         let end = start + folded.len();
         let first = origin[start];
         let last = origin[end - 1] + 1;
-        let matched = if ascii {
-            String::from(&text[first..last])
-        } else {
-            text.chars().skip(first).take(last - first).collect()
-        };
+        let matched = text.chars().skip(first).take(last - first).collect();
         visit(first, last, matched);
         from = end;
     }
