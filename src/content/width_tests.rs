@@ -137,6 +137,32 @@ fn offsets_survive_a_character_whose_lowercase_is_longer() {
 }
 
 #[test]
+fn matches_use_original_case_and_character_offsets() {
+    let mut ascii = Vec::new();
+    super::content_search::for_each_match("Hello HELLO", "hello", |first, last, text| {
+        ascii.push((first, last, text));
+    });
+    assert_eq!(
+        ascii,
+        [
+            (0, 5, String::from("Hello")),
+            (6, 11, String::from("HELLO"))
+        ],
+        "ASCII offsets are unchanged by folding and the match keeps its case"
+    );
+
+    let mut folded = Vec::new();
+    super::content_search::for_each_match("İstanbul", "stan", |first, last, text| {
+        folded.push((first, last, text));
+    });
+    assert_eq!(
+        folded,
+        [(1, 5, String::from("stan"))],
+        "non-ASCII offsets stay in original characters through the origin map"
+    );
+}
+
+#[test]
 fn a_simple_font_without_widths_still_reads_its_text_and_no_advance() {
     let font = Font::Simple {
         encoding: Encoding::win_ansi(),
