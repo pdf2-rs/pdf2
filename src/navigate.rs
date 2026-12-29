@@ -160,9 +160,10 @@ impl Document {
     /// Resolve a URI fragment identifier (Annex O) to a destination.
     ///
     /// Supports `#page=<1-based page number>`, `#nameddest=<name>`,
-    /// `#dest=<name>` and a bare `#<name>`, percent-decoding the name. Returns
-    /// `None` when the URI has no fragment, the page is out of range or no
-    /// named destination matches.
+    /// `#dest=<name>` and a bare `#<name>` in the first `&`-separated
+    /// parameter, percent-decoding the value afterwards. Returns `None` when
+    /// the URI has no fragment, the page is out of range or no named
+    /// destination matches.
     pub fn fragment_destination(&self, uri: &str) -> Result<Option<Destination>> {
         let Some((_, fragment)) = uri.split_once('#') else {
             return Ok(None);
@@ -170,9 +171,9 @@ impl Document {
         if fragment.is_empty() {
             return Ok(None);
         }
+        let fragment = fragment.split('&').next().unwrap_or_default();
         if let Some(rest) = fragment.strip_prefix("page=") {
-            let number = rest.split('&').next().unwrap_or_default();
-            let Ok(page_number) = number.parse::<usize>() else {
+            let Ok(page_number) = rest.parse::<usize>() else {
                 return Ok(None);
             };
             if page_number == 0 || page_number > self.page_count()? {
