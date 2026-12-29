@@ -39,6 +39,7 @@ mod args_wave22;
 mod args_wave24;
 mod args_wave25;
 mod args_wave9;
+mod attachment_verify;
 mod authoring_command;
 mod authoring_document;
 mod authoring_edit;
@@ -246,9 +247,12 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
         Command::Xmp { run, out } => commands::xmp(&run, out.as_deref()),
         Command::MetadataFields(run) => commands::metadata_fields(&run),
         Command::Extensions(run) => commands::extensions(&run),
-        Command::Attachments { run, extract, out } => {
-            commands::attachments(&run, extract.as_deref(), out.as_deref())
-        }
+        Command::Attachments {
+            run,
+            extract,
+            verify,
+            out,
+        } => commands::attachments(&run, extract.as_deref(), verify.as_deref(), out.as_deref()),
         Command::Attach {
             run,
             name,

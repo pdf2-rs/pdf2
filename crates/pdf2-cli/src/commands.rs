@@ -1241,9 +1241,17 @@ pub fn attach(
     Ok(())
 }
 
-/// `attachments`: list embedded files, or extract one by name.
-pub fn attachments(run: &Run, extract: Option<&str>, out: Option<&Path>) -> Result<(), Failure> {
+/// `attachments`: list embedded files, extract or verify one by name.
+pub fn attachments(
+    run: &Run,
+    extract: Option<&str>,
+    verify: Option<&str>,
+    out: Option<&Path>,
+) -> Result<(), Failure> {
     let document = open(run)?;
+    if let Some(name) = verify {
+        return crate::attachment_verify::verify(run, &document, name);
+    }
     let files = document.embedded_files().map_err(|error| at(run, error))?;
     if let Some(name) = extract {
         let Some(file) = files.iter().find(|file| file.name == name) else {
@@ -2528,7 +2536,7 @@ pub fn rotate(run: &Run, page: usize, degrees: i64, out: &Path) -> Result<(), Fa
     Ok(())
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     let mut out = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
@@ -2549,7 +2557,7 @@ pub(crate) fn path_text(path: &Path) -> String {
     path.display().to_string()
 }
 
-fn yes_no(value: bool) -> &'static str {
+pub(crate) fn yes_no(value: bool) -> &'static str {
     if value { "yes" } else { "no" }
 }
 

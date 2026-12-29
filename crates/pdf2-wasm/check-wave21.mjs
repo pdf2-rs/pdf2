@@ -141,6 +141,38 @@ expect(
     parameters.checksum[0] === 97,
   `attachmentParameters: ${JSON.stringify(parameters)}`,
 );
+const md5Hello = [
+  0x5d, 0x41, 0x40, 0x2a, 0xbc, 0x4b, 0x2a, 0x76, 0xb9, 0x71, 0x9d, 0x91, 0x10, 0x17, 0xc5,
+  0x92,
+];
+const verifiedTampered = withParams.verifyAttachment('a.txt');
+expect(
+  verifiedTampered &&
+    verifiedTampered.size === 5 &&
+    verifiedTampered.computedSize === 5 &&
+    verifiedTampered.sizeMatches === true &&
+    verifiedTampered.checksumMatches === false &&
+    verifiedTampered.computedChecksum.length === 16 &&
+    verifiedTampered.computedChecksum.every((byte, index) => byte === md5Hello[index]),
+  `verifyAttachment tampered: ${JSON.stringify(verifiedTampered)}`,
+);
+expect(
+  withParams.verifyAttachment('missing') === null,
+  'missing attachment verification is null',
+);
+const withDigest = wasm.open(
+  attachmentDoc.setAttachmentParameters('a.txt', { size: 5, checksum: md5Hello }),
+  undefined,
+);
+const verifiedMatch = withDigest.verifyAttachment('a.txt');
+expect(
+  verifiedMatch &&
+    verifiedMatch.sizeMatches === true &&
+    verifiedMatch.checksumMatches === true &&
+    verifiedMatch.checksum.length === 16 &&
+    verifiedMatch.checksum.every((byte, index) => byte === md5Hello[index]),
+  `verifyAttachment match: ${JSON.stringify(verifiedMatch)}`,
+);
 refuses(
   () => attachmentDoc.setAttachmentParameters('a.txt', { size: -1 }),
   'negative attachment size is refused',

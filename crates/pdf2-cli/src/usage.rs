@@ -135,7 +135,7 @@ Usage:
   pdf2 xmp <file> [--out <path>] [--password <pw>]
   pdf2 metadata-fields <file> [--password <pw>] [--json]
   pdf2 extensions <file> [--password <pw>] [--json]
-  pdf2 attachments <file> [--extract <name> [--out <path>]] [--password <pw>] [--json]
+  pdf2 attachments <file> [--extract <name> [--out <path>] | --verify <name>] [--password <pw>] [--json]
   pdf2 attach <file> <name> <payload> [--description <text>] --out <path> [--password <pw>]
   pdf2 update-attachment <file> <name> <payload> [--description <text>] [--relationship <name>] --out <path> [--password <pw>] [--json]
   pdf2 remove-attachment <file> <name> --out <path> [--password <pw>] [--json]
@@ -303,7 +303,7 @@ Commands:
   xmp     print the raw catalog XMP packet, or write it to --out
   metadata-fields  parsed XMP metadata fields
   extensions  catalog /Extensions developer extension entries
-  attachments  list embedded files, or extract one with --extract
+  attachments  list embedded files, extract one with --extract, or verify /Params size and MD5 with --verify
   attach  embed a file by name and write an incremental copy to --out
   update-attachment  replace an embedded file's bytes, /Desc and /AFRelationship and write an incremental copy to --out
   remove-attachment  remove an embedded file and its catalog/page /AF associations and write an incremental copy to --out
