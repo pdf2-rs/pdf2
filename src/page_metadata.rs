@@ -13,14 +13,9 @@ impl Document {
     /// A page whose `/Metadata` is not a stream and a packet over the
     /// bounded XMP reader limit are refused.
     pub fn page_metadata(&self, index: usize) -> Result<Option<Vec<u8>>> {
-        let page = self
-            .pages()?
-            .into_iter()
-            .nth(index)
-            .ok_or_else(|| Error::malformed("page index is past the last page"))?;
-        let id = page
-            .id
-            .ok_or_else(|| Error::malformed("a direct page has no /Metadata to read"))?;
+        let page_id = self.with_page(index, |page| Ok(page.id))?;
+        let id =
+            page_id.ok_or_else(|| Error::malformed("a direct page has no /Metadata to read"))?;
         let Some(metadata) = self
             .get_object(id)?
             .as_dict()

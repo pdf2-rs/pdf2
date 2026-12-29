@@ -25,13 +25,7 @@ impl Document {
     /// The page's own `/Measure` comes first, then annotation dictionaries in
     /// `/Annots` order. A page without any returns an empty list.
     pub fn measurements(&self, page_index: usize) -> Result<Vec<Measurement>> {
-        let Some(page_id) = self.with_pages(|pages| pages.get(page_index).map(|page| page.id))?
-        else {
-            return Err(Error::Malformed {
-                what: "page index is past the last page",
-                offset: None,
-            });
-        };
+        let page_id = self.with_page(page_index, |page| Ok(page.id))?;
         let mut out = Vec::new();
         if let Some(id) = page_id
             && let Some(dict) = self.get_object(id)?.as_dict()

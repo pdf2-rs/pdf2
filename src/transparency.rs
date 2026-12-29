@@ -14,13 +14,7 @@ impl Document {
     /// page that paints fully opaque shapes with no transparency state is
     /// reported as opaque even if its graphics state mentions alpha 1.
     pub fn page_uses_transparency(&self, page_index: usize) -> Result<bool> {
-        self.with_pages(|pages| -> Result<bool> {
-            let Some(page) = pages.get(page_index) else {
-                return Err(Error::Malformed {
-                    what: "page index is past the last page",
-                    offset: None,
-                });
-            };
+        self.with_page(page_index, |page| -> Result<bool> {
             if let Some(id) = page.id
                 && let Some(dict) = self.get_object(id)?.as_dict()
                 && let Some(group) = dict.get(b"Group")
@@ -89,7 +83,7 @@ impl Document {
                 }
             }
             Ok(false)
-        })?
+        })
     }
 
     fn transparent_graphics_state(&self, state: &Dictionary) -> Result<bool> {

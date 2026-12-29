@@ -444,3 +444,56 @@ fn user_unit_is_not_inherited_from_a_page_tree_node() {
     let page = document.page(0).expect("page");
     assert_eq!(document.page_user_unit(&page).expect("user unit"), 1.0);
 }
+
+#[test]
+fn page_accessors_share_the_index_error_messages() {
+    let document = open(&[
+        (1, "<< /Type /Catalog /Pages 2 0 R >>"),
+        (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+        (3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>"),
+    ]);
+    let past_end = [
+        document.page(1).map(|_| ()).expect_err("page"),
+        document.geospatial(1).map(|_| ()).expect_err("geospatial"),
+        document.measurements(1).map(|_| ()).expect_err("measures"),
+        document.page_piece_info(1).map(|_| ()).expect_err("pieces"),
+        document
+            .page_uses_transparency(1)
+            .map(|_| ())
+            .expect_err("transparency"),
+        document.page_metadata(1).map(|_| ()).expect_err("metadata"),
+    ];
+    for error in past_end {
+        assert!(matches!(
+            error,
+            Error::Malformed {
+                what: "page index is past the last page",
+                ..
+            }
+        ));
+    }
+    let empty = open(&[
+        (1, "<< /Type /Catalog /Pages 2 0 R >>"),
+        (2, "<< /Type /Pages /Kids [] /Count 0 >>"),
+    ]);
+    let no_pages = [
+        empty.page(0).map(|_| ()).expect_err("page"),
+        empty.geospatial(0).map(|_| ()).expect_err("geospatial"),
+        empty.measurements(0).map(|_| ()).expect_err("measures"),
+        empty.page_piece_info(0).map(|_| ()).expect_err("pieces"),
+        empty
+            .page_uses_transparency(0)
+            .map(|_| ())
+            .expect_err("transparency"),
+        empty.page_metadata(0).map(|_| ()).expect_err("metadata"),
+    ];
+    for error in no_pages {
+        assert!(matches!(
+            error,
+            Error::Malformed {
+                what: "page tree has no pages",
+                ..
+            }
+        ));
+    }
+}
