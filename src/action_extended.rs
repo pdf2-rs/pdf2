@@ -114,8 +114,8 @@ impl Document {
     /// Like [`Document::open_action_with_next`](crate::Document::open_action_with_next),
     /// but also models `/GoToE` and `/GoToDp`. A destination array, name or
     /// string reads as a `/GoTo` step; `None` when absent or `null`. Cycles,
-    /// chains deeper than [`ACTION_NEXT_MAX_DEPTH`](crate::ACTION_NEXT_MAX_DEPTH),
-    /// chains over [`ACTION_NEXT_MAX_ENTRIES`](crate::ACTION_NEXT_MAX_ENTRIES)
+    /// chains deeper than [`ACTION_NEXT_MAX_DEPTH`],
+    /// chains over [`ACTION_NEXT_MAX_ENTRIES`]
     /// and malformed action or target shapes are refused.
     pub fn open_action_extended(&self) -> Result<Option<ExtendedActionStep>> {
         let catalog = self.catalog_dict()?;
