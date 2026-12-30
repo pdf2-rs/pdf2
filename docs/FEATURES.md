@@ -495,9 +495,6 @@ Shipped 2026-12-30 — `cargo test --test annotation_rich_text`, `cargo test -p 
 | --- | --- | --- |
 | `12.5.2` Annotation `/RC` rich-text strings | shipped | `AnnotationRichText` and `Document::page_annotation_rich_text` (`src/annotation_rich_text.rs`, re-exported from `src/lib.rs`) read each annotation's `/RC` text string or stream, resolving indirect references, decoding streams through the bounded filter path with an 8,194-byte decode ceiling and 4,096-byte text cap, reading absent/`null` as `None` and refusing other types, malformed streams and oversize values; `MutableDocument::set_page_annotation_rich_text` (`src/document_edit/annotation_properties_edit.rs`) writes a PDF text string or clears `/RC` while preserving unrelated keys and refusing bad targets atomically; CLI `set-annotation-properties` (`richText`) and wasm `pageAnnotationRichText`/`setAnnotationRichText` mirror it. Pinned by `tests/annotation_rich_text.rs`, `crates/pdf2-cli/tests/annotation_rich_text.rs` and `crates/pdf2-wasm/check-wave16.mjs`. Owner: item 8 |
 
-| `12.5.6.6` FreeText annotation default style (`/DS`) | shipped | `Document::free_text_default_styles` (`src/annotation_free_text.rs`) reads each `/FreeText` annotation's CSS-style `/DS` string in `/Annots` order (free-text ordinal, `None` when absent or null, indirect strings resolved, non-string values and over-cap strings refused); `MutableDocument::set_free_text_default_style` (`src/document_edit/free_text_edit.rs`) writes or clears `/DS` on the `free_text_index`-th FreeText annotation, preserving `/DA`, `/Q`, `/IT`, `/CL` and unrelated keys and validating the text and target atomically. Pinned by `tests/freetext_default_style.rs`. Owner: item 8 |
-
-
 ## Release 1.86
 
 
