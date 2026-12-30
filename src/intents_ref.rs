@@ -11,9 +11,55 @@ use crate::object::{Dictionary, Object};
 /// Most entries one `/DestOutputProfileRef` dictionary or one of its arrays
 /// may hold.
 pub(crate) const MAX_PROFILE_REF_ENTRIES: usize = 4096;
+/// Most colourant-table and URL entries all profile references in one read
+/// may retain together.
+pub(crate) const MAX_AGGREGATE_PROFILE_REF_ENTRIES: usize = 65_536;
+/// Most text and URL bytes all profile references in one read may retain
+/// together, counting per-string overhead.
+pub(crate) const MAX_AGGREGATE_PROFILE_REF_BYTES: usize = 8 << 20;
 pub(crate) const CHECKSUM_BYTES: usize = 16;
 pub(crate) const ICC_VERSION_BYTES: usize = 4;
 pub(crate) const PROFILE_CS_BYTES: usize = 4;
+
+const COLORANT_ENTRIES_WHAT: &str = "all /DestOutputProfileRef /ColorantTable entries";
+const URL_ENTRIES_WHAT: &str = "all /DestOutputProfileRef /URLs entries";
+const RETAINED_BYTES_WHAT: &str = "all /DestOutputProfileRef text bytes";
+/// Per-string accounting: the text bytes plus the `String` header and its
+/// result-vector slot.
+const RETAINED_STRING_OVERHEAD: usize =
+    core::mem::size_of::<String>() + core::mem::size_of::<usize>();
+
+/// Running totals for all profile references read in one call.
+#[derive(Default)]
+struct ProfileRefBudget {
+    entries: usize,
+    bytes: usize,
+}
+
+impl ProfileRefBudget {
+    fn charge_entries(&mut self, what: &'static str, count: usize) -> Result<()> {
+        self.entries = self
+            .entries
+            .checked_add(count)
+            .filter(|total| *total <= MAX_AGGREGATE_PROFILE_REF_ENTRIES)
+            .ok_or(too_many(what, MAX_AGGREGATE_PROFILE_REF_ENTRIES))?;
+        Ok(())
+    }
+
+    fn charge_text(&mut self, text: &str) -> Result<()> {
+        let limit = MAX_AGGREGATE_PROFILE_REF_BYTES;
+        let bytes = text
+            .len()
+            .checked_add(RETAINED_STRING_OVERHEAD)
+            .ok_or(too_many(RETAINED_BYTES_WHAT, limit))?;
+        self.bytes = self
+            .bytes
+            .checked_add(bytes)
+            .filter(|total| *total <= limit)
+            .ok_or(too_many(RETAINED_BYTES_WHAT, limit))?;
+        Ok(())
+    }
+}
 
 /// A `/DestOutputProfileRef` dictionary read from an output intent
 /// (§14.11.5, Table 402).
@@ -154,6 +200,10 @@ fn fixed_string_field(
     }
 }
 
+fn too_many(what: &'static str, limit: usize) -> Error {
+    Error::TooMany { what, limit }
+}
+
 impl Document {
     /// The catalog output intents' `/DestOutputProfileRef` dictionaries
     /// (§14.11.5, Table 402), in declaration order.
@@ -162,21 +212,43 @@ impl Document {
     /// `None` where the output intent carries no reference. A missing or
     /// `null` `/OutputIntents` reads as an empty list; malformed arrays or
     /// dictionaries, wrong field types, strings of the wrong length,
-    /// malformed URL file specifications and values past the 4096-entry caps
-    /// are refused.
+    /// malformed URL file specifications, values past the 4096-entry caps
+    /// and totals past the aggregate profile-reference caps are refused.
     pub fn output_intent_profile_refs(&self) -> Result<Vec<Option<OutputIntentProfileRef>>> {
+        let items = self.resolved_output_intents()?;
+        let mut budget = ProfileRefBudget::default();
+        let mut refs = Vec::with_capacity(items.len());
+        for item in &items {
+            refs.push(self.output_intent_profile_ref_entry(item, &mut budget)?);
+        }
+        Ok(refs)
+    }
+
+    /// One output intent's `/DestOutputProfileRef` dictionary
+    /// (§14.11.5, Table 402), by zero-based index.
+    ///
+    /// `None` when the index is past the last `/OutputIntents` entry or that
+    /// entry carries no `/DestOutputProfileRef`; malformed values are refused
+    /// as by [`Document::output_intent_profile_refs`]. Only the selected
+    /// entry is parsed.
+    pub fn output_intent_profile_ref(
+        &self,
+        index: usize,
+    ) -> Result<Option<OutputIntentProfileRef>> {
+        let items = self.resolved_output_intents()?;
+        let Some(item) = items.get(index) else {
+            return Ok(None);
+        };
+        let mut budget = ProfileRefBudget::default();
+        self.output_intent_profile_ref_entry(item, &mut budget)
+    }
+
+    fn resolved_output_intents(&self) -> Result<Vec<Object>> {
         let catalog = self.catalog_dict()?;
         let Some(value) = catalog.get(b"OutputIntents") else {
             return Ok(Vec::new());
         };
-        if let Object::Array(items) = value
-            && items.len() > 4096
-        {
-            return Err(Error::TooMany {
-                what: "/OutputIntents entries",
-                limit: 4096,
-            });
-        }
+        crate::forms_lookup::check_array_entries(value, 4096, "/OutputIntents entries")?;
         let Some(resolved) = self.resolve_shallow(Some(value))? else {
             return Ok(Vec::new());
         };
@@ -187,49 +259,31 @@ impl Document {
             return Err(Error::malformed("/OutputIntents must be an array"));
         };
         if items.len() > 4096 {
-            return Err(Error::TooMany {
-                what: "/OutputIntents entries",
-                limit: 4096,
-            });
+            return Err(too_many("/OutputIntents entries", 4096));
         }
-        let mut refs = Vec::with_capacity(items.len());
-        for item in &items {
-            let Some(Object::Dictionary(dict)) = self.resolve_shallow(Some(item))? else {
-                return Err(Error::malformed(
-                    "an /OutputIntents entry must be a dictionary",
-                ));
-            };
-            if dict.entries().len() > 4096 {
-                return Err(Error::TooMany {
-                    what: "/OutputIntents entry dictionary entries",
-                    limit: 4096,
-                });
-            }
-            refs.push(self.output_intent_profile_ref_from(&dict)?);
-        }
-        Ok(refs)
+        Ok(items)
     }
 
-    /// One output intent's `/DestOutputProfileRef` dictionary
-    /// (§14.11.5, Table 402), by zero-based index.
-    ///
-    /// `None` when the index is past the last `/OutputIntents` entry or that
-    /// entry carries no `/DestOutputProfileRef`; malformed values are refused
-    /// as by [`Document::output_intent_profile_refs`].
-    pub fn output_intent_profile_ref(
+    fn output_intent_profile_ref_entry(
         &self,
-        index: usize,
+        item: &Object,
+        budget: &mut ProfileRefBudget,
     ) -> Result<Option<OutputIntentProfileRef>> {
-        Ok(self
-            .output_intent_profile_refs()?
-            .into_iter()
-            .nth(index)
-            .flatten())
+        let Some(Object::Dictionary(dict)) = self.resolve_shallow(Some(item))? else {
+            return Err(Error::malformed(
+                "an /OutputIntents entry must be a dictionary",
+            ));
+        };
+        if dict.entries().len() > 4096 {
+            return Err(too_many("/OutputIntents entry dictionary entries", 4096));
+        }
+        self.output_intent_profile_ref_from(&dict, budget)
     }
 
     fn output_intent_profile_ref_from(
         &self,
         dict: &Dictionary,
+        budget: &mut ProfileRefBudget,
     ) -> Result<Option<OutputIntentProfileRef>> {
         let Some(value) = dict.get(b"DestOutputProfileRef") else {
             return Ok(None);
@@ -244,10 +298,10 @@ impl Document {
             }
         };
         if ref_dict.entries().len() > MAX_PROFILE_REF_ENTRIES {
-            return Err(Error::TooMany {
-                what: "/DestOutputProfileRef dictionary entries",
-                limit: MAX_PROFILE_REF_ENTRIES,
-            });
+            return Err(too_many(
+                "/DestOutputProfileRef dictionary entries",
+                MAX_PROFILE_REF_ENTRIES,
+            ));
         }
         let checksum = fixed_string_field(
             self,
@@ -286,11 +340,13 @@ impl Document {
                             "an output intent profile /ProfileCS must be a four-byte ASCII string",
                         ));
                     }
-                    Some(String::from_utf8(bytes.to_vec()).map_err(|_| {
+                    let cs = String::from_utf8(bytes.to_vec()).map_err(|_| {
                         Error::malformed(
                             "an output intent profile /ProfileCS must be a four-byte ASCII string",
                         )
-                    })?)
+                    })?;
+                    budget.charge_text(&cs)?;
+                    Some(cs)
                 }
                 Some(_) => {
                     return Err(Error::malformed(
@@ -303,7 +359,11 @@ impl Document {
             None => None,
             Some(value) => match self.resolve_shallow(Some(value))? {
                 None | Some(Object::Null) => None,
-                Some(Object::String(text)) => Some(caps::text(&text)?),
+                Some(Object::String(text)) => {
+                    let name = caps::text(&text)?;
+                    budget.charge_text(&name)?;
+                    Some(name)
+                }
                 Some(_) => {
                     return Err(Error::malformed(
                         "an output intent profile /ProfileName must be a text string",
@@ -313,104 +373,112 @@ impl Document {
         };
         let colorant_table = match ref_dict.get(b"ColorantTable") {
             None => Vec::new(),
-            Some(value) => match self.resolve_shallow(Some(value))? {
-                None | Some(Object::Null) => Vec::new(),
-                Some(Object::Array(items)) => {
-                    if items.len() > MAX_PROFILE_REF_ENTRIES {
-                        return Err(Error::TooMany {
-                            what: "/DestOutputProfileRef /ColorantTable entries",
-                            limit: MAX_PROFILE_REF_ENTRIES,
-                        });
-                    }
-                    let mut names = Vec::with_capacity(items.len());
-                    for item in &items {
-                        match self.resolve_shallow(Some(item))? {
-                            Some(Object::Name(name)) if !name.is_empty() => {
-                                names.push(caps::bytes(&name)?);
-                            }
-                            _ => {
-                                return Err(Error::malformed(
-                                    "an output intent profile /ColorantTable must hold non-empty name objects",
-                                ));
+            Some(value) => {
+                let what = "/DestOutputProfileRef /ColorantTable entries";
+                crate::forms_lookup::check_array_entries(value, MAX_PROFILE_REF_ENTRIES, what)?;
+                match self.resolve_shallow(Some(value))? {
+                    None | Some(Object::Null) => Vec::new(),
+                    Some(Object::Array(items)) => {
+                        if items.len() > MAX_PROFILE_REF_ENTRIES {
+                            return Err(too_many(what, MAX_PROFILE_REF_ENTRIES));
+                        }
+                        budget.charge_entries(COLORANT_ENTRIES_WHAT, items.len())?;
+                        let mut names = Vec::with_capacity(items.len());
+                        for item in &items {
+                            match self.resolve_shallow(Some(item))? {
+                                Some(Object::Name(name)) if !name.is_empty() => {
+                                    let text = caps::bytes(&name)?;
+                                    budget.charge_text(&text)?;
+                                    names.push(text);
+                                }
+                                _ => {
+                                    return Err(Error::malformed(
+                                        "an output intent profile /ColorantTable must hold non-empty name objects",
+                                    ));
+                                }
                             }
                         }
+                        names
                     }
-                    names
+                    Some(_) => {
+                        return Err(Error::malformed(
+                            "an output intent profile /ColorantTable must be an array",
+                        ));
+                    }
                 }
-                Some(_) => {
-                    return Err(Error::malformed(
-                        "an output intent profile /ColorantTable must be an array",
-                    ));
-                }
-            },
+            }
         };
         let mut urls = Vec::new();
         match ref_dict.get(b"URLs") {
             None => {}
-            Some(value) => match self.resolve_shallow(Some(value))? {
-                None | Some(Object::Null) => {}
-                Some(Object::Array(items)) => {
-                    if items.is_empty() {
-                        return Err(Error::malformed(
-                            "an output intent profile /URLs must not be empty",
-                        ));
-                    }
-                    if items.len() > MAX_PROFILE_REF_ENTRIES {
-                        return Err(Error::TooMany {
-                            what: "/DestOutputProfileRef /URLs entries",
-                            limit: MAX_PROFILE_REF_ENTRIES,
-                        });
-                    }
-                    for item in &items {
-                        let Some(Object::Dictionary(spec)) = self.resolve_shallow(Some(item))?
-                        else {
+            Some(value) => {
+                let what = "/DestOutputProfileRef /URLs entries";
+                crate::forms_lookup::check_array_entries(value, MAX_PROFILE_REF_ENTRIES, what)?;
+                match self.resolve_shallow(Some(value))? {
+                    None | Some(Object::Null) => {}
+                    Some(Object::Array(items)) => {
+                        if items.is_empty() {
                             return Err(Error::malformed(
-                                "a /DestOutputProfileRef /URLs entry must be a dictionary",
+                                "an output intent profile /URLs must not be empty",
                             ));
-                        };
-                        if spec.entries().len() > MAX_PROFILE_REF_ENTRIES {
-                            return Err(Error::TooMany {
-                                what: "/DestOutputProfileRef /URLs entry dictionary entries",
-                                limit: MAX_PROFILE_REF_ENTRIES,
-                            });
                         }
-                        match self.resolve_shallow(spec.get(b"FS"))? {
-                            Some(Object::Name(name)) if name == b"URL" => {}
-                            _ => {
+                        if items.len() > MAX_PROFILE_REF_ENTRIES {
+                            return Err(too_many(what, MAX_PROFILE_REF_ENTRIES));
+                        }
+                        budget.charge_entries(URL_ENTRIES_WHAT, items.len())?;
+                        for item in &items {
+                            let Some(Object::Dictionary(spec)) =
+                                self.resolve_shallow(Some(item))?
+                            else {
                                 return Err(Error::malformed(
-                                    "a /DestOutputProfileRef /URLs entry /FS must be URL",
+                                    "a /DestOutputProfileRef /URLs entry must be a dictionary",
+                                ));
+                            };
+                            if spec.entries().len() > MAX_PROFILE_REF_ENTRIES {
+                                return Err(too_many(
+                                    "/DestOutputProfileRef /URLs entry dictionary entries",
+                                    MAX_PROFILE_REF_ENTRIES,
                                 ));
                             }
-                        }
-                        let url = match spec.get(b"F") {
-                            Some(value) => match self.resolve_shallow(Some(value))? {
-                                Some(Object::String(text)) => caps::text(&text)?,
+                            match self.resolve_shallow(spec.get(b"FS"))? {
+                                Some(Object::Name(name)) if name == b"URL" => {}
                                 _ => {
+                                    return Err(Error::malformed(
+                                        "a /DestOutputProfileRef /URLs entry /FS must be URL",
+                                    ));
+                                }
+                            }
+                            let url = match spec.get(b"F") {
+                                Some(value) => match self.resolve_shallow(Some(value))? {
+                                    Some(Object::String(text)) => caps::text(&text)?,
+                                    _ => {
+                                        return Err(Error::malformed(
+                                            "a /DestOutputProfileRef /URLs entry /F must be a text string",
+                                        ));
+                                    }
+                                },
+                                None => {
                                     return Err(Error::malformed(
                                         "a /DestOutputProfileRef /URLs entry /F must be a text string",
                                     ));
                                 }
-                            },
-                            None => {
+                            };
+                            if !valid_url(&url) {
                                 return Err(Error::malformed(
-                                    "a /DestOutputProfileRef /URLs entry /F must be a text string",
+                                    "a /DestOutputProfileRef /URLs entry /F must be an RFC 3986 URL",
                                 ));
                             }
-                        };
-                        if !valid_url(&url) {
-                            return Err(Error::malformed(
-                                "a /DestOutputProfileRef /URLs entry /F must be an RFC 3986 URL",
-                            ));
+                            budget.charge_text(&url)?;
+                            urls.push(url);
                         }
-                        urls.push(url);
+                    }
+                    Some(_) => {
+                        return Err(Error::malformed(
+                            "an output intent profile /URLs must be an array",
+                        ));
                     }
                 }
-                Some(_) => {
-                    return Err(Error::malformed(
-                        "an output intent profile /URLs must be an array",
-                    ));
-                }
-            },
+            }
         }
         Ok(Some(OutputIntentProfileRef {
             checksum,
