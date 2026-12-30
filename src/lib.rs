@@ -114,6 +114,7 @@ pub mod page_group;
 pub mod page_inventory;
 pub mod page_metadata;
 pub mod page_prepress;
+pub mod page_pressteps;
 pub mod page_thumbnail;
 pub mod page_viewport;
 pub mod viewer_print;
@@ -144,6 +145,9 @@ mod page_piece_presence;
 mod page_props;
 mod page_transition_fields;
 mod stream_data;
+pub use page_pressteps::{
+    PRESSTEPS_MAX_NODES, PresentationStep, PresentationStepEntry, PresentationSteps,
+};
 pub use page_props::PageTransition;
 mod unicode_font;
 pub use unicode_font::TextLine;
