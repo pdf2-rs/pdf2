@@ -2,6 +2,8 @@
 
 use super::annotation_appearance::free_text_appearance;
 use super::annotation_author::{base_annotation, color_array, validate_color, validate_rect};
+use crate::annotation_caret::CARET_SYMBOLS;
+use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId, PdfString};
@@ -127,5 +129,56 @@ impl MutableDocument {
             content,
             resources,
         )
+    }
+
+    /// Set or clear one `/Caret` annotation's `/Sy` symbol (§12.5.6.5 Table
+    /// 176).
+    ///
+    /// `symbol` must be `P` (paragraph) or `None`; `None` removes `/Sy` so
+    /// the default no-symbol behaviour applies. Unknown names, non-`Caret`
+    /// targets and missing targets are refused before the annotation changes,
+    /// and unrelated keys are preserved.
+    pub fn set_page_annotation_caret_symbol(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        symbol: Option<&str>,
+    ) -> Result<()> {
+        if let Some(name) = symbol
+            && !CARET_SYMBOLS.contains(&name)
+        {
+            return Err(Error::malformed("a Caret annotation /Sy must be P or None"));
+        }
+        let subtype_is_caret = {
+            let (_, page_dict) = self.editable_page(index)?;
+            let items = self.page_annotations(&page_dict)?;
+            let entry = items.get(annotation_index).cloned();
+            let dict = match entry {
+                Some(Object::Reference(id)) => self.get_object(id)?.as_dict().cloned(),
+                Some(Object::Dictionary(dict)) => Some(dict),
+                _ => None,
+            };
+            let subtype = match dict.as_ref().and_then(|dict| dict.get(b"Subtype")).cloned() {
+                Some(value) => ObjectSource::resolve(self, Some(&value))?,
+                None => None,
+            };
+            subtype
+                .and_then(|value| value.as_name().map(|name| name.to_vec()))
+                .as_deref()
+                == Some(&b"Caret"[..])
+        };
+        if !subtype_is_caret {
+            return Err(Error::malformed(
+                "the selected annotation is not a Caret annotation",
+            ));
+        }
+        self.update_annotation(index, annotation_index, |dict| match symbol {
+            Some(name) => {
+                dict.insert("Sy", Object::name(name));
+            }
+            None => {
+                dict.remove(b"Sy");
+            }
+        })
     }
 }
