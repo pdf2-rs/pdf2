@@ -45,6 +45,20 @@ impl ActionBudget {
             })?;
         Ok(())
     }
+
+    /// Charge an authored action the entries its serialized dictionary retains
+    /// when read back: each form `/Fields` name, each `/Hide` `/T` name and
+    /// each `/SetOCGState` state change.
+    pub(crate) fn charge_action_detail(&mut self, action: &ActionDetail) -> Result<()> {
+        let entries = match action {
+            ActionDetail::Action(Action::Hide { fields, .. })
+            | ActionDetail::SubmitForm { fields, .. }
+            | ActionDetail::ResetForm { fields, .. } => fields.len(),
+            ActionDetail::SetOcgState { changes, .. } => changes.len(),
+            ActionDetail::Action(_) | ActionDetail::ImportData { .. } => 0,
+        };
+        self.charge(entries)
+    }
 }
 
 /// Submit-form flag bit 1: include/exclude the listed fields (§12.7.5.2).
