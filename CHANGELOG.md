@@ -6,6 +6,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.88.1] — 2026-12-30
+
+### Fixed
+
+- **Annotation `/Lang` read validation** (`#1808`): empty strings and control characters are refused on read, matching `/Lang` authoring.
+- **Annotation `/IT` read control characters** (`#1809`): `/IT` names carrying control bytes are refused on read, matching authoring.
+- **Stamp `/IT` validation** (`#1810`): stamp annotation `/IT` is validated against `Stamp`, `StampSnapshot` and `StampImage` on read.
+- **Empty `/ExData` names** (`#1812`): empty `/Type` and `/Subtype` names in annotation `/ExData` dictionaries are refused on read.
+- **Link `/PA` original URI validation** (`#1813`): empty strings and control characters in `/PA /URI` are refused on read, matching authoring.
+- **Optional-content usage application names** (`#1814`, `#1815`): empty `/Event` and `/Category` names are refused on read, and authored usage names reject embedded NUL bytes through the shared name validator.
+- **Action dictionary caps** (`#1816`, `#1817`, `#1818`, `#1819`, `#1820`, `#1821`, `#1823`): `/Sound` action and sound stream dictionaries, `/Movie` action and target annotation dictionaries, `/GoTo3DView` action and target annotation dictionaries, and `/Rendition /AN` annotation dictionaries are capped at 4096 entries.
+- **Widget `/MK` caps** (`#1824`): `/MK` and `/MK /IF` dictionaries are capped at 4096 entries.
+- **Movie action authoring overlay** (`#1822`): existing `/A` action dictionaries are now resolved through the `MutableDocument` overlay rather than the base document, preserving edits to indirectly referenced action dictionaries.
+
+### Performance
+
+- **`/ExData` duplicate-key detection** (`#1811`): authored ExData entry keys are checked with a `BTreeSet` instead of a linear scan.
+- **Annotation `/Path` parsing** (`#1825`): segment coordinates are parsed directly without allocating an intermediate `Vec` per segment.
+
 ## [1.88.0] — 2026-12-30
 
 ### Added
