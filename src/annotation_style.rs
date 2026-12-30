@@ -1,5 +1,5 @@
-//! Annotation blend modes, interior colours and border styles (§12.5.2
-//! Table 164, §12.5.3 Table 166, §11.3.4).
+//! Annotation blend modes, interior colours, border styles and border effects
+//! (§12.5.2 Table 164, §12.5.3 Table 166, §12.5.4 Table 167, §11.3.4).
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -30,6 +30,29 @@ pub const BLEND_MODES: [&str; 16] = [
 
 /// Border style names accepted by `/BS /S` (§12.5.3 Table 166).
 pub const BORDER_STYLES: [&str; 4] = ["S", "D", "B", "I"];
+
+/// Border effect style names accepted by `/BE /S` (§12.5.4 Table 167).
+pub const BORDER_EFFECT_STYLES: [&str; 2] = ["S", "C"];
+
+/// An annotation's `/BE` border effect dictionary (§12.5.4, Table 167).
+///
+/// `/S` defaults to `S` (no effect) and `/I` defaults to `0.0`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AnnotationBorderEffect {
+    /// `/S`, `S` (no effect) or `C` (cloudy).
+    pub style: String,
+    /// `/I`, the cloud intensity in `0.0..=2.0`; meaningful only for `C`.
+    pub intensity: f64,
+}
+
+impl Default for AnnotationBorderEffect {
+    fn default() -> Self {
+        Self {
+            style: String::from("S"),
+            intensity: 0.0,
+        }
+    }
+}
 
 /// An annotation's `/BS` border style dictionary (§12.5.3, Table 166).
 ///
@@ -225,6 +248,61 @@ impl Document {
                 style,
                 dashes,
             }));
+        }
+        Ok(out)
+    }
+
+    /// The `/BE` border effects of the page's annotations, `None` when absent.
+    ///
+    /// A missing `/S` defaults to `S` and a missing `/I` to `0.0`; `/BE null`
+    /// and an indirect reference to null read as absent. A non-dictionary
+    /// `/BE`, a non-name or unknown `/S`, and a non-numeric, non-finite or
+    /// out-of-range `/I` are refused as malformed.
+    pub fn page_annotation_border_effects(
+        &self,
+        index: usize,
+    ) -> Result<Vec<Option<AnnotationBorderEffect>>> {
+        let mut out = Vec::new();
+        for (_, dict) in self.annotation_dicts(index)? {
+            let Some(value) = dict.get(b"BE") else {
+                out.push(None);
+                continue;
+            };
+            let be = match self.resolve_shallow(Some(value))? {
+                Some(Object::Dictionary(be)) => be,
+                None | Some(Object::Null) => {
+                    out.push(None);
+                    continue;
+                }
+                Some(_) => {
+                    return Err(Error::malformed("annotation /BE must be a dictionary"));
+                }
+            };
+            let style = match be.get(b"S") {
+                Some(value) => match self.resolve_shallow(Some(value))? {
+                    Some(Object::Name(name)) => {
+                        let style = crate::caps::bytes(&name)?;
+                        if !BORDER_EFFECT_STYLES.contains(&style.as_str()) {
+                            return Err(Error::malformed("unknown annotation /BE /S style"));
+                        }
+                        style
+                    }
+                    Some(Object::Null) | None => String::from("S"),
+                    _ => return Err(Error::malformed("annotation /BE /S must be a name")),
+                },
+                None => String::from("S"),
+            };
+            let intensity = match be.get(b"I") {
+                Some(value) => match self.resolve_shallow(Some(value))? {
+                    None | Some(Object::Null) => 0.0,
+                    Some(value) => value
+                        .as_real()
+                        .filter(|value| value.is_finite() && (0.0..=2.0).contains(value))
+                        .ok_or_else(|| Error::malformed("annotation /BE /I must be in 0..=2"))?,
+                },
+                None => 0.0,
+            };
+            out.push(Some(AnnotationBorderEffect { style, intensity }));
         }
         Ok(out)
     }

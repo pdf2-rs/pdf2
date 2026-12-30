@@ -420,3 +420,33 @@ expect(
     .pageAnnotationRichText(0)[0] === null,
   'clears the rich text',
 );
+// Annotation /BE border effects.
+const beDoc = wasm.open(fixture(), undefined);
+expect(
+  beDoc.pageAnnotationBorderEffects(0).every((value) => value === null),
+  'initial border effects',
+);
+const beSet = wasm.open(beDoc.setAnnotationBorderEffect(0, 0, 'C', 1.5), undefined);
+const effect = beSet.pageAnnotationBorderEffects(0)[0];
+expect(
+  effect && effect.style === 'C' && effect.intensity === 1.5,
+  `setAnnotationBorderEffect: ${JSON.stringify(effect)}`,
+);
+expect(beSet.pageAnnotationBorderEffects(0)[1] === null, 'other border effects stay null');
+expect(
+  beSet.annotations(0)[0].contents === undefined || beSet.annotations(0)[0].contents === null,
+  'setAnnotationBorderEffect keeps annotations readable',
+);
+refuses(
+  () => beDoc.setAnnotationBorderEffect(0, 0, 'D', 1),
+  'setAnnotationBorderEffect refuses an unknown style',
+);
+refuses(
+  () => beDoc.setAnnotationBorderEffect(0, 0, 'C', 2.5),
+  'setAnnotationBorderEffect refuses an out-of-range intensity',
+);
+expect(
+  wasm.open(beSet.setAnnotationBorderEffect(0, 0, null, null), undefined)
+    .pageAnnotationBorderEffects(0)[0] === null,
+  'setAnnotationBorderEffect(null, null) clears /BE',
+);

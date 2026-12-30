@@ -125,6 +125,13 @@ fn set_properties(
         }
         .map_err(|error| at(run, error))?;
     }
+    if let Some(effect) = &parsed.border_effect {
+        match effect {
+            Some(effect) => edit.set_page_annotation_border_effect(page, annotation, effect),
+            None => edit.clear_page_annotation_border_effect(page, annotation),
+        }
+        .map_err(|error| at(run, error))?;
+    }
     save_and_write(&edit, run, out)?;
     if run.json {
         println!(

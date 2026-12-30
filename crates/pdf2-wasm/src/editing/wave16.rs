@@ -2,7 +2,8 @@
 //! endings, popup links, optional-content assignment and additional actions.
 
 use pdf2::{
-    ActionDetail, AnnotationAdditionalActions, AnnotationReviewState, LineEndings, ObjectId,
+    ActionDetail, AnnotationAdditionalActions, AnnotationBorderEffect, AnnotationReviewState,
+    LineEndings, ObjectId,
 };
 use wasm_bindgen::prelude::*;
 
@@ -389,6 +390,55 @@ impl PdfDocument {
             array.push(&object.into());
         }
         Ok(array.into())
+    }
+
+    /// Annotation `/BE` border effects in `/Annots` order; absent entries are
+    /// `null`, others are `{ style, intensity }` objects.
+    #[wasm_bindgen(js_name = pageAnnotationBorderEffects)]
+    pub fn page_annotation_border_effects(&self, index: usize) -> Result<JsValue, JsError> {
+        let effects = self
+            .document
+            .page_annotation_border_effects(index)
+            .map_err(failure)?;
+        let array = js_sys::Array::new();
+        for effect in effects {
+            let Some(effect) = effect else {
+                array.push(&JsValue::NULL);
+                continue;
+            };
+            let object = js_sys::Object::new();
+            set(&object, "style", JsValue::from_str(&effect.style));
+            set(&object, "intensity", JsValue::from_f64(effect.intensity));
+            array.push(&object.into());
+        }
+        Ok(array.into())
+    }
+
+    /// Set one annotation's `/BE` border effect (`style` `S` or `C`,
+    /// `intensity` in `0..=2`), or pass both `null` to clear `/BE`. Returns
+    /// the incrementally updated bytes.
+    #[wasm_bindgen(js_name = setAnnotationBorderEffect)]
+    pub fn set_annotation_border_effect(
+        &self,
+        index: usize,
+        annotation_index: usize,
+        style: Option<String>,
+        intensity: Option<f64>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        match (style, intensity) {
+            (None, None) => edit.clear_page_annotation_border_effect(index, annotation_index),
+            (style, intensity) => edit.set_page_annotation_border_effect(
+                index,
+                annotation_index,
+                &AnnotationBorderEffect {
+                    style: style.unwrap_or_else(|| "S".into()),
+                    intensity: intensity.unwrap_or(0.0),
+                },
+            ),
+        }
+        .map_err(failure)?;
+        Self::saved(&edit)
     }
 
     /// Replace one annotation's `/AA` triggers, or pass `null` to clear
