@@ -63,6 +63,7 @@ pub(crate) use additional_actions_edit::declared_oc_groups;
 mod mark_info_edit;
 mod measure_edit;
 mod metadata_edit;
+mod movie_action_edit;
 mod named_destination_edit;
 mod named_link;
 mod needs_rendering_edit;
