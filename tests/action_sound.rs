@@ -299,3 +299,18 @@ fn sound_stream_dictionary_entries_are_capped() {
         Err(Error::TooMany { .. })
     ));
 }
+
+#[test]
+fn sound_action_dictionary_entries_are_capped() {
+    let mut extras = String::new();
+    for index in 0..4096 {
+        extras.push_str(&format!(" /K{index} 1"));
+    }
+    let action = format!("<< /S /Sound /Sound 5 0 R{extras} >>");
+    let stream = "<< /Type /Sound /R 8000 /C 1 /B 8 /E /Raw /Length 0 >>\nstream\n\nendstream";
+    let document = Document::open(read_fixture(&action, stream)).expect("open");
+    assert!(matches!(
+        document.page_annotation_sound_actions(0),
+        Err(Error::TooMany { .. })
+    ));
+}
