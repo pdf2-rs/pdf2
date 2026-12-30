@@ -6,6 +6,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.89.0] — 2026-12-30
+
+### Added
+
+- **Page preferred zoom `/PZ`** (`#1829`): `Document::page_preferred_zoom` reads finite positive `/PZ` values; `MutableDocument::set_page_preferred_zoom` writes or clears them while preserving page keys.
+- **Page `/DPart` linkage** (`#1831`): `Document::page_dpart` validates and returns a page's `/DPart` target; `MutableDocument::{set_page_dpart,clear_page_dpart}` author or remove it after checking `/Type /DPart`.
+- **Catalog base URI `/URI /Base`** (`#1830`): `Document::document_base_uri` reads bounded ASCII base URIs; `MutableDocument::{set_document_base_uri,clear_document_base_uri}` write or clear them while preserving other catalog and `/URI` entries.
+- **Named appearance streams `/Names /AP`** (`#1832`): `NamedAppearanceStream`, `Document::named_appearance_streams`/`named_appearance_stream`/`named_appearance_stream_data` read, look up and decode the bounded name tree; `MutableDocument::{set_named_appearance_stream,clear_named_appearance_stream}` author it while preserving sibling name trees.
+- **Named visible pages `/Names /Pages`** (`#1833`): `NamedPage`/`NamedPageEntry`/`NamedPageTarget` and `Document::named_pages` read the bounded name tree; `MutableDocument::{set_named_page,remove_named_page,clear_named_pages}` author entries with page-target validation.
+- **Transition actions `/Trans`** (`#1834`): parallel `TransitionAction` and `Document::page_annotation_transition_actions` read `/S /Trans` with its required `/Trans` dictionary; `MutableDocument::set_page_annotation_transition_action` writes or clears it using the bounded page transition model.
+- **URI action `/IsMap`** (`#1836`): `UriActionDetail` and `Document::page_annotation_uri_actions` read `/URI` and optional boolean `/IsMap`; `MutableDocument::set_page_annotation_uri_action` authors it while preserving unrelated action keys.
+- **Launch action `/NewWindow`** (`#1835`): `LaunchActionDetail` and `Document::page_annotation_launch_actions`/`page_annotation_launch_action_details`/`open_action_launch_action` read `/F` and `/NewWindow`; `MutableDocument::{set_page_annotation_launch_action,set_page_annotation_launch_action_detail}` author them while preserving legacy launch entries.
+- **Thread action `/B` bead selector** (`#1837`): parallel `ThreadActionDetail`/`ThreadDestination`/`ThreadBeadSelector` models and `Document::page_annotation_thread_actions` read `/D` thread destinations and `/B` bead references or indices; `MutableDocument::{set_page_annotation_thread_bead,set_page_annotation_thread_action}` author them.
+- **Submit-form action `/CharSet`** (`#1838`): `SubmitFormAction` and `Document::page_annotation_submit_form_actions` read SubmitForm `/F`, `/Fields`, `/Flags` and bounded ASCII `/CharSet`; `MutableDocument::set_page_annotation_submit_form_action` authors them.
+- **Annotation `/ca` non-stroking opacity** (`#1839`): `AnnotationAlphaDetail` and `Document::page_annotation_alpha_details` read finite `0..=1` `/ca` values (defaulting absent values to 1); `MutableDocument::set_page_annotation_alpha` writes or clears `/ca` while preserving `/CA`.
+- **PrinterMark annotations `/MN`** (`#1840`): `PrinterMarkAnnotation` and `Document::printer_mark_annotations` read `/Subtype /PrinterMark` names, geometry and appearance references; `MutableDocument::{add_printer_mark_annotation,set_page_annotation_printer_mark_name}` author PrinterMark annotations and their `/MN` names.
+
 ## [1.88.1] — 2026-12-30
 
 ### Fixed
