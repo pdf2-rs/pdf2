@@ -76,6 +76,12 @@ fn validate_screen_annotation(source: &impl ObjectSource, id: ObjectId) -> Resul
             "a rendition action's /AN is not an annotation dictionary",
         ));
     };
+    if dict.entries().len() > MAX_ACTION_ENTRIES {
+        return Err(Error::TooMany {
+            what: "a rendition action /AN annotation dictionary's entries",
+            limit: MAX_ACTION_ENTRIES,
+        });
+    }
     let Some(value) = dict.get(b"Subtype") else {
         return Ok(());
     };

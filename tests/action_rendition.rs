@@ -346,3 +346,18 @@ fn rendition_action_limits_and_non_rendition_actions() {
         vec![None]
     );
 }
+
+#[test]
+fn rendition_screen_annotation_dictionary_entries_are_capped() {
+    let mut extras = String::new();
+    for index in 0..4096 {
+        extras.push_str(&format!(" /K{index} 1"));
+    }
+    let screen = format!("<< /Type /Annot /Subtype /Screen{extras} >>");
+    let pdf = single_link_pdf(
+        "<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /A << /S /Rendition /R 5 0 R /AN 6 0 R >> >>",
+        &["<< /S /MR >>", &screen],
+    );
+    let error = read_actions(&pdf).expect_err("4097 entries exceed the cap");
+    assert!(matches!(error, Error::TooMany { .. }));
+}
