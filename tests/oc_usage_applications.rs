@@ -296,3 +296,27 @@ fn usage_application_caps_are_enforced() {
             .is_empty()
     );
 }
+
+#[test]
+fn nul_in_authored_usage_names_is_refused() {
+    let mut edit = MutableDocument::new(Document::open(&fixture()[..]).expect("opens"));
+    let cases = [
+        OptionalContentUsageApplication {
+            event: "Ev\0".into(),
+            categories: vec![],
+            groups: vec![],
+        },
+        OptionalContentUsageApplication {
+            event: "Print".into(),
+            categories: vec!["Cat\0".into()],
+            groups: vec![],
+        },
+    ];
+    for app in cases {
+        let err = edit
+            .set_optional_content_usage_applications("Light", Some(&[app]))
+            .expect_err("NUL name refused");
+        assert!(matches!(err, Error::Malformed { .. }), "{err:?}");
+    }
+    assert!(edit.changes().is_empty());
+}
