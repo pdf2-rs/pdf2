@@ -52,6 +52,11 @@ impl Document {
             let value = match dict.get(b"IT") {
                 Some(value) => match self.resolve_shallow(Some(value))? {
                     Some(Object::Name(name)) => {
+                        if name.iter().any(|byte| *byte < 0x20 || *byte == 0x7f) {
+                            return Err(Error::malformed(
+                                "an annotation /IT must not contain control characters",
+                            ));
+                        }
                         let intent = crate::caps::bytes(&name)?;
                         if intent.is_empty() {
                             return Err(Error::malformed("an annotation /IT must not be empty"));
