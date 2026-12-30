@@ -4,7 +4,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::document::Document;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::forms::{Field, FieldKind};
 use crate::object::{Dictionary, Object, PdfString};
 
@@ -72,7 +72,49 @@ fn field_entry(
     Ok(None)
 }
 
+fn tab_index_of(document: &Document, dict: &Dictionary) -> Result<Option<i64>> {
+    let Some(value) = dict.get(b"TI") else {
+        return Ok(None);
+    };
+    match document.resolve_shallow(Some(value))? {
+        Some(Object::Integer(index)) if index >= 0 => Ok(Some(index)),
+        Some(Object::Integer(_)) => Err(Error::malformed("a form field /TI is negative")),
+        Some(Object::Null) | None => Ok(None),
+        Some(_) => Err(Error::malformed("a form field /TI is not an integer")),
+    }
+}
+
+fn field_tab_index(document: &Document, field: &Field) -> Result<Option<i64>> {
+    for id in &field.ids {
+        if let Some(dict) = document.get_object(*id)?.as_dict()
+            && let Some(index) = tab_index_of(document, dict)?
+        {
+            return Ok(Some(index));
+        }
+    }
+    for widget in &field.widgets {
+        if let Some(index) = tab_index_of(document, &widget.dict)? {
+            return Ok(Some(index));
+        }
+    }
+    Ok(None)
+}
+
 impl Document {
+    /// Each AcroForm field's `/TI` tab order index in document order.
+    ///
+    /// `/TI` is inheritable (Table 220); an absent or null entry yields
+    /// `None` rather than the default `0`, and an inherited or indirect
+    /// integer is resolved. A non-integer or negative `/TI` is refused.
+    pub fn form_field_tab_indexes(&self) -> Result<Vec<Option<i64>>> {
+        let fields = crate::forms::fields(self)?;
+        let mut out = Vec::with_capacity(fields.len());
+        for field in &fields {
+            out.push(field_tab_index(self, field)?);
+        }
+        Ok(out)
+    }
+
     /// Complete metadata for every AcroForm field, in document order.
     pub fn form_field_metadata(&self) -> Result<Vec<FormFieldMetadata>> {
         let fields = crate::forms::fields(self)?;
