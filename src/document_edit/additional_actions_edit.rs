@@ -285,15 +285,20 @@ impl MutableDocument {
 }
 
 fn validate_dp_reference(edit: &MutableDocument, id: ObjectId) -> Result<()> {
-    match edit.get_object(id) {
-        Ok(Object::Dictionary(_)) => Ok(()),
-        Ok(_) => Err(Error::malformed(
+    let object = match edit.get_object(id) {
+        Ok(object) => object,
+        Err(_) => {
+            return Err(Error::malformed(
+                "a /GoToDp action's /Dp reference does not resolve",
+            ));
+        }
+    };
+    let Object::Dictionary(dict) = object else {
+        return Err(Error::malformed(
             "a /GoToDp action's /Dp must reference a dictionary",
-        )),
-        Err(_) => Err(Error::malformed(
-            "a /GoToDp action's /Dp reference does not resolve",
-        )),
-    }
+        ));
+    };
+    crate::action_embedded::validate_dpart_type(edit, &dict)
 }
 
 fn validate_extended_step(

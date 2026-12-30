@@ -248,6 +248,82 @@ fn malformed_gotoe_and_gotodp_shapes_are_refused() {
     assert!(matches!(error, Error::Malformed { .. }), "{error:?}");
 }
 
+#[test]
+fn gotodp_reference_requires_dpart_type() {
+    let valid = one_link("<< /S /GoToDp /Dp 5 0 R >>", &["<< /Type /DPart >>"]);
+    let page = valid.page(0).expect("page");
+    let links = valid.link_actions_extended_on(&page).expect("reads");
+    assert_eq!(
+        links[0].action.action,
+        ExtendedAction::GoToDp(GoToDpAction {
+            target: GoToDpTarget::Reference(ObjectId::new(5, 0)),
+        })
+    );
+
+    let indirect_valid = one_link(
+        "<< /S /GoToDp /Dp 5 0 R >>",
+        &["<< /Type 6 0 R >>", "/DPart"],
+    );
+    let page = indirect_valid.page(0).expect("page");
+    let links = indirect_valid
+        .link_actions_extended_on(&page)
+        .expect("indirect type reads");
+    assert_eq!(
+        links[0].action.action,
+        ExtendedAction::GoToDp(GoToDpAction {
+            target: GoToDpTarget::Reference(ObjectId::new(5, 0)),
+        })
+    );
+
+    for (target, extra, needle) in [
+        ("<< /Type /Page >>", "wrong type", "/Type /DPart"),
+        ("<< /Foo /Bar >>", "missing type", "needs /Type /DPart"),
+        ("<< /Type (DPart) >>", "string type", "/Type must be a name"),
+        ("<< /Type 42 >>", "integer type", "/Type must be a name"),
+    ] {
+        let document = one_link("<< /S /GoToDp /Dp 5 0 R >>", &[target]);
+        let page = document.page(0).expect("page");
+        let error = document.link_actions_extended_on(&page).expect_err(extra);
+        assert!(
+            matches!(error, Error::Malformed { .. }),
+            "{extra}: {error:?}"
+        );
+        assert!(error.to_string().contains(needle), "{extra}: {error}");
+    }
+
+    let indirect_wrong = one_link(
+        "<< /S /GoToDp /Dp 5 0 R >>",
+        &["<< /Type 6 0 R >>", "/Page"],
+    );
+    let page = indirect_wrong.page(0).expect("page");
+    let error = indirect_wrong
+        .link_actions_extended_on(&page)
+        .expect_err("indirect wrong type");
+    assert!(matches!(error, Error::Malformed { .. }), "{error:?}");
+    assert!(error.to_string().contains("/Type /DPart"), "{error}");
+
+    let indirect_non_name = one_link(
+        "<< /S /GoToDp /Dp 5 0 R >>",
+        &["<< /Type 6 0 R >>", "(DPart)"],
+    );
+    let page = indirect_non_name.page(0).expect("page");
+    let error = indirect_non_name
+        .link_actions_extended_on(&page)
+        .expect_err("indirect non-name type");
+    assert!(matches!(error, Error::Malformed { .. }), "{error:?}");
+    assert!(
+        error.to_string().contains("/Type must be a name"),
+        "{error}"
+    );
+
+    let malformed_type = one_link("<< /S /GoToDp /Dp 5 0 R >>", &["<< /Type 99 0 R >>"]);
+    let page = malformed_type.page(0).expect("page");
+    let error = malformed_type
+        .link_actions_extended_on(&page)
+        .expect_err("dangling type reference");
+    assert!(matches!(error, Error::Malformed { .. }), "{error:?}");
+}
+
 fn target_chain(depth: usize) -> String {
     if depth == 1 {
         "<< /R /P >>".to_owned()
