@@ -27,6 +27,7 @@ pub(crate) struct AnnotationProperties {
     pub(crate) interior_color: Option<Option<[f64; 3]>>,
     pub(crate) text_state: Option<Option<TextAnnotationState>>,
     pub(crate) creation_date: Option<Option<String>>,
+    pub(crate) rich_text: Option<Option<String>>,
     pub(crate) line: Option<LineAnnotationProperties>,
     pub(crate) appearance_state: Option<Option<String>>,
     pub(crate) additional_actions: Option<Option<AnnotationAdditionalActions>>,
@@ -346,6 +347,7 @@ pub(crate) fn properties(value: &Value) -> Result<AnnotationProperties, String> 
             "interiorColor",
             "textState",
             "creationDate",
+            "richText",
             "line",
             "appearanceState",
             "additionalActions",
@@ -425,6 +427,9 @@ pub(crate) fn properties(value: &Value) -> Result<AnnotationProperties, String> 
     }
     if field_value(fields, "appearanceState").is_some() {
         out.appearance_state = Some(optional_string(fields, "appearanceState", path)?);
+    }
+    if field_value(fields, "richText").is_some() {
+        out.rich_text = Some(optional_string(fields, "richText", path)?);
     }
     if let Some(value) = field_value(fields, "additionalActions") {
         out.additional_actions = Some(match value {

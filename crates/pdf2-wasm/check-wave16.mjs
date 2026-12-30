@@ -400,3 +400,23 @@ expect(
   aaCleared.pageAnnotationAdditionalActions(0).every((value) => value === null),
   'setAnnotationAdditionalActions(null) clears /AA',
 );
+
+// Annotation /RC rich-text strings.
+expect(
+  doc.pageAnnotationRichText(0).every((value) => value === null),
+  'initial rich text',
+);
+const richDoc = wasm.open(doc.setAnnotationRichText(0, 0, '<p>rich</p>'), undefined);
+expect(
+  richDoc.pageAnnotationRichText(0)[0] === '<p>rich</p>',
+  `setAnnotationRichText: ${JSON.stringify(richDoc.pageAnnotationRichText(0))}`,
+);
+refuses(
+  () => doc.setAnnotationRichText(0, 0, 'x'.repeat(4097)),
+  'setAnnotationRichText refuses over-cap text',
+);
+expect(
+  wasm.open(richDoc.setAnnotationRichText(0, 0, null), undefined)
+    .pageAnnotationRichText(0)[0] === null,
+  'clears the rich text',
+);

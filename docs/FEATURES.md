@@ -487,6 +487,14 @@ Shipped 2026-12-29 — `cargo test --test authoring_extra_features`, `cargo test
 
 
 
+## Release 1.87
+
+Shipped 2026-12-30 — `cargo test --test annotation_rich_text`, `cargo test -p pdf2-cli --test annotation_rich_text` and `node --no-warnings crates/pdf2-wasm/check-wave16.mjs`.
+
+| Feature | Status | Evidence / owner |
+| --- | --- | --- |
+| `12.5.2` Annotation `/RC` rich-text strings | shipped | `AnnotationRichText` and `Document::page_annotation_rich_text` (`src/annotation_rich_text.rs`, re-exported from `src/lib.rs`) read each annotation's `/RC` text string or stream, resolving indirect references, decoding streams through the bounded filter path with an 8,194-byte decode ceiling and 4,096-byte text cap, reading absent/`null` as `None` and refusing other types, malformed streams and oversize values; `MutableDocument::set_page_annotation_rich_text` (`src/document_edit/annotation_properties_edit.rs`) writes a PDF text string or clears `/RC` while preserving unrelated keys and refusing bad targets atomically; CLI `set-annotation-properties` (`richText`) and wasm `pageAnnotationRichText`/`setAnnotationRichText` mirror it. Pinned by `tests/annotation_rich_text.rs`, `crates/pdf2-cli/tests/annotation_rich_text.rs` and `crates/pdf2-wasm/check-wave16.mjs`. Owner: item 8 |
+
 ## Release 1.86
 
 

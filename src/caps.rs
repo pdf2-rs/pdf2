@@ -6,7 +6,7 @@ use crate::error::{Error, Result};
 use crate::object::PdfString;
 
 pub(crate) const MAX_TEXT_BYTES: usize = 4096;
-const MAX_ENCODED_TEXT_BYTES: usize = MAX_TEXT_BYTES * 2 + 2;
+pub(crate) const MAX_ENCODED_TEXT_BYTES: usize = MAX_TEXT_BYTES * 2 + 2;
 
 pub(crate) fn check_text(text: &str) -> Result<()> {
     if text.len() > MAX_TEXT_BYTES {
