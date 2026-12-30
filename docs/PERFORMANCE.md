@@ -1106,6 +1106,8 @@ the constant in `check.mjs`.
 
 **1.88.1 maintenance batch (2026-12-30)**: the eighteen 1.88.1 maintenance PRs held the 1.87 ceilings unchanged (3840/4000 KiB npm/demo; 530/540 KiB smoke). The exact 1.88.1 full gate measured **3,800,057** B npm gzip (132,103 B headroom under 3,932,160), **3,940,147** B demo gzip (155,853 B headroom under 4,096,000), **533,509** B browser gzip (542,720) and **545,096** B WASI gzip (552,960); all package/smoke/demo checks passed and benchmarks stayed within 10%. The PRs align 1.88 readers with authoring validation, cap action and widget dictionaries, resolve Movie action dictionaries through the edit overlay and remove per-segment `/Path` parsing allocations; no measured performance claim is added to `CHANGELOG.md`.
 
+**1.89.0 feature batch (2026-12-31)**: the twelve 1.89 feature PRs held the 1.87 ceilings unchanged (3840/4000 KiB npm/demo; 530/540 KiB smoke). The exact 1.89.0 full gate measured **3,806,466** B npm gzip (125,694 B headroom under 3,932,160), **3,944,303** B demo gzip (151,697 B headroom under 4,096,000), **536,083** B browser gzip (542,720) and **547,398** B WASI gzip (552,960); all package/smoke/demo checks passed and benchmarks stayed within 10%. The window adds spec read/write capability (page `/PZ` and `/DPart`, catalog base URI, `/Names /AP` and `/Pages`, transition/URI/Launch/Thread action details, SubmitForm `/CharSet`, annotation `/ca`, PrinterMark `/MN`) and makes no measured performance claim in `CHANGELOG.md`.
+
 ## Budgets
 
 - Allocation counts and bytes: **no growth** is expected; anything above 10% is
