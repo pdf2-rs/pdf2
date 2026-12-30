@@ -3,7 +3,7 @@
 
 use pdf2::{
     Action, ActionDetail, Destination, DestinationKind, Document, DocumentBuilder, Error,
-    MutableDocument, ObjectId, PRESSTEPS_MAX_NODES, PresentationStepEntry, Rect,
+    MutableDocument, ObjectId, OcgStateChange, PRESSTEPS_MAX_NODES, PresentationStepEntry, Rect,
 };
 
 fn pdf(objects: &[String]) -> Vec<u8> {
@@ -422,4 +422,40 @@ fn builder_authoring_round_trips_refuses_and_clears() {
     builder.clear_presentation_steps(0).expect("builder clears");
     let built = Document::open(builder.save().expect("saves")).expect("opens");
     assert!(built.presentation_steps(0).expect("reads").is_empty());
+}
+
+#[test]
+fn builder_pressteps_refuse_undeclared_ocg_groups_before_mutation() {
+    let entries = sample_entries();
+    let action = ActionDetail::SetOcgState {
+        changes: vec![OcgStateChange::On(ObjectId::new(5, 0))],
+        preserve_radio_buttons: true,
+    };
+    let mut builder = DocumentBuilder::new();
+    builder.add_page(Rect::new(0.0, 0.0, 100.0, 100.0), "");
+    builder
+        .set_presentation_steps(0, &entries)
+        .expect("builder sets");
+    let error = builder
+        .set_presentation_steps(0, &[entry(None, Some(action.clone()), None)])
+        .expect_err("next action refuses undeclared group");
+    assert!(
+        matches!(error, Error::Form { ref message } if message == "a /SetOCGState action names an undeclared optional content group"),
+        "{error:?}"
+    );
+    let error = builder
+        .set_presentation_steps(0, &[entry(None, None, Some(action))])
+        .expect_err("previous action refuses undeclared group");
+    assert!(
+        matches!(error, Error::Form { ref message } if message == "a /SetOCGState action names an undeclared optional content group"),
+        "{error:?}"
+    );
+    let built = Document::open(builder.save().expect("saves")).expect("opens");
+    let steps = built.presentation_steps(0).expect("reads");
+    assert_eq!(steps.len(), entries.len());
+    for (step, expected) in steps.iter().zip(&entries) {
+        assert_eq!(step.duration, expected.duration);
+        assert_eq!(step.next_action, expected.next_action);
+        assert_eq!(step.previous_action, expected.previous_action);
+    }
 }
