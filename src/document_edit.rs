@@ -10,6 +10,7 @@ mod annotation_flatten;
 mod annotation_geometry;
 mod annotation_language_edit;
 mod annotation_metadata_edit;
+mod annotation_path_edit;
 mod annotation_properties_edit;
 mod annotation_prune;
 mod annotation_quadpoints_edit;
