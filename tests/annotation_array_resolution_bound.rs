@@ -69,18 +69,21 @@ fn oversized_quad_points_array_is_refused_before_resolving_entries() {
 }
 
 #[test]
-fn dash_array_stops_at_its_ceiling() {
+fn dash_array_over_its_ceiling_is_refused_before_resolving_entries() {
+    // The malformed tail reference must not be resolved: the array ceiling
+    // is checked first and the one extra entry is refused.
     let entries = format!("{}99 0 R ", "1 ".repeat(4096));
     let bytes = one_annotation(&format!(
         "<< /Type /Annot /Subtype /Square /Rect [0 0 10 10] /BS << /D [{entries}] >> >>"
     ));
     let document = Document::open(&bytes[..]).expect("opens");
-    let styles = document
-        .page_annotation_border_styles(0)
-        .expect("dashes past the ceiling are ignored");
-    let dashes = &styles[0].as_ref().expect("border style").dashes;
-    assert_eq!(dashes.len(), 4096);
-    assert!(dashes.iter().all(|dash| *dash == 1.0));
+    assert!(matches!(
+        document.page_annotation_border_styles(0),
+        Err(Error::TooMany {
+            what: "annotation dash array",
+            limit: 4096
+        })
+    ));
 }
 
 #[test]

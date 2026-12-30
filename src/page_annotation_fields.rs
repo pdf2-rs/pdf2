@@ -381,8 +381,20 @@ impl Document {
     }
 
     /// Resolve a dash-pattern array (either `/BS /D` or `/Border`'s fourth
-    /// entry) into its numeric values, bounded at 4096 entries.
+    /// entry) into its non-negative finite numeric values, bounded at 4096
+    /// entries. A null array reads as empty; any other non-array is malformed.
     pub(crate) fn annotation_dashes(&self, value: &Object) -> Result<Vec<f64>> {
+        // Check a direct array's length before resolving it: resolving clones
+        // every referenced entry, so an oversized array of references could
+        // expand before the ceiling below rejects it.
+        if let Object::Array(items) = value
+            && items.len() > 4096
+        {
+            return Err(crate::Error::TooMany {
+                what: "annotation dash array",
+                limit: 4096,
+            });
+        }
         let resolved;
         let value = if matches!(value, Object::Reference(_)) {
             resolved = self.resolve_shallow(Some(value))?.unwrap_or(Object::Null);
@@ -390,17 +402,34 @@ impl Document {
         } else {
             value
         };
-        let Some(items) = value.as_array() else {
+        if matches!(value, Object::Null) {
             return Ok(Vec::new());
+        }
+        let Some(items) = value.as_array() else {
+            return Err(crate::Error::malformed(
+                "annotation dash array must be an array",
+            ));
         };
-        let mut out = Vec::with_capacity(items.len().min(4096));
-        for item in items.iter().take(4096) {
+        if items.len() > 4096 {
+            return Err(crate::Error::TooMany {
+                what: "annotation dash array",
+                limit: 4096,
+            });
+        }
+        let mut out = Vec::with_capacity(items.len());
+        for item in items {
             let number = self
                 .annotation_number(item)?
                 .ok_or(crate::Error::Malformed {
                     what: "annotation dash array entries must be numbers",
                     offset: None,
                 })?;
+            if !number.is_finite() || number < 0.0 {
+                return Err(crate::Error::Malformed {
+                    what: "annotation dash array entries must be finite non-negative numbers",
+                    offset: None,
+                });
+            }
             out.push(number);
         }
         Ok(out)
