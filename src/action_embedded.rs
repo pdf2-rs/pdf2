@@ -114,7 +114,10 @@ impl Document {
     ) -> Result<GoToEAction> {
         let file = match dict.get(b"F") {
             Some(value) => match self.file_spec_name(Some(value))? {
-                Some(file) => Some(file),
+                Some(file) if !file.is_empty() => Some(file),
+                Some(_) => {
+                    return Err(Error::malformed("a /GoToE action file is empty"));
+                }
                 None => {
                     return Err(Error::malformed(
                         "a /GoToE action's /F is not a file specification",
@@ -295,8 +298,20 @@ impl Document {
                     ));
                 }
             },
-            Object::String(string) => GoToDpTarget::Name(crate::caps::text(string)?),
-            Object::Name(name) => GoToDpTarget::Name(crate::caps::bytes(name)?),
+            Object::String(string) => {
+                let name = crate::caps::text(string)?;
+                if name.is_empty() {
+                    return Err(Error::malformed("a /GoToDp action target name is empty"));
+                }
+                GoToDpTarget::Name(name)
+            }
+            Object::Name(name) => {
+                let name = crate::caps::bytes(name)?;
+                if name.is_empty() {
+                    return Err(Error::malformed("a /GoToDp action target name is empty"));
+                }
+                GoToDpTarget::Name(name)
+            }
             _ => {
                 return Err(Error::malformed(
                     "a /GoToDp action's /Dp must be a reference, string or name",

@@ -365,3 +365,31 @@ fn extended_authoring_refuses_before_mutating() {
     assert_eq!(links.len(), 1);
     assert_eq!(links[0].action, link_step);
 }
+
+#[test]
+fn non_empty_gotoe_file_and_gotodp_name_round_trip() {
+    let step = ExtendedActionStep {
+        action: ExtendedAction::GoToE(GoToEAction {
+            file: Some("root.pdf".to_owned()),
+            destination: RemoteDestination {
+                page: Some(0),
+                kind: DestinationKind::Xyz,
+                name: None,
+            },
+            new_window: false,
+            target: Some(parent_target()),
+        }),
+        next: vec![ExtendedActionStep {
+            action: ExtendedAction::GoToDp(GoToDpAction {
+                target: GoToDpTarget::Name("Cover".to_owned()),
+            }),
+            next: Vec::new(),
+        }],
+    };
+    let fixture = author_fixture();
+    let mut edit = MutableDocument::new(Document::open(&fixture[..]).expect("opens"));
+    edit.set_open_action_extended(&step).expect("set open");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopen");
+    assert_eq!(reopened.open_action_extended().expect("open"), Some(step));
+}

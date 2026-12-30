@@ -324,6 +324,34 @@ fn gotodp_reference_requires_dpart_type() {
     assert!(matches!(error, Error::Malformed { .. }), "{error:?}");
 }
 
+#[test]
+fn empty_gotoe_file_and_gotodp_names_are_refused() {
+    for action in [
+        "<< /S /GoToE /F () /D (x) /T << /R /P >> >>",
+        "<< /S /GoToE /F << /UF () /F (ignored.pdf) >> /D (x) /T << /R /P >> >>",
+        "<< /S /GoToDp /Dp () >>",
+        "<< /S /GoToDp /Dp / >>",
+    ] {
+        let error = link_error(action);
+        assert!(
+            matches!(error, Error::Malformed { .. }),
+            "{action}: {error:?}"
+        );
+        assert!(error.to_string().contains("is empty"), "{action}: {error}");
+    }
+    let document = one_link("<< /S /GoToDp /Dp /Cover >>", &[]);
+    let page = document.page(0).expect("page");
+    let links = document
+        .link_actions_extended_on(&page)
+        .expect("non-empty name reads");
+    assert_eq!(
+        links[0].action.action,
+        ExtendedAction::GoToDp(GoToDpAction {
+            target: GoToDpTarget::Name("Cover".to_owned()),
+        })
+    );
+}
+
 fn target_chain(depth: usize) -> String {
     if depth == 1 {
         "<< /R /P >>".to_owned()
