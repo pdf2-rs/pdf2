@@ -1,5 +1,6 @@
 //! Catalog and name-tree write helpers.
 
+use crate::action_extended::ExtendedActionStep;
 use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
@@ -426,6 +427,24 @@ impl MutableDocument {
         action: &crate::action_next::ActionStep,
     ) -> Result<()> {
         let value = super::additional_actions_edit::action_step_object_for_edit(self, action)?;
+        let root_id = catalog_id(self)?;
+        let mut catalog = catalog_dictionary(self, root_id)?;
+        catalog.insert("OpenAction", value);
+        self.set_object(root_id, Object::Dictionary(catalog));
+        Ok(())
+    }
+
+    /// Point the catalog's `/OpenAction` at an [`ExtendedActionStep`] chain
+    /// including `/GoToE` and `/GoToDp` (§12.3.2, §12.6, §12.6.4.4,
+    /// §12.6.4.5).
+    ///
+    /// The action and `/Next` chain are serialized and validated before the
+    /// catalog changes, with the same refusals as
+    /// [`MutableDocument::set_open_action_with_next`] plus `/GoToE` target and
+    /// `/GoToDp` reference validation.
+    pub fn set_open_action_extended(&mut self, action: &ExtendedActionStep) -> Result<()> {
+        let value =
+            super::additional_actions_edit::action_extended_step_object_for_edit(self, action)?;
         let root_id = catalog_id(self)?;
         let mut catalog = catalog_dictionary(self, root_id)?;
         catalog.insert("OpenAction", value);

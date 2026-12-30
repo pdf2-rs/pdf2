@@ -2,9 +2,13 @@
 
 use alloc::vec::Vec;
 
-use super::additional_actions_edit::{action_detail_object_for_edit, action_step_object_for_edit};
+use super::additional_actions_edit::{
+    action_detail_object_for_edit, action_extended_step_object_for_edit,
+    action_step_object_for_edit,
+};
 use super::annotation_edit::validated_link_rect;
 use crate::action_detail::ActionDetail;
+use crate::action_extended::ExtendedActionStep;
 use crate::action_next::ActionStep;
 use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
@@ -131,6 +135,40 @@ impl MutableDocument {
         page_dict.insert("Annots", Object::Array(items));
         self.set_object(page_id, Object::Dictionary(page_dict));
         Ok(annot_id)
+    }
+
+    /// Add a `/Link` annotation carrying an [`ExtendedActionStep`] and its
+    /// `/Next` chain (§12.6, §12.6.4.4, §12.6.4.5).
+    ///
+    /// Like [`MutableDocument::add_link_annotation_with_next`], but the action
+    /// may also be `/GoToE` or `/GoToDp`. The action and chain are serialized
+    /// and validated before the page changes, including resolving `/GoToDp`
+    /// references and refusing malformed targets or chains.
+    pub fn add_link_annotation_extended(
+        &mut self,
+        index: usize,
+        rect: Rect,
+        action: &ExtendedActionStep,
+    ) -> Result<ObjectId> {
+        let action = action_extended_step_object_for_edit(self, action)?;
+        self.add_link_with_action_object(index, rect, action)
+    }
+
+    /// Replace one `/Link` annotation's `/A` action with an
+    /// [`ExtendedActionStep`] and its `/Next` chain (§12.6, §12.6.4.4,
+    /// §12.6.4.5).
+    ///
+    /// The action may be `/GoToE` or `/GoToDp` beside every [`ActionDetail`]
+    /// action. Validation happens before the annotation changes, and the
+    /// older `/Dest` entry is removed so the new action is the only target.
+    pub fn set_link_action_extended(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        action: &ExtendedActionStep,
+    ) -> Result<()> {
+        let value = action_extended_step_object_for_edit(self, action)?;
+        self.set_link_with_action_object(index, annotation_index, value)
     }
 
     /// Replace one `/Link` annotation's `/A` action (§12.6).

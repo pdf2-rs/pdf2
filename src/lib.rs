@@ -13,6 +13,9 @@ extern crate alloc;
 mod action;
 mod action_detail;
 mod action_detail_write;
+mod action_embedded;
+mod action_extended;
+mod action_extended_write;
 mod action_form;
 mod action_next;
 mod action_read;
@@ -188,6 +191,11 @@ pub use action_detail::{
     SUBMIT_FORM_INCLUDE_NO_VALUE_FIELDS, SUBMIT_FORM_SUBMIT_COORDINATES, SUBMIT_FORM_SUBMIT_PDF,
     SUBMIT_FORM_XFDF,
 };
+pub use action_embedded::{
+    GOTO_E_TARGET_MAX_DEPTH, GoToDpAction, GoToDpTarget, GoToEAction, GoToETarget,
+    GoToETargetAnnotation, GoToETargetPage, GoToETargetRelation,
+};
+pub use action_extended::{ExtendedAction, ExtendedActionStep, LinkExtendedActionDetail};
 pub use action_next::{ACTION_NEXT_MAX_DEPTH, ACTION_NEXT_MAX_ENTRIES, ActionStep, LinkActionStep};
 pub use additional_actions::{
     AnnotationAdditionalActions, CatalogAdditionalActions, PageAdditionalActions,
