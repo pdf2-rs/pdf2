@@ -1,5 +1,6 @@
 //! Annotation `/ExData` external-data dictionary authoring (§12.5.2 Table 166).
 
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 use crate::annotation_exdata::{AnnotationExData, AnnotationExDataValue, MAX_EXDATA_ENTRIES};
@@ -69,16 +70,15 @@ fn exdata_object(data: &AnnotationExData) -> Result<Dictionary> {
             )?),
         );
     }
-    let mut seen: Vec<Vec<u8>> = Vec::with_capacity(data.entries.len());
+    let mut seen = BTreeSet::new();
     for (key, value) in &data.entries {
         let key = validate_key(key)?;
-        if seen.contains(&key) {
+        if !seen.insert(key.clone()) {
             return Err(Error::malformed(
                 "an annotation /ExData entry key must be unique",
             ));
         }
         let value = value_object(value)?;
-        seen.push(key.clone());
         dict.insert(key, value);
     }
     Ok(dict)
