@@ -3,6 +3,7 @@
 
 use alloc::vec::Vec;
 
+use crate::action_detail::MAX_ACTION_ENTRIES;
 use crate::document::{Document, ObjectSource};
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
@@ -109,6 +110,12 @@ pub(crate) fn validate_sound_stream<S: ObjectSource + ?Sized>(
         ));
     };
     let dict = stream.dict();
+    if dict.entries().len() > MAX_ACTION_ENTRIES {
+        return Err(Error::TooMany {
+            what: "a sound stream dictionary's entries",
+            limit: MAX_ACTION_ENTRIES,
+        });
+    }
     match source.resolve_shallow(dict.get(b"Type"))? {
         Some(Object::Name(name)) if name.as_slice() == b"Sound" => {}
         _ => {
