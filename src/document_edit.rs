@@ -105,6 +105,7 @@ mod thread_action_edit;
 mod threads_edit;
 mod transition_action_edit;
 pub(crate) mod transition_edit;
+mod uri_action_edit;
 mod viewer_boundary_edit;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId, PdfString, Stream};
