@@ -101,6 +101,7 @@ mod sound_action_edit;
 mod stamp_annotation;
 mod text_annotation_edit;
 mod text_page;
+mod thread_action_edit;
 mod threads_edit;
 mod transition_action_edit;
 pub(crate) mod transition_edit;
