@@ -495,9 +495,6 @@ Shipped 2026-12-30 — `cargo test --test annotation_rich_text`, `cargo test -p 
 | --- | --- | --- |
 | `12.5.2` Annotation `/RC` rich-text strings | shipped | `AnnotationRichText` and `Document::page_annotation_rich_text` (`src/annotation_rich_text.rs`, re-exported from `src/lib.rs`) read each annotation's `/RC` text string or stream, resolving indirect references, decoding streams through the bounded filter path with an 8,194-byte decode ceiling and 4,096-byte text cap, reading absent/`null` as `None` and refusing other types, malformed streams and oversize values; `MutableDocument::set_page_annotation_rich_text` (`src/document_edit/annotation_properties_edit.rs`) writes a PDF text string or clears `/RC` while preserving unrelated keys and refusing bad targets atomically; CLI `set-annotation-properties` (`richText`) and wasm `pageAnnotationRichText`/`setAnnotationRichText` mirror it. Pinned by `tests/annotation_rich_text.rs`, `crates/pdf2-cli/tests/annotation_rich_text.rs` and `crates/pdf2-wasm/check-wave16.mjs`. Owner: item 8 |
 
-| `12.5.6.6` FreeText `/LE` callout line endings | shipped | `Document::free_text_callout_endings` (`src/annotation_free_text.rs`) reads each `/FreeText` annotation's `/LE` callout line endings in `/Annots` order through the shared `/LE` validator in `src/annotation_line_ends.rs`, returning the `[/None /None]` default for absent or null entries and refusing non-arrays, wrong arity, non-name entries and unknown styles; `MutableDocument::set_free_text_callout_line_endings`/`clear_free_text_callout_line_endings` (`src/document_edit/free_text_edit.rs`) write or remove `/LE` on a FreeText target while preserving `/DA`, `/Q`, `/IT`, `/CL` and unrelated keys atomically. Pinned by `tests/freetext_callout_ending.rs`. Owner: item 8 |
-
-
 ## Release 1.86
 
 
