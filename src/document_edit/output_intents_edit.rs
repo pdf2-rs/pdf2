@@ -85,23 +85,26 @@ fn write_output_intents(
     intents: &[OutputIntentEntry],
     refs: &[Option<OutputIntentProfileRefEntry>],
 ) -> Result<()> {
-    let (root_id, mut catalog) = catalog_state(edit)?;
-    let mut items = Vec::with_capacity(intents.len());
-    for (entry, reference) in intents.iter().zip(refs) {
-        let profile = match &entry.profile {
-            Some(bytes) => {
-                let mut dict = Dictionary::new();
-                dict.insert("N", Object::Integer(entry.profile_components.unwrap_or(3)));
-                let id = edit.try_add_object(Object::Stream(Stream::new(dict, bytes.clone())))?;
-                Some(id)
-            }
-            None => None,
-        };
-        items.push(output_intent_dictionary(entry, profile, reference.as_ref()));
-    }
-    catalog.insert("OutputIntents", Object::Array(items));
-    edit.set_object(root_id, Object::Dictionary(catalog));
-    Ok(())
+    edit.atomic(|edit| {
+        let (root_id, mut catalog) = catalog_state(edit)?;
+        let mut items = Vec::with_capacity(intents.len());
+        for (entry, reference) in intents.iter().zip(refs) {
+            let profile = match &entry.profile {
+                Some(bytes) => {
+                    let mut dict = Dictionary::new();
+                    dict.insert("N", Object::Integer(entry.profile_components.unwrap_or(3)));
+                    let id =
+                        edit.try_add_object(Object::Stream(Stream::new(dict, bytes.clone())))?;
+                    Some(id)
+                }
+                None => None,
+            };
+            items.push(output_intent_dictionary(entry, profile, reference.as_ref()));
+        }
+        catalog.insert("OutputIntents", Object::Array(items));
+        edit.set_object(root_id, Object::Dictionary(catalog));
+        Ok(())
+    })
 }
 
 impl MutableDocument {

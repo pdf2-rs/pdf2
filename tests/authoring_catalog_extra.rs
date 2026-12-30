@@ -62,6 +62,82 @@ fn intent() -> OutputIntentEntry {
     }
 }
 
+/// One fresh object number remains: `/Size 4294967295` makes the first added
+/// object take `u32::MAX` and exhausts the space for the next one.
+fn pdf_with_one_object_number_left() -> Vec<u8> {
+    let mut out = b"%PDF-2.0\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, body) in [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+    ]
+    .iter()
+    .enumerate()
+    {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(b"xref\n0 4\n0000000000 65535 f \n");
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!("trailer\n<< /Size 4294967295 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n")
+            .as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn output_intent_write_is_atomic_on_object_number_exhaustion() {
+    let mut edit =
+        MutableDocument::new(Document::open(pdf_with_one_object_number_left()).expect("opens"));
+    let next_before = edit.next_object();
+    assert_eq!(next_before, u32::MAX, "one fresh number remains");
+    let before = edit.save_incremental().expect("before");
+
+    let error = edit
+        .set_output_intents(&[intent(), intent()])
+        .expect_err("second embedded profile exhausts object numbers");
+    assert!(matches!(
+        error,
+        Error::TooMany {
+            what: "object numbers",
+            ..
+        }
+    ));
+    assert_eq!(edit.next_object(), next_before, "no number was consumed");
+    assert!(edit.changes().is_empty(), "no profile stream was kept");
+    assert_eq!(
+        edit.save_incremental().expect("unchanged after refusal"),
+        before
+    );
+
+    let error = edit
+        .set_output_intents_with_profile_refs(&[intent(), intent()], &[None, None])
+        .expect_err("second embedded profile exhausts object numbers");
+    assert!(matches!(
+        error,
+        Error::TooMany {
+            what: "object numbers",
+            ..
+        }
+    ));
+    assert_eq!(edit.next_object(), next_before, "no number was consumed");
+    assert!(edit.changes().is_empty(), "no profile stream was kept");
+    assert_eq!(
+        edit.save_incremental().expect("unchanged after refusal"),
+        before
+    );
+
+    // A single profile still fits in the one remaining number.
+    edit.set_output_intents(&[intent()])
+        .expect("one embedded profile fits");
+    assert_eq!(edit.next_object(), u32::MAX);
+}
+
 #[test]
 fn builder_extensions_round_trip_replace_clear_and_refuse() {
     let mut builder = builder_with_pages();
