@@ -41,6 +41,32 @@ pub struct FreeTextProperties {
 }
 
 impl Document {
+    /// Read every `/FreeText` annotation's `/DS` default style string on page
+    /// `index`, in `/Annots` order.
+    ///
+    /// The result is aligned with [`Document::free_text_annotations`]: only
+    /// `/FreeText` annotations contribute an entry, and an annotation without
+    /// `/DS` (or with a null `/DS`) contributes `None`. A present non-string
+    /// `/DS` is refused, and strings over the crate's text cap are refused.
+    pub fn free_text_default_styles(&self, index: usize) -> Result<Vec<Option<String>>> {
+        let mut out = Vec::new();
+        for (_, dict) in self.annotation_dicts(index)? {
+            if dict.subtype() != "FreeText" {
+                continue;
+            }
+            let style = match dict.get(b"DS") {
+                Some(value) => match self.resolve_shallow(Some(value))? {
+                    Some(Object::String(text)) => Some(crate::caps::text(&text)?),
+                    Some(Object::Null) | None => None,
+                    _ => return Err(Error::malformed("a FreeText /DS must be a string")),
+                },
+                None => None,
+            };
+            out.push(style);
+        }
+        Ok(out)
+    }
+
     /// Read every `/FreeText` annotation on page `index`, in `/Annots` order.
     pub fn free_text_annotations(&self, index: usize) -> Result<Vec<FreeTextAnnotation>> {
         let mut out = Vec::new();
