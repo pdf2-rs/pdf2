@@ -784,7 +784,7 @@ impl Document {
     }
 
     /// The destination an outline item or action names, resolved to a page.
-    fn destination_of(&self, dict: &Dictionary) -> Result<Option<Destination>> {
+    pub(crate) fn destination_of(&self, dict: &Dictionary) -> Result<Option<Destination>> {
         // An outline item carries /Dest directly, or /A with a /GoTo action.
         if let Some(dest) = dict.get(b"Dest") {
             return Ok(Some(self.resolve_destination(dest)?));

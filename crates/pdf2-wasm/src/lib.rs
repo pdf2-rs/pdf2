@@ -70,6 +70,7 @@ fn outline_value(
     item: &pdf2::OutlineItem,
     node: Option<&pdf2::OutlineActionStepNode>,
     detail: Option<&pdf2::OutlineDestinationDetail>,
+    styled: Option<&pdf2::StyledOutlineItem>,
 ) -> JsValue {
     let object = js_sys::Object::new();
     set_optional(&object, "title", Some(&item.title));
@@ -88,6 +89,13 @@ fn outline_value(
         &JsValue::from_str("italic"),
         &JsValue::from_bool(item.italic),
     );
+    if let Some(colour) = styled.and_then(|styled| styled.colour) {
+        let array = js_sys::Array::new();
+        for component in colour {
+            array.push(&JsValue::from_f64(component));
+        }
+        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("colour"), &array);
+    }
     let page = item
         .destination
         .as_ref()
@@ -110,6 +118,7 @@ fn outline_value(
             child,
             node.and_then(|node| node.children.get(index)),
             detail.and_then(|detail| detail.children.get(index)),
+            styled.and_then(|styled| styled.children.get(index)),
         ));
     }
     let _ = js_sys::Reflect::set(&object, &JsValue::from_str("children"), &children);
@@ -1024,9 +1033,15 @@ impl PdfDocument {
             .document
             .outline_destinations_detail()
             .map_err(failure)?;
+        let styled = self.document.styled_outlines().map_err(failure)?;
         let array = js_sys::Array::new();
         for (index, item) in items.iter().enumerate() {
-            array.push(&outline_value(item, actions.get(index), details.get(index)));
+            array.push(&outline_value(
+                item,
+                actions.get(index),
+                details.get(index),
+                styled.get(index),
+            ));
         }
         Ok(array.into())
     }

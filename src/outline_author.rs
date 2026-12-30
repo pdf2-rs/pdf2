@@ -8,6 +8,7 @@ use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::navigate::{MAX_OUTLINE_DEPTH, MAX_OUTLINE_NODES};
 use crate::object::{Dictionary, Object, ObjectId, PdfString};
+use crate::outline_colour::validate_colour;
 use crate::outline_entry::OutlineEntryLike;
 use crate::page::Rect;
 use alloc::collections::BTreeMap;
@@ -192,6 +193,9 @@ impl Builder<'_> {
         if entry.has_action() {
             let _ = entry.action(self)?;
         }
+        if let Some(colour) = entry.colour() {
+            validate_colour(colour)?;
+        }
         Ok(())
     }
 
@@ -243,6 +247,12 @@ impl Builder<'_> {
                 dict.insert("Count", Object::Integer(signed));
             }
             dict.insert("F", Object::Integer(entry.flags()));
+            if let Some(colour) = entry.colour() {
+                dict.insert(
+                    "C",
+                    Object::Array(colour.into_iter().map(Object::Real).collect()),
+                );
+            }
             if let Some(destination) = entry.destination() {
                 let page_id = self.pages[destination.page]
                     .id

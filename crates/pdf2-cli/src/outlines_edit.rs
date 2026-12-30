@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use pdf2::{ActionStepOutlineEntry, DestinationView, OutlineDestination};
+use pdf2::{DestinationView, OutlineDestination, StyledOutlineEntry};
 
 use crate::args::{Failure, Run};
 use crate::commands::{at, display, open, path_text};
@@ -21,7 +21,7 @@ pub fn set_outlines(run: &Run, outlines: &Path, out: &Path) -> Result<(), Failur
     let entries = entries_from_json(&value)
         .map_err(|error| Failure::input(format!("{}: {error}", path_text(outlines))))?;
     let mut edit = pdf2::MutableDocument::new(open(run)?);
-    edit.set_outlines_with_action_steps(&entries)
+    edit.set_outlines_styled(&entries)
         .map_err(|error| at(run, error))?;
     let saved = edit.save_incremental().map_err(|error| at(run, error))?;
     std::fs::write(out, saved).map_err(|error| {
@@ -42,7 +42,7 @@ pub fn set_outlines(run: &Run, outlines: &Path, out: &Path) -> Result<(), Failur
     Ok(())
 }
 
-fn count_entries(entries: &[ActionStepOutlineEntry]) -> usize {
+fn count_entries(entries: &[StyledOutlineEntry]) -> usize {
     entries
         .iter()
         .map(|entry| 1 + count_entries(&entry.children))
@@ -50,7 +50,7 @@ fn count_entries(entries: &[ActionStepOutlineEntry]) -> usize {
 }
 
 /// Convert the documented outline JSON array into library entries.
-fn entries_from_json(value: &Value) -> Result<Vec<ActionStepOutlineEntry>, String> {
+fn entries_from_json(value: &Value) -> Result<Vec<StyledOutlineEntry>, String> {
     let Value::Array(items) = value else {
         return Err("the outline tree must be a JSON array".to_owned());
     };
@@ -61,7 +61,7 @@ fn entries_from_json(value: &Value) -> Result<Vec<ActionStepOutlineEntry>, Strin
         .collect()
 }
 
-fn entry_from_json(value: &Value, path: &str) -> Result<ActionStepOutlineEntry, String> {
+fn entry_from_json(value: &Value, path: &str) -> Result<StyledOutlineEntry, String> {
     let fields = object_fields(value, path)?;
     let mut title: Option<String> = None;
     let mut destination: Option<OutlineDestination> = None;
@@ -71,6 +71,7 @@ fn entry_from_json(value: &Value, path: &str) -> Result<ActionStepOutlineEntry, 
     let mut open = false;
     let mut bold = false;
     let mut italic = false;
+    let mut colour = None;
     let mut children = Vec::new();
     for (key, value) in fields {
         match key.as_str() {
@@ -108,6 +109,12 @@ fn entry_from_json(value: &Value, path: &str) -> Result<ActionStepOutlineEntry, 
             "open" => open = bool_field(value, path, "open")?,
             "bold" => bold = bool_field(value, path, "bold")?,
             "italic" => italic = bool_field(value, path, "italic")?,
+            "colour" => {
+                colour = match value {
+                    Value::Null => None,
+                    _ => Some(colour_field(value, &format!("{path} > colour"))?),
+                };
+            }
             "children" => {
                 let Value::Array(items) = value else {
                     return Err(format!("{path}: `children` must be an array"));
@@ -124,15 +131,44 @@ fn entry_from_json(value: &Value, path: &str) -> Result<ActionStepOutlineEntry, 
         }
     }
     let title = title.ok_or_else(|| format!("{path}: missing `title`"))?;
-    Ok(ActionStepOutlineEntry {
+    Ok(StyledOutlineEntry {
         title,
         destination,
         action,
         open,
         bold,
         italic,
+        colour,
         children,
     })
+}
+
+fn colour_field(value: &Value, path: &str) -> Result<[f64; 3], String> {
+    let Value::Array(items) = value else {
+        return Err(format!(
+            "{path}: `colour` must be an array of three numbers"
+        ));
+    };
+    if items.len() != 3 {
+        return Err(format!(
+            "{path}: `colour` must be an array of three numbers"
+        ));
+    }
+    let mut colour = [0.0; 3];
+    for (slot, item) in colour.iter_mut().zip(items) {
+        let Value::Number(number) = item else {
+            return Err(format!(
+                "{path}: `colour` must be an array of three numbers"
+            ));
+        };
+        if !number.is_finite() || !(0.0..=1.0).contains(number) {
+            return Err(format!(
+                "{path}: `colour` components must be finite and in 0..=1"
+            ));
+        }
+        *slot = *number;
+    }
+    Ok(colour)
 }
 
 pub(crate) fn destination_from_json(

@@ -125,9 +125,7 @@ impl PdfBuilder {
     #[wasm_bindgen(js_name = setOutlines)]
     pub fn set_outlines(&mut self, entries: JsValue) -> Result<(), JsError> {
         let parsed = outline::entries_arg(&entries)?;
-        self.builder
-            .set_outlines_with_action_steps(&parsed)
-            .map_err(failure)
+        self.builder.set_outlines_styled(&parsed).map_err(failure)
     }
 
     /// Remove the catalog's `/Outlines` tree, if present.
