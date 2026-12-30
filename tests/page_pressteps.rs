@@ -262,6 +262,64 @@ fn cycles_and_mismatched_prev_links_are_refused() {
 }
 
 #[test]
+fn direct_prev_links_must_match_the_preceding_node() {
+    let matching = Document::open(pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /PresSteps << /Type /NavNode /Dur 1 /Next 4 0 R >> >>".to_owned(),
+        "<< /Type /NavNode /Dur 2 /Prev << /Type /NavNode /Dur 1 /Next 4 0 R >> >>".to_owned(),
+    ]))
+    .expect("opens");
+    let steps = matching.presentation_steps(0).expect("reads");
+    assert_eq!(steps.len(), 2);
+    assert_eq!(steps[0].id, None);
+    assert_eq!(steps[1].id, Some(ObjectId::new(4, 0)));
+
+    let mismatched = Document::open(pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /PresSteps << /Type /NavNode /Dur 1 /Next 4 0 R >> >>".to_owned(),
+        "<< /Type /NavNode /Dur 2 /Prev << /Type /NavNode /Dur 1 >> >>".to_owned(),
+    ]))
+    .expect("opens");
+    refusal(
+        mismatched.presentation_steps(0).expect_err("must refuse"),
+        "a /PresSteps node /Prev does not match the previous node",
+    );
+
+    let direct_chain = Document::open(pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /PresSteps << /Type /NavNode /Next << /Type /NavNode /Prev << /Type /NavNode /Dur 9 >> >> >> >>".to_owned(),
+    ]))
+    .expect("opens");
+    refusal(
+        direct_chain.presentation_steps(0).expect_err("must refuse"),
+        "a /PresSteps node /Prev does not match the previous node",
+    );
+}
+
+#[test]
+fn first_node_prev_link_is_refused() {
+    let direct = node_document("<< /Type /NavNode /Prev << /Type /NavNode >> >>");
+    refusal(
+        direct.presentation_steps(0).expect_err("must refuse"),
+        "a /PresSteps node /Prev does not match the previous node",
+    );
+
+    let direct_first = Document::open(pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /PresSteps << /Type /NavNode /Prev << /Type /NavNode >> >> >>".to_owned(),
+    ]))
+    .expect("opens");
+    refusal(
+        direct_first.presentation_steps(0).expect_err("must refuse"),
+        "a /PresSteps node /Prev does not match the previous node",
+    );
+}
+
+#[test]
 fn oversized_chain_is_refused() {
     let nodes = PRESSTEPS_MAX_NODES + 1;
     let mut objects = Vec::with_capacity(nodes + 3);
