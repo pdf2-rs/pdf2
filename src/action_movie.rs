@@ -141,6 +141,12 @@ impl Document {
                 "a /Movie action /Annotation must resolve to an annotation dictionary",
             ));
         };
+        if dict.entries().len() > MAX_ACTION_ENTRIES {
+            return Err(Error::TooMany {
+                what: "a /Movie annotation dictionary's entries",
+                limit: MAX_ACTION_ENTRIES,
+            });
+        }
         let subtype = match dict.get(b"Subtype") {
             Some(value) => self.resolve_shallow(Some(value))?,
             None => None,
