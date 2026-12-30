@@ -20,7 +20,18 @@ impl Document {
         for (_, dict) in self.annotation_dicts(index)? {
             let language = match dict.get(b"Lang") {
                 Some(value) => match self.resolve_shallow(Some(value))? {
-                    Some(Object::String(text)) => Some(crate::caps::text(&text)?),
+                    Some(Object::String(text)) => {
+                        let language = crate::caps::text(&text)?;
+                        if language.is_empty() {
+                            return Err(Error::malformed("an annotation /Lang must not be empty"));
+                        }
+                        if language.chars().any(char::is_control) {
+                            return Err(Error::malformed(
+                                "an annotation /Lang must not contain control characters",
+                            ));
+                        }
+                        Some(language)
+                    }
                     Some(Object::Null) | None => None,
                     _ => {
                         return Err(Error::malformed(
