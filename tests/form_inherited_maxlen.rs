@@ -119,3 +119,74 @@ fn a_comb_fill_uses_a_max_length_inherited_from_an_ancestor() {
         assert!(content.contains(glyph), "comb missing {glyph}: {content}");
     }
 }
+
+#[test]
+fn max_length_refuses_negative_and_non_integer_scalar_field_values() {
+    for (value, what) in [
+        ("-5", "a form field /MaxLen is negative"),
+        ("(20)", "a form field /MaxLen is not an integer"),
+    ] {
+        let field_entry = format!("<< /T (F) /FT /Tx /MaxLen {value} >>");
+        let document = Document::open(pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+            &field_entry,
+        ]))
+        .expect("opens");
+        let fields = pdf2::fields(&document).expect("fields");
+        let error = fields[0]
+            .max_length(&document)
+            .expect_err("a present scalar /MaxLen must be a non-negative integer");
+        assert!(
+            matches!(error, pdf2::Error::Malformed { what: got, .. } if got == what),
+            "{error:?}"
+        );
+    }
+}
+
+#[test]
+fn max_length_refuses_negative_and_non_integer_scalar_widget_values() {
+    for (value, what) in [
+        ("-5", "a form field /MaxLen is negative"),
+        ("(20)", "a form field /MaxLen is not an integer"),
+    ] {
+        let widget = format!("<< /Subtype /Widget /Rect [0 0 100 20] /MaxLen {value} >>");
+        let document = Document::open(pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [5 0 R] >>",
+            "<< /T (F) /FT /Tx /Kids [5 0 R] >>",
+            &widget,
+        ]))
+        .expect("opens");
+        let fields = pdf2::fields(&document).expect("fields");
+        let error = fields[0]
+            .max_length(&document)
+            .expect_err("a widget scalar /MaxLen must be a non-negative integer");
+        assert!(
+            matches!(error, pdf2::Error::Malformed { what: got, .. } if got == what),
+            "{error:?}"
+        );
+    }
+}
+
+#[test]
+fn null_max_length_falls_through_to_an_inherited_value() {
+    let document = Document::open(pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm 7 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [6 0 R] >>",
+        "<< /T (Parent) /FT /Tx /MaxLen 9 /Kids [5 0 R] >>",
+        "<< /T (Child) /MaxLen null /Kids [6 0 R] >>",
+        "<< /Subtype /Widget /Rect [0 0 100 20] >>",
+        "<< /Fields [4 0 R] >>",
+    ]))
+    .expect("opens");
+    let fields = pdf2::fields(&document).expect("fields");
+    let child = fields
+        .iter()
+        .find(|field| field.name == "Parent.Child")
+        .expect("child field");
+    assert_eq!(child.max_length(&document).expect("max length"), Some(9));
+}

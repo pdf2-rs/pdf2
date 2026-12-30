@@ -279,21 +279,23 @@ impl Field {
 
     /// The `/MaxLen` limit of a text field, from the field, its ancestors
     /// (`/MaxLen` is inheritable, Table 229), or its first widget.
+    ///
+    /// A present scalar `/MaxLen` must be a non-negative integer; a negative
+    /// or non-integer scalar is refused. A null entry is absent and falls
+    /// through to the nearer ancestor or widget, and non-scalar entries such
+    /// as arrays are ignored without resolving their contents.
     pub fn max_length(&self, document: &Document) -> Result<Option<i64>> {
         for id in &self.ids {
             let object = document.get_object(*id)?;
             let Some(dict) = object.as_dict() else {
                 continue;
             };
-            if let Some(value) = dict.get(b"MaxLen")
-                && let Some(Object::Integer(value)) = document.resolve_shallow(Some(value))?
-            {
+            if let Some(value) = max_length_entry(document, dict)? {
                 return Ok(Some(value));
             }
         }
         if let Some(widget) = self.widgets.first()
-            && let Some(value) = widget.dict.get(b"MaxLen")
-            && let Some(Object::Integer(value)) = document.resolve_shallow(Some(value))?
+            && let Some(value) = max_length_entry(document, &widget.dict)?
         {
             return Ok(Some(value));
         }
@@ -314,6 +316,21 @@ impl Field {
             Object::Dictionary(dict) => Ok(dict),
             _ => Err(Error::malformed("the field's object is not a dictionary")),
         }
+    }
+}
+
+/// Read one dictionary's `/MaxLen` entry: `None` when absent, null or
+/// non-scalar, an error when a present scalar is not a non-negative integer.
+fn max_length_entry(document: &Document, dict: &Dictionary) -> Result<Option<i64>> {
+    let Some(value) = dict.get(b"MaxLen") else {
+        return Ok(None);
+    };
+    match document.resolve_shallow(Some(value))? {
+        Some(Object::Integer(value)) if value >= 0 => Ok(Some(value)),
+        Some(Object::Integer(_)) => Err(Error::malformed("a form field /MaxLen is negative")),
+        Some(Object::Null) | None => Ok(None),
+        Some(Object::Array(_) | Object::Dictionary(_) | Object::Stream(_)) => Ok(None),
+        Some(_) => Err(Error::malformed("a form field /MaxLen is not an integer")),
     }
 }
 
