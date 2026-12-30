@@ -34,6 +34,7 @@ pub mod annotation_line_ends;
 pub mod annotation_mk;
 pub mod annotation_oc;
 pub mod annotation_popup;
+pub mod annotation_popup_open;
 pub mod annotation_redact;
 pub mod annotation_reply;
 pub mod annotation_review;
