@@ -43,6 +43,7 @@ pub mod annotation_review;
 pub mod annotation_rich_text;
 pub mod annotation_rotation;
 pub mod annotation_stamp;
+pub mod annotation_struct_parent;
 pub mod annotation_style;
 pub mod annotation_text_state;
 pub mod annotation_watermark;

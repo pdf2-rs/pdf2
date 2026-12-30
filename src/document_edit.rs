@@ -17,6 +17,7 @@ mod annotation_quadpoints_edit;
 mod annotation_reply_edit;
 mod annotation_rotation_edit;
 mod annotation_stamp_edit;
+mod annotation_struct_parent_edit;
 mod annotation_style_edit;
 mod annotation_text;
 mod annotation_wave20;
