@@ -22,79 +22,81 @@
   <text x="56" y="46.0" text-anchor="end">1000</text>
   <line class="axis" x1="64" y1="266.0" x2="876" y2="266.0"/>
   <line class="axis" x1="64" y1="42" x2="64" y2="266.0"/>
-  <polyline class="plot" points="64.0,235.9 89.4,243.7 114.8,249.1 140.1,250.2 165.5,250.4 190.9,251.0 216.3,251.3 241.6,249.7 267.0,249.4 292.4,254.6 317.8,254.5 343.1,255.1 368.5,255.1 393.9,254.8 419.3,255.0 444.6,254.8 470.0,254.9 495.4,254.8 520.8,254.9 546.1,254.6 571.5,255.1 596.9,254.6 622.3,255.0 647.6,254.4 673.0,95.8 698.4,89.4 723.8,94.1 749.1,95.5 774.5,88.2 799.9,87.8 825.3,89.4 850.6,88.2 876.0,91.5"/>
+  <polyline class="plot" points="64.0,235.9 88.6,243.7 113.2,249.1 137.8,250.2 162.4,250.4 187.0,251.0 211.6,251.3 236.2,249.7 260.8,249.4 285.5,254.6 310.1,254.5 334.7,255.1 359.3,255.1 383.9,254.8 408.5,255.0 433.1,254.8 457.7,254.9 482.3,254.8 506.9,254.9 531.5,254.6 556.1,255.1 580.7,254.6 605.3,255.0 629.9,254.4 654.5,95.8 679.2,89.4 703.8,94.1 728.4,95.5 753.0,88.2 777.6,87.8 802.2,89.4 826.8,88.2 851.4,91.5 876.0,88.6"/>
   <circle class="point" cx="64.0" cy="235.9" r="4"><title>2026-12-21: 134.5 ms</title></circle>
   <text class="value" x="64.0" y="226.9" text-anchor="middle">134.5</text>
   <text x="64.0" y="284.0" text-anchor="middle">2026-12-21</text>
-  <circle class="point" cx="89.4" cy="243.7" r="4"><title>2026-12-21: 99.8 ms</title></circle>
-  <text class="value" x="89.4" y="234.7" text-anchor="middle">99.8</text>
-  <circle class="point" cx="114.8" cy="249.1" r="4"><title>2026-12-21: 75.7 ms</title></circle>
-  <text class="value" x="114.8" y="240.1" text-anchor="middle">75.7</text>
-  <circle class="point" cx="140.1" cy="250.2" r="4"><title>2026-12-21: 70.5 ms</title></circle>
-  <text class="value" x="140.1" y="241.2" text-anchor="middle">70.5</text>
-  <circle class="point" cx="165.5" cy="250.4" r="4"><title>2026-12-21: 69.8 ms</title></circle>
-  <text class="value" x="165.5" y="241.4" text-anchor="middle">69.8</text>
-  <circle class="point" cx="190.9" cy="251.0" r="4"><title>2026-12-21: 66.8 ms</title></circle>
-  <text class="value" x="190.9" y="242.0" text-anchor="middle">66.8</text>
-  <text x="190.9" y="284.0" text-anchor="middle">2026-12-21</text>
-  <circle class="point" cx="216.3" cy="251.3" r="4"><title>2026-12-21: 65.5 ms</title></circle>
-  <text class="value" x="216.3" y="242.3" text-anchor="middle">65.5</text>
-  <circle class="point" cx="241.6" cy="249.7" r="4"><title>2026-12-21: 72.6 ms</title></circle>
-  <text class="value" x="241.6" y="240.7" text-anchor="middle">72.6</text>
-  <circle class="point" cx="267.0" cy="249.4" r="4"><title>2026-12-21: 74.3 ms</title></circle>
-  <text class="value" x="267.0" y="240.4" text-anchor="middle">74.3</text>
-  <circle class="point" cx="292.4" cy="254.6" r="4"><title>2026-12-23: 50.8 ms</title></circle>
-  <text class="value" x="292.4" y="245.6" text-anchor="middle">50.8</text>
-  <circle class="point" cx="317.8" cy="254.5" r="4"><title>2026-12-23: 51.2 ms</title></circle>
-  <text class="value" x="317.8" y="245.5" text-anchor="middle">51.2</text>
-  <text x="317.8" y="284.0" text-anchor="middle">2026-12-23</text>
-  <circle class="point" cx="343.1" cy="255.1" r="4"><title>2026-12-23: 48.5 ms</title></circle>
-  <text class="value" x="343.1" y="246.1" text-anchor="middle">48.5</text>
-  <circle class="point" cx="368.5" cy="255.1" r="4"><title>2026-12-23: 48.9 ms</title></circle>
-  <text class="value" x="368.5" y="246.1" text-anchor="middle">48.9</text>
-  <circle class="point" cx="393.9" cy="254.8" r="4"><title>2026-12-23: 50.2 ms</title></circle>
-  <text class="value" x="393.9" y="245.8" text-anchor="middle">50.2</text>
-  <circle class="point" cx="419.3" cy="255.0" r="4"><title>2026-12-24: 49.3 ms</title></circle>
-  <text class="value" x="419.3" y="246.0" text-anchor="middle">49.3</text>
-  <circle class="point" cx="444.6" cy="254.8" r="4"><title>2026-12-24: 50.2 ms</title></circle>
-  <text class="value" x="444.6" y="245.8" text-anchor="middle">50.2</text>
-  <text x="444.6" y="284.0" text-anchor="middle">2026-12-24</text>
-  <circle class="point" cx="470.0" cy="254.9" r="4"><title>2026-12-24: 49.4 ms</title></circle>
-  <text class="value" x="470.0" y="245.9" text-anchor="middle">49.4</text>
-  <circle class="point" cx="495.4" cy="254.8" r="4"><title>2026-12-24: 49.9 ms</title></circle>
-  <text class="value" x="495.4" y="245.8" text-anchor="middle">49.9</text>
-  <circle class="point" cx="520.8" cy="254.9" r="4"><title>2026-12-24: 49.7 ms</title></circle>
-  <text class="value" x="520.8" y="245.9" text-anchor="middle">49.7</text>
-  <circle class="point" cx="546.1" cy="254.6" r="4"><title>2026-12-24: 50.7 ms</title></circle>
-  <text class="value" x="546.1" y="245.6" text-anchor="middle">50.7</text>
-  <circle class="point" cx="571.5" cy="255.1" r="4"><title>2026-12-24: 48.8 ms</title></circle>
-  <text class="value" x="571.5" y="246.1" text-anchor="middle">48.8</text>
-  <text x="571.5" y="284.0" text-anchor="middle">2026-12-24</text>
-  <circle class="point" cx="596.9" cy="254.6" r="4"><title>2026-12-24: 50.7 ms</title></circle>
-  <text class="value" x="596.9" y="245.6" text-anchor="middle">50.7</text>
-  <circle class="point" cx="622.3" cy="255.0" r="4"><title>2026-12-24: 49.2 ms</title></circle>
-  <text class="value" x="622.3" y="246.0" text-anchor="middle">49.2</text>
-  <circle class="point" cx="647.6" cy="254.4" r="4"><title>2026-12-24: 51.7 ms</title></circle>
-  <text class="value" x="647.6" y="245.4" text-anchor="middle">51.7</text>
-  <circle class="point" cx="673.0" cy="95.8" r="4"><title>2026-12-27: 759.8 ms</title></circle>
-  <text class="value" x="673.0" y="86.8" text-anchor="middle">759.8</text>
-  <circle class="point" cx="698.4" cy="89.4" r="4"><title>2026-12-27: 788.4 ms</title></circle>
-  <text class="value" x="698.4" y="80.4" text-anchor="middle">788.4</text>
-  <text x="698.4" y="284.0" text-anchor="middle">2026-12-27</text>
-  <circle class="point" cx="723.8" cy="94.1" r="4"><title>2026-12-27: 767.5 ms</title></circle>
-  <text class="value" x="723.8" y="85.1" text-anchor="middle">767.5</text>
-  <circle class="point" cx="749.1" cy="95.5" r="4"><title>2026-12-29: 761.3 ms</title></circle>
-  <text class="value" x="749.1" y="86.5" text-anchor="middle">761.3</text>
-  <circle class="point" cx="774.5" cy="88.2" r="4"><title>2026-12-29: 793.9 ms</title></circle>
-  <text class="value" x="774.5" y="79.2" text-anchor="middle">793.9</text>
-  <circle class="point" cx="799.9" cy="87.8" r="4"><title>2026-12-29: 795.5 ms</title></circle>
-  <text class="value" x="799.9" y="78.8" text-anchor="middle">795.5</text>
-  <circle class="point" cx="825.3" cy="89.4" r="4"><title>2026-12-29: 788.4 ms</title></circle>
-  <text class="value" x="825.3" y="80.4" text-anchor="middle">788.4</text>
-  <text x="825.3" y="284.0" text-anchor="middle">2026-12-29</text>
-  <circle class="point" cx="850.6" cy="88.2" r="4"><title>2026-12-29: 793.9 ms</title></circle>
-  <text class="value" x="850.6" y="79.2" text-anchor="middle">793.9</text>
-  <circle class="point" cx="876.0" cy="91.5" r="4"><title>2026-12-30: 779.0 ms</title></circle>
-  <text class="value" x="876.0" y="82.5" text-anchor="middle">779.0</text>
+  <circle class="point" cx="88.6" cy="243.7" r="4"><title>2026-12-21: 99.8 ms</title></circle>
+  <text class="value" x="88.6" y="234.7" text-anchor="middle">99.8</text>
+  <circle class="point" cx="113.2" cy="249.1" r="4"><title>2026-12-21: 75.7 ms</title></circle>
+  <text class="value" x="113.2" y="240.1" text-anchor="middle">75.7</text>
+  <circle class="point" cx="137.8" cy="250.2" r="4"><title>2026-12-21: 70.5 ms</title></circle>
+  <text class="value" x="137.8" y="241.2" text-anchor="middle">70.5</text>
+  <circle class="point" cx="162.4" cy="250.4" r="4"><title>2026-12-21: 69.8 ms</title></circle>
+  <text class="value" x="162.4" y="241.4" text-anchor="middle">69.8</text>
+  <circle class="point" cx="187.0" cy="251.0" r="4"><title>2026-12-21: 66.8 ms</title></circle>
+  <text class="value" x="187.0" y="242.0" text-anchor="middle">66.8</text>
+  <text x="187.0" y="284.0" text-anchor="middle">2026-12-21</text>
+  <circle class="point" cx="211.6" cy="251.3" r="4"><title>2026-12-21: 65.5 ms</title></circle>
+  <text class="value" x="211.6" y="242.3" text-anchor="middle">65.5</text>
+  <circle class="point" cx="236.2" cy="249.7" r="4"><title>2026-12-21: 72.6 ms</title></circle>
+  <text class="value" x="236.2" y="240.7" text-anchor="middle">72.6</text>
+  <circle class="point" cx="260.8" cy="249.4" r="4"><title>2026-12-21: 74.3 ms</title></circle>
+  <text class="value" x="260.8" y="240.4" text-anchor="middle">74.3</text>
+  <circle class="point" cx="285.5" cy="254.6" r="4"><title>2026-12-23: 50.8 ms</title></circle>
+  <text class="value" x="285.5" y="245.6" text-anchor="middle">50.8</text>
+  <circle class="point" cx="310.1" cy="254.5" r="4"><title>2026-12-23: 51.2 ms</title></circle>
+  <text class="value" x="310.1" y="245.5" text-anchor="middle">51.2</text>
+  <text x="310.1" y="284.0" text-anchor="middle">2026-12-23</text>
+  <circle class="point" cx="334.7" cy="255.1" r="4"><title>2026-12-23: 48.5 ms</title></circle>
+  <text class="value" x="334.7" y="246.1" text-anchor="middle">48.5</text>
+  <circle class="point" cx="359.3" cy="255.1" r="4"><title>2026-12-23: 48.9 ms</title></circle>
+  <text class="value" x="359.3" y="246.1" text-anchor="middle">48.9</text>
+  <circle class="point" cx="383.9" cy="254.8" r="4"><title>2026-12-23: 50.2 ms</title></circle>
+  <text class="value" x="383.9" y="245.8" text-anchor="middle">50.2</text>
+  <circle class="point" cx="408.5" cy="255.0" r="4"><title>2026-12-24: 49.3 ms</title></circle>
+  <text class="value" x="408.5" y="246.0" text-anchor="middle">49.3</text>
+  <circle class="point" cx="433.1" cy="254.8" r="4"><title>2026-12-24: 50.2 ms</title></circle>
+  <text class="value" x="433.1" y="245.8" text-anchor="middle">50.2</text>
+  <text x="433.1" y="284.0" text-anchor="middle">2026-12-24</text>
+  <circle class="point" cx="457.7" cy="254.9" r="4"><title>2026-12-24: 49.4 ms</title></circle>
+  <text class="value" x="457.7" y="245.9" text-anchor="middle">49.4</text>
+  <circle class="point" cx="482.3" cy="254.8" r="4"><title>2026-12-24: 49.9 ms</title></circle>
+  <text class="value" x="482.3" y="245.8" text-anchor="middle">49.9</text>
+  <circle class="point" cx="506.9" cy="254.9" r="4"><title>2026-12-24: 49.7 ms</title></circle>
+  <text class="value" x="506.9" y="245.9" text-anchor="middle">49.7</text>
+  <circle class="point" cx="531.5" cy="254.6" r="4"><title>2026-12-24: 50.7 ms</title></circle>
+  <text class="value" x="531.5" y="245.6" text-anchor="middle">50.7</text>
+  <circle class="point" cx="556.1" cy="255.1" r="4"><title>2026-12-24: 48.8 ms</title></circle>
+  <text class="value" x="556.1" y="246.1" text-anchor="middle">48.8</text>
+  <text x="556.1" y="284.0" text-anchor="middle">2026-12-24</text>
+  <circle class="point" cx="580.7" cy="254.6" r="4"><title>2026-12-24: 50.7 ms</title></circle>
+  <text class="value" x="580.7" y="245.6" text-anchor="middle">50.7</text>
+  <circle class="point" cx="605.3" cy="255.0" r="4"><title>2026-12-24: 49.2 ms</title></circle>
+  <text class="value" x="605.3" y="246.0" text-anchor="middle">49.2</text>
+  <circle class="point" cx="629.9" cy="254.4" r="4"><title>2026-12-24: 51.7 ms</title></circle>
+  <text class="value" x="629.9" y="245.4" text-anchor="middle">51.7</text>
+  <circle class="point" cx="654.5" cy="95.8" r="4"><title>2026-12-27: 759.8 ms</title></circle>
+  <text class="value" x="654.5" y="86.8" text-anchor="middle">759.8</text>
+  <circle class="point" cx="679.2" cy="89.4" r="4"><title>2026-12-27: 788.4 ms</title></circle>
+  <text class="value" x="679.2" y="80.4" text-anchor="middle">788.4</text>
+  <text x="679.2" y="284.0" text-anchor="middle">2026-12-27</text>
+  <circle class="point" cx="703.8" cy="94.1" r="4"><title>2026-12-27: 767.5 ms</title></circle>
+  <text class="value" x="703.8" y="85.1" text-anchor="middle">767.5</text>
+  <circle class="point" cx="728.4" cy="95.5" r="4"><title>2026-12-29: 761.3 ms</title></circle>
+  <text class="value" x="728.4" y="86.5" text-anchor="middle">761.3</text>
+  <circle class="point" cx="753.0" cy="88.2" r="4"><title>2026-12-29: 793.9 ms</title></circle>
+  <text class="value" x="753.0" y="79.2" text-anchor="middle">793.9</text>
+  <circle class="point" cx="777.6" cy="87.8" r="4"><title>2026-12-29: 795.5 ms</title></circle>
+  <text class="value" x="777.6" y="78.8" text-anchor="middle">795.5</text>
+  <circle class="point" cx="802.2" cy="89.4" r="4"><title>2026-12-29: 788.4 ms</title></circle>
+  <text class="value" x="802.2" y="80.4" text-anchor="middle">788.4</text>
+  <text x="802.2" y="284.0" text-anchor="middle">2026-12-29</text>
+  <circle class="point" cx="826.8" cy="88.2" r="4"><title>2026-12-29: 793.9 ms</title></circle>
+  <text class="value" x="826.8" y="79.2" text-anchor="middle">793.9</text>
+  <circle class="point" cx="851.4" cy="91.5" r="4"><title>2026-12-30: 779.0 ms</title></circle>
+  <text class="value" x="851.4" y="82.5" text-anchor="middle">779.0</text>
+  <circle class="point" cx="876.0" cy="88.6" r="4"><title>2026-12-30: 791.8 ms</title></circle>
+  <text class="value" x="876.0" y="79.6" text-anchor="middle">791.8</text>
   <text x="876.0" y="284.0" text-anchor="middle">2026-12-30</text>
 </svg>
