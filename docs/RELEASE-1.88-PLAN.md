@@ -42,3 +42,23 @@ modules).
 Each PR lands its implementation and focused tests only; the shared ledger rows
 (`docs/FEATURES.md` and `docs/OBJECTIVES.md`) and the 1.88.0 release record land
 in follow-up docs PRs.
+
+## Outcome (2026-12-30)
+
+Released **1.88.0** at commit
+`01ff4b8c679ae7b8ca00f4ad5d7b3c2ae1fec1f6` (prep PR `#1806`). All twenty
+features merged through `#1785`–`#1804`; their ledger rows landed together in
+`#1805` (`docs/FEATURES.md` `## Release 1.88`, counts 263 status rows / 232
+shipped). `#1784` locked this plan and moved `document_edit.rs`'s inline tests to
+`src/document_edit/tests.rs`, leaving room for the thirteen new edit modules
+under the 500-line cap.
+
+Three feature PRs needed a no_std follow-up before merge: `/Path` replaced
+`f64::fract`, while the `/IT` and `/Movie` edit modules needed explicit
+`alloc::vec::Vec`/`alloc::string::String` imports on the thumbv7em build.
+
+The exact 1.88.0 full gate passed: npm **3,804,311 / 3,932,160** gzip
+(127,849 B headroom), demo **3,943,028 / 4,096,000** gzip (152,972 B headroom),
+browser smoke **526,566 / 542,720** and WASI smoke **537,451 / 552,960**, with
+benchmarks within the 10% tolerance. No wasm budget change was needed for this
+window.
