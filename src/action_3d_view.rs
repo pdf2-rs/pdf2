@@ -8,6 +8,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::action_detail::MAX_ACTION_ENTRIES;
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
@@ -110,6 +111,12 @@ impl Document {
         let target = target.as_dict().ok_or_else(|| {
             Error::malformed("a /GoTo3DView action's /TA does not resolve to a dictionary")
         })?;
+        if target.entries().len() > MAX_ACTION_ENTRIES {
+            return Err(Error::TooMany {
+                what: "a /GoTo3DView annotation dictionary's entries",
+                limit: MAX_ACTION_ENTRIES,
+            });
+        }
         if self.annotation_subtype_name(target)?.as_deref() != Some(b"3D") {
             return Err(Error::malformed(
                 "a /GoTo3DView action's /TA must be a /3D annotation",

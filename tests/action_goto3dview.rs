@@ -258,3 +258,26 @@ fn goto3dview_authoring_refuses_before_mutating() {
         vec![None, None, Some(good), None]
     );
 }
+
+#[test]
+fn goto3dview_target_annotation_dictionary_entries_are_capped() {
+    let mut extras = String::new();
+    for index in 0..4096 {
+        extras.push_str(&format!(" /K{index} 1"));
+    }
+    let target = format!("<< /Type /Annot /Subtype /3D /Rect [0 0 100 100]{extras} >>");
+    let pdf = build_pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R 5 0 R] >>"
+            .to_owned(),
+        target,
+        "<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /A << /S /GoTo3DView /TA 4 0 R /V 0 >> >>"
+            .to_owned(),
+    ]);
+    let document = Document::open(&pdf[..]).expect("opens");
+    assert!(matches!(
+        document.page_annotation_goto3dview_actions(0),
+        Err(Error::TooMany { .. })
+    ));
+}
