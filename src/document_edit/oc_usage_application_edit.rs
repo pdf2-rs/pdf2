@@ -5,6 +5,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use super::authoring_text::name_bytes;
 use super::oc_properties::{group_ids, load, save};
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
@@ -69,7 +70,10 @@ fn validate_applications(apps: &[OptionalContentUsageApplication]) -> Result<()>
                 "an optional content usage application /Event must not be empty",
             ));
         }
-        crate::caps::check_text(&app.event)?;
+        name_bytes(
+            &app.event,
+            "an optional content usage application /Event must not be empty or contain NUL",
+        )?;
         if app.categories.len() > MAX_OC_ENTRIES {
             return Err(Error::TooMany {
                 what: "an optional content usage application /Category array",
@@ -98,7 +102,10 @@ fn validate_applications(apps: &[OptionalContentUsageApplication]) -> Result<()>
                     "an optional content usage application /Category name must not be empty",
                 ));
             }
-            crate::caps::check_text(category)?;
+            name_bytes(
+                category,
+                "an optional content usage application /Category name must not be empty or contain NUL",
+            )?;
         }
     }
     Ok(())
