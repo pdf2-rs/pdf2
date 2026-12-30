@@ -72,45 +72,50 @@ fn field_entry(
     Ok(None)
 }
 
-fn tab_index_of(document: &Document, dict: &Dictionary) -> Result<Option<i64>> {
+fn choice_top_index_of(document: &Document, dict: &Dictionary) -> Result<Option<i64>> {
     let Some(value) = dict.get(b"TI") else {
         return Ok(None);
     };
     match document.resolve_shallow(Some(value))? {
         Some(Object::Integer(index)) if index >= 0 => Ok(Some(index)),
-        Some(Object::Integer(_)) => Err(Error::malformed("a form field /TI is negative")),
+        Some(Object::Integer(_)) => Err(Error::malformed("a choice field /TI is negative")),
         Some(Object::Null) | None => Ok(None),
-        Some(_) => Err(Error::malformed("a form field /TI is not an integer")),
+        Some(_) => Err(Error::malformed("a choice field /TI is not an integer")),
     }
 }
 
-fn field_tab_index(document: &Document, field: &Field) -> Result<Option<i64>> {
-    for id in &field.ids {
-        if let Some(dict) = document.get_object(*id)?.as_dict()
-            && let Some(index) = tab_index_of(document, dict)?
-        {
-            return Ok(Some(index));
-        }
+fn field_choice_top_index(document: &Document, field: &Field) -> Result<Option<i64>> {
+    // Table 231: /TI is the first visible option of a choice field's
+    // scrollable list. It sits on the field dictionary itself, not inherited
+    // from ancestors or carried by widget kids.
+    if field.kind != FieldKind::Choice {
+        return Ok(None);
     }
-    for widget in &field.widgets {
-        if let Some(index) = tab_index_of(document, &widget.dict)? {
-            return Ok(Some(index));
-        }
-    }
-    Ok(None)
+    let Some(id) = field.write_id() else {
+        return Ok(None);
+    };
+    let object = document.get_object(id)?;
+    let Some(dict) = object.as_dict() else {
+        return Ok(None);
+    };
+    choice_top_index_of(document, dict)
 }
 
 impl Document {
-    /// Each AcroForm field's `/TI` tab order index in document order.
+    /// Each AcroForm field's `/TI` first-visible-option index, in document
+    /// order.
     ///
-    /// `/TI` is inheritable (Table 220); an absent or null entry yields
-    /// `None` rather than the default `0`, and an inherited or indirect
-    /// integer is resolved. A non-integer or negative `/TI` is refused.
-    pub fn form_field_tab_indexes(&self) -> Result<Vec<Option<i64>>> {
+    /// `/TI` is meaningful only for choice fields (Table 231): it names the
+    /// first visible option of a scrollable list box, defaulting to 0. A
+    /// non-choice field or a choice field without `/TI` yields `None`; `/TI`
+    /// is read from the field's own dictionary (not inherited from an ancestor
+    /// or widget), and an indirect integer is resolved. A non-integer or
+    /// negative `/TI` on a choice field is refused.
+    pub fn form_choice_top_indexes(&self) -> Result<Vec<Option<i64>>> {
         let fields = crate::forms::fields(self)?;
         let mut out = Vec::with_capacity(fields.len());
         for field in &fields {
-            out.push(field_tab_index(self, field)?);
+            out.push(field_choice_top_index(self, field)?);
         }
         Ok(out)
     }

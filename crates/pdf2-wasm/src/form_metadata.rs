@@ -57,10 +57,10 @@ impl PdfDocument {
         Ok(object.into())
     }
 
-    /// Each AcroForm field's `/TI` tab order index in document order, or `null`.
-    #[wasm_bindgen(js_name = formFieldTabIndexes)]
-    pub fn form_field_tab_indexes(&self) -> Result<js_sys::Array, JsError> {
-        let indexes = self.document.form_field_tab_indexes().map_err(failure)?;
+    /// Each choice field's `/TI` first-visible-option index in document order, or `null`.
+    #[wasm_bindgen(js_name = formChoiceTopIndexes)]
+    pub fn form_choice_top_indexes(&self) -> Result<js_sys::Array, JsError> {
+        let indexes = self.document.form_choice_top_indexes().map_err(failure)?;
         let array = js_sys::Array::new();
         for index in indexes {
             let value = index.map_or(JsValue::NULL, |index| JsValue::from_f64(index as f64));

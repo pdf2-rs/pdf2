@@ -72,6 +72,7 @@ mod commands;
 mod encryption_json;
 mod form_data;
 mod form_defaults;
+mod forms_command;
 mod image_page_edit;
 mod info_extras;
 mod inspect;
@@ -191,7 +192,7 @@ fn run(arguments: &[String]) -> Result<(), Failure> {
             run,
             settings,
             defaults,
-        } => commands::forms(&run, settings, defaults),
+        } => forms_command::forms(&run, settings, defaults),
         Command::FieldChoices { run, name } => commands::field_choices(&run, &name),
         Command::FormField { run, name } => commands::form_field(&run, &name),
         Command::Fill {

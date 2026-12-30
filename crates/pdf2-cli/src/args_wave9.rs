@@ -60,7 +60,7 @@ pub(crate) enum Extra9 {
         mapping_name: Option<Option<String>>,
         rich_text: Option<Option<String>>,
         default_style: Option<Option<String>>,
-        tab_index: Option<Option<i64>>,
+        top_index: Option<Option<i64>>,
         out: PathBuf,
     },
 }
@@ -104,7 +104,7 @@ pub(crate) fn parse(name: &str, args: &[String]) -> Result<Command, Failure> {
     let mut mapping_name: Option<Option<String>> = None;
     let mut rich_text: Option<Option<String>> = None;
     let mut default_style: Option<Option<String>> = None;
-    let mut tab_index: Option<Option<i64>> = None;
+    let mut top_index: Option<Option<i64>> = None;
     let mut files: Vec<String> = Vec::new();
     let mut at = 0;
     while at < args.len() {
@@ -172,16 +172,16 @@ pub(crate) fn parse(name: &str, args: &[String]) -> Result<Command, Failure> {
             "--default-style" | "--clear-default-style" => {
                 default_style = set_or_clear(args[at].as_str(), args, &mut at)?;
             }
-            "--tab-index" => {
+            "--top-index" => {
                 let text = value(args, at)?;
                 let parsed = text
                     .parse()
-                    .map_err(|_| Failure::usage(format!("bad tab index `{text}`")))?;
-                tab_index = Some(Some(parsed));
+                    .map_err(|_| Failure::usage(format!("bad top index `{text}`")))?;
+                top_index = Some(Some(parsed));
                 at += 2;
             }
-            "--clear-tab-index" => {
-                tab_index = Some(None);
+            "--clear-top-index" => {
+                top_index = Some(None);
                 at += 1;
             }
             option if option.starts_with('-') => {
@@ -247,7 +247,7 @@ pub(crate) fn parse(name: &str, args: &[String]) -> Result<Command, Failure> {
                 mapping_name,
                 rich_text,
                 default_style,
-                tab_index,
+                top_index,
                 out: needs_out()?,
             }
         }
@@ -434,7 +434,7 @@ pub(crate) fn run(extra: &Extra9) -> Result<(), Failure> {
             mapping_name,
             rich_text,
             default_style,
-            tab_index,
+            top_index,
             out,
         } => {
             let mut edit = MutableDocument::new(open(run)?);
@@ -454,8 +454,8 @@ pub(crate) fn run(extra: &Extra9) -> Result<(), Failure> {
                 edit.set_field_default_style(field, value.as_deref())
                     .map_err(|error| at(run, error))?;
             }
-            if let Some(value) = tab_index {
-                edit.set_field_tab_index(field, *value)
+            if let Some(value) = top_index {
+                edit.set_choice_top_index(field, *value)
                     .map_err(|error| at(run, error))?;
             }
             save_and_write(&edit, run, out)?;
