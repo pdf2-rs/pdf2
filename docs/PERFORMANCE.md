@@ -1100,6 +1100,8 @@ the constant in `check.mjs`.
 
 **1.87 wasm feature batch (2026-12-30)**: the ten 1.87 feature PRs held the 1.86 ceilings unchanged (3840/4000 KiB npm/demo; 530/540 KiB smoke). The exact 1.87.0 full gate measured **3,801,104** B npm gzip (131,056 B headroom under 3,932,160), **3,942,012** B demo gzip (153,988 B headroom under 4,096,000), **535,888** B browser gzip (542,720) and **547,006** B WASI gzip (552,960); all package/smoke/demo checks passed and benchmarks stayed within 10%. The window adds spec read/write capability (annotation/FreeText details, ExtGState print state, outline colour, choice `/TI`, embedded/document-part actions, presentation steps) and makes no measured performance claim in `CHANGELOG.md`.
 
+**1.87.1 maintenance batch (2026-12-30)**: the twelve 1.87.1 maintenance PRs held the 1.87 ceilings unchanged (3840/4000 KiB npm/demo; 530/540 KiB smoke). The exact 1.87.1 full gate measured **3,801,075** B npm gzip (131,085 B headroom under 3,932,160), **3,943,131** B demo gzip (152,869 B headroom under 4,096,000), **535,113** B browser gzip (542,720) and **546,025** B WASI gzip (552,960); all package/smoke/demo checks passed and benchmarks stayed within 10%. The PRs tighten 1.87 validation/bounds and PresSteps authoring consistency; no measured performance claim is added to `CHANGELOG.md`.
+
 ## Budgets
 
 - Allocation counts and bytes: **no growth** is expected; anything above 10% is
