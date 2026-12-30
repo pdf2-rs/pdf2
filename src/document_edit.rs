@@ -27,6 +27,7 @@ mod attachment_params_edit;
 mod authoring_text;
 mod catalog_edit;
 mod collection_edit;
+mod collection_item_edit;
 mod extensions_edit;
 mod file_spec_edit;
 mod form_actions_edit;
