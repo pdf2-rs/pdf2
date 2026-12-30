@@ -320,3 +320,17 @@ fn nul_in_authored_usage_names_is_refused() {
     }
     assert!(edit.changes().is_empty());
 }
+
+#[test]
+fn empty_event_and_category_names_are_refused_on_read() {
+    for entry in [
+        "/AS [<< /Event / >>]",
+        "/AS [<< /Event /Print /Category [/] >>]",
+    ] {
+        let doc = Document::open(&with_as(entry)[..]).expect("opens");
+        let err = doc
+            .optional_content_usage_applications("Light")
+            .expect_err("empty usage name refused");
+        assert!(matches!(err, Error::Malformed { .. }), "{entry}: {err:?}");
+    }
+}

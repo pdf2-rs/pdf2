@@ -78,7 +78,15 @@ impl Document {
             ));
         };
         let event = match self.resolve_oc(event)? {
-            Object::Name(name) => oc_name(&name)?,
+            Object::Name(name) => {
+                let event = oc_name(&name)?;
+                if event.is_empty() {
+                    return Err(Error::malformed(
+                        "an optional content usage application /Event must not be empty",
+                    ));
+                }
+                event
+            }
             _ => {
                 return Err(Error::malformed(
                     "an optional content usage application /Event must be a name",
@@ -122,7 +130,15 @@ impl Document {
         let mut out = Vec::with_capacity(entries.len());
         for entry in &entries {
             match self.resolve_oc(entry)? {
-                Object::Name(name) => out.push(oc_name(&name)?),
+                Object::Name(name) => {
+                    let category = oc_name(&name)?;
+                    if category.is_empty() {
+                        return Err(Error::malformed(
+                            "an optional content usage application /Category entry must not be empty",
+                        ));
+                    }
+                    out.push(category);
+                }
                 _ => {
                     return Err(Error::malformed(
                         "an optional content usage application /Category entry must be a name",
