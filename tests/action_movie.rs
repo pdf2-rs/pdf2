@@ -302,3 +302,25 @@ fn movie_action_dictionary_entries_are_capped() {
         Err(Error::TooMany { .. })
     ));
 }
+
+#[test]
+fn movie_target_annotation_dictionary_entries_are_capped() {
+    let mut extras = String::new();
+    for index in 0..4096 {
+        extras.push_str(&format!(" /K{index} 1"));
+    }
+    let target = format!("<< /Type /Annot /Subtype /Movie /Rect [0 0 10 10]{extras} >>");
+    let pdf = build_pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R 5 0 R] >>".to_owned(),
+        target,
+        "<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /A << /S /Movie /Annotation 4 0 R >> >>"
+            .to_owned(),
+    ]);
+    let doc = pdf2::Document::open(&pdf[..]).expect("opens");
+    assert!(matches!(
+        doc.page_annotation_movie_actions(0),
+        Err(Error::TooMany { .. })
+    ));
+}
