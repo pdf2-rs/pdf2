@@ -28,6 +28,7 @@ pub mod annotation_caret;
 pub mod annotation_exdata;
 pub mod annotation_free_text;
 pub mod annotation_geometry;
+pub mod annotation_intent;
 mod annotation_language;
 pub mod annotation_line;
 pub mod annotation_line_ends;
@@ -211,6 +212,9 @@ pub use annotation_caret::{CARET_SYMBOLS, CaretAnnotation};
 pub use annotation_exdata::{AnnotationExData, AnnotationExDataValue, MAX_EXDATA_ENTRIES};
 pub use annotation_free_text::{FreeTextAnnotation, FreeTextProperties};
 pub use annotation_geometry::AnnotationGeometry;
+pub use annotation_intent::{
+    FREE_TEXT_ANNOTATION_INTENTS, LINE_ANNOTATION_INTENTS, POLYGON_ANNOTATION_INTENTS,
+};
 pub use annotation_line::{LINE_CAPTION_POSITIONS, LineAnnotation, LineAnnotationProperties};
 pub use annotation_line_ends::{LINE_ENDINGS, LineEndings};
 pub use annotation_mk::AnnotationAppearanceCharacteristics;
