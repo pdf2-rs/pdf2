@@ -6,6 +6,36 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.86.1] — 2026-12-30
+
+This maintenance patch fixes output-intent atomicity and destination-view argument handling, bounds shared-object amplification across actions, file specs, output-intent profile refs, info extras and form default resources, and removes repeated page, annotation and renderer allocations; it also shares the 16-hop indirect-reference resolver without changing output.
+
+### Fixed
+
+- **Roll back output-intent writes on object-number exhaustion** (`#1750`): `write_output_intents` runs inside `edit.atomic(...)`, so object-number exhaustion while adding a later profile stream restores `next_object`/exhaustion state, removes earlier streams and leaves the catalog untouched for `set_output_intents`, `set_output_intents_with_profile_refs` and profile-ref entries.
+- **Reject non-finite and oversized destination view arguments** (`#1748`): `parse_view_arguments` refuses non-finite `Object::Real` values (such as oversized dotted literals parsing to infinity) with `Error::Malformed`, and unmodelled destination forms precheck trailing arguments against `MAX_UNKNOWN_VIEW_ARGUMENTS = 16` before collecting them; known forms keep their exact counts and null rules.
+- **Precheck Info extras entry ceiling before building** (`#1749`): `dictionary_with_extras` validates standard fields, dates, `/Trapped`, custom entries and the 4096-entry ceiling before constructing a dictionary or mutating the document, returning the existing `Error::TooMany` for mutable and builder setters alike.
+- **Detect cycles in AcroForm `/DR` alias chains** (`#1751`): `/DR` resolution tracks seen object ids and refuses cycles with `an indirect reference chain contains a cycle` while preserving the 32-hop depth limit, missing-object errors and malformed/null precedence.
+
+### Performance
+
+- **Share parsed annotation dictionaries and cap subtypes** (`#1741`): the document object cache holds `Arc<Object>` values and annotation readers reuse a bounded `AnnotationDictionary`, so repeated `/Annots` references to one large dictionary are shared instead of deep-cloned per entry; `/Subtype` names are capped with `caps::bytes` and oversize names return `Error::TooMany`. The cache remains `Send`, preserving document auto-trait compatibility.
+- **Borrow prepress pages and cache page ids** (`#1742`): prepress readers borrow page dictionaries via `with_object`, clone only the requested `/BoxColorInfo`/`/SeparationInfo` entry, and resolve `/SeparationInfo /Pages` through a cached page id-to-index map built from borrowed pages; page 0 keeps first-page walk semantics without materializing the page or `/Resources`, and the id index clears with `set_page_limit`.
+- **Borrow cached page content in renderer and wasm** (`#1743`): `Document::with_page_content` is now public and documented as the zero-copy counterpart of `page_content`; the renderer walk, wasm `pageContent` (one copy into the JS array) and `page_content_byte_count` read the borrowed cache instead of cloning content. `page_content` keeps its zero-extra-copy path for uncacheable/large single streams.
+- **Probe image colour context once per draw** (`#1744`): a per-draw `ImageColourContext` reuses output-intent ids, `/Default*` presence and CMYK fallback across cache, remap, decode and paint decisions; all three default colour spaces are probed in one `/Resources /ColorSpace` pass, output-intent id resolution batches under one cache borrow, and inline `/ColorSpace` cloning is deferred until a remap is needed.
+- **Borrow AcroForm `/DR` alias chains** (`#1751`): `ObjectSource::with_object` lets `/DR` resolution inspect shared large color-space arrays and font dictionaries in place instead of cloning them per alias, and dictionary entry caps are prechecked.
+
+### Security
+
+- **Bound aggregate action entries across bulk reads** (`#1745`): one `ACTION_AGGREGATE_MAX_ENTRIES = 65_536` budget is charged per occurrence across link, outline, catalog/page/annotation `/AA` and `/Next` traversal (steps, form `/Fields`/`/Hide` names, `/SetOCGState` changes); overflow returns `Error::TooMany { what: "action entries across a bulk read", limit: 65536 }`. Indirect `/Fields`/`/State`/`/T` arrays are preflighted before cloning.
+- **Bound aggregate file-spec ID and text bytes** (`#1746`): file-spec detail reads share an 8 MiB `MAX_FILESPEC_BYTES` budget over copied `/ID`, text, `/FS` and `/RF` key bytes with checked addition; overflow returns `Error::TooMany { what: "the copied file specification bytes", limit }`. Shallow `Cow` resolution avoids cloning direct strings/arrays before length checks.
+- **Bound output-intent profile-ref retention** (`#1747`): profile-ref reads enforce 65,536 aggregate colourant/URL entries and 8 MiB of conservative retained bytes with checked addition, precheck direct `/ColorantTable`/`/URLs`/`/OutputIntents` arrays before cloning, and `output_intent_profile_ref(index)` parses only the selected entry.
+- **Cap oversized annotation `/Subtype` names** (`#1741`): subtype filtering applies `caps::bytes` instead of copying unbounded names.
+
+### Clean code
+
+- **Share the 16-hop indirect-reference resolver** (`#1740`): `indirect::resolve_chain_with_id` now backs `indirect::resolve_chain`, page inventory and annotation appearance resolution, preserving cycle-before-depth checks, exact error wording, null handling and id tracking.
+
 ## [1.86.0] — 2026-12-29
 
 This feature release adds ten additive capabilities across destinations, annotation actions and appearances, watermarks, AcroForm default resources, Info extras, prepress metadata, file-spec details and output-intent profile references, with core, CLI and wasm parity where applicable.
