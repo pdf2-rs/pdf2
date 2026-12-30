@@ -101,15 +101,22 @@ impl Document {
                 "an annotation /Path segment has the wrong number of entries",
             ));
         }
-        let mut numbers = Vec::with_capacity(coordinates);
-        for item in &items[1..] {
-            numbers.push(self.path_number(item)?);
-        }
         match operator {
-            0 => Ok(AnnotationPathSegment::Move(numbers[0], numbers[1])),
-            1 => Ok(AnnotationPathSegment::Line(numbers[0], numbers[1])),
+            0 => Ok(AnnotationPathSegment::Move(
+                self.path_number(&items[1])?,
+                self.path_number(&items[2])?,
+            )),
+            1 => Ok(AnnotationPathSegment::Line(
+                self.path_number(&items[1])?,
+                self.path_number(&items[2])?,
+            )),
             _ => Ok(AnnotationPathSegment::Curve(
-                numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5],
+                self.path_number(&items[1])?,
+                self.path_number(&items[2])?,
+                self.path_number(&items[3])?,
+                self.path_number(&items[4])?,
+                self.path_number(&items[5])?,
+                self.path_number(&items[6])?,
             )),
         }
     }
