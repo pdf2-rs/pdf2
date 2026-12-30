@@ -90,6 +90,7 @@ mod piece_edit;
 mod popup_open_edit;
 mod redact_edit;
 mod redact_replacement_edit;
+mod rendition_action_edit;
 mod requirements_edit;
 mod screen_annotation_edit;
 mod sound_action_edit;
