@@ -52,6 +52,7 @@ mod image_page;
 mod import_page;
 mod line_annotation_edit;
 mod link_action_edit;
+mod link_original_uri_edit;
 mod watermark_annotation;
 pub(crate) use additional_actions_edit::declared_oc_groups;
 mod mark_info_edit;
