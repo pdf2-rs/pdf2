@@ -19,6 +19,9 @@ pub(crate) const ICON_FIT_SCALE_TYPES: [&str; 2] = ["A", "P"];
 /// 0 no icon, 1 no caption, 2 below, 3 above, 4 right, 5 left, 6 overlaid.
 pub(crate) const WIDGET_CAPTION_POSITIONS: [i64; 7] = [0, 1, 2, 3, 4, 5, 6];
 
+/// Most entries one widget `/MK` or `/MK /IF` dictionary may carry.
+const MAX_MK_ENTRIES: usize = 4096;
+
 /// One widget annotation's `/MK /IF` icon fit dictionary (§12.5.6.19
 /// Table 192, §12.7.8.2 Table 250).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -167,6 +170,12 @@ fn read_icon_fit(document: &Document, mk: &Dictionary) -> Result<Option<Annotati
             )),
         };
     };
+    if fit.entries().len() > MAX_MK_ENTRIES {
+        return Err(Error::TooMany {
+            what: "an annotation /MK /IF dictionary's entries",
+            limit: MAX_MK_ENTRIES,
+        });
+    }
     let scale_when = read_name(
         document,
         &fit,
@@ -232,6 +241,12 @@ impl Document {
                 Some(Object::Dictionary(mk)) => mk,
                 _ => return Err(Error::malformed("annotation /MK must be a dictionary")),
             };
+            if mk.entries().len() > MAX_MK_ENTRIES {
+                return Err(Error::TooMany {
+                    what: "an annotation /MK dictionary's entries",
+                    limit: MAX_MK_ENTRIES,
+                });
+            }
             let caption_position = match mk.get(b"TP") {
                 None => None,
                 Some(value) => match self.resolve_shallow(Some(value))? {
