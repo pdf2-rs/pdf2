@@ -282,3 +282,20 @@ fn authoring_accepts_valid_bounds_and_rejects_non_link_target() {
     let rect = Rect::new(0.0, 0.0, 1.0, 1.0);
     assert!(edit.add_link_annotation(0, rect, 0).is_ok());
 }
+
+#[test]
+fn sound_stream_dictionary_entries_are_capped() {
+    let mut extras = String::new();
+    for index in 0..4096 {
+        extras.push_str(&format!(" /K{index} 1"));
+    }
+    let stream = format!(
+        "<< /Type /Sound /R 8000 /C 1 /B 8 /E /Raw /Length 0{extras} >>\nstream\n\nendstream"
+    );
+    let document =
+        Document::open(read_fixture("<< /S /Sound /Sound 5 0 R >>", &stream)).expect("open");
+    assert!(matches!(
+        document.page_annotation_sound_actions(0),
+        Err(Error::TooMany { .. })
+    ));
+}
