@@ -361,3 +361,18 @@ fn validation_happens_before_any_mutation() {
     let mut edit = MutableDocument::new(Document::open(&source[..]).expect("reopen"));
     assert!(edit.set_page_annotation_exdata(0, 9, None).is_err());
 }
+
+#[test]
+fn empty_exdata_type_and_subtype_names_are_refused() {
+    for exdata in ["<< /Type / >>", "<< /Subtype / >>"] {
+        let bytes = with_annotation(exdata, "");
+        let document = Document::open(&bytes[..]).expect("opens");
+        let error = document
+            .page_annotation_exdata(0)
+            .expect_err("empty ExData name refused");
+        assert!(
+            matches!(error, Error::Malformed { .. }),
+            "{exdata}: {error:?}"
+        );
+    }
+}

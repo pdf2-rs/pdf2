@@ -138,7 +138,13 @@ impl Document {
         let resolved = self.resolve_shallow(value)?;
         match resolved {
             None | Some(Object::Null) => Ok(None),
-            Some(Object::Name(name)) => crate::caps::bytes(&name).map(Some),
+            Some(Object::Name(name)) => {
+                let text = crate::caps::bytes(&name)?;
+                if text.is_empty() {
+                    return Err(Error::malformed(what));
+                }
+                Ok(Some(text))
+            }
             Some(_) => Err(Error::malformed(what)),
         }
     }
