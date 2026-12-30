@@ -132,3 +132,26 @@ The exact 1.86.0 full gate passed: npm **3,763,012 / 3,932,160** gzip, demo
 **537,842 / 552,960**, and benchmarks within the 10% tolerance. A pre-release
 file-length gate failure (`src/document_edit.rs` 503 > 500 lines after the
 feature merges) was fixed in `#1736` before the release rerun.
+
+## `1.86.1` maintenance outcome
+
+Twelve maintenance PRs landed after `1.86.0`: correctness `#1748` (refuse
+non-finite and oversized destination view arguments), `#1749` (precheck Info
+extras entry ceiling before building) and `#1750` (roll back output-intent
+writes when object numbers run out); performance `#1741` (share parsed
+annotation dictionaries and cap subtypes), `#1742` (borrow prepress pages and
+cache page ids), `#1743` (borrow cached page content in render/wasm/byte count)
+and `#1744` (probe image colour context once per draw); security `#1745` (bound
+aggregate action entries across bulk reads), `#1746` (bound aggregate file-spec
+ID/text bytes) and `#1747` (bound output-intent profile-ref retention);
+`#1751` (borrow AcroForm `/DR` alias chains and detect cycles); clean code
+`#1740` (share the 16-hop indirect-reference resolver).
+
+`1.86.1` was released from `df998ec401ee03361bb5ffec5f75892f4793998b`
+(`chore: prepare the 1.86.1 release (#1752)`) through `scripts/release.sh`
+after a green `cargo gate --full`, green release PR and post-merge main
+CI/Pages, and the five tagged publish workflows. The final gate measured npm
+**3,787,839 B gzip** (ceiling **3,932,160**, 144,321 B headroom), demo
+**3,926,527 B gzip** (ceiling **4,096,000**, 169,473 B headroom), browser smoke
+**534,485 B gzip** (ceiling **542,720**) and WASI smoke **545,801 B gzip**
+(ceiling **552,960**), with benchmarks within the 10% gate.
