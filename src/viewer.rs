@@ -29,6 +29,32 @@ pub(crate) fn validate_catalog_version(version: &str) -> Result<()> {
     Ok(())
 }
 
+/// Validate the catalog base URI (`/URI /Base`, §7.7.2, §12.6.4.8): a
+/// non-empty ASCII URI string without control characters, within the catalog
+/// string cap.
+pub(crate) fn validate_catalog_base_uri(uri: &str) -> Result<()> {
+    if uri.len() > MAX_CATALOG_VALUE_BYTES {
+        return Err(Error::TooMany {
+            what: "a catalog string",
+            limit: MAX_CATALOG_VALUE_BYTES,
+        });
+    }
+    if !uri.is_ascii() {
+        return Err(Error::malformed(
+            "the catalog /URI /Base must be an ASCII string",
+        ));
+    }
+    if uri.is_empty() {
+        return Err(Error::malformed("the catalog /URI /Base must not be empty"));
+    }
+    if uri.chars().any(char::is_control) {
+        return Err(Error::malformed(
+            "the catalog /URI /Base must not contain control characters",
+        ));
+    }
+    Ok(())
+}
+
 /// PDF versions.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ViewerPreferences {
@@ -191,6 +217,60 @@ impl Document {
     /// Read the catalog's `/Version` name, or `None` when absent.
     pub fn document_catalog_version(&self) -> Result<Option<String>> {
         self.catalog_name(b"Version")
+    }
+
+    /// Read the catalog's base URI (`/URI /Base`, §7.7.2 Table 29,
+    /// §12.6.4.8), or `None` when absent.
+    ///
+    /// A null `/URI` or `/Base` reads as absent. A `/URI` that is not a
+    /// dictionary, a `/Base` that is not a string, an overlong, empty or
+    /// non-ASCII string, or a control character is refused.
+    pub fn document_base_uri(&self) -> Result<Option<String>> {
+        let root = match self.trailer().get(b"Root") {
+            Some(Object::Reference(id)) => *id,
+            _ => return Err(Error::malformed("/Root must be an indirect object")),
+        };
+        let Some(uri_value) = self.with_object(root, |object| {
+            Ok(object.as_dict().and_then(|dict| dict.get(b"URI").cloned()))
+        })?
+        else {
+            return Ok(None);
+        };
+        let uri = match self.resolve_shallow(Some(&uri_value))? {
+            None | Some(Object::Null) => return Ok(None),
+            Some(Object::Dictionary(dict)) => dict,
+            Some(_) => return Err(Error::malformed("the catalog /URI must be a dictionary")),
+        };
+        if uri.entries().len() > 4096 {
+            return Err(Error::TooMany {
+                what: "/URI entries",
+                limit: 4096,
+            });
+        }
+        let Some(base_value) = uri.get(b"Base") else {
+            return Ok(None);
+        };
+        match self.resolve_shallow(Some(base_value))? {
+            None | Some(Object::Null) => Ok(None),
+            Some(Object::String(text)) => {
+                let bytes = text.as_bytes();
+                if bytes.len() > MAX_CATALOG_VALUE_BYTES {
+                    return Err(Error::TooMany {
+                        what: "a catalog string",
+                        limit: MAX_CATALOG_VALUE_BYTES,
+                    });
+                }
+                if !bytes.is_ascii() {
+                    return Err(Error::malformed(
+                        "the catalog /URI /Base must be an ASCII string",
+                    ));
+                }
+                let value = String::from_utf8_lossy(bytes).into_owned();
+                validate_catalog_base_uri(&value)?;
+                Ok(Some(value))
+            }
+            Some(_) => Err(Error::malformed("the catalog /URI /Base must be a string")),
+        }
     }
 
     /// Read the catalog's `/ViewerPreferences` dictionary (§12.2).
