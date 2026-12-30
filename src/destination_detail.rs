@@ -16,6 +16,13 @@ use crate::error::{Error, Result};
 use crate::navigate::{Destination, DestinationKind, MAX_DESTINATION_DEPTH, destination_kind};
 use crate::object::Object;
 
+/// Largest trailing argument count accepted for an unmodelled view form.
+///
+/// The known forms take at most four arguments (`/FitR`); an unknown form has
+/// no syntax to justify more, so a small bound keeps a huge destination array
+/// from being collected into `Vec<Option<f64>>` without limit.
+const MAX_UNKNOWN_VIEW_ARGUMENTS: usize = 16;
+
 /// The exact view parameters of an explicit destination (§12.3.2.2, Table 149).
 #[derive(Debug, Clone, PartialEq)]
 pub struct DestinationViewDetail {
@@ -183,6 +190,12 @@ impl Document {
         };
         let arguments = &items[2..];
         let Some(expected) = expected else {
+            if arguments.len() > MAX_UNKNOWN_VIEW_ARGUMENTS {
+                return Err(Error::TooMany {
+                    what: "a destination view's arguments",
+                    limit: MAX_UNKNOWN_VIEW_ARGUMENTS,
+                });
+            }
             return Ok(DestinationViewDetail {
                 args: self.parse_view_arguments(arguments, true)?,
                 form,
@@ -212,8 +225,13 @@ impl Document {
                 .unwrap_or(Object::Null);
             let value = match resolved {
                 Object::Integer(value) => Some(value as f64),
-                Object::Real(value) => Some(value),
+                Object::Real(value) if value.is_finite() => Some(value),
                 Object::Null if allow_null => None,
+                Object::Real(_) => {
+                    return Err(Error::malformed(
+                        "a destination view argument is not a finite number",
+                    ));
+                }
                 _ => {
                     return Err(Error::malformed(
                         "a destination view argument is not a number or null",

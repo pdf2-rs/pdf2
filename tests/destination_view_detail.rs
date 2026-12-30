@@ -324,6 +324,75 @@ fn malformed_view_arguments_are_refused_while_existing_destinations_resolve() {
 }
 
 #[test]
+fn non_finite_view_arguments_are_refused_while_finite_ones_resolve() {
+    let huge = format!("{}.0", "9".repeat(400));
+    let bytes = pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R /Dests 4 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+        &format!(
+            "<< /InfFitH [3 0 R /FitH {huge}] /NegInfXyz [3 0 R /XYZ -{huge} 0 0] \
+/Zero [3 0 R /FitH 0] /Negative [3 0 R /FitH -5.5] >>"
+        ),
+    ]);
+    let document = Document::open(bytes).expect("opens");
+    for name in ["InfFitH", "NegInfXyz"] {
+        let error = document
+            .named_destination_detail(name)
+            .expect_err("non-finite view argument is refused");
+        assert!(
+            matches!(error, Error::Malformed { .. }),
+            "{name}: {error:?}"
+        );
+    }
+    assert_eq!(
+        document
+            .named_destination_detail("Zero")
+            .expect("lookup")
+            .expect("present")
+            .view,
+        view("FitH", &[Some(0.0)])
+    );
+    assert_eq!(
+        document
+            .named_destination_detail("Negative")
+            .expect("lookup")
+            .expect("present")
+            .view,
+        view("FitH", &[Some(-5.5)])
+    );
+}
+
+#[test]
+fn unknown_view_forms_cap_trailing_arguments() {
+    let at_cap = (0..16).map(|i| i.to_string()).collect::<Vec<_>>().join(" ");
+    let over_cap = (0..1024)
+        .map(|i| i.to_string())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let bytes = pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R /Dests 4 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
+        &format!("<< /AtCap [3 0 R /Custom {at_cap}] /OverCap [3 0 R /Custom {over_cap}] >>"),
+    ]);
+    let document = Document::open(bytes).expect("opens");
+    let detail = document
+        .named_destination_detail("AtCap")
+        .expect("lookup")
+        .expect("present");
+    assert_eq!(detail.view.form, "Custom");
+    assert_eq!(detail.view.args.len(), 16);
+    let error = document
+        .named_destination_detail("OverCap")
+        .expect_err("over-cap unknown view is refused");
+    assert!(
+        matches!(error, Error::TooMany { limit: 16, .. }),
+        "{error:?}"
+    );
+}
+
+#[test]
 fn authored_outline_and_named_destination_views_round_trip() {
     let bytes = one_page("");
     let views = [
