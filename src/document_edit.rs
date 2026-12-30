@@ -74,6 +74,7 @@ mod page_identity_edit;
 mod page_metadata_edit;
 mod page_prepress_edit;
 mod page_pressteps_edit;
+mod page_struct_parents_edit;
 mod page_thumbnail_edit;
 mod page_viewport_edit;
 mod parts_edit;
