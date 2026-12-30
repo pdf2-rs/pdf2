@@ -27,6 +27,7 @@ mod action_transition;
 mod action_write;
 pub mod additional_actions;
 mod aes_fast;
+mod annotation_alpha;
 pub mod annotation_appearance;
 mod annotation_cap;
 pub mod annotation_caret;
@@ -229,6 +230,7 @@ pub use action_transition::{TRANSITION_DIRECTIONS, TransitionAction};
 pub use additional_actions::{
     AnnotationAdditionalActions, CatalogAdditionalActions, PageAdditionalActions,
 };
+pub use annotation_alpha::AnnotationAlphaDetail;
 pub use annotation_appearance::{AnnotationAppearance, AppearanceRole};
 pub use annotation_caret::{CARET_SYMBOLS, CaretAnnotation};
 pub use annotation_exdata::{AnnotationExData, AnnotationExDataValue, MAX_EXDATA_ENTRIES};

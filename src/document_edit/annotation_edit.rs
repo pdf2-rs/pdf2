@@ -204,6 +204,36 @@ impl MutableDocument {
         })
     }
 
+    /// Set or clear one annotation's non-stroking constant `/ca` opacity
+    /// (§12.5.2 Table 166).
+    ///
+    /// `Some(alpha)` requires a finite value in `0..=1` and writes `/ca` as a
+    /// real number; `None` removes `/ca`. `/CA`, `/BM` and all other annotation
+    /// keys are preserved, and validation happens before the annotation
+    /// changes.
+    pub fn set_page_annotation_alpha(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        alpha: Option<f64>,
+    ) -> Result<()> {
+        if let Some(alpha) = alpha
+            && (!alpha.is_finite() || !(0.0..=1.0).contains(&alpha))
+        {
+            return Err(Error::malformed(
+                "annotation /ca must be a finite number in 0..=1",
+            ));
+        }
+        self.update_annotation(index, annotation_index, |dict| match alpha {
+            Some(alpha) => {
+                dict.insert("ca", Object::Real(alpha));
+            }
+            None => {
+                dict.remove(b"ca");
+            }
+        })
+    }
+
     /// Set or clear one annotation's `/T` title string.
     pub fn set_page_annotation_title(
         &mut self,
