@@ -2,8 +2,9 @@
 //! (§12.4.4.2, Table 163).
 
 use pdf2::{
-    Action, ActionDetail, Destination, DestinationKind, Document, DocumentBuilder, Error,
-    MutableDocument, ObjectId, OcgStateChange, PRESSTEPS_MAX_NODES, PresentationStepEntry, Rect,
+    ACTION_AGGREGATE_MAX_ENTRIES, Action, ActionDetail, Destination, DestinationKind, Document,
+    DocumentBuilder, Error, MutableDocument, ObjectId, OcgStateChange, PRESSTEPS_MAX_NODES,
+    PresentationStepEntry, Rect,
 };
 
 fn pdf(objects: &[String]) -> Vec<u8> {
@@ -64,6 +65,22 @@ fn entry(
     }
 }
 
+fn large_submit_form_entries(steps: usize) -> Vec<PresentationStepEntry> {
+    (0..steps)
+        .map(|_| {
+            entry(
+                None,
+                Some(ActionDetail::SubmitForm {
+                    file: "https://submit.example".to_owned(),
+                    fields: (0..4096).map(|index| format!("field-{index}")).collect(),
+                    flags: 0,
+                }),
+                None,
+            )
+        })
+        .collect()
+}
+
 fn sample_entries() -> Vec<PresentationStepEntry> {
     vec![
         entry(
@@ -86,6 +103,49 @@ fn sample_entries() -> Vec<PresentationStepEntry> {
             ))),
         ),
     ]
+}
+
+#[test]
+fn authored_chain_actions_share_the_aggregate_budget() {
+    // 16 × 4096 = 65,536 field names: exactly ACTION_AGGREGATE_MAX_ENTRIES.
+    let at_cap = large_submit_form_entries(16);
+    let over = large_submit_form_entries(17);
+    let expected = Error::TooMany {
+        what: "action entries across a bulk read",
+        limit: ACTION_AGGREGATE_MAX_ENTRIES,
+    };
+
+    let mut edit = MutableDocument::new(Document::open(basic_page("")).expect("opens"));
+    edit.set_presentation_steps(0, &at_cap)
+        .expect("at cap sets");
+    let saved = edit.save_incremental().expect("saves");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    assert_eq!(reopened.presentation_steps(0).expect("reads").len(), 16);
+
+    let mut edit = MutableDocument::new(reopened);
+    assert_eq!(
+        edit.set_presentation_steps(0, &over)
+            .expect_err("over cap refused"),
+        expected
+    );
+    assert!(edit.changes().is_empty(), "refusal leaves no changes");
+    let saved = edit.save_incremental().expect("saves");
+    let reopened = Document::open(&saved[..]).expect("reopens");
+    assert_eq!(reopened.presentation_steps(0).expect("reads").len(), 16);
+
+    let mut builder = DocumentBuilder::new();
+    builder.add_page(Rect::new(0.0, 0.0, 100.0, 100.0), "");
+    builder
+        .set_presentation_steps(0, &at_cap)
+        .expect("builder at cap sets");
+    assert_eq!(
+        builder
+            .set_presentation_steps(0, &over)
+            .expect_err("builder over cap refused"),
+        expected
+    );
+    let built = Document::open(builder.save().expect("saves")).expect("opens");
+    assert_eq!(built.presentation_steps(0).expect("reads").len(), 16);
 }
 
 fn refusal(error: Error, expected: &str) {

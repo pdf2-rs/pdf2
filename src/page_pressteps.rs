@@ -287,6 +287,9 @@ impl Document {
 }
 
 /// Validate authored steps before anything is serialized or mutated.
+///
+/// Actions share one [`ActionBudget`] across the whole chain, matching the
+/// entries [`Document::presentation_steps`] retains when reading it back.
 pub(crate) fn validate_entries(steps: &[PresentationStepEntry]) -> Result<()> {
     if steps.len() > PRESSTEPS_MAX_NODES {
         return Err(Error::TooMany {
@@ -294,6 +297,7 @@ pub(crate) fn validate_entries(steps: &[PresentationStepEntry]) -> Result<()> {
             limit: PRESSTEPS_MAX_NODES,
         });
     }
+    let mut budget = ActionBudget::new();
     for step in steps {
         if let Some(seconds) = step.duration
             && (!seconds.is_finite() || seconds < 0.0)
@@ -301,6 +305,12 @@ pub(crate) fn validate_entries(steps: &[PresentationStepEntry]) -> Result<()> {
             return Err(Error::malformed(
                 "a /PresSteps step /Dur must be finite and non-negative",
             ));
+        }
+        if let Some(action) = &step.next_action {
+            budget.charge_action_detail(action)?;
+        }
+        if let Some(action) = &step.previous_action {
+            budget.charge_action_detail(action)?;
         }
     }
     Ok(())

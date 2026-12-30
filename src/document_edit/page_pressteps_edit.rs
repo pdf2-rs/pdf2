@@ -19,9 +19,11 @@ impl MutableDocument {
     /// and validated before anything changes, so an unsupported action, an
     /// out-of-range destination page, a reserved form flag bit, an undeclared
     /// optional-content group, a non-finite or negative duration, an
-    /// out-of-range page index or more than
-    /// [`PRESSTEPS_MAX_NODES`](crate::PRESSTEPS_MAX_NODES) steps leaves the
-    /// overlay unchanged. An empty slice removes `/PresSteps` and preserves
+    /// out-of-range page index, more than
+    /// [`PRESSTEPS_MAX_NODES`](crate::PRESSTEPS_MAX_NODES) steps or action
+    /// entries past
+    /// [`ACTION_AGGREGATE_MAX_ENTRIES`](crate::ACTION_AGGREGATE_MAX_ENTRIES)
+    /// across the chain leaves the overlay unchanged. An empty slice removes `/PresSteps` and preserves
     /// every unrelated page entry.
     pub fn set_presentation_steps(
         &mut self,

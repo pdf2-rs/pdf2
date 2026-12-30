@@ -19,10 +19,12 @@ impl DocumentBuilder {
     /// Durations must be finite and non-negative, actions are serialized
     /// through [`ActionDetail`](crate::ActionDetail) and validated before the
     /// builder changes, and more than
-    /// [`PRESSTEPS_MAX_NODES`](crate::PRESSTEPS_MAX_NODES) steps, an
-    /// out-of-range page index or an undeclared optional-content group is
-    /// refused. An empty slice removes `/PresSteps` and preserves unrelated
-    /// page entries.
+    /// [`PRESSTEPS_MAX_NODES`](crate::PRESSTEPS_MAX_NODES) steps, action
+    /// entries past
+    /// [`ACTION_AGGREGATE_MAX_ENTRIES`](crate::ACTION_AGGREGATE_MAX_ENTRIES)
+    /// across the chain, an out-of-range page index or an undeclared
+    /// optional-content group is refused. An empty slice removes `/PresSteps`
+    /// and preserves unrelated page entries.
     pub fn set_presentation_steps(
         &mut self,
         index: usize,
