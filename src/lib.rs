@@ -121,6 +121,7 @@ pub mod page_extgstate;
 pub mod page_group;
 pub mod page_inventory;
 pub mod page_metadata;
+pub mod page_output_intents;
 pub mod page_prepress;
 pub mod page_pressteps;
 pub mod page_thumbnail;

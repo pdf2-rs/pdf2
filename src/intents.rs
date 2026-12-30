@@ -161,6 +161,79 @@ pub(crate) fn output_intent_dictionary(
     Object::Dictionary(dict)
 }
 
+/// Parse an `/OutputIntents` value, returning `None` for null.
+///
+/// Shared by the catalog reader and the per-page override reader so both
+/// enforce the same entry caps, dictionary shape and field decoding.
+pub(crate) fn parse_output_intents(
+    document: &Document,
+    value: &Object,
+) -> Result<Option<Vec<OutputIntent>>> {
+    if let Object::Array(items) = value
+        && items.len() > 4096
+    {
+        return Err(Error::TooMany {
+            what: "/OutputIntents entries",
+            limit: 4096,
+        });
+    }
+    let Some(resolved) = document.resolve_shallow(Some(value))? else {
+        return Ok(None);
+    };
+    let Object::Array(items) = resolved else {
+        if matches!(resolved, Object::Null) {
+            return Ok(None);
+        }
+        return Err(Error::malformed("/OutputIntents must be an array"));
+    };
+    if items.len() > 4096 {
+        return Err(Error::TooMany {
+            what: "/OutputIntents entries",
+            limit: 4096,
+        });
+    }
+    let string = |dict: &Dictionary, key: &[u8]| -> Result<Option<String>> {
+        let Some(value) = dict.get(key) else {
+            return Ok(None);
+        };
+        match document.resolve_shallow(Some(value))? {
+            Some(Object::String(text)) => Ok(Some(crate::caps::text(&text)?)),
+            _ => Ok(None),
+        }
+    };
+    let mut intents = Vec::with_capacity(items.len());
+    for item in items {
+        let Some(Object::Dictionary(dict)) = document.resolve_shallow(Some(&item))? else {
+            return Err(Error::malformed(
+                "an /OutputIntents entry must be a dictionary",
+            ));
+        };
+        if dict.entries().len() > 4096 {
+            return Err(Error::TooMany {
+                what: "/OutputIntents entry dictionary entries",
+                limit: 4096,
+            });
+        }
+        let subtype =
+            match document.resolve_shallow(Some(dict.get(b"S").unwrap_or(&Object::Null)))? {
+                Some(Object::Name(name)) => crate::caps::bytes(&name)?,
+                _ => String::new(),
+            };
+        let destination_profile = dict
+            .get(b"DestOutputProfile")
+            .and_then(Object::as_reference);
+        intents.push(OutputIntent {
+            subtype,
+            output_condition_identifier: string(&dict, b"OutputConditionIdentifier")?,
+            output_condition: string(&dict, b"OutputCondition")?,
+            registry_name: string(&dict, b"RegistryName")?,
+            info: string(&dict, b"Info")?,
+            destination_profile,
+        });
+    }
+    Ok(Some(intents))
+}
+
 impl Document {
     /// The catalog's `/OutputIntents` array (§14.11.2), in declaration order.
     ///
@@ -171,69 +244,7 @@ impl Document {
         let Some(value) = catalog.get(b"OutputIntents") else {
             return Ok(Vec::new());
         };
-        if let Object::Array(items) = value
-            && items.len() > 4096
-        {
-            return Err(Error::TooMany {
-                what: "/OutputIntents entries",
-                limit: 4096,
-            });
-        }
-        let Some(resolved) = self.resolve_shallow(Some(value))? else {
-            return Ok(Vec::new());
-        };
-        let Object::Array(items) = resolved else {
-            if matches!(resolved, Object::Null) {
-                return Ok(Vec::new());
-            }
-            return Err(Error::malformed("/OutputIntents must be an array"));
-        };
-        if items.len() > 4096 {
-            return Err(Error::TooMany {
-                what: "/OutputIntents entries",
-                limit: 4096,
-            });
-        }
-        let string = |dict: &crate::object::Dictionary, key: &[u8]| -> Result<Option<String>> {
-            let Some(value) = dict.get(key) else {
-                return Ok(None);
-            };
-            match self.resolve_shallow(Some(value))? {
-                Some(Object::String(text)) => Ok(Some(crate::caps::text(&text)?)),
-                _ => Ok(None),
-            }
-        };
-        let mut intents = Vec::with_capacity(items.len());
-        for item in items {
-            let Some(Object::Dictionary(dict)) = self.resolve_shallow(Some(&item))? else {
-                return Err(Error::malformed(
-                    "an /OutputIntents entry must be a dictionary",
-                ));
-            };
-            if dict.entries().len() > 4096 {
-                return Err(Error::TooMany {
-                    what: "/OutputIntents entry dictionary entries",
-                    limit: 4096,
-                });
-            }
-            let subtype =
-                match self.resolve_shallow(Some(dict.get(b"S").unwrap_or(&Object::Null)))? {
-                    Some(Object::Name(name)) => crate::caps::bytes(&name)?,
-                    _ => String::new(),
-                };
-            let destination_profile = dict
-                .get(b"DestOutputProfile")
-                .and_then(Object::as_reference);
-            intents.push(OutputIntent {
-                subtype,
-                output_condition_identifier: string(&dict, b"OutputConditionIdentifier")?,
-                output_condition: string(&dict, b"OutputCondition")?,
-                registry_name: string(&dict, b"RegistryName")?,
-                info: string(&dict, b"Info")?,
-                destination_profile,
-            });
-        }
-        Ok(intents)
+        Ok(parse_output_intents(self, value)?.unwrap_or_default())
     }
 
     /// `/OutputIntents` subtype names in declaration order.

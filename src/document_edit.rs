@@ -71,6 +71,7 @@ mod page_extgstate_edit;
 mod page_group_edit;
 mod page_identity_edit;
 mod page_metadata_edit;
+mod page_output_intents_edit;
 mod page_prepress_edit;
 mod page_pressteps_edit;
 mod page_thumbnail_edit;
