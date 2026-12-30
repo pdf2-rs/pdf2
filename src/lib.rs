@@ -25,6 +25,7 @@ mod aes_fast;
 pub mod annotation_appearance;
 mod annotation_cap;
 pub mod annotation_caret;
+pub mod annotation_exdata;
 pub mod annotation_free_text;
 pub mod annotation_geometry;
 mod annotation_language;
@@ -204,6 +205,7 @@ pub use additional_actions::{
 };
 pub use annotation_appearance::{AnnotationAppearance, AppearanceRole};
 pub use annotation_caret::{CARET_SYMBOLS, CaretAnnotation};
+pub use annotation_exdata::{AnnotationExData, AnnotationExDataValue, MAX_EXDATA_ENTRIES};
 pub use annotation_free_text::{FreeTextAnnotation, FreeTextProperties};
 pub use annotation_geometry::AnnotationGeometry;
 pub use annotation_line::{LINE_CAPTION_POSITIONS, LineAnnotation, LineAnnotationProperties};

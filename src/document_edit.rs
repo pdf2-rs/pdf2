@@ -5,6 +5,7 @@ mod annotation_attachment_api;
 mod annotation_author;
 pub(crate) mod annotation_build;
 mod annotation_edit;
+mod annotation_exdata_edit;
 mod annotation_flatten;
 mod annotation_geometry;
 mod annotation_language_edit;
