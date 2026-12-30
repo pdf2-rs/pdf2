@@ -495,9 +495,6 @@ Shipped 2026-12-30 — `cargo test --test annotation_rich_text`, `cargo test -p 
 | --- | --- | --- |
 | `12.5.2` Annotation `/RC` rich-text strings | shipped | `AnnotationRichText` and `Document::page_annotation_rich_text` (`src/annotation_rich_text.rs`, re-exported from `src/lib.rs`) read each annotation's `/RC` text string or stream, resolving indirect references, decoding streams through the bounded filter path with an 8,194-byte decode ceiling and 4,096-byte text cap, reading absent/`null` as `None` and refusing other types, malformed streams and oversize values; `MutableDocument::set_page_annotation_rich_text` (`src/document_edit/annotation_properties_edit.rs`) writes a PDF text string or clears `/RC` while preserving unrelated keys and refusing bad targets atomically; CLI `set-annotation-properties` (`richText`) and wasm `pageAnnotationRichText`/`setAnnotationRichText` mirror it. Pinned by `tests/annotation_rich_text.rs`, `crates/pdf2-cli/tests/annotation_rich_text.rs` and `crates/pdf2-wasm/check-wave16.mjs`. Owner: item 8 |
 
-| `12.5.6.5` Caret annotation `/Sy` symbol | shipped | `CARET_SYMBOLS`, `CaretAnnotation` and `Document::page_caret_annotations` (`src/annotation_caret.rs`, re-exported from `src/lib.rs`) read every `/Caret` annotation's `/Sy` symbol (`P` or `None`; absent/null means no symbol), refusing non-name and unknown values; `MutableDocument::set_page_annotation_caret_symbol` (`src/document_edit/annotation_wave20.rs`) writes or removes `/Sy` atomically after refusing unknown names, non-Caret targets and missing indices while preserving `/RD`, `/Contents`, appearances and unrelated keys. Pinned by `tests/caret_symbol.rs`. |
-
-
 ## Release 1.86
 
 
