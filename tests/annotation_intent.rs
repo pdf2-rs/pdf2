@@ -194,3 +194,13 @@ fn invalid_updates_are_refused_before_mutation() {
         vec![Some("LineArrow".into()), None]
     );
 }
+
+#[test]
+fn control_bytes_in_annotation_intent_are_refused_when_reading() {
+    let bytes = single("<< /Type /Annot /Subtype /Text /Rect [0 0 10 10] /IT /Bad#01Name >>");
+    let document = Document::open(&bytes[..]).expect("opens");
+    let error = document
+        .page_annotation_intents(0)
+        .expect_err("control byte in /IT refused");
+    assert!(matches!(error, Error::Malformed { .. }), "{error:?}");
+}
