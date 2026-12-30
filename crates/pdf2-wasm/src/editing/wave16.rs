@@ -316,6 +316,40 @@ impl PdfDocument {
         Ok(array.into())
     }
 
+    /// Annotation `/RC` rich-text strings in `/Annots` order; absent entries
+    /// are `null`.
+    #[wasm_bindgen(js_name = pageAnnotationRichText)]
+    pub fn page_annotation_rich_text(&self, index: usize) -> Result<JsValue, JsError> {
+        let entries = self
+            .document
+            .page_annotation_rich_text(index)
+            .map_err(failure)?;
+        let array = js_sys::Array::new();
+        for entry in entries {
+            array.push(
+                &entry
+                    .as_ref()
+                    .map_or(JsValue::NULL, |rich| JsValue::from_str(&rich.text)),
+            );
+        }
+        Ok(array.into())
+    }
+
+    /// Set or clear one annotation's `/RC` rich-text string. Returns the
+    /// incrementally updated PDF bytes.
+    #[wasm_bindgen(js_name = setAnnotationRichText)]
+    pub fn set_annotation_rich_text(
+        &self,
+        index: usize,
+        annotation_index: usize,
+        rich_text: Option<String>,
+    ) -> Result<js_sys::Uint8Array, JsError> {
+        let mut edit = self.editable()?;
+        edit.set_page_annotation_rich_text(index, annotation_index, rich_text.as_deref())
+            .map_err(failure)?;
+        Self::saved(&edit)
+    }
+
     /// Set or clear one annotation's `/AS` appearance state. Returns the
     /// incrementally updated PDF bytes.
     #[wasm_bindgen(js_name = setAnnotationAppearanceState)]

@@ -114,6 +114,10 @@ fn set_properties(
         edit.set_page_annotation_creation_date(page, annotation, date.as_deref())
             .map_err(|error| at(run, error))?;
     }
+    if let Some(rich_text) = &parsed.rich_text {
+        edit.set_page_annotation_rich_text(page, annotation, rich_text.as_deref())
+            .map_err(|error| at(run, error))?;
+    }
     if let Some(actions) = &parsed.additional_actions {
         match actions {
             Some(actions) => edit.set_page_annotation_additional_actions(page, annotation, actions),

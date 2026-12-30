@@ -452,6 +452,33 @@ impl MutableDocument {
             }
         })
     }
+
+    /// Set or clear one annotation's `/RC` rich-text string (§12.5.2
+    /// Table 164, §12.5.6).
+    ///
+    /// A present value is written as a PDF text string after checking it
+    /// against the crate's text cap; `None` removes `/RC`. Unrelated
+    /// annotation entries are preserved and every refusal happens before the
+    /// document changes.
+    pub fn set_page_annotation_rich_text(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        rich_text: Option<&str>,
+    ) -> Result<()> {
+        let object = match rich_text {
+            Some(text) => Some(crate::document_edit::text_object(text)?),
+            None => None,
+        };
+        self.update_annotation(index, annotation_index, |dict| match &object {
+            Some(value) => {
+                dict.insert("RC", value.clone());
+            }
+            None => {
+                dict.remove(b"RC");
+            }
+        })
+    }
 }
 
 fn appearance_state_name(name: &str) -> Result<()> {
