@@ -301,3 +301,35 @@ fn authoring_refuses_invalid_values_before_mutating() {
         None
     );
 }
+
+#[test]
+fn mk_and_icon_fit_dictionary_entries_are_capped() {
+    let mut extras = String::new();
+    for index in 0..4096 {
+        extras.push_str(&format!(" /K{index} 1"));
+    }
+    let first_mk =
+        format!("<< /Type /Annot /Subtype /Widget /Rect [10 10 80 40] /MK << /TP 2{extras} >> >>");
+    let bytes = annotations_pdf(
+        &first_mk,
+        "<< /Type /Annot /Subtype /Widget /Rect [10 50 80 80] >>",
+    );
+    let document = Document::open(&bytes[..]).expect("opens");
+    assert!(matches!(
+        document.page_annotation_mk_entries(0),
+        Err(Error::TooMany { .. })
+    ));
+
+    let first_mk = format!(
+        "<< /Type /Annot /Subtype /Widget /Rect [10 10 80 40] /MK << /IF << /SW /B{extras} >> >> >>"
+    );
+    let bytes = annotations_pdf(
+        &first_mk,
+        "<< /Type /Annot /Subtype /Widget /Rect [10 50 80 80] >>",
+    );
+    let document = Document::open(&bytes[..]).expect("opens");
+    assert!(matches!(
+        document.page_annotation_mk_entries(0),
+        Err(Error::TooMany { .. })
+    ));
+}
