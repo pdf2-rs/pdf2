@@ -33,6 +33,7 @@ pub mod annotation_mk;
 pub mod annotation_oc;
 pub mod annotation_popup;
 pub mod annotation_redact;
+pub mod annotation_redact_replacement;
 pub mod annotation_reply;
 pub mod annotation_review;
 pub mod annotation_rich_text;
@@ -209,6 +210,7 @@ pub use annotation_line_ends::{LINE_ENDINGS, LineEndings};
 pub use annotation_mk::AnnotationAppearanceCharacteristics;
 pub use annotation_popup::AnnotationPopup;
 pub use annotation_redact::{RedactAnnotation, RedactProperties};
+pub use annotation_redact_replacement::RedactReplacement;
 pub use annotation_reply::{AnnotationReply, ReplyKind};
 pub use annotation_review::{
     ANNOTATION_STATE_MODELS, AnnotationReviewState, HIGHLIGHT_MODES, MARKED_STATES, REVIEW_STATES,
