@@ -308,6 +308,9 @@ pub fn forms(run: &Run, settings: bool, defaults: bool) -> Result<(), Failure> {
     }
     let fields = pdf2::fields(&document).map_err(|error| at(run, error))?;
     if run.json {
+        let tab_indexes = document
+            .form_field_tab_indexes()
+            .map_err(|error| at(run, error))?;
         let mut out = json::buffer_stdout();
         let _ = write!(
             out,
@@ -334,7 +337,12 @@ pub fn forms(run: &Run, settings: bool, defaults: bool) -> Result<(), Failure> {
             } else {
                 let _ = write!(out, "null");
             }
-            let _ = write!(out, ",\"flags\":{}}}", field.flags);
+            let _ = write!(out, ",\"flags\":{},\"tabIndex\":", field.flags);
+            let _ = match tab_indexes[index] {
+                Some(tab_index) => write!(out, "{tab_index}"),
+                None => write!(out, "null"),
+            };
+            let _ = write!(out, "}}");
         }
         let _ = writeln!(out, "]}}");
     } else {

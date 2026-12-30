@@ -55,4 +55,38 @@ impl MutableDocument {
     pub fn set_field_default_style(&mut self, name: &str, style: Option<&str>) -> Result<()> {
         self.set_field_text_entry(name, b"DS", style)
     }
+
+    /// Set or clear a field's `/TI` tab order index (§12.7.3.1).
+    ///
+    /// `/TI` is a non-negative integer; `None` removes the entry from the
+    /// field dictionary while preserving unrelated keys. Unknown fields and
+    /// negative values are refused before the document is modified.
+    pub fn set_field_tab_index(&mut self, name: &str, tab_index: Option<i64>) -> Result<()> {
+        if let Some(index) = tab_index
+            && index < 0
+        {
+            return Err(Error::malformed("field /TI must be non-negative"));
+        }
+        let fields = crate::forms::fields(self.base())?;
+        let Some(field) = fields.iter().find(|field| field.name == name) else {
+            return Err(Error::form(format!("no field named `{name}`")));
+        };
+        let id = field
+            .write_id()
+            .ok_or_else(|| Error::form(format!("field `{name}` has no object to write")))?;
+        let mut dict: Dictionary =
+            self.get_object(id)?.as_dict().cloned().ok_or_else(|| {
+                Error::form(format!("field `{name}`'s object is not a dictionary"))
+            })?;
+        match tab_index {
+            Some(index) => {
+                dict.insert("TI", Object::Integer(index));
+            }
+            None => {
+                dict.remove(b"TI");
+            }
+        }
+        self.set_object(id, Object::Dictionary(dict));
+        Ok(())
+    }
 }

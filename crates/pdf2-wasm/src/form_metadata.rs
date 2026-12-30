@@ -57,6 +57,18 @@ impl PdfDocument {
         Ok(object.into())
     }
 
+    /// Each AcroForm field's `/TI` tab order index in document order, or `null`.
+    #[wasm_bindgen(js_name = formFieldTabIndexes)]
+    pub fn form_field_tab_indexes(&self) -> Result<js_sys::Array, JsError> {
+        let indexes = self.document.form_field_tab_indexes().map_err(failure)?;
+        let array = js_sys::Array::new();
+        for index in indexes {
+            let value = index.map_or(JsValue::NULL, |index| JsValue::from_f64(index as f64));
+            array.push(&value);
+        }
+        Ok(array)
+    }
+
     /// Complete metadata for every AcroForm field.
     #[wasm_bindgen(js_name = formFieldMetadata)]
     pub fn form_field_metadata(&self) -> Result<JsValue, JsError> {
