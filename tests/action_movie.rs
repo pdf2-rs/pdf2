@@ -1,6 +1,6 @@
 //! Reading and authoring `/Movie` actions (§12.6.4.16, Table 202).
 
-use pdf2::{Error, MovieAction, MutableDocument, ObjectId};
+use pdf2::{Dictionary, Error, MovieAction, MutableDocument, Object, ObjectId};
 
 fn build_pdf(objects: &[String]) -> Vec<u8> {
     let mut out = b"%PDF-2.0\n".to_vec();
@@ -323,4 +323,40 @@ fn movie_target_annotation_dictionary_entries_are_capped() {
         doc.page_annotation_movie_actions(0),
         Err(Error::TooMany { .. })
     ));
+}
+
+#[test]
+fn authoring_uses_the_overlay_action_dictionary() {
+    let pdf = build_pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R 5 0 R] >>".to_owned(),
+        "<< /Type /Annot /Subtype /Movie /Rect [0 0 10 10] >>".to_owned(),
+        "<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /A 6 0 R >>".to_owned(),
+        "<< /S /URI /URI (https://base.example) /Keep 1 >>".to_owned(),
+    ]);
+    let mut edit = MutableDocument::new(pdf2::Document::open(&pdf[..]).expect("opens"));
+    let mut updated = Dictionary::new();
+    updated.insert("Keep", Object::Integer(2));
+    edit.set_object(ObjectId::new(6, 0), Object::Dictionary(updated));
+    edit.set_page_annotation_movie_action(
+        0,
+        1,
+        Some(&MovieAction {
+            annotation: ObjectId::new(4, 0),
+            operation: None,
+        }),
+    )
+    .expect("sets movie action");
+    let saved = edit.save_incremental().expect("saves");
+    let reopened = pdf2::Document::open(&saved[..]).expect("reopens");
+    let link = reopened
+        .get_object(ObjectId::new(5, 0))
+        .expect("link object");
+    let action = link
+        .as_dict()
+        .and_then(|dict| dict.get(b"A"))
+        .and_then(Object::as_dict)
+        .expect("movie action dictionary");
+    assert_eq!(action.get(b"Keep").and_then(Object::as_integer), Some(2));
 }

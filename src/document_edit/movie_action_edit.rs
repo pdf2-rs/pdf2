@@ -1,6 +1,7 @@
 //! Movie action authoring on `/Link` annotations (§12.4, §12.6.4.16).
 
 use crate::action_movie::{MovieAction, validate_operation};
+use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
@@ -42,7 +43,7 @@ fn validate_movie_target(edit: &MutableDocument, id: ObjectId) -> Result<()> {
 
 fn movie_action_dictionary(edit: &MutableDocument, dict: &Dictionary) -> Result<Dictionary> {
     match dict.get(b"A") {
-        Some(value) => match edit.base().resolve_shallow(Some(value))? {
+        Some(value) => match edit.resolve(Some(value))? {
             Some(Object::Dictionary(existing)) => Ok(existing),
             _ => Ok(Dictionary::new()),
         },
