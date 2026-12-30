@@ -78,6 +78,7 @@ mod page_thumbnail_edit;
 mod page_viewport_edit;
 mod parts_edit;
 mod piece_edit;
+mod popup_open_edit;
 mod redact_edit;
 mod redact_replacement_edit;
 mod requirements_edit;
