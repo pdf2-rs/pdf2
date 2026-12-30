@@ -56,21 +56,27 @@ impl MutableDocument {
         self.set_field_text_entry(name, b"DS", style)
     }
 
-    /// Set or clear a field's `/TI` tab order index (§12.7.3.1).
+    /// Set or clear a choice field's `/TI` first-visible-option index
+    /// (Table 231).
     ///
-    /// `/TI` is a non-negative integer; `None` removes the entry from the
-    /// field dictionary while preserving unrelated keys. Unknown fields and
-    /// negative values are refused before the document is modified.
-    pub fn set_field_tab_index(&mut self, name: &str, tab_index: Option<i64>) -> Result<()> {
-        if let Some(index) = tab_index
+    /// `/TI` applies only to choice fields and names the first visible option
+    /// of a scrollable list box (default 0). It is a non-negative integer
+    /// stored on the field dictionary itself, not inherited; `None` removes
+    /// the entry while preserving unrelated keys. Unknown fields, non-choice
+    /// fields and negative values are refused before the document is modified.
+    pub fn set_choice_top_index(&mut self, name: &str, top_index: Option<i64>) -> Result<()> {
+        if let Some(index) = top_index
             && index < 0
         {
-            return Err(Error::malformed("field /TI must be non-negative"));
+            return Err(Error::malformed("choice field /TI must be non-negative"));
         }
         let fields = crate::forms::fields(self.base())?;
         let Some(field) = fields.iter().find(|field| field.name == name) else {
             return Err(Error::form(format!("no field named `{name}`")));
         };
+        if field.kind != crate::forms::FieldKind::Choice {
+            return Err(Error::form(format!("field `{name}` is not a choice field")));
+        }
         let id = field
             .write_id()
             .ok_or_else(|| Error::form(format!("field `{name}` has no object to write")))?;
@@ -78,7 +84,7 @@ impl MutableDocument {
             self.get_object(id)?.as_dict().cloned().ok_or_else(|| {
                 Error::form(format!("field `{name}`'s object is not a dictionary"))
             })?;
-        match tab_index {
+        match top_index {
             Some(index) => {
                 dict.insert("TI", Object::Integer(index));
             }

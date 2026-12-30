@@ -1,4 +1,5 @@
-//! AcroForm field `/TI` tab order index reading and authoring (§12.7.3.1).
+//! AcroForm choice field `/TI` first-visible-option index reading and authoring
+//! (Table 231).
 
 use pdf2::{Document, MutableDocument, Object};
 
@@ -26,53 +27,52 @@ fn pdf(objects: &[&str]) -> Vec<u8> {
 }
 
 #[test]
-fn tab_indexes_read_absent_null_inherited_and_indirect_values() {
+fn choice_top_indexes_read_choice_fields_only_and_indirect_values() {
     let document = Document::open(pdf(&[
         "<< /Type /Catalog /Pages 2 0 R /AcroForm 8 0 R >>",
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
-        "<< /T (Parent) /FT /Ch /TI 9 0 R /Kids [5 0 R 6 0 R] >>",
+        "<< /T (Parent) /FT /Ch /TI 9 /Kids [5 0 R 6 0 R] >>",
         "<< /T (Inherited) /Kids [] >>",
-        "<< /T (Own) /TI 2 /Kids [] >>",
-        "<< /T (Absent) /FT /Tx >>",
+        "<< /T (Own) /TI 9 0 R /Kids [] >>",
+        "<< /T (Text) /FT /Tx /TI 5 /Kids [] >>",
         "<< /Fields [4 0 R 7 0 R] >>",
-        "9",
+        "11",
     ]))
     .expect("opens");
     assert_eq!(
-        document.form_field_tab_indexes().expect("tab indexes"),
-        vec![Some(9), Some(2), None],
-        "indirect and inherited /TI resolve, absent is None, in document order"
+        document.form_choice_top_indexes().expect("top indexes"),
+        vec![None, Some(11), None],
+        "only a choice field's own /TI counts; parent /TI is not inherited and non-choice /TI is ignored"
     );
     assert_eq!(
         document.form_field_names().expect("names"),
-        vec!["Parent.Inherited", "Parent.Own", "Absent"]
+        vec!["Parent.Inherited", "Parent.Own", "Text"]
     );
 }
 
 #[test]
-fn tab_indexes_read_inherited_override_and_skip_null() {
+fn choice_top_indexes_treat_null_and_absent_as_none() {
     let document = Document::open(pdf(&[
-        "<< /Type /Catalog /Pages 2 0 R /AcroForm 8 0 R >>",
-        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>",
+        "<< /Type /Pages /Kids [] /Count 0 >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>",
-        "<< /T (Parent) /FT /Ch /TI 9 /Kids [5 0 R 6 0 R 7 0 R] >>",
-        "<< /T (Inherited) /Kids [] >>",
-        "<< /T (Own) /TI 2 /Kids [] >>",
-        "<< /T (Nulled) /TI null /Kids [] >>",
-        "<< /Fields [4 0 R] >>",
+        "<< /Fields [5 0 R 6 0 R 7 0 R] >>",
+        "<< /T (Nulled) /FT /Ch /TI null >>",
+        "<< /T (Absent) /FT /Ch >>",
+        "<< /T (Zero) /FT /Ch /TI 0 >>",
     ]))
     .expect("opens");
     assert_eq!(
-        document.form_field_tab_indexes().expect("tab indexes"),
-        vec![Some(9), Some(2), Some(9)]
+        document.form_choice_top_indexes().expect("top indexes"),
+        vec![None, None, Some(0)]
     );
 }
 
 #[test]
-fn malformed_tab_indexes_are_refused() {
+fn malformed_choice_top_indexes_are_refused() {
     for bad in ["-1", "/Name", "(1)", "1.5"] {
-        let field = format!("<< /T (A) /FT /Tx /TI {bad} >>");
+        let field = format!("<< /T (A) /FT /Ch /TI {bad} >>");
         let document = Document::open(pdf(&[
             "<< /Type /Catalog /Pages 2 0 R /AcroForm 3 0 R >>",
             "<< /Type /Pages /Kids [] /Count 0 >>",
@@ -81,25 +81,25 @@ fn malformed_tab_indexes_are_refused() {
         ]))
         .expect("opens");
         assert!(
-            document.form_field_tab_indexes().is_err(),
-            "an /AcroForm field with /TI {bad} must be refused"
+            document.form_choice_top_indexes().is_err(),
+            "a choice field with /TI {bad} must be refused"
         );
     }
 }
 
 #[test]
-fn set_field_tab_index_writes_updates_clears_and_preserves_keys() {
+fn set_choice_top_index_writes_updates_clears_and_preserves_keys() {
     let bytes = pdf(&[
         "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [3 0 R] >> >>",
         "<< /Type /Pages /Kids [] /Count 0 >>",
         "<< /Type /Annot /Subtype /Widget /FT /Ch /T (Choice) /Rect [0 0 100 20] /TU (Pick one) /TI 4 /Custom (keep) >>",
     ]);
     let mut edit = MutableDocument::new(Document::open(bytes).expect("opens"));
-    edit.set_field_tab_index("Choice", Some(11))
+    edit.set_choice_top_index("Choice", Some(11))
         .expect("update");
     let updated = Document::open(edit.save_incremental().expect("save")).expect("reopens");
     assert_eq!(
-        updated.form_field_tab_indexes().expect("indexes"),
+        updated.form_choice_top_indexes().expect("indexes"),
         vec![Some(11)]
     );
     let metadata = updated.form_field_metadata().expect("metadata");
@@ -116,10 +116,10 @@ fn set_field_tab_index_writes_updates_clears_and_preserves_keys() {
     ));
 
     let mut edit = MutableDocument::new(updated);
-    edit.set_field_tab_index("Choice", None).expect("clear");
+    edit.set_choice_top_index("Choice", None).expect("clear");
     let cleared = Document::open(edit.save_incremental().expect("save")).expect("reopens");
     assert_eq!(
-        cleared.form_field_tab_indexes().expect("indexes"),
+        cleared.form_choice_top_indexes().expect("indexes"),
         vec![None]
     );
     let field = pdf2::field(&cleared, "Choice")
@@ -134,19 +134,24 @@ fn set_field_tab_index_writes_updates_clears_and_preserves_keys() {
 }
 
 #[test]
-fn set_field_tab_index_refuses_missing_fields_and_negatives_atomically() {
+fn set_choice_top_index_refuses_missing_non_choice_and_negatives_atomically() {
     let bytes = pdf(&[
-        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [3 0 R] >> >>",
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [3 0 R 4 0 R] >> >>",
         "<< /Type /Pages /Kids [] /Count 0 >>",
-        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (Name) /Rect [0 0 100 20] /TI 2 >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Ch /T (Choice) /Rect [0 0 100 20] /TI 2 >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (Name) /Rect [0 0 100 20] /TI 5 >>",
     ]);
     let mut edit = MutableDocument::new(Document::open(bytes).expect("opens"));
-    assert!(edit.set_field_tab_index("Missing", Some(1)).is_err());
-    assert!(edit.set_field_tab_index("Name", Some(-1)).is_err());
+    assert!(edit.set_choice_top_index("Missing", Some(1)).is_err());
+    assert!(edit.set_choice_top_index("Name", Some(1)).is_err());
+    assert!(edit.set_choice_top_index("Choice", Some(-1)).is_err());
     let saved = Document::open(edit.save_incremental().expect("save")).expect("reopens");
     assert_eq!(
-        saved.form_field_tab_indexes().expect("indexes"),
-        vec![Some(2)],
-        "failed edits leave the field untouched"
+        saved.form_choice_top_indexes().expect("indexes"),
+        vec![Some(2), None],
+        "failed edits leave both fields untouched and non-choice /TI is ignored"
     );
+    let name = pdf2::field(&saved, "Name").expect("lookup").expect("field");
+    let dict = name.dict(&saved).expect("dict");
+    assert_eq!(dict.get(b"TI"), Some(&Object::Integer(5)));
 }

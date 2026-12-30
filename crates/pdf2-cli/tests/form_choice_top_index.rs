@@ -7,7 +7,7 @@ fn binary() -> Command {
 
 fn temp_file(name: &str, bytes: &[u8]) -> PathBuf {
     let mut path = std::env::temp_dir();
-    path.push(format!("pdf2-form-tab-{}-{name}", std::process::id()));
+    path.push(format!("pdf2-form-top-{}-{name}", std::process::id()));
     std::fs::write(&path, bytes).expect("write fixture");
     path
 }
@@ -36,13 +36,14 @@ fn pdf(objects: &[&str]) -> Vec<u8> {
 }
 
 #[test]
-fn set_field_metadata_tab_index_and_forms_json_round_trip() {
+fn set_field_metadata_top_index_and_forms_json_round_trip() {
     let file = temp_file(
         "form.pdf",
         &pdf(&[
-            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [3 0 R] >> >>",
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [3 0 R 4 0 R] >> >>",
             "<< /Type /Pages /Kids [] /Count 0 >>",
             "<< /Type /Annot /Subtype /Widget /FT /Ch /T (Choice) /Rect [0 0 100 20] >>",
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (Name) /Rect [0 0 100 20] >>",
         ]),
     );
     let out = temp_file("form-out.pdf", b"");
@@ -51,7 +52,7 @@ fn set_field_metadata_tab_index_and_forms_json_round_trip() {
             "set-field-metadata",
             file.to_str().expect("path"),
             "Choice",
-            "--tab-index",
+            "--top-index",
             "5",
             "--out",
             out.to_str().expect("path"),
@@ -61,8 +62,8 @@ fn set_field_metadata_tab_index_and_forms_json_round_trip() {
     assert!(status.success());
     let document = pdf2::Document::open(std::fs::read(&out).expect("read")).expect("opens");
     assert_eq!(
-        document.form_field_tab_indexes().expect("indexes"),
-        vec![Some(5)]
+        document.form_choice_top_indexes().expect("indexes"),
+        vec![Some(5), None]
     );
     let output = binary()
         .args(["forms", out.to_str().expect("path"), "--json"])
@@ -70,7 +71,7 @@ fn set_field_metadata_tab_index_and_forms_json_round_trip() {
         .expect("spawn");
     assert!(output.status.success());
     let text = String::from_utf8_lossy(&output.stdout);
-    assert!(text.contains("\"tabIndex\":5"), "{text}");
+    assert!(text.contains("\"topIndex\":5"), "{text}");
 
     let cleared = temp_file("form-cleared.pdf", b"");
     let status = binary()
@@ -78,7 +79,7 @@ fn set_field_metadata_tab_index_and_forms_json_round_trip() {
             "set-field-metadata",
             out.to_str().expect("path"),
             "Choice",
-            "--clear-tab-index",
+            "--clear-top-index",
             "--out",
             cleared.to_str().expect("path"),
         ])
@@ -87,8 +88,8 @@ fn set_field_metadata_tab_index_and_forms_json_round_trip() {
     assert!(status.success());
     let document = pdf2::Document::open(std::fs::read(&cleared).expect("read")).expect("opens");
     assert_eq!(
-        document.form_field_tab_indexes().expect("indexes"),
-        vec![None]
+        document.form_choice_top_indexes().expect("indexes"),
+        vec![None, None]
     );
 
     let bad = temp_file("form-bad.pdf", b"");
@@ -97,10 +98,25 @@ fn set_field_metadata_tab_index_and_forms_json_round_trip() {
             "set-field-metadata",
             file.to_str().expect("path"),
             "Choice",
-            "--tab-index",
+            "--top-index",
             "-1",
             "--out",
             bad.to_str().expect("path"),
+        ])
+        .output()
+        .expect("spawn");
+    assert!(!output.status.success());
+
+    let non_choice = temp_file("form-non-choice.pdf", b"");
+    let output = binary()
+        .args([
+            "set-field-metadata",
+            file.to_str().expect("path"),
+            "Name",
+            "--top-index",
+            "1",
+            "--out",
+            non_choice.to_str().expect("path"),
         ])
         .output()
         .expect("spawn");

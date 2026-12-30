@@ -214,15 +214,15 @@ impl PdfDocument {
         Self::saved(&edit)
     }
 
-    /// Set or clear a field's `/TI` tab order index and return the bytes.
-    #[wasm_bindgen(js_name = setFieldTabIndex)]
-    pub fn set_field_tab_index(
+    /// Set or clear a choice field's `/TI` first-visible-option index and return the bytes.
+    #[wasm_bindgen(js_name = setChoiceTopIndex)]
+    pub fn set_choice_top_index(
         &self,
         field: &str,
-        tab_index: Option<i32>,
+        top_index: Option<i32>,
     ) -> Result<js_sys::Uint8Array, JsError> {
         let mut edit = self.editable()?;
-        edit.set_field_tab_index(field, tab_index.map(i64::from))
+        edit.set_choice_top_index(field, top_index.map(i64::from))
             .map_err(failure)?;
         Self::saved(&edit)
     }
