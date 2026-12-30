@@ -1,5 +1,5 @@
-//! Page `/LastModified` and `/UserUnit` authoring (§7.7.3.3 Table 30,
-//! §7.7.3.4).
+//! Page `/LastModified`, `/UserUnit`, and preferred zoom `/PZ` authoring
+//! (§7.7.3.3 Table 30/Table 31, §7.7.3.4, §14.10.6).
 
 use alloc::vec::Vec;
 
@@ -43,6 +43,34 @@ impl MutableDocument {
             }
         }
         self.set_object(page_id, Object::Dictionary(page));
+        Ok(())
+    }
+
+    /// Set or clear a page's preferred zoom `/PZ` (§7.7.3.3 Table 31,
+    /// §14.10.6).
+    ///
+    /// The zoom must be finite and positive; `None` removes `/PZ`. Validation
+    /// happens before the page changes.
+    pub fn set_page_preferred_zoom(&mut self, index: usize, zoom: Option<f64>) -> Result<()> {
+        if let Some(zoom) = zoom
+            && (!zoom.is_finite() || zoom <= 0.0)
+        {
+            return Err(Error::malformed(
+                "page /PZ must be a finite positive number",
+            ));
+        }
+        let (page_id, mut page) = self.editable_page(index)?;
+        match zoom {
+            Some(zoom) => {
+                page.insert("PZ", Object::Real(zoom));
+                self.set_object(page_id, Object::Dictionary(page));
+            }
+            None => {
+                if page.remove(b"PZ").is_some() {
+                    self.set_object(page_id, Object::Dictionary(page));
+                }
+            }
+        }
         Ok(())
     }
 
