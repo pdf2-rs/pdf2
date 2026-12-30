@@ -157,6 +157,7 @@ mod page_boxes;
 mod page_content_bytes;
 mod page_content_cache;
 mod page_count;
+mod page_dpart;
 mod page_geospatial_presence;
 mod page_identity;
 mod page_import;

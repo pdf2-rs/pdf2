@@ -75,6 +75,7 @@ mod oc_usage_application_edit;
 mod oc_usage_edit;
 mod optional_content_edit;
 mod output_intents_edit;
+mod page_dpart_edit;
 mod page_edit;
 mod page_extgstate_edit;
 mod page_group_edit;
