@@ -253,3 +253,12 @@ fn stamp_authoring_targets_only_stamp_annotations_and_validates_before_mutating(
     assert_eq!(stamps[0].name.as_deref(), Some(longest.as_str()));
     assert_eq!(stamps[0].intent, None);
 }
+
+#[test]
+fn unknown_stamp_intent_is_refused_when_reading() {
+    let document = annotated(&["<< /Type /Annot /Subtype /Stamp /Rect [0 0 10 10] /IT /Custom >>"]);
+    let error = document
+        .stamp_annotations(0)
+        .expect_err("unknown stamp intent refused");
+    assert!(matches!(error, Error::Malformed { .. }), "{error:?}");
+}
