@@ -2,8 +2,8 @@
 
 use pdf2::{
     ActionDetail, AnnotationAdditionalActions, AnnotationAppearanceCharacteristics,
-    AnnotationReviewState, LineAnnotationProperties, LineEndings, PdfDate, TEXT_ANNOTATION_ICONS,
-    TextAnnotationState,
+    AnnotationBorderEffect, AnnotationReviewState, LineAnnotationProperties, LineEndings, PdfDate,
+    TEXT_ANNOTATION_ICONS, TextAnnotationState,
 };
 
 use crate::action_detail_json::action_detail_from_json;
@@ -31,6 +31,7 @@ pub(crate) struct AnnotationProperties {
     pub(crate) line: Option<LineAnnotationProperties>,
     pub(crate) appearance_state: Option<Option<String>>,
     pub(crate) additional_actions: Option<Option<AnnotationAdditionalActions>>,
+    pub(crate) border_effect: Option<Option<AnnotationBorderEffect>>,
 }
 
 fn review_state(value: &Value, path: &str) -> Result<AnnotationReviewState, String> {
@@ -312,6 +313,21 @@ fn annotation_trigger(
     }
 }
 
+fn border_effect(value: &Value, path: &str) -> Result<AnnotationBorderEffect, String> {
+    let fields = object_fields(value, path)?;
+    check_keys(fields, &["style", "intensity"], path)?;
+    let style = match field_value(fields, "style") {
+        None | Some(Value::Null) => String::from("S"),
+        Some(item) => string_field(item, path, "style")?.to_owned(),
+    };
+    let intensity = match field_value(fields, "intensity") {
+        None | Some(Value::Null) => 0.0,
+        Some(Value::Number(number)) if number.is_finite() => *number,
+        Some(_) => return Err(format!("{path}: `intensity` must be a finite number")),
+    };
+    Ok(AnnotationBorderEffect { style, intensity })
+}
+
 fn annotation_actions(value: &Value, path: &str) -> Result<AnnotationAdditionalActions, String> {
     let fields = object_fields(value, path)?;
     check_keys(
@@ -351,6 +367,7 @@ pub(crate) fn properties(value: &Value) -> Result<AnnotationProperties, String> 
             "line",
             "appearanceState",
             "additionalActions",
+            "borderEffect",
         ],
         path,
     )?;
@@ -438,6 +455,12 @@ pub(crate) fn properties(value: &Value) -> Result<AnnotationProperties, String> 
                 value,
                 &format!("{path}.additionalActions"),
             )?),
+        });
+    }
+    if let Some(value) = field_value(fields, "borderEffect") {
+        out.border_effect = Some(match value {
+            Value::Null => None,
+            value => Some(border_effect(value, &format!("{path}.borderEffect"))?),
         });
     }
     Ok(out)

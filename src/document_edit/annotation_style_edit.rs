@@ -1,10 +1,13 @@
-//! Annotation blend mode, interior colour and border style authoring
-//! (§12.5.2 Table 164, §12.5.3 Table 166, §11.3.4).
+//! Annotation blend mode, interior colour, border style and border effect
+//! authoring (§12.5.2 Table 164, §12.5.3 Table 166, §12.5.4 Table 167,
+//! §11.3.4).
 
 use alloc::vec::Vec;
 
 use super::authoring_text::name_object;
-use crate::annotation_style::{AnnotationBorderStyle, BLEND_MODES, BORDER_STYLES};
+use crate::annotation_style::{
+    AnnotationBorderEffect, AnnotationBorderStyle, BLEND_MODES, BORDER_EFFECT_STYLES, BORDER_STYLES,
+};
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
@@ -155,6 +158,53 @@ impl MutableDocument {
             None => {
                 dict.remove(b"BS");
             }
+        })
+    }
+
+    /// Set one annotation's `/BE` border effect dictionary (§12.5.4 Table 167).
+    ///
+    /// The style must be `S` (no effect) or `C` (cloudy), and the cloud
+    /// intensity must be finite and in `0..=2`. `/S` is always written; `/I`
+    /// is written when the style is `C` or the intensity is non-zero, and is
+    /// omitted for the default no-effect border (`S` with intensity `0`).
+    /// Validation happens before the annotation changes and unrelated keys are
+    /// preserved.
+    pub fn set_page_annotation_border_effect(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        effect: &AnnotationBorderEffect,
+    ) -> Result<()> {
+        if !BORDER_EFFECT_STYLES.contains(&effect.style.as_str()) {
+            return Err(Error::malformed("unknown annotation border effect style"));
+        }
+        if !effect.intensity.is_finite() || !(0.0..=2.0).contains(&effect.intensity) {
+            return Err(Error::malformed(
+                "annotation border effect intensity must be in 0..=2",
+            ));
+        }
+        let mut dict = Dictionary::new();
+        dict.insert("S", Object::name(effect.style.as_str()));
+        if effect.style == "C" || effect.intensity != 0.0 {
+            dict.insert("I", Object::Real(effect.intensity));
+        }
+        self.update_annotation(index, annotation_index, |annotation| {
+            annotation.insert("BE", Object::Dictionary(dict));
+        })
+    }
+
+    /// Remove one annotation's `/BE` border effect dictionary (§12.5.4
+    /// Table 167).
+    ///
+    /// Validation of the page and annotation target happens before anything
+    /// changes; unrelated keys are preserved.
+    pub fn clear_page_annotation_border_effect(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+    ) -> Result<()> {
+        self.update_annotation(index, annotation_index, |annotation| {
+            annotation.remove(b"BE");
         })
     }
 

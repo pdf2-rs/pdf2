@@ -198,7 +198,9 @@ pub use annotation_review::{
     ANNOTATION_STATE_MODELS, AnnotationReviewState, HIGHLIGHT_MODES, MARKED_STATES, REVIEW_STATES,
 };
 pub use annotation_rich_text::{AnnotationRichText, MAX_RICH_TEXT_BYTES};
-pub use annotation_style::{AnnotationBorderStyle, BLEND_MODES, BORDER_STYLES};
+pub use annotation_style::{
+    AnnotationBorderEffect, AnnotationBorderStyle, BLEND_MODES, BORDER_EFFECT_STYLES, BORDER_STYLES,
+};
 pub use annotation_text_state::{TEXT_ANNOTATION_ICONS, TextAnnotationState};
 pub use annotation_watermark::{WatermarkAnnotation, WatermarkProperties};
 pub use article_threads::{ArticleBead, ArticleBeadEntry, ArticleThread, ArticleThreadEntry};
