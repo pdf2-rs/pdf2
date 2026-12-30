@@ -70,6 +70,12 @@ pub(crate) fn sound_action_from_dict<S: ObjectSource + ?Sized>(
     source: &S,
     action: &Dictionary,
 ) -> Result<SoundAction> {
+    if action.entries().len() > MAX_ACTION_ENTRIES {
+        return Err(Error::TooMany {
+            what: "a /Sound action dictionary's entries",
+            limit: MAX_ACTION_ENTRIES,
+        });
+    }
     let Some(Object::Reference(sound)) = action.get(b"Sound") else {
         return Err(Error::malformed(
             "a /Sound action /Sound must be an indirect reference",
