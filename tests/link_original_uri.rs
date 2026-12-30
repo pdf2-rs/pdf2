@@ -282,3 +282,24 @@ fn authoring_refusals_are_atomic() {
     assert!(edit.changes().is_empty(), "refusals add no objects");
     assert_eq!(edit.save_incremental().expect("saves"), before);
 }
+
+#[test]
+fn empty_and_control_original_uris_are_refused_when_reading() {
+    for entry in [
+        "<< /S /URI /URI () >>",
+        "<< /S /URI /URI <6261640A757269> >>",
+    ] {
+        let document = Document::open(read_pdf(
+            &format!("<< /Type /Annot /Subtype /Link /Rect [10 10 50 30] /PA {entry} >>"),
+            &[],
+        ))
+        .expect("opens");
+        let error = document
+            .page_link_original_uris(0)
+            .expect_err("empty or control URI refused");
+        assert!(
+            matches!(error, Error::Malformed { .. }),
+            "{entry}: {error:?}"
+        );
+    }
+}
