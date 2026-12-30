@@ -1,6 +1,6 @@
 //! FreeText `/DS` default style reading and authoring (§12.5.6.6 Table 174).
 
-use pdf2::{Document, MutableDocument};
+use pdf2::{Document, Error, FreeTextProperties, MutableDocument};
 
 fn build_pdf(objects: &[String]) -> Vec<u8> {
     let mut out = b"%PDF-2.0\n".to_vec();
@@ -143,6 +143,55 @@ fn authoring_and_clearing_preserve_other_entries() {
     assert_eq!(items[0].callout, vec![(10.0, 10.0), (60.0, 70.0)]);
     let details = reopened.page_annotation_details(0).expect("details");
     assert_eq!(details[0].colour, vec![1.0, 0.0, 0.0]);
+}
+
+#[test]
+fn callout_authoring_matches_reader_coordinate_cap() {
+    let max_points: Vec<(f64, f64)> = (0..2048)
+        .map(|index| (f64::from(index), f64::from(index) + 0.5))
+        .collect();
+    let mut edit = MutableDocument::new(Document::open(detail_pdf()).expect("opens"));
+    edit.set_free_text_annotation(
+        0,
+        0,
+        &FreeTextProperties {
+            callout: max_points.clone(),
+            ..FreeTextProperties::default()
+        },
+    )
+    .expect("2048 points are writable and readable");
+    let saved = edit.save_incremental().expect("save");
+    let reopened = Document::open(&saved[..]).expect("reopen");
+    let items = reopened.free_text_annotations(0).expect("free text");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].callout, max_points);
+
+    let mut edit = MutableDocument::new(Document::open(&saved[..]).expect("reopen"));
+    let too_many: Vec<(f64, f64)> = (0..2049)
+        .map(|index| (f64::from(index), f64::from(index) + 0.5))
+        .collect();
+    let error = edit
+        .set_free_text_annotation(
+            0,
+            0,
+            &FreeTextProperties {
+                callout: too_many,
+                ..FreeTextProperties::default()
+            },
+        )
+        .expect_err("2049 points exceed the 4096-coordinate reader cap");
+    assert!(matches!(
+        error,
+        Error::TooMany {
+            what: "FreeText callout points",
+            limit: 2048
+        }
+    ));
+    let saved = edit.save_incremental().expect("save unchanged");
+    let reopened = Document::open(&saved[..]).expect("reopen");
+    let items = reopened.free_text_annotations(0).expect("free text");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].callout, max_points);
 }
 
 #[test]
