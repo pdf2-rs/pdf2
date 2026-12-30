@@ -285,7 +285,10 @@ impl Document {
         };
         let target = match value {
             Object::Reference(id) => match self.resolve_shallow(Some(value))? {
-                Some(Object::Dictionary(_)) => GoToDpTarget::Reference(*id),
+                Some(Object::Dictionary(part)) => {
+                    validate_dpart_type(self, &part)?;
+                    GoToDpTarget::Reference(*id)
+                }
                 _ => {
                     return Err(Error::malformed(
                         "a /GoToDp action's /Dp does not resolve to a dictionary",
@@ -301,5 +304,27 @@ impl Document {
             }
         };
         Ok(GoToDpAction { target })
+    }
+}
+
+/// Require a resolved `/DPart` target to carry `/Type /DPart` (Table 206),
+/// resolving `/Type` one level through `source`.
+pub(crate) fn validate_dpart_type<S>(source: &S, dict: &Dictionary) -> Result<()>
+where
+    S: crate::document::ObjectSource + ?Sized,
+{
+    let Some(value) = dict.get(b"Type") else {
+        return Err(Error::malformed(
+            "a /GoToDp action's /Dp target needs /Type /DPart",
+        ));
+    };
+    match source.resolve_shallow(Some(value))? {
+        Some(Object::Name(name)) if name == b"DPart" => Ok(()),
+        Some(Object::Name(_)) => Err(Error::malformed(
+            "a /GoToDp action's /Dp target must have /Type /DPart",
+        )),
+        _ => Err(Error::malformed(
+            "a /GoToDp action's /Dp target's /Type must be a name",
+        )),
     }
 }

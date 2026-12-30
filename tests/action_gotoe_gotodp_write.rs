@@ -41,6 +41,10 @@ fn author_fixture() -> Vec<u8> {
             .to_owned(),
         "<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /A << /S /URI /URI (https://old.example) >> >>".to_owned(),
         "42".to_owned(),
+        "<< /Type /Page >>".to_owned(),
+        "<< /Foo /Bar >>".to_owned(),
+        "<< /Type (DPart) >>".to_owned(),
+        "<< /Type 99 0 R >>".to_owned(),
     ])
 }
 
@@ -292,6 +296,30 @@ fn extended_authoring_refuses_before_mutating() {
         }),
         next: Vec::new(),
     };
+    let wrong_type_part = ExtendedActionStep {
+        action: ExtendedAction::GoToDp(GoToDpAction {
+            target: GoToDpTarget::Reference(ObjectId::new(9, 0)),
+        }),
+        next: Vec::new(),
+    };
+    let missing_type_part = ExtendedActionStep {
+        action: ExtendedAction::GoToDp(GoToDpAction {
+            target: GoToDpTarget::Reference(ObjectId::new(10, 0)),
+        }),
+        next: Vec::new(),
+    };
+    let non_name_type_part = ExtendedActionStep {
+        action: ExtendedAction::GoToDp(GoToDpAction {
+            target: GoToDpTarget::Reference(ObjectId::new(11, 0)),
+        }),
+        next: Vec::new(),
+    };
+    let malformed_type_part = ExtendedActionStep {
+        action: ExtendedAction::GoToDp(GoToDpAction {
+            target: GoToDpTarget::Reference(ObjectId::new(12, 0)),
+        }),
+        next: Vec::new(),
+    };
 
     for invalid in [
         &empty_destination,
@@ -302,6 +330,10 @@ fn extended_authoring_refuses_before_mutating() {
         &empty_name,
         &missing_part,
         &non_dict_part,
+        &wrong_type_part,
+        &missing_type_part,
+        &non_name_type_part,
+        &malformed_type_part,
     ] {
         assert!(edit.set_open_action_extended(invalid).is_err(), "open");
         assert!(
