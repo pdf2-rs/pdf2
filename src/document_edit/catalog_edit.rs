@@ -451,4 +451,49 @@ impl MutableDocument {
         self.set_object(root_id, Object::Dictionary(catalog));
         Ok(())
     }
+
+    /// Set or clear the catalog's base URI (`/URI /Base`, §7.7.2,
+    /// §12.6.4.8).
+    ///
+    /// `base` must be a non-empty ASCII URI without control characters and
+    /// within the catalog string cap; `None` removes `/Base`. Other `/URI`
+    /// entries and catalog keys are preserved, and an empty `/URI` dictionary
+    /// is removed. Refusals leave the overlay unchanged.
+    pub fn set_document_base_uri(&mut self, base: Option<&str>) -> Result<()> {
+        if let Some(value) = base {
+            crate::viewer::validate_catalog_base_uri(value)?;
+        }
+        let root_id = catalog_id(self)?;
+        let mut catalog = catalog_dictionary(self, root_id)?;
+        let mut uri = match catalog.get(b"URI") {
+            Some(value) => match self.resolve(Some(value))? {
+                Some(Object::Dictionary(dict)) => dict,
+                Some(Object::Null) | None => Dictionary::new(),
+                _ => return Err(Error::malformed("the catalog /URI must be a dictionary")),
+            },
+            None => Dictionary::new(),
+        };
+        let changed = match base {
+            Some(value) => {
+                let string = PdfString::literal(value.as_bytes().to_vec());
+                uri.insert("Base", Object::String(string));
+                true
+            }
+            None => uri.remove(b"Base").is_some(),
+        };
+        if changed {
+            if uri.entries().is_empty() {
+                catalog.remove(b"URI");
+            } else {
+                catalog.insert("URI", Object::Dictionary(uri));
+            }
+            self.set_object(root_id, Object::Dictionary(catalog));
+        }
+        Ok(())
+    }
+
+    /// Remove the catalog's `/URI /Base` entry, preserving other entries.
+    pub fn clear_document_base_uri(&mut self) -> Result<()> {
+        self.set_document_base_uri(None)
+    }
 }
