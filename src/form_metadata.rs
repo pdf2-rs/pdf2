@@ -40,7 +40,8 @@ fn field_string(
         Some(Object::String(text)) => Ok(Some(crate::caps::text(&text)?)),
         // Table 229: /RV may be a text string or a text stream.
         Some(Object::Stream(stream)) if allow_stream => {
-            let bytes = document.decode_stream(&stream)?;
+            let bytes =
+                document.decode_stream_with_limit(&stream, crate::caps::MAX_ENCODED_TEXT_BYTES)?;
             let text = PdfString::literal(bytes);
             Ok(Some(crate::caps::text(&text)?))
         }
