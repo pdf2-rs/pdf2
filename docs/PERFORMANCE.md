@@ -1104,6 +1104,8 @@ the constant in `check.mjs`.
 
 **1.88.0 feature batch (2026-12-30)**: the exact 1.88.0 full gate measured **3,804,311** B npm (127,849 B headroom under 3,932,160), **3,943,028** B demo (152,972 B under 4,096,000), **526,566** B browser (542,720) and **537,451** B WASI (552,960) gzip; all package, smoke and demo checks passed and benchmarks stayed within the 10% gate. The batch held the 1.87 ceilings unchanged.
 
+**1.88.1 maintenance batch (2026-12-30)**: the eighteen 1.88.1 maintenance PRs held the 1.87 ceilings unchanged (3840/4000 KiB npm/demo; 530/540 KiB smoke). The exact 1.88.1 full gate measured **3,800,057** B npm gzip (132,103 B headroom under 3,932,160), **3,940,147** B demo gzip (155,853 B headroom under 4,096,000), **533,509** B browser gzip (542,720) and **545,096** B WASI gzip (552,960); all package/smoke/demo checks passed and benchmarks stayed within 10%. The PRs align 1.88 readers with authoring validation, cap action and widget dictionaries, resolve Movie action dictionaries through the edit overlay and remove per-segment `/Path` parsing allocations; no measured performance claim is added to `CHANGELOG.md`.
+
 ## Budgets
 
 - Allocation counts and bytes: **no growth** is expected; anything above 10% is

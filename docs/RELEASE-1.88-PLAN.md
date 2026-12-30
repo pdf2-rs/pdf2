@@ -62,3 +62,27 @@ The exact 1.88.0 full gate passed: npm **3,804,311 / 3,932,160** gzip
 browser smoke **526,566 / 542,720** and WASI smoke **537,451 / 552,960**, with
 benchmarks within the 10% tolerance. No wasm budget change was needed for this
 window.
+
+## `1.88.1` maintenance outcome
+
+Eighteen maintenance PRs landed after `1.88.0`: `#1808` (reject empty and
+control annotation `/Lang` strings on read), `#1809` (reject control
+annotation `/IT` bytes on read), `#1810` (validate stamp `/IT` against the
+standard intents), `#1811` (`BTreeSet` ExData duplicate-key validation),
+`#1812` (reject empty ExData `/Type` and `/Subtype` names), `#1813` (reject
+empty and control `/PA` original URIs), `#1814` (reject empty OC usage event
+and category names), `#1815` (reject NUL in authored OC usage names),
+`#1816`–`#1821` (cap Sound action and stream, Movie action and target, and
+GoTo3DView action and target dictionaries), `#1822` (resolve Movie `/A` through
+the edit overlay), `#1823` (cap Rendition `/AN` annotation dictionaries),
+`#1824` (cap `/MK` and `/MK /IF` dictionaries) and `#1825` (parse `/Path`
+coordinates without an intermediate vector).
+
+`1.88.1` was released from `27167d3eea2ae9c6a344db47efd503d617c1ce4d`
+(`chore: prepare the 1.88.1 release (#1826)`) through `scripts/release.sh`
+after a green `cargo gate --full`, green release PR and post-merge main
+CI/Pages, and the five tagged publish workflows. The final gate measured npm
+**3,800,057 B gzip** (ceiling **3,932,160**, 132,103 B headroom), demo
+**3,940,147 B gzip** (ceiling **4,096,000**, 155,853 B headroom), browser smoke
+**533,509 B gzip** (ceiling **542,720**) and WASI smoke **545,096 B gzip**
+(ceiling **552,960**), with benchmarks within the 10% gate.
