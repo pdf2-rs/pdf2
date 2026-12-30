@@ -7,6 +7,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::action_detail::MAX_ACTION_ENTRIES;
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Object, ObjectId};
@@ -88,6 +89,12 @@ impl Document {
         };
         if name.as_slice() != b"Movie" {
             return Ok(None);
+        }
+        if action.entries().len() > MAX_ACTION_ENTRIES {
+            return Err(Error::TooMany {
+                what: "a /Movie action dictionary's entries",
+                limit: MAX_ACTION_ENTRIES,
+            });
         }
         let annotation = match action.get(b"Annotation") {
             Some(Object::Reference(id)) => *id,
