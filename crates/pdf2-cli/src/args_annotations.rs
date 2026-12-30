@@ -117,7 +117,7 @@ pub struct AddAnnotation {
     pub blend_mode: Option<String>,
     /// Optional `/IC` interior colour components in `0..=1`.
     pub interior_color: Option<[f64; 3]>,
-    /// Optional `/BS /S` border style (`S`, `D`, `B` or `I`).
+    /// Optional `/BS /S` border style (`S`, `D`, `B`, `I` or `U`).
     pub border_style: Option<String>,
     /// Optional `/BS /W` border width.
     pub border_width: Option<f64>,
@@ -263,8 +263,8 @@ pub(crate) fn parse_add_annotation(args: &[String]) -> Result<Command, Failure> 
             }
             "--border-style" => {
                 let text = value(args, index)?;
-                if !matches!(text, "S" | "D" | "B" | "I") {
-                    return Err(Failure::usage("`--border-style` must be S, D, B or I"));
+                if !pdf2::BORDER_STYLES.contains(&text) {
+                    return Err(Failure::usage("`--border-style` must be S, D, B, I or U"));
                 }
                 border_style = Some(text.to_owned());
                 index += 2;

@@ -29,7 +29,7 @@ pub const BLEND_MODES: [&str; 16] = [
 ];
 
 /// Border style names accepted by `/BS /S` (§12.5.3 Table 166).
-pub const BORDER_STYLES: [&str; 4] = ["S", "D", "B", "I"];
+pub const BORDER_STYLES: [&str; 5] = ["S", "D", "B", "I", "U"];
 
 /// Border effect style names accepted by `/BE /S` (§12.5.4 Table 167).
 pub const BORDER_EFFECT_STYLES: [&str; 2] = ["S", "C"];
@@ -62,7 +62,8 @@ impl Default for AnnotationBorderEffect {
 pub struct AnnotationBorderStyle {
     /// `/W`, the border width in points.
     pub width: f64,
-    /// `/S`, one of `S` (solid), `D` (dashed), `B` (beveled) or `I` (inset).
+    /// `/S`, one of `S` (solid), `D` (dashed), `B` (beveled), `I` (inset) or
+    /// `U` (underline).
     pub style: String,
     /// `/D`, the dash pattern; empty for a solid line.
     pub dashes: Vec<f64>,
@@ -189,8 +190,8 @@ impl Document {
 
     /// The `/BS` border styles of the page's annotations, `None` when absent.
     ///
-    /// Missing `/W`, `/S` or `/D` take the Table 166 defaults; a malformed
-    /// `/BS` value is refused.
+    /// Missing `/W`, `/S` or `/D` take the Table 166 defaults; an unknown `/S`
+    /// name is refused as malformed.
     pub fn page_annotation_border_styles(
         &self,
         index: usize,

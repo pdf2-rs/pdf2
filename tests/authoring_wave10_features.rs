@@ -238,6 +238,60 @@ fn annotation_visual_properties_round_trip_and_refuse_invalid() {
 }
 
 #[test]
+fn annotation_underline_border_style_round_trips_and_refuses_unknown() {
+    let doc = Document::open(pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>",
+        "<< /Type /Annot /Subtype /Square /Rect [10 10 60 60] /BS << /W 2 /S /U >> >>",
+    ]))
+    .expect("opens");
+    let underline = AnnotationBorderStyle {
+        width: 2.0,
+        style: "U".into(),
+        dashes: Vec::new(),
+    };
+    assert_eq!(
+        doc.page_annotation_border_styles(0).expect("reads"),
+        vec![Some(underline.clone())]
+    );
+
+    let mut edit = MutableDocument::new(doc);
+    edit.set_page_annotation_border_style(0, 0, Some(&underline))
+        .expect("sets underline");
+    let bytes = edit.save_incremental().expect("saves");
+    let reopened = Document::open(bytes).expect("opens");
+    assert_eq!(
+        reopened.page_annotation_border_styles(0).expect("reads"),
+        vec![Some(underline)]
+    );
+
+    let mut edit = MutableDocument::new(reopened);
+    let unknown = AnnotationBorderStyle {
+        width: 1.0,
+        style: "Z".into(),
+        dashes: Vec::new(),
+    };
+    assert!(
+        edit.set_page_annotation_border_style(0, 0, Some(&unknown))
+            .is_err(),
+        "unknown writer styles stay refused"
+    );
+
+    let invalid = Document::open(pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>",
+        "<< /Type /Annot /Subtype /Square /Rect [10 10 60 60] /BS << /W 1 /S /Z >> >>",
+    ]))
+    .expect("opens");
+    assert!(
+        invalid.page_annotation_border_styles(0).is_err(),
+        "unknown reader styles stay refused"
+    );
+}
+
+#[test]
 fn annotation_metadata_round_trip_and_refuse_invalid_date() {
     let doc = Document::open(one_page_with_annotation()).expect("opens");
     let mut edit = MutableDocument::new(doc);

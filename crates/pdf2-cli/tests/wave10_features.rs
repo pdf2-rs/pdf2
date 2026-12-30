@@ -214,3 +214,89 @@ fn add_annotation_writes_identity_visual_and_border_properties() {
         "a refused annotation edit must not touch --out"
     );
 }
+
+#[test]
+fn add_annotation_accepts_underline_border_style_and_refuses_unknown() {
+    let file = temp_file(
+        "annot-u.pdf",
+        &pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>",
+        ]),
+    );
+    let out = temp_file("annot-u-out.pdf", b"");
+    let output = binary()
+        .args([
+            "add-annotation",
+            file.to_str().expect("path"),
+            "--page",
+            "1",
+            "--kind",
+            "square",
+            "--rect",
+            "10",
+            "10",
+            "80",
+            "80",
+            "--border-style",
+            "U",
+            "--out",
+            out.to_str().expect("path"),
+        ])
+        .output()
+        .expect("runs");
+    assert!(output.status.success(), "{}", stdout(&output));
+    let doc = pdf2::Document::open(std::fs::read(&out).expect("read")).expect("opens");
+    let border = doc
+        .page_annotation_border_styles(0)
+        .expect("reads")
+        .into_iter()
+        .next()
+        .expect("one annotation")
+        .expect("border");
+    assert_eq!(border.style, "U");
+
+    let bad_out = temp_file("annot-u-bad.pdf", b"unchanged");
+    let bad = binary()
+        .args([
+            "add-annotation",
+            file.to_str().expect("path"),
+            "--page",
+            "1",
+            "--kind",
+            "square",
+            "--rect",
+            "10",
+            "10",
+            "80",
+            "80",
+            "--border-style",
+            "Z",
+            "--out",
+            bad_out.to_str().expect("path"),
+        ])
+        .output()
+        .expect("runs");
+    assert!(
+        !bad.status.success(),
+        "unknown border style must be refused"
+    );
+    let stderr = String::from_utf8_lossy(&bad.stderr);
+    assert!(
+        stderr.contains("`--border-style` must be S, D, B, I or U"),
+        "{stderr}"
+    );
+    assert_eq!(
+        std::fs::read(&bad_out).expect("read"),
+        b"unchanged",
+        "a refused border style must not touch --out"
+    );
+
+    let help = binary().arg("--help").output().expect("runs");
+    assert!(help.status.success());
+    assert!(
+        stdout(&help).contains("--border-style <S|D|B|I|U>"),
+        "usage must list underline"
+    );
+}

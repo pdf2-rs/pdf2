@@ -93,9 +93,9 @@ impl MutableDocument {
     /// Table 166).
     ///
     /// The width must be finite and non-negative, the style one of `S`, `D`,
-    /// `B` or `I`, and a dash pattern must have an even number of non-negative
-    /// finite entries. `None` removes `/BS`; validation happens before the
-    /// annotation changes.
+    /// `B`, `I` or `U`, and a dash pattern must have an even number of
+    /// non-negative finite entries. `None` removes `/BS`; validation happens
+    /// before the annotation changes.
     pub fn set_page_annotation_border_style(
         &mut self,
         index: usize,
