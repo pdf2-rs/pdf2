@@ -222,3 +222,23 @@ fn invalid_annotation_index_and_type_are_refused() {
     assert!(matches!(error, Error::Malformed { .. }), "{error:?}");
     assert!(edit.changes().is_empty(), "failed edit changed the overlay");
 }
+
+#[test]
+fn empty_and_control_lang_strings_are_refused_when_reading() {
+    for value in ["()", "<656E095553>"] {
+        let pdf = build_pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [4 0 R] >>".into(),
+            format!("<< /Type /Annot /Subtype /Text /Rect [0 0 10 10] /Lang {value} >>"),
+        ]);
+        let document = Document::open(pdf).expect("opens");
+        let error = document
+            .page_annotation_languages(0)
+            .expect_err("empty or control /Lang refused");
+        assert!(
+            matches!(error, Error::Malformed { .. }),
+            "{value}: {error:?}"
+        );
+    }
+}
