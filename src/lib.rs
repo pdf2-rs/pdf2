@@ -111,6 +111,7 @@ mod metadata_text;
 mod named_destination_names;
 mod named_destination_write;
 pub mod navigate;
+mod needs_rendering;
 pub mod object;
 mod oc_config;
 mod oc_config_layout;
