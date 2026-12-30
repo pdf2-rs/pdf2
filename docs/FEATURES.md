@@ -477,6 +477,14 @@ Shipped 2026-12-24 — `cargo test --test authoring_wave25_features`, `cargo tes
 | Page import and assembly wasm bindings | shipped | `PdfDocument::importPageAt`/`importPages`/`mergeDocument`/`extractPages` and `PdfBuilder::importPage`/`importPages` live in `crates/pdf2-wasm/src/editing/wave25.rs` and `crates/pdf2-wasm/src/builder/wave25.rs`; pinned by `tests/authoring_wave25_features.rs`, `crates/pdf2-cli/tests/wave25_features.rs` and `crates/pdf2-wasm/check-wave25.mjs`. Owner: item 11 |
 | Wave 25 CLI and wasm parity | shipped | CLI `import-page`/`import-pages`/`import-document`/`merge`/`extract-pages` and wasm document/builder methods share the same refusal rules; `crates/pdf2-wasm/check.mjs` runs `crates/pdf2-wasm/check-wave25.mjs` and carries the measured npm/demo budgets in `docs/PERFORMANCE.md`. Owner: item 11 |
 
+## Release 1.87
+
+Shipped 2026-12-30 — `cargo test --test page_extgstate_print_state`.
+
+| Feature | Status | Evidence / owner |
+| --- | --- | --- |
+| `8.4.2` Page `/ExtGState` print and colour-state entries | shipped | `ExtGStatePrintState`/`PageExtGStatePrintState`, `ExtGStatePrintEntries` and `Document::page_ext_gstate_print_states` (`src/page_extgstate.rs`, re-exported from `src/lib.rs`) read `/OP`, `/op`, `/OPM`, `/RI`, `/TR`, `/TR2` and `/HT` from page and inherited `/Resources /ExtGState` with indirect resolution, 4096-entry bounds, 4096-byte names, null-as-absent handling and shape/type/range refusals; `MutableDocument::set_page_ext_gstate_print_state`/`clear_page_ext_gstate_print_state` (`src/document_edit/page_extgstate_edit.rs`) validate before mutating, preserve `/TR`/`/TR2`/`/HT`, unrelated state keys, other states and page-local shared-resource isolation. Pinned by `tests/page_extgstate_print_state.rs`. |
+
 ## Release 1.85
 
 Shipped 2026-12-29 — `cargo test --test authoring_extra_features`, `cargo test -p pdf2-cli --test extra_features` and `node --no-warnings crates/pdf2-wasm/check-authoring-extra.mjs`.
@@ -487,12 +495,7 @@ Shipped 2026-12-29 — `cargo test --test authoring_extra_features`, `cargo test
 
 
 
-## Release 1.87
 
-Shipped 2026-12-30 — `cargo test --test annotation_rich_text`, `cargo test -p pdf2-cli --test annotation_rich_text` and `node --no-warnings crates/pdf2-wasm/check-wave16.mjs`.
-
-| Feature | Status | Evidence / owner |
-| --- | --- | --- |
 | `12.5.2` Annotation `/RC` rich-text strings | shipped | `AnnotationRichText` and `Document::page_annotation_rich_text` (`src/annotation_rich_text.rs`, re-exported from `src/lib.rs`) read each annotation's `/RC` text string or stream, resolving indirect references, decoding streams through the bounded filter path with an 8,194-byte decode ceiling and 4,096-byte text cap, reading absent/`null` as `None` and refusing other types, malformed streams and oversize values; `MutableDocument::set_page_annotation_rich_text` (`src/document_edit/annotation_properties_edit.rs`) writes a PDF text string or clears `/RC` while preserving unrelated keys and refusing bad targets atomically; CLI `set-annotation-properties` (`richText`) and wasm `pageAnnotationRichText`/`setAnnotationRichText` mirror it. Pinned by `tests/annotation_rich_text.rs`, `crates/pdf2-cli/tests/annotation_rich_text.rs` and `crates/pdf2-wasm/check-wave16.mjs`. Owner: item 8 |
 
 ## Release 1.86

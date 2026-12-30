@@ -63,6 +63,7 @@ mod oc_usage_edit;
 mod optional_content_edit;
 mod output_intents_edit;
 mod page_edit;
+mod page_extgstate_edit;
 mod page_group_edit;
 mod page_identity_edit;
 mod page_metadata_edit;
@@ -82,8 +83,7 @@ mod viewer_boundary_edit;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId, PdfString, Stream};
 use crate::{document::ObjectSource, edit::MutableDocument};
-use alloc::vec;
-use alloc::vec::Vec;
+use alloc::{vec, vec::Vec};
 pub(crate) use authoring_text::text_object;
 pub(crate) use measure_edit::{geospatial_object, measurement_object};
 /// Resolve one indirect reference through the overlay without expanding arrays.
