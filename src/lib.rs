@@ -98,6 +98,7 @@ mod intents_ref_write;
 mod label_format;
 pub mod labels;
 pub mod lexer;
+mod link_original_uri;
 pub mod mark_info;
 mod md5;
 pub mod measure;

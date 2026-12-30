@@ -19,7 +19,7 @@ use crate::page::Rect;
 /// Most annotation entries one page may hold, matching the reader.
 const MAX_PAGE_ANNOTATIONS: usize = 4096;
 
-fn link_annotation_index(
+pub(super) fn link_annotation_index(
     edit: &MutableDocument,
     index: usize,
     annotation_index: usize,
