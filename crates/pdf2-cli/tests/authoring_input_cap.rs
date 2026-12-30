@@ -127,13 +127,14 @@ fn endless_json_stream_is_refused_without_waiting_for_eof() {
         .expect("run mkfifo");
     assert!(status.success(), "mkfifo failed");
     // Write past the cap and keep the write end open: a reader that waits for
-    // EOF before applying the cap blocks forever.
-    let writer = Command::new("sh")
-        .arg("-c")
-        .arg(format!(
-            "dd if=/dev/zero of='{}' bs=1048576 count=17 2>/dev/null; sleep 30",
-            path_text(&fifo.0)
-        ))
+    // EOF before applying the cap blocks forever. Run dd directly rather than
+    // through a shell so killing the handle actually reaps the writer.
+    let writer = Command::new("dd")
+        .args([
+            "if=/dev/zero",
+            &format!("of={}", path_text(&fifo.0)),
+            "bs=1048576",
+        ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
