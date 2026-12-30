@@ -32,3 +32,18 @@ after the feature PRs); file-length budgets (`xtask lines`).
 Each feature PR lands its implementation and focused tests only; the shared
 ledger rows (`docs/FEATURES.md` and `docs/OBJECTIVES.md`) and the 1.89.0 release
 record land in follow-up docs PRs.
+
+## Outcome (2026-12-31)
+
+Released **1.89.0** at commit
+`ab30472979b21377968d120ea25d4a27a503e48a` (prep PR `#1842`). All twelve
+features merged through `#1829`–`1840`, the plan through `#1828`, and their
+ledger rows through `#1841` (`docs/FEATURES.md` `## Release 1.89`, counts 275
+status rows / 244 shipped).
+
+The exact 1.89.0 full gate passed: npm **3,806,466 / 3,932,160** gzip
+(125,694 B headroom), demo **3,944,303 / 4,096,000** gzip (151,697 B headroom),
+browser smoke **536,083 / 542,720** and WASI smoke **547,398 / 552,960**, with
+benchmarks within the 10% tolerance. No wasm budget change was needed for this
+window. All five tags point at the release commit; crates.io, npm, GitHub
+releases, docs.rs and the Pages build were verified by `scripts/release.sh`.
