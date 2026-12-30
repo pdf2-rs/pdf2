@@ -1,13 +1,52 @@
-//! FreeText annotation detail authoring (`/DA`, `/Q`, `/IT`, `/CL`).
+//! FreeText annotation detail authoring (`/DA`, `/Q`, `/IT`, `/CL`, `/LE`).
 
+use alloc::format;
+use alloc::vec;
 use alloc::vec::Vec;
 
 use super::authoring_text::name_object;
 use crate::annotation_free_text::FreeTextProperties;
+use crate::annotation_line_ends::{LINE_ENDINGS, LineEndings};
 use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, PdfString};
+
+fn require_free_text(edit: &MutableDocument, index: usize, annotation_index: usize) -> Result<()> {
+    let (_, page_dict) = edit.editable_page(index)?;
+    let items = edit.page_annotations(&page_dict)?;
+    let entry = items.get(annotation_index).cloned();
+    let dict = match entry {
+        Some(Object::Reference(id)) => edit.get_object(id)?.as_dict().cloned(),
+        Some(Object::Dictionary(dict)) => Some(dict),
+        _ => None,
+    };
+    let subtype = match dict.as_ref().and_then(|dict| dict.get(b"Subtype")).cloned() {
+        Some(value) => ObjectSource::resolve(edit, Some(&value))?,
+        None => None,
+    };
+    if subtype
+        .and_then(|value| value.as_name().map(|name| name.to_vec()))
+        .as_deref()
+        != Some(&b"FreeText"[..])
+    {
+        return Err(Error::malformed(
+            "the selected annotation is not a FreeText annotation",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_line_endings(endings: &LineEndings) -> Result<()> {
+    for style in [&endings.start, &endings.end] {
+        if !LINE_ENDINGS.contains(&style.as_str()) {
+            return Err(Error::form(format!(
+                "`{style}` is not a standard annotation line ending"
+            )));
+        }
+    }
+    Ok(())
+}
 
 impl MutableDocument {
     /// Whether an annotation entry is a `/FreeText` annotation.
@@ -189,6 +228,49 @@ impl MutableDocument {
             } else {
                 dict.insert("CL", Object::Array(callout.clone()));
             }
+        })
+    }
+
+    /// Set one `/FreeText` annotation's `/LE` callout line endings
+    /// (§12.5.6.6 Table 174 / §12.5.4 Table 176).
+    ///
+    /// `annotation_index` is the annotation's position in the page's
+    /// `/Annots` array, matching [`Self::set_free_text_annotation`]. Both
+    /// styles must name entries of [`LINE_ENDINGS`]; validation, including the
+    /// FreeText target check, happens before mutation, and `/DA`, `/Q`, `/IT`,
+    /// `/CL` and unrelated keys are preserved.
+    pub fn set_free_text_callout_line_endings(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        endings: &LineEndings,
+    ) -> Result<()> {
+        validate_line_endings(endings)?;
+        require_free_text(self, index, annotation_index)?;
+        self.update_annotation(index, annotation_index, |dict| {
+            dict.insert(
+                "LE",
+                Object::Array(vec![
+                    Object::name(endings.start.as_str()),
+                    Object::name(endings.end.as_str()),
+                ]),
+            );
+        })
+    }
+
+    /// Remove one `/FreeText` annotation's `/LE` callout line endings.
+    ///
+    /// `annotation_index` is the annotation's position in the page's
+    /// `/Annots` array. The target must be a `/FreeText` annotation; other
+    /// keys are preserved and refusals leave the document unchanged.
+    pub fn clear_free_text_callout_line_endings(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+    ) -> Result<()> {
+        require_free_text(self, index, annotation_index)?;
+        self.update_annotation(index, annotation_index, |dict| {
+            dict.remove(b"LE");
         })
     }
 }

@@ -3,6 +3,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::annotation_line_ends::{LineEndings, annotation_line_endings};
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Object, ObjectId};
@@ -131,6 +132,29 @@ impl Document {
                     .map(|pair| (pair[0], pair[1]))
                     .collect(),
             });
+        }
+        Ok(out)
+    }
+
+    /// The `/LE` callout line endings of every `/FreeText` annotation on page
+    /// `index`, in `/Annots` order and skipping non-FreeText entries (the same
+    /// order as [`Self::free_text_annotations`]).
+    ///
+    /// An absent or null `/LE` yields the default `[/None /None]` endings.
+    /// A `/LE` that is not an array of exactly two names, an entry that does
+    /// not resolve to a name, or a name outside
+    /// [`LINE_ENDINGS`](crate::LINE_ENDINGS) is refused as malformed.
+    pub fn free_text_callout_endings(&self, index: usize) -> Result<Vec<LineEndings>> {
+        let mut out = Vec::new();
+        for (_, dict) in self.annotation_dicts(index)? {
+            if dict.subtype() != "FreeText" {
+                continue;
+            }
+            let endings = annotation_line_endings(self, &dict)?.unwrap_or_else(|| LineEndings {
+                start: String::from("None"),
+                end: String::from("None"),
+            });
+            out.push(endings);
         }
         Ok(out)
     }
