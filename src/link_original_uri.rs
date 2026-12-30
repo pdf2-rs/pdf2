@@ -46,7 +46,20 @@ fn original_uri(document: &Document, dict: &Dictionary) -> Result<Option<String>
     }
     match action.get(b"URI") {
         Some(value) => match document.resolve_shallow(Some(value))? {
-            Some(Object::String(string)) => Ok(Some(crate::caps::text(&string)?)),
+            Some(Object::String(string)) => {
+                let uri = crate::caps::text(&string)?;
+                if uri.is_empty() {
+                    return Err(Error::malformed(
+                        "a link annotation original URI must not be empty",
+                    ));
+                }
+                if uri.chars().any(char::is_control) {
+                    return Err(Error::malformed(
+                        "a link annotation original URI must not contain control characters",
+                    ));
+                }
+                Ok(Some(uri))
+            }
             _ => Err(Error::malformed(
                 "a link annotation /PA /URI must be a string",
             )),
