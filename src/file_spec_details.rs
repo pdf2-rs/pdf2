@@ -5,6 +5,7 @@
 //! entries (`/FS`, `/F`, `/UF`, `/DOS`, `/Mac`, `/Unix`), the `/ID` two-string
 //! array, the `/V` volatile flag and the `/RF` related-files dictionary.
 
+use alloc::borrow::Cow;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -22,6 +23,38 @@ const MAX_FILESPEC_ID_BYTES: usize = 64 * 1024;
 const MAX_FILESPEC_ENTRIES: usize = 4096;
 /// Maximum `/RF` nesting depth accepted.
 const MAX_FILESPEC_DEPTH: usize = 16;
+/// Maximum copied `/ID` and text bytes retained across one file-specification
+/// read, including all `/RF` related entries.
+const MAX_FILESPEC_BYTES: usize = 8 * 1024 * 1024;
+
+/// Per-call ceilings on related entries and copied bytes.
+#[derive(Default)]
+struct Budget {
+    entries: usize,
+    bytes: usize,
+}
+
+fn charge_bytes(budget: &mut Budget, bytes: usize) -> Result<()> {
+    let what = "the copied file specification bytes";
+    let limit = MAX_FILESPEC_BYTES;
+    budget.bytes = budget
+        .bytes
+        .checked_add(bytes)
+        .ok_or(Error::TooMany { what, limit })?;
+    if budget.bytes > limit {
+        return Err(Error::TooMany { what, limit });
+    }
+    Ok(())
+}
+
+/// Resolve an indirect reference without cloning a direct object, so direct
+/// strings and arrays can be size-checked before they are copied.
+fn shallow<'a, S: ObjectSource>(source: &S, value: &'a Object) -> Result<Cow<'a, Object>> {
+    match value {
+        Object::Reference(id) => Ok(Cow::Owned(source.get_object(*id)?)),
+        other => Ok(Cow::Borrowed(other)),
+    }
+}
 
 /// The typed entries of a file specification dictionary (§7.11.2.2, Table 44).
 ///
@@ -66,51 +99,73 @@ pub struct RelatedFileSpec {
     pub files: Vec<FileSpecDetails>,
 }
 
-fn spec_text<S: ObjectSource>(source: &S, dict: &Dictionary, key: &[u8]) -> Result<Option<String>> {
+fn spec_text<S: ObjectSource>(
+    source: &S,
+    dict: &Dictionary,
+    key: &[u8],
+    budget: &mut Budget,
+) -> Result<Option<String>> {
     let Some(value) = dict.get(key) else {
         return Ok(None);
     };
-    match source.resolve_shallow(Some(value))? {
-        None | Some(Object::Null) => Ok(None),
-        Some(Object::String(string)) => {
+    let value = shallow(source, value)?;
+    match value.as_ref() {
+        Object::Null => Ok(None),
+        Object::String(string) => {
             if string.as_bytes().len() > MAX_FILESPEC_TEXT_BYTES * 2 + 2 {
                 return Err(Error::TooMany {
                     what: "a file specification string",
                     limit: MAX_FILESPEC_TEXT_BYTES,
                 });
             }
-            let text = caps::text(&string)?;
+            let text = caps::text(string)?;
+            charge_bytes(budget, text.len())?;
             Ok(Some(text))
         }
-        Some(Object::Name(name)) => {
-            let text = caps::bytes(&name)?;
+        Object::Name(name) => {
+            let text = caps::bytes(name)?;
+            charge_bytes(budget, text.len())?;
             Ok(Some(text))
         }
-        Some(_) => Err(Error::malformed(
+        _ => Err(Error::malformed(
             "a file specification text entry must be a string",
         )),
     }
 }
 
-fn spec_fs<S: ObjectSource>(source: &S, dict: &Dictionary) -> Result<Option<String>> {
+fn spec_fs<S: ObjectSource>(
+    source: &S,
+    dict: &Dictionary,
+    budget: &mut Budget,
+) -> Result<Option<String>> {
     let Some(value) = dict.get(b"FS") else {
         return Ok(None);
     };
-    match source.resolve_shallow(Some(value))? {
-        None | Some(Object::Null) => Ok(None),
-        Some(Object::Name(name)) => Ok(Some(caps::bytes(&name)?)),
-        Some(_) => Err(Error::malformed("a file specification /FS must be a name")),
+    let value = shallow(source, value)?;
+    match value.as_ref() {
+        Object::Null => Ok(None),
+        Object::Name(name) => {
+            let text = caps::bytes(name)?;
+            charge_bytes(budget, text.len())?;
+            Ok(Some(text))
+        }
+        _ => Err(Error::malformed("a file specification /FS must be a name")),
     }
 }
 
-fn spec_id<S: ObjectSource>(source: &S, dict: &Dictionary) -> Result<Option<[Vec<u8>; 2]>> {
+fn spec_id<S: ObjectSource>(
+    source: &S,
+    dict: &Dictionary,
+    budget: &mut Budget,
+) -> Result<Option<[Vec<u8>; 2]>> {
     let Some(value) = dict.get(b"ID") else {
         return Ok(None);
     };
-    let items = match source.resolve_shallow(Some(value))? {
-        None | Some(Object::Null) => return Ok(None),
-        Some(Object::Array(items)) => items,
-        Some(_) => {
+    let value = shallow(source, value)?;
+    let items = match value.as_ref() {
+        Object::Null => return Ok(None),
+        Object::Array(items) => items,
+        _ => {
             return Err(Error::malformed(
                 "a file specification /ID must be an array of two strings",
             ));
@@ -123,7 +178,8 @@ fn spec_id<S: ObjectSource>(source: &S, dict: &Dictionary) -> Result<Option<[Vec
     }
     let mut out: [Vec<u8>; 2] = [Vec::new(), Vec::new()];
     for (index, item) in items.iter().enumerate() {
-        let Some(Object::String(string)) = source.resolve_shallow(Some(item))? else {
+        let item = shallow(source, item)?;
+        let Object::String(string) = item.as_ref() else {
             return Err(Error::malformed(
                 "a file specification /ID entry must be a string",
             ));
@@ -135,6 +191,7 @@ fn spec_id<S: ObjectSource>(source: &S, dict: &Dictionary) -> Result<Option<[Vec
                 limit: MAX_FILESPEC_ID_BYTES,
             });
         }
+        charge_bytes(budget, bytes.len())?;
         out[index] = bytes.to_vec();
     }
     Ok(Some(out))
@@ -157,15 +214,16 @@ fn spec_related<S: ObjectSource>(
     source: &S,
     dict: &Dictionary,
     depth: usize,
-    budget: &mut usize,
+    budget: &mut Budget,
 ) -> Result<Vec<RelatedFileSpec>> {
     let Some(value) = dict.get(b"RF") else {
         return Ok(Vec::new());
     };
-    let rf = match source.resolve_shallow(Some(value))? {
-        None | Some(Object::Null) => return Ok(Vec::new()),
-        Some(Object::Dictionary(rf)) => rf,
-        Some(_) => {
+    let value = shallow(source, value)?;
+    let rf = match value.as_ref() {
+        Object::Null => return Ok(Vec::new()),
+        Object::Dictionary(rf) => rf,
+        _ => {
             return Err(Error::malformed(
                 "a file specification /RF must be a dictionary",
             ));
@@ -180,10 +238,12 @@ fn spec_related<S: ObjectSource>(
     let mut related = Vec::with_capacity(rf.len());
     for (key, value) in rf.entries() {
         let key = caps::bytes(key)?;
-        let items = match source.resolve_shallow(Some(value))? {
-            None | Some(Object::Null) => Vec::new(),
-            Some(Object::Array(items)) => items,
-            Some(_) => {
+        charge_bytes(budget, key.len())?;
+        let entry = shallow(source, value)?;
+        let items: &[Object] = match entry.as_ref() {
+            Object::Null => &[],
+            Object::Array(items) => items,
+            _ => {
                 return Err(Error::malformed(
                     "a file specification /RF entry must be a related files array",
                 ));
@@ -196,14 +256,15 @@ fn spec_related<S: ObjectSource>(
             });
         }
         let mut files = Vec::with_capacity(items.len());
-        for item in &items {
+        for item in items {
             let object = item.as_reference();
-            let Some(Object::Dictionary(spec)) = source.resolve_shallow(Some(item))? else {
+            let resolved = shallow(source, item)?;
+            let Object::Dictionary(spec) = resolved.as_ref() else {
                 return Err(Error::malformed(
                     "a related file specification must be a dictionary",
                 ));
             };
-            files.push(parse_file_spec(source, &spec, object, depth + 1, budget)?);
+            files.push(parse_file_spec(source, spec, object, depth + 1, budget)?);
         }
         related.push(RelatedFileSpec { key, files });
     }
@@ -215,15 +276,18 @@ fn parse_file_spec<S: ObjectSource>(
     dict: &Dictionary,
     object: Option<ObjectId>,
     depth: usize,
-    budget: &mut usize,
+    budget: &mut Budget,
 ) -> Result<FileSpecDetails> {
     if depth > MAX_FILESPEC_DEPTH {
         return Err(Error::malformed(
             "a file specification /RF chain is nested too deeply",
         ));
     }
-    *budget += 1;
-    if *budget > MAX_FILESPEC_ENTRIES {
+    budget.entries = budget.entries.checked_add(1).ok_or(Error::TooMany {
+        what: "related file specifications",
+        limit: MAX_FILESPEC_ENTRIES,
+    })?;
+    if budget.entries > MAX_FILESPEC_ENTRIES {
         return Err(Error::TooMany {
             what: "related file specifications",
             limit: MAX_FILESPEC_ENTRIES,
@@ -231,13 +295,13 @@ fn parse_file_spec<S: ObjectSource>(
     }
     Ok(FileSpecDetails {
         object,
-        fs: spec_fs(source, dict)?,
-        f: spec_text(source, dict, b"F")?,
-        uf: spec_text(source, dict, b"UF")?,
-        dos: spec_text(source, dict, b"DOS")?,
-        mac: spec_text(source, dict, b"Mac")?,
-        unix: spec_text(source, dict, b"Unix")?,
-        id: spec_id(source, dict)?,
+        fs: spec_fs(source, dict, budget)?,
+        f: spec_text(source, dict, b"F", budget)?,
+        uf: spec_text(source, dict, b"UF", budget)?,
+        dos: spec_text(source, dict, b"DOS", budget)?,
+        mac: spec_text(source, dict, b"Mac", budget)?,
+        unix: spec_text(source, dict, b"Unix", budget)?,
+        id: spec_id(source, dict, budget)?,
         volatile: spec_volatile(source, dict)?,
         related: spec_related(source, dict, depth, budget)?,
     })
@@ -254,7 +318,7 @@ impl Document {
         let Object::Dictionary(dict) = self.get_object(id)? else {
             return Err(Error::malformed("a file specification is not a dictionary"));
         };
-        let mut budget = 0;
+        let mut budget = Budget::default();
         parse_file_spec(self, &dict, Some(id), 0, &mut budget)
     }
 
