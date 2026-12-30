@@ -66,6 +66,7 @@ mod metadata_edit;
 mod movie_action_edit;
 mod named_destination_edit;
 mod named_link;
+mod named_page_edit;
 mod needs_rendering_edit;
 mod oc_config_edit;
 mod oc_group_edit;

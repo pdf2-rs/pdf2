@@ -120,6 +120,7 @@ mod metadata_preserve;
 mod metadata_text;
 mod named_destination_names;
 mod named_destination_write;
+mod named_pages;
 pub mod navigate;
 mod needs_rendering;
 pub mod object;
@@ -296,6 +297,7 @@ pub use mark_info::MarkInfo;
 pub use measure::Measurement;
 pub use metadata::{MetadataExtras, MetadataFields, XmpMetadata};
 pub use named_destination_write::NamedDestinationEntry;
+pub use named_pages::{NamedPage, NamedPageEntry, NamedPageTarget};
 pub use navigate::{
     Action, Annotation, AssociatedFile, Destination, DestinationKind, EmbeddedFile, Link,
     LinkAction, LinkDetail, NamedDestination, OutlineItem, RemoteDestination,
