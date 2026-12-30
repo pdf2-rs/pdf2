@@ -10,7 +10,7 @@ use crate::error::{Error, Result};
 use crate::labels::PageLabelRange;
 use crate::object::{Dictionary, Object, ObjectId};
 use crate::outline_author::{ActionOutlineEntry, OutlinePage, action_entries, build_outline_tree};
-use crate::outline_entry::{ActionStepOutlineEntry, OutlineEntryLike};
+use crate::outline_entry::{ActionStepOutlineEntry, OutlineEntryLike, StyledOutlineEntry};
 use crate::page::Rect;
 use crate::viewer::ViewerPreferences;
 
@@ -259,6 +259,18 @@ impl DocumentBuilder {
         &mut self,
         entries: &[ActionStepOutlineEntry],
     ) -> Result<()> {
+        self.write_outline_entries(entries)
+    }
+
+    /// Replace the catalog's `/Outlines` tree, allowing `/C` title colours
+    /// on items (§12.3.3 Table 154).
+    ///
+    /// Like [`DocumentBuilder::set_outlines_with_action_steps`], but each
+    /// entry may also carry an RGB `colour`.
+    /// Out-of-range pages, empty titles, titles past the text cap, non-finite
+    /// or out-of-range colours, trees deeper than the reader accepts and
+    /// trees past the node cap are refused before the builder changes.
+    pub fn set_outlines_styled(&mut self, entries: &[StyledOutlineEntry]) -> Result<()> {
         self.write_outline_entries(entries)
     }
 

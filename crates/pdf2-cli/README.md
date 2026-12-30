@@ -213,6 +213,7 @@ wrong types are refused with exit code 2 and no output file.
     "open": true,
     "bold": true,
     "italic": false,
+    "colour": [0.1, 0.2, 0.8],
     "children": [
       {
         "title": "Section 1.1",
@@ -236,6 +237,8 @@ wrong types are refused with exit code 2 and no output file.
   giving both `page` and `destination` is refused.
 - `open`, `bold` and `italic` (booleans, default `false`) map to the bookmark's
   `/F` flags; `children` (array, default `[]`) nests the same object shape.
+- `colour` (`[r, g, b]`, optional) writes `/C` with three finite components in
+  `0..=1`; `null` or omission writes no `/C`.
 
 Example:
 

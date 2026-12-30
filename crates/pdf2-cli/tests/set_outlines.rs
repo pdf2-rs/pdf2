@@ -147,6 +147,41 @@ fn set_outlines_writes_nested_tree_and_round_trips() {
 }
 
 #[test]
+fn set_outlines_writes_and_reports_outline_colour() {
+    let input = input_pdf();
+    let json = write_json(
+        r#"[
+            {"title":"Coloured","destination":{"page":1},"colour":[0.1,0.2,0.8],
+             "children":[{"title":"Plain","destination":{"page":2}}]}
+        ]"#,
+    );
+    let out = temp("colour.pdf");
+    let output = run(&[
+        "set-outlines",
+        input.0.to_str().expect("utf-8"),
+        "--outlines",
+        json.0.to_str().expect("utf-8"),
+        "--out",
+        out.0.to_str().expect("utf-8"),
+    ]);
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let saved = std::fs::read(&out.0).expect("read output");
+    let document = pdf2::Document::open(&saved[..]).expect("reopen");
+    let styled = document.styled_outlines().expect("styled outlines");
+    assert_eq!(styled[0].colour, Some([0.1, 0.2, 0.8]));
+    assert_eq!(styled[0].children[0].colour, None);
+    let output = run(&["outlines", out.0.to_str().expect("utf-8"), "--json"]);
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("\"colour\":[0.1,0.2,0.8]"), "{text}");
+    assert_eq!(text.matches("\"colour\":").count(), 1, "{text}");
+}
+
+#[test]
 fn set_outlines_accepts_flat_page_shorthand_as_fit() {
     let input = input_pdf();
     let json = write_json(
@@ -276,6 +311,12 @@ fn set_outlines_refuses_malformed_input_without_writing() {
         r#"[{"title":"A","page":1,"destination":null}]"#,
         r#"[{"title":"A","destination":{"page":2},"page":1}]"#,
         r#"[{"title":"A","children":"no"}]"#,
+        r#"[{"title":"A","colour":[0.1,0.2]}]"#,
+        r#"[{"title":"A","colour":[0.1,0.2,0.3,0.4]}]"#,
+        r#"[{"title":"A","colour":[0.1,0.2,1.5]}]"#,
+        r#"[{"title":"A","colour":[0.1,-0.2,0.3]}]"#,
+        r#"[{"title":"A","colour":"red"}]"#,
+        r#"[{"title":"A","colour":[0.1,"x",0.3]}]"#,
     ] {
         let json = write_json(bad);
         let out = temp("refused.pdf");

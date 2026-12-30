@@ -5,7 +5,7 @@
 //! `left`, `zoom`, `rect`), `open`, `bold`, `italic` and `children`. A flat
 //! one-based `page` is accepted as shorthand for `{"page": n, "view": "fit"}`.
 
-use pdf2::{ActionStepOutlineEntry, DestinationView, NamedDestinationEntry, OutlineDestination};
+use pdf2::{DestinationView, NamedDestinationEntry, OutlineDestination, StyledOutlineEntry};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
@@ -25,12 +25,13 @@ const ENTRY_FIELDS: &[&str] = &[
     "open",
     "bold",
     "italic",
+    "colour",
     "children",
 ];
 const DESTINATION_FIELDS: &[&str] = &["page", "view", "top", "left", "zoom", "rect"];
 
 /// Decode the outer array of bookmark objects.
-pub(crate) fn entries_arg(value: &JsValue) -> Result<Vec<ActionStepOutlineEntry>, JsError> {
+pub(crate) fn entries_arg(value: &JsValue) -> Result<Vec<StyledOutlineEntry>, JsError> {
     let array: js_sys::Array = value
         .clone()
         .dyn_into()
@@ -65,7 +66,7 @@ fn entry_arg(
     path: &str,
     depth: usize,
     nodes: &mut usize,
-) -> Result<ActionStepOutlineEntry, JsError> {
+) -> Result<StyledOutlineEntry, JsError> {
     if depth > MAX_OUTLINE_DEPTH {
         return Err(JsError::new(&format!(
             "{path}: bookmark tree is nested deeper than {MAX_OUTLINE_DEPTH} levels"
@@ -127,6 +128,11 @@ fn entry_arg(
     let open = optional_bool(value, "open", path)?;
     let bold = optional_bool(value, "bold", path)?;
     let italic = optional_bool(value, "italic", path)?;
+    let colour = match present_field(value, "colour")? {
+        None => None,
+        Some(colour) if colour.is_null() => None,
+        Some(colour) => Some(colour_arg(&colour, &format!("{path} > colour"))?),
+    };
     let children = match field(value, "children")? {
         field if field.is_undefined() => Vec::new(),
         field => {
@@ -148,15 +154,43 @@ fn entry_arg(
         }
     };
 
-    Ok(ActionStepOutlineEntry {
+    Ok(StyledOutlineEntry {
         title,
         destination,
         action,
         open,
         bold,
         italic,
+        colour,
         children,
     })
+}
+
+fn colour_arg(value: &JsValue, path: &str) -> Result<[f64; 3], JsError> {
+    let array: js_sys::Array = value.clone().dyn_into().map_err(|_| {
+        JsError::new(&format!(
+            "{path}: `colour` must be an array of three numbers"
+        ))
+    })?;
+    if array.length() != 3 {
+        return Err(JsError::new(&format!(
+            "{path}: `colour` must be an array of three numbers"
+        )));
+    }
+    let mut colour = [0.0; 3];
+    for (slot, item) in colour.iter_mut().zip(0..3) {
+        let number = array
+            .get(item)
+            .as_f64()
+            .filter(|value| value.is_finite() && (0.0..=1.0).contains(value))
+            .ok_or_else(|| {
+                JsError::new(&format!(
+                    "{path}: `colour` components must be finite and in 0..=1"
+                ))
+            })?;
+        *slot = number;
+    }
+    Ok(colour)
 }
 
 pub(crate) fn destination_arg(value: &JsValue, path: &str) -> Result<OutlineDestination, JsError> {

@@ -1130,6 +1130,7 @@ pub fn outlines(run: &Run) -> Result<(), Failure> {
     let details = document
         .outline_destinations_detail()
         .map_err(|error| at(run, error))?;
+    let styled = document.styled_outlines().map_err(|error| at(run, error))?;
     if run.json {
         println!(
             "{{\"file\":{},\"outlines\":[{}]}}",
@@ -1138,7 +1139,10 @@ pub fn outlines(run: &Run) -> Result<(), Failure> {
                 .iter()
                 .zip(actions.iter())
                 .zip(details.iter())
-                .map(|((item, node), detail)| outline_json(item, Some(node), Some(detail)))
+                .zip(styled.iter())
+                .map(|(((item, node), detail), styled)| {
+                    outline_json(item, Some(node), Some(detail), styled)
+                })
                 .collect::<Vec<_>>()
                 .join(",")
         );
@@ -1152,7 +1156,11 @@ fn outline_json(
     item: &OutlineItem,
     node: Option<&OutlineActionStepNode>,
     detail: Option<&pdf2::OutlineDestinationDetail>,
+    styled: &pdf2::StyledOutlineItem,
 ) -> String {
+    let colour = styled.colour.map_or_else(String::new, |c| {
+        format!(",\"colour\":[{},{},{}]", c[0], c[1], c[2])
+    });
     let destination = item.destination.as_ref().map(|destination| {
         let page = match destination.page {
             Some(index) => (index + 1).to_string(),
@@ -1169,7 +1177,7 @@ fn outline_json(
         .and_then(|node| node.action.as_ref())
         .map_or_else(|| "null".to_owned(), actions::action_step_json_fields);
     format!(
-        "{{\"title\":{},\"open\":{},\"bold\":{},\"italic\":{},\"destination\":{},\"action\":{action},\"children\":[{}]}}",
+        "{{\"title\":{},\"open\":{},\"bold\":{},\"italic\":{},\"destination\":{},\"action\":{action}{colour},\"children\":[{}]}}",
         json::string(&item.title),
         item.open,
         item.bold,
@@ -1183,6 +1191,7 @@ fn outline_json(
                     child,
                     node.and_then(|node| node.children.get(index)),
                     detail.and_then(|detail| detail.children.get(index)),
+                    &styled.children[index],
                 )
             })
             .collect::<Vec<_>>()

@@ -119,6 +119,7 @@ pub mod xmp_xml;
 
 mod outline_action;
 mod outline_author;
+mod outline_colour;
 mod outline_count;
 mod outline_depth;
 mod outline_entry;
@@ -257,7 +258,8 @@ pub use optional_content::{
 };
 pub use outline_action::{OutlineActionNode, OutlineActionStepNode};
 pub use outline_author::{ActionOutlineEntry, DestinationView, OutlineDestination, OutlineEntry};
-pub use outline_entry::ActionStepOutlineEntry;
+pub use outline_colour::StyledOutlineItem;
+pub use outline_entry::{ActionStepOutlineEntry, StyledOutlineEntry};
 pub use part_author::DocumentPartEntry;
 mod page_label_write;
 pub use page::{Page, PageBoxes, Rect};
