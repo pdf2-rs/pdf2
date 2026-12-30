@@ -99,6 +99,7 @@ mod stamp_annotation;
 mod text_annotation_edit;
 mod text_page;
 mod threads_edit;
+mod transition_action_edit;
 pub(crate) mod transition_edit;
 mod viewer_boundary_edit;
 use crate::error::{Error, Result};

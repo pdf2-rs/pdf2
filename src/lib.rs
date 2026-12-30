@@ -23,6 +23,7 @@ mod action_next;
 mod action_read;
 mod action_rendition;
 mod action_sound;
+mod action_transition;
 mod action_write;
 pub mod additional_actions;
 mod aes_fast;
@@ -221,6 +222,7 @@ pub use action_movie::{MOVIE_OPERATIONS, MovieAction};
 pub use action_next::{ACTION_NEXT_MAX_DEPTH, ACTION_NEXT_MAX_ENTRIES, ActionStep, LinkActionStep};
 pub use action_rendition::{RENDITION_OPERATION_MAX, RenditionAction};
 pub use action_sound::SoundAction;
+pub use action_transition::{TRANSITION_DIRECTIONS, TransitionAction};
 pub use additional_actions::{
     AnnotationAdditionalActions, CatalogAdditionalActions, PageAdditionalActions,
 };

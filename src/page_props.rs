@@ -3,11 +3,17 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::document::Document;
+use crate::document::{Document, ObjectSource};
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
 
 const MAX_PAGE_PROP_NAME_BYTES: usize = 4096;
+
+/// The transition styles a `/Trans` dictionary `/S` may name (Table 164).
+pub(crate) const TRANSITION_STYLES: [&str; 12] = [
+    "Split", "Blinds", "Box", "Wipe", "Dissolve", "Glitter", "R", "Fly", "Push", "Cover",
+    "Uncover", "Fade",
+];
 
 /// A page's `/Trans` transition dictionary (§12.4.4).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -22,6 +28,80 @@ pub struct PageTransition {
     pub motion: Option<String>,
     /// `/Di` direction for Wipe or other styles.
     pub direction: Option<String>,
+}
+
+/// Parse a transition dictionary (§12.4.4, Table 164) already bounded by its
+/// caller.
+pub(crate) fn read_transition_dictionary<S: ObjectSource + ?Sized>(
+    source: &S,
+    transition: &Dictionary,
+) -> Result<PageTransition> {
+    if transition.entries().len() > 4096 {
+        return Err(Error::TooMany {
+            what: "/Trans entries",
+            limit: 4096,
+        });
+    }
+    let name = |key: &[u8]| -> Result<Option<String>> {
+        let Some(value) = transition.get(key) else {
+            return Ok(None);
+        };
+        match source.resolve_shallow(Some(value))? {
+            Some(Object::Name(name)) => {
+                if name.len() > MAX_PAGE_PROP_NAME_BYTES {
+                    return Err(Error::TooMany {
+                        what: "a page transition name",
+                        limit: MAX_PAGE_PROP_NAME_BYTES,
+                    });
+                }
+                Ok(Some(String::from_utf8_lossy(&name).into_owned()))
+            }
+            Some(Object::Null) | None => Ok(None),
+            _ => Err(Error::malformed("page transition entry must be a name")),
+        }
+    };
+    let number = |key: &[u8]| -> Result<Option<f64>> {
+        let Some(value) = transition.get(key) else {
+            return Ok(None);
+        };
+        match source.resolve_shallow(Some(value))? {
+            Some(Object::Real(value)) if value.is_finite() && value >= 0.0 => Ok(Some(value)),
+            Some(Object::Integer(value)) if value >= 0 => Ok(Some(value as f64)),
+            Some(Object::Real(_)) | Some(Object::Integer(_)) => {
+                Err(Error::malformed("page transition /D must be non-negative"))
+            }
+            Some(Object::Null) | None => Ok(None),
+            _ => Err(Error::malformed("page transition /D must be a number")),
+        }
+    };
+    let direction = match transition.get(b"Di") {
+        Some(value) => match source.resolve_shallow(Some(value))? {
+            Some(Object::Name(name)) => {
+                if name.len() > MAX_PAGE_PROP_NAME_BYTES {
+                    return Err(Error::TooMany {
+                        what: "a page transition direction",
+                        limit: MAX_PAGE_PROP_NAME_BYTES,
+                    });
+                }
+                Some(String::from_utf8_lossy(&name).into_owned())
+            }
+            Some(Object::Integer(value)) => Some(alloc::format!("{value}")),
+            Some(Object::Real(value)) if value.is_finite() => Some(alloc::format!("{value}")),
+            Some(Object::Real(_)) => {
+                return Err(Error::malformed("page transition /Di is invalid"));
+            }
+            Some(Object::Null) | None => None,
+            _ => return Err(Error::malformed("page transition /Di is invalid")),
+        },
+        None => None,
+    };
+    Ok(PageTransition {
+        style: name(b"S")?,
+        duration: number(b"D")?,
+        dimension: name(b"Dm")?,
+        motion: name(b"M")?,
+        direction,
+    })
 }
 
 impl Document {
@@ -121,69 +201,7 @@ impl Document {
             Some(Object::Null) | None => return Ok(None),
             _ => return Err(Error::malformed("/Trans must be a dictionary")),
         };
-        if transition.entries().len() > 4096 {
-            return Err(Error::TooMany {
-                what: "/Trans entries",
-                limit: 4096,
-            });
-        }
-        let name = |key: &[u8]| -> Result<Option<String>> {
-            let Some(value) = transition.get(key) else {
-                return Ok(None);
-            };
-            match self.resolve_shallow(Some(value))? {
-                Some(Object::Name(name)) => {
-                    if name.len() > MAX_PAGE_PROP_NAME_BYTES {
-                        return Err(Error::TooMany {
-                            what: "a page transition name",
-                            limit: MAX_PAGE_PROP_NAME_BYTES,
-                        });
-                    }
-                    Ok(Some(String::from_utf8_lossy(&name).into_owned()))
-                }
-                Some(Object::Null) | None => Ok(None),
-                _ => Err(Error::malformed("page transition entry must be a name")),
-            }
-        };
-        let number = |key: &[u8]| -> Result<Option<f64>> {
-            let Some(value) = transition.get(key) else {
-                return Ok(None);
-            };
-            match self.resolve_shallow(Some(value))? {
-                Some(Object::Real(value)) if value >= 0.0 => Ok(Some(value)),
-                Some(Object::Integer(value)) if value >= 0 => Ok(Some(value as f64)),
-                Some(Object::Real(_)) | Some(Object::Integer(_)) => {
-                    Err(Error::malformed("page transition /D must be non-negative"))
-                }
-                Some(Object::Null) | None => Ok(None),
-                _ => Err(Error::malformed("page transition /D must be a number")),
-            }
-        };
-        let direction = match transition.get(b"Di") {
-            Some(value) => match self.resolve_shallow(Some(value))? {
-                Some(Object::Name(name)) => {
-                    if name.len() > MAX_PAGE_PROP_NAME_BYTES {
-                        return Err(Error::TooMany {
-                            what: "a page transition direction",
-                            limit: MAX_PAGE_PROP_NAME_BYTES,
-                        });
-                    }
-                    Some(String::from_utf8_lossy(&name).into_owned())
-                }
-                Some(Object::Integer(value)) => Some(alloc::format!("{value}")),
-                Some(Object::Real(value)) => Some(alloc::format!("{value}")),
-                Some(Object::Null) | None => None,
-                _ => return Err(Error::malformed("page transition /Di is invalid")),
-            },
-            None => None,
-        };
-        Ok(Some(PageTransition {
-            style: name(b"S")?,
-            duration: number(b"D")?,
-            dimension: name(b"Dm")?,
-            motion: name(b"M")?,
-            direction,
-        }))
+        Ok(Some(read_transition_dictionary(self, &transition)?))
     }
 
     /// Count the link annotations on the page.
