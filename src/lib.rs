@@ -24,6 +24,7 @@ mod action_read;
 mod action_rendition;
 mod action_sound;
 mod action_transition;
+mod action_uri;
 mod action_write;
 pub mod additional_actions;
 mod aes_fast;
@@ -226,6 +227,7 @@ pub use action_next::{ACTION_NEXT_MAX_DEPTH, ACTION_NEXT_MAX_ENTRIES, ActionStep
 pub use action_rendition::{RENDITION_OPERATION_MAX, RenditionAction};
 pub use action_sound::SoundAction;
 pub use action_transition::{TRANSITION_DIRECTIONS, TransitionAction};
+pub use action_uri::UriActionDetail;
 pub use additional_actions::{
     AnnotationAdditionalActions, CatalogAdditionalActions, PageAdditionalActions,
 };

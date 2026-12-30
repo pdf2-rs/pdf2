@@ -18,7 +18,7 @@ pub(crate) struct PageTarget {
     pub(crate) media_box: Option<Rect>,
 }
 
-fn checked_text(text: &str) -> Result<Object> {
+pub(crate) fn checked_text(text: &str) -> Result<Object> {
     crate::caps::check_text(text)?;
     let mut string = PdfString::literal(Vec::new());
     string.set_text_value(text);
