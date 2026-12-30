@@ -1,7 +1,7 @@
 //! AcroForm `/DR` default resources read and authoring tests (§12.7.2,
 //! Table 218).
 
-use pdf2::{Document, MutableDocument, Object, ObjectId};
+use pdf2::{Document, Error, MutableDocument, Object, ObjectId};
 
 fn build_pdf(objects: &[String]) -> Vec<u8> {
     let mut out = b"%PDF-2.0\n".to_vec();
@@ -323,4 +323,135 @@ fn builder_authors_and_removes_aliases_including_encrypted_documents() {
     bad.set_form_default_font_alias("Body", "Helvetica")
         .expect("first builder alias");
     assert!(bad.set_form_default_font_alias("Body", "Courier").is_err());
+}
+
+#[test]
+fn chained_colour_space_and_font_aliases_resolve_identically() {
+    let document = Document::open(build_pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm 3 0 R >>".into(),
+        "<< /Type /Pages /Kids [4 0 R] /Count 1 >>".into(),
+        "<< /Fields [] /DR << /Font << /Chained 5 0 R >> /ColorSpace << /CSChain 8 0 R >> >> >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>".into(),
+        "6 0 R".into(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /BaseEncoding 7 0 R >> >>".into(),
+        "/MacRomanEncoding".into(),
+        "9 0 R".into(),
+        "/DeviceRGB".into(),
+    ]))
+    .expect("opens");
+    let resources = document.form_default_resources().expect("resources");
+    assert_eq!(resources.color_spaces, vec!["CSChain"]);
+    assert_eq!(resources.fonts.len(), 1);
+    let font = &resources.fonts[0];
+    assert_eq!(font.alias, "Chained");
+    assert_eq!(font.object_id, Some(ObjectId::new(5, 0)));
+    assert_eq!(font.subtype.as_deref(), Some("Type1"));
+    assert_eq!(font.base_font.as_deref(), Some("Helvetica"));
+    assert_eq!(font.encoding.as_deref(), Some("MacRomanEncoding"));
+}
+
+#[test]
+fn cyclic_and_deep_alias_chains_are_refused_without_hanging() {
+    fn color_pdf(links: usize) -> Vec<u8> {
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm 3 0 R >>".into(),
+            "<< /Type /Pages /Kids [4 0 R] /Count 1 >>".into(),
+            "<< /Fields [] /DR << /ColorSpace << /CS 5 0 R >> >> >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>".into(),
+        ];
+        for index in 0..links {
+            let id = 5 + index;
+            if index + 1 < links {
+                objects.push(format!("{} 0 R", id + 1));
+            } else {
+                objects.push("/DeviceRGB".into());
+            }
+        }
+        build_pdf(&objects)
+    }
+
+    // Thirty-one fetches reach the terminal and succeed; thirty-two keep the
+    // existing too-deep refusal.
+    let ok = Document::open(color_pdf(31)).expect("opens");
+    assert_eq!(
+        ok.form_default_resources().expect("31 hops").color_spaces,
+        vec!["CS"]
+    );
+    let deep = Document::open(color_pdf(32)).expect("opens");
+    match deep.form_default_resources() {
+        Err(Error::Malformed { what, .. }) => {
+            assert_eq!(what, "an indirect reference chain is too deep");
+        }
+        other => panic!("expected depth refusal, got {other:?}"),
+    }
+
+    for dr in ["/Font << /Loop 5 0 R >>", "/ColorSpace << /CS 5 0 R >>"] {
+        let cycle = build_pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm 3 0 R >>".into(),
+            "<< /Type /Pages /Kids [4 0 R] /Count 1 >>".into(),
+            format!("<< /Fields [] /DR << {dr} >> >>"),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>".into(),
+            "6 0 R".into(),
+            "5 0 R".into(),
+        ]);
+        let document = Document::open(cycle).expect("opens");
+        match document.form_default_resources() {
+            Err(Error::Malformed { what, .. }) => {
+                assert!(what.contains("cycle"), "{what}");
+            }
+            other => panic!("expected cycle refusal for {dr}, got {other:?}"),
+        }
+    }
+
+    let missing = build_pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm 3 0 R >>".into(),
+        "<< /Type /Pages /Kids [4 0 R] /Count 1 >>".into(),
+        "<< /Fields [] /DR << /ColorSpace << /CS 99 0 R >> >> >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>".into(),
+    ]);
+    let document = Document::open(missing).expect("opens");
+    match document.form_default_resources() {
+        Err(Error::Malformed { what, .. }) => {
+            assert!(what.contains("cross-reference"), "{what}");
+        }
+        other => panic!("expected missing-object refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn many_aliases_share_large_colour_space_and_font_objects() {
+    let entries = 4096;
+    let array = format!("[{}]", "0 ".repeat(200_000));
+    let widths = format!("[{}]", "0 ".repeat(200_000));
+    let mut font_aliases = String::new();
+    let mut colour_aliases = String::new();
+    for index in 0..entries {
+        font_aliases.push_str(&format!("/F{index} 6 0 R "));
+        colour_aliases.push_str(&format!("/CS{index} 5 0 R "));
+    }
+    let document = Document::open(build_pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm 3 0 R >>".into(),
+        "<< /Type /Pages /Kids [4 0 R] /Count 1 >>".into(),
+        format!(
+            "<< /Fields [] /DR << /Font << {font_aliases}>> /ColorSpace << {colour_aliases}>> >> >>"
+        ),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>".into(),
+        array,
+        format!("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Widths {widths} >>"),
+    ]))
+    .expect("opens");
+    let resources = document.form_default_resources().expect("resources");
+    assert_eq!(resources.color_spaces.len(), entries);
+    assert_eq!(resources.color_spaces[0], "CS0");
+    assert_eq!(
+        resources.color_spaces[entries - 1],
+        format!("CS{}", entries - 1)
+    );
+    assert_eq!(resources.fonts.len(), entries);
+    assert_eq!(resources.fonts[0].alias, "F0");
+    let last = &resources.fonts[entries - 1];
+    assert_eq!(last.alias, format!("F{}", entries - 1));
+    assert_eq!(last.object_id, Some(ObjectId::new(6, 0)));
+    assert_eq!(last.subtype.as_deref(), Some("Type1"));
+    assert_eq!(last.base_font.as_deref(), Some("Helvetica"));
 }

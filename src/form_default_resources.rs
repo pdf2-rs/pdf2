@@ -12,8 +12,14 @@ use alloc::vec::Vec;
 
 use crate::document::{Document, ObjectSource};
 use crate::error::{Error, Result};
-use crate::form_authoring::MAX_FORM_AUTHORING_ENTRIES;
 use crate::object::{Dictionary, Object, ObjectId};
+
+mod reference;
+use reference::{
+    Category, ColorValue, Encoding, FontEntry, Shallow, bounded_count, category_entries,
+    category_of, color_value, font_entry_snapshot, font_fields, resolve_chain, shallow,
+    snapshot_color_category, snapshot_font_category,
+};
 
 /// The fourteen standard Type 1 font base names a `MutableDocument` can
 /// author as a default font alias without embedding a font program.
@@ -59,29 +65,6 @@ pub struct FormDefaultResources {
     pub color_spaces: Vec<String>,
 }
 
-fn bounded(dict: &Dictionary, what: &'static str) -> Result<()> {
-    if dict.len() > MAX_FORM_AUTHORING_ENTRIES {
-        return Err(Error::TooMany {
-            what,
-            limit: MAX_FORM_AUTHORING_ENTRIES,
-        });
-    }
-    Ok(())
-}
-
-/// Resolve indirect references until a direct object is reached, bounded so a
-/// self-referential chain cannot spin.
-pub(crate) fn resolved_object(source: &dyn ObjectSource, value: &Object) -> Result<Object> {
-    let mut current = value.clone();
-    for _ in 0..32 {
-        match current {
-            Object::Reference(id) => current = source.get_object(id)?,
-            other => return Ok(other),
-        }
-    }
-    Err(Error::malformed("an indirect reference chain is too deep"))
-}
-
 fn resource_name(key: &[u8], what: &'static str) -> Result<String> {
     if key.is_empty() {
         return Err(Error::malformed(what));
@@ -89,92 +72,150 @@ fn resource_name(key: &[u8], what: &'static str) -> Result<String> {
     crate::caps::bytes(key)
 }
 
-fn optional_name(
-    source: &dyn ObjectSource,
-    dict: &Dictionary,
-    key: &[u8],
+fn resolve_name<S: ObjectSource + ?Sized>(
+    source: &S,
+    value: &Shallow,
     message: &'static str,
 ) -> Result<Option<String>> {
-    let Some(value) = dict.get(key) else {
-        return Ok(None);
-    };
-    match resolved_object(source, value)? {
-        Object::Name(name) => Ok(Some(crate::caps::bytes(&name)?)),
-        Object::Null => Ok(None),
-        _ => Err(Error::malformed(message)),
+    match value {
+        Shallow::Missing | Shallow::Null => Ok(None),
+        Shallow::Name(name) => Ok(Some(crate::caps::bytes(name)?)),
+        Shallow::Reference(id) => {
+            resolve_chain(source, &Object::Reference(*id), |object| match object {
+                Object::Name(name) => Ok(Some(crate::caps::bytes(name)?)),
+                Object::Null => Ok(None),
+                _ => Err(Error::malformed(message)),
+            })
+        }
+        Shallow::Other => Err(Error::malformed(message)),
     }
 }
 
-fn font_encoding(source: &dyn ObjectSource, dict: &Dictionary) -> Result<Option<String>> {
-    let Some(value) = dict.get(b"Encoding") else {
-        return Ok(None);
-    };
-    match resolved_object(source, value)? {
-        Object::Name(name) => Ok(Some(crate::caps::bytes(&name)?)),
-        Object::Dictionary(encoding) => match encoding.get(b"BaseEncoding") {
-            Some(value) => match resolved_object(source, value)? {
-                Object::Name(name) => Ok(Some(crate::caps::bytes(&name)?)),
+fn font_type<S: ObjectSource + ?Sized>(source: &S, value: &Shallow) -> Result<bool> {
+    const MESSAGE: &str = "an /AcroForm /DR /Font entry must have /Type /Font";
+    match value {
+        Shallow::Missing | Shallow::Null => Ok(false),
+        Shallow::Name(name) if name.as_slice() == b"Font" => Ok(true),
+        Shallow::Reference(id) => {
+            resolve_chain(source, &Object::Reference(*id), |object| match object {
+                Object::Name(name) if name.as_slice() == b"Font" => Ok(true),
+                Object::Null => Ok(false),
+                _ => Err(Error::malformed(MESSAGE)),
+            })
+        }
+        _ => Err(Error::malformed(MESSAGE)),
+    }
+}
+
+fn resolve_base_encoding<S: ObjectSource + ?Sized>(
+    source: &S,
+    value: &Shallow,
+) -> Result<Option<String>> {
+    const MESSAGE: &str = "an /AcroForm /DR /Font /Encoding /BaseEncoding must be a name";
+    match value {
+        Shallow::Missing | Shallow::Null => Ok(None),
+        Shallow::Name(name) => Ok(Some(crate::caps::bytes(name)?)),
+        Shallow::Reference(id) => {
+            resolve_chain(source, &Object::Reference(*id), |object| match object {
+                Object::Name(name) => Ok(Some(crate::caps::bytes(name)?)),
                 Object::Null => Ok(None),
-                _ => Err(Error::malformed(
-                    "an /AcroForm /DR /Font /Encoding /BaseEncoding must be a name",
-                )),
-            },
-            None => Ok(None),
-        },
-        // A Type 0 font may name an encoding CMap stream instead of a name.
-        Object::Stream(_) | Object::Null => Ok(None),
-        _ => Err(Error::malformed(
+                _ => Err(Error::malformed(MESSAGE)),
+            })
+        }
+        Shallow::Other => Err(Error::malformed(MESSAGE)),
+    }
+}
+
+fn resolve_encoding_value<S: ObjectSource + ?Sized>(
+    source: &S,
+    value: Encoding,
+) -> Result<Option<String>> {
+    match value {
+        Encoding::Missing | Encoding::Null | Encoding::Stream => Ok(None),
+        Encoding::Name(name) => Ok(Some(crate::caps::bytes(&name)?)),
+        Encoding::Dictionary(base) => resolve_base_encoding(source, &base),
+        Encoding::Reference(_) | Encoding::Other => Err(Error::malformed(
             "an /AcroForm /DR /Font /Encoding must be a name or dictionary",
         )),
     }
 }
 
+fn resolve_encoding<S: ObjectSource + ?Sized>(
+    source: &S,
+    value: &Encoding,
+) -> Result<Option<String>> {
+    match value {
+        Encoding::Reference(id) => {
+            let terminal = resolve_chain(source, &Object::Reference(*id), |object| {
+                Ok(match object {
+                    Object::Name(name) => Encoding::Name(name.clone()),
+                    Object::Dictionary(dict) => {
+                        Encoding::Dictionary(shallow(dict.get(b"BaseEncoding")))
+                    }
+                    Object::Stream(_) => Encoding::Stream,
+                    Object::Null => Encoding::Null,
+                    _ => Encoding::Other,
+                })
+            })?;
+            resolve_encoding_value(source, terminal)
+        }
+        Encoding::Missing | Encoding::Null | Encoding::Stream => Ok(None),
+        Encoding::Name(name) => Ok(Some(crate::caps::bytes(name)?)),
+        Encoding::Dictionary(base) => resolve_base_encoding(source, base),
+        Encoding::Other => resolve_encoding_value(source, Encoding::Other),
+    }
+}
+
 /// Read one `/DR /Font` entry into the public model, refusing entries that do
 /// not carry a font dictionary's shape.
-pub(crate) fn font_resource(
-    source: &dyn ObjectSource,
+pub(crate) fn font_resource<S: ObjectSource + ?Sized>(
+    source: &S,
     alias: String,
     value: &Object,
 ) -> Result<FormFontResource> {
-    let object_id = value.as_reference();
-    let dict = match resolved_object(source, value)? {
-        Object::Dictionary(dict) => dict,
-        _ => {
-            return Err(Error::malformed(
-                "an /AcroForm /DR /Font entry must be a font dictionary",
-            ));
-        }
+    font_resource_snapshot(source, alias, &font_entry_snapshot(value))
+}
+
+fn font_resource_snapshot<S: ObjectSource + ?Sized>(
+    source: &S,
+    alias: String,
+    entry: &FontEntry,
+) -> Result<FormFontResource> {
+    const NOT_FONT: &str = "an /AcroForm /DR /Font entry must be a font dictionary";
+    let object_id = match entry {
+        FontEntry::Reference(id) => Some(*id),
+        FontEntry::Dictionary(_) | FontEntry::Other => None,
     };
-    let mut typed = false;
-    if let Some(value) = dict.get(b"Type") {
-        match resolved_object(source, value)? {
-            Object::Name(name) if name == b"Font" => typed = true,
-            Object::Null => {}
-            _ => {
-                return Err(Error::malformed(
-                    "an /AcroForm /DR /Font entry must have /Type /Font",
-                ));
-            }
+    let resolved;
+    let fields = match entry {
+        FontEntry::Dictionary(fields) => fields,
+        FontEntry::Reference(id) => {
+            resolved = resolve_chain(source, &Object::Reference(*id), |object| {
+                Ok(match object {
+                    Object::Dictionary(dict) => Some(font_fields(dict)),
+                    _ => None,
+                })
+            })?
+            .ok_or_else(|| Error::malformed(NOT_FONT))?;
+            &resolved
         }
-    }
-    let subtype = optional_name(
+        FontEntry::Other => return Err(Error::malformed(NOT_FONT)),
+    };
+    let typed = font_type(source, &fields.type_field)?;
+    let subtype = resolve_name(
         source,
-        &dict,
-        b"Subtype",
+        &fields.subtype,
         "an /AcroForm /DR /Font /Subtype must be a name",
     )?;
     if !typed && subtype.is_none() {
-        return Err(Error::malformed(
-            "an /AcroForm /DR /Font entry must be a font dictionary",
-        ));
+        return Err(Error::malformed(NOT_FONT));
     }
-    let base_font = optional_name(
+    let base_font = resolve_name(
         source,
-        &dict,
-        b"BaseFont",
+        &fields.base_font,
         "an /AcroForm /DR /Font /BaseFont must be a name",
     )?;
-    let encoding = font_encoding(source, &dict)?;
+    let encoding = resolve_encoding(source, &fields.encoding)?;
     Ok(FormFontResource {
         alias,
         object_id,
@@ -221,55 +262,59 @@ pub(crate) fn standard_type1_font(base_font: &str) -> Result<Object> {
     Ok(Object::Dictionary(font))
 }
 
-fn font_entries(document: &Document, dr: &Dictionary) -> Result<Vec<FormFontResource>> {
-    let Some(value) = dr.get(b"Font") else {
-        return Ok(Vec::new());
-    };
-    let fonts = match resolved_object(document, value)? {
-        Object::Dictionary(dict) => dict,
-        Object::Null => return Ok(Vec::new()),
-        _ => return Err(Error::malformed("/AcroForm /DR /Font must be a dictionary")),
-    };
-    bounded(&fonts, "/AcroForm /DR /Font entries")?;
+fn font_entries<S: ObjectSource + ?Sized>(
+    source: &S,
+    category: Category<FontEntry>,
+) -> Result<Vec<FormFontResource>> {
+    let entries = category_entries(
+        source,
+        category,
+        "/AcroForm /DR /Font entries",
+        "/AcroForm /DR /Font must be a dictionary",
+        snapshot_font_category,
+    )?;
     let mut seen: BTreeMap<&[u8], ()> = BTreeMap::new();
-    let mut out = Vec::with_capacity(fonts.len());
-    for (key, value) in fonts.entries() {
+    let mut out = Vec::with_capacity(entries.len());
+    for (key, value) in &entries {
         if seen.insert(key.as_slice(), ()).is_some() {
             return Err(Error::malformed(
                 "an /AcroForm /DR /Font alias appears more than once",
             ));
         }
         let alias = resource_name(key, "an /AcroForm /DR /Font alias must not be empty")?;
-        out.push(font_resource(document, alias, value)?);
+        out.push(font_resource_snapshot(source, alias, value)?);
     }
     Ok(out)
 }
 
-fn color_space_entries(document: &Document, dr: &Dictionary) -> Result<Vec<String>> {
-    let Some(value) = dr.get(b"ColorSpace") else {
-        return Ok(Vec::new());
-    };
-    let color_spaces = match resolved_object(document, value)? {
-        Object::Dictionary(dict) => dict,
-        Object::Null => return Ok(Vec::new()),
-        _ => {
-            return Err(Error::malformed(
-                "/AcroForm /DR /ColorSpace must be a dictionary",
-            ));
-        }
-    };
-    bounded(&color_spaces, "/AcroForm /DR /ColorSpace entries")?;
+fn color_space_entries<S: ObjectSource + ?Sized>(
+    source: &S,
+    category: Category<ColorValue>,
+) -> Result<Vec<String>> {
+    let entries = category_entries(
+        source,
+        category,
+        "/AcroForm /DR /ColorSpace entries",
+        "/AcroForm /DR /ColorSpace must be a dictionary",
+        snapshot_color_category,
+    )?;
     let mut seen: BTreeMap<&[u8], ()> = BTreeMap::new();
-    let mut out = Vec::with_capacity(color_spaces.len());
-    for (key, value) in color_spaces.entries() {
+    let mut out = Vec::with_capacity(entries.len());
+    for (key, value) in &entries {
         if seen.insert(key.as_slice(), ()).is_some() {
             return Err(Error::malformed(
                 "an /AcroForm /DR /ColorSpace name appears more than once",
             ));
         }
         let name = resource_name(key, "an /AcroForm /DR /ColorSpace name must not be empty")?;
-        match resolved_object(document, value)? {
-            Object::Name(_) | Object::Array(_) | Object::Dictionary(_) | Object::Stream(_) => {}
+        let kind = match *value {
+            ColorValue::Reference(id) => resolve_chain(source, &Object::Reference(id), |object| {
+                Ok(color_value(object))
+            })?,
+            other => other,
+        };
+        match kind {
+            ColorValue::Name | ColorValue::Array | ColorValue::Dictionary | ColorValue::Stream => {}
             _ => {
                 return Err(Error::malformed(
                     "an /AcroForm /DR /ColorSpace entry must be a colour space",
@@ -298,15 +343,23 @@ impl Document {
         let Some(value) = acro.get(b"DR") else {
             return Ok(FormDefaultResources::default());
         };
-        let dr = match resolved_object(self, value)? {
-            Object::Dictionary(dict) => dict,
-            Object::Null => return Ok(FormDefaultResources::default()),
-            _ => return Err(Error::malformed("/AcroForm /DR must be a dictionary")),
+        let categories = resolve_chain(self, value, |object| match object {
+            Object::Dictionary(dr) => {
+                bounded_count(dr.len(), "/AcroForm /DR entries")?;
+                Ok(Some((
+                    category_of(dr.get(b"Font"), snapshot_font_category),
+                    category_of(dr.get(b"ColorSpace"), snapshot_color_category),
+                )))
+            }
+            Object::Null => Ok(None),
+            _ => Err(Error::malformed("/AcroForm /DR must be a dictionary")),
+        })?;
+        let Some((fonts, color_spaces)) = categories else {
+            return Ok(FormDefaultResources::default());
         };
-        bounded(&dr, "/AcroForm /DR entries")?;
         Ok(FormDefaultResources {
-            fonts: font_entries(self, &dr)?,
-            color_spaces: color_space_entries(self, &dr)?,
+            fonts: font_entries(self, fonts)?,
+            color_spaces: color_space_entries(self, color_spaces)?,
         })
     }
 }

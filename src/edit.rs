@@ -1161,6 +1161,16 @@ impl ObjectSource for MutableDocument {
         MutableDocument::get_object(self, id)
     }
 
+    fn with_object<R>(&self, id: ObjectId, f: impl FnOnce(&Object) -> Result<R>) -> Result<R> {
+        if self.deleted.contains(&id.number) {
+            return Err(Error::malformed("object was deleted by an edit"));
+        }
+        match self.changes.get(&id) {
+            Some(object) => f(object),
+            None => ObjectSource::with_object(&self.base, id, f),
+        }
+    }
+
     fn node_summary(&self, id: ObjectId) -> Result<crate::page::walk::NodeSummary> {
         if self.deleted.contains(&id.number) {
             return Err(Error::malformed("object was deleted by an edit"));

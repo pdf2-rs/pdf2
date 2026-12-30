@@ -145,6 +145,12 @@ pub struct Document {
 pub(crate) trait ObjectSource {
     /// Fetch an object by id, through whatever overlay the source has.
     fn get_object(&self, id: ObjectId) -> Result<Object>;
+    /// Run `f` on object `id` without cloning it when the source already holds
+    /// it. The closure must not fetch other objects through the same source.
+    fn with_object<R>(&self, id: ObjectId, f: impl FnOnce(&Object) -> Result<R>) -> Result<R> {
+        let object = self.get_object(id)?;
+        f(&object)
+    }
     /// Read the page-tree fields of canonical object `id`, borrowing it when
     /// it is already cached so the walk does not clone every page dictionary.
     /// Callers canonicalise before calling.
@@ -200,6 +206,10 @@ pub(crate) trait ObjectSource {
 impl ObjectSource for Document {
     fn get_object(&self, id: ObjectId) -> Result<Object> {
         Document::get_object(self, id)
+    }
+
+    fn with_object<R>(&self, id: ObjectId, f: impl FnOnce(&Object) -> Result<R>) -> Result<R> {
+        Document::with_object(self, id, f)
     }
 
     fn node_summary(&self, id: ObjectId) -> Result<crate::page::walk::NodeSummary> {
