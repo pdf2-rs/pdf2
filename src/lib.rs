@@ -11,6 +11,7 @@
 extern crate alloc;
 
 mod action;
+mod action_3d_view;
 mod action_detail;
 mod action_detail_write;
 mod action_embedded;
@@ -199,6 +200,7 @@ mod writer_support;
 mod xref_stream;
 mod xref_table;
 
+pub use action_3d_view::{GoTo3DView, GoTo3DViewTarget};
 pub use action_detail::{
     ACTION_AGGREGATE_MAX_ENTRIES, ActionDetail, LinkActionDetail, OcgStateChange,
     RESET_FORM_FLAG_MASK, RESET_FORM_INCLUDE_EXCLUDE, SUBMIT_FORM_CANONICAL_FORMAT,
