@@ -12,6 +12,10 @@ use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, PdfString};
 
+/// Maximum number of `/CL` callout points writable, matching the reader's
+/// 4096-coordinate cap (`annotation_numbers`).
+const MAX_CALLOUT_POINTS: usize = 2048;
+
 fn require_free_text(edit: &MutableDocument, index: usize, annotation_index: usize) -> Result<()> {
     let (_, page_dict) = edit.editable_page(index)?;
     let items = edit.page_annotations(&page_dict)?;
@@ -131,6 +135,11 @@ impl MutableDocument {
     /// Replace the editable `/DA`, `/Q`, `/IT` and `/CL` entries of one
     /// `/FreeText` annotation. Every field is replaced by its supplied value;
     /// absent values remove the entry. Validation happens before mutation.
+    ///
+    /// A callout is either empty (removing `/CL`) or has two to 2048 points
+    /// (at most 4096 coordinates, matching the reader cap) with finite
+    /// coordinates; more points are refused with [`Error::TooMany`] without
+    /// changing the annotation.
     pub fn set_free_text_annotation(
         &mut self,
         index: usize,
@@ -148,10 +157,10 @@ impl MutableDocument {
         if let Some(intent) = &properties.intent {
             crate::caps::check_text(intent)?;
         }
-        if properties.callout.len() > 4096 {
+        if properties.callout.len() > MAX_CALLOUT_POINTS {
             return Err(Error::TooMany {
                 what: "FreeText callout points",
-                limit: 4096,
+                limit: MAX_CALLOUT_POINTS,
             });
         }
         if properties
