@@ -86,6 +86,7 @@ mod redact_edit;
 mod redact_replacement_edit;
 mod requirements_edit;
 mod screen_annotation_edit;
+mod sound_action_edit;
 mod stamp_annotation;
 mod text_annotation_edit;
 mod text_page;

@@ -19,6 +19,7 @@ mod action_extended_write;
 mod action_form;
 mod action_next;
 mod action_read;
+mod action_sound;
 mod action_write;
 pub mod additional_actions;
 mod aes_fast;
@@ -208,6 +209,7 @@ pub use action_embedded::{
 };
 pub use action_extended::{ExtendedAction, ExtendedActionStep, LinkExtendedActionDetail};
 pub use action_next::{ACTION_NEXT_MAX_DEPTH, ACTION_NEXT_MAX_ENTRIES, ActionStep, LinkActionStep};
+pub use action_sound::SoundAction;
 pub use additional_actions::{
     AnnotationAdditionalActions, CatalogAdditionalActions, PageAdditionalActions,
 };
