@@ -19,9 +19,10 @@ impl DocumentBuilder {
     /// Durations must be finite and non-negative, actions are serialized
     /// through [`ActionDetail`](crate::ActionDetail) and validated before the
     /// builder changes, and more than
-    /// [`PRESSTEPS_MAX_NODES`](crate::PRESSTEPS_MAX_NODES) steps or an
-    /// out-of-range page index is refused. An empty slice removes `/PresSteps`
-    /// and preserves unrelated page entries.
+    /// [`PRESSTEPS_MAX_NODES`](crate::PRESSTEPS_MAX_NODES) steps, an
+    /// out-of-range page index or an undeclared optional-content group is
+    /// refused. An empty slice removes `/PresSteps` and preserves unrelated
+    /// page entries.
     pub fn set_presentation_steps(
         &mut self,
         index: usize,
@@ -35,14 +36,14 @@ impl DocumentBuilder {
                 .next_action
                 .as_ref()
                 .map(|action| {
-                    action_detail_object(action, |page| page_target(self, page), |_| true)
+                    action_detail_object(action, |page| page_target(self, page), |_| false)
                 })
                 .transpose()?;
             let previous = step
                 .previous_action
                 .as_ref()
                 .map(|action| {
-                    action_detail_object(action, |page| page_target(self, page), |_| true)
+                    action_detail_object(action, |page| page_target(self, page), |_| false)
                 })
                 .transpose()?;
             actions.push((next, previous));
