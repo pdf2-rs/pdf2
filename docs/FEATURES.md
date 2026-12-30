@@ -487,6 +487,33 @@ Shipped 2026-12-29 — `cargo test --test authoring_extra_features`, `cargo test
 
 
 
+## Release 1.88
+
+Shipped 2026-12-30 — `cargo test --test annotation_stamp`, `--test annotation_language`, `--test annotation_exdata`, `--test annotation_path`, `--test widget_mk`, `--test link_original_uri`, `--test redact_replacement`, `--test screen_annotation`, `--test annotation_intent`, `--test annotation_struct_parent`, `--test popup_open`, `--test page_struct_parents`, `--test page_output_intents`, `--test oc_usage_applications`, `--test collection_items`, `--test needs_rendering`, `--test action_sound`, `--test action_movie`, `--test action_rendition` and `--test action_goto3dview`.
+
+| Feature | Status | Evidence / owner |
+| --- | --- | --- |
+| `12.5.6.12` Stamp annotation `/Name` and `/IT` | shipped | `StampAnnotation` and `Document::stamp_annotations` (`src/annotation_stamp.rs`) read `/Name` and `/IT`; `MutableDocument::set_page_annotation_stamp_name`/`set_page_annotation_stamp_intent` author or clear them. Core-only. |
+| `12.5.2` Common annotation `/Lang` | shipped | `Document::page_annotation_languages` (`src/annotation_language.rs`) reads each annotation's `/Lang` text string; `MutableDocument::set_page_annotation_language` writes or removes it. Core-only. |
+| `12.5.2` Common annotation `/ExData` external data | shipped | `AnnotationExData`/`AnnotationExDataValue` and `Document::page_annotation_exdata` (`src/annotation_exdata.rs`) read bounded `/ExData` dictionaries; `MutableDocument::set_page_annotation_exdata` writes or clears them. Core-only. |
+| `12.5.6.9`/`12.5.6.13` PDF 2.0 annotation `/Path` geometry | shipped | `AnnotationPathSegment`/`AnnotationPathAnnotation` and `Document::page_annotation_paths` (`src/annotation_path.rs`) read `/Path` for Ink, Polygon and PolyLine; `MutableDocument::set_page_annotation_path` writes or clears it. Core-only. |
+| `12.5.6.19` Widget `/MK` caption and icon entries | shipped | `AnnotationIconFit`/`WidgetAppearanceEntries` and `Document::page_annotation_mk_entries` (`src/annotation_mk_extra.rs`) read `/TP`, `/IF`, `/RC`, `/AC`, `/I`, `/RI`, `/IX`; `MutableDocument::set_page_annotation_mk_entries` merges or clears them. Core-only. |
+| `12.5.6.5` Link `/PA` original URI action | shipped | `Document::page_link_original_uris` (`src/link_original_uri.rs`) reads `/PA`; `MutableDocument::set_page_link_original_uri` writes or clears the legacy URI action. Core-only. |
+| `12.5.6.23` Redact `/RO` replacement appearance | shipped | `RedactReplacement` and `Document::redact_replacements`/`redact_replacement_appearances` (`src/annotation_redact_replacement.rs`) read `/RO` Form references; `MutableDocument::set_page_annotation_redact_replacement` writes or clears them. Core-only. |
+| `12.5.6.17` Screen annotations | shipped | `ScreenAnnotation` and `Document::screen_annotations` (`src/annotation_screen.rs`) read `/Screen` annotations; `MutableDocument::add_screen_annotation` and title/content setters author them. Core-only. |
+| `12.5.6.7`/`12.5.6.9` Line and Polygon/PolyLine `/IT` intents | shipped | `Document::page_annotation_intents` and `MutableDocument::set_page_annotation_intent` (`src/annotation_intent.rs`) read and author subtype-specific `/IT` intents. Core-only. |
+| `12.5.2` Annotation `/StructParent` | shipped | `Document::page_annotation_struct_parents` (`src/annotation_struct_parent.rs`) reads `/StructParent`; `MutableDocument::set_page_annotation_struct_parent` writes or removes it. Core-only. |
+| `12.5.6.15` Popup `/Open` | shipped | `Document::page_popup_open_states` (`src/annotation_popup_open.rs`) reads `/Open`; `MutableDocument::set_page_annotation_popup_open` writes or clears it. Core-only. |
+| `7.7.3.4` Page `/StructParents` | shipped | `Document::page_struct_parents` (`src/page_struct_parents.rs`) reads `/StructParents`; `MutableDocument::set_page_struct_parents` writes or removes it. Core-only. |
+| `14.11.2` Per-page `/OutputIntents` overrides | shipped | `Document::page_output_intents` (`src/page_output_intents.rs`) reads PDF 2.0 page overrides; `MutableDocument::set_page_output_intents`/`clear_page_output_intents` author or clear them without changing catalog intents. Core-only. |
+| `8.11.4.3` Optional-content configuration `/AS` usage applications | shipped | `OptionalContentUsageApplication` and `Document::optional_content_usage_applications` (`src/oc_usage_application.rs`) read `/AS`; `MutableDocument::set_optional_content_usage_applications` writes or clears it. Core-only. |
+| `7.11.4.1` Collection item `/CI` values | shipped | `CollectionItemValues`/`CollectionItemValue` and `Document::collection_item_values` (`src/collection_items.rs`) read embedded-file `/CI` dictionaries; `MutableDocument::set_collection_item_value`/`clear_collection_item_value` author them. Core-only. |
+| `7.7.2` Catalog `/NeedsRendering` | shipped | `Document::needs_rendering` (`src/needs_rendering.rs`) reads the PDF 2.0 flag; `MutableDocument::set_needs_rendering` writes or removes it. Core-only. |
+| `12.6.4.14` `/Sound` actions | shipped | `SoundAction` and `Document::page_annotation_sound_actions` (`src/action_sound.rs`) read Sound actions; `MutableDocument::set_page_annotation_sound_action` authors or clears them. Core-only. |
+| `12.6.4.15` `/Movie` actions | shipped | `MovieAction`/`MOVIE_OPERATIONS` and `Document::page_annotation_movie_actions` (`src/action_movie.rs`) read Movie actions; `MutableDocument::set_page_annotation_movie_action` authors or clears them. Core-only. |
+| `12.6.4.13` `/Rendition` actions | shipped | `RenditionAction`/`RENDITION_OPERATION_MAX` and `Document::page_annotation_rendition_actions` (`src/action_rendition.rs`) read Rendition actions; `MutableDocument::set_page_annotation_rendition_action` authors or clears them. Core-only. |
+| `12.6.4.16` `/GoTo3DView` actions | shipped | `GoTo3DView`/`GoTo3DViewTarget` and `Document::page_annotation_goto3dview_actions` (`src/action_3d_view.rs`) read GoTo3DView actions; `MutableDocument::set_page_annotation_goto3dview_action` authors or clears them. Core-only. |
+
 ## Release 1.87
 
 Shipped 2026-12-30 — `cargo test --test annotation_rich_text`, `cargo test -p pdf2-cli --test annotation_rich_text` and `node --no-warnings crates/pdf2-wasm/check-wave16.mjs`.
