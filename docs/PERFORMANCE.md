@@ -1096,6 +1096,8 @@ the constant in `check.mjs`.
 
 **1.86 wasm feature batch (2026-12-29)**: the ten 1.86 features stepped the npm/demo ceilings to **3840 KiB (3,932,160)** and **4000 KiB (4,096,000)** in `#1732` after feature PR CI measured **3,812,430** B npm gzip over the 3700 KiB 1.85 ceiling; the smoke ceilings stayed 530/540 KiB. The exact 1.86.0 full gate measured **3,763,012** B npm gzip (169,148 B headroom), **3,905,539** B demo (190,461 B headroom), **527,024** B browser (542,720) and **537,842** B WASI (552,960); package, smoke and demo suites passed and benchmarks stayed within the 10% tolerance. No budget change was made after the 1.86 feature step.
 
+**1.86.1 maintenance batch (2026-12-30)**: the twelve 1.86.1 maintenance PRs held the 1.86 ceilings unchanged (3840/4000 KiB npm/demo; 530/540 KiB smoke). The exact 1.86.1 full gate measured **3,787,839** B npm gzip (144,321 B headroom under 3,932,160), **3,926,527** B demo gzip (169,473 B headroom under 4,096,000), **534,485** B browser gzip (542,720) and **545,801** B WASI gzip (552,960); all package/smoke/demo checks passed and benchmarks stayed within 10%. The PRs remove repeated shared-object/page/annotation/renderer work or bound crafted-input amplification; no measured performance claim is added to `CHANGELOG.md`.
+
 ## Budgets
 
 - Allocation counts and bytes: **no growth** is expected; anything above 10% is
