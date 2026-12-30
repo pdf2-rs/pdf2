@@ -27,6 +27,7 @@ mod annotation_cap;
 pub mod annotation_caret;
 pub mod annotation_free_text;
 pub mod annotation_geometry;
+mod annotation_language;
 pub mod annotation_line;
 pub mod annotation_line_ends;
 pub mod annotation_mk;
