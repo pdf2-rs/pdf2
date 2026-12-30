@@ -6,6 +6,31 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.88.0] — 2026-12-30
+
+### Added
+
+- **Stamp annotation `/Name` and `/IT`** (`#1785`): parallel `StampAnnotation` and `Document::stamp_annotations` read `/Name`, PDF 2.0 `/IT` (`Stamp`, `StampSnapshot`, `StampImage`) and `/Contents`; `MutableDocument::set_page_annotation_stamp_name`/`set_page_annotation_stamp_intent` write or clear them atomically.
+- **Common annotation `/Lang`** (`#1786`): `Document::page_annotation_languages` reads bounded `/Lang` text strings on annotations in `/Annots` order; `MutableDocument::set_page_annotation_language` writes or removes them.
+- **Annotation `/ExData` external-data dictionaries** (`#1788`): `AnnotationExData`/`AnnotationExDataValue` and `Document::page_annotation_exdata` read bounded `/ExData` dictionaries with `/Type`, `/Subtype` and scalar entries; `MutableDocument::set_page_annotation_exdata` writes or clears them.
+- **PDF 2.0 annotation `/Path` geometry** (`#1787`): `AnnotationPathSegment`/`AnnotationPathAnnotation` and `Document::page_annotation_paths` read move/line/curve `/Path` arrays on Ink, Polygon and PolyLine annotations with finite-coordinate and segment caps; `MutableDocument::set_page_annotation_path` and clear author or remove them.
+- **Widget `/MK` caption and icon entries** (`#1792`): `AnnotationIconFit`/`WidgetAppearanceEntries` and `Document::page_annotation_mk_entries` read `/TP` (0..=6), `/IF`, `/RC`, `/AC`, `/I`, `/RI` and `/IX`; `MutableDocument::set_page_annotation_mk_entries` merges or clears them while preserving existing `/MK` fields.
+- **Link `/PA` original URI action** (`#1791`): `Document::page_link_original_uris` reads legacy `/PA` URI actions on Link annotations; `MutableDocument::set_page_link_original_uri` writes or clears `/PA` without changing `/A` or `/Dest`.
+- **Redact `/RO` replacement appearance** (`#1789`): `RedactReplacement` and `Document::redact_replacements`/`redact_replacement_appearances` read `/RO` Form XObject references; `MutableDocument::set_page_annotation_redact_replacement` validates and writes or clears them.
+- **Screen annotations** (`#1790`): `ScreenAnnotation` and `Document::screen_annotations` read `/Screen` annotations; `MutableDocument::add_screen_annotation` and title/content setters author them with a minimal valid Form appearance.
+- **Line and Polygon/PolyLine `/IT` intents** (`#1794`): `Document::page_annotation_intents` reads bounded subtype-specific intents; `MutableDocument::set_page_annotation_intent` validates per subtype and writes or clears `/IT`.
+- **Annotation `/StructParent`** (`#1793`): `Document::page_annotation_struct_parents` reads non-negative `/StructParent` keys; `MutableDocument::set_page_annotation_struct_parent` writes or removes them.
+- **Popup `/Open`** (`#1795`): `Document::page_popup_open_states` reads popup `/Open` booleans; `MutableDocument::set_page_annotation_popup_open` writes or clears them on `/Popup` targets.
+- **Page `/StructParents`** (`#1796`): `Document::page_struct_parents` reads the page's non-negative `/StructParents` integer; `MutableDocument::set_page_struct_parents` writes or removes it.
+- **Per-page `/OutputIntents` overrides** (`#1798`): `Document::page_output_intents` reads PDF 2.0 page-level output-intent overrides using the catalog validation rules; `MutableDocument::set_page_output_intents`/`clear_page_output_intents` author or clear them without touching catalog intents.
+- **Optional-content configuration `/AS` usage applications** (`#1800`): `OptionalContentUsageApplication` and `Document::optional_content_usage_applications` read named configuration `/AS` arrays (`/Event`, `/Category`, `/OCGs`); `MutableDocument::set_optional_content_usage_applications` writes or clears them.
+- **Portfolio collection item `/CI` values** (`#1797`): `CollectionItemValues`/`CollectionItemValue` and `Document::collection_item_values` read `/CI` dictionaries on embedded file specs; `MutableDocument::set_collection_item_value`/`clear_collection_item_value` author them by file name.
+- **Catalog `/NeedsRendering`** (`#1799`): `Document::needs_rendering` reads the PDF 2.0 flag; `MutableDocument::set_needs_rendering` writes or removes it.
+- **`/Sound` actions** (`#1801`): `SoundAction` and `Document::page_annotation_sound_actions` read Link `/A` `/Sound` actions with Sound stream and volume validation; `MutableDocument::set_page_annotation_sound_action` authors or clears them.
+- **`/Movie` actions** (`#1802`): `MovieAction`/`MOVIE_OPERATIONS` and `Document::page_annotation_movie_actions` read Link `/A` `/Movie` actions with Movie annotation and operation validation; `MutableDocument::set_page_annotation_movie_action` authors or clears them.
+- **`/Rendition` actions** (`#1804`): `RenditionAction`/`RENDITION_OPERATION_MAX` and `Document::page_annotation_rendition_actions` read Link `/A` `/Rendition` actions with MR/SR rendition, optional Screen annotation and OP 0..=4 validation; `MutableDocument::set_page_annotation_rendition_action` authors or clears them.
+- **`/GoTo3DView` actions** (`#1803`): `GoTo3DView`/`GoTo3DViewTarget` and `Document::page_annotation_goto3dview_actions` read Link `/A` `/GoTo3DView` actions with 3D annotation target and view selection validation; `MutableDocument::set_page_annotation_goto3dview_action` authors or clears them.
+
 ## [1.87.1] — 2026-12-30
 
 ### Fixed
