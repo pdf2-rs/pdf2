@@ -96,6 +96,12 @@ impl Document {
     }
 
     fn goto3dview_action(&self, dict: &Dictionary) -> Result<GoTo3DView> {
+        if dict.entries().len() > MAX_ACTION_ENTRIES {
+            return Err(Error::TooMany {
+                what: "a /GoTo3DView action dictionary's entries",
+                limit: MAX_ACTION_ENTRIES,
+            });
+        }
         let annotation = match dict.get(b"TA") {
             Some(Object::Reference(id)) => *id,
             Some(_) => {
