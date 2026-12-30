@@ -202,6 +202,37 @@ fn add_popup_refuses_a_direct_parent() {
 }
 
 #[test]
+fn set_popup_refuses_duplicate_anno_entries_naming_one_popup() {
+    let bytes = build_pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 320 320] \
+         /Annots [4 0 R 4 0 R] >>"
+            .into(),
+        "<< /Type /Annot /Subtype /Popup /Rect [10 10 60 60] >>".into(),
+    ]);
+    let mut edit = MutableDocument::new(Document::open(bytes).expect("opens"));
+    let before = edit.save_incremental().expect("save");
+    let error = edit
+        .set_page_annotation_popup(0, 0, 1)
+        .expect_err("one Popup object cannot be its own parent");
+    assert_eq!(
+        error.to_string(),
+        "malformed an annotation cannot be its own popup"
+    );
+    assert!(matches!(error, Error::Malformed { .. }), "{error:?}");
+    assert_eq!(edit.save_incremental().expect("save"), before);
+    let dict = edit
+        .get_object(ObjectId::new(4, 0))
+        .expect("popup object")
+        .as_dict()
+        .cloned()
+        .expect("popup dictionary");
+    assert_eq!(dict.get(b"Popup"), None);
+    assert_eq!(dict.get(b"Parent"), None);
+}
+
+#[test]
 fn add_popup_links_an_existing_square_in_the_defaults_fixture() {
     let bytes = include_bytes!("fixtures/annotation-defaults.pdf");
     let mut edit = MutableDocument::new(Document::open(&bytes[..]).expect("fixture opens"));

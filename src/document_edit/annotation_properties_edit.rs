@@ -251,6 +251,9 @@ impl MutableDocument {
             .ok_or_else(|| Error::malformed("the parent annotation is not an indirect object"))?;
         let popup_id = popup_id
             .ok_or_else(|| Error::malformed("the popup annotation is not an indirect object"))?;
+        if parent_id == popup_id {
+            return Err(Error::malformed("an annotation cannot be its own popup"));
+        }
         let subtype = match popup.get(b"Subtype") {
             Some(value) => match self.resolve(Some(value))? {
                 Some(Object::Name(name)) => Some(name),
