@@ -7,9 +7,88 @@ use crate::annotation_free_text::FreeTextProperties;
 use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
-use crate::object::{Object, PdfString};
+use crate::object::{Dictionary, Object, PdfString};
 
 impl MutableDocument {
+    /// Whether an annotation entry is a `/FreeText` annotation.
+    fn annotation_is_freetext(&self, entry: &Object) -> Result<bool> {
+        let dict = match entry {
+            Object::Reference(id) => self.get_object(*id)?.as_dict().cloned(),
+            Object::Dictionary(dict) => Some(dict.clone()),
+            _ => None,
+        };
+        let subtype = match dict.as_ref().and_then(|dict| dict.get(b"Subtype")).cloned() {
+            Some(value) => ObjectSource::resolve(self, Some(&value))?,
+            None => None,
+        };
+        Ok(subtype
+            .and_then(|value| value.as_name().map(|name| name.to_vec()))
+            .as_deref()
+            == Some(&b"FreeText"[..]))
+    }
+
+    /// Find the `/Annots` position of the `free_text_index`-th `/FreeText`
+    /// annotation on a page's annotation list.
+    fn free_text_annotation_position(
+        &self,
+        page_dict: &Dictionary,
+        free_text_index: usize,
+    ) -> Result<Option<usize>> {
+        let items = self.page_annotations(page_dict)?;
+        let mut ordinal = 0usize;
+        for (position, entry) in items.iter().enumerate() {
+            if self.annotation_is_freetext(entry)? {
+                if ordinal == free_text_index {
+                    return Ok(Some(position));
+                }
+                ordinal += 1;
+            }
+        }
+        Ok(None)
+    }
+
+    /// Set or clear the `/DS` default style string of one `/FreeText`
+    /// annotation (Table 174).
+    ///
+    /// `free_text_index` is the zero-based position among the page's
+    /// `/FreeText` annotations in `/Annots` order, matching
+    /// [`crate::Document::free_text_annotations`] and
+    /// [`crate::Document::free_text_default_styles`], not the raw `/Annots` entry
+    /// index. `None` removes `/DS`; the text is bounded by the crate's text
+    /// cap before the annotation changes. Every other entry, including
+    /// `/DA`, `/Q`, `/IT` and `/CL`, is preserved.
+    pub fn set_free_text_default_style(
+        &mut self,
+        index: usize,
+        free_text_index: usize,
+        style: Option<&str>,
+    ) -> Result<()> {
+        if let Some(style) = style {
+            crate::caps::check_text(style)?;
+        }
+        let (_, page_dict) = self.editable_page(index)?;
+        let Some(annotation_index) =
+            self.free_text_annotation_position(&page_dict, free_text_index)?
+        else {
+            return Err(Error::malformed(
+                "FreeText index is past the last FreeText annotation",
+            ));
+        };
+        let style = style.map(|text| {
+            let mut string = PdfString::literal(Vec::new());
+            string.set_text_value(text);
+            Object::String(string)
+        });
+        self.update_annotation(index, annotation_index, |dict| match &style {
+            Some(value) => {
+                dict.insert("DS", value.clone());
+            }
+            None => {
+                dict.remove(b"DS");
+            }
+        })
+    }
+
     /// Replace the editable `/DA`, `/Q`, `/IT` and `/CL` entries of one
     /// `/FreeText` annotation. Every field is replaced by its supplied value;
     /// absent values remove the entry. Validation happens before mutation.
@@ -70,20 +149,10 @@ impl MutableDocument {
         let subtype_is_freetext = {
             let (_, page_dict) = self.editable_page(index)?;
             let items = self.page_annotations(&page_dict)?;
-            let entry = items.get(annotation_index).cloned();
-            let dict = match entry {
-                Some(Object::Reference(id)) => self.get_object(id)?.as_dict().cloned(),
-                Some(Object::Dictionary(dict)) => Some(dict),
-                _ => None,
-            };
-            let subtype = match dict.as_ref().and_then(|dict| dict.get(b"Subtype")).cloned() {
-                Some(value) => ObjectSource::resolve(self, Some(&value))?,
-                None => None,
-            };
-            subtype
-                .and_then(|value| value.as_name().map(|name| name.to_vec()))
-                .as_deref()
-                == Some(&b"FreeText"[..])
+            match items.get(annotation_index) {
+                Some(entry) => self.annotation_is_freetext(entry)?,
+                None => false,
+            }
         };
         if !subtype_is_freetext {
             return Err(Error::malformed(
