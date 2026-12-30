@@ -3,7 +3,7 @@
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
-use crate::action_detail::ActionDetail;
+use crate::action_detail::{ActionBudget, ActionDetail};
 use crate::action_next::ActionStep;
 use crate::document::Document;
 use crate::error::{Error, Result};
@@ -43,7 +43,10 @@ impl Document {
     /// The returned tree has the same structure and order as
     /// [`Document::outlines`]. An empty `Vec` when the document has no
     /// outlines; malformed or cyclic trees and nodes past the outline caps
-    /// are refused exactly as by [`Document::outlines`].
+    /// are refused exactly as by [`Document::outlines`]. Retained action
+    /// fields share the
+    /// [`ACTION_AGGREGATE_MAX_ENTRIES`](crate::ACTION_AGGREGATE_MAX_ENTRIES)
+    /// budget across the tree.
     pub fn outline_actions(&self) -> Result<Vec<OutlineActionNode>> {
         let catalog = self.catalog_dict()?;
         let Some(outlines) = catalog.get(b"Outlines") else {
@@ -59,7 +62,8 @@ impl Document {
             return Err(Error::malformed("catalog /Outlines is not a dictionary"));
         };
         let mut nodes = 0;
-        self.outline_action_children(&dict, 0, &mut nodes)
+        let mut budget = ActionBudget::new();
+        self.outline_action_children(&dict, 0, &mut nodes, &mut budget)
     }
 
     fn outline_action_children(
@@ -67,6 +71,7 @@ impl Document {
         dict: &Dictionary,
         depth: usize,
         nodes: &mut usize,
+        budget: &mut ActionBudget,
     ) -> Result<Vec<OutlineActionNode>> {
         if depth > MAX_OUTLINE_DEPTH {
             return Err(Error::malformed("the outline tree is nested too deeply"));
@@ -100,9 +105,9 @@ impl Document {
                 return Err(Error::malformed("an outline item is not a dictionary"));
             };
             let next = item.get(b"Next");
-            let action = self.action_detail_entry(item.get(b"A"))?;
+            let action = self.action_detail_entry_budget(item.get(b"A"), budget)?;
             let children = match item.get(b"First") {
-                Some(_) => self.outline_action_children(&item, depth + 1, nodes)?,
+                Some(_) => self.outline_action_children(&item, depth + 1, nodes, budget)?,
                 None => Vec::new(),
             };
             items.push(OutlineActionNode { action, children });
@@ -145,7 +150,8 @@ impl Document {
             return Err(Error::malformed("catalog /Outlines is not a dictionary"));
         };
         let mut nodes = 0;
-        self.outline_action_step_children(&dict, 0, &mut nodes)
+        let mut budget = ActionBudget::new();
+        self.outline_action_step_children(&dict, 0, &mut nodes, &mut budget)
     }
 
     fn outline_action_step_children(
@@ -153,6 +159,7 @@ impl Document {
         dict: &Dictionary,
         depth: usize,
         nodes: &mut usize,
+        budget: &mut ActionBudget,
     ) -> Result<Vec<OutlineActionStepNode>> {
         if depth > MAX_OUTLINE_DEPTH {
             return Err(Error::malformed("the outline tree is nested too deeply"));
@@ -187,11 +194,11 @@ impl Document {
             };
             let next = item.get(b"Next");
             let action = match item.get(b"A") {
-                Some(value) => self.action_step_entry(value)?,
+                Some(value) => self.action_step_entry_budget(value, budget)?,
                 None => None,
             };
             let children = match item.get(b"First") {
-                Some(_) => self.outline_action_step_children(&item, depth + 1, nodes)?,
+                Some(_) => self.outline_action_step_children(&item, depth + 1, nodes, budget)?,
                 None => Vec::new(),
             };
             items.push(OutlineActionStepNode { action, children });

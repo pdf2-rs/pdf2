@@ -1,7 +1,7 @@
 //! Additional-actions dictionaries `/AA` (§12.6.3).
 
 use crate::action::Action;
-use crate::action_detail::ActionDetail;
+use crate::action_detail::{ActionBudget, ActionDetail};
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
@@ -81,6 +81,16 @@ pub(crate) fn trigger(
     dict: &Dictionary,
     key: &[u8],
 ) -> Result<Option<Action>> {
+    let mut budget = ActionBudget::new();
+    trigger_budget(document, dict, key, &mut budget)
+}
+
+pub(crate) fn trigger_budget(
+    document: &Document,
+    dict: &Dictionary,
+    key: &[u8],
+    budget: &mut ActionBudget,
+) -> Result<Option<Action>> {
     let Some(value) = dict.get(key) else {
         return Ok(None);
     };
@@ -93,16 +103,17 @@ pub(crate) fn trigger(
             ));
         }
     };
-    match document.action_detail(Some(&resolved))? {
+    match document.action_detail_budget(Some(&resolved), budget)? {
         Action::Other("none") => Ok(None),
         action => Ok(Some(action)),
     }
 }
 
-pub(crate) fn trigger_detail(
+fn trigger_detail_budget(
     document: &Document,
     dict: &Dictionary,
     key: &[u8],
+    budget: &mut ActionBudget,
 ) -> Result<Option<ActionDetail>> {
     let Some(value) = dict.get(key) else {
         return Ok(None);
@@ -116,7 +127,7 @@ pub(crate) fn trigger_detail(
             ));
         }
     };
-    match document.action_detail_entry(Some(&resolved))? {
+    match document.action_detail_entry_budget(Some(&resolved), budget)? {
         Some(ActionDetail::Action(Action::Other("none"))) | None => Ok(None),
         action => Ok(action),
     }
@@ -132,12 +143,13 @@ impl Document {
         let Some(dict) = aa_dictionary(self, &catalog, "/AA entries")? else {
             return Ok(None);
         };
+        let mut budget = ActionBudget::new();
         Ok(Some(CatalogAdditionalActions {
-            will_close: trigger(self, &dict, b"WC")?,
-            will_save: trigger(self, &dict, b"WS")?,
-            did_save: trigger(self, &dict, b"DS")?,
-            will_print: trigger(self, &dict, b"WP")?,
-            did_print: trigger(self, &dict, b"DP")?,
+            will_close: trigger_budget(self, &dict, b"WC", &mut budget)?,
+            will_save: trigger_budget(self, &dict, b"WS", &mut budget)?,
+            did_save: trigger_budget(self, &dict, b"DS", &mut budget)?,
+            will_print: trigger_budget(self, &dict, b"WP", &mut budget)?,
+            did_print: trigger_budget(self, &dict, b"DP", &mut budget)?,
         }))
     }
 
@@ -154,9 +166,10 @@ impl Document {
         let Some(aa) = aa_dictionary(self, dict, "/AA entries")? else {
             return Ok(None);
         };
+        let mut budget = ActionBudget::new();
         Ok(Some(PageAdditionalActions {
-            open: trigger(self, &aa, b"O")?,
-            close: trigger(self, &aa, b"C")?,
+            open: trigger_budget(self, &aa, b"O", &mut budget)?,
+            close: trigger_budget(self, &aa, b"C", &mut budget)?,
         }))
     }
 
@@ -166,13 +179,16 @@ impl Document {
     /// Each entry is `None` when the annotation has no `/AA` dictionary.
     /// A non-dictionary `/AA`, a non-dictionary trigger value, more than 4096
     /// `/AA` entries and action-model errors are refused like the catalog and
-    /// page readers.
+    /// page readers. Retained action fields share the
+    /// [`ACTION_AGGREGATE_MAX_ENTRIES`](crate::ACTION_AGGREGATE_MAX_ENTRIES)
+    /// budget across every annotation and trigger on the page.
     pub fn page_annotation_additional_actions(
         &self,
         index: usize,
     ) -> Result<Vec<Option<AnnotationAdditionalActions>>> {
         let entries = self.annotation_dicts(index)?;
         let mut out = Vec::with_capacity(entries.len());
+        let mut budget = ActionBudget::new();
         for (_, dict) in entries {
             let Some(aa) = aa_dictionary(self, &dict, "an annotation /AA dictionary's entries")?
             else {
@@ -180,12 +196,12 @@ impl Document {
                 continue;
             };
             out.push(Some(AnnotationAdditionalActions {
-                enter: trigger_detail(self, &aa, b"E")?,
-                exit: trigger_detail(self, &aa, b"X")?,
-                mouse_down: trigger_detail(self, &aa, b"D")?,
-                mouse_up: trigger_detail(self, &aa, b"U")?,
-                focus: trigger_detail(self, &aa, b"Fo")?,
-                blur: trigger_detail(self, &aa, b"Bl")?,
+                enter: trigger_detail_budget(self, &aa, b"E", &mut budget)?,
+                exit: trigger_detail_budget(self, &aa, b"X", &mut budget)?,
+                mouse_down: trigger_detail_budget(self, &aa, b"D", &mut budget)?,
+                mouse_up: trigger_detail_budget(self, &aa, b"U", &mut budget)?,
+                focus: trigger_detail_budget(self, &aa, b"Fo", &mut budget)?,
+                blur: trigger_detail_budget(self, &aa, b"Bl", &mut budget)?,
             }));
         }
         Ok(out)

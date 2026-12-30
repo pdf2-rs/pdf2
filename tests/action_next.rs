@@ -387,3 +387,53 @@ fn action_chain_authoring_refuses_before_mutating() {
         Some(valid)
     );
 }
+
+fn shared_chain_links(links: usize, next_entries: usize) -> Document {
+    let annots = "4 0 R ".repeat(links);
+    let children = "6 0 R ".repeat(next_entries);
+    let bytes = build_pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [{annots}] >>"),
+        "<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /A 5 0 R >>".to_owned(),
+        format!("<< /S /URI /URI (https://root.example) /Next [{children}] >>"),
+        "<< /S /URI /URI (https://child.example) >>".to_owned(),
+    ]);
+    Document::open(&bytes[..]).expect("opens")
+}
+
+#[test]
+fn shared_next_chains_are_charged_to_the_aggregate_budget() {
+    let small = shared_chain_links(4, 3);
+    let page = small.page(0).expect("page");
+    let links = small
+        .link_actions_with_next_on(&page)
+        .expect("small shared chain reads");
+    assert_eq!(links.len(), 4);
+    assert_eq!(links[0].action.next.len(), 3);
+
+    // 16 links × (1 root + 4095 /Next) = 65,536 steps, exactly the cap.
+    let at_cap = shared_chain_links(16, 4095);
+    let page = at_cap.page(0).expect("page");
+    let links = at_cap
+        .link_actions_with_next_on(&page)
+        .expect("at cap reads");
+    assert_eq!(links.len(), 16);
+    assert_eq!(links[0].action.next.len(), 4095);
+
+    let over = shared_chain_links(17, 4095);
+    let page = over.page(0).expect("page");
+    let error = over
+        .link_actions_with_next_on(&page)
+        .expect_err("over cap refused");
+    assert!(
+        matches!(
+            error,
+            Error::TooMany {
+                what: "action entries across a bulk read",
+                limit,
+            } if limit == pdf2::ACTION_AGGREGATE_MAX_ENTRIES
+        ),
+        "{error:?}"
+    );
+}

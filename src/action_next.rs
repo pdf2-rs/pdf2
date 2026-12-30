@@ -6,7 +6,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::action::Action;
-use crate::action_detail::ActionDetail;
+use crate::action_detail::{ActionBudget, ActionDetail};
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Object, ObjectId};
@@ -119,15 +119,19 @@ impl Document {
     ///
     /// Same page and annotation order as
     /// [`Document::link_actions_detail`](Self::link_actions_detail); chain
-    /// errors are refused as by [`Document::open_action_with_next`].
+    /// errors are refused as by [`Document::open_action_with_next`]. Retained
+    /// steps and fields share the
+    /// [`ACTION_AGGREGATE_MAX_ENTRIES`](crate::ACTION_AGGREGATE_MAX_ENTRIES)
+    /// budget across all pages.
     pub fn link_actions_with_next(&self) -> Result<Vec<(usize, LinkActionStep)>> {
         self.with_pages(|pages| {
             let mut links = Vec::with_capacity(pages.len());
+            let mut budget = ActionBudget::new();
             for (index, page) in pages.iter().enumerate() {
                 crate::annotation_cap::extend_indexed(
                     &mut links,
                     index,
-                    self.link_actions_with_next_on(page)?,
+                    self.link_actions_with_next_on_budget(page, &mut budget)?,
                 )?;
             }
             Ok(links)
@@ -138,7 +142,19 @@ impl Document {
     ///
     /// Same entries and order as
     /// [`Document::link_actions_detail_on`](Self::link_actions_detail_on).
+    /// Retained steps and fields share the
+    /// [`ACTION_AGGREGATE_MAX_ENTRIES`](crate::ACTION_AGGREGATE_MAX_ENTRIES)
+    /// budget across the page's links.
     pub fn link_actions_with_next_on(&self, page: &Page) -> Result<Vec<LinkActionStep>> {
+        let mut budget = ActionBudget::new();
+        self.link_actions_with_next_on_budget(page, &mut budget)
+    }
+
+    fn link_actions_with_next_on_budget(
+        &self,
+        page: &Page,
+        budget: &mut ActionBudget,
+    ) -> Result<Vec<LinkActionStep>> {
         let entries = self.annotation_entries(page)?;
         let mut links = Vec::with_capacity(entries.len());
         for entry in &entries {
@@ -146,14 +162,19 @@ impl Document {
                 Object::Reference(id) => Some(*id),
                 _ => None,
             };
-            if let Some(link) = self.link_step_of(entry, id)? {
+            if let Some(link) = self.link_step_of(entry, id, budget)? {
                 links.push(link);
             }
         }
         Ok(links)
     }
 
-    fn link_step_of(&self, value: &Object, id: Option<ObjectId>) -> Result<Option<LinkActionStep>> {
+    fn link_step_of(
+        &self,
+        value: &Object,
+        id: Option<ObjectId>,
+        budget: &mut ActionBudget,
+    ) -> Result<Option<LinkActionStep>> {
         let resolved = self.resolve_shallow(Some(value))?;
         let Some(Object::Dictionary(dict)) = resolved else {
             return Ok(None);
@@ -170,7 +191,7 @@ impl Document {
             None => return Ok(None),
         };
         let action = if let Some(object) = dict.get(b"A") {
-            match self.action_step_entry(object)? {
+            match self.action_step_entry_budget(object, budget)? {
                 Some(step) => step,
                 None => unit_step(ActionDetail::Action(Action::Other("none"))),
             }
@@ -204,6 +225,15 @@ impl Document {
     /// Read a `/A` action entry and its `/Next` chain, returning `None` for a
     /// missing or null action.
     pub(crate) fn action_step_entry(&self, value: &Object) -> Result<Option<ActionStep>> {
+        let mut budget = ActionBudget::new();
+        self.action_step_entry_budget(value, &mut budget)
+    }
+
+    pub(crate) fn action_step_entry_budget(
+        &self,
+        value: &Object,
+        budget: &mut ActionBudget,
+    ) -> Result<Option<ActionStep>> {
         let resolved;
         let object: &Object = match value {
             Object::Reference(_) => {
@@ -217,12 +247,12 @@ impl Document {
         }
         if !matches!(object, Object::Dictionary(_)) {
             return self
-                .action_full_detail(Some(object))
+                .action_full_detail_budget(Some(object), budget)
                 .map(|action| Some(unit_step(action)));
         }
         let mut entries = 0;
         let mut active = BTreeSet::new();
-        self.action_step_object(value, 1, &mut entries, &mut active)
+        self.action_step_object(value, 1, &mut entries, &mut active, budget)
             .map(Some)
     }
 
@@ -232,6 +262,7 @@ impl Document {
         depth: usize,
         entries: &mut usize,
         active: &mut BTreeSet<ObjectId>,
+        budget: &mut ActionBudget,
     ) -> Result<ActionStep> {
         if depth > ACTION_NEXT_MAX_DEPTH {
             return Err(Error::malformed(
@@ -245,6 +276,7 @@ impl Document {
                 limit: ACTION_NEXT_MAX_ENTRIES,
             });
         }
+        budget.charge(1)?;
         let resolved;
         let object: &Object = match value {
             Object::Reference(id) => {
@@ -265,10 +297,10 @@ impl Document {
                 "an action /Next entry is not an action dictionary",
             ));
         };
-        let action = self.action_full_detail(Some(object))?;
+        let action = self.action_full_detail_budget(Some(object), budget)?;
         let mut next = Vec::new();
         if let Some(next_value) = dict.get(b"Next") {
-            self.action_next_steps(next_value, depth, entries, active, &mut next)?;
+            self.action_next_steps(next_value, depth, entries, active, budget, &mut next)?;
         }
         if let Some(id) = tracked {
             active.remove(&id);
@@ -282,6 +314,7 @@ impl Document {
         depth: usize,
         entries: &mut usize,
         active: &mut BTreeSet<ObjectId>,
+        budget: &mut ActionBudget,
         out: &mut Vec<ActionStep>,
     ) -> Result<()> {
         let resolved;
@@ -295,12 +328,12 @@ impl Document {
         match value {
             Object::Null => Ok(()),
             Object::Dictionary(_) => {
-                out.push(self.action_step_object(next, depth + 1, entries, active)?);
+                out.push(self.action_step_object(next, depth + 1, entries, active, budget)?);
                 Ok(())
             }
             Object::Array(items) => {
                 for item in items {
-                    out.push(self.action_step_object(item, depth + 1, entries, active)?);
+                    out.push(self.action_step_object(item, depth + 1, entries, active, budget)?);
                 }
                 Ok(())
             }
