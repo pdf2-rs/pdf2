@@ -126,18 +126,20 @@ fn check_previous_link(
     document: &Document,
     dict: &Dictionary,
     previous_id: Option<ObjectId>,
+    previous: Option<&Dictionary>,
 ) -> Result<()> {
     let Some(value) = dict.get(b"Prev") else {
         return Ok(());
     };
     match document.resolve_shallow(Some(value))? {
         Some(Object::Null) | None => Ok(()),
-        Some(Object::Dictionary(_)) => {
-            let reference = match value {
-                Object::Reference(id) => Some(*id),
-                _ => None,
+        Some(Object::Dictionary(prev)) => {
+            let matches = match value {
+                Object::Reference(id) => previous_id == Some(*id),
+                Object::Dictionary(_) => previous.is_some_and(|node| node == &prev),
+                _ => false,
             };
-            if reference != previous_id {
+            if !matches {
                 return Err(Error::malformed(
                     "a /PresSteps node /Prev does not match the previous node",
                 ));
@@ -156,6 +158,7 @@ fn read_node(
     dict: &Dictionary,
     id: Option<ObjectId>,
     previous_id: Option<ObjectId>,
+    previous: Option<&Dictionary>,
     budget: &mut ActionBudget,
 ) -> Result<PresentationStep> {
     if dict.entries().len() > MAX_NAV_NODE_ENTRIES {
@@ -165,7 +168,7 @@ fn read_node(
         });
     }
     check_node_type(document, dict)?;
-    check_previous_link(document, dict, previous_id)?;
+    check_previous_link(document, dict, previous_id, previous)?;
     Ok(PresentationStep {
         id,
         duration: node_duration(document, dict)?,
@@ -183,7 +186,9 @@ impl Document {
     /// be a `/NavNode` dictionary (when `/Type` is present), `/Dur` when
     /// present must be finite and non-negative, `/NA` and `/PA` must be action
     /// dictionaries read through [`ActionDetail`] and `/Prev` when present
-    /// must point back at the immediately preceding node. Malformed node
+    /// must point back at the immediately preceding node (by reference id or,
+    /// for direct nodes, as an equal dictionary), with no `/Prev` on the
+    /// first node. Malformed node
     /// shapes, wrong `/Type` names, invalid durations, malformed actions,
     /// repeated node ids (cycles), mismatched `/Prev` links and chains longer
     /// than [`PRESSTEPS_MAX_NODES`] are refused, as are action fields past
@@ -229,6 +234,7 @@ impl Document {
         }
         let mut steps = Vec::new();
         let mut previous_id = None;
+        let mut previous_dict: Option<Dictionary> = None;
         let mut node_id = first;
         loop {
             if steps.len() >= PRESSTEPS_MAX_NODES {
@@ -237,32 +243,44 @@ impl Document {
                     limit: PRESSTEPS_MAX_NODES,
                 });
             }
-            steps.push(read_node(self, &dict, node_id, previous_id, &mut budget)?);
+            steps.push(read_node(
+                self,
+                &dict,
+                node_id,
+                previous_id,
+                previous_dict.as_ref(),
+                &mut budget,
+            )?);
+            let next = match dict.get(b"Next") {
+                None => None,
+                Some(next_value) => match self.resolve_shallow(Some(next_value))? {
+                    Some(Object::Null) | None => None,
+                    Some(Object::Dictionary(next_dict)) => {
+                        let next_id = match next_value {
+                            Object::Reference(id) => Some(*id),
+                            _ => None,
+                        };
+                        if let Some(id) = next_id
+                            && !seen.insert(id)
+                        {
+                            return Err(Error::malformed("a /PresSteps chain repeats a node"));
+                        }
+                        Some((next_id, next_dict))
+                    }
+                    _ => {
+                        return Err(Error::malformed(
+                            "/PresSteps /Next must be a navigation node dictionary",
+                        ));
+                    }
+                },
+            };
             previous_id = node_id;
-            let Some(next_value) = dict.get(b"Next") else {
+            previous_dict = Some(dict);
+            let Some((next_id, next_dict)) = next else {
                 break;
             };
-            match self.resolve_shallow(Some(next_value))? {
-                Some(Object::Null) | None => break,
-                Some(Object::Dictionary(next_dict)) => {
-                    let next_id = match next_value {
-                        Object::Reference(id) => Some(*id),
-                        _ => None,
-                    };
-                    if let Some(id) = next_id
-                        && !seen.insert(id)
-                    {
-                        return Err(Error::malformed("a /PresSteps chain repeats a node"));
-                    }
-                    node_id = next_id;
-                    dict = next_dict;
-                }
-                _ => {
-                    return Err(Error::malformed(
-                        "/PresSteps /Next must be a navigation node dictionary",
-                    ));
-                }
-            }
+            node_id = next_id;
+            dict = next_dict;
         }
         Ok(PresentationSteps { first, steps })
     }
