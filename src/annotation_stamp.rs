@@ -70,7 +70,15 @@ impl Document {
                 None => None,
                 Some(value) => match self.resolve_shallow(Some(value))? {
                     None | Some(Object::Null) => None,
-                    Some(Object::Name(name)) => Some(crate::caps::bytes(&name)?),
+                    Some(Object::Name(name)) => {
+                        let intent = crate::caps::bytes(&name)?;
+                        if !STAMP_INTENTS.contains(&intent.as_str()) {
+                            return Err(Error::malformed(
+                                "a Stamp annotation /IT must be Stamp, StampSnapshot or StampImage",
+                            ));
+                        }
+                        Some(intent)
+                    }
                     _ => {
                         return Err(Error::malformed("a Stamp annotation /IT must be a name"));
                     }
