@@ -6,6 +6,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.87.1] — 2026-12-30
+
+### Fixed
+
+- **FreeText callout coordinate cap** (`#1769`): `MutableDocument::set_free_text_annotation` now caps authored `/CL` callout points at 2048 (4096 coordinates), matching the reader's `annotation_numbers` cap instead of writing documents its own reader refused.
+- **Bounded form `/RV` stream decoding** (`#1770`): `form_field_metadata` decodes stream-valued `/RV` rich-text entries with the encoded text limit instead of the general stream limit, preventing compressed `/RV` streams from inflating past the text cap.
+- **Popups between duplicate `/Annots` entries** (`#1771`): `set_page_annotation_popup` rejects two distinct annotation indices that resolve to the same indirect object, preventing self-referential `/Popup`/`/Parent` cycles.
+- **`/GoToDp` `/Dp` target validation** (`#1772`): read and authoring paths now require a `/Dp` reference to resolve to a dictionary with `/Type /DPart` (Table 206), refusing wrong, missing, non-name or dangling `/Type` values.
+- **PDF 2.0 `/U` annotation border style** (`#1773`): `BORDER_STYLES`, annotation border readers/writers and CLI `--border-style` now accept `/U` (underline) as well as `S`, `D`, `B` and `I`.
+- **Scalar `/MaxLen` validation** (`#1774`): `Field::max_length` now rejects negative integers and non-integer scalar `/MaxLen` values as malformed instead of returning negative lengths or silently ignoring the entry.
+- **Strict annotation dash arrays** (`#1775`): reading `/BS /D` and `/Border` dash patterns now returns `TooMany` past 4096 entries and refuses non-array, non-number, negative or non-finite entries instead of silently truncating or accepting them.
+- **Bounded PDF/A blend-mode validation** (`#1776`): annotation blend validation scans at most 4096 `/BM` entries, reports a finding when more exist, and avoids cloning large arrays during PDF/A checks.
+- **PresSteps builder OCG validation** (`#1777`): `DocumentBuilder::set_presentation_steps` now rejects `SetOCGState` actions naming undeclared optional-content groups instead of accepting any group id.
+- **Empty GoToE/GoToDp names on read** (`#1778`): `/GoToE /F` (including `/UF`) and `/GoToDp /Dp` string/name entries that are empty are now refused as malformed, matching authoring validation and restoring read/write round-trip consistency.
+- **Aggregate PresSteps action budget** (`#1779`): mutable and builder PresSteps authoring now validate all `/NA`/`/PA` actions against one aggregate action-entry budget before mutating, matching the reader and refusing chains larger than 65,536 entries.
+- **PresSteps `/Prev` validation** (`#1780`): chain reading now rejects first-node `/Prev` entries and verifies direct `/Prev` dictionaries structurally equal the preceding node, in addition to indirect reference matching.
+
 ## [1.87.0] — 2026-12-30
 
 This feature release adds ten additive capabilities across outline title colour, annotation border effects and rich text, FreeText default style and callout endings, ExtGState print state, caret symbols, embedded-file/document-part actions, form tab order and page presentation steps, with core, CLI and wasm parity where applicable.
