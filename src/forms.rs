@@ -140,8 +140,8 @@ pub struct Field {
 
 /// Read an inheritable entry from the field or its nearest ancestor that states
 /// one (12.7.3). A null value is absent and falls through to the ancestor.
-pub(crate) fn inherited_entry(
-    source: &dyn ObjectSource,
+pub(crate) fn inherited_entry<S: ObjectSource + ?Sized>(
+    source: &S,
     ids: &[ObjectId],
     key: &[u8],
 ) -> Result<Option<Object>> {
