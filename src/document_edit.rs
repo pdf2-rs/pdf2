@@ -55,6 +55,7 @@ mod free_text_edit;
 mod goto3dview_action_edit;
 mod image_page;
 mod import_page;
+mod launch_action_edit;
 mod line_annotation_edit;
 mod link_action_edit;
 mod link_original_uri_edit;
