@@ -406,3 +406,82 @@ fn builder_info_extras_round_trip_preserve_clear_and_encrypt() {
         InfoExtras::default()
     );
 }
+
+#[test]
+fn info_extras_entry_ceiling_is_checked_before_building() {
+    let entries = |count: usize| -> BTreeMap<String, String> {
+        (0..count)
+            .map(|index| (format!("k{index}"), "v".to_owned()))
+            .collect()
+    };
+    let too_many = InfoExtras {
+        trapped: None,
+        entries: entries(4097),
+    };
+    let expected = Error::TooMany {
+        what: "/Info entries",
+        limit: 4096,
+    };
+
+    let mut edit = MutableDocument::new(document_with_info(
+        "<< /Title (Hello) /Trapped /True /Custom (value) >>",
+    ));
+    assert_eq!(
+        edit.set_info_extras(&too_many).expect_err("refused"),
+        expected
+    );
+    assert!(edit.changes().is_empty(), "refusal wrote no object");
+
+    let mut builder = DocumentBuilder::new();
+    builder
+        .set_info_fields(&DocumentInfo {
+            title: Some("Keep".to_owned()),
+            ..DocumentInfo::default()
+        })
+        .expect("set fields");
+    assert_eq!(
+        builder.set_info_extras(&too_many).expect_err("refused"),
+        expected
+    );
+    let reopened = Document::open(builder.save().expect("save")).expect("reopen");
+    assert_eq!(
+        reopened
+            .info_fields()
+            .expect("fields")
+            .expect("present")
+            .title
+            .as_deref(),
+        Some("Keep")
+    );
+    assert_eq!(
+        reopened.info_extras().expect("extras"),
+        Some(InfoExtras::default())
+    );
+
+    // Standard fields and `/Trapped` count toward the ceiling.
+    let with_trapped = InfoExtras {
+        trapped: Some(InfoTrapped::Unknown),
+        entries: entries(4096),
+    };
+    let mut edit = MutableDocument::new(document_with_info("<< /Title (Hello) >>"));
+    assert_eq!(
+        edit.set_info_extras(&with_trapped).expect_err("refused"),
+        expected
+    );
+    assert!(edit.changes().is_empty(), "refusal wrote no object");
+
+    // Exactly 4096 custom entries still fit and round-trip.
+    let at_cap = InfoExtras {
+        trapped: None,
+        entries: entries(4096),
+    };
+    let mut builder = DocumentBuilder::new();
+    builder
+        .set_info_extras(&at_cap)
+        .expect("at-cap extras accepted");
+    let reopened = Document::open(builder.save().expect("save")).expect("reopen");
+    assert_eq!(
+        reopened.info_extras().expect("extras").expect("present"),
+        at_cap
+    );
+}

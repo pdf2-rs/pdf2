@@ -224,38 +224,69 @@ pub(crate) fn extras_from_dictionary(dict: &Dictionary) -> Result<InfoExtras> {
     read_extras(dict, &mut |object| Ok(object.cloned()))
 }
 
+fn info_text_object(text: &str) -> Object {
+    let mut string = PdfString::literal(Vec::new());
+    string.set_text_value(text);
+    Object::String(string)
+}
+
 /// Build the `/Info` dictionary the incremental editor and the new-document
-/// writer both emit; only present fields are written and inputs are validated
-/// before any dictionary is returned.
+/// writer both emit; only present fields are written, inputs are validated
+/// and the entry ceiling is checked before the dictionary is constructed.
 pub(crate) fn dictionary_with_extras(
     info: &DocumentInfo,
     extras: &InfoExtras,
 ) -> Result<Dictionary> {
-    let mut dict = Dictionary::new();
-    let mut put = |key: &[u8], value: &Option<String>| -> Result<()> {
-        if let Some(text) = value {
-            crate::caps::check_text(text)?;
-            let mut string = PdfString::literal(Vec::new());
-            string.set_text_value(text);
-            dict.insert(key.to_vec(), Object::String(string));
-        }
-        Ok(())
-    };
-    put(b"Title", &info.title)?;
-    put(b"Author", &info.author)?;
-    put(b"Subject", &info.subject)?;
-    put(b"Keywords", &info.keywords)?;
-    put(b"Creator", &info.creator)?;
-    put(b"Producer", &info.producer)?;
-    for (key, value) in [
+    if extras.entries.len() > MAX_INFO_ENTRIES {
+        return Err(Error::TooMany {
+            what: "/Info entries",
+            limit: MAX_INFO_ENTRIES,
+        });
+    }
+    let text_fields = [
+        (b"Title".as_slice(), &info.title),
+        (b"Author".as_slice(), &info.author),
+        (b"Subject".as_slice(), &info.subject),
+        (b"Keywords".as_slice(), &info.keywords),
+        (b"Creator".as_slice(), &info.creator),
+        (b"Producer".as_slice(), &info.producer),
+    ];
+    let date_fields = [
         (b"CreationDate".as_slice(), &info.creation_date),
         (b"ModDate".as_slice(), &info.modification_date),
-    ] {
+    ];
+    let mut entry_count = extras.entries.len() + usize::from(extras.trapped.is_some());
+    for (_, value) in text_fields {
+        if let Some(text) = value {
+            crate::caps::check_text(text)?;
+            entry_count += 1;
+        }
+    }
+    for (_, value) in date_fields {
         if let Some(text) = value {
             PdfDate::parse(text)?;
-            let mut string = PdfString::literal(Vec::new());
-            string.set_text_value(text);
-            dict.insert(key.to_vec(), Object::String(string));
+            entry_count += 1;
+        }
+    }
+    for (key, value) in &extras.entries {
+        validate_custom_key(key)?;
+        crate::caps::check_text(value)?;
+    }
+    if entry_count > MAX_INFO_ENTRIES {
+        return Err(Error::TooMany {
+            what: "/Info entries",
+            limit: MAX_INFO_ENTRIES,
+        });
+    }
+    let mut dict = Dictionary::new();
+    for (key, value) in text_fields {
+        if let Some(text) = value {
+            dict.insert(key.to_vec(), info_text_object(text));
+        }
+    }
+    for (key, value) in date_fields {
+        if let Some(text) = value {
+            dict.insert(key.to_vec(), info_text_object(text));
         }
     }
     if let Some(trapped) = extras.trapped {
@@ -265,13 +296,8 @@ pub(crate) fn dictionary_with_extras(
         );
     }
     for (key, value) in &extras.entries {
-        validate_custom_key(key)?;
-        crate::caps::check_text(value)?;
-        let mut string = PdfString::literal(Vec::new());
-        string.set_text_value(value);
-        dict.insert(key.as_bytes().to_vec(), Object::String(string));
+        dict.insert(key.as_bytes().to_vec(), info_text_object(value));
     }
-    check_info_entries(&dict)?;
     Ok(dict)
 }
 
