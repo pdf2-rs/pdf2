@@ -9,7 +9,7 @@ use crate::page::Rect;
 
 const MAX_STAMP_NAME: usize = 64;
 
-fn validate_stamp_name(name: &str) -> Result<()> {
+pub(super) fn validate_stamp_name(name: &str) -> Result<()> {
     if name.is_empty() {
         return Err(Error::malformed("a stamp name must not be empty"));
     }
