@@ -92,7 +92,7 @@ impl Document {
         self.read_layout(&properties, &config)
     }
 
-    fn find_configuration(&self, name: &str) -> Result<(Dictionary, Dictionary)> {
+    pub(crate) fn find_configuration(&self, name: &str) -> Result<(Dictionary, Dictionary)> {
         let catalog = self.catalog_dict()?;
         let Some(value) = catalog.get(b"OCProperties") else {
             return Err(Error::form(
