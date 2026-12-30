@@ -64,6 +64,7 @@ mod oc_config_edit;
 mod oc_group_edit;
 mod oc_layout_edit;
 mod oc_properties;
+mod oc_usage_application_edit;
 mod oc_usage_edit;
 mod optional_content_edit;
 mod output_intents_edit;
