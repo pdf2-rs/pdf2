@@ -18,6 +18,7 @@ mod action_embedded;
 mod action_extended;
 mod action_extended_write;
 mod action_form;
+mod action_movie;
 mod action_next;
 mod action_read;
 mod action_sound;
@@ -215,6 +216,7 @@ pub use action_embedded::{
     GoToETargetAnnotation, GoToETargetPage, GoToETargetRelation,
 };
 pub use action_extended::{ExtendedAction, ExtendedActionStep, LinkExtendedActionDetail};
+pub use action_movie::{MOVIE_OPERATIONS, MovieAction};
 pub use action_next::{ACTION_NEXT_MAX_DEPTH, ACTION_NEXT_MAX_ENTRIES, ActionStep, LinkActionStep};
 pub use action_sound::SoundAction;
 pub use additional_actions::{
