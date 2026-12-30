@@ -61,6 +61,7 @@ mod measure_edit;
 mod metadata_edit;
 mod named_destination_edit;
 mod named_link;
+mod needs_rendering_edit;
 mod oc_config_edit;
 mod oc_group_edit;
 mod oc_layout_edit;
