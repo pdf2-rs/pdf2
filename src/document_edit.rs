@@ -67,6 +67,7 @@ mod page_group_edit;
 mod page_identity_edit;
 mod page_metadata_edit;
 mod page_prepress_edit;
+mod page_pressteps_edit;
 mod page_thumbnail_edit;
 mod page_viewport_edit;
 mod parts_edit;
@@ -94,7 +95,6 @@ pub(crate) fn shallow(edit: &MutableDocument, object: Option<&Object>) -> Result
         Some(other) => Ok(Some(other.clone())),
     }
 }
-
 impl MutableDocument {
     /// Insert a page drawing `content` at zero-based `index`.
     ///
