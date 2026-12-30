@@ -283,3 +283,61 @@ impl MutableDocument {
         )
     }
 }
+
+fn validate_dp_reference(edit: &MutableDocument, id: ObjectId) -> Result<()> {
+    match edit.get_object(id) {
+        Ok(Object::Dictionary(_)) => Ok(()),
+        Ok(_) => Err(Error::malformed(
+            "a /GoToDp action's /Dp must reference a dictionary",
+        )),
+        Err(_) => Err(Error::malformed(
+            "a /GoToDp action's /Dp reference does not resolve",
+        )),
+    }
+}
+
+fn validate_extended_step(
+    edit: &MutableDocument,
+    step: &crate::action_extended::ExtendedActionStep,
+    depth: usize,
+    entries: &mut usize,
+) -> Result<()> {
+    if depth > crate::action_next::ACTION_NEXT_MAX_DEPTH {
+        return Err(Error::malformed(
+            "an action /Next chain is nested too deeply",
+        ));
+    }
+    *entries += 1;
+    if *entries > crate::action_next::ACTION_NEXT_MAX_ENTRIES {
+        return Err(Error::TooMany {
+            what: "action /Next chain entries",
+            limit: crate::action_next::ACTION_NEXT_MAX_ENTRIES,
+        });
+    }
+    if let crate::action_extended::ExtendedAction::GoToDp(action) = &step.action
+        && let crate::action_embedded::GoToDpTarget::Reference(id) = action.target
+    {
+        validate_dp_reference(edit, id)?;
+    }
+    for child in &step.next {
+        validate_extended_step(edit, child, depth + 1, entries)?;
+    }
+    Ok(())
+}
+
+/// Serialize an extended action step for an overlay, resolving pages,
+/// checking declared optional-content groups and validating `/GoToDp`
+/// references before anything changes.
+pub(super) fn action_extended_step_object_for_edit(
+    edit: &MutableDocument,
+    step: &crate::action_extended::ExtendedActionStep,
+) -> Result<Object> {
+    let mut entries = 0;
+    validate_extended_step(edit, step, 1, &mut entries)?;
+    let groups = declared_oc_groups(edit)?;
+    crate::action_extended_write::action_extended_step_object(
+        step,
+        |index| page_target(edit, index),
+        |id| groups.iter().any(|group| group.number == id.number),
+    )
+}

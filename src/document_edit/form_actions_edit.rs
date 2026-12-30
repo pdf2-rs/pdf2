@@ -6,9 +6,11 @@ use alloc::format;
 use alloc::vec::Vec;
 
 use super::additional_actions_edit::{
-    action_detail_object_for_edit, action_step_object_for_edit, entries_dictionary,
+    action_detail_object_for_edit, action_extended_step_object_for_edit,
+    action_step_object_for_edit, entries_dictionary,
 };
 use crate::action_detail::ActionDetail;
+use crate::action_extended::ExtendedActionStep;
 use crate::action_next::ActionStep;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
@@ -166,6 +168,22 @@ impl MutableDocument {
     /// `/Next` shape. A missing field is [`Error::Form`].
     pub fn set_field_action_with_next(&mut self, name: &str, action: &ActionStep) -> Result<()> {
         let value = action_step_object_for_edit(self, action)?;
+        self.set_field_action_value(name, value)
+    }
+
+    /// Set the field `name`'s `/A` action with its `/Next` chain, including
+    /// `/GoToE` and `/GoToDp` (§12.6, §12.6.4.4, §12.6.4.5).
+    ///
+    /// The action and chain are serialized and validated before the field
+    /// changes, with the same refusals as
+    /// [`MutableDocument::set_field_action_with_next`] plus `/GoToE` target
+    /// and `/GoToDp` reference validation. A missing field is [`Error::Form`].
+    pub fn set_field_action_extended(
+        &mut self,
+        name: &str,
+        action: &ExtendedActionStep,
+    ) -> Result<()> {
+        let value = action_extended_step_object_for_edit(self, action)?;
         self.set_field_action_value(name, value)
     }
 
