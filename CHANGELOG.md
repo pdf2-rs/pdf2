@@ -6,6 +6,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.90.1] — 2026-12-31
+
+### Fixed
+
+- **Field lock `/Fields` requirement**: `/Lock /Action /Include` and `/Exclude` now require a non-empty `/Fields` array on read and authoring, and authoring always emits it (`#1876`).
+- **Seed-value policy hash bytes**: `/SignaturePolicyHashValue` now round-trips PDF byte-string bytes losslessly instead of decoding arbitrary bytes as text, with a raw-byte accessor (`#1878`).
+- **OC configuration aggregate budget**: authoring now enforces the reader's 65,536 aggregate `/ON` + `/OFF` entry budget across all configurations before mutation (`#1877`).
+- **OC configuration string reads**: selected-configuration `/AS` accepts only a PDF name, and configuration `/Name` rejects empty names and enforces encoded/decoded byte bounds before decoding (`#1883`, `#1887`).
+- **ExtGState authoring validation**: existing resource-map names and state entries are validated with the reader's rules before writing, and indirect chains of exactly 32 references are accepted (`#1879`, `#1888`).
+- **OCMD `/VE` alias resolution**: visibility expressions return the terminal OCG object id when operands use alias chains (`#1885`).
+- **Launch `/Win` authoring caps**: resulting `/Win` and containing `/Launch` action dictionaries are bounded at 4,096 entries before mutation (`#1882`).
+- **Template authoring validation**: existing `/Names /Templates` targets are validated before rewriting (`#1880`).
+- **Named renditions**: resolved rendition ids are canonicalized for both returned ids and cycle/duplicate checks (`#1881`).
+- **Alternate presentations**: target slideshow dictionaries are capped at 4,096 entries and `/StartResource` text is bounded before decoding (`#1884`, `#1889`).
+- **TrapNet `/FontFauxing`**: references must resolve to existing `/Type /Font` dictionaries with bounded entries on read and write (`#1886`).
+
 ## [1.90.0] — 2026-12-31
 
 ### Added
