@@ -6,6 +6,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.90.0] — 2026-12-31
+
+### Added
+
+- **Form field `/Lock` dictionaries** (`#1860`): `FormFieldLock` and `Document::{form_field_lock,form_field_locks}` read lock action, fields and permissions; `MutableDocument::{set_form_field_lock,clear_form_field_lock}` author or clear them (core API).
+- **Form field `/SV` seed-value dictionaries** (`#1868`): `FieldSeedValue` and nested timestamp/certificate models read bounded seed values; `MutableDocument::{set_field_seed_value,clear_field_seed_value}` author or clear them (core API).
+- **Launch action `/Win` platform dictionaries** (`#1861`): `LaunchWinDetail`/`LaunchWinOperation` read `/F`, `/D`, `/O` and `/P`; a `MutableDocument` setter authors or clears `/Win` while preserving launch keys (core API).
+- **Catalog `/Names /Templates`** (`#1862`): `Document::named_templates` reads the bounded template name tree; `MutableDocument` set/remove/clear methods author it (core API).
+- **Page `/TemplateInstantiated`** (`#1863`): `Document::page_template_instantiated` reads the flag; `MutableDocument::set_page_template_instantiated` writes or clears it (core API).
+- **Catalog `/Names /Renditions`** (`#1864`): `Document::{named_renditions,named_rendition}` read the bounded rendition name tree; `MutableDocument` set/clear methods author it (core API).
+- **Catalog `/Names /AlternatePresentations`** (`#1867`): `Document::named_alternate_presentations` reads the bounded tree; `MutableDocument` set/remove/clear methods author it (core API).
+- **Optional-content configuration `/Creator`** (`#1865`): `Document::{optional_content_configuration_creator,optional_content_default_creator}` read creator text; `MutableDocument` setters author or clear it (core API).
+- **OCMD `/VE` visibility expressions** (`#1870`): `OptionalContentVisibilityExpression` and `Document::optional_content_membership_visibility` read bounded and/or/not trees; `MutableDocument::set_optional_content_membership_visibility` authors or clears them (core API).
+- **Sound annotations** (`#1869`): `SoundAnnotation` and `Document::sound_annotations` read `/Subtype /Sound` details; `MutableDocument::add_sound_annotation` and setters author them (core API).
+- **TrapNet annotations** (`#1871`): `TrapNetAnnotation`/`TrapNetProperties` and `Document::trapnet_annotations` read `/TrapNet` properties; `MutableDocument` add/set/clear methods author them (core API).
+- **ExtGState `/UseBlackPtComp`** (`#1872`): `Document::page_ext_gstate_black_point_states` reads the PDF 2.0 black-point entry; `MutableDocument` setter/clear methods author it while preserving other ExtGState keys (core API).
+
 ## [1.89.1] — 2026-12-31
 
 ### Fixed
