@@ -43,3 +43,13 @@ browser smoke **523,926 / 542,720** and WASI smoke **536,764 / 552,960**, with
 benchmarks within the 10% tolerance. No wasm budget change was needed for this
 window. All five tags point at the release commit; crates.io, npm, GitHub
 releases, docs.rs and the Pages build were verified by `scripts/release.sh`.
+
+- **1.90.1 maintenance (2026-12-31)**: fourteen maintenance PRs (`#1876`–`#1889`)
+  tightened field `/Lock /Fields` and seed-value hash bytes, OC configuration
+  budgets/names and `/AS` type, ExtGState existing-entry validation and chain
+  depth, Launch `/Win` caps, template targets and rendition ids, alternate
+  presentation caps, OCMD `/VE` aliases and TrapNet `/FontFauxing` font targets,
+  and released at `56e539f1` (prep PR `#1890`). The exact 1.90.1 full gate
+  measured npm **3,791,932** B gzip, demo **3,934,491** B, browser **524,702**
+  B and WASI **536,435** B, all within the unchanged 1.87 budgets; all five
+  artefacts were verified.
