@@ -198,6 +198,22 @@ impl MutableDocument {
                 limit: MAX_NAMED_TEMPLATES,
             });
         }
+        for (_, value) in &entries {
+            let Object::Reference(raw) = value else {
+                return Err(Error::malformed(
+                    "a /Templates name-tree entry is not an indirect reference",
+                ));
+            };
+            let existing = self.canonical_id(*raw);
+            match self.get_object(existing)? {
+                Object::Dictionary(dict) if is_page_or_template(self, &dict)? => {}
+                _ => {
+                    return Err(Error::malformed(
+                        "a named template target does not name a template page",
+                    ));
+                }
+            }
+        }
         entries.push((entry.name.clone(), Object::Reference(target)));
         let tree = written_tree(&entries)?;
         names.insert("Templates", Object::Dictionary(tree));
