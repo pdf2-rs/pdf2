@@ -43,3 +43,13 @@ browser smoke **523,607 / 542,720** and WASI smoke **536,564 / 552,960**, with
 benchmarks within the 10% tolerance. No wasm budget change was needed for this
 window. All five tags point at the release commit; crates.io, npm, GitHub
 releases, docs.rs and the Pages build were verified by `scripts/release.sh`.
+
+- **1.91.1 maintenance (2026-12-31)**: fourteen maintenance PRs (`#1907`–`#1921`)
+  tighten Movie dictionary setter caps and activation parsing, rectilinear
+  measure validation, annotation `/AA` trigger and `/P` null handling, OC usage
+  indirect `/Usage`, OCMD canonical ids, bounded direct-array reads and
+  collection color parsing, and released at `cb1fcc9f` (prep PR `#1933`). The
+  exact 1.91.1 full gate measured
+  npm **3,795,503** B gzip, demo **3,938,371** B, browser **524,442** B and WASI
+  **536,982** B, all within the unchanged 1.87 budgets; all five artefacts were
+  verified.
