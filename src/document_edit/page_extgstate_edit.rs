@@ -1,6 +1,7 @@
 //! Page `/Resources /ExtGState` print and colour-state entry authoring
 //! (§8.4.2 Table 58).
 
+use crate::caps;
 use crate::document_edit::authoring_text::name_bytes;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
@@ -8,6 +9,7 @@ use crate::object::{Dictionary, Object, ObjectId};
 use crate::page_extgstate::{
     ExtGStateBlackPointEntries, ExtGStatePrintEntries, MAX_EXTGSTATE_ENTRIES,
     validate_extgstate_black_point_entries, validate_extgstate_print_entries,
+    validate_extgstate_state_entries,
 };
 
 const MAX_REFERENCE_DEPTH: usize = 32;
@@ -62,6 +64,28 @@ fn extgstate_map(edit: &MutableDocument, resources: &Dictionary) -> Result<Dicti
             limit: MAX_EXTGSTATE_ENTRIES,
         });
     }
+    for (name, value) in states.iter() {
+        if name.is_empty() {
+            return Err(Error::malformed(
+                "an /ExtGState resource name must not be empty",
+            ));
+        }
+        caps::bytes(name)?;
+        let state = match resolve_chain(edit, value)? {
+            None => continue,
+            Some(Object::Dictionary(state)) => state,
+            Some(_) => {
+                return Err(Error::malformed("an /ExtGState entry must be a dictionary"));
+            }
+        };
+        if state.entries().len() > MAX_EXTGSTATE_ENTRIES {
+            return Err(Error::TooMany {
+                what: "an /ExtGState dictionary's entries",
+                limit: MAX_EXTGSTATE_ENTRIES,
+            });
+        }
+        validate_extgstate_state_entries(edit, &state)?;
+    }
     Ok(states)
 }
 
@@ -84,6 +108,7 @@ fn existing_state(
             limit: MAX_EXTGSTATE_ENTRIES,
         });
     }
+    validate_extgstate_state_entries(edit, &state)?;
     Ok(Some(state))
 }
 
