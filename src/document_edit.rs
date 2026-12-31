@@ -102,6 +102,7 @@ mod page_dpart_edit;
 mod page_edit;
 mod page_extgstate_alpha_edit;
 mod page_extgstate_blend_edit;
+mod page_extgstate_color_functions_edit;
 mod page_extgstate_edit;
 mod page_extgstate_flatness_edit;
 mod page_extgstate_font_edit;
