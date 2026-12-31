@@ -145,6 +145,15 @@ fn parse_xpts(source: &impl ObjectSource, dict: &Dictionary) -> Result<Vec<[f64;
     let value = dict
         .get(b"XPTS")
         .ok_or_else(|| Error::malformed("a point data dictionary is missing /XPTS"))?;
+    // Check a direct array's length before resolving clones every entry.
+    if let Object::Array(items) = value
+        && items.len() > MAX_POINT_DATA_POINTS
+    {
+        return Err(Error::TooMany {
+            what: "point data /XPTS entries",
+            limit: MAX_POINT_DATA_POINTS,
+        });
+    }
     let Some(Object::Array(items)) = source.resolve_shallow(Some(value))? else {
         return Err(Error::malformed("a point data /XPTS must be an array"));
     };
@@ -156,6 +165,14 @@ fn parse_xpts(source: &impl ObjectSource, dict: &Dictionary) -> Result<Vec<[f64;
     }
     let mut points = Vec::with_capacity(items.len());
     for item in &items {
+        // Check a direct point array's length before resolving clones it.
+        if let Object::Array(coords) = item
+            && coords.len() != NAMES_LEN
+        {
+            return Err(Error::malformed(
+                "a point data /XPTS entry must be an array of three numbers",
+            ));
+        }
         let Some(Object::Array(coords)) = source.resolve_shallow(Some(item))? else {
             return Err(Error::malformed(
                 "a point data /XPTS entry must be an array of three numbers",
