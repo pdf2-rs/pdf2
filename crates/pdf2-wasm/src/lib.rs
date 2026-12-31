@@ -512,12 +512,11 @@ impl PdfDocument {
         let spans = self.spans_of(index)?;
         let mut out = Vec::with_capacity(spans.len() * 4);
         for span in spans.iter() {
-            out.extend_from_slice(&[
-                span.bounds.x0,
-                span.bounds.y0,
-                span.bounds.x1,
-                span.bounds.y1,
-            ]);
+            let bounds = span.bounds;
+            out.push(bounds.x0);
+            out.push(bounds.y0);
+            out.push(bounds.x1);
+            out.push(bounds.y1);
         }
         Ok(out)
     }
@@ -652,7 +651,10 @@ impl PdfDocument {
         let mut numbers = Vec::with_capacity(traced.glyphs.len() * 4);
         let mut texts = Vec::with_capacity(traced.glyphs.len());
         for glyph in traced.glyphs {
-            numbers.extend_from_slice(&[glyph.x, glyph.y, glyph.advance, glyph.size]);
+            numbers.push(glyph.x);
+            numbers.push(glyph.y);
+            numbers.push(glyph.advance);
+            numbers.push(glyph.size);
             texts.push(glyph.text);
         }
         let entry = Rc::new(PageGlyphs { numbers, texts });
