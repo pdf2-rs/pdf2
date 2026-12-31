@@ -171,6 +171,7 @@ pub mod page_struct_parents;
 pub mod page_thumbnail;
 pub mod page_viewport;
 pub mod point_data;
+mod rendition_detail;
 mod selector_rendition;
 mod slideshow_detail;
 mod sound_object;
@@ -394,6 +395,7 @@ pub use outline_author::{ActionOutlineEntry, DestinationView, OutlineDestination
 pub use outline_colour::StyledOutlineItem;
 pub use outline_entry::{ActionStepOutlineEntry, StyledOutlineEntry};
 pub use part_author::DocumentPartEntry;
+pub use rendition_detail::{RenditionDetail, RenditionKind};
 pub use selector_rendition::SelectorRendition;
 pub use slideshow_detail::{SlideshowDetail, SlideshowResource};
 pub use sound_object::{SOUND_ENCODINGS, SOUND_OBJECT_MAX_ENTRIES, SoundEncoding, SoundObject};
