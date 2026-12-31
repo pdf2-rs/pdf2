@@ -1,5 +1,6 @@
 //! Movie action authoring on `/Link` annotations (§12.4, §12.6.4.16).
 
+use crate::action_detail::MAX_ACTION_ENTRIES;
 use crate::action_movie::{MovieAction, validate_operation};
 use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
@@ -29,6 +30,12 @@ fn validate_movie_target(edit: &MutableDocument, id: ObjectId) -> Result<()> {
             "a /Movie action /Annotation must resolve to an annotation dictionary",
         ));
     };
+    if dict.entries().len() > MAX_ACTION_ENTRIES {
+        return Err(Error::TooMany {
+            what: "a /Movie annotation dictionary's entries",
+            limit: MAX_ACTION_ENTRIES,
+        });
+    }
     match dict.get(b"Subtype") {
         Some(value) => match resolved_name(edit, value)? {
             Some(name) if name == b"Movie" => Ok(()),
@@ -44,7 +51,15 @@ fn validate_movie_target(edit: &MutableDocument, id: ObjectId) -> Result<()> {
 fn movie_action_dictionary(edit: &MutableDocument, dict: &Dictionary) -> Result<Dictionary> {
     match dict.get(b"A") {
         Some(value) => match edit.resolve(Some(value))? {
-            Some(Object::Dictionary(existing)) => Ok(existing),
+            Some(Object::Dictionary(existing)) => {
+                if existing.entries().len() > MAX_ACTION_ENTRIES {
+                    return Err(Error::TooMany {
+                        what: "a /Movie action dictionary's entries",
+                        limit: MAX_ACTION_ENTRIES,
+                    });
+                }
+                Ok(existing)
+            }
             _ => Ok(Dictionary::new()),
         },
         None => Ok(Dictionary::new()),
@@ -114,6 +129,12 @@ impl MutableDocument {
                     None => {
                         action_dict.remove(b"Operation");
                     }
+                }
+                if action_dict.entries().len() > MAX_ACTION_ENTRIES {
+                    return Err(Error::TooMany {
+                        what: "a /Movie action dictionary's entries",
+                        limit: MAX_ACTION_ENTRIES,
+                    });
                 }
                 dict.insert("A", Object::Dictionary(action_dict));
             }
