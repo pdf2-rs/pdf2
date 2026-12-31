@@ -100,6 +100,7 @@ mod optional_content_edit;
 mod output_intents_edit;
 mod page_dpart_edit;
 mod page_edit;
+mod page_extgstate_alpha_edit;
 mod page_extgstate_edit;
 mod page_extgstate_flatness_edit;
 mod page_extgstate_halftone_origin_edit;
