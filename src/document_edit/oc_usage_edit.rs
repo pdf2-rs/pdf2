@@ -230,3 +230,132 @@ impl MutableDocument {
         })
     }
 }
+
+fn resolve_usage_object(
+    edit: &MutableDocument,
+    object: &Object,
+) -> Result<(Option<ObjectId>, Object)> {
+    let mut current = object.clone();
+    let mut target = None;
+    let mut path = alloc::vec::Vec::new();
+    loop {
+        let Object::Reference(id) = current else {
+            return Ok((target, current));
+        };
+        if path.contains(&id.number) {
+            return Err(Error::malformed("optional content reference cycle"));
+        }
+        if path.len() >= 32 {
+            return Err(Error::malformed(
+                "optional content reference chain is too deep",
+            ));
+        }
+        path.push(id.number);
+        target = Some(id);
+        current = edit.get_object(id)?;
+    }
+}
+
+fn validate_zoom(zoom: &crate::oc_usage::OptionalContentUsageZoom) -> Result<()> {
+    if !zoom.min.is_finite() || zoom.min < 0.0 {
+        return Err(Error::malformed(
+            "optional content usage /Zoom /min must be a finite non-negative number",
+        ));
+    }
+    if zoom.max.is_nan() || zoom.max < 0.0 {
+        return Err(Error::malformed(
+            "optional content usage /Zoom /max must be non-negative and finite or infinity",
+        ));
+    }
+    if zoom.min > zoom.max {
+        return Err(Error::malformed(
+            "optional content usage /Zoom /min must not exceed /max",
+        ));
+    }
+    Ok(())
+}
+
+fn zoom_dictionary(zoom: &crate::oc_usage::OptionalContentUsageZoom) -> Result<Dictionary> {
+    validate_zoom(zoom)?;
+    let mut dict = Dictionary::new();
+    dict.insert("min", Object::Real(zoom.min));
+    if zoom.max.is_finite() {
+        dict.insert("max", Object::Real(zoom.max));
+    }
+    Ok(dict)
+}
+
+impl MutableDocument {
+    /// Set or clear one optional-content group's `/Usage /Zoom` magnification
+    /// range (§8.11.4.4, Table 100).
+    ///
+    /// The group must be declared in `/OCProperties /OCGs`; an undeclared id
+    /// is refused. `Some` writes `/min` and, when the maximum is finite,
+    /// `/max`; a maximum of [`f64::INFINITY`] leaves `/max` absent, which is
+    /// the specification default. `None` removes `/Zoom`. Every other key of
+    /// the `/Usage` dictionary and of the group dictionary is preserved.
+    /// Non-finite `/min`, negative bounds, `/min` greater than `/max`, a
+    /// malformed existing `/Usage` dictionary and documents without
+    /// optional-content groups are refused before anything changes.
+    pub fn set_optional_content_group_usage_zoom(
+        &mut self,
+        id: ObjectId,
+        zoom: Option<&crate::oc_usage::OptionalContentUsageZoom>,
+    ) -> Result<()> {
+        let zoom = match zoom {
+            Some(zoom) => Some(zoom_dictionary(zoom)?),
+            None => None,
+        };
+        self.atomic(|edit| {
+            let Some(state) = load(edit)? else {
+                return Err(Error::form(
+                    "the catalog declares no optional content groups",
+                ));
+            };
+            let ids = group_ids(edit, &state.properties)?;
+            let canonical = find_group(&ids, id)?;
+            let mut group = edit
+                .get_object(canonical)?
+                .as_dict()
+                .cloned()
+                .ok_or_else(|| Error::form("an optional content group must be a dictionary"))?;
+            let (usage_id, mut usage) = match group.get(b"Usage").cloned() {
+                None => (None, None),
+                Some(value) => match resolve_usage_object(edit, &value)? {
+                    (_, Object::Null) => (None, None),
+                    (id, Object::Dictionary(dict)) => (id, Some(dict)),
+                    _ => {
+                        return Err(Error::malformed(
+                            "an optional content group /Usage must be a dictionary",
+                        ));
+                    }
+                },
+            };
+            match zoom {
+                Some(zoom) => {
+                    let mut usage = usage.take().unwrap_or_else(Dictionary::new);
+                    usage.insert("Zoom", Object::Dictionary(zoom));
+                    if let Some(id) = usage_id {
+                        edit.set_object(id, Object::Dictionary(usage));
+                    } else {
+                        group.insert("Usage", Object::Dictionary(usage));
+                        edit.set_object(canonical, Object::Dictionary(group));
+                    }
+                }
+                None => {
+                    if let Some(mut usage) = usage.take()
+                        && usage.remove(b"Zoom").is_some()
+                    {
+                        if let Some(id) = usage_id {
+                            edit.set_object(id, Object::Dictionary(usage));
+                        } else {
+                            group.insert("Usage", Object::Dictionary(usage));
+                            edit.set_object(canonical, Object::Dictionary(group));
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })
+    }
+}

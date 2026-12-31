@@ -358,3 +358,103 @@ fn parse_optional_text(
         )),
     }
 }
+
+/// A `/Zoom` magnification range in an optional-content `/Usage` dictionary
+/// (§8.11.4.4, Table 100).
+///
+/// `/min` defaults to `0.0` and `/max` defaults to [`f64::INFINITY`] (no upper
+/// bound). Both bounds are non-negative magnification factors, and `/min`
+/// shall not exceed `/max`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OptionalContentUsageZoom {
+    /// `/min`: minimum magnification factor; defaults to `0.0`.
+    pub min: f64,
+    /// `/max`: maximum magnification factor; [`f64::INFINITY`] means no upper
+    /// bound and writes no `/max` entry.
+    pub max: f64,
+}
+
+impl Default for OptionalContentUsageZoom {
+    fn default() -> Self {
+        Self {
+            min: 0.0,
+            max: f64::INFINITY,
+        }
+    }
+}
+
+impl Document {
+    /// Read a declared group's `/Usage /Zoom` magnification range
+    /// (§8.11.4.4, Table 100).
+    ///
+    /// `id` must match a group listed in `/OCProperties /OCGs`; an undeclared
+    /// group is refused. Returns `None` when the group carries no `/Usage` or
+    /// no `/Zoom`. Missing `/min` defaults to `0.0` and missing `/max` to
+    /// [`f64::INFINITY`]. A present `/min` or `/max` must be a finite
+    /// non-negative integer or real, and `/min` must not exceed `/max`;
+    /// malformed dictionaries, entries, reference cycles or chains deeper than
+    /// 32 are refused.
+    pub fn optional_content_group_usage_zoom(
+        &self,
+        id: ObjectId,
+    ) -> Result<Option<OptionalContentUsageZoom>> {
+        let groups = self.optional_content_groups()?;
+        let Some(group) = groups.iter().find(|group| group.id.number == id.number) else {
+            return Err(Error::form("the optional content group is not declared"));
+        };
+        let Object::Dictionary(dict) = self.get_object(group.id)? else {
+            return Err(Error::malformed(
+                "an optional content group must be a dictionary",
+            ));
+        };
+        let Some(usage) = usage_dictionary(self, &dict)? else {
+            return Ok(None);
+        };
+        parse_zoom(self, &usage)
+    }
+}
+
+fn parse_zoom(document: &Document, usage: &Dictionary) -> Result<Option<OptionalContentUsageZoom>> {
+    let Some(value) = usage.get(b"Zoom") else {
+        return Ok(None);
+    };
+    let zoom = match document.resolve_oc(value)? {
+        Object::Dictionary(zoom) => zoom,
+        Object::Null => return Ok(None),
+        _ => {
+            return Err(Error::malformed(
+                "an optional content usage /Zoom must be a dictionary",
+            ));
+        }
+    };
+    let min = parse_zoom_bound(document, &zoom, b"min")?.unwrap_or(0.0);
+    let max = parse_zoom_bound(document, &zoom, b"max")?.unwrap_or(f64::INFINITY);
+    if min > max {
+        return Err(Error::malformed(
+            "optional content usage /Zoom /min must not exceed /max",
+        ));
+    }
+    Ok(Some(OptionalContentUsageZoom { min, max }))
+}
+
+fn parse_zoom_bound(document: &Document, zoom: &Dictionary, key: &[u8]) -> Result<Option<f64>> {
+    let Some(value) = zoom.get(key) else {
+        return Ok(None);
+    };
+    let number = match document.resolve_oc(value)? {
+        Object::Null => return Ok(None),
+        Object::Integer(value) => value as f64,
+        Object::Real(value) if value.is_finite() => value,
+        _ => {
+            return Err(Error::malformed(
+                "an optional content usage /Zoom bound must be a finite number",
+            ));
+        }
+    };
+    if !number.is_finite() || number < 0.0 {
+        return Err(Error::malformed(
+            "an optional content usage /Zoom bound must be a finite non-negative number",
+        ));
+    }
+    Ok(Some(number))
+}
