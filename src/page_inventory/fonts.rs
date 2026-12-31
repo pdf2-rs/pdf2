@@ -62,33 +62,34 @@ pub struct PageFont {
 
 /// Build the page's font inventory.
 pub(super) fn page_fonts(document: &Document, index: usize) -> Result<Vec<PageFont>> {
-    let page = document.page(index)?;
-    let Some(fonts) = resolve_subdict(
-        document,
-        page.resources.as_ref(),
-        b"Font",
-        "a page /Resources /Font dictionary",
-    )?
-    else {
-        return Ok(Vec::new());
-    };
-    check_entries(fonts.len(), "page /Font resource entries")?;
-    let mut entries = Vec::new();
-    for (name, value) in fonts.entries() {
-        let object = value.as_reference();
-        match resolve(document, value)? {
-            Object::Dictionary(dict) => {
-                entries.push(font_entry(document, &dict, name_text(name)?, object)?);
-            }
-            Object::Null => {}
-            _ => {
-                return Err(Error::malformed(
-                    "a page /Resources /Font entry that is not a dictionary",
-                ));
+    document.with_page(index, |page| {
+        let Some(fonts) = resolve_subdict(
+            document,
+            page.resources.as_ref(),
+            b"Font",
+            "a page /Resources /Font dictionary",
+        )?
+        else {
+            return Ok(Vec::new());
+        };
+        check_entries(fonts.len(), "page /Font resource entries")?;
+        let mut entries = Vec::new();
+        for (name, value) in fonts.entries() {
+            let object = value.as_reference();
+            match resolve(document, value)? {
+                Object::Dictionary(dict) => {
+                    entries.push(font_entry(document, &dict, name_text(name)?, object)?);
+                }
+                Object::Null => {}
+                _ => {
+                    return Err(Error::malformed(
+                        "a page /Resources /Font entry that is not a dictionary",
+                    ));
+                }
             }
         }
-    }
-    Ok(entries)
+        Ok(entries)
+    })
 }
 
 fn font_entry(
@@ -142,36 +143,37 @@ pub(super) fn page_font_program(
     index: usize,
     resource_name: &str,
 ) -> Result<Option<Vec<u8>>> {
-    let page = document.page(index)?;
-    let Some(fonts) = resolve_subdict(
-        document,
-        page.resources.as_ref(),
-        b"Font",
-        "a page /Resources /Font dictionary",
-    )?
-    else {
-        return Ok(None);
-    };
-    check_entries(fonts.len(), "page /Font resource entries")?;
-    let Some(value) = fonts
-        .iter()
-        .find_map(|(name, value)| (name == resource_name.as_bytes()).then_some(value))
-    else {
-        return Ok(None);
-    };
-    let dict = match resolve(document, value)? {
-        Object::Dictionary(dict) => dict,
-        Object::Null => return Ok(None),
-        _ => {
-            return Err(Error::malformed(
-                "a page /Resources /Font entry that is not a dictionary",
-            ));
-        }
-    };
-    let Some(stream) = font_program_stream(document, &dict)? else {
-        return Ok(None);
-    };
-    document.decode_stream(&stream).map(Some)
+    document.with_page(index, |page| {
+        let Some(fonts) = resolve_subdict(
+            document,
+            page.resources.as_ref(),
+            b"Font",
+            "a page /Resources /Font dictionary",
+        )?
+        else {
+            return Ok(None);
+        };
+        check_entries(fonts.len(), "page /Font resource entries")?;
+        let Some(value) = fonts
+            .iter()
+            .find_map(|(name, value)| (name == resource_name.as_bytes()).then_some(value))
+        else {
+            return Ok(None);
+        };
+        let dict = match resolve(document, value)? {
+            Object::Dictionary(dict) => dict,
+            Object::Null => return Ok(None),
+            _ => {
+                return Err(Error::malformed(
+                    "a page /Resources /Font entry that is not a dictionary",
+                ));
+            }
+        };
+        let Some(stream) = font_program_stream(document, &dict)? else {
+            return Ok(None);
+        };
+        document.decode_stream(&stream).map(Some)
+    })
 }
 
 /// A descriptor's `/FontFile`, `/FontFile2` or `/FontFile3` stream.
