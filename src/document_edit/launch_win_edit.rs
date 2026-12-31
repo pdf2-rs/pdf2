@@ -3,6 +3,7 @@
 
 use alloc::vec::Vec;
 
+use crate::action_detail::MAX_ACTION_ENTRIES;
 use crate::action_launch_win::{LaunchWinDetail, launch_win_operation_bytes};
 use crate::document::ObjectSource;
 use crate::document_edit::link_action_edit::link_annotation_index;
@@ -43,11 +44,11 @@ fn launch_action_dictionary(edit: &MutableDocument, dict: &Dictionary) -> Result
     }
 }
 
-fn update_win_dictionary(
+fn win_dictionary(
     edit: &MutableDocument,
-    action: &mut Dictionary,
+    action: &Dictionary,
     detail: &LaunchWinDetail,
-) -> Result<()> {
+) -> Result<Dictionary> {
     let mut win = match action.get(b"Win") {
         Some(value) => match edit.resolve(Some(value))? {
             Some(Object::Dictionary(existing)) => existing,
@@ -77,8 +78,7 @@ fn update_win_dictionary(
             win.remove(b"O");
         }
     }
-    action.insert("Win", Object::Dictionary(win));
-    Ok(())
+    Ok(win)
 }
 
 impl MutableDocument {
@@ -118,7 +118,21 @@ impl MutableDocument {
             Some(detail) => {
                 let mut action_dict = launch_action_dictionary(self, &dict)?;
                 action_dict.insert("S", Object::name("Launch"));
-                update_win_dictionary(self, &mut action_dict, detail)?;
+                let win = win_dictionary(self, &action_dict, detail)?;
+                let win_entries = win.entries().len();
+                action_dict.insert("Win", Object::Dictionary(win));
+                if action_dict.entries().len() > MAX_ACTION_ENTRIES {
+                    return Err(Error::TooMany {
+                        what: "a /Launch action dictionary's entries",
+                        limit: MAX_ACTION_ENTRIES,
+                    });
+                }
+                if win_entries > MAX_ACTION_ENTRIES {
+                    return Err(Error::TooMany {
+                        what: "a /Launch action /Win dictionary's entries",
+                        limit: MAX_ACTION_ENTRIES,
+                    });
+                }
                 dict.insert("A", Object::Dictionary(action_dict));
             }
             None => {
