@@ -6,6 +6,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.93.0] — 2026-12-31
+
+### Added
+
+- **ExtGState `/FL` flatness tolerance** (`#1955`): parallel read and set/clear APIs for the Table 57 flatness entry, preserving other ExtGState keys and page-local resources (core API).
+- **ExtGState `/CA` and `/ca` constant alpha** (`#1956`): read and set/clear APIs for stroking and non-stroking alpha with bounded `0..=1` validation (core API).
+- **ExtGState line state** (`#1957`): read and set/clear APIs for `/LW`, `/LC`, `/LJ`, `/ML` and `/D` dash arrays (core API).
+- **ExtGState `/Font` entry** (`#1958`): read and set/clear APIs for the `/Font [font size]` selection, resolving indirect font references (core API).
+- **ExtGState `/BM` blend mode** (`#1959`): read and set/clear APIs for blend-mode names and fallback arrays using the standard mode set (core API).
+- **ExtGState `/BG`, `/BG2`, `/UCR` and `/UCR2` functions** (`#1960`): read and set/clear APIs for black-generation and undercolour-removal function entries (core API).
+- **Screen annotation `/A` actions** (`#1961`): read and set/clear APIs for Screen annotation action dictionaries, sharing the structured action model (core API).
+- **Page default colour-space resources** (`#1962`): read and set/clear APIs for `/Resources /ColorSpace` `/DefaultGray`, `/DefaultRGB` and `/DefaultCMYK` entries (core API).
+- **ExtGState `/SMask` soft masks** (`#1963`): read and set/clear APIs for `/SMask /None` and bound mask dictionaries (core API).
+- **Image XObject `/Intent`** (`#1964`): read and set/clear APIs for image rendering intents in page XObject resources (core API).
+- **Form XObject `/Ref` reference dictionaries** (`#1965`): read and set/clear APIs for `/F`, `/Page` and `/ID` reference entries, preserving stream payloads (core API).
+- **External stream file keys** (`#1966`): read and set/clear APIs for `/F`, `/FFilter`, `/FDecodeParms` and `/DL` on stream objects (core API).
+
 ## [1.92.1] — 2026-12-31
 
 ### Performance
