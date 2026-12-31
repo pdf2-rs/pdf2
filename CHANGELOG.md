@@ -6,6 +6,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.92.0] — 2026-12-31
+
+### Added
+
+- **Sound object dictionaries** (`#1923`): `SoundObject` reads and authors `/Type /Sound` stream entries (`/R`, `/C`, `/B`, `/E`, `/CO`, `/CP`) while preserving stream bytes and unrelated keys (core API).
+- **Collection split dictionaries** (`#1924`): `CollectionSplit` reads and authors `/Collection /Split` direction and position through mutable and builder APIs (core API).
+- **ExtGState `/AIS` and `/TK`** (`#1925`, `#1926`): parallel read and set/clear APIs for alpha-is-shape and text-knockout flags, preserving other ExtGState entries and resources (core API).
+- **ExtGState `/SA` and `/SM`** (`#1927`): read and set/clear APIs for automatic stroke adjustment and smoothness tolerance (core API).
+- **ExtGState `/HTO`** (`#1928`): read and set/clear APIs for the PDF 2.0 halftone origin array (core API).
+- **Common rendition dictionary details** (`#1932`): `RenditionDetail` reads and authors `/N`, `/MH` and `/BE` entries while preserving rendition type, streams and unrelated keys (core API).
+- **Selector rendition `/R`** (`#1929`): `SelectorRendition` reads and authors bounded recursive rendition arrays with cycle and depth validation (core API).
+- **Launch `/Mac` and `/Unix` compatibility entries** (`#1930`, `#1931`): parallel read and setter APIs preserve deprecated/undefined platform values verbatim while preserving launch action keys (core API).
+
 ## [1.91.1] — 2026-12-31
 
 ### Fixed
