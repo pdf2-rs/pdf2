@@ -163,6 +163,7 @@ mod optional_content_visibility;
 pub mod page_extgstate;
 pub mod page_extgstate_alpha;
 pub mod page_extgstate_blend;
+pub mod page_extgstate_color_functions;
 pub mod page_extgstate_flatness;
 pub mod page_extgstate_font;
 mod page_extgstate_halftone_origin;
@@ -420,6 +421,10 @@ pub use page_extgstate_alpha::{
 };
 pub use page_extgstate_blend::{
     ExtGStateBlendEntries, ExtGStateBlendState, PageExtGStateBlendState,
+};
+pub use page_extgstate_color_functions::{
+    ExtGStateColorFunction, ExtGStateColorFunctionEntries, ExtGStateColorFunctionState,
+    PageExtGStateColorFunctionState,
 };
 pub use page_extgstate_flatness::{
     ExtGStateFlatnessEntries, ExtGStateFlatnessState, PageExtGStateFlatnessState,
