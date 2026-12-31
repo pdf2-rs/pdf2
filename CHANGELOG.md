@@ -6,6 +6,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.89.1] — 2026-12-31
+
+### Fixed
+
+- **Thread action `/F` reference chains**: resolve `/F` indirect chains with cycle detection and a depth cap instead of recursing forever on self or mutual references (`#1845`).
+- **SubmitForm aggregate budget**: share one action budget across every SubmitForm link on a page so `/Fields` counts are bounded across the whole page (`#1846`).
+- **SubmitForm `/F` validation**: refuse an empty `/F` URL on read, matching authoring (`#1847`).
+- **Launch action file specifications**: cap `/F` file-specification dictionaries in `/Launch` actions (`#1844`).
+- **URI, transition and rendition authoring caps**: refuse rewritten `/A` dictionaries that would exceed 4096 entries, preserving unrelated keys such as `/Next` and leaving the document unchanged on refusal (`#1850`, `#1849`, `#1852`).
+- **Movie authoring caps**: enforce the reader's target-annotation and `/A` dictionary limits before mutating (`#1848`).
+- **Stamp `/Contents` type**: reject a present non-string `/Contents` as malformed instead of treating it as absent (`#1851`).
+- **PrinterMark `/MN` validation**: require the authoring rules on read (non-empty, at most 64 bytes, no control characters) (`#1853`).
+- **ExData key validation**: reject empty or NUL-containing entry keys, duplicate keys and NUL in `/Type` or `/Subtype` on read (`#1854`).
+- **Widget `/MK` authoring cap**: enforce the 4096-entry `/MK` limit on existing and resulting dictionaries (`#1856`).
+- **Named pages name-tree node cap**: bound `/Names /Pages` node dictionaries like named appearance trees (`#1855`).
+- **Page `/DPart` target cap**: bound target `/DPart` dictionaries at 4096 entries (`#1857`).
+
 ## [1.89.0] — 2026-12-30
 
 ### Added
