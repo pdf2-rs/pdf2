@@ -99,6 +99,12 @@ impl MutableDocument {
                 } else {
                     action_dict.remove(b"IsMap");
                 }
+                if action_dict.entries().len() > MAX_ACTION_ENTRIES {
+                    return Err(Error::TooMany {
+                        what: "a /URI action dictionary's entries",
+                        limit: MAX_ACTION_ENTRIES,
+                    });
+                }
                 dict.insert("A", Object::Dictionary(action_dict));
             }
         }
