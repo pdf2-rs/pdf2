@@ -23,8 +23,8 @@ icc = ["pdf2-render/icc"]
 icc-default-cmyk = ["pdf2-render/icc-default-cmyk"]
 
 [dependencies]
-pdf2 = { path = "../..", version = "1.91.0" }
-pdf2-render = { path = "../pdf2-render", version = "1.91.0" }
+pdf2 = { path = "../..", version = "1.91.1" }
+pdf2-render = { path = "../pdf2-render", version = "1.91.1" }
 
 [lints]
 workspace = true
