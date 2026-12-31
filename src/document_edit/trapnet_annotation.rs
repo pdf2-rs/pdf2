@@ -5,7 +5,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use super::annotation_author::validate_rect;
-use crate::annotation_trapnet::{MAX_TRAPNET_DATE, MAX_TRAPNET_ENTRIES, TrapNetProperties};
+use crate::annotation_trapnet::{
+    MAX_TRAPNET_DATE, MAX_TRAPNET_ENTRIES, TrapNetProperties, validate_trapnet_font,
+};
 use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
@@ -78,16 +80,7 @@ fn font_fauxing_object(edit: &MutableDocument, ids: &[ObjectId]) -> Result<Vec<O
     }
     let mut out = Vec::with_capacity(ids.len());
     for id in ids {
-        let is_dict = edit
-            .get_object(*id)
-            .ok()
-            .and_then(|object| object.as_dict().cloned())
-            .is_some();
-        if !is_dict {
-            return Err(Error::malformed(
-                "a TrapNet /FontFauxing entry must reference a font dictionary",
-            ));
-        }
+        validate_trapnet_font(edit, *id)?;
         out.push(Object::Reference(*id));
     }
     Ok(out)
