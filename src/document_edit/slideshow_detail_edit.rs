@@ -24,7 +24,7 @@ use crate::slideshow_detail::{SlideshowDetail, SlideshowResource};
 
 fn text_capped(value: &str) -> Result<String> {
     caps::check_text(value)?;
-    Ok(value.to_string())
+    Ok(String::from(value))
 }
 
 fn validated_resources(detail: &SlideshowDetail) -> Result<Vec<&SlideshowResource>> {

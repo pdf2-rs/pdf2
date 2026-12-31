@@ -164,6 +164,7 @@ pub mod page_struct_parents;
 pub mod page_thumbnail;
 pub mod page_viewport;
 pub mod point_data;
+mod slideshow_detail;
 pub mod viewer_print;
 pub mod xmp_xml;
 
@@ -371,6 +372,7 @@ pub use outline_author::{ActionOutlineEntry, DestinationView, OutlineDestination
 pub use outline_colour::StyledOutlineItem;
 pub use outline_entry::{ActionStepOutlineEntry, StyledOutlineEntry};
 pub use part_author::DocumentPartEntry;
+pub use slideshow_detail::{SlideshowDetail, SlideshowResource};
 mod page_label_write;
 pub use page::{Page, PageBoxes, Rect};
 pub use page_annotation_fields::AnnotationDetail;
