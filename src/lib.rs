@@ -141,6 +141,7 @@ pub mod navigate;
 mod needs_rendering;
 pub mod object;
 mod oc_config;
+mod oc_config_intent;
 mod oc_config_layout;
 mod oc_config_layout_rules;
 mod oc_membership;
@@ -342,6 +343,7 @@ pub use navigate::{
 };
 pub use object::{Dictionary, Object, ObjectId, PdfString, Stream, StringFormat};
 pub use oc_config::{OptionalContentConfiguration, OptionalContentGroupSpec};
+pub use oc_config_intent::OptionalContentConfigurationIntent;
 pub use oc_config_layout::{OcOrderEntry, OptionalContentLayout, OptionalContentListMode};
 pub use oc_membership::{
     MAX_OC_MEMBERSHIP_ENTRIES, OptionalContentMembership, OptionalContentMembershipPolicy,

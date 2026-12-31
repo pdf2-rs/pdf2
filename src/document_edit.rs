@@ -79,6 +79,7 @@ mod named_rendition_edit;
 mod named_template_edit;
 mod needs_rendering_edit;
 mod oc_config_edit;
+mod oc_config_intent_edit;
 mod oc_group_edit;
 mod oc_layout_edit;
 mod oc_membership_edit;
