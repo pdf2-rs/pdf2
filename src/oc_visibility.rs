@@ -105,7 +105,7 @@ fn parse_expression(
     }
     let (resolved, chain) = resolve_chain(document, value, path)?;
     let mark = path.len();
-    path.extend_from_slice(&chain);
+    path.extend(chain.iter().map(|id| id.number));
     let result = parse_expression_array(document, &resolved, depth, budget, path);
     path.truncate(mark);
     result
@@ -177,7 +177,7 @@ fn parse_operand(
     budget: &mut usize,
     path: &mut Vec<u32>,
 ) -> Result<OptionalContentVisibilityExpression> {
-    let (resolved, _) = resolve_chain(document, item, path)?;
+    let (resolved, chain) = resolve_chain(document, item, path)?;
     match resolved {
         Object::Array(_) => parse_expression(document, item, depth, budget, path),
         Object::Dictionary(dict) => {
@@ -188,7 +188,9 @@ fn parse_operand(
             };
             validate_ocg_operand(document, &dict)?;
             take_entry(budget)?;
-            Ok(OptionalContentVisibilityExpression::Group(*id))
+            Ok(OptionalContentVisibilityExpression::Group(
+                chain.last().copied().unwrap_or(*id),
+            ))
         }
         _ => Err(Error::malformed(
             "an optional content visibility expression operand must be an indirect reference to an OCG or a visibility expression",
@@ -228,18 +230,22 @@ fn validate_ocg_operand(document: &Document, dict: &Dictionary) -> Result<()> {
 
 /// Follow indirect references with cycle and depth guards, also refusing an id
 /// already being parsed on the enclosing expression path.
-fn resolve_chain(document: &Document, value: &Object, path: &[u32]) -> Result<(Object, Vec<u32>)> {
+fn resolve_chain(
+    document: &Document,
+    value: &Object,
+    path: &[u32],
+) -> Result<(Object, Vec<ObjectId>)> {
     let mut current = value.clone();
-    let mut chain = Vec::new();
+    let mut chain: Vec<ObjectId> = Vec::new();
     for _ in 0..MAX_OC_REFERENCE_DEPTH {
         match current {
             Object::Reference(id) => {
-                if path.contains(&id.number) || chain.contains(&id.number) {
+                if path.contains(&id.number) || chain.iter().any(|seen| seen.number == id.number) {
                     return Err(Error::malformed(
                         "optional content visibility expression reference cycle",
                     ));
                 }
-                chain.push(id.number);
+                chain.push(id);
                 current = document.get_object(id)?;
             }
             other => return Ok((other, chain)),
