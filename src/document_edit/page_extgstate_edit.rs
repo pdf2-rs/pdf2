@@ -14,7 +14,7 @@ use crate::page_extgstate::{
 
 const MAX_REFERENCE_DEPTH: usize = 32;
 
-fn resolve_chain(edit: &MutableDocument, value: &Object) -> Result<Option<Object>> {
+pub(crate) fn resolve_chain(edit: &MutableDocument, value: &Object) -> Result<Option<Object>> {
     let mut current = value.clone();
     for _ in 0..MAX_REFERENCE_DEPTH {
         match current {
@@ -32,7 +32,7 @@ fn resolve_chain(edit: &MutableDocument, value: &Object) -> Result<Option<Object
     }
 }
 
-fn editable_page_resources(
+pub(crate) fn editable_page_resources(
     edit: &MutableDocument,
     index: usize,
 ) -> Result<(ObjectId, Dictionary, Dictionary)> {
@@ -49,7 +49,7 @@ fn editable_page_resources(
     Ok((page_id, page_dict, resources))
 }
 
-fn extgstate_map(edit: &MutableDocument, resources: &Dictionary) -> Result<Dictionary> {
+pub(crate) fn extgstate_map(edit: &MutableDocument, resources: &Dictionary) -> Result<Dictionary> {
     let Some(value) = resources.get(b"ExtGState") else {
         return Ok(Dictionary::new());
     };
@@ -93,7 +93,7 @@ fn extgstate_map(edit: &MutableDocument, resources: &Dictionary) -> Result<Dicti
     Ok(states)
 }
 
-fn existing_state(
+pub(crate) fn existing_state(
     edit: &MutableDocument,
     states: &Dictionary,
     key: &[u8],
@@ -116,7 +116,7 @@ fn existing_state(
     Ok(Some(state))
 }
 
-fn store_resources(
+pub(crate) fn store_resources(
     edit: &mut MutableDocument,
     page_id: ObjectId,
     mut page_dict: Dictionary,
