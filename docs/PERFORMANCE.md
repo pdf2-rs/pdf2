@@ -1110,6 +1110,8 @@ the constant in `check.mjs`.
 
 **1.89.1 maintenance batch (2026-12-31)**: the fourteen 1.89.1 maintenance PRs held the 1.87 ceilings unchanged (3840/4000 KiB npm/demo; 530/540 KiB smoke). The exact 1.89.1 full gate measured **3,805,019** B npm gzip (127,141 B headroom under 3,932,160), **3,943,556** B demo gzip (152,444 B headroom under 4,096,000), **535,407** B browser gzip (542,720) and **546,940** B WASI gzip (552,960); all package/smoke/demo checks passed and benchmarks stayed within 10%. The PRs bound action reference chains and aggregate SubmitForm budgets, align read and authoring validation for /Launch /F, /Trans, /URI, /Rendition, /Movie, /ExData, Stamp /Contents, PrinterMark /MN and widget /MK, and cap named-page and /DPart dictionaries; no measured performance claim is added to `CHANGELOG.md`.
 
+**1.90.0 feature batch (2026-12-31)**: the twelve 1.90 feature PRs held the 1.87 ceilings unchanged (3840/4000 KiB npm/demo; 530/540 KiB smoke). The exact 1.90.0 full gate measured **3,792,303** B npm gzip (139,857 B headroom under 3,932,160), **3,933,538** B demo gzip (162,462 B headroom under 4,096,000), **523,926** B browser gzip (542,720) and **536,764** B WASI gzip (552,960); all package/smoke/demo checks passed and benchmarks stayed within 10%. The window adds core read/authoring APIs for /Lock and /SV fields, Launch /Win, `/Names /Templates`/`/Renditions`/`/AlternatePresentations`, page `/TemplateInstantiated`, OC configuration `/Creator`, OCMD `/VE`, Sound and TrapNet annotations, and ExtGState `/UseBlackPtComp`; no measured performance claim is added to `CHANGELOG.md`.
+
 ## Budgets
 
 - Allocation counts and bytes: **no growth** is expected; anything above 10% is
