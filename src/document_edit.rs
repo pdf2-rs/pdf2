@@ -69,6 +69,7 @@ mod link_original_uri_edit;
 mod submit_form_action_edit;
 mod watermark_annotation;
 pub(crate) use additional_actions_edit::declared_oc_groups;
+mod extgstate_ais_edit;
 mod mark_info_edit;
 mod measure_edit;
 mod measure_rectilinear_edit;

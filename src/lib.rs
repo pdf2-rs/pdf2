@@ -96,6 +96,7 @@ pub mod encoding;
 mod encoding_tables;
 pub mod error;
 pub mod extensions;
+mod extgstate_ais;
 pub mod fax;
 mod fax_params;
 pub mod file_attachment;
@@ -321,6 +322,9 @@ pub use edit::MutableDocument;
 pub use encoding::Encoding;
 pub use error::{Error, Result};
 pub use extensions::DeveloperExtension;
+pub use extgstate_ais::{
+    ExtGStateAlphaIsShapeEntries, ExtGStateAlphaIsShapeState, PageExtGStateAlphaIsShapeState,
+};
 pub use file_attachment::FileAttachmentAnnotation;
 pub use file_spec_details::{FileSpecDetails, RelatedFileSpec};
 pub use filter::{Filter, FilterSpec, Predictor};
