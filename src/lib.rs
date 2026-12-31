@@ -369,7 +369,7 @@ pub use oc_membership::{
 };
 pub use oc_usage::{
     OptionalContentCreatorInfo, OptionalContentUsage, OptionalContentUsageState,
-    OptionalContentUsageUser, OptionalContentUsageUserType,
+    OptionalContentUsageUser, OptionalContentUsageUserType, OptionalContentUsageZoom,
 };
 pub use oc_usage_application::OptionalContentUsageApplication;
 pub use oc_visibility::{
