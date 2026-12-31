@@ -202,7 +202,8 @@ fn resolve_chain(
     let mut chain: Vec<ObjectId> = Vec::new();
     for _ in 0..MAX_OC_REFERENCE_DEPTH {
         match current {
-            Object::Reference(id) => {
+            Object::Reference(raw_id) => {
+                let id = document.canonical_id(raw_id);
                 if path.contains(&id.number) || chain.iter().any(|seen| seen.number == id.number) {
                     return Err(Error::malformed(
                         "optional content membership reference cycle",
