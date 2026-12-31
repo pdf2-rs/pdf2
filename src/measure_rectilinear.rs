@@ -216,11 +216,8 @@ impl Document {
             });
         }
         if let Some(kind) = dict.get(b"Type")
-            && let Some(name) = self
-                .resolve_shallow(Some(kind))?
-                .as_ref()
-                .and_then(Object::as_name)
-            && name != b"NumberFormat"
+            && self.rectilinear_name(kind, "a number format dictionary's /Type must be a name")?
+                != b"NumberFormat"
         {
             return Err(Error::malformed(
                 "a number format dictionary's /Type must be /NumberFormat",
