@@ -2,6 +2,7 @@
 //! Table 211).
 
 use super::link_action_edit::link_annotation_index;
+use crate::action_detail::MAX_ACTION_ENTRIES;
 use crate::action_rendition::{RenditionAction, validate_rendition_action};
 use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
@@ -30,6 +31,8 @@ impl MutableDocument {
     /// annotation changes. The action dictionary is written with `/S
     /// /Rendition`, `/R`, and the optional `/AN` and `/OP`; unrelated keys of
     /// the annotation and of an existing `/A` dictionary are preserved.
+    /// A write that would push the action dictionary past the 4096-entry
+    /// action cap is refused as too many before the annotation changes.
     /// `None` removes the `/Rendition` entries from a rendition action,
     /// removing `/A` when nothing else remains; an action of another kind is
     /// left untouched.
@@ -78,6 +81,12 @@ impl MutableDocument {
                 }
                 if let Some(operation) = action.operation {
                     action_dict.insert("OP", Object::Integer(operation));
+                }
+                if action_dict.entries().len() > MAX_ACTION_ENTRIES {
+                    return Err(Error::TooMany {
+                        what: "a /Rendition action dictionary's entries",
+                        limit: MAX_ACTION_ENTRIES,
+                    });
                 }
                 dict.insert("A", Object::Dictionary(action_dict));
             }
