@@ -254,13 +254,13 @@ impl Walker<'_> {
             }
         };
         let entry = match xobjects.get(name) {
-            Some(entry) => entry.clone(),
+            Some(entry) => entry,
             None => {
                 self.report.note(b"Do");
                 return Ok(());
             }
         };
-        let object_id = match &entry {
+        let object_id = match entry {
             Object::Reference(id) => Some(*id),
             _ => None,
         };
@@ -298,7 +298,7 @@ impl Walker<'_> {
                 CacheOutcome::Skip => {}
             }
         }
-        let object = resolve(self.document, Some(&entry))?;
+        let object = resolve(self.document, Some(entry))?;
         let Object::Stream(stream) = object else {
             self.report.note(b"Do");
             return Ok(());
