@@ -162,6 +162,7 @@ pub mod optional_content;
 mod optional_content_visibility;
 pub mod page_extgstate;
 pub mod page_extgstate_flatness;
+pub mod page_extgstate_font;
 mod page_extgstate_halftone_origin;
 pub mod page_extgstate_stroke_adjust;
 pub mod page_extgstate_tk;
