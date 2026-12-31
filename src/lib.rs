@@ -178,6 +178,7 @@ mod page_measurement_presence;
 mod page_piece_count;
 mod page_piece_presence;
 mod page_props;
+mod page_template_instantiated;
 mod page_transition_fields;
 mod stream_data;
 pub use page_pressteps::{
