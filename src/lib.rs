@@ -159,6 +159,7 @@ mod oc_visibility;
 pub mod optional_content;
 mod optional_content_visibility;
 pub mod page_extgstate;
+pub mod page_extgstate_tk;
 pub mod page_group;
 pub mod page_inventory;
 pub mod page_metadata;
@@ -398,6 +399,9 @@ pub use page_annotation_fields::AnnotationDetail;
 pub use page_extgstate::{
     ExtGStateBlackPointEntries, ExtGStateBlackPointState, ExtGStatePrintEntries,
     ExtGStatePrintState, PageExtGStateBlackPointState, PageExtGStatePrintState,
+};
+pub use page_extgstate_tk::{
+    ExtGStateTextKnockoutEntries, ExtGStateTextKnockoutState, PageExtGStateTextKnockoutState,
 };
 pub use page_group::PageGroup;
 pub use page_inventory::{FontDescendant, ImageData, PageFont, PageImage, PageInventory};
