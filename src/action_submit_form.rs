@@ -77,21 +77,28 @@ impl Document {
     /// `Some`; every other annotation and action produces `None`. Malformed
     /// `/F`, `/Fields` or `/Flags` entries and a `/CharSet` that is not a
     /// non-empty bounded ASCII string are refused as malformed or
-    /// [`Error::TooMany`].
+    /// [`Error::TooMany`]. Retained fields share the
+    /// [`ACTION_AGGREGATE_MAX_ENTRIES`](crate::ACTION_AGGREGATE_MAX_ENTRIES)
+    /// budget across the page's annotations.
     pub fn page_annotation_submit_form_actions(
         &self,
         index: usize,
     ) -> Result<alloc::vec::Vec<Option<SubmitFormAction>>> {
         let page = self.page(index)?;
         let entries = self.annotation_entries(&page)?;
+        let mut budget = ActionBudget::new();
         let mut out = alloc::vec::Vec::with_capacity(entries.len());
         for entry in &entries {
-            out.push(self.submit_form_action_of(entry)?);
+            out.push(self.submit_form_action_of(entry, &mut budget)?);
         }
         Ok(out)
     }
 
-    fn submit_form_action_of(&self, entry: &Object) -> Result<Option<SubmitFormAction>> {
+    fn submit_form_action_of(
+        &self,
+        entry: &Object,
+        budget: &mut ActionBudget,
+    ) -> Result<Option<SubmitFormAction>> {
         let Some(Object::Dictionary(dict)) = self.resolve_shallow(Some(entry))? else {
             return Ok(None);
         };
@@ -113,8 +120,7 @@ impl Document {
                 limit: MAX_ACTION_ENTRIES,
             });
         }
-        let mut budget = ActionBudget::new();
-        let detail = self.submit_form_action(&action, &mut budget)?;
+        let detail = self.submit_form_action(&action, budget)?;
         let ActionDetail::SubmitForm {
             file,
             fields,
