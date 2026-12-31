@@ -160,6 +160,7 @@ mod oc_usage_application;
 mod oc_visibility;
 pub mod optional_content;
 mod optional_content_visibility;
+pub mod page_default_colorspaces;
 pub mod page_extgstate;
 pub mod page_extgstate_alpha;
 pub mod page_extgstate_blend;
