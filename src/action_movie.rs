@@ -152,11 +152,17 @@ impl Document {
             None => None,
         };
         match subtype {
-            Some(Object::Name(name)) if name.as_slice() == b"Movie" => Ok(()),
-            Some(_) => Err(Error::malformed(
-                "a /Movie action /Annotation must be a /Movie annotation",
-            )),
-            None => Err(Error::malformed("a /Movie annotation has no /Subtype")),
+            Some(Object::Name(name)) if name.as_slice() == b"Movie" => {}
+            Some(_) => {
+                return Err(Error::malformed(
+                    "a /Movie action /Annotation must be a /Movie annotation",
+                ));
+            }
+            None => return Err(Error::malformed("a /Movie annotation has no /Subtype")),
         }
+        if let Some(value) = dict.get(b"Movie") {
+            crate::annotation_movie::validate_movie_dictionary_reference(self, value)?;
+        }
+        Ok(())
     }
 }

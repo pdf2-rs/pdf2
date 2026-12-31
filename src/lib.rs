@@ -45,6 +45,7 @@ pub mod annotation_line;
 pub mod annotation_line_ends;
 pub mod annotation_mk;
 pub mod annotation_mk_extra;
+pub mod annotation_movie;
 pub mod annotation_oc;
 pub mod annotation_path;
 pub mod annotation_popup;
@@ -264,6 +265,9 @@ pub use annotation_line::{LINE_CAPTION_POSITIONS, LineAnnotation, LineAnnotation
 pub use annotation_line_ends::{LINE_ENDINGS, LineEndings};
 pub use annotation_mk::AnnotationAppearanceCharacteristics;
 pub use annotation_mk_extra::{AnnotationIconFit, WidgetAppearanceEntries};
+pub use annotation_movie::{
+    MovieAnnotation, MovieAnnotationActivation, MovieDictionary, MoviePoster,
+};
 pub use annotation_path::{AnnotationPathAnnotation, AnnotationPathSegment, MAX_PATH_SEGMENTS};
 pub use annotation_popup::AnnotationPopup;
 pub use annotation_printer_mark::PrinterMarkAnnotation;
