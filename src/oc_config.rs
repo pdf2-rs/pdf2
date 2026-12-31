@@ -221,7 +221,6 @@ impl Document {
         };
         match self.resolve_oc(selected)? {
             Object::Name(name) => Ok(Some(oc_name(&name)?)),
-            Object::String(string) => Ok(Some(string.text_value())),
             _ => Err(Error::malformed("/OCProperties /D /AS must be a name")),
         }
     }
