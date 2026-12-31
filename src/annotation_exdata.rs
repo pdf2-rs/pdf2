@@ -6,6 +6,7 @@
 //! dictionary: it reads the entries in document order and refuses anything
 //! outside the scalar value set.
 
+use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -92,17 +93,30 @@ impl Document {
         let type_name = self.exdata_name(
             dict.get(b"Type"),
             "an annotation /ExData /Type must be a name",
+            "an annotation /ExData /Type must not be empty or contain NUL",
         )?;
         let subtype = self.exdata_name(
             dict.get(b"Subtype"),
             "an annotation /ExData /Subtype must be a name",
+            "an annotation /ExData /Subtype must not be empty or contain NUL",
         )?;
         let mut entries = Vec::with_capacity(dict.len().saturating_sub(2));
+        let mut seen = BTreeSet::new();
         for (key, value) in dict.entries() {
             if key.as_slice() == b"Type" || key.as_slice() == b"Subtype" {
                 continue;
             }
+            if key.is_empty() || key.contains(&0) {
+                return Err(Error::malformed(
+                    "an annotation /ExData entry key must not be empty or contain NUL",
+                ));
+            }
             let key = crate::caps::bytes(key)?;
+            if !seen.insert(key.clone()) {
+                return Err(Error::malformed(
+                    "an annotation /ExData entry key must be unique",
+                ));
+            }
             let resolved = self.resolve_shallow(Some(value))?;
             let typed = match resolved {
                 Some(Object::Name(name)) => AnnotationExDataValue::Name(crate::caps::bytes(&name)?),
@@ -134,16 +148,20 @@ impl Document {
         })
     }
 
-    fn exdata_name(&self, value: Option<&Object>, what: &'static str) -> Result<Option<String>> {
+    fn exdata_name(
+        &self,
+        value: Option<&Object>,
+        what: &'static str,
+        invalid: &'static str,
+    ) -> Result<Option<String>> {
         let resolved = self.resolve_shallow(value)?;
         match resolved {
             None | Some(Object::Null) => Ok(None),
             Some(Object::Name(name)) => {
-                let text = crate::caps::bytes(&name)?;
-                if text.is_empty() {
-                    return Err(Error::malformed(what));
+                if name.is_empty() || name.contains(&0) {
+                    return Err(Error::malformed(invalid));
                 }
-                Ok(Some(text))
+                Ok(Some(crate::caps::bytes(&name)?))
             }
             Some(_) => Err(Error::malformed(what)),
         }
