@@ -139,6 +139,7 @@ mod sound_action_edit;
 mod sound_annotation_edit;
 mod sound_object_edit;
 mod stamp_annotation;
+mod stream_external_file_edit;
 mod text_annotation_edit;
 mod text_page;
 mod thread_action_edit;
