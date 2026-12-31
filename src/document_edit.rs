@@ -68,6 +68,7 @@ mod watermark_annotation;
 pub(crate) use additional_actions_edit::declared_oc_groups;
 mod mark_info_edit;
 mod measure_edit;
+mod measure_rectilinear_edit;
 mod metadata_edit;
 mod movie_action_edit;
 mod movie_annotation_edit;
