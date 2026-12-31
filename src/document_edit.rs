@@ -61,6 +61,7 @@ mod goto3dview_action_edit;
 mod image_page;
 mod import_page;
 mod launch_action_edit;
+mod launch_mac_edit;
 mod launch_win_edit;
 mod line_annotation_edit;
 mod link_action_edit;
