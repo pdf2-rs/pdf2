@@ -487,6 +487,23 @@ Shipped 2026-12-29 — `cargo test --test authoring_extra_features`, `cargo test
 
 
 
+## Release 1.92
+
+Shipped 2026-12-31 — `cargo test --test sound_object`, `--test collection_split`, `--test page_extgstate_ais`, `--test page_extgstate_tk`, `--test page_extgstate_sa_sm`, `--test page_extgstate_hto`, `--test rendition_detail`, `--test selector_rendition`, `--test action_launch_mac` and `--test action_launch_unix`.
+
+| Feature | Status | Evidence / owner |
+| --- | --- | --- |
+| `13.3` Sound object stream dictionaries | shipped | `SoundObject`/`SoundEncoding` and `Document::sound_object` (`src/sound_object.rs`) read `/Type /Sound`, `/R`, `/C`, `/B`, `/E`, `/CO` and `/CP`; `MutableDocument::{set_sound_object,clear_sound_object}` (`src/document_edit/sound_object_edit.rs`) author them while preserving stream bytes and unrelated keys. Core-only. Pinned by `tests/sound_object.rs`. |
+| `12.3.5` Collection split dictionary | shipped | `CollectionSplit` and `Document::collection_split` (`src/collection_split.rs`) read `/Collection /Split` `/Direction` and `/Position`; `MutableDocument` and `DocumentBuilder` setters/clear (`src/document_edit/collection_split_edit.rs`) author them. Core-only. Pinned by `tests/collection_split.rs`. |
+| `8.4.5` ExtGState `/AIS` | shipped | `ExtGStateAlphaIsShapeState`/`PageExtGStateAlphaIsShapeState` and `Document::page_ext_gstate_alpha_is_shape_states` (`src/extgstate_ais.rs`) read alpha-is-shape; `MutableDocument::{set_page_ext_gstate_alpha_is_shape,clear_page_ext_gstate_alpha_is_shape}` (`src/document_edit/extgstate_ais_edit.rs`) author them. Core-only. Pinned by `tests/page_extgstate_ais.rs`. |
+| `8.4.5` ExtGState `/TK` | shipped | `ExtGStateTextKnockoutState` and `Document::page_ext_gstate_text_knockout_states` (`src/page_extgstate_tk.rs`) read text knockout; `MutableDocument` set/clear methods (`src/document_edit/page_extgstate_tk_edit.rs`) author it. Core-only. Pinned by `tests/page_extgstate_tk.rs`. |
+| `8.4.5` ExtGState `/SA` and `/SM` | shipped | `ExtGStateStrokeAdjustState` and `Document::page_ext_gstate_stroke_adjust_states` (`src/page_extgstate_stroke_adjust.rs`) read stroke adjustment and smoothness; `MutableDocument` set/clear methods (`src/document_edit/page_extgstate_stroke_adjust_edit.rs`) author them. Core-only. Pinned by `tests/page_extgstate_sa_sm.rs`. |
+| `8.4.5` ExtGState `/HTO` | shipped | `ExtGStateHalftoneOriginState` and `Document::page_ext_gstate_halftone_origin_states` (`src/page_extgstate_halftone_origin.rs`) read halftone origin; `MutableDocument` set/clear methods (`src/document_edit/page_extgstate_halftone_origin_edit.rs`) author it. Core-only. Pinned by `tests/page_extgstate_hto.rs`. |
+| `13.2.3.1` Common rendition dictionary details | shipped | `RenditionDetail`/`RenditionKind` and `Document::rendition_detail` (`src/rendition_detail.rs`) read `/Type`, `/S`, `/N`, `/MH` and `/BE`; `MutableDocument::{set_rendition_detail,clear_rendition_detail}` (`src/document_edit/rendition_detail_edit.rs`) author them. Core-only. Pinned by `tests/rendition_detail.rs`. |
+| `13.2.3.3` Selector rendition `/R` | shipped | `SelectorRendition` and `Document::selector_rendition` (`src/selector_rendition.rs`) read selector rendition arrays; `MutableDocument::{set_selector_rendition,clear_selector_rendition}` author them. Core-only. Pinned by `tests/selector_rendition.rs`. |
+| `12.6.4.6` Launch `/Mac` compatibility entry | shipped | `LaunchMacDetail` and `Document::{page_annotation_launch_mac_details,open_action_launch_mac_detail}` (`src/action_launch_mac.rs`) read opaque deprecated `/Mac` values; `MutableDocument::set_page_annotation_launch_mac_detail` (`src/document_edit/launch_mac_edit.rs`) authors them. Core-only. Pinned by `tests/action_launch_mac.rs`. |
+| `12.6.4.6` Launch `/Unix` compatibility entry | shipped | `LaunchUnixDetail` and `Document::{page_annotation_launch_unix_details,open_action_launch_unix_detail}` (`src/action_launch_unix.rs`) read opaque deprecated `/Unix` values; `MutableDocument::set_page_annotation_launch_unix_detail` (`src/document_edit/launch_unix_edit.rs`) authors them. Core-only. Pinned by `tests/action_launch_unix.rs`. |
+
 ## Release 1.91
 
 Shipped 2026-12-31 — `cargo test --test measure_rectilinear_arrays`, `--test movie_annotation`, `--test ocmd_policy`, `--test oc_config_intent`, `--test viewport_point_data`, `--test annotation_aa_page_triggers`, `--test annotation_page_reference`, `--test oc_usage_zoom`, `--test oc_usage_user`, `--test collection_colors`, `--test slideshow_detail` and `--test movie_activation`.
