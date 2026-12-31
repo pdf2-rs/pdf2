@@ -41,6 +41,13 @@ fn read_color(document: &Document, dict: &Dictionary, key: &[u8]) -> Result<Opti
     let Some(value) = dict.get(key) else {
         return Ok(None);
     };
+    if let Object::Array(items) = value
+        && items.len() != 3
+    {
+        return Err(Error::malformed(
+            "a collection /Colors color must hold three numbers",
+        ));
+    }
     let resolved = document.resolve_shallow(Some(value))?;
     let Some(Object::Array(items)) = resolved else {
         return match resolved {
