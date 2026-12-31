@@ -20,7 +20,7 @@ pub(crate) const ICON_FIT_SCALE_TYPES: [&str; 2] = ["A", "P"];
 pub(crate) const WIDGET_CAPTION_POSITIONS: [i64; 7] = [0, 1, 2, 3, 4, 5, 6];
 
 /// Most entries one widget `/MK` or `/MK /IF` dictionary may carry.
-const MAX_MK_ENTRIES: usize = 4096;
+pub(crate) const MAX_MK_ENTRIES: usize = 4096;
 
 /// One widget annotation's `/MK /IF` icon fit dictionary (§12.5.6.19
 /// Table 192, §12.7.8.2 Table 250).

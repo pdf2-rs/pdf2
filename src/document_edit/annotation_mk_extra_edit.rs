@@ -5,8 +5,8 @@ use alloc::vec;
 
 use super::authoring_text::{name_bytes, name_object, text_object};
 use crate::annotation_mk_extra::{
-    AnnotationIconFit, ICON_FIT_SCALE_TYPES, ICON_FIT_SCALE_WHEN, WIDGET_CAPTION_POSITIONS,
-    WidgetAppearanceEntries,
+    AnnotationIconFit, ICON_FIT_SCALE_TYPES, ICON_FIT_SCALE_WHEN, MAX_MK_ENTRIES,
+    WIDGET_CAPTION_POSITIONS, WidgetAppearanceEntries,
 };
 use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
@@ -197,6 +197,12 @@ impl MutableDocument {
                 _ => return Err(Error::malformed("annotation /MK must be a dictionary")),
             },
         };
+        if mk.entries().len() > MAX_MK_ENTRIES {
+            return Err(Error::TooMany {
+                what: "an annotation /MK dictionary's entries",
+                limit: MAX_MK_ENTRIES,
+            });
+        }
         for key in MODELED_KEYS {
             mk.remove(key);
         }
@@ -231,6 +237,12 @@ impl MutableDocument {
             if let Some(id) = down_icon {
                 mk.insert("IX", Object::Reference(id));
             }
+        }
+        if mk.entries().len() > MAX_MK_ENTRIES {
+            return Err(Error::TooMany {
+                what: "an annotation /MK dictionary's entries",
+                limit: MAX_MK_ENTRIES,
+            });
         }
         if mk.entries().is_empty() {
             dict.remove(b"MK");
