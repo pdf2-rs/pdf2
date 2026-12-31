@@ -147,6 +147,12 @@ fn launch_file_name(document: &Document, value: Option<&Object>) -> Result<Strin
     let string = match resolved {
         Object::String(string) => string,
         Object::Dictionary(dict) => {
+            if dict.entries().len() > MAX_ACTION_ENTRIES {
+                return Err(Error::TooMany {
+                    what: "a /Launch action file specification dictionary's entries",
+                    limit: MAX_ACTION_ENTRIES,
+                });
+            }
             let Some(entry) = dict.get(b"UF").or_else(|| dict.get(b"F")) else {
                 return Err(Error::malformed(
                     "a /Launch action /F file specification has no name",
