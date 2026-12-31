@@ -109,6 +109,7 @@ mod page_extgstate_flatness_edit;
 mod page_extgstate_font_edit;
 mod page_extgstate_halftone_origin_edit;
 mod page_extgstate_line_edit;
+mod page_extgstate_soft_mask_edit;
 mod page_extgstate_stroke_adjust_edit;
 mod page_extgstate_tk_edit;
 mod page_group_edit;
