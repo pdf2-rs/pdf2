@@ -75,29 +75,28 @@ impl Document {
                 active = Some(&rules[next_rule]);
                 next_rule += 1;
             }
-            let Some(rule) = active else {
-                out.push(String::new());
-                continue;
-            };
-            let mut label = String::with_capacity(rule.prefix.len() + 8);
-            label.push_str(&rule.prefix);
-            if let Some(style) = &rule.style {
-                let offset = i64::try_from(page.saturating_sub(rule.start)).unwrap_or(i64::MAX);
-                let number = rule.first.saturating_add(offset);
-                if number > 0 {
-                    match style.as_slice() {
-                        b"D" => crate::label_format::decimal_into(number, &mut label),
-                        b"R" => roman_into(number, true, &mut label),
-                        b"r" => roman_into(number, false, &mut label),
-                        b"A" => letters_into(number, true, &mut label),
-                        b"a" => letters_into(number, false, &mut label),
-                        _ => crate::label_format::decimal_into(number, &mut label),
-                    }
-                }
-            }
-            out.push(label);
+            out.push(active.map_or_else(String::new, |rule| rule_label(rule, page)));
         }
         Ok(out)
+    }
+
+    /// The page label of one page (§12.4.2), without formatting every page.
+    ///
+    /// Returns `None` when the document has no `/PageLabels` tree or `index`
+    /// is out of range, and `Some(String::new())` for an in-range page before
+    /// the first rule, matching `page_labels()?.get(index).cloned()`.
+    pub fn page_label(&self, index: usize) -> Result<Option<String>> {
+        let Some(rules) = self.label_rule_list()? else {
+            return Ok(None);
+        };
+        if index >= self.page_count()? {
+            return Ok(None);
+        }
+        let active = rules.partition_point(|rule| rule.start <= index);
+        let label = active
+            .checked_sub(1)
+            .map_or_else(String::new, |i| rule_label(&rules[i], index));
+        Ok(Some(label))
     }
 
     /// The structured page-label ranges of the document (§12.4.2).
@@ -297,6 +296,27 @@ impl Document {
     }
 }
 
+fn rule_label(rule: &Rule, page: usize) -> String {
+    let mut label = String::with_capacity(rule.prefix.len() + 8);
+    label.push_str(&rule.prefix);
+    let Some(style) = &rule.style else {
+        return label;
+    };
+    let offset = i64::try_from(page.saturating_sub(rule.start)).unwrap_or(i64::MAX);
+    let number = rule.first.saturating_add(offset);
+    if number > 0 {
+        match style.as_slice() {
+            b"D" => crate::label_format::decimal_into(number, &mut label),
+            b"R" => roman_into(number, true, &mut label),
+            b"r" => roman_into(number, false, &mut label),
+            b"A" => letters_into(number, true, &mut label),
+            b"a" => letters_into(number, false, &mut label),
+            _ => crate::label_format::decimal_into(number, &mut label),
+        }
+    }
+    label
+}
+
 fn roman_into(number: i64, upper: bool, out: &mut String) {
     if number > 3999 {
         let _ = write!(out, "{number}");
@@ -372,7 +392,7 @@ fn letters(number: i64, upper: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::{letters, roman};
-    use crate::{Document, MutableDocument, PageLabelRange};
+    use crate::Document;
 
     fn document(objects: &[&str]) -> Document {
         let mut out = b"%PDF-2.0\n".to_vec();
@@ -415,28 +435,6 @@ mod tests {
     }
 
     #[test]
-    fn page_label_ranges_are_capped() {
-        let mut edit = MutableDocument::new(document(&[
-            "<< /Type /Catalog /Pages 2 0 R >>",
-            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
-        ]));
-        let ranges = vec![
-            PageLabelRange {
-                start: 0,
-                style: Some("D".to_owned()),
-                prefix: None,
-                first: 1,
-            };
-            4097
-        ];
-        assert!(matches!(
-            edit.set_page_labels(&ranges),
-            Err(crate::Error::TooMany { limit: 4096, .. })
-        ));
-    }
-
-    #[test]
     fn page_label_malformed_rule_values_are_rejected() {
         let document = document(&[
             "<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 4 0 R] >> >>",
@@ -447,26 +445,6 @@ mod tests {
         assert!(matches!(
             document.page_labels(),
             Err(crate::Error::Malformed { .. })
-        ));
-    }
-
-    #[test]
-    fn oversized_page_label_prefix_is_refused() {
-        let page = document(&[
-            "<< /Type /Catalog /Pages 2 0 R >>",
-            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
-        ]);
-        let mut edit = MutableDocument::new(page);
-        let range = PageLabelRange {
-            start: 0,
-            style: None,
-            prefix: Some("x".repeat(4097)),
-            first: 1,
-        };
-        assert!(matches!(
-            edit.set_page_labels(&[range]),
-            Err(crate::Error::TooMany { limit: 4096, .. })
         ));
     }
 

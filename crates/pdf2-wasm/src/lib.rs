@@ -485,12 +485,7 @@ impl PdfDocument {
     /// The page label of one page, or undefined when the page has none.
     #[wasm_bindgen(js_name = pageLabel)]
     pub fn page_label(&self, index: usize) -> Result<Option<String>, JsError> {
-        Ok(self
-            .document
-            .page_labels()
-            .map_err(failure)?
-            .get(index)
-            .cloned())
+        self.document.page_label(index).map_err(failure)
     }
 
     /// Extracted text of a page.
