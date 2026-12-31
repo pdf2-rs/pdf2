@@ -193,8 +193,10 @@ impl Document {
     /// Every `/Annots` entry contributes one item: `Some` when the entry
     /// resolves to an annotation dictionary with `/Subtype /Movie` and an `/A`
     /// activation dictionary, and `None` otherwise (including a movie
-    /// annotation without `/A`). Malformed entries, a non-dictionary `/A`, and
-    /// out-of-range or wrongly typed activation entries are refused.
+    /// annotation without `/A` or with a boolean `/A`, which Table 189 defines
+    /// as enabling or disabling the annotation). Malformed entries, a non-boolean
+    /// non-dictionary `/A`, and out-of-range or wrongly typed activation entries
+    /// are refused.
     pub fn page_annotation_movie_activations(
         &self,
         index: usize,
@@ -232,7 +234,7 @@ impl Document {
             return Ok(None);
         };
         let activation = match self.resolve_shallow(Some(activation_value))? {
-            None | Some(Object::Null) => return Ok(None),
+            None | Some(Object::Null) | Some(Object::Boolean(_)) => return Ok(None),
             Some(Object::Dictionary(activation)) => activation,
             Some(_) => {
                 return Err(Error::malformed(
