@@ -413,6 +413,7 @@ pub use sound_object::{SOUND_ENCODINGS, SOUND_OBJECT_MAX_ENTRIES, SoundEncoding,
 mod page_label_write;
 pub use page::{Page, PageBoxes, Rect};
 pub use page_annotation_fields::AnnotationDetail;
+pub use page_default_colorspaces::{PageDefaultColorSpaceEntry, PageDefaultColorSpaces};
 pub use page_extgstate::{
     ExtGStateBlackPointEntries, ExtGStateBlackPointState, ExtGStatePrintEntries,
     ExtGStatePrintState, PageExtGStateBlackPointState, PageExtGStatePrintState,
