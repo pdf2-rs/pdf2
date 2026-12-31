@@ -76,16 +76,38 @@ fn file_name<S: ObjectSource + ?Sized>(
     source: &S,
     value: Option<&Object>,
 ) -> Result<Option<String>> {
+    let mut visited = BTreeSet::new();
+    resolve_file_name(source, value, &mut visited, 0)
+}
+
+fn resolve_file_name<S: ObjectSource + ?Sized>(
+    source: &S,
+    value: Option<&Object>,
+    visited: &mut BTreeSet<ObjectId>,
+    depth: usize,
+) -> Result<Option<String>> {
     let Some(value) = value else {
         return Ok(None);
     };
     match value {
         Object::Null => Ok(None),
         Object::String(_) => text_string(source, value).map(Some),
-        Object::Reference(_) => match source.resolve_shallow(Some(value))? {
-            None | Some(Object::Null) => Ok(None),
-            Some(resolved) => file_name(source, Some(&resolved)),
-        },
+        Object::Reference(id) => {
+            if !visited.insert(*id) {
+                return Err(Error::malformed("a /Thread action /F reference cycle"));
+            }
+            let depth = depth + 1;
+            if depth > MAX_ACTION_ENTRIES {
+                return Err(Error::TooMany {
+                    what: "a /Thread action /F reference chain",
+                    limit: MAX_ACTION_ENTRIES,
+                });
+            }
+            match source.resolve_shallow(Some(value))? {
+                None | Some(Object::Null) => Ok(None),
+                Some(resolved) => resolve_file_name(source, Some(&resolved), visited, depth),
+            }
+        }
         Object::Dictionary(dict) => {
             if dict.entries().len() > MAX_ACTION_ENTRIES {
                 return Err(Error::TooMany {
