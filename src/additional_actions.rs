@@ -7,7 +7,7 @@ use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
 use alloc::vec::Vec;
 
-const MAX_ACTIONS_ENTRIES: usize = 4096;
+pub(crate) const MAX_ACTIONS_ENTRIES: usize = 4096;
 
 /// Catalog `/AA` additional actions (§12.6.3).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -51,6 +51,24 @@ pub struct AnnotationAdditionalActions {
     pub focus: Option<ActionDetail>,
     /// `/Bl`: when the annotation loses the input focus (widgets only).
     pub blur: Option<ActionDetail>,
+}
+
+/// Annotation `/AA` page-event additional actions (§12.6.3 Table 197).
+///
+/// `/PO`, `/PC`, `/PV` and `/PI` fire when the page containing the annotation
+/// is opened, closed, becomes visible or becomes invisible. They apply to
+/// every annotation subtype and are kept separate from the pointer and focus
+/// triggers in [`AnnotationAdditionalActions`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AnnotationPageEventActions {
+    /// `/PO`: when the page containing the annotation is opened.
+    pub page_open: Option<ActionDetail>,
+    /// `/PC`: when the page containing the annotation is closed.
+    pub page_close: Option<ActionDetail>,
+    /// `/PV`: when the page containing the annotation becomes visible.
+    pub page_visible: Option<ActionDetail>,
+    /// `/PI`: when the page containing the annotation becomes invisible.
+    pub page_invisible: Option<ActionDetail>,
 }
 
 fn aa_dictionary(
@@ -202,6 +220,40 @@ impl Document {
                 mouse_up: trigger_detail_budget(self, &aa, b"U", &mut budget)?,
                 focus: trigger_detail_budget(self, &aa, b"Fo", &mut budget)?,
                 blur: trigger_detail_budget(self, &aa, b"Bl", &mut budget)?,
+            }));
+        }
+        Ok(out)
+    }
+
+    /// The `/AA` page-event additional actions of page `index`'s annotations,
+    /// in `/Annots` order (§12.6.3 Table 197).
+    ///
+    /// Each entry is `None` when the annotation has no `/AA` dictionary; an
+    /// `/AA` holding only pointer or focus triggers yields an all-`None`
+    /// [`AnnotationPageEventActions`]. A non-dictionary `/AA`, a
+    /// non-dictionary trigger value, more than 4096 `/AA` entries and
+    /// action-model errors are refused like the catalog and page readers.
+    /// Retained action fields share the
+    /// [`ACTION_AGGREGATE_MAX_ENTRIES`](crate::ACTION_AGGREGATE_MAX_ENTRIES)
+    /// budget across every annotation and trigger on the page.
+    pub fn page_annotation_page_event_actions(
+        &self,
+        index: usize,
+    ) -> Result<Vec<Option<AnnotationPageEventActions>>> {
+        let entries = self.annotation_dicts(index)?;
+        let mut out = Vec::with_capacity(entries.len());
+        let mut budget = ActionBudget::new();
+        for (_, dict) in entries {
+            let Some(aa) = aa_dictionary(self, &dict, "an annotation /AA dictionary's entries")?
+            else {
+                out.push(None);
+                continue;
+            };
+            out.push(Some(AnnotationPageEventActions {
+                page_open: trigger_detail_budget(self, &aa, b"PO", &mut budget)?,
+                page_close: trigger_detail_budget(self, &aa, b"PC", &mut budget)?,
+                page_visible: trigger_detail_budget(self, &aa, b"PV", &mut budget)?,
+                page_invisible: trigger_detail_budget(self, &aa, b"PI", &mut budget)?,
             }));
         }
         Ok(out)

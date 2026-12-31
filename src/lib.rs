@@ -249,7 +249,8 @@ pub use action_thread::{ThreadActionDetail, ThreadBeadSelector, ThreadDestinatio
 pub use action_transition::{TRANSITION_DIRECTIONS, TransitionAction};
 pub use action_uri::UriActionDetail;
 pub use additional_actions::{
-    AnnotationAdditionalActions, CatalogAdditionalActions, PageAdditionalActions,
+    AnnotationAdditionalActions, AnnotationPageEventActions, CatalogAdditionalActions,
+    PageAdditionalActions,
 };
 pub use annotation_alpha::AnnotationAlphaDetail;
 pub use annotation_appearance::{AnnotationAppearance, AppearanceRole};
