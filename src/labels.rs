@@ -50,11 +50,11 @@ const MAX_LABEL_TREE_DEPTH: usize = 64;
 const MAX_LABEL_RULES: usize = 65_536;
 pub(crate) const MAX_LABEL_PREFIX_BYTES: usize = 4096;
 
-struct Rule {
-    start: usize,
-    prefix: String,
-    style: Option<Vec<u8>>,
-    first: i64,
+pub(crate) struct Rule {
+    pub(crate) start: usize,
+    pub(crate) prefix: String,
+    pub(crate) style: Option<Vec<u8>>,
+    pub(crate) first: i64,
 }
 
 impl Document {
@@ -128,7 +128,7 @@ impl Document {
 
     /// The document's page-label rules, sorted by first page; `None` when the
     /// catalogue has no `/PageLabels` or it resolves to null.
-    fn label_rule_list(&self) -> Result<Option<Vec<Rule>>> {
+    pub(crate) fn label_rule_list(&self) -> Result<Option<Vec<Rule>>> {
         let catalog = self.catalog_dict()?;
         let Some(labels) = catalog.get(b"PageLabels") else {
             return Ok(None);
