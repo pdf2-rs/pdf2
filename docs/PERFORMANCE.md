@@ -1114,6 +1114,8 @@ the constant in `check.mjs`.
 
 **1.90.1 maintenance batch (2026-12-31)**: the fourteen 1.90.1 maintenance PRs held the 1.87 ceilings unchanged (3840/4000 KiB npm/demo; 530/540 KiB smoke). The exact 1.90.1 full gate measured **3,791,932** B npm gzip (140,228 B headroom under 3,932,160), **3,934,491** B demo gzip (161,509 B headroom under 4,096,000), **524,702** B browser gzip (542,720) and **536,435** B WASI gzip (552,960); all package/smoke/demo checks passed and benchmarks stayed within 10%. The PRs tighten 1.90 read/authoring validation (Lock /Fields, seed-value hash bytes, OC config budget/names/AS, ExtGState validation/depth, Launch /Win caps, templates, renditions, alternate presentations, OCMD /VE aliases and TrapNet font references); no measured performance claim is added to `CHANGELOG.md`.
 
+**1.91.0 feature batch (2026-12-31)**: the twelve 1.91 feature PRs held the 1.87 ceilings unchanged (3840/4000 KiB npm/demo; 530/540 KiB smoke). The exact 1.91.0 full gate measured **3,796,863** B npm gzip (135,297 B headroom under 3,932,160), **3,934,564** B demo gzip (161,436 B headroom under 4,096,000), **523,607** B browser gzip (542,720) and **536,564** B WASI gzip (552,960); all package/smoke/demo checks passed and benchmarks stayed within 10%. The window adds rectilinear measure arrays, Movie annotations/activations, OCMD membership policy, OC configuration /Intent, viewport /PtData, annotation /AA page triggers and /P references, OC usage /Zoom and /User, collection colors, and slideshow detail; no measured performance claim is added to `CHANGELOG.md`.
+
 ## Budgets
 
 - Allocation counts and bytes: **no growth** is expected; anything above 10% is
