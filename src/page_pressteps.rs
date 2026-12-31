@@ -61,15 +61,16 @@ pub struct PresentationStepEntry {
 }
 
 fn page_dictionary(document: &Document, index: usize) -> Result<Option<Dictionary>> {
-    let page = document.page(index)?;
-    let Some(id) = page.id else {
-        return Ok(None);
-    };
-    let object = document.get_object(id)?;
-    match object {
-        Object::Dictionary(dict) => Ok(Some(dict)),
-        _ => Err(Error::malformed("the page object is not a dictionary")),
-    }
+    document.with_page(index, |page| {
+        let Some(id) = page.id else {
+            return Ok(None);
+        };
+        let object = document.get_object(id)?;
+        match object {
+            Object::Dictionary(dict) => Ok(Some(dict)),
+            _ => Err(Error::malformed("the page object is not a dictionary")),
+        }
+    })
 }
 
 fn check_node_type(document: &Document, dict: &Dictionary) -> Result<()> {

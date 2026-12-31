@@ -57,24 +57,25 @@ impl Document {
         };
         let codec = terminal_codec(&image.filters);
         let bytes = if image.inline {
-            let page = self.page(index)?;
-            let content = self.page_content(&page)?;
-            let ordinal = images[..image_index]
-                .iter()
-                .filter(|entry| entry.inline)
-                .count();
-            let inline = inline_scan::inline_images(&content)?;
-            let Some(entry) = inline.get(ordinal) else {
-                return Err(Error::Malformed {
-                    what: "an inline image payload that is missing",
-                    offset: None,
-                });
-            };
-            let data = content.get(entry.start..entry.end).ok_or_else(|| {
-                Error::malformed("an inline image payload past the content stream")
-            })?;
-            let resolved = self.resolve_stream_entries(&entry.dict)?;
-            self.decode_image_data(&resolved, data.to_vec())?
+            self.with_page(index, |page| {
+                let content = self.page_content(page)?;
+                let ordinal = images[..image_index]
+                    .iter()
+                    .filter(|entry| entry.inline)
+                    .count();
+                let inline = inline_scan::inline_images(&content)?;
+                let Some(entry) = inline.get(ordinal) else {
+                    return Err(Error::Malformed {
+                        what: "an inline image payload that is missing",
+                        offset: None,
+                    });
+                };
+                let data = content.get(entry.start..entry.end).ok_or_else(|| {
+                    Error::malformed("an inline image payload past the content stream")
+                })?;
+                let resolved = self.resolve_stream_entries(&entry.dict)?;
+                self.decode_image_data(&resolved, data.to_vec())
+            })?
         } else {
             let id = image
                 .object

@@ -63,26 +63,27 @@ struct ImageDetails {
 
 /// Build the page's image inventory: resource images, then inline images.
 pub(super) fn page_images(document: &Document, index: usize) -> Result<Vec<PageImage>> {
-    let page = document.page(index)?;
-    let mut images = resource_images(document, &page)?;
-    let content = document.page_content(&page)?;
-    for inline in inline_scan::inline_images(&content)? {
-        let details = extract_image(document, &inline.dict)?;
-        images.push(PageImage {
-            name: None,
-            object: None,
-            inline: true,
-            width: details.width,
-            height: details.height,
-            bits_per_component: details.bits_per_component,
-            color_space: details.color_space,
-            filters: details.filters,
-            mask: details.mask,
-            predictor: details.predictor,
-            interpolate: details.interpolate,
-        });
-    }
-    Ok(images)
+    document.with_page(index, |page| {
+        let mut images = resource_images(document, page)?;
+        let content = document.page_content(page)?;
+        for inline in inline_scan::inline_images(&content)? {
+            let details = extract_image(document, &inline.dict)?;
+            images.push(PageImage {
+                name: None,
+                object: None,
+                inline: true,
+                width: details.width,
+                height: details.height,
+                bits_per_component: details.bits_per_component,
+                color_space: details.color_space,
+                filters: details.filters,
+                mask: details.mask,
+                predictor: details.predictor,
+                interpolate: details.interpolate,
+            });
+        }
+        Ok(images)
+    })
 }
 
 /// Image XObjects listed in the page's effective `/Resources /XObject`.
