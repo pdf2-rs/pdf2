@@ -163,9 +163,13 @@ fn extgstate_resolve<S: ObjectSource + ?Sized>(
             other => return Ok(Some(other)),
         }
     }
-    Err(Error::malformed(
-        "an /ExtGState indirect reference chain is too deep",
-    ))
+    match current {
+        Object::Reference(_) => Err(Error::malformed(
+            "an /ExtGState indirect reference chain is too deep",
+        )),
+        Object::Null => Ok(None),
+        other => Ok(Some(other)),
+    }
 }
 
 fn extgstate_bool<S: ObjectSource + ?Sized>(

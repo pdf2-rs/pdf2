@@ -23,9 +23,13 @@ fn resolve_chain(edit: &MutableDocument, value: &Object) -> Result<Option<Object
             other => return Ok(Some(other)),
         }
     }
-    Err(Error::malformed(
-        "an /ExtGState indirect reference chain is too deep",
-    ))
+    match current {
+        Object::Reference(_) => Err(Error::malformed(
+            "an /ExtGState indirect reference chain is too deep",
+        )),
+        Object::Null => Ok(None),
+        other => Ok(Some(other)),
+    }
 }
 
 fn editable_page_resources(
