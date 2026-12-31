@@ -97,6 +97,7 @@ mod output_intents_edit;
 mod page_dpart_edit;
 mod page_edit;
 mod page_extgstate_edit;
+mod page_extgstate_tk_edit;
 mod page_group_edit;
 mod page_identity_edit;
 mod page_metadata_edit;
