@@ -168,6 +168,7 @@ pub mod page_thumbnail;
 pub mod page_viewport;
 pub mod point_data;
 mod slideshow_detail;
+mod sound_object;
 pub mod viewer_print;
 pub mod xmp_xml;
 
@@ -384,6 +385,7 @@ pub use outline_colour::StyledOutlineItem;
 pub use outline_entry::{ActionStepOutlineEntry, StyledOutlineEntry};
 pub use part_author::DocumentPartEntry;
 pub use slideshow_detail::{SlideshowDetail, SlideshowResource};
+pub use sound_object::{SOUND_ENCODINGS, SOUND_OBJECT_MAX_ENTRIES, SoundEncoding, SoundObject};
 mod page_label_write;
 pub use page::{Page, PageBoxes, Rect};
 pub use page_annotation_fields::AnnotationDetail;
