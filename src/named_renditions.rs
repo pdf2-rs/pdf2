@@ -47,7 +47,8 @@ pub(crate) fn resolve_value<S: ObjectSource>(
     let mut seen: Vec<ObjectId> = Vec::new();
     loop {
         match current {
-            Object::Reference(id) => {
+            Object::Reference(raw_id) => {
+                let id = source.canonical_id(raw_id);
                 if seen.contains(&id) {
                     return Err(Error::malformed(
                         "a cyclic indirect reference in a name tree",
