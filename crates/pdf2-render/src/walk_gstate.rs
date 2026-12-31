@@ -4,6 +4,15 @@
 
 use super::*;
 
+/// Map a `j`/`LJ` join code (Table 57) to a join style.
+pub(super) fn join_from_code(code: i64) -> Join {
+    let index = usize::try_from(code)
+        .ok()
+        .filter(|code| *code < 3)
+        .unwrap_or(0);
+    [Join::Miter, Join::Round, Join::Bevel][index]
+}
+
 /// The `/Font` resource named `name`. A direct resource dictionary is borrowed;
 /// an indirect one is opened through `with_object` so only the named entry is
 /// cloned, not the whole dictionary.
