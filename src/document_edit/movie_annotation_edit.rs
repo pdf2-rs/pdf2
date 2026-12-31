@@ -194,6 +194,7 @@ impl MutableDocument {
                 dict.remove(b"Aspect");
             }
         }
+        check_entries(&dict, "a movie dictionary's entries")?;
         self.set_object(id, Object::Dictionary(dict));
         Ok(())
     }
@@ -215,6 +216,7 @@ impl MutableDocument {
                 dict.remove(b"Rotate");
             }
         }
+        check_entries(&dict, "a movie dictionary's entries")?;
         self.set_object(id, Object::Dictionary(dict));
         Ok(())
     }
@@ -241,6 +243,7 @@ impl MutableDocument {
                 dict.remove(b"Poster");
             }
         }
+        check_entries(&dict, "a movie dictionary's entries")?;
         self.set_object(id, Object::Dictionary(dict));
         Ok(())
     }
