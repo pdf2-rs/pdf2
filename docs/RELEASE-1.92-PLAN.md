@@ -27,3 +27,17 @@ page `/ID`/`/IDS`/`/URLS`, web capture).
 Each feature PR lands its implementation and focused tests only; the shared
 ledger rows (`docs/FEATURES.md` and `docs/OBJECTIVES.md`) and the 1.92.0 release
 record land in follow-up docs PRs.
+
+## Outcome (2026-12-31)
+
+Released **1.92.0** at commit
+`78e8d1d82a22dfbd6b5d570ef7fc47d696184343` (prep PR `#1936`). All ten
+features merged through `#1923`–`1932` and their ledger rows through `#1935`
+(`docs/FEATURES.md` `## Release 1.92`, counts 309 status rows / 278 shipped).
+
+The exact 1.92.0 full gate passed: npm **3,796,350 / 3,932,160** gzip
+(135,810 B headroom), demo **3,936,968 / 4,096,000** gzip (159,032 B headroom),
+browser smoke **524,969 / 542,720** and WASI smoke **536,546 / 552,960**, with
+benchmarks within the 10% tolerance. No wasm budget change was needed for this
+window. All five tags point at the release commit; crates.io, npm, GitHub
+releases, docs.rs and the Pages build were verified by `scripts/release.sh`.

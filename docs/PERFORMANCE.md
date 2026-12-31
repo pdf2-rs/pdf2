@@ -1118,6 +1118,8 @@ the constant in `check.mjs`.
 
 **1.91.1 maintenance batch (2026-12-31)**: the fourteen 1.91.1 maintenance PRs held the 1.87 ceilings unchanged (3840/4000 KiB npm/demo; 530/540 KiB smoke). The exact 1.91.1 full gate measured **3,795,503** B npm gzip (136,657 B headroom under 3,932,160), **3,938,371** B demo gzip (157,629 B headroom under 4,096,000), **524,442** B browser gzip (542,720) and **536,982** B WASI gzip (552,960); all package/smoke/demo checks passed and benchmarks stayed within 10%. The PRs harden 1.91 reader/authoring validation and bounded direct-array reads; no measured performance claim is added to `CHANGELOG.md`.
 
+**1.92.0 feature batch (2026-12-31)**: the ten 1.92 feature PRs held the 1.87 ceilings unchanged (3840/4000 KiB npm/demo; 530/540 KiB smoke). The exact 1.92.0 full gate measured **3,796,350** B npm gzip (135,810 B headroom under 3,932,160), **3,936,968** B demo gzip (159,032 B headroom under 4,096,000), **524,969** B browser gzip (542,720) and **536,546** B WASI gzip (552,960); all package/smoke/demo checks passed and benchmarks stayed within 10%. The window adds Sound object stream dictionaries, collection split, ExtGState /AIS /TK /SA /SM /HTO, rendition detail and selector /R, and Launch /Mac /Unix compatibility envelopes; no measured performance claim is added to `CHANGELOG.md`.
+
 ## Budgets
 
 - Allocation counts and bytes: **no growth** is expected; anything above 10% is
