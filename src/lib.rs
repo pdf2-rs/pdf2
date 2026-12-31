@@ -62,6 +62,7 @@ pub mod annotation_stamp;
 pub mod annotation_struct_parent;
 pub mod annotation_style;
 pub mod annotation_text_state;
+pub mod annotation_trapnet;
 pub mod annotation_watermark;
 pub mod article_threads;
 mod associated_files;
@@ -278,6 +279,7 @@ pub use annotation_style::{
     AnnotationBorderEffect, AnnotationBorderStyle, BLEND_MODES, BORDER_EFFECT_STYLES, BORDER_STYLES,
 };
 pub use annotation_text_state::{TEXT_ANNOTATION_ICONS, TextAnnotationState};
+pub use annotation_trapnet::{TrapNetAnnotation, TrapNetProperties};
 pub use annotation_watermark::{WatermarkAnnotation, WatermarkProperties};
 pub use article_threads::{ArticleBead, ArticleBeadEntry, ArticleThread, ArticleThreadEntry};
 pub use attachment_params::{AttachmentIntegrity, AttachmentParameters};
