@@ -60,9 +60,15 @@ pub fn snapshot() -> (u64, u64) {
 #[cfg(test)]
 mod tests {
     use super::{reset, snapshot};
+    use std::sync::Mutex;
+
+    // `reset` zeros process-global counters, so the snapshot test and the
+    // reset test must not overlap when the test harness runs them in parallel.
+    static COUNTER_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn allocations_are_counted_between_snapshots() {
+        let _guard = COUNTER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // The counters are process-global, so a test running in parallel can
         // allocate between a snapshot and the next one. That only ever adds to
         // the counters, so the comparisons below are growth assertions.
@@ -76,6 +82,7 @@ mod tests {
 
     #[test]
     fn a_reset_starts_the_counters_over() {
+        let _guard = COUNTER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // Drop a large allocation so the reset has a signal far above any
         // allocation a parallel test can add between the reset and the
         // snapshot; asserting an exact zero would be racy.
