@@ -1,8 +1,9 @@
-//! Screen annotation details (§12.5.6.17, Table 190).
+//! Screen annotation details and `/A` actions (§12.5.6.17, Table 190).
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use crate::action_detail::{ActionBudget, ActionDetail, MAX_ACTION_ENTRIES};
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Object, ObjectId};
@@ -82,6 +83,58 @@ impl Document {
                 contents,
                 flags,
             });
+        }
+        Ok(out)
+    }
+
+    /// Read every `/Screen` annotation's `/A` action on page `index`.
+    ///
+    /// The result is aligned with [`Document::screen_annotations`]: only
+    /// `/Screen` annotations contribute an entry, in `/Annots` order. An
+    /// annotation without `/A`, or with a null `/A`, contributes `None`; a
+    /// present action dictionary is read into [`ActionDetail`]. A non-dictionary
+    /// `/A`, an action dictionary over the crate's action-entry cap or a
+    /// malformed action entry is refused. Retained action fields share the
+    /// [`crate::ACTION_AGGREGATE_MAX_ENTRIES`] budget across the page's
+    /// Screen annotations.
+    pub fn page_screen_annotation_actions(
+        &self,
+        index: usize,
+    ) -> Result<Vec<Option<ActionDetail>>> {
+        let mut out = Vec::new();
+        let mut budget = ActionBudget::new();
+        for (_, dict) in self.annotation_dicts(index)? {
+            if dict.subtype() != "Screen" {
+                continue;
+            }
+            let value = match dict.get(b"A") {
+                Some(value) => value,
+                None => {
+                    out.push(None);
+                    continue;
+                }
+            };
+            let action = match self.resolve_shallow(Some(value))? {
+                Some(Object::Null) | None => {
+                    out.push(None);
+                    continue;
+                }
+                Some(Object::Dictionary(action)) => action,
+                Some(_) => {
+                    return Err(Error::malformed(
+                        "a Screen annotation /A must be an action dictionary",
+                    ));
+                }
+            };
+            if action.entries().len() > MAX_ACTION_ENTRIES {
+                return Err(Error::TooMany {
+                    what: "a Screen annotation /A action dictionary's entries",
+                    limit: MAX_ACTION_ENTRIES,
+                });
+            }
+            out.push(
+                self.action_detail_entry_budget(Some(&Object::Dictionary(action)), &mut budget)?,
+            );
         }
         Ok(out)
     }
