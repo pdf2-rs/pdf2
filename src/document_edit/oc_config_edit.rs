@@ -11,7 +11,7 @@ use crate::error::{Error, Result};
 use crate::named_destination_write::text_string;
 use crate::object::{Dictionary, Object, ObjectId};
 use crate::oc_config::OptionalContentConfiguration;
-use crate::optional_content::OptionalContentBaseState;
+use crate::optional_content::{MAX_OC_CONFIG_ENTRIES, OptionalContentBaseState};
 
 const MAX_CONFIGURATIONS: usize = 4096;
 
@@ -295,8 +295,10 @@ impl MutableDocument {
     /// `/OFF`; `selected` names the configuration `/D /AS` selects or `None`
     /// clears it. Unrelated entries of `/OCProperties` and `/D` are
     /// preserved. Empty or duplicate names, undeclared group ids, duplicates
-    /// or overlaps in `/ON` and `/OFF`, an unknown selected name and more
-    /// than 4096 configurations are refused before anything changes.
+    /// or overlaps in `/ON` and `/OFF`, an unknown selected name, more than
+    /// 4096 configurations and more than 65_536 `/ON` and `/OFF` entries
+    /// across every configuration together are refused before anything
+    /// changes.
     pub fn set_optional_content_configurations(
         &mut self,
         configurations: &[OptionalContentConfiguration],
@@ -309,7 +311,18 @@ impl MutableDocument {
             });
         }
         let mut names: Vec<&str> = Vec::with_capacity(configurations.len());
+        let mut entries = 0usize;
         for configuration in configurations {
+            entries = entries
+                .checked_add(configuration.on.len())
+                .and_then(|entries| entries.checked_add(configuration.off.len()))
+                .unwrap_or(usize::MAX);
+            if entries > MAX_OC_CONFIG_ENTRIES {
+                return Err(Error::TooMany {
+                    what: "optional content configuration entries",
+                    limit: MAX_OC_CONFIG_ENTRIES,
+                });
+            }
             if configuration.name.is_empty() {
                 return Err(Error::form(
                     "an optional content configuration name must not be empty",
