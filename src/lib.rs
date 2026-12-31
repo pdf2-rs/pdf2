@@ -139,6 +139,7 @@ mod oc_config_layout;
 mod oc_config_layout_rules;
 mod oc_usage;
 mod oc_usage_application;
+mod oc_visibility;
 pub mod optional_content;
 mod optional_content_visibility;
 pub mod page_extgstate;
@@ -328,6 +329,9 @@ pub use oc_config::{OptionalContentConfiguration, OptionalContentGroupSpec};
 pub use oc_config_layout::{OcOrderEntry, OptionalContentLayout, OptionalContentListMode};
 pub use oc_usage::{OptionalContentCreatorInfo, OptionalContentUsage, OptionalContentUsageState};
 pub use oc_usage_application::OptionalContentUsageApplication;
+pub use oc_visibility::{
+    MAX_OC_VISIBILITY_DEPTH, MAX_OC_VISIBILITY_ENTRIES, OptionalContentVisibilityExpression,
+};
 pub use optional_content::{
     OptionalContent, OptionalContentBaseState, OptionalContentDefault, OptionalContentGroup,
 };
