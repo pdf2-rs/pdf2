@@ -30,6 +30,7 @@ mod attachment_edit;
 mod attachment_params_edit;
 mod authoring_text;
 mod catalog_edit;
+mod collection_colors_edit;
 mod collection_edit;
 mod collection_item_edit;
 mod extensions_edit;

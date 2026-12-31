@@ -1,8 +1,9 @@
 //! Catalog `/Collection` authoring on [`DocumentBuilder`] (§12.3.5).
 
 use crate::collection::Collection;
-use crate::error::Result;
-use crate::object::Object;
+use crate::collection_colors::CollectionColors;
+use crate::error::{Error, Result};
+use crate::object::{Dictionary, Object};
 
 use super::DocumentBuilder;
 
@@ -30,5 +31,40 @@ impl DocumentBuilder {
     pub fn clear_collection(&mut self) -> Result<()> {
         self.catalog_dictionary_mut()?.remove(b"Collection");
         Ok(())
+    }
+
+    /// Replace the catalog's `/Collection /Colors` dictionary (§12.3.5,
+    /// Table 157), preserving other `/Collection` entries.
+    ///
+    /// A colors value with no color set removes `/Colors`, and an empty
+    /// `/Collection` is removed too. Invalid components and a non-dictionary
+    /// `/Collection` are refused before the catalog changes.
+    pub fn set_collection_colors(&mut self, colors: &CollectionColors) -> Result<()> {
+        let colors_dict = crate::collection_write::collection_colors_dictionary(colors)?;
+        let catalog = self.catalog_dictionary_mut()?;
+        let mut collection = match catalog.get(b"Collection") {
+            None | Some(Object::Null) => Dictionary::new(),
+            Some(Object::Dictionary(dict)) => dict.clone(),
+            _ => return Err(Error::malformed("/Collection must be a dictionary")),
+        };
+        match colors_dict {
+            Some(dict) => {
+                collection.insert("Colors", Object::Dictionary(dict));
+            }
+            None => {
+                collection.remove(b"Colors");
+            }
+        }
+        if collection.is_empty() {
+            catalog.remove(b"Collection");
+        } else {
+            catalog.insert("Collection", Object::Dictionary(collection));
+        }
+        Ok(())
+    }
+
+    /// Remove the catalog's `/Collection /Colors` dictionary.
+    pub fn clear_collection_colors(&mut self) -> Result<()> {
+        self.set_collection_colors(&CollectionColors::default())
     }
 }

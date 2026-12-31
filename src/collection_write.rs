@@ -1,6 +1,7 @@
 //! Writing the catalog's `/Collection` dictionary (§12.3.5).
 
 use crate::collection::{Collection, CollectionField, CollectionSort};
+use crate::collection_colors::{CollectionColors, validate_color};
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
 
@@ -81,6 +82,44 @@ pub(crate) fn collection_dictionary(collection: &Collection) -> Result<Option<Di
             );
         }
         dict.insert("Schema", Object::Dictionary(schema));
+    }
+    Ok(Some(dict))
+}
+
+fn color_array(color: [f64; 3]) -> Result<Object> {
+    validate_color(color)?;
+    Ok(Object::Array(color.into_iter().map(Object::Real).collect()))
+}
+
+/// Build the `/Collection /Colors` dictionary for `colors`, or `None` when no
+/// color is set.
+pub(crate) fn collection_colors_dictionary(
+    colors: &CollectionColors,
+) -> Result<Option<Dictionary>> {
+    if colors.background.is_none()
+        && colors.card_background.is_none()
+        && colors.card_border.is_none()
+        && colors.primary_text.is_none()
+        && colors.secondary_text.is_none()
+    {
+        return Ok(None);
+    }
+    let mut dict = Dictionary::new();
+    dict.insert("Type", Object::name(b"CollectionColors".to_vec()));
+    if let Some(color) = colors.background {
+        dict.insert("Background", color_array(color)?);
+    }
+    if let Some(color) = colors.card_background {
+        dict.insert("CardBackground", color_array(color)?);
+    }
+    if let Some(color) = colors.card_border {
+        dict.insert("CardBorder", color_array(color)?);
+    }
+    if let Some(color) = colors.primary_text {
+        dict.insert("PrimaryText", color_array(color)?);
+    }
+    if let Some(color) = colors.secondary_text {
+        dict.insert("SecondaryText", color_array(color)?);
     }
     Ok(Some(dict))
 }
