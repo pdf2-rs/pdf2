@@ -222,7 +222,7 @@ pub(crate) fn validate_presentation<S: ObjectSource>(
             ));
         }
     };
-    let start_text = start.text_value();
+    let start_text = crate::caps::text(&start)?;
     if !resource_entries
         .iter()
         .any(|(name, _)| name.as_bytes() == start.as_bytes() || *name == start_text)
