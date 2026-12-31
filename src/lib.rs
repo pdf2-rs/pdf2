@@ -127,6 +127,7 @@ pub mod metadata;
 mod metadata_attr;
 mod metadata_preserve;
 mod metadata_text;
+mod named_alternate_presentations;
 mod named_appearance_streams;
 mod named_destination_names;
 mod named_destination_write;
@@ -318,6 +319,9 @@ pub use lexer::{Lexer, Token};
 pub use mark_info::MarkInfo;
 pub use measure::Measurement;
 pub use metadata::{MetadataExtras, MetadataFields, XmpMetadata};
+pub use named_alternate_presentations::{
+    NamedAlternatePresentation, NamedAlternatePresentationEntry,
+};
 pub use named_appearance_streams::NamedAppearanceStream;
 pub use named_destination_write::NamedDestinationEntry;
 pub use named_pages::{NamedPage, NamedPageEntry, NamedPageTarget};

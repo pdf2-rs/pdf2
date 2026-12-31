@@ -69,6 +69,7 @@ mod mark_info_edit;
 mod measure_edit;
 mod metadata_edit;
 mod movie_action_edit;
+mod named_alternate_presentation_edit;
 mod named_appearance_edit;
 mod named_destination_edit;
 mod named_link;
