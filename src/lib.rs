@@ -134,6 +134,8 @@ pub mod metadata;
 mod metadata_attr;
 mod metadata_preserve;
 mod metadata_text;
+mod movie_activation;
+mod movie_activation_codec;
 mod named_alternate_presentations;
 mod named_appearance_streams;
 mod named_destination_names;
@@ -342,6 +344,10 @@ pub use mark_info::MarkInfo;
 pub use measure::Measurement;
 pub use measure_rectilinear::{NumberFormat, RectilinearMeasure};
 pub use metadata::{MetadataExtras, MetadataFields, XmpMetadata};
+pub use movie_activation::{
+    MOVIE_ACTIVATION_MAX_ENTRIES, MOVIE_MODES, MovieActivation, MovieMode, MovieScale, MovieTime,
+    MovieWindowPosition,
+};
 pub use named_alternate_presentations::{
     NamedAlternatePresentation, NamedAlternatePresentationEntry,
 };
