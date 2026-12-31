@@ -19,6 +19,7 @@ mod action_extended;
 mod action_extended_write;
 mod action_form;
 mod action_launch;
+mod action_launch_win;
 mod action_movie;
 mod action_next;
 mod action_read;
@@ -229,6 +230,7 @@ pub use action_embedded::{
 };
 pub use action_extended::{ExtendedAction, ExtendedActionStep, LinkExtendedActionDetail};
 pub use action_launch::LaunchActionDetail;
+pub use action_launch_win::{LaunchWinDetail, LaunchWinOperation};
 pub use action_movie::{MOVIE_OPERATIONS, MovieAction};
 pub use action_next::{ACTION_NEXT_MAX_DEPTH, ACTION_NEXT_MAX_ENTRIES, ActionStep, LinkActionStep};
 pub use action_rendition::{RENDITION_OPERATION_MAX, RenditionAction};
