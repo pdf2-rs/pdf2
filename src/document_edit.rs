@@ -34,6 +34,7 @@ mod catalog_edit;
 mod collection_colors_edit;
 mod collection_edit;
 mod collection_item_edit;
+mod collection_split_edit;
 mod extensions_edit;
 mod file_spec_edit;
 mod form_actions_edit;

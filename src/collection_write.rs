@@ -2,6 +2,7 @@
 
 use crate::collection::{Collection, CollectionField, CollectionSort};
 use crate::collection_colors::{CollectionColors, validate_color};
+use crate::collection_split::{CollectionSplit, validate_direction, validate_position};
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
 
@@ -120,6 +121,25 @@ pub(crate) fn collection_colors_dictionary(
     }
     if let Some(color) = colors.secondary_text {
         dict.insert("SecondaryText", color_array(color)?);
+    }
+    Ok(Some(dict))
+}
+
+/// Build the `/Collection /Split` dictionary for `split`, or `None` when
+/// neither direction nor position is set.
+pub(crate) fn collection_split_dictionary(split: &CollectionSplit) -> Result<Option<Dictionary>> {
+    if split.direction.is_none() && split.position.is_none() {
+        return Ok(None);
+    }
+    let mut dict = Dictionary::new();
+    dict.insert("Type", Object::name(b"CollectionSplit".to_vec()));
+    if let Some(direction) = &split.direction {
+        validate_direction(direction)?;
+        dict.insert("Direction", Object::name(direction.as_bytes().to_vec()));
+    }
+    if let Some(position) = split.position {
+        validate_position(position)?;
+        dict.insert("Position", Object::Real(position));
     }
     Ok(Some(dict))
 }
