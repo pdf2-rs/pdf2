@@ -83,6 +83,36 @@ pub struct TrapNetProperties {
     pub font_fauxing: Vec<ObjectId>,
 }
 
+/// Require `id` to reference a dictionary carrying `/Type /Font`, resolving
+/// `/Type` one level through `source`.
+///
+/// An unresolved reference, a non-dictionary target, a missing `/Type`, and a
+/// `/Type` that is not the name `/Font` are refused with [`Error::Malformed`].
+/// A target dictionary with more than [`MAX_TRAPNET_ENTRIES`] entries is
+/// refused with [`Error::TooMany`].
+pub(crate) fn validate_trapnet_font<S>(source: &S, id: ObjectId) -> Result<()>
+where
+    S: crate::document::ObjectSource + ?Sized,
+{
+    let Object::Dictionary(dict) = source.get_object(id)? else {
+        return Err(Error::malformed(
+            "a TrapNet /FontFauxing entry must reference a font dictionary",
+        ));
+    };
+    if dict.entries().len() > MAX_TRAPNET_ENTRIES {
+        return Err(Error::TooMany {
+            what: "a TrapNet /FontFauxing font dictionary",
+            limit: MAX_TRAPNET_ENTRIES,
+        });
+    }
+    match source.resolve_shallow(dict.get(b"Type"))? {
+        Some(Object::Name(name)) if name.as_slice() == b"Font" => Ok(()),
+        _ => Err(Error::malformed(
+            "a TrapNet /FontFauxing font dictionary must have /Type /Font",
+        )),
+    }
+}
+
 fn read_references(document: &Document, value: &Object) -> Result<Vec<ObjectId>> {
     let resolved = document
         .resolve_shallow(Some(value))?
@@ -168,8 +198,9 @@ impl Document {
     /// other type or an invalid date is refused. `/Version`, `/AnnotStates`
     /// and `/FontFauxing` must be arrays when present and not null, with at
     /// most 4096 entries each. `/Version` and `/FontFauxing` entries must be
-    /// indirect references; `/AnnotStates` entries must be name objects or
-    /// null.
+    /// indirect references, and every `/FontFauxing` reference must resolve to
+    /// an existing `/Type /Font` dictionary; `/AnnotStates` entries must be
+    /// name objects or null.
     pub fn trapnet_annotations(&self, index: usize) -> Result<Vec<TrapNetAnnotation>> {
         let mut out = Vec::new();
         for (id, dict) in self.annotation_dicts(index)? {
@@ -202,7 +233,13 @@ impl Document {
             };
             let annot_states = read_states(self, &dict)?;
             let font_fauxing = match dict.get(b"FontFauxing") {
-                Some(value) => read_references(self, value)?,
+                Some(value) => {
+                    let ids = read_references(self, value)?;
+                    for id in &ids {
+                        validate_trapnet_font(self, *id)?;
+                    }
+                    ids
+                }
                 None => Vec::new(),
             };
             out.push(TrapNetAnnotation {
