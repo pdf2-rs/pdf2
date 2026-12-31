@@ -264,6 +264,7 @@ impl Document {
     fn parse_activation(&self, dict: &Dictionary) -> Result<MovieActivation> {
         let start = match self.activation_entry(dict, b"Start")? {
             Some(value) => Some(parse_time(
+                self,
                 &value,
                 "a movie activation /Start must be a non-negative time",
             )?),
@@ -271,6 +272,7 @@ impl Document {
         };
         let duration = match self.activation_entry(dict, b"Duration")? {
             Some(value) => Some(parse_time(
+                self,
                 &value,
                 "a movie activation /Duration must be a non-negative time",
             )?),
@@ -314,11 +316,11 @@ impl Document {
             None => None,
         };
         let fw_scale = match self.activation_entry(dict, b"FWScale")? {
-            Some(value) => Some(parse_scale(&value)?),
+            Some(value) => Some(parse_scale(self, &value)?),
             None => None,
         };
         let fw_position = match self.activation_entry(dict, b"FWPosition")? {
-            Some(value) => Some(parse_position(&value)?),
+            Some(value) => Some(parse_position(self, &value)?),
             None => None,
         };
         Ok(MovieActivation {

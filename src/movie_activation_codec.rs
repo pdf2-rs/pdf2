@@ -1,5 +1,6 @@
 //! Parsing and encoding helpers for movie activation dictionaries (§13.4).
 
+use crate::document::ObjectSource;
 use crate::error::{Error, Result};
 use crate::movie_activation::{
     MovieActivation, MovieMode, MovieScale, MovieTime, MovieWindowPosition, validate_time,
@@ -36,7 +37,21 @@ fn decode_time_bytes(bytes: &[u8], what: &'static str) -> Result<i64> {
     }
 }
 
-pub(crate) fn parse_time(value: &Object, what: &'static str) -> Result<MovieTime> {
+fn resolve_array_entry<S: ObjectSource + ?Sized>(
+    source: &S,
+    item: &Object,
+    what: &'static str,
+) -> Result<Object> {
+    source
+        .resolve_shallow(Some(item))?
+        .ok_or_else(|| Error::malformed(what))
+}
+
+pub(crate) fn parse_time<S: ObjectSource + ?Sized>(
+    source: &S,
+    value: &Object,
+    what: &'static str,
+) -> Result<MovieTime> {
     match value {
         Object::Integer(value) => {
             if *value < 0 {
@@ -52,18 +67,15 @@ pub(crate) fn parse_time(value: &Object, what: &'static str) -> Result<MovieTime
             if items.len() != 2 {
                 return Err(Error::malformed(what));
             }
-            let value = match &items[0] {
-                Object::Integer(value) => *value,
+            let value = match resolve_array_entry(source, &items[0], what)? {
+                Object::Integer(value) => value,
                 Object::String(string) => decode_time_bytes(string.as_bytes(), what)?,
                 _ => return Err(Error::malformed(what)),
             };
-            let Object::Integer(timescale) = &items[1] else {
+            let Object::Integer(timescale) = resolve_array_entry(source, &items[1], what)? else {
                 return Err(Error::malformed(what));
             };
-            let time = MovieTime::Scaled {
-                value,
-                timescale: *timescale,
-            };
+            let time = MovieTime::Scaled { value, timescale };
             validate_time(time, what)?;
             Ok(time)
         }
@@ -79,29 +91,44 @@ pub(crate) fn parse_mode(value: &Object) -> Result<MovieMode> {
         .ok_or_else(|| Error::malformed("a movie activation /Mode is not a standard mode"))
 }
 
-pub(crate) fn parse_scale(value: &Object) -> Result<MovieScale> {
+pub(crate) fn parse_scale<S: ObjectSource + ?Sized>(
+    source: &S,
+    value: &Object,
+) -> Result<MovieScale> {
     let Object::Array(items) = value else {
         return Err(Error::malformed(
             "a movie activation /FWScale must be an array",
         ));
     };
-    let [Object::Integer(numerator), Object::Integer(denominator)] = items.as_slice() else {
+    let [first, second] = items.as_slice() else {
         return Err(Error::malformed(
             "a movie activation /FWScale must be a pair of integers",
         ));
     };
-    if *numerator <= 0 || *denominator <= 0 {
+    let pair = "a movie activation /FWScale must be a pair of integers";
+    let numerator = match resolve_array_entry(source, first, pair)? {
+        Object::Integer(numerator) => numerator,
+        _ => return Err(Error::malformed(pair)),
+    };
+    let denominator = match resolve_array_entry(source, second, pair)? {
+        Object::Integer(denominator) => denominator,
+        _ => return Err(Error::malformed(pair)),
+    };
+    if numerator <= 0 || denominator <= 0 {
         return Err(Error::malformed(
             "a movie activation /FWScale must be a pair of positive integers",
         ));
     }
     Ok(MovieScale {
-        numerator: *numerator,
-        denominator: *denominator,
+        numerator,
+        denominator,
     })
 }
 
-pub(crate) fn parse_position(value: &Object) -> Result<MovieWindowPosition> {
+pub(crate) fn parse_position<S: ObjectSource + ?Sized>(
+    source: &S,
+    value: &Object,
+) -> Result<MovieWindowPosition> {
     let Object::Array(items) = value else {
         return Err(Error::malformed(
             "a movie activation /FWPosition must be an array",
@@ -112,14 +139,9 @@ pub(crate) fn parse_position(value: &Object) -> Result<MovieWindowPosition> {
             "a movie activation /FWPosition must be a pair of numbers",
         ));
     }
-    let horizontal = parse_number(
-        &items[0],
-        "a movie activation /FWPosition must be a pair of numbers",
-    )?;
-    let vertical = parse_number(
-        &items[1],
-        "a movie activation /FWPosition must be a pair of numbers",
-    )?;
+    let pair = "a movie activation /FWPosition must be a pair of numbers";
+    let horizontal = parse_number(&resolve_array_entry(source, &items[0], pair)?, pair)?;
+    let vertical = parse_number(&resolve_array_entry(source, &items[1], pair)?, pair)?;
     let in_range = |value: f64| value.is_finite() && (0.0..=1.0).contains(&value);
     if !in_range(horizontal) || !in_range(vertical) {
         return Err(Error::malformed(
