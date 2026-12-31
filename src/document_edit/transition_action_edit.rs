@@ -2,6 +2,7 @@
 //! Table 219).
 
 use super::link_action_edit::link_annotation_index;
+use crate::action_detail::MAX_ACTION_ENTRIES;
 use crate::action_transition::{TransitionAction, is_transition_action, transition_action_object};
 use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
@@ -67,6 +68,12 @@ impl MutableDocument {
                 let mut action_dict = action_dict.unwrap_or_default();
                 action_dict.insert("S", Object::name("Trans"));
                 action_dict.insert("Trans", trans);
+                if action_dict.entries().len() > MAX_ACTION_ENTRIES {
+                    return Err(Error::TooMany {
+                        what: "a /Trans action dictionary's entries",
+                        limit: MAX_ACTION_ENTRIES,
+                    });
+                }
                 dict.insert("A", Object::Dictionary(action_dict));
             }
             None => {
