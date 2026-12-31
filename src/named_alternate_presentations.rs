@@ -19,6 +19,7 @@ use crate::object::{Dictionary, Object, ObjectId};
 /// Most named alternate presentations one document may declare, matching the
 /// name-tree caps.
 pub(crate) const MAX_NAMED_ALTERNATE_PRESENTATIONS: usize = 4096;
+const MAX_TARGET_ENTRIES: usize = 4096;
 const MAX_RESOURCE_ENTRIES: usize = 65_536;
 const MAX_NAME_TREE_DEPTH: usize = 64;
 const MAX_NAME_TREE_NODES: usize = 65_536;
@@ -178,6 +179,12 @@ pub(crate) fn validate_presentation<S: ObjectSource>(
             ));
         }
     };
+    if dict.len() > MAX_TARGET_ENTRIES {
+        return Err(Error::TooMany {
+            what: "an alternate presentation dictionary's entries",
+            limit: MAX_TARGET_ENTRIES,
+        });
+    }
     if required_name(source, &dict, b"Type")? != b"SlideShow" {
         return Err(Error::malformed(
             "an alternate presentation /Type is not SlideShow",
