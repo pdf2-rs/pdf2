@@ -214,6 +214,7 @@ mod page_props;
 mod page_template_instantiated;
 mod page_transition_fields;
 mod stream_data;
+pub mod stream_external_file;
 pub use page_pressteps::{
     PRESSTEPS_MAX_NODES, PresentationStep, PresentationStepEntry, PresentationSteps,
 };
@@ -409,6 +410,7 @@ pub use rendition_detail::{RenditionDetail, RenditionKind};
 pub use selector_rendition::SelectorRendition;
 pub use slideshow_detail::{SlideshowDetail, SlideshowResource};
 pub use sound_object::{SOUND_ENCODINGS, SOUND_OBJECT_MAX_ENTRIES, SoundEncoding, SoundObject};
+pub use stream_external_file::{EXTERNAL_STREAM_FILE_MAX_ENTRIES, ExternalStreamFile};
 mod page_label_write;
 pub use page::{Page, PageBoxes, Rect};
 pub use page_annotation_fields::AnnotationDetail;
