@@ -235,7 +235,16 @@ impl Document {
             dict.get(b"C"),
             "a number format dictionary requires a numeric /C entry",
         )?;
-        let fraction = self.optional_name(dict.get(b"F"))?;
+        let fraction = match self.optional_name(dict.get(b"F"))? {
+            Some(name) if name.is_empty() => {
+                return Err(Error::malformed("a number format /F must not be empty"));
+            }
+            Some(name) if matches!(name.as_str(), "D" | "F" | "R" | "T") => Some(name),
+            Some(_) => {
+                return Err(Error::malformed("a number format /F must be D, F, R or T"));
+            }
+            None => None,
+        };
         let precision = match dict.get(b"D") {
             Some(value) => Some(self.required_integer(value)?),
             None => None,
