@@ -41,3 +41,11 @@ browser smoke **524,969 / 542,720** and WASI smoke **536,546 / 552,960**, with
 benchmarks within the 10% tolerance. No wasm budget change was needed for this
 window. All five tags point at the release commit; crates.io, npm, GitHub
 releases, docs.rs and the Pages build were verified by `scripts/release.sh`.
+
+- **1.92.1 maintenance (2026-12-31)**: twelve wasm/stock performance PRs
+  (`#1939`–`#1950`) plus `#1951` moving `join_from_code` out of `walk.rs` to
+  keep its frozen line allowance, released at `b3e6a6c2` (prep PR `#1952`).
+  The exact 1.92.1 full gate measured npm **3,797,455** B gzip (134,705 B
+  headroom), demo **3,940,562** B (155,438 B headroom), browser **524,269** B
+  (18,451 B) and WASI **537,488** B (15,472 B); all package/smoke/demo checks
+  passed and benchmarks stayed within 10% under the unchanged 1.87 budgets.
