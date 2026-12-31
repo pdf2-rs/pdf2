@@ -170,6 +170,7 @@ mod page_extgstate_halftone_origin;
 pub mod page_extgstate_line;
 pub mod page_extgstate_stroke_adjust;
 pub mod page_extgstate_tk;
+pub mod page_form_xobject_ref;
 pub mod page_group;
 pub mod page_inventory;
 pub mod page_metadata;
@@ -440,6 +441,7 @@ pub use page_extgstate_stroke_adjust::{
 pub use page_extgstate_tk::{
     ExtGStateTextKnockoutEntries, ExtGStateTextKnockoutState, PageExtGStateTextKnockoutState,
 };
+pub use page_form_xobject_ref::FormXObjectReference;
 pub use page_group::PageGroup;
 pub use page_inventory::{FontDescendant, ImageData, PageFont, PageImage, PageInventory};
 pub use page_prepress::{BoxColorInfo, BoxStyle, SeparationInfo};
