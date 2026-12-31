@@ -6,6 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.92.1] — 2026-12-31
+
+### Performance
+
+- **Wasm canvas ImageData copies**: canvas rendering now builds a `Uint8ClampedArray` through a memcpy and passes it to `ImageData`, avoiding element-by-element slice conversion (`#1941`).
+- **Wasm search output builders**: `search`, `searchMatches` and `searchTexts` reserve exact output capacity and push scalars directly instead of growing vectors through temporary arrays (`#1939`).
+- **Wasm span and glyph builders**: `spans` and `glyphs` push coordinates directly instead of creating per-item temporary arrays (`#1940`).
+- **Wasm page content streams**: `pageContentStreams` iterates borrowed page content ids instead of cloning the page's `Contents` vector (`#1944`).
+- **Wasm image page data**: `addImagePage` bindings take a direct byte slice, removing the `JsValue` clone, cast and intermediate `Vec` copy (`#1942`).
+- **Borrowed pages in renders and inventory**: public `Document::with_page` lets page-index render entry points and page inventory readers borrow cached pages instead of cloning them and their `Contents` vectors (`#1946`, `#1948`).
+- **Image resource borrowing**: renderer `draw_image` borrows the XObject dictionary entry instead of cloning it, and inline `/SMask` streams are borrowed as `Cow` rather than cloned (`#1945`, `#1947`).
+- **Page content cache**: new cache inserts skip the order-queue retain scan while preserving duplicate-entry LRU behavior (`#1943`).
+- **Page label queries**: label presence/count are computed from rules without formatting every page label, and `Document::page_label(index)` computes one label for the wasm `pageLabel` binding (`#1949`, `#1950`).
+
 ## [1.92.0] — 2026-12-31
 
 ### Added
