@@ -358,7 +358,10 @@ pub use oc_config_layout::{OcOrderEntry, OptionalContentLayout, OptionalContentL
 pub use oc_membership::{
     MAX_OC_MEMBERSHIP_ENTRIES, OptionalContentMembership, OptionalContentMembershipPolicy,
 };
-pub use oc_usage::{OptionalContentCreatorInfo, OptionalContentUsage, OptionalContentUsageState};
+pub use oc_usage::{
+    OptionalContentCreatorInfo, OptionalContentUsage, OptionalContentUsageState,
+    OptionalContentUsageUser, OptionalContentUsageUserType,
+};
 pub use oc_usage_application::OptionalContentUsageApplication;
 pub use oc_visibility::{
     MAX_OC_VISIBILITY_DEPTH, MAX_OC_VISIBILITY_ENTRIES, OptionalContentVisibilityExpression,

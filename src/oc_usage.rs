@@ -3,15 +3,18 @@
 //! A group dictionary may carry a `/Usage` dictionary describing when its
 //! content is shown: `/View`, `/Print` and `/Export` usage application
 //! dictionaries each carry an ON/OFF state, alongside `/CreatorInfo`,
-//! `/Language` and `/PageElement` metadata. Screen rendering only consults
+//! `/Language` and `/PageElement` metadata, and a `/User` dictionary naming
+//! the audience the content is intended for. Screen rendering only consults
 //! `/View /ViewState`; the other entries are read, authored and preserved for
 //! printing and export workflows.
 
 use alloc::string::String;
+use alloc::vec::Vec;
 
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
+use crate::optional_content::MAX_OC_ENTRIES;
 
 /// An optional-content usage state (`/ON` or `/OFF`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -55,6 +58,28 @@ pub struct OptionalContentUsage {
     pub page_element: Option<String>,
 }
 
+/// How the names of an optional-content usage `/User` dictionary are
+/// interpreted (`/Type`, Table 100).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OptionalContentUsageUserType {
+    /// `/Ind`: the names identify individuals.
+    Individual,
+    /// `/Ttl`: the names identify positions or titles.
+    Title,
+    /// `/Org`: the names identify organizations.
+    Organization,
+}
+
+/// The `/User` dictionary of an optional-content usage dictionary
+/// (Table 100).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OptionalContentUsageUser {
+    /// `/Type`: the kind of user the names identify.
+    pub user_type: OptionalContentUsageUserType,
+    /// `/Name`: the individuals, titles or organizations; non-empty entries.
+    pub names: Vec<String>,
+}
+
 impl Document {
     /// Read a declared group's `/Usage` dictionary (8.11.4.4).
     ///
@@ -80,6 +105,35 @@ impl Document {
             ));
         };
         parse_usage(self, &dict)
+    }
+
+    /// Read a declared group's `/Usage /User` audience dictionary
+    /// (8.11.4.4, Table 100).
+    ///
+    /// `id` must match a group listed in `/OCProperties /OCGs`; an undeclared
+    /// group is refused. Returns `None` when the group carries no `/Usage` or
+    /// its `/Usage` has no `/User` entry. `/Type` must be `/Ind`, `/Ttl` or
+    /// `/Org`, and `/Name` must be a non-empty text string or a non-empty
+    /// array of non-empty text strings. Malformed dictionaries, missing or
+    /// unknown types, empty names, arrays past 4096 entries, reference cycles
+    /// or chains deeper than 32 and text past the 4096-byte cap are refused.
+    pub fn optional_content_group_usage_user(
+        &self,
+        id: ObjectId,
+    ) -> Result<Option<OptionalContentUsageUser>> {
+        let groups = self.optional_content_groups()?;
+        let Some(group) = groups.iter().find(|group| group.id.number == id.number) else {
+            return Err(Error::form("the optional content group is not declared"));
+        };
+        let Object::Dictionary(dict) = self.get_object(group.id)? else {
+            return Err(Error::malformed(
+                "an optional content group must be a dictionary",
+            ));
+        };
+        let Some(usage) = usage_dictionary(self, &dict)? else {
+            return Ok(None);
+        };
+        parse_usage_user(self, &usage)
     }
 }
 
@@ -197,6 +251,95 @@ fn parse_creator_info(
         producer: parse_optional_text(document, &info, b"Producer")?,
         creation_date: parse_optional_text(document, &info, b"CreationDate")?,
     }))
+}
+
+fn parse_usage_user(
+    document: &Document,
+    usage: &Dictionary,
+) -> Result<Option<OptionalContentUsageUser>> {
+    let Some(value) = usage.get(b"User") else {
+        return Ok(None);
+    };
+    let user = match document.resolve_oc(value)? {
+        Object::Dictionary(user) => user,
+        Object::Null => return Ok(None),
+        _ => {
+            return Err(Error::malformed(
+                "an optional content usage /User must be a dictionary",
+            ));
+        }
+    };
+    let Some(value) = user.get(b"Type") else {
+        return Err(Error::malformed(
+            "an optional content usage /User needs a /Type name",
+        ));
+    };
+    let user_type = match document.resolve_oc(value)? {
+        Object::Name(name) => match name.as_slice() {
+            b"Ind" => OptionalContentUsageUserType::Individual,
+            b"Ttl" => OptionalContentUsageUserType::Title,
+            b"Org" => OptionalContentUsageUserType::Organization,
+            _ => {
+                return Err(Error::malformed(
+                    "an optional content usage /User /Type must be Ind, Ttl or Org",
+                ));
+            }
+        },
+        _ => {
+            return Err(Error::malformed(
+                "an optional content usage /User /Type must be a name",
+            ));
+        }
+    };
+    let Some(value) = user.get(b"Name") else {
+        return Err(Error::malformed(
+            "an optional content usage /User needs a /Name",
+        ));
+    };
+    let names = parse_user_names(document, value)?;
+    Ok(Some(OptionalContentUsageUser { user_type, names }))
+}
+
+fn parse_user_names(document: &Document, value: &Object) -> Result<Vec<String>> {
+    match document.resolve_oc(value)? {
+        Object::String(string) => Ok(alloc::vec![parse_user_name(&string)?]),
+        Object::Array(entries) => {
+            if entries.is_empty() {
+                return Err(Error::malformed(
+                    "an optional content usage /User /Name must not be an empty array",
+                ));
+            }
+            if entries.len() > MAX_OC_ENTRIES {
+                return Err(Error::TooMany {
+                    what: "optional content usage /User /Name entries",
+                    limit: MAX_OC_ENTRIES,
+                });
+            }
+            let mut names = Vec::with_capacity(entries.len());
+            for entry in &entries {
+                let Object::String(string) = document.resolve_oc(entry)? else {
+                    return Err(Error::malformed(
+                        "an optional content usage /User /Name entry must be a string",
+                    ));
+                };
+                names.push(parse_user_name(&string)?);
+            }
+            Ok(names)
+        }
+        _ => Err(Error::malformed(
+            "an optional content usage /User /Name must be a string or an array of strings",
+        )),
+    }
+}
+
+fn parse_user_name(string: &crate::object::PdfString) -> Result<String> {
+    let name = crate::caps::text_named(string, "an optional content usage /User name")?;
+    if name.is_empty() {
+        return Err(Error::malformed(
+            "an optional content usage /User name must not be empty",
+        ));
+    }
+    Ok(name)
 }
 
 fn parse_optional_text(
