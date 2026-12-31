@@ -121,6 +121,7 @@ mod printer_mark_annotation;
 mod redact_edit;
 mod redact_replacement_edit;
 mod rendition_action_edit;
+mod rendition_detail_edit;
 mod requirements_edit;
 mod screen_annotation_edit;
 mod selector_rendition_edit;
