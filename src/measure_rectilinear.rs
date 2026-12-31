@@ -74,9 +74,10 @@ impl Document {
     /// Read a page's rectilinear measure arrays (§12.9.1 Tables 267-268).
     ///
     /// Returns `None` when the page has no `/Measure`, its `/Measure` is not
-    /// a dictionary, its `/Type` is not `/Measure`, or its `/Subtype` is not
-    /// `/RL` (an absent subtype defaults to `/RL`). Malformed modeled entries
-    /// are errors rather than partial values.
+    /// a dictionary, its `/Type` name is not `/Measure`, or its `/Subtype`
+    /// name is not `/RL` (an absent subtype defaults to `/RL`). Malformed
+    /// modeled entries and non-name `/Type` or `/Subtype` values are errors
+    /// rather than partial values.
     pub fn page_rectilinear_measure(
         &self,
         page_index: usize,
@@ -97,9 +98,11 @@ impl Document {
     /// Read one annotation's rectilinear measure arrays (§12.9.1).
     ///
     /// Returns `None` when the annotation has no `/Measure`, its `/Measure`
-    /// is not a rectilinear dictionary, or its `/Subtype` is not `/RL`. A
-    /// page or annotation index past the end, or a target that is not an
-    /// annotation, is an error.
+    /// is not a rectilinear dictionary, its `/Type` name is not `/Measure`,
+    /// or its `/Subtype` name is not `/RL`. Malformed entries, including
+    /// non-name `/Type` or `/Subtype` values, are errors. A page or
+    /// annotation index past the end, or a target that is not an annotation,
+    /// is an error.
     pub fn annotation_rectilinear_measure(
         &self,
         page_index: usize,
@@ -126,22 +129,18 @@ impl Document {
             });
         }
         if let Some(kind) = measure.get(b"Type")
-            && let Some(name) = self
-                .resolve_shallow(Some(kind))?
-                .as_ref()
-                .and_then(Object::as_name)
-            && name != b"Measure"
+            && self.rectilinear_name(
+                kind,
+                "a rectilinear /Measure dictionary's /Type must be a name",
+            )? != b"Measure"
         {
             return Ok(None);
         }
-        let subtype = match measure.get(b"Subtype") {
-            Some(value) => self
-                .resolve_shallow(Some(value))?
-                .and_then(|value| value.as_name().map(<[u8]>::to_vec)),
-            None => None,
-        };
-        if let Some(name) = &subtype
-            && name != b"RL"
+        if let Some(subtype) = measure.get(b"Subtype")
+            && self.rectilinear_name(
+                subtype,
+                "a rectilinear /Measure dictionary's /Subtype must be a name",
+            )? != b"RL"
         {
             return Ok(None);
         }
@@ -302,6 +301,13 @@ impl Document {
             _ => Err(Error::malformed(
                 "a rectilinear number format text entry must be a text string",
             )),
+        }
+    }
+
+    fn rectilinear_name(&self, value: &Object, what: &'static str) -> Result<Vec<u8>> {
+        match self.resolve_shallow(Some(value))? {
+            Some(Object::Name(name)) => Ok(name),
+            _ => Err(Error::malformed(what)),
         }
     }
 
