@@ -131,6 +131,7 @@ mod named_appearance_streams;
 mod named_destination_names;
 mod named_destination_write;
 mod named_pages;
+mod named_templates;
 pub mod navigate;
 mod needs_rendering;
 pub mod object;
@@ -319,6 +320,7 @@ pub use metadata::{MetadataExtras, MetadataFields, XmpMetadata};
 pub use named_appearance_streams::NamedAppearanceStream;
 pub use named_destination_write::NamedDestinationEntry;
 pub use named_pages::{NamedPage, NamedPageEntry, NamedPageTarget};
+pub use named_templates::{NamedTemplate, NamedTemplateEntry};
 pub use navigate::{
     Action, Annotation, AssociatedFile, Destination, DestinationKind, EmbeddedFile, Link,
     LinkAction, LinkDetail, NamedDestination, OutlineItem, RemoteDestination,
