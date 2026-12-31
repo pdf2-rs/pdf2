@@ -146,6 +146,12 @@ impl Document {
                 limit: MAX_NAME_TREE_NODES,
             });
         }
+        if tree.len() > MAX_NAME_TREE_NODES {
+            return Err(Error::TooMany {
+                what: "name tree entries",
+                limit: MAX_NAME_TREE_NODES,
+            });
+        }
         if let Some(value) = tree.get(b"Names") {
             let owned;
             let items: &[Object] = match value {
