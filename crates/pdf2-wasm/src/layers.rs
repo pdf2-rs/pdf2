@@ -8,8 +8,8 @@
 //! bad page/scale throws without touching the document or the canvas.
 
 use js_sys::{Array, Reflect, Uint8ClampedArray};
+use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
-use wasm_bindgen::{Clamped, JsCast};
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, ImageData};
 
 use pdf2::{
@@ -279,12 +279,9 @@ pub(crate) fn paint_canvas(
     let context = context
         .dyn_into::<CanvasRenderingContext2d>()
         .map_err(|error| JsError::new(&format!("2d context: {error:?}")))?;
-    let image = ImageData::new_with_u8_clamped_array_and_sh(
-        Clamped(rendered.canvas.pixels()),
-        width,
-        height,
-    )
-    .map_err(|error| JsError::new(&format!("ImageData: {error:?}")))?;
+    let pixels = crate::u8_clamped_array(rendered.canvas.pixels())?;
+    let image = ImageData::new_with_js_u8_clamped_array_and_sh(&pixels, width, height)
+        .map_err(|error| JsError::new(&format!("ImageData: {error:?}")))?;
     context
         .put_image_data(&image, 0.0, 0.0)
         .map_err(|error| JsError::new(&format!("putImageData: {error:?}")))?;
