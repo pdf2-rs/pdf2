@@ -94,34 +94,19 @@ fn user_dictionary(user: &OptionalContentUsageUser) -> Result<Dictionary> {
     Ok(dict)
 }
 
-fn usage_for_edit(edit: &MutableDocument, dict: &Dictionary) -> Result<Option<Dictionary>> {
-    let Some(value) = dict.get(b"Usage") else {
-        return Ok(None);
+fn usage_entry(
+    edit: &MutableDocument,
+    group: &Dictionary,
+) -> Result<(Option<ObjectId>, Option<Dictionary>)> {
+    let Some(value) = group.get(b"Usage").cloned() else {
+        return Ok((None, None));
     };
-    let mut current = value.clone();
-    let mut path: alloc::vec::Vec<u32> = alloc::vec::Vec::new();
-    loop {
-        match current {
-            Object::Reference(id) => {
-                if path.contains(&id.number) {
-                    return Err(Error::malformed("optional content reference cycle"));
-                }
-                if path.len() >= 32 {
-                    return Err(Error::malformed(
-                        "optional content reference chain is too deep",
-                    ));
-                }
-                path.push(id.number);
-                current = edit.get_object(id)?;
-            }
-            Object::Dictionary(usage) => return Ok(Some(usage)),
-            Object::Null => return Ok(None),
-            _ => {
-                return Err(Error::malformed(
-                    "an optional content group /Usage must be a dictionary",
-                ));
-            }
-        }
+    match resolve_usage_object(edit, &value)? {
+        (_, Object::Null) => Ok((None, None)),
+        (id, Object::Dictionary(dict)) => Ok((id, Some(dict))),
+        _ => Err(Error::malformed(
+            "an optional content group /Usage must be a dictionary",
+        )),
     }
 }
 
@@ -178,10 +163,12 @@ impl MutableDocument {
     /// is refused. `Some` writes `/Type` (`/Ind`, `/Ttl` or `/Org`) and
     /// `/Name` (one name as a text string, several as an array); `None`
     /// removes `/User`. Every other `/Usage` entry and every other key of the
-    /// group dictionary is preserved, and `/Usage` is removed when clearing
-    /// leaves it empty. An empty name list, empty names, more than 4096 names
-    /// and text past the 4096-byte cap are refused before anything changes,
-    /// and documents without optional-content groups are refused.
+    /// group dictionary is preserved, and an inline `/Usage` is removed when
+    /// clearing leaves it empty. An indirect `/Usage` object is updated in
+    /// place so its reference and any other group sharing it keep the change.
+    /// An empty name list, empty names, more than 4096 names and text past
+    /// the 4096-byte cap are refused before anything changes, and documents
+    /// without optional-content groups are refused.
     pub fn set_optional_content_group_usage_user(
         &mut self,
         id: ObjectId,
@@ -204,21 +191,26 @@ impl MutableDocument {
                 .as_dict()
                 .cloned()
                 .ok_or_else(|| Error::form("an optional content group must be a dictionary"))?;
-            let usage = usage_for_edit(edit, &dict)?;
+            let (usage_id, usage) = usage_entry(edit, &dict)?;
             match (usage, &user) {
-                (Some(mut usage), Some(user)) => {
+                (usage, Some(user)) => {
+                    let mut usage = usage.unwrap_or_else(Dictionary::new);
                     usage.insert("User", Object::Dictionary(user.clone()));
-                    dict.insert("Usage", Object::Dictionary(usage));
-                }
-                (None, Some(user)) => {
-                    let mut usage = Dictionary::new();
-                    usage.insert("User", Object::Dictionary(user.clone()));
+                    if let Some(id) = usage_id {
+                        edit.set_object(id, Object::Dictionary(usage));
+                        return Ok(());
+                    }
                     dict.insert("Usage", Object::Dictionary(usage));
                 }
                 (Some(mut usage), None) => {
-                    usage.remove(b"User");
-                    if usage.is_empty() {
+                    if usage.remove(b"User").is_none() {
+                        return Ok(());
+                    }
+                    if usage.is_empty() && usage_id.is_none() {
                         dict.remove(b"Usage");
+                    } else if let Some(id) = usage_id {
+                        edit.set_object(id, Object::Dictionary(usage));
+                        return Ok(());
                     } else {
                         dict.insert("Usage", Object::Dictionary(usage));
                     }
@@ -319,18 +311,7 @@ impl MutableDocument {
                 .as_dict()
                 .cloned()
                 .ok_or_else(|| Error::form("an optional content group must be a dictionary"))?;
-            let (usage_id, mut usage) = match group.get(b"Usage").cloned() {
-                None => (None, None),
-                Some(value) => match resolve_usage_object(edit, &value)? {
-                    (_, Object::Null) => (None, None),
-                    (id, Object::Dictionary(dict)) => (id, Some(dict)),
-                    _ => {
-                        return Err(Error::malformed(
-                            "an optional content group /Usage must be a dictionary",
-                        ));
-                    }
-                },
-            };
+            let (usage_id, mut usage) = usage_entry(edit, &group)?;
             match zoom {
                 Some(zoom) => {
                     let mut usage = usage.take().unwrap_or_else(Dictionary::new);
