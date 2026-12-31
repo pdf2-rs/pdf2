@@ -44,6 +44,7 @@ mod form_create_push;
 mod form_create_signature;
 mod form_default_resources_edit;
 mod form_edit;
+mod form_field_lock_edit;
 mod form_metadata_edit;
 mod form_option_edit;
 mod form_remove;

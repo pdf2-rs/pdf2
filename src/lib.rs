@@ -102,6 +102,7 @@ mod form_data;
 mod form_data_fdf;
 mod form_default_resources;
 mod form_field_count;
+mod form_field_lock;
 mod form_field_names;
 mod form_metadata;
 pub mod forms;
@@ -299,6 +300,7 @@ pub use form_create::{
 };
 pub use form_data::{FormData, FormDataField};
 pub use form_default_resources::{FormDefaultResources, FormFontResource};
+pub use form_field_lock::{FIELD_LOCK_ACTIONS, FormFieldLock};
 pub use form_metadata::FormFieldMetadata;
 pub use forms::{ChoiceOption, Field, FieldKind, FieldValue, Widget, field, fields};
 pub use geospatial::{CoordinateSystem, Geospatial};
