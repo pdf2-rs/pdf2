@@ -163,6 +163,7 @@ pub mod page_pressteps;
 pub mod page_struct_parents;
 pub mod page_thumbnail;
 pub mod page_viewport;
+pub mod point_data;
 pub mod viewer_print;
 pub mod xmp_xml;
 
@@ -386,6 +387,7 @@ pub use parser::stream::ContentToken;
 pub use parser::{IndirectObject, Parser, parse_indirect_object, parse_object};
 pub use parts::DocumentPart;
 pub use piece::PagePiece;
+pub use point_data::{MAX_POINT_DATA_POINTS, PointData};
 pub use requirements::DocumentRequirement;
 pub use structure::{StructChild, StructNode};
 pub use viewer::ViewerPreferences;
