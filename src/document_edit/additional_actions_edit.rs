@@ -229,24 +229,25 @@ impl MutableDocument {
         self.set_page_additional_actions(index, &PageAdditionalActions::default())
     }
 
-    /// Replace one annotation's `/AA` additional-actions dictionary
+    /// Write one annotation's `/AA` pointer and focus triggers
     /// (§12.5.3 Table 166, §12.6.3).
     ///
     /// `/E`, `/X`, `/D`, `/U`, `/Fo` and `/Bl` are written from the modeled
-    /// triggers; a trigger that is `None` is omitted and an all-`None` struct
-    /// removes `/AA`, preserving the annotation's unrelated keys. The target
-    /// must be an annotation dictionary with a `/Subtype` name; `/Fo` and
-    /// `/Bl` are refused for non-widget annotations. Actions are serialized
-    /// and validated through [`ActionDetail`], so unsupported, malformed or
-    /// oversized actions and invalid destinations are refused before anything
-    /// changes.
+    /// triggers; a trigger that is `None` is omitted. Other `/AA` triggers
+    /// (`/PO`, `/PC`, `/PV`, `/PI` and unknown keys) and the annotation's
+    /// unrelated keys are preserved; when no `/AA` entries remain, `/AA` is
+    /// removed. The target must be an annotation dictionary with a `/Subtype`
+    /// name; `/Fo` and `/Bl` are refused for non-widget annotations. Actions
+    /// are serialized and validated through [`ActionDetail`], so unsupported,
+    /// malformed or oversized actions and invalid destinations are refused
+    /// before anything changes.
     pub fn set_page_annotation_additional_actions(
         &mut self,
         index: usize,
         annotation_index: usize,
         actions: &AnnotationAdditionalActions,
     ) -> Result<()> {
-        let (_, is_widget) = annotation_target(self, index, annotation_index)?;
+        let (dict, is_widget) = annotation_target(self, index, annotation_index)?;
         if !is_widget && (actions.focus.is_some() || actions.blur.is_some()) {
             return Err(Error::malformed(
                 "annotation /Fo and /Bl triggers apply only to widget annotations",
@@ -260,13 +261,34 @@ impl MutableDocument {
             ("Fo", actions.focus.as_ref()),
             ("Bl", actions.blur.as_ref()),
         ];
-        let aa = detail_entries_dictionary(self, &entries)?;
-        self.update_annotation(index, annotation_index, |dict| match aa {
-            Some(aa) => {
-                dict.insert("AA", Object::Dictionary(aa));
+        let new = detail_entries_dictionary(self, &entries)?;
+        let mut merged = match dict.get(b"AA") {
+            Some(value) => match super::shallow(self, Some(value))? {
+                Some(Object::Dictionary(existing)) => existing,
+                Some(Object::Null) | None => Dictionary::new(),
+                _ => return Err(Error::malformed("/AA must be a dictionary")),
+            },
+            None => Dictionary::new(),
+        };
+        for key in [b"E".as_slice(), b"X", b"D", b"U", b"Fo", b"Bl"] {
+            merged.remove(key);
+        }
+        if let Some(new) = new {
+            for (key, value) in new.entries() {
+                merged.insert(key.clone(), value.clone());
             }
-            None => {
-                dict.remove(b"AA");
+        }
+        if merged.len() > MAX_ACTIONS_ENTRIES {
+            return Err(Error::TooMany {
+                what: "an annotation /AA dictionary's entries",
+                limit: MAX_ACTIONS_ENTRIES,
+            });
+        }
+        self.update_annotation(index, annotation_index, |target| {
+            if merged.is_empty() {
+                target.remove(b"AA");
+            } else {
+                target.insert("AA", Object::Dictionary(merged));
             }
         })
     }
