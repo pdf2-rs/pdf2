@@ -46,9 +46,10 @@ impl Document {
     /// The `/P` associated page references of page `index`'s annotations, in
     /// `/Annots` order (§12.5.2 Table 166, §12.5.6.18 Table 190).
     ///
-    /// Each entry is `None` when the annotation has no `/P` or carries an
-    /// explicit null. A `/P` that is not an indirect reference, or whose
-    /// target is not a page dictionary, is refused as malformed.
+    /// Each entry is `None` when the annotation has no `/P`, carries an
+    /// explicit null, or references a null object. A `/P` that is not an
+    /// indirect reference, or whose non-null target is not a page
+    /// dictionary, is refused as malformed.
     pub fn page_annotation_page_references(
         &self,
         index: usize,
@@ -72,11 +73,16 @@ impl Document {
                     ));
                 }
             };
+            let target = self.resolve_shallow(Some(&Object::Reference(page_ref)))?;
+            if matches!(target, Some(Object::Null)) {
+                out.push(None);
+                continue;
+            }
             let page_index =
                 self.with_page_indices(|indices| Ok(indices.get(&page_ref).copied()))?;
             if page_index.is_none() {
-                match self.get_object(page_ref)? {
-                    Object::Dictionary(page) if is_page_dictionary(self, &page)? => {}
+                match target {
+                    Some(Object::Dictionary(page)) if is_page_dictionary(self, &page)? => {}
                     _ => {
                         return Err(Error::malformed(
                             "an annotation /P must reference a page dictionary",
