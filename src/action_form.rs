@@ -133,6 +133,9 @@ impl Document {
         let Some(file) = self.action_file_name(dict.get(b"F"))? else {
             return Ok(ActionDetail::Action(Action::Other("other")));
         };
+        if file.is_empty() {
+            return Err(Error::malformed("a /SubmitForm action needs a URL"));
+        }
         let Some(fields) = self.form_fields(dict.get(b"Fields"), budget)? else {
             return Ok(ActionDetail::Action(Action::Other("other")));
         };
