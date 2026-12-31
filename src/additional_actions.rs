@@ -195,9 +195,11 @@ impl Document {
     /// `/Annots` order (§12.5.3 Table 166, §12.6.3).
     ///
     /// Each entry is `None` when the annotation has no `/AA` dictionary.
-    /// A non-dictionary `/AA`, a non-dictionary trigger value, more than 4096
-    /// `/AA` entries and action-model errors are refused like the catalog and
-    /// page readers. Retained action fields share the
+    /// A non-widget annotation carrying a `/Fo` or `/Bl` trigger is refused as
+    /// malformed (Table 166 limits those triggers to widgets), matching the
+    /// writer. A non-dictionary `/AA`, a non-dictionary trigger value, more
+    /// than 4096 `/AA` entries and action-model errors are refused like the
+    /// catalog and page readers. Retained action fields share the
     /// [`ACTION_AGGREGATE_MAX_ENTRIES`](crate::ACTION_AGGREGATE_MAX_ENTRIES)
     /// budget across every annotation and trigger on the page.
     pub fn page_annotation_additional_actions(
@@ -213,14 +215,20 @@ impl Document {
                 out.push(None);
                 continue;
             };
-            out.push(Some(AnnotationAdditionalActions {
+            let actions = AnnotationAdditionalActions {
                 enter: trigger_detail_budget(self, &aa, b"E", &mut budget)?,
                 exit: trigger_detail_budget(self, &aa, b"X", &mut budget)?,
                 mouse_down: trigger_detail_budget(self, &aa, b"D", &mut budget)?,
                 mouse_up: trigger_detail_budget(self, &aa, b"U", &mut budget)?,
                 focus: trigger_detail_budget(self, &aa, b"Fo", &mut budget)?,
                 blur: trigger_detail_budget(self, &aa, b"Bl", &mut budget)?,
-            }));
+            };
+            if dict.subtype() != "Widget" && (actions.focus.is_some() || actions.blur.is_some()) {
+                return Err(Error::malformed(
+                    "annotation /Fo and /Bl triggers apply only to widget annotations",
+                ));
+            }
+            out.push(Some(actions));
         }
         Ok(out)
     }
