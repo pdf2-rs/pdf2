@@ -14,7 +14,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::caps;
-use crate::document::Document;
+use crate::document::{Document, ObjectSource};
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
 
@@ -151,126 +151,180 @@ pub(crate) fn validate_extgstate_print_entries(entries: &ExtGStatePrintEntries) 
     Ok(())
 }
 
+fn extgstate_resolve<S: ObjectSource + ?Sized>(
+    source: &S,
+    value: &Object,
+) -> Result<Option<Object>> {
+    let mut current = value.clone();
+    for _ in 0..MAX_REFERENCE_DEPTH {
+        match current {
+            Object::Reference(id) => current = source.get_object(id)?,
+            Object::Null => return Ok(None),
+            other => return Ok(Some(other)),
+        }
+    }
+    Err(Error::malformed(
+        "an /ExtGState indirect reference chain is too deep",
+    ))
+}
+
+fn extgstate_bool<S: ObjectSource + ?Sized>(
+    source: &S,
+    dict: &Dictionary,
+    key: &[u8],
+    what: &'static str,
+) -> Result<Option<bool>> {
+    let Some(value) = dict.get(key) else {
+        return Ok(None);
+    };
+    match extgstate_resolve(source, value)? {
+        None => Ok(None),
+        Some(Object::Boolean(flag)) => Ok(Some(flag)),
+        Some(_) => Err(Error::malformed(what)),
+    }
+}
+
+fn extgstate_overprint_mode<S: ObjectSource + ?Sized>(
+    source: &S,
+    dict: &Dictionary,
+) -> Result<Option<i64>> {
+    let Some(value) = dict.get(b"OPM") else {
+        return Ok(None);
+    };
+    match extgstate_resolve(source, value)? {
+        None => Ok(None),
+        Some(Object::Integer(mode)) if (0..=3).contains(&mode) => Ok(Some(mode)),
+        Some(_) => Err(Error::malformed(
+            "an /ExtGState /OPM overprint mode must be an integer between 0 and 3",
+        )),
+    }
+}
+
+fn extgstate_rendering_intent<S: ObjectSource + ?Sized>(
+    source: &S,
+    dict: &Dictionary,
+) -> Result<Option<String>> {
+    let Some(value) = dict.get(b"RI") else {
+        return Ok(None);
+    };
+    match extgstate_resolve(source, value)? {
+        None => Ok(None),
+        Some(Object::Name(name)) => {
+            let intent = caps::bytes(&name)?;
+            validate_rendering_intent(&intent)?;
+            Ok(Some(intent))
+        }
+        Some(_) => Err(Error::malformed(
+            "an /ExtGState /RI rendering intent must be a name",
+        )),
+    }
+}
+
+fn extgstate_presence<S: ObjectSource + ?Sized>(
+    source: &S,
+    dict: &Dictionary,
+    key: &[u8],
+    what: &'static str,
+) -> Result<bool> {
+    let Some(value) = dict.get(key) else {
+        return Ok(false);
+    };
+    let Some(resolved) = extgstate_resolve(source, value)? else {
+        return Ok(false);
+    };
+    match resolved {
+        Object::Name(name) => {
+            if name.is_empty() {
+                return Err(Error::malformed(what));
+            }
+            caps::bytes(&name)?;
+            Ok(true)
+        }
+        Object::Dictionary(inner) => {
+            if inner.entries().len() > MAX_EXTGSTATE_ENTRIES {
+                return Err(Error::TooMany {
+                    what: "an /ExtGState transfer or halftone dictionary's entries",
+                    limit: MAX_EXTGSTATE_ENTRIES,
+                });
+            }
+            Ok(true)
+        }
+        Object::Stream(stream) => {
+            if stream.dict().entries().len() > MAX_EXTGSTATE_ENTRIES {
+                return Err(Error::TooMany {
+                    what: "an /ExtGState transfer or halftone stream dictionary's entries",
+                    limit: MAX_EXTGSTATE_ENTRIES,
+                });
+            }
+            Ok(true)
+        }
+        _ => Err(Error::malformed(what)),
+    }
+}
+
+fn extgstate_black_point<S: ObjectSource + ?Sized>(
+    source: &S,
+    dict: &Dictionary,
+) -> Result<Option<String>> {
+    let Some(value) = dict.get(b"UseBlackPtComp") else {
+        return Ok(None);
+    };
+    match extgstate_resolve(source, value)? {
+        None => Ok(None),
+        Some(Object::Name(name)) => {
+            let value = caps::bytes(&name)?;
+            validate_black_point_compensation(&value)?;
+            Ok(Some(value))
+        }
+        Some(_) => Err(Error::malformed(
+            "an /ExtGState /UseBlackPtComp entry must be a name",
+        )),
+    }
+}
+
+/// Validate every print, colour-state and black point compensation entry of one
+/// existing `/ExtGState` state dictionary with the same rules the readers use.
+pub(crate) fn validate_extgstate_state_entries<S: ObjectSource + ?Sized>(
+    source: &S,
+    dict: &Dictionary,
+) -> Result<()> {
+    extgstate_bool(
+        source,
+        dict,
+        b"OP",
+        "an /ExtGState /OP entry must be a boolean",
+    )?;
+    extgstate_bool(
+        source,
+        dict,
+        b"op",
+        "an /ExtGState /op entry must be a boolean",
+    )?;
+    extgstate_overprint_mode(source, dict)?;
+    extgstate_rendering_intent(source, dict)?;
+    extgstate_presence(
+        source,
+        dict,
+        b"TR",
+        "an /ExtGState /TR entry must be a name, dictionary or stream",
+    )?;
+    extgstate_presence(
+        source,
+        dict,
+        b"TR2",
+        "an /ExtGState /TR2 entry must be a name, dictionary or stream",
+    )?;
+    extgstate_presence(
+        source,
+        dict,
+        b"HT",
+        "an /ExtGState /HT entry must be a name, dictionary or stream",
+    )?;
+    extgstate_black_point(source, dict)?;
+    Ok(())
+}
+
 impl Document {
-    fn extgstate_resolve(&self, value: &Object) -> Result<Option<Object>> {
-        let mut current = value.clone();
-        for _ in 0..MAX_REFERENCE_DEPTH {
-            match current {
-                Object::Reference(id) => current = self.get_object(id)?,
-                Object::Null => return Ok(None),
-                other => return Ok(Some(other)),
-            }
-        }
-        Err(Error::malformed(
-            "an /ExtGState indirect reference chain is too deep",
-        ))
-    }
-
-    fn extgstate_bool(
-        &self,
-        dict: &Dictionary,
-        key: &[u8],
-        what: &'static str,
-    ) -> Result<Option<bool>> {
-        let Some(value) = dict.get(key) else {
-            return Ok(None);
-        };
-        match self.extgstate_resolve(value)? {
-            None => Ok(None),
-            Some(Object::Boolean(flag)) => Ok(Some(flag)),
-            Some(_) => Err(Error::malformed(what)),
-        }
-    }
-
-    fn extgstate_overprint_mode(&self, dict: &Dictionary) -> Result<Option<i64>> {
-        let Some(value) = dict.get(b"OPM") else {
-            return Ok(None);
-        };
-        match self.extgstate_resolve(value)? {
-            None => Ok(None),
-            Some(Object::Integer(mode)) if (0..=3).contains(&mode) => Ok(Some(mode)),
-            Some(_) => Err(Error::malformed(
-                "an /ExtGState /OPM overprint mode must be an integer between 0 and 3",
-            )),
-        }
-    }
-
-    fn extgstate_rendering_intent(&self, dict: &Dictionary) -> Result<Option<String>> {
-        let Some(value) = dict.get(b"RI") else {
-            return Ok(None);
-        };
-        match self.extgstate_resolve(value)? {
-            None => Ok(None),
-            Some(Object::Name(name)) => {
-                let intent = caps::bytes(&name)?;
-                validate_rendering_intent(&intent)?;
-                Ok(Some(intent))
-            }
-            Some(_) => Err(Error::malformed(
-                "an /ExtGState /RI rendering intent must be a name",
-            )),
-        }
-    }
-
-    fn extgstate_presence(
-        &self,
-        dict: &Dictionary,
-        key: &[u8],
-        what: &'static str,
-    ) -> Result<bool> {
-        let Some(value) = dict.get(key) else {
-            return Ok(false);
-        };
-        let Some(resolved) = self.extgstate_resolve(value)? else {
-            return Ok(false);
-        };
-        match resolved {
-            Object::Name(name) => {
-                if name.is_empty() {
-                    return Err(Error::malformed(what));
-                }
-                caps::bytes(&name)?;
-                Ok(true)
-            }
-            Object::Dictionary(inner) => {
-                if inner.entries().len() > MAX_EXTGSTATE_ENTRIES {
-                    return Err(Error::TooMany {
-                        what: "an /ExtGState transfer or halftone dictionary's entries",
-                        limit: MAX_EXTGSTATE_ENTRIES,
-                    });
-                }
-                Ok(true)
-            }
-            Object::Stream(stream) => {
-                if stream.dict().entries().len() > MAX_EXTGSTATE_ENTRIES {
-                    return Err(Error::TooMany {
-                        what: "an /ExtGState transfer or halftone stream dictionary's entries",
-                        limit: MAX_EXTGSTATE_ENTRIES,
-                    });
-                }
-                Ok(true)
-            }
-            _ => Err(Error::malformed(what)),
-        }
-    }
-
-    fn extgstate_black_point(&self, dict: &Dictionary) -> Result<Option<String>> {
-        let Some(value) = dict.get(b"UseBlackPtComp") else {
-            return Ok(None);
-        };
-        match self.extgstate_resolve(value)? {
-            None => Ok(None),
-            Some(Object::Name(name)) => {
-                let value = caps::bytes(&name)?;
-                validate_black_point_compensation(&value)?;
-                Ok(Some(value))
-            }
-            Some(_) => Err(Error::malformed(
-                "an /ExtGState /UseBlackPtComp entry must be a name",
-            )),
-        }
-    }
-
     /// Read the `/UseBlackPtComp` black point compensation entry of page
     /// `index`'s effective `/Resources /ExtGState` dictionary (§8.4.5
     /// Table 58).
@@ -295,7 +349,7 @@ impl Document {
         let Some(extgstate) = resources.get(b"ExtGState") else {
             return Ok(Vec::new());
         };
-        let states = match self.extgstate_resolve(extgstate)? {
+        let states = match extgstate_resolve(self, extgstate)? {
             None => return Ok(Vec::new()),
             Some(Object::Dictionary(states)) => states,
             Some(_) => {
@@ -318,7 +372,7 @@ impl Document {
                 ));
             }
             let name = caps::bytes(name)?;
-            let dict = match self.extgstate_resolve(value)? {
+            let dict = match extgstate_resolve(self, value)? {
                 None => continue,
                 Some(Object::Dictionary(dict)) => dict,
                 Some(_) => {
@@ -333,7 +387,7 @@ impl Document {
             }
             result.push(ExtGStateBlackPointState {
                 name,
-                use_black_point_compensation: self.extgstate_black_point(&dict)?,
+                use_black_point_compensation: extgstate_black_point(self, &dict)?,
             });
         }
         Ok(result)
@@ -362,7 +416,7 @@ impl Document {
         let Some(extgstate) = resources.get(b"ExtGState") else {
             return Ok(Vec::new());
         };
-        let states = match self.extgstate_resolve(extgstate)? {
+        let states = match extgstate_resolve(self, extgstate)? {
             None => return Ok(Vec::new()),
             Some(Object::Dictionary(states)) => states,
             Some(_) => {
@@ -385,7 +439,7 @@ impl Document {
                 ));
             }
             let name = caps::bytes(name)?;
-            let dict = match self.extgstate_resolve(value)? {
+            let dict = match extgstate_resolve(self, value)? {
                 None => continue,
                 Some(Object::Dictionary(dict)) => dict,
                 Some(_) => {
@@ -400,29 +454,34 @@ impl Document {
             }
             result.push(ExtGStatePrintState {
                 name,
-                overprint_stroke: self.extgstate_bool(
+                overprint_stroke: extgstate_bool(
+                    self,
                     &dict,
                     b"OP",
                     "an /ExtGState /OP entry must be a boolean",
                 )?,
-                overprint_fill: self.extgstate_bool(
+                overprint_fill: extgstate_bool(
+                    self,
                     &dict,
                     b"op",
                     "an /ExtGState /op entry must be a boolean",
                 )?,
-                overprint_mode: self.extgstate_overprint_mode(&dict)?,
-                rendering_intent: self.extgstate_rendering_intent(&dict)?,
-                has_transfer: self.extgstate_presence(
+                overprint_mode: extgstate_overprint_mode(self, &dict)?,
+                rendering_intent: extgstate_rendering_intent(self, &dict)?,
+                has_transfer: extgstate_presence(
+                    self,
                     &dict,
                     b"TR",
                     "an /ExtGState /TR entry must be a name, dictionary or stream",
                 )?,
-                has_transfer2: self.extgstate_presence(
+                has_transfer2: extgstate_presence(
+                    self,
                     &dict,
                     b"TR2",
                     "an /ExtGState /TR2 entry must be a name, dictionary or stream",
                 )?,
-                has_halftone: self.extgstate_presence(
+                has_halftone: extgstate_presence(
+                    self,
                     &dict,
                     b"HT",
                     "an /ExtGState /HT entry must be a name, dictionary or stream",
