@@ -12,6 +12,7 @@ mod annotation_intent_edit;
 mod annotation_language_edit;
 mod annotation_metadata_edit;
 mod annotation_mk_extra_edit;
+mod annotation_page_reference_edit;
 mod annotation_path_edit;
 mod annotation_printer_mark_edit;
 mod annotation_properties_edit;
