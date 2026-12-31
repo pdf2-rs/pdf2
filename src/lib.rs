@@ -415,6 +415,7 @@ pub use page_extgstate::{
 pub use page_extgstate_flatness::{
     ExtGStateFlatnessEntries, ExtGStateFlatnessState, PageExtGStateFlatnessState,
 };
+pub use page_extgstate_font::{ExtGStateFontEntries, ExtGStateFontState, PageExtGStateFontState};
 pub use page_extgstate_halftone_origin::{
     ExtGStateHalftoneOriginEntries, ExtGStateHalftoneOriginState, PageExtGStateHalftoneOriginState,
 };
