@@ -6,7 +6,11 @@ use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::named_destination_write::text_string;
 use crate::object::{Dictionary, Object, ObjectId};
-use crate::oc_usage::{OptionalContentUsage, OptionalContentUsageState};
+use crate::oc_usage::{
+    OptionalContentUsage, OptionalContentUsageState, OptionalContentUsageUser,
+    OptionalContentUsageUserType,
+};
+use crate::optional_content::MAX_OC_ENTRIES;
 
 fn state_name(state: OptionalContentUsageState) -> &'static str {
     match state {
@@ -44,6 +48,81 @@ fn usage_dictionary(usage: &OptionalContentUsage) -> Result<Dictionary> {
         dict.insert("PageElement", text_string(page_element)?);
     }
     Ok(dict)
+}
+
+fn user_type_name(user_type: OptionalContentUsageUserType) -> &'static str {
+    match user_type {
+        OptionalContentUsageUserType::Individual => "Ind",
+        OptionalContentUsageUserType::Title => "Ttl",
+        OptionalContentUsageUserType::Organization => "Org",
+    }
+}
+
+fn user_dictionary(user: &OptionalContentUsageUser) -> Result<Dictionary> {
+    if user.names.is_empty() {
+        return Err(Error::form(
+            "an optional content usage /User must list at least one name",
+        ));
+    }
+    if user.names.len() > MAX_OC_ENTRIES {
+        return Err(Error::TooMany {
+            what: "optional content usage /User /Name entries",
+            limit: MAX_OC_ENTRIES,
+        });
+    }
+    for name in &user.names {
+        if name.is_empty() {
+            return Err(Error::form(
+                "an optional content usage /User name must not be empty",
+            ));
+        }
+        crate::caps::check_text(name)?;
+    }
+    let name = match user.names.as_slice() {
+        [single] => text_string(single)?,
+        names => {
+            let mut entries = alloc::vec::Vec::with_capacity(names.len());
+            for name in names {
+                entries.push(text_string(name)?);
+            }
+            Object::Array(entries)
+        }
+    };
+    let mut dict = Dictionary::new();
+    dict.insert("Type", Object::name(user_type_name(user.user_type)));
+    dict.insert("Name", name);
+    Ok(dict)
+}
+
+fn usage_for_edit(edit: &MutableDocument, dict: &Dictionary) -> Result<Option<Dictionary>> {
+    let Some(value) = dict.get(b"Usage") else {
+        return Ok(None);
+    };
+    let mut current = value.clone();
+    let mut path: alloc::vec::Vec<u32> = alloc::vec::Vec::new();
+    loop {
+        match current {
+            Object::Reference(id) => {
+                if path.contains(&id.number) {
+                    return Err(Error::malformed("optional content reference cycle"));
+                }
+                if path.len() >= 32 {
+                    return Err(Error::malformed(
+                        "optional content reference chain is too deep",
+                    ));
+                }
+                path.push(id.number);
+                current = edit.get_object(id)?;
+            }
+            Object::Dictionary(usage) => return Ok(Some(usage)),
+            Object::Null => return Ok(None),
+            _ => {
+                return Err(Error::malformed(
+                    "an optional content group /Usage must be a dictionary",
+                ));
+            }
+        }
+    }
 }
 
 impl MutableDocument {
@@ -86,6 +165,65 @@ impl MutableDocument {
                 None => {
                     dict.remove(b"Usage");
                 }
+            }
+            edit.set_object(canonical, Object::Dictionary(dict));
+            Ok(())
+        })
+    }
+
+    /// Set or clear one optional-content group's `/Usage /User` dictionary
+    /// (8.11.4.4, Table 100).
+    ///
+    /// The group must be declared in `/OCProperties /OCGs`; an undeclared id
+    /// is refused. `Some` writes `/Type` (`/Ind`, `/Ttl` or `/Org`) and
+    /// `/Name` (one name as a text string, several as an array); `None`
+    /// removes `/User`. Every other `/Usage` entry and every other key of the
+    /// group dictionary is preserved, and `/Usage` is removed when clearing
+    /// leaves it empty. An empty name list, empty names, more than 4096 names
+    /// and text past the 4096-byte cap are refused before anything changes,
+    /// and documents without optional-content groups are refused.
+    pub fn set_optional_content_group_usage_user(
+        &mut self,
+        id: ObjectId,
+        user: Option<&OptionalContentUsageUser>,
+    ) -> Result<()> {
+        let user = match user {
+            Some(user) => Some(user_dictionary(user)?),
+            None => None,
+        };
+        self.atomic(|edit| {
+            let Some(state) = load(edit)? else {
+                return Err(Error::form(
+                    "the catalog declares no optional content groups",
+                ));
+            };
+            let ids = group_ids(edit, &state.properties)?;
+            let canonical = find_group(&ids, id)?;
+            let mut dict = edit
+                .get_object(canonical)?
+                .as_dict()
+                .cloned()
+                .ok_or_else(|| Error::form("an optional content group must be a dictionary"))?;
+            let usage = usage_for_edit(edit, &dict)?;
+            match (usage, &user) {
+                (Some(mut usage), Some(user)) => {
+                    usage.insert("User", Object::Dictionary(user.clone()));
+                    dict.insert("Usage", Object::Dictionary(usage));
+                }
+                (None, Some(user)) => {
+                    let mut usage = Dictionary::new();
+                    usage.insert("User", Object::Dictionary(user.clone()));
+                    dict.insert("Usage", Object::Dictionary(usage));
+                }
+                (Some(mut usage), None) => {
+                    usage.remove(b"User");
+                    if usage.is_empty() {
+                        dict.remove(b"Usage");
+                    } else {
+                        dict.insert("Usage", Object::Dictionary(usage));
+                    }
+                }
+                (None, None) => return Ok(()),
             }
             edit.set_object(canonical, Object::Dictionary(dict));
             Ok(())
