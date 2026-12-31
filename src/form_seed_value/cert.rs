@@ -37,12 +37,73 @@ pub struct SeedValueCertificate {
     /// `/SignaturePolicyOID` (PDF 2.0): the signature policy object identifier.
     pub signature_policy_oid: Option<String>,
     /// `/SignaturePolicyHashValue` (PDF 2.0): the signature policy hash value.
+    ///
+    /// This is a byte string, not text: each PDF byte maps to the Unicode
+    /// code point with the same value (U+0000..=U+00FF), so arbitrary hash
+    /// bytes survive without text decoding. Use
+    /// [`signature_policy_hash_value_bytes`](Self::signature_policy_hash_value_bytes)
+    /// to recover the raw bytes.
     pub signature_policy_hash_value: Option<String>,
     /// `/SignaturePolicyHashAlgorithm` (PDF 2.0): the hash algorithm name.
     pub signature_policy_hash_algorithm: Option<String>,
     /// `/SignaturePolicyCommitmentType` (PDF 2.0): acceptable commitment
     /// types; an empty string means every defined commitment.
     pub signature_policy_commitment_type: Vec<String>,
+}
+
+impl SeedValueCertificate {
+    /// The raw PDF string bytes of `/SignaturePolicyHashValue`, preserving
+    /// every byte.
+    ///
+    /// The [`signature_policy_hash_value`](Self::signature_policy_hash_value)
+    /// field holds a byte-preserving string whose characters U+0000..=U+00FF
+    /// stand for bytes `0x00..=0xFF`; a wider authored string falls back to
+    /// PDF text encoding.
+    pub fn signature_policy_hash_value_bytes(&self) -> Option<Vec<u8>> {
+        self.signature_policy_hash_value
+            .as_deref()
+            .map(hash_value_bytes)
+    }
+}
+
+/// Decode `/SignaturePolicyHashValue` bytes into the byte-preserving string
+/// stored in [`SeedValueCertificate::signature_policy_hash_value`].
+fn hash_value_string(bytes: &[u8]) -> String {
+    bytes.iter().map(|&byte| char::from(byte)).collect()
+}
+
+/// Encode a `/SignaturePolicyHashValue` string back to PDF string bytes.
+///
+/// A byte-preserving string (every character at most U+00FF) maps back byte
+/// for byte; a wider text string uses PDF's text encoding as before.
+pub(crate) fn hash_value_bytes(value: &str) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(value.len());
+    for character in value.chars() {
+        match u8::try_from(u32::from(character)) {
+            Ok(byte) => bytes.push(byte),
+            Err(_) => return crate::encoding::pdfdoc_encode(value),
+        }
+    }
+    bytes
+}
+
+fn read_hash_value(document: &Document, value: Option<&Object>) -> Result<Option<String>> {
+    match resolve_value(document, value)? {
+        None => Ok(None),
+        Some(Object::String(string)) => {
+            let bytes = string.as_bytes();
+            if bytes.len() > MAX_SEED_VALUE_BYTES {
+                return Err(Error::TooMany {
+                    what: "a seed value byte string",
+                    limit: MAX_SEED_VALUE_BYTES,
+                });
+            }
+            Ok(Some(hash_value_string(bytes)))
+        }
+        Some(_) => Err(Error::malformed(
+            "a certificate seed value /SignaturePolicyHashValue must be a string",
+        )),
+    }
 }
 
 /// Validate one `/SubjectDN` attribute name: non-empty ASCII letters, digits
@@ -158,11 +219,8 @@ pub(super) fn parse_certificate(
         "a certificate seed value /SignaturePolicyOID must be an ASCII string",
         true,
     )?;
-    let signature_policy_hash_value = read_text(
-        document,
-        dict.get(b"SignaturePolicyHashValue"),
-        "a certificate seed value /SignaturePolicyHashValue must be a string",
-    )?;
+    let signature_policy_hash_value =
+        read_hash_value(document, dict.get(b"SignaturePolicyHashValue"))?;
     let signature_policy_hash_algorithm = read_name(
         document,
         dict.get(b"SignaturePolicyHashAlgorithm"),

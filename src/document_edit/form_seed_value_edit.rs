@@ -9,8 +9,8 @@ use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::form_seed_value::{
     CERTIFICATE_SEED_VALUE_FLAG_MASK, FieldSeedValue, MAX_SEED_VALUE_BYTES, MAX_SEED_VALUE_ENTRIES,
-    SEED_VALUE_FLAG_MASK, SeedValueCertificate, SeedValueTimestamp, validate_ascii,
-    validate_attribute_name,
+    SEED_VALUE_FLAG_MASK, SeedValueCertificate, SeedValueTimestamp, hash_value_bytes,
+    validate_ascii, validate_attribute_name,
 };
 use crate::object::{Dictionary, Object, ObjectId, PdfString};
 
@@ -36,6 +36,17 @@ fn text_object(text: &str) -> Result<Object> {
     let mut string = PdfString::literal(Vec::new());
     string.set_text_value(text);
     Ok(Object::String(string))
+}
+
+fn hash_object(value: &str) -> Result<Object> {
+    let bytes = hash_value_bytes(value);
+    if bytes.len() > MAX_SEED_VALUE_BYTES {
+        return Err(Error::TooMany {
+            what: "a seed value byte string",
+            limit: MAX_SEED_VALUE_BYTES,
+        });
+    }
+    Ok(Object::String(PdfString::literal(bytes)))
 }
 
 fn ascii_object(text: &str, message: &'static str, allow_empty: bool) -> Result<Object> {
@@ -210,7 +221,7 @@ fn certificate_object(cert: &SeedValueCertificate) -> Result<Object> {
         );
     }
     if let Some(value) = &cert.signature_policy_hash_value {
-        dict.insert("SignaturePolicyHashValue", text_object(value)?);
+        dict.insert("SignaturePolicyHashValue", hash_object(value)?);
     }
     if let Some(algorithm) = &cert.signature_policy_hash_algorithm {
         dict.insert(

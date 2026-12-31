@@ -22,6 +22,7 @@ use crate::object::{Dictionary, Object};
 
 mod cert;
 pub use cert::SeedValueCertificate;
+pub(crate) use cert::hash_value_bytes;
 pub(crate) use cert::validate_attribute_name;
 
 /// Most entries accepted in one seed-value dictionary or seed-value array.
