@@ -560,17 +560,17 @@ impl PdfDocument {
     /// ones on the page. The offsets are character indices into the line's text.
     #[wasm_bindgen(js_name = searchMatches)]
     pub fn search_matches(&self, needle: &str) -> Result<Vec<f64>, JsError> {
-        let mut out = Vec::new();
-        for page in self.search_matches_of(needle)?.iter() {
+        let pages = self.search_matches_of(needle)?;
+        let total: usize = pages.iter().map(|page| page.matches.len()).sum();
+        let mut out = Vec::with_capacity(total * 6);
+        for page in pages.iter() {
             for hit in &page.matches {
-                out.extend_from_slice(&[
-                    hit.bounds.x0,
-                    hit.bounds.y0,
-                    hit.bounds.x1,
-                    hit.bounds.y1,
-                    hit.start as f64,
-                    hit.end as f64,
-                ]);
+                out.push(hit.bounds.x0);
+                out.push(hit.bounds.y0);
+                out.push(hit.bounds.x1);
+                out.push(hit.bounds.y1);
+                out.push(hit.start as f64);
+                out.push(hit.end as f64);
             }
         }
         Ok(out)
@@ -582,16 +582,17 @@ impl PdfDocument {
     /// `searchTexts(needle)` returns the matched strings in the same order.
     #[wasm_bindgen(js_name = search)]
     pub fn search(&self, needle: &str) -> Result<Vec<f64>, JsError> {
-        let mut out = Vec::new();
-        for hits in self.search_of(needle)?.iter() {
+        let pages = self.search_of(needle)?;
+        let total: usize = pages.iter().map(|page| page.hits.len()).sum();
+        let mut out = Vec::with_capacity(total * 5);
+        for hits in pages.iter() {
+            let page = hits.page as f64;
             for hit in &hits.hits {
-                out.extend_from_slice(&[
-                    hits.page as f64,
-                    hit.bounds.x0,
-                    hit.bounds.y0,
-                    hit.bounds.x1,
-                    hit.bounds.y1,
-                ]);
+                out.push(page);
+                out.push(hit.bounds.x0);
+                out.push(hit.bounds.y0);
+                out.push(hit.bounds.x1);
+                out.push(hit.bounds.y1);
             }
         }
         Ok(out)
@@ -601,10 +602,14 @@ impl PdfDocument {
     #[wasm_bindgen(js_name = searchTexts)]
     pub fn search_texts(&self, needle: &str) -> Result<Vec<String>, JsError> {
         let pages = self.search_of(needle)?;
-        Ok(pages
-            .iter()
-            .flat_map(|hits| hits.hits.iter().map(|hit| hit.text.clone()))
-            .collect())
+        let total: usize = pages.iter().map(|page| page.hits.len()).sum();
+        let mut out = Vec::with_capacity(total);
+        for hits in pages.iter() {
+            for hit in &hits.hits {
+                out.push(hit.text.clone());
+            }
+        }
+        Ok(out)
     }
 
     fn search_of(&self, needle: &str) -> Result<Rc<Vec<pdf2::PageHits>>, JsError> {
