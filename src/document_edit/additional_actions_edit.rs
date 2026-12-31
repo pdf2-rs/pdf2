@@ -8,7 +8,8 @@ use crate::action_detail_write::{action_detail_object, action_step_object};
 use crate::action_next::ActionStep;
 use crate::action_write::{PageTarget, action_object};
 use crate::additional_actions::{
-    AnnotationAdditionalActions, CatalogAdditionalActions, PageAdditionalActions,
+    AnnotationAdditionalActions, AnnotationPageEventActions, CatalogAdditionalActions,
+    MAX_ACTIONS_ENTRIES, PageAdditionalActions,
 };
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
@@ -280,6 +281,74 @@ impl MutableDocument {
             index,
             annotation_index,
             &AnnotationAdditionalActions::default(),
+        )
+    }
+
+    /// Write one annotation's `/AA` page-event triggers (§12.6.3 Table 197).
+    ///
+    /// `/PO`, `/PC`, `/PV` and `/PI` are written from the modeled triggers; a
+    /// trigger that is `None` is omitted. Other `/AA` triggers (`/E`, `/X`,
+    /// `/D`, `/U`, `/Fo`, `/Bl` and unknown keys) and the annotation's
+    /// unrelated keys are preserved; when no `/AA` entries remain, `/AA` is
+    /// removed. Actions are serialized and validated through [`ActionDetail`],
+    /// so unsupported, malformed or oversized actions and invalid destinations
+    /// are refused before anything changes.
+    pub fn set_page_annotation_page_event_actions(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+        actions: &AnnotationPageEventActions,
+    ) -> Result<()> {
+        let (dict, _) = annotation_target(self, index, annotation_index)?;
+        let entries = [
+            ("PO", actions.page_open.as_ref()),
+            ("PC", actions.page_close.as_ref()),
+            ("PV", actions.page_visible.as_ref()),
+            ("PI", actions.page_invisible.as_ref()),
+        ];
+        let new = detail_entries_dictionary(self, &entries)?;
+        let mut merged = match dict.get(b"AA") {
+            Some(value) => match super::shallow(self, Some(value))? {
+                Some(Object::Dictionary(existing)) => existing,
+                Some(Object::Null) | None => Dictionary::new(),
+                _ => return Err(Error::malformed("/AA must be a dictionary")),
+            },
+            None => Dictionary::new(),
+        };
+        for key in [b"PO".as_slice(), b"PC", b"PV", b"PI"] {
+            merged.remove(key);
+        }
+        if let Some(new) = new {
+            for (key, value) in new.entries() {
+                merged.insert(key.clone(), value.clone());
+            }
+        }
+        if merged.len() > MAX_ACTIONS_ENTRIES {
+            return Err(Error::TooMany {
+                what: "an annotation /AA dictionary's entries",
+                limit: MAX_ACTIONS_ENTRIES,
+            });
+        }
+        self.update_annotation(index, annotation_index, |target| {
+            if merged.is_empty() {
+                target.remove(b"AA");
+            } else {
+                target.insert("AA", Object::Dictionary(merged));
+            }
+        })
+    }
+
+    /// Remove one annotation's `/AA` page-event triggers, preserving its other
+    /// `/AA` triggers and unrelated annotation keys.
+    pub fn clear_page_annotation_page_event_actions(
+        &mut self,
+        index: usize,
+        annotation_index: usize,
+    ) -> Result<()> {
+        self.set_page_annotation_page_event_actions(
+            index,
+            annotation_index,
+            &AnnotationPageEventActions::default(),
         )
     }
 }
