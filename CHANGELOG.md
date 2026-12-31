@@ -6,6 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.91.1] — 2026-12-31
+
+### Fixed
+
+- **Movie dictionary setter caps**: aspect, rotate and poster setters now re-check the 4,096-entry cap before writing (`#1907`).
+- **Rectilinear measure validation**: nested NumberFormat `/F` accepts only `D`/`F`/`R`/`T`, and present `/Type`/`/Subtype` entries must be names instead of being treated as absent (`#1908`, `#1913`).
+- **Annotation `/AA` triggers**: `/Fo` and `/Bl` are restricted to widgets on read, and pointer-trigger authoring preserves `/PO` `/PC` `/PV` `/PI` and unknown triggers (`#1909`, `#1912`).
+- **OC usage authoring**: `/User` authoring now updates indirect `/Usage` objects in place, preserving shared references (`#1910`).
+- **OCMD canonical ids**: membership reads and edits canonicalize generation aliases before cycle checks and object updates (`#1911`, `#1918`).
+- **OC configuration pre-check**: direct `/Intent` arrays are length-checked before resolution/cloning (`#1916`).
+- **Bounded direct-array reads**: PointData `/XPTS`/point arrays and Collection color arrays are length-checked before resolution/cloning (`#1915`, `#1919`).
+- **Annotation `/P` null**: an indirect `/P` reference to null is treated as absent, matching direct null (`#1917`).
+- **Movie activation**: boolean `/A` is treated as no activation dictionary, and indirect array elements in time, scale and position entries are resolved (`#1920`, `#1921`).
+
 ## [1.91.0] — 2026-12-31
 
 ### Added
