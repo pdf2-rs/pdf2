@@ -49,8 +49,8 @@ impl PageContentCache {
         let key = ids.to_vec();
         if let Some(old) = self.entries.remove(&key) {
             self.bytes = self.bytes.saturating_sub(old.len());
+            self.order.retain(|entry| entry != &key);
         }
-        self.order.retain(|entry| entry != &key);
         while self.bytes.saturating_add(data.len()) > MAX_CACHED_BYTES {
             let Some(old) = self.order.pop_front() else {
                 break;
@@ -254,5 +254,34 @@ mod tests {
         assert!(cache.get(&second).is_some(), "newer entries stay");
         cache.clear();
         assert!(cache.get(&second).is_none());
+    }
+
+    #[test]
+    fn duplicate_insert_moves_entry_to_newest_and_updates_bytes() {
+        let mut cache = PageContentCache::default();
+        let a = [ObjectId::new(0, 0)];
+        let b = [ObjectId::new(1, 0)];
+        cache.insert(&a, vec![0; MAX_CACHED_ENTRY]);
+        cache.insert(&b, vec![0; MAX_CACHED_ENTRY]);
+        let bytes_before = cache.bytes;
+        cache.insert(&a, vec![1; MAX_CACHED_ENTRY / 2]);
+        assert_eq!(cache.bytes, bytes_before - MAX_CACHED_ENTRY / 2);
+        assert_eq!(cache.order.len(), 2);
+        assert_eq!(cache.order.front(), Some(&b.to_vec()));
+        assert_eq!(cache.order.back(), Some(&a.to_vec()));
+        assert_eq!(cache.get(&a), Some(&vec![1; MAX_CACHED_ENTRY / 2][..]));
+    }
+
+    #[test]
+    fn new_insert_keeps_existing_order() {
+        let mut cache = PageContentCache::default();
+        let a = [ObjectId::new(0, 0)];
+        let b = [ObjectId::new(1, 0)];
+        cache.insert(&a, vec![0; MAX_CACHED_ENTRY]);
+        cache.insert(&b, vec![0; MAX_CACHED_ENTRY]);
+        assert_eq!(cache.order.len(), 2);
+        assert_eq!(cache.order.front(), Some(&a.to_vec()));
+        assert_eq!(cache.order.back(), Some(&b.to_vec()));
+        assert_eq!(cache.bytes, 2 * MAX_CACHED_ENTRY);
     }
 }
