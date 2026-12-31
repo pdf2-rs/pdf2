@@ -4,6 +4,9 @@ use crate::document::{Document, ObjectSource};
 use crate::error::{Error, Result};
 use crate::object::{Object, ObjectId};
 
+/// Maximum number of entries accepted in a page `/DPart` target dictionary.
+pub(crate) const MAX_PAGE_DPART_ENTRIES: usize = 4096;
+
 impl Document {
     /// Read page `index`'s `/DPart` reference (§7.7.3.3 Table 31, §14.12.3).
     ///
@@ -43,7 +46,8 @@ impl Document {
 ///
 /// An unresolved reference, a non-dictionary target, a missing `/Type`, and a
 /// `/Type` that is not the name `/DPart` are refused with
-/// [`Error::Malformed`].
+/// [`Error::Malformed`]. A target dictionary with more than 4096 entries is
+/// refused with [`Error::TooMany`].
 pub(crate) fn validate_page_dpart_target<S>(source: &S, id: ObjectId) -> Result<()>
 where
     S: ObjectSource + ?Sized,
@@ -53,6 +57,12 @@ where
             "a page /DPart must reference a /DPart dictionary",
         ));
     };
+    if dict.entries().len() > MAX_PAGE_DPART_ENTRIES {
+        return Err(Error::TooMany {
+            what: "a page /DPart dictionary",
+            limit: MAX_PAGE_DPART_ENTRIES,
+        });
+    }
     let Some(value) = dict.get(b"Type") else {
         return Err(Error::malformed("a page /DPart target needs /Type /DPart"));
     };
