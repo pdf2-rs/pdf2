@@ -881,10 +881,13 @@ impl Document {
 
     /// Run `f` over the page at `index`, borrowed from the cached page tree.
     ///
-    /// A miss reports `"page tree has no pages"` for page 0 of an empty tree
-    /// and `"page index is past the last page"` otherwise, matching
-    /// [`Document::page`] and the wasm page accessors.
-    pub(crate) fn with_page<R>(
+    /// The page is not cloned, unlike [`Document::page`]. A miss reports
+    /// `"page tree has no pages"` for page 0 of an empty tree and
+    /// `"page index is past the last page"` otherwise, matching
+    /// [`Document::page`]. Like [`with_pages`](Self::with_pages), the page
+    /// tree stays borrowed while `f` runs, so calling
+    /// [`set_page_limit`](Self::set_page_limit) from `f` panics.
+    pub fn with_page<R>(
         &self,
         index: usize,
         f: impl FnOnce(&crate::page::Page) -> Result<R>,

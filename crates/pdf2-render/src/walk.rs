@@ -220,8 +220,7 @@ pub fn render_page_number(
     page_index: usize,
     options: &RenderOptions,
 ) -> crate::Result<RenderedPage> {
-    let page = document.page(page_index)?;
-    render_page(document, &page, options)
+    document.with_page(page_index, |page| render_page(document, page, options))
 }
 /// [`render_page_number`] with an explicit image sampling policy.
 pub fn render_page_number_with_interpolation(
@@ -230,8 +229,9 @@ pub fn render_page_number_with_interpolation(
     options: &RenderOptions,
     interpolation: ImageInterpolation,
 ) -> crate::Result<RenderedPage> {
-    let page = document.page(page_index)?;
-    render_page_with_interpolation(document, &page, options, interpolation)
+    document.with_page(page_index, |page| {
+        render_page_with_interpolation(document, page, options, interpolation)
+    })
 }
 /// [`render_page_number`], keeping what the walker painted: the raster and the
 /// page-space box of every glyph, for the text layer over it.
@@ -240,8 +240,9 @@ pub fn render_page_number_traced(
     page_index: usize,
     options: &RenderOptions,
 ) -> crate::Result<TracedPage> {
-    let page = document.page(page_index)?;
-    render_page_traced(document, &page, options)
+    document.with_page(page_index, |page| {
+        render_page_traced(document, page, options)
+    })
 }
 /// [`render_page`], keeping the glyph boxes.
 pub fn render_page_traced(
@@ -292,8 +293,9 @@ pub fn render_page_number_traced_cached(
     options: &RenderOptions,
     cache: &SharedImageCache,
 ) -> crate::Result<TracedPage> {
-    let page = document.page(page_index)?;
-    render_page_traced_cached(document, &page, options, cache)
+    document.with_page(page_index, |page| {
+        render_page_traced_cached(document, page, options, cache)
+    })
 }
 /// Convert a page's placed glyphs to the page-space boxes a text layer needs.
 fn traced_page(
@@ -502,18 +504,19 @@ pub fn render_page_number_cached(
     options: &RenderOptions,
     cache: &SharedImageCache,
 ) -> crate::Result<RenderedPage> {
-    let page = document.page(page_index)?;
-    Ok(paint_page(
-        document,
-        &page,
-        options,
-        Some(cache),
-        false,
-        None,
-        ImageInterpolation::Bilinear,
-        None,
-    )?
-    .0)
+    document.with_page(page_index, |page| {
+        paint_page(
+            document,
+            page,
+            options,
+            Some(cache),
+            false,
+            None,
+            ImageInterpolation::Bilinear,
+            None,
+        )
+        .map(|(rendered, _, _)| rendered)
+    })
 }
 /// [`render_page_number_cached`] with an explicit image sampling policy.
 pub fn render_page_number_cached_with_interpolation(
@@ -523,8 +526,9 @@ pub fn render_page_number_cached_with_interpolation(
     cache: &SharedImageCache,
     interpolation: ImageInterpolation,
 ) -> crate::Result<RenderedPage> {
-    let page = document.page(page_index)?;
-    render_page_cached_with_interpolation(document, &page, options, cache, interpolation)
+    document.with_page(page_index, |page| {
+        render_page_cached_with_interpolation(document, page, options, cache, interpolation)
+    })
 }
 /// [`render_page_number`] under explicit optional-content layer overrides
 /// (8.11).
@@ -538,8 +542,9 @@ pub fn render_page_number_with_override(
     options: &RenderOptions,
     overrides: &OptionalContentOverride,
 ) -> crate::Result<RenderedPage> {
-    let page = document.page(page_index)?;
-    render_page_with_override(document, &page, options, overrides)
+    document.with_page(page_index, |page| {
+        render_page_with_override(document, page, options, overrides)
+    })
 }
 /// [`render_page_number_with_override`], reusing decoded images through `cache`.
 pub fn render_page_number_with_override_cached(
@@ -549,8 +554,9 @@ pub fn render_page_number_with_override_cached(
     overrides: &OptionalContentOverride,
     cache: &SharedImageCache,
 ) -> crate::Result<RenderedPage> {
-    let page = document.page(page_index)?;
-    render_page_with_override_cached(document, &page, options, overrides, cache)
+    document.with_page(page_index, |page| {
+        render_page_with_override_cached(document, page, options, overrides, cache)
+    })
 }
 /// One glyph the walker placed, in device pixels, with the pen's two ends: the
 /// page-space conversion happens once, at [`render_page_traced`].

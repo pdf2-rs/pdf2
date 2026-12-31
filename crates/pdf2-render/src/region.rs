@@ -84,6 +84,7 @@ pub fn render_page_number_region(
     options: &RenderOptions,
     region: RenderRegion,
 ) -> crate::Result<RenderedPage> {
-    let page = document.page(page_index)?;
-    render_page_region(document, &page, options, region)
+    document.with_page(page_index, |page| {
+        render_page_region(document, page, options, region)
+    })
 }
