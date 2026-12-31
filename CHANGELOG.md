@@ -6,6 +6,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.91.0] — 2026-12-31
+
+### Added
+
+- **Rectilinear measure arrays and number formats** (`#1894`): `RectilinearMeasure`/`NumberFormat` read page and annotation `/Measure` rectilinear dictionaries, including `/X`, `/Y`, `/D`, `/A`, `/T`, `/S`, `/O`, `/CYX` and nested number formats; `MutableDocument` set/clear methods author them (core API).
+- **Movie annotations and movie dictionaries** (`#1895`): `MovieAnnotation`/`MovieDictionary` read `/Subtype /Movie` annotations, file specs, aspect, rotation and poster; `MutableDocument` helpers author them (core API).
+- **OCMD membership policy** (`#1891`): `OptionalContentMembership` reads `/OCGs` and `/P` (`AllOn`/`AnyOn`/`AnyOff`/`AllOff`); `MutableDocument` setters author policy and groups while preserving `/VE` (core API).
+- **Optional-content configuration `/Intent`** (`#1893`): default and named configuration intent names/arrays read and author through parallel types and methods (core API).
+- **Viewport `/PtData` point data** (`#1897`): `PointData` reads `/Type /PtData`, `/Subtype /Cloud`, `/Names` and `/XPTS`; `MutableDocument` set/clear methods author it (core API).
+- **Annotation `/AA` page-event triggers** (`#1898`): `AnnotationPageEventActions` reads `/PO` `/PC` `/PV` `/PI`; `MutableDocument` merges or clears them (core API).
+- **Annotation `/P` page references** (`#1899`): `AnnotationPageReference` reads canonical page references; `MutableDocument` setter/clear author them (core API).
+- **OCG usage `/Zoom` ranges** (`#1902`): `OptionalContentUsageZoom` reads and authors `/Zoom` min/max magnification bounds (core API).
+- **OCG usage `/User` audiences** (`#1901`): `OptionalContentUsageUser` reads and authors `/User` audience type and names (core API).
+- **Collection colors** (`#1900`): `CollectionColors` reads RGB color entries; `MutableDocument` and builder helpers author them (core API).
+- **Slideshow dictionary detail** (`#1903`): `SlideshowDetail`/`SlideshowResource` read and author slideshow resources and `/StartResource` (core API).
+- **Movie activation dictionaries** (`#1904`): `MovieActivation` reads and authors `/A` activation entries including start, duration, rate, volume, mode and window settings (core API).
+
 ## [1.90.1] — 2026-12-31
 
 ### Fixed
