@@ -7,6 +7,7 @@ use crate::geom::Matrix;
 use crate::{Error, Result};
 use colour_key::ColourKey;
 use pdf2::{Dictionary, Document, Object, Stream};
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -239,9 +240,9 @@ impl Image {
         }
         let per_pixel = colours.components();
         let bytes_per_component = if bits == 16 { 2 } else { 1 };
-        let smask_stream = match dict.get(b"SMask") {
-            Some(Object::Reference(id)) => Some(document.stream(*id)?),
-            Some(Object::Stream(stream)) => Some(stream.clone()),
+        let smask_stream: Option<Cow<'_, Stream>> = match dict.get(b"SMask") {
+            Some(Object::Reference(id)) => Some(Cow::Owned(document.stream(*id)?)),
+            Some(Object::Stream(stream)) => Some(Cow::Borrowed(stream)),
             _ => None,
         };
         let matte = match &smask_stream {
@@ -290,7 +291,7 @@ impl Image {
                 interpolate,
                 target,
                 key,
-                smask_stream.as_ref(),
+                smask_stream.as_deref(),
                 matte.as_deref(),
                 depth,
                 &colours,
