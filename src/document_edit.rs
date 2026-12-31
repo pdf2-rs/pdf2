@@ -115,6 +115,7 @@ mod redact_replacement_edit;
 mod rendition_action_edit;
 mod requirements_edit;
 mod screen_annotation_edit;
+mod slideshow_detail_edit;
 mod sound_action_edit;
 mod sound_annotation_edit;
 mod stamp_annotation;

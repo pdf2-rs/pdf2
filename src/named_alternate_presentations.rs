@@ -19,8 +19,8 @@ use crate::object::{Dictionary, Object, ObjectId};
 /// Most named alternate presentations one document may declare, matching the
 /// name-tree caps.
 pub(crate) const MAX_NAMED_ALTERNATE_PRESENTATIONS: usize = 4096;
-const MAX_TARGET_ENTRIES: usize = 4096;
-const MAX_RESOURCE_ENTRIES: usize = 65_536;
+pub(crate) const MAX_TARGET_ENTRIES: usize = 4096;
+pub(crate) const MAX_RESOURCE_ENTRIES: usize = 65_536;
 const MAX_NAME_TREE_DEPTH: usize = 64;
 const MAX_NAME_TREE_NODES: usize = 65_536;
 
@@ -164,12 +164,21 @@ fn required_name<S: ObjectSource>(source: &S, dict: &Dictionary, key: &[u8]) -> 
     }
 }
 
+/// The validated contents of a slideshow dictionary (§13.5 Table 308).
+pub(crate) struct SlideshowSnapshot {
+    /// The `/Resources` name tree key/value pairs in tree order.
+    pub(crate) resources: Vec<(String, Object)>,
+    /// The `/StartResource` byte string decoded as text.
+    pub(crate) start_resource: String,
+}
+
 /// Validate that `raw_id` resolves to a slideshow dictionary whose
-/// `/Resources` name tree contains its `/StartResource` key.
-pub(crate) fn validate_presentation<S: ObjectSource>(
+/// `/Resources` name tree contains its `/StartResource` key and return its
+/// resource entries and start resource.
+pub(crate) fn read_slideshow<S: ObjectSource>(
     source: &S,
     raw_id: ObjectId,
-) -> Result<ObjectId> {
+) -> Result<SlideshowSnapshot> {
     let id = source.canonical_id(raw_id);
     let dict = match source.get_object(id)? {
         Object::Dictionary(dict) => dict,
@@ -231,7 +240,70 @@ pub(crate) fn validate_presentation<S: ObjectSource>(
             "an alternate presentation /StartResource is not in /Resources",
         ));
     }
-    Ok(id)
+    Ok(SlideshowSnapshot {
+        resources: resource_entries,
+        start_resource: start_text,
+    })
+}
+
+/// Validate that `raw_id` resolves to a slideshow dictionary whose
+/// `/Resources` name tree contains its `/StartResource` key.
+pub(crate) fn validate_presentation<S: ObjectSource>(
+    source: &S,
+    raw_id: ObjectId,
+) -> Result<ObjectId> {
+    read_slideshow(source, raw_id)?;
+    Ok(source.canonical_id(raw_id))
+}
+
+/// Find one named alternate presentation's slideshow dictionary id without
+/// validating the target dictionary.
+///
+/// The `/Names` dictionary and `/AlternatePresentations` name tree are walked
+/// with the same bounded traversal and malformed-node rules as
+/// [`Document::named_alternate_presentations`].
+pub(crate) fn alternate_presentation_ref<S: ObjectSource>(
+    source: &S,
+    name: &str,
+) -> Result<Option<ObjectId>> {
+    let catalog = match source.get_object(source.root_id()?)? {
+        Object::Dictionary(dict) => dict,
+        _ => return Err(Error::malformed("the catalog is not a dictionary")),
+    };
+    let Some(names) = catalog.get(b"Names") else {
+        return Ok(None);
+    };
+    let names = match source.resolve_shallow(Some(names))? {
+        None | Some(Object::Null) => return Ok(None),
+        Some(Object::Dictionary(dict)) => dict,
+        _ => return Err(Error::malformed("the catalog /Names is not a dictionary")),
+    };
+    let Some(tree) = names.get(b"AlternatePresentations") else {
+        return Ok(None);
+    };
+    if matches!(tree, Object::Null) {
+        return Ok(None);
+    }
+    let mut entries = Vec::new();
+    let mut state = TreeState::default();
+    collect_tree(
+        source,
+        tree,
+        &mut entries,
+        &mut state,
+        0,
+        MAX_NAMED_ALTERNATE_PRESENTATIONS,
+        "named alternate presentations",
+    )?;
+    let Some((_, value)) = entries.into_iter().find(|(key, _)| key == name) else {
+        return Ok(None);
+    };
+    match value {
+        Object::Reference(raw_id) => Ok(Some(source.canonical_id(raw_id))),
+        _ => Err(Error::malformed(
+            "an /AlternatePresentations name-tree entry is not an indirect reference",
+        )),
+    }
 }
 
 pub(crate) fn alternate_presentation_entries<S: ObjectSource>(
