@@ -70,3 +70,70 @@ pub(crate) fn page_labels_tree(pages: usize, ranges: &[PageLabelRange]) -> Resul
     tree.insert("Nums", Object::Array(nums));
     Ok(tree)
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::{Document, MutableDocument, PageLabelRange};
+
+    fn document() -> Document {
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+        ];
+        let mut out = b"%PDF-2.0\n".to_vec();
+        let mut offsets = Vec::new();
+        for (index, body) in objects.iter().enumerate() {
+            offsets.push(out.len());
+            out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
+        }
+        let xref = out.len();
+        out.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+        );
+        for offset in offsets {
+            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .as_bytes(),
+        );
+        Document::open(out).expect("opens")
+    }
+
+    #[test]
+    fn page_label_ranges_are_capped() {
+        let mut edit = MutableDocument::new(document());
+        let ranges = vec![
+            PageLabelRange {
+                start: 0,
+                style: Some("D".to_owned()),
+                prefix: None,
+                first: 1,
+            };
+            4097
+        ];
+        assert!(matches!(
+            edit.set_page_labels(&ranges),
+            Err(crate::Error::TooMany { limit: 4096, .. })
+        ));
+    }
+
+    #[test]
+    fn oversized_page_label_prefix_is_refused() {
+        let mut edit = MutableDocument::new(document());
+        let range = PageLabelRange {
+            start: 0,
+            style: None,
+            prefix: Some("x".repeat(4097)),
+            first: 1,
+        };
+        assert!(matches!(
+            edit.set_page_labels(&[range]),
+            Err(crate::Error::TooMany { limit: 4096, .. })
+        ));
+    }
+}
