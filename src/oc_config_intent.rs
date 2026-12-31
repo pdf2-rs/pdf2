@@ -26,6 +26,16 @@ fn default_intent() -> OptionalContentConfigurationIntent {
     }
 }
 
+fn check_intent_len(count: usize) -> Result<()> {
+    if count > MAX_OC_ENTRIES {
+        return Err(Error::TooMany {
+            what: "an optional content configuration /Intent array entries",
+            limit: MAX_OC_ENTRIES,
+        });
+    }
+    Ok(())
+}
+
 /// Whether `name` is one of the standard configuration intent names.
 pub(crate) fn standard_intent(name: &str) -> bool {
     matches!(name, "View" | "Design" | "All")
@@ -80,16 +90,16 @@ impl Document {
         let Some(value) = config.get(b"Intent") else {
             return Ok(default_intent());
         };
+        // Refuse an oversized direct array before `resolve_oc` clones it; an
+        // indirect array is checked again once resolved.
+        if let Object::Array(items) = value {
+            check_intent_len(items.len())?;
+        }
         let names = match self.resolve_oc(value)? {
             Object::Null => return Ok(default_intent()),
             Object::Name(name) => vec![self.read_intent_name(&name)?],
             Object::Array(items) => {
-                if items.len() > MAX_OC_ENTRIES {
-                    return Err(Error::TooMany {
-                        what: "an optional content configuration /Intent array entries",
-                        limit: MAX_OC_ENTRIES,
-                    });
-                }
+                check_intent_len(items.len())?;
                 if items.is_empty() {
                     return Err(Error::malformed(
                         "an optional content configuration /Intent must not be empty",
