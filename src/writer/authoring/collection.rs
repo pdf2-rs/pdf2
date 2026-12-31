@@ -2,6 +2,7 @@
 
 use crate::collection::Collection;
 use crate::collection_colors::CollectionColors;
+use crate::collection_split::CollectionSplit;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
 
@@ -66,5 +67,41 @@ impl DocumentBuilder {
     /// Remove the catalog's `/Collection /Colors` dictionary.
     pub fn clear_collection_colors(&mut self) -> Result<()> {
         self.set_collection_colors(&CollectionColors::default())
+    }
+
+    /// Replace the catalog's `/Collection /Split` dictionary (§12.3.5,
+    /// Table 158), preserving other `/Collection` entries.
+    ///
+    /// A split value with neither direction nor position set removes
+    /// `/Split`, and an empty `/Collection` is removed too. Invalid values
+    /// and a non-dictionary `/Collection` are refused before the catalog
+    /// changes.
+    pub fn set_collection_split(&mut self, split: &CollectionSplit) -> Result<()> {
+        let split_dict = crate::collection_write::collection_split_dictionary(split)?;
+        let catalog = self.catalog_dictionary_mut()?;
+        let mut collection = match catalog.get(b"Collection") {
+            None | Some(Object::Null) => Dictionary::new(),
+            Some(Object::Dictionary(dict)) => dict.clone(),
+            _ => return Err(Error::malformed("/Collection must be a dictionary")),
+        };
+        match split_dict {
+            Some(dict) => {
+                collection.insert("Split", Object::Dictionary(dict));
+            }
+            None => {
+                collection.remove(b"Split");
+            }
+        }
+        if collection.is_empty() {
+            catalog.remove(b"Collection");
+        } else {
+            catalog.insert("Collection", Object::Dictionary(collection));
+        }
+        Ok(())
+    }
+
+    /// Remove the catalog's `/Collection /Split` dictionary.
+    pub fn clear_collection_split(&mut self) -> Result<()> {
+        self.set_collection_split(&CollectionSplit::default())
     }
 }
