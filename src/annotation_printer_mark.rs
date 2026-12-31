@@ -15,6 +15,25 @@ use crate::error::{Error, Result};
 use crate::object::{Object, ObjectId};
 use crate::page::Rect;
 
+const MAX_PRINTER_MARK_NAME: usize = 64;
+
+fn validate_printer_mark_name(name: &str) -> Result<()> {
+    if name.is_empty() {
+        return Err(Error::malformed("a printer's mark name must not be empty"));
+    }
+    if name.len() > MAX_PRINTER_MARK_NAME {
+        return Err(Error::malformed(
+            "a printer's mark name is longer than 64 bytes",
+        ));
+    }
+    if name.chars().any(char::is_control) {
+        return Err(Error::malformed(
+            "a printer's mark name must not contain control characters",
+        ));
+    }
+    Ok(())
+}
+
 /// One `/PrinterMark` annotation's details (§12.5.6.20).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PrinterMarkAnnotation {
@@ -55,8 +74,16 @@ impl Document {
                 None => None,
                 Some(value) => match self.resolve_shallow(Some(value))? {
                     None | Some(Object::Null) => None,
-                    Some(Object::Name(name)) => Some(crate::caps::bytes(&name)?),
-                    Some(Object::String(text)) => Some(crate::caps::text(&text)?),
+                    Some(Object::Name(name)) => {
+                        let name = crate::caps::bytes(&name)?;
+                        validate_printer_mark_name(&name)?;
+                        Some(name)
+                    }
+                    Some(Object::String(text)) => {
+                        let name = crate::caps::text(&text)?;
+                        validate_printer_mark_name(&name)?;
+                        Some(name)
+                    }
                     _ => {
                         return Err(Error::malformed(
                             "a PrinterMark annotation /MN must be a name or string",
