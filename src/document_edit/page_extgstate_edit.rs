@@ -6,7 +6,8 @@ use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
 use crate::page_extgstate::{
-    ExtGStatePrintEntries, MAX_EXTGSTATE_ENTRIES, validate_extgstate_print_entries,
+    ExtGStateBlackPointEntries, ExtGStatePrintEntries, MAX_EXTGSTATE_ENTRIES,
+    validate_extgstate_black_point_entries, validate_extgstate_print_entries,
 };
 
 const MAX_REFERENCE_DEPTH: usize = 32;
@@ -176,6 +177,95 @@ impl MutableDocument {
             });
         }
         states.insert(key, Object::Dictionary(state));
+        store_resources(self, page_id, page_dict, resources, states);
+        Ok(())
+    }
+
+    /// Set the `/UseBlackPtComp` black point compensation entry of the named
+    /// `/ExtGState` resource on page `index` (§8.4.5 Table 58).
+    ///
+    /// `name` becomes the `/Resources /ExtGState` key and must be non-empty
+    /// and at most 4096 bytes. A supplied
+    /// [`ExtGStateBlackPointEntries::use_black_point_compensation`] must be
+    /// `ON`, `OFF` or `Default` and is validated before the document changes;
+    /// `None` removes the entry. Every other key of the named state, other
+    /// `/ExtGState` entries and unrelated resources and page entries are
+    /// preserved. The state, `/ExtGState` map and `/Resources` are written as
+    /// page-local copies so pages sharing resources stay unchanged; a missing
+    /// `/Resources` or `/ExtGState` is created. A direct page, an out-of-range
+    /// index and malformed existing resources, maps or state entries are
+    /// refused, and an `/ExtGState` map at its 4096-entry cap refuses a new
+    /// name.
+    pub fn set_page_ext_gstate_black_point_compensation(
+        &mut self,
+        index: usize,
+        name: &str,
+        entries: &ExtGStateBlackPointEntries,
+    ) -> Result<()> {
+        let key = name_bytes(name, "an /ExtGState resource name must not be empty")?;
+        validate_extgstate_black_point_entries(entries)?;
+        let (page_id, page_dict, resources) = editable_page_resources(self, index)?;
+        let mut states = extgstate_map(self, &resources)?;
+        let mut state = match existing_state(self, &states, &key)? {
+            Some(state) => state,
+            None => {
+                if states.entries().len() >= MAX_EXTGSTATE_ENTRIES {
+                    return Err(Error::TooMany {
+                        what: "/ExtGState entries",
+                        limit: MAX_EXTGSTATE_ENTRIES,
+                    });
+                }
+                Dictionary::new()
+            }
+        };
+        match &entries.use_black_point_compensation {
+            Some(value) => {
+                state.insert("UseBlackPtComp", Object::Name(value.as_bytes().to_vec()));
+            }
+            None => {
+                state.remove(b"UseBlackPtComp");
+            }
+        }
+        if state.entries().len() > MAX_EXTGSTATE_ENTRIES {
+            return Err(Error::TooMany {
+                what: "an /ExtGState dictionary's entries",
+                limit: MAX_EXTGSTATE_ENTRIES,
+            });
+        }
+        states.insert(key, Object::Dictionary(state));
+        store_resources(self, page_id, page_dict, resources, states);
+        Ok(())
+    }
+
+    /// Clear the `/UseBlackPtComp` black point compensation entry from the
+    /// named `/ExtGState` resource on page `index` (§8.4.5 Table 58).
+    ///
+    /// The name is validated like
+    /// [`set_page_ext_gstate_black_point_compensation`](Self::set_page_ext_gstate_black_point_compensation).
+    /// Every other key of the state, other `/ExtGState` entries and unrelated
+    /// resources and page entries are preserved; the state entry is removed
+    /// when no keys remain. An absent resource map, state or entry, or a state
+    /// without `/UseBlackPtComp`, is left untouched; malformed existing
+    /// resources, maps or state entries are refused.
+    pub fn clear_page_ext_gstate_black_point_compensation(
+        &mut self,
+        index: usize,
+        name: &str,
+    ) -> Result<()> {
+        let key = name_bytes(name, "an /ExtGState resource name must not be empty")?;
+        let (page_id, page_dict, resources) = editable_page_resources(self, index)?;
+        let mut states = extgstate_map(self, &resources)?;
+        let Some(mut state) = existing_state(self, &states, &key)? else {
+            return Ok(());
+        };
+        if state.remove(b"UseBlackPtComp").is_none() {
+            return Ok(());
+        }
+        if state.entries().is_empty() {
+            states.remove(&key);
+        } else {
+            states.insert(key, Object::Dictionary(state));
+        }
         store_resources(self, page_id, page_dict, resources, states);
         Ok(())
     }

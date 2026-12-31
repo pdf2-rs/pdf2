@@ -75,6 +75,56 @@ pub struct ExtGStatePrintEntries {
     pub rendering_intent: Option<String>,
 }
 
+/// The three `/UseBlackPtComp` names an `/ExtGState` state dictionary may
+/// carry (§8.4.5 Table 58).
+pub(crate) const BLACK_POINT_COMPENSATIONS: [&str; 3] = ["ON", "OFF", "Default"];
+
+/// Black point compensation entry of one named page `/ExtGState` resource
+/// (§8.4.5 Table 58).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtGStateBlackPointState {
+    /// Resource name of the state in `/Resources /ExtGState`.
+    pub name: String,
+    /// `/UseBlackPtComp` name (`ON`, `OFF` or `Default`), absent when the
+    /// entry is missing or null.
+    pub use_black_point_compensation: Option<String>,
+}
+
+/// Alias for [`ExtGStateBlackPointState`].
+pub type PageExtGStateBlackPointState = ExtGStateBlackPointState;
+
+/// Black point compensation entry to write into one named `/ExtGState`
+/// resource (§8.4.5 Table 58).
+///
+/// A `Some` value writes `/UseBlackPtComp`; `None` removes it while preserving
+/// all other keys of the state dictionary.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExtGStateBlackPointEntries {
+    /// `/UseBlackPtComp` name: `ON`, `OFF` or `Default`.
+    pub use_black_point_compensation: Option<String>,
+}
+
+/// Validate a black point compensation name against the three values.
+pub(crate) fn validate_black_point_compensation(name: &str) -> Result<()> {
+    if BLACK_POINT_COMPENSATIONS.contains(&name) {
+        Ok(())
+    } else {
+        Err(Error::malformed(
+            "an /ExtGState /UseBlackPtComp entry must be ON, OFF or Default",
+        ))
+    }
+}
+
+/// Validate every field of a black point compensation payload.
+pub(crate) fn validate_extgstate_black_point_entries(
+    entries: &ExtGStateBlackPointEntries,
+) -> Result<()> {
+    if let Some(value) = &entries.use_black_point_compensation {
+        validate_black_point_compensation(value)?;
+    }
+    Ok(())
+}
+
 /// Validate a rendering-intent name against the four standard names.
 pub(crate) fn validate_rendering_intent(name: &str) -> Result<()> {
     if RENDERING_INTENTS.contains(&name) {
@@ -202,6 +252,91 @@ impl Document {
             }
             _ => Err(Error::malformed(what)),
         }
+    }
+
+    fn extgstate_black_point(&self, dict: &Dictionary) -> Result<Option<String>> {
+        let Some(value) = dict.get(b"UseBlackPtComp") else {
+            return Ok(None);
+        };
+        match self.extgstate_resolve(value)? {
+            None => Ok(None),
+            Some(Object::Name(name)) => {
+                let value = caps::bytes(&name)?;
+                validate_black_point_compensation(&value)?;
+                Ok(Some(value))
+            }
+            Some(_) => Err(Error::malformed(
+                "an /ExtGState /UseBlackPtComp entry must be a name",
+            )),
+        }
+    }
+
+    /// Read the `/UseBlackPtComp` black point compensation entry of page
+    /// `index`'s effective `/Resources /ExtGState` dictionary (§8.4.5
+    /// Table 58).
+    ///
+    /// Returns one entry per named `/ExtGState` resource in dictionary order,
+    /// resolving indirect resource dictionaries, state dictionaries and
+    /// values. An absent page `/Resources`, absent or null `/ExtGState`, or a
+    /// named entry whose value resolves to null yields no state; a `null`
+    /// `/UseBlackPtComp` value is reported as absent. A present value must be
+    /// the name `ON`, `OFF` or `Default`. The same entry, state, name and
+    /// indirect-chain bounds as
+    /// [`page_ext_gstate_print_states`](Self::page_ext_gstate_print_states)
+    /// are enforced.
+    pub fn page_ext_gstate_black_point_states(
+        &self,
+        index: usize,
+    ) -> Result<Vec<ExtGStateBlackPointState>> {
+        let resources = match self.with_page(index, |page| Ok(page.resources.clone()))? {
+            Some(resources) => resources,
+            None => return Ok(Vec::new()),
+        };
+        let Some(extgstate) = resources.get(b"ExtGState") else {
+            return Ok(Vec::new());
+        };
+        let states = match self.extgstate_resolve(extgstate)? {
+            None => return Ok(Vec::new()),
+            Some(Object::Dictionary(states)) => states,
+            Some(_) => {
+                return Err(Error::malformed(
+                    "/Resources /ExtGState must be a dictionary",
+                ));
+            }
+        };
+        if states.entries().len() > MAX_EXTGSTATE_ENTRIES {
+            return Err(Error::TooMany {
+                what: "/ExtGState entries",
+                limit: MAX_EXTGSTATE_ENTRIES,
+            });
+        }
+        let mut result = Vec::with_capacity(states.entries().len());
+        for (name, value) in states.iter() {
+            if name.is_empty() {
+                return Err(Error::malformed(
+                    "an /ExtGState resource name must not be empty",
+                ));
+            }
+            let name = caps::bytes(name)?;
+            let dict = match self.extgstate_resolve(value)? {
+                None => continue,
+                Some(Object::Dictionary(dict)) => dict,
+                Some(_) => {
+                    return Err(Error::malformed("an /ExtGState entry must be a dictionary"));
+                }
+            };
+            if dict.entries().len() > MAX_EXTGSTATE_ENTRIES {
+                return Err(Error::TooMany {
+                    what: "an /ExtGState dictionary's entries",
+                    limit: MAX_EXTGSTATE_ENTRIES,
+                });
+            }
+            result.push(ExtGStateBlackPointState {
+                name,
+                use_black_point_compensation: self.extgstate_black_point(&dict)?,
+            });
+        }
+        Ok(result)
     }
 
     /// Read the print and colour-state entries of page `index`'s effective
