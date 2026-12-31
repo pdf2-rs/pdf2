@@ -23,8 +23,8 @@ gbk-core = ["pdf2/gbk-core"]
 gbk = ["gbk-core", "pdf2/gbk"]
 
 [dependencies]
-pdf2 = { path = "../..", version = "1.89.1" }
-pdf2-render = { path = "../pdf2-render", version = "1.89.1" }
+pdf2 = { path = "../..", version = "1.90.0" }
+pdf2-render = { path = "../pdf2-render", version = "1.90.0" }
 
 [lints]
 workspace = true
