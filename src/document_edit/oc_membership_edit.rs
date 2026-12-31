@@ -3,6 +3,7 @@
 
 use alloc::vec::Vec;
 
+use crate::document::ObjectSource;
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
@@ -17,9 +18,10 @@ fn resolve(edit: &MutableDocument, object: &Object) -> Result<(Object, Option<Ob
     let mut path: Vec<u32> = Vec::new();
     let mut last = None;
     for _ in 0..MAX_OC_REFERENCE_DEPTH {
-        let Object::Reference(id) = current else {
+        let Object::Reference(raw_id) = current else {
             return Ok((current, last));
         };
+        let id = edit.canonical_id(raw_id);
         if path.contains(&id.number) {
             return Err(Error::malformed(
                 "optional content membership reference cycle",
@@ -101,7 +103,7 @@ impl MutableDocument {
     ) -> Result<()> {
         self.atomic(|edit| {
             let (resolved, target) = resolve(edit, &Object::Reference(id))?;
-            let target = target.unwrap_or(id);
+            let target = edit.canonical_id(target.unwrap_or(id));
             let Object::Dictionary(mut dict) = resolved else {
                 return Err(Error::malformed(
                     "an optional content membership dictionary must be a dictionary",
@@ -139,7 +141,7 @@ impl MutableDocument {
     ) -> Result<()> {
         self.atomic(|edit| {
             let (resolved, target) = resolve(edit, &Object::Reference(id))?;
-            let target = target.unwrap_or(id);
+            let target = edit.canonical_id(target.unwrap_or(id));
             let Object::Dictionary(mut dict) = resolved else {
                 return Err(Error::malformed(
                     "an optional content membership dictionary must be a dictionary",
@@ -151,7 +153,7 @@ impl MutableDocument {
                     validate_groups(edit, groups)?;
                     let entries: Vec<Object> = groups
                         .iter()
-                        .map(|group| Object::Reference(*group))
+                        .map(|group| Object::Reference(edit.canonical_id(*group)))
                         .collect();
                     dict.insert("OCGs", Object::Array(entries));
                 }
