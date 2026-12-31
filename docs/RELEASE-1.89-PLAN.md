@@ -47,3 +47,12 @@ browser smoke **536,083 / 542,720** and WASI smoke **547,398 / 552,960**, with
 benchmarks within the 10% tolerance. No wasm budget change was needed for this
 window. All five tags point at the release commit; crates.io, npm, GitHub
 releases, docs.rs and the Pages build were verified by `scripts/release.sh`.
+
+- **1.89.1 maintenance (2026-12-31)**: fourteen maintenance PRs (`#1844`–`#1857`)
+  bounded Thread action reference chains and SubmitForm aggregate budgets,
+  aligned reader/authoring validation and dictionary caps for launch, URI,
+  transition, rendition, movie, ExData, Stamp, PrinterMark, widget, named-page
+  and DPart structures, and released at `54c84431`
+  (prep PR `#1859`). The exact 1.89.1 full gate measured npm **3,805,019** B
+  gzip, demo **3,943,556** B, browser **535,407** B and WASI **546,940** B,
+  all within the unchanged 1.87 budgets; all five artefacts were verified.
