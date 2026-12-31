@@ -466,24 +466,24 @@ impl PdfDocument {
     /// Page content streams as `{object, length}` entries in paint order.
     #[wasm_bindgen(js_name = pageContentStreams)]
     pub fn page_content_streams(&self, index: usize) -> Result<js_sys::Array, JsError> {
-        let contents = with_page(&self.document, index, |page| Ok(page.contents.clone()))?;
-        let streams = js_sys::Array::new();
-        for id in contents {
-            let bytes = self.document.stream_data(id).map_err(failure)?;
-            let entry = js_sys::Object::new();
-            let _ = js_sys::Reflect::set(
-                &entry,
-                &JsValue::from_str("object"),
-                &JsValue::from_str(&format!("{} {}", id.number, id.generation)),
-            );
-            let _ = js_sys::Reflect::set(
-                &entry,
-                &JsValue::from_str("length"),
-                &JsValue::from_f64(bytes.len() as f64),
-            );
-            streams.push(&entry);
-        }
-        Ok(streams)
+        with_page(&self.document, index, |page| {
+            let streams = js_sys::Array::new();
+            for id in &page.contents {
+                let bytes = self.document.stream_data(*id).map_err(failure)?;
+                let entry = js_sys::Object::new();
+                for (key, value) in [
+                    (
+                        "object",
+                        JsValue::from_str(&format!("{} {}", id.number, id.generation)),
+                    ),
+                    ("length", JsValue::from_f64(bytes.len() as f64)),
+                ] {
+                    let _ = js_sys::Reflect::set(&entry, &JsValue::from_str(key), &value);
+                }
+                streams.push(&entry);
+            }
+            Ok(streams)
+        })
     }
 
     /// /Measure scale-ratio strings attached to the page and annotations.
