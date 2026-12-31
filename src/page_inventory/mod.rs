@@ -34,7 +34,7 @@ pub use image_data::ImageData;
 pub use images::PageImage;
 pub(crate) use images::{color_space_label, filter_names};
 
-const MAX_RESOURCE_ENTRIES: usize = 4096;
+pub(crate) const MAX_RESOURCE_ENTRIES: usize = 4096;
 
 /// The image and font resources used by one page.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,12 +111,12 @@ impl Document {
 
 /// Follow indirect references to their final value, refusing cycles and deep
 /// chains instead of looping or recursing without bound.
-pub(super) fn resolve(document: &Document, value: &Object) -> Result<Object> {
+pub(crate) fn resolve(document: &Document, value: &Object) -> Result<Object> {
     Ok(crate::indirect::resolve_chain_with_id(document, value)?.1)
 }
 
 /// Resolve a `/Resources` sub-dictionary such as `/XObject` or `/Font`.
-pub(super) fn resolve_subdict(
+pub(crate) fn resolve_subdict(
     document: &Document,
     resources: Option<&Dictionary>,
     key: &[u8],
@@ -136,7 +136,7 @@ pub(super) fn resolve_subdict(
 }
 
 /// Refuse a resource or attribute array with an unreasonable number of entries.
-pub(super) fn check_entries(count: usize, what: &'static str) -> Result<()> {
+pub(crate) fn check_entries(count: usize, what: &'static str) -> Result<()> {
     if count > MAX_RESOURCE_ENTRIES {
         return Err(Error::TooMany {
             what,
@@ -147,12 +147,12 @@ pub(super) fn check_entries(count: usize, what: &'static str) -> Result<()> {
 }
 
 /// PDF names as text; valid UTF-8 passes through, other bytes are replaced.
-pub(super) fn name_text(name: &[u8]) -> Result<String> {
+pub(crate) fn name_text(name: &[u8]) -> Result<String> {
     crate::caps::bytes(name)
 }
 
 /// A name entry at `key`, resolved, or `None` when absent/null/not a name.
-pub(super) fn dict_name(
+pub(crate) fn dict_name(
     document: &Document,
     dict: &Dictionary,
     key: &[u8],

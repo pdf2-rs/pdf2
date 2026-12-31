@@ -171,6 +171,7 @@ pub mod page_extgstate_line;
 pub mod page_extgstate_stroke_adjust;
 pub mod page_extgstate_tk;
 pub mod page_group;
+pub mod page_image_intent;
 pub mod page_inventory;
 pub mod page_metadata;
 pub mod page_output_intents;
@@ -441,6 +442,7 @@ pub use page_extgstate_tk::{
     ExtGStateTextKnockoutEntries, ExtGStateTextKnockoutState, PageExtGStateTextKnockoutState,
 };
 pub use page_group::PageGroup;
+pub use page_image_intent::ImageIntentDetail;
 pub use page_inventory::{FontDescendant, ImageData, PageFont, PageImage, PageInventory};
 pub use page_prepress::{BoxColorInfo, BoxStyle, SeparationInfo};
 pub use page_thumbnail::{MAX_THUMBNAIL_DIMENSION, PageThumbnail};
