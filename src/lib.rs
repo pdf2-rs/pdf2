@@ -135,6 +135,7 @@ mod named_appearance_streams;
 mod named_destination_names;
 mod named_destination_write;
 mod named_pages;
+mod named_renditions;
 mod named_templates;
 pub mod navigate;
 mod needs_rendering;
@@ -332,6 +333,7 @@ pub use named_alternate_presentations::{
 pub use named_appearance_streams::NamedAppearanceStream;
 pub use named_destination_write::NamedDestinationEntry;
 pub use named_pages::{NamedPage, NamedPageEntry, NamedPageTarget};
+pub use named_renditions::NamedRendition;
 pub use named_templates::{NamedTemplate, NamedTemplateEntry};
 pub use navigate::{
     Action, Annotation, AssociatedFile, Destination, DestinationKind, EmbeddedFile, Link,

@@ -75,6 +75,7 @@ mod named_appearance_edit;
 mod named_destination_edit;
 mod named_link;
 mod named_page_edit;
+mod named_rendition_edit;
 mod named_template_edit;
 mod needs_rendering_edit;
 mod oc_config_edit;
