@@ -7,7 +7,7 @@ use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object, ObjectId};
 use crate::optional_content::{
-    MAX_OC_CONFIG_ENTRIES, MAX_OC_ENTRIES, MAX_OC_STRING_BYTES, OptionalContentBaseState, oc_name,
+    MAX_OC_CONFIG_ENTRIES, MAX_OC_ENTRIES, OptionalContentBaseState, oc_name,
 };
 
 /// Specification for creating or updating an optional content group (§8.11.2).
@@ -38,9 +38,10 @@ impl Document {
     /// Read the named configurations in `/OCProperties /Configs` (§8.11.4.3).
     ///
     /// Returns an empty list when `/Configs` is absent. Each entry must be a
-    /// dictionary with a string `/Name` and a valid `/BaseState`; `/ON` and
-    /// `/OFF` entries must be indirect references to dictionaries, and more
-    /// than 4096 configurations or list entries is refused.
+    /// dictionary with a non-empty, bounded string `/Name` and a valid
+    /// `/BaseState`; `/ON` and `/OFF` entries must be indirect references to
+    /// dictionaries, and more than 4096 configurations or list entries is
+    /// refused.
     pub fn optional_content_configurations(&self) -> Result<Vec<OptionalContentConfiguration>> {
         let catalog = self.catalog_dict()?;
         let Some(value) = catalog.get(b"OCProperties") else {
@@ -84,12 +85,12 @@ impl Document {
             };
             let name = match self.resolve_oc(name)? {
                 Object::String(string) => {
-                    let text = string.text_value();
-                    if text.len() > MAX_OC_STRING_BYTES {
-                        return Err(Error::TooMany {
-                            what: "an optional content configuration name",
-                            limit: MAX_OC_STRING_BYTES,
-                        });
+                    let text =
+                        crate::caps::text_named(&string, "an optional content configuration name")?;
+                    if text.is_empty() {
+                        return Err(Error::malformed(
+                            "an optional content configuration name must not be empty",
+                        ));
                     }
                     text
                 }
