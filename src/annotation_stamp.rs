@@ -41,8 +41,8 @@ impl Document {
     ///
     /// Non-`Stamp` annotations are skipped. `/Name` accepts a PDF name or a
     /// string and `/IT` accepts a PDF name; both are bounded by the crate's
-    /// text cap. A present `/Name` or `/IT` of any other type is refused as
-    /// malformed.
+    /// text cap. A present `/Name`, `/IT` or `/Contents` of any other type is
+    /// refused as malformed.
     pub fn stamp_annotations(&self, index: usize) -> Result<Vec<StampAnnotation>> {
         let mut out = Vec::new();
         for (id, dict) in self.annotation_dicts(index)? {
@@ -87,7 +87,12 @@ impl Document {
             let contents = match dict.get(b"Contents") {
                 Some(value) => match self.resolve_shallow(Some(value))? {
                     Some(Object::String(text)) => Some(crate::caps::text(&text)?),
-                    _ => None,
+                    Some(Object::Null) | None => None,
+                    _ => {
+                        return Err(Error::malformed(
+                            "a Stamp annotation /Contents must be a string",
+                        ));
+                    }
                 },
                 None => None,
             };
