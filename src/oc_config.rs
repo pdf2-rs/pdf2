@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use crate::document::Document;
 use crate::error::{Error, Result};
-use crate::object::{Object, ObjectId};
+use crate::object::{Dictionary, Object, ObjectId};
 use crate::optional_content::{
     MAX_OC_CONFIG_ENTRIES, MAX_OC_ENTRIES, MAX_OC_STRING_BYTES, OptionalContentBaseState, oc_name,
 };
@@ -129,6 +129,65 @@ impl Document {
             });
         }
         Ok(out)
+    }
+
+    /// Read the `/Creator` text string of the named configuration in
+    /// `/OCProperties /Configs` (§8.11.4.3, Table 100).
+    ///
+    /// Returns `None` when the configuration has no `/Creator` entry or its
+    /// value is null. A `/Creator` that is not a text string, contains
+    /// control characters or exceeds 4096 bytes, and an undeclared
+    /// configuration name are refused.
+    pub fn optional_content_configuration_creator(&self, name: &str) -> Result<Option<String>> {
+        let (_, config) = self.find_configuration(name)?;
+        self.read_config_creator(&config)
+    }
+
+    /// Read the `/Creator` text string of the default configuration: the
+    /// `/OCProperties /D` dictionary, or the `/Configs` entry `/D`'s `/AS`
+    /// selects (§8.11.4.3, Table 100).
+    ///
+    /// Returns `None` when no default configuration exists or it has no
+    /// `/Creator` entry (or a null value). The same text validation as
+    /// [`optional_content_configuration_creator`](Self::optional_content_configuration_creator)
+    /// applies.
+    pub fn optional_content_default_creator(&self) -> Result<Option<String>> {
+        let catalog = self.catalog_dict()?;
+        let Some(value) = catalog.get(b"OCProperties") else {
+            return Ok(None);
+        };
+        let resolved = self.resolve_oc(value)?;
+        let Object::Dictionary(properties) = resolved else {
+            if matches!(resolved, Object::Null) {
+                return Ok(None);
+            }
+            return Err(Error::malformed("/OCProperties must be a dictionary"));
+        };
+        let Some(config) = self.oc_config(&properties)? else {
+            return Ok(None);
+        };
+        self.read_config_creator(&config)
+    }
+
+    fn read_config_creator(&self, config: &Dictionary) -> Result<Option<String>> {
+        let Some(value) = config.get(b"Creator") else {
+            return Ok(None);
+        };
+        match self.resolve_oc(value)? {
+            Object::Null => Ok(None),
+            Object::String(string) => {
+                let creator = crate::caps::text(&string)?;
+                if creator.chars().any(char::is_control) {
+                    return Err(Error::malformed(
+                        "an optional content configuration /Creator must not contain control characters",
+                    ));
+                }
+                Ok(Some(creator))
+            }
+            _ => Err(Error::malformed(
+                "an optional content configuration /Creator must be a text string",
+            )),
+        }
     }
 
     /// The name selected by `/OCProperties /D /AS`, when present (§8.11.4.3).

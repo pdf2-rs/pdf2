@@ -2,9 +2,10 @@
 
 use alloc::collections::BTreeSet;
 use alloc::format;
+use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::oc_properties::{group_ids, load, save};
+use super::oc_properties::{group_ids, load, save, update_default};
 use crate::edit::MutableDocument;
 use crate::error::{Error, Result};
 use crate::named_destination_write::text_string;
@@ -135,6 +136,157 @@ fn set_selected(
     }
 }
 
+fn resolve(edit: &MutableDocument, object: &Object) -> Result<Object> {
+    let mut current = object.clone();
+    let mut path: Vec<u32> = Vec::new();
+    loop {
+        let Object::Reference(id) = current else {
+            return Ok(current);
+        };
+        if path.contains(&id.number) {
+            return Err(Error::malformed("optional content reference cycle"));
+        }
+        if path.len() >= 32 {
+            return Err(Error::malformed(
+                "optional content reference chain is too deep",
+            ));
+        }
+        path.push(id.number);
+        current = edit.get_object(id)?;
+    }
+}
+
+fn config_name(edit: &MutableDocument, dict: &Dictionary) -> Result<String> {
+    let Some(value) = dict.get(b"Name") else {
+        return Err(Error::malformed(
+            "an optional content configuration needs a /Name",
+        ));
+    };
+    match resolve(edit, value)? {
+        Object::String(string) => {
+            let text = string.text_value();
+            if text.len() > crate::optional_content::MAX_OC_STRING_BYTES {
+                return Err(Error::TooMany {
+                    what: "an optional content configuration name",
+                    limit: crate::optional_content::MAX_OC_STRING_BYTES,
+                });
+            }
+            Ok(text)
+        }
+        _ => Err(Error::malformed(
+            "an optional content configuration /Name must be a string",
+        )),
+    }
+}
+
+fn creator_object(creator: Option<&str>) -> Result<Option<Object>> {
+    let Some(text) = creator else {
+        return Ok(None);
+    };
+    crate::caps::check_text(text)?;
+    if text.chars().any(char::is_control) {
+        return Err(Error::malformed(
+            "an optional content configuration /Creator must not contain control characters",
+        ));
+    }
+    Ok(Some(text_string(text)?))
+}
+
+fn apply_creator(dict: &mut Dictionary, creator: &Option<Object>) {
+    match creator {
+        Some(object) => {
+            dict.insert("Creator", object.clone());
+        }
+        None => {
+            dict.remove(b"Creator");
+        }
+    }
+}
+
+fn update_config_entries(
+    edit: &mut MutableDocument,
+    entries: &mut [Object],
+    name: &str,
+    creator: &Option<Object>,
+) -> Result<()> {
+    let mut found = None;
+    for (index, entry) in entries.iter().enumerate() {
+        let Object::Dictionary(dict) = resolve(edit, entry)? else {
+            return Err(Error::malformed(
+                "an optional content configuration must be a dictionary",
+            ));
+        };
+        if config_name(edit, &dict)? == name {
+            found = Some(index);
+            break;
+        }
+    }
+    let Some(index) = found else {
+        return Err(Error::form(
+            "the optional content configuration is not declared",
+        ));
+    };
+    match entries[index].clone() {
+        Object::Reference(id) => {
+            let Object::Dictionary(mut dict) = resolve(edit, &Object::Reference(id))? else {
+                return Err(Error::malformed(
+                    "an optional content configuration must be a dictionary",
+                ));
+            };
+            apply_creator(&mut dict, creator);
+            edit.set_object(id, Object::Dictionary(dict));
+        }
+        Object::Dictionary(mut dict) => {
+            apply_creator(&mut dict, creator);
+            entries[index] = Object::Dictionary(dict);
+        }
+        _ => {
+            return Err(Error::malformed(
+                "an optional content configuration must be a dictionary",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn update_named_configuration(
+    edit: &mut MutableDocument,
+    properties: &mut Dictionary,
+    name: &str,
+    creator: &Option<Object>,
+) -> Result<()> {
+    let Some(value) = properties.get(b"Configs").cloned() else {
+        return Err(Error::form(
+            "the optional content configuration is not declared",
+        ));
+    };
+    match value {
+        Object::Array(mut entries) => {
+            update_config_entries(edit, &mut entries, name, creator)?;
+            properties.insert("Configs", Object::Array(entries));
+            Ok(())
+        }
+        Object::Reference(id) => {
+            let resolved = resolve(edit, &Object::Reference(id))?;
+            let Object::Array(mut entries) = resolved else {
+                if matches!(resolved, Object::Null) {
+                    return Err(Error::form(
+                        "the optional content configuration is not declared",
+                    ));
+                }
+                return Err(Error::malformed("/OCProperties /Configs must be an array"));
+            };
+            update_config_entries(edit, &mut entries, name, creator)?;
+            edit.set_object(id, Object::Array(entries));
+            Ok(())
+        }
+        Object::Null => Err(Error::form(
+            "the optional content configuration is not declared",
+        )),
+        _ => Err(Error::malformed("/OCProperties /Configs must be an array")),
+    }
+}
+
 impl MutableDocument {
     /// Replace the named configurations in `/OCProperties /Configs` and select
     /// one through `/D /AS` (§8.11.4.3).
@@ -233,6 +385,64 @@ impl MutableDocument {
                 }
             }
             set_selected(edit, &mut state.properties, selected)?;
+            save(edit, state)
+        })
+    }
+
+    /// Set or clear the `/Creator` text string of the named configuration in
+    /// `/OCProperties /Configs` (§8.11.4.3, Table 100).
+    ///
+    /// `Some(creator)` writes `creator` as a PDF text string; `None` removes
+    /// `/Creator`. The string must fit the 4096-byte text cap and contain no
+    /// control characters. Only `/Creator` of the named configuration
+    /// changes; its other keys, every other configuration and the `/D`
+    /// default configuration are preserved. An empty or undeclared name,
+    /// over-long or control-containing text and an unknown configuration name
+    /// are refused before anything changes.
+    pub fn set_optional_content_configuration_creator(
+        &mut self,
+        name: &str,
+        creator: Option<&str>,
+    ) -> Result<()> {
+        if name.is_empty() {
+            return Err(Error::form(
+                "an optional content configuration name must not be empty",
+            ));
+        }
+        crate::caps::check_text(name)?;
+        let creator = creator_object(creator)?;
+        self.atomic(|edit| {
+            let Some(mut state) = load(edit)? else {
+                return Err(Error::form(
+                    "the optional content configuration is not declared",
+                ));
+            };
+            update_named_configuration(edit, &mut state.properties, name, &creator)?;
+            save(edit, state)
+        })
+    }
+
+    /// Set or clear the `/Creator` text string of the `/D` default
+    /// configuration (§8.11.4.3, Table 100).
+    ///
+    /// `Some(creator)` writes `creator` as a PDF text string; `None` removes
+    /// `/Creator`. The string must fit the 4096-byte text cap and contain no
+    /// control characters. `/OCGs`, every other key of `/OCProperties` and
+    /// `/D`, and the `/Configs` list are preserved; a missing `/D` is created
+    /// with `/BaseState /ON`. A document without `/OCProperties` is refused
+    /// before anything changes.
+    pub fn set_optional_content_default_creator(&mut self, creator: Option<&str>) -> Result<()> {
+        let creator = creator_object(creator)?;
+        self.atomic(|edit| {
+            let Some(mut state) = load(edit)? else {
+                return Err(Error::form(
+                    "the catalog declares no optional content groups",
+                ));
+            };
+            update_default(edit, &mut state.properties, |_, config| {
+                apply_creator(config, &creator);
+                Ok(())
+            })?;
             save(edit, state)
         })
     }
