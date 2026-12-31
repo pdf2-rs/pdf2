@@ -120,6 +120,7 @@ mod screen_annotation_edit;
 mod slideshow_detail_edit;
 mod sound_action_edit;
 mod sound_annotation_edit;
+mod sound_object_edit;
 mod stamp_annotation;
 mod text_annotation_edit;
 mod text_page;
