@@ -23,6 +23,11 @@ fn lock_dictionary(lock: &FormFieldLock) -> Result<Object> {
             limit: MAX_FORM_AUTHORING_ENTRIES,
         });
     }
+    if lock.action != "All" && lock.fields.is_empty() {
+        return Err(Error::malformed(
+            "a field /Lock with /Action /Include or /Exclude requires a non-empty /Fields array",
+        ));
+    }
     let mut fields = Vec::with_capacity(lock.fields.len());
     for name in &lock.fields {
         fields.push(text_object(name)?);
@@ -36,7 +41,7 @@ fn lock_dictionary(lock: &FormFieldLock) -> Result<Object> {
             "a field /Lock /Action must be All, Include or Exclude",
         )?,
     );
-    if !fields.is_empty() {
+    if lock.action != "All" || !fields.is_empty() {
         dict.insert("Fields", Object::Array(fields));
     }
     if let Some(permissions) = lock.permissions {
@@ -50,10 +55,11 @@ impl MutableDocument {
     /// (§12.7.3 Table 220, Table 233).
     ///
     /// `None` removes `/Lock`. `Some(lock)` replaces it with a dictionary
-    /// carrying `/Type /Lock`, `/Action`, a non-empty `/Fields` array and
-    /// `/P` when present. The action must be `All`, `Include` or `Exclude`,
-    /// field names are bounded by the crate's text cap, and `/Fields` holds
-    /// at most 4096 entries. Unknown fields and validation failures are
+    /// carrying `/Type /Lock`, `/Action`, a non-empty `/Fields` array
+    /// (required for `Include` and `Exclude`, omitted for `All` when empty)
+    /// and `/P` when present. The action must be `All`, `Include` or
+    /// `Exclude`, field names are bounded by the crate's text cap, and
+    /// `/Fields` holds at most 4096 entries. Unknown fields and validation failures are
     /// refused before the document changes; unrelated field keys are
     /// preserved.
     pub fn set_form_field_lock(&mut self, name: &str, lock: Option<&FormFieldLock>) -> Result<()> {

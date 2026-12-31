@@ -121,9 +121,16 @@ fn lock_from_dict(document: &Document, dict: &Dictionary) -> Result<FormFieldLoc
         });
     }
     lock_type(document, dict)?;
+    let action = lock_action(document, dict)?;
+    let fields = lock_fields(document, dict)?;
+    if action != "All" && fields.is_empty() {
+        return Err(Error::malformed(
+            "a field /Lock with /Action /Include or /Exclude requires a non-empty /Fields array",
+        ));
+    }
     Ok(FormFieldLock {
-        action: lock_action(document, dict)?,
-        fields: lock_fields(document, dict)?,
+        action,
+        fields,
         permissions: lock_permissions(document, dict)?,
     })
 }
@@ -157,7 +164,8 @@ impl Document {
     /// [`Error::Form`]. The dictionary must be bounded to 4096 entries; an
     /// optional `/Type` must be `/Lock`; `/Action` is required and must be
     /// the name `All`, `Include` or `Exclude`; `/Fields` must be an array of
-    /// at most 4096 text strings; and `/P` must be an integer when present.
+    /// at most 4096 text strings, non-empty when `/Action` is `Include` or
+    /// `Exclude`; and `/P` must be an integer when present.
     /// Indirect dictionaries, names, strings, arrays and integers are
     /// resolved.
     pub fn form_field_lock(&self, name: &str) -> Result<Option<FormFieldLock>> {
