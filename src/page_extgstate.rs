@@ -17,6 +17,7 @@ use crate::caps;
 use crate::document::{Document, ObjectSource};
 use crate::error::{Error, Result};
 use crate::object::{Dictionary, Object};
+use crate::page_extgstate_stroke_adjust::{extgstate_smoothness, extgstate_stroke_adjust};
 
 /// Most entries in an `/ExtGState` resource dictionary or one state dictionary.
 pub(crate) const MAX_EXTGSTATE_ENTRIES: usize = 4096;
@@ -151,7 +152,7 @@ pub(crate) fn validate_extgstate_print_entries(entries: &ExtGStatePrintEntries) 
     Ok(())
 }
 
-fn extgstate_resolve<S: ObjectSource + ?Sized>(
+pub(crate) fn extgstate_resolve<S: ObjectSource + ?Sized>(
     source: &S,
     value: &Object,
 ) -> Result<Option<Object>> {
@@ -172,7 +173,7 @@ fn extgstate_resolve<S: ObjectSource + ?Sized>(
     }
 }
 
-fn extgstate_bool<S: ObjectSource + ?Sized>(
+pub(crate) fn extgstate_bool<S: ObjectSource + ?Sized>(
     source: &S,
     dict: &Dictionary,
     key: &[u8],
@@ -325,6 +326,8 @@ pub(crate) fn validate_extgstate_state_entries<S: ObjectSource + ?Sized>(
         "an /ExtGState /HT entry must be a name, dictionary or stream",
     )?;
     extgstate_black_point(source, dict)?;
+    extgstate_stroke_adjust(source, dict)?;
+    extgstate_smoothness(source, dict)?;
     Ok(())
 }
 
