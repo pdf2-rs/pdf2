@@ -72,6 +72,7 @@ mod measure_edit;
 mod measure_rectilinear_edit;
 mod metadata_edit;
 mod movie_action_edit;
+mod movie_activation_edit;
 mod movie_annotation_edit;
 mod named_alternate_presentation_edit;
 mod named_appearance_edit;
