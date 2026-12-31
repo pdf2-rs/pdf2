@@ -162,6 +162,7 @@ pub mod optional_content;
 mod optional_content_visibility;
 pub mod page_extgstate;
 mod page_extgstate_halftone_origin;
+pub mod page_extgstate_line;
 pub mod page_extgstate_stroke_adjust;
 pub mod page_extgstate_tk;
 pub mod page_group;
@@ -413,6 +414,7 @@ pub use page_extgstate::{
 pub use page_extgstate_halftone_origin::{
     ExtGStateHalftoneOriginEntries, ExtGStateHalftoneOriginState, PageExtGStateHalftoneOriginState,
 };
+pub use page_extgstate_line::{ExtGStateLineEntries, ExtGStateLineState, PageExtGStateLineState};
 pub use page_extgstate_stroke_adjust::{
     ExtGStateStrokeAdjustEntries, ExtGStateStrokeAdjustState, PageExtGStateStrokeAdjustState,
 };

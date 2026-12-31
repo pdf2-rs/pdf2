@@ -102,6 +102,7 @@ mod page_dpart_edit;
 mod page_edit;
 mod page_extgstate_edit;
 mod page_extgstate_halftone_origin_edit;
+mod page_extgstate_line_edit;
 mod page_extgstate_stroke_adjust_edit;
 mod page_extgstate_tk_edit;
 mod page_group_edit;
