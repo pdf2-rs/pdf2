@@ -9,22 +9,22 @@ use wasm_bindgen::prelude::*;
 const MAX_IMAGE_DIMENSION: u32 = 65_535;
 
 /// Validated arguments for one authored image page.
-pub(crate) struct ParsedImagePage {
+pub(crate) struct ParsedImagePage<'a> {
     format: ImageFormat,
     width: u32,
     height: u32,
-    data: Vec<u8>,
+    data: &'a [u8],
     placement: Option<Rect>,
 }
 
-impl ParsedImagePage {
+impl ParsedImagePage<'_> {
     /// Borrow the parsed fields as the library's [`ImagePage`].
     pub(crate) fn page(&self) -> ImagePage<'_> {
         ImagePage {
             format: self.format,
             width: self.width,
             height: self.height,
-            data: &self.data,
+            data: self.data,
             placement: self.placement,
         }
     }
@@ -54,14 +54,6 @@ fn image_dimension(value: f64, name: &str) -> Result<u32, JsError> {
     Ok(value as u32)
 }
 
-fn data_arg(value: &JsValue) -> Result<Vec<u8>, JsError> {
-    value
-        .clone()
-        .dyn_into::<js_sys::Uint8Array>()
-        .map(|bytes| bytes.to_vec())
-        .map_err(|_| JsError::new("image data must be a Uint8Array"))
-}
-
 fn placement_arg(value: &JsValue) -> Result<Option<Rect>, JsError> {
     if value.is_undefined() || value.is_null() {
         return Ok(None);
@@ -87,18 +79,18 @@ fn placement_arg(value: &JsValue) -> Result<Option<Rect>, JsError> {
 }
 
 /// Parse `addImagePage`'s arguments before the builder or overlay is touched.
-pub(crate) fn parse(
+pub(crate) fn parse<'a>(
     format: &str,
     width: f64,
     height: f64,
-    data: &JsValue,
+    data: &'a [u8],
     placement: &JsValue,
-) -> Result<ParsedImagePage, JsError> {
+) -> Result<ParsedImagePage<'a>, JsError> {
     Ok(ParsedImagePage {
         format: format_arg(format)?,
         width: image_dimension(width, "width")?,
         height: image_dimension(height, "height")?,
-        data: data_arg(data)?,
+        data,
         placement: placement_arg(placement)?,
     })
 }

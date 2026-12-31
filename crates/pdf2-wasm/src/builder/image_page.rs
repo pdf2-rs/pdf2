@@ -28,14 +28,14 @@ impl PdfBuilder {
         format: &str,
         width: f64,
         height: f64,
-        data: JsValue,
+        data: &[u8],
         page_width: Option<f64>,
         page_height: Option<f64>,
         placement: JsValue,
     ) -> Result<(), JsError> {
         let page_width = page_dimension(page_width, DEFAULT_PAGE_WIDTH, "width")?;
         let page_height = page_dimension(page_height, DEFAULT_PAGE_HEIGHT, "height")?;
-        let parsed = crate::image_page::parse(format, width, height, &data, &placement)?;
+        let parsed = crate::image_page::parse(format, width, height, data, &placement)?;
         self.builder
             .add_image_page(Rect::new(0.0, 0.0, page_width, page_height), &parsed.page())
             .map_err(failure)?;
