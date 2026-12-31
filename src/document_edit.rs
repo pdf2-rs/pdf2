@@ -50,6 +50,7 @@ mod form_option_edit;
 mod form_remove;
 mod form_rename;
 mod form_reset;
+mod form_seed_value_edit;
 mod form_style;
 mod form_text;
 mod form_widget_appearance_edit;
