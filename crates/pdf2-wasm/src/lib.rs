@@ -23,6 +23,7 @@ mod annotation_details;
 mod attachment_info;
 mod builder;
 mod bytes;
+mod cache;
 mod canvas_glyphs;
 mod catalog_permissions;
 mod editing;
@@ -143,6 +144,11 @@ pub struct PdfDocument {
     /// The last `searchMatches` result, shared by `searchMatches` and
     /// `searchMatchDetails`, which are likewise called back to back.
     search_matches: RefCell<Option<(String, Rc<Vec<pdf2::PageMatches>>)>>,
+    /// Read-only accessor results, shared by the accessors that walk the
+    /// document or a page to build a JavaScript value: the demo reads the same
+    /// facts repeatedly, and a cached handle is far cheaper than re-walking.
+    /// Cleared by the budget setters, which can change what an accessor sees.
+    accessors: crate::cache::AccessorCache,
     /// The document's page labels, shared by `pageLabels` and
     /// `pageIndexForLabel`: computing them formats a label for every page.
     /// Failures are not cached.
@@ -197,6 +203,7 @@ impl PdfDocument {
                 spans: RefCell::new(None),
                 search: RefCell::new(None),
                 search_matches: RefCell::new(None),
+                accessors: crate::cache::AccessorCache::default(),
                 page_labels: RefCell::new(None),
                 password,
             })
@@ -285,6 +292,7 @@ impl PdfDocument {
     #[wasm_bindgen(js_name = setDecodedLimit)]
     pub fn set_decoded_limit(&self, bytes: usize) {
         self.document.set_decoded_limit(bytes);
+        self.accessors.clear();
     }
 
     /// The current object-count budget.
@@ -297,6 +305,7 @@ impl PdfDocument {
     #[wasm_bindgen(js_name = setObjectLimit)]
     pub fn set_object_limit(&self, objects: usize) {
         self.document.set_object_limit(objects);
+        self.accessors.clear();
     }
 
     /// The current page-count budget.
@@ -309,6 +318,7 @@ impl PdfDocument {
     #[wasm_bindgen(js_name = setPageLimit)]
     pub fn set_page_limit(&self, pages: usize) {
         self.document.set_page_limit(pages);
+        self.accessors.clear();
     }
 
     /// Whether an object number exists in the cross-reference table.
@@ -397,35 +407,41 @@ impl PdfDocument {
     /// each a four-number array or null.
     #[wasm_bindgen(js_name = pageBoxes)]
     pub fn page_boxes(&self, index: usize) -> Result<JsValue, JsError> {
-        let boxes = page_access::with_page(&self.document, index, |page| {
-            self.document.page_boxes(page).map_err(failure)
-        })?;
-        let object = js_sys::Object::new();
-        for (key, rect) in [
-            ("mediaBox", boxes.media_box),
-            ("cropBox", boxes.crop_box),
-            ("trimBox", boxes.trim_box),
-            ("bleedBox", boxes.bleed_box),
-            ("artBox", boxes.art_box),
-        ] {
-            let value = rect.map_or(JsValue::NULL, rect_value);
-            let _ = js_sys::Reflect::set(&object, &JsValue::from_str(key), &value);
-        }
-        Ok(object.into())
+        self.accessors.page("pageBoxes", index, || {
+            let boxes = page_access::with_page(&self.document, index, |page| {
+                self.document.page_boxes(page).map_err(failure)
+            })?;
+            let object = js_sys::Object::new();
+            for (key, rect) in [
+                ("mediaBox", boxes.media_box),
+                ("cropBox", boxes.crop_box),
+                ("trimBox", boxes.trim_box),
+                ("bleedBox", boxes.bleed_box),
+                ("artBox", boxes.art_box),
+            ] {
+                let value = rect.map_or(JsValue::NULL, rect_value);
+                let _ = js_sys::Reflect::set(&object, &JsValue::from_str(key), &value);
+            }
+            Ok(object.into())
+        })
     }
 
     /// The page's effective `/UserUnit`, defaulting to `1.0`.
     #[wasm_bindgen(js_name = pageUserUnit)]
     pub fn page_user_unit(&self, index: usize) -> Result<f64, JsError> {
-        page_access::with_page(&self.document, index, |page| {
-            self.document.page_user_unit(page).map_err(failure)
+        self.accessors.page_number("pageUserUnit", index, || {
+            page_access::with_page(&self.document, index, |page| {
+                self.document.page_user_unit(page).map_err(failure)
+            })
         })
     }
 
     /// The page's effective `/Rotate`, in degrees clockwise (0, 90, 180 or 270).
     #[wasm_bindgen(js_name = pageRotation)]
     pub fn page_rotation(&self, index: usize) -> Result<f64, JsError> {
-        page_access::with_page(&self.document, index, |page| Ok(page.rotate as f64))
+        self.accessors.page_number("pageRotation", index, || {
+            page_access::with_page(&self.document, index, |page| Ok(page.rotate as f64))
+        })
     }
 
     /// The file offset of a stream object's payload, when all bytes are in the file.
@@ -712,18 +728,20 @@ impl PdfDocument {
     /// or `null` when no field has that name.
     #[wasm_bindgen(js_name = fieldChoices)]
     pub fn field_choices(&self, name: &str) -> Result<JsValue, JsError> {
-        let Some(field) = pdf2::field(&self.document, name).map_err(failure)? else {
-            return Ok(JsValue::NULL);
-        };
-        let choices = field.choices(&self.document).map_err(failure)?;
-        let array = js_sys::Array::new();
-        for choice in choices {
-            let object = js_sys::Object::new();
-            set_optional(&object, "export", Some(&choice.export));
-            set_optional(&object, "display", Some(&choice.display));
-            array.push(&object);
-        }
-        Ok(array.into())
+        self.accessors.field(name, || {
+            let Some(field) = pdf2::field(&self.document, name).map_err(failure)? else {
+                return Ok(JsValue::NULL);
+            };
+            let choices = field.choices(&self.document).map_err(failure)?;
+            let array = js_sys::Array::new();
+            for choice in choices {
+                let object = js_sys::Object::new();
+                set_optional(&object, "export", Some(&choice.export));
+                set_optional(&object, "display", Some(&choice.display));
+                array.push(&object);
+            }
+            Ok(array.into())
+        })
     }
 
     /// Every AcroForm field as an object with name, kind, value, default,
@@ -732,7 +750,8 @@ impl PdfDocument {
     /// `states`, the `/AP /N` state names (empty for a push button).
     #[wasm_bindgen(js_name = formFields)]
     pub fn form_fields(&self) -> Result<JsValue, JsError> {
-        form_fields::fields(&self.document)
+        self.accessors
+            .document("formFields", || form_fields::fields(&self.document))
     }
 
     /// Whether the document has at least one AcroForm field.
@@ -744,42 +763,46 @@ impl PdfDocument {
     /// The measurement dictionaries on a page and its annotations.
     #[wasm_bindgen(js_name = measurements)]
     pub fn measurements(&self, index: usize) -> Result<JsValue, JsError> {
-        let entries = self.document.measurements(index).map_err(failure)?;
-        let array = js_sys::Array::new();
-        for entry in entries {
-            array.push(&crate::editing::annotation_measure::measurement_value(
-                &entry,
-            ));
-        }
-        Ok(array.into())
+        self.accessors.page("measurements", index, || {
+            let entries = self.document.measurements(index).map_err(failure)?;
+            let array = js_sys::Array::new();
+            for entry in entries {
+                array.push(&crate::editing::annotation_measure::measurement_value(
+                    &entry,
+                ));
+            }
+            Ok(array.into())
+        })
     }
 
     /// One page's `/PieceInfo` application entries as objects.
     #[wasm_bindgen(js_name = pagePieceInfo)]
     pub fn page_piece_info(&self, index: usize) -> Result<JsValue, JsError> {
-        let entries = self.document.page_piece_info(index).map_err(failure)?;
-        let array = js_sys::Array::new();
-        for piece in entries {
-            let object = js_sys::Object::new();
-            set_optional(&object, "application", Some(&piece.application));
-            let modified = piece
-                .last_modified
-                .as_ref()
-                .map(|date| date.format())
-                .unwrap_or_default();
-            set_optional(
-                &object,
-                "lastModified",
-                if modified.is_empty() {
-                    None
-                } else {
-                    Some(&modified)
-                },
-            );
-            set_optional(&object, "privateType", piece.private_type.as_deref());
-            array.push(&object);
-        }
-        Ok(array.into())
+        self.accessors.page("pagePieceInfo", index, || {
+            let entries = self.document.page_piece_info(index).map_err(failure)?;
+            let array = js_sys::Array::new();
+            for piece in entries {
+                let object = js_sys::Object::new();
+                set_optional(&object, "application", Some(&piece.application));
+                let modified = piece
+                    .last_modified
+                    .as_ref()
+                    .map(|date| date.format())
+                    .unwrap_or_default();
+                set_optional(
+                    &object,
+                    "lastModified",
+                    if modified.is_empty() {
+                        None
+                    } else {
+                        Some(&modified)
+                    },
+                );
+                set_optional(&object, "privateType", piece.private_type.as_deref());
+                array.push(&object);
+            }
+            Ok(array.into())
+        })
     }
 
     /// Whether the document has any annotations.
@@ -794,29 +817,31 @@ impl PdfDocument {
     /// The page's annotations as objects with subtype, rect, contents and flags.
     #[wasm_bindgen(js_name = annotations)]
     pub fn annotations(&self, index: usize) -> Result<JsValue, JsError> {
-        let annotations = page_access::with_page(&self.document, index, |page| {
-            self.document.annotations_on(page).map_err(failure)
-        })?;
-        let array = js_sys::Array::new();
-        for annotation in annotations {
-            let object = js_sys::Object::new();
-            set_optional(&object, "subtype", Some(&annotation.subtype));
-            let rect = js_sys::Array::new();
-            for value in [
-                annotation.rect.x0,
-                annotation.rect.y0,
-                annotation.rect.x1,
-                annotation.rect.y1,
-            ] {
-                rect.push(&JsValue::from_f64(value));
+        self.accessors.page("annotations", index, || {
+            let annotations = page_access::with_page(&self.document, index, |page| {
+                self.document.annotations_on(page).map_err(failure)
+            })?;
+            let array = js_sys::Array::new();
+            for annotation in annotations {
+                let object = js_sys::Object::new();
+                set_optional(&object, "subtype", Some(&annotation.subtype));
+                let rect = js_sys::Array::new();
+                for value in [
+                    annotation.rect.x0,
+                    annotation.rect.y0,
+                    annotation.rect.x1,
+                    annotation.rect.y1,
+                ] {
+                    rect.push(&JsValue::from_f64(value));
+                }
+                let _ = js_sys::Reflect::set(&object, &JsValue::from_str("rect"), &rect);
+                set_optional(&object, "contents", annotation.contents.as_deref());
+                let flags = JsValue::from_f64(annotation.flags as f64);
+                let _ = js_sys::Reflect::set(&object, &JsValue::from_str("flags"), &flags);
+                array.push(&object);
             }
-            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("rect"), &rect);
-            set_optional(&object, "contents", annotation.contents.as_deref());
-            let flags = JsValue::from_f64(annotation.flags as f64);
-            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("flags"), &flags);
-            array.push(&object);
-        }
-        Ok(array.into())
+            Ok(array.into())
+        })
     }
 
     /// Whether the catalog carries an XMP `/Metadata` stream.
@@ -828,14 +853,16 @@ impl PdfDocument {
     /// The XMP metadata packet as text, when the document has one.
     #[wasm_bindgen(js_name = metadata)]
     pub fn metadata(&self) -> Option<String> {
-        self.document
-            .metadata()
-            .ok()
-            .flatten()
-            .map(|bytes| match String::from_utf8(bytes) {
-                Ok(text) => text,
-                Err(error) => String::from_utf8_lossy(error.as_bytes()).into_owned(),
-            })
+        self.accessors.metadata(|| {
+            self.document
+                .metadata()
+                .ok()
+                .flatten()
+                .map(|bytes| match String::from_utf8(bytes) {
+                    Ok(text) => text,
+                    Err(error) => String::from_utf8_lossy(error.as_bytes()).into_owned(),
+                })
+        })
     }
 
     /// Whether the document has any named destinations.
@@ -847,78 +874,84 @@ impl PdfDocument {
     /// The document's named destinations as objects with name, page, kind and view.
     #[wasm_bindgen(js_name = namedDestinations)]
     pub fn named_destinations(&self) -> Result<JsValue, JsError> {
-        let entries = self.document.named_destinations_detail().map_err(failure)?;
-        let array = js_sys::Array::new();
-        for entry in entries {
-            let object = js_sys::Object::new();
-            set_optional(&object, "name", Some(&entry.name));
-            let page = entry
-                .destination
-                .page
-                .map_or(JsValue::NULL, |page| JsValue::from_f64((page + 1) as f64));
-            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("page"), &page);
-            let kind = match entry.destination.kind {
-                pdf2::DestinationKind::Fit => "fit",
-                pdf2::DestinationKind::FitHorizontally => "fitHorizontally",
-                pdf2::DestinationKind::FitVertically => "fitVertically",
-                pdf2::DestinationKind::FitRectangle => "fitRectangle",
-                pdf2::DestinationKind::Xyz => "xyz",
-                pdf2::DestinationKind::Unknown => "unknown",
-            };
-            let _ = js_sys::Reflect::set(
-                &object,
-                &JsValue::from_str("kind"),
-                &JsValue::from_str(kind),
-            );
-            action_value::set_view_field(&object, Some(&entry.view));
-            array.push(&object);
-        }
-        Ok(array.into())
+        self.accessors.document("namedDestinations", || {
+            let entries = self.document.named_destinations_detail().map_err(failure)?;
+            let array = js_sys::Array::new();
+            for entry in entries {
+                let object = js_sys::Object::new();
+                set_optional(&object, "name", Some(&entry.name));
+                let page = entry
+                    .destination
+                    .page
+                    .map_or(JsValue::NULL, |page| JsValue::from_f64((page + 1) as f64));
+                let _ = js_sys::Reflect::set(&object, &JsValue::from_str("page"), &page);
+                let kind = match entry.destination.kind {
+                    pdf2::DestinationKind::Fit => "fit",
+                    pdf2::DestinationKind::FitHorizontally => "fitHorizontally",
+                    pdf2::DestinationKind::FitVertically => "fitVertically",
+                    pdf2::DestinationKind::FitRectangle => "fitRectangle",
+                    pdf2::DestinationKind::Xyz => "xyz",
+                    pdf2::DestinationKind::Unknown => "unknown",
+                };
+                let _ = js_sys::Reflect::set(
+                    &object,
+                    &JsValue::from_str("kind"),
+                    &JsValue::from_str(kind),
+                );
+                action_value::set_view_field(&object, Some(&entry.view));
+                array.push(&object);
+            }
+            Ok(array.into())
+        })
     }
 
     /// The catalog `/Requirements` entries as objects.
     #[wasm_bindgen(js_name = requirements)]
     pub fn requirements(&self) -> Result<JsValue, JsError> {
-        let entries = self.document.requirements().map_err(failure)?;
-        let array = js_sys::Array::new();
-        for entry in entries {
-            let object = js_sys::Object::new();
-            set_optional(
-                &object,
-                "requirementType",
-                entry.requirement_type.as_deref(),
-            );
-            set_optional(&object, "subtype", Some(&entry.subtype));
-            set_optional(&object, "version", entry.version.as_deref());
-            set_optional(&object, "info", entry.info.as_deref());
-            array.push(&object);
-        }
-        Ok(array.into())
+        self.accessors.document("requirements", || {
+            let entries = self.document.requirements().map_err(failure)?;
+            let array = js_sys::Array::new();
+            for entry in entries {
+                let object = js_sys::Object::new();
+                set_optional(
+                    &object,
+                    "requirementType",
+                    entry.requirement_type.as_deref(),
+                );
+                set_optional(&object, "subtype", Some(&entry.subtype));
+                set_optional(&object, "version", entry.version.as_deref());
+                set_optional(&object, "info", entry.info.as_deref());
+                array.push(&object);
+            }
+            Ok(array.into())
+        })
     }
 
     /// The trailer `/Info` fields as an object, or `null` when absent.
     #[wasm_bindgen(js_name = infoFields)]
     pub fn info_fields(&self) -> Result<JsValue, JsError> {
-        let fields = self.document.info_fields().map_err(failure)?;
-        let Some(fields) = fields else {
-            return Ok(JsValue::NULL);
-        };
-        let extras = self.document.info_extras().map_err(failure)?;
-        let object = js_sys::Object::new();
-        for (key, value) in [
-            ("title", fields.title.as_deref()),
-            ("author", fields.author.as_deref()),
-            ("subject", fields.subject.as_deref()),
-            ("keywords", fields.keywords.as_deref()),
-            ("creator", fields.creator.as_deref()),
-            ("producer", fields.producer.as_deref()),
-            ("creationDate", fields.creation_date.as_deref()),
-            ("modificationDate", fields.modification_date.as_deref()),
-        ] {
-            set_optional(&object, key, value);
-        }
-        crate::info_extras::set_info_extras(&object, extras.as_ref());
-        Ok(object.into())
+        self.accessors.document("infoFields", || {
+            let fields = self.document.info_fields().map_err(failure)?;
+            let Some(fields) = fields else {
+                return Ok(JsValue::NULL);
+            };
+            let extras = self.document.info_extras().map_err(failure)?;
+            let object = js_sys::Object::new();
+            for (key, value) in [
+                ("title", fields.title.as_deref()),
+                ("author", fields.author.as_deref()),
+                ("subject", fields.subject.as_deref()),
+                ("keywords", fields.keywords.as_deref()),
+                ("creator", fields.creator.as_deref()),
+                ("producer", fields.producer.as_deref()),
+                ("creationDate", fields.creation_date.as_deref()),
+                ("modificationDate", fields.modification_date.as_deref()),
+            ] {
+                set_optional(&object, key, value);
+            }
+            crate::info_extras::set_info_extras(&object, extras.as_ref());
+            Ok(object.into())
+        })
     }
 
     /// Whether the document has at least one embedded file.
@@ -930,18 +963,20 @@ impl PdfDocument {
     /// The document's embedded files as objects with name, filename and description.
     #[wasm_bindgen(js_name = attachments)]
     pub fn attachments(&self) -> Result<JsValue, JsError> {
-        let files = self.document.embedded_files().map_err(failure)?;
-        let array = js_sys::Array::new();
-        for file in files {
-            let object = js_sys::Object::new();
-            set_optional(&object, "name", Some(&file.name));
-            set_optional(&object, "filename", file.filename.as_deref());
-            set_optional(&object, "description", file.description.as_deref());
-            let id = format!("{} {}", file.id.number, file.id.generation);
-            set_optional(&object, "id", Some(&id));
-            array.push(&object);
-        }
-        Ok(array.into())
+        self.accessors.document("attachments", || {
+            let files = self.document.embedded_files().map_err(failure)?;
+            let array = js_sys::Array::new();
+            for file in files {
+                let object = js_sys::Object::new();
+                set_optional(&object, "name", Some(&file.name));
+                set_optional(&object, "filename", file.filename.as_deref());
+                set_optional(&object, "description", file.description.as_deref());
+                let id = format!("{} {}", file.id.number, file.id.generation);
+                set_optional(&object, "id", Some(&id));
+                array.push(&object);
+            }
+            Ok(array.into())
+        })
     }
 
     /// Decoded bytes of a named embedded file as a Uint8Array.
@@ -967,22 +1002,25 @@ impl PdfDocument {
     /// Associated files from catalog and page `/AF` arrays as objects.
     #[wasm_bindgen(js_name = associatedFiles)]
     pub fn associated_files(&self) -> Result<JsValue, JsError> {
-        let files = self.document.associated_files().map_err(failure)?;
-        let array = js_sys::Array::new();
-        for (page, file) in files {
-            let object = js_sys::Object::new();
-            let page = page.map_or(JsValue::NULL, |index| JsValue::from_f64((index + 1) as f64));
-            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("page"), &page);
-            set_optional(&object, "filename", file.filename.as_deref());
-            set_optional(&object, "description", file.description.as_deref());
-            set_optional(&object, "relationship", file.relationship.as_deref());
-            let stream = file.stream.map_or(JsValue::NULL, |id| {
-                JsValue::from_str(&format!("{} {}", id.number, id.generation))
-            });
-            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("stream"), &stream);
-            array.push(&object);
-        }
-        Ok(array.into())
+        self.accessors.document("associatedFiles", || {
+            let files = self.document.associated_files().map_err(failure)?;
+            let array = js_sys::Array::new();
+            for (page, file) in files {
+                let object = js_sys::Object::new();
+                let page =
+                    page.map_or(JsValue::NULL, |index| JsValue::from_f64((index + 1) as f64));
+                let _ = js_sys::Reflect::set(&object, &JsValue::from_str("page"), &page);
+                set_optional(&object, "filename", file.filename.as_deref());
+                set_optional(&object, "description", file.description.as_deref());
+                set_optional(&object, "relationship", file.relationship.as_deref());
+                let stream = file.stream.map_or(JsValue::NULL, |id| {
+                    JsValue::from_str(&format!("{} {}", id.number, id.generation))
+                });
+                let _ = js_sys::Reflect::set(&object, &JsValue::from_str("stream"), &stream);
+                array.push(&object);
+            }
+            Ok(array.into())
+        })
     }
 
     /// Decoded bytes of one associated file as a Uint8Array.
@@ -1001,7 +1039,9 @@ impl PdfDocument {
     /// The document outline (bookmark tree) as an array of objects.
     #[wasm_bindgen(js_name = outlines)]
     pub fn outlines(&self) -> Result<JsValue, JsError> {
-        outlines::outline_tree(&self.document).map_err(failure)
+        self.accessors.document("outlines", || {
+            outlines::outline_tree(&self.document).map_err(failure)
+        })
     }
 
     /// Whether the document has at least one top-level outline item.
@@ -1026,22 +1066,26 @@ impl PdfDocument {
     /// reason). See the README's actions section for the exact fields.
     #[wasm_bindgen(js_name = links)]
     pub fn links(&self, index: usize) -> Result<JsValue, JsError> {
-        let links = page_access::with_page(&self.document, index, |page| {
-            self.document
-                .link_details_with_views_on(page)
-                .map_err(failure)
-        })?;
-        Ok(crate::link_values::links_value(links))
+        self.accessors.page("links", index, || {
+            let links = page_access::with_page(&self.document, index, |page| {
+                self.document
+                    .link_details_with_views_on(page)
+                    .map_err(failure)
+            })?;
+            Ok(crate::link_values::links_value(links))
+        })
     }
 
     /// The page's `/GEO` measure dictionary as an object, or `null`.
     #[wasm_bindgen(js_name = geospatial)]
     pub fn geospatial(&self, index: usize) -> Result<JsValue, JsError> {
-        let geo = self.document.geospatial(index).map_err(failure)?;
-        Ok(geo.as_ref().map_or(
-            JsValue::NULL,
-            crate::editing::annotation_measure::geospatial_value,
-        ))
+        self.accessors.page("geospatial", index, || {
+            let geo = self.document.geospatial(index).map_err(failure)?;
+            Ok(geo.as_ref().map_or(
+                JsValue::NULL,
+                crate::editing::annotation_measure::geospatial_value,
+            ))
+        })
     }
 
     /// The catalog `/OpenAction` as an object, or `null` when absent.
@@ -1051,81 +1095,87 @@ impl PdfDocument {
     /// the structured fields documented on `links(index)`.
     #[wasm_bindgen(js_name = openAction)]
     pub fn open_action(&self) -> Result<JsValue, JsError> {
-        let action = self.document.open_action_with_next().map_err(failure)?;
-        let Some(action) = action else {
-            return Ok(JsValue::NULL);
-        };
-        let view = match &action.action {
-            ActionDetail::Action(Action::GoTo(_)) => self
-                .document
-                .open_action_destination_detail()
-                .map_err(failure)?
-                .map(|detail| detail.view),
-            ActionDetail::Action(Action::GoToR { .. }) => self
-                .document
-                .open_action_remote_destination_detail()
-                .map_err(failure)?
-                .and_then(|detail| detail.view),
-            _ => None,
-        };
-        let object = js_sys::Object::new();
-        action_value::set_action_step_fields(&object, &action);
-        action_value::set_view_field(&object, view.as_ref());
-        Ok(object.into())
+        self.accessors.document("openAction", || {
+            let action = self.document.open_action_with_next().map_err(failure)?;
+            let Some(action) = action else {
+                return Ok(JsValue::NULL);
+            };
+            let view = match &action.action {
+                ActionDetail::Action(Action::GoTo(_)) => self
+                    .document
+                    .open_action_destination_detail()
+                    .map_err(failure)?
+                    .map(|detail| detail.view),
+                ActionDetail::Action(Action::GoToR { .. }) => self
+                    .document
+                    .open_action_remote_destination_detail()
+                    .map_err(failure)?
+                    .and_then(|detail| detail.view),
+                _ => None,
+            };
+            let object = js_sys::Object::new();
+            action_value::set_action_step_fields(&object, &action);
+            action_value::set_view_field(&object, view.as_ref());
+            Ok(object.into())
+        })
     }
 
     /// The trailer `/ID` pair as `{ permanent, changing }` hex strings, or `null`.
     #[wasm_bindgen(js_name = documentId)]
     pub fn document_id(&self) -> JsValue {
-        let Some(id) = self.document.identifier() else {
-            return JsValue::NULL;
-        };
-        let hex = |bytes: &[u8]| {
-            let mut out = String::with_capacity(bytes.len() * 2);
-            for byte in bytes {
-                let _ = write!(out, "{byte:02x}");
-            }
-            out
-        };
-        let object = js_sys::Object::new();
-        let _ = js_sys::Reflect::set(
-            &object,
-            &JsValue::from_str("permanent"),
-            &JsValue::from_str(&hex(&id.permanent)),
-        );
-        let _ = js_sys::Reflect::set(
-            &object,
-            &JsValue::from_str("changing"),
-            &JsValue::from_str(&hex(&id.changing)),
-        );
-        object.into()
+        self.accessors.document_value("documentId", || {
+            let Some(id) = self.document.identifier() else {
+                return JsValue::NULL;
+            };
+            let hex = |bytes: &[u8]| {
+                let mut out = String::with_capacity(bytes.len() * 2);
+                for byte in bytes {
+                    let _ = write!(out, "{byte:02x}");
+                }
+                out
+            };
+            let object = js_sys::Object::new();
+            let _ = js_sys::Reflect::set(
+                &object,
+                &JsValue::from_str("permanent"),
+                &JsValue::from_str(&hex(&id.permanent)),
+            );
+            let _ = js_sys::Reflect::set(
+                &object,
+                &JsValue::from_str("changing"),
+                &JsValue::from_str(&hex(&id.changing)),
+            );
+            object.into()
+        })
     }
 
     /// The `/P` access permissions as an object, or `null` when unencrypted.
     #[wasm_bindgen(js_name = permissions)]
     pub fn permissions(&self) -> JsValue {
-        let Some(value) = self.document.permissions() else {
-            return JsValue::NULL;
-        };
-        let object = js_sys::Object::new();
-        for (key, mask) in [
-            ("print", 4_i64),
-            ("modify", 8),
-            ("copy", 16),
-            ("annotate", 32),
-            ("fillForms", 256),
-            ("accessibility", 512),
-            ("assemble", 1024),
-            ("highQualityPrint", 2048),
-        ] {
-            let allowed = value & mask != 0;
-            let _ = js_sys::Reflect::set(
-                &object,
-                &JsValue::from_str(key),
-                &JsValue::from_bool(allowed),
-            );
-        }
-        object.into()
+        self.accessors.document_value("permissions", || {
+            let Some(value) = self.document.permissions() else {
+                return JsValue::NULL;
+            };
+            let object = js_sys::Object::new();
+            for (key, mask) in [
+                ("print", 4_i64),
+                ("modify", 8),
+                ("copy", 16),
+                ("annotate", 32),
+                ("fillForms", 256),
+                ("accessibility", 512),
+                ("assemble", 1024),
+                ("highQualityPrint", 2048),
+            ] {
+                let allowed = value & mask != 0;
+                let _ = js_sys::Reflect::set(
+                    &object,
+                    &JsValue::from_str(key),
+                    &JsValue::from_bool(allowed),
+                );
+            }
+            object.into()
+        })
     }
 
     /// Whether a page requests transparency, per the Annex Q determination.
@@ -1146,19 +1196,21 @@ impl PdfDocument {
     /// Catalog `/Extensions` developer entries as objects.
     #[wasm_bindgen(js_name = extensions)]
     pub fn extensions(&self) -> Result<JsValue, JsError> {
-        let entries = self.document.extensions().map_err(failure)?;
-        let array = js_sys::Array::new();
-        for entry in entries {
-            let object = js_sys::Object::new();
-            set_optional(&object, "developer", Some(&entry.developer));
-            set_optional(&object, "baseVersion", entry.base_version.as_deref());
-            let level = entry
-                .extension_level
-                .map_or(JsValue::NULL, |value| JsValue::from_f64(value as f64));
-            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("extensionLevel"), &level);
-            array.push(&object);
-        }
-        Ok(array.into())
+        self.accessors.document("extensions", || {
+            let entries = self.document.extensions().map_err(failure)?;
+            let array = js_sys::Array::new();
+            for entry in entries {
+                let object = js_sys::Object::new();
+                set_optional(&object, "developer", Some(&entry.developer));
+                set_optional(&object, "baseVersion", entry.base_version.as_deref());
+                let level = entry
+                    .extension_level
+                    .map_or(JsValue::NULL, |value| JsValue::from_f64(value as f64));
+                let _ = js_sys::Reflect::set(&object, &JsValue::from_str("extensionLevel"), &level);
+                array.push(&object);
+            }
+            Ok(array.into())
+        })
     }
 
     /// Decoded `/DestOutputProfile` bytes of an output intent, or `null`.
@@ -1190,26 +1242,28 @@ impl PdfDocument {
     /// The catalog's output intents as objects, empty when absent.
     #[wasm_bindgen(js_name = outputIntents)]
     pub fn output_intents(&self) -> Result<JsValue, JsError> {
-        let intents = self.document.output_intents().map_err(failure)?;
-        let array = js_sys::Array::new();
-        for intent in intents {
-            let object = js_sys::Object::new();
-            set_optional(&object, "subtype", Some(&intent.subtype));
-            set_optional(
-                &object,
-                "outputConditionIdentifier",
-                intent.output_condition_identifier.as_deref(),
-            );
-            set_optional(
-                &object,
-                "outputCondition",
-                intent.output_condition.as_deref(),
-            );
-            set_optional(&object, "registryName", intent.registry_name.as_deref());
-            set_optional(&object, "info", intent.info.as_deref());
-            array.push(&object);
-        }
-        Ok(array.into())
+        self.accessors.document("outputIntents", || {
+            let intents = self.document.output_intents().map_err(failure)?;
+            let array = js_sys::Array::new();
+            for intent in intents {
+                let object = js_sys::Object::new();
+                set_optional(&object, "subtype", Some(&intent.subtype));
+                set_optional(
+                    &object,
+                    "outputConditionIdentifier",
+                    intent.output_condition_identifier.as_deref(),
+                );
+                set_optional(
+                    &object,
+                    "outputCondition",
+                    intent.output_condition.as_deref(),
+                );
+                set_optional(&object, "registryName", intent.registry_name.as_deref());
+                set_optional(&object, "info", intent.info.as_deref());
+                array.push(&object);
+            }
+            Ok(array.into())
+        })
     }
 
     /// Whether `/MarkInfo /Marked` declares the document tagged.
@@ -1230,8 +1284,10 @@ impl PdfDocument {
     /// The tagged structure tree as nested objects, or `null` if untagged.
     #[wasm_bindgen(js_name = structureTree)]
     pub fn structure_tree(&self) -> Result<JsValue, JsError> {
-        let tree = self.document.structure_tree().map_err(failure)?;
-        Ok(tree.as_ref().map_or(JsValue::NULL, struct_node_value))
+        self.accessors.document("structureTree", || {
+            let tree = self.document.structure_tree().map_err(failure)?;
+            Ok(tree.as_ref().map_or(JsValue::NULL, struct_node_value))
+        })
     }
 
     /// Whether the document declares any PDF 2.0 document parts.
@@ -1246,29 +1302,31 @@ impl PdfDocument {
     /// PDF 2.0 document parts as objects with id, parent and children.
     #[wasm_bindgen(js_name = documentParts)]
     pub fn document_parts(&self) -> Result<JsValue, JsError> {
-        let parts = self.document.document_parts().map_err(failure)?;
-        let array = js_sys::Array::new();
-        for part in parts {
-            let object = js_sys::Object::new();
-            let id = part.id.map_or(JsValue::NULL, |id| {
-                JsValue::from_str(&format!("{} {}", id.number, id.generation))
-            });
-            let parent = part.parent.map_or(JsValue::NULL, |id| {
-                JsValue::from_str(&format!("{} {}", id.number, id.generation))
-            });
-            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("id"), &id);
-            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("parent"), &parent);
-            let children = js_sys::Array::new();
-            for child in part.children {
-                children.push(&JsValue::from_str(&format!(
-                    "{} {}",
-                    child.number, child.generation
-                )));
+        self.accessors.document("documentParts", || {
+            let parts = self.document.document_parts().map_err(failure)?;
+            let array = js_sys::Array::new();
+            for part in parts {
+                let object = js_sys::Object::new();
+                let id = part.id.map_or(JsValue::NULL, |id| {
+                    JsValue::from_str(&format!("{} {}", id.number, id.generation))
+                });
+                let parent = part.parent.map_or(JsValue::NULL, |id| {
+                    JsValue::from_str(&format!("{} {}", id.number, id.generation))
+                });
+                let _ = js_sys::Reflect::set(&object, &JsValue::from_str("id"), &id);
+                let _ = js_sys::Reflect::set(&object, &JsValue::from_str("parent"), &parent);
+                let children = js_sys::Array::new();
+                for child in part.children {
+                    children.push(&JsValue::from_str(&format!(
+                        "{} {}",
+                        child.number, child.generation
+                    )));
+                }
+                let _ = js_sys::Reflect::set(&object, &JsValue::from_str("children"), &children);
+                array.push(&object);
             }
-            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("children"), &children);
-            array.push(&object);
-        }
-        Ok(array.into())
+            Ok(array.into())
+        })
     }
 
     /// Whether the catalog carries a `/ViewerPreferences` dictionary.
@@ -1283,63 +1341,68 @@ impl PdfDocument {
     /// The catalog's viewer preferences as an object, or `null` when absent.
     #[wasm_bindgen(js_name = viewerPreferences)]
     pub fn viewer_preferences(&self) -> Result<JsValue, JsError> {
-        let preferences = self.document.viewer_preferences().map_err(failure)?;
-        let Some(preferences) = preferences else {
-            return Ok(JsValue::NULL);
-        };
-        let print = self
-            .document
-            .viewer_print_preferences()
-            .map_err(failure)?
-            .unwrap_or_default();
-        let object = js_sys::Object::new();
-        for (key, value) in [
-            ("hideToolbar", preferences.hide_toolbar),
-            ("hideMenubar", preferences.hide_menubar),
-            ("hideWindowUI", preferences.hide_window_ui),
-            ("fitWindow", preferences.fit_window),
-            ("centerWindow", preferences.center_window),
-            ("displayDocTitle", preferences.display_doc_title),
-            ("directionRightToLeft", preferences.direction_right_to_left),
-            ("printScalingNone", preferences.print_scaling_none),
-            ("pickTrayByPdfSize", preferences.pick_tray_by_pdf_size),
-        ] {
-            let _ =
-                js_sys::Reflect::set(&object, &JsValue::from_str(key), &JsValue::from_bool(value));
-        }
-        set_optional(
-            &object,
-            "nonFullScreenPageMode",
-            preferences.non_full_screen_page_mode.as_deref(),
-        );
-        set_optional(&object, "duplex", preferences.duplex.as_deref());
-        let ranges = js_sys::Array::new();
-        for (first, last) in &print.print_page_range {
-            let pair = js_sys::Array::new();
-            pair.push(&JsValue::from_f64(*first as f64));
-            pair.push(&JsValue::from_f64(*last as f64));
-            ranges.push(&pair);
-        }
-        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("printPageRange"), &ranges);
-        let copies = print
-            .num_copies
-            .map_or(JsValue::NULL, |copies| JsValue::from_f64(copies as f64));
-        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("numCopies"), &copies);
-        let enforce = js_sys::Array::new();
-        for key in &print.enforce {
-            enforce.push(&JsValue::from_str(key));
-        }
-        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("enforce"), &enforce);
-        let boundaries = self
-            .document
-            .viewer_boundary_preferences()
-            .map_err(failure)?
-            .unwrap_or_default();
-        set_optional(&object, "viewArea", boundaries.view_area.as_deref());
-        set_optional(&object, "viewClip", boundaries.view_clip.as_deref());
-        set_optional(&object, "printArea", boundaries.print_area.as_deref());
-        set_optional(&object, "printClip", boundaries.print_clip.as_deref());
-        Ok(object.into())
+        self.accessors.document("viewerPreferences", || {
+            let preferences = self.document.viewer_preferences().map_err(failure)?;
+            let Some(preferences) = preferences else {
+                return Ok(JsValue::NULL);
+            };
+            let print = self
+                .document
+                .viewer_print_preferences()
+                .map_err(failure)?
+                .unwrap_or_default();
+            let object = js_sys::Object::new();
+            for (key, value) in [
+                ("hideToolbar", preferences.hide_toolbar),
+                ("hideMenubar", preferences.hide_menubar),
+                ("hideWindowUI", preferences.hide_window_ui),
+                ("fitWindow", preferences.fit_window),
+                ("centerWindow", preferences.center_window),
+                ("displayDocTitle", preferences.display_doc_title),
+                ("directionRightToLeft", preferences.direction_right_to_left),
+                ("printScalingNone", preferences.print_scaling_none),
+                ("pickTrayByPdfSize", preferences.pick_tray_by_pdf_size),
+            ] {
+                let _ = js_sys::Reflect::set(
+                    &object,
+                    &JsValue::from_str(key),
+                    &JsValue::from_bool(value),
+                );
+            }
+            set_optional(
+                &object,
+                "nonFullScreenPageMode",
+                preferences.non_full_screen_page_mode.as_deref(),
+            );
+            set_optional(&object, "duplex", preferences.duplex.as_deref());
+            let ranges = js_sys::Array::new();
+            for (first, last) in &print.print_page_range {
+                let pair = js_sys::Array::new();
+                pair.push(&JsValue::from_f64(*first as f64));
+                pair.push(&JsValue::from_f64(*last as f64));
+                ranges.push(&pair);
+            }
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("printPageRange"), &ranges);
+            let copies = print
+                .num_copies
+                .map_or(JsValue::NULL, |copies| JsValue::from_f64(copies as f64));
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("numCopies"), &copies);
+            let enforce = js_sys::Array::new();
+            for key in &print.enforce {
+                enforce.push(&JsValue::from_str(key));
+            }
+            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("enforce"), &enforce);
+            let boundaries = self
+                .document
+                .viewer_boundary_preferences()
+                .map_err(failure)?
+                .unwrap_or_default();
+            set_optional(&object, "viewArea", boundaries.view_area.as_deref());
+            set_optional(&object, "viewClip", boundaries.view_clip.as_deref());
+            set_optional(&object, "printArea", boundaries.print_area.as_deref());
+            set_optional(&object, "printClip", boundaries.print_clip.as_deref());
+            Ok(object.into())
+        })
     }
 
     /// Render a page to RGBA8 pixels at `scale` device pixels per point.
