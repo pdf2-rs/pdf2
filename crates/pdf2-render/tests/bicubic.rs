@@ -441,3 +441,60 @@ fn cached_interpolate_false_preserves_the_existing_override() {
     assert_eq!(bicubic_cache.borrow().misses(), 1);
     assert_eq!(bicubic_cache.borrow().hits(), 1);
 }
+
+/// A large low-bit image: 1032 pixels wide clears `IMAGE_CACHE_MIN_DIM`, is
+/// a multiple of 8 so `packed` byte-aligns rows, and drawn 1100x50 magnifies both axes.
+fn large_low_bit_spec(pixels: &[u8], bits: u32) -> Spec<'_> {
+    Spec {
+        width: 1032,
+        height: 8,
+        bits,
+        pixels,
+        page: (1100.0, 50.0),
+        draw: "q 1100 0 0 50 0 0 cm /Im1 Do Q",
+        ..Spec::default()
+    }
+}
+
+/// A low-bit `/Interpolate true` image widens to the same 8-bit grid as the
+/// equivalent 8-bit image, so both bicubic entry points must agree byte for
+/// byte; the cached tier holds the decode, and bicubic must actually engage.
+#[test]
+fn low_bit_interpolate_true_uses_bicubic_through_both_entry_points() {
+    for (bits, mask) in [(1_u32, 1_u16), (2, 3), (4, 15)] {
+        let samples: Vec<u16> = (0..1032 * 8)
+            .map(|index| ((index * 5 + index / 1032 * 3) % (u32::from(mask) + 1)) as u16)
+            .collect();
+        let packed = packed(&samples, bits);
+        let expected: Vec<u8> = samples
+            .iter()
+            .map(|&sample| (u32::from(sample) * 255 / u32::from(mask)) as u8)
+            .collect();
+        let bytes = pdf(large_low_bit_spec(&packed, bits));
+        let document = Document::open(bytes.as_slice()).expect("open");
+        let uncached = render_bytes(&bytes, 1.0, ImageInterpolation::Bicubic);
+        let cache = cache();
+        let first = render_cached(&document, &cache, 1.0, ImageInterpolation::Bicubic);
+        let second = render_cached(&document, &cache, 1.0, ImageInterpolation::Bicubic);
+        let reference = render_bytes(
+            &pdf(large_low_bit_spec(&expected, 8)),
+            1.0,
+            ImageInterpolation::Bicubic,
+        );
+        let bilinear = render_bytes(&bytes, 1.0, ImageInterpolation::Bilinear);
+        assert_eq!(cache.borrow().misses(), 1, "{bits}-bit misses");
+        assert_eq!(cache.borrow().hits(), 1, "{bits}-bit hits");
+        for (name, page) in [("cached", &first), ("hit", &second), ("8-bit", &reference)] {
+            assert_eq!(
+                page.canvas.pixels(),
+                uncached.canvas.pixels(),
+                "{bits}-bit {name}"
+            );
+        }
+        assert_ne!(
+            uncached.canvas.pixels(),
+            bilinear.canvas.pixels(),
+            "{bits}-bit fallback"
+        );
+    }
+}
