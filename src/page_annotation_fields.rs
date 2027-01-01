@@ -74,29 +74,30 @@ impl Document {
         &self,
         index: usize,
     ) -> Result<Vec<(Option<ObjectId>, AnnotationDictionary)>> {
-        let page = self.page(index)?;
-        let entries = self.annotation_entries(&page)?;
-        let mut out = Vec::with_capacity(entries.len());
-        for entry in entries {
-            let id = entry.as_reference();
-            let object = match entry {
-                Object::Dictionary(dict) => Arc::new(Object::Dictionary(dict)),
-                Object::Reference(id) => self.get_object_shared(id)?,
-                _ => continue,
-            };
-            let Some(dict) = object.as_dict() else {
-                continue;
-            };
-            let Some(subtype) = self.annotation_subtype(dict)? else {
-                continue;
-            };
-            let Some(rect_value) = dict.get(b"Rect") else {
-                continue;
-            };
-            crate::navigate::rect_from_array(self, rect_value)?;
-            out.push((id, AnnotationDictionary { object, subtype }));
-        }
-        Ok(out)
+        self.with_page(index, |page| {
+            let entries = self.annotation_entries(page)?;
+            let mut out = Vec::with_capacity(entries.len());
+            for entry in entries {
+                let id = entry.as_reference();
+                let object = match entry {
+                    Object::Dictionary(dict) => Arc::new(Object::Dictionary(dict)),
+                    Object::Reference(id) => self.get_object_shared(id)?,
+                    _ => continue,
+                };
+                let Some(dict) = object.as_dict() else {
+                    continue;
+                };
+                let Some(subtype) = self.annotation_subtype(dict)? else {
+                    continue;
+                };
+                let Some(rect_value) = dict.get(b"Rect") else {
+                    continue;
+                };
+                crate::navigate::rect_from_array(self, rect_value)?;
+                out.push((id, AnnotationDictionary { object, subtype }));
+            }
+            Ok(out)
+        })
     }
 
     /// A dictionary's `/Subtype` name, bounded by the crate's name cap.
