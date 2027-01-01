@@ -71,6 +71,7 @@ pub mod annotation_watermark;
 pub mod article_threads;
 mod associated_files;
 pub mod attachment_params;
+mod attachment_presence;
 mod caps;
 pub mod catalog_permissions;
 mod cmap;
