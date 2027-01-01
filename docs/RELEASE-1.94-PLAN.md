@@ -31,3 +31,28 @@ page `/ID`/`/IDS`/`/URLS`, web capture, 3D, XFA, signatures, tagged PDF).
 Each feature PR lands its implementation and focused tests only; the shared
 ledger rows (`docs/FEATURES.md` and `docs/OBJECTIVES.md`) and the 1.94.0 release
 record land in follow-up docs PRs.
+
+
+## Outcome (2027-01-01)
+
+Released **1.94.0** at commit
+`5c41e97544a33fce9bea5d7f6590757495fc360b` (prep PR `#2005`). All twelve
+features merged through `#1985`–`#1997` (with `#1991` moving page re-exports to
+`src/page_reexports.rs` to preserve lib.rs headroom) and their ledger rows
+through `#1998` (`docs/FEATURES.md` `## Release 1.94`, counts 333 status rows /
+302 shipped).
+
+The exact 1.94.0 full gate passed: npm **3,808,222 / 3,932,160** gzip
+(123,938 B headroom), demo **3,948,192 / 4,096,000** gzip (147,808 B headroom),
+browser smoke **525,384 / 542,720** and WASI smoke **536,201 / 552,960**, with
+benchmarks within the 10% tolerance. No wasm budget change was needed for this
+window. All five tags point at the release commit; crates.io, npm, GitHub
+releases, docs.rs and the Pages build were verified by `scripts/release.sh`.
+
+- **1.94.1 maintenance (2027-01-01)**: twelve performance PRs (`#1999`, `#2000`,
+  `#2001`, `#2002`, `#2003`, `#2004`, `#2006`, `#2007`, `#2008`, `#2009`,
+  `#2010`, `#2011`) released at `218c4d821403788cf4412a485d3895f6a3c6dbff`
+  (prep PR `#2013`). The exact 1.94.1 full gate measured npm **3,818,287** B
+  gzip (113,873 B headroom), demo **3,960,385** B gzip (135,615 B headroom),
+  browser **524,644** B and WASI **536,698** B; all package/smoke/demo checks
+  passed and benchmarks stayed within 10% under the unchanged budgets.
