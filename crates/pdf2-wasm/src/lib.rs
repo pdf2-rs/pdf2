@@ -216,7 +216,7 @@ struct PageGlyphs {
 /// const doc = open(bytes, null);
 /// ```
 #[wasm_bindgen(js_name = open)]
-pub fn open(bytes: &[u8], password: Option<String>) -> Result<PdfDocument, JsError> {
+pub fn open(bytes: Vec<u8>, password: Option<String>) -> Result<PdfDocument, JsError> {
     PdfDocument::from_bytes(bytes, password)
 }
 
@@ -225,7 +225,7 @@ impl PdfDocument {
     /// Open a PDF from bytes; `new PdfDocument(bytes)` and
     /// `new PdfDocument(bytes, password)` both work.
     #[wasm_bindgen(constructor)]
-    pub fn from_bytes(bytes: &[u8], password: Option<String>) -> Result<PdfDocument, JsError> {
+    pub fn from_bytes(bytes: Vec<u8>, password: Option<String>) -> Result<PdfDocument, JsError> {
         let password = password.map_or_else(Vec::new, String::into_bytes);
         Pdf2Document::open_with_password(bytes, &password)
             .map(|document| Self {
