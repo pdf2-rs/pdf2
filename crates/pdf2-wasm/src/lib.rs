@@ -142,6 +142,10 @@ pub struct PdfDocument {
     /// The last `searchMatches` result, shared by `searchMatches` and
     /// `searchMatchDetails`, which are likewise called back to back.
     search_matches: RefCell<Option<(String, Rc<Vec<pdf2::PageMatches>>)>>,
+    /// The document's page labels, shared by `pageLabels` and
+    /// `pageIndexForLabel`: computing them formats a label for every page.
+    /// Failures are not cached.
+    page_labels: RefCell<Option<Rc<Vec<String>>>>,
     password: Vec<u8>,
 }
 
@@ -167,6 +171,17 @@ pub fn open(bytes: Vec<u8>, password: Option<String>) -> Result<PdfDocument, JsE
 
 #[wasm_bindgen]
 impl PdfDocument {
+    /// The cached page labels, computing them on first use. An error is not
+    /// stored, so a later call retries.
+    fn cached_page_labels(&self) -> Result<Rc<Vec<String>>, JsError> {
+        if let Some(labels) = self.page_labels.borrow().as_ref() {
+            return Ok(Rc::clone(labels));
+        }
+        let labels = Rc::new(self.document.page_labels().map_err(failure)?);
+        *self.page_labels.borrow_mut() = Some(Rc::clone(&labels));
+        Ok(labels)
+    }
+
     /// Open a PDF from bytes; `new PdfDocument(bytes)` and
     /// `new PdfDocument(bytes, password)` both work.
     #[wasm_bindgen(constructor)]
@@ -181,6 +196,7 @@ impl PdfDocument {
                 spans: RefCell::new(None),
                 search: RefCell::new(None),
                 search_matches: RefCell::new(None),
+                page_labels: RefCell::new(None),
                 password,
             })
             .map_err(failure)
@@ -337,7 +353,7 @@ impl PdfDocument {
     /// The zero-based page index carrying a label, or -1 when no page does.
     #[wasm_bindgen(js_name = pageIndexForLabel)]
     pub fn page_index_for_label(&self, label: &str) -> Result<i32, JsError> {
-        let labels = self.document.page_labels().map_err(failure)?;
+        let labels = self.cached_page_labels()?;
         Ok(labels
             .iter()
             .position(|candidate| candidate == label)
@@ -427,7 +443,8 @@ impl PdfDocument {
     /// document has no `/PageLabels` tree.
     #[wasm_bindgen(js_name = pageLabels)]
     pub fn page_labels(&self) -> Result<Vec<String>, JsError> {
-        self.document.page_labels().map_err(failure)
+        self.cached_page_labels()
+            .map(|labels| labels.as_ref().clone())
     }
 
     /// The page label of one page, or undefined when the page has none.
