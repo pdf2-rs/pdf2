@@ -816,7 +816,10 @@ impl PdfDocument {
             .metadata()
             .ok()
             .flatten()
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .map(|bytes| match String::from_utf8(bytes) {
+                Ok(text) => text,
+                Err(error) => String::from_utf8_lossy(error.as_bytes()).into_owned(),
+            })
     }
 
     /// Whether the document has any named destinations.
