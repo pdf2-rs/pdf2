@@ -159,6 +159,7 @@ mod oc_usage;
 mod oc_usage_application;
 mod oc_visibility;
 pub mod optional_content;
+mod optional_content_usage;
 mod optional_content_visibility;
 pub mod page_color_space_resources;
 pub mod page_default_colorspaces;
@@ -412,6 +413,7 @@ pub use oc_visibility::{
 pub use optional_content::{
     OptionalContent, OptionalContentBaseState, OptionalContentDefault, OptionalContentGroup,
 };
+pub use optional_content_usage::{OptionalContentGroupWithUsage, OptionalContentWithUsage};
 pub use outline_action::{OutlineActionNode, OutlineActionStepNode};
 pub use outline_author::{ActionOutlineEntry, DestinationView, OutlineDestination, OutlineEntry};
 pub use outline_colour::StyledOutlineItem;

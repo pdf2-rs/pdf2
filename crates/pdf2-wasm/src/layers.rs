@@ -309,12 +309,16 @@ impl PdfDocument {
     /// malformed.
     #[wasm_bindgen(js_name = layers)]
     pub fn layers(&self) -> Result<JsValue, JsError> {
-        let content = self.document.optional_content().map_err(failure)?;
+        let content = self
+            .document
+            .optional_content_with_usage()
+            .map_err(failure)?;
         let Some(content) = content else {
             return Ok(Array::new().into());
         };
         let array = Array::new();
-        for group in &content.groups {
+        for entry in &content.groups {
+            let group = &entry.group;
             let object = js_sys::Object::new();
             set(&object, "id", JsValue::from_str(&id_string(group.id)));
             set(
@@ -333,11 +337,7 @@ impl PdfDocument {
                 "visibleByDefault",
                 JsValue::from_bool(group.visible_by_default),
             );
-            let usage = self
-                .document
-                .optional_content_group_usage(group.id)
-                .map_err(failure)?;
-            set(&object, "usage", usage_value(usage.as_ref()));
+            set(&object, "usage", usage_value(entry.usage.as_ref()));
             array.push(&object);
         }
         Ok(array.into())
