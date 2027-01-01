@@ -6,6 +6,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.95.0] — 2027-01-01
+
+### Added
+
+- **Font descriptor details** (`#2016`): `FontDescriptorDetail`, `FontDescriptorStyle`, `FontDescriptorFlags`, `Document::page_font_descriptors` and `page_font_descriptor` read bounded Table 122 fields, Panose style, font-file refs and simple/composite fallback (core API).
+- **CID font descendant details** (`#2017`): `CidFontDetail`, `CidSystemInfo`, `CidToGidMap` and metric entries with `Document::page_cid_fonts` read CIDFontType0/2 descendants, `/DW`/`/W`/`/DW2`/`/W2` and `/CIDToGIDMap` (core API).
+- **Type 3 font details** (`#2019`): `Type3FontDetail`, `Type3FontResources` and `Type3CharProc` with `Document::page_type3_fonts` read boxes, matrices, charprocs, resources summary, encoding, widths and `/ToUnicode` presence (core API).
+- **Font encoding dictionary details** (`#2021`): `FontEncodingDetail`, `FontEncodingDifference`, `FontCMapDetail`, `FontCMapSystemInfo`, `FontUseCMap` and `Document::page_font_encodings` read predefined names, encoding dictionaries and embedded CMap details (core API).
+- **Form `/DR` non-font resource aliases** (`#2015`): `FormDefaultResourceAlias`, `FormDefaultResourceDetail` and `Document::form_default_resource_aliases` read `/DR` ExtGState, Pattern, Shading, XObject and Properties aliases (core API).
+- **Outline existence check** (`#2014`): `Document::has_outlines` checks the outline root and first item without building the tree; wasm `hasOutlines` consumes it (core + wasm).
+- **Link existence check** (`#2020`): `Document::has_links` scans annotations for the first valid link under existing caps/errors; wasm `hasLinks` consumes it (core + wasm).
+- **Form field existence check** (`#2022`): `Document::has_form_fields` early-exits over `/AcroForm /Fields` with existing tree caps/errors; wasm `hasForms` consumes it (core + wasm).
+- **Attachment existence check** (`#2024`): `Document::has_attachments` early-exits over `/Names /EmbeddedFiles` while matching existing tree errors/caps; wasm `hasAttachments` consumes it (core + wasm).
+- **Wasm single-paint canvas and glyph render** (`#2023`): `renderPageToCanvasWithGlyphs` paints one traced cached render and returns report, glyph positions and glyph text without a second traced paint (wasm).
+
 ## [1.94.1] — 2027-01-01
 
 ### Performance
