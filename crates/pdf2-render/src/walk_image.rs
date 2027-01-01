@@ -3,6 +3,9 @@
 use super::colour::ImageColourContext;
 use super::*;
 
+#[path = "walk_image_borrow.rs"]
+mod borrow;
+
 /// The result of consulting the decoded-image cache before cloning a stream.
 enum CacheOutcome {
     /// The normal resolving path still has to run.
@@ -297,6 +300,11 @@ impl Walker<'_> {
                 }
                 CacheOutcome::Skip => {}
             }
+        }
+        if let Object::Reference(id) = entry
+            && self.draw_borrowed_image(*id, target, cache_context, &mut colour)?
+        {
+            return Ok(());
         }
         let object = resolve(self.document, Some(entry))?;
         let Object::Stream(stream) = object else {
