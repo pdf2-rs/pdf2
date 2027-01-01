@@ -127,6 +127,7 @@ mod page_struct_parents_edit;
 mod page_template_instantiated_edit;
 mod page_thumbnail_edit;
 mod page_viewport_edit;
+mod page_xobject_oc_edit;
 mod parts_edit;
 mod piece_edit;
 mod point_data_edit;

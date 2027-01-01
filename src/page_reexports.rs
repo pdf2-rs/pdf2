@@ -59,3 +59,7 @@ pub use crate::page_viewport::Viewport;
 pub use crate::page_xobject_details::{
     FormXObjectDetail, FormXObjectResources, PostScriptXObjectDetail, XObjectDetail,
 };
+pub use crate::page_xobject_oc::{
+    MAX_XOBJECT_OC_DEPTH, MAX_XOBJECT_OC_ENTRIES, PageXObjectOptionalContent,
+    XObjectOptionalContent,
+};
