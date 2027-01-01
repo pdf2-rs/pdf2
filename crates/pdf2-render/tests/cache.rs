@@ -271,3 +271,71 @@ fn a_disabled_cache_decodes_the_mesh_every_time() {
         "a disabled cache is still deterministic"
     );
 }
+/// The inline-image fixture: the same 1600 × 1200 gradient as `big-image.pdf`,
+/// but drawn as an inline image, so it has no object number to key a cache by.
+fn inline_document() -> Document {
+    let bytes = std::fs::read(repo("tests/fixtures/big-inline-image.pdf")).expect("fixture");
+    Document::open(bytes).expect("open")
+}
+
+fn render_inline_at(document: &Document, cache: &SharedImageCache, scale: f64) -> RenderedPage {
+    render_page_number_cached(document, 0, &options(scale), cache).expect("render")
+}
+
+#[test]
+fn a_second_inline_render_reuses_the_decoded_image() {
+    let document = inline_document();
+    let cache = cache();
+    let first = render_inline_at(&document, &cache, 2.0);
+    let second = render_inline_at(&document, &cache, 2.0);
+    assert_eq!(
+        cache.borrow().misses(),
+        1,
+        "the inline image is decoded once"
+    );
+    assert_eq!(cache.borrow().hits(), 1, "the second render finds it");
+    assert_eq!(
+        first.canvas.pixels(),
+        second.canvas.pixels(),
+        "a cache hit paints exactly what a decode did"
+    );
+    // 400 × 300 pt at scale 2 is an 800 × 600 device box: the inline tier
+    // holds the exact box the render reads, not a look-ahead grid.
+    assert_eq!(cache.borrow().bytes(), grid(800, 600));
+}
+
+#[test]
+fn a_disabled_cache_decodes_every_inline_image() {
+    let document = inline_document();
+    let cache: SharedImageCache = Rc::new(RefCell::new(ImageCache::new(0)));
+    let first = render_inline_at(&document, &cache, 2.0);
+    let second = render_inline_at(&document, &cache, 2.0);
+    assert_eq!(cache.borrow().misses(), 2, "every lookup decodes");
+    assert_eq!(cache.borrow().hits(), 0);
+    assert_eq!(cache.borrow().bytes(), 0, "nothing is stored");
+    assert_eq!(
+        first.canvas.pixels(),
+        second.canvas.pixels(),
+        "a disabled cache is still deterministic"
+    );
+}
+
+#[test]
+fn the_first_inline_paint_draws_the_same_picture_as_an_uncached_render() {
+    // The inline tier holds the exact box the render reads and paints it with
+    // the stream's own sampling policy, so a cached render is byte-identical
+    // to an uncached one — not merely within a tolerance.
+    let document = inline_document();
+    let cache = cache();
+    let cached = render_inline_at(&document, &cache, 2.0);
+    let plain = render_page_number(&document, 0, &options(2.0)).expect("render");
+    assert_eq!(
+        (cached.canvas.width(), cached.canvas.height()),
+        (plain.canvas.width(), plain.canvas.height())
+    );
+    assert_eq!(
+        cached.canvas.pixels(),
+        plain.canvas.pixels(),
+        "a cached inline render is byte-identical to an uncached one"
+    );
+}
