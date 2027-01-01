@@ -191,6 +191,7 @@ pub mod page_struct_parents;
 pub mod page_thumbnail;
 pub mod page_viewport;
 pub mod page_xobject_details;
+pub mod page_xobject_oc;
 pub mod point_data;
 mod rendition_detail;
 mod selector_rendition;
