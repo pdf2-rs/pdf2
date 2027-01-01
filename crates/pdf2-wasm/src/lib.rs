@@ -1011,10 +1011,7 @@ impl PdfDocument {
     /// Whether the document has at least one top-level outline item.
     #[wasm_bindgen(js_name = hasOutlines)]
     pub fn has_outlines(&self) -> Result<bool, JsError> {
-        self.document
-            .outlines()
-            .map(|items| !items.is_empty())
-            .map_err(failure)
+        self.document.has_outlines().map_err(failure)
     }
 
     /// Whether the document has any link annotations.
