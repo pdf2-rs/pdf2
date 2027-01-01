@@ -270,7 +270,7 @@ impl Walker<'_> {
         if cache_context
             && let Some(id) = object_id
             && let Some((image, dict, native)) = self.small_images.get(&(id, target)).cloned()
-            && self.cmyk_fallback_active(&mut colour)
+            && cache_allows_fallback(&dict, self.cmyk_fallback_active(&mut colour))
         {
             if let Some(oc) = self.oc.as_ref()
                 && !oc.allows_xobject(self.document, self.resources.as_deref(), &dict)
