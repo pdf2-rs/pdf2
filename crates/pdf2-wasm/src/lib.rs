@@ -37,6 +37,7 @@ mod inspection;
 mod inventory;
 mod layers;
 mod link_values;
+mod outlines;
 mod page_access;
 mod page_prepress;
 mod readers;
@@ -49,64 +50,6 @@ pub(crate) fn rect_value(rect: pdf2::Rect) -> JsValue {
         array.push(&JsValue::from_f64(value));
     }
     array.into()
-}
-fn outline_value(
-    item: &pdf2::OutlineItem,
-    node: Option<&pdf2::OutlineActionStepNode>,
-    detail: Option<&pdf2::OutlineDestinationDetail>,
-    styled: Option<&pdf2::StyledOutlineItem>,
-) -> JsValue {
-    let object = js_sys::Object::new();
-    set_optional(&object, "title", Some(&item.title));
-    let _ = js_sys::Reflect::set(
-        &object,
-        &JsValue::from_str("open"),
-        &JsValue::from_bool(item.open),
-    );
-    let _ = js_sys::Reflect::set(
-        &object,
-        &JsValue::from_str("bold"),
-        &JsValue::from_bool(item.bold),
-    );
-    let _ = js_sys::Reflect::set(
-        &object,
-        &JsValue::from_str("italic"),
-        &JsValue::from_bool(item.italic),
-    );
-    if let Some(colour) = styled.and_then(|styled| styled.colour) {
-        let array = js_sys::Array::new();
-        for component in colour {
-            array.push(&JsValue::from_f64(component));
-        }
-        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("colour"), &array);
-    }
-    let page = item
-        .destination
-        .as_ref()
-        .and_then(|destination| destination.page)
-        .map_or(JsValue::NULL, |page| JsValue::from_f64((page + 1) as f64));
-    let _ = js_sys::Reflect::set(&object, &JsValue::from_str("page"), &page);
-    let action = node
-        .and_then(|node| node.action.as_ref())
-        .map_or(JsValue::NULL, action_value::action_step_object);
-    let _ = js_sys::Reflect::set(&object, &JsValue::from_str("action"), &action);
-    action_value::set_view_field(
-        &object,
-        detail
-            .and_then(|detail| detail.destination.as_ref())
-            .map(|detail| &detail.view),
-    );
-    let children = js_sys::Array::new();
-    for (index, child) in item.children.iter().enumerate() {
-        children.push(&outline_value(
-            child,
-            node.and_then(|node| node.children.get(index)),
-            detail.and_then(|detail| detail.children.get(index)),
-            styled.and_then(|styled| styled.children.get(index)),
-        ));
-    }
-    let _ = js_sys::Reflect::set(&object, &JsValue::from_str("children"), &children);
-    object.into()
 }
 fn struct_node_value(node: &pdf2::StructNode) -> JsValue {
     let object = js_sys::Object::new();
@@ -1042,23 +985,7 @@ impl PdfDocument {
     /// The document outline (bookmark tree) as an array of objects.
     #[wasm_bindgen(js_name = outlines)]
     pub fn outlines(&self) -> Result<JsValue, JsError> {
-        let items = self.document.outlines().map_err(failure)?;
-        let actions = self.document.outline_actions_with_next().map_err(failure)?;
-        let details = self
-            .document
-            .outline_destinations_detail()
-            .map_err(failure)?;
-        let styled = self.document.styled_outlines().map_err(failure)?;
-        let array = js_sys::Array::new();
-        for (index, item) in items.iter().enumerate() {
-            array.push(&outline_value(
-                item,
-                actions.get(index),
-                details.get(index),
-                styled.get(index),
-            ));
-        }
-        Ok(array.into())
+        outlines::outline_tree(&self.document).map_err(failure)
     }
 
     /// Whether the document has at least one top-level outline item.

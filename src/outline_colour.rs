@@ -48,7 +48,7 @@ pub(crate) fn validate_colour(colour: [f64; 3]) -> Result<()> {
     Ok(())
 }
 
-fn outline_colour(document: &Document, dict: &Dictionary) -> Result<Option<[f64; 3]>> {
+pub(crate) fn outline_colour(document: &Document, dict: &Dictionary) -> Result<Option<[f64; 3]>> {
     let Some(value) = dict.get(b"C") else {
         return Ok(None);
     };
