@@ -162,15 +162,30 @@ pub(crate) fn set_optional(object: &js_sys::Object, key: &str, value: Option<&st
 }
 /// The renderer's report as a JSON object of `"reason": count`.
 fn report_json(report: &pdf2_render::Report) -> String {
-    let entries: Vec<String> = report
+    let capacity = 2 + report
         .unsupported
-        .iter()
-        .map(|(reason, count)| {
-            let escaped = reason.replace('\\', "\\\\").replace('"', "\\\"");
-            format!("\"{escaped}\":{count}")
-        })
-        .collect();
-    format!("{{{}}}", entries.join(","))
+        .keys()
+        .map(|reason| reason.len() + 12)
+        .sum::<usize>();
+    let mut json = String::with_capacity(capacity);
+    json.push('{');
+    for (index, (reason, count)) in report.unsupported.iter().enumerate() {
+        if index > 0 {
+            json.push(',');
+        }
+        json.push('"');
+        for character in reason.chars() {
+            match character {
+                '\\' => json.push_str("\\\\"),
+                '"' => json.push_str("\\\""),
+                _ => json.push(character),
+            }
+        }
+        json.push_str("\":");
+        let _ = write!(json, "{count}");
+    }
+    json.push('}');
+    json
 }
 
 /// An open PDF document.
