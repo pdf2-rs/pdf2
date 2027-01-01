@@ -6,6 +6,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.94.0] — 2027-01-01
+
+### Added
+
+- **Page colour-space resource details** (`#1987`): `PageColorSpaceResource`, `PageColorSpaceDetails` and per-family types read `/Resources /ColorSpace` calibration, Lab, ICC, indexed, Separation, DeviceN and Pattern entries; `MutableDocument` set/clear methods author named resources while preserving unrelated entries (core API).
+- **Shading resource details** (`#1988`): bounded shading resource models read types 1–7 (`/ShadingType`, colour space, background, bbox, domain, matrix, function, extend, coords, mesh parameters); `MutableDocument` set/clear methods author resources and preserve existing stream payloads (core API).
+- **Pattern resource details** (`#1986`): tiling and shading pattern details read `/PatternType`, paint/tiling type, bbox, steps, matrix, resources and shading; `MutableDocument` set/clear methods author page-local entries (core API).
+- **Form and PS XObject dictionary details** (`#1985`): read-only `Document::page_xobject_details` returns bounded Form details (`/FormType`, `/BBox`, `/Matrix`, `/Resources`, `/Group`, `/Ref`, metadata/OPI/OC/name) and PostScript `/Level1` (core API).
+- **Image object dictionary details** (`#1989`): `ImageObjectDetail` reads `/Decode`, `/ImageMask`, `/Mask`, `/SMask`, `/Matte`, `/Interpolate` and `/Intent`; `ImageObjectEntries` and `MutableDocument` set/clear methods author decode/mask/interpolate entries (core API).
+- **Image alternate images** (`#1990`): `ImageAlternate`/`ImageAlternateEntry` read `/Alternates` entries (`/Image`, `/DefaultForPrinting`, `/OC`) and `MutableDocument` set/clear methods author them atomically (core API).
+- **Optional content on XObjects** (`#1994`): `XObjectOptionalContent`/`PageXObjectOptionalContent` read and `MutableDocument` set/clear methods author `/OC` OCG/OCMD/array entries on page XObjects (core API).
+- **Public font `/ToUnicode` mappings** (`#1992`): `FontUnicodeMap`, `FontCodeSpaceRange` and `FontUnicodeEntry` expose bounded codespace/bfchar/bfrange mappings through `Document::page_font_unicode_map` (core API).
+- **Single-pass named destination details** (`#1993`): `NamedDestinationDetail` and `Document::named_destinations_detail` resolve each `/Dests` and `/Names /Dests` entry once; wasm `namedDestinations` consumes the result (core + wasm).
+- **Single-pass outline projection** (`#1995`): `OutlineProjectionItem` and `Document::outline_projection` collect items, `/Next` action chains, destination views and `/C` styling in one walk; wasm `outlines` consumes it (core + wasm).
+- **Optional content groups with usage** (`#1996`): `OptionalContentGroupWithUsage`/`OptionalContentWithUsage` return groups with `/Usage` in one `/OCProperties` parse; wasm `layers` consumes it (core + wasm).
+- **Single-pass link details with views** (`#1997`): `LinkDetailView` and `Document::link_details_with_views_on` return action steps and local/remote destination views in one annotation pass; wasm `links` consumes it (core + wasm).
+
 ## [1.93.1] — 2027-01-01
 
 ### Performance
