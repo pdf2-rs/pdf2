@@ -180,6 +180,9 @@ pub mod page_metadata;
 pub mod page_output_intents;
 pub mod page_prepress;
 pub mod page_pressteps;
+mod page_shading_function;
+mod page_shading_read;
+pub mod page_shading_resources;
 pub mod page_struct_parents;
 pub mod page_thumbnail;
 pub mod page_viewport;
@@ -457,6 +460,9 @@ pub use page_group::PageGroup;
 pub use page_image_intent::ImageIntentDetail;
 pub use page_inventory::{FontDescendant, ImageData, PageFont, PageImage, PageInventory};
 pub use page_prepress::{BoxColorInfo, BoxStyle, SeparationInfo};
+pub use page_shading_resources::{
+    PageShadingResourceDetail, ShadingFunction, ShadingResourceDetail, ShadingResourceEntries,
+};
 pub use page_thumbnail::{MAX_THUMBNAIL_DIMENSION, PageThumbnail};
 pub use page_viewport::Viewport;
 pub use parser::stream::ContentToken;

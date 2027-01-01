@@ -120,6 +120,7 @@ mod page_metadata_edit;
 mod page_output_intents_edit;
 mod page_prepress_edit;
 mod page_pressteps_edit;
+mod page_shading_resources_edit;
 mod page_struct_parents_edit;
 mod page_template_instantiated_edit;
 mod page_thumbnail_edit;
