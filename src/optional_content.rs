@@ -51,6 +51,17 @@ pub struct OptionalContentGroup {
     pub visible_by_default: bool,
 }
 
+/// A declared group paired with its resolved dictionary.
+pub(crate) struct OcGroupEntry {
+    /// The group declaration.
+    pub(crate) group: OptionalContentGroup,
+    /// The resolved group dictionary.
+    pub(crate) dict: Dictionary,
+    /// Whether the object at the group id is itself a dictionary rather than
+    /// an indirect reference chain.
+    pub(crate) direct: bool,
+}
+
 /// A default optional content configuration to author (§8.11.4.3).
 ///
 /// The group ids name entries of [`OptionalContent::groups`]; every id must
@@ -105,88 +116,46 @@ impl Document {
     /// chains are followed with cycle and depth bounds, and `/OCGs`, `/ON`,
     /// `/OFF`, `/Configs` and `/Intent` lists are capped at 4096 entries.
     pub fn optional_content(&self) -> Result<Option<OptionalContent>> {
-        let root = match self.trailer().get(b"Root") {
-            Some(Object::Reference(id)) => *id,
-            _ => {
-                return Err(Error::Malformed {
-                    what: "trailer /Root must be an indirect reference",
-                    offset: None,
-                });
-            }
-        };
-        let Some(value) = self.with_object(root, |object| {
-            let Object::Dictionary(catalog) = object else {
-                return Err(Error::Malformed {
-                    what: "catalog /Root is not a dictionary",
-                    offset: None,
-                });
-            };
-            Ok(catalog.get(b"OCProperties").cloned())
-        })?
-        else {
+        let Some(read) = self.read_oc_properties()? else {
             return Ok(None);
         };
-        let properties = self.resolve_oc(&value)?;
-        let Object::Dictionary(properties) = properties else {
-            if matches!(properties, Object::Null) {
-                return Ok(None);
-            }
-            return Err(Error::malformed("/OCProperties must be a dictionary"));
-        };
-
-        let mut groups = self.oc_groups(&properties)?;
-        let Some(config) = self.oc_config(&properties)? else {
+        let Some(config) = read.config else {
             return Ok(Some(OptionalContent {
-                groups,
+                groups: read.groups.into_iter().map(|entry| entry.group).collect(),
                 base_state: OptionalContentBaseState::On,
                 on: Vec::new(),
                 off: Vec::new(),
             }));
         };
-
-        let base_state = match config.get(b"BaseState") {
-            Some(value) => match self.resolve_oc(value)? {
-                Object::Name(name) => match name.as_slice() {
-                    b"ON" => OptionalContentBaseState::On,
-                    b"OFF" => OptionalContentBaseState::Off,
-                    b"Unchanged" => OptionalContentBaseState::Unchanged,
-                    _ => {
-                        return Err(Error::malformed(
-                            "optional content /BaseState must be ON, OFF or Unchanged",
-                        ));
-                    }
-                },
-                _ => {
-                    return Err(Error::malformed(
-                        "optional content /BaseState must be a name",
-                    ));
-                }
-            },
-            None => OptionalContentBaseState::On,
-        };
-        let mut budget = MAX_OC_CONFIG_ENTRIES;
-        let on = self.oc_config_entries(&config, b"ON", &mut budget)?;
-        let off = self.oc_config_entries(&config, b"OFF", &mut budget)?;
-
-        let base_visible = !matches!(base_state, OptionalContentBaseState::Off);
-        for group in &mut groups {
+        let base_visible = !matches!(config.base_state, OptionalContentBaseState::Off);
+        let mut groups = Vec::with_capacity(read.groups.len());
+        for mut entry in read.groups {
             let mut visible = base_visible;
-            if off.iter().any(|id| id.number == group.id.number) {
+            if config
+                .off
+                .iter()
+                .any(|id| id.number == entry.group.id.number)
+            {
                 visible = false;
             }
-            if on.iter().any(|id| id.number == group.id.number) {
+            if config
+                .on
+                .iter()
+                .any(|id| id.number == entry.group.id.number)
+            {
                 visible = true;
             }
-            if self.usage_view_hides(group.id) {
+            if entry.direct && crate::oc_usage::hides_view(self, &entry.dict) {
                 visible = false;
             }
-            group.visible_by_default = visible;
+            entry.group.visible_by_default = visible;
+            groups.push(entry.group);
         }
         Ok(Some(OptionalContent {
             groups,
-            base_state,
-            on,
-            off,
+            base_state: config.base_state,
+            on: config.on,
+            off: config.off,
         }))
     }
 
@@ -223,18 +192,9 @@ impl Document {
         }
     }
 
-    /// Whether a group dictionary states `/Usage /View /ViewState /OFF`
-    /// (`8.11.4.4`), which hides it for viewing applications.
-    fn usage_view_hides(&self, id: ObjectId) -> bool {
-        let Ok(Object::Dictionary(dict)) = self.get_object(id) else {
-            return false;
-        };
-        crate::oc_usage::hides_view(self, &dict)
-    }
-
-    /// Parse `/OCGs` into groups; visibility is filled in after the
-    /// configuration is read.
-    fn oc_groups(&self, properties: &Dictionary) -> Result<Vec<OptionalContentGroup>> {
+    /// Parse `/OCGs` into groups paired with their dictionaries; visibility
+    /// is filled in after the configuration is read.
+    pub(crate) fn oc_groups(&self, properties: &Dictionary) -> Result<Vec<OcGroupEntry>> {
         let Some(entries) = properties.get(b"OCGs") else {
             return Err(Error::malformed("/OCProperties /OCGs must be an array"));
         };
@@ -248,14 +208,17 @@ impl Document {
                 limit: MAX_OC_ENTRIES,
             });
         }
-        let mut groups: Vec<OptionalContentGroup> = Vec::with_capacity(entries.len());
+        let mut groups: Vec<OcGroupEntry> = Vec::with_capacity(entries.len());
         for entry in &entries {
             let Object::Reference(id) = entry else {
                 return Err(Error::malformed(
                     "/OCProperties /OCGs entry must be an indirect reference",
                 ));
             };
-            if groups.iter().any(|group| group.id.number == id.number) {
+            if groups
+                .iter()
+                .any(|entry| entry.group.id.number == id.number)
+            {
                 continue;
             }
             let Object::Dictionary(dict) = self.resolve_oc(entry)? else {
@@ -263,6 +226,7 @@ impl Document {
                     "an optional content group must be a dictionary",
                 ));
             };
+            let direct = matches!(self.get_object(*id)?, Object::Dictionary(_));
             let name = match dict.get(b"Name") {
                 Some(value) => match self.resolve_oc(value)? {
                     Object::String(string) => {
@@ -320,11 +284,15 @@ impl Document {
                 },
                 None => vec![String::from("View")],
             };
-            groups.push(OptionalContentGroup {
-                id: *id,
-                name,
-                intent,
-                visible_by_default: true,
+            groups.push(OcGroupEntry {
+                group: OptionalContentGroup {
+                    id: *id,
+                    name,
+                    intent,
+                    visible_by_default: true,
+                },
+                dict,
+                direct,
             });
         }
         Ok(groups)
