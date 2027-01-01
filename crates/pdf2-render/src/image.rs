@@ -4,9 +4,8 @@ use crate::decode_util::{
     check_allocation, check_image_mask, check_image_raster, limit_error, resolved_decode,
 };
 use crate::geom::Matrix;
-use crate::inline_cache::InlineImageCache;
-use crate::mesh_cache::MeshCache;
 use crate::{Error, Result};
+use crate::{inline_cache::InlineImageCache, mesh_cache::MeshCache};
 use colour_key::ColourKey;
 use pdf2::{Dictionary, Document, Object, Stream};
 use std::borrow::Cow;
