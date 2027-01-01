@@ -279,9 +279,12 @@ pub(crate) fn paint_canvas(
     let context = context
         .dyn_into::<CanvasRenderingContext2d>()
         .map_err(|error| JsError::new(&format!("2d context: {error:?}")))?;
-    let pixels = crate::u8_clamped_array(rendered.canvas.pixels())?;
-    let image = ImageData::new_with_js_u8_clamped_array_and_sh(&pixels, width, height)
-        .map_err(|error| JsError::new(&format!("ImageData: {error:?}")))?;
+    let image = ImageData::new_with_u8_clamped_array_and_sh(
+        wasm_bindgen::Clamped(rendered.canvas.pixels()),
+        width,
+        height,
+    )
+    .map_err(|error| JsError::new(&format!("ImageData: {error:?}")))?;
     context
         .put_image_data(&image, 0.0, 0.0)
         .map_err(|error| JsError::new(&format!("putImageData: {error:?}")))?;
