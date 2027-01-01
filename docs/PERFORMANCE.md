@@ -1130,6 +1130,8 @@ the constant in `check.mjs`.
 
 **1.95.0 feature batch (2027-01-01)**: the ten 1.95 feature PRs (`#2014`, `#2015`, `#2016`, `#2017`, `#2019`, `#2020`, `#2021`, `#2022`, `#2023`, `#2024`) held the 1.87 ceilings unchanged (3840/4000 KiB npm/demo; 530/540 KiB smoke). The exact 1.95.0 full gate measured **3,823,200** B npm gzip (108,960 B headroom under 3,932,160), **3,963,146** B demo gzip (132,854 B headroom under 4,096,000), **524,489** B browser gzip (542,720) and **535,347** B WASI gzip (552,960); all package/smoke/demo checks passed and benchmarks stayed within 10%. The window adds bounded font descriptor, CID descendant, Type 3, font encoding and Form `/DR` non-font alias detail reads, early-exit outline/link/form/attachment existence checks consumed by wasm, and a single-paint wasm canvas+glyph render export.
 
+**1.95.1 performance batch (2027-01-01)**: four measured performance PRs (`#2029`, `#2030`, `#2031`, `#2032`) held the 1.87 ceilings unchanged (3840/4000 KiB npm/demo; 530/540 KiB smoke). The exact 1.95.1 full gate measured **3,849,920** B npm gzip (82,240 B headroom under 3,932,160), **3,990,858** B demo gzip (105,142 B headroom under 4,096,000), **525,061** B browser gzip (542,720) and **534,432** B WASI gzip (552,960); all package/smoke/demo checks passed and benchmarks stayed within 10% after `#2034` re-recorded the macos-aarch64 baseline for the new `big-inline-image.pdf` fixture. The window adds a mesh-shading geometry cache, an inline-image decode cache, text-extraction buffer reuse/page-content borrow, and wasm accessor caches; `#2033` keeps the legacy line caps.
+
 ## Budgets
 
 - Allocation counts and bytes: **no growth** is expected; anything above 10% is

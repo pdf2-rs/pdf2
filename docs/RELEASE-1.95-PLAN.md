@@ -49,3 +49,25 @@ GitHub Gate job failed three times on runner infrastructure (runner disk full,
 then `ld terminated with signal 7 [Bus error]`), so the release PR was merged
 with an admin bypass after an incident note; all other required checks passed
 on the PR.
+
+## 1.95.1 performance outcome (2027-01-01)
+
+Released **1.95.1** at commit `e8c2bb7489407aadb341d14f3a1336acd4b224eb`
+(prep PR `#2035`). Four measured performance PRs shipped: mesh-shading geometry
+cache (`#2029`), inline-image decode cache (`#2030`), text-extraction buffer
+reuse and page-content borrow (`#2031`), and wasm accessor caches (`#2032`).
+The inline-image fixture grew two legacy files past their frozen line
+allowances; `#2033` combines the cache imports and moves the inline fixture
+generator into `tests/fixtures/inline_image_fixture.py`. `#2034` re-records the
+macos-aarch64 benchmark baseline because the new fixture is legitimately part
+of the committed fixtures group.
+
+The exact 1.95.1 full gate passed locally: npm **3,849,920 / 3,932,160** gzip
+(82,240 B headroom), demo **3,990,858 / 4,096,000** gzip (105,142 B headroom),
+browser smoke **525,061 / 542,720** and WASI smoke **534,432 / 552,960**, with
+benchmarks within the 10% tolerance after the baseline re-record. GitHub-hosted
+runners continued to fail with disk-full and `ld terminated with signal 7 [Bus
+error]`; the line-cap, baseline and release PRs were merged with admin bypasses
+after incident notes, and the five tags were pushed manually from the verified
+release commit. Main CI on the release commit was still rerunning at record
+time.
