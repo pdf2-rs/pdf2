@@ -32,7 +32,10 @@ fn resolve_chain(edit: &MutableDocument, value: &Object) -> Result<Option<Object
 }
 
 /// The page's `/Resources /XObject` map, resolved and bounded.
-fn image_xobject_map(edit: &MutableDocument, resources: &Dictionary) -> Result<Dictionary> {
+pub(crate) fn image_xobject_map(
+    edit: &MutableDocument,
+    resources: &Dictionary,
+) -> Result<Dictionary> {
     let Some(value) = resources.get(b"XObject") else {
         return Ok(Dictionary::new());
     };
@@ -54,7 +57,7 @@ fn image_xobject_map(edit: &MutableDocument, resources: &Dictionary) -> Result<D
 ///
 /// Returns whether the resource entry was an indirect reference and the final
 /// resolved object.
-fn named_image(
+pub(crate) fn named_image(
     edit: &MutableDocument,
     map: &Dictionary,
     key: &[u8],
@@ -123,7 +126,7 @@ fn apply_intent(object: &mut Object, intent: Option<&str>) -> Result<()> {
 }
 
 /// Replace the page's `/XObject` map with a page-local copy carrying `map`.
-fn store_xobjects(
+pub(crate) fn store_xobjects(
     edit: &mut MutableDocument,
     page_id: crate::object::ObjectId,
     mut page_dict: Dictionary,
