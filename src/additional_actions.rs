@@ -73,14 +73,18 @@ pub struct AnnotationPageEventActions {
 
 fn aa_dictionary(
     document: &Document,
-    parent: &Dictionary,
+    value: Option<Object>,
     what: &'static str,
 ) -> Result<Option<Dictionary>> {
-    let Some(value) = parent.get(b"AA") else {
+    let Some(value) = value else {
         return Ok(None);
     };
-    match document.resolve_shallow(Some(value))? {
-        Some(Object::Dictionary(dict)) => {
+    let value = match value {
+        Object::Reference(id) => document.get_object(id)?,
+        other => other,
+    };
+    match value {
+        Object::Dictionary(dict) => {
             if dict.entries().len() > MAX_ACTIONS_ENTRIES {
                 return Err(Error::TooMany {
                     what,
@@ -89,7 +93,7 @@ fn aa_dictionary(
             }
             Ok(Some(dict))
         }
-        Some(Object::Null) | None => Ok(None),
+        Object::Null => Ok(None),
         _ => Err(Error::malformed("/AA must be a dictionary")),
     }
 }
@@ -157,8 +161,25 @@ impl Document {
     /// Returns `None` when absent; a non-dictionary `/AA`, a non-dictionary
     /// trigger value or more than 4096 entries is refused.
     pub fn catalog_additional_actions(&self) -> Result<Option<CatalogAdditionalActions>> {
-        let catalog = self.catalog_dict()?;
-        let Some(dict) = aa_dictionary(self, &catalog, "/AA entries")? else {
+        let root = match self.trailer().get(b"Root") {
+            Some(Object::Reference(id)) => *id,
+            _ => {
+                return Err(Error::Malformed {
+                    what: "trailer /Root must be an indirect reference",
+                    offset: None,
+                });
+            }
+        };
+        let aa = self.with_object(root, |object| {
+            let Object::Dictionary(catalog) = object else {
+                return Err(Error::Malformed {
+                    what: "catalog /Root is not a dictionary",
+                    offset: None,
+                });
+            };
+            Ok(catalog.get(b"AA").cloned())
+        })?;
+        let Some(dict) = aa_dictionary(self, aa, "/AA entries")? else {
             return Ok(None);
         };
         let mut budget = ActionBudget::new();
@@ -173,15 +194,16 @@ impl Document {
 
     /// Read page `index`'s `/AA` additional-actions dictionary (§12.6.3).
     pub fn page_additional_actions(&self, index: usize) -> Result<Option<PageAdditionalActions>> {
-        let page = self.page(index)?;
-        let Some(id) = page.id else {
+        let Some(id) = self.page_object_id(index)? else {
             return Ok(None);
         };
-        let binding = self.get_object(id)?;
-        let dict = binding
-            .as_dict()
-            .ok_or_else(|| Error::malformed("the page object is not a dictionary"))?;
-        let Some(aa) = aa_dictionary(self, dict, "/AA entries")? else {
+        let aa = self.with_object(id, |object| {
+            let Some(dict) = object.as_dict() else {
+                return Err(Error::malformed("the page object is not a dictionary"));
+            };
+            Ok(dict.get(b"AA").cloned())
+        })?;
+        let Some(aa) = aa_dictionary(self, aa, "/AA entries")? else {
             return Ok(None);
         };
         let mut budget = ActionBudget::new();
@@ -210,7 +232,11 @@ impl Document {
         let mut out = Vec::with_capacity(entries.len());
         let mut budget = ActionBudget::new();
         for (_, dict) in entries {
-            let Some(aa) = aa_dictionary(self, &dict, "an annotation /AA dictionary's entries")?
+            let Some(aa) = aa_dictionary(
+                self,
+                dict.get(b"AA").cloned(),
+                "an annotation /AA dictionary's entries",
+            )?
             else {
                 out.push(None);
                 continue;
@@ -252,7 +278,11 @@ impl Document {
         let mut out = Vec::with_capacity(entries.len());
         let mut budget = ActionBudget::new();
         for (_, dict) in entries {
-            let Some(aa) = aa_dictionary(self, &dict, "an annotation /AA dictionary's entries")?
+            let Some(aa) = aa_dictionary(
+                self,
+                dict.get(b"AA").cloned(),
+                "an annotation /AA dictionary's entries",
+            )?
             else {
                 out.push(None);
                 continue;
