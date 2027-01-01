@@ -36,6 +36,7 @@ mod info_extras;
 mod inspection;
 mod inventory;
 mod layers;
+mod link_values;
 mod page_access;
 mod page_prepress;
 mod readers;
@@ -1088,42 +1089,12 @@ impl PdfDocument {
     /// reason). See the README's actions section for the exact fields.
     #[wasm_bindgen(js_name = links)]
     pub fn links(&self, index: usize) -> Result<JsValue, JsError> {
-        let (links, local, remote) = page_access::with_page(&self.document, index, |page| {
-            Ok((
-                self.document
-                    .link_actions_with_next_on(page)
-                    .map_err(failure)?,
-                self.document
-                    .link_destinations_detail_on(page)
-                    .map_err(failure)?,
-                self.document
-                    .link_remote_destinations_detail_on(page)
-                    .map_err(failure)?,
-            ))
+        let links = page_access::with_page(&self.document, index, |page| {
+            self.document
+                .link_details_with_views_on(page)
+                .map_err(failure)
         })?;
-        let mut local = local.into_iter().map(|detail| detail.view);
-        let mut remote = remote.into_iter();
-        let array = js_sys::Array::new();
-        for link in links {
-            let object = js_sys::Object::new();
-            let rect = js_sys::Array::new();
-            for value in [link.rect.x0, link.rect.y0, link.rect.x1, link.rect.y1] {
-                rect.push(&JsValue::from_f64(value));
-            }
-            let _ = js_sys::Reflect::set(&object, &JsValue::from_str("rect"), &rect);
-            let view = match &link.action.action {
-                ActionDetail::Action(Action::GoTo(_)) => local.next(),
-                ActionDetail::Action(Action::GoToR { .. }) => {
-                    remote.next().and_then(|detail| detail.view)
-                }
-                _ => None,
-            };
-            action_value::set_action_step_fields(&object, &link.action);
-            action_value::set_view_field(&object, view.as_ref());
-            set_optional(&object, "contents", link.contents.as_deref());
-            array.push(&object);
-        }
-        Ok(array.into())
+        Ok(crate::link_values::links_value(links))
     }
 
     /// The page's `/GEO` measure dictionary as an object, or `null`.
