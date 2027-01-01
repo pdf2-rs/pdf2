@@ -116,6 +116,7 @@ mod form_default_resources;
 mod form_field_count;
 mod form_field_lock;
 mod form_field_names;
+mod form_has_fields;
 mod form_metadata;
 pub mod form_seed_value;
 pub mod forms;

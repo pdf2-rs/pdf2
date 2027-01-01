@@ -737,9 +737,7 @@ impl PdfDocument {
     /// Whether the document has at least one AcroForm field.
     #[wasm_bindgen(js_name = hasForms)]
     pub fn has_forms(&self) -> Result<bool, JsError> {
-        pdf2::fields(&self.document)
-            .map(|fields| !fields.is_empty())
-            .map_err(failure)
+        self.document.has_form_fields().map_err(failure)
     }
 
     /// The measurement dictionaries on a page and its annotations.
