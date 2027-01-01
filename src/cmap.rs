@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 use crate::error::{Error, Result};
 
 #[path = "cmap_decode.rs"]
-mod decode_support;
+pub(crate) mod decode_support;
 #[path = "cmap_render.rs"]
 pub mod render;
 use self::decode_support::{
@@ -361,6 +361,13 @@ impl ToUnicode {
             code_lengths: lengths,
             ascii_identity,
         })
+    }
+
+    /// The mappings sorted by `(width, code)`, as width, code and mapped text.
+    pub(crate) fn entries(&self) -> impl Iterator<Item = (u8, u32, &str)> {
+        self.mappings
+            .iter()
+            .map(|((width, code), text)| (*width, *code, text.as_str()))
     }
 
     /// Whether every printable ASCII code maps to itself.

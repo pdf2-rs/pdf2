@@ -158,7 +158,7 @@ fn nibble(byte: u8) -> u8 {
     HEX_DIGITS[usize::from(byte)]
 }
 
-pub(super) fn pack(digits: &[u8]) -> u32 {
+pub(crate) fn pack(digits: &[u8]) -> u32 {
     // A code or bound is one to four bytes of adjacent hex digits almost
     // everywhere: pack them straight from the table. Embedded whitespace or
     // an unusual width stays on the iterator path.
@@ -270,7 +270,7 @@ pub(super) fn increment_be(bytes: &mut [u8]) -> bool {
     false
 }
 
-pub(super) enum Token<'a> {
+pub(crate) enum Token<'a> {
     Hex { digits: &'a [u8], len: usize },
     Keyword(&'a [u8]),
     ArrayOpen,
@@ -278,18 +278,18 @@ pub(super) enum Token<'a> {
 }
 
 /// A byte-level lexer for the parts of a CMap this module reads.
-pub(super) struct Lexer<'a> {
+pub(crate) struct Lexer<'a> {
     data: &'a [u8],
     position: usize,
 }
 
 impl<'a> Lexer<'a> {
-    pub(super) fn new(data: &'a [u8]) -> Lexer<'a> {
+    pub(crate) fn new(data: &'a [u8]) -> Lexer<'a> {
         Lexer { data, position: 0 }
     }
 
     #[inline]
-    pub(super) fn next_token(&mut self) -> Result<Option<Token<'a>>> {
+    pub(crate) fn next_token(&mut self) -> Result<Option<Token<'a>>> {
         let data = self.data;
         let mut position = self.position;
         loop {

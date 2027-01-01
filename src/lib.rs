@@ -105,6 +105,7 @@ pub mod file_attachment;
 mod file_counts;
 pub mod file_spec_details;
 pub mod filter;
+pub mod font_unicode;
 pub mod form_authoring;
 mod form_choice_options;
 pub mod form_create;
