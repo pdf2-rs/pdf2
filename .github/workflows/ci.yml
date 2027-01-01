@@ -16,10 +16,20 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  # Debug info is most of a test binary's size. The Gate jobs are split so each
+  # gets a fresh runner; dropping debug info keeps every one of them well inside
+  # the runner's disk instead of filling it while linking every-feature tests.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 
 jobs:
+  # The Gate is split into one job per check. A single job used to accumulate
+  # the whole workspace target, the every-feature test binaries and the docs
+  # in one runner, which filled GitHub's ephemeral disk and made the linker
+  # die with SIGBUS. Each job below gets a fresh runner and a distinct cache
+  # key, so no job holds more than its own check's artefacts.
   gate:
-    name: Gate (fmt, clippy, test, docs)
+    name: Gate (fmt, lines, ledger, versions)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -35,30 +45,98 @@ jobs:
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: gate-fast
 
-      # These are the objective file's own checks, run verbatim.
+      - name: Line lengths
+        run: cargo +stable run -q -p xtask -- lines
+
       - name: Format
         run: cargo +stable fmt --all --check
-
-      - name: Clippy
-        run: cargo +stable clippy --workspace --all-targets -- -D warnings
-
-      - name: Test
-        run: cargo +stable test --workspace
-
-      - name: Test every feature
-        run: cargo +stable test -p pdf2 --all-features
-
-      - name: Docs
-        env:
-          RUSTDOCFLAGS: -D warnings
-        run: cargo +stable doc --workspace --no-deps --lib
 
       # The ledger's contract with the plan: every roadmap item has a row that
       # names it, every item number a row names exists, and every shipped row
       # carries evidence (docs/FEATURES.md).
       - name: Ledger
         run: cargo +stable run -q -p xtask -- ledger
+
+      - name: Versions
+        run: cargo +stable run -q -p xtask -- versions
+
+  clippy:
+    name: Clippy (workspace)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: gate-clippy
+
+      - name: Clippy
+        run: cargo +stable clippy --workspace --all-targets -- -D warnings
+
+  test-workspace:
+    name: Test (workspace)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: gate-test
+
+      - name: Test
+        run: cargo +stable test --workspace
+
+  test-features:
+    name: Test every feature
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: gate-features
+
+      - name: Test every feature
+        run: cargo +stable test -p pdf2 --all-features
+
+  docs:
+    name: Docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: gate-docs
+
+      - name: Docs
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo +stable doc --workspace --no-deps --lib
 
   test:
     name: Test (${{ matrix.toolchain }})
