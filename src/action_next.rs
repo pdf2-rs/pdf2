@@ -65,14 +65,27 @@ impl Document {
     /// [`ACTION_NEXT_MAX_ENTRIES`] steps and malformed `/Next` shapes are
     /// refused with [`Error::Malformed`] or [`Error::TooMany`].
     pub fn open_action_with_next(&self) -> Result<Option<ActionStep>> {
-        let catalog = self.catalog_dict()?;
-        let Some(open) = catalog.get(b"OpenAction") else {
+        let root = match self.trailer().get(b"Root") {
+            Some(Object::Reference(id)) => *id,
+            _ => {
+                return Err(Error::malformed(
+                    "trailer /Root must be an indirect reference",
+                ));
+            }
+        };
+        let Some(open) = self.with_object(root, |object| {
+            let dict = object
+                .as_dict()
+                .ok_or_else(|| Error::malformed("catalog /Root is not a dictionary"))?;
+            Ok(dict.get(b"OpenAction").cloned())
+        })?
+        else {
             return Ok(None);
         };
         let resolved;
-        let value: &Object = match open {
+        let value: &Object = match &open {
             Object::Reference(_) => {
-                resolved = self.resolve_shallow(Some(open))?.unwrap_or(Object::Null);
+                resolved = self.resolve_shallow(Some(&open))?.unwrap_or(Object::Null);
                 &resolved
             }
             other => other,
@@ -82,7 +95,7 @@ impl Document {
             Object::Array(_) | Object::Name(_) => Ok(Some(unit_step(ActionDetail::Action(
                 Action::GoTo(self.resolve_destination(value)?),
             )))),
-            Object::Dictionary(_) => self.action_step_entry(open),
+            Object::Dictionary(_) => self.action_step_entry(&open),
             Object::String(name) => {
                 let destination = Object::Name(crate::caps::text(name)?.into_bytes());
                 Ok(Some(unit_step(ActionDetail::Action(Action::GoTo(
@@ -105,13 +118,15 @@ impl Document {
         let Some(id) = crate::forms::field_write_id(&field, None)? else {
             return Ok(None);
         };
-        let object = self.get_object(id)?;
-        let dict = object
-            .as_dict()
-            .ok_or_else(|| Error::malformed("the field's object is not a dictionary"))?;
-        match dict.get(b"A") {
+        let value = self.with_object(id, |object| {
+            let dict = object
+                .as_dict()
+                .ok_or_else(|| Error::malformed("the field's object is not a dictionary"))?;
+            Ok(dict.get(b"A").cloned())
+        })?;
+        match value {
             None => Ok(None),
-            Some(value) => self.action_step_entry(value),
+            Some(value) => self.action_step_entry(&value),
         }
     }
 
