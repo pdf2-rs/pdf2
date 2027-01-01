@@ -42,6 +42,7 @@ mod image;
 mod inline_image;
 mod matrix_util;
 mod mesh;
+mod mesh_cache;
 mod oc;
 mod oc_usage;
 mod path;

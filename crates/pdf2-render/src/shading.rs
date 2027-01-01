@@ -25,6 +25,7 @@ use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
 use crate::entries::{flags, numbers};
 use crate::function::{EvalScratch, Function};
 use crate::geom::Matrix;
+use crate::image::SharedImageCache;
 use crate::{Error, Result, mesh};
 use pdf2::{Dictionary, Document, Object};
 /// A parsed shading.
@@ -70,20 +71,29 @@ enum Kind {
 }
 impl Shading {
     /// Read a shading from an object that may be a reference or a dictionary.
+    ///
+    /// `cache` holds the decoded mesh geometry of a shading stream across
+    /// renders, keyed by the stream's object id when `object` is a reference.
     pub(crate) fn from_object(
         document: &Document,
         object: &Object,
         resources: Option<&Dictionary>,
         output_profiles: &[Option<pdf2::ObjectId>; 3],
+        cache: Option<&SharedImageCache>,
     ) -> Result<Self> {
         match object {
             Object::Stream(stream) => {
-                Self::from_stream(document, stream, resources, output_profiles)
+                Self::from_stream(document, stream, resources, output_profiles, cache, None)
             }
             Object::Reference(id) => match document.get_object(*id)? {
-                Object::Stream(stream) => {
-                    Self::from_stream(document, &stream, resources, output_profiles)
-                }
+                Object::Stream(stream) => Self::from_stream(
+                    document,
+                    &stream,
+                    resources,
+                    output_profiles,
+                    cache,
+                    Some(*id),
+                ),
                 other => Self::from_value(document, other, resources, output_profiles),
             },
             other => Self::from_value(document, other.clone(), resources, output_profiles),
@@ -95,17 +105,21 @@ impl Shading {
         stream: &pdf2::Stream,
         resources: Option<&Dictionary>,
         output_profiles: &[Option<pdf2::ObjectId>; 3],
+        cache: Option<&SharedImageCache>,
+        object_id: Option<pdf2::ObjectId>,
     ) -> Result<Self> {
         let data = document.decode_stream(stream)?;
         let mut shading = Self::parse(document, stream.dict(), resources, output_profiles)?;
         let components = shading.space_components();
         if let Kind::Mesh { mesh, .. } = &mut shading.kind {
-            *mesh = Some(std::rc::Rc::new(mesh::decode(
+            *mesh = Some(crate::mesh_cache::decode_mesh(
                 document,
                 stream.dict(),
                 &data,
                 components,
-            )?));
+                cache,
+                object_id,
+            )?);
         }
         Ok(shading)
     }

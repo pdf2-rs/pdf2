@@ -228,3 +228,46 @@ fn the_page_still_draws_at_every_tier() {
         }
     }
 }
+
+#[test]
+fn a_second_render_reuses_the_decoded_mesh() {
+    // `mesh-shading.pdf` page 1 paints a type-4 mesh through `/S sh`; its
+    // triangles are decoded from the shading stream on the first render and
+    // held by the cache for every render after it.
+    let bytes = std::fs::read(repo("tests/fixtures/mesh-shading.pdf")).expect("fixture");
+    let document = Document::open(bytes).expect("open");
+    let cache = cache();
+    let first =
+        render_page_number_cached(&document, 0, &RenderOptions::default(), &cache).expect("render");
+    let second =
+        render_page_number_cached(&document, 0, &RenderOptions::default(), &cache).expect("render");
+    assert_eq!(cache.borrow().mesh_misses(), 1, "the mesh is decoded once");
+    assert_eq!(cache.borrow().mesh_hits(), 1, "the second render finds it");
+    assert_eq!(
+        first.canvas.pixels(),
+        second.canvas.pixels(),
+        "a cache hit paints exactly what a decode did"
+    );
+    assert_eq!(
+        first.report, second.report,
+        "the report is the same either way"
+    );
+}
+
+#[test]
+fn a_disabled_cache_decodes_the_mesh_every_time() {
+    let bytes = std::fs::read(repo("tests/fixtures/mesh-shading.pdf")).expect("fixture");
+    let document = Document::open(bytes).expect("open");
+    let cache: SharedImageCache = Rc::new(RefCell::new(ImageCache::new(0)));
+    let first =
+        render_page_number_cached(&document, 0, &RenderOptions::default(), &cache).expect("render");
+    let second =
+        render_page_number_cached(&document, 0, &RenderOptions::default(), &cache).expect("render");
+    assert_eq!(cache.borrow().mesh_misses(), 2, "every lookup decodes");
+    assert_eq!(cache.borrow().mesh_hits(), 0);
+    assert_eq!(
+        first.canvas.pixels(),
+        second.canvas.pixels(),
+        "a disabled cache is still deterministic"
+    );
+}

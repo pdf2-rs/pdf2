@@ -2499,6 +2499,7 @@ impl Walker<'_> {
                     shading,
                     Some(resources.as_ref()),
                     &self.output_profiles(),
+                    self.image_cache.as_ref(),
                 ) {
                     let matrix = crate::matrix_util::resolved_matrix(self.document, dict);
                     Some(PatternFill::Shading(std::rc::Rc::new(shading), matrix))
@@ -2593,6 +2594,7 @@ impl Walker<'_> {
                 entry,
                 Some(resources.as_ref()),
                 &self.output_profiles(),
+                self.image_cache.as_ref(),
             ),
             Object::Dictionary(dict) => crate::shading::Shading::parse(
                 self.document,
