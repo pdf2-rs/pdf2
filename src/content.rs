@@ -1031,10 +1031,9 @@ impl<'a> TextInterpreter<'a> {
                 }
                 (advance, Some(pieces))
             } else {
-                let before = line.text.len();
-                let (em, codes, spaces) =
+                let (em, codes, spaces, characters) =
                     font.decode_into(bytes, &mut line.text, &mut self.budget)?;
-                line.characters += line.text[before..].chars().count();
+                line.characters += characters;
                 let advance = if vertical {
                     -(em * size + char_spacing * codes as f64 + word_spacing * spaces as f64)
                 } else {
