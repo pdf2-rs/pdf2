@@ -111,6 +111,7 @@ mod form_choice_options;
 pub mod form_create;
 mod form_data;
 mod form_data_fdf;
+mod form_default_resource_aliases;
 mod form_default_resources;
 mod form_field_count;
 mod form_field_lock;
@@ -368,6 +369,7 @@ pub use form_create::{
     SignatureFieldSpec, TextFieldSpec,
 };
 pub use form_data::{FormData, FormDataField};
+pub use form_default_resource_aliases::{FormDefaultResourceAlias, FormDefaultResourceDetail};
 pub use form_default_resources::{FormDefaultResources, FormFontResource};
 pub use form_field_lock::{FIELD_LOCK_ACTIONS, FormFieldLock};
 pub use form_metadata::FormFieldMetadata;
