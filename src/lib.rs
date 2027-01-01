@@ -133,6 +133,7 @@ pub mod labels;
 pub mod lexer;
 mod link_detail_views;
 mod link_original_uri;
+mod link_presence;
 pub mod mark_info;
 mod md5;
 pub mod measure;
