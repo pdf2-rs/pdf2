@@ -2015,6 +2015,30 @@
           "render_ms": 747.0664999999999
         }
       ]
+    },
+    {
+      "date": "2027-01-01",
+      "commit": "1.95.2",
+      "platform": "macos-aarch64",
+      "host": "localhost Darwin/arm64 Apple M3",
+      "node": "v26.15.1",
+      "total_render_ms": 780.7772499999994,
+      "total_pages": 444,
+      "load_ms": 6.90037499999994,
+      "wasm_bytes": 10327877,
+      "wasm_gzip_bytes": 3807243,
+      "groups": [
+        {
+          "name": "fixtures",
+          "pages": 417,
+          "render_ms": 39.22920799999997
+        },
+        {
+          "name": "corpus",
+          "pages": 27,
+          "render_ms": 741.5480419999994
+        }
+      ]
     }
   ]
 }

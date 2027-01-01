@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.95.2] — 2027-01-01
+
+### Fixed
+
+- **Two-colourant `/DeviceN` tint coverage** (`#2038`): `docs/FEATURES.md` said DeviceN was unit-tested against a two-colourant space because no corpus page carries one. The new `crates/pdf2-render/tests/device_n_corpus.rs` builds a one-page PDF in-test with `/DeviceN [/A /B] /DeviceRGB` and a FunctionType 4 tint, and asserts the tint is applied and both colourants reach the alternate space. It also covers the content-stream refusal of a `/DeviceN` space with zero colourants, distinct from the existing image-path refusal.
+- **Simple-font `/MissingWidth` pen advance coverage** (`#2039`): the renderer already applies `/MissingWidth`; the new `crates/pdf2-render/tests/missing_width.rs` pins it for codes above `/Widths`, below `/FirstChar`, and respects covered entries. `/Differences` maps the middle of three codes to `/space`, so the two inked `A` runs are separated by exactly the sum of the two advances.
+- **1/2/4-bit bicubic interpolation coverage** (`#2040`): `docs/FEATURES.md` says 1/2/4/8/16-bit inputs are in tests; the new case in `crates/pdf2-render/tests/bicubic.rs` pins 1/2/4-bit `/Interpolate true` images through both bicubic entry points, asserts the cached tier decodes once and matches the uncached bicubic render, and proves bicubic actually engages rather than silently falling back to bilinear.
+
 ## [1.95.1] — 2027-01-01
 
 ### Performance
