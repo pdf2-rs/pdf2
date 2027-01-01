@@ -201,6 +201,9 @@ pub struct PdfDocument {
     /// traced render paints the page to place the glyphs. Cached with the
     /// image cache, the second call and the second accessor are free.
     glyphs: RefCell<BTreeMap<usize, Rc<PageGlyphs>>>,
+    /// The last page whose text was extracted: the demo asks for a page's
+    /// text after every render, and extracting re-runs the text interpreter.
+    text: RefCell<Option<(usize, Rc<String>)>>,
     /// The last page whose spans were extracted, shared by `spans`,
     /// `spanTexts` and `spanDetails`: extracting re-runs the text interpreter
     /// over the page, and the accessors are called back to back.
@@ -247,6 +250,7 @@ impl PdfDocument {
                 document,
                 cache: Rc::new(RefCell::new(ImageCache::new(IMAGE_CACHE_BUDGET_BYTES))),
                 glyphs: RefCell::new(BTreeMap::new()),
+                text: RefCell::new(None),
                 spans: RefCell::new(None),
                 search: RefCell::new(None),
                 search_matches: RefCell::new(None),
@@ -506,9 +510,16 @@ impl PdfDocument {
     /// Extracted text of a page.
     #[wasm_bindgen(js_name = text)]
     pub fn text(&self, index: usize) -> Result<String, JsError> {
-        page_access::with_page(&self.document, index, |page| {
+        if let Some((cached, text)) = self.text.borrow().as_ref()
+            && *cached == index
+        {
+            return Ok((**text).clone());
+        }
+        let text = page_access::with_page(&self.document, index, |page| {
             self.document.extract_text(page).map_err(failure)
-        })
+        })?;
+        *self.text.borrow_mut() = Some((index, Rc::new(text.clone())));
+        Ok(text)
     }
 
     /// The page's lines as page-space boxes, four numbers per span in reading
