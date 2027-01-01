@@ -20,12 +20,11 @@ impl Document {
     /// empty `Vec` when the document has no outlines. Malformed or cyclic
     /// outline trees and malformed destination views are refused.
     pub fn outline_destinations_detail(&self) -> Result<Vec<OutlineDestinationDetail>> {
-        let catalog = self.catalog_dict()?;
-        let Some(outlines) = catalog.get(b"Outlines") else {
+        let Some(outlines) = self.catalog_entry(b"Outlines")? else {
             return Ok(Vec::new());
         };
         let root = self
-            .resolve_shallow(Some(outlines))?
+            .resolve_shallow(Some(&outlines))?
             .unwrap_or(Object::Null);
         if matches!(root, Object::Null) {
             return Ok(Vec::new());
@@ -99,14 +98,13 @@ impl Document {
     /// The catalog's `/OpenAction` destination detail, when it is a local
     /// destination array, named destination, or `/GoTo` action.
     pub fn open_action_destination_detail(&self) -> Result<Option<DestinationDetail>> {
-        let catalog = self.catalog_dict()?;
-        let Some(open) = catalog.get(b"OpenAction") else {
+        let Some(open) = self.catalog_entry(b"OpenAction")? else {
             return Ok(None);
         };
         let owned;
-        let open = match open {
+        let open = match &open {
             Object::Reference(_) => {
-                let Some(resolved) = self.resolve_shallow(Some(open))? else {
+                let Some(resolved) = self.resolve_shallow(Some(&open))? else {
                     return Ok(None);
                 };
                 owned = resolved;
@@ -137,14 +135,13 @@ impl Document {
     /// The catalog's `/OpenAction` remote `/GoToR` destination detail, when its
     /// action is a `/GoToR`.
     pub fn open_action_remote_destination_detail(&self) -> Result<Option<RemoteDestinationDetail>> {
-        let catalog = self.catalog_dict()?;
-        let Some(open) = catalog.get(b"OpenAction") else {
+        let Some(open) = self.catalog_entry(b"OpenAction")? else {
             return Ok(None);
         };
         let owned;
-        let open = match open {
+        let open = match &open {
             Object::Reference(_) => {
-                let Some(resolved) = self.resolve_shallow(Some(open))? else {
+                let Some(resolved) = self.resolve_shallow(Some(&open))? else {
                     return Ok(None);
                 };
                 owned = resolved;
@@ -160,6 +157,32 @@ impl Document {
         };
         let view = self.remote_destination_view(dict.get(b"D"))?;
         Ok(Some(RemoteDestinationDetail { destination, view }))
+    }
+
+    /// Clone one catalog entry, borrowing the catalog object rather than
+    /// cloning the whole dictionary.
+    ///
+    /// Refuses a missing or non-reference trailer `/Root` and a catalog that is
+    /// not a dictionary with the same errors as [`Document::catalog_dict`].
+    fn catalog_entry(&self, key: &[u8]) -> Result<Option<Object>> {
+        let root = match self.trailer().get(b"Root") {
+            Some(Object::Reference(id)) => *id,
+            _ => {
+                return Err(Error::Malformed {
+                    what: "trailer /Root must be an indirect reference",
+                    offset: None,
+                });
+            }
+        };
+        self.with_object(root, |object| {
+            let Some(dict) = object.as_dict() else {
+                return Err(Error::Malformed {
+                    what: "catalog /Root is not a dictionary",
+                    offset: None,
+                });
+            };
+            Ok(dict.get(key).cloned())
+        })
     }
 
     fn outline_detail_children(
