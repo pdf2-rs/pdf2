@@ -3,7 +3,6 @@
 //! lines join the page's reading order. Nesting is capped like the renderer's.
 
 use alloc::borrow::Cow;
-use alloc::vec::Vec;
 
 use super::{MAX_FORM_DEPTH, Matrix, TextInterpreter};
 use crate::document::Document;
@@ -197,16 +196,16 @@ fn form_matrix(document: &Document, value: Option<Object>) -> Result<Matrix> {
     if items.len() < 6 {
         return Ok(Matrix::IDENTITY);
     }
-    let mut values = Vec::with_capacity(6);
-    for item in items.iter().take(6) {
-        let value = match item {
+    let mut values = [0.0; 6];
+    for (value, item) in values.iter_mut().zip(items.iter()) {
+        let parsed = match item {
             Object::Reference(id) => document.with_object(*id, |object| Ok(object.as_real()))?,
             other => other.as_real(),
         };
-        let Some(value) = value else {
+        let Some(parsed) = parsed else {
             return Ok(Matrix::IDENTITY);
         };
-        values.push(value);
+        *value = parsed;
     }
     Ok(Matrix {
         a: values[0],

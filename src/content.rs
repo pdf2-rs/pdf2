@@ -772,8 +772,7 @@ impl<'a> TextInterpreter<'a> {
             b"EMC" => self.leave_marked()?,
             b"Do" => {
                 if let Some(Object::Name(name)) = operands.first() {
-                    let name = name.clone();
-                    self.show_form(&name)?;
+                    self.show_form(name)?;
                 }
             }
             b"BI" => {
