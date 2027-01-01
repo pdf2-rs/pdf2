@@ -32,6 +32,8 @@ mod operators;
 mod pattern_bounds;
 #[path = "walk_resource.rs"]
 mod resource;
+#[path = "walk_type3.rs"]
+mod type3_ops;
 use pdf2::{Dictionary, Document, Encoding, Error, Object, Page, Parser, Token};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -677,6 +679,7 @@ pub(crate) fn paint_page(
         #[cfg(feature = "icc")]
         output_intents: Rc::new(crate::icc::OutputIntentCache::default()),
         small_images: BTreeMap::new(),
+        type3_cache: Rc::new(std::cell::RefCell::new(type3_ops::Type3Cache::new())),
         fonts: BTreeMap::new(),
         fill: FillScratch::default(),
         glyph_polygons: Vec::new(),
@@ -850,6 +853,8 @@ struct Walker<'a> {
     output_intents: Rc<crate::icc::OutputIntentCache>,
     /// Decoded small images reused within a page.
     small_images: BTreeMap<SmallImageKey, SmallImageValue>,
+    /// Decoded Type 3 char procedures shared by every walker of this render.
+    type3_cache: Rc<std::cell::RefCell<type3_ops::Type3Cache>>,
     /// Font programs loaded in this walk, keyed by object number; `None` marks an unloadable font.
     fonts: BTreeMap<pdf2::ObjectId, Option<LoadedFont>>,
     /// Buffers reused by every fill in this walk: a page of prose fills a few
@@ -2431,6 +2436,7 @@ impl Walker<'_> {
             #[cfg(feature = "icc")]
             output_intents: Rc::clone(&self.output_intents),
             small_images: self.small_images.clone(),
+            type3_cache: Rc::clone(&self.type3_cache),
             fonts: BTreeMap::new(),
             fill: FillScratch::default(),
             glyph_polygons: Vec::new(),
@@ -2822,89 +2828,6 @@ impl Walker<'_> {
             widths,
             ..LoadedFont::default()
         }
-    }
-
-    /// Run one Type 3 glyph's content stream in glyph space (9.6.5).
-    ///
-    /// The char procedure paints in glyph space, so it is placed by
-    /// `/FontMatrix`, then the text rendering matrix — which is why the font
-    /// matrix is the *first* factor. The glyph's own state is isolated: colour,
-    /// width and clip a char procedure sets belong to that glyph.
-    fn run_type3_glyph(&mut self, type3: &Type3Font, code: u8) -> crate::Result<()> {
-        let Some(name) = type3.names.get(usize::from(code)).and_then(Option::as_ref) else {
-            return Ok(());
-        };
-        // A char procedure with no glyph name in `/CharProcs` draws nothing.
-        let Some(entry) = type3.char_procs.get(name).cloned() else {
-            return Ok(());
-        };
-        let Object::Reference(id) = entry else {
-            return Ok(());
-        };
-        let Ok(stream) = self.document.get_object(id) else {
-            return Ok(());
-        };
-        let Object::Stream(stream) = stream else {
-            return Ok(());
-        };
-        let content = match self.document.decode_stream(&stream) {
-            Ok(content) => content,
-            Err(_) => {
-                self.report.note(b"Tj");
-                return Ok(());
-            }
-        };
-        if self.form_depth >= MAX_FORM_DEPTH {
-            // `ContentStreamCycleType3insideType3.pdf` is exactly this: a glyph
-            // whose procedure shows more text in the same font.
-            self.report.note(b"Tj");
-            return Ok(());
-        }
-        // ISO 32000-2 9.3.6: Type 3 text renders nothing in modes 3 and 7.
-        // Every other mode runs the glyph description; modes 4–7 add no clip.
-        if matches!(self.state.text_mode, 3 | 7) {
-            return Ok(());
-        }
-
-        let scale = Matrix::new(
-            self.state.font_size * self.state.horizontal_scale,
-            0.0,
-            0.0,
-            self.state.font_size,
-            0.0,
-            self.state.rise,
-        );
-        let glyph_ctm = type3
-            .font_matrix
-            .multiply(scale)
-            .multiply(self.state.text_matrix)
-            .multiply(self.state.ctm);
-
-        let saved_state = self.state.clone();
-        let saved_mask = self.mask.clone();
-        let saved_resources = self.resources.clone();
-        let saved_path = core::mem::replace(&mut self.path, ContentPath::new());
-
-        // Type 3 keeps its explicit inherited-paint contract: a char procedure
-        // receives the parent's pattern, with glyph_ctm as its content CTM.
-        // Outline-run batching deliberately does not apply to these glyphs.
-        self.state.ctm = glyph_ctm;
-        // The procedure's own text runs in *its* scope, not in this font's:
-        // `d0`/`d1` and any `Tf` inside belong to the glyph.
-        self.state.font = None;
-        self.state.type3 = None;
-        self.state.cid = None;
-        self.state.widths = None;
-        self.resources = type3.resources.clone();
-        self.form_depth += 1;
-        let result = self.run(&content);
-        self.form_depth -= 1;
-
-        self.state = saved_state;
-        self.mask = saved_mask;
-        self.resources = saved_resources;
-        self.path = saved_path;
-        result
     }
 
     fn cid_entry(&mut self, font: &Dictionary) -> crate::Result<LoadedFont> {
