@@ -86,7 +86,7 @@ impl Font {
         budget: &mut TextBudget,
     ) -> Result<(String, f64, usize, usize)> {
         let mut text = String::new();
-        let (advance, codes, spaces) = self.decode_into(bytes, &mut text, budget)?;
+        let (advance, codes, spaces, _) = self.decode_into(bytes, &mut text, budget)?;
         Ok((text, advance, codes, spaces))
     }
 
@@ -95,7 +95,7 @@ impl Font {
         bytes: &[u8],
         text: &mut String,
         budget: &mut TextBudget,
-    ) -> Result<(f64, usize, usize)> {
+    ) -> Result<(f64, usize, usize, usize)> {
         match self {
             Self::Simple {
                 encoding,
@@ -108,7 +108,7 @@ impl Font {
                 let table = encoding.table();
                 let ascii_identity = encoding.ascii_printable_identity()
                     && to_unicode.as_ref().is_none_or(|map| map.ascii_identity());
-                let (mut advance, mut codes, mut spaces) = (0.0, 0, 0);
+                let (mut advance, mut codes, mut spaces, mut characters) = (0.0, 0, 0, 0);
                 let mut index = 0;
                 while index < bytes.len() {
                     let code = bytes[index];
@@ -131,6 +131,7 @@ impl Font {
                         text.push_str(run);
                         codes += run.len();
                         spaces += run_spaces;
+                        characters += run.len();
                         if let Some(widths) = widths {
                             for &byte in run.as_bytes() {
                                 if let Some(width) = widths.advance(byte) {
@@ -144,11 +145,14 @@ impl Font {
                         .as_ref()
                         .and_then(|map| map.text(u32::from(code), 1))
                     {
-                        budget.charge_text(mapped.len(), mapped.chars().count())?;
+                        let mapped_characters = mapped.chars().count();
+                        budget.charge_text(mapped.len(), mapped_characters)?;
                         text.push_str(mapped);
+                        characters += mapped_characters;
                     } else if let Some(character) = table[usize::from(code)] {
                         budget.charge_text(character.len_utf8(), 1)?;
                         text.push(character);
+                        characters += 1;
                     }
                     codes += 1;
                     if code == b' ' {
@@ -161,7 +165,7 @@ impl Font {
                     }
                     index += 1;
                 }
-                Ok((advance, codes, spaces))
+                Ok((advance, codes, spaces, characters))
             }
             Self::Composite {
                 map,
@@ -172,8 +176,9 @@ impl Font {
                     Some(vertical) => map.vertical_decode(bytes, vertical, budget)?,
                     None => map.decode(bytes, widths, budget)?,
                 };
+                let characters = run.chars().count();
                 text.push_str(&run);
-                Ok((advance, codes, spaces))
+                Ok((advance, codes, spaces, characters))
             }
         }
     }
