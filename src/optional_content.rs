@@ -105,11 +105,28 @@ impl Document {
     /// chains are followed with cycle and depth bounds, and `/OCGs`, `/ON`,
     /// `/OFF`, `/Configs` and `/Intent` lists are capped at 4096 entries.
     pub fn optional_content(&self) -> Result<Option<OptionalContent>> {
-        let catalog = self.catalog_dict()?;
-        let Some(value) = catalog.get(b"OCProperties") else {
+        let root = match self.trailer().get(b"Root") {
+            Some(Object::Reference(id)) => *id,
+            _ => {
+                return Err(Error::Malformed {
+                    what: "trailer /Root must be an indirect reference",
+                    offset: None,
+                });
+            }
+        };
+        let Some(value) = self.with_object(root, |object| {
+            let Object::Dictionary(catalog) = object else {
+                return Err(Error::Malformed {
+                    what: "catalog /Root is not a dictionary",
+                    offset: None,
+                });
+            };
+            Ok(catalog.get(b"OCProperties").cloned())
+        })?
+        else {
             return Ok(None);
         };
-        let properties = self.resolve_oc(value)?;
+        let properties = self.resolve_oc(&value)?;
         let Object::Dictionary(properties) = properties else {
             if matches!(properties, Object::Null) {
                 return Ok(None);
