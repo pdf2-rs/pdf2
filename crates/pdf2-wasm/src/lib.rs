@@ -23,6 +23,7 @@ mod annotation_details;
 mod attachment_info;
 mod builder;
 mod bytes;
+mod canvas_glyphs;
 mod catalog_permissions;
 mod editing;
 mod error;
