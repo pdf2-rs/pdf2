@@ -422,61 +422,8 @@ pub use slideshow_detail::{SlideshowDetail, SlideshowResource};
 pub use sound_object::{SOUND_ENCODINGS, SOUND_OBJECT_MAX_ENTRIES, SoundEncoding, SoundObject};
 pub use stream_external_file::{EXTERNAL_STREAM_FILE_MAX_ENTRIES, ExternalStreamFile};
 mod page_label_write;
-pub use page::{Page, PageBoxes, Rect};
-pub use page_annotation_fields::AnnotationDetail;
-pub use page_color_space_resources::{
-    CalGrayColorSpace, CalRgbColorSpace, DeviceNAttributes, DeviceNColorSpace, IccBasedColorSpace,
-    IndexedColorSpace, LabColorSpace, PageColorSpaceDetails, PageColorSpaceResource,
-    PatternColorSpace, SeparationColorSpace,
-};
-pub use page_default_colorspaces::{PageDefaultColorSpaceEntry, PageDefaultColorSpaces};
-pub use page_extgstate::{
-    ExtGStateBlackPointEntries, ExtGStateBlackPointState, ExtGStatePrintEntries,
-    ExtGStatePrintState, PageExtGStateBlackPointState, PageExtGStatePrintState,
-};
-pub use page_extgstate_alpha::{
-    ExtGStateAlphaEntries, ExtGStateAlphaState, PageExtGStateAlphaState,
-};
-pub use page_extgstate_blend::{
-    ExtGStateBlendEntries, ExtGStateBlendState, PageExtGStateBlendState,
-};
-pub use page_extgstate_color_functions::{
-    ExtGStateColorFunction, ExtGStateColorFunctionEntries, ExtGStateColorFunctionState,
-    PageExtGStateColorFunctionState,
-};
-pub use page_extgstate_flatness::{
-    ExtGStateFlatnessEntries, ExtGStateFlatnessState, PageExtGStateFlatnessState,
-};
-pub use page_extgstate_font::{ExtGStateFontEntries, ExtGStateFontState, PageExtGStateFontState};
-pub use page_extgstate_halftone_origin::{
-    ExtGStateHalftoneOriginEntries, ExtGStateHalftoneOriginState, PageExtGStateHalftoneOriginState,
-};
-pub use page_extgstate_line::{ExtGStateLineEntries, ExtGStateLineState, PageExtGStateLineState};
-pub use page_extgstate_soft_mask::{
-    ExtGStateSoftMask, ExtGStateSoftMaskDictionary, ExtGStateSoftMaskEntries,
-    ExtGStateSoftMaskKind, ExtGStateSoftMaskSetting, ExtGStateSoftMaskSpec, ExtGStateSoftMaskState,
-    ExtGStateSoftMaskTransfer, PageExtGStateSoftMaskState,
-};
-pub use page_extgstate_stroke_adjust::{
-    ExtGStateStrokeAdjustEntries, ExtGStateStrokeAdjustState, PageExtGStateStrokeAdjustState,
-};
-pub use page_extgstate_tk::{
-    ExtGStateTextKnockoutEntries, ExtGStateTextKnockoutState, PageExtGStateTextKnockoutState,
-};
-pub use page_form_xobject_ref::FormXObjectReference;
-pub use page_group::PageGroup;
-pub use page_image_intent::ImageIntentDetail;
-pub use page_inventory::{FontDescendant, ImageData, PageFont, PageImage, PageInventory};
-pub use page_pattern::PatternResourceDetail;
-pub use page_prepress::{BoxColorInfo, BoxStyle, SeparationInfo};
-pub use page_shading_resources::{
-    PageShadingResourceDetail, ShadingFunction, ShadingResourceDetail, ShadingResourceEntries,
-};
-pub use page_thumbnail::{MAX_THUMBNAIL_DIMENSION, PageThumbnail};
-pub use page_viewport::Viewport;
-pub use page_xobject_details::{
-    FormXObjectDetail, FormXObjectResources, PostScriptXObjectDetail, XObjectDetail,
-};
+mod page_reexports;
+pub use page_reexports::*;
 pub use parser::stream::ContentToken;
 pub use parser::{IndirectObject, Parser, parse_indirect_object, parse_object};
 pub use parts::DocumentPart;
