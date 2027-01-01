@@ -1128,6 +1128,8 @@ the constant in `check.mjs`.
 
 **1.94.1 maintenance batch (2027-01-01)**: twelve wasm/render/core performance PRs (`#1999`–`#2011`, excluding unused number) held the 1.87 ceilings unchanged (3840/4000 KiB npm/demo; 530/540 KiB smoke). The exact 1.94.1 full gate measured **3,818,287** B npm gzip (113,873 B headroom under 3,932,160), **3,960,385** B demo gzip (135,615 B headroom under 4,096,000), **524,644** B browser gzip (542,720) and **536,698** B WASI gzip (552,960); all package/smoke/demo checks passed and benchmarks stayed within 10%. The batch restores small-image cache reuse, caches Type 3 charprocs and wasm page labels, borrows direct image streams and catalog/page/field objects across action, destination, permissions, additional-action and annotation readers, removes per-form text allocations and moves wasm metadata bytes.
 
+**1.95.0 feature batch (2027-01-01)**: the ten 1.95 feature PRs (`#2014`, `#2015`, `#2016`, `#2017`, `#2019`, `#2020`, `#2021`, `#2022`, `#2023`, `#2024`) held the 1.87 ceilings unchanged (3840/4000 KiB npm/demo; 530/540 KiB smoke). The exact 1.95.0 full gate measured **3,823,200** B npm gzip (108,960 B headroom under 3,932,160), **3,963,146** B demo gzip (132,854 B headroom under 4,096,000), **524,489** B browser gzip (542,720) and **535,347** B WASI gzip (552,960); all package/smoke/demo checks passed and benchmarks stayed within 10%. The window adds bounded font descriptor, CID descendant, Type 3, font encoding and Form `/DR` non-font alias detail reads, early-exit outline/link/form/attachment existence checks consumed by wasm, and a single-paint wasm canvas+glyph render export.
+
 ## Budgets
 
 - Allocation counts and bytes: **no growth** is expected; anything above 10% is
