@@ -45,6 +45,9 @@ pub use crate::page_extgstate_stroke_adjust::{
 pub use crate::page_extgstate_tk::{
     ExtGStateTextKnockoutEntries, ExtGStateTextKnockoutState, PageExtGStateTextKnockoutState,
 };
+pub use crate::page_font_descriptor::{
+    FontDescriptorDetail, FontDescriptorFlags, FontDescriptorStyle,
+};
 pub use crate::page_form_xobject_ref::FormXObjectReference;
 pub use crate::page_group::PageGroup;
 pub use crate::page_image_alternates::{
