@@ -44,7 +44,7 @@ pub(crate) const MAX_OUTLINE_DEPTH: usize = 64;
 pub(crate) const MAX_OUTLINE_NODES: usize = 65_536;
 /// How many nodes and entries one name tree may hold before a walk is refused.
 /// Depth alone does not bound a tree whose `/Kids` repeat a shared child.
-const MAX_NAME_TREE_NODES: usize = 65_536;
+pub(crate) const MAX_NAME_TREE_NODES: usize = 65_536;
 /// How many reference, string and name links one destination may follow.
 pub(crate) const MAX_DESTINATION_DEPTH: usize = 32;
 const MAX_EMBEDDED_FILES: usize = 4096;
@@ -649,7 +649,7 @@ impl Document {
     }
 
     /// The catalog's `/Names` `/EmbeddedFiles` name tree (§7.11), when present.
-    fn embedded_files_tree(&self) -> Result<Option<Dictionary>> {
+    pub(crate) fn embedded_files_tree(&self) -> Result<Option<Dictionary>> {
         let catalog = self.catalog_dict()?;
         let Some(names) = catalog.get(b"Names") else {
             return Ok(None);
