@@ -4,6 +4,7 @@ use crate::decode_util::{
     check_allocation, check_image_mask, check_image_raster, limit_error, resolved_decode,
 };
 use crate::geom::Matrix;
+use crate::mesh_cache::MeshCache;
 use crate::{Error, Result};
 use colour_key::ColourKey;
 use pdf2::{Dictionary, Document, Object, Stream};
@@ -1259,7 +1260,7 @@ pub const CACHE_TIER_HYSTERESIS: f64 = 1.5;
 pub const CACHE_TIER_AHEAD: f64 = 1.5;
 /// The memory one [`ImageCache`] may hold, in bytes.
 pub const IMAGE_CACHE_BUDGET_BYTES: usize = 48 << 20;
-/// Decoded images kept across renders, keyed by XObject object number.
+/// Decoded images and mesh-shading geometry kept across renders.
 ///
 /// Rendering is otherwise stateless — each page is decoded and thrown away —
 /// which is right for a batch renderer and wrong for a viewer: the same scanned
@@ -1267,7 +1268,9 @@ pub const IMAGE_CACHE_BUDGET_BYTES: usize = 48 << 20;
 /// repeatedly hands one cache to each render (see
 /// [`render_page_number_cached`](crate::render_page_number_cached)), and images
 /// above [`IMAGE_CACHE_MIN_DIM`] on their long edge keep the grid they were
-/// decoded to.
+/// decoded to. Mesh shadings (types 4–7) keep the triangles their bit stream
+/// decoded to, keyed by the shading's object id and the colour-component count
+/// it was decoded for.
 ///
 /// The grid is the *device box* of the render that decoded it with
 /// [`CACHE_TIER_AHEAD`] on top, so a miss costs what an uncached render costs
@@ -1286,6 +1289,8 @@ pub struct ImageCache {
     tick: u64,
     hits: u64,
     misses: u64,
+    /// The mesh half of the cache.
+    pub(crate) meshes: MeshCache,
 }
 struct CachedImage {
     image: Rc<Image>,
@@ -1320,6 +1325,7 @@ impl ImageCache {
             tick: 0,
             hits: 0,
             misses: 0,
+            meshes: MeshCache::new(byte_budget.min(crate::mesh_cache::MESH_CACHE_BUDGET_BYTES)),
         }
     }
 
@@ -1405,6 +1411,16 @@ impl ImageCache {
     /// The bytes the held images occupy.
     pub fn bytes(&self) -> usize {
         self.bytes
+    }
+
+    /// How many mesh lookups found their decoded geometry.
+    pub fn mesh_hits(&self) -> u64 {
+        self.meshes.hits()
+    }
+
+    /// How many mesh lookups had to decode the bit stream again.
+    pub fn mesh_misses(&self) -> u64 {
+        self.meshes.misses()
     }
 }
 

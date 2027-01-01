@@ -58,6 +58,40 @@ pub(crate) struct Mesh {
     triangles: Vec<Triangle>,
 }
 
+impl Mesh {
+    /// The bytes the decoded triangles occupy, for the render cache's budget.
+    pub(crate) fn bytes(&self) -> usize {
+        let mut total = core::mem::size_of::<Self>();
+        for triangle in &self.triangles {
+            for vertex in [&triangle.a, &triangle.b, &triangle.c] {
+                total += core::mem::size_of::<Point>()
+                    + core::mem::size_of::<Vec<f64>>()
+                    + vertex.components.capacity() * core::mem::size_of::<f64>();
+            }
+        }
+        total
+    }
+
+    /// A mesh of `triangles` triangles whose vertices carry `components` colour
+    /// components, for the cache budget tests.
+    #[cfg(test)]
+    pub(crate) fn for_test(triangles: usize, components: usize) -> Self {
+        let vertex = || Vertex {
+            position: Point::new(0.0, 0.0),
+            components: vec![0.0; components],
+        };
+        Self {
+            triangles: (0..triangles)
+                .map(|_| Triangle {
+                    a: vertex(),
+                    b: vertex(),
+                    c: vertex(),
+                })
+                .collect(),
+        }
+    }
+}
+
 /// Decode a mesh stream (8.7.4.5) into triangles.
 ///
 /// Every malformed shape — an unknown flag, a short stream, missing control
