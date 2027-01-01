@@ -48,6 +48,7 @@ pub use crate::page_extgstate_tk::{
 pub use crate::page_form_xobject_ref::FormXObjectReference;
 pub use crate::page_group::PageGroup;
 pub use crate::page_image_intent::ImageIntentDetail;
+pub use crate::page_image_object::{ImageObjectDetail, ImageObjectEntries, ImageObjectMask};
 pub use crate::page_inventory::{FontDescendant, ImageData, PageFont, PageImage, PageInventory};
 pub use crate::page_pattern::PatternResourceDetail;
 pub use crate::page_prepress::{BoxColorInfo, BoxStyle, SeparationInfo};

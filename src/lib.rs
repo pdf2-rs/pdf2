@@ -176,6 +176,7 @@ pub mod page_extgstate_tk;
 pub mod page_form_xobject_ref;
 pub mod page_group;
 pub mod page_image_intent;
+pub mod page_image_object;
 pub mod page_inventory;
 pub mod page_metadata;
 pub mod page_output_intents;

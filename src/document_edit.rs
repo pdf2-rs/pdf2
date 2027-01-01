@@ -117,6 +117,7 @@ mod page_form_xobject_ref_edit;
 mod page_group_edit;
 mod page_identity_edit;
 mod page_image_intent_edit;
+mod page_image_object_edit;
 mod page_metadata_edit;
 mod page_output_intents_edit;
 mod page_pattern_edit;

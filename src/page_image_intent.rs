@@ -116,7 +116,7 @@ fn resource_image_intents(document: &Document, page: &Page) -> Result<Vec<ImageI
 }
 
 /// The `/Intent` entry of one image dictionary, validated.
-fn image_intent(document: &Document, dict: &Dictionary) -> Result<Option<String>> {
+pub(crate) fn image_intent(document: &Document, dict: &Dictionary) -> Result<Option<String>> {
     let Some(value) = dict.get(b"Intent") else {
         return Ok(None);
     };
