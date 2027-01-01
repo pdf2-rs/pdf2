@@ -212,6 +212,7 @@ mod outline_colour;
 mod outline_count;
 mod outline_depth;
 mod outline_entry;
+mod outline_presence;
 mod outline_projection;
 mod outline_titles;
 pub mod page;
