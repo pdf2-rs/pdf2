@@ -118,14 +118,31 @@ impl Document {
     /// chains over [`ACTION_NEXT_MAX_ENTRIES`]
     /// and malformed action or target shapes are refused.
     pub fn open_action_extended(&self) -> Result<Option<ExtendedActionStep>> {
-        let catalog = self.catalog_dict()?;
-        let Some(open) = catalog.get(b"OpenAction") else {
+        let root = match self.trailer().get(b"Root") {
+            Some(Object::Reference(id)) => *id,
+            _ => {
+                return Err(Error::Malformed {
+                    what: "trailer /Root must be an indirect reference",
+                    offset: None,
+                });
+            }
+        };
+        let Some(open) = self.with_object(root, |object| {
+            let Object::Dictionary(catalog) = object else {
+                return Err(Error::Malformed {
+                    what: "catalog /Root is not a dictionary",
+                    offset: None,
+                });
+            };
+            Ok(catalog.get(b"OpenAction").cloned())
+        })?
+        else {
             return Ok(None);
         };
         let resolved;
-        let value: &Object = match open {
+        let value: &Object = match &open {
             Object::Reference(_) => {
-                resolved = self.resolve_shallow(Some(open))?.unwrap_or(Object::Null);
+                resolved = self.resolve_shallow(Some(&open))?.unwrap_or(Object::Null);
                 &resolved
             }
             other => other,
@@ -135,7 +152,7 @@ impl Document {
             Object::Array(_) | Object::Name(_) => Ok(Some(unit_step(ExtendedAction::Detail(
                 ActionDetail::Action(Action::GoTo(self.resolve_destination(value)?)),
             )))),
-            Object::Dictionary(_) => self.action_extended_step_entry(open),
+            Object::Dictionary(_) => self.action_extended_step_entry(&open),
             Object::String(name) => {
                 let destination = Object::Name(crate::caps::text(name)?.into_bytes());
                 Ok(Some(unit_step(ExtendedAction::Detail(

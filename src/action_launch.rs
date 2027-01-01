@@ -61,11 +61,28 @@ impl Document {
     /// non-`/Launch` action. A `/Launch` action with a missing or malformed
     /// `/F` or a non-boolean `/NewWindow` is refused as malformed.
     pub fn open_action_launch_action(&self) -> Result<Option<LaunchActionDetail>> {
-        let catalog = self.catalog_dict()?;
-        let Some(open) = catalog.get(b"OpenAction") else {
+        let root = match self.trailer().get(b"Root") {
+            Some(Object::Reference(id)) => *id,
+            _ => {
+                return Err(Error::Malformed {
+                    what: "trailer /Root must be an indirect reference",
+                    offset: None,
+                });
+            }
+        };
+        let Some(open) = self.with_object(root, |object| {
+            let Object::Dictionary(catalog) = object else {
+                return Err(Error::Malformed {
+                    what: "catalog /Root is not a dictionary",
+                    offset: None,
+                });
+            };
+            Ok(catalog.get(b"OpenAction").cloned())
+        })?
+        else {
             return Ok(None);
         };
-        let resolved = self.resolve_shallow(Some(open))?;
+        let resolved = self.resolve_shallow(Some(&open))?;
         let Some(Object::Dictionary(action)) = resolved else {
             return Ok(None);
         };
