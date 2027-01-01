@@ -3,7 +3,7 @@
 use wasm_bindgen::prelude::*;
 
 use crate::error::failure;
-use crate::{PdfDocument, page_access::with_page, rect_value, set_optional};
+use crate::{PdfDocument, rect_value, set_optional};
 
 #[wasm_bindgen]
 impl PdfDocument {
@@ -461,29 +461,6 @@ impl PdfDocument {
         }
         let _ = js_sys::Reflect::set(&object, &JsValue::from_str("widgets"), &widgets);
         Ok(object.into())
-    }
-
-    /// Page content streams as `{object, length}` entries in paint order.
-    #[wasm_bindgen(js_name = pageContentStreams)]
-    pub fn page_content_streams(&self, index: usize) -> Result<js_sys::Array, JsError> {
-        with_page(&self.document, index, |page| {
-            let streams = js_sys::Array::new();
-            for id in &page.contents {
-                let bytes = self.document.stream_data(*id).map_err(failure)?;
-                let entry = js_sys::Object::new();
-                for (key, value) in [
-                    (
-                        "object",
-                        JsValue::from_str(&format!("{} {}", id.number, id.generation)),
-                    ),
-                    ("length", JsValue::from_f64(bytes.len() as f64)),
-                ] {
-                    let _ = js_sys::Reflect::set(&entry, &JsValue::from_str(key), &value);
-                }
-                streams.push(&entry);
-            }
-            Ok(streams)
-        })
     }
 
     /// /Measure scale-ratio strings attached to the page and annotations.
