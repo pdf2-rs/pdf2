@@ -102,6 +102,7 @@ impl Walker<'_> {
             #[cfg(feature = "icc")]
             output_intents: Rc::clone(&self.output_intents),
             small_images: self.small_images.clone(),
+            type3_cache: Rc::clone(&self.type3_cache),
             fonts: BTreeMap::new(),
             fill: FillScratch::default(),
             glyph_polygons: Vec::new(),
@@ -173,6 +174,7 @@ impl Walker<'_> {
             #[cfg(feature = "icc")]
             output_intents: Rc::clone(&self.output_intents),
             small_images: self.small_images.clone(),
+            type3_cache: Rc::clone(&self.type3_cache),
             fonts: BTreeMap::new(),
             fill: FillScratch::default(),
             glyph_polygons: Vec::new(),
