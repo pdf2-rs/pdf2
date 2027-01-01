@@ -52,14 +52,28 @@ impl Document {
     /// A non-dictionary `/Perms`, a present entry that is neither a dictionary
     /// nor a reference to one, or more than 4096 entries are refused.
     pub fn catalog_permissions(&self) -> Result<Option<CatalogPermissions>> {
-        let catalog = self.catalog_dict()?;
-        let Some(value) = catalog.get(b"Perms") else {
+        let root = match self.trailer().get(b"Root") {
+            Some(Object::Reference(id)) => *id,
+            _ => {
+                return Err(Error::malformed(
+                    "trailer /Root must be an indirect reference",
+                ));
+            }
+        };
+        let Some(value) = self.with_object(root, |object| {
+            let dict = match object {
+                Object::Dictionary(dict) => dict,
+                _ => return Err(Error::malformed("catalog /Root is not a dictionary")),
+            };
+            Ok(dict.get(b"Perms").cloned())
+        })?
+        else {
             return Ok(None);
         };
         let owned;
-        let perms: &Dictionary = match value {
+        let perms: &Dictionary = match &value {
             Object::Dictionary(dict) => dict,
-            _ => match crate::indirect::resolve_chain(self, value)? {
+            _ => match crate::indirect::resolve_chain(self, &value)? {
                 Some(Object::Dictionary(dict)) => {
                     owned = dict;
                     &owned
