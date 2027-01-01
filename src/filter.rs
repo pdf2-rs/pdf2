@@ -90,9 +90,12 @@ impl FilterSpec {
     /// `/DecodeParms` needs [`crate::Document::decode_stream`] to resolve it
     /// first.
     pub fn from_dict(dict: &Dictionary) -> Result<Vec<Self>> {
-        let filters = match dict.get(b"Filter") {
+        let mut specs = match dict.get(b"Filter") {
             None | Some(Object::Null) => return Ok(Vec::new()),
-            Some(Object::Name(name)) => vec![Filter::from_name(name)?],
+            Some(Object::Name(name)) => vec![FilterSpec {
+                filter: Filter::from_name(name)?,
+                parms: None,
+            }],
             Some(Object::Array(items)) => {
                 if items.len() > MAX_FILTER_CHAIN {
                     return Err(Error::TooMany {
@@ -100,16 +103,22 @@ impl FilterSpec {
                         limit: MAX_FILTER_CHAIN,
                     });
                 }
-                items
-                    .iter()
-                    .map(|item| match item {
-                        Object::Name(name) => Filter::from_name(name),
-                        _ => Err(Error::Malformed {
-                            what: "/Filter array entries must be names",
-                            offset: None,
+                let mut specs = Vec::with_capacity(items.len());
+                for item in items {
+                    match item {
+                        Object::Name(name) => specs.push(FilterSpec {
+                            filter: Filter::from_name(name)?,
+                            parms: None,
                         }),
-                    })
-                    .collect::<Result<Vec<_>>>()?
+                        _ => {
+                            return Err(Error::Malformed {
+                                what: "/Filter array entries must be names",
+                                offset: None,
+                            });
+                        }
+                    }
+                }
+                specs
             }
             Some(Object::Reference(_)) => {
                 return Err(Error::Malformed {
@@ -124,9 +133,13 @@ impl FilterSpec {
                 });
             }
         };
-        let mut parms = match dict.get(b"DecodeParms") {
-            None | Some(Object::Null) => Vec::new(),
-            Some(Object::Dictionary(parms)) => vec![Some(parms.clone())],
+        match dict.get(b"DecodeParms") {
+            None | Some(Object::Null) => {}
+            Some(Object::Dictionary(parms)) => {
+                if let Some(spec) = specs.first_mut() {
+                    spec.parms = Some(parms.clone());
+                }
+            }
             Some(Object::Array(items)) => {
                 if items.len() > MAX_FILTER_CHAIN {
                     return Err(Error::TooMany {
@@ -134,17 +147,21 @@ impl FilterSpec {
                         limit: MAX_FILTER_CHAIN,
                     });
                 }
-                items
-                    .iter()
-                    .map(|item| match item {
-                        Object::Null => Ok(None),
-                        Object::Dictionary(parms) => Ok(Some(parms.clone())),
-                        _ => Err(Error::Malformed {
-                            what: "/DecodeParms array entries must be dictionaries or null",
-                            offset: None,
-                        }),
-                    })
-                    .collect::<Result<Vec<_>>>()?
+                for (index, item) in items.iter().enumerate() {
+                    let parms = match item {
+                        Object::Null => None,
+                        Object::Dictionary(parms) => Some(parms.clone()),
+                        _ => {
+                            return Err(Error::Malformed {
+                                what: "/DecodeParms array entries must be dictionaries or null",
+                                offset: None,
+                            });
+                        }
+                    };
+                    if let Some(spec) = specs.get_mut(index) {
+                        spec.parms = parms;
+                    }
+                }
             }
             Some(Object::Reference(_)) => {
                 return Err(Error::Malformed {
@@ -158,13 +175,6 @@ impl FilterSpec {
                     offset: None,
                 });
             }
-        };
-        let mut specs = Vec::with_capacity(filters.len());
-        for (index, filter) in filters.into_iter().enumerate() {
-            specs.push(FilterSpec {
-                filter,
-                parms: parms.get_mut(index).and_then(Option::take),
-            });
         }
         Ok(specs)
     }
