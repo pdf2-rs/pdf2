@@ -66,6 +66,7 @@ pub use crate::page_shading_resources::{
     PageShadingResourceDetail, ShadingFunction, ShadingResourceDetail, ShadingResourceEntries,
 };
 pub use crate::page_thumbnail::{MAX_THUMBNAIL_DIMENSION, PageThumbnail};
+pub use crate::page_type3_fonts::{Type3CharProc, Type3FontDetail, Type3FontResources};
 pub use crate::page_viewport::Viewport;
 pub use crate::page_xobject_details::{
     FormXObjectDetail, FormXObjectResources, PostScriptXObjectDetail, XObjectDetail,

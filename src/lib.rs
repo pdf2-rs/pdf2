@@ -195,6 +195,7 @@ mod page_shading_read;
 pub mod page_shading_resources;
 pub mod page_struct_parents;
 pub mod page_thumbnail;
+pub mod page_type3_fonts;
 pub mod page_viewport;
 pub mod page_xobject_details;
 pub mod page_xobject_oc;
