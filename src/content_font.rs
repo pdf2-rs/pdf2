@@ -96,15 +96,11 @@ enum FontEntry {
 
 impl TextInterpreter<'_> {
     pub(super) fn load_font(&mut self, name: Vec<u8>) -> Result<Arc<Font>> {
-        if let Some((_, font)) = self
-            .fonts
-            .iter()
-            .find(|(key, _)| key.as_slice() == name.as_slice())
-        {
-            return Ok(Arc::clone(font));
+        if let Some(font) = self.fonts.get(&name) {
+            return Ok(font);
         }
         let font = self.read_font(&name)?;
-        self.fonts.push((name, Arc::clone(&font)));
+        self.fonts.insert(name, Arc::clone(&font));
         Ok(font)
     }
 

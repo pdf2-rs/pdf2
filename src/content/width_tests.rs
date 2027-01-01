@@ -97,9 +97,10 @@ fn a_run_keeps_one_advance_per_character_when_asked() {
         ),
     ]);
     let page = document.page(0).expect("page");
+    let mut scratch = super::TextScratch::default();
     let lines = super::TextInterpreter::new(&document, page.resources.as_ref())
         .with_positions()
-        .run("BT /F1 10 Tf 10 10 Td (AB) Tj ET".as_bytes())
+        .run_with_scratch("BT /F1 10 Tf 10 10 Td (AB) Tj ET".as_bytes(), &mut scratch)
         .expect("the content runs");
     let line = lines.first().expect("one line");
     assert_eq!(line.text, "AB");

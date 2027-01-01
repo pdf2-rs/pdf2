@@ -5,11 +5,12 @@
 //! keeps small decoded page contents on the document, keyed by the page's
 //! `/Contents` stream ids, until the decoded-byte ceiling changes or the
 //! byte budget evicts the oldest entry. Unfiltered single-stream pages are not
-//! cached: reading one is already a plain copy, and the generated stress
-//! documents in the benchmark would only pay for cache bookkeeping.
+//! cached: reading one borrows the payload already in the object cache, and the
+//! generated stress documents in the benchmark would only pay for cache
+//! bookkeeping.
 
 use crate::document::Document;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::object::{Object, ObjectId};
 use crate::page::Page;
 use alloc::collections::{BTreeMap, VecDeque};
@@ -129,6 +130,27 @@ impl Document {
         {
             let cache = self.content_cache.borrow();
             if let Some(data) = cache.get(&page.contents) {
+                return f(data);
+            }
+        }
+        // A single unfiltered, unencrypted stream is already in memory in the
+        // object cache: borrow its payload instead of copying it. The `Arc`
+        // keeps the object alive for the call, and the cache borrow is released
+        // first so `f` may fetch other objects (fonts, resources).
+        if page.contents.len() == 1 && !self.is_encrypted() {
+            let object = self.get_object_shared(page.contents[0])?;
+            if let Object::Stream(stream) = &*object
+                && stream.dict().get(b"Filter").is_none()
+                && stream.dict().get(b"DecodeParms").is_none()
+            {
+                let data = stream.data();
+                let limit = self.decoded_limit();
+                if data.len() > limit {
+                    return Err(Error::Limit {
+                        what: "the unfiltered stream",
+                        limit,
+                    });
+                }
                 return f(data);
             }
         }

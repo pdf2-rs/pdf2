@@ -299,11 +299,80 @@ fn pack(bytes: &[u8]) -> u32 {
         .iter()
         .fold(0_u32, |value, &byte| (value << 8) | u32::from(byte))
 }
+/// Scratch buffers reused across text extractions of one document.
+///
+/// Every extraction builds a vector of lines. Keeping the previous
+/// extraction's allocation here lets the next page reuse it instead of growing
+/// from zero. Only the buffer is kept: the lines themselves are dropped, so no
+/// page's text outlives its extraction.
+#[derive(Default)]
+pub(crate) struct TextScratch {
+    lines: Vec<Line>,
+}
+
+impl core::fmt::Debug for TextScratch {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        // Keep `Document`'s Debug output from linking the whole `Line` formatting
+        // tree into the wasm module.
+        formatter
+            .debug_struct("TextScratch")
+            .field("lines", &self.lines.len())
+            .finish()
+    }
+}
+
+/// The fonts one page's content stream has loaded, inline for the usual one or
+/// two so a page does not allocate a vector just to remember them. A page with
+/// more than [`Self::INLINE`] fonts spills to a vector as before.
+struct PageFonts {
+    inline: [Option<(Vec<u8>, Arc<Font>)>; Self::INLINE],
+    inline_len: usize,
+    spill: Vec<(Vec<u8>, Arc<Font>)>,
+}
+
+impl PageFonts {
+    /// How many fonts are kept inline before the vector is allocated.
+    const INLINE: usize = 4;
+
+    fn new() -> Self {
+        Self {
+            inline: [const { None }; Self::INLINE],
+            inline_len: 0,
+            spill: Vec::new(),
+        }
+    }
+
+    /// The font loaded for `name`, if this page has loaded it.
+    fn get(&self, name: &[u8]) -> Option<Arc<Font>> {
+        self.inline[..self.inline_len]
+            .iter()
+            .flatten()
+            .find(|(key, _)| key.as_slice() == name)
+            .map(|(_, font)| Arc::clone(font))
+            .or_else(|| {
+                self.spill
+                    .iter()
+                    .find(|(key, _)| key.as_slice() == name)
+                    .map(|(_, font)| Arc::clone(font))
+            })
+    }
+
+    /// Remember the font loaded for `name`.
+    fn insert(&mut self, name: Vec<u8>, font: Arc<Font>) {
+        if self.inline_len < Self::INLINE {
+            self.inline[self.inline_len] = Some((name, font));
+            self.inline_len += 1;
+        } else {
+            self.spill.push((name, font));
+        }
+    }
+}
+
 /// The text state and the glyph mapping needed to read a page.
 struct TextInterpreter<'a> {
     document: &'a Document,
     resources: Option<Cow<'a, Dictionary>>,
-    fonts: Vec<(Vec<u8>, Arc<Font>)>,
+    fonts: PageFonts,
     font: Option<Arc<Font>>,
     leading: f64,
     /// Font size from `Tf`, needed to turn a pen position into an em.
@@ -382,7 +451,7 @@ impl<'a> TextInterpreter<'a> {
         Self {
             document,
             resources: resources.map(Cow::Borrowed),
-            fonts: Vec::new(),
+            fonts: PageFonts::new(),
             font: None,
             leading: 0.0,
             size: 0.0,
@@ -423,7 +492,13 @@ impl<'a> TextInterpreter<'a> {
         self.store_advances = false;
         self
     }
-    fn run(mut self, content: &[u8]) -> Result<Vec<Line>> {
+    /// Run with the document's reusable scratch buffers.
+    ///
+    /// The line vector is swapped in from `scratch` before the run, so a page
+    /// reuses the previous extraction's allocation. The line vector is
+    /// returned to the caller, which puts it back once it has read the lines.
+    fn run_with_scratch(mut self, content: &[u8], scratch: &mut TextScratch) -> Result<Vec<Line>> {
+        self.lines = core::mem::take(&mut scratch.lines);
         self.run_content(content)?;
         Ok(self.ordered_lines())
     }
@@ -472,7 +547,7 @@ impl<'a> TextInterpreter<'a> {
     /// Descending page-space `y` is top to bottom; page-space `x` breaks ties
     /// so that fragments stay left to right. The line's matrix carries the CTM,
     /// so a `cm` rotation or flip orders lines where they are painted.
-    fn ordered_lines(mut self) -> Vec<Line> {
+    fn ordered_lines(&mut self) -> Vec<Line> {
         self.lines.retain(|line| !line.text.is_empty());
         self.lines.sort_by(|left, right| {
             let (lx, ly) = left.matrix.apply(0.0, 0.0);
@@ -481,7 +556,7 @@ impl<'a> TextInterpreter<'a> {
                 .unwrap_or(core::cmp::Ordering::Equal)
                 .then(lx.partial_cmp(&rx).unwrap_or(core::cmp::Ordering::Equal))
         });
-        self.lines
+        core::mem::take(&mut self.lines)
     }
     /// The index of the line at the current text position, created on first use.
     fn line_index(&mut self) -> Result<usize> {
@@ -1398,22 +1473,29 @@ impl Document {
         content: &[u8],
         resources: Option<&Dictionary>,
     ) -> Result<String> {
-        let mut lines = TextInterpreter::new(self, resources).run(content)?;
-        if lines.len() == 1 {
-            return Ok(lines.remove(0).text);
-        }
-        let capacity = lines
-            .iter()
-            .map(|line| line.text.len())
-            .sum::<usize>()
-            .saturating_add(lines.len().saturating_sub(1));
-        let mut out = String::with_capacity(capacity);
-        for (index, line) in lines.iter().enumerate() {
-            if index > 0 {
-                out.push('\n');
+        let mut scratch = self.text_scratch.borrow_mut();
+        let mut lines =
+            TextInterpreter::new(self, resources).run_with_scratch(content, &mut scratch)?;
+        let out = if lines.len() == 1 {
+            lines.remove(0).text
+        } else {
+            let capacity = lines
+                .iter()
+                .map(|line| line.text.len())
+                .sum::<usize>()
+                .saturating_add(lines.len().saturating_sub(1));
+            let mut out = String::with_capacity(capacity);
+            for (index, line) in lines.iter().enumerate() {
+                if index > 0 {
+                    out.push('\n');
+                }
+                out.push_str(&line.text);
             }
-            out.push_str(&line.text);
-        }
+            out
+        };
+        // Return the line vector's allocation to the scratch for the next page.
+        lines.clear();
+        scratch.lines = lines;
         Ok(out)
     }
 
@@ -1470,16 +1552,19 @@ impl Document {
         content: &[u8],
         resources: Option<&Dictionary>,
     ) -> Result<Vec<TextSpan>> {
-        let lines = TextInterpreter::new(self, resources)
+        let mut scratch = self.text_scratch.borrow_mut();
+        let mut lines = TextInterpreter::new(self, resources)
             .with_positions_for_bounds()
-            .run(content)?;
+            .run_with_scratch(content, &mut scratch)?;
         let mut spans = Vec::with_capacity(lines.len());
-        for line in lines {
+        for line in lines.iter_mut() {
             spans.push(TextSpan {
                 bounds: line.bounds(),
-                text: line.text,
+                text: core::mem::take(&mut line.text),
             });
         }
+        lines.clear();
+        scratch.lines = lines;
         Ok(spans)
     }
 
@@ -1497,10 +1582,11 @@ impl Document {
         }
         self.with_pages(|pages| -> Result<()> {
             for (index, page) in pages.iter().enumerate() {
-                let lines = self.with_page_content(page, |content| {
+                let mut lines = self.with_page_content(page, |content| {
+                    let mut scratch = self.text_scratch.borrow_mut();
                     TextInterpreter::new(self, page.resources.as_ref())
                         .with_positions()
-                        .run(content)
+                        .run_with_scratch(content, &mut scratch)
                 })?;
                 let mut matches = Vec::new();
                 for line in &lines {
@@ -1536,6 +1622,8 @@ impl Document {
                         });
                     });
                 }
+                lines.clear();
+                self.text_scratch.borrow_mut().lines = lines;
                 if !matches.is_empty() {
                     found.push(PageMatches {
                         page: index,
@@ -1554,14 +1642,18 @@ impl Document {
         content: &[u8],
         resources: Option<&Dictionary>,
     ) -> Result<Vec<TextSpan>> {
-        let lines = TextInterpreter::new(self, resources).run(content)?;
+        let mut scratch = self.text_scratch.borrow_mut();
+        let mut lines =
+            TextInterpreter::new(self, resources).run_with_scratch(content, &mut scratch)?;
         let mut spans = Vec::with_capacity(lines.len());
-        for line in lines {
+        for line in lines.iter_mut() {
             spans.push(TextSpan {
                 bounds: line.bounds(),
-                text: line.text,
+                text: core::mem::take(&mut line.text),
             });
         }
+        lines.clear();
+        scratch.lines = lines;
         Ok(spans)
     }
 }
