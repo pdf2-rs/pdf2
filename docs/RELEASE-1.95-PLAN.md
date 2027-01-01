@@ -31,3 +31,21 @@ page `/ID`/`/IDS`/`/URLS`, web capture, 3D, XFA, signatures, tagged PDF).
 Each feature PR lands its implementation and focused tests only; the shared
 ledger rows (`docs/FEATURES.md` and `docs/OBJECTIVES.md`) and the 1.95.0 release
 record land in follow-up docs PRs.
+
+## Outcome (2027-01-01)
+
+Released **1.95.0** at commit `6c74cf26088fc97063d195d6005c9c129b2ba4d4`
+(prep PR `#2026`). Ten features shipped through `#2014`, `#2015`, `#2016`,
+`#2017`, `#2019`, `#2020`, `#2021`, `#2022`, `#2023` and `#2024`; their ledger
+rows landed through `#2025` (`docs/FEATURES.md` `## Release 1.95`, counts 343
+status rows / 312 shipped). The OPI dictionary details and page function
+dictionary details queue items were deferred to a later window.
+
+The exact 1.95.0 full gate passed locally: npm **3,823,200 / 3,932,160** gzip
+(108,960 B headroom), demo **3,963,146 / 4,096,000** gzip (132,854 B headroom),
+browser smoke **524,489 / 542,720** and WASI smoke **535,347 / 552,960**, with
+benchmarks within the 10% tolerance; no wasm budget change was needed. The
+GitHub Gate job failed three times on runner infrastructure (runner disk full,
+then `ld terminated with signal 7 [Bus error]`), so the release PR was merged
+with an admin bypass after an incident note; all other required checks passed
+on the PR.
