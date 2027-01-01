@@ -650,12 +650,13 @@ pub(crate) fn paint_page(
     };
     let mut canvas = Canvas::new(width, height, options.background);
     let mut report = Report::default();
+    let resources = page.resources.clone().map(Rc::new);
 
     let mut walker = Walker {
         canvas: &mut canvas,
         report: &mut report,
         document,
-        resources: page.resources.clone().map(Rc::new),
+        resources: resources.clone(),
         state: State::new(base),
         stack: Vec::new(),
         path: ContentPath::new(),
@@ -688,7 +689,7 @@ pub(crate) fn paint_page(
     // Annotation appearance streams follow page content (12.5.5) and can draw on
     // empty pages, but they are separate streams: an unbalanced clip, transform
     // or text/graphics state left by page content must not leak into them.
-    walker.resources = page.resources.clone().map(Rc::new);
+    walker.resources = resources;
     walker.state = State::new(base);
     walker.stack.clear();
     walker.path = ContentPath::new();
