@@ -58,11 +58,28 @@ impl Document {
     /// action dictionary, an oversized `/Mac` dictionary or array, and an
     /// unresolvable indirect value are refused as too large or malformed.
     pub fn open_action_launch_mac_detail(&self) -> Result<Option<LaunchMacDetail>> {
-        let catalog = self.catalog_dict()?;
-        let Some(open) = catalog.get(b"OpenAction") else {
+        let root = match self.trailer().get(b"Root") {
+            Some(Object::Reference(id)) => *id,
+            _ => {
+                return Err(Error::Malformed {
+                    what: "trailer /Root must be an indirect reference",
+                    offset: None,
+                });
+            }
+        };
+        let Some(open) = self.with_object(root, |object| {
+            let Object::Dictionary(catalog) = object else {
+                return Err(Error::Malformed {
+                    what: "catalog /Root is not a dictionary",
+                    offset: None,
+                });
+            };
+            Ok(catalog.get(b"OpenAction").cloned())
+        })?
+        else {
             return Ok(None);
         };
-        let Some(Object::Dictionary(action)) = self.resolve_shallow(Some(open))? else {
+        let Some(Object::Dictionary(action)) = self.resolve_shallow(Some(&open))? else {
             return Ok(None);
         };
         if !is_launch_action(self, &action)? {
