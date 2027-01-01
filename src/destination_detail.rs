@@ -45,6 +45,17 @@ pub struct DestinationDetail {
     pub view: DestinationViewDetail,
 }
 
+/// A named destination together with its exact view parameters.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NamedDestinationDetail {
+    /// The destination's name from `/Dests` or the `/Names` `/Dests` tree.
+    pub name: String,
+    /// The destination resolved through the same rules as [`Destination`].
+    pub destination: Destination,
+    /// The destination's exact view form and arguments.
+    pub view: DestinationViewDetail,
+}
+
 /// One bookmark's destination detail and its children, in the same tree shape
 /// as [`Document::outlines`].
 #[derive(Debug, Clone, PartialEq)]
@@ -77,6 +88,41 @@ impl Document {
             return Ok(None);
         };
         Ok(Some(self.resolve_destination_detail(&value)?))
+    }
+
+    /// Every named destination with its exact view parameters, sorted by name.
+    ///
+    /// Reads the legacy `/Dests` dictionary and the `/Names` `/Dests` name
+    /// tree in one pass, returning each entry's name, resolved destination and
+    /// view detail without looking each name up again. Returns an empty `Vec`
+    /// when the document states none. Malformed destinations and name-tree
+    /// nodes are refused in listing order, then malformed views in name order,
+    /// matching [`Document::named_destinations`] followed by
+    /// [`Document::named_destination_detail`] for each entry.
+    pub fn named_destinations_detail(&self) -> Result<Vec<NamedDestinationDetail>> {
+        let mut entries: Vec<(String, Destination, Result<DestinationViewDetail>)> = Vec::new();
+        self.for_each_named_destination(|name, value| {
+            match self.resolve_destination_detail(value) {
+                Ok(detail) => entries.push((name, detail.destination, Ok(detail.view))),
+                Err(error) => {
+                    // A base destination error must surface in listing order;
+                    // only a view error is deferred to sorted name order.
+                    let destination = self.resolve_destination(value)?;
+                    entries.push((name, destination, Err(error)));
+                }
+            }
+            Ok(())
+        })?;
+        entries.sort_by(|left, right| left.0.cmp(&right.0));
+        let mut out = Vec::with_capacity(entries.len());
+        for (name, destination, view) in entries {
+            out.push(NamedDestinationDetail {
+                name,
+                destination,
+                view: view?,
+            });
+        }
+        Ok(out)
     }
 
     /// Read the view parameters of a remote `/GoToR` destination `/D` array.

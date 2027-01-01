@@ -201,8 +201,25 @@ impl Document {
     /// value through the same destination resolver as links and outlines and
     /// returning entries sorted by name.
     pub fn named_destinations(&self) -> Result<Vec<NamedDestination>> {
-        let catalog = self.catalog_dict()?;
         let mut out: Vec<NamedDestination> = Vec::new();
+        self.for_each_named_destination(|name, value| {
+            out.push(NamedDestination {
+                name,
+                destination: self.resolve_destination(value)?,
+            });
+            Ok(())
+        })?;
+        out.sort_by(|left, right| left.name.cmp(&right.name));
+        Ok(out)
+    }
+    /// Visit every `/Dests` dictionary entry and `/Names` `/Dests` name-tree
+    /// entry in listing order, with the same caps and key checks as
+    /// [`Document::named_destinations`].
+    pub(crate) fn for_each_named_destination<F>(&self, mut visit: F) -> Result<()>
+    where
+        F: FnMut(String, &Object) -> Result<()>,
+    {
+        let catalog = self.catalog_dict()?;
         let mut nodes = 0;
         if let Some(dests) = catalog.get(b"Dests")
             && let Some(Object::Dictionary(dict)) = self.resolve_shallow(Some(dests))?
@@ -214,10 +231,8 @@ impl Document {
                 });
             }
             for (key, value) in dict.entries() {
-                out.push(NamedDestination {
-                    name: crate::caps::bytes(key)?,
-                    destination: self.resolve_destination(value)?,
-                });
+                let name = crate::caps::bytes(key)?;
+                visit(name, value)?;
             }
         }
         if let Some(names) = catalog.get(b"Names")
@@ -225,18 +240,20 @@ impl Document {
             && let Some(dests) = names.get(b"Dests")
             && let Some(Object::Dictionary(tree)) = self.resolve_shallow(Some(dests))?
         {
-            self.name_tree_values(&tree, &mut out, &mut nodes, 0)?;
+            self.name_tree_values(&tree, &mut nodes, 0, &mut visit)?;
         }
-        out.sort_by(|left, right| left.name.cmp(&right.name));
-        Ok(out)
+        Ok(())
     }
-    fn name_tree_values(
+    fn name_tree_values<F>(
         &self,
         tree: &Dictionary,
-        entries: &mut Vec<NamedDestination>,
         nodes: &mut usize,
         depth: usize,
-    ) -> Result<()> {
+        visit: &mut F,
+    ) -> Result<()>
+    where
+        F: FnMut(String, &Object) -> Result<()>,
+    {
         if depth > MAX_OUTLINE_DEPTH {
             return Err(Error::malformed("a name tree is nested too deeply"));
         }
@@ -280,10 +297,7 @@ impl Document {
                     },
                     None => return Err(Error::malformed("a name tree key is not a string")),
                 };
-                entries.push(NamedDestination {
-                    name,
-                    destination: self.resolve_destination(value)?,
-                });
+                visit(name, value)?;
             }
         }
         let owned_kids;
@@ -307,7 +321,7 @@ impl Document {
             }
             for kid in kids {
                 if let Some(Object::Dictionary(child)) = self.resolve_shallow(Some(kid))? {
-                    self.name_tree_values(&child, entries, nodes, depth + 1)?;
+                    self.name_tree_values(&child, nodes, depth + 1, visit)?;
                 }
             }
         }

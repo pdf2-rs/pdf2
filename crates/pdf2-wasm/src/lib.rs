@@ -881,10 +881,10 @@ impl PdfDocument {
         self.document.has_named_destinations().map_err(failure)
     }
 
-    /// The document's named destinations as objects with name, page and kind.
+    /// The document's named destinations as objects with name, page, kind and view.
     #[wasm_bindgen(js_name = namedDestinations)]
     pub fn named_destinations(&self) -> Result<JsValue, JsError> {
-        let entries = self.document.named_destinations().map_err(failure)?;
+        let entries = self.document.named_destinations_detail().map_err(failure)?;
         let array = js_sys::Array::new();
         for entry in entries {
             let object = js_sys::Object::new();
@@ -907,11 +907,7 @@ impl PdfDocument {
                 &JsValue::from_str("kind"),
                 &JsValue::from_str(kind),
             );
-            let view = self
-                .document
-                .named_destination_detail(&entry.name)
-                .map_err(failure)?;
-            action_value::set_view_field(&object, view.as_ref().map(|detail| &detail.view));
+            action_value::set_view_field(&object, Some(&entry.view));
             array.push(&object);
         }
         Ok(array.into())
