@@ -240,11 +240,26 @@ impl Document {
     /// Returns an empty list when the catalog has no `/OutputIntents` entry;
     /// a non-array `/OutputIntents` or a non-dictionary entry is refused.
     pub fn output_intents(&self) -> Result<Vec<OutputIntent>> {
-        let catalog = self.catalog_dict()?;
-        let Some(value) = catalog.get(b"OutputIntents") else {
+        let root = match self.trailer().get(b"Root") {
+            Some(Object::Reference(id)) => *id,
+            _ => {
+                return Err(Error::Malformed {
+                    what: "trailer /Root must be an indirect reference",
+                    offset: None,
+                });
+            }
+        };
+        let value = self.with_object(root, |object| match object {
+            Object::Dictionary(dict) => Ok(dict.get(b"OutputIntents").cloned()),
+            _ => Err(Error::Malformed {
+                what: "catalog /Root is not a dictionary",
+                offset: None,
+            }),
+        })?;
+        let Some(value) = value else {
             return Ok(Vec::new());
         };
-        Ok(parse_output_intents(self, value)?.unwrap_or_default())
+        Ok(parse_output_intents(self, &value)?.unwrap_or_default())
     }
 
     /// `/OutputIntents` subtype names in declaration order.
