@@ -177,6 +177,7 @@ pub mod page_extgstate_line;
 pub mod page_extgstate_soft_mask;
 pub mod page_extgstate_stroke_adjust;
 pub mod page_extgstate_tk;
+pub mod page_font_descriptor;
 pub mod page_form_xobject_ref;
 pub mod page_group;
 pub mod page_image_alternates;
