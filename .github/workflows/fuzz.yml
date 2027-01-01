@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [parse_objects, xref, filters, content, decrypt]
+        target: [parse_objects, xref, filters, content, decrypt, render]
     steps:
       - uses: actions/checkout@v6
 
