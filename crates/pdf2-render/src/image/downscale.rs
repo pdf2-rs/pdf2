@@ -151,7 +151,7 @@ impl Image {
         // row. A row of accumulators is cache-sized (tw × components words)
         // instead of a cells-sized buffer, so the decoded image never builds a
         // multi-megabyte accumulator grid and the finalise pass reads hot data.
-        let mut row_sums = vec![0_u32; tw as usize * per_pixel];
+        let mut row_sums = vec![0_u64; tw as usize * per_pixel];
         let fast_rgb = !indexed && per_pixel == 3 && matches!(colours, ColourSpace::Rgb);
         // For an RGB downscale every target cell finalises the same way for a
         // given row count and column group, and its sum is an integer in
@@ -218,7 +218,7 @@ impl Image {
         let cols = tw as usize;
         let mut pixels: Vec<[u8; 3]> = vec![[0; 3]; cells];
         let mut tint_scratch = crate::shading::ColorScratch::default();
-        let mut emit_row = |ty: usize, sums_row: &[u32], out: &mut [[u8; 3]]| {
+        let mut emit_row = |ty: usize, sums_row: &[u64], out: &mut [[u8; 3]]| {
             let rows = row_count[ty];
             if fast_rgb
                 && fast_rgb_luts.len() == 1
@@ -270,9 +270,9 @@ impl Image {
                         let inv = invs[group];
                         let cell = tx * 3;
                         let mapped = [
-                            from0 + f64::from(sums_row[cell]) * inv / 255.0 * span0,
-                            from1 + f64::from(sums_row[cell + 1]) * inv / 255.0 * span1,
-                            from2 + f64::from(sums_row[cell + 2]) * inv / 255.0 * span2,
+                            from0 + sums_row[cell] as f64 * inv / 255.0 * span0,
+                            from1 + sums_row[cell + 1] as f64 * inv / 255.0 * span1,
+                            from2 + sums_row[cell + 2] as f64 * inv / 255.0 * span2,
                         ];
                         *destination = mapped.map(crate::canvas::component_to_byte);
                     }
@@ -292,7 +292,7 @@ impl Image {
                     let inv = invs[group];
                     for slot in 0..per_pixel {
                         let (from, to) = decode[slot];
-                        let averaged = f64::from(sums_row[tx * per_pixel + slot]) * inv;
+                        let averaged = sums_row[tx * per_pixel + slot] as f64 * inv;
                         let mapped = from + averaged / 255.0 * (to - from);
                         components[slot] = if indexed {
                             (mapped / 255.0).clamp(0.0, 1.0)
@@ -335,9 +335,9 @@ impl Image {
             match per_pixel {
                 1 => {
                     for ((&start, &end), cell) in runs.iter().zip(&col_end).zip(target.iter_mut()) {
-                        let mut sum = 0_u32;
+                        let mut sum = 0_u64;
                         for byte in &row[start..end] {
-                            sum += u32::from(*byte);
+                            sum += u64::from(*byte);
                         }
                         *cell += sum;
                     }
@@ -348,12 +348,12 @@ impl Image {
                         runs.iter().zip(&col_end).zip(target.as_chunks_mut::<4>().0)
                     {
                         let run = &row[start..end];
-                        let (mut s0, mut s1, mut s2, mut s3) = (0_u32, 0_u32, 0_u32, 0_u32);
+                        let (mut s0, mut s1, mut s2, mut s3) = (0_u64, 0_u64, 0_u64, 0_u64);
                         for pixel in run.as_chunks::<4>().0 {
-                            s0 += u32::from(pixel[0]);
-                            s1 += u32::from(pixel[1]);
-                            s2 += u32::from(pixel[2]);
-                            s3 += u32::from(pixel[3]);
+                            s0 += u64::from(pixel[0]);
+                            s1 += u64::from(pixel[1]);
+                            s2 += u64::from(pixel[2]);
+                            s3 += u64::from(pixel[3]);
                         }
                         cell[0] += s0;
                         cell[1] += s1;
@@ -369,7 +369,7 @@ impl Image {
                     {
                         for pixel in row[start..end].chunks_exact(stride) {
                             for slot in 0..per_pixel {
-                                cell[slot] += u32::from(pixel[slot]);
+                                cell[slot] += u64::from(pixel[slot]);
                             }
                         }
                     }
