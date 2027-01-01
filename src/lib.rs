@@ -160,6 +160,7 @@ mod oc_usage_application;
 mod oc_visibility;
 pub mod optional_content;
 mod optional_content_visibility;
+pub mod page_color_space_resources;
 pub mod page_default_colorspaces;
 pub mod page_extgstate;
 pub mod page_extgstate_alpha;
@@ -420,6 +421,11 @@ pub use stream_external_file::{EXTERNAL_STREAM_FILE_MAX_ENTRIES, ExternalStreamF
 mod page_label_write;
 pub use page::{Page, PageBoxes, Rect};
 pub use page_annotation_fields::AnnotationDetail;
+pub use page_color_space_resources::{
+    CalGrayColorSpace, CalRgbColorSpace, DeviceNAttributes, DeviceNColorSpace, IccBasedColorSpace,
+    IndexedColorSpace, LabColorSpace, PageColorSpaceDetails, PageColorSpaceResource,
+    PatternColorSpace, SeparationColorSpace,
+};
 pub use page_default_colorspaces::{PageDefaultColorSpaceEntry, PageDefaultColorSpaces};
 pub use page_extgstate::{
     ExtGStateBlackPointEntries, ExtGStateBlackPointState, ExtGStatePrintEntries,

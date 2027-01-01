@@ -98,6 +98,7 @@ mod oc_usage_edit;
 mod oc_visibility_edit;
 mod optional_content_edit;
 mod output_intents_edit;
+mod page_color_space_resources_edit;
 mod page_default_colorspaces_edit;
 mod page_dpart_edit;
 mod page_edit;

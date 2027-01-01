@@ -160,7 +160,7 @@ pub(crate) fn validate_default_color_space(value: &Object) -> Result<()> {
     }
 }
 
-fn resolve_chain<S: ObjectSource + ?Sized>(
+pub(crate) fn resolve_chain<S: ObjectSource + ?Sized>(
     source: &S,
     value: &Object,
     too_deep: &'static str,
