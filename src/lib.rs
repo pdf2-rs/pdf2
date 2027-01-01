@@ -340,7 +340,8 @@ pub use content::{PageHits, PageMatches, SearchHit, SearchMatch, TextSpan};
 pub use crypto::{Encryption, EncryptionInfo};
 pub use date::PdfDate;
 pub use destination_detail::{
-    DestinationDetail, DestinationViewDetail, OutlineDestinationDetail, RemoteDestinationDetail,
+    DestinationDetail, DestinationViewDetail, NamedDestinationDetail, OutlineDestinationDetail,
+    RemoteDestinationDetail,
 };
 pub use document::{
     DEFAULT_OBJECT_LIMIT, DEFAULT_PAGE_LIMIT, Document, DocumentId, Linearization, XrefEntry,
