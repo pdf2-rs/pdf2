@@ -6,6 +6,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.94.1] — 2027-01-01
+
+### Performance
+
+- **Renderer small-image cache**: the cache hit predicate now matches the insert predicate (`cache_allows_fallback` plus colour-context check), restoring repeated small-image reuse in default builds (`#2001`).
+- **Type 3 glyph decoding**: rendered Type 3 charprocs are cached per walk in a bounded 256-entry LRU keyed by charproc object id, avoiding repeated stream clone/decode for repeated glyphs; the runner moved to `walk_type3.rs` (`#2006`).
+- **Image XObject decoding**: direct-dictionary image streams are decoded under the cached object borrow instead of deep-cloning the compressed payload first, with fallback for indirect entries and special cases (`#2009`).
+- **Text extraction form allocations**: the `/Do` path borrows the form name and `form_matrix` uses a fixed six-element array instead of a heap vector (`#2000`).
+- **Additional-actions borrows**: catalog and page `/AA` readers borrow the cached catalog/page dictionary and clone only `/AA` (`#2002`).
+- **Catalog permission reads**: `Document::catalog_permissions` borrows the catalog and clones only `/Perms` (`#2004`).
+- **Destination detail reads**: outline and open-action destination detail readers borrow the catalog and clone only `/Outlines` or `/OpenAction` (`#2003`).
+- **Action chain reads**: open-action and field-action `/Next` readers borrow the catalog/field object and clone only the relevant action entry (`#2008`).
+- **Open-action readers**: extended/launch/Mac/Unix/Windows open-action readers borrow the catalog and clone only `/OpenAction` (`#2010`).
+- **Annotation readers**: annotation dictionary and flag/id readers borrow cached pages through `with_page` instead of cloning page contents (`#2007`).
+- **Wasm metadata**: valid UTF-8 metadata bytes are moved into the result string instead of copied through lossy conversion (`#1999`).
+- **Wasm page labels**: `pageLabels` and `pageIndexForLabel` share a cached label vector, avoiding repeated label generation (`#2011`).
+
 ## [1.94.0] — 2027-01-01
 
 ### Added
