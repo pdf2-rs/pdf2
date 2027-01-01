@@ -163,6 +163,7 @@ mod oc_visibility;
 pub mod optional_content;
 mod optional_content_usage;
 mod optional_content_visibility;
+pub mod page_cid_fonts;
 pub mod page_color_space_resources;
 pub mod page_default_colorspaces;
 pub mod page_extgstate;
