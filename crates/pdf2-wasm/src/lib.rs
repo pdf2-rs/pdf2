@@ -1016,10 +1016,7 @@ impl PdfDocument {
     /// Whether the document has any link annotations.
     #[wasm_bindgen(js_name = hasLinks)]
     pub fn has_links(&self) -> Result<bool, JsError> {
-        self.document
-            .links()
-            .map(|links| !links.is_empty())
-            .map_err(failure)
+        self.document.has_links().map_err(failure)
     }
 
     /// The link annotations on a page as objects.
