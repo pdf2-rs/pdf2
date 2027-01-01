@@ -9,7 +9,7 @@ use crate::action::Action;
 use crate::action_detail::{ActionBudget, ActionDetail};
 use crate::document::Document;
 use crate::error::{Error, Result};
-use crate::object::{Object, ObjectId};
+use crate::object::{Dictionary, Object, ObjectId};
 use crate::page::{Page, Rect};
 
 /// Most action steps one `/Next` chain may be deep: the root action is depth
@@ -158,38 +158,21 @@ impl Document {
         let entries = self.annotation_entries(page)?;
         let mut links = Vec::with_capacity(entries.len());
         for entry in &entries {
-            let id = match entry {
-                Object::Reference(id) => Some(*id),
-                _ => None,
-            };
-            if let Some(link) = self.link_step_of(entry, id, budget)? {
-                links.push(link);
+            if let Some((id, rect, dict)) = self.link_dictionary_of(entry)? {
+                links.push(self.link_action_step_of(&dict, id, rect, budget)?);
             }
         }
         Ok(links)
     }
 
-    fn link_step_of(
+    /// Read one `/Link` annotation dictionary's action step and `/Next` chain.
+    pub(crate) fn link_action_step_of(
         &self,
-        value: &Object,
+        dict: &Dictionary,
         id: Option<ObjectId>,
+        rect: Rect,
         budget: &mut ActionBudget,
-    ) -> Result<Option<LinkActionStep>> {
-        let resolved = self.resolve_shallow(Some(value))?;
-        let Some(Object::Dictionary(dict)) = resolved else {
-            return Ok(None);
-        };
-        let subtype = match dict.get(b"Subtype") {
-            Some(value) => self.resolve_shallow(Some(value))?.unwrap_or(Object::Null),
-            None => return Ok(None),
-        };
-        if subtype.as_name() != Some(b"Link".as_slice()) {
-            return Ok(None);
-        }
-        let rect = match dict.get(b"Rect") {
-            Some(rect) => crate::navigate::rect_from_array(self, rect)?,
-            None => return Ok(None),
-        };
+    ) -> Result<LinkActionStep> {
         let action = if let Some(object) = dict.get(b"A") {
             match self.action_step_entry_budget(object, budget)? {
                 Some(step) => step,
@@ -214,12 +197,12 @@ impl Document {
             },
             None => None,
         };
-        Ok(Some(LinkActionStep {
+        Ok(LinkActionStep {
             id,
             rect,
             action,
             contents,
-        }))
+        })
     }
 
     /// Read a `/A` action entry and its `/Next` chain, returning `None` for a

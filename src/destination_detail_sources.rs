@@ -10,8 +10,8 @@ use crate::destination_detail::{
 use crate::document::Document;
 use crate::error::{Error, Result};
 use crate::navigate::{MAX_OUTLINE_DEPTH, MAX_OUTLINE_NODES, rect_from_array};
-use crate::object::{Dictionary, Object};
-use crate::page::Page;
+use crate::object::{Dictionary, Object, ObjectId};
+use crate::page::{Page, Rect};
 
 impl Document {
     /// Every outline item's destination detail in the outline tree's shape.
@@ -246,26 +246,44 @@ impl Document {
         let entries = self.annotation_entries(page)?;
         let mut out = Vec::new();
         for entry in &entries {
-            let Some(Object::Dictionary(dict)) = self.resolve_shallow(Some(entry))? else {
-                continue;
-            };
-            let subtype = match dict.get(b"Subtype") {
-                Some(value) => self.resolve_shallow(Some(value))?.unwrap_or(Object::Null),
-                None => continue,
-            };
-            if subtype.as_name() != Some(b"Link".as_slice()) {
-                continue;
+            if let Some((_, _, dict)) = self.link_dictionary_of(entry)? {
+                out.push(dict);
             }
-            let Some(rect) = dict.get(b"Rect") else {
-                continue;
-            };
-            let _ = rect_from_array(self, rect)?;
-            out.push(dict);
         }
         Ok(out)
     }
 
-    fn link_annotation_destination(&self, dict: &Dictionary) -> Result<Option<DestinationDetail>> {
+    /// Resolve one `/Annots` entry to a `/Link` annotation dictionary, its
+    /// object id and its readable rectangle.
+    pub(crate) fn link_dictionary_of(
+        &self,
+        entry: &Object,
+    ) -> Result<Option<(Option<ObjectId>, Rect, Dictionary)>> {
+        let id = match entry {
+            Object::Reference(id) => Some(*id),
+            _ => None,
+        };
+        let Some(Object::Dictionary(dict)) = self.resolve_shallow(Some(entry))? else {
+            return Ok(None);
+        };
+        let subtype = match dict.get(b"Subtype") {
+            Some(value) => self.resolve_shallow(Some(value))?.unwrap_or(Object::Null),
+            None => return Ok(None),
+        };
+        if subtype.as_name() != Some(b"Link".as_slice()) {
+            return Ok(None);
+        }
+        let Some(rect) = dict.get(b"Rect") else {
+            return Ok(None);
+        };
+        let rect = rect_from_array(self, rect)?;
+        Ok(Some((id, rect, dict)))
+    }
+
+    pub(crate) fn link_annotation_destination(
+        &self,
+        dict: &Dictionary,
+    ) -> Result<Option<DestinationDetail>> {
         if let Some(action_entry) = dict.get(b"A") {
             let owned;
             let action = match action_entry {
@@ -294,7 +312,7 @@ impl Document {
         }
     }
 
-    fn link_annotation_remote_destination(
+    pub(crate) fn link_annotation_remote_destination(
         &self,
         dict: &Dictionary,
     ) -> Result<Option<RemoteDestinationDetail>> {
