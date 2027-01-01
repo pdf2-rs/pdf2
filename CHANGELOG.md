@@ -6,6 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.95.1] — 2027-01-01
+
+### Performance
+
+- **Cache decoded inline images across renders** (`#2030`): inline images have no object number, so the decoded-image cache now keys them by a 128-bit digest of the parsed dictionary and encoded samples plus the device box. A bounded LRU holds half the caller's image-cache budget and evicts independently of the XObject tier. It engages only for non-mask images above `IMAGE_CACHE_MIN_DIM` whose decode is context-independent, so small fixtures and context-dependent decodes are untouched. Measured on a generated 1600x1200 Flate inline-image fixture, 30 renders at scale 2.0, median: uncached 127.750 ms, cached 70.584 ms, first render 125.034 ms (29 hits, 1 miss).
+- **Cache decoded mesh-shading geometry across renders** (`#2029`): mesh shadings (types 4-7) rebuild up to `MAX_TRIANGLES` triangles on every paint. `ImageCache` now holds decoded geometry in a 16 MiB LRU keyed by the shading stream's object id and the colour-component count it was decoded for, threaded through both the `sh` operator and PatternType 2 shading patterns. Only successful decodes are stored; malformed streams are re-reported every render. Measured on a generated type-5 mesh with 32,400 vertices / 64,082 triangles, scale 1.0, median of 30 renders: `render_page_number_cached` 58.959 ms -> 22.708 ms (32 hits, 1 miss); the uncached path is unchanged within noise.
+- **Reuse text-extraction buffers and borrow page content** (`#2031`): a `TextScratch` on `Document` swaps the `Vec<Line>` allocation across extractions, a four-entry inline `PageFonts` array avoids the usual per-page font vector, and a single unfiltered, unencrypted page-content stream is borrowed from the object cache instead of copied. Output is byte-identical. Measured with `pdf2-bench --json --runs 7`, median: fixtures allocations 29,913 -> 29,428 (-1.6%), pages-100 allocations 3,209 -> 2,910 (-9.3%), pages-1000 allocations 30,980 -> 27,981 (-9.7%), pages-1000 alloc_bytes 4,514,813 -> 3,644,627 (-19.3%), stream-1mb alloc_bytes 6,305,034 -> 5,256,330 (-16.6%).
+- **Cache repeated wasm accessor work** (`#2032`): `PdfDocument` now caches successful read-only document-level, per-page, per-page numeric, field-choice and metadata accessor results. Errors are never cached; budget setters clear the cache. Authoring methods re-open the original bytes and return new ones, so they need no invalidation. Measured with a Node loop, 7 runs, median: total 53.709 ms -> 8.789 ms (-83.6%); `structureTree` 11.005 -> 0.085 ms, `annotations` (2000 calls) 6.228 -> 0.203 ms, `viewerPreferences` 4.806 -> 0.108 ms, `links` (2000) 4.635 -> 0.245 ms. `bench.mjs` total render stayed within contention noise (baseline 765.69 ms).
+
 ## [1.95.0] — 2027-01-01
 
 ### Added
