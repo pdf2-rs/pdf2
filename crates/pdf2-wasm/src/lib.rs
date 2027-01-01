@@ -536,8 +536,13 @@ impl PdfDocument {
     /// `glyphTexts(index)` returns the parallel characters, empty for a code the
     /// font's encoding cannot name.
     #[wasm_bindgen(js_name = glyphs)]
-    pub fn glyphs(&self, index: usize) -> Result<Vec<f64>, JsError> {
-        Ok(self.glyphs_of(index)?.numbers.clone())
+    pub fn glyphs(&self, index: usize) -> Result<js_sys::Float64Array, JsError> {
+        let glyphs = self.glyphs_of(index)?;
+        let length =
+            u32::try_from(glyphs.numbers.len()).map_err(|_| JsError::new("array too large"))?;
+        let out = js_sys::Float64Array::new_with_length(length);
+        out.copy_from(&glyphs.numbers);
+        Ok(out)
     }
 
     /// The page's glyph characters, parallel to `glyphs(index)`.
