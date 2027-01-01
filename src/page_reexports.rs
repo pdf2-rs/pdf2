@@ -52,6 +52,9 @@ pub use crate::page_extgstate_tk::{
 pub use crate::page_font_descriptor::{
     FontDescriptorDetail, FontDescriptorFlags, FontDescriptorStyle,
 };
+pub use crate::page_font_encodings::{
+    FontCMapDetail, FontCMapSystemInfo, FontEncodingDetail, FontEncodingDifference, FontUseCMap,
+};
 pub use crate::page_form_xobject_ref::FormXObjectReference;
 pub use crate::page_group::PageGroup;
 pub use crate::page_image_alternates::{
