@@ -183,6 +183,7 @@ pub mod page_pressteps;
 pub mod page_struct_parents;
 pub mod page_thumbnail;
 pub mod page_viewport;
+pub mod page_xobject_details;
 pub mod point_data;
 mod rendition_detail;
 mod selector_rendition;
@@ -459,6 +460,9 @@ pub use page_inventory::{FontDescendant, ImageData, PageFont, PageImage, PageInv
 pub use page_prepress::{BoxColorInfo, BoxStyle, SeparationInfo};
 pub use page_thumbnail::{MAX_THUMBNAIL_DIMENSION, PageThumbnail};
 pub use page_viewport::Viewport;
+pub use page_xobject_details::{
+    FormXObjectDetail, FormXObjectResources, PostScriptXObjectDetail, XObjectDetail,
+};
 pub use parser::stream::ContentToken;
 pub use parser::{IndirectObject, Parser, parse_indirect_object, parse_object};
 pub use parts::DocumentPart;
