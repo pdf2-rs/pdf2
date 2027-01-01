@@ -6,6 +6,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.93.1] — 2027-01-01
+
+### Performance
+
+- **Wasm document open**: `open` and `PdfDocument` now adopt the wasm-bindgen-owned byte buffer instead of copying the whole file again through `&[u8]` (`#1970`).
+- **Wasm canvas rendering**: `paint_canvas` builds `ImageData` from a wasm-memory `Clamped` view of the rendered pixels, removing the full-frame `Uint8ClampedArray` allocation and copy (`#1974`).
+- **Wasm glyph access**: `glyphs` builds a `Float64Array` directly from the cached glyph numbers instead of cloning the `Vec<f64>` first (`#1972`).
+- **Wasm text cache**: `text(index)` caches the last successful page extraction, so repeated re-renders of the same page skip re-running the text interpreter; errors are not cached (`#1975`).
+- **Wasm page size**: `pageSize` builds its two-element `Float64Array` directly instead of allocating a temporary `Vec<f64>` (`#1977`).
+- **Wasm render report**: the report JSON is built in one pre-sized string with inline escaping instead of per-reason strings and joins (`#1979`).
+- **Renderer page lookup**: annotation drawing borrows the cached page dictionary and clones only `/Annots` instead of deep-cloning the whole page per render (`#1971`).
+- **Renderer resources**: the page `/Resources` dictionary is cloned once per render and shared by `Rc` between content and annotation passes (`#1973`).
+- **Optional-content catalog reads**: optional-content and output-intent queries borrow the catalog and clone only the requested entry instead of deep-cloning the catalog (`#1976`, `#1978`).
+- **Text extraction character counts**: `Font::decode_into` returns the appended character count so text extraction no longer rescans every appended run with `chars().count()` (`#1980`).
+- **Stream filter parsing**: `FilterSpec::from_dict` builds the returned spec vector in one pass without intermediate filter and parameter vectors, preserving validation order (`#1981`).
+
 ## [1.93.0] — 2026-12-31
 
 ### Added
