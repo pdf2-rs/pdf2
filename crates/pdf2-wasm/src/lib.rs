@@ -396,12 +396,14 @@ impl PdfDocument {
 
     /// `[width, height]` of a page in PDF points, counting from 0.
     #[wasm_bindgen(js_name = pageSize)]
-    pub fn page_size(&self, index: usize) -> Result<Vec<f64>, JsError> {
+    pub fn page_size(&self, index: usize) -> Result<js_sys::Float64Array, JsError> {
         page_access::with_page(&self.document, index, |page| {
             let rect = page
                 .media_box
                 .ok_or_else(|| JsError::new("page has no media box"))?;
-            Ok(vec![rect.width(), rect.height()])
+            let out = js_sys::Float64Array::new_with_length(2);
+            out.copy_from(&[rect.width(), rect.height()]);
+            Ok(out)
         })
     }
 
