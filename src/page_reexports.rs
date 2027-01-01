@@ -2,6 +2,10 @@
 
 pub use crate::page::{Page, PageBoxes, Rect};
 pub use crate::page_annotation_fields::AnnotationDetail;
+pub use crate::page_cid_fonts::{
+    CidDefaultVerticalMetrics, CidFontDetail, CidSystemInfo, CidToGidMap, CidVerticalEntry,
+    CidVerticalMetrics, CidWidthEntry,
+};
 pub use crate::page_color_space_resources::{
     CalGrayColorSpace, CalRgbColorSpace, DeviceNAttributes, DeviceNColorSpace, IccBasedColorSpace,
     IndexedColorSpace, LabColorSpace, PageColorSpaceDetails, PageColorSpaceResource,
