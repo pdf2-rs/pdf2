@@ -50,6 +50,27 @@ then `ld terminated with signal 7 [Bus error]`), so the release PR was merged
 with an admin bypass after an incident note; all other required checks passed
 on the PR.
 
+## 1.95.2 correctness outcome (2027-01-01)
+
+Released **1.95.2** at commit `c02b2d459d24ac942311798437e5799527a63b65`
+(prep PR `#2041`). Three correctness-coverage PRs shipped: two-colourant
+`/DeviceN` tint and zero-colourant refusal (`#2038`), simple-font
+`/MissingWidth` pen advance (`#2039`), and 1/2/4-bit bicubic interpolation
+(`#2040`). The window also landed the split Gate CI (`#2037`): the single
+`Gate (fmt, clippy, test, docs)` job became `Gate (fmt, lines, ledger,
+versions)`, `Clippy (workspace)`, `Test (workspace)`, `Test every feature` and
+`Docs`, each on a fresh runner with a distinct cache key and
+`CARGO_PROFILE_DEV_DEBUG=0` / `CARGO_PROFILE_TEST_DEBUG=0`; the ruleset's
+required status checks were updated to the 15 new contexts.
+
+The exact 1.95.2 full gate passed locally after freeing a full local disk
+(`ld: write() failed, errno=28` during the first attempt). The five tags point
+at `c02b2d459d24ac942311798437e5799527a63b65`; crates.io reports all four
+crates **1.95.2**, npm `pdf2-wasm` **1.95.2**, all five GitHub releases exist
+with `pdf2-v1.95.2` Latest, docs.rs HTTP **200**, and the live Pages
+`build.json` reports **1.95.2** at `c02b2d459d24`. Main CI on the release commit
+passed.
+
 ## 1.95.1 performance outcome (2027-01-01)
 
 Released **1.95.1** at commit `e8c2bb7489407aadb341d14f3a1336acd4b224eb`
