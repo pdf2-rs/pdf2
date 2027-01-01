@@ -37,7 +37,7 @@ fn has_indirect(dict: &Dictionary) -> bool {
 /// Whether a cached decode is independent of the object-less CMYK fallback and
 /// profile identity. The opt-in feature also rejects explicit ICC and unknown
 /// spaces whenever their profile is not represented in the cache key.
-fn cache_allows_fallback(dict: &Dictionary, active: bool) -> bool {
+pub(super) fn cache_allows_fallback(dict: &Dictionary, active: bool) -> bool {
     #[cfg(feature = "icc-default-cmyk")]
     fn icc_based(object: &Object) -> bool {
         let Object::Array(items) = object else {
@@ -220,7 +220,7 @@ impl Walker<'_> {
     }
 
     /// Paint through the page's selected image sampling policy.
-    fn paint_image(&mut self, image: &Image, native: Option<(u32, u32)>) {
+    pub(super) fn paint_image(&mut self, image: &Image, native: Option<(u32, u32)>) {
         image.paint_with_interpolation(
             self.canvas,
             &self.mask,
@@ -418,6 +418,9 @@ impl Walker<'_> {
         }
         let target = image_device_target(self.state.ctm, self.canvas);
         let native = Image::native_size(self.document, &stream);
+        if self.draw_inline_cached(&stream, image_mask, colour.as_ref(), native, target) {
+            return Ok(());
+        }
         let decoded = if image_mask {
             Image::from_image_mask(self.document, &stream, target, self.state.fill)
         } else {
@@ -476,7 +479,7 @@ impl Walker<'_> {
     /// Sample a held grid. A different-scale render blends the neighbourhood
     /// instead of nearest-sampling what the box-filtered decode produced.
     #[inline]
-    fn paint_cached(&mut self, image: Rc<Image>, need: (u32, u32), native: (u32, u32)) {
+    pub(super) fn paint_cached(&mut self, image: Rc<Image>, need: (u32, u32), native: (u32, u32)) {
         let one_to_one =
             image.width().abs_diff(need.0) <= 1 && image.height().abs_diff(need.1) <= 1;
         let interpolate = (!one_to_one).then_some(true);

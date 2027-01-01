@@ -26,6 +26,8 @@ mod groups;
 mod gstate;
 #[path = "walk_image.rs"]
 mod image_ops;
+#[path = "walk_inline_cache.rs"]
+mod inline_cache;
 #[path = "walk_operators.rs"]
 mod operators;
 #[path = "walk_pattern_bounds.rs"]

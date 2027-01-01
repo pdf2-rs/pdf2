@@ -4,6 +4,7 @@ use crate::decode_util::{
     check_allocation, check_image_mask, check_image_raster, limit_error, resolved_decode,
 };
 use crate::geom::Matrix;
+use crate::inline_cache::InlineImageCache;
 use crate::mesh_cache::MeshCache;
 use crate::{Error, Result};
 use colour_key::ColourKey;
@@ -1262,6 +1263,9 @@ pub const CACHE_TIER_AHEAD: f64 = 1.5;
 pub const IMAGE_CACHE_BUDGET_BYTES: usize = 48 << 20;
 /// Decoded images and mesh-shading geometry kept across renders.
 ///
+/// Inline images have no object number, so they are keyed by content in a
+/// separate, separately bounded tier.
+///
 /// Rendering is otherwise stateless — each page is decoded and thrown away —
 /// which is right for a batch renderer and wrong for a viewer: the same scanned
 /// page is re-rendered on every zoom and scroll. A caller that renders
@@ -1280,6 +1284,8 @@ pub const IMAGE_CACHE_BUDGET_BYTES: usize = 48 << 20;
 /// hysteresis samples the held grid. Zooming out therefore never decodes.
 pub struct ImageCache {
     entries: BTreeMap<pdf2::ObjectId, CachedImage>,
+    /// Inline images, keyed by content and bounded by half the budget.
+    pub(crate) inline: InlineImageCache,
     /// The bytes the entries hold, so `insert` can evict back inside `budget`.
     bytes: usize,
     /// `new(0)` disables the cache: every lookup misses and nothing is stored.
@@ -1320,6 +1326,7 @@ impl ImageCache {
     pub fn new(byte_budget: usize) -> Self {
         Self {
             entries: BTreeMap::new(),
+            inline: InlineImageCache::new(byte_budget / 2),
             bytes: 0,
             budget: byte_budget,
             tick: 0,
@@ -1400,17 +1407,17 @@ impl ImageCache {
     /// How many lookups found their image: the evidence that a re-render
     /// reused a decoded image instead of inflating it again.
     pub fn hits(&self) -> u64 {
-        self.hits
+        self.hits + self.inline.hits()
     }
 
     /// How many lookups had to decode an image.
     pub fn misses(&self) -> u64 {
-        self.misses
+        self.misses + self.inline.misses()
     }
 
     /// The bytes the held images occupy.
     pub fn bytes(&self) -> usize {
-        self.bytes
+        self.bytes + self.inline.bytes()
     }
 
     /// How many mesh lookups found their decoded geometry.

@@ -39,6 +39,7 @@ mod glyph_edges;
 #[cfg(feature = "icc")]
 mod icc;
 mod image;
+mod inline_cache;
 mod inline_image;
 mod matrix_util;
 mod mesh;
