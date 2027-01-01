@@ -487,6 +487,23 @@ Shipped 2026-12-29 — `cargo test --test authoring_extra_features`, `cargo test
 
 
 
+## Release 1.95
+
+Shipped 2027-01-01 — `cargo test --test page_font_descriptor`, `--test cid_font_details`, `--test page_type3_fonts`, `--test page_font_encodings`, `--test form_default_resource_aliases`, `--test has_outlines`, `--test has_links`, `--test has_form_fields`, `cargo test -p pdf2 --lib attachment_presence::` and wasm checks.
+
+| Feature | Status | Evidence / owner |
+| --- | --- | --- |
+| `9.8.1` Font descriptor details | shipped | `FontDescriptorDetail`, `FontDescriptorStyle`, `FontDescriptorFlags`, `Document::page_font_descriptors` and `page_font_descriptor` (`src/page_font_descriptor.rs`, parser submodule) read bounded Table 122 fields, Panose style, font-file refs and simple/composite descriptor fallback. Core-only. Pinned by `tests/page_font_descriptor.rs`. |
+| `9.7.3`–`9.7.5` CID font descendant details | shipped | `CidFontDetail`, `CidSystemInfo`, `CidToGidMap` and width/vertical metric models with `Document::page_cid_fonts` (`src/page_cid_fonts.rs`, metrics submodule) read CIDFontType0/2 descendants, metrics and `/CIDToGIDMap`. Core-only. Pinned by `tests/cid_font_details.rs`. |
+| `9.6.5` Type 3 font details | shipped | `Type3FontDetail`, `Type3FontResources` and `Type3CharProc` with `Document::page_type3_fonts` (`src/page_type3_fonts.rs`) read Type 3 boxes, matrices, charprocs, resources summary, encoding, widths and `/ToUnicode` presence. Core-only. Pinned by `tests/page_type3_fonts.rs`. |
+| `9.6.6` Font encoding dictionary details | shipped | `FontEncodingDetail`, `FontEncodingDifference`, `FontCMapDetail`, `FontCMapSystemInfo`, `FontUseCMap` and `Document::page_font_encodings` (`src/page_font_encodings.rs`) read predefined names, encoding dictionaries and embedded CMap details. Core-only. Pinned by `tests/page_font_encodings.rs`. |
+| `12.7.2` Form `/DR` non-font resource aliases | shipped | `FormDefaultResourceAlias`, `FormDefaultResourceDetail` and `Document::form_default_resource_aliases` (`src/form_default_resource_aliases.rs`) read `/DR` ExtGState, Pattern, Shading, XObject and Properties aliases with bounded reference checks. Core-only. Pinned by `tests/form_default_resource_aliases.rs`. |
+| `12.3.3` Outline existence check | shipped | `Document::has_outlines` (`src/outline_presence.rs`) checks the outline root and first item without building the tree; wasm `hasOutlines` consumes it. Core + wasm. Pinned by `tests/has_outlines.rs`. |
+| `12.5.6.5` Link existence check | shipped | `Document::has_links` (`src/link_presence.rs`) scans annotations for the first valid link under existing caps/errors; wasm `hasLinks` consumes it. Core + wasm. Pinned by `tests/has_links.rs`. |
+| `12.7` Form field existence check | shipped | `Document::has_form_fields` (`src/form_has_fields.rs`) early-exits over `/AcroForm /Fields` with existing tree caps/errors; wasm `hasForms` consumes it. Core + wasm. Pinned by `tests/has_form_fields.rs`. |
+| `7.11.4` Attachment existence check | shipped | `Document::has_attachments` (`src/attachment_presence.rs`) early-exits over `/Names /EmbeddedFiles` while matching existing tree errors/caps; wasm `hasAttachments` consumes it. Core + wasm. Pinned by `src/attachment_presence.rs` unit tests. |
+| Wasm single-paint canvas and glyph render | shipped | `renderPageToCanvasWithGlyphs` (`crates/pdf2-wasm/src/canvas_glyphs.rs`) paints one traced cached render and returns report, glyph positions and glyph text without a second traced paint. Wasm-only. Verified by wasm package checks and generated bindings. |
+
 ## Release 1.94
 
 Shipped 2027-01-01 — `cargo test --test page_color_space_resources`, `--test page_shading_resources`, `--test page_shading_authoring`, `--test page_pattern`, `--test page_pattern_authoring`, `--test page_xobject_details`, `--test page_image_object`, `--test page_image_object_edit`, `--test page_image_alternates`, `--test page_image_alternates_authoring`, `--test page_xobject_oc`, `--test page_xobject_oc_authoring`, `--test page_font_unicode`, `--test named_destination_details`, `--test outline_projection`, `--test oc_usage_groups`, `--test link_detail_views` and `--test destination_view_detail`.
