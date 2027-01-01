@@ -56,6 +56,18 @@ pub struct NamedDestinationDetail {
     pub view: DestinationViewDetail,
 }
 
+/// A resolved destination with its view parsed, when the view is malformed.
+///
+/// The outer result holds the destination errors a walk must report before
+/// actions; the view error is kept inside so the combined outline projection
+/// can report it after action errors.
+pub(crate) struct DestinationProjection {
+    /// The destination resolved through the same rules as [`Destination`].
+    pub(crate) destination: Destination,
+    /// The view parameters, or the malformed-view error.
+    pub(crate) view: Result<DestinationViewDetail>,
+}
+
 /// One bookmark's destination detail and its children, in the same tree shape
 /// as [`Document::outlines`].
 #[derive(Debug, Clone, PartialEq)]
@@ -151,18 +163,27 @@ impl Document {
         self.resolve_destination_detail_depth(dest, 0)
     }
 
-    fn resolve_destination_detail_depth(
+    /// Resolve a destination once, keeping a malformed view's error beside
+    /// the resolved page so a single walk can order destination errors first.
+    pub(crate) fn resolve_destination_projection(
+        &self,
+        dest: &Object,
+    ) -> Result<DestinationProjection> {
+        self.resolve_destination_projection_depth(dest, 0)
+    }
+
+    fn resolve_destination_projection_depth(
         &self,
         dest: &Object,
         depth: usize,
-    ) -> Result<DestinationDetail> {
+    ) -> Result<DestinationProjection> {
         if depth > MAX_DESTINATION_DEPTH {
             return Err(Error::malformed("a destination chain is nested too deeply"));
         }
         match dest {
             Object::Reference(_) => {
                 let resolved = self.resolve_shallow(Some(dest))?.unwrap_or(Object::Null);
-                self.resolve_destination_detail_depth(&resolved, depth + 1)
+                self.resolve_destination_projection_depth(&resolved, depth + 1)
             }
             Object::Array(items) => {
                 let page_ref = items.first().and_then(|item| match item {
@@ -176,47 +197,63 @@ impl Document {
                         .unwrap_or(DestinationKind::Unknown),
                     None => DestinationKind::Unknown,
                 };
-                Ok(DestinationDetail {
-                    destination: Destination {
-                        page: self.page_index_of(page_ref)?,
-                        page_ref,
-                        kind,
-                    },
-                    view: self.view_from_array(items)?,
+                let destination = Destination {
+                    page: self.page_index_of(page_ref)?,
+                    page_ref,
+                    kind,
+                };
+                Ok(DestinationProjection {
+                    destination,
+                    view: self.view_from_array(items),
                 })
             }
             Object::String(name) => {
                 let named = crate::caps::text(name)?.into_bytes();
                 let dest_obj = self.named_destination_object(&named)?;
-                self.resolve_named_destination_detail(dest_obj, depth + 1)
+                self.resolve_named_destination_projection(dest_obj, depth + 1)
             }
             Object::Name(name) => {
                 let named = crate::caps::bytes(name)?;
                 let dest_obj = self.named_destination_object(named.as_bytes())?;
-                self.resolve_named_destination_detail(dest_obj, depth + 1)
+                self.resolve_named_destination_projection(dest_obj, depth + 1)
             }
-            _ => Ok(unknown_detail()),
+            _ => Ok(unknown_projection()),
         }
     }
 
-    fn resolve_named_destination_detail(
+    fn resolve_named_destination_projection(
         &self,
         dest_obj: Option<Object>,
         depth: usize,
-    ) -> Result<DestinationDetail> {
+    ) -> Result<DestinationProjection> {
         match dest_obj {
             Some(Object::Array(items)) => {
-                self.resolve_destination_detail_depth(&Object::Array(items), depth + 1)
+                self.resolve_destination_projection_depth(&Object::Array(items), depth + 1)
             }
             Some(Object::Dictionary(dict)) => match dict.get(b"D") {
-                Some(destination) => self.resolve_destination_detail_depth(destination, depth + 1),
-                None => Ok(unknown_detail()),
+                Some(destination) => {
+                    self.resolve_destination_projection_depth(destination, depth + 1)
+                }
+                None => Ok(unknown_projection()),
             },
             Some(value @ (Object::Reference(_) | Object::String(_))) => {
-                self.resolve_destination_detail_depth(&value, depth + 1)
+                self.resolve_destination_projection_depth(&value, depth + 1)
             }
-            Some(_) | None => Ok(unknown_detail()),
+            Some(_) | None => Ok(unknown_projection()),
         }
+    }
+
+    fn resolve_destination_detail_depth(
+        &self,
+        dest: &Object,
+        depth: usize,
+    ) -> Result<DestinationDetail> {
+        let projection = self.resolve_destination_projection_depth(dest, depth)?;
+        let view = projection.view?;
+        Ok(DestinationDetail {
+            destination: projection.destination,
+            view,
+        })
     }
 
     fn view_from_array(&self, items: &[Object]) -> Result<DestinationViewDetail> {
@@ -297,13 +334,13 @@ fn unknown_view() -> DestinationViewDetail {
     }
 }
 
-fn unknown_detail() -> DestinationDetail {
-    DestinationDetail {
+fn unknown_projection() -> DestinationProjection {
+    DestinationProjection {
         destination: Destination {
             page: None,
             page_ref: None,
             kind: DestinationKind::Unknown,
         },
-        view: unknown_view(),
+        view: Ok(unknown_view()),
     }
 }
