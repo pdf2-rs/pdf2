@@ -122,6 +122,8 @@ pub struct Document {
     /// pages and repeated extractions; cleared when the decoded-byte ceiling
     /// changes.
     font_cache: RefCell<crate::content::FontCache>,
+    /// Scratch buffers for text extraction, reused across pages and calls.
+    pub(crate) text_scratch: RefCell<crate::content::TextScratch>,
     /// The open security handler, when the document is encrypted.
     encryption: Option<Encryption>,
     /// The number of the `/Encrypt` dictionary, which is never decrypted.
@@ -327,6 +329,7 @@ impl Document {
             page_indices: RefCell::new(None),
             content_cache: RefCell::new(crate::page_content_cache::PageContentCache::default()),
             font_cache: RefCell::new(crate::content::FontCache::new()),
+            text_scratch: RefCell::new(crate::content::TextScratch::default()),
             encryption: None,
             encrypt_number: None,
             depth: Cell::new(0),
