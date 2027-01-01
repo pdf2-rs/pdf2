@@ -40,14 +40,16 @@ impl Walker<'_> {
         let Some(id) = page.id else {
             return Ok(());
         };
-        let annotations = match self.document.get_object(id)? {
-            Object::Dictionary(dict) => match dict.get(b"Annots") {
-                Some(value) => resolve(self.document, Some(value))?,
-                None => return Ok(()),
-            },
-            _ => return Ok(()),
+        let annotations = self.document.with_object(id, |object| {
+            let Object::Dictionary(dict) = object else {
+                return Ok(None);
+            };
+            Ok(dict.get(b"Annots").cloned())
+        })?;
+        let Some(annotations) = annotations else {
+            return Ok(());
         };
-        let Object::Array(annotations) = annotations else {
+        let Object::Array(annotations) = resolve(self.document, Some(&annotations))? else {
             return Ok(());
         };
         if annotations.len() > 4096 {
