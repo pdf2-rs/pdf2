@@ -1,5 +1,6 @@
 //! Wave-17 rendering conformance: indirect `/ExtGState` parameters (`8.4.5`,
-//! Table 58) and `/Matte` un-blending on `/DCTDecode` soft masks (`11.6.5.2`).
+//! Table 58) and `/Matte` un-blending on `/DCTDecode` soft masks (`11.6.5.2`),
+//! including the YCCK (Adobe APP14 transform 2) reconstruction.
 
 use std::path::{Path, PathBuf};
 
@@ -56,6 +57,28 @@ fn dct_image_matte_is_unblended_before_painting() {
         assert!(
             (i32::from(*got) - i32::from(want)).abs() <= 12,
             "the matte was removed before painting: {centre:?}, want ~[255, 127, 127, 255]"
+        );
+    }
+}
+
+#[test]
+fn ycck_image_matte_is_unblended_before_painting() {
+    let rendered = render("ycck-matte.pdf");
+    assert_eq!(
+        rendered.report.to_string(),
+        "all operators supported",
+        "{}",
+        rendered.report
+    );
+    // Stored CMYK (128, 64, 0, 0), /Decode [1 0 ...], matte
+    // [0.25 0.5 0 0.75], alpha 128/255. Unblended CMYK is
+    // (0.751953125, 0.00390625, 0, 0) -> RGB (63, 254, 255); 128/255 of
+    // that over white is about (159, 254, 255).
+    let centre = pixel(&rendered, 40, 40);
+    for (got, want) in centre.iter().zip([159_u8, 254, 255, 255]) {
+        assert!(
+            (i32::from(*got) - i32::from(want)).abs() <= 4,
+            "the YCCK matte was removed before painting: {centre:?}, want ~[159, 254, 255, 255]"
         );
     }
 }

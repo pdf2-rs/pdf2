@@ -6,7 +6,7 @@ mod common;
 
 use common::icc_default_cmyk as support;
 use pdf2::{Dictionary, Document, MutableDocument, Object, ObjectId, Stream};
-use pdf2_render::{Error, Image, RenderedPage};
+use pdf2_render::RenderedPage;
 
 #[test]
 fn managed_dct_cmyk_matches_explicit_profile_and_naive_control_stays_unmanaged() {
@@ -65,16 +65,15 @@ fn managed_dct_matte_is_unblended_before_the_same_profile_conversion() {
 }
 
 #[test]
-fn ycck_with_matte_remains_an_explicit_unsupported_path() {
-    let bytes = with_matte(support::fixture("ycck-jpeg.pdf"), true);
-    let document = Document::open(bytes).expect("open YCCK matte proof");
-    let id = ObjectId::new(5, 0);
-    let stream = document.stream(id).expect("image stream");
-    let error = Image::from_stream(&document, &stream, Some(id)).expect_err("YCCK matte refusal");
-    assert!(
-        matches!(&error, Error::Unsupported { what } if what.contains("YCCK")),
-        "unexpected error: {error:?}"
-    );
+fn managed_ycck_matte_is_unblended_before_the_same_profile_conversion() {
+    let source = support::fixture("ycck-matte.pdf");
+    let fallback = support::render(source.clone(), 0);
+    let explicit = support::render(support::explicit_image_profile(source.clone(), 5), 0);
+    support::assert_same(&fallback, &explicit);
+
+    let naive = support::render(support::naive_default(source, 3), 0);
+    assert_eq!(naive.report.to_string(), "all operators supported");
+    assert_ne!(fallback.canvas.pixels(), naive.canvas.pixels());
 }
 
 fn with_matte(bytes: Vec<u8>, explicit: bool) -> Vec<u8> {
