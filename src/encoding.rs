@@ -176,7 +176,10 @@ impl Encoding {
                     if code < table.len() {
                         table[code] = glyph_name_character(glyph);
                     }
-                    code += 1;
+                    code = code.checked_add(1).ok_or(Error::Malformed {
+                        what: "/Differences code overflow",
+                        offset: None,
+                    })?;
                 }
                 _ => {
                     return Err(Error::Malformed {
