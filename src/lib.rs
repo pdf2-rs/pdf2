@@ -59,6 +59,7 @@ pub mod annotation_redact_replacement;
 pub mod annotation_reply;
 pub mod annotation_review;
 pub mod annotation_rich_text;
+pub mod annotation_richmedia;
 pub mod annotation_rotation;
 pub mod annotation_screen;
 pub mod annotation_sound;
@@ -337,6 +338,10 @@ pub use annotation_review::{
     ANNOTATION_STATE_MODELS, AnnotationReviewState, HIGHLIGHT_MODES, MARKED_STATES, REVIEW_STATES,
 };
 pub use annotation_rich_text::{AnnotationRichText, MAX_RICH_TEXT_BYTES};
+pub use annotation_richmedia::{
+    RichMediaActivation, RichMediaActivationCondition, RichMediaAnnotation, RichMediaAsset,
+    RichMediaContent, RichMediaDeactivation, RichMediaDeactivationCondition, RichMediaSettings,
+};
 pub use annotation_screen::ScreenAnnotation;
 pub use annotation_sound::{SOUND_ANNOTATION_ICONS, SoundAnnotation};
 pub use annotation_stamp::{STAMP_INTENTS, StampAnnotation};
