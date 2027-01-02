@@ -3,6 +3,8 @@
 
 use core::fmt::Write as _;
 use std::cell::RefCell;
+mod glyph_cache;
+
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -140,7 +142,8 @@ pub struct PdfDocument {
     /// Glyph boxes already extracted per page, shared by `glyphs` and
     /// `glyphTexts`: both are called back to back for the text layer, and a
     /// traced render paints the page to place the glyphs. Cached with the
-    /// image cache, the second call and the second accessor are free.
+    /// image cache, the second call and the second accessor are free. Bounded
+    /// by `crate::glyph_cache::MAX_GLYPH_CACHE_PAGES`.
     glyphs: RefCell<BTreeMap<usize, Rc<PageGlyphs>>>,
     /// The last page whose text was extracted: the demo asks for a page's
     /// text after every render, and extracting re-runs the text interpreter.
@@ -664,7 +667,7 @@ impl PdfDocument {
             texts.push(glyph.text);
         }
         let entry = Rc::new(PageGlyphs { numbers, texts });
-        self.glyphs.borrow_mut().insert(index, Rc::clone(&entry));
+        crate::glyph_cache::retain(&mut self.glyphs.borrow_mut(), index, Rc::clone(&entry));
         Ok(entry)
     }
 
