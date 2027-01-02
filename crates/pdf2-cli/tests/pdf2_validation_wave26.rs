@@ -1,7 +1,8 @@
-//! Tests for the wave-26 PDF 2.0 annotation flag clause: reserved `/F` bits
-//! (ISO 32000-2 §12.5.3, Table 167). Each case has a generated clean control
-//! and a damaged fixture checked through text and JSON CLI output under the
-//! standalone `pdf2` profile and every PDF/A profile.
+//! Tests for the wave-26 PDF 2.0 base clauses: annotation flag bits (ISO
+//! 32000-2 §12.5.3, Table 167) and interactive-form field `/Ff` bits
+//! (§12.7.3, Tables 227, 229, 231 and 233). Each case has a generated clean
+//! control and a damaged fixture checked through text and JSON CLI output
+//! under the standalone `pdf2` profile and every PDF/A profile.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -84,6 +85,31 @@ fn annotation_flags_need_defined_bits_only() {
 }
 
 #[test]
+fn form_field_flags_must_stay_within_the_field_type() {
+    assert_clean(
+        &fixture("pdfa2b-clean-form-field-flags.pdf"),
+        "pdfa-2b",
+        "pdf2-form-field-flags",
+    );
+    assert_finding(
+        &fixture("pdfa2b-damaged-form-field-flags.pdf"),
+        "pdfa-2b",
+        &[
+            "pdf2-form-field-flags (12.7.3)",
+            "the AcroForm /Fields array entry 0: /Ff=4096 sets reserved bit 13, which field type /Btn does not define",
+            "the AcroForm /Fields array entry 1: /Ff=32768 sets reserved bit 16, which field type /Tx does not define",
+            "the AcroForm /Fields array entry 2: /Ff=8192 sets reserved bit 14, which field type /Ch does not define",
+            "the AcroForm /Fields array entry 3: /Ff=4096 sets reserved bit 13, which field type /Sig does not define",
+            "the AcroForm /Fields array entry 4: /Ff is not an integer",
+            "the AcroForm /Fields array entry 5: /Ff=-1 is outside the unsigned 32-bit field flag range",
+            "the AcroForm /Fields array entry 6 /Kids entry 0: /Ff=32768 sets reserved bit 16, which field type /Tx does not define",
+            "page 0 annotation 0: /Ff=32768 sets reserved bit 16, which field type /Tx does not define",
+        ],
+        "\"check\":\"pdf2-form-field-flags\",\"clause\":\"12.7.3\"",
+    );
+}
+
+#[test]
 fn wave26_checks_apply_to_every_profile() {
     for profile in ["pdf2", "pdfa-1b", "pdfa-2b", "pdfa-3b", "pdfa-4"] {
         let text = assert_finding(
@@ -97,4 +123,24 @@ fn wave26_checks_apply_to_every_profile() {
             "{profile}: {text}"
         );
     }
+    let damaged = fixture("pdfa2b-damaged-form-field-flags.pdf");
+    for profile in ["pdfa-1b", "pdfa-2b", "pdfa-3b", "pdfa-4", "pdf2"] {
+        let text = assert_finding(
+            &damaged,
+            profile,
+            &["pdf2-form-field-flags (12.7.3)", "sets reserved bit"],
+            "\"check\":\"pdf2-form-field-flags\",\"clause\":\"12.7.3\"",
+        );
+        assert!(text.contains("page 0 annotation 0"), "{text}");
+    }
+    let text = assert_finding(
+        &damaged,
+        "pdfa-4",
+        &["pdfa4-version", "pdf2-form-field-flags (12.7.3)"],
+        "\"check\":\"pdf2-form-field-flags\",\"clause\":\"12.7.3\"",
+    );
+    assert!(
+        text.contains("PDF/A-4 requires a %PDF-2.n header"),
+        "{text}"
+    );
 }
