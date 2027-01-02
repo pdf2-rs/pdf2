@@ -3,7 +3,9 @@
 //! The generic image path un-blends source components after `/Decode` and
 //! before the colour space sees them. The JPEG path decodes straight to RGB
 //! or CMYK bytes, so this applies the same inversion per source component
-//! before converting.
+//! before converting. A YCCK image (Adobe APP14 transform 2) is reconstructed
+//! to the CMYK samples its `/Matte` array names first, because
+//! `jpeg-decoder` hands back the YCbCr-converted planes and an inverted K.
 
 use super::matte::unmatte as unmatte_component;
 use crate::{Error, Result};
@@ -84,12 +86,12 @@ pub(super) fn unmatte(
             }
         }
         jpeg_decoder::PixelFormat::CMYK32 => {
-            if adobe == Some(2) {
-                return Err(Error::Unsupported {
-                    what: "a /Matte on a YCCK /DCTDecode image",
-                });
-            }
-            let invert = adobe.is_some() && !stated_decode;
+            // YCCK (Adobe APP14 transform 2) always reconstructs the CMYK
+            // samples by subtracting every byte from 255, exactly as the
+            // managed non-`/Matte` path does. Plain CMYK keeps the
+            // established Adobe inversion rule: the inversion is undone
+            // unless the writer stated it as a /Decode array.
+            let invert = !matches!(adobe, None | Some(2)) && !stated_decode;
             let mut lut = [[0.0_f64; 256]; 4];
             for (slot, table) in lut.iter_mut().enumerate() {
                 let (from, to) = range(slot);
@@ -116,4 +118,38 @@ pub(super) fn unmatte(
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::image::ColourSpace;
+
+    #[test]
+    fn ycck_matte_unblends_the_reconstructed_cmyk_samples() {
+        // jpeg-decoder's YCCK output is [C, M, Y, K]; the /Matte array is in
+        // the image's CMYK space, so un-blending runs on those samples.
+        let raw = [0_u8, 128, 255, 64];
+        // A YCCK writer states the Adobe inversion as /Decode [1 0 ...].
+        let decode = [(1.0, 0.0); 4];
+        let matte = [0.25, 0.5, 0.0, 0.75];
+        let alpha = [128_u8];
+        let colours = ColourSpace::Cmyk;
+        let out = unmatte(
+            &raw,
+            jpeg_decoder::PixelFormat::CMYK32,
+            Some(2),
+            true,
+            &decode,
+            &matte,
+            &alpha,
+            &colours,
+        )
+        .expect("YCCK matte");
+        // a = 128/255 and c = (c' - m(1-a))/a, clamped:
+        //   C: (0 - 0.25(1-a))/a -> 0; M: (128/255 - 0.5(1-a))/a -> 0.50390625
+        //   Y: (1 - 0)/a -> 1; K: (64/255 - 0.75(1-a))/a -> 0
+        // Color::from_cmyk(0, 0.50390625, 1, 0) = (1, 0.49609375, 0).
+        assert_eq!(out, vec![[255, 127, 0]]);
+    }
 }

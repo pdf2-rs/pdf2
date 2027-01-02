@@ -12,11 +12,24 @@ MATTE_JPEG = base64.b64decode(
 # Eight rows of an 8-column all-white G3 1-D image: white run 8 is `10011`.
 FAX_HEX = b"9CE739CE73>"
 
+# An 8x8 solid (128, 64, 0, 0) CMYK JPEG (Adobe APP14 transform 2), written
+# by ImageMagick 7 with `-colorspace CMYK -quality 95`. The YCCK transform and
+# the /Matte un-blending must land on the expected light cyan.
+YCCK_MATTE_JPEG = base64.b64decode(
+    b"/9j/7gAOQWRvYmUAZAAAAAAC/9sAQwACAQEBAQECAQEBAgICAgIEAwICAgIFBAQDBAYFBgYGBQYG"
+    b"BgcJCAYHCQcGBggLCAkKCgoKCgYICwwLCgwJCgoK/9sAQwECAgICAgIFAwMFCgcGBwoKCgoKCgoK"
+    b"CgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoK/8AAFAgACAAIBAERAAIR"
+    b"AQMRAQQRAP/EABUAAQEAAAAAAAAAAAAAAAAAAAgJ/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/EABQB"
+    b"AQAAAAAAAAAAAAAAAAAAAAj/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADgQBAAIRAxEEAAA/ABeK"
+    b"ZKL+P//Z"
+)
+
 
 def make_rendering_w17(Writer, classic_table, write):
     _form_text(Writer, classic_table, write)
     _extgstate_indirect(Writer, classic_table, write)
     _dct_matte(Writer, classic_table, write)
+    _ycck_matte(Writer, classic_table, write)
     _fax_chain(Writer, classic_table, write)
 
 
@@ -118,6 +131,34 @@ def _dct_matte(Writer, classic_table, write):
         bytes([128] * 64),
     )
     _finish(writer, classic_table, write, "dct-matte.pdf")
+
+
+def _ycck_matte(Writer, classic_table, write):
+    """A YCCK DCT image whose `/SMask` carries a CMYK `/Matte` (11.6.5.2)."""
+    writer = Writer()
+    writer.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
+    writer.obj(2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+    writer.obj(
+        3,
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 80 80] /Contents 4 0 R"
+        b" /Resources << /XObject << /Im 5 0 R >> >> >>",
+    )
+    writer.stream(4, b"", b"q 80 0 0 80 0 0 cm /Im Do Q")
+    writer.stream(
+        5,
+        b"/Type /XObject /Subtype /Image /Width 8 /Height 8"
+        b" /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter /DCTDecode"
+        b" /Decode [1 0 1 0 1 0 1 0] /SMask 6 0 R",
+        YCCK_MATTE_JPEG,
+    )
+    writer.stream(
+        6,
+        b"/Type /XObject /Subtype /Image /Width 8 /Height 8"
+        b" /ColorSpace /DeviceGray /BitsPerComponent 8"
+        b" /Matte [0.25 0.5 0 0.75]",
+        bytes([128] * 64),
+    )
+    _finish(writer, classic_table, write, "ycck-matte.pdf")
 
 
 def _fax_chain(Writer, classic_table, write):
