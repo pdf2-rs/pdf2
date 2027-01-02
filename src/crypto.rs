@@ -686,11 +686,15 @@ impl Encryption {
     }
 
     fn encrypt_dictionary(&self, dict: &Dictionary, id: ObjectId) -> Result<Dictionary> {
-        let mut encrypted = Dictionary::new();
+        // Collect, then convert once: `Dictionary::insert` scans every entry it
+        // holds, so building a dictionary one insert at a time is quadratic in
+        // the entry count. Parsed dictionaries have unique keys, so `insert`'s
+        // replace-in-place semantics are never needed here.
+        let mut encrypted = Vec::with_capacity(dict.len());
         for (name, value) in dict.iter() {
-            encrypted.insert(name.to_vec(), self.encrypt_object_at(value, id)?);
+            encrypted.push((name.to_vec(), self.encrypt_object_at(value, id)?));
         }
-        Ok(encrypted)
+        Ok(Dictionary::from(encrypted))
     }
 
     /// Decrypt every string inside an object graph.
@@ -733,11 +737,13 @@ impl Encryption {
     }
 
     fn decrypt_dictionary(&self, dict: &Dictionary, id: Option<ObjectId>) -> Result<Dictionary> {
-        let mut decrypted = Dictionary::new();
+        // As in `encrypt_dictionary`: a `Vec` and one `Dictionary::from`, not one
+        // `insert` per entry (which is quadratic).
+        let mut decrypted = Vec::with_capacity(dict.len());
         for (name, value) in dict.iter() {
-            decrypted.insert(name.to_vec(), self.decrypt_object_at(value, id)?);
+            decrypted.push((name.to_vec(), self.decrypt_object_at(value, id)?));
         }
-        Ok(decrypted)
+        Ok(Dictionary::from(decrypted))
     }
 
     /// Decrypt a payload with the selected class's cipher.

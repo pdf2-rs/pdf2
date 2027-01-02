@@ -1,5 +1,6 @@
 use super::{Encryption, hash_r6, unpad};
-use crate::object::{Dictionary, Object, PdfString};
+use crate::object::{Dictionary, Object, ObjectId, PdfString};
+use crate::parser::MAX_DICTIONARY_ENTRIES;
 
 #[test]
 fn padding_is_stripped_only_when_it_is_valid() {
@@ -178,4 +179,73 @@ fn truncated_payloads_are_errors() {
     assert!(encryption.decrypt_string(b"short").is_err());
     assert!(encryption.decrypt_string(&[0; 47]).is_err());
     assert!(dict.contains_key(b"U"));
+}
+
+/// An identity handler, so the test measures dictionary construction rather
+/// than the cipher.
+fn identity_encryption() -> Encryption {
+    let mut dict = encrypt_dict(-1);
+    dict.insert("StmF", Object::name("Identity"));
+    dict.insert("StrF", Object::name("Identity"));
+    dict.insert("EFF", Object::name("Identity"));
+    Encryption::new(&dict, b"").expect("an identity document")
+}
+
+/// A dictionary with the parser's maximum number of entries, keys in order.
+fn maximum_size_dictionary() -> Dictionary {
+    let mut entries = Vec::with_capacity(MAX_DICTIONARY_ENTRIES);
+    for i in 0..MAX_DICTIONARY_ENTRIES {
+        entries.push((format!("K{i}").into_bytes(), Object::Integer(i as i64)));
+    }
+    Dictionary::from(entries)
+}
+
+/// An encrypted document rebuilds every dictionary it decrypts, and the parser
+/// accepts up to `MAX_DICTIONARY_ENTRIES` entries. Building the result with one
+/// `Dictionary::insert` per entry is quadratic (each insert scans every entry
+/// already present), so a 65,536-entry dictionary cost ~2.1e9 key comparisons.
+/// Decrypting must stay linear: this test only finishes in reasonable time if
+/// the entries are collected and converted once.
+#[test]
+fn decrypting_a_maximum_size_dictionary_is_linear() {
+    let encryption = identity_encryption();
+    let original = maximum_size_dictionary();
+
+    let start = std::time::Instant::now();
+    let decrypted = encryption
+        .decrypt_object_at(&Object::Dictionary(original.clone()), None)
+        .expect("decrypts");
+    let elapsed = start.elapsed();
+
+    assert_eq!(
+        decrypted,
+        Object::Dictionary(original),
+        "every entry must survive in order"
+    );
+    // Generous bound: the linear build takes milliseconds, while the quadratic
+    // one cannot finish inside it even in release mode.
+    assert!(
+        elapsed < std::time::Duration::from_secs(30),
+        "decrypting {MAX_DICTIONARY_ENTRIES} entries took {elapsed:?}"
+    );
+}
+
+/// The writing counterpart of [`decrypting_a_maximum_size_dictionary_is_linear`]:
+/// the same quadratic construction existed on the encrypt path.
+#[test]
+fn encrypting_a_maximum_size_dictionary_is_linear() {
+    let encryption = identity_encryption();
+    let object = Object::Dictionary(maximum_size_dictionary());
+
+    let start = std::time::Instant::now();
+    let encrypted = encryption
+        .encrypt_object_at(&object, ObjectId::new(1, 0))
+        .expect("encrypts");
+    let elapsed = start.elapsed();
+
+    assert_eq!(encrypted, object);
+    assert!(
+        elapsed < std::time::Duration::from_secs(30),
+        "encrypting {MAX_DICTIONARY_ENTRIES} entries took {elapsed:?}"
+    );
 }
