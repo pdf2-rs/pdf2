@@ -6,6 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.95.3] — 2027-01-02
+
+### Security
+
+- **Widen streaming downscale accumulators to `u64`** (`#2043`): the streaming image downscale used `u32` row sums and local sums; a large 8-bit image drawn tiny accumulated past `u32::MAX`, panicking in debug/test and wrapping silently in release. The whole-image path already sums in `u64`. The streaming path now matches it. A generated 5000x5000 Flate `/DeviceGray` and 4113x4113 Flate `/DeviceRGB` image drawn at 1x1 asserts no panic and that the painted pixel equals the whole-image path's box-filtered average.
+- **Add a render fuzz target** (`#2044`): the nightly fuzz matrix only exercised the `pdf2` crate; the renderer had no fuzz target. `fuzz/fuzz_targets/render.rs` opens the fuzz input as a PDF, walks up to 4 pages, and rasterises each at scales 0.25 and 1.0 through `pdf2_render::render_page_number`. Wired into `fuzz/Cargo.toml`, the nightly matrix, and seeded with three corpus PDFs.
+- **Build decrypted dictionaries in linear time** (`#2045`): `Dictionary::insert` does a linear search per entry; `decrypt_dictionary` and `encrypt_dictionary` built a fresh `Dictionary` and called `insert` once per entry, so an encrypted PDF with a 65,536-entry dictionary caused ~2.1e9 short-key comparisons from a ~500 KB file. Both now collect into `Vec<(Vec<u8>, Object)>` and convert once with the existing O(1) `Dictionary::from(vec)`. Parsed dictionaries have unique keys, so behavior and insertion order are identical. Adds maximum-size linear-time decrypt/encrypt tests and a `Dictionary::from` order-preservation regression test.
+- **Escape control characters in wasm `report_json`** (`#2046`): `report_json` escaped only `\\` and `"`; a report reason is a content-stream operator, which may carry U+0001–U+0008, U+000B, U+000E–U+001F, U+007F. The old escaper passed them through raw, so `renderReport`, `renderPageToCanvas` and `renderPageWithLayers` returned invalid JSON and `JSON.parse` threw. It now escapes `\n`, `\r`, `\t`, `\b`, `\f` and `\u00xx` for the remaining C0 controls and U+007F, mirroring the CLI's `json.rs`. Adds `check-report-json.mjs`, which renders a control-byte operator and asserts `JSON.parse` round-trips the reason.
+- **Neutralize terminal escape sequences in human-readable CLI output** (`#2047`): human-readable CLI output printed PDF-derived text raw to a TTY (`/Info` fields, XMP, outline titles, extracted text, stream bytes, check-finding details and the render report). A PDF string can carry ANSI/OSC escape sequences (the real vector is a UTF-16BE string behind its BOM, which decodes to arbitrary Unicode including U+001B), so `pdf2 info`, `pdf2 outlines`, `pdf2 text`, `pdf2 stream-data`, `pdf2 check` or `pdf2 render` on a crafted file wrote attacker-controlled escape sequences to the user's terminal. Adds `crates/pdf2-cli/src/term.rs` (`term_safe` drops every C0 control except `\n`/`\t`/`\r`, plus DEL and C1) and routes every human-readable print of PDF-derived text through it across 18 modules. JSON paths are untouched; binary byte-exact extraction stays raw. Adds `tests/term_safe.rs` (6 tests) covering `info`, `outlines`, `stream-data`, `page-content`, `render` and `check --strict`.
+
 ## [1.95.2] — 2027-01-01
 
 ### Fixed
