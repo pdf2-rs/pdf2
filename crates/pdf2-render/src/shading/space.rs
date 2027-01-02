@@ -249,35 +249,53 @@ pub(crate) struct ColorScratch {
 
 /// A colour in `space` from `values` (tints for `/Separation` and `/DeviceN`).
 pub(crate) fn color_in(space: &Space, values: &[f64]) -> Color {
+    color_in_intent(space, values, None)
+}
+
+/// A colour in `space` from `values`, converted through the ICC profile's
+/// transform for `intent` when the space is `/ICCBased` and the caller states
+/// one — the graphics state's current rendering intent (`8.6.5.8`). `None`
+/// uses the intent the space was parsed with.
+pub(crate) fn color_in_intent(space: &Space, values: &[f64], intent: Option<i64>) -> Color {
     match space {
         Space::Separation { .. } | Space::DeviceN { .. } | Space::Indexed { .. } => {
             let mut scratch = ColorScratch::default();
-            color_in_scratch(space, values, &mut scratch)
+            color_in_scratch_intent(space, values, intent, &mut scratch)
         }
-        _ => color_in_direct(space, values),
+        _ => color_in_direct(space, values, intent),
     }
 }
 
 /// [`color_in`], reusing `scratch` across calls instead of allocating the tint
 /// function's output and evaluator state per pixel.
 pub(crate) fn color_in_scratch(space: &Space, values: &[f64], scratch: &mut ColorScratch) -> Color {
+    color_in_scratch_intent(space, values, None, scratch)
+}
+
+/// [`color_in_scratch`] with the rendering intent the ICC transform reads.
+fn color_in_scratch_intent(
+    space: &Space,
+    values: &[f64],
+    intent: Option<i64>,
+    scratch: &mut ColorScratch,
+) -> Color {
     match space {
         Space::Separation { alternate, tint } => {
             tint.eval_into_scratch(&[clamped(values, 0)], &mut scratch.value, &mut scratch.eval);
-            color_in_alternate(alternate, &scratch.value)
+            color_in_alternate(alternate, &scratch.value, intent)
         }
         Space::DeviceN {
             alternate, tint, ..
         } => {
             tint.eval_into_scratch(values, &mut scratch.value, &mut scratch.eval);
-            color_in_alternate(alternate, &scratch.value)
+            color_in_alternate(alternate, &scratch.value, intent)
         }
         Space::Indexed {
             base,
             hival,
             lookup,
-        } => indexed_color(base, *hival, lookup, values, scratch),
-        _ => color_in_direct(space, values),
+        } => indexed_color(base, *hival, lookup, values, scratch, intent),
+        _ => color_in_direct(space, values, intent),
     }
 }
 
@@ -290,6 +308,7 @@ fn indexed_color(
     lookup: &[u8],
     values: &[f64],
     scratch: &mut ColorScratch,
+    intent: Option<i64>,
 ) -> Color {
     let raw = values.first().copied().unwrap_or(0.0);
     let clamped = if raw.is_finite() {
@@ -312,13 +331,13 @@ fn indexed_color(
         for (slot, byte) in table.iter().enumerate() {
             components[slot] = f64::from(*byte) / 255.0;
         }
-        color_in_scratch(base, &components[..count], scratch)
+        color_in_scratch_intent(base, &components[..count], intent, scratch)
     } else {
         let mut components = vec![0.0_f64; count];
         for (slot, byte) in table.iter().enumerate() {
             components[slot] = f64::from(*byte) / 255.0;
         }
-        color_in_scratch(base, &components, scratch)
+        color_in_scratch_intent(base, &components, intent, scratch)
     }
 }
 
@@ -405,16 +424,18 @@ fn indexed_lookup(document: &Document, object: &Object) -> Result<Vec<u8>> {
 
 /// The alternate of a separation's tint is a device or CIE space in practice;
 /// a malformed nested tint falls back to [`color_in`] so it stays bounded.
-fn color_in_alternate(space: &Space, values: &[f64]) -> Color {
+fn color_in_alternate(space: &Space, values: &[f64], intent: Option<i64>) -> Color {
     match space {
         Space::Separation { .. } | Space::DeviceN { .. } | Space::Indexed { .. } => {
-            color_in(space, values)
+            color_in_intent(space, values, intent)
         }
-        _ => color_in_direct(space, values),
+        _ => color_in_direct(space, values, intent),
     }
 }
 
-fn color_in_direct(space: &Space, values: &[f64]) -> Color {
+fn color_in_direct(space: &Space, values: &[f64], intent: Option<i64>) -> Color {
+    #[cfg(not(feature = "icc"))]
+    let _ = intent;
     let at = |index: usize| clamped(values, index);
     match space {
         Space::Gray => Color::rgb(at(0), at(0), at(0)),
@@ -424,9 +445,9 @@ fn color_in_direct(space: &Space, values: &[f64]) -> Color {
         Space::CalRgb(cal) => cal.color(values),
         Space::Lab { white, range } => lab_color(values, *white, *range),
         #[cfg(feature = "icc")]
-        Space::Icc(profile) => profile.color(values),
+        Space::Icc(profile) => profile.color_with_intent(values, intent),
         Space::Separation { .. } | Space::DeviceN { .. } | Space::Indexed { .. } => {
-            color_in(space, values)
+            color_in_intent(space, values, intent)
         }
         Space::Pattern => Color::BLACK,
     }

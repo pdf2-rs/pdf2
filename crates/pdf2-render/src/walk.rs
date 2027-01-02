@@ -740,6 +740,10 @@ struct State {
     stroke_alpha: f64,
     /// `/BM`: how a painted colour combines with what is already there.
     blend: BlendMode,
+    /// The current rendering intent (`ri`, `/RI`), 0 Perceptual,
+    /// 1 RelativeColorimetric, 2 Saturation, 3 AbsoluteColorimetric
+    /// (8.6.5.8 Table 70), which ICC conversions read.
+    rendering_intent: i64,
     /// The nonstroking colour space `cs` selected, when it is one this renderer can tint.
     space: Option<Space>,
     /// The stroking colour space `CS` selected, independently of `space`.
@@ -786,6 +790,7 @@ impl State {
             fill_alpha: 1.0,
             stroke_alpha: 1.0,
             blend: BlendMode::Normal,
+            rendering_intent: 0,
             // 8.6.8: both current colour spaces start as DeviceGray.
             space: Some(Space::Gray),
             stroke_space: Some(Space::Gray),
@@ -1046,7 +1051,11 @@ impl Walker<'_> {
             b"g" | b"G" => {
                 let value = number(operands, 0);
                 let space = self.device_space(crate::shading::DeviceKind::Gray);
-                let colour = crate::shading::color_in(&space, &[value]);
+                let colour = crate::shading::color_in_intent(
+                    &space,
+                    &[value],
+                    Some(self.state.rendering_intent),
+                );
                 self.set_device_colour(operator == b"G", space, colour);
             }
             b"rg" | b"RG" => {
@@ -1056,7 +1065,11 @@ impl Walker<'_> {
                     number(operands, 2),
                 ];
                 let space = self.device_space(crate::shading::DeviceKind::Rgb);
-                let colour = crate::shading::color_in(&space, &values);
+                let colour = crate::shading::color_in_intent(
+                    &space,
+                    &values,
+                    Some(self.state.rendering_intent),
+                );
                 self.set_device_colour(operator == b"RG", space, colour);
             }
             b"k" | b"K" => {
@@ -1067,7 +1080,11 @@ impl Walker<'_> {
                     number(operands, 3),
                 ];
                 let space = self.device_space(crate::shading::DeviceKind::Cmyk);
-                let colour = crate::shading::color_in(&space, &values);
+                let colour = crate::shading::color_in_intent(
+                    &space,
+                    &values,
+                    Some(self.state.rendering_intent),
+                );
                 self.set_device_colour(operator == b"K", space, colour);
             }
             // `d0`/`d1` declare a Type 3 glyph's width (and, for `d1`, its bbox)
@@ -1213,7 +1230,11 @@ impl Walker<'_> {
                 } else {
                     self.state.space.clone()
                 } {
-                    let colour = crate::shading::color_in(&space, values);
+                    let colour = crate::shading::color_in_intent(
+                        &space,
+                        values,
+                        Some(self.state.rendering_intent),
+                    );
                     if stroke {
                         self.state.stroke_pattern = None;
                         self.state.stroke = colour;
@@ -1297,10 +1318,16 @@ impl Walker<'_> {
             // `BX`…`EX` (7.8.2): unknown operators inside are ignored.
             b"BX" => self.compat = true,
             b"EX" => self.compat = false,
-            // The rendering-intent hint and marked-content points have no
-            // effect on the raster; `i` sets the curve flatness tolerance.
+            // `i` sets the curve flatness tolerance; `ri` sets the rendering
+            // intent ICC conversions read (8.6.5.8); `MP`/`DP` mark content
+            // points and have no effect on the raster.
             b"i" => self.state.flatness = number(operands, 0).clamp(0.0, 100.0),
-            b"ri" | b"MP" | b"DP" => {}
+            b"ri" => {
+                if let Some(Object::Name(name)) = operands.first() {
+                    self.state.rendering_intent = gstate::rendering_intent(name);
+                }
+            }
+            b"MP" | b"DP" => {}
             _ => {
                 if !self.compat {
                     self.report.note(operator);
@@ -2344,6 +2371,11 @@ impl Walker<'_> {
         if let Some(dash) = self.gstate_dash(dict)? {
             self.state.dash = dash;
         }
+        // `/RI` is the rendering intent ICC conversions read (8.6.5.8); a
+        // non-name entry is malformed and leaves the current intent alone.
+        if let Some(Object::Name(name)) = self.gstate_value(dict, b"RI")? {
+            self.state.rendering_intent = gstate::rendering_intent(&name);
+        }
         Ok(())
     }
 
@@ -2540,7 +2572,11 @@ impl Walker<'_> {
                                         self.report.note(b"pattern");
                                         return Ok(());
                                     };
-                                    Some(crate::shading::color_in(&space, values))
+                                    Some(crate::shading::color_in_intent(
+                                        &space,
+                                        values,
+                                        Some(self.state.rendering_intent),
+                                    ))
                                 }
                             };
                             Some(PatternFill::Tile(std::rc::Rc::new(tile), colour))
