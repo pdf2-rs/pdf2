@@ -121,7 +121,7 @@ impl PdfDate {
             Some(0) => out.push('Z'),
             Some(offset) => {
                 let sign = if offset < 0 { '-' } else { '+' };
-                let absolute = offset.abs();
+                let absolute = offset.unsigned_abs();
                 out.push_str(&format!("{sign}{:02}'{:02}'", absolute / 60, absolute % 60));
             }
         }
