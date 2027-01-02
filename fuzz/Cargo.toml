@@ -11,6 +11,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 pdf2 = { path = ".." }
+pdf2-render = { path = "../crates/pdf2-render" }
 
 [[bin]]
 name = "parse_objects"
@@ -43,6 +44,13 @@ bench = false
 [[bin]]
 name = "decrypt"
 path = "fuzz_targets/decrypt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "render"
+path = "fuzz_targets/render.rs"
 test = false
 doc = false
 bench = false
