@@ -141,6 +141,7 @@ mod md5;
 pub mod measure;
 pub mod measure_rectilinear;
 mod media_clip;
+mod media_rendition;
 pub mod metadata;
 mod metadata_attr;
 mod metadata_preserve;
@@ -398,6 +399,7 @@ pub use mark_info::MarkInfo;
 pub use measure::Measurement;
 pub use measure_rectilinear::{NumberFormat, RectilinearMeasure};
 pub use media_clip::{AlternateText, MediaClipDetail, MediaClipKind, MediaPermissions};
+pub use media_rendition::MediaRendition;
 pub use metadata::{MetadataExtras, MetadataFields, XmpMetadata};
 pub use movie_activation::{
     MOVIE_ACTIVATION_MAX_ENTRIES, MOVIE_MODES, MovieActivation, MovieMode, MovieScale, MovieTime,
