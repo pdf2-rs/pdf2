@@ -34,10 +34,14 @@ pub(crate) fn print_text(extras: Option<&InfoExtras>) {
         return;
     };
     if let Some(trapped) = extras.trapped {
-        println!("info trapped: {}", trapped.as_str());
+        println!("info trapped: {}", crate::term::safe(trapped.as_str()));
     }
     for (key, value) in &extras.entries {
-        println!("info custom {key}: {value}");
+        println!(
+            "info custom {}: {}",
+            crate::term::safe(key),
+            crate::term::safe(value)
+        );
     }
 }
 

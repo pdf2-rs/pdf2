@@ -157,7 +157,7 @@ pub fn print_labels(labels: &[String]) {
     let stdout = std::io::stdout();
     let mut out = BufWriter::new(stdout.lock());
     for (index, label) in labels.iter().enumerate() {
-        let _ = writeln!(out, "page {}: {label}", index + 1);
+        let _ = writeln!(out, "page {}: {}", index + 1, crate::term::safe(label));
     }
 }
 

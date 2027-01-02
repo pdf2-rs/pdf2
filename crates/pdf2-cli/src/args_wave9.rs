@@ -11,6 +11,7 @@ mod format;
 use crate::authoring_edit::save_and_write;
 use crate::commands::{at, display, open};
 use crate::json;
+use crate::term;
 use format::*;
 
 const NAMES: &[&str] = &[
@@ -276,7 +277,7 @@ pub(crate) fn run(extra: &Extra9) -> Result<(), Failure> {
                 } else if let Some(aa) = aa {
                     for (label, action) in [("open", &aa.open), ("close", &aa.close)] {
                         if let Some(action) = action {
-                            println!("{label}: {}", action_text(action));
+                            println!("{label}: {}", term::safe(&action_text(action)));
                         }
                     }
                 } else {
@@ -303,7 +304,7 @@ pub(crate) fn run(extra: &Extra9) -> Result<(), Failure> {
                         ("did print", &aa.did_print),
                     ] {
                         if let Some(action) = action {
-                            println!("{label}: {}", action_text(action));
+                            println!("{label}: {}", term::safe(&action_text(action)));
                         }
                     }
                 } else {
@@ -324,11 +325,14 @@ pub(crate) fn run(extra: &Extra9) -> Result<(), Failure> {
                     json::string(&display(run))
                 );
             } else if let Some(collection) = collection {
-                println!("view: {}", collection.view.as_deref().unwrap_or("-"));
+                println!(
+                    "view: {}",
+                    term::safe(collection.view.as_deref().unwrap_or("-"))
+                );
                 if let Some(sort) = collection.sort {
                     println!(
                         "sort: {} ({})",
-                        sort.key,
+                        term::safe(&sort.key),
                         if sort.ascending {
                             "ascending"
                         } else {
@@ -339,8 +343,8 @@ pub(crate) fn run(extra: &Extra9) -> Result<(), Failure> {
                 for field in collection.fields {
                     println!(
                         "field {}: subtype {} order {} read-only {} hidden {} editable {}",
-                        field.name,
-                        field.subtype,
+                        term::safe(&field.name),
+                        term::safe(&field.subtype),
                         field
                             .order
                             .map_or_else(|| "-".to_owned(), |order| order.to_string()),
@@ -380,7 +384,7 @@ pub(crate) fn run(extra: &Extra9) -> Result<(), Failure> {
             } else if let Some(group) = group {
                 println!(
                     "color space: {}",
-                    group.color_space.as_deref().unwrap_or("-")
+                    term::safe(group.color_space.as_deref().unwrap_or("-"))
                 );
                 println!("isolated: {}", group.isolated);
                 println!("knockout: {}", group.knockout);

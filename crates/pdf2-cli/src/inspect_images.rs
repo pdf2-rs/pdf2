@@ -9,6 +9,7 @@ use crate::args::{Failure, Run, Selection};
 use crate::commands::{at, display, open, path_text};
 use crate::inspect::{int_text, object_label, selected_pages, write_int};
 use crate::json;
+use crate::term;
 
 /// Run `images` for the selected pages, or extract one image with `--extract`.
 pub fn run(
@@ -155,7 +156,7 @@ fn write_text(rows: &[(usize, Vec<PageImage>)]) {
                 let _ = write!(out, "inline ");
             } else {
                 if let Some(name) = &image.name {
-                    let _ = write!(out, "/{name} ");
+                    let _ = write!(out, "/{} ", term::safe(name));
                 }
                 match image.object {
                     Some(id) => {
@@ -177,9 +178,9 @@ fn write_text(rows: &[(usize, Vec<PageImage>)]) {
                 int_text(image.width),
                 int_text(image.height),
                 int_text(image.bits_per_component),
-                image.color_space.as_deref().unwrap_or("none"),
-                filters,
-                image.mask.as_deref().unwrap_or("none"),
+                term::safe(image.color_space.as_deref().unwrap_or("none")),
+                term::safe(&filters),
+                term::safe(image.mask.as_deref().unwrap_or("none")),
                 int_text(image.predictor),
                 crate::inspect::yes_no(image.interpolate),
             );

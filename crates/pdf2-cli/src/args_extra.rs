@@ -9,6 +9,7 @@ use crate::args::{Command, Failure, Run, value};
 use crate::authoring_edit::save_and_write;
 use crate::commands::{at, display, open, option_json, path_text};
 use crate::json;
+use crate::term;
 
 const NAMES: &[&str] = &[
     "mark-info",
@@ -288,8 +289,8 @@ pub(crate) fn run(extra: &Extra) -> Result<(), Failure> {
                     println!(
                         "start {}: style {} prefix {} first {}",
                         range.start,
-                        range.style.as_deref().unwrap_or("-"),
-                        range.prefix.as_deref().unwrap_or("-"),
+                        term::safe(range.style.as_deref().unwrap_or("-")),
+                        term::safe(range.prefix.as_deref().unwrap_or("-")),
                         range.first
                     );
                 }
@@ -353,11 +354,11 @@ pub(crate) fn run(extra: &Extra) -> Result<(), Failure> {
                         ("language", extras.language.as_deref()),
                     ] {
                         if let Some(value) = value {
-                            println!("{label}: {value}");
+                            println!("{label}: {}", term::safe(value));
                         }
                     }
                     if !extras.keywords.is_empty() {
-                        println!("keywords: {}", extras.keywords.join(", "));
+                        println!("keywords: {}", term::safe(&extras.keywords.join(", ")));
                     }
                 } else {
                     println!("none");

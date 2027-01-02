@@ -9,6 +9,7 @@ use crate::args_wave19::{AddFileAttachment, AddStamp, Wave19Command};
 use crate::authoring_edit::save_and_write;
 use crate::commands::{at, display, open, path_text};
 use crate::json;
+use crate::term;
 
 /// Run one parsed wave 19 command.
 pub fn run(command: &Wave19Command) -> Result<(), Failure> {
@@ -129,9 +130,9 @@ fn attachment_annotations(run: &Run, page: usize) -> Result<(), Failure> {
             println!(
                 "annotation {}: {} ({} bytes) style {}",
                 item.annotation_index,
-                item.filename.as_deref().unwrap_or("<unnamed>"),
+                term::safe(item.filename.as_deref().unwrap_or("<unnamed>")),
                 item.data.len(),
-                item.icon.as_deref().unwrap_or("-"),
+                term::safe(item.icon.as_deref().unwrap_or("-")),
             );
         }
     }

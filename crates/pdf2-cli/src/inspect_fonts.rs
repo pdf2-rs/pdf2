@@ -11,6 +11,7 @@ use crate::inspect::{
     count_text, int_text, object_label, selected_pages, write_count, write_int, yes_no,
 };
 use crate::json;
+use crate::term;
 
 /// Run `fonts` for the selected pages, or extract one font's embedded program.
 pub fn run(
@@ -188,7 +189,7 @@ fn write_text(rows: &[(usize, Vec<PageFont>)]) {
             let _ = writeln!(
                 out,
                 "page {page}: /{} {object} {subtype} base {base} encoding {encoding} embedded {embedded} toUnicode {to_unicode} widths {widths} defaultWidth {default}",
-                font.name,
+                term::safe(&font.name),
             );
             for descendant in &font.descendants {
                 let object = descendant
@@ -201,7 +202,12 @@ fn write_text(rows: &[(usize, Vec<PageFont>)]) {
                 let default = int_text(descendant.default_width);
                 let _ = writeln!(
                     out,
-                    "  descendant {object} {subtype} base {base} embedded {embedded} widths {widths} defaultWidth {default}",
+                    "  descendant {object} {} base {} embedded {} widths {} defaultWidth {}",
+                    term::safe(subtype),
+                    term::safe(base),
+                    term::safe(embedded),
+                    widths,
+                    default,
                 );
             }
         }

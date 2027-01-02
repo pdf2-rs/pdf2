@@ -10,6 +10,7 @@ use crate::commands::{at, display, open, option_json, path_text};
 use crate::json;
 use crate::json_parse::Value;
 use crate::outlines_edit::object_fields;
+use crate::term;
 
 const NAMES: &[&str] = &[
     "page-viewports",
@@ -156,18 +157,18 @@ fn read(run: &Run, page: usize) -> Result<(), Failure> {
                 viewport.bbox.x0, viewport.bbox.y0, viewport.bbox.x1, viewport.bbox.y1
             );
             if let Some(name) = &viewport.name {
-                println!("  name: {name}");
+                println!("  name: {}", term::safe(name));
             }
             if let Some(measure) = &viewport.measure {
-                println!("  measure: {}", measure.subtype);
+                println!("  measure: {}", term::safe(&measure.subtype));
                 if let Some(ratio) = &measure.scale_ratio {
-                    println!("  scale ratio: {ratio}");
+                    println!("  scale ratio: {}", term::safe(ratio));
                 }
             }
             if let Some(geo) = &viewport.geospatial {
                 println!("  geospatial: {} points", geo.gpts.len());
                 if let Some(kind) = &geo.gcs.kind {
-                    println!("  gcs: {kind}");
+                    println!("  gcs: {}", term::safe(kind));
                 }
             }
             if let Some(pt_data) = &viewport.pt_data {

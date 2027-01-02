@@ -7,6 +7,7 @@ use pdf2::{
 };
 
 use super::{Failure, Run, at, display, json, object_text, open, option_json, rect_array};
+use crate::term;
 
 fn kind_name(kind: DestinationKind) -> &'static str {
     match kind {
@@ -287,11 +288,11 @@ pub fn links(run: &Run) -> Result<(), Failure> {
         let mut out = json::buffer_stdout();
         for (page, link) in &links {
             let object = link.id.map_or_else(|| "-".to_owned(), object_text);
-            let target = action_detail_text(&link.action.action);
+            let target = term::term_safe(&action_detail_text(&link.action.action));
             let contents = link
                 .contents
                 .as_deref()
-                .map(|text| format!(" contents: {text}"))
+                .map(|text| format!(" contents: {}", term::safe(text)))
                 .unwrap_or_default();
             let _ = writeln!(
                 out,
@@ -338,7 +339,7 @@ pub fn open_action(run: &Run) -> Result<(), Failure> {
         );
     } else {
         match &action {
-            Some(action) => println!("{}", action_detail_text(&action.action)),
+            Some(action) => println!("{}", term::safe(&action_detail_text(&action.action))),
             None => println!("none"),
         }
     }

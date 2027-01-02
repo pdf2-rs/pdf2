@@ -7,6 +7,7 @@ use pdf2::Document;
 use crate::args::{Failure, Run};
 use crate::commands::{at, display};
 use crate::json;
+use crate::term;
 
 fn optional_json(out: &mut impl std::io::Write, value: Option<&str>) {
     match value {
@@ -69,15 +70,15 @@ pub(crate) fn forms_defaults(run: &Run, document: &Document) -> Result<(), Failu
             let _ = writeln!(
                 out,
                 "font: {}{} {} {} {}",
-                font.alias,
+                term::safe(&font.alias),
                 location,
-                font.subtype.as_deref().unwrap_or("-"),
-                font.base_font.as_deref().unwrap_or("-"),
-                font.encoding.as_deref().unwrap_or("-"),
+                term::safe(font.subtype.as_deref().unwrap_or("-")),
+                term::safe(font.base_font.as_deref().unwrap_or("-")),
+                term::safe(font.encoding.as_deref().unwrap_or("-")),
             );
         }
         for name in &resources.color_spaces {
-            let _ = writeln!(out, "colour space: {name}");
+            let _ = writeln!(out, "colour space: {}", term::safe(name));
         }
     }
     Ok(())

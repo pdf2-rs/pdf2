@@ -7,6 +7,7 @@ use pdf2::{ObjectId, OptionalContentCreatorInfo, OptionalContentUsage, OptionalC
 use crate::args::{Failure, Run};
 use crate::commands::{at, display, open, option_json};
 use crate::json;
+use crate::term;
 
 fn id_text(id: ObjectId) -> String {
     format!("{} {}", id.number, id.generation)
@@ -93,8 +94,8 @@ pub(crate) fn layers(run: &Run) -> Result<(), Failure> {
     } else {
         let mut out = json::buffer_stdout();
         for (group, usage) in groups.iter().zip(usages.iter()) {
-            let name = group.name.as_deref().unwrap_or("(unnamed)");
-            let intent = group.intent.join(", ");
+            let name = term::term_safe(group.name.as_deref().unwrap_or("(unnamed)"));
+            let intent = term::term_safe(&group.intent.join(", "));
             let visibility = if group.visible_by_default {
                 "visible"
             } else {
@@ -114,20 +115,20 @@ pub(crate) fn layers(run: &Run) -> Result<(), Failure> {
                     state_name(usage.export_state),
                 );
                 if let Some(info) = &usage.creator_info {
-                    let _ = write!(out, "  creatorInfo: creator={}", info.creator);
+                    let _ = write!(out, "  creatorInfo: creator={}", term::safe(&info.creator));
                     if let Some(producer) = &info.producer {
-                        let _ = write!(out, " producer={producer}");
+                        let _ = write!(out, " producer={}", term::safe(producer));
                     }
                     if let Some(date) = &info.creation_date {
-                        let _ = write!(out, " creationDate={date}");
+                        let _ = write!(out, " creationDate={}", term::safe(date));
                     }
                     let _ = writeln!(out);
                 }
                 if let Some(language) = &usage.language {
-                    let _ = writeln!(out, "  language: {language}");
+                    let _ = writeln!(out, "  language: {}", term::safe(language));
                 }
                 if let Some(page_element) = &usage.page_element {
-                    let _ = writeln!(out, "  pageElement: {page_element}");
+                    let _ = writeln!(out, "  pageElement: {}", term::safe(page_element));
                 }
             }
         }
