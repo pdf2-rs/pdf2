@@ -11,8 +11,8 @@ mod space_defaults;
 #[cfg(test)]
 pub(crate) use space::parse_space;
 pub(crate) use space::{
-    CmykFallback, ColorScratch, Space, check_space_depth, color_in, color_in_scratch,
-    icc_components, indexed_hival, parse_space_with_fallback,
+    CmykFallback, ColorScratch, Space, check_space_depth, color_in, color_in_intent,
+    color_in_scratch, icc_components, indexed_hival, parse_space_with_fallback,
 };
 #[cfg(feature = "icc-default-cmyk")]
 pub(crate) use space_defaults::has_default_colour_space;

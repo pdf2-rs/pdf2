@@ -13,6 +13,20 @@ pub(super) fn join_from_code(code: i64) -> Join {
     [Join::Miter, Join::Round, Join::Bevel][index]
 }
 
+/// The rendering intent a name states (8.6.5.8 Table 70), in the numbering
+/// `moxcms` reads: 0 Perceptual, 1 RelativeColorimetric, 2 Saturation,
+/// 3 AbsoluteColorimetric. A reader that does not recognize the name uses
+/// RelativeColorimetric, the default the clause gives it.
+pub(super) fn rendering_intent(name: &[u8]) -> i64 {
+    match name {
+        b"Perceptual" => 0,
+        b"RelativeColorimetric" => 1,
+        b"Saturation" => 2,
+        b"AbsoluteColorimetric" => 3,
+        _ => 1,
+    }
+}
+
 /// The `/Font` resource named `name`. A direct resource dictionary is borrowed;
 /// an indirect one is opened through `with_object` so only the named entry is
 /// cloned, not the whole dictionary.

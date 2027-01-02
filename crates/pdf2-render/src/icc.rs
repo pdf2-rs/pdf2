@@ -100,22 +100,33 @@ impl Icc {
     /// profile's space and the `/Intent` it was parsed with (`8.6.5.8`), built
     /// once and cached — the glyph cache's shape applied to colour.
     pub(crate) fn color(&self, values: &[f64]) -> Color {
-        let executor = match self.cache.borrow_mut().entry((
-            Rc::as_ptr(&self.profile),
-            self.space,
-            self.intent,
-        )) {
-            Entry::Occupied(entry) => Rc::clone(entry.get()),
-            Entry::Vacant(entry) => match build(&self.profile, self.space, self.intent) {
-                Ok(executor) => {
-                    entry.insert(Rc::clone(&executor));
-                    executor
-                }
-                // A profile the transform cannot be built from paints black
-                // rather than guessing: the refusal is by name at parse time.
-                Err(_) => return Color::BLACK,
-            },
-        };
+        self.color_with_intent(values, None)
+    }
+
+    /// A colour from `values` (0–1 each) through the transform for `intent`
+    /// (`8.6.5.8`): the graphics state's current rendering intent when the
+    /// caller states one, and the `/Intent` the profile was parsed with
+    /// otherwise. The cache is keyed by intent, so a page that changes `ri`
+    /// builds one transform per intent it uses and reuses each.
+    pub(crate) fn color_with_intent(&self, values: &[f64], intent: Option<i64>) -> Color {
+        let intent = intent.unwrap_or(self.intent);
+        let executor =
+            match self
+                .cache
+                .borrow_mut()
+                .entry((Rc::as_ptr(&self.profile), self.space, intent))
+            {
+                Entry::Occupied(entry) => Rc::clone(entry.get()),
+                Entry::Vacant(entry) => match build(&self.profile, self.space, intent) {
+                    Ok(executor) => {
+                        entry.insert(Rc::clone(&executor));
+                        executor
+                    }
+                    // A profile the transform cannot be built from paints black
+                    // rather than guessing: the refusal is by name at parse time.
+                    Err(_) => return Color::BLACK,
+                },
+            };
         let count = self.components();
         let mut src = Vec::with_capacity(count);
         for value in values.iter().take(count) {

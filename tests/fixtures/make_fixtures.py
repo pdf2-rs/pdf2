@@ -2719,6 +2719,7 @@ if __name__ == "__main__":
     make_generation_edge()
     make_icc()
     make_icc_paint()
+    from make_icc_intent import make_icc_intent; make_icc_intent(Writer, classic_table, write)
     make_reading_order()
     make_tounicode()
     make_startxref_hint()
