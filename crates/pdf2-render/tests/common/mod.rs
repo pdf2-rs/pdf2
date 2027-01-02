@@ -1,5 +1,6 @@
 //! Shared test fixtures: the generated TrueType program used by composite-font tests.
 
+pub mod bicubic;
 pub mod cmyk_expectations;
 #[cfg(feature = "icc-default-cmyk")]
 pub mod icc_default_cmyk;

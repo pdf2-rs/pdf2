@@ -240,16 +240,19 @@ pub fn render_page_number_cached_with_interpolation(
 ```
 
 `ImageInterpolation::Bicubic` is opt-in and uses a separable four-tap
-Catmull-Rom kernel (`a = -0.5`) only when an opaque, unmasked `/Interpolate
-true` image is magnified on both axes relative to its **native** dimensions.
-Selection therefore does not depend on which cache tier an earlier render held.
-The held pixels can still differ by cache history because their grids differ.
-Streaming `/Interpolate false` images stay nearest; a mismatched cached grid may
-blend even when `/Interpolate` is false, which is existing cache behavior, not a
-bicubic override. Minification, soft masks and colour keys keep their existing
-paths. Rotated, sheared and clipped images use the generic sampler; the
-axis-aligned fast path caches horizontally interpolated source rows between
-output rows and returns before row slicing when either axis is empty.
+Catmull-Rom kernel (`a = -0.5`) only when a `/Interpolate true` image is
+magnified on both axes relative to its **native** dimensions. Selection
+therefore does not depend on which cache tier an earlier render held. The held
+pixels can still differ by cache history because their grids differ. Streaming
+`/Interpolate false` images stay nearest; a mismatched cached grid may blend
+even when `/Interpolate` is false, which is existing cache behavior, not a
+bicubic override. Minification keeps its existing path. A colour key (`/Mask`)
+or soft mask (`/SMask`) is a per-source-sample property, so it is tested at the
+nearest sample while the colour is filtered: a masked sample is skipped (the
+backdrop shows through) and a soft-mask sample multiplies the coverage. The
+axis-aligned fast path stays for opaque, unmasked images and caches horizontally
+interpolated source rows between output rows; rotated, sheared, clipped and
+masked images use the generic sampler.
 
 Catmull-Rom has negative lobes and can ring. The raw 4×1 step at 40 destination
 positions reaches **−18.8540625** and **273.8540625** (continuous kernel extrema

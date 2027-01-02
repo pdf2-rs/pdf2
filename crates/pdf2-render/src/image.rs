@@ -1,5 +1,5 @@
 //! Image XObjects: decode an 8-bit image, then sample it into the canvas.
-use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
+use crate::canvas::{BYTE_VALUE, BlendMode, Canvas, ClipMask, Color};
 use crate::decode_util::{
     check_allocation, check_image_mask, check_image_raster, limit_error, resolved_decode,
 };
@@ -22,6 +22,7 @@ mod downscale_lut;
 mod fast;
 #[cfg(feature = "jpx")]
 mod jpx_alpha;
+mod mask_alpha;
 mod matte;
 mod paint;
 mod smask;
@@ -2004,7 +2005,6 @@ mod tests {
     use super::{CACHE_TIER_AHEAD, IMAGE_CACHE_MAX_DIM, Image};
     use crate::canvas::{BlendMode, Canvas, ClipMask, Color};
     use crate::geom::Matrix;
-
     /// A tier looks a step past the box, and never past the cap or the image.
     #[test]
     fn a_tier_is_the_box_clamped_to_the_cap() {
