@@ -131,6 +131,7 @@ mod validate_wave21;
 mod validate_wave22;
 mod validate_wave24;
 mod validate_wave25;
+mod validate_wave26;
 mod validate_xmp;
 mod validate_xmp_encoding;
 mod validate_xmp_packet;
