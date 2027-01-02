@@ -4,7 +4,9 @@
 //! accumulators. Uniform integer downscales walk fixed-size chunks and
 //! contiguous non-uniform runs advance one cursor, avoiding the two run-table
 //! loads and per-cell slice bounds checks of the general loop; every path adds
-//! the same integer sums to the same cells.
+//! the same integer sums to the same cells. The sums are `u64` because a large
+//! 8-bit image drawn tiny accumulates past `u32::MAX` (the whole-image path
+//! sums in `u64` too); the LUT fast path is only built when they cannot.
 
 /// Sum a uniform-run row four target cells at a time.
 ///
@@ -27,12 +29,12 @@ macro_rules! uniform_sums {
         {
             for (slot, cell) in group.iter_mut().enumerate() {
                 let base = slot * $bytes;
-                let mut sums = [0_u32; 3];
+                let mut sums = [0_u64; 3];
                 for pixel in 0..$pixels {
                     let at = base + pixel * 3;
-                    sums[0] += u32::from(run[at]);
-                    sums[1] += u32::from(run[at + 1]);
-                    sums[2] += u32::from(run[at + 2]);
+                    sums[0] += u64::from(run[at]);
+                    sums[1] += u64::from(run[at + 1]);
+                    sums[2] += u64::from(run[at + 2]);
                 }
                 cell[0] += sums[0];
                 cell[1] += sums[1];
@@ -40,12 +42,12 @@ macro_rules! uniform_sums {
             }
         }
         for (cell, run) in cells_tail.iter_mut().zip(row_tail.as_chunks::<$bytes>().0) {
-            let mut sums = [0_u32; 3];
+            let mut sums = [0_u64; 3];
             for pixel in 0..$pixels {
                 let at = pixel * 3;
-                sums[0] += u32::from(run[at]);
-                sums[1] += u32::from(run[at + 1]);
-                sums[2] += u32::from(run[at + 2]);
+                sums[0] += u64::from(run[at]);
+                sums[1] += u64::from(run[at + 1]);
+                sums[2] += u64::from(run[at + 2]);
             }
             cell[0] += sums[0];
             cell[1] += sums[1];
@@ -56,7 +58,7 @@ macro_rules! uniform_sums {
 
 pub(super) fn accumulate_rgb(
     row: &[u8],
-    target: &mut [u32],
+    target: &mut [u64],
     runs: &[usize],
     col_end: &[usize],
     uniform_run: Option<usize>,
@@ -91,15 +93,15 @@ pub(super) fn accumulate_rgb(
             .iter_mut()
             .zip(row.as_chunks::<12>().0.iter())
         {
-            group[0][0] += u32::from(run[0]);
-            group[0][1] += u32::from(run[1]);
-            group[0][2] += u32::from(run[2]);
-            group[1][0] += u32::from(run[3]) + u32::from(run[6]);
-            group[1][1] += u32::from(run[4]) + u32::from(run[7]);
-            group[1][2] += u32::from(run[5]) + u32::from(run[8]);
-            group[2][0] += u32::from(run[9]);
-            group[2][1] += u32::from(run[10]);
-            group[2][2] += u32::from(run[11]);
+            group[0][0] += u64::from(run[0]);
+            group[0][1] += u64::from(run[1]);
+            group[0][2] += u64::from(run[2]);
+            group[1][0] += u64::from(run[3]) + u64::from(run[6]);
+            group[1][1] += u64::from(run[4]) + u64::from(run[7]);
+            group[1][2] += u64::from(run[5]) + u64::from(run[8]);
+            group[2][0] += u64::from(run[9]);
+            group[2][1] += u64::from(run[10]);
+            group[2][2] += u64::from(run[11]);
         }
         return;
     }
@@ -110,34 +112,34 @@ pub(super) fn accumulate_rgb(
 
 /// Add one target cell's source pixels to its three component sums.
 #[inline]
-fn sum_cell(cell: &mut [u32; 3], run: &[u8]) {
-    let (mut s0, mut s1, mut s2) = (0_u32, 0_u32, 0_u32);
+fn sum_cell(cell: &mut [u64; 3], run: &[u8]) {
+    let (mut s0, mut s1, mut s2) = (0_u64, 0_u64, 0_u64);
     match run.len() {
         3 => {
-            s0 = u32::from(run[0]);
-            s1 = u32::from(run[1]);
-            s2 = u32::from(run[2]);
+            s0 = u64::from(run[0]);
+            s1 = u64::from(run[1]);
+            s2 = u64::from(run[2]);
         }
         6 => {
-            s0 = u32::from(run[0]) + u32::from(run[3]);
-            s1 = u32::from(run[1]) + u32::from(run[4]);
-            s2 = u32::from(run[2]) + u32::from(run[5]);
+            s0 = u64::from(run[0]) + u64::from(run[3]);
+            s1 = u64::from(run[1]) + u64::from(run[4]);
+            s2 = u64::from(run[2]) + u64::from(run[5]);
         }
         9 => {
-            s0 = u32::from(run[0]) + u32::from(run[3]) + u32::from(run[6]);
-            s1 = u32::from(run[1]) + u32::from(run[4]) + u32::from(run[7]);
-            s2 = u32::from(run[2]) + u32::from(run[5]) + u32::from(run[8]);
+            s0 = u64::from(run[0]) + u64::from(run[3]) + u64::from(run[6]);
+            s1 = u64::from(run[1]) + u64::from(run[4]) + u64::from(run[7]);
+            s2 = u64::from(run[2]) + u64::from(run[5]) + u64::from(run[8]);
         }
         12 => {
-            s0 = u32::from(run[0]) + u32::from(run[3]) + u32::from(run[6]) + u32::from(run[9]);
-            s1 = u32::from(run[1]) + u32::from(run[4]) + u32::from(run[7]) + u32::from(run[10]);
-            s2 = u32::from(run[2]) + u32::from(run[5]) + u32::from(run[8]) + u32::from(run[11]);
+            s0 = u64::from(run[0]) + u64::from(run[3]) + u64::from(run[6]) + u64::from(run[9]);
+            s1 = u64::from(run[1]) + u64::from(run[4]) + u64::from(run[7]) + u64::from(run[10]);
+            s2 = u64::from(run[2]) + u64::from(run[5]) + u64::from(run[8]) + u64::from(run[11]);
         }
         _ => {
             for pixel in run.as_chunks::<3>().0 {
-                s0 += u32::from(pixel[0]);
-                s1 += u32::from(pixel[1]);
-                s2 += u32::from(pixel[2]);
+                s0 += u64::from(pixel[0]);
+                s1 += u64::from(pixel[1]);
+                s2 += u64::from(pixel[2]);
             }
         }
     }
