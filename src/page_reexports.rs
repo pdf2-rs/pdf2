@@ -63,6 +63,7 @@ pub use crate::page_image_alternates::{
 pub use crate::page_image_intent::ImageIntentDetail;
 pub use crate::page_image_object::{ImageObjectDetail, ImageObjectEntries, ImageObjectMask};
 pub use crate::page_inventory::{FontDescendant, ImageData, PageFont, PageImage, PageInventory};
+pub use crate::page_opi::{OpiDetail, OpiImageDetail, OpiProxyDetail, OpiResourceDetail};
 pub use crate::page_pattern::PatternResourceDetail;
 pub use crate::page_prepress::{BoxColorInfo, BoxStyle, SeparationInfo};
 pub use crate::page_shading_resources::{
