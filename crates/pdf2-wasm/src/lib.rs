@@ -103,11 +103,23 @@ fn report_json(report: &pdf2_render::Report) -> String {
             json.push(',');
         }
         json.push('"');
+        // A reason is a PDF content-stream operator, and an operator may carry
+        // any regular byte, including control characters: escape them or the
+        // report is not valid JSON. The CLI's `json.rs` is the reference
+        // escaper; U+007F is escaped too, though JSON permits it raw.
         for character in reason.chars() {
             match character {
                 '\\' => json.push_str("\\\\"),
                 '"' => json.push_str("\\\""),
-                _ => json.push(character),
+                '\n' => json.push_str("\\n"),
+                '\r' => json.push_str("\\r"),
+                '\t' => json.push_str("\\t"),
+                '\u{08}' => json.push_str("\\b"),
+                '\u{0c}' => json.push_str("\\f"),
+                character if (character as u32) < 0x20 || character as u32 == 0x7f => {
+                    let _ = write!(json, "\\u{:04x}", character as u32);
+                }
+                character => json.push(character),
             }
         }
         json.push_str("\":");
@@ -1476,5 +1488,34 @@ impl PdfDocument {
             image_interpolation,
         )
         .map_err(failure)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::report_json;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn report_json_escapes_control_characters() {
+        let mut unsupported = BTreeMap::new();
+        unsupported.insert(
+            "\u{1}\u{2}\u{8}\u{b}\u{c}\u{e}\u{1f}\u{7f} \"\\\n\r\t".to_string(),
+            2,
+        );
+        unsupported.insert("plain".to_string(), 1);
+        let report = pdf2_render::Report {
+            unsupported,
+            painted: 0,
+        };
+        assert_eq!(
+            report_json(&report),
+            r#"{"\u0001\u0002\b\u000b\f\u000e\u001f\u007f \"\\\n\r\t":2,"plain":1}"#
+        );
+    }
+
+    #[test]
+    fn report_json_empty_report_is_an_empty_object() {
+        assert_eq!(report_json(&pdf2_render::Report::default()), "{}");
     }
 }
