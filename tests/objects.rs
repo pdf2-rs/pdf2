@@ -251,3 +251,24 @@ fn stream_length_and_endstream_must_agree() {
         );
     }
 }
+
+#[test]
+fn dictionary_from_preserves_entry_order() {
+    // The decrypt/encrypt paths rebuild a dictionary from a `Vec` and rely on
+    // `from` keeping the parser's insertion order: a parsed dictionary must
+    // write back as the bytes it came from.
+    let dict = Dictionary::from(vec![
+        (b"Zed".to_vec(), Object::Integer(1)),
+        (b"Alpha".to_vec(), Object::Integer(2)),
+        (b"Mid".to_vec(), Object::Null),
+    ]);
+    assert_eq!(dict.len(), 3);
+    assert_eq!(
+        dict.iter().map(|(name, _)| name).collect::<Vec<_>>(),
+        vec![&b"Zed"[..], &b"Alpha"[..], &b"Mid"[..]]
+    );
+    assert_eq!(
+        Object::Dictionary(dict).to_bytes(),
+        b"<< /Zed 1 /Alpha 2 /Mid null >>"
+    );
+}
