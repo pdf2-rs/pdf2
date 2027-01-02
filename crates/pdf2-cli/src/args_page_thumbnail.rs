@@ -9,6 +9,7 @@ use crate::args::{Failure, Run, value};
 use crate::authoring_edit::save_and_write;
 use crate::commands::{at, display, open, option_json, path_text};
 use crate::json;
+use crate::term;
 
 const NAMES: &[&str] = &[
     "page-thumbnail",
@@ -273,9 +274,9 @@ fn read(run: &Run, page: usize, out: Option<&Path>) -> Result<(), Failure> {
             println!("bits per component: {bits}");
         }
         if let Some(space) = &thumbnail.color_space {
-            println!("color space: {space}");
+            println!("color space: {}", term::safe(space));
         }
-        println!("filters: {filters}");
+        println!("filters: {}", term::safe(&filters));
         println!("bytes: {}", thumbnail.data.len());
     }
     Ok(())

@@ -15,6 +15,7 @@ use crate::commands::{at, display, open, option_json, path_text};
 use crate::json;
 use crate::json_parse::{self, Value};
 use crate::outlines_edit::{object_fields, string_field};
+use crate::term;
 
 /// Largest field list or choice array accepted from one JSON document.
 const MAX_ENTRIES: usize = 65_536;
@@ -158,10 +159,10 @@ fn export(args: &[String]) -> Result<(), Failure> {
             let default = field.default.as_deref().unwrap_or("-");
             println!(
                 "{}: {} value {} default {}",
-                field.name,
+                term::safe(&field.name),
                 field.kind.as_name(),
-                value,
-                default
+                term::safe(value),
+                term::safe(default)
             );
         }
     }

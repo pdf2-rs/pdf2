@@ -2,7 +2,7 @@
 use std::{io::Write as _, path::Path};
 
 use crate::args::{AttachTarget, Failure, Run, Selection};
-use crate::{json, validate, validate_profiles};
+use crate::{json, term, validate, validate_profiles};
 use pdf2::{
     DestinationKind, Document, ObjectId, OutlineActionStepNode, OutlineItem, Rect, XrefEntry,
 };
@@ -104,29 +104,29 @@ pub fn info(run: &Run) -> Result<(), Failure> {
                 ),
             ] {
                 if let Some(value) = value {
-                    println!("{label}: {value}");
+                    println!("{label}: {}", term::safe(value));
                 }
             }
         }
         crate::info_extras::print_text(info_extras.as_ref());
         if let Some(fields) = &xmp {
             if let Some(title) = &fields.title {
-                println!("title: {title}");
+                println!("title: {}", term::safe(title));
             }
             if let Some(creator) = &fields.creator {
-                println!("creator: {creator}");
+                println!("creator: {}", term::safe(creator));
             }
             if let Some(description) = &fields.description {
-                println!("description: {description}");
+                println!("description: {}", term::safe(description));
             }
             if let Some(producer) = &fields.producer {
-                println!("producer: {producer}");
+                println!("producer: {}", term::safe(producer));
             }
             if let Some(creation) = &fields.creation_date {
-                println!("creation date: {creation}");
+                println!("creation date: {}", term::safe(creation));
             }
             if let Some(modification) = &fields.modification_date {
-                println!("modification date: {modification}");
+                println!("modification date: {}", term::safe(modification));
             }
         }
     }
@@ -191,13 +191,13 @@ pub fn annotations(run: &Run) -> Result<(), Failure> {
             let contents = annotation
                 .contents
                 .as_deref()
-                .map(|text| format!(" contents: {text}"))
+                .map(|text| format!(" contents: {}", term::safe(text)))
                 .unwrap_or_default();
             let _ = writeln!(
                 out,
                 "page {}: {} {object} rect [{}, {}, {}, {}] flags {}{contents}",
                 page + 1,
-                annotation.subtype,
+                term::safe(&annotation.subtype),
                 annotation.rect.x0,
                 annotation.rect.y0,
                 annotation.rect.x1,
@@ -268,10 +268,10 @@ pub fn form_field(run: &Run, name: &str) -> Result<(), Failure> {
             widget_rects.join(","),
         );
     } else {
-        println!("name: {}", field.name);
+        println!("name: {}", term::safe(&field.name));
         println!("kind: {}", field.kind.as_name());
-        println!("value: {}", value.unwrap_or(""));
-        println!("default: {}", default.unwrap_or(""));
+        println!("value: {}", term::safe(value.unwrap_or("")));
+        println!("default: {}", term::safe(default.unwrap_or("")));
         println!("flags: {}", field.flags);
         for rect in widget_rects {
             println!("widget: {rect}");
@@ -310,7 +310,12 @@ pub fn field_choices(run: &Run, name: &str) -> Result<(), Failure> {
     } else {
         let mut out = json::buffer_stdout();
         for choice in &choices {
-            let _ = writeln!(out, "{}: {}", choice.export, choice.display);
+            let _ = writeln!(
+                out,
+                "{}: {}",
+                term::safe(&choice.export),
+                term::safe(&choice.display)
+            );
         }
     }
     Ok(())
@@ -370,7 +375,7 @@ pub fn destinations(run: &Run) -> Result<(), Failure> {
             let _ = writeln!(
                 out,
                 "{} -> {} ({})",
-                entry.name,
+                term::safe(&entry.name),
                 page,
                 destination_kind_name(entry.destination.kind)
             );
@@ -480,7 +485,7 @@ pub fn stream_data(run: &Run, number: u32) -> Result<(), Failure> {
             json::string(&String::from_utf8_lossy(&data)),
         );
     } else {
-        println!("{}", String::from_utf8_lossy(&data));
+        println!("{}", term::safe(&String::from_utf8_lossy(&data)));
     }
     Ok(())
 }
@@ -532,12 +537,12 @@ pub fn pieces(run: &Run, selection: Selection) -> Result<(), Failure> {
                 .page_piece_info(page - 1)
                 .map_err(|error| at(run, error))?
             {
-                let _ = write!(out, "page {page}: {}", piece.application);
+                let _ = write!(out, "page {page}: {}", term::safe(&piece.application));
                 if let Some(date) = &piece.last_modified {
                     let _ = write!(out, " modified: {}", date.format());
                 }
                 if let Some(kind) = piece.private_type.as_deref() {
-                    let _ = write!(out, " private: {kind}");
+                    let _ = write!(out, " private: {}", term::safe(kind));
                 }
                 let _ = writeln!(out);
             }
@@ -587,18 +592,23 @@ pub fn associated_files(run: &Run) -> Result<(), Failure> {
             let filename = file.filename.as_deref().unwrap_or("-");
             let mut details = Vec::new();
             if let Some(description) = &file.description {
-                details.push(format!("description: {description}"));
+                details.push(format!("description: {}", term::safe(description)));
             }
             if let Some(relationship) = &file.relationship {
-                details.push(format!("relationship: {relationship}"));
+                details.push(format!("relationship: {}", term::safe(relationship)));
             }
             if let Some(stream) = file.stream {
                 details.push(format!("stream: {}", object_text(stream)));
             }
             if details.is_empty() {
-                let _ = writeln!(out, "{scope}: {filename}");
+                let _ = writeln!(out, "{scope}: {}", term::safe(filename));
             } else {
-                let _ = writeln!(out, "{scope}: {filename} ({})", details.join(", "));
+                let _ = writeln!(
+                    out,
+                    "{scope}: {} ({})",
+                    term::safe(filename),
+                    details.join(", ")
+                );
             }
         }
     }
@@ -694,7 +704,7 @@ pub fn output_profile(run: &Run, index: usize, out: &Path) -> Result<(), Failure
             "wrote {} ({} bytes, {})",
             path_text(out),
             data.len(),
-            intent.subtype
+            term::safe(&intent.subtype)
         );
     }
     Ok(())
@@ -830,10 +840,10 @@ pub fn viewer(run: &Run) -> Result<(), Failure> {
             println!("{label}: {}", yes_no(value));
         }
         if let Some(mode) = &preferences.non_full_screen_page_mode {
-            println!("non-full-screen page mode: {mode}");
+            println!("non-full-screen page mode: {}", term::safe(mode));
         }
         if let Some(duplex) = &preferences.duplex {
-            println!("duplex: {duplex}");
+            println!("duplex: {}", term::safe(duplex));
         }
         for (label, value) in [
             ("view area", boundaries.view_area.as_deref()),
@@ -842,7 +852,7 @@ pub fn viewer(run: &Run) -> Result<(), Failure> {
             ("print clip", boundaries.print_clip.as_deref()),
         ] {
             if let Some(value) = value {
-                println!("{label}: {value}");
+                println!("{label}: {}", term::safe(value));
             }
         }
         let print = print.unwrap_or_default();
@@ -853,7 +863,7 @@ pub fn viewer(run: &Run) -> Result<(), Failure> {
             println!("print page range: {} {}", first + 1, last + 1);
         }
         if !print.enforce.is_empty() {
-            println!("enforce: {}", print.enforce.join(", "));
+            println!("enforce: {}", term::safe(&print.enforce.join(", ")));
         }
     }
     Ok(())
@@ -876,7 +886,7 @@ pub fn xmp(run: &Run, out: Option<&Path>) -> Result<(), Failure> {
     } else {
         use std::io::Write;
         std::io::stdout()
-            .write_all(&packet)
+            .write_all(term::term_safe(&String::from_utf8_lossy(&packet)).as_bytes())
             .map_err(|error| Failure::input(error.to_string()))?;
     }
     Ok(())
@@ -907,15 +917,15 @@ pub fn requirements(run: &Run) -> Result<(), Failure> {
     } else {
         let mut out = json::buffer_stdout();
         for entry in &entries {
-            let mut parts = vec![entry.subtype.clone()];
+            let mut parts = vec![term::term_safe(&entry.subtype)];
             if let Some(kind) = &entry.requirement_type {
-                parts.push(format!("type: {kind}"));
+                parts.push(format!("type: {}", term::safe(kind)));
             }
             if let Some(version) = &entry.version {
-                parts.push(format!("version: {version}"));
+                parts.push(format!("version: {}", term::safe(version)));
             }
             if let Some(info) = &entry.info {
-                parts.push(format!("info: {info}"));
+                parts.push(format!("info: {}", term::safe(info)));
             }
             let _ = writeln!(out, "{}", parts.join(", "));
         }
@@ -965,11 +975,11 @@ pub fn metadata_fields(run: &Run) -> Result<(), Failure> {
             ("language", extras.language.as_deref()),
         ] {
             if let Some(value) = value {
-                println!("{label}: {value}");
+                println!("{label}: {}", term::safe(value));
             }
         }
         if !extras.keywords.is_empty() {
-            println!("keywords: {}", extras.keywords.join(", "));
+            println!("keywords: {}", term::safe(&extras.keywords.join(", ")));
         }
     } else {
         println!("none");
@@ -1003,9 +1013,9 @@ pub fn extensions(run: &Run) -> Result<(), Failure> {
     } else {
         let mut out = json::buffer_stdout();
         for entry in &entries {
-            let mut parts = vec![entry.developer.clone()];
+            let mut parts = vec![term::term_safe(&entry.developer)];
             if let Some(base) = &entry.base_version {
-                parts.push(format!("base: {base}"));
+                parts.push(format!("base: {}", term::safe(base)));
             }
             if let Some(level) = entry.extension_level {
                 parts.push(format!("level: {level}"));
@@ -1130,7 +1140,12 @@ fn outline_lines(items: &[OutlineItem], depth: usize, out: &mut impl std::io::Wr
             .and_then(|destination| destination.page)
             .map(|index| format!(" -> page {}", index + 1))
             .unwrap_or_default();
-        let _ = writeln!(out, "{}{}{destination}", "  ".repeat(depth), item.title);
+        let _ = writeln!(
+            out,
+            "{}{}{destination}",
+            "  ".repeat(depth),
+            term::safe(&item.title)
+        );
         outline_lines(&item.children, depth + 1, out);
     }
 }
@@ -1242,14 +1257,14 @@ pub fn attachments(
         let mut out = json::buffer_stdout();
         for file in &files {
             let description = match file.description.as_deref() {
-                Some(text) => format!(" description: {text}"),
+                Some(text) => format!(" description: {}", term::safe(text)),
                 None => String::new(),
             };
             let _ = writeln!(
                 out,
                 "{}: {} object {}{description}",
-                file.name,
-                file.filename.as_deref().unwrap_or("-"),
+                term::safe(&file.name),
+                term::safe(file.filename.as_deref().unwrap_or("-")),
                 object_text(file.id),
             );
         }
@@ -1338,7 +1353,7 @@ pub fn pages(run: &Run) -> Result<(), Failure> {
         for (index, page) in pages.iter().enumerate() {
             let _ = writeln!(out, "page {}", index + 1);
             if let Some(label) = label_of(index) {
-                let _ = writeln!(out, "  label: {label}");
+                let _ = writeln!(out, "  label: {}", term::safe(label));
             }
             let _ = writeln!(out, "  object: {}", object_text_or_dash(page.id));
             let _ = writeln!(out, "  media box: {}", box_text(page.media_box));
@@ -1453,12 +1468,12 @@ pub fn geospatial(run: &Run, selection: Selection) -> Result<(), Failure> {
                 .map_err(|error| at(run, error))?
             {
                 let _ = writeln!(out, "page {page}:");
-                let _ = writeln!(out, "  gcs: {}", coordinate_text(&geo.gcs));
+                let _ = writeln!(out, "  gcs: {}", term::safe(&coordinate_text(&geo.gcs)));
                 if let Some(dcs) = &geo.dcs {
-                    let _ = writeln!(out, "  dcs: {}", coordinate_text(dcs));
+                    let _ = writeln!(out, "  dcs: {}", term::safe(&coordinate_text(dcs)));
                 }
                 if !geo.pdu.is_empty() {
-                    let _ = writeln!(out, "  pdu: {}", geo.pdu.join(" "));
+                    let _ = writeln!(out, "  pdu: {}", term::safe(&geo.pdu.join(" ")));
                 }
                 let _ = writeln!(out, "  bounds: {}", number_list(&geo.bounds));
                 let _ = writeln!(out, "  gpts: {}", number_list(&geo.gpts));
@@ -1832,7 +1847,7 @@ pub fn page_content(run: &Run, selection: Selection) -> Result<(), Failure> {
             if multiple {
                 let _ = writeln!(out, "page {page}:");
             }
-            let _ = out.write_all(&content);
+            let _ = out.write_all(term::term_safe(&String::from_utf8_lossy(&content)).as_bytes());
             if !content.ends_with(b"\n") {
                 let _ = out.write_all(b"\n");
             }
@@ -1883,9 +1898,9 @@ pub fn measurements(run: &Run, selection: Selection) -> Result<(), Failure> {
                 .measurements(page - 1)
                 .map_err(|error| at(run, error))?
             {
-                let _ = write!(out, "page {page}: {}", measure.subtype);
+                let _ = write!(out, "page {page}: {}", term::safe(&measure.subtype));
                 if let Some(ratio) = measure.scale_ratio.as_deref() {
-                    let _ = write!(out, " ratio: {ratio}");
+                    let _ = write!(out, " ratio: {}", term::safe(ratio));
                 }
                 let _ = writeln!(out);
             }
@@ -1925,7 +1940,7 @@ pub fn search(run: &Run, needle: &str) -> Result<(), Failure> {
                     out,
                     "page {}: {} [{}, {}, {}, {}]",
                     page.page + 1,
-                    hit.text,
+                    term::safe(&hit.text),
                     hit.bounds.x0,
                     hit.bounds.y0,
                     hit.bounds.x1,
@@ -1991,7 +2006,11 @@ pub fn glyphs(run: &Run, selection: Selection) -> Result<(), Failure> {
                 let _ = writeln!(
                     out,
                     "{} {} {} {} {}",
-                    glyph.x, glyph.y, glyph.advance, glyph.size, glyph.text
+                    glyph.x,
+                    glyph.y,
+                    glyph.advance,
+                    glyph.size,
+                    term::safe(&glyph.text)
                 );
             }
         }
@@ -2058,7 +2077,11 @@ pub fn spans(run: &Run, selection: Selection) -> Result<(), Failure> {
                 let _ = writeln!(
                     out,
                     "[{:.2} {:.2} {:.2} {:.2}] {}",
-                    span.bounds.x0, span.bounds.y0, span.bounds.x1, span.bounds.y1, span.text
+                    span.bounds.x0,
+                    span.bounds.y0,
+                    span.bounds.x1,
+                    span.bounds.y1,
+                    term::safe(&span.text)
                 );
             }
         }
@@ -2105,7 +2128,7 @@ pub fn text(run: &Run, selection: Selection) -> Result<(), Failure> {
             if position > 0 {
                 let _ = writeln!(out);
             }
-            let _ = write!(out, "{page_text}");
+            let _ = write!(out, "{}", term::safe(page_text));
             if !page_text.ends_with('\n') {
                 let _ = writeln!(out);
             }
@@ -2187,7 +2210,7 @@ pub fn check(run: &Run, strict: bool) -> Result<(), Failure> {
             println!("ok: {}: {} page(s) readable", display(run), pages.len());
         } else {
             for (page, error) in &failures {
-                println!("page {page}: {error}");
+                println!("page {page}: {}", term::safe(error));
             }
             println!(
                 "failed: {}: {} of {} page(s) unreadable",
@@ -2205,16 +2228,24 @@ pub fn check(run: &Run, strict: bool) -> Result<(), Failure> {
             );
         } else {
             for (page, error) in &failures {
-                println!("page {page}: {error}");
+                println!("page {page}: {}", term::safe(error));
             }
             for (profile, finding) in &findings {
                 if multiple_profiles && let Some(profile) = profile {
                     println!(
-                        "{profile}: {} ({}): {}",
-                        finding.check, finding.clause, finding.detail
+                        "{}: {} ({}): {}",
+                        term::safe(profile),
+                        term::safe(finding.check),
+                        term::safe(finding.clause),
+                        term::safe(&finding.detail)
                     );
                 } else {
-                    println!("{} ({}): {}", finding.check, finding.clause, finding.detail);
+                    println!(
+                        "{} ({}): {}",
+                        term::safe(finding.check),
+                        term::safe(finding.clause),
+                        term::safe(&finding.detail)
+                    );
                 }
             }
             if !failures.is_empty() {
@@ -2645,20 +2676,20 @@ fn struct_lines(node: &pdf2::StructNode, depth: usize, out: &mut impl std::io::W
     let kind = node.kind.as_deref().unwrap_or("marker");
     let mut details = Vec::new();
     if let Some(text) = &node.actual_text {
-        details.push(format!("actual: {text}"));
+        details.push(format!("actual: {}", term::safe(text)));
     }
     if let Some(text) = &node.alt_text {
-        details.push(format!("alt: {text}"));
+        details.push(format!("alt: {}", term::safe(text)));
     }
     if let Some(language) = &node.language {
-        details.push(format!("lang: {language}"));
+        details.push(format!("lang: {}", term::safe(language)));
     }
     let suffix = if details.is_empty() {
         String::new()
     } else {
         format!(" ({})", details.join(", "))
     };
-    let _ = writeln!(out, "{}{kind}{suffix}", "  ".repeat(depth));
+    let _ = writeln!(out, "{}{}{suffix}", "  ".repeat(depth), term::safe(kind));
     for child in &node.children {
         match child {
             pdf2::StructChild::Element(element) => struct_lines(element, depth + 1, out),
@@ -2666,7 +2697,7 @@ fn struct_lines(node: &pdf2::StructNode, depth: usize, out: &mut impl std::io::W
                 let _ = writeln!(out, "{}content {index}", "  ".repeat(depth + 1));
             }
             pdf2::StructChild::Marked(name) => {
-                let _ = writeln!(out, "{}marked {name}", "  ".repeat(depth + 1));
+                let _ = writeln!(out, "{}marked {}", "  ".repeat(depth + 1), term::safe(name));
             }
         }
     }

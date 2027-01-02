@@ -8,6 +8,7 @@ use pdf2::{ObjectId, OutputIntentProfileRef};
 use crate::args::{Failure, Run};
 use crate::commands::{at, display, open, option_json};
 use crate::json;
+use crate::term;
 
 fn object_text(id: ObjectId) -> String {
     format!("{} {}", id.number, id.generation)
@@ -85,7 +86,7 @@ pub fn intents(run: &Run) -> Result<(), Failure> {
     } else {
         let mut out = json::buffer_stdout();
         for (index, intent) in entries.iter().enumerate() {
-            let mut parts = vec![intent.subtype.clone()];
+            let mut parts = vec![term::term_safe(&intent.subtype)];
             for (label, value) in [
                 ("identifier", intent.output_condition_identifier.as_deref()),
                 ("condition", intent.output_condition.as_deref()),
@@ -93,7 +94,7 @@ pub fn intents(run: &Run) -> Result<(), Failure> {
                 ("info", intent.info.as_deref()),
             ] {
                 if let Some(value) = value {
-                    parts.push(format!("{label}: {value}"));
+                    parts.push(format!("{label}: {}", term::safe(value)));
                 }
             }
             if let Some(profile) = intent.destination_profile {
@@ -101,7 +102,7 @@ pub fn intents(run: &Run) -> Result<(), Failure> {
             }
             if let Some(reference) = references.get(index).and_then(|entry| entry.as_ref()) {
                 let urls = reference.urls.join(", ");
-                parts.push(format!("profileRef: {}", urls));
+                parts.push(format!("profileRef: {}", term::safe(&urls)));
             }
             let _ = writeln!(out, "{}", parts.join(", "));
         }

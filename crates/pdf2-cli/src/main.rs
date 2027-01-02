@@ -87,6 +87,7 @@ mod oc_layout_json;
 mod outlines_edit;
 mod page_prepress_json;
 mod render_command;
+mod term;
 mod text_page_edit;
 mod usage;
 mod validate;
@@ -147,7 +148,7 @@ fn main() -> ExitCode {
     match run(&arguments) {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
-            eprintln!("error: {}", failure.message());
+            eprintln!("error: {}", term::safe(failure.message()));
             if matches!(failure, Failure::Usage(_)) {
                 eprintln!("\n{USAGE}");
             }

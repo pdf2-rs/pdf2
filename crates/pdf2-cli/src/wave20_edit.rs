@@ -9,6 +9,7 @@ use crate::args_wave20::Wave20Command;
 use crate::authoring_edit::save_and_write;
 use crate::commands::{at, display, open, option_json, path_text};
 use crate::json;
+use crate::term;
 
 /// Run one parsed wave 20 command.
 pub fn run(command: &Wave20Command) -> Result<(), Failure> {
@@ -137,12 +138,12 @@ fn document_pieces(run: &Run) -> Result<(), Failure> {
         for piece in pieces {
             println!(
                 "{}: last modified {}, private {}",
-                piece.application,
+                term::safe(&piece.application),
                 piece
                     .last_modified
                     .as_ref()
                     .map_or_else(|| "none".to_owned(), PdfDate::format),
-                piece.private_type.as_deref().unwrap_or("none"),
+                term::safe(piece.private_type.as_deref().unwrap_or("none")),
             );
         }
     }

@@ -6,6 +6,7 @@ use std::path::Path;
 use crate::args::{Failure, Run};
 use crate::commands::{at, display, open, path_text};
 use crate::json;
+use crate::term;
 use pdf2_render::{RenderOptions, RenderRegion};
 
 /// The page is numbered from 1 (`--page`, default 1) and drawn at `--scale`
@@ -49,7 +50,7 @@ pub fn render(
     // so the operator learns what the page lost without losing the page.
     let report = rendered.report.to_string();
     if report != "all operators supported" {
-        eprintln!("{}: page {page}: {report}", display(run));
+        eprintln!("{}: page {page}: {}", display(run), term::safe(&report));
     }
     let width = rendered.canvas.width();
     let height = rendered.canvas.height();
