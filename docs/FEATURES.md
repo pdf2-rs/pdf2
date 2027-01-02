@@ -487,6 +487,14 @@ Shipped 2026-12-29 — `cargo test --test authoring_extra_features`, `cargo test
 
 
 
+## Release 1.96
+
+Shipped 2027-01-02 — `cargo test --test media_clip_detail`.
+
+| Feature | Status | Evidence / owner |
+| --- | --- | --- |
+| `13.2.4` Media clip dictionary details | shipped | `MediaClipDetail`, `MediaClipKind`, `MediaPermissions`, `AlternateText` and `Document::media_clip_detail` (`src/media_clip.rs`) read `/Type`, `/S`, `/N`, `/D`, `/CT`, `/P`, `/Alt`, `/PL`, `/MH` and `/BE` for `/MCD` media clip data and `/MCS` media clip sections, with bounded indirect resolution and entry caps. Core-only. Pinned by `tests/media_clip_detail.rs`. |
+
 ## Release 1.95
 
 Shipped 2027-01-01 — `cargo test --test page_font_descriptor`, `--test cid_font_details`, `--test page_type3_fonts`, `--test page_font_encodings`, `--test form_default_resource_aliases`, `--test has_outlines`, `--test has_links`, `--test has_form_fields`, `cargo test -p pdf2 --lib attachment_presence::` and wasm checks.
