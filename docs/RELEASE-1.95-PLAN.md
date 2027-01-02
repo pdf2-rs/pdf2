@@ -50,6 +50,24 @@ then `ld terminated with signal 7 [Bus error]`), so the release PR was merged
 with an admin bypass after an incident note; all other required checks passed
 on the PR.
 
+## 1.95.3 security outcome (2027-01-02)
+
+Released **1.95.3** at commit `bfe12e63798458391272e3b45c12b9d4344874ed`
+(prep PR `#2048`). Five security PRs shipped: streaming downscale `u64`
+accumulators (`#2043`), a render fuzz target (`#2044`), linear-time decrypted
+dictionaries (`#2045`), wasm `report_json` control-character escaping (`#2046`),
+and CLI terminal escape neutralization (`#2047`). The first release attempt
+failed on a benchmark noise regression (`objects-65000.text_pages_s` 858.0 ->
+706.4); a rerun measured 833.3 (-2.9%, within tolerance) and the release
+passed. The exact 1.95.3 full gate passed locally: npm **3,850,253 / 3,932,160**
+gzip, demo **3,990,821 / 4,096,000** gzip, browser smoke **525,162 / 542,720**
+and WASI smoke **535,326 / 552,960**, with benchmarks within the 10% tolerance.
+The five tags point at `bfe12e63798458391272e3b45c12b9d4344874ed`; crates.io
+reports all four crates **1.95.3**, npm `pdf2-wasm` **1.95.3**, all five GitHub
+releases exist with `pdf2-v1.95.3` Latest, docs.rs HTTP **200**, and the live
+Pages `build.json` reports **1.95.3** at `bfe12e637984`. Main CI on the release
+commit passed.
+
 ## 1.95.2 correctness outcome (2027-01-01)
 
 Released **1.95.2** at commit `c02b2d459d24ac942311798437e5799527a63b65`
