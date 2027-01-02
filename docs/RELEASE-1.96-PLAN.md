@@ -37,3 +37,23 @@ reports **1.96.0** at `353468b1795a`. Main CI on the release commit passed.
 The release strategy sequence continues with a maintenance-only patch
 (performance, correctness and security fixes), then a correctness patch. The
 next feature window is 1.97.0.
+
+## 1.96.1 maintenance release (2027-01-02)
+
+Released **1.96.1** at commit `a489e5e992307f216ae94dcabcf26a28125477b0`
+(prep PR `#2065`). Three maintenance PRs shipped:
+
+| PR | Fix |
+| --- | --- |
+| `#2062` | Checked `/Differences` code increment in `Encoding::apply_differences` |
+| `#2063` | `PdfDate::format` offset overflow on `i16::MIN` |
+| `#2064` | Bounded wasm glyph cache (16 pages) |
+
+The exact 1.96.1 full gate passed locally. The five tags point at
+`a489e5e992307f216ae94dcabcf26a28125477b0`; crates.io reports all four crates
+**1.96.1**, npm `pdf2-wasm` **1.96.1**, all five GitHub releases exist with
+`pdf2-v1.96.1` Latest, docs.rs HTTP **200**, and the live Pages `build.json`
+reports **1.96.1** at `a489e5e99230`. Main CI on the release commit passed.
+
+The 1.96.2 correctness window was not started: the shift stopped at 11:00
+with clean main and green CI.
