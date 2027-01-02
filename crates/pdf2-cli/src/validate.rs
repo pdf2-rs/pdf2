@@ -618,7 +618,7 @@ fn encryption_dictionary(document: &Document) -> Vec<Finding> {
     findings
 }
 
-/// Check a document against the existing ISO 32000-2 wave 21/22/24/25 rules.
+/// Check a document against the existing ISO 32000-2 wave 21/22/24/25/26 rules.
 /// This standalone `pdf2` profile deliberately excludes PDF/A-only clauses.
 pub fn pdf2(document: &Document) -> Vec<Finding> {
     crate::validate_clauses::pdf2_rules(document)
