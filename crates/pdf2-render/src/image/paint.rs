@@ -87,15 +87,18 @@ impl Image {
         let use_bicubic = interpolation == ImageInterpolation::Bicubic
             && self.interpolate
             && interpolate
-            && self.alpha.is_none()
-            && self.masked.is_none()
             && bicubic::is_magnified(self, native, ctm);
         if use_bicubic {
+            // The axis-aligned fast path writes opaque pixels straight through,
+            // so it stays for opaque, unmasked images. A colour key or soft
+            // mask needs the generic kernel's per-sample coverage and blend.
             if inverse.b == 0.0
                 && inverse.c == 0.0
                 && mode == BlendMode::Normal
                 && alpha >= 1.0
                 && mask.covers_all(canvas.width(), canvas.height())
+                && self.alpha.is_none()
+                && self.masked.is_none()
             {
                 bicubic::paint(self, canvas, inverse, min_x, max_x, min_y, max_y);
             } else {
@@ -154,20 +157,7 @@ impl Image {
                 // An `/SMask` scales how much of the sample paints (8.9.5.3):
                 // its luminosity is the sample's alpha, so a fully transparent
                 // mask sample leaves the backdrop untouched.
-                let mask_alpha = match &self.alpha {
-                    Some(alpha) => {
-                        let u = user.x.clamp(0.0, 1.0);
-                        let vv = v.clamp(0.0, 1.0);
-                        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                        let sx = (u * f64::from(self.width)) as u32;
-                        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                        let sy = (vv * f64::from(self.height)) as u32;
-                        let sx = sx.min(self.width - 1);
-                        let sy = sy.min(self.height - 1);
-                        BYTE_VALUE[usize::from(alpha[(sy * self.width + sx) as usize])]
-                    }
-                    None => 1.0,
-                };
+                let mask_alpha = super::mask_alpha::mask_alpha(self, user.x, v);
                 let coverage = coverage * mask_alpha;
                 if coverage <= 0.0 {
                     continue;

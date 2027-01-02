@@ -1,4 +1,4 @@
-//! Separable four-tap Catmull-Rom painting for magnified opaque images.
+//! Separable four-tap Catmull-Rom painting for magnified images.
 //!
 //! Catmull-Rom's negative lobes ring at sharp edges. The raw 4×1 step at 40
 //! destination positions reaches −18.8540625 and 273.8540625 (continuous
@@ -16,8 +16,10 @@ use crate::geom::{Matrix, Point};
 /// use nearest sampling and `/Interpolate true` images use bilinear sampling.
 /// A cached grid with a different resolution may blend even when `/Interpolate`
 /// is false, avoiding aliases; bicubic never overrides that stream flag.
-/// `Bicubic` uses four-tap Catmull-Rom only for opaque, unmasked, natively
-/// magnified `/Interpolate true` images.
+/// `Bicubic` uses four-tap Catmull-Rom for natively magnified `/Interpolate
+/// true` images. A colour key or `/SMask` is a per-source-sample property, so
+/// it is applied at the nearest sample while the colour is filtered; the
+/// axis-aligned fast path stays for opaque, unmasked images.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum ImageInterpolation {
     /// Existing nearest/bilinear image sampling.
@@ -119,7 +121,13 @@ pub(super) fn sample(image: &Image, u: f64, v: f64) -> [u8; 3] {
     sample_taps(image, &axis(u, image.width), &axis(v, image.height))
 }
 
-/// Paint through any affine transform, opacity, blend mode and clip mask.
+/// Paint through any affine transform, opacity, blend mode, clip mask, colour
+/// key and soft mask.
+///
+/// The colour is the separable Catmull-Rom sample; a colour key or `/SMask` is
+/// a per-source-sample property, so it is tested at the nearest sample exactly
+/// as the bilinear path does — a masked sample is skipped (the backdrop shows
+/// through) and a soft-mask sample multiplies the coverage.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn paint_generic(
     image: &Image,
@@ -146,7 +154,19 @@ pub(super) fn paint_generic(
             if !(0.0..=1.0).contains(&user.x) || !(0.0..=1.0).contains(&user.y) {
                 continue;
             }
-            let colour = sample(image, user.x, 1.0 - user.y);
+            let v = 1.0 - user.y;
+            // "Samples in the image that fall within this range shall not be
+            // painted, allowing the existing background to show through"
+            // (8.9.6.4): skipped, not blended.
+            if image.is_masked(user.x, v) {
+                continue;
+            }
+            // An `/SMask` scales how much of the sample paints (8.9.5.3).
+            let coverage = coverage * crate::image::mask_alpha::mask_alpha(image, user.x, v);
+            if coverage <= 0.0 {
+                continue;
+            }
+            let colour = sample(image, user.x, v);
             canvas.blend_rgb_untouched(x, y, colour, alpha * coverage, mode);
         }
     }
