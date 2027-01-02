@@ -186,6 +186,7 @@ pub mod page_extgstate_tk;
 pub mod page_font_descriptor;
 pub mod page_font_encodings;
 pub mod page_form_xobject_ref;
+pub mod page_function_detail;
 pub mod page_group;
 pub mod page_image_alternates;
 pub mod page_image_intent;

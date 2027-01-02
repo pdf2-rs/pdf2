@@ -489,13 +489,14 @@ Shipped 2026-12-29 — `cargo test --test authoring_extra_features`, `cargo test
 
 ## Release 1.96
 
-Shipped 2027-01-02 — `cargo test --test media_clip_detail`, `--test page_opi_details`, `--test media_rendition`.
+Shipped 2027-01-02 — `cargo test --test media_clip_detail`, `--test page_opi_details`, `--test media_rendition`, `--test page_function_details`.
 
 | Feature | Status | Evidence / owner |
 | --- | --- | --- |
 | `13.2.4` Media clip dictionary details | shipped | `MediaClipDetail`, `MediaClipKind`, `MediaPermissions`, `AlternateText` and `Document::media_clip_detail` (`src/media_clip.rs`) read `/Type`, `/S`, `/N`, `/D`, `/CT`, `/P`, `/Alt`, `/PL`, `/MH` and `/BE` for `/MCD` media clip data and `/MCS` media clip sections, with bounded indirect resolution and entry caps. Core-only. Pinned by `tests/media_clip_detail.rs`. |
 | `14.11.7` OPI dictionary details | shipped | `OpiDetail`, `OpiImageDetail`, `OpiProxyDetail` and `OpiResourceDetail` with `Document::page_opi_details(index)` (`src/page_opi.rs`) read bounded OPI 1.3 (Tables 369/406) and OPI 2.0 (Tables 370/407) dictionaries on page image and Form XObject resources: `/Version`, `/F`, `/ID`, `/Comments`, `/Size`, `/CropRect`, `/CropFixed`, `/Position`, `/Resolution`, `/ColorType`, `/Color`, `/Tint`, `/Overprint`, `/ImageType`, `/Transparency`, `/MainImage`, `/IncludedImageDimensions` and `/IncludedImageQuality`. Read-only core API. Pinned by `tests/page_opi_details.rs`. |
 | `13.2.3.2` Media rendition dictionary details | shipped | `MediaRendition` and `Document::media_rendition` (`src/media_rendition.rs`) read the common `/Type`, `/S`, `/N`, `/MH` and `/BE` entries plus the required `/C` media clip reference and the optional `/P` and `/SP` references; the `/C` target must be a media clip dictionary (`/S /MCD` or `/MCS`, `/Type /MediaClip` when present), and indirect reference chains, cycles and 4096-entry caps are enforced. Read-only core API. Pinned by `tests/media_rendition.rs`. |
+| `7.10` Function dictionary details | shipped | `FunctionDetail` and `ShadingFunctionDetail` with `Document::page_shading_function_details` (`src/page_function_detail.rs`) read each page `/Resources /Shading` entry's `/Function` as a typed sampled/exponential/stitching/PostScript function dictionary, resolving indirect references and nested type 3 `/Functions` with bounded entry, depth and numeric caps; the deprecated type 1 is refused by name and the raw `ShadingFunction` model is unchanged. Core-only. Pinned by `tests/page_function_details.rs`. |
 
 ## Release 1.95
 

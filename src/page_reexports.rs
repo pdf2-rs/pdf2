@@ -56,6 +56,7 @@ pub use crate::page_font_encodings::{
     FontCMapDetail, FontCMapSystemInfo, FontEncodingDetail, FontEncodingDifference, FontUseCMap,
 };
 pub use crate::page_form_xobject_ref::FormXObjectReference;
+pub use crate::page_function_detail::{FunctionDetail, ShadingFunctionDetail};
 pub use crate::page_group::PageGroup;
 pub use crate::page_image_alternates::{
     ImageAlternate, ImageAlternateEntry, MAX_IMAGE_ALTERNATE_OC_ENTRIES, MAX_IMAGE_ALTERNATES,
