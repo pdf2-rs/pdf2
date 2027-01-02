@@ -489,11 +489,12 @@ Shipped 2026-12-29 — `cargo test --test authoring_extra_features`, `cargo test
 
 ## Release 1.96
 
-Shipped 2027-01-02 — `cargo test --test media_clip_detail`.
+Shipped 2027-01-02 — `cargo test --test media_clip_detail`, `--test page_opi_details`.
 
 | Feature | Status | Evidence / owner |
 | --- | --- | --- |
 | `13.2.4` Media clip dictionary details | shipped | `MediaClipDetail`, `MediaClipKind`, `MediaPermissions`, `AlternateText` and `Document::media_clip_detail` (`src/media_clip.rs`) read `/Type`, `/S`, `/N`, `/D`, `/CT`, `/P`, `/Alt`, `/PL`, `/MH` and `/BE` for `/MCD` media clip data and `/MCS` media clip sections, with bounded indirect resolution and entry caps. Core-only. Pinned by `tests/media_clip_detail.rs`. |
+| `14.11.7` OPI dictionary details | shipped | `OpiDetail`, `OpiImageDetail`, `OpiProxyDetail` and `OpiResourceDetail` with `Document::page_opi_details(index)` (`src/page_opi.rs`) read bounded OPI 1.3 (Tables 369/406) and OPI 2.0 (Tables 370/407) dictionaries on page image and Form XObject resources: `/Version`, `/F`, `/ID`, `/Comments`, `/Size`, `/CropRect`, `/CropFixed`, `/Position`, `/Resolution`, `/ColorType`, `/Color`, `/Tint`, `/Overprint`, `/ImageType`, `/Transparency`, `/MainImage`, `/IncludedImageDimensions` and `/IncludedImageQuality`. Read-only core API. Pinned by `tests/page_opi_details.rs`. |
 
 ## Release 1.95
 

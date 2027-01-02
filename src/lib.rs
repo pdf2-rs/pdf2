@@ -191,6 +191,7 @@ pub mod page_image_intent;
 pub mod page_image_object;
 pub mod page_inventory;
 pub mod page_metadata;
+pub mod page_opi;
 pub mod page_output_intents;
 pub mod page_pattern;
 pub mod page_prepress;
