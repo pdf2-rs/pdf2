@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
 
+## [1.96.1] — 2027-01-02
+
+### Fixed
+
+- **Checked `/Differences` code increment** (`#2062`): `Encoding::apply_differences` used `code += 1`, which overflows on 32-bit targets when a `/Differences` array has an integer near `usize::MAX` followed by a glyph name. Use `checked_add` and refuse with `Error::Malformed { what: "/Differences code overflow" }`. Adds `tests/encoding_differences_code_overflow.rs`.
+- **`PdfDate::format` offset overflow** (`#2063`): `offset.abs()` panics on `i16::MIN` in debug builds. Use `unsigned_abs`. Adds `tests/date_offset_min.rs`.
+
+### Improved
+
+- **Bounded wasm glyph cache** (`#2064`): the per-page glyph cache (`BTreeMap<usize, Rc<PageGlyphs>>`) grew without limit on long documents. Keep at most 16 pages, evicting the lowest page index. Adds `crates/pdf2-wasm/src/glyph_cache.rs`, `tests/fixtures/glyph_cache_bound.pdf` (20 pages) and `crates/pdf2-wasm/tests/glyph_cache_bound.mjs`.
+
 ## [1.96.0] — 2027-01-02
 
 ### Added
